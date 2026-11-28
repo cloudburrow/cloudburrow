@@ -15,6 +15,13 @@
 #       its own key already authorized, and its variables printed for eval
 #       (CLOUDBURROW_TEST_REMOTE_HOST, the `up --compute` target;
 #       CLOUDBURROW_TEST_REMOTE_STANDIN; CLOUDBURROW_TEST_REMOTE_COMPUTE).
+#   remote-compute-shard.sh standin-tests <dir> <log>
+#       The first half of hosts alone: the stand-in tests, into <log>.
+#   remote-compute-shard.sh instance-host <dir> <state-dir> <instance>
+#       The second half of hosts alone: the stand-in <instance> runs on, its
+#       variables printed for eval. ci.yml runs the two halves in parts of
+#       their own (docs/ci.md, "No job over 15 minutes"): the stand-in
+#       tests' build and run take about 11 minutes.
 #   remote-compute-shard.sh walkthrough <dir> <cli> <log>
 #       TestByocFirstRunWalkThrough: two more stand-ins (the AWS and the
 #       Azure VM), byocfakes, an instance of its own on this machine's
@@ -40,7 +47,7 @@ set -euo pipefail
 unset DOCKER_HOST DOCKER_CONTEXT
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-cmd=${1:?usage: remote-compute-shard.sh hosts|walkthrough|cleanup <dir> ...}
+cmd=${1:?usage: remote-compute-shard.sh hosts|standin-tests|instance-host|walkthrough|cleanup <dir> ...}
 dir=${2:?usage: remote-compute-shard.sh $cmd <dir> ...}
 mkdir -p "$dir"
 dir=$(cd "$dir" && pwd)
@@ -80,32 +87,50 @@ remove_standins() {
   : > "$dir/containers"
 }
 
+# standin_tests <log>: the stand-in tests against two stand-ins, every one
+# of which must pass; the stand-ins are removed after.
+standin_tests() {
+  local log=$1 a rc=0
+  docker pull -q "$image" >/dev/null
+  a=$(standin 23022 "$dir/key")
+  standin 23023 "$dir/key" >/dev/null
+  eval "$(grep '^export ' <<< "$a")"
+  export CLOUDBURROW_TEST_REMOTE_HOST_2=ssh://cb@127.0.0.1:23023 CLOUDBURROW_TEST_REMOTE_IMAGE="$image"
+  (cd "$root" && go test -count=1 -timeout 30m -v -run 'StandIn|Provisioned|SessionManagerTunnel' ./internal/remotecompute/) > "$log" 2>&1 || rc=1
+  (cd "$root" && go test -count=1 -timeout 10m -v -run '^TestProvisionedCompute' ./cmd/cloudburrow/) >> "$log" 2>&1 || rc=1
+  all_passed "$log" "" 'StandIn|Provisioned|SessionManagerTunnel' ./internal/remotecompute/ || rc=1
+  all_passed "$log" "" '^TestProvisionedCompute' ./cmd/cloudburrow/ || rc=1
+  echo "== stand-in tests: $(grep -c -- '^--- PASS' "$log") passed, $(grep -c -- '^--- FAIL' "$log") failed, $(grep -c -- '^--- SKIP' "$log") skipped" >&2
+  remove_standins
+  unset CLOUDBURROW_TEST_REMOTE_HOST CLOUDBURROW_TEST_REMOTE_HOST_2 CLOUDBURROW_TEST_REMOTE_BOOTSTRAP_KEY CLOUDBURROW_TEST_REMOTE_STANDIN
+  [ "$rc" = 0 ] || { echo "the stand-in tests did not all pass (see $log)" >&2; return 1; }
+}
+
+# instance_host <state-dir> <instance>: the stand-in the instance runs on,
+# its variables printed for eval.
+instance_host() {
+  local c
+  c=$(standin 23024 "$dir/key-instance" "$1" "$2")
+  grep '^export ' <<< "$c"
+  echo "export CLOUDBURROW_TEST_REMOTE_COMPUTE='ssh://cb@127.0.0.1:23024'"
+}
+
 case "$cmd" in
   hosts)
     state=${3:?usage: remote-compute-shard.sh hosts <dir> <state-dir> <instance> <log>}
     instance=${4:?usage: remote-compute-shard.sh hosts <dir> <state-dir> <instance> <log>}
     log=${5:?usage: remote-compute-shard.sh hosts <dir> <state-dir> <instance> <log>}
-    docker pull -q "$image" >/dev/null
-    # Two hosts that accept the same bootstrap key, as one user's agent
-    # signs in to both (TestStandInMoveBetweenTwoHosts).
-    a=$(standin 23022 "$dir/key")
-    standin 23023 "$dir/key" >/dev/null
-    eval "$(grep '^export ' <<< "$a")"
-    export CLOUDBURROW_TEST_REMOTE_HOST_2=ssh://cb@127.0.0.1:23023 CLOUDBURROW_TEST_REMOTE_IMAGE="$image"
-    rc=0
-    (cd "$root" && go test -count=1 -timeout 30m -v -run 'StandIn|Provisioned|SessionManagerTunnel' ./internal/remotecompute/) > "$log" 2>&1 || rc=1
-    (cd "$root" && go test -count=1 -timeout 10m -v -run '^TestProvisionedCompute' ./cmd/cloudburrow/) >> "$log" 2>&1 || rc=1
-    all_passed "$log" "" 'StandIn|Provisioned|SessionManagerTunnel' ./internal/remotecompute/ || rc=1
-    all_passed "$log" "" '^TestProvisionedCompute' ./cmd/cloudburrow/ || rc=1
-    echo "== stand-in tests: $(grep -c -- '^--- PASS' "$log") passed, $(grep -c -- '^--- FAIL' "$log") failed, $(grep -c -- '^--- SKIP' "$log") skipped" >&2
-    remove_standins
-    unset CLOUDBURROW_TEST_REMOTE_HOST CLOUDBURROW_TEST_REMOTE_HOST_2 CLOUDBURROW_TEST_REMOTE_BOOTSTRAP_KEY CLOUDBURROW_TEST_REMOTE_STANDIN
-    [ "$rc" = 0 ] || { echo "the stand-in tests did not all pass (see $log)" >&2; exit 1; }
-    # The instance's host, its own key authorized, so `up --compute`
-    # signs in with that key alone.
-    c=$(standin 23024 "$dir/key-instance" "$state" "$instance")
-    grep '^export ' <<< "$c"
-    echo "export CLOUDBURROW_TEST_REMOTE_COMPUTE='ssh://cb@127.0.0.1:23024'"
+    standin_tests "$log"
+    instance_host "$state" "$instance"
+    ;;
+  standin-tests)
+    log=${3:?usage: remote-compute-shard.sh standin-tests <dir> <log>}
+    standin_tests "$log"
+    ;;
+  instance-host)
+    state=${3:?usage: remote-compute-shard.sh instance-host <dir> <state-dir> <instance>}
+    instance=${4:?usage: remote-compute-shard.sh instance-host <dir> <state-dir> <instance>}
+    instance_host "$state" "$instance"
     ;;
   walkthrough)
     cli=${3:?usage: remote-compute-shard.sh walkthrough <dir> <cli> <log>}
@@ -158,5 +183,5 @@ case "$cmd" in
     if [ -s "$dir/fakes.pid" ]; then kill "$(cat "$dir/fakes.pid")" 2>/dev/null || true; rm -f "$dir/fakes.pid"; fi
     remove_standins
     ;;
-  *) echo "remote-compute-shard.sh: unknown command $cmd (hosts, walkthrough or cleanup)" >&2; exit 2 ;;
+  *) echo "remote-compute-shard.sh: unknown command $cmd (hosts, standin-tests, instance-host, walkthrough or cleanup)" >&2; exit 2 ;;
 esac

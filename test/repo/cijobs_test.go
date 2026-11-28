@@ -1,0 +1,281 @@
+package repo
+
+import (
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"slices"
+	"strconv"
+	"strings"
+	"testing"
+)
+
+// No job of ci.yml may run longer than 15 minutes, its setup included
+// (docs/ci.md, "No job over 15 minutes"). These tests keep the parts that
+// make that hold: every job's timeout, the unit job's parts of make
+// test-race, and the guard ci-green runs on its own run's jobs.
+
+// Every ci.yml job has a timeout-minutes of its own, a number no more
+// than 15: a job without one runs for GitHub's default, six hours.
+func TestCIJobsTimeOutWithin15Minutes(t *testing.T) {
+	_, ci := workflowJobs(t, "ci.yml")
+	if len(ci) == 0 {
+		t.Fatal("ci.yml has no jobs")
+	}
+	line := regexp.MustCompile(`(?m)^    timeout-minutes: (.*)$`)
+	for id, body := range ci {
+		m := line.FindAllStringSubmatch(body, -1)
+		if len(m) != 1 {
+			t.Errorf("ci.yml's %s job has %d timeout-minutes lines, want one", id, len(m))
+			continue
+		}
+		n, err := strconv.Atoi(strings.TrimSpace(m[0][1]))
+		if err != nil {
+			t.Errorf("ci.yml's %s job's timeout-minutes is %q, not a number of minutes", id, m[0][1])
+			continue
+		}
+		if n < 1 || n > 15 {
+			t.Errorf("ci.yml's %s job's timeout-minutes is %d, want 1 to 15", id, n)
+		}
+	}
+	// And ci-green fails a run in which a job took longer.
+	if !strings.Contains(ci["ci-green"], `sh scripts/ci-job-durations.sh "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" 15`) {
+		t.Error("ci.yml's ci-green does not run scripts/ci-job-durations.sh on its own run with a limit of 15")
+	}
+	if !strings.Contains(ci["ci-green"], "actions: read") {
+		t.Error("ci.yml's ci-green cannot read its run's jobs without actions: read")
+	}
+}
+
+// ci-green needs every other job of ci.yml, so none can fail, or run long,
+// without failing it.
+func TestCIGreenNeedsEveryJob(t *testing.T) {
+	_, ci := workflowJobs(t, "ci.yml")
+	m := regexp.MustCompile(`(?m)^    needs: \[([^\]]*)\]`).FindStringSubmatch(ci["ci-green"])
+	if m == nil {
+		t.Fatal("ci.yml's ci-green has no needs list")
+	}
+	needs := map[string]bool{}
+	for _, n := range strings.Split(m[1], ",") {
+		needs[strings.TrimSpace(n)] = true
+	}
+	// The WebAssembly rebuild checks and the main-only reports are left
+	// out on purpose, as before: the reports run after ci-green's needs,
+	// and the rebuilds are advisory (docs/ci.md).
+	for id := range ci {
+		if id == "ci-green" || strings.HasPrefix(id, "report-main-") || strings.HasSuffix(id, "-wasm") {
+			continue
+		}
+		if !needs[id] {
+			t.Errorf("ci-green does not need ci.yml's %s job", id)
+		}
+	}
+}
+
+// race-shards.sh's parts are the unit job's matrix, in order.
+func TestRaceShardsMatchTheUnitMatrix(t *testing.T) {
+	_, ci := workflowJobs(t, "ci.yml")
+	m := regexp.MustCompile(`(?m)^\s+part: \[([^\]]*)\]`).FindStringSubmatch(ci["unit"])
+	if m == nil {
+		t.Fatal("ci.yml's unit job has no part matrix")
+	}
+	var matrix []string
+	for _, p := range strings.Split(m[1], ",") {
+		matrix = append(matrix, strings.TrimSpace(p))
+	}
+	if got := raceShards(t, "list"); !slices.Equal(got, matrix) {
+		t.Errorf("race-shards.sh list = %q, the unit job's parts = %q", got, matrix)
+	}
+	if !strings.Contains(ci["unit"], "make test-race-part RACE_PART=${{ matrix.part }}") {
+		t.Error("ci.yml's unit job does not run make test-race-part RACE_PART=${{ matrix.part }}")
+	}
+}
+
+// Every package make test-race runs is in exactly one of race-shards.sh's
+// parts: the rest parts hold every package but the WebAssembly ones, each
+// once, and each WebAssembly package is a part's (internal/service/vertexai
+// two parts', split by test name, -run and -skip of one pattern).
+func TestRaceShardsRunEveryPackageOnce(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go is not on PATH")
+	}
+	mk, err := os.ReadFile(filepath.Join("..", "..", "Makefile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	wm := regexp.MustCompile(`(?m)^WASM_PKGS\s+:?= (.*)$`).FindSubmatch(mk)
+	if wm == nil {
+		t.Fatal("the Makefile has no WASM_PKGS")
+	}
+	wasm := strings.Fields(string(wm[1]))
+	cmd := exec.Command("go", "list", "./...")
+	cmd.Dir = filepath.Join("..", "..")
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("go list ./...: %v", err)
+	}
+	all := map[string]bool{}
+	for _, p := range strings.Fields(string(out)) {
+		all["."+strings.TrimPrefix(p, "github.com/cloudburrow/cloudburrow")] = true
+	}
+	wasmSet := map[string]bool{}
+	for _, p := range wasm {
+		wasmSet[strings.TrimSuffix(p, "/")] = true
+	}
+	seen := map[string]string{}
+	for _, part := range raceShards(t, "list") {
+		pkgs := raceShards(t, append([]string{"pkgs", part}, wasm...)...)
+		if len(pkgs) == 0 {
+			t.Errorf("part %s has no packages", part)
+		}
+		for _, p := range pkgs {
+			p = strings.TrimSuffix(p, "/")
+			if !all[p] {
+				t.Errorf("part %s runs %s, which go list ./... does not list", part, p)
+			}
+			if strings.HasPrefix(part, "rest-") && wasmSet[p] {
+				t.Errorf("part %s runs the WebAssembly package %s", part, p)
+			}
+			if q, ok := seen[p]; ok && !(p == "./internal/service/vertexai" && q != part) {
+				t.Errorf("%s is in parts %s and %s", p, q, part)
+			}
+			seen[p] = part
+		}
+	}
+	for p := range all {
+		if _, ok := seen[p]; !ok {
+			t.Errorf("%s is in no part of race-shards.sh", p)
+		}
+	}
+	// vertexai's two parts are one pattern, run and skipped.
+	raw, err := os.ReadFile(filepath.Join("..", "..", "scripts", "race-shards.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{`-run "$VERTEXAI_WASM_TESTS"`, `-skip "$VERTEXAI_WASM_TESTS"`} {
+		if !strings.Contains(string(raw), want) {
+			t.Errorf("race-shards.sh does not split internal/service/vertexai with %s", want)
+		}
+	}
+}
+
+func raceShards(t *testing.T, args ...string) []string {
+	t.Helper()
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("sh is not on PATH")
+	}
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "race-shards.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(sh, append([]string{script}, args...)...)
+	cmd.Dir = filepath.Join("..", "..")
+	out, err := cmd.CombinedOutput()
+	if err != nil {
+		t.Fatalf("race-shards.sh %s: %v\n%s", strings.Join(args, " "), err, out)
+	}
+	return strings.Fields(string(out))
+}
+
+// ci-job-durations.sh, against a fake gh: it passes when every completed
+// job took 15 minutes or less, fails naming each that took longer, writes
+// those to the step summary, and leaves out jobs not yet completed.
+func TestCIJobDurationsFailsAJobOverTheLimit(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("sh is not on PATH")
+	}
+	if _, err := exec.LookPath("jq"); err != nil {
+		t.Skip("jq is not on PATH")
+	}
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "ci-job-durations.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const fake = `#!/bin/sh
+echo "$*" >>"$FAKE_GH/calls"
+cat "$FAKE_GH/jobs.json"
+`
+	job := func(name, status, started, completed string) string {
+		s := `{"name":"` + name + `","status":"` + status + `","conclusion":"success","started_at":"` + started + `"`
+		if completed == "" {
+			return s + `,"completed_at":null}`
+		}
+		return s + `,"completed_at":"` + completed + `"}`
+	}
+	run := func(t *testing.T, jobs ...string) (int, string, string) {
+		t.Helper()
+		bin, data := t.TempDir(), t.TempDir()
+		if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(fake), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		// Two pages, as gh api --paginate prints them.
+		body := `{"total_count":2,"jobs":[` + jobs[0] + `]}` + "\n" + `{"total_count":2,"jobs":[` + strings.Join(jobs[1:], ",") + `]}`
+		if err := os.WriteFile(filepath.Join(data, "jobs.json"), []byte(body), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		summary := filepath.Join(data, "summary.md")
+		cmd := exec.Command(sh, script, "cloudburrow/cloudburrow", "123", "2", "15")
+		cmd.Env = append(os.Environ(),
+			"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
+			"FAKE_GH="+data,
+			"GITHUB_STEP_SUMMARY="+summary)
+		out, err := cmd.CombinedOutput()
+		code := 0
+		if err != nil {
+			ee, ok := err.(*exec.ExitError)
+			if !ok {
+				t.Fatal(err)
+			}
+			code = ee.ExitCode()
+		}
+		calls, _ := os.ReadFile(filepath.Join(data, "calls"))
+		if !strings.Contains(string(calls), "repos/cloudburrow/cloudburrow/actions/runs/123/attempts/2/jobs") {
+			t.Errorf("gh was called with %q, want the run attempt's jobs", calls)
+		}
+		sum, _ := os.ReadFile(summary)
+		return code, string(out), string(sum)
+	}
+
+	t.Run("within the limit", func(t *testing.T) {
+		code, out, sum := run(t,
+			job("check (ubuntu-latest, go 1.27)", "completed", "2026-11-28T10:00:00Z", "2026-11-28T10:09:30Z"),
+			job("official SDK compatibility (storage 1/10)", "completed", "2026-11-28T10:00:00Z", "2026-11-28T10:15:00Z"),
+			job("ci-green", "in_progress", "2026-11-28T09:00:00Z", ""))
+		if code != 0 {
+			t.Fatalf("exit %d, want 0:\n%s", code, out)
+		}
+		if !strings.Contains(out, "15.0  success   official SDK compatibility (storage 1/10)") || strings.Contains(out, "ci-green") {
+			t.Errorf("output lists the wrong jobs:\n%s", out)
+		}
+		if sum != "" {
+			t.Errorf("a summary was written: %q", sum)
+		}
+	})
+	t.Run("over the limit", func(t *testing.T) {
+		code, out, sum := run(t,
+			job("check (macos-latest, go 1.27)", "completed", "2026-11-28T10:00:00Z", "2026-11-28T10:15:01Z"),
+			job("official SDK compatibility (crossservice)", "completed", "2026-11-28T10:00:00Z", "2026-11-28T11:41:48Z"),
+			job("cross (linux/amd64)", "completed", "2026-11-28T10:00:00Z", "2026-11-28T10:06:00Z"))
+		if code != 1 {
+			t.Fatalf("exit %d, want 1:\n%s", code, out)
+		}
+		for _, want := range []string{
+			"over 15 minutes: official SDK compatibility (crossservice) took 101.8",
+			"over 15 minutes: check (macos-latest, go 1.27) took 15.0",
+			"::error title=Jobs over 15 minutes::2 job(s)",
+		} {
+			if !strings.Contains(out, want) {
+				t.Errorf("output does not say %q:\n%s", want, out)
+			}
+		}
+		if strings.Contains(out, "over 15 minutes: cross") {
+			t.Errorf("a job within the limit is reported:\n%s", out)
+		}
+		if !strings.Contains(sum, "- `official SDK compatibility (crossservice)`: 101.8 minutes") {
+			t.Errorf("the summary does not name the job: %q", sum)
+		}
+	})
+}

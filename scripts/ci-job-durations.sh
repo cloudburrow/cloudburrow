@@ -1,0 +1,53 @@
+#!/bin/sh
+# ci-job-durations.sh: fails when a job of a workflow run took longer than
+# the limit, 15 minutes unless given (docs/ci.md, "No job over 15 minutes").
+# ci.yml's ci-green runs it on its own run, so a job that grows past the
+# limit fails the required check by name, rather than only when it reaches
+# its timeout-minutes: a job whose timeout was raised, or one that is
+# simply slow, is caught the run it happens.
+#
+#   ci-job-durations.sh <owner/repo> <run-id> <attempt> [<max-minutes>]
+#
+# A job's time is completed_at - started_at, the time a runner had it (its
+# wait for a runner is not counted), from the run attempt's jobs. Jobs not
+# yet completed (ci-green itself) are left out. Prints every job's minutes,
+# longest first, and with GITHUB_STEP_SUMMARY set the ones over the limit
+# there too. Needs gh, authenticated with actions: read, and jq.
+set -eu
+
+repo=${1:?usage: ci-job-durations.sh <owner/repo> <run-id> <attempt> [<max-minutes>]}
+run=${2:?usage: ci-job-durations.sh <owner/repo> <run-id> <attempt> [<max-minutes>]}
+attempt=${3:?usage: ci-job-durations.sh <owner/repo> <run-id> <attempt> [<max-minutes>]}
+max=${4:-15}
+case "$max" in '' | *[!0-9]*) echo "ci-job-durations.sh: the limit must be whole minutes, not $max" >&2; exit 2 ;; esac
+
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+
+# --paginate prints one JSON object a page; jq reads them in turn.
+gh api --paginate "repos/${repo}/actions/runs/${run}/attempts/${attempt}/jobs?per_page=100" >"$tmp/jobs.json"
+jq -r '.jobs[]
+  | select(.status == "completed" and .started_at != null and .completed_at != null)
+  | [((.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601)), .conclusion, .name]
+  | @tsv' "$tmp/jobs.json" | LC_ALL=C sort -t "	" -k1,1nr >"$tmp/durations"
+
+n=$(wc -l <"$tmp/durations" | tr -d ' ')
+[ "$n" -gt 0 ] || { echo "ci-job-durations.sh: run ${run} attempt ${attempt} lists no completed job" >&2; exit 1; }
+
+echo "== the ${n} completed jobs of run ${run} (attempt ${attempt}), longest first, in minutes:"
+awk -F '\t' '{ printf "%6.1f  %-9s %s\n", $1 / 60, $2, $3 }' "$tmp/durations"
+
+awk -F '\t' -v max="$max" '$1 > max * 60' "$tmp/durations" >"$tmp/over"
+if [ -s "$tmp/over" ]; then
+  echo "::error title=Jobs over ${max} minutes::$(wc -l <"$tmp/over" | tr -d ' ') job(s) took longer than ${max} minutes; split them (docs/ci.md, \"No job over 15 minutes\")"
+  awk -F '\t' -v max="$max" '{ printf "over %d minutes: %s took %.1f\n", max, $3, $1 / 60 }' "$tmp/over"
+  if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+    {
+      echo "### Jobs over ${max} minutes"
+      echo
+      awk -F '\t' '{ printf "- `%s`: %.1f minutes\n", $3, $1 / 60 }' "$tmp/over"
+    } >>"$GITHUB_STEP_SUMMARY"
+  fi
+  exit 1
+fi
+echo "== every job took ${max} minutes or less"

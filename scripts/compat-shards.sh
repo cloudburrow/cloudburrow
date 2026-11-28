@@ -283,6 +283,25 @@ COMPAT_NIGHTLY_TESTS="$COMPAT_SPARK_TESTS|$COMPAT_DATAFLOW_TESTS"
 # The shards, in the order ci.yml's matrix lists them.
 COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb acceptance iam localai localaispeech remotehosts"
 
+# The parts each shard's tests are split over in ci.yml, one job a part
+# (docs/ci.md, "No job over 15 minutes"): every job of the run is held to
+# 15 minutes, setup included, since a 90-minute crossservice job reached its
+# limit and its re-run began again from nothing (main run 46104074032).
+# Each part brings up the shard's instance (the same services, fixtures and
+# variables), runs its share of the shard's compat and browser tests, and
+# the first part also the shard's checks that are not tests (the restart
+# probes, the Python and Node.js suites, the logs check): compat_part_items
+# picks the share. A part's tests are held to about 7 minutes, so a part's
+# job is about 12 with its setup and the instance's start; the counts come
+# from scripts/compat-durations.tsv (main runs 46104074032 and 45823073864,
+# each test's longer time), and a shard whose parts outgrow that gets more.
+COMPAT_SHARD_PARTS="storage:10 served:11 gke:7 gkeupgrade:5 computevms:6 vpcvms:4 run:9 crossservice:12 scale:6 emulators:8 memorystore:11 sql:12 sqlreplicas:7 alloydb:3 acceptance:1 iam:2 localai:9 localaispeech:9 remotehosts:3"
+# The measured seconds of each test, by shard and kind (c compat, b browser,
+# w a browser test on an instance of its own, x a step of the shard's), that
+# compat_part_items balances the parts by; scripts/compat-durations.sh
+# writes it from a run's compat-log artifacts.
+COMPAT_DURATIONS=${COMPAT_DURATIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/compat-durations.tsv}
+
 # The crossservice shard's tests (COMPAT_CROSSSERVICE_TESTS), which the run shard skips:
 # Eventarc's, whose triggers route events from Cloud Storage, Pub/Sub,
 # Firestore, Datastore, Memorystore and Cloud Audit Logs to Cloud Run, GKE
@@ -592,6 +611,14 @@ compat_browser_select() {
 compat_shard() {
   FIXTURES=()
   SETUP_TESTS="" PROBE_TESTS="" PROBE_VARS=""
+  # For ci.yml's parts (compat_part_items): PART1_TESTS, the tests beside
+  # SETUP_TESTS and PROBE_TESTS that must run in the first part, on the
+  # instance that runs the shard's restart probes (the suite tests that
+  # write what a probe reads back); PART1_SECONDS, about how long that
+  # part's checks that are not tests take (the probes' restarts, the
+  # Python and Node.js suites); SHARD_STEPS, steps of the shard's own that
+  # are given a part as a test is (remotehosts' stand-in tests).
+  PART1_TESTS="" PART1_SECONDS=0 SHARD_STEPS=""
   # UP_FLAGS are `up` flags beyond the services and fixtures; COMPAT_RUN,
   # when set, is the -run pattern of the shard's compat suite (all of it
   # when empty), and COMPAT_SKIP its -skip pattern (none when empty).
@@ -654,7 +681,10 @@ compat_shard() {
       # through the instance's tunnel.
       SETUP_TESTS="TestSecretManagerRestartSetup TestTasksRestartSetup TestSchedulerRestartSetup TestStorageAcrossRestart"
       PROBE_TESTS="TestSecretManagerAcrossRestart TestTasksAcrossRestart TestSchedulerAcrossRestart TestStorageAcrossRestart"
-      PROBE_VARS=SECRETS,TASKS,SCHEDULER,STORAGE ;;
+      PROBE_VARS=SECRETS,TASKS,SCHEDULER,STORAGE
+      # The Python and Node.js suites, the logs check and the restarts:
+      # about 5 minutes in main run 46104074032.
+      PART1_SECONDS=310 ;;
     served|gke|gkeupgrade|computevms|vpcvms)
       # Cloud Trace (#2118), beside the Cloud Logging its spans' log
       # entries are correlated with.
@@ -716,6 +746,7 @@ compat_shard() {
         SETUP_TESTS="TestGKELogsRestartSetup"
         PROBE_TESTS="TestGKELogsAcrossRestart"
         PROBE_VARS=GKE,LOGGING
+        PART1_SECONDS=140
       else
         COMPAT_SKIP="$COMPAT_GKE_TESTS|$COMPAT_COMPUTE_VM_TESTS|$COMPAT_VPC_VM_TESTS"
         # Cloud KMS (#418): a key with ENABLED, DISABLED and
@@ -723,6 +754,7 @@ compat_shard() {
         SETUP_TESTS="TestKMSRestartSetup"
         PROBE_TESTS="TestKMSAcrossRestart"
         PROBE_VARS=KMS
+        PART1_SECONDS=85
       fi ;;
     run|crossservice)
       # tasks too: TestAPodReachesTheCLIHostedServices (#575) needs Secret
@@ -808,6 +840,7 @@ compat_shard() {
         SETUP_TESTS="TestWorkflowsRestartSetup"
         PROBE_TESTS="TestWorkflowsAcrossRestart"
         PROBE_VARS=WORKFLOWS
+        PART1_SECONDS=190
       fi ;;
     scale)
       # The tests that take minutes each (#1821), split from run: Cloud
@@ -836,7 +869,11 @@ compat_shard() {
       SERVICES=storage,pubsub,tasks,run,secretmanager
       UP_FLAGS=(--compute "${CLOUDBURROW_TEST_REMOTE_HOST:-}")
       COMPAT_RUN='^TestRemoteCompute'
-      TEST_VARS+=,STORAGE,PUBSUB,TASKS,RUN,SECRETS ;;
+      TEST_VARS+=,STORAGE,PUBSUB,TASKS,RUN,SECRETS
+      # The stand-in tests of internal/remotecompute and cmd/cloudburrow
+      # (scripts/remote-compute-shard.sh standin-tests), about 11 minutes
+      # with their build, get a part of their own as a test would.
+      SHARD_STEPS=standin ;;
     acceptance)
       # The acceptance workflow uploads, publishes and runs a Cloud Run
       # worker; test/k8s needs the cluster and Knative.
@@ -944,6 +981,11 @@ compat_shard() {
       # The transcription tests run in localaispeech, on the same
       # instance (COMPAT_LOCALAI_SPEECH_TESTS).
       if [ "$1" = localaispeech ]; then COMPAT_RUN=$COMPAT_LOCALAI_SPEECH_TESTS; else COMPAT_SKIP=$COMPAT_LOCALAI_SPEECH_TESTS; fi
+      # The browser tests read EmbeddingGemma 2 from the state directory,
+      # which TestEmbedContentEmbedsImagesThroughThePredictionClient
+      # downloads when the models cache has none (compat_browser_prepare
+      # loads it): all in the first part.
+      [ "$1" = localaispeech ] || PART1_TESTS="TestEmbedContentEmbedsImagesThroughThePredictionClient TestStudioManagesLocalModelsAndTestsEmbeddings TestEmbeddingsPageEmbedsAnImage TestEmbeddingsPageEmbedsAudioAndCloudStorage TestEmbeddingsPageReadsAScannedPDFWithOCR TestSpeechWorkspaceAndPlaybackThroughThePage"
       # 1,327 s of tests on an 8-CPU Docker Desktop VM with an Apple M-series
       # host (2026-11-20), generation and whisper.cpp on the CPU: the
       # runner's four vCPUs are slower, so twice the other shards' 60m.
@@ -989,7 +1031,10 @@ compat_shard() {
       # alone, as a front-state reset in the suite forgets the database.
       SETUP_TESTS="TestFirestoreRestartSetup"
       PROBE_TESTS="TestDatastoreAcrossRestart TestFirestoreAcrossRestart"
-      PROBE_VARS=DATASTORE,FIRESTORE ;;
+      PROBE_VARS=DATASTORE,FIRESTORE
+      # The probe entity TestDatastoreAcrossRestart reads is the suite's,
+      # written by TestDatastoreSurvivesAPodRestart; and the Node.js suite.
+      PART1_TESTS="TestDatastoreSurvivesAPodRestart" PART1_SECONDS=205 ;;
     memorystore)
       # Memorystore for Redis (#296), Redis Cluster and Valkey, split from
       # the emulators shard (#1568). Cloud Storage for the exports and
@@ -1012,7 +1057,9 @@ compat_shard() {
       # persistence as well (#1384), and Redis clusters and Valkey instances
       # with and without persistence_config (#1557).
       PROBE_TESTS="TestMemorystoreAcrossRestart TestMemorystoreCreatedAcrossRestart TestMemorystoreRDBAcrossRestart TestMemorystoreClustersAcrossRestart"
-      PROBE_VARS=MEMORYSTORE,MEMORYSTORE_ADMIN,MEMORYSTORE_PROJECT ;;
+      PROBE_VARS=MEMORYSTORE,MEMORYSTORE_ADMIN,MEMORYSTORE_PROJECT
+      # TestMemorystoreAcrossRestart's key is TestMemorystoreDataPlane's.
+      PART1_TESTS="TestMemorystoreDataPlane" PART1_SECONDS=125 ;;
     sql|sqlreplicas|alloydb)
       # Cloud SQL for PostgreSQL (#311, #584) and for MySQL with its
       # generated password (#297), the Cloud SQL Admin API over both
@@ -1067,6 +1114,8 @@ compat_shard() {
         SETUP_TESTS="TestCloudSQLRestartSetup"
         PROBE_TESTS="TestCloudSQLMySQLAcrossRestart TestCloudSQLAcrossRestart"
         PROBE_VARS=MYSQL,MYSQL_PASSWORD,CLOUDSQL,CLOUDSQL_PASSWORD
+        # TestCloudSQLMySQLAcrossRestart's row is TestCloudSQLMySQLDataPlane's.
+        PART1_TESTS="TestCloudSQLMySQLDataPlane" PART1_SECONDS=120
       fi ;;
     *) echo "unknown shard $1" >&2; return 1 ;;
   esac
@@ -1144,6 +1193,122 @@ compat_probe_expect() {
     echo "CLOUDBURROW_TEST_${v}_EXPECT=$1"
   done
   echo "CLOUDBURROW_TEST_STORAGE_RESTART_PROBE=$1:$2/storage-restart-probe.json"
+}
+
+# compat_parts <shard>: how many parts ci.yml splits the shard into
+# (COMPAT_SHARD_PARTS).
+compat_parts() {
+  local e
+  for e in $COMPAT_SHARD_PARTS; do
+    if [ "${e%%:*}" = "$1" ]; then echo "${e#*:}"; return 0; fi
+  done
+  echo "compat_parts: no parts for shard $1" >&2
+  return 1
+}
+
+# compat_matrix: ci.yml's compat matrix, every part of every shard in
+# COMPAT_SHARDS's order, as {"include":[{"shard":..,"part":..,"parts":..}]}.
+compat_matrix() {
+  local s n p out=""
+  for s in $COMPAT_SHARDS; do
+    n=$(compat_parts "$s") || return 1
+    p=1
+    while [ "$p" -le "$n" ]; do
+      out="${out:+$out,}{\"shard\":\"$s\",\"part\":$p,\"parts\":$n}"
+      p=$((p + 1))
+    done
+  done
+  printf '{"include":[%s]}\n' "$out"
+}
+
+# _compat_filter <run> <skip>: the lines of stdin a go test -run <run> and
+# -skip <skip> would select by name (all when <run> is empty, none skipped
+# when <skip> is), as grep -E reads the patterns, which are plain ERE.
+_compat_filter() {
+  if [ -n "$2" ]; then
+    { grep -E -- "${1:-.}" | grep -vE -- "$2"; } || true
+  else
+    grep -E -- "${1:-.}" || true
+  fi
+}
+
+# compat_part_candidates <shard> <compat-list> <browser-list>: every item a
+# part of the shard can be given, "kind<TAB>name" a line: its compat tests
+# (c), from <compat-list> (the compat test binary's -test.list output) by
+# COMPAT_RUN and COMPAT_SKIP; its browser tests (b), from <browser-list> by
+# compat_browser_select's patterns, but those that start an instance of
+# their own (w, BROWSER_OWN_INSTANCE, which the browser step runs whatever
+# BROWSER_SKIP says); and SHARD_STEPS (x). Calls compat_shard and
+# compat_browser_select, whose variables it leaves set.
+compat_part_candidates() {
+  local shard=$1 x
+  compat_shard "$shard" || return 1
+  if [ "$shard" != acceptance ]; then
+    grep '^Test' "$2" | _compat_filter "$COMPAT_RUN" "$COMPAT_SKIP" | sed 's/^/c	/'
+  fi
+  if compat_browser_select "$shard"; then
+    grep '^Test' "$3" | _compat_filter "$BROWSER_RUN" "$BROWSER_SKIP${BROWSER_OWN_INSTANCE:+|$BROWSER_OWN_INSTANCE}" | sed 's/^/b	/'
+    if [ -n "$BROWSER_OWN_INSTANCE" ]; then
+      grep '^Test' "$3" | _compat_filter "$BROWSER_OWN_INSTANCE" "" | sed 's/^/w	/'
+    fi
+  else
+    BROWSER_RUN="" BROWSER_SKIP="" BROWSER_OWN_INSTANCE=""
+  fi
+  for x in $SHARD_STEPS; do printf 'x\t%s\n' "$x"; done
+}
+
+# compat_part_items <shard> <part> <parts> <compat-list> <browser-list>:
+# the items of compat_part_candidates that part <part> of <parts> runs,
+# "kind<TAB>name" a line. Every candidate is in exactly one part: the
+# restart probes, their setup tests and PART1_TESTS in the first; the rest
+# by their time in COMPAT_DURATIONS, longest first, each to the part with
+# the least so far (the first starting at PART1_SECONDS); and those with no
+# time there (new tests, and the ones that skip or take under 2 s) by a
+# hash of their name. Deterministic: ci.yml's parts and compat-coverage
+# compute the same split from the same binaries and file.
+compat_part_items() {
+  local shard=$1 part=$2 parts=$3 cands
+  [ -r "$COMPAT_DURATIONS" ] || { echo "compat_part_items: no $COMPAT_DURATIONS" >&2; return 1; }
+  # The candidates come from a subshell: the shard's variables are set
+  # here too, for the pins below and for the caller.
+  compat_shard "$shard" || return 1
+  compat_browser_select "$shard" || BROWSER_RUN="" BROWSER_SKIP="" BROWSER_OWN_INSTANCE=""
+  cands=$(compat_part_candidates "$shard" "$4" "$5") || return 1
+  [ -n "$cands" ] || return 0
+  printf '%s\n' "$cands" |
+    LC_ALL=C awk -F '\t' -v shard="$shard" -v pins=" $SETUP_TESTS $PROBE_TESTS $PART1_TESTS " -v durfile="$COMPAT_DURATIONS" '
+      BEGIN {
+        while ((getline line < durfile) > 0) {
+          if (line ~ /^#/ || line == "") continue
+          split(line, f, "\t")
+          if (f[1] == shard) w[f[2] "\t" f[3]] = f[4] + 0
+        }
+      }
+      NF == 2 {
+        k = $1 "\t" $2
+        print (index(pins, " " $2 " ") ? "0" : "1") "\t" ((k in w) ? w[k] : -1) "\t" k
+      }' |
+    LC_ALL=C sort -t "	" -k1,1 -k2,2nr -k3,3 -k4,4 |
+    LC_ALL=C awk -F '\t' -v parts="$parts" -v part="$part" -v preload="${PART1_SECONDS:-0}" '
+      BEGIN {
+        for (i = 1; i <= parts; i++) load[i] = 0
+        load[1] = preload
+        for (i = 32; i < 127; i++) ord[sprintf("%c", i)] = i
+      }
+      {
+        if ($1 == "0") {
+          b = 1
+        } else if ($2 >= 0) {
+          b = 1
+          for (i = 2; i <= parts; i++) if (load[i] < load[b]) b = i
+        } else {
+          h = 5381
+          for (i = 1; i <= length($4); i++) h = (h * 33 + ord[substr($4, i, 1)]) % 2147483647
+          b = h % parts + 1
+        }
+        if ($2 > 0) load[b] += $2
+        if (b == part) print $3 "\t" $4
+      }'
 }
 
 # The official Spanner clients export built-in metrics to Google's Cloud
