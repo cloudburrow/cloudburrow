@@ -1,9 +1,11 @@
 package repo
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"regexp"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -95,7 +97,6 @@ func TestArm64WorkflowRunsCheckUpAndACompatSubset(t *testing.T) {
 		all += j
 	}
 	for _, want := range []string{
-		"run: make check",
 		"make build",
 		"./bin/cloudburrow up --detach",
 		"./bin/cloudburrow wait",
@@ -148,6 +149,77 @@ func TestArm64WorkflowRunsCheckUpAndACompatSubset(t *testing.T) {
 	// The eight Storage and four Pub/Sub tests the workflow names.
 	if storage != 8 || pubsub != 4 {
 		t.Errorf("TESTS matches %d Storage and %d Pub/Sub tests in test/compat; the workflow names 8 and 4", storage, pubsub)
+	}
+}
+
+// The check job is make check and make build in parts (#2273): fmt-check
+// and vet, every test-race-shard numbered shard of one RACE_SHARDS, one
+// wasm shard per Makefile WASM_PKGS entry, and the build, so that nothing
+// make check runs is dropped; and each part has at most 15 minutes.
+func TestArm64WorkflowCheckCoversMakeCheckInParts(t *testing.T) {
+	_, jobs := workflowJobs(t, "arm64.yml")
+	j, ok := jobs["check"]
+	if !ok {
+		t.Fatal("arm64.yml has no check job")
+	}
+	if m := regexp.MustCompile(`(?m)^    timeout-minutes: ([0-9]+)$`).FindStringSubmatch(j); m == nil {
+		t.Error("the check job has no timeout-minutes")
+	} else if n, _ := strconv.Atoi(m[1]); n > 15 {
+		t.Errorf("the check job's timeout-minutes is %d; each part must finish within 15", n)
+	}
+	runs := regexp.MustCompile(`(?m)^            run: (.+)$`).FindAllStringSubmatch(j, -1)
+	var all []string
+	for _, r := range runs {
+		all = append(all, r[1])
+	}
+	has := func(s string) bool {
+		for _, r := range all {
+			if r == s {
+				return true
+			}
+		}
+		return false
+	}
+	if !has("make fmt-check vet") {
+		t.Errorf("the check job does not run make fmt-check vet: %q", all)
+	}
+	if !strings.Contains(j, "\n              make build\n") {
+		t.Error("the check job does not run make build")
+	}
+	if !strings.Contains(j, "GOARCH=arm64") {
+		t.Error("the check job does not check that bin/cloudburrow is arm64")
+	}
+	shards := 0
+	for _, r := range all {
+		if m := regexp.MustCompile(`RACE_SHARDS=([0-9]+)`).FindStringSubmatch(r); m != nil {
+			shards, _ = strconv.Atoi(m[1])
+			break
+		}
+	}
+	if shards < 1 {
+		t.Fatalf("the check job runs no test-race-shard RACE_SHARDS=N: %q", all)
+	}
+	for i := 0; i < shards; i++ {
+		if want := fmt.Sprintf("make test-race-shard RACE_SHARDS=%d RACE_SHARD=%d", shards, i); !has(want) {
+			t.Errorf("the check job does not run %q", want)
+		}
+	}
+	mk, err := os.ReadFile(filepath.Join("..", "..", "Makefile"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := regexp.MustCompile(`(?m)^WASM_PKGS\s*:=\s*(.+)$`).FindSubmatch(mk)
+	if m == nil {
+		t.Fatal("the Makefile sets no WASM_PKGS")
+	}
+	wasm := len(strings.Fields(string(m[1])))
+	for i := 1; i <= wasm; i++ {
+		if want := fmt.Sprintf("make test-race-shard WASM_SHARDS=%d RACE_SHARD=wasm-%d WASM_TEST_TIMEOUT=13m", wasm, i); !has(want) {
+			t.Errorf("the check job does not run %q", want)
+		}
+	}
+	if got := len(all); got != 2+shards+wasm {
+		t.Errorf("the check job has %d parts; want fmt-check and vet, %d race shards, %d wasm shards and build: %q", got, shards, wasm, all)
 	}
 }
 

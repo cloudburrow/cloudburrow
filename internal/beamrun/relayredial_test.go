@@ -67,6 +67,13 @@ async def main():
     w.write(b"hi"); await w.drain()
     assert await asyncio.wait_for(r.read(100), 10) == b"got:hi"
     proc.kill()
+    # Reap the relay and read its stdout to EOF before asyncio.run closes
+    # the loop. Without this, on Linux (Python 3.12, nightly arm64 run
+    # 46148461385, #2273) the subprocess transport was collected after the
+    # loop had closed, and its __del__ printed "Event loop is closed" to
+    # stderr, which this test's combined output then failed on: 73 of 100
+    # runs in a python:3.12 linux/arm64 container, 0 of 100 with this.
+    await proc.communicate()
     print("ok", drops["n"])
 asyncio.run(main())
 `

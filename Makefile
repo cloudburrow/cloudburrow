@@ -319,6 +319,29 @@ else
 	go test -race -timeout $(RACE_TEST_TIMEOUT) $(RACE_PKGS)
 endif
 
+## test-race-shard: test-race's packages in parts, for CI jobs under 15 minutes (RACE_SHARD=0..RACE_SHARDS-1, RACE_SHARD=wasm-N)
+# The linux/arm64 nightly took 19 minutes on the packages without wasm and
+# was cancelled at 30 in the wasm ones (#2273), so arm64.yml runs test-race
+# as RACE_SHARDS jobs plus one per WASM_PKGS entry. Shard i is every
+# RACE_SHARDS-th package of the same list test-race runs, from the i-th;
+# wasm-N is the N-th of WASM_PKGS (from 1), under WASM_TEST_TIMEOUT.
+# WASM_SHARDS is how many wasm-N jobs the caller runs, so a package added to
+# WASM_PKGS cannot go untested there.
+RACE_SHARD  ?=
+RACE_SHARDS ?= 4
+WASM_SHARDS ?=
+.PHONY: test-race-shard
+test-race-shard:
+ifneq ($(filter wasm-%,$(RACE_SHARD)),)
+	@[ "$(WASM_SHARDS)" = "$(words $(WASM_PKGS))" ] || { echo "WASM_SHARDS=$(WASM_SHARDS), but WASM_PKGS has $(words $(WASM_PKGS)): $(WASM_PKGS)"; exit 1; }
+	@[ -n "$(word $(patsubst wasm-%,%,$(RACE_SHARD)),$(WASM_PKGS))" ] || { echo "no WASM_PKGS entry $(RACE_SHARD)"; exit 1; }
+	go test -race -p 1 -timeout $(WASM_TEST_TIMEOUT) $(word $(patsubst wasm-%,%,$(RACE_SHARD)),$(WASM_PKGS))
+else
+	@case "$(RACE_SHARD)" in ''|*[!0-9]*) echo "RACE_SHARD must be 0..$$(($(RACE_SHARDS)-1)) or wasm-N"; exit 1;; esac
+	@[ "$(RACE_SHARD)" -lt "$(RACE_SHARDS)" ] || { echo "RACE_SHARD=$(RACE_SHARD) is not below RACE_SHARDS=$(RACE_SHARDS)"; exit 1; }
+	go test -race -timeout $(RACE_TEST_TIMEOUT) $$(go list ./... | grep -vxF -e "$$(go list $(WASM_PKGS))" | awk -v n=$(RACE_SHARDS) -v i=$(RACE_SHARD) '(NR-1) % n == i')
+endif
+
 ## test-cover: Run unit tests and report coverage
 .PHONY: test-cover
 test-cover:
