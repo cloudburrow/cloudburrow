@@ -101,6 +101,11 @@ section and add its link at the bottom.
   `oauth2.googleapis.com` answered by the instance, through a per-process intercept (a loopback
   proxy and an ephemeral CA only that process trusts) that refuses every other request off the
   machine; a Node process started outside it still sends the request (#2040).
+- `cloudburrow terraform --intercept-hardcoded` also answers hashicorp/google's hard-coded
+  `https://openidconnect.googleapis.com/v1/userinfo`, from the metadata server's new OpenID
+  Connect userinfo endpoint, so a plan under `TF_LOG=DEBUG` and the `google_client_openid_userinfo`
+  data source send nothing off the machine. Without the flag the wrapper refuses that data source
+  and warns that `TF_LOG` at `DEBUG` or `TRACE` sends the call to Google (#2279).
 
 ### Fixed
 

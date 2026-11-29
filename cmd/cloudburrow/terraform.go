@@ -693,14 +693,18 @@ func unpointedResources(cfg config.Config) []unpointedPrefix {
 	// and google_iam_testable_permissions posts to
 	// https://iam.googleapis.com/v1/permissions:queryTestablePermissions.
 	// Before #1578 the wrapper let them through, to real Google, whenever the
-	// Run port or Resource Manager was served.
+	// Run port or Resource Manager was served. And
+	// google_client_openid_userinfo (#2279, 8.12.0, read 2026-11-28) asks
+	// https://openidconnect.googleapis.com/v1/userinfo (GetCurrentUserEmail),
+	// which no argument moves; until #2279 it went to Google.
 	out = append(out,
 		unpointedPrefix{"google_storage_buckets", "the provider lists buckets at storage.googleapis.com, ignoring storage_custom_endpoint"},
 		unpointedPrefix{"google_projects", "the provider lists projects at cloudresourcemanager.googleapis.com, ignoring resource_manager_custom_endpoint"},
 		unpointedPrefix{"google_folders", "the provider lists folders at cloudresourcemanager.googleapis.com, ignoring resource_manager_v3_custom_endpoint"},
 		unpointedPrefix{"google_cloud_run_locations", "the provider lists Cloud Run locations at run.googleapis.com, ignoring cloud_run_custom_endpoint"},
 		unpointedPrefix{"google_artifact_registry_locations", "the provider lists Artifact Registry locations at artifactregistry.googleapis.com, ignoring artifact_registry_custom_endpoint"},
-		unpointedPrefix{"google_iam_testable_permissions", "the provider posts to iam.googleapis.com, ignoring iam_custom_endpoint"})
+		unpointedPrefix{"google_iam_testable_permissions", "the provider posts to iam.googleapis.com, ignoring iam_custom_endpoint"},
+		unpointedPrefix{"google_client_openid_userinfo", "the provider asks openidconnect.googleapis.com for the userinfo, which no endpoint argument moves"})
 	return out
 }
 
@@ -951,9 +955,35 @@ func runTerraform(args []string, stdout, stderr io.Writer) error {
 			fmt.Fprintln(stderr, w)
 		}
 		env = ic.env(env, cfg.BindAddress)
+	} else if !offlineSubcommands[subcommand(theirs)] {
+		if w := tfLogUserinfoWarning(env); w != "" {
+			fmt.Fprintln(stderr, w)
+		}
 	}
 	cmd.Env = env
 	return runWrapped(cmd, binary)
+}
+
+// tfLogUserinfoWarning names, when env's TF_LOG makes the provider log at
+// DEBUG or TRACE, the provider's userinfo call (#2279): then hashicorp/google
+// asks https://openidconnect.googleapis.com/v1/userinfo for the identity it
+// logs, which only --intercept-hardcoded keeps local. The provider's
+// logging.IsDebugOrHigher reads TF_LOG alone, and takes any value but
+// INFO, WARN and ERROR (JSON, or a typo) as TRACE. "" otherwise. The last
+// setting wins, as for exec.
+func tfLogUserinfoWarning(env []string) string {
+	level := ""
+	for _, kv := range env {
+		if v, ok := strings.CutPrefix(kv, "TF_LOG="); ok {
+			level = strings.ToUpper(strings.TrimSpace(v))
+		}
+	}
+	switch level {
+	case "", "OFF", "INFO", "WARN", "ERROR":
+		return ""
+	}
+	return fmt.Sprintf("cloudburrow terraform: TF_LOG=%s makes hashicorp/google ask https://openidconnect.googleapis.com/v1/userinfo "+
+		"for the identity it logs, which goes to Google; run with --%s to answer it locally", level, interceptFlag)
 }
 
 // runWrapped runs a wrapped binary (terraform, node) to its end and
