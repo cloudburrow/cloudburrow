@@ -267,9 +267,9 @@ func TestMIGRepairsInAnotherZone(t *testing.T) {
 // size counting them all; a resize down deletes a running VM, not the
 // stopped one; deleteInstances of the stopped one lowers
 // targetStoppedSize; only running VMs are stopped or suspended and only
-// stopped ones started; with repairs off VMs cannot be stopped; setting
-// the stopped or suspended size directly, or a SCALE_OUT_POOL standby
-// policy, answers 501.
+// stopped ones started; with repairs off VMs cannot be stopped; a bad
+// size or standby policy is refused (400; the pool itself, #2283, in
+// migstandby2283_test.go).
 func TestMIGStoppedAndSuspendedSizes(t *testing.T) {
 	ctx := context.Background()
 	s, _, _, _ := zoneFullFixture(t)
@@ -378,15 +378,15 @@ func TestMIGStoppedAndSuspendedSizes(t *testing.T) {
 	must("deleteInstances")(igms.DeleteInstances(ctx, &computepb.DeleteInstancesInstanceGroupManagerRequest{Project: project, Zone: zone, InstanceGroupManager: "pool",
 		InstanceGroupManagersDeleteInstancesRequestResource: &computepb.InstanceGroupManagersDeleteInstancesRequest{Instances: []string{url(vms[0])}}}))
 	sizes("stopped VM deleted", 1, 0, 0)
-	// The standby pool the group fills itself is not served.
+	// The standby pool the group fills itself (#2283): its policy is
+	// checked (the rest in migstandby2283_test.go).
 	for what, g := range map[string]*computepb.InstanceGroupManager{
-		"targetStoppedSize":       {TargetStoppedSize: proto.Int32(2)},
-		"targetSuspendedSize":     {TargetSuspendedSize: proto.Int32(1)},
-		"standbyPolicy.mode":      {StandbyPolicy: &computepb.InstanceGroupManagerStandbyPolicy{Mode: proto.String("SCALE_OUT_POOL")}},
-		"standbyPolicy.initDelay": {StandbyPolicy: &computepb.InstanceGroupManagerStandbyPolicy{InitialDelaySec: proto.Int32(30)}},
+		"targetStoppedSize -1": {TargetStoppedSize: proto.Int32(-1)},
+		"standbyPolicy.mode":   {StandbyPolicy: &computepb.InstanceGroupManagerStandbyPolicy{Mode: proto.String("POOL")}},
+		"initialDelaySec 3601": {StandbyPolicy: &computepb.InstanceGroupManagerStandbyPolicy{InitialDelaySec: proto.Int32(3601)}},
 	} {
-		if err := wait(igms.Patch(ctx, &computepb.PatchInstanceGroupManagerRequest{Project: project, Zone: zone, InstanceGroupManager: "pool", InstanceGroupManagerResource: g})); computeCodeOf(err) != 501 {
-			t.Errorf("patch %s: %v, want 501", what, err)
+		if err := wait(igms.Patch(ctx, &computepb.PatchInstanceGroupManagerRequest{Project: project, Zone: zone, InstanceGroupManager: "pool", InstanceGroupManagerResource: g})); computeCodeOf(err) != 400 {
+			t.Errorf("patch %s: %v, want 400", what, err)
 		}
 	}
 	must("patch the same sizes")(igms.Patch(ctx, &computepb.PatchInstanceGroupManagerRequest{Project: project, Zone: zone, InstanceGroupManager: "pool",

@@ -398,6 +398,9 @@ func (s *Server) instances(c call, zone string) (obj, error) {
 		if s.hasCSEKDiskLocked(o) {
 			return nil, invalid("Invalid resource usage: 'You can't suspend instances that have CSEK-protected disks attached.'.")
 		}
+		if why := suspendRefusal(o); why != "" {
+			return nil, invalid("Invalid resource usage: '%s'.", why)
+		}
 		return s.transition(c.project, scope, "suspend", rel, o, stSuspending, stSuspended, stRunning, func(ctx context.Context, vm VMSpec) error {
 			return s.opts.VMs.Suspend(ctx, vm)
 		})

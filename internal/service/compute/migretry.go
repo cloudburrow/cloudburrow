@@ -128,7 +128,11 @@ func (s *Server) createManagedLocked(project, mgr string, m obj, zone, name, tpl
 			// One the group had stopped or suspended is stopped or
 			// suspended again (#2275).
 			s.reholdLocked(projectOfRel(mgr), vm, pendingEntry(cur, vm))
+			// One made for the standby pool is stopped or suspended
+			// after its initial delay (#2283).
+			s.standbyMadeLocked(cur, vm, pendingEntry(cur, vm))
 			dropPendingLocked(cur, vm)
+			s.holdDueLocked(projectOfRel(mgr), mgr, cur)
 			_ = s.saveLocked()
 			return
 		}

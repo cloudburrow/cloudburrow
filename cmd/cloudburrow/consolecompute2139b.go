@@ -213,7 +213,8 @@ func (p computeGroupsProvider) groupActions(project string, g, mgr map[string]an
 			acts = append(acts,
 				p.updateVMsAction(project, mgr),
 				p.autoscalingAction(a),
-				p.autohealingAction(project, mgr))
+				p.autohealingAction(project, mgr),
+				standbyAction(mgr))
 		}
 	} else {
 		zone := zoneOf(vpcStr(g, "zone"))
@@ -997,6 +998,14 @@ func (p computeGroupsProvider) ActAt(ctx context.Context, project string, path [
 		return p.setAutoscaling(project, path[0], path[1], mgr, p.autoscalerOf(project, mgr), values)
 	case "editautohealing":
 		return p.setAutohealing(project, mg, values)
+	case "editstandby":
+		// The standby pool (#2283, consolemigstandby2283.go).
+		body, err := standbyBody(values)
+		if err != nil {
+			return err
+		}
+		_, err = p.call("PATCH", project, mg, nil, body)
+		return err
 	case "editports":
 		ports, err := parseNamedPorts(values["namedPorts"])
 		if err != nil {
