@@ -466,7 +466,7 @@ func Wrap(next http.Handler, opts ...Option) http.Handler {
 				configs: configs, jobs: own, records: records, functions: functions, views: views, ids: ids, policies: policies,
 				listJobs: listJobs, iam: iam, buffers: buffers, settings: settings, jobsTable: jobRows, newest: newest, open: open,
 				resourceManager: o.resourceManager, tables: tables, linked: linked, hubs: hubs, icebergs: icebergs, dropped: dropped, models: models,
-				onnx: o.onnx, tfconvert: o.tfconvert, spark: o.spark, vertexai: o.vertexai, connections: connections, numbers: numbers, objects: objects,
+				onnx: o.onnx, tfconvert: o.tfconvert, spark: o.spark, vertexai: o.vertexai, timesfm: o.timesfm, connections: connections, numbers: numbers, objects: objects,
 				cdcStreams: o.cdcStreams, reservations: reservations, sinks: o.sinks}
 			if j[3] == "jobs" {
 				f.withDefaultJobKey(w, r, func(w http.ResponseWriter) { f.insertJob(w, r) }) // #1456, defaultjobkey.go
@@ -802,6 +802,10 @@ type front struct {
 	// vertexai is the instance's local Vertex AI endpoint (http://host:port),
 	// which remote models run on (modelremote.go, #1760), or "".
 	vertexai string
+	// timesfm is the instance's TimesFM broker (http://host:port), which
+	// AI.FORECAST, AI.DETECT_ANOMALIES and AI.EVALUATE run on
+	// (aiforecast.go, #2293), or "".
+	timesfm string
 	// connections and numbers are the Connection API's connections and
 	// the project numbers that key them (connections.go), which a remote
 	// model names.
@@ -870,6 +874,9 @@ type options struct {
 	// vertexai is the local Vertex AI endpoint remote models run on, or ""
 	// (modelremote.go, #1760).
 	vertexai string
+	// timesfm is the instance's TimesFM broker the TimesFM functions run
+	// on, or "" (aiforecast.go, #2293).
+	timesfm string
 	// sinks are the instance's Pub/Sub, Bigtable and Spanner, which
 	// continuous queries export to (continuousexport.go, #2193).
 	sinks continuousSinks

@@ -281,7 +281,7 @@ COMPAT_DATAFLOW_TESTS='^Test(PythonDataflow|JavaDataflow|GoDataflow|DataflowJobs
 COMPAT_NIGHTLY_TESTS="$COMPAT_SPARK_TESTS|$COMPAT_DATAFLOW_TESTS"
 
 # The shards, in the order ci.yml's matrix lists them.
-COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics acceptance iam localai localaispeech alloydbai remotehosts"
+COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics acceptance iam localai localaispeech alloydbai bqforecast remotehosts"
 
 # The crossservice shard's tests (COMPAT_CROSSSERVICE_TESTS), which the run shard skips:
 # Eventarc's, whose triggers route events from Cloud Storage, Pub/Sub,
@@ -367,6 +367,13 @@ COMPAT_SQL_ALLOYDB_METRICS_TESTS='^TestAlloyDB((PgAudit|ReadPoolAutoscaling)2278
 # deployed from Model Garden on the instance's cluster, whose pod installs
 # PyTorch's CPU build and timesfm and downloads the 925 MB checkpoint.
 COMPAT_ALLOYDB_AI_TESTS='^TestAlloyDB(AgentPlatformModels2287|AIRemainder2286|AIForecast2288)$'
+# And bqforecast (#2293): BigQuery's AI.FORECAST, AI.DETECT_ANOMALIES and
+# AI.EVALUATE on the instance's own TimesFM 2.5, which the first call
+# starts on its cluster (PyTorch's CPU build, timesfm and the 925 MB
+# checkpoint), with the console's query editor and bq: about 90 s of
+# start and 10 s of queries on an M-series Mac. The emulators shard runs
+# the test too, without CLOUDBURROW_TEST_TIMESFM, and it skips there.
+COMPAT_BQ_FORECAST_TESTS='^TestBigQueryAIForecast2293$'
 
 # The console's headless-browser suite (#594) runs in the storage, run,
 # emulators, memorystore and sql shards: the Cloud KMS and Cloud Run
@@ -621,7 +628,7 @@ compat_shard() {
   # The localai shard's switches, unset for every other shard: verify-local.sh
   # runs the shards one after another in one shell.
   unset CLOUDBURROW_TEST_ONNX CLOUDBURROW_TEST_VISION_LABELS CLOUDBURROW_TEST_VISION_DETECT
-  unset CLOUDBURROW_TEST_SPARK
+  unset CLOUDBURROW_TEST_SPARK CLOUDBURROW_TEST_TIMESFM
   # What every instance has, whatever its services: the ADC fixture
   # (#346), the instance's own kubeconfig and kind cluster (#346, never
   # the default kubeconfig), the admin API, the metadata server (#303),
@@ -978,6 +985,15 @@ compat_shard() {
       UP_FLAGS=(--local-ai-model "${CLOUDBURROW_LOCALAI_MODEL-}" --local-ai-embeddings)
       COMPAT_RUN=$COMPAT_ALLOYDB_AI_TESTS
       COMPAT_TIMEOUT=30m ;;
+    bqforecast)
+      # BigQuery's TimesFM functions (#2293, COMPAT_BQ_FORECAST_TESTS): the
+      # switch compat-env.sh has no source for lets the instance start
+      # TimesFM and download its checkpoint.
+      SERVICES=bigquery
+      TEST_VARS+=,BIGQUERY,BIGQUERY_PROJECT
+      export CLOUDBURROW_TEST_TIMESFM=1
+      COMPAT_RUN=$COMPAT_BQ_FORECAST_TESTS
+      COMPAT_TIMEOUT=15m ;;
     emulators)
       # pubsub for TestEmulatorsBehindAFrontRefuseOtherPods (#1114), which
       # dials both emulators from a pod; PUBSUB is not exported, so the
@@ -1104,10 +1120,10 @@ compat_shard() {
     *) echo "unknown shard $1" >&2; return 1 ;;
   esac
   # The pinned gcloud, in the shards whose services its tests use (#694);
-  # bq's (#696) run in the emulators shard, with BigQuery, and gcloud sql's
-  # in the sql shard.
+  # bq's (#696) run in the emulators shard, with BigQuery, and in
+  # bqforecast (#2293), and gcloud sql's in the sql shard.
   case "$1" in
-    storage|served|gke|gkeupgrade|computevms|vpcvms|run|crossservice|scale|emulators|memorystore|sql|sqlreplicas|alloydb|alloydbmetrics) TEST_VARS+=,GCLOUD ;;
+    storage|served|gke|gkeupgrade|computevms|vpcvms|run|crossservice|scale|emulators|memorystore|sql|sqlreplicas|alloydb|alloydbmetrics|bqforecast) TEST_VARS+=,GCLOUD ;;
   esac
 }
 

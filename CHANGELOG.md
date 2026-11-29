@@ -94,6 +94,9 @@ section and add its link at the bottom.
 - Model Garden deploys Google's TimesFM 2.5 (`google/timesfm-2.5-200m-pytorch`) on a local
   `timesfm` runtime that answers as Model Garden's TimesFM container does, and AlloyDB AI's
   `ai.forecast` forecasts with it: point forecasts, prediction intervals and timestamps (#2288).
+- BigQuery `AI.FORECAST`, `AI.DETECT_ANOMALIES` and `AI.EVALUATE` run on the instance's own TimesFM
+  2.5, started on the cluster at the first call, with no endpoint to deploy; from the client
+  libraries, `bq` and BigQuery Studio's query editor (#2293).
 
 ### Developer tools
 
