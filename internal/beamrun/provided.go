@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -250,6 +251,44 @@ func (p *Provided) FlexTemplate(ctx context.Context, name string) (ProvidedTempl
 		return ProvidedTemplate{}, "", false, err
 	}
 	return t, p.Dir(t.Module), true, nil
+}
+
+// ProvidedModules are the DataflowTemplates modules the provided
+// templates are built in, sorted: v1's classic templates, the v2 modules'
+// Flex Templates and python, Yaml_Template's.
+func ProvidedModules() []string {
+	seen := map[string]bool{"v1": true}
+	for _, m := range ProvidedFlexNames {
+		seen[m] = true
+	}
+	out := make([]string, 0, len(seen))
+	for m := range seen {
+		out = append(out, m)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// BuildModule builds module (one of ProvidedModules) into the cache,
+// unless it is built there, as a first use of one of its templates would:
+// for python, Yaml_Template's launcher too (BuildYAMLLauncher), whose
+// packages and job_builder_util_transforms are kept beside it. The
+// nightly's dataflow parts are given the builds ahead of their tests
+// (tools/prebuild, #2276).
+func (p *Provided) BuildModule(ctx context.Context, module string) error {
+	if !slices.Contains(ProvidedModules(), module) {
+		return fmt.Errorf("no Google-provided template is built in DataflowTemplates module %q", module)
+	}
+	if module == providedModule(YAMLTemplateName) {
+		_, err := p.BuildYAMLLauncher(ctx)
+		return err
+	}
+	names := moduleNames(module)
+	_, ok, err := p.Template(ctx, names[0])
+	if err == nil && !ok {
+		err = fmt.Errorf("the DataflowTemplates %s %s build has no %s", TemplatesRelease, module, names[0])
+	}
+	return err
 }
 
 // Dir is module's build's directory: classes/, deps/ and metadata/.

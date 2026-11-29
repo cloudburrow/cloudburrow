@@ -6,6 +6,11 @@
 # with scripts/compat-durations.sh <run-id>... > scripts/compat-durations.tsv.
 # The tests split for the 15-minute rule (#2274) carry estimates, their
 # whole time shared by their requests, until a run measures them.
+# The nightly spark and dataflow shards' rows (#2276) are their longest
+# in nightly-sql-ephemeral.yml runs 46162008268, 46038209387 and
+# 45737772345, when each part built its own Dataflow templates and Ranger
+# image; TestGcloudDataflowYAMLRunJavaProvider, which 46162008268's
+# deadline stopped, and the spark shard's two steps (x) are estimates.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	71
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -250,6 +255,38 @@ crossservice	c	TestTerraformStorageInsightsDatasetConfig	15
 crossservice	c	TestVertexAIPipelineJobs	2
 crossservice	c	TestVertexAIPipelineResolverAndLimits	5
 crossservice	c	TestVertexAIPipelineSchedules	39
+dataflow	c	TestDataflowProvidedBigQueryToParquet	875
+dataflow	c	TestDataflowProvidedBigQueryToTFRecord	71
+dataflow	c	TestDataflowProvidedFlexModules	224
+dataflow	c	TestDataflowProvidedFlexTemplates	281
+dataflow	c	TestDataflowProvidedFlexTemplatesMore	148
+dataflow	c	TestDataflowProvidedFlexTemplatesV2	414
+dataflow	c	TestDataflowProvidedSpanner	288
+dataflow	c	TestDataflowProvidedTemplates	1206
+dataflow	c	TestDataflowProvidedTemplatesMore	709
+dataflow	c	TestDataflowSnapshots	104
+dataflow	c	TestGcloudDataflow	77
+dataflow	c	TestGcloudDataflowYAMLRun	480
+dataflow	c	TestGcloudDataflowYAMLRunJavaProvider	480
+dataflow	c	TestGcloudDataflowYAMLRunUserPackages	310
+dataflow	c	TestGoDataflowBigQuery	121
+dataflow	c	TestGoDataflowBigQueryRead	73
+dataflow	c	TestGoDataflowPubsub	56
+dataflow	c	TestGoDataflowWordCount	124
+dataflow	c	TestJavaDataflowBigtableRead	133
+dataflow	c	TestJavaDataflowFlexTemplate	150
+dataflow	c	TestJavaDataflowPubsub	299
+dataflow	c	TestJavaDataflowWordCount	124
+dataflow	c	TestPythonDataflowBeamYAMLJavaProvider	143
+dataflow	c	TestPythonDataflowBigtableRead	139
+dataflow	c	TestPythonDataflowCommittedAndTentative	51
+dataflow	c	TestPythonDataflowDatabases	149
+dataflow	c	TestPythonDataflowFlexTemplate	172
+dataflow	c	TestPythonDataflowFlexTemplatePackages	247
+dataflow	c	TestPythonDataflowStreamingDrain	59
+dataflow	c	TestPythonDataflowWordCount	140
+dataflow	c	TestTerraformDataflowFlexTemplateJob	78
+dataflow	c	TestTerraformDataflowJob	66
 emulators	b	TestBigQueryAnalyticsHubEditThroughThePage	14
 emulators	b	TestBigQueryCapacityManagementThroughThePage	31
 emulators	b	TestBigQueryCapacityPagesThroughThePage	17
@@ -1220,6 +1257,54 @@ served	c	TestTerraformPrivateCA	9
 served	c	TestTerraformPrivateCACertificateSubjectKeyID	9
 served	c	TestTerraformPrivateCAKMSKeyAndTemplateRules	14
 served	c	TestTerraformVPCAccessConnector	17
+spark	b	TestBigQuerySparkNotebookManageSessionsThroughThePage	19
+spark	b	TestBigQuerySparkNotebookThroughThePage	32
+spark	b	TestBigQueryStudioConnectToARuntimeThroughThePage	26
+spark	b	TestBigQueryStudioNotebookRuntimeThroughThePage	27
+spark	b	TestDataflowSnapshotsPage	6
+spark	b	TestDataflowThroughThePage	86
+spark	b	TestDataprocBatchesThroughThePage	21
+spark	b	TestDataprocClustersThroughThePage	270
+spark	b	TestDataprocHDFSHighAvailabilityThroughThePage	150
+spark	b	TestDataprocHDFSThroughThePage	91
+spark	b	TestDataprocHiveOnDriverNodesThroughThePage	134
+spark	b	TestDataprocJupyterLabThroughComponentGateway	126
+spark	b	TestDataprocKernelGatewayThroughThePage	33
+spark	b	TestDataprocOnGKEThroughThePage	116
+spark	b	TestDataprocRangerThroughThePage	174
+spark	b	TestDataprocYARNHighAvailabilityThroughThePage	145
+spark	c	TestBigQuerySparkProcedureContainerImage	25
+spark	c	TestBigQuerySparkProcedureInvoker	51
+spark	c	TestBigQuerySparkProcedureRuntimesAndTypes	27
+spark	c	TestBigQuerySparkProcedureStagingAndCMEK	20
+spark	c	TestBigQuerySparkStoredProcedures	37
+spark	c	TestBqSparkStoredProcedure	63
+spark	c	TestDataprocClusters	331
+spark	c	TestDataprocDockerComponent	143
+spark	c	TestDataprocDriverNodeGroups	136
+spark	c	TestDataprocHDFS	551
+spark	c	TestDataprocHDFSHighAvailability	235
+spark	c	TestDataprocHDFSLocalSSDs	277
+spark	c	TestDataprocHadoopHivePigJobs	403
+spark	c	TestDataprocJupyterNotebookAndSparkR	123
+spark	c	TestDataprocKernelGateway	256
+spark	c	TestDataprocNotebookMagics	47
+spark	c	TestDataprocOnGKE	142
+spark	c	TestDataprocOptionalComponents	283
+spark	c	TestDataprocRangerComponent	1185
+spark	c	TestDataprocServerlessBatches	43
+spark	c	TestDataprocServerlessSessions	24
+spark	c	TestDataprocSparkAndHiveOnYarn	252
+spark	c	TestDataprocTableFormats	519
+spark	c	TestDataprocWorkflowTemplates	321
+spark	c	TestDataprocYARNHighAvailability	335
+spark	c	TestDataprocZeppelin	283
+spark	c	TestDataprocZeppelin30	270
+spark	c	TestGcloudDataproc	143
+spark	c	TestTerraformDataprocTemplatesAndPolicy	13
+spark	c	TestWorkbenchJupyterLabBearerAndIdentity	172
+spark	x	dockeroff	90
+spark	x	hdfsrestart	230
 sql	b	TestAlloyDBInsightsRound3ThroughThePage2253	109
 sql	b	TestAlloyDBInsightsThroughThePage2251	153
 sql	b	TestAlloyDBOmniTermsCheckboxThroughThePage	10

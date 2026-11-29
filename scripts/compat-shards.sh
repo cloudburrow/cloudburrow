@@ -280,6 +280,13 @@ COMPAT_SPARK_TESTS='^Test(BigQuerySpark|BqSpark|Dataproc|GcloudDataproc|Terrafor
 # instance for the Dataflow tests (#2215) in nightly-sql-ephemeral.yml's
 # dataflow job, which fails the same way unless every one of them passed.
 COMPAT_DATAFLOW_TESTS='^Test(PythonDataflow|JavaDataflow|GoDataflow|DataflowJobsAPI|DataflowSnapshots|DataflowProvided|GcloudDataflow|TerraformDataflow)'
+# Its tests that launch Google-provided templates, the Maven builds of
+# Google's DataflowTemplates that the instance otherwise makes on a
+# template's first launch (Dataflow's provided templates, and gcloud
+# dataflow yaml run's Yaml_Template): the dataflow parts that run one are
+# given the builds nightly-sql-ephemeral.yml's dataflow-templates jobs
+# made (#2276).
+COMPAT_DATAFLOW_TEMPLATE_TESTS='^Test(DataflowProvided|GcloudDataflowYAMLRun)'
 # Both nightly patterns, which compat-coverage leaves to those jobs.
 COMPAT_NIGHTLY_TESTS="$COMPAT_SPARK_TESTS|$COMPAT_DATAFLOW_TESTS"
 
@@ -299,6 +306,18 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # from scripts/compat-durations.tsv (main runs 46104074032 and 45823073864,
 # each test's longer time), and a shard whose parts outgrow that gets more.
 COMPAT_SHARD_PARTS="storage:10 served:11 gke:7 gkeupgrade:5 computevms:6 vpcvms:4 run:9 crossservice:12 scale:6 emulators:8 memorystore:11 sql:12 sqlreplicas:7 alloydb:3 acceptance:1 iam:2 localai:9 localaispeech:9 remotehosts:5"
+# The nightly shards (#2276), nightly-sql-ephemeral.yml's, held to the
+# same 15 minutes: its sql, sqlreplicas and alloydb jobs split each shard
+# as ci.yml does (COMPAT_SHARD_PARTS, on an ephemeral instance), and the
+# spark and dataflow shards, which are no COMPAT_SHARDS entry, into the
+# parts COMPAT_NIGHTLY_SHARD_PARTS gives (their single jobs took 141 and
+# over 120 minutes, the dataflow one past its go test deadline, in nightly
+# run 46162008268). The counts come from scripts/compat-durations.tsv's
+# spark and dataflow rows (nightly runs 46162008268, 46038209387 and
+# 45737772345, each test's longest time), whose Maven and image builds the
+# nightly now does once, in jobs of their own, and caches.
+COMPAT_NIGHTLY_SHARDS="spark dataflow"
+COMPAT_NIGHTLY_SHARD_PARTS="spark:20 dataflow:16"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
 # w a browser test on an instance of its own, x a step of the shard's), that
 # compat_part_items balances the parts by; scripts/compat-durations.sh
@@ -624,7 +643,10 @@ compat_shard() {
   # part's checks that are not tests take (the probes' restarts, the
   # Python and Node.js suites); SHARD_STEPS, steps of the shard's own that
   # are given a part as a test is (remotehosts' stand-in tests).
-  PART1_TESTS="" PART1_SECONDS=0 SHARD_STEPS=""
+  # STEP_TESTS, the compat tests those steps run themselves, on an
+  # instance they restart or start otherwise, which no part's suite is
+  # given (the spark shard's HDFS restart and DOCKER refusal).
+  PART1_TESTS="" PART1_SECONDS=0 SHARD_STEPS="" STEP_TESTS=""
   # UP_FLAGS are `up` flags beyond the services and fixtures; COMPAT_RUN,
   # when set, is the -run pattern of the shard's compat suite (all of it
   # when empty), and COMPAT_SKIP its -skip pattern (none when empty).
@@ -969,6 +991,13 @@ compat_shard() {
       else
         COMPAT_RUN=$COMPAT_SPARK_TESTS
         COMPAT_TIMEOUT=150m
+        # The nightly spark job's two steps of its own (#2188, #2162), each
+        # given a part as a test is: a Dataproc cluster's HDFS across the
+        # instance's stop and up, and the DOCKER component's refusal on the
+        # instance started without --allow-unconfined-containers. Their
+        # tests skip in the suite, so it is not given them.
+        SHARD_STEPS="hdfsrestart dockeroff"
+        STEP_TESTS="TestDataprocHDFSRestartSetup TestDataprocHDFSAcrossRestart TestDataprocDockerComponentOff"
       fi ;;
     localai|localaispeech)
       # The local AI tests (#1985): BigQuery and Cloud Storage for the AI
@@ -1201,22 +1230,25 @@ compat_probe_expect() {
   echo "CLOUDBURROW_TEST_STORAGE_RESTART_PROBE=$1:$2/storage-restart-probe.json"
 }
 
-# compat_parts <shard>: how many parts ci.yml splits the shard into
-# (COMPAT_SHARD_PARTS).
+# compat_parts <shard>: how many parts ci.yml, or nightly-sql-ephemeral.yml
+# for a nightly shard, splits the shard into (COMPAT_SHARD_PARTS,
+# COMPAT_NIGHTLY_SHARD_PARTS).
 compat_parts() {
   local e
-  for e in $COMPAT_SHARD_PARTS; do
+  for e in $COMPAT_SHARD_PARTS $COMPAT_NIGHTLY_SHARD_PARTS; do
     if [ "${e%%:*}" = "$1" ]; then echo "${e#*:}"; return 0; fi
   done
   echo "compat_parts: no parts for shard $1" >&2
   return 1
 }
 
-# compat_matrix: ci.yml's compat matrix, every part of every shard in
-# COMPAT_SHARDS's order, as {"include":[{"shard":..,"part":..,"parts":..}]}.
+# compat_matrix [<shard>...]: ci.yml's compat matrix, every part of every
+# shard in COMPAT_SHARDS's order, as
+# {"include":[{"shard":..,"part":..,"parts":..}]}; given shards, theirs
+# (nightly-sql-ephemeral.yml's jobs).
 compat_matrix() {
-  local s n p out=""
-  for s in $COMPAT_SHARDS; do
+  local s n p out="" shards=${*:-$COMPAT_SHARDS}
+  for s in $shards; do
     n=$(compat_parts "$s") || return 1
     p=1
     while [ "$p" -le "$n" ]; do
@@ -1241,7 +1273,7 @@ _compat_filter() {
 # compat_part_candidates <shard> <compat-list> <browser-list>: every item a
 # part of the shard can be given, "kind<TAB>name" a line: its compat tests
 # (c), from <compat-list> (the compat test binary's -test.list output) by
-# COMPAT_RUN and COMPAT_SKIP; its browser tests (b), from <browser-list> by
+# COMPAT_RUN and COMPAT_SKIP, but STEP_TESTS; its browser tests (b), from <browser-list> by
 # compat_browser_select's patterns, but those that start an instance of
 # their own (w, BROWSER_OWN_INSTANCE, which the browser step runs whatever
 # BROWSER_SKIP says); and SHARD_STEPS (x). Calls compat_shard and
@@ -1250,7 +1282,8 @@ compat_part_candidates() {
   local shard=$1 x
   compat_shard "$shard" || return 1
   if [ "$shard" != acceptance ]; then
-    grep '^Test' "$2" | _compat_filter "$COMPAT_RUN" "$COMPAT_SKIP" | sed 's/^/c	/'
+    grep '^Test' "$2" | _compat_filter "$COMPAT_RUN" "$COMPAT_SKIP" |
+      awk -v steps=" $STEP_TESTS " '!index(steps, " " $0 " ")' | sed 's/^/c	/'
   fi
   if compat_browser_select "$shard"; then
     grep '^Test' "$3" | _compat_filter "$BROWSER_RUN" "$BROWSER_SKIP${BROWSER_OWN_INSTANCE:+|$BROWSER_OWN_INSTANCE}" | sed 's/^/b	/'
