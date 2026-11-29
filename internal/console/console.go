@@ -2532,6 +2532,13 @@ func (s *Server) handleServices(w http.ResponseWriter, r *http.Request) {
 			"deleteSelected": caps.DeleteSelected, "deleteSubmit": caps.DeleteSubmit, "deleteTitle": caps.DeleteTitle, "editRow": caps.EditRow, "editRowFirst": caps.EditRowFirst,
 			"deleteIcon": caps.DeleteIcon, "rowMenuOrder": caps.RowMenuOrder, "page": caps.Page, "scope": caps.Scope, "filters": caps.Filters,
 		})
+		// A provider whose mutations outlast the default minute says how
+		// long, so the page's own deadline on them is that budget plus its
+		// slack rather than the default 70 s, which cut a Cloud Run deploy
+		// still pulling its image short (#2259).
+		if b := budgetFor(p); b > mutationBudget {
+			out[len(out)-1]["mutationBudgetMs"] = b.Milliseconds()
+		}
 	}
 	// The playground is advertised only when local AI is configured, so the
 	// navigation never offers a screen that cannot work. It is not a

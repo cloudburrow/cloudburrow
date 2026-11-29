@@ -63,6 +63,8 @@ type walk struct {
 	standA, standB     string
 	fakes              map[string]string
 	instance, vmA, vmB string
+	// start is when the test began, for its phase lines.
+	start time.Time
 	// trail is the page's network traffic and the test's own actions,
 	// timestamped, in order (under p.mu): what a failed run leaves.
 	trail []string
@@ -318,12 +320,16 @@ func (w *walk) waitState(vm, state string) {
 	w.p.waitForWithin(fmt.Sprintf(`document.getElementById("capacity-%s-state") !== null && document.getElementById("capacity-%s-state").textContent === %q`, vm, vm, state), 3*time.Minute)
 }
 
-func TestByocFirstRunWalkThrough(t *testing.T) {
+// newWalk is each walk-through phase's start: the instance the phase runs
+// on (an instance of its own, scripts/remote-compute-shard.sh walkthrough),
+// still on this machine's Docker, and its console open, recorded.
+func newWalk(t *testing.T) *walk {
+	t.Helper()
 	fakesPath := os.Getenv(envWalkThrough)
 	if fakesPath == "" {
 		t.Skipf("%s names no fakes file: the walk-through needs an instance started with CLOUDBURROW_BYOC_FAKES and the stand-ins", envWalkThrough)
 	}
-	w := &walk{t: t, dir: os.Getenv(envWalkInstanceDir), cluster: os.Getenv(envWalkCluster), standA: os.Getenv(envStandInA), standB: os.Getenv(envStandInB)}
+	w := &walk{t: t, dir: os.Getenv(envWalkInstanceDir), cluster: os.Getenv(envWalkCluster), standA: os.Getenv(envStandInA), standB: os.Getenv(envStandInB), start: time.Now()}
 	if w.dir == "" || w.cluster == "" || w.standA == "" || w.standB == "" {
 		t.Fatalf("%s, %s, %s and %s must all be set", envWalkInstanceDir, envWalkCluster, envStandInA, envStandInB)
 	}
@@ -340,15 +346,26 @@ func TestByocFirstRunWalkThrough(t *testing.T) {
 		t.Fatalf("the instance's node %s-control-plane is not on this machine's Docker to start from", w.cluster)
 	}
 	w.p = openWithin(t, 150*time.Minute)
-	p := w.p
 	w.record()
 	// The console restarts with each move; the page's requests during it
 	// fail, as the page says.
-	p.expected = append(p.expected, "Failed to fetch", "ERR_CONNECTION_REFUSED", "ERR_EMPTY_RESPONSE", "401", "503")
-	t.Cleanup(p.forgive)
+	w.p.expected = append(w.p.expected, "Failed to fetch", "ERR_CONNECTION_REFUSED", "ERR_EMPTY_RESPONSE", "401", "503")
+	t.Cleanup(w.p.forgive)
+	return w
+}
 
-	// 1. Connect: AWS through IAM Identity Center's device sign-in, Azure
-	// through Microsoft's sign-in, both in the browser.
+// phase logs how long the phase has taken so far, at each step, so a
+// part's time can be read from its log (docs/ci.md, "No job over 15
+// minutes").
+func (w *walk) phase(step string) {
+	w.t.Logf("walk-through %s at %s", step, time.Since(w.start).Round(time.Second))
+}
+
+// connectAWS connects AWS through IAM Identity Center's device sign-in, in
+// the browser.
+func (w *walk) connectAWS() {
+	w.t.Helper()
+	p := w.p
 	w.signIn()
 	p.setField("#compute-aws-start-url", "https://d-1234567890.awsapps.com/start")
 	p.setField("#compute-aws-sso-region", "us-east-1")
@@ -362,29 +379,54 @@ func TestByocFirstRunWalkThrough(t *testing.T) {
 	// is the redraw, which would otherwise replace the Azure button under
 	// the next click.
 	p.waitFor(`document.getElementById("compute-aws-choose-form") === null && document.querySelector('#compute-aws-connections [data-connection="aws-` + awsfake.DefaultAccount + `"]') !== null`)
+}
+
+// connectAzure connects Azure through Microsoft's sign-in, in the browser.
+func (w *walk) connectAzure() {
+	w.t.Helper()
+	p := w.p
 	p.run(chromedp.Click(chromedp.CSS(`#compute-azure-signin`)))
 	p.waitForWithin(`document.getElementById("compute-azure-choose-form") !== null`, time.Minute)
 	p.clickExpr(`document.querySelector('#compute-azure-choose-form input[value="` + azurefake.Subscription2 + `"]')`)
 	p.run(chromedp.Click(chromedp.CSS(`#compute-azure-choose`)))
 	p.waitFor(`document.getElementById("compute-azure-choose-form") === null && document.querySelector('#compute-azure-connections [data-connection="azure-` + azurefake.Subscription2 + `"]') !== null`)
+}
 
-	// 2. Create a VM in each cloud, the price shown first.
+// connectAndCreate is steps 1 and 2: connect AWS and Azure, and create a
+// VM in each, the price shown first.
+func (w *walk) connectAndCreate() {
+	w.t.Helper()
+	w.connectAWS()
+	w.connectAzure()
+	w.phase("connected")
 	w.create("aws-"+awsfake.DefaultAccount, w.vmA)
 	w.create("azure-"+azurefake.Subscription2, w.vmB)
+	w.phase("created both VMs")
+}
 
-	// 3. Move the instance onto the AWS VM.
+// moveFromHere is step 3: move the instance from this machine onto vm,
+// whose stand-in standIn then runs its node alone.
+func (w *walk) moveFromHere(vm, standIn string) {
+	w.t.Helper()
+	p := w.p
 	p.navigate("/compute-capacity")
 	p.waitFor(`document.getElementById("capacity-instance-where") !== null && document.getElementById("capacity-instance-where").textContent === "This machine's Docker"`)
-	w.clickWhenEnabled("capacity-" + w.vmA + "-move")
+	w.clickWhenEnabled("capacity-" + vm + "-move")
 	w.confirm()
-	w.awaitMove(w.vmA, "capacity-"+w.vmA+"-move-steps")
-	if !w.nodeOn(w.standA) || w.nodeOn("") {
-		t.Fatal("after the move to the AWS VM the node is not on its stand-in alone")
+	w.awaitMove(vm, "capacity-"+vm+"-move-steps")
+	if !w.nodeOn(standIn) || w.nodeOn("") {
+		w.t.Fatalf("after the move to %s the node is not on its stand-in alone", vm)
 	}
+	w.phase("moved to " + vm)
+}
 
-	// 4. A Cloud Run service, deployed from the console, runs on the VM.
-	project := uniqueProject(t)
-	service := fmt.Sprintf("walk-%d", time.Now().UnixNano()%1e6)
+// deployService is step 4: a Cloud Run service, deployed from the console,
+// runs on the AWS VM. It returns the service's project and name.
+func (w *walk) deployService() (project, service string) {
+	w.t.Helper()
+	p := w.p
+	project = uniqueProject(w.t)
+	service = fmt.Sprintf("walk-%d", time.Now().UnixNano()%1e6)
 	p.navigate("/run/create?project=" + project)
 	p.waitFor(`document.querySelector("#view #f-image") !== null && document.querySelector("#view #f-name") !== null`)
 	// The image field starts with the page's example; it is replaced.
@@ -396,14 +438,101 @@ func TestByocFirstRunWalkThrough(t *testing.T) {
 	var runErr string
 	p.eval(`location.pathname === "/run" ? "" : [...document.querySelectorAll("#view .form-error")].map((e) => e.textContent).join("; ")`, &runErr)
 	if runErr != "" {
-		t.Fatalf("Create the Cloud Run service %s on the AWS VM: %s", service, runErr)
+		w.t.Fatalf("Create the Cloud Run service %s on the AWS VM: %s", service, runErr)
 	}
 	p.waitForWithin(fmt.Sprintf(`[...document.querySelectorAll("#view tbody tr")].some((r) => r.textContent.includes(%q))`, service), time.Minute)
 	if !w.revisionOn(w.standA) {
-		t.Fatal("the Cloud Run revision's container is not on the AWS VM's node")
+		w.t.Fatal("the Cloud Run revision's container is not on the AWS VM's node")
 	}
+	w.phase("deployed " + service)
+	return project, service
+}
 
-	// 5. From the AWS VM to the Azure VM: across clouds, the service with it.
+// moveBack is step 7: back to this machine from vm, whose stand-in no
+// longer runs the node.
+func (w *walk) moveBack(standIn string) {
+	w.t.Helper()
+	w.p.navigate("/compute-capacity")
+	w.clickWhenEnabled("capacity-instance-move-back")
+	w.confirm()
+	w.awaitMove("local", "capacity-instance-move-steps")
+	if !w.nodeOn("") || w.nodeOn(standIn) {
+		w.t.Fatal("after the move back the node is not on this machine's Docker alone")
+	}
+	w.phase("moved back")
+}
+
+// deleteVMs is step 8: delete the VMs; nothing tagged is left in either
+// cloud.
+func (w *walk) deleteVMs(vms ...string) {
+	w.t.Helper()
+	p := w.p
+	for _, vm := range vms {
+		w.clickWhenEnabled("capacity-" + vm + "-delete")
+		p.waitFor(`document.getElementById("confirm-input") !== null`)
+		p.setField("#confirm-input", vm)
+		w.confirm()
+		p.waitForWithin(fmt.Sprintf(`document.getElementById("capacity-%s") === null`, vm), 3*time.Minute)
+	}
+	res, err := http.Get(w.fakes["live_url"])
+	if err != nil {
+		w.t.Fatal(err)
+	}
+	var live []string
+	_ = json.NewDecoder(res.Body).Decode(&live)
+	res.Body.Close()
+	for _, l := range live {
+		if strings.Contains(l, "instance") || strings.Contains(strings.ToLower(l), "virtualmachines") {
+			w.t.Errorf("left in a cloud after Delete: %s", l)
+		}
+	}
+	w.phase("deleted the VMs")
+}
+
+// The walk-through is three tests, each on an instance of its own, so that
+// none runs past what a CI part may take (docs/ci.md, "No job over 15
+// minutes"; together they took 975 s as one test). Every step of the flow
+// above is in one of them, with every check it made:
+//
+//   - TestByocFirstRunWalkThrough: connect both clouds, create a VM in
+//     each, move onto the AWS VM, deploy a Cloud Run service there, move
+//     back to this machine, and delete both VMs, nothing left in either
+//     cloud.
+//   - TestByocWalkThroughMovesAcrossClouds: the same start, then the move
+//     from the AWS VM to the Azure VM, the service with it.
+//   - TestByocWalkThroughOnTheAzureVM: the instance on the Azure VM, which
+//     is scaled, stopped and started, cannot be deleted from under it, and
+//     whose page is checked for WCAG and the keyboard; then back to this
+//     machine and both VMs deleted.
+
+// TestByocFirstRunWalkThrough is the walk-through's first test: connect,
+// create, move onto AWS, deploy, move back, delete.
+func TestByocFirstRunWalkThrough(t *testing.T) {
+	w := newWalk(t)
+	w.connectAndCreate()
+	w.moveFromHere(w.vmA, w.standA)
+	project, service := w.deployService()
+	w.moveBack(w.standA)
+	// The service the walk-through deployed goes too, as the VMs do below:
+	// an instance the walk-through runs on again (-count) would otherwise
+	// carry, and restart after each move, every earlier run's service.
+	if code, body := consoleDo(t, http.MethodDelete, "/api/resources/run?project="+project+"&name="+service, ""); code != http.StatusOK {
+		t.Errorf("delete the Cloud Run service %s: %d %s", service, code, body)
+	}
+	w.deleteVMs(w.vmA, w.vmB)
+}
+
+// TestByocWalkThroughMovesAcrossClouds is step 5: from the AWS VM to the
+// Azure VM, across clouds, the Cloud Run service with it. The instance is
+// left on the Azure VM, which the job deletes with the instance's
+// stand-ins.
+func TestByocWalkThroughMovesAcrossClouds(t *testing.T) {
+	w := newWalk(t)
+	p := w.p
+	w.connectAndCreate()
+	w.moveFromHere(w.vmA, w.standA)
+	project, service := w.deployService()
+
 	p.navigate("/compute-capacity")
 	w.clickWhenEnabled("capacity-" + w.vmB + "-move")
 	var detail string
@@ -422,6 +551,19 @@ func TestByocFirstRunWalkThrough(t *testing.T) {
 	}
 	p.navigate("/run?project=" + project)
 	p.waitForWithin(fmt.Sprintf(`[...document.querySelectorAll("#view tbody tr")].some((r) => r.textContent.includes(%q))`, service), time.Minute)
+	w.phase("moved to " + w.vmB)
+}
+
+// TestByocWalkThroughOnTheAzureVM is steps 6 to 8 on the Azure VM: the
+// instance moved onto it (from this machine), the VM scaled, the price
+// difference shown, stopped and started; it cannot be deleted from under
+// the instance; WCAG and the keyboard on its page; then back to this
+// machine, and both VMs deleted, nothing left in either cloud.
+func TestByocWalkThroughOnTheAzureVM(t *testing.T) {
+	w := newWalk(t)
+	p := w.p
+	w.connectAndCreate()
+	w.moveFromHere(w.vmB, w.standB)
 
 	// 6. Scale the Azure VM, the price difference shown; stop and start it.
 	p.navigate("/compute-capacity")
@@ -439,6 +581,7 @@ func TestByocFirstRunWalkThrough(t *testing.T) {
 	w.waitState(w.vmB, "Stopped")
 	w.clickWhenEnabled("capacity-" + w.vmB + "-start")
 	w.waitState(w.vmB, "Running")
+	w.phase("scaled, stopped and started " + w.vmB)
 
 	// 6b. The VM the instance runs on cannot be deleted from under it: the
 	// API refuses a plain Delete, and the page offers only "Delete VM and
@@ -522,40 +665,6 @@ func TestByocFirstRunWalkThrough(t *testing.T) {
 		p.waitFor(`document.querySelector(".modal form[data-confirm=confirm]") === null`)
 	})
 
-	// 7. Back to this machine, the service with it.
-	p.navigate("/compute-capacity")
-	w.clickWhenEnabled("capacity-instance-move-back")
-	w.confirm()
-	w.awaitMove("local", "capacity-instance-move-steps")
-	if !w.nodeOn("") || w.nodeOn(w.standB) {
-		t.Fatal("after the move back the node is not on this machine's Docker alone")
-	}
-
-	// The service the walk-through deployed goes too, as the VMs do below:
-	// an instance the walk-through runs on again (-count) would otherwise
-	// carry, and restart after each move, every earlier run's service.
-	if code, body := consoleDo(t, http.MethodDelete, "/api/resources/run?project="+project+"&name="+service, ""); code != http.StatusOK {
-		t.Errorf("delete the Cloud Run service %s: %d %s", service, code, body)
-	}
-
-	// 8. Delete both VMs: nothing tagged is left in either cloud.
-	for _, vm := range []string{w.vmA, w.vmB} {
-		w.clickWhenEnabled("capacity-" + vm + "-delete")
-		p.waitFor(`document.getElementById("confirm-input") !== null`)
-		p.setField("#confirm-input", vm)
-		w.confirm()
-		p.waitForWithin(fmt.Sprintf(`document.getElementById("capacity-%s") === null`, vm), 3*time.Minute)
-	}
-	res, err := http.Get(w.fakes["live_url"])
-	if err != nil {
-		t.Fatal(err)
-	}
-	var live []string
-	_ = json.NewDecoder(res.Body).Decode(&live)
-	res.Body.Close()
-	for _, l := range live {
-		if strings.Contains(l, "instance") || strings.Contains(strings.ToLower(l), "virtualmachines") {
-			t.Errorf("left in a cloud after Delete: %s", l)
-		}
-	}
+	w.moveBack(w.standB)
+	w.deleteVMs(w.vmA, w.vmB)
 }

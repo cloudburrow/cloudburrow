@@ -4586,7 +4586,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/backupdrcmek_test.go:26 TestBackupDRVaultEncryptionConfig",
-          "test/compat/cloudsqlfields_test.go:65 TestCloudSQLFieldsNeverSilentlyDropped",
+          "test/compat/cloudsqlfields_test.go:69 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/consolememorystore_test.go:430 TestConsoleMemorystoreCustomerManagedKey",
           "test/compat/kms_external_test.go:39 TestKMSExternalKeys",
           "test/compat/kms_test.go:282 TestKMSUpdateCryptoKeyVersion",
@@ -8217,7 +8217,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/speech_test.go:321 TestSpeechBatchRecognize",
-          "test/compat/speechdiarization2131_test.go:58 TestSpeechDiarization2131"
+          "test/compat/speechdiarization2131_test.go:97 TestSpeechDiarization2131PerChannelAndBatch"
         ]
       },
       {
@@ -8321,8 +8321,12 @@
         "tests": [
           "test/compat/speech_test.go:321 TestSpeechBatchRecognize",
           "test/compat/speech_test.go:80 TestSpeechRecognizers",
-          "test/compat/speechdiarization2131_test.go:58 TestSpeechDiarization2131",
-          "test/compat/speechfeatures_test.go:62 TestSpeechRecognitionFeatures1799",
+          "test/compat/speechdiarization2131_test.go:66 TestSpeechDiarization2131",
+          "test/compat/speechdiarization2131_test.go:97 TestSpeechDiarization2131PerChannelAndBatch",
+          "test/compat/speechfeatures_test.go:139 TestSpeechRecognitionFeatures1799Languages",
+          "test/compat/speechfeatures_test.go:190 TestSpeechRecognitionFeatures1799AMR",
+          "test/compat/speechfeatures_test.go:232 TestSpeechRecognitionFeatures1799Denoise",
+          "test/compat/speechfeatures_test.go:70 TestSpeechRecognitionFeatures1799",
           "test/compat/speechmatrix2127_test.go:46 TestSpeechFeatureMatrix2127",
           "test/compat/speechstream_test.go:59 TestSpeechAdaptationBoost"
         ]
@@ -8632,8 +8636,9 @@
         "method": "google.cloud.speech.v1.Speech/Recognize",
         "status": "Verified",
         "tests": [
-          "test/compat/speechdiarization2131_test.go:58 TestSpeechDiarization2131",
-          "test/compat/speechfeatures_test.go:62 TestSpeechRecognitionFeatures1799",
+          "test/compat/speechdiarization2131_test.go:176 TestSpeechDiarization2131V1",
+          "test/compat/speechfeatures_test.go:190 TestSpeechRecognitionFeatures1799AMR",
+          "test/compat/speechfeatures_test.go:70 TestSpeechRecognitionFeatures1799",
           "test/compat/speechmatrix2127_test.go:46 TestSpeechFeatureMatrix2127",
           "test/compat/speechstream_test.go:230 TestSpeechV1",
           "test/compat/speechv1channels2131_test.go:47 TestSpeechV1Channels2131"
@@ -8643,7 +8648,7 @@
         "method": "google.cloud.speech.v1.Speech/StreamingRecognize",
         "status": "Verified",
         "tests": [
-          "test/compat/speechdiarization2131_test.go:58 TestSpeechDiarization2131",
+          "test/compat/speechdiarization2131_test.go:176 TestSpeechDiarization2131V1",
           "test/compat/speechstream_test.go:230 TestSpeechV1",
           "test/compat/speechv1channels2131_test.go:47 TestSpeechV1Channels2131"
         ]
@@ -15267,7 +15272,7 @@
           "test/compat/cloudsqlbackupkeys_test.go:30 TestCloudSQLBackupLocationsAndReencryption",
           "test/compat/cloudsqlbackups_test.go:248 TestGcloudSQLBackups",
           "test/compat/cloudsqlbackups_test.go:99 TestCloudSQLBackups",
-          "test/compat/cloudsqlfields_test.go:65 TestCloudSQLFieldsNeverSilentlyDropped",
+          "test/compat/cloudsqlfields_test.go:69 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
           "test/compat/cloudsqlmysqlroot1993_test.go:113 TestCloudSQLMySQLRootDeleted",
@@ -15379,7 +15384,7 @@
           "test/compat/cloudsqlexternal_test.go:25 TestCloudSQLExternalPrimaryReplica",
           "test/compat/cloudsqlexternaldump_test.go:26 TestCloudSQLExternalMySQLDumpFileAndOffline",
           "test/compat/cloudsqlexternalpg_test.go:28 TestCloudSQLExternalPostgresPrimary",
-          "test/compat/cloudsqlfields_test.go:65 TestCloudSQLFieldsNeverSilentlyDropped",
+          "test/compat/cloudsqlfields_test.go:69 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/cloudsqlha_test.go:34 TestCloudSQLHighAvailability",
           "test/compat/cloudsqlinstances_test.go:58 TestCloudSQLInstanceWrites",
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
@@ -15574,8 +15579,8 @@
           "test/compat/cloudsqlexternal_test.go:25 TestCloudSQLExternalPrimaryReplica",
           "test/compat/cloudsqlexternaldump_test.go:26 TestCloudSQLExternalMySQLDumpFileAndOffline",
           "test/compat/cloudsqlexternalpg_test.go:28 TestCloudSQLExternalPostgresPrimary",
-          "test/compat/cloudsqlfields_test.go:148 TestTerraformSQLDatabaseInstanceEncryptionKey",
-          "test/compat/cloudsqlfields_test.go:65 TestCloudSQLFieldsNeverSilentlyDropped",
+          "test/compat/cloudsqlfields_test.go:152 TestTerraformSQLDatabaseInstanceEncryptionKey",
+          "test/compat/cloudsqlfields_test.go:69 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/cloudsqlha_cli_test.go:20 TestGcloudSQLHighAvailability",
           "test/compat/cloudsqlha_cli_test.go:60 TestTerraformSQLHighAvailability",
           "test/compat/cloudsqlha_test.go:34 TestCloudSQLHighAvailability",
@@ -15684,8 +15689,8 @@
           "test/compat/cloudsqlexternal_test.go:25 TestCloudSQLExternalPrimaryReplica",
           "test/compat/cloudsqlexternaldump_test.go:26 TestCloudSQLExternalMySQLDumpFileAndOffline",
           "test/compat/cloudsqlexternalpg_test.go:28 TestCloudSQLExternalPostgresPrimary",
-          "test/compat/cloudsqlfields_test.go:148 TestTerraformSQLDatabaseInstanceEncryptionKey",
-          "test/compat/cloudsqlfields_test.go:65 TestCloudSQLFieldsNeverSilentlyDropped",
+          "test/compat/cloudsqlfields_test.go:152 TestTerraformSQLDatabaseInstanceEncryptionKey",
+          "test/compat/cloudsqlfields_test.go:69 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/cloudsqlha_cli_test.go:20 TestGcloudSQLHighAvailability",
           "test/compat/cloudsqlha_cli_test.go:60 TestTerraformSQLHighAvailability",
           "test/compat/cloudsqlha_test.go:34 TestCloudSQLHighAvailability",
@@ -15761,8 +15766,8 @@
           "test/compat/cloudsqlexternal_test.go:25 TestCloudSQLExternalPrimaryReplica",
           "test/compat/cloudsqlexternaldump_test.go:26 TestCloudSQLExternalMySQLDumpFileAndOffline",
           "test/compat/cloudsqlexternalpg_test.go:28 TestCloudSQLExternalPostgresPrimary",
-          "test/compat/cloudsqlfields_test.go:148 TestTerraformSQLDatabaseInstanceEncryptionKey",
-          "test/compat/cloudsqlfields_test.go:65 TestCloudSQLFieldsNeverSilentlyDropped",
+          "test/compat/cloudsqlfields_test.go:152 TestTerraformSQLDatabaseInstanceEncryptionKey",
+          "test/compat/cloudsqlfields_test.go:69 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/cloudsqlha_cli_test.go:20 TestGcloudSQLHighAvailability",
           "test/compat/cloudsqlha_cli_test.go:60 TestTerraformSQLHighAvailability",
           "test/compat/cloudsqlha_test.go:34 TestCloudSQLHighAvailability",
@@ -15846,7 +15851,7 @@
           "test/compat/cloudsqlcustomerca_test.go:210 TestCloudSQLCustomerManagedCA",
           "test/compat/cloudsqldemotepg_test.go:23 TestCloudSQLDemotePostgres",
           "test/compat/cloudsqlexternalpg_test.go:28 TestCloudSQLExternalPostgresPrimary",
-          "test/compat/cloudsqlfields_test.go:65 TestCloudSQLFieldsNeverSilentlyDropped",
+          "test/compat/cloudsqlfields_test.go:69 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/cloudsqlha_cli_test.go:60 TestTerraformSQLHighAvailability",
           "test/compat/cloudsqlha_test.go:34 TestCloudSQLHighAvailability",
           "test/compat/cloudsqlhapg1524_test.go:21 TestCloudSQLHighAvailabilityBeforePostgres13",
@@ -15943,7 +15948,7 @@
         "method": "sql.instances.restart",
         "status": "Verified",
         "tests": [
-          "test/compat/cloudsqlfields_test.go:65 TestCloudSQLFieldsNeverSilentlyDropped",
+          "test/compat/cloudsqlfields_test.go:69 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/cloudsqlinstances_test.go:58 TestCloudSQLInstanceWrites",
           "test/compat/cloudsqlmysqlroot1993_test.go:113 TestCloudSQLMySQLRootDeleted",
           "test/compat/cloudsqlreencrypt_test.go:25 TestCloudSQLReencrypt",
@@ -16041,7 +16046,7 @@
           "test/compat/cloudsqlexternal_test.go:25 TestCloudSQLExternalPrimaryReplica",
           "test/compat/cloudsqlexternaldump_test.go:26 TestCloudSQLExternalMySQLDumpFileAndOffline",
           "test/compat/cloudsqlexternalpg_test.go:28 TestCloudSQLExternalPostgresPrimary",
-          "test/compat/cloudsqlfields_test.go:148 TestTerraformSQLDatabaseInstanceEncryptionKey",
+          "test/compat/cloudsqlfields_test.go:152 TestTerraformSQLDatabaseInstanceEncryptionKey",
           "test/compat/cloudsqlha_cli_test.go:20 TestGcloudSQLHighAvailability",
           "test/compat/cloudsqlha_cli_test.go:60 TestTerraformSQLHighAvailability",
           "test/compat/cloudsqlinstances_test.go:294 TestGcloudSQLInstances",
@@ -16224,7 +16229,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudsqladminverbs_test.go:137 TestCloudSQLDataAPIAndFinalBackup",
-          "test/compat/cloudsqlfields_test.go:65 TestCloudSQLFieldsNeverSilentlyDropped",
+          "test/compat/cloudsqlfields_test.go:69 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/cloudsqliam1944_test.go:48 TestCloudSQLIAMDatabaseAuthentication",
           "test/compat/cloudsqliamgroups1524_test.go:47 TestCloudSQLIAMGroupAuthentication",
           "test/compat/cloudsqlinstances_test.go:58 TestCloudSQLInstanceWrites",
@@ -25521,9 +25526,9 @@
           "test/compat/datamigration2257_test.go:600 TestDataMigrationMySQLClientCertReverseSSH",
           "test/compat/datamigration2257_test.go:714 TestDataMigrationMySQLDumpPath",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:223 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigration_test.go:410 TestDataMigrationPostgresToAlloyDB",
-          "test/compat/datamigration_test.go:509 TestDataMigrationMySQLToCloudSQL"
+          "test/compat/datamigration_test.go:229 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigration_test.go:416 TestDataMigrationPostgresToAlloyDB",
+          "test/compat/datamigration_test.go:515 TestDataMigrationMySQLToCloudSQL"
         ]
       },
       {
@@ -25546,16 +25551,16 @@
           "test/compat/datamigration2257_test.go:600 TestDataMigrationMySQLClientCertReverseSSH",
           "test/compat/datamigration2257_test.go:714 TestDataMigrationMySQLDumpPath",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:223 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigration_test.go:410 TestDataMigrationPostgresToAlloyDB",
-          "test/compat/datamigration_test.go:509 TestDataMigrationMySQLToCloudSQL"
+          "test/compat/datamigration_test.go:229 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigration_test.go:416 TestDataMigrationPostgresToAlloyDB",
+          "test/compat/datamigration_test.go:515 TestDataMigrationMySQLToCloudSQL"
         ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/CreatePrivateConnection",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:621 TestDataMigrationUnserved"
+          "test/compat/datamigration_test.go:627 TestDataMigrationUnserved"
         ]
       },
       {
@@ -25564,7 +25569,7 @@
         "tests": [
           "test/compat/datamigration2257_test.go:497 TestDataMigrationPostgresVerifiedSSLForwardSSH",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:223 TestDataMigrationPostgresToCloudSQL"
+          "test/compat/datamigration_test.go:229 TestDataMigrationPostgresToCloudSQL"
         ]
       },
       {
@@ -25586,16 +25591,16 @@
           "test/compat/datamigration2257_test.go:600 TestDataMigrationMySQLClientCertReverseSSH",
           "test/compat/datamigration2257_test.go:714 TestDataMigrationMySQLDumpPath",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:223 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigration_test.go:410 TestDataMigrationPostgresToAlloyDB",
-          "test/compat/datamigration_test.go:509 TestDataMigrationMySQLToCloudSQL"
+          "test/compat/datamigration_test.go:229 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigration_test.go:416 TestDataMigrationPostgresToAlloyDB",
+          "test/compat/datamigration_test.go:515 TestDataMigrationMySQLToCloudSQL"
         ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/DeletePrivateConnection",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:621 TestDataMigrationUnserved"
+          "test/compat/datamigration_test.go:627 TestDataMigrationUnserved"
         ]
       },
       {
@@ -25612,7 +25617,7 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/FetchStaticIps",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:621 TestDataMigrationUnserved"
+          "test/compat/datamigration_test.go:627 TestDataMigrationUnserved"
         ]
       },
       {
@@ -25630,7 +25635,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:223 TestDataMigrationPostgresToCloudSQL"
+          "test/compat/datamigration_test.go:229 TestDataMigrationPostgresToCloudSQL"
         ]
       },
       {
@@ -25648,14 +25653,14 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:223 TestDataMigrationPostgresToCloudSQL"
+          "test/compat/datamigration_test.go:229 TestDataMigrationPostgresToCloudSQL"
         ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/GetPrivateConnection",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:621 TestDataMigrationUnserved"
+          "test/compat/datamigration_test.go:627 TestDataMigrationUnserved"
         ]
       },
       {
@@ -25668,7 +25673,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:223 TestDataMigrationPostgresToCloudSQL"
+          "test/compat/datamigration_test.go:229 TestDataMigrationPostgresToCloudSQL"
         ]
       },
       {
@@ -25686,14 +25691,14 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:223 TestDataMigrationPostgresToCloudSQL"
+          "test/compat/datamigration_test.go:229 TestDataMigrationPostgresToCloudSQL"
         ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/ListPrivateConnections",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:621 TestDataMigrationUnserved"
+          "test/compat/datamigration_test.go:627 TestDataMigrationUnserved"
         ]
       },
       {
@@ -25704,9 +25709,9 @@
           "test/compat/datamigration2257_test.go:361 TestDataMigrationPostgresExistingAlloyDBObjects",
           "test/compat/datamigration2257_test.go:600 TestDataMigrationMySQLClientCertReverseSSH",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:223 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigration_test.go:410 TestDataMigrationPostgresToAlloyDB",
-          "test/compat/datamigration_test.go:509 TestDataMigrationMySQLToCloudSQL"
+          "test/compat/datamigration_test.go:229 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigration_test.go:416 TestDataMigrationPostgresToAlloyDB",
+          "test/compat/datamigration_test.go:515 TestDataMigrationMySQLToCloudSQL"
         ]
       },
       {
@@ -25719,7 +25724,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:223 TestDataMigrationPostgresToCloudSQL"
+          "test/compat/datamigration_test.go:229 TestDataMigrationPostgresToCloudSQL"
         ]
       },
       {
@@ -25747,9 +25752,9 @@
           "test/compat/datamigration2257_test.go:600 TestDataMigrationMySQLClientCertReverseSSH",
           "test/compat/datamigration2257_test.go:714 TestDataMigrationMySQLDumpPath",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:223 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigration_test.go:410 TestDataMigrationPostgresToAlloyDB",
-          "test/compat/datamigration_test.go:509 TestDataMigrationMySQLToCloudSQL"
+          "test/compat/datamigration_test.go:229 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigration_test.go:416 TestDataMigrationPostgresToAlloyDB",
+          "test/compat/datamigration_test.go:515 TestDataMigrationMySQLToCloudSQL"
         ]
       },
       {
@@ -25757,14 +25762,14 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:223 TestDataMigrationPostgresToCloudSQL"
+          "test/compat/datamigration_test.go:229 TestDataMigrationPostgresToCloudSQL"
         ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/UpdateConnectionProfile",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:223 TestDataMigrationPostgresToCloudSQL"
+          "test/compat/datamigration_test.go:229 TestDataMigrationPostgresToCloudSQL"
         ]
       },
       {
@@ -25785,8 +25790,8 @@
           "test/compat/datamigration2257_test.go:497 TestDataMigrationPostgresVerifiedSSLForwardSSH",
           "test/compat/datamigration2257_test.go:600 TestDataMigrationMySQLClientCertReverseSSH",
           "test/compat/datamigration2257_test.go:714 TestDataMigrationMySQLDumpPath",
-          "test/compat/datamigration_test.go:223 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigration_test.go:509 TestDataMigrationMySQLToCloudSQL"
+          "test/compat/datamigration_test.go:229 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigration_test.go:515 TestDataMigrationMySQLToCloudSQL"
         ]
       }
     ]
@@ -28127,15 +28132,16 @@
         "method": "google.container.v1.ClusterManager/CompleteControlPlaneUpgrade",
         "status": "Verified",
         "tests": [
-          "test/compat/gkemethods_test.go:307 TestGKERollbackSafeUpgrade",
-          "test/compat/gkemethods_test.go:477 TestGcloudContainerRotationLocationsAndUpgradeInfo"
+          "test/compat/gkemethods_test.go:313 TestGKERollbackSafeUpgrade",
+          "test/compat/gkemethods_test.go:422 TestGKERollbackSafeUpgradeComplete",
+          "test/compat/gkemethods_test.go:535 TestGcloudContainerRotationLocationsAndUpgradeInfo"
         ]
       },
       {
         "method": "google.container.v1.ClusterManager/CompleteIPRotation",
         "status": "Verified",
         "tests": [
-          "test/compat/gkemethods_test.go:477 TestGcloudContainerRotationLocationsAndUpgradeInfo",
+          "test/compat/gkemethods_test.go:535 TestGcloudContainerRotationLocationsAndUpgradeInfo",
           "test/compat/gkemethods_test.go:98 TestGKERotationLocationsAndUpgradeInfo"
         ]
       },
@@ -28187,7 +28193,7 @@
         "method": "google.container.v1.ClusterManager/FetchClusterUpgradeInfo",
         "status": "Verified",
         "tests": [
-          "test/compat/gkemethods_test.go:477 TestGcloudContainerRotationLocationsAndUpgradeInfo",
+          "test/compat/gkemethods_test.go:535 TestGcloudContainerRotationLocationsAndUpgradeInfo",
           "test/compat/gkemethods_test.go:98 TestGKERotationLocationsAndUpgradeInfo"
         ]
       },
@@ -28195,7 +28201,7 @@
         "method": "google.container.v1.ClusterManager/FetchNodePoolUpgradeInfo",
         "status": "Verified",
         "tests": [
-          "test/compat/gkemethods_test.go:477 TestGcloudContainerRotationLocationsAndUpgradeInfo",
+          "test/compat/gkemethods_test.go:535 TestGcloudContainerRotationLocationsAndUpgradeInfo",
           "test/compat/gkemethods_test.go:98 TestGKERotationLocationsAndUpgradeInfo"
         ]
       },
@@ -28304,7 +28310,7 @@
         "method": "google.container.v1.ClusterManager/SetLocations",
         "status": "Verified",
         "tests": [
-          "test/compat/gkemethods_test.go:477 TestGcloudContainerRotationLocationsAndUpgradeInfo",
+          "test/compat/gkemethods_test.go:535 TestGcloudContainerRotationLocationsAndUpgradeInfo",
           "test/compat/gkemethods_test.go:98 TestGKERotationLocationsAndUpgradeInfo",
           "test/compat/gkezones_test.go:59 TestGKENodeZones"
         ]
@@ -28376,7 +28382,7 @@
         "method": "google.container.v1.ClusterManager/StartIPRotation",
         "status": "Verified",
         "tests": [
-          "test/compat/gkemethods_test.go:477 TestGcloudContainerRotationLocationsAndUpgradeInfo",
+          "test/compat/gkemethods_test.go:535 TestGcloudContainerRotationLocationsAndUpgradeInfo",
           "test/compat/gkemethods_test.go:98 TestGKERotationLocationsAndUpgradeInfo"
         ]
       },

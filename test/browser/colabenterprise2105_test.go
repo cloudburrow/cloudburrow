@@ -70,7 +70,10 @@ func TestColabEnterpriseRuntimesThroughThePages(t *testing.T) {
 		return ""
 	}
 
-	p := open(t)
+	// A tab for the create's wait below: on a CI part's fresh instance the
+	// runtime's image is pulled first, past open's 3 minutes (runs
+	// 46208758112, 46219642980 and 46267197759).
+	p := openWithin(t, 10*time.Minute)
 	templatesPath := "/agent-platform/colab/runtime-templates" + q
 	runtimesPath := "/agent-platform/colab/runtimes" + q
 	// New template, by keyboard: Tab to it, Enter opens its page.
@@ -275,7 +278,10 @@ func TestColabEnterpriseExecutionsThroughThePages(t *testing.T) {
 		consoleDo(t, http.MethodDelete, "/api/resources/colab-templates"+q+r+"&name="+url.QueryEscape(tpl), "")
 	})
 
-	p := open(t)
+	// A tab for the create's wait below: on a CI part's fresh instance the
+	// runtime's image is pulled first, past open's 3 minutes (runs
+	// 46208758112, 46219642980 and 46267197759).
+	p := openWithin(t, 10*time.Minute)
 	notebooksPath := "/agent-platform/colab/notebooks" + q
 	executionsPath := "/agent-platform/colab/executions" + q
 	schedulesPath := "/agent-platform/colab/schedules" + q

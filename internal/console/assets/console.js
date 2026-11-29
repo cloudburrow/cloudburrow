@@ -1689,10 +1689,26 @@ async function api(path, options = {}) {
   return body;
 }
 
-const send = (path, method, body) =>
+// writeDeadlineFor is a mutation's deadline: WRITE_DEADLINE_MS, or, for a
+// service whose server budget is longer than the default minute (its
+// capability's mutationBudgetMs: a Cloud Run deploy waits until the
+// revision is ready, a function's create until it is built, a Workbench
+// instance's or Colab runtime's create until its runtime image is built),
+// that budget with the same slack on top (#2259). Without it the page gave
+// up at 70 s on a create the server was still allowed to finish.
+function writeDeadlineFor(path) {
+  const m = /^\/api\/(?:resources|actions)\/([^/?]+)/.exec(path);
+  const budget = m ? Number(capabilityOf(decodeURIComponent(m[1])).mutationBudgetMs) || 0 : 0;
+  return Math.max(WRITE_DEADLINE_MS, budget > 0 ? budget + 10000 : 0);
+}
+
+// A caller's deadline replaces writeDeadlineFor's for a call outside
+// /api/resources and /api/actions whose server budget is its own: a Studio
+// call that compiles a Dataform repository (bqDfCall).
+const send = (path, method, body, deadline = writeDeadlineFor(path)) =>
   api(path, {
     method,
-    deadline: WRITE_DEADLINE_MS,
+    deadline,
     headers: body ? { "Content-Type": "application/json" } : {},
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -11127,6 +11143,9 @@ function linesToMap(text) {
 async function submitCreate(route, spec, values, onOneTime = () => {}) {
   const op = recordOperation(`${spec.label} in ${route.title}`);
   try {
+    // A provider whose create outlasts the default minute is given its
+    // budget by writeDeadlineFor (a Workbench instance's first create builds
+    // its runtime image: CI run 46299285467).
     const res = await send(
       `/api/resources/${route.service}?project=${encodeURIComponent(currentProject())}`,
       "POST", values);
@@ -24228,8 +24247,14 @@ const BQ_SPARK_NOTEBOOK = [
   ["code", "spark.stop()"],
 ];
 const bqSavedNote = () => (bqDataformOn() ? BQ_DATAFORM_NOTE : BQ_SAVED_NOTE);
+// The calls that compile the repository: the server gives them ten minutes
+// (dataformProvider.StudioTimeout), as Dataform core's first compile on an
+// instance installs the CLI first; the page waits as long, and ten seconds.
+const BQ_DF_COMPILE_CALLS = new Set(["run", "runselected", "runschedule", "createschedule", "createtrigger"]);
+const BQ_DF_COMPILE_DEADLINE_MS = 10 * 60 * 1000 + 10000;
 const bqDfCall = (call, body = {}) =>
-  send(`/api/studio/dataform?call=${encodeURIComponent(call)}&project=${encodeURIComponent(currentProject())}`, "POST", body);
+  send(`/api/studio/dataform?call=${encodeURIComponent(call)}&project=${encodeURIComponent(currentProject())}`, "POST", body,
+    BQ_DF_COMPILE_CALLS.has(call) ? BQ_DF_COMPILE_DEADLINE_MS : WRITE_DEADLINE_MS);
 
 // bqAssetQuery is a Dataform code asset as the saved-query code reads one.
 const bqAssetQuery = (e) => ({ id: e.name, name: e.displayName, kind: e.kind, parent: e.parent || "",

@@ -180,6 +180,12 @@ func dmsJobState(t *testing.T, ctx context.Context, c *clouddms.DataMigrationCli
 func dmsWaitFor(t *testing.T, ctx context.Context, c *clouddms.DataMigrationClient, name, what string, ok func(*dmspb.MigrationJob) bool) *dmspb.MigrationJob {
 	t.Helper()
 	deadline := time.Now().Add(8 * time.Minute)
+	// Short of go test's own timeout, so a wait that runs out reports the
+	// job's state and phase rather than only a panic's stacks (CI run
+	// 46267197759's NoGTID job, which never reached CDC).
+	if d, ok := t.Deadline(); ok && d.Add(-30*time.Second).Before(deadline) {
+		deadline = d.Add(-30 * time.Second)
+	}
 	for {
 		j := dmsJobState(t, ctx, c, name)
 		if ok(j) {
