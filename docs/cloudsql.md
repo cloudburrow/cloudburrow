@@ -1312,14 +1312,14 @@ holds it (each listener records its instance name and PID in the user's temporar
 while it serves) and the setting that moves it.
 
 Verified with `cloud.google.com/go/cloudsqlconn` on both servers, with Google's Auth Proxy
-(`cloud-sql-proxy` 2.19.0) in a pod, below, and with the same release's binary on the host.
+(`cloud-sql-proxy` 2.19.0) in a pod, below, and with the same release's linux/amd64 binary in
+the compat tools container, on an internal Docker network whose one route is the instance (#2280).
 
 **The Auth Proxy binary (#1421).** Google's `cloud-sql-proxy` runs against an instance unchanged,
 pointed at it by its own flags:
 
 ```sh
-export CLOUDBURROW_TEST_CLOUD_SQL_PROXY=$(make -s cloud-sql-proxy)   # pinned, SHA-256 checked
-$CLOUDBURROW_TEST_CLOUD_SQL_PROXY --sqladmin-api-endpoint "$CLOUDSDK_API_ENDPOINT_OVERRIDES_SQL" --token local \
+cloud-sql-proxy --sqladmin-api-endpoint "$CLOUDSDK_API_ENDPOINT_OVERRIDES_SQL" --token local \
   "${GOOGLE_CLOUD_PROJECT}:us-central1:postgres?port=6432" "${GOOGLE_CLOUD_PROJECT}:us-central1:mysql?port=6306"
 psql "host=127.0.0.1 port=6432 user=cloudburrow dbname=cloudburrow sslmode=disable"
 ```

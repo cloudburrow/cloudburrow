@@ -87,6 +87,7 @@ type toolsStack struct {
 	mu       sync.Mutex
 	escapes  []string     // from the mux itself
 	accepted map[int]bool // escapeLines indexes a test expected (expectEscapes)
+	remap    map[int]int  // host loopback ports the mux carries a port to instead (remapPort)
 }
 
 var (
@@ -153,6 +154,18 @@ func toolsRequired() bool {
 // escape logged meanwhile.
 func toolBinary(t *testing.T, tool string) string {
 	t.Helper()
+	containedTools(t)
+	return filepath.Join(toolsShimDir, tool)
+}
+
+// containedTools is the tools container, after starting it if this is the
+// first test to ask, for a test that runs something in it (a tool through
+// the shim, or a binary of its own, as the Auth Proxy tests do): it skips
+// (or fails, when toolsRequired) without Docker, and fails the test, when
+// it ends, on any escape logged meanwhile that the test did not expect
+// (expectEscapes).
+func containedTools(t *testing.T) *toolsStack {
+	t.Helper()
 	s := toolsContainer(t)
 	start := s.escapeCount()
 	t.Cleanup(func() {
@@ -161,7 +174,7 @@ func toolBinary(t *testing.T, tool string) string {
 				strings.Join(lines, "\n  "))
 		}
 	})
-	return filepath.Join(toolsShimDir, tool)
+	return s
 }
 
 func toolsContainer(t *testing.T) *toolsStack {
@@ -486,6 +499,11 @@ func (s *toolsStack) serveMux() {
 				return
 			}
 			_ = c.SetReadDeadline(time.Time{})
+			s.mu.Lock()
+			if to, ok := s.remap[port]; ok {
+				port = to
+			}
+			s.mu.Unlock()
 			u, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 			if err != nil {
 				return
@@ -510,6 +528,29 @@ func (s *toolsStack) serveMux() {
 			<-done
 		}()
 	}
+}
+
+// remapPort makes the mux carry a container's connection to the loopback
+// port from to the host's port to instead, until the test ends: for a
+// client with a port it always dials (the Auth Proxy's 3307) where the
+// instance listens elsewhere, as an instance beside the demo's must.
+func (s *toolsStack) remapPort(t *testing.T, from, to int) {
+	t.Helper()
+	s.mu.Lock()
+	if s.remap == nil {
+		s.remap = map[int]int{}
+	}
+	if _, ok := s.remap[from]; ok {
+		s.mu.Unlock()
+		t.Fatalf("the tools container's port %d is remapped already", from)
+	}
+	s.remap[from] = to
+	s.mu.Unlock()
+	t.Cleanup(func() {
+		s.mu.Lock()
+		delete(s.remap, from)
+		s.mu.Unlock()
+	})
 }
 
 func lastField(f []string) string {
