@@ -317,7 +317,7 @@ for MySQL (#1614). IAM database authentication for IAM users and service account
 (#1944): through the connectors' `WithIAMAuthN`, the Auth Proxy's `--auto-iam-authn`, a token as the
 password, and `executeSql` with `autoIamAuthn`; IAM group authentication (`CLOUD_IAM_GROUP` and its
 members' `CLOUD_IAM_GROUP_USER` and `CLOUD_IAM_GROUP_SERVICE_ACCOUNT` accounts, PostgreSQL and MySQL 8.0+,
-Cloud Identity groups of this instance, nested groups through a parent; #1524, `TestCloudSQLIAMGroupAuthentication`).
+Cloud Identity groups of this instance, nested groups through a parent; #1524, `TestCloudSQLIAMGroupAuthentication`). Built-in users' database roles, `databaseRoles` and `revokeExistingRoles`, PostgreSQL and MySQL 8.0+ (#1524, `TestCloudSQLDatabaseRoles1524`); every Memorystore for Valkey and Redis Cluster node type of Google's node specifications (#1524, `TestMemorystoreValkeyNodeTypes1524`, `TestMemorystoreRedisClusterNodeTypes1524`).
 
 | Gap | Why open | Size |
 |---|---|---|

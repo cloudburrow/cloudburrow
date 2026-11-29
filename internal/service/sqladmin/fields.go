@@ -211,7 +211,7 @@ var userFields = map[string]fieldRule{
 	"name": kept, "host": kept, "password": kept, "type": kept,
 	"etag": output, "kind": output, "instance": output, "project": output, "iamStatus": output,
 	"iamEmail":             kept, // checked by users.insert (#1944)
-	"databaseRoles":        refused501("users are created without role memberships; GRANT them with executeSql or a client"),
+	"databaseRoles":        kept, // users.insert's; users.update's are query parameters (dbroles.go, #1524)
 	"dualPasswordType":     kept, // MySQL's RETAIN CURRENT PASSWORD, checked by users.update (#2009)
 	"passwordPolicy":       kept, // the user's own policy, checked by users.insert and update (#2009)
 	"serverRoles":          sqlServerOnly(),

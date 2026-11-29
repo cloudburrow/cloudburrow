@@ -452,7 +452,9 @@ which a pod reaches the host's `127.0.0.1`) nor the kind node's Docker address; 
 
 `UpdateCluster` of `shard_count` adds primaries and moves slots, keys and all, to them (or moves
 them off the primaries removed), as `redis-cli --cluster reshard` does; `replica_count` adds or
-forgets replicas; `node_type` sets each node's `maxmemory` (1.4, 6.5, 13 or 58 GB) and
+forgets replicas; `node_type` sets each node's `maxmemory` (1.4, 6.5, 13, 26, 58 or 110 GB, every
+node type of Google's node specification, `REDIS_HIGHCPU_MEDIUM`, `REDIS_STANDARD_LARGE` and
+`REDIS_HIGHMEM_2XLARGE` included since #1524) and
 `redis_configs` are set on every running node. Shards and replicas change in separate updates,
 as Google requires. Terraform's `google_redis_cluster` works through `redis_custom_endpoint`, and
 the console has a Memorystore Redis Cluster page.
@@ -760,8 +762,10 @@ for the default `VALKEY_9_1`, below):
 - Connections come back in the form they were asked in: `endpoints`, or the deprecated
   `psc_auto_connections`; the Terraform provider reads each back as what it was configured with.
 
-`UpdateInstance` changes `shard_count` (slots and keys move), `replica_count`, `node_type` (1.4,
-6.5, 13 or 58 GB of `maxmemory`), `engine_configs` and `persistence_config`, set on every running
+`UpdateInstance` changes `shard_count` (slots and keys move), `replica_count`, `node_type` (each
+node type of Google's node specification: 1.25 to 110 GB of `maxmemory`; `CUSTOM_PICO`,
+`CUSTOM_MICRO` and `CUSTOM_MINI` are 400 outside `CLUSTER_DISABLED` mode, as Google allows them
+only there, #1524), `engine_configs` and `persistence_config`, set on every running
 node, and keeps `labels`, `deletion_protection_enabled`, `endpoints`, zone distribution and
 maintenance policy.
 
@@ -909,8 +913,7 @@ migrating, **Finish migration**; **Enable in-transit encryption** with **Seconda
 TLS secondary (`TestConsoleValkeyReplicationMigrationVersions`, `TestConsoleValkeySecondaryWithTLS`,
 `TestMemorystoreValkeySecondaryThroughThePage`).
 
-Not served: node types whose size is not modelled here, 501 with the reason. Server CA modes are
-served since #1918 (§8).
+Every node type is served since #1524. Server CA modes are served since #1918 (§8).
 
 `TOKEN_AUTH`, backups (`BackupInstance`, `ListBackupCollections`, `GetBackupCollection`,
 `ListBackups`, `GetBackup`, `DeleteBackup`, `ExportBackup`, `automated_backup_config`) and

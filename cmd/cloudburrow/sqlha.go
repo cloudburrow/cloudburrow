@@ -332,7 +332,9 @@ if [ -n "$dbs" ]; then
 else
   mysql $MYSQL_LOCAL -e "SET GLOBAL gtid_purged = '$(src mysql -N -e 'SELECT @@GLOBAL.gtid_executed')'"
 fi
-users=$(src mysql -N -e "SELECT CONCAT(QUOTE(user), '@', QUOTE(host)) FROM mysql.user WHERE user NOT IN ('root', '` + sqladmin.MySQLAdminUser + `', 'mysql.sys', 'mysql.session', 'mysql.infoschema')")
+# Roles first (#1524): a user's grants and DEFAULT ROLE name them.
+ord=; [ "$(src mysql -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'mysql' AND table_name = 'role_edges'")" != 1 ] || ord="ORDER BY CONCAT(user, '@', host) IN (SELECT CONCAT(FROM_USER, '@', FROM_HOST) FROM mysql.role_edges) DESC"
+users=$(src mysql -N -e "SELECT CONCAT(QUOTE(user), '@', QUOTE(host)) FROM mysql.user WHERE user NOT IN ('root', '` + sqladmin.MySQLAdminUser + `', 'mysql.sys', 'mysql.session', 'mysql.infoschema') $ord")
 v56=; case "$(mysql $MYSQL_LOCAL -N -e 'SELECT VERSION()')" in 5.6*) v56=1 ;; esac
 {
   echo 'SET SESSION sql_log_bin = 0;'
