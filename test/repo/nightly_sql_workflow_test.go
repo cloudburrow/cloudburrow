@@ -1,6 +1,7 @@
 package repo
 
 import (
+	"fmt"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -289,26 +290,38 @@ func TestNightlyPrebuildsAreCachedAndShared(t *testing.T) {
 			t.Errorf("%s's dataflow-templates job does not contain %q", nightlySQLWorkflow, want)
 		}
 	}
-	// v1's libraries are fetched in a job of their own (its cold build ran
-	// past 15 minutes), cached by the build's own pins, which the build
-	// job waits for and restores.
-	dl := jobs["dataflow-libraries"]
-	for _, want := range []string{
-		"module: [v1]", "lookup-only: true", "key: ${{ steps.key.outputs.m2 }}",
-		`go run ./tools/prebuild dataflow-libraries -cache "$RUNNER_TEMP/cb" -module "$MODULE"`,
-		"uses: actions/cache/save@",
-	} {
-		if !strings.Contains(dl, want) {
-			t.Errorf("%s's dataflow-libraries job does not contain %q", nightlySQLWorkflow, want)
-		}
-	}
+	// v1's libraries are fetched in three jobs of their own (its cold
+	// build, and its downloads alone, ran past 15 minutes), each going on
+	// from the last one's, the first two stopping after 11 minutes, all of
+	// them cached by the build's own pins, which the build job waits for
+	// and restores.
 	keyOf := func(job string) string {
 		return regexp.MustCompile(`(?s)pins=\$\(.*?\| sha256sum`).FindString(job)
 	}
-	if k := keyOf(dl); k == "" || !strings.Contains(keyOf(dt), strings.TrimSuffix(k, "; } | sha256sum")) {
-		t.Errorf("%s's dataflow-libraries job keys its libraries by other pins than dataflow-templates': %q", nightlySQLWorkflow, k)
+	for n := 1; n <= 3; n++ {
+		dl := jobs[fmt.Sprintf("dataflow-libraries-%d", n)]
+		cmd := `go run ./tools/prebuild dataflow-libraries -cache "$RUNNER_TEMP/cb" -module "$MODULE"`
+		if n < 3 {
+			cmd += " -for 11m"
+		} else if strings.Contains(dl, "-for ") {
+			t.Errorf("%s's last dataflow-libraries stage stops early; it must fetch them all", nightlySQLWorkflow)
+		}
+		for _, want := range []string{
+			"MODULE: v1", "lookup-only: true", "key: ${{ steps.key.outputs.m2 }}", "restore-keys: ${{ steps.key.outputs.m2 }}-s",
+			cmd + "\n", fmt.Sprintf("key: ${{ steps.key.outputs.m2 }}-s%d-", n),
+		} {
+			if !strings.Contains(dl, want) {
+				t.Errorf("%s's dataflow-libraries-%d job does not contain %q", nightlySQLWorkflow, n, want)
+			}
+		}
+		if n > 1 && !strings.Contains(dl, fmt.Sprintf("needs: [dataflow-libraries-%d]", n-1)) {
+			t.Errorf("%s's dataflow-libraries-%d job does not go on from stage %d", nightlySQLWorkflow, n, n-1)
+		}
+		if k := keyOf(dl); k == "" || !strings.Contains(keyOf(dt), strings.TrimSuffix(k, "; } | sha256sum")) {
+			t.Errorf("%s's dataflow-libraries-%d job keys its libraries by other pins than dataflow-templates': %q", nightlySQLWorkflow, n, k)
+		}
 	}
-	if !strings.Contains(dt, "needs: [dataflow-libraries]") || !strings.Contains(dt, "key: ${{ steps.key.outputs.m2 }}") {
+	if !strings.Contains(dt, "needs: [dataflow-libraries-3]") || !strings.Contains(dt, "key: ${{ steps.key.outputs.m2 }}") {
 		t.Errorf("%s's dataflow-templates job does not restore dataflow-libraries' libraries", nightlySQLWorkflow)
 	}
 	if !strings.Contains(jobs["dataflow"], "needs: [matrix, build, test-binaries, dataflow-templates]") ||

@@ -211,22 +211,22 @@ jobs:
 
   # The Maven libraries of the Dataflow template modules whose cold build
   # alone is longer than a job may be: v1's, cancelled at 15 minutes in
-  # nightly run 46214741398 (each v2 module's took 10 to 12). Fetched here
+  # nightly run 46214741398 (each v2 module's took 10 to 12), and its
+  # libraries alone took longer than that in run 46218672887. Fetched here
   # (tools/prebuild dataflow-libraries: Maven's go-offline over the module,
-  # building nothing) into the builds' Maven repository, kept in
-  # actions/cache by the same pins as the build, which the module's
-  # dataflow-templates job then restores, so that its build reads Maven
-  # Central for little. Nothing is fetched when the build itself is cached.
-  dataflow-libraries:
-    name: fetch the Dataflow templates' libraries (${{ matrix.module }})
+  # building nothing) into the builds' Maven repository in three stages,
+  # each going on from the last one's (restored by its key's -s prefix):
+  # the first two stop after 11 minutes (-for), keeping what they fetched,
+  # and the third must finish. All of them are kept in actions/cache by the
+  # same pins as the build, which v1's dataflow-templates job restores, so
+  # that its build reads Maven Central for little. Nothing is fetched when
+  # the build itself, or all the libraries, are cached.
+  dataflow-libraries-1:
+    name: fetch the Dataflow templates' libraries (v1, 1/3)
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        module: [v1]
     env:
-      MODULE: ${{ matrix.module }}
+      MODULE: v1
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: key
@@ -242,31 +242,154 @@ jobs:
       - id: built
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ runner.temp }}/dataflow-templates-${{ matrix.module }}.tar
+          path: ${{ runner.temp }}/dataflow-templates-${{ env.MODULE }}.tar
           key: ${{ steps.key.outputs.key }}
           lookup-only: true
+      # All of them (a stage's or an earlier night's), or the last stage's
+      # part of them.
       - id: m2
         if: steps.built.outputs.cache-hit != 'true'
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/cb/dataflow-templates/m2
           key: ${{ steps.key.outputs.m2 }}
-          lookup-only: true
+          restore-keys: ${{ steps.key.outputs.m2 }}-s
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         if: steps.built.outputs.cache-hit != 'true' && steps.m2.outputs.cache-hit != 'true'
         with:
           go-version: "1.27"
           check-latest: false
-      - name: Fetch the module's libraries
+      - id: fetch
+        name: Fetch the module's libraries, for 11 minutes at most
+        if: steps.built.outputs.cache-hit != 'true' && steps.m2.outputs.cache-hit != 'true'
+        run: |
+          go run ./tools/prebuild dataflow-libraries -cache "$RUNNER_TEMP/cb" -module "$MODULE" -for 11m
+          du -sh "$RUNNER_TEMP/cb/dataflow-templates/m2"
+          if [ -e "$RUNNER_TEMP/cb/dataflow-templates/m2/.complete-$MODULE" ]; then echo "complete=true"; else echo "complete=false"; fi | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.fetch.outputs.complete == 'true'
+        with:
+          path: ${{ runner.temp }}/cb/dataflow-templates/m2
+          key: ${{ steps.key.outputs.m2 }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.fetch.outputs.complete == 'false'
+        with:
+          path: ${{ runner.temp }}/cb/dataflow-templates/m2
+          key: ${{ steps.key.outputs.m2 }}-s1-${{ github.run_id }}-${{ github.run_attempt }}
+
+  dataflow-libraries-2:
+    name: fetch the Dataflow templates' libraries (v1, 2/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [dataflow-libraries-1]
+    env:
+      MODULE: v1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: key
+        name: Key the module's build by its pins
+        run: |
+          slug=$(echo "$MODULE" | tr '/' '-')
+          pins=$( { sed -n '/^const (/,/^)/p' internal/beamrun/provided.go; grep -F -A1 'const mavenSkip' internal/beamrun/provided.go
+            grep -F 'mvn -B' internal/beamrun/provided.go; } | sha256sum | cut -c1-16)
+          {
+            echo "key=dataflow-templates-$slug-$pins"
+            echo "m2=dataflow-m2-$slug-$pins"
+          } | tee -a "$GITHUB_OUTPUT"
+      - id: built
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/dataflow-templates-${{ env.MODULE }}.tar
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+      # All of them (a stage's or an earlier night's), or the last stage's
+      # part of them.
+      - id: m2
+        if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/cb/dataflow-templates/m2
+          key: ${{ steps.key.outputs.m2 }}
+          restore-keys: ${{ steps.key.outputs.m2 }}-s
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        if: steps.built.outputs.cache-hit != 'true' && steps.m2.outputs.cache-hit != 'true'
+        with:
+          go-version: "1.27"
+          check-latest: false
+      - id: fetch
+        name: Fetch the module's libraries, for 11 minutes at most
+        if: steps.built.outputs.cache-hit != 'true' && steps.m2.outputs.cache-hit != 'true'
+        run: |
+          go run ./tools/prebuild dataflow-libraries -cache "$RUNNER_TEMP/cb" -module "$MODULE" -for 11m
+          du -sh "$RUNNER_TEMP/cb/dataflow-templates/m2"
+          if [ -e "$RUNNER_TEMP/cb/dataflow-templates/m2/.complete-$MODULE" ]; then echo "complete=true"; else echo "complete=false"; fi | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.fetch.outputs.complete == 'true'
+        with:
+          path: ${{ runner.temp }}/cb/dataflow-templates/m2
+          key: ${{ steps.key.outputs.m2 }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.fetch.outputs.complete == 'false'
+        with:
+          path: ${{ runner.temp }}/cb/dataflow-templates/m2
+          key: ${{ steps.key.outputs.m2 }}-s2-${{ github.run_id }}-${{ github.run_attempt }}
+
+  dataflow-libraries-3:
+    name: fetch the Dataflow templates' libraries (v1, 3/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [dataflow-libraries-2]
+    env:
+      MODULE: v1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: key
+        name: Key the module's build by its pins
+        run: |
+          slug=$(echo "$MODULE" | tr '/' '-')
+          pins=$( { sed -n '/^const (/,/^)/p' internal/beamrun/provided.go; grep -F -A1 'const mavenSkip' internal/beamrun/provided.go
+            grep -F 'mvn -B' internal/beamrun/provided.go; } | sha256sum | cut -c1-16)
+          {
+            echo "key=dataflow-templates-$slug-$pins"
+            echo "m2=dataflow-m2-$slug-$pins"
+          } | tee -a "$GITHUB_OUTPUT"
+      - id: built
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/dataflow-templates-${{ env.MODULE }}.tar
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+      # All of them (a stage's or an earlier night's), or the last stage's
+      # part of them.
+      - id: m2
+        if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/cb/dataflow-templates/m2
+          key: ${{ steps.key.outputs.m2 }}
+          restore-keys: ${{ steps.key.outputs.m2 }}-s
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        if: steps.built.outputs.cache-hit != 'true' && steps.m2.outputs.cache-hit != 'true'
+        with:
+          go-version: "1.27"
+          check-latest: false
+      - id: fetch
+        name: Fetch the module's libraries
         if: steps.built.outputs.cache-hit != 'true' && steps.m2.outputs.cache-hit != 'true'
         run: |
           go run ./tools/prebuild dataflow-libraries -cache "$RUNNER_TEMP/cb" -module "$MODULE"
           du -sh "$RUNNER_TEMP/cb/dataflow-templates/m2"
+          if [ -e "$RUNNER_TEMP/cb/dataflow-templates/m2/.complete-$MODULE" ]; then echo "complete=true"; else echo "complete=false"; fi | tee -a "$GITHUB_OUTPUT"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: steps.built.outputs.cache-hit != 'true' && steps.m2.outputs.cache-hit != 'true'
+        if: steps.fetch.outputs.complete == 'true'
         with:
           path: ${{ runner.temp }}/cb/dataflow-templates/m2
           key: ${{ steps.key.outputs.m2 }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.fetch.outputs.complete == 'false'
+        with:
+          path: ${{ runner.temp }}/cb/dataflow-templates/m2
+          key: ${{ steps.key.outputs.m2 }}-s3-${{ github.run_id }}-${{ github.run_attempt }}
 
   # Google's Dataflow templates (#2215), which the instance builds on the
   # first launch of one of a module's templates: Maven in Docker over
@@ -285,7 +408,7 @@ jobs:
     name: build the Dataflow templates (${{ matrix.module }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [dataflow-libraries]
+    needs: [dataflow-libraries-3]
     strategy:
       fail-fast: false
       matrix:
@@ -1174,7 +1297,7 @@ jobs:
     name: no job took longer than 15 minutes
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [matrix, bigquery-emulator, build, test-binaries, dataflow-libraries, dataflow-templates, ranger-image, sql-ephemeral, spark, dataflow, nightly-coverage]
+    needs: [matrix, bigquery-emulator, build, test-binaries, dataflow-libraries-1, dataflow-libraries-2, dataflow-libraries-3, dataflow-templates, ranger-image, sql-ephemeral, spark, dataflow, nightly-coverage]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:
