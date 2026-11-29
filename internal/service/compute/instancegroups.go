@@ -487,6 +487,9 @@ func (s *Server) instanceGroupManagers(c call, l igLoc) (obj, error) {
 				return nil, err
 			}
 			mgrAction(s.res[ir], action)
+			// Not a failure: the group does not repair a VM it stopped
+			// or suspended.
+			holdLocked(s.res[ir], iverb)
 		}
 		return s.done(c.project, l.scope, verb, rel, m["id"])
 	case post && (verb == "recreateInstances" || verb == "deleteInstances"):
@@ -628,6 +631,10 @@ func (s *Server) insertManager(c call, l igLoc) (obj, error) {
 	if err != nil {
 		return nil, err
 	}
+	lifecycle, err := checkLifecyclePolicy(nil, b["instanceLifecyclePolicy"])
+	if err != nil {
+		return nil, err
+	}
 	base := str(b, "baseInstanceName")
 	if base == "" {
 		base = name
@@ -647,8 +654,9 @@ func (s *Server) insertManager(c call, l igLoc) (obj, error) {
 	m := obj{"kind": "compute#instanceGroupManager", "id": newID(), "name": name, locKey: locVal,
 		"selfLink": rel, "creationTimestamp": s.stamp(), "baseInstanceName": base, "instanceTemplate": t, "instanceGroup": group,
 		"targetSize": size, "fingerprint": newFingerprint(), "listManagedInstancesResults": "PAGELESS",
-		"versions":     []any{obj{"instanceTemplate": t, "targetSize": obj{"calculated": size}}},
-		"updatePolicy": obj{"type": "OPPORTUNISTIC", "minimalAction": "REPLACE", "replacementMethod": "SUBSTITUTE"}}
+		"versions":                []any{obj{"instanceTemplate": t, "targetSize": obj{"calculated": size}}},
+		"updatePolicy":            obj{"type": "OPPORTUNISTIC", "minimalAction": "REPLACE", "replacementMethod": "SUBSTITUTE"},
+		"instanceLifecyclePolicy": lifecycle}
 	if l.regional() {
 		dp, err := checkDistributionPolicy(b, l.region)
 		if err != nil {
@@ -931,6 +939,9 @@ func (s *Server) refreshManagerLocked(m obj) {
 		stable = false
 	}
 	m["currentActions"] = acts
+	if m["instanceLifecyclePolicy"] == nil {
+		m["instanceLifecyclePolicy"] = lifecycleDefaults()
+	}
 	up, _ := m["updatePolicy"].(map[string]any)
 	reached := stable
 	if out, _, _ := s.outdatedLocked(rel, m, "NONE", "REPLACE"); len(out) > 0 {

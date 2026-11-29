@@ -246,6 +246,19 @@ func (s *Server) patchManagerLocked(c call, l igLoc, rel string, m obj) (obj, er
 		}
 		healing = h
 	}
+	var lifecycle obj
+	if v, ok := b["instanceLifecyclePolicy"]; ok {
+		// Repairs (#2220, #2225): the fields given replace the group's.
+		cur, _ := m["instanceLifecyclePolicy"].(map[string]any)
+		lc, err := checkLifecyclePolicy(cur, v)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.checkRepairsOffLocked(rel, lc); err != nil {
+			return nil, err
+		}
+		lifecycle = lc
+	}
 	for _, f := range []string{"name", "zone", "region", "baseInstanceName", "instanceGroup"} {
 		if v, ok := b[f]; ok && v != nil && str(b, f) != "" && lastSeg(str(b, f)) != lastSeg(str(m, f)) {
 			return nil, invalid("Invalid value for field 'resource.%s': '%s'. The field cannot be changed.", f, str(b, f))
@@ -342,6 +355,9 @@ func (s *Server) patchManagerLocked(c call, l igLoc, rel string, m obj) (obj, er
 		} else {
 			m["autoHealingPolicies"] = healing
 		}
+	}
+	if lifecycle != nil {
+		m["instanceLifecyclePolicy"] = lifecycle
 	}
 	m["fingerprint"] = newFingerprint()
 	if _, err := s.rollManagerLocked(l.project, rel, m); err != nil {
@@ -725,6 +741,10 @@ func (s *Server) rollOnce() {
 	defer s.mu.Unlock()
 	// Retry the VMs groups failed to make (#2220).
 	changed := s.retryManagersLocked()
+	// Repair the VMs that failed (#2220).
+	if s.repairLocked() {
+		changed = true
+	}
 	// Connection draining's ends (#2226).
 	if s.finishDrainsLocked() {
 		changed = true
