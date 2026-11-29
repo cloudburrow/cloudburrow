@@ -64,7 +64,17 @@ func TestAlloyDBMLBuild2285(t *testing.T) {
 	}
 	b := WithAlloyDBML(Backend{Image: "x", Args: []string{"postgres", "-c", "a=b"}}, "dev.local/ml", "http://gw/t", "alloydb-s", "p", "us-central1")
 	if b.Image != "dev.local/ml" || b.PullPolicy != "Never" || strings.Join(b.Args, " ") !=
-		"postgres -c a=b -c cloudburrow.ml_gateway=http://gw/t -c cloudburrow.ml_server=alloydb-s -c cloudburrow.ml_project=p -c cloudburrow.ml_location=us-central1" {
+		"postgres -c a=b -c shared_preload_libraries=google_ml_integration -c cloudburrow.ml_gateway=http://gw/t -c cloudburrow.ml_server=alloydb-s -c cloudburrow.ml_project=p -c cloudburrow.ml_location=us-central1" {
 		t.Errorf("WithAlloyDBML = %+v", b)
+	}
+	// After what the server preloads (#2286): Query insights' and pgAudit's.
+	b = WithAlloyDBML(Backend{Args: []string{"postgres", "-c", "shared_preload_libraries=pg_stat_statements,pgaudit", "-c", "a=b"}}, "", "g", "s", "p", "l")
+	if got := strings.Join(b.Args, " "); !strings.HasPrefix(got, "postgres -c a=b -c shared_preload_libraries=pg_stat_statements,pgaudit,google_ml_integration -c ") {
+		t.Errorf("WithAlloyDBML over preloads = %s", got)
+	}
+	for _, n := range []string{"google_ml/google_ml_proxy.c"} {
+		if got[n] == "" {
+			t.Errorf("the context has no %s", n)
+		}
 	}
 }

@@ -360,8 +360,11 @@ COMPAT_SQL_ALLOYDB_METRICS_TESTS='^TestAlloyDB((PgAudit|ReadPoolAutoscaling)2278
 # calls of Agent Platform models, which CloudBurrow answers from that
 # instance's local endpoint (EmbeddingGemma and the generation model): a
 # cluster, its primary and a few generations, about 300 s, which the alloydb
-# shard skips (no local models there) and no other shard runs.
-COMPAT_ALLOYDB_AI_TESTS='^TestAlloyDBAgentPlatformModels2287$'
+# shard skips (no local models there) and no other shard runs. And the
+# rest of AlloyDB AI (#2286) on a POSTGRES_18 cluster: auto embeddings,
+# the cursor forms, ai.extract and ai.classify, optimized ai.if's proxy
+# models and their metrics.
+COMPAT_ALLOYDB_AI_TESTS='^TestAlloyDB(AgentPlatformModels2287|AIRemainder2286)$'
 
 # The console's headless-browser suite (#594) runs in the storage, run,
 # emulators, memorystore and sql shards: the Cloud KMS and Cloud Run

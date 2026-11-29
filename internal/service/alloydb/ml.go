@@ -93,6 +93,15 @@ type MLStats struct {
 	Latencies map[MLLatencyKey]Histogram
 	// Models are the models registered in the server's databases.
 	Models []MLModel
+	// Events are auto embeddings' calls and optimized functions'
+	// redirections to the LLM, by kind and status (#2286).
+	Events map[MLEventKey]int64
+	// ProxyModels are the proxy models stored in the server's databases,
+	// by function type; ProxyRows and ProxyTokens the rows they evaluated
+	// and the tokens they saved, by function type (#2286).
+	ProxyModels map[string]int64
+	ProxyRows   map[string]int64
+	ProxyTokens map[string]float64
 }
 
 type mlState struct {
@@ -100,6 +109,9 @@ type mlState struct {
 	errors    map[MLErrorKey]int64
 	functions map[string]int64
 	latencies map[MLLatencyKey]*Histogram
+	events    map[MLEventKey]int64
+	rows      map[string]int64
+	tokens    map[string]float64
 }
 
 // MLBackends are what the gateway calls: the local Agent Platform
@@ -176,6 +188,7 @@ func (s *Server) MLHandler(prefix string) http.Handler {
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte("{}"))
 	})
+	s.proxyRoutes(mux, prefix, g)
 	return mux
 }
 
@@ -201,7 +214,8 @@ func (s *Server) setMLModels(server, database string, models []MLModel) {
 // MLTelemetry is server's model call counts and registered models.
 func (s *Server) MLTelemetry(server string) MLStats {
 	out := MLStats{Calls: map[MLCallKey]int64{}, Errors: map[MLErrorKey]int64{}, Functions: map[string]int64{},
-		Latencies: map[MLLatencyKey]Histogram{}}
+		Latencies: map[MLLatencyKey]Histogram{}, Events: map[MLEventKey]int64{}, ProxyModels: map[string]int64{},
+		ProxyRows: map[string]int64{}, ProxyTokens: map[string]float64{}}
 	s.mu.Lock()
 	dbs := make([]string, 0, len(s.mlModels[server]))
 	for db := range s.mlModels[server] {
@@ -212,6 +226,11 @@ func (s *Server) MLTelemetry(server string) MLStats {
 		for _, m := range s.mlModels[server][db] {
 			m.Database = db
 			out.Models = append(out.Models, m)
+		}
+	}
+	for _, types := range s.mlProxies[server] {
+		for _, f := range types {
+			out.ProxyModels[f]++
 		}
 	}
 	s.mu.Unlock()
@@ -234,6 +253,15 @@ func (s *Server) MLTelemetry(server string) MLStats {
 	for k, v := range st.latencies {
 		out.Latencies[k] = v.clone()
 	}
+	for k, v := range st.events {
+		out.Events[k] = v
+	}
+	for k, v := range st.rows {
+		out.ProxyRows[k] = v
+	}
+	for k, v := range st.tokens {
+		out.ProxyTokens[k] = v
+	}
 	return out
 }
 
@@ -241,7 +269,7 @@ func (g *mlGateway) state(server string) *mlState {
 	st := g.stats[server]
 	if st == nil {
 		st = &mlState{calls: map[MLCallKey]int64{}, errors: map[MLErrorKey]int64{}, functions: map[string]int64{},
-			latencies: map[MLLatencyKey]*Histogram{}}
+			latencies: map[MLLatencyKey]*Histogram{}, events: map[MLEventKey]int64{}, rows: map[string]int64{}, tokens: map[string]float64{}}
 		g.stats[server] = st
 	}
 	return st
@@ -444,6 +472,11 @@ func (s *Server) pruneMLModelsLocked() {
 	for srv := range s.mlModels {
 		if !s.knownServerLocked(srv) {
 			delete(s.mlModels, srv)
+		}
+	}
+	for srv := range s.mlProxies {
+		if !s.knownServerLocked(srv) {
+			delete(s.mlProxies, srv)
 		}
 	}
 }

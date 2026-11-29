@@ -25,7 +25,7 @@ import (
 // gateway answers from the instance's local Agent Platform models and
 // never calls Google (internal/service/alloydb/ml.go).
 
-//go:embed alloydbml/Makefile alloydbml/google_ml_http.c alloydbml/google_ml_integration.control alloydbml/*.sql
+//go:embed alloydbml/Makefile alloydbml/*.c alloydbml/google_ml_integration.control alloydbml/*.sql
 var alloyDBMLFiles embed.FS
 
 // AlloyDBMLVersion is the google_ml_integration version the image makes:
@@ -126,15 +126,43 @@ func AlloyDBMLBuild(version, base string) (tag string, args []string, ok bool) {
 // WithAlloyDBML runs b from image, a build of AlloyDBMLBuild's, with the
 // settings its google_ml_integration reads: gateway, the model gateway's
 // URL for this server, server, its name there, and the instance's project
-// and location, which the URLs of Vertex AI's models name.
+// and location, which the URLs of Vertex AI's models name. The library is
+// preloaded after whatever b preloads, as Google's is
+// (accelerate-queries-optimized-functions: google_ml_integration in
+// shared_preload_libraries), for its optimized ai.if rewrite and its
+// training worker (alloydbml/google_ml_proxy.c, #2286).
 func WithAlloyDBML(b Backend, image, gateway, server, project, location string) Backend {
 	if image != "" {
 		b.Image, b.PullPolicy = image, "Never"
 	}
-	if len(b.Args) == 0 {
-		b.Args = []string{"postgres"}
+	preload := []string{}
+	var args []string
+	for i := 0; i < len(b.Args); i++ {
+		if b.Args[i] == "-c" && i+1 < len(b.Args) {
+			if v, ok := strings.CutPrefix(b.Args[i+1], "shared_preload_libraries="); ok {
+				preload = preload[:0]
+				for _, l := range strings.Split(strings.Trim(v, `'"`), ",") {
+					if l = strings.TrimSpace(l); l != "" {
+						preload = append(preload, l)
+					}
+				}
+				i++
+				continue
+			}
+		}
+		args = append(args, b.Args[i])
 	}
-	b.Args = append(append([]string{}, b.Args...), "-c", "cloudburrow.ml_gateway="+gateway, "-c", "cloudburrow.ml_server="+server,
-		"-c", "cloudburrow.ml_project="+project, "-c", "cloudburrow.ml_location="+location)
+	have := false
+	for _, l := range preload {
+		have = have || l == "google_ml_integration"
+	}
+	if !have {
+		preload = append(preload, "google_ml_integration")
+	}
+	if len(args) == 0 {
+		args = []string{"postgres"}
+	}
+	b.Args = append(args, "-c", "shared_preload_libraries="+strings.Join(preload, ","), "-c", "cloudburrow.ml_gateway="+gateway,
+		"-c", "cloudburrow.ml_server="+server, "-c", "cloudburrow.ml_project="+project, "-c", "cloudburrow.ml_location="+location)
 	return b
 }

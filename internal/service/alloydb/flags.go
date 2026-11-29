@@ -205,7 +205,7 @@ func (s *Server) ListSupportedDatabaseFlags(_ context.Context, req *alloydbpb.Li
 	}
 	var all []*alloydbpb.SupportedDatabaseFlag
 	versions := []alloydbpb.DatabaseVersion{alloydbpb.DatabaseVersion_POSTGRES_14, alloydbpb.DatabaseVersion_POSTGRES_15,
-		alloydbpb.DatabaseVersion_POSTGRES_16, alloydbpb.DatabaseVersion_POSTGRES_17}
+		alloydbpb.DatabaseVersion_POSTGRES_16, alloydbpb.DatabaseVersion_POSTGRES_17, alloydbpb.DatabaseVersion_POSTGRES_18}
 	if req.GetScope() == alloydbpb.SupportedDatabaseFlag_CONNECTION_POOL {
 		// Managed connection pooling's flags (pooling.go), with Google's
 		// ranges. UNVERIFIED: whether Google marks them as needing a

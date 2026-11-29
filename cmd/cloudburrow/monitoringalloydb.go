@@ -171,7 +171,26 @@ func alloyDBMLInto(st alloydb.MLStats) (has bool, out monitoring.AlloyDBML) {
 		out.Models = append(out.Models, monitoring.AlloyDBMLModel{ModelID: m.ModelID, Provider: labelOrUnspecified(m.Provider),
 			ModelType: labelOrUnspecified(m.ModelType), QualifiedName: m.QualifiedName, Database: m.Database})
 	}
-	has = len(out.Calls)+len(out.Errors)+len(out.Functions)+len(out.Latencies)+len(out.Models) > 0
+	for k, v := range st.Events {
+		out.Events = append(out.Events, monitoring.AlloyDBMLEvent{Kind: k.Kind, Status: k.Status, Count: v})
+	}
+	// Each function type's proxy models (#2286): stored, rows evaluated,
+	// tokens saved.
+	types := map[string]bool{}
+	for f := range st.ProxyModels {
+		types[f] = true
+	}
+	for f := range st.ProxyRows {
+		types[f] = true
+	}
+	for f := range st.ProxyTokens {
+		types[f] = true
+	}
+	for f := range types {
+		out.Proxies = append(out.Proxies, monitoring.AlloyDBMLProxy{FunctionType: f, Models: st.ProxyModels[f], Rows: st.ProxyRows[f],
+			Tokens: st.ProxyTokens[f]})
+	}
+	has = len(out.Calls)+len(out.Errors)+len(out.Functions)+len(out.Latencies)+len(out.Models)+len(out.Events)+len(out.Proxies) > 0
 	return has, out
 }
 

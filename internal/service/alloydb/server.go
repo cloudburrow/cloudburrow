@@ -216,6 +216,9 @@ type Server struct {
 	ml       *mlGateway
 	mlOnce   sync.Once
 	mlModels map[string]map[string][]MLModel
+	// mlProxies are the proxy models' function types each server's
+	// databases store (#2286), by server and database; mu guards it.
+	mlProxies map[string]map[string][]string
 	// userEvents are the users created, updated and deleted, for System
 	// insights' events timeline (#2253).
 	userEvents []UserEvent
@@ -523,6 +526,8 @@ type diskState struct {
 	Autoscale map[string]*autoscaleState `json:"autoscale,omitempty"`
 	// MLModels are the servers' registered models (#2285).
 	MLModels map[string]map[string][]MLModel `json:"mlModels,omitempty"`
+	// MLProxies are the servers' proxy models' function types (#2286).
+	MLProxies map[string]map[string][]string `json:"mlProxies,omitempty"`
 }
 
 func marshalAll[T proto.Message](m map[string]T) ([]json.RawMessage, error) {
@@ -577,6 +582,7 @@ func (s *Server) save() error {
 	st.Autoscale = s.autoscale
 	s.pruneMLModelsLocked()
 	st.MLModels = s.mlModels
+	st.MLProxies = s.mlProxies
 	b, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
@@ -642,6 +648,9 @@ func (s *Server) load() error {
 	}
 	if len(st.MLModels) > 0 {
 		s.mlModels = st.MLModels
+	}
+	if len(st.MLProxies) > 0 {
+		s.mlProxies = st.MLProxies
 	}
 	for k, v := range st.Autoscale {
 		if s.autoscale == nil {
