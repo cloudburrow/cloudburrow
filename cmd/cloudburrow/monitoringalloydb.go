@@ -50,7 +50,7 @@ func (m monitoringAlloyDB) AlloyDBSample() ([]monitoring.AlloyDBCluster, []monit
 	for _, mi := range all {
 		r := monitoring.AlloyDBInstance{Project: mi.Project, Location: mi.Location, Cluster: mi.Cluster, Instance: mi.Instance,
 			ReadPool: mi.Type == alloydbpb.Instance_READ_POOL, VCPUs: int64(mi.CPUs), Nodes: int64(mi.Nodes),
-			MemoryMachine: int64(mi.CPUs) * alloyDBMachineBytes}
+			MemoryMachine: int64(mi.CPUs) * alloyDBMachineBytes, UltraFastCache: alloydb.UltraFastCache(mi.MachineType)}
 		// The server's Deployment is its name: its pods are
 		// SERVER-<replica set hash>-<id>.
 		var podNames []string
@@ -75,6 +75,7 @@ func (m monitoringAlloyDB) AlloyDBSample() ([]monitoring.AlloyDBCluster, []monit
 				r.Up, r.HasServer = true, true
 				r.MaxConnections, r.ByState, r.ByApplication = st.MaxConnections, st.ByState, st.ByApplication
 				r.XIDUtilization, r.OldestAge, r.Replica, r.ReplayLagMs = st.XIDUtilization, st.OldestAge, st.Replica, st.ReplayLagMs
+				r.HasStorageReads, r.StorageReadBytes, r.BlockSize = st.HasStorageReads, st.StorageReadBytes, st.BlockSize
 				var size int64
 				for _, d := range st.Databases {
 					size += d.SizeBytes
@@ -163,6 +164,15 @@ func alloyDBTelemetryInto(r *monitoring.AlloyDBInstance, t alloydb.Telemetry) {
 			qh, qs := query(l.QueryID)
 			r.Latencies = append(r.Latencies, monitoring.AlloyDBLatency{Database: l.Database, User: l.User, Client: l.Client,
 				QueryHash: qh, QueryString: qs, TagHash: l.TagHash, Tags: tags(l.TagHash), Hist: hist(l.Hist)})
+		}
+	}
+	r.HasExecutions = t.Executions
+	for _, group := range [][]alloydb.ExecStat{t.AggregateExec, t.PerQueryExec, t.PerTagExec} {
+		for _, e := range group {
+			qh, qs := query(e.QueryID)
+			r.Executions = append(r.Executions, monitoring.AlloyDBExec{Database: e.Database, User: e.User, Client: e.Client,
+				QueryHash: qh, QueryString: qs, TagHash: e.TagHash, Tags: tags(e.TagHash), Calls: e.Calls, ExecUs: e.ExecUs,
+				Rows: e.Rows, SharedHit: e.SharedHit, SharedRead: e.SharedRead, IOReadUs: e.IOReadUs, IOWriteUs: e.IOWriteUs})
 		}
 	}
 	for _, l := range t.Locks {

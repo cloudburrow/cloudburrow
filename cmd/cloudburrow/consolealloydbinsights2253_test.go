@@ -67,7 +67,7 @@ func TestConsoleAlloyDBInsights2253(t *testing.T) {
 		t.Errorf("the Tags subtab = %+v", tab)
 	}
 	tags := tab.Listing
-	if tags.NameColumn != "Action" || strings.Join(tags.Columns, "|") != "Controller|Framework|Route|Application|DB Driver|Database|Load by total time|Avg execution time (ms)|Times called" {
+	if tags.NameColumn != "Action" || strings.Join(tags.Columns, "|") != "Controller|Framework|Route|Application|DB Driver|Database|Load by total time|Avg execution time (ms)|Times called|Avg rows fetched" {
 		t.Errorf("the Tags table's columns = %s %v", tags.NameColumn, tags.Columns)
 	}
 	// The details' paths are served (the instance's server is not, here).

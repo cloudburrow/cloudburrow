@@ -225,11 +225,12 @@ func alloyDBTagsTab(s *alloydb.Server, c *alloydbpb.Cluster, in *alloydbpb.Insta
 	id := lastSegment(in.GetName())
 	tab := console.Section{ID: "qt-" + id, Label: "Tags: " + id,
 		Note: "Each application tag set's executions since CloudBurrow started reading the server, from the sqlcommenter comments in " +
-			"the statements its log records; lock wait from pg_stat_activity, sampled every second."}
+			"the statements its log records; rows, shared blocks and IO from each execution's plan (auto_explain); lock wait from " +
+			"pg_stat_activity, sampled every second."}
 	l := console.Listing{TableTitle: "Tags", NameColumn: "Action", Noun: "tags", RowsOpenable: true,
 		Columns: []string{"Controller", "Framework", "Route", "Application", "DB Driver", "Database", "Load by total time",
-			"Avg execution time (ms)", "Times called"},
-		OptionalColumns: []string{"Client address", "Load by lock wait"}}
+			"Avg execution time (ms)", "Times called", "Avg rows fetched"},
+		OptionalColumns: []string{"Client address", "Load by CPU", "Load by IO wait", "Load by lock wait"}}
 	if in.GetState() != alloydbpb.Instance_READY {
 		l.Unavailable = "The instance is " + alloyDBState(in.GetState()) + ": its server is not serving."
 		tab.Listing = l
@@ -260,18 +261,26 @@ func alloyDBTagsTab(s *alloydb.Server, c *alloydbpb.Cluster, in *alloydbpb.Insta
 		return fmt.Sprintf("%.1f%%", v*100/of)
 	}
 	dbs, clients := map[string]bool{}, map[string]bool{}
+	var exec map[[3]string]map[string]string
+	if t.Executions {
+		// Every execution's figures (#2261): rows, IO and CPU.
+		exec = alloyDBTagExecFields(alloyDBTagExecRows(t))
+	}
 	for _, r := range rows {
 		dbs[r.database], clients[orDash(r.client)] = true, true
 		avg := 0.0
 		if r.calls > 0 {
 			avg = r.totalUs / float64(r.calls) / 1000
 		}
-		l.Items = append(l.Items, console.Resource{Name: orDash(r.tags.Action), Opens: []string{c.GetName(), "tag", id, r.hash},
-			Fields: map[string]string{"Controller": orDash(r.tags.Controller), "Framework": orDash(r.tags.Framework),
-				"Route": orDash(r.tags.Route), "Application": orDash(r.tags.Application), "DB Driver": orDash(r.tags.DBDriver),
-				"Database": r.database, "Client address": orDash(r.client), "Load by total time": share(r.totalUs, total),
-				"Load by lock wait": share(float64(r.lockUs), float64(locks)), "Avg execution time (ms)": fmt.Sprintf("%.3f", avg),
-				"Times called": strconv.FormatInt(r.calls, 10)}})
+		f := map[string]string{"Controller": orDash(r.tags.Controller), "Framework": orDash(r.tags.Framework),
+			"Route": orDash(r.tags.Route), "Application": orDash(r.tags.Application), "DB Driver": orDash(r.tags.DBDriver),
+			"Database": r.database, "Client address": orDash(r.client), "Load by total time": share(r.totalUs, total),
+			"Load by lock wait": share(float64(r.lockUs), float64(locks)), "Avg execution time (ms)": fmt.Sprintf("%.3f", avg),
+			"Times called": strconv.FormatInt(r.calls, 10), "Load by CPU": orDash(""), "Load by IO wait": orDash(""), "Avg rows fetched": orDash("")}
+		for k, v := range exec[[3]string{r.hash, r.database, r.client}] {
+			f[k] = v
+		}
+		l.Items = append(l.Items, console.Resource{Name: orDash(r.tags.Action), Opens: []string{c.GetName(), "tag", id, r.hash}, Fields: f})
 	}
 	l.Total = len(l.Items)
 	l.Menus = []console.ListMenu{{Label: "Database", Key: "Database", Options: sortedSet(dbs)},
@@ -563,7 +572,7 @@ func (p alloyDBProvider) alloyDBTagDetail(ctx context.Context, s *alloydb.Server
 		{Label: "Framework", Value: orDash(tags.Framework)}, {Label: "Route", Value: orDash(tags.Route)},
 		{Label: "Application", Value: orDash(tags.Application)}, {Label: "DB Driver", Value: orDash(tags.DBDriver)}, {Label: "Instance", Value: instance}}
 	byDB := console.Listing{TableTitle: "Database load, specific tags", NameColumn: "Database", Noun: "databases",
-		Columns: []string{"User", "Client address", "Avg execution time (ms)", "Times called"}}
+		Columns: []string{"User", "Client address", "Avg execution time (ms)", "Times called", "Avg rows fetched"}}
 	clients := map[string]bool{}
 	for _, l := range t.PerTag {
 		if l.TagHash != hash || l.Hist.Count == 0 {
@@ -571,7 +580,8 @@ func (p alloyDBProvider) alloyDBTagDetail(ctx context.Context, s *alloydb.Server
 		}
 		clients[orDash(l.Client)] = true
 		byDB.Items = append(byDB.Items, console.Resource{Name: l.Database, Fields: map[string]string{"User": l.User, "Client address": orDash(l.Client),
-			"Avg execution time (ms)": fmt.Sprintf("%.3f", l.Hist.Sum/float64(l.Hist.Count)/1000), "Times called": strconv.FormatInt(l.Hist.Count, 10)}})
+			"Avg execution time (ms)": fmt.Sprintf("%.3f", l.Hist.Sum/float64(l.Hist.Count)/1000), "Times called": strconv.FormatInt(l.Hist.Count, 10),
+			"Avg rows fetched": alloyDBTagRowsFetched(t, hash, l.Database, l.User, l.Client)}})
 	}
 	byDB.Total = len(byDB.Items)
 	byDB.Menus = []console.ListMenu{{Label: "Client address", Key: "Client address", Options: sortedSet(clients)}}
@@ -580,6 +590,8 @@ func (p alloyDBProvider) alloyDBTagDetail(ctx context.Context, s *alloydb.Server
 	load := console.Section{ID: "tag-load", Label: "Database load", Listing: byDB, SeriesTitle: "Database load, specific tags",
 		Series: alloyDBCharts(ctx, p.metrics, sc, []alloyDBChart{
 			{label: "Execution time", metric: monitoring.AlloyDBTagExecTime, unit: "microseconds per minute", resource: monitoring.AlloyDBDatabaseResource,
+				labels: map[string]string{"tag_hash": hash}, scale: 1},
+			{label: "IO wait", metric: monitoring.AlloyDBTagIOTime, unit: "microseconds per minute", resource: monitoring.AlloyDBDatabaseResource,
 				labels: map[string]string{"tag_hash": hash}, scale: 1},
 			{label: "Lock wait", metric: monitoring.AlloyDBTagLockTime, unit: "microseconds per minute", resource: monitoring.AlloyDBDatabaseResource,
 				labels: map[string]string{"tag_hash": hash}, scale: 1}})}

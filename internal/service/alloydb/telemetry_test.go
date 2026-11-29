@@ -2,6 +2,7 @@ package alloydb
 
 import (
 	"math"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -233,5 +234,120 @@ func TestClientHost(t *testing.T) {
 		if got := clientHost(in); got != want {
 			t.Errorf("clientHost(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+// logRecord is one csvlog record of a client backend's LOG line.
+func logRecord(client, session, message string, queryID int64) []string {
+	rec := make([]string, csvColumns)
+	rec[csvTime], rec[csvUser], rec[csvDatabase], rec[csvPID] = "2026-11-28 10:00:00.000 UTC", "app", "shop", "70"
+	rec[csvFrom], rec[csvSession], rec[csvSeverity], rec[csvMessage] = client+":5000", session, "LOG", message
+	rec[csvBackend], rec[csvQueryID] = "client backend", strconv.FormatInt(queryID, 10)
+	return rec
+}
+
+// TestObservePlanStatsRowsBlocksIO2261 (#2261): every execution's plan
+// gives its rows (a SELECT's top node's, an INSERT's subplan's, ON
+// CONFLICT DO UPDATE's inserted and conflicting tuples), its shared
+// blocks and its IO time (PostgreSQL 16's and 17's keys), per query, per
+// tag and in aggregate with its client; the duration lines give calls and
+// execution time; CloudBurrow's own sessions on the server's socket are
+// left out; and the readings say they are every execution's once the
+// server's log is read.
+func TestObservePlanStatsRowsBlocksIO2261(t *testing.T) {
+	st := testState(defaultInsights())
+	tagged := "/*application='shop',route='%2Fitems'*/ SELECT name FROM items WHERE id < 5"
+	recs := [][]string{
+		logRecord("10.0.0.7", "s1", `duration: 0.100 ms  plan:
+{"Query Text": "`+strings.ReplaceAll(tagged, `"`, `\"`)+`", "Plan": {"Node Type": "Limit", "Actual Rows": 4, "Actual Loops": 1,
+ "Shared Hit Blocks": 3, "Shared Read Blocks": 2, "I/O Read Time": 0.5, "I/O Write Time": 0.0,
+ "Plans": [{"Node Type": "Index Scan", "Parent Relationship": "Outer", "Actual Rows": 4, "Actual Loops": 1, "Shared Hit Blocks": 3, "Shared Read Blocks": 2}]}}`, 11),
+		logRecord("10.0.0.7", "s1", "duration: 0.200 ms  statement: "+tagged, 11),
+		logRecord("10.0.0.8", "s2", `duration: 0.300 ms  plan:
+{"Query Text": "INSERT INTO items SELECT n FROM generate_series(1, 50) n", "Plan": {"Node Type": "ModifyTable", "Operation": "Insert",
+ "Actual Rows": 0, "Actual Loops": 1, "Shared Hit Blocks": 60, "Shared Read Blocks": 0, "Shared I/O Read Time": 0.25, "Local I/O Read Time": 0.25,
+ "Shared I/O Write Time": 1.0, "Plans": [{"Node Type": "Function Scan", "Parent Relationship": "Outer", "Actual Rows": 50, "Actual Loops": 1}]}}`, 12),
+		logRecord("10.0.0.8", "s2", "duration: 0.400 ms  statement: INSERT INTO items SELECT n FROM generate_series(1, 50) n", 12),
+		logRecord("10.0.0.8", "s2", `duration: 0.300 ms  plan:
+{"Query Text": "INSERT INTO items VALUES (1), (2), (3) ON CONFLICT (id) DO UPDATE SET n = 0", "Plan": {"Node Type": "ModifyTable",
+ "Actual Rows": 0, "Actual Loops": 1, "Conflict Resolution": "UPDATE", "Tuples Inserted": 1, "Conflicting Tuples": 2,
+ "Plans": [{"Node Type": "Values Scan", "Parent Relationship": "Outer", "Actual Rows": 3, "Actual Loops": 1}]}}`, 13),
+	}
+	for _, r := range recs {
+		st.observeRecord(r, "alloydbadmin")
+	}
+	q := st.exQ[latKey{db: "shop", user: "app", client: "10.0.0.7", query: 11}]
+	if q == nil || q.Calls != 1 || math.Abs(q.ExecUs-200) > 0.01 || q.Rows != 4 || q.SharedHit != 3 || q.SharedRead != 2 ||
+		math.Abs(q.IOReadUs-500) > 0.01 || q.IOWriteUs != 0 {
+		t.Fatalf("the SELECT's figures = %+v", q)
+	}
+	tags := Tags{Application: "shop", Route: "/items"}
+	if tg := st.exT[latKey{db: "shop", user: "app", client: "10.0.0.7", tag: tags.Hash()}]; tg == nil || tg.Calls != 1 || tg.Rows != 4 || tg.SharedRead != 2 {
+		t.Fatalf("the tag's figures = %+v (%v)", tg, st.exT)
+	}
+	ins := st.exQ[latKey{db: "shop", user: "app", client: "10.0.0.8", query: 12}]
+	if ins == nil || ins.Rows != 50 || ins.SharedHit != 60 || math.Abs(ins.IOReadUs-500) > 0.01 || math.Abs(ins.IOWriteUs-1000) > 0.01 {
+		t.Fatalf("the INSERT's figures = %+v", ins)
+	}
+	if up := st.exQ[latKey{db: "shop", user: "app", client: "10.0.0.8", query: 13}]; up == nil || up.Rows != 3 || up.Calls != 0 {
+		t.Fatalf("ON CONFLICT DO UPDATE's figures = %+v", up)
+	}
+	agg := st.exA[latKey{db: "shop", user: "app", client: "10.0.0.8"}]
+	if agg == nil || agg.Calls != 1 || agg.Rows != 53 || agg.SharedHit != 60 {
+		t.Fatalf("the aggregate = %+v", agg)
+	}
+	// CloudBurrow's own session on the server's socket is left out.
+	local := logRecord("", "s9", "duration: 1.000 ms  statement: ALTER ROLE x PASSWORD 'secret'", 99)
+	local[csvFrom] = "[local]"
+	if _, shipped := st.observeRecord(local, "alloydbadmin"); shipped || st.exQ[latKey{db: "shop", user: "app", query: 99}] != nil ||
+		st.exA[latKey{db: "shop", user: "app"}] != nil {
+		t.Fatalf("the [local] session was recorded: shipped %v, %v", shipped, st.exA)
+	}
+	// Recorded as the instance asks: no client, no tags.
+	cfg := defaultInsights()
+	cfg.RecordClientAddress, cfg.RecordApplicationTags = proto.Bool(false), proto.Bool(false)
+	off := testState(cfg)
+	for _, r := range recs {
+		off.observeRecord(r, "alloydbadmin")
+	}
+	if len(off.exT) != 0 || off.exQ[latKey{db: "shop", user: "app", query: 11}] == nil {
+		t.Fatalf("without client addresses or tags: per tag %v, per query %v", off.exT, off.exQ)
+	}
+
+	s := &Server{tel: map[string]*telemetryState{st.instance.Name: st}}
+	if tel := s.TelemetryOf(st.instance.Name); tel.Executions || len(tel.PerQueryExec) != 3 || len(tel.PerTagExec) != 1 {
+		t.Fatalf("before the log is read: Executions %v, %d per query, %d per tag", tel.Executions, len(tel.PerQueryExec), len(tel.PerTagExec))
+	}
+	st.logsRead = true
+	if tel := s.TelemetryOf(st.instance.Name); !tel.Executions || len(tel.AggregateExec) != 2 {
+		t.Fatalf("every execution's: %+v", tel)
+	}
+}
+
+// TestUltraFastCacheMachinesAndStorageReads2261 (#2261): a C4A machine
+// with local SSD (c4a-highmem-N-lssd) is accepted, has its vCPUs and has
+// the Ultra Fast Cache, other machines do not; and a cgroup's io.stat
+// rbytes are summed over its devices.
+func TestUltraFastCacheMachinesAndStorageReads2261(t *testing.T) {
+	for typ, cpus := range map[string]int32{"c4a-highmem-4-lssd": 4, "c4a-highmem-72-lssd": 72, "n2-highmem-8": 8} {
+		in := &alloydbpb.Instance{MachineConfig: &alloydbpb.Instance_MachineConfig{MachineType: typ}}
+		if err := checkMachine(in); err != nil || in.GetMachineConfig().GetCpuCount() != cpus {
+			t.Errorf("%s: %v, %d vCPUs", typ, err, in.GetMachineConfig().GetCpuCount())
+		}
+		if UltraFastCache(typ) != strings.HasSuffix(typ, "-lssd") {
+			t.Errorf("UltraFastCache(%s) = %v", typ, UltraFastCache(typ))
+		}
+	}
+	for _, typ := range []string{"n2-highmem-8-lssd", "c4a-highmem-1-lssd", "c4a-highmem-lssd"} {
+		if err := checkMachine(&alloydbpb.Instance{MachineConfig: &alloydbpb.Instance_MachineConfig{MachineType: typ}}); err == nil {
+			t.Errorf("%s was accepted", typ)
+		}
+	}
+	n, ok := ParseIOStatReadBytes("254:0 rbytes=4096 wbytes=0 rios=1 wios=0 dbytes=0 dios=0\n7:0 rbytes=1000 wbytes=5 rios=2 wios=1 dbytes=0 dios=0\n")
+	if !ok || n != 5096 {
+		t.Errorf("io.stat rbytes = %d, %v", n, ok)
+	}
+	if n, ok := ParseIOStatReadBytes(""); !ok || n != 0 {
+		t.Errorf("an empty io.stat = %d, %v", n, ok)
 	}
 }

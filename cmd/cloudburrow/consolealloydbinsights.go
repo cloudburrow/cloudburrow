@@ -503,8 +503,26 @@ func alloyDBQueryInsightsTab(ctx context.Context, s *alloydb.Server, a monitorin
 		tab.Listing = l
 		return tab
 	}
-	var total, cpu, io float64
 	dbs, users := map[string]bool{}, map[string]bool{}
+	if items, ok := alloyDBQueryExecItems(s.TelemetryOf(in.GetName()), stats, c.GetName(), id, alloyDBQueryLength(in)); ok {
+		// Every execution's figures (#2261): by client address too.
+		clients := map[string]bool{}
+		for _, it := range items {
+			dbs[it.Fields["Database"]], users[it.Fields["User"]], clients[it.Fields["Client address"]] = true, true, true
+		}
+		l.Items, l.Total = items, len(items)
+		l.OptionalColumns = append(l.OptionalColumns, "Client address", "Load by lock wait")
+		l.Menus = []console.ListMenu{{Label: "Database", Key: "Database", Options: sortedSet(dbs)}, {Label: "User", Key: "User", Options: sortedSet(users)},
+			{Label: "Client address", Key: "Client address", Options: sortedSet(clients)}}
+		tab.Note = "Each normalized query's executions since CloudBurrow started reading the server, by database, user and client address: " +
+			"times called and execution time from the server's log, rows, shared blocks and IO from each execution's plan " +
+			"(auto_explain), lock wait from pg_stat_activity sampled every second; a query not run since then, from pg_stat_statements."
+		tab.Listing = l
+		tab.SeriesTitle = "Database load - all top queries"
+		tab.Series = alloyDBLoadSeries(ctx, a, c, in)
+		return tab
+	}
+	var total, cpu, io float64
 	for _, q := range stats {
 		total, cpu, io = total+q.TotalMs, cpu+q.CPUMs, io+q.IOMs
 	}
