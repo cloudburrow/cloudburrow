@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	clusterpb "cloud.google.com/go/redis/cluster/apiv1/clusterpb"
 	memorystorepb "cloud.google.com/go/memorystore/apiv1/memorystorepb"
+	clusterpb "cloud.google.com/go/redis/cluster/apiv1/clusterpb"
 	"github.com/redis/go-redis/v9"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
