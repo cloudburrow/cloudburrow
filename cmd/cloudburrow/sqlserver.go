@@ -7,11 +7,14 @@ package main
 // Microsoft's licence.
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
@@ -139,4 +142,43 @@ func mssqlEULAReport(cfg config.Config) *mssqlEULAStatus {
 		return nil
 	}
 	return &st
+}
+
+// ReadServerFile, WriteServerFile and RemoveServerFile move the .bak
+// files of a SQL Server instance's backups, restores, clones and BAK
+// imports and exports (sqladmin.ServerFiles, #1916) in and out of its
+// server's container, through `kubectl exec`, as the image's own user
+// (mssql, or root on 2017), whose server reads and writes them. Only
+// paths in the server's volume under /var/opt/mssql/ are touched.
+func (p *sqlProvisioner) ReadServerFile(ctx context.Context, server, path string, w io.Writer) error {
+	if err := mssqlPath(path); err != nil {
+		return err
+	}
+	return podExec(p.cfg, components.SQLInstancePrefix+server)(ctx, nil, w, "cat", "--", path)
+}
+
+func (p *sqlProvisioner) WriteServerFile(ctx context.Context, server, path string, r io.Reader) error {
+	if err := mssqlPath(path); err != nil {
+		return err
+	}
+	// The path is passed as an argument, never in the script.
+	return podExec(p.cfg, components.SQLInstancePrefix+server)(ctx, r, io.Discard, "sh", "-c",
+		`mkdir -p "$(dirname "$1")" && cat > "$1"`, "sh", path)
+}
+
+func (p *sqlProvisioner) RemoveServerFile(ctx context.Context, server, path string) error {
+	if err := mssqlPath(path); err != nil {
+		return err
+	}
+	return podExec(p.cfg, components.SQLInstancePrefix+server)(ctx, nil, io.Discard, "rm", "-f", "--", path)
+}
+
+var _ sqladmin.ServerFiles = (*sqlProvisioner)(nil)
+
+// mssqlPath refuses a path outside the server's volume.
+func mssqlPath(path string) error {
+	if !strings.HasPrefix(path, "/var/opt/mssql/") || strings.Contains(path, "..") {
+		return fmt.Errorf("%q is not a path in a SQL Server server's volume", path)
+	}
+	return nil
 }
