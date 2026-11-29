@@ -371,16 +371,48 @@ jobs:
         include: ${{ fromJSON((github.event_name == 'merge_group' || github.event_name == 'pull_request') && '[{"go":"1.27","os":"ubuntu-latest"}]' || '[{"go":"1.26","os":"ubuntu-latest"},{"go":"1.27","os":"ubuntu-latest"},{"go":"1.27","os":"macos-latest"}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # A build cache of its own, not setup-go's: that one is shared by
+      # every job of the OS and Go version and saved by whichever finishes
+      # first, so it held no -race objects as often as not, and a cold
+      # -race build on macos-latest ran past 14 minutes (run 46219642980;
+      # 8 with them, run 46208758112). Restored by prefix, so a go.sum
+      # change starts from the last one; saved on a miss even if the build
+      # was cut short, so a re-run goes on from where it stopped.
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: ${{ matrix.go }}
           check-latest: false
+          cache: false
+      - name: Go's cache directories
+        id: gopaths
+        run: |
+          echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          echo "mod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: racecache
+        with:
+          path: |
+            ${{ steps.gopaths.outputs.build }}
+            ${{ steps.gopaths.outputs.mod }}
+          key: race-gocache-${{ runner.os }}-${{ runner.arch }}-go${{ matrix.go }}-${{ hashFiles('go.sum') }}
+          restore-keys: race-gocache-${{ runner.os }}-${{ runner.arch }}-go${{ matrix.go }}-
       - name: go test -c -race ./cmd/cloudburrow/
         # Named cloudburrow.test, as go test names it: the tests find an
-        # up they fake by its process's name (detach.go's isOurUp).
+        # up they fake by its process's name (detach.go's isOurUp). Cut at
+        # 12 minutes, so a cold cache is still saved below in time.
         run: |
           mkdir -p "$RUNNER_TEMP/race"
-          go test -c -race -o "$RUNNER_TEMP/race/cloudburrow.test" ./cmd/cloudburrow/
+          # timeout is coreutils' (gtimeout from Homebrew on an older macOS).
+          cut=$(command -v timeout || command -v gtimeout || true)
+          [ -n "$cut" ] || { echo "no timeout command on this runner"; exit 1; }
+          "$cut" 12m go test -c -race -o "$RUNNER_TEMP/race/cloudburrow.test" ./cmd/cloudburrow/
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: always() && steps.racecache.outputs.cache-hit != 'true'
+        with:
+          path: |
+            ${{ steps.gopaths.outputs.build }}
+            ${{ steps.gopaths.outputs.mod }}
+          key: race-gocache-${{ runner.os }}-${{ runner.arch }}-go${{ matrix.go }}-${{ hashFiles('go.sum') }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: race-cli-${{ matrix.os }}-go${{ matrix.go }}

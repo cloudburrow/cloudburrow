@@ -263,7 +263,11 @@ runs, so even a cancelled part shows the step it reached. `byocfakes` is built o
 `cmd/cloudburrow` is also split for `-race`. It imports every service, so compiling it under
 `-race` was 12.8 of its part's 13 minutes. `race-binaries` compiles its race test binary once per
 platform (`go test -c -race`). `unit-cli` runs that binary in two halves, `cli-1` and `cli-2`,
-which split its tests by a hash of their names.
+which split its tests by a hash of their names. `race-binaries` keeps a Go build cache of its own
+(`race-gocache-<os>-<arch>-go<version>-<go.sum hash>`, restored by prefix). setup-go's shared cache
+often held no `-race` objects, and a cold `-race` build on macos-latest ran past 14 minutes. The
+compile is cut at 12 minutes and the cache saved anyway, so a re-run continues from where it
+stopped.
 
 Outside `ci.yml`, `release.yml`'s Spanner emulator and LiteRT-LM builds take hours. So do the
 nightly workflows (`nightly-sql-ephemeral.yml`, `upgrade.yml`, `offline.yml`, `arm64.yml`) and
