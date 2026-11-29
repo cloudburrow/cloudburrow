@@ -53,6 +53,8 @@ section and add its link at the bottom.
   `gcloud sql connect` and the Cloud SQL Auth Proxy are tested end to end (#2208).
 - AlloyDB Omni as an opt-in engine for AlloyDB clusters, run only once you accept Google's AlloyDB
   Omni terms at provisioning (first part of #2207).
+- AlloyDB Omni clusters keep Omni's own preloaded libraries and get System insights and Query
+  insights, as PostgreSQL clusters do (#2207).
 - Backup and DR protects AlloyDB clusters and Filestore instances (part of #1524).
 - Filestore multishare instances (v1beta1) for GKE's `enterprise-multishare-rwx`, encryption at
   rest with a customer-managed key, enforced performance limits and export `ip_ranges` (#2194).

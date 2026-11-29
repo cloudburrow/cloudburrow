@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"fmt"
 	"net"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1482,6 +1483,15 @@ func AlloyDBOmniImage(version string) string {
 	return ""
 }
 
+// AlloyDBOmniPreload is the shared_preload_libraries Google's Omni images
+// set (15.18.0, 16.14.0 and 17.10.0, amd64 and arm64 alike): the line their
+// Dockerfile appends to postgresql.conf.sample, as Docker Hub publishes
+// each tag's build steps (hub.docker.com/v2/repositories/google/alloydbomni/
+// tags/<tag>/images, read 2026-11-28, nothing pulled). A server's -c
+// shared_preload_libraries replaces the file's, so a server that preloads
+// anything more names these first.
+const AlloyDBOmniPreload = "g_stats,google_columnar_engine,google_job_scheduler,google_ml_integration,google_storage"
+
 // alloyDBOmniColumnarMiB is google_columnar_engine.memory_size_in_mb's
 // default (docs.cloud.google.com/alloydb/omni/containers/current/docs/columnar-engine/configure).
 const alloyDBOmniColumnarMiB = 1024
@@ -1490,8 +1500,10 @@ const alloyDBOmniColumnarMiB = 1024
 // version (CloudSQLInstanceBackend), run Google's AlloyDB Omni image of
 // that version instead: the image takes the official PostgreSQL image's
 // environment (POSTGRES_*, PGDATA) and arguments, as its Docker Hub page
-// documents. Its own shared_preload_libraries (the columnar engine, the
-// index advisor and the rest) are kept, so the server is given none; its
+// documents. Its own shared_preload_libraries (AlloyDBOmniPreload: the
+// columnar engine and the rest) are kept, ahead of any the server is given
+// (the PostgreSQL servers' pg_stat_statements, a shared_preload_libraries
+// flag), in one setting, as a server's last setting of a name wins; its
 // shared memory is sized for the columnar engine's store (Google's fix for
 // "insufficient shared memory" is the container's shared memory); and it
 // asks for the 2 GB of memory Google's requirements name. ok is false, and
@@ -1502,15 +1514,26 @@ func AlloyDBOmniBackend(b Backend, version string, flags []SQLInstanceFlag) (Bac
 		return b, false
 	}
 	b.Image = img
+	preload := strings.Split(AlloyDBOmniPreload, ",")
 	var args []string
 	for i := 0; i < len(b.Args); i++ {
-		if b.Args[i] == "-c" && i+1 < len(b.Args) && b.Args[i+1] == pgPreload {
-			i++
-			continue
+		if b.Args[i] == "-c" && i+1 < len(b.Args) {
+			if v, ok := strings.CutPrefix(b.Args[i+1], "shared_preload_libraries="); ok {
+				for _, l := range strings.Split(strings.Trim(v, `'"`), ",") {
+					if l = strings.TrimSpace(l); l != "" && !slices.Contains(preload, l) {
+						preload = append(preload, l)
+					}
+				}
+				i++
+				continue
+			}
 		}
 		args = append(args, b.Args[i])
 	}
-	b.Args = args
+	if len(args) == 0 {
+		args = []string{"postgres"}
+	}
+	b.Args = append(args, "-c", "shared_preload_libraries="+strings.Join(preload, ","))
 	columnar := alloyDBOmniColumnarMiB
 	for _, f := range flags {
 		if f.Name == "google_columnar_engine.memory_size_in_mb" {

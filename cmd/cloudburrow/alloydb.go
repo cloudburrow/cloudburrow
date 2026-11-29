@@ -378,12 +378,11 @@ func (e *alloyDBEngine) backend(spec alloydb.ServerSpec) components.Backend {
 		}
 		b.Args = append(append([]string{}, b.Args...), pgPITRArgs()...)
 	}
-	if !spec.Omni.Accepted() {
-		// The server's csvlog, pg_stat_statements and auto_explain, which
-		// Query insights' per-execution readings and System insights' Log
-		// errors come from (#2253, alloydb.TelemetryArgs).
-		b.Args = alloydb.TelemetryArgs(b.Args)
-	}
+	// The server's csvlog, pg_stat_statements and auto_explain, which
+	// Query insights' per-execution readings and System insights' Log
+	// errors come from (#2253, alloydb.TelemetryArgs), on either engine:
+	// an Omni server's preloads keep Omni's own first (AlloyDBOmniBackend).
+	b.Args = alloydb.TelemetryArgs(b.Args)
 	if spec.ReplicaOf != "" {
 		b = components.CloudSQLReplicaBackend(b, false, components.SQLReplicaSource{Host: spec.ReplicaOf, Epoch: int(spec.Epoch)})
 	}

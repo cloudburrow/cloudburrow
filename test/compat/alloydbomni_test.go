@@ -144,7 +144,8 @@ func TestAlloyDBOmniRefusedWithoutAcceptance(t *testing.T) {
 // Omni: AlloyDB's extensions are there and are created (the columnar
 // engine, google_ml_integration, alloydb_scann), the columnar engine's flag
 // takes effect, a table is added to the column store, and the index
-// advisor's flag is on; a POSTGRES_17 cluster asked for by the request
+// advisor's flag is on, Omni's preloads are kept beside Query insights'
+// (pg_stat_statements, auto_explain, csvlog); a POSTGRES_17 cluster asked for by the request
 // header alone runs Omni 17; a POSTGRES_14 one stays PostgreSQL.
 func TestAlloyDBOmniEngine(t *testing.T) {
 	h := New(t)
@@ -182,6 +183,25 @@ func TestAlloyDBOmniEngine(t *testing.T) {
 		if v := q("SHOW " + flag); v != want {
 			t.Errorf("SHOW %s = %q, want %q: the flag did not take effect", flag, v, want)
 		}
+	}
+	// Omni's own preloads are kept, and Query insights' (pg_stat_statements,
+	// auto_explain) are added to them (#2207, #2253).
+	have := map[string]bool{}
+	for _, l := range strings.Split(q("SHOW shared_preload_libraries"), ",") {
+		have[strings.TrimSpace(l)] = true
+	}
+	for _, l := range []string{"g_stats", "google_columnar_engine", "google_job_scheduler", "google_ml_integration", "google_storage",
+		"pg_stat_statements", "auto_explain"} {
+		if !have[l] {
+			t.Errorf("shared_preload_libraries lacks %s: %v", l, have)
+		}
+	}
+	if v := q("SHOW log_destination"); v != "csvlog" {
+		t.Errorf("log_destination %q, want csvlog (Query insights reads the server's log)", v)
+	}
+	q("CREATE EXTENSION IF NOT EXISTS pg_stat_statements")
+	if n := q("SELECT count(*)::text FROM pg_stat_statements"); n == "" || n == "0" {
+		t.Errorf("pg_stat_statements has no statements (%q)", n)
 	}
 	// The column store takes the table (google_columnar_engine_add, Omni's
 	// documented way to add one by hand).
