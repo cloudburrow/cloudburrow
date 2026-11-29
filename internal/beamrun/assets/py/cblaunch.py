@@ -17,6 +17,7 @@ import re
 import sys
 import threading
 import time
+import urllib.parse
 
 import grpc
 from apache_beam.io.filesystems import FileSystems
@@ -456,14 +457,26 @@ MAX_WATERMARK = 2 ** 63 - 1
 
 
 def _input_watermark(base, job):
-    """The lowest input watermark of the job's operators (Flink's
-    currentInputWatermark, the minimum over each vertex's subtasks), or
-    None if not known."""
+    """The lowest watermark of the job's operators, or None if not known:
+    the minimum, over each vertex's subtasks, of its input watermark
+    (Flink's currentInputWatermark) and of each of its operators' input and
+    output watermarks (OPERATOR.currentInputWatermark and
+    .currentOutputWatermark). The operators' output watermarks count
+    (#2266): a read fused with every transform after it (Pub/Sub to Redis's
+    read and write, one vertex) holds its operator's output watermark, while
+    every vertex's input watermark is the Impulse's end of time as soon as
+    the Impulse has run."""
     low = None
     for v in _rest(base, "GET", "/jobs/%s" % job).get("vertices", []):
-        ms = _rest(base, "GET", "/jobs/%s/vertices/%s/subtasks/metrics?get=currentInputWatermark&agg=min" % (job, v["id"]))
+        path = "/jobs/%s/vertices/%s/subtasks/metrics" % (job, v["id"])
+        names = [m.get("id", "") for m in _rest(base, "GET", path)]
+        names = [n for n in names if n == "currentInputWatermark" or n.endswith(".currentInputWatermark")
+                 or n.endswith(".currentOutputWatermark")]
+        if not names:
+            continue
+        ms = _rest(base, "GET", path + "?get=%s&agg=min" % urllib.parse.quote(",".join(names), safe=","))
         for m in ms:
-            if m.get("id") == "currentInputWatermark" and "min" in m:
+            if m.get("id") in names and "min" in m:
                 w = int(m["min"])
                 low = w if low is None else min(low, w)
     return low

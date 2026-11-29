@@ -1373,6 +1373,16 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// Cloud SQL for MySQL's managed connection pooling runs its thread
 	// pool from the storage image (#2141), built once an instance asks.
 	sqlThreadPoolImage = storageImg
+	// A Dataflow job's workers reach the Cloud SQL private IPs on their
+	// network (#2215) and the Memorystore for Redis instances authorized
+	// on it (#2266).
+	if dataflowSvc != nil {
+		var redis redisLister
+		if memorystoreAdminSvc != nil {
+			redis = memorystoreAdminSvc.listInstances
+		}
+		dataflowSvc.private = dataflowPrivateServices(func() *sqladmin.Server { return sqlAdminRef }, redis, computeAPIOf(computeSvc))
+	}
 	sqlAdminSrv := newSQLAdminServer(cfg, forwarders, mysqlCreds, stderr)
 	if sqlAdminSrv != nil {
 		sqlAdminRef = sqlAdminSrv
@@ -1389,11 +1399,6 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			// pscAutoConnections, through the Network Connectivity API's
 			// service connection policies (#2141).
 			sqlAdminSrv.SetAutoConnector(sqlAutoConnections{svc: computeSvc})
-		}
-		// A Dataflow job's workers reach the private IPs on their network
-		// (#2215).
-		if dataflowSvc != nil {
-			dataflowSvc.private = dataflowPrivateServices(func() *sqladmin.Server { return sqlAdminRef }, computeAPIOf(computeSvc))
 		}
 		// executeSql reads a user's password from Secret Manager (#1462).
 		if secretsSvc != nil {

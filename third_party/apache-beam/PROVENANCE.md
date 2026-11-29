@@ -103,6 +103,27 @@ Changes (each marked "Modified by CloudBurrow" in the file's header, as the Apac
   `RemoteBundle.split` would drop the residuals; the request is therefore made beside the bundle,
   with Beam's own Fn API messages, and no other Beam class is patched.
 
+## The Python SDK's Dataflow stager (#2266)
+
+Source: Apache Beam's fix for apache/beam#40699 ("Support Environment Sensitive Staging", commit
+`b79a172cb3d6`, 2026-11-18, after v2.78.0) to
+`sdks/python/apache_beam/runners/dataflow/internal/apiclient.py`, Copyright The Apache Software
+Foundation, Apache License 2.0 (`LICENSE`).
+
+`internal/beamrun/assets/yaml/cb_stage_names.py` applies that change to Beam 2.78.0's
+`DataflowApplicationClient._stage_resources` in Yaml_Template's launcher image as the image is
+built (`internal/beamrun/yaml.go`, `yamlDockerfile`), and fails the build unless the code it
+replaces is 2.78.0's; the patched function is the same as Beam's after the fix.
+
+Why: Beam 2.78.0's stager staged artifacts of different environments that share a name but not
+their content under one object: a Beam YAML pipeline with a Python provider's `packages` has two
+Python environments, each with its own `requirements.txt`, so the second overwrote the first
+and the provider's workers installed the main environment's requirements (`ModuleNotFoundError`
+of the provider's package). After the fix the second is staged as `requirements-SHA256.txt`,
+keeping its worker-local name; the local runner already retrieves each environment's artifacts
+into a directory of its own worker (`assets/py/cbboot.sh`). Remove the patch once the launcher's
+Beam is a release with the fix. Run `TestGcloudDataflowYAMLRunPythonProviderPackages`.
+
 To update: copy the new Beam version's file, reapply the change, record the version here and run
 the Dataflow compat tests (`TestDataflowProvidedSpanner`, `TestDataflowProvided`, `TestDataflowProvidedFlexTemplates`,
 `TestDataflowProvidedSpannerChangeStreamsToBigQuery` for the drain, `TestDataflowProvidedBigtableChangeStreamsToBigQuery`,

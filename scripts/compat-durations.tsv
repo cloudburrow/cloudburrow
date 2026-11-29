@@ -1828,3 +1828,6 @@ vpcvms	c	TestInternalLBAndPSCEndpointCarryVMTraffic2140	122
 vpcvms	c	TestRegionalAndInternalIPv6ForwardingRules2140	75
 vpcvms	c	TestRelayedConnectionsFollowTheEgressFirewall	145
 vpcvms	c	TestVMIdentityThroughALoadBalancerAndSecureWebProxy	72
+dataflow	c	TestDataflowProvidedPubSubToRedis	150
+dataflow	c	TestGcloudDataflowProvidedPubSubToRedis	45
+dataflow	c	TestGcloudDataflowYAMLRunPythonProviderPackages	163
