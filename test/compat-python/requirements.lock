@@ -348,10 +348,11 @@ google-api-core==2.38.0 \
     #   google-cloud-spanner
     #   google-cloud-storage
     #   google-cloud-tasks
-google-auth==2.58.0 \
-    --hash=sha256:55e30cf15e737de92c5323d78cda8a83fcd57e7ffbaf900c4600039fd60a80fd \
-    --hash=sha256:8a9c4645bb4c8e91668fb1934b95ae6a8687084232753639220ba9bf04a1610d
+google-auth==2.63.1 \
+    --hash=sha256:3c977ca57114a302c2589f3a24be7ca1b6862d30da7619f4230a78809f58a0e9 \
+    --hash=sha256:f69f387dba9abe536fec87483a749485f2ef0c81bfa79f609d9873e57054a1a5
     # via
+    #   -r requirements.in
     #   google-api-core
     #   google-cloud-bigquery
     #   google-cloud-bigtable
