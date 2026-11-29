@@ -1657,7 +1657,7 @@ storage	c	TestTerraformTagsLocationTagBinding	10
 storage	c	TestTerraformTasksQueueHTTPTarget	12
 storage	c	TestTofuAppliesAndDestroysThroughTheWrapper	19
 storage	c	TestTofuSchedulerAndSubscription	16
-storage	c	TestToolsContainerBlocksGoogleAtTheNetworkLayer	31
+storage	c	TestToolsContainerBlocksGoogleAtTheNetworkLayer	70
 vpcvms	b	TestCertificateManagerThroughTheBrowser2160	3
 vpcvms	b	TestCloudArmorRound3ThroughTheBrowser2160	3
 vpcvms	b	TestCloudArmorThroughTheBrowser2160	2

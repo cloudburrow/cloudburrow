@@ -131,7 +131,7 @@ resource "google_cloud_tasks_queue_iam_member" "qm" {
 		cmd := exec.Command(cli, append(append(append([]string{"terraform", "--binary", binary}, flags...), "--"), args...)...)
 		cmd.Dir = dir
 		if args[0] != "init" {
-			cmd.Env = noGoogleEgress()
+			cmd.Env = toolEnv()
 		}
 		b, err := cmd.CombinedOutput()
 		if err != nil {
@@ -176,7 +176,7 @@ resource "google_cloud_tasks_queue_iam_member" "qm" {
 		t.Helper()
 		plan := exec.Command(cli, append(append(append([]string{"terraform", "--binary", binary}, flags...), "--"),
 			"plan", "-detailed-exitcode", "-input=false", "-no-color")...)
-		plan.Dir, plan.Env = dir, noGoogleEgress()
+		plan.Dir, plan.Env = dir, toolEnv()
 		if b, err := plan.CombinedOutput(); err != nil {
 			t.Errorf("plan after %s is not clean (%v):\n%s", after, err, lastLines(string(b), 20))
 		}
@@ -229,17 +229,18 @@ resource "google_cloud_tasks_queue_iam_member" "qm" {
 	}
 }
 
-// noGoogleEgress is the environment for a Terraform apply or destroy: every
-// HTTPS request goes to a closed port. CloudBurrow's endpoints are plain HTTP
-// on loopback and unaffected, so the only requests this stops are ones to a
-// real Google endpoint the wrapper did not override — which then fail the
-// test instead of leaving the machine. It exists because one did (#301: a
-// misnamed billing endpoint attribute sent the provider to
-// cloudbilling.googleapis.com).
-func noGoogleEgress() []string {
-	return append(os.Environ(), "HTTPS_PROXY=http://127.0.0.1:1", "https_proxy=http://127.0.0.1:1",
-		"NO_PROXY=127.0.0.1,localhost", "no_proxy=127.0.0.1,localhost",
-		// Terraform's own update check, which the proxy would refuse anyway.
+// toolEnv is the environment for a gcloud, Terraform or OpenTofu command:
+// the test's own, without any proxy variable. The tool runs in the tools
+// container (#2174), whose internal network has no route out, so a request
+// to a real Google endpoint the configuration or the wrapper did not
+// override (#301: a misnamed billing endpoint attribute sent the provider
+// to cloudbilling.googleapis.com) fails there, and is logged as an escape,
+// which fails the test. Before #2174 this pointed HTTPS_PROXY at a closed
+// port, which a client that ignores the variable gets round, and which
+// stopped the ones that honour it without counting them.
+func toolEnv() []string {
+	return append(withoutProxy(os.Environ()),
+		// Terraform's own update check.
 		"CHECKPOINT_DISABLE=1",
 		"PLUGIN_UNIX_SOCKET_DIR="+pluginSocketDir())
 }

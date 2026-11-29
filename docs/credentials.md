@@ -218,7 +218,9 @@ Credentials endpoint for the impersonated account's token. gcloud does **not** r
 `GOOGLE_APPLICATION_CREDENTIALS` for its own calls.
 
 **gcloud impersonation does not work locally in any configuration.** Measured in CI with Cloud
-SDK 586.0.0 (#697) and 593.0.0 (#2034), behind a proxy that refuses every request bound off the machine:
+SDK 586.0.0 (#697) and 593.0.0 (#2034), in the compat tools container, whose internal Docker
+network blocks and counts every request bound off the machine (#2174; behind a refusing proxy
+before it):
 
 | Configuration | Measured outcome |
 |---|---|

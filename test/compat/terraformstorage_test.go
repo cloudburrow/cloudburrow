@@ -18,7 +18,7 @@ import (
 
 // Terraform's storage resources (#515) against the builtin server, through
 // `cloudburrow terraform` with the official hashicorp/google provider. Every
-// command but init runs under noGoogleEgress.
+// command but init runs under toolEnv, in the tools container (#2174).
 
 type tfModule struct {
 	t       *testing.T
@@ -66,7 +66,7 @@ func (m *tfModule) tf(args ...string) (string, error) {
 	cmd := exec.Command(m.cli, append(ours, args...)...)
 	cmd.Dir = m.dir
 	if args[0] != "init" {
-		cmd.Env = append(noGoogleEgress(), m.env...)
+		cmd.Env = append(toolEnv(), m.env...)
 	}
 	b, err := cmd.CombinedOutput()
 	return string(b), err
@@ -80,7 +80,7 @@ func (m *tfModule) stdout(args ...string) string {
 	ours := append(append([]string{"terraform", "--binary", m.binary}, m.flags...), "--")
 	cmd := exec.Command(m.cli, append(ours, args...)...)
 	cmd.Dir = m.dir
-	cmd.Env = append(noGoogleEgress(), m.env...)
+	cmd.Env = append(toolEnv(), m.env...)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	b, err := cmd.Output()

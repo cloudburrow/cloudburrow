@@ -729,7 +729,6 @@ jobs:
           grep -c -- '--- PASS: TestStorageAcrossRestart' versioning-restart.log | grep -qx 3 ||
             { echo "TestStorageAcrossRestart did not pass at setup, after a persistent restart and after an ephemeral one"; cat storage-persist.log; exit 1; }
 
-
   # The four release targets, which make build (host only) does not compile;
   # release.yml is otherwise the first to build them (#713). Its own job, one
   # target a row, since PR #1987's check job reached its 60 minutes in make
@@ -1019,36 +1018,6 @@ jobs:
           curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl"
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
 
-      # The Google Cloud CLI the gcloud, gsutil and bq tests run (#694, #696),
-      # pinned rather than whatever the runner image carries, in the shards
-      # that export a service those tests use: bq's is BigQuery, in the
-      # emulators shard, and gcloud sql's, in the sql shard. The versioned release archive,
-      # checked against its pinned SHA-256 before it is unpacked, and never
-      # given credentials. 88 MB and a few seconds to unpack, so it is not
-      # cached: restoring the unpacked 460 MB would take longer. The iam
-      # shard has it for TestIAMEnforcementArtifactRegistryOCIClients'
-      # `gcloud auth print-access-token`, docker-credential-gcloud and
-      # `gcloud artifacts attachments`, and the allUsers binding
-      # TestIAMEnforcementArtifactRegistryDocker adds (#2111). 593.0.0
-      # since 586.0.0 had no `gcloud alpha source-manager hooks`, which
-      # TestGcloudSourceManagerHooks drives (#1927; main run 44645694075).
-      - name: Install the Google Cloud CLI
-        if: matrix.shard == 'storage' || matrix.shard == 'served' || matrix.shard == 'gke' || matrix.shard == 'gkeupgrade' || matrix.shard == 'computevms' || matrix.shard == 'vpcvms' || matrix.shard == 'run' || matrix.shard == 'crossservice' || matrix.shard == 'scale' || matrix.shard == 'emulators' || matrix.shard == 'memorystore' || matrix.shard == 'sql' || matrix.shard == 'sqlreplicas' || matrix.shard == 'alloydb' || matrix.shard == 'iam'
-        run: |
-          curl --retry 5 --retry-all-errors -fsSLo "$RUNNER_TEMP/gcloud.tar.gz" https://dl.google.com/dl/cloudsdk/channels/rapid/downloads/google-cloud-cli-593.0.0-linux-x86_64.tar.gz
-          echo "42c32b7553c712f71fcf6f124546c0519437f53755f47f9bd0c957998cd6b826  $RUNNER_TEMP/gcloud.tar.gz" | sha256sum -c -
-          tar -xzf "$RUNNER_TEMP/gcloud.tar.gz" -C "$RUNNER_TEMP" && rm "$RUNNER_TEMP/gcloud.tar.gz"
-          # The beta commands (gcloud beta run domain-mappings, #1349) and the
-          # alpha one (gcloud alpha builds approve --location, #1362) need
-          # their components, installed here, at the release pinned above,
-          # rather than offered from dl.google.com mid-test.
-          "$RUNNER_TEMP/google-cloud-sdk/bin/gcloud" components install alpha beta --quiet
-          # No update check: it would reach Google from every fresh
-          # configuration the tests create, and the egress guard fails that.
-          printf '[component_manager]\ndisable_update_check = true\n' >> "$RUNNER_TEMP/google-cloud-sdk/properties"
-          echo "$RUNNER_TEMP/google-cloud-sdk/bin" >> "$GITHUB_PATH"
-          "$RUNNER_TEMP/google-cloud-sdk/bin/gcloud" version
-
       # The real registry clients TestIAMEnforcementArtifactRegistryOCIClients
       # runs in the iam shard (#2111): oras 1.2.3, cosign 2.4.3 and crane
       # 0.20.3 (Apache-2.0, each project's linux release binary, checked
@@ -1105,26 +1074,6 @@ jobs:
         with:
           node-version: "24.21.0"
           package-manager-cache: false
-
-      # For the Terraform compat tests (#283). The wrapper is off so the test
-      # sees terraform's own exit status and output. At least 1.16.5 (#1620):
-      # 1.16.4 could crash saving a failed create's tainted object, with
-      # "status ObjectStatus(0), which cannot be saved in state".
-      - uses: hashicorp/setup-terraform@dfe3c3f87815947d99a8997f908cb6525fc44e9e # v4.0.1
-        with:
-          terraform_version: 1.16.6
-          terraform_wrapper: false
-
-      # OpenTofu for the `cloudburrow terraform --binary tofu` tests (#719),
-      # in the shard that runs the Terraform wrapper tests: the release
-      # tarball, checked against its pinned SHA-256 before it is unpacked.
-      - name: Install OpenTofu
-        if: matrix.shard == 'storage'
-        run: |
-          curl --retry 5 --retry-all-errors -fsSLo "$RUNNER_TEMP/tofu.tar.gz" https://github.com/opentofu/opentofu/releases/download/v1.12.6/tofu_1.12.6_linux_amd64.tar.gz
-          echo "50a6106fa4de523d09c87af85f3db1dd47535fc005727fdca6852146476b88ec  $RUNNER_TEMP/tofu.tar.gz" | sha256sum -c -
-          sudo tar -xzf "$RUNNER_TEMP/tofu.tar.gz" -C /usr/local/bin tofu
-          tofu version
 
       # Artifact Registry's vulnerability scanning (#1912) in the run shard,
       # so TestArtifactRegistryVulnerabilityScanning and
@@ -1356,15 +1305,18 @@ jobs:
           # ADC fixture, the instance's own kubeconfig and kind cluster, the
           # admin API, the metadata server, the console, the admin token, and
           # the CLI and the flags naming this instance) and the shard's
-          # services, plus the pinned gcloud installed above in the shards
-          # that have it, so its tests fail rather than skip without it (#694, #696).
+          # services, plus GCLOUD (and TOFU in storage) in the shards that
+          # run them, so those tests fail rather than skip without the tools
+          # container: gcloud, gsutil, bq, Terraform and OpenTofu run only in
+          # it, on an internal Docker network, never on the runner, which
+          # installs none of them (#694, #696, #2174).
           # --strict: every variable named must be non-empty, and none a
           # port of 0, which would mean env fell back to configuration; the
           # script names the first that is not, with env.json and the
           # runtime file. An assignment, not eval "$(...)", so a failure
           # fails the step.
           COMPAT_ENV=$(scripts/compat-env.sh --strict --only "$TEST_VARS" --env-json env.json \
-            --cli "$PWD/bin/cloudburrow" --gcloud "$RUNNER_TEMP/google-cloud-sdk/bin/gcloud" -- "${CB[@]}")
+            --cli "$PWD/bin/cloudburrow" --gcloud tools-container --tofu tools-container -- "${CB[@]}")
           eval "$COMPAT_ENV"
           # The remotehosts shard's DOCKER_HOST, so docker and kind reach
           # the instance's host, and its ingress (#2259).

@@ -5,6 +5,16 @@
 // `docker exec`, in the same working directory, with the caller's
 // environment, as the caller's uid. The tool's exit status is its own.
 //
+// No proxy the test run inherited reaches a tool (shim.json's proxies, and
+// gcloud's CLOUDSDK_PROXY_* properties always): the containment is the
+// network's alone, never a proxy a client may ignore (as one did on
+// 2026-11-20), so every attempt to reach Google meets the internal network
+// and the sink, which counts it. A developer's proxy on the host's loopback
+// would otherwise be reached through the relay, and forward. A proxy the
+// command under test sets itself, `cloudburrow terraform
+// --intercept-hardcoded`'s loopback intercept, is that command's feature,
+// and passes.
+//
 // It fails closed: with no shim.json beside it (the test has not started
 // the container) it runs nothing, and it refuses a working directory, an
 // argument or a variable naming a host path the container does not mount at
@@ -30,6 +40,7 @@ type config struct {
 	User      string   `json:"user"`
 	Mounts    []string `json:"mounts"`
 	Denied    []string `json:"denied"`
+	Proxies   []string `json:"proxies"` // the proxy variables' values the test run inherited
 }
 
 // dropped are variables of the host's that would mislead a tool in the
@@ -87,7 +98,7 @@ func run() int {
 		"-e", "HOME=/home/tools", "-e", "USER=tools", "-e", "TMPDIR=/home/tools", "-e", "PLUGIN_UNIX_SOCKET_DIR=/home/tools"}
 	for _, kv := range os.Environ() {
 		k, v, _ := strings.Cut(kv, "=")
-		if dropped[k] || strings.HasPrefix(k, "DOCKER_") || strings.HasPrefix(k, "CLOUDBURROW_TEST_") {
+		if dropped[k] || cfg.inheritedProxy(k, v) || strings.HasPrefix(k, "DOCKER_") || strings.HasPrefix(k, "CLOUDBURROW_TEST_") {
 			continue
 		}
 		if msg := cfg.check(v, false); msg != "" {
@@ -111,6 +122,26 @@ func run() int {
 		return fail("docker exec: %v", err)
 	}
 	return 0
+}
+
+// inheritedProxy reports whether k=v is a proxy setting the shim drops:
+// any of gcloud's CLOUDSDK_PROXY_* properties, or a proxy variable of the
+// curl/Go/Python/gRPC convention (any case) whose value the test run
+// inherited.
+func (c *config) inheritedProxy(k, v string) bool {
+	u := strings.ToUpper(k)
+	if strings.HasPrefix(u, "CLOUDSDK_PROXY_") {
+		return true
+	}
+	switch u {
+	case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "FTP_PROXY", "GRPC_PROXY":
+		for _, p := range c.Proxies {
+			if v == p {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // toolVariable reports whether a tool reads k, so a host path in it that the

@@ -87,7 +87,7 @@ resource "google_bigtable_table" "t" {
 		cmd.Dir = dir
 		cmd.Env = os.Environ()
 		if args[0] != "init" {
-			cmd.Env = noGoogleEgress()
+			cmd.Env = toolEnv()
 		}
 		// The provider's Bigtable address comes from the wrapper, not from
 		// this test's environment.
@@ -236,7 +236,7 @@ resource "google_spanner_database" "d" {
 		cmd.Dir = dir
 		cmd.Env = os.Environ()
 		if args[0] != "init" {
-			cmd.Env = noGoogleEgress()
+			cmd.Env = toolEnv()
 		}
 		b, err := cmd.CombinedOutput()
 		if left, _ := filepath.Glob(filepath.Join(dir, "cloudburrow_providers*")); len(left) != 0 {
@@ -403,7 +403,7 @@ resource "google_firestore_backup_schedule" "daily" {
 		cmd.Dir = dir
 		cmd.Env = os.Environ()
 		if args[0] != "init" {
-			cmd.Env = noGoogleEgress()
+			cmd.Env = toolEnv()
 		}
 		b, err := cmd.CombinedOutput()
 		return string(b), err

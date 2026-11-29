@@ -3469,7 +3469,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/runv1global_test.go:38 TestRunV1LocationsAndIAM",
-          "test/compat/terraform_hardcoded_test.go:217 TestTerraformLocationsIntercepted"
+          "test/compat/terraform_hardcoded_test.go:238 TestTerraformLocationsIntercepted"
         ]
       },
       {
@@ -4654,7 +4654,7 @@
           "test/compat/listfilters1943_test.go:97 TestListFiltersFunctions",
           "test/compat/memorystoreops_test.go:34 TestMemorystoreLocationsOperationsMaintenance",
           "test/compat/schedulerlocations_test.go:23 TestSchedulerLocations",
-          "test/compat/terraform_hardcoded_test.go:217 TestTerraformLocationsIntercepted",
+          "test/compat/terraform_hardcoded_test.go:238 TestTerraformLocationsIntercepted",
           "test/compat/vpcaccess2140_test.go:88 TestServerlessVPCAccessConnectorsThroughTheGoClient"
         ]
       },
@@ -6088,7 +6088,7 @@
           "test/compat/listfilters1943_test.go:97 TestListFiltersFunctions",
           "test/compat/memorystoreops_test.go:34 TestMemorystoreLocationsOperationsMaintenance",
           "test/compat/schedulerlocations_test.go:23 TestSchedulerLocations",
-          "test/compat/terraform_hardcoded_test.go:217 TestTerraformLocationsIntercepted",
+          "test/compat/terraform_hardcoded_test.go:238 TestTerraformLocationsIntercepted",
           "test/compat/vpcaccess2140_test.go:88 TestServerlessVPCAccessConnectorsThroughTheGoClient"
         ]
       },
@@ -10509,7 +10509,7 @@
         "method": "storage.buckets.getStorageLayout",
         "status": "Verified",
         "tests": [
-          "test/compat/gcloudstorage_test.go:163 TestGcloudStorageParallelCompositeUpload",
+          "test/compat/gcloudstorage_test.go:137 TestGcloudStorageParallelCompositeUpload",
           "test/compat/iamenforcementstorage1887_test.go:92 TestIAMEnforcementStorageSignersAndBatch"
         ]
       },
@@ -10615,7 +10615,7 @@
         "method": "storage.buckets.patch",
         "status": "Verified",
         "tests": [
-          "test/compat/gcloudstorage_test.go:238 TestGcloudStorageClearLabels",
+          "test/compat/gcloudstorage_test.go:212 TestGcloudStorageClearLabels",
           "test/compat/orgpolicy1890_test.go:334 TestOrgPolicyEnforcementStorage",
           "test/compat/orgpolicycustom1891_test.go:85 TestOrgPolicyCustomConstraintsStorage",
           "test/compat/remaining_test.go:33 TestBucketUpdateChangesMetadata",
@@ -10919,7 +10919,7 @@
         "method": "storage.managedFolders.list",
         "status": "Verified",
         "tests": [
-          "test/compat/gcloudstorage_test.go:238 TestGcloudStorageClearLabels",
+          "test/compat/gcloudstorage_test.go:212 TestGcloudStorageClearLabels",
           "test/compat/storageipfilter_test.go:233 TestStorageRapidCachesControl",
           "test/compat/storagemanagedfolders_test.go:65 TestStorageManagedFolderLifecycle"
         ]
@@ -11059,7 +11059,7 @@
         "method": "storage.objects.compose",
         "status": "Verified",
         "tests": [
-          "test/compat/gcloudstorage_test.go:163 TestGcloudStorageParallelCompositeUpload",
+          "test/compat/gcloudstorage_test.go:137 TestGcloudStorageParallelCompositeUpload",
           "test/compat/storage_test.go:267 TestStorageCompose",
           "test/compat/storagecmek1938_test.go:137 TestStorageCMEK",
           "test/compat/storagecontexts_test.go:37 TestStorageObjectContexts"
@@ -11190,7 +11190,7 @@
         "method": "storage.objects.patch",
         "status": "Verified",
         "tests": [
-          "test/compat/gcloudstorage_test.go:238 TestGcloudStorageClearLabels",
+          "test/compat/gcloudstorage_test.go:212 TestGcloudStorageClearLabels",
           "test/compat/remaining_test.go:163 TestObjectMetadataUpdate",
           "test/compat/storageacl_test.go:186 TestGcloudStorageACL",
           "test/compat/storagecontexts_test.go:224 TestGcloudStorageObjectContexts",
@@ -11257,7 +11257,7 @@
         "method": "storage.projects.hmacKeys.create",
         "status": "Verified",
         "tests": [
-          "test/compat/gcloudstorage_test.go:288 TestGcloudStorageHMAC",
+          "test/compat/gcloudstorage_test.go:262 TestGcloudStorageHMAC",
           "test/compat/storagehmac_test.go:33 TestStorageHMACKeyLifecycle",
           "test/compat/storagehmac_test.go:69 TestStorageHMACKeyLimit",
           "test/compat/storagesigned_test.go:62 TestStorageSignedURLV4HMAC",
@@ -11268,7 +11268,7 @@
         "method": "storage.projects.hmacKeys.delete",
         "status": "Verified",
         "tests": [
-          "test/compat/gcloudstorage_test.go:288 TestGcloudStorageHMAC",
+          "test/compat/gcloudstorage_test.go:262 TestGcloudStorageHMAC",
           "test/compat/storagehmac_test.go:33 TestStorageHMACKeyLifecycle",
           "test/compat/terraformstorage_test.go:122 TestTerraformStorageResources"
         ]
@@ -11285,7 +11285,7 @@
         "method": "storage.projects.hmacKeys.list",
         "status": "Verified",
         "tests": [
-          "test/compat/gcloudstorage_test.go:288 TestGcloudStorageHMAC",
+          "test/compat/gcloudstorage_test.go:262 TestGcloudStorageHMAC",
           "test/compat/storagehmac_test.go:33 TestStorageHMACKeyLifecycle"
         ]
       },
@@ -11293,7 +11293,7 @@
         "method": "storage.projects.hmacKeys.update",
         "status": "Verified",
         "tests": [
-          "test/compat/gcloudstorage_test.go:288 TestGcloudStorageHMAC",
+          "test/compat/gcloudstorage_test.go:262 TestGcloudStorageHMAC",
           "test/compat/storagehmac_test.go:33 TestStorageHMACKeyLifecycle",
           "test/compat/terraformstorage_test.go:122 TestTerraformStorageResources"
         ]
@@ -15358,7 +15358,7 @@
           "test/compat/cloudsqlpasswordauth2208_test.go:61 TestCloudSQLPasswordAuthentication",
           "test/compat/cloudsqlphysical_test.go:41 TestCloudSQLExternalMySQLPhysical",
           "test/compat/cloudsqlphysical_test.go:54 TestCloudSQLExternalMySQL57Physical",
-          "test/compat/cloudsqlproxy_test.go:135 TestCloudSQLAuthProxyBinary",
+          "test/compat/cloudsqlproxy_test.go:138 TestCloudSQLAuthProxyBinary",
           "test/compat/cloudsqlreplicas_test.go:28 TestCloudSQLReadReplicas",
           "test/compat/cloudsqlreplicaupgrade_test.go:25 TestCloudSQLMySQLReplicaUpgradedOnItsOwn",
           "test/compat/cloudsqlservercerts_test.go:81 TestCloudSQLServerCertificates",
@@ -15392,7 +15392,7 @@
           "test/compat/cloudsqlpasswordauth2208_test.go:61 TestCloudSQLPasswordAuthentication",
           "test/compat/cloudsqlphysical_test.go:41 TestCloudSQLExternalMySQLPhysical",
           "test/compat/cloudsqlphysical_test.go:54 TestCloudSQLExternalMySQL57Physical",
-          "test/compat/cloudsqlproxy_test.go:135 TestCloudSQLAuthProxyBinary",
+          "test/compat/cloudsqlproxy_test.go:138 TestCloudSQLAuthProxyBinary",
           "test/compat/cloudsqlreplicas_test.go:28 TestCloudSQLReadReplicas",
           "test/compat/cloudsqlreplicaupgrade_test.go:25 TestCloudSQLMySQLReplicaUpgradedOnItsOwn",
           "test/compat/cloudsqlservercerts_test.go:81 TestCloudSQLServerCertificates",
@@ -15562,7 +15562,7 @@
           "test/compat/cloudsqlpitr_test.go:222 TestGcloudSQLPointInTimeClone",
           "test/compat/cloudsqlpitr_test.go:273 TestCloudSQLPointInTimeRetention",
           "test/compat/cloudsqlpitr_test.go:83 TestCloudSQLPointInTimeRecovery",
-          "test/compat/cloudsqlproxy_test.go:135 TestCloudSQLAuthProxyBinary"
+          "test/compat/cloudsqlproxy_test.go:138 TestCloudSQLAuthProxyBinary"
         ]
       },
       {
@@ -15743,7 +15743,7 @@
         "tests": [
           "test/compat/cloudsqlmysqlroot1993_test.go:113 TestCloudSQLMySQLRootDeleted",
           "test/compat/cloudsqlparallel_test.go:48 TestCloudSQLParallelExportAndImport",
-          "test/compat/cloudsqlproxy_test.go:135 TestCloudSQLAuthProxyBinary",
+          "test/compat/cloudsqlproxy_test.go:138 TestCloudSQLAuthProxyBinary",
           "test/compat/cloudsqlreplicaupgrade_test.go:114 TestCloudSQLPostgresOldVersionsAndRefusals",
           "test/compat/cloudsqltransfers_test.go:155 TestCloudSQLImportAndExport"
         ]

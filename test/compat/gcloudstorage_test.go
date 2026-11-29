@@ -34,36 +34,10 @@ import (
 )
 
 // gcloud storage and gsutil (#517) against the builtin server. Each test
-// runs real tools in an isolated CLOUDSDK_CONFIG (and BOTO_CONFIG), with
-// every proxy variable pointing at egressGuard: anything but loopback goes
-// to it, is refused, and fails the test. The tools skip when absent.
-
-// egressGuard is an HTTP proxy that refuses every request and records its
-// host. The tools reach loopback directly (NO_PROXY), so any request it sees
-// was on its way off the machine.
-func egressGuard(t *testing.T) []string {
-	t.Helper()
-	var mu sync.Mutex
-	var hosts []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		hosts = append(hosts, r.Host)
-		mu.Unlock()
-		http.Error(w, "CloudBurrow compat: egress refused", http.StatusForbidden)
-	}))
-	t.Cleanup(func() {
-		srv.Close()
-		mu.Lock()
-		defer mu.Unlock()
-		if len(hosts) > 0 {
-			t.Errorf("a tool tried to leave the machine, to %v", hosts)
-		}
-	})
-	return []string{
-		"HTTP_PROXY=" + srv.URL, "HTTPS_PROXY=" + srv.URL, "http_proxy=" + srv.URL, "https_proxy=" + srv.URL,
-		"NO_PROXY=127.0.0.1,localhost,::1", "no_proxy=127.0.0.1,localhost,::1",
-	}
-}
+// runs real tools in an isolated CLOUDSDK_CONFIG (and BOTO_CONFIG), in the
+// tools container on an internal Docker network (#2174), with no proxy
+// variable: anything but the loopback meets the network's block, is logged
+// as an escape, and fails the test. The tools skip when absent.
 
 type gcloudSession struct {
 	t       *testing.T
@@ -93,7 +67,7 @@ func newGcloudSession(t *testing.T, h *Harness) *gcloudSession {
 	name := gcloudSetup(t, cli, gdir)
 	env := append(gcloudTargetEnv(os.Environ()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+name,
 		"CLOUDSDK_CORE_DISABLE_PROMPTS=1")
-	return &gcloudSession{t: t, bin: bin, env: append(env, egressGuard(t)...), project: st.Project}
+	return &gcloudSession{t: t, bin: bin, env: withoutProxy(env), project: st.Project}
 }
 
 func (g *gcloudSession) run(extraEnv []string, args ...string) (string, error) {
@@ -409,7 +383,6 @@ func TestGsutilJSONAndHMACXML(t *testing.T) {
 	if err := os.WriteFile(src, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	guard := egressGuard(t)
 	// The metadata lookups at this instance, as `cloudburrow env` points
 	// them: otherwise gsutil looks up metadata.google.internal, which the
 	// tools container logs as an escape (#2174).
@@ -421,7 +394,7 @@ func TestGsutilJSONAndHMACXML(t *testing.T) {
 			t.Fatal(err)
 		}
 		cmd := exec.Command(gsutil, append([]string{"-o", "GSUtil:parallel_composite_upload_threshold=0"}, args...)...)
-		cmd.Env = append(append(gcloudTargetEnv(os.Environ()), guard...),
+		cmd.Env = append(withoutProxy(gcloudTargetEnv(os.Environ())),
 			"BOTO_CONFIG="+cfg, "BOTO_PATH="+cfg, "CLOUDSDK_CONFIG="+t.TempDir(),
 			"CLOUDSDK_CORE_PASS_CREDENTIALS_TO_GSUTIL=false", "CLOUDSDK_CORE_DISABLE_PROMPTS=1",
 			"CLOUDSDK_CORE_CHECK_GCE_METADATA=false", "CLOUDSDK_METRICS_ENVIRONMENT=cloudburrow",

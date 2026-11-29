@@ -37,7 +37,7 @@ func TestGcloudDataproc(t *testing.T) {
 		// The configuration refuses every API this instance does not serve
 		// (gcloud-setup), and the proxy refuses anything else bound off the
 		// loopback.
-		cmd.Env = append(gcloudTargetEnv(noGoogleEgress()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+conf)
+		cmd.Env = append(gcloudTargetEnv(toolEnv()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+conf)
 		b, err := cmd.CombinedOutput()
 		return string(b), err
 	}
