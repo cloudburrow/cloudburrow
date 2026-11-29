@@ -323,6 +323,17 @@ the default stays `POSTGRES_16` for now (#2291).
   has the LLM answer a sample once a statement and sends the statement to it when the F1 score is
   below `proxy_models_f1_score_threshold`. `ai.retrain_optimized_model`, `retrain_optimized_models`,
   `delete_optimized_model` and `delete_all_optimized_models`.
+- Periodic retraining of the proxy models (#2289), as Google's page documents it: on an instance
+  of 32 or more vCPUs (`machine_config.cpu_count`), every `proxy_models_retraining_interval_minutes`
+  (1440 by default; 0 never) a background job retrains `proxy_models_retraining_batch_size` models
+  (1 by default), the least recently trained first, across the instance's databases; below 32 vCPUs,
+  and on read pools, nothing is retrained in the background. Each model is `RETRAINING_IN_PROGRESS`
+  in `ai.optimized_functions_view` (and a "Cost Optimized AI Function Worker" in
+  `google_ml.proxy_training_jobs`) while it trains, as the user whose query trained it, then `READY`
+  with `times_trained` one more. Retrained on the table's current rows, a model whose rows changed
+  since it was trained answers as the LLM now does (`TestAlloyDBAIProxyRetraining2289`). A failed
+  retraining leaves `RETRAINING_FAILED` with the old weights, and the interval's 0 and default are
+  read as documented; no compat test exercises those.
 - `ai.forecast` (behind `enable_forecasting`, #2288) checks its arguments (one of `source_table`
   and `source_query`, `horizon` 1 to 128, `conf_level` between 0 and 1, a `ts_forecasting` model, a
   date or timestamp `timestamp_col`) and forecasts with TimesFM deployed as Google's page deploys it:
@@ -351,7 +362,7 @@ the token savings estimate (four characters a token of the prompt the LLM would 
 `ai.forecast`'s output columns (BigQuery's `AI.FORECAST`'s), its request (Model Garden's TimesFM
 container's `{"input", "horizon"}` instance), its interval from the deciles and its timestamps' step.
 
-Not built yet (docs/gaps.md): the proxy models' periodic retraining (`proxy_models_retraining_interval_minutes`, #2289), and counting
+Not built yet (docs/gaps.md): counting
 calls on the Omni engine (#2290), whose image has Google's own extension, which calls Google and
 not the gateway: Omni runs only under the end user's acceptance of Google's terms and never in
 tests, so nothing there could be verified, and nothing was built.

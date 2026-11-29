@@ -199,5 +199,5 @@ func (e *alloyDBEngine) withML(b components.Backend, spec alloydb.ServerSpec) co
 	if img == "" {
 		return b
 	}
-	return components.WithAlloyDBML(b, img, e.mlGateway, spec.Server, spec.Project, spec.Location)
+	return components.WithAlloyDBML(b, img, e.mlGateway, spec.Server, spec.Project, spec.Location, spec.CPUs)
 }

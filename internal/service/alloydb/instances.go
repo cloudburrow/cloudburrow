@@ -359,7 +359,8 @@ func (s *Server) specOf(in *alloydbpb.Instance) (ServerSpec, error) {
 		return ServerSpec{}, apierror.NotFound("cluster %s", m[1])
 	}
 	spec := ServerSpec{Server: serverName(in.GetName()), Version: c.GetDatabaseVersion().String(),
-		Flags: map[string]string{}, Password: s.passwords[m[1]], Omni: s.omniSpec(m[1]), Project: m[2], Location: m[3]}
+		Flags: map[string]string{}, Password: s.passwords[m[1]], Omni: s.omniSpec(m[1]), Project: m[2], Location: m[3],
+		CPUs: in.GetMachineConfig().GetCpuCount()}
 	for k, v := range in.GetDatabaseFlags() {
 		spec.Flags[k] = v
 	}

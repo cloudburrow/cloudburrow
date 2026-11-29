@@ -32,7 +32,7 @@ func TestAlloyDBBackendML2285(t *testing.T) {
 		tag, _, _, _ := components.AlloyDBPgAuditBuild(v)
 		return tag, nil
 	}
-	spec := alloydb.ServerSpec{Server: "alloydb-abc", Version: "POSTGRES_16", Project: "p", Location: "us-central1", Flags: map[string]string{}}
+	spec := alloydb.ServerSpec{Server: "alloydb-abc", Version: "POSTGRES_16", Project: "p", Location: "us-central1", Flags: map[string]string{}, CPUs: 32}
 	for i := 0; i < 2; i++ {
 		e.ensureML(context.Background(), spec)
 	}
@@ -41,7 +41,7 @@ func TestAlloyDBBackendML2285(t *testing.T) {
 	args := strings.Join(b.Args, " ")
 	if b.Image != tag || b.PullPolicy != "Never" || !strings.Contains(args, "-c cloudburrow.ml_gateway="+e.mlGateway) ||
 		!strings.Contains(args, "-c cloudburrow.ml_server=alloydb-abc") || !strings.Contains(args, "-c cloudburrow.ml_project=p") ||
-		!strings.Contains(args, "-c cloudburrow.ml_location=us-central1") || !strings.Contains(args, "pg_stat_statements") {
+		!strings.Contains(args, "-c cloudburrow.ml_location=us-central1") || !strings.Contains(args, "-c cloudburrow.ml_vcpus=32") || !strings.Contains(args, "pg_stat_statements") {
 		t.Errorf("POSTGRES_16: %s %q", b.Image, args)
 	}
 	spec.Flags = map[string]string{"alloydb.enable_pgaudit": "on"}

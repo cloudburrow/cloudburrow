@@ -18,6 +18,13 @@
  *     Function Worker" (google_ml.proxy_training_jobs's application name),
  *     google_ml._schedule_training, which a dynamic shared memory segment
  *     hands the training request;
+ *   - retrains the proxy models periodically, as Google's does on an
+ *     instance of 32 or more vCPUs: every
+ *     google_ml_integration.proxy_models_retraining_interval_minutes
+ *     (1440 by default, 0 never) a launcher retrains the
+ *     proxy_models_retraining_batch_size (1 by default) models least
+ *     recently trained, each database's in a "Cost Optimized AI Function
+ *     Worker" (#2289);
  *   - totals the rows its proxy models evaluated and the tokens they saved
  *     in each transaction and tells the model gateway at its end, for
  *     node/mlintegration/proxy_model_rows_evaluated_count and
@@ -29,10 +36,16 @@
 
 #include <curl/curl.h>
 
+#include <limits.h>
+
+#include "access/heapam.h"
+#include "access/htup_details.h"
+#include "access/table.h"
 #include "access/xact.h"
 #include "catalog/namespace.h"
 #include "catalog/pg_class.h"
 #include "catalog/pg_collation.h"
+#include "catalog/pg_database.h"
 #include "catalog/pg_type.h"
 #include "executor/spi.h"
 #include "fmgr.h"
@@ -48,16 +61,21 @@
 #include "rewrite/rewriteManip.h"
 #include "storage/dsm.h"
 #include "storage/ipc.h"
+#include "storage/latch.h"
 #include "tcop/tcopprot.h"
 #include "utils/builtins.h"
 #include "utils/guc.h"
 #include "utils/lsyscache.h"
+#include "utils/memutils.h"
 #include "utils/ruleutils.h"
 #include "utils/snapmgr.h"
+#include "utils/timestamp.h"
 #include "utils/wait_event.h"
 
 void		_PG_init(void);
 PGDLLEXPORT void google_ml_proxy_worker(Datum arg);
+PGDLLEXPORT void google_ml_retrain_launcher(Datum arg);
+PGDLLEXPORT void google_ml_retrain_worker(Datum arg);
 
 PG_FUNCTION_INFO_V1(google_ml_schedule_training);
 PG_FUNCTION_INFO_V1(google_ml_proxy_tally);
@@ -318,6 +336,253 @@ google_ml_proxy_worker(Datum arg)
 }
 
 /*
+ * Periodic retraining (#2289). Google's page: "On instances with 32 or
+ * more vCPUs with default configuration settings, AlloyDB can retrain
+ * proxy models periodically in the background", every
+ * proxy_models_retraining_interval_minutes ("Setting it to 0 disables
+ * periodic retraining"), proxy_models_retraining_batch_size models "in a
+ * single iteration". The launcher, a static worker that the preload
+ * registers and that starts once the server takes writes (never on a
+ * read pool), reads the flags (and cloudburrow.ml_vcpus, the instance's
+ * machine_config.cpu_count) at start and on a reload. Each iteration
+ * shares one batch among the databases: one worker a database, in turn,
+ * the first database rotating each iteration, retrains that database's
+ * models least recently trained while the batch lasts.
+ */
+#define RETRAIN_MIN_VCPUS 32
+
+static volatile sig_atomic_t retrain_reload = false;
+
+static void
+retrain_sighup(SIGNAL_ARGS)
+{
+	int			save = errno;
+
+	retrain_reload = true;
+	SetLatch(MyLatch);
+	errno = save;
+}
+
+/* A flag's integer, dflt when it is unset or not an integer in lo..hi. */
+static int
+config_int(const char *name, int dflt, int lo, int hi)
+{
+	const char *v = GetConfigOption(name, true, false);
+	char	   *end;
+	long		n;
+
+	if (v == NULL || *v == '\0')
+		return dflt;
+	errno = 0;
+	n = strtol(v, &end, 10);
+	if (errno != 0 || *end != '\0' || n < lo || n > hi)
+		return dflt;
+	return (int) n;
+}
+
+typedef struct RetrainArgs
+{
+	dsm_handle	budget;
+} RetrainArgs;
+
+/* The databases a worker may connect to. */
+static Oid *
+retrain_databases(int *n)
+{
+	Relation	rel;
+	TableScanDesc scan;
+	HeapTuple	tup;
+	int			cap = 16;
+	Oid		   *dbs = MemoryContextAlloc(TopMemoryContext, cap * sizeof(Oid));
+
+	*n = 0;
+	StartTransactionCommand();
+	(void) GetTransactionSnapshot();
+	rel = table_open(DatabaseRelationId, AccessShareLock);
+	scan = table_beginscan_catalog(rel, 0, NULL);
+	while (HeapTupleIsValid(tup = heap_getnext(scan, ForwardScanDirection)))
+	{
+		Form_pg_database db = (Form_pg_database) GETSTRUCT(tup);
+
+		if (!db->datallowconn || db->datistemplate)
+			continue;
+		if (*n == cap)
+		{
+			cap *= 2;
+			dbs = repalloc(dbs, cap * sizeof(Oid));
+		}
+		dbs[(*n)++] = db->oid;
+	}
+	table_endscan(scan);
+	table_close(rel, AccessShareLock);
+	CommitTransactionCommand();
+	return dbs;
+}
+
+static void
+retrain_iteration(dsm_segment *seg, int batch, int rotate)
+{
+	int32	   *budget = (int32 *) dsm_segment_address(seg);
+	int			n;
+	Oid		   *dbs = retrain_databases(&n);
+
+	*budget = batch;
+	for (int i = 0; i < n && *budget > 0; i++)
+	{
+		BackgroundWorker w;
+		BackgroundWorkerHandle *h;
+		RetrainArgs a;
+		pid_t		pid;
+
+		memset(&w, 0, sizeof(w));
+		memset(&a, 0, sizeof(a));
+		a.budget = dsm_segment_handle(seg);
+		w.bgw_flags = BGWORKER_SHMEM_ACCESS | BGWORKER_BACKEND_DATABASE_CONNECTION;
+		w.bgw_start_time = BgWorkerStart_RecoveryFinished;
+		w.bgw_restart_time = BGW_NEVER_RESTART;
+		snprintf(w.bgw_library_name, sizeof(w.bgw_library_name), "google_ml_integration");
+		snprintf(w.bgw_function_name, sizeof(w.bgw_function_name), "google_ml_retrain_worker");
+		snprintf(w.bgw_name, sizeof(w.bgw_name), WORKER_NAME);
+		snprintf(w.bgw_type, sizeof(w.bgw_type), WORKER_NAME);
+		w.bgw_main_arg = ObjectIdGetDatum(dbs[(i + rotate) % n]);
+		memcpy(w.bgw_extra, &a, sizeof(a));
+		w.bgw_notify_pid = MyProcPid;
+		if (!RegisterDynamicBackgroundWorker(&w, &h))
+		{
+			ereport(LOG, (errmsg("google_ml_integration: no background worker slot to retrain proxy models")));
+			break;
+		}
+		if (WaitForBackgroundWorkerStartup(h, &pid) == BGWH_STARTED)
+			(void) WaitForBackgroundWorkerShutdown(h);
+		pfree(h);
+	}
+	pfree(dbs);
+}
+
+void
+google_ml_retrain_launcher(Datum arg)
+{
+	TimestampTz last;
+	dsm_segment *seg;
+	int			rotate = 0;
+
+	pqsignal(SIGHUP, retrain_sighup);
+	pqsignal(SIGTERM, die);
+	BackgroundWorkerUnblockSignals();
+	/* No database: the launcher reads only pg_database. */
+	BackgroundWorkerInitializeConnection(NULL, NULL, 0);
+	seg = dsm_create(sizeof(int32), 0);
+	dsm_pin_mapping(seg);
+	last = GetCurrentTimestamp();
+	for (;;)
+	{
+		int			interval;
+		int			vcpus;
+		long		timeout = -1;
+		int			events = WL_LATCH_SET | WL_EXIT_ON_PM_DEATH;
+
+		CHECK_FOR_INTERRUPTS();
+		if (retrain_reload)
+		{
+			retrain_reload = false;
+			ProcessConfigFile(PGC_SIGHUP);
+		}
+		interval = config_int("google_ml_integration.proxy_models_retraining_interval_minutes", 1440, 0, INT_MAX);
+		vcpus = config_int("cloudburrow.ml_vcpus", 0, 0, INT_MAX);
+		if (interval > 0 && vcpus >= RETRAIN_MIN_VCPUS)
+		{
+			TimestampTz due = last + (TimestampTz) interval * 60 * USECS_PER_SEC;
+			TimestampTz now = GetCurrentTimestamp();
+
+			if (now >= due)
+			{
+				last = now;
+				retrain_iteration(seg, config_int("google_ml_integration.proxy_models_retraining_batch_size", 1, 1, 10000), rotate++);
+				continue;
+			}
+			timeout = (long) Min((due - now) / 1000 + 1, (TimestampTz) 3600 * 1000);
+			events |= WL_TIMEOUT;
+		}
+		(void) WaitLatch(MyLatch, events, timeout, PG_WAIT_EXTENSION);
+		ResetLatch(MyLatch);
+	}
+}
+
+/* Runs sql, with arg unless argtype is InvalidOid, in a transaction of its own; the first column of
+ * its rows, copied into TopMemoryContext, when rows is not NULL. */
+static int
+retrain_sql(const char *sql, Oid argtype, Datum arg, char ***rows)
+{
+	int			n = 0;
+
+	SetCurrentStatementStartTimestamp();
+	StartTransactionCommand();
+	SPI_connect();
+	PushActiveSnapshot(GetTransactionSnapshot());
+	pgstat_report_activity(STATE_RUNNING, sql);
+	if (SPI_execute_with_args(sql, OidIsValid(argtype) ? 1 : 0, &argtype, &arg, NULL, false, 0) == SPI_OK_SELECT && rows != NULL)
+	{
+		n = (int) SPI_processed;
+		*rows = MemoryContextAlloc(TopMemoryContext, (n + 1) * sizeof(char *));
+		for (int i = 0; i < n; i++)
+		{
+			char	   *v = SPI_getvalue(SPI_tuptable->vals[i], SPI_tuptable->tupdesc, 1);
+
+			(*rows)[i] = v == NULL ? NULL : MemoryContextStrdup(TopMemoryContext, v);
+		}
+	}
+	SPI_finish();
+	PopActiveSnapshot();
+	CommitTransactionCommand();
+	pgstat_report_activity(STATE_IDLE, NULL);
+	return n;
+}
+
+/*
+ * A database's retraining: arg is the database, bgw_extra the batch's
+ * shared remainder. Each model is marked RETRAINING_IN_PROGRESS in a
+ * transaction of its own, so that ai.optimized_functions_view shows it
+ * while it trains, then retrained as the user who trained it
+ * (google_ml._retrain_periodic).
+ */
+void
+google_ml_retrain_worker(Datum arg)
+{
+	RetrainArgs a;
+	dsm_segment *seg;
+	int32	   *budget;
+	char	  **has = NULL;
+	char	  **ids = NULL;
+	int			n;
+
+	memcpy(&a, MyBgworkerEntry->bgw_extra, sizeof(a));
+	pqsignal(SIGTERM, die);
+	BackgroundWorkerUnblockSignals();
+	seg = dsm_attach(a.budget);
+	if (seg == NULL)
+		proc_exit(0);
+	budget = (int32 *) dsm_segment_address(seg);
+	BackgroundWorkerInitializeConnectionByOid(DatumGetObjectId(arg), InvalidOid, 0);
+	pgstat_report_appname(WORKER_NAME);
+	if (retrain_sql("SELECT CASE WHEN EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'google_ml_integration') "
+					"THEN to_regprocedure('google_ml._retrain_periodic(text)') IS NOT NULL ELSE false END", InvalidOid, (Datum) 0, &has) != 1 ||
+		has[0] == NULL || strcmp(has[0], "t") != 0)
+	{
+		dsm_detach(seg);
+		proc_exit(0);
+	}
+	n = retrain_sql("SELECT google_ml._retrain_due($1)", INT4OID, Int32GetDatum(*budget), &ids);
+	for (int i = 0; i < n && *budget > 0; i++)
+	{
+		(*budget)--;
+		(void) retrain_sql("SELECT google_ml._retrain_mark($1)", TEXTOID, CStringGetTextDatum(ids[i]), NULL);
+		(void) retrain_sql("SELECT google_ml._retrain_periodic($1)", TEXTOID, CStringGetTextDatum(ids[i]), NULL);
+	}
+	dsm_detach(seg);
+	proc_exit(0);
+}
+
+/*
  * The transaction's proxy model rows and estimated token savings, told to
  * the gateway when it ends.
  */
@@ -400,4 +665,18 @@ _PG_init(void)
 {
 	prev_post_parse_analyze = post_parse_analyze_hook;
 	post_parse_analyze_hook = google_ml_post_parse_analyze;
+	if (process_shared_preload_libraries_in_progress)
+	{
+		BackgroundWorker w;
+
+		memset(&w, 0, sizeof(w));
+		w.bgw_flags = BGWORKER_SHMEM_ACCESS | BGWORKER_BACKEND_DATABASE_CONNECTION;
+		w.bgw_start_time = BgWorkerStart_RecoveryFinished;
+		w.bgw_restart_time = 60;
+		snprintf(w.bgw_library_name, sizeof(w.bgw_library_name), "google_ml_integration");
+		snprintf(w.bgw_function_name, sizeof(w.bgw_function_name), "google_ml_retrain_launcher");
+		snprintf(w.bgw_name, sizeof(w.bgw_name), "Cost Optimized AI Function Retraining Launcher");
+		snprintf(w.bgw_type, sizeof(w.bgw_type), "Cost Optimized AI Function Retraining Launcher");
+		RegisterBackgroundWorker(&w);
+	}
 }

@@ -249,7 +249,7 @@ func (s *Server) PromoteCluster(_ context.Context, req *alloydbpb.PromoteCluster
 func (s *Server) primarySpec(in *alloydbpb.Instance, c *alloydbpb.Cluster) ServerSpec {
 	spec := ServerSpec{Server: serverName(in.GetName()), Version: c.GetDatabaseVersion().String(), Flags: map[string]string{},
 		Password: s.passwords[c.GetName()], PITR: s.pitrOn(c), Pooler: poolerOf(in),
-		Omni: s.omniSpec(c.GetName())}
+		Omni: s.omniSpec(c.GetName()), CPUs: in.GetMachineConfig().GetCpuCount()}
 	if m := instanceRE.FindStringSubmatch(in.GetName()); m != nil {
 		spec.Project, spec.Location = m[2], m[3]
 	}
