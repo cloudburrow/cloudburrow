@@ -171,6 +171,23 @@ func TestDataprocHDFSHighAvailability(t *testing.T) {
 		dockerRun(t, ctx, "exec", "-e", "HADOOP_USER_NAME=hdfs", "-e", "HADOOP_CONF_DIR=/cb-conf", nn,
 			"/opt/hadoop/bin/hdfs", "haadmin", "-failover", from, to)
 	}
+	// On a failure, -m-0's and -m-2's node containers' logs (the
+	// NameNode, ZKFC, JournalNode and ZooKeeper output), before the
+	// cluster is deleted: nn0 refused connections after -m-1 stopped in
+	// two nightly parts (#2276).
+	t.Cleanup(func() {
+		if !t.Failed() {
+			return
+		}
+		c, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		for _, m := range []string{"-m-0", "-m-2"} {
+			for _, ctr := range dataprocNodeContainers(t, c, uuid, name+m) {
+				out, _ := exec.CommandContext(c, "docker", "logs", "--tail", "150", ctr).CombinedOutput()
+				t.Logf("docker logs --tail 150 %s:\n%s", ctr, out)
+			}
+		}
+	})
 	failover("nn0", "nn1")
 	if out := d.hadoop(h, name, dataprocpb.JobStatus_DONE, haAdmin, "-getServiceState", "nn1"); !strings.Contains(out, "active") {
 		t.Fatalf("nn1 after the failover: %s", out)

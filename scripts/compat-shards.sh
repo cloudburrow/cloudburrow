@@ -989,6 +989,14 @@ compat_shard() {
       # local refusal. Workbench is on the Vertex AI port (PREDICTION),
       # which Cloud Run starts.
       TEST_VARS+=,PREDICTION
+      # And, for TestDataflowProvidedJdbcToBigQuery's source (#2215), Cloud
+      # SQL for PostgreSQL on a VPC_PEERING range of Compute Engine's
+      # default network; without them it skipped, which the nightly's
+      # must-pass check refuses (#2276).
+      if [ "$1" = dataflow ]; then
+        SERVICES+=,cloudsql,compute
+        TEST_VARS+=,CLOUDSQL,CLOUDSQL_PASSWORD,SQLADMIN,COMPUTE
+      fi
       [ "$1" = dataflow ] || TEST_VARS+=,GKE
       export CLOUDBURROW_TEST_SPARK=1
       # The dataflow shard (#2215), nightly-sql-ephemeral.yml's dataflow job,
