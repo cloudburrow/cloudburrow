@@ -27,11 +27,13 @@ package sqladmin
 // What a SQL Server instance serves: instances.insert, get, list, patch of
 // its database flags (Google's SQL Server flags list), restart, stop, start
 // and delete; the sqlserver user with its rootPassword; databases; users;
-// flags.list; and connecting through the Cloud SQL connector. Read
-// replicas, high availability, backups and restores, point-in-time
-// recovery, clones, imports and exports, major version upgrades and the
-// external syncs are 501: CloudBurrow's steps for them are pg_dump,
-// mysqldump and the PostgreSQL and MySQL replication statements.
+// flags.list; connecting through the Cloud SQL connector; and, in
+// SQL Server's own BACKUP DATABASE and RESTORE (sqlserverbackup.go),
+// on-demand, automated and final backups, restores, clones and BAK imports
+// and exports. Read replicas, high availability, point-in-time recovery,
+// major version upgrades, TDE certificates and the external syncs are 501:
+// CloudBurrow's steps for them are the PostgreSQL and MySQL replication
+// statements and WAL or binary log replay.
 
 import (
 	"context"
@@ -226,9 +228,10 @@ func (s *Server) sqlServerServed(version string) (bool, string) {
 
 // sqlServerWhy is why the steps limitedRefusal refuses are not served on
 // a SQL Server instance.
-const sqlServerWhy = "CloudBurrow's backup, restore, recovery, replication, standby, import, export and upgrade steps are " +
-	"pg_dump, mysqldump and PostgreSQL's and MySQL's statements, and none is built yet for SQL Server's BACKUP DATABASE " +
-	"and its replication; a SQL Server instance here serves its server, the sqlserver user, databases, users, flags and connections"
+const sqlServerWhy = "CloudBurrow's recovery, replication, standby and upgrade steps are PostgreSQL's and MySQL's " +
+	"replication statements and WAL or binary log replay, and none is built yet for SQL Server's transaction logs and " +
+	"its replication; a SQL Server instance here serves its server, the sqlserver user, databases, users, flags, " +
+	"connections, backups, restores, clones and BAK imports and exports"
 
 // sqlServerUnimplemented is the 501 for what, on a SQL Server instance.
 func sqlServerUnimplemented(what string) error {
@@ -268,8 +271,6 @@ func sqlServerRefusal(spec Spec) error {
 		return sqlServerUnimplemented("availabilityType REGIONAL")
 	case spec.PITREnabled():
 		return sqlServerUnimplemented("point-in-time recovery")
-	case spec.BackupEnabled:
-		return sqlServerUnimplemented("automated backups (backupConfiguration.enabled)")
 	case spec.External != nil:
 		return sqlServerUnimplemented("an external primary's replica")
 	case spec.KMSKey != "":
@@ -464,7 +465,11 @@ func (m *SQLServer) DeleteDatabase(ctx context.Context, name string) error {
 	if err := checkName("database", name); err != nil {
 		return err
 	}
-	return m.exec(ctx, "ALTER DATABASE "+msIdent(name)+" SET SINGLE_USER WITH ROLLBACK IMMEDIATE", "DROP DATABASE "+msIdent(name))
+	// SINGLE_USER ends the database's sessions; a database that is not
+	// ONLINE (one a BAK import left RESTORING, with noRecovery) has none
+	// and cannot be altered, so it is dropped as it is.
+	return m.exec(ctx, "IF DATABASEPROPERTYEX("+msString(name)+", 'Status') = 'ONLINE' ALTER DATABASE "+msIdent(name)+
+		" SET SINGLE_USER WITH ROLLBACK IMMEDIATE", "DROP DATABASE "+msIdent(name))
 }
 
 // SQLServerRootRole is the server role Cloud SQL's sqlserver user, and

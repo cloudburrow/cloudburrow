@@ -132,6 +132,9 @@ func (s *Server) restoreToNewInstance(r *http.Request, base, project, dest strin
 			return nil, err
 		}
 		if b.DatabaseVersion != "" {
+			if err := sqlServerRestoreRefusal(cp.DatabaseVersion, b.DatabaseVersion); err != nil {
+				return nil, err
+			}
 			if majorVersion(b.DatabaseVersion) != majorVersion(cp.DatabaseVersion) {
 				return nil, Errorf(http.StatusBadRequest, "Invalid request: restoreInstanceSettings.databaseVersion %s is not the backup's "+
 					"major version %s: a restore cannot change the instance's major database version.", b.DatabaseVersion, majorVersion(cp.DatabaseVersion))
@@ -168,10 +171,17 @@ func (s *Server) restoreToNewInstance(r *http.Request, base, project, dest strin
 	spec.Name, spec.Project = dest, project
 	spec.CreateTime, spec.SettingsVersion = time.Now().UTC().Format(time.RFC3339Nano), 1
 	spec.ownServer()
+	if IsSQLServer(spec.DatabaseVersion) {
+		// A new SQL Server instance: its user accepts Microsoft's licence
+		// for it, as for instances.insert (#1916).
+		if err := s.newSQLServerSpec(r, &spec); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.copyRefusal(spec.DatabaseVersion, "restoring a backup to a new instance"); err != nil {
 		return nil, err
 	}
-	if !s.engineServed(spec.DatabaseVersion) {
+	if !IsSQLServer(spec.DatabaseVersion) && !s.engineServed(spec.DatabaseVersion) {
 		return nil, Errorf(http.StatusPreconditionFailed, "Invalid request: a %s instance runs an image this instance was not started with.",
 			spec.DatabaseVersion)
 	}
@@ -219,7 +229,7 @@ func (s *Server) restoreToNewInstance(r *http.Request, base, project, dest strin
 		}
 		s.setState(dest, "PENDING_CREATE")
 		ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
-		err := b.dumper.Load(ctx, DumpTarget{Instance: dest, MySQL: spec.MySQL(), Created: true, Version: spec.DatabaseVersion}, b.runDir(cp.ID))
+		err := s.loadFrom(ctx, DumpTarget{Instance: dest, MySQL: spec.MySQL(), Created: true, Version: spec.DatabaseVersion}, b.runDir(cp.ID))
 		cancel()
 		if err == nil {
 			err = s.takePITRBase(dest)

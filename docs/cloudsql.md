@@ -109,8 +109,8 @@ _, err := svc.Databases.Insert(project, "postgres", &sqladmin.Database{Name: "or
 ```
 
 What answers 501, saying why: `pointInTimeRestore` and `restoreBackup` with `backupdrBackup` unless the instance runs `--services backupdr` ([backupdr.md](backupdr.md), #1433), SQL Server
-versions (their images are linux/amd64 only), `MYSQL_5_7` and `MYSQL_5_6` on a node that cannot run linux/amd64 images, and
-their replicas, high availability, point-in-time recovery and upgrades anywhere (see [Database versions](#database-versions-and-major-version-upgrades-1381)), BAK and TDE imports and exports (SQL Server's files),
+versions and `MYSQL_5_7` and `MYSQL_5_6` on a node that cannot run linux/amd64 images, SQL Server's
+replicas, high availability, point-in-time recovery and upgrades anywhere (see [Cloud SQL for SQL Server](#cloud-sql-for-sql-server)), BAK and TDE imports and exports on a PostgreSQL or MySQL instance (SQL Server's files; a SQL Server instance imports and exports BAK files, #1916),
 and promoting or switching over to a PostgreSQL read replica upgraded on its own before its primary is upgraded (#1524); read
 replicas, high availability and point-in-time recovery on PostgreSQL 9.6 to 11 are served since #1524, with
 `recovery.conf` and `pg_ctl promote`. A legacy failover replica
@@ -198,8 +198,9 @@ The server's own tools do the work, in its pod: `pg_dump` and `psql`, or `mysqld
 export names exactly one database; a MySQL one without databases exports every application
 database. An import or export runs in the background, and `operations.cancel` stops it while
 it runs; a cancelled MySQL import can leave the rows it
-already loaded, as Google warns. BAK and TDE files answer 501: they are SQL Server's, read and
-written only by a SQL Server server, and SQL Server's image is linux/amd64 only (#1462). The console's instance page
+already loaded, as Google warns. BAK and TDE files answer 501 on a PostgreSQL or MySQL instance:
+they are SQL Server's, read and written only by a SQL Server server (#1462); a SQL Server instance
+imports and exports BAK files (see [Cloud SQL for SQL Server](#cloud-sql-for-sql-server), #1916). The console's instance page
 has Export and Import, with the parallel and `masterData` options below.
 
 **Parallel imports and exports (#1421).** `sqlExportOptions.parallel` (with `threads`, 4 when
@@ -1804,11 +1805,55 @@ is 501 saying why. Under emulation it runs unsupported by Microsoft, and slower.
 - **The Cloud SQL connectors and the Auth Proxy**: the instance's tunnel is SQL Server's port 1433,
   reached through the connector listener at 3307 like the other engines.
 
-501, saying why: read replicas, `REGIONAL` high availability, backups (on demand, automated and
-final), restores, point-in-time recovery, clones, imports and exports, major version upgrades,
-demotion, blue-green deployments, source representation instances and customer-managed keys.
-CloudBurrow's steps for those are `pg_dump`, `mysqldump` and PostgreSQL's and MySQL's statements,
-and none is built yet for SQL Server's `BACKUP DATABASE` and its replication.
+- **Backups, restores and clones** (SQL Server's own `BACKUP DATABASE` and `RESTORE`):
+  - `backupRuns.insert` (on demand), automated backups (`backupConfiguration.enabled`, at its
+    `startTime`, kept as `backupRetentionSettings` says), a final backup on `instances.delete`
+    (`enableFinalBackup`), `backupRuns.list`, `get` and `delete`, and the project's `backups`.
+    Cloud SQL's backups "encompass the entire disk of the instance"; here a backup is a
+    `BACKUP DATABASE ... WITH COPY_ONLY, CHECKSUM` of each user database (copy-only, so your own
+    differential and log chains are as they were) and the instance's SQL logins with their
+    password hashes, SIDs, options and `CustomerDbRootRole` membership. `msdb` (SQL Server Agent
+    jobs) and the other system databases are not in it.
+  - `instances.restoreBackup` into the instance, into another SQL Server instance of the same
+    release ("You can only restore from a backup to an instance with the same database version
+    as when the backup was taken"; a backup of another release, or engine, is 400), or to a new
+    instance (`backup`): the target's user databases and logins are replaced by the backup's
+    ("The restore process overwrites all of the current data on the instance"), the files of each
+    restored database are put under `/var/opt/mssql/data`, and the target keeps its own
+    `sqlserver` password and flags, which it is given again.
+  - `instances.clone`, and `cloneContext.databaseNames` ("(SQL Server only) Clone only the
+    specified databases"), a database that does not exist failing the clone.
+  - A clone or a restore to a new instance makes a new SQL Server instance, so, as for
+    `instances.insert`, it needs your acceptance of Microsoft's licence (`up`'s, or
+    `X-CloudBurrow-Accept-MSSQL-EULA: Y` on that request, which the console's checkbox on Create a
+    clone and Restore to a new instance sends), and is 412 without it. The new instance gets an
+    `sa` password of its own.
+- **BAK imports and exports** ([Google's guide](https://docs.cloud.google.com/sql/docs/sqlserver/import-export/import-export-bak),
+  read 2026-11-28), to and from the instance's Cloud Storage:
+  - `instances.export` with `fileType` `BAK` and exactly one database in `databases` ("You must
+    specify one database to be exported"). `bakExportOptions.bakType` `FULL` (the default) is
+    copy-only unless `differentialBase` is set (or the deprecated `copyOnly` is false), as "copyOnly
+    backup can not be served as differential base"; `DIFF` is `BACKUP ... WITH DIFFERENTIAL`. A
+    name ending in `.gz` is gzip. An existing file fails the operation, as Google documents.
+  - `instances.import` with `fileType` `BAK` and `database`, the database it is restored as, of a
+    `.bak` or `.bak.gz` file with one backup set ("Cloud SQL only supports importing a full backup
+    with a single backup set"; `RESTORE HEADERONLY` is checked, and its backup type must be the
+    `bakType` asked for). A full import makes a new database ("don't create a database before
+    starting the import"); one over an existing database fails the operation (UNVERIFIED, re-read
+    2026-11-28: Google does not say how it fails). `bakType` `DIFF` and `TLOG`, `noRecovery`,
+    `recoveryOnly` (which reads no file), `stopAt` and `stopAtMark` are `RESTORE`'s `NORECOVERY`,
+    `RECOVERY`, `STOPAT` and `STOPATMARK`. Each logical file is moved under `/var/opt/mssql/data`,
+    as a backup from Windows names paths this server does not have. A file from a later SQL Server
+    release fails with SQL Server's error, as Google documents ("You can't import a database that
+    was exported from a higher version").
+  - The console's Export and Import on a SQL Server instance's page offer BAK with these options.
+
+501, saying why: read replicas, `REGIONAL` high availability, point-in-time recovery (and a clone
+or `bakExportOptions` of a time range, which need it), major version upgrades, demotion, blue-green
+deployments, source representation instances, customer-managed keys, striped BAK files, encrypted
+BAK imports and TDE certificates (`fileType` `TDE`), and SQL and CSV (bcp) imports and exports.
+CloudBurrow's steps for the replication and recovery ones are PostgreSQL's and MySQL's statements
+and WAL or binary log replay, and none is built yet for SQL Server's transaction logs.
 
 ### Running the SQL Server tests
 
@@ -1824,10 +1869,17 @@ go test -tags compat -run 'TestCloudSQLServer' -v ./test/compat/
 
 `TestCloudSQLServerInstance` then creates a `SQLSERVER_2022_EXPRESS` instance (its first pull is
 about 460 MB), checks it becomes `RUNNABLE`, makes a database and a user, and queries the server as
-`sqlserver` through the official Go connector, reading back a database flag. Without the variable it
-skips, and `TestCloudSQLServerRefusedWithoutEULA` checks the refusal instead; the unit tests in
+`sqlserver` through the official Go connector, reading back a database flag.
+`TestCloudSQLServerBackupsAndBAK` takes an on-demand backup and restores it over a later row, exports
+a database to a BAK file and imports it as another, and clones one database, which a user of the
+source signs in to with their password. Without the variable they skip, and
+`TestCloudSQLServerRefusedWithoutEULA` checks the refusal instead; the unit tests in
 `internal/service/sqladmin`, `internal/config` and `cmd/cloudburrow` always check the refusal and that
-`ACCEPT_EULA` is never set without an acceptance on record.
+`ACCEPT_EULA` is never set without an acceptance on record, and check the backups, restores, clones
+and BAK files' API answers and statements against a stand-in server (`TestSQLServerBackupAndRestore`,
+`TestSQLServerAutomatedAndFinalBackups`, `TestSQLServerClone`, `TestSQLServerRestoreToNewInstance`,
+`TestSQLServerBAKImportExport`, `TestSQLServerBackupStatements`, `TestCloudSQLConsoleSQLServerActions`).
+No test that runs SQL Server itself has run in CloudBurrow's CI, which never accepts the licence.
 
 ## Managed connection pooling
 

@@ -170,7 +170,8 @@ func TestCloudSQLConsoleCreatePage(t *testing.T) {
 // TestCloudSQLConsoleSQLServer (#1916): with the Admin API served, SQL
 // Server is choosable, its versions name the local edition, and the
 // licence checkbox links Microsoft's terms; a create sends the acceptance
-// header only when the checkbox is checked.
+// header only when the checkbox is checked, with automated backups as
+// asked.
 func TestCloudSQLConsoleSQLServer(t *testing.T) {
 	var header, body string
 	ts := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -207,7 +208,10 @@ func TestCloudSQLConsoleSQLServer(t *testing.T) {
 	if _, err := p.Create(ctx, "proj", in); err != nil {
 		t.Fatal(err)
 	}
-	if header != "" || !strings.Contains(body, `"databaseVersion":"SQLSERVER_2019_WEB"`) || strings.Contains(body, "backupConfiguration") {
+	// Automated backups are served on SQL Server; point-in-time recovery
+	// is not, and the create page leaves it out.
+	if header != "" || !strings.Contains(body, `"databaseVersion":"SQLSERVER_2019_WEB"`) ||
+		!strings.Contains(body, `"backupConfiguration":{"enabled":true,"pointInTimeRecoveryEnabled":false}`) {
 		t.Errorf("unchecked: header %q, body %s", header, body)
 	}
 	in["mssqlEula"] = "true"

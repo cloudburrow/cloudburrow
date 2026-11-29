@@ -143,7 +143,8 @@ func TestSQLServerLimits(t *testing.T) {
 	srv.AcceptMSSQLEULA(&EULAAcceptance{AcceptedBy: "dev", AcceptedAt: "now", Via: EULAViaEnv})
 	for name, in := range map[string]*sqladminapi.DatabaseInstance{
 		"regional": {Settings: &sqladminapi.Settings{Tier: "t", AvailabilityType: "REGIONAL"}},
-		"backups":  {Settings: &sqladminapi.Settings{Tier: "t", BackupConfiguration: &sqladminapi.BackupConfiguration{Enabled: true}}},
+		"pitr": {Settings: &sqladminapi.Settings{Tier: "t", BackupConfiguration: &sqladminapi.BackupConfiguration{Enabled: true,
+			PointInTimeRecoveryEnabled: true}}},
 	} {
 		in.Name, in.DatabaseVersion, in.RootPassword = name, "SQLSERVER_2019_WEB", "Str0ng!Passw0rd"
 		if _, err := svc.Instances.Insert("proj", in).Do(); err == nil || !strings.Contains(err.Error(), "501") {
@@ -173,8 +174,8 @@ func TestSQLServerLimits(t *testing.T) {
 		!strings.Contains(err.Error(), "501") || !strings.Contains(err.Error(), "aarch64") {
 		t.Errorf("on a node that cannot run amd64: %v, want 501 naming why", err)
 	}
-	if err := sqlServerEngine(namedFake{fake: newFake(), name: "x", version: "SQLSERVER_2017_EXPRESS"}, "a backup"); err == nil {
-		t.Error("backups of a SQL Server instance are not refused")
+	if err := sqlServerEngine(namedFake{fake: newFake(), name: "x", version: "SQLSERVER_2017_EXPRESS"}, "point-in-time recovery"); err == nil {
+		t.Error("point-in-time recovery of a SQL Server instance is not refused")
 	}
 }
 
