@@ -106,9 +106,11 @@ var ProvidedFlexNames = map[string]string{
 	"Kafka_to_BigQuery_Flex": "v2/googlecloud-and-kafka",
 	"Kafka_to_Gcs_Flex":      "v2/googlecloud-and-kafka",
 	"Kafka_to_Kafka":         "v2/googlecloud-and-kafka",
-	// And JMS and MQTT, whose brokers are servers on a VM too
-	// (Jms_to_PubSub's read emits nothing on this runner yet).
+	// And JMS and MQTT, whose brokers are servers on a VM too; JmsIO's
+	// read is an unbounded source, whose reader the runner keeps across
+	// bundles (#2294, third_party/apache-beam/PROVENANCE.md).
 	"Pubsub_to_Jms":  "v2/googlecloud-and-jms",
+	"Jms_to_PubSub":  "v2/googlecloud-and-jms",
 	"Mqtt_to_PubSub": "v2/mqtt-to-pubsub",
 	// #2256: an Xlang template, with a Python UDF (xlang.go).
 	"GCS_Text_to_BigQuery_Xlang": "v2/googlecloud-to-googlecloud",

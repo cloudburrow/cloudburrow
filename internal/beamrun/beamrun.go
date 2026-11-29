@@ -35,9 +35,11 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -57,6 +59,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/dockergc"
 	"github.com/cloudburrow/cloudburrow/internal/hostrelay"
 )
 
@@ -485,7 +488,10 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 	// file write's last files, were dropped at its window's end), and the
 	// streaming translator (FlinkStreamingPortablePipelineTranslator.java),
 	// whose side input views had a coder their state could not be
-	// checkpointed with (a Spanner change stream read's cleanup stage). They are
+	// checkpointed with (a Spanner change stream read's cleanup stage), and
+	// which ran a Java SDK's unbounded read as its SDF wrapper, whose reader
+	// a source with an unstable encoding never found again (JmsIO's: #2294;
+	// it runs as the runner's native source). They are
 	// compiled against the job server's jar and put before it on the
 	// classpath (as flink-job-server.sh runs it).
 	for _, f := range []string{"GreedyPCollectionFusers.java", "FlinkBatchPortablePipelineTranslator.java", "ExecutableStageDoFnOperator.java", "FlinkStreamingPortablePipelineTranslator.java", "CbJobJars.java"} {
@@ -499,22 +505,33 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 		return failed(err.Error())
 	}
 	jsArgs = append(jsArgs, "-v", userJava+":/cb-userjava:ro")
-	if job.SDK == "Java" && d.imageMounts(ctx) {
+	jobServer := JobServerImage
+	if job.SDK == "Java" {
 		// Its classes may be Java 17's (Google's templates are built with
 		// release 17), which the job server image's Java 11 cannot load:
 		// a Java job's job server runs on the Java 17 SDK image's JDK,
 		// with the module openings Flink's own scripts give Java 17
-		// (env.java.opts.all).
+		// (env.java.opts.all). Docker Engine 28 and later mount the JDK
+		// from that image; an older engine runs the job server image with
+		// the JDK copied in as a layer of its own (jobServerJDK17).
 		if _, err := d.docker(ctx, "image", "inspect", "--format", "{{.Id}}", JavaImages["17"]); err != nil {
 			if out, err := d.docker(ctx, "pull", "-q", JavaImages["17"]); err != nil {
 				return failed("pull the Java 17 SDK image for the job server: " + out)
 			}
 		}
-		jsArgs = append(jsArgs, "--mount", "type=image,source="+JavaImages["17"]+",target=/cb-jdk,image-subpath=opt/java/openjdk",
-			"-e", "JAVA_HOME=/cb-jdk", "-e", "PATH=/cb-jdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+		if d.imageMounts(ctx) {
+			jsArgs = append(jsArgs, "--mount", "type=image,source="+JavaImages["17"]+",target=/cb-jdk,image-subpath=opt/java/openjdk")
+		} else {
+			img, err := d.jobServerJDK17(ctx)
+			if err != nil {
+				return failed(err.Error())
+			}
+			jobServer = img
+		}
+		jsArgs = append(jsArgs, "-e", "JAVA_HOME=/cb-jdk", "-e", "PATH=/cb-jdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
 			"-e", "JDK_JAVA_OPTIONS="+jdk17Opens)
 	}
-	jsArgs = append(jsArgs, "--entrypoint", "sh", JobServerImage, "-c", jobServerScript, "sh",
+	jsArgs = append(jsArgs, "--entrypoint", "sh", jobServer, "-c", jobServerScript, "sh",
 		"--flink-master=[local]", "--job-host=0.0.0.0", "--flink-conf-dir=/cb-flink")
 	if out, err := d.docker(ctx, jsArgs...); err != nil {
 		return failed("start the Flink job server: " + out)
@@ -660,13 +677,45 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 // imageMounts is whether the Docker engine mounts an image's files into
 // a container (--mount type=image, Docker Engine 28 and later).
 func (d *Docker) imageMounts(ctx context.Context) bool {
-	out, err := d.docker(ctx, "version", "--format", "{{.Server.Version}}")
-	if err != nil {
-		return false
-	}
-	major, _, _ := strings.Cut(strings.TrimSpace(out), ".")
+	major, _, _ := strings.Cut(d.engineVersion(ctx), ".")
 	n, err := strconv.Atoi(major)
 	return err == nil && n >= 28
+}
+
+// engineVersion is the Docker Engine's version, "" when it does not answer.
+func (d *Docker) engineVersion(ctx context.Context) string {
+	out, err := d.docker(ctx, "version", "--format", "{{.Server.Version}}")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+// jobServerJDK17Dockerfile is the job server image with the Java 17 SDK
+// image's JDK at /cb-jdk, for an engine that cannot mount it.
+const jobServerJDK17Dockerfile = "FROM %s AS jdk\nFROM %s\nCOPY --from=jdk /opt/java/openjdk /cb-jdk\n"
+
+// jobServerJDK17 builds, once, the job server image with the Java 17
+// JDK (jobServerJDK17Dockerfile) and answers its tag, which names the two
+// images' digests.
+func (d *Docker) jobServerJDK17(ctx context.Context) (string, error) {
+	df := fmt.Sprintf(jobServerJDK17Dockerfile, JavaImages["17"], JobServerImage)
+	sum := sha256.Sum256([]byte(df))
+	tag := "cloudburrow.local/dataflow/flink-job-server-jdk17:" + hex.EncodeToString(sum[:])[:24]
+	if _, err := d.docker(ctx, "image", "inspect", "--format", "{{.Id}}", tag); err == nil {
+		return tag, nil
+	}
+	args := []string{"build", "--network", "none", "-q", "-t", tag}
+	if d.Instance != "" {
+		args = append(args, "--label", dockergc.InstanceLabel+"="+d.Instance)
+	}
+	d.logf("dataflow: Docker Engine %s cannot mount an image (28 and later can): building the Flink job server image with the Java 17 JDK", d.engineVersion(ctx))
+	cmd := exec.CommandContext(ctx, "docker", append(args, "-")...)
+	cmd.Stdin = strings.NewReader(df)
+	if b, err := cmd.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("build the Flink job server image with the Java 17 JDK: %v: %s", err, lastLines(string(b), 5))
+	}
+	return tag, nil
 }
 
 // jdk17Opens are the module exports and openings Flink 1.20's default
