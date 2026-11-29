@@ -123,13 +123,14 @@ What no configuration can redirect, and so only an egress block (a proxy or fire
   the code does not configure it calls Google. The environment alone cannot redirect it: the one
   catch-all the libraries read, `GOOGLE_CLOUD_UNIVERSE_DOMAIN`, breaks served clients in one
   library or another whichever way it is set (measured below), so `env` does not export it.
-- **Python's Regional Access Boundary lookup** (#1981). google-auth 2.62.2 (Python) starts a
-  background lookup at `iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/<email>/allowedLocations`
-  for a service-account credential in the default universe, the ADC fixture included, even for a
-  client pointed at the instance. No configuration CloudBurrow writes can stop it without breaking
-  served clients in another language (measured below), so only an egress block does. Go's
-  `cloud.google.com/go/auth` 0.24.1 looks up only with `GOOGLE_AUTH_TRUST_BOUNDARY_ENABLED=true`,
-  and Node's google-auth-library 11.3.4 not at all.
+- **Python's Regional Access Boundary lookup with google-auth 2.55.0 to 2.62.2** (#1981). Those
+  releases start a background lookup at
+  `iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/<email>/allowedLocations` for every
+  service-account credential in the default universe, the ADC fixture included, even for a client
+  pointed at the instance, and no variable turns it off. google-auth 2.63.0 (2026-11-20) made the
+  lookup opt-in, and `env` exports the switch as off, so with 2.63.0 or later nothing is looked up
+  ([below](#the-auth-libraries-regional-access-boundary-lookup-1981)). Upgrade google-auth, or
+  only an egress block stops those versions.
 - **gcloud with a real account under `env`.** `env` exports `CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true`
   (#2040), as `gcloud-setup` writes `auth/disable_credentials`, so gcloud sends no credential and
   loads none for its requests; a command that refreshes one anyway does so at the exported
@@ -147,7 +148,7 @@ but the name left the machine. From each library's source:
 | Tool | What looks the metadata server up | What `env` sets |
 |---|---|---|
 | gcloud 593.0.0 | Every request's User-Agent calls `metrics.GetMetricsEnvironment`, which asks `gce_cache.GetOnGCE` unless `metrics/environment` is set, whatever `core/check_gce_metadata` says. The probe, and every other metadata read (`gcloud auth revoke`, `gcloud storage diagnose`, the GCE credential provider), goes to `gce_read.GOOGLE_GCE_METADATA_URI`, built from `GCE_METADATA_ROOT` (default `metadata.google.internal`); gcloud never reads `GCE_METADATA_HOST` there. `GCE_METADATA_IP` only exempts the IP from the proxy (`requests.py`). | `CLOUDSDK_METRICS_ENVIRONMENT=cloudburrow`, `CLOUDSDK_CORE_CHECK_GCE_METADATA=false`, `GCE_METADATA_ROOT` at the instance's metadata port; also `CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true` and `CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true`, as gcloud-setup's file does, so gcloud sends no statistics and asks for no update. |
-| Python `google-auth` 2.62.2 | `compute_engine._metadata`: `GCE_METADATA_HOST`, else `GCE_METADATA_ROOT`, else `metadata.google.internal`; `ping` (`is_on_gce`) goes to `GCE_METADATA_IP`, default `169.254.169.254`. | `GCE_METADATA_HOST` (already), and `GCE_METADATA_IP` at the instance. |
+| Python `google-auth` 2.63.1 (2.62.2 before #1981) | `compute_engine._metadata`: `GCE_METADATA_HOST`, else `GCE_METADATA_ROOT`, else `metadata.google.internal`; `ping` (`is_on_gce`) goes to `GCE_METADATA_IP`, default `169.254.169.254`. | `GCE_METADATA_HOST` (already), and `GCE_METADATA_IP` at the instance. |
 | Go `cloud.google.com/go/compute/metadata` 0.10.0 (used by `golang.org/x/oauth2/google` and `cloud.google.com/go/auth`) | `OnGCE` returns true at once when `GCE_METADATA_HOST` is set; otherwise it races `169.254.169.254` with a lookup of `metadata.google.internal.`. Reads go to `GCE_METADATA_HOST`. | `GCE_METADATA_HOST` (already). |
 | Node `gcp-metadata` 9.2.3 (under `google-auth-library` 11.3.4) | The base URL is `GCE_METADATA_IP`, else `GCE_METADATA_HOST`, else `169.254.169.254`; `isAvailable` also races `metadata.google.internal.` unless either variable is set. | `GCE_METADATA_HOST` (already) and `GCE_METADATA_IP`, both the instance. |
 | Java `google-auth-library-oauth2-http` 1.58.0 | `ComputeEngineCredentials.getMetadataServerUrl`: `GCE_METADATA_HOST`, else `http://metadata.google.internal`. | `GCE_METADATA_HOST` (already). |
@@ -255,7 +256,7 @@ not measured: no Google Java client library is installed or pinned here.
 | Library | Unset (today) | Variable set, fixture unchanged | Variable set, and `universe_domain` in the fixture |
 |---|---|---|---|
 | Go: `cloud.google.com/go/kms` 1.35.0, `secretmanager` 1.22.0, `google.golang.org/api` 0.314.0, `auth` 0.24.1 | Unconfigured: `cloudkms.`, `secretmanager.`, `workflows.googleapis.com`. Served: works. | Unconfigured: gRPC dials `<service>.<universe>`; REST fails locally, "the configured universe domain ... does not match the universe domain found in the credentials (googleapis.com)". **Served with the fixture: fails with the same mismatch** (only `option.WithoutAuthentication` clients work). | Unconfigured: `<service>.<universe>`, never Google. Served: works. |
-| Python: `google-cloud-kms` 3.19.0, `google-cloud-secret-manager` 2.32.0, `google-auth` 2.62.2, `google-api-core` 2.44.0 | Unconfigured: `cloudkms.`, `secretmanager.googleapis.com`. Served: works, **and calls `iamcredentials.googleapis.com`** (the lookup above). | Unconfigured: `<service>.<universe>`. Served: works, still calls `iamcredentials.googleapis.com`. | Unconfigured: `<service>.<universe>`. Served: works, and nothing at all leaves the machine. |
+| Python: `google-cloud-kms` 3.19.0, `google-cloud-secret-manager` 2.32.0, `google-auth` 2.62.2, `google-api-core` 2.44.0 | Unconfigured: `cloudkms.`, `secretmanager.googleapis.com`. Served: works, **and calls `iamcredentials.googleapis.com`** (2.62.2's lookup, [below](#the-auth-libraries-regional-access-boundary-lookup-1981); none with 2.63.0 or later under `env`). | Unconfigured: `<service>.<universe>`. Served: works, still calls `iamcredentials.googleapis.com` (2.62.2). | Unconfigured: `<service>.<universe>`. Served: works, and nothing at all leaves the machine. |
 | Node: `@google-cloud/kms` 6.3.0, `@google-cloud/secret-manager` 8.0.0, `google-gax` 6.17.0, `google-auth-library` 11.3.4 | Unconfigured: `cloudkms.`, `secretmanager.googleapis.com`. Served: works. | Unconfigured: `<service>.<universe>`. Served: works. | **Every client fails**, served ones included: gax compares the credentials' universe with its own option, which ignores the variable, "The configured universe domain (googleapis.com) does not match the universe domain found in the credentials", thrown unhandled from `createStub`. |
 
 So no setting keeps every served client working: the variable alone breaks Go clients that send
@@ -263,47 +264,66 @@ the fixture, and the variable with the fixture breaks every Node client. `env` e
 Node's REST transport (gaxios on Node 26's `fetch`) also ignores `HTTPS_PROXY`, so an egress proxy
 is no catch-all for it either; Go, Python and Node's gRPC transport honour it.
 
-### Python's Regional Access Boundary lookup (measured, #1981)
+### The auth libraries' Regional Access Boundary lookup (#1981)
 
-Measured on 2026-11-20 at the network layer, not through a proxy: each client ran in a container
-on an internal Docker network (no route out) whose nat table sent every TCP connection, UDP
-datagram and DNS query bound off the machine to a sink that logged it and answered nothing real.
-The clients were Cloud KMS over gRPC and REST, pointed at the instance with the fixture as
-`GOOGLE_APPLICATION_CREDENTIALS`, at the versions in the table above. Every attempt below stopped
-in the container.
+Google's auth libraries can look up a credential's Regional Access Boundary, the locations it may
+be used from, at `https://iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/<email>/allowedLocations`,
+and send it as `x-allowed-locations`. The URL is built from the constant `googleapis.com`
+(`_regional_access_boundary_utils._get_domain` in Python; only `GOOGLE_API_USE_CLIENT_CERTIFICATE`
+changes it, to `iamcredentials.mtls.googleapis.com`), so no endpoint setting, override or
+`token_uri` moves it, and CloudBurrow cannot serve it without intercepting the name. Whether a
+library looks up is a switch it reads from the environment, which `cloudburrow env` exports as off:
 
-| Fixture | Go | Node | Python |
+| Library | When it looks up | What `env` exports |
+|---|---|---|
+| Python `google-auth` 2.63.0 and later (2.63.1 measured) | Only when `GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED` is truthy (`y`, `yes`, `t`, `true`, `on`, `1`; `is_regional_access_boundary_lookup_enabled`) | `GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED=false` |
+| Python `google-auth` 2.55.0 to 2.62.2 | **Always**, for a service account (and external accounts) in the default universe, in a background thread after each refresh; no variable is read | Nothing works: upgrade to 2.63.0 or later |
+| Python `google-auth` up to 2.54.0 | Only when `GOOGLE_AUTH_TRUST_BOUNDARY_ENABLED` is `true` or `1` | `GOOGLE_AUTH_TRUST_BOUNDARY_ENABLED=false` |
+| Go `cloud.google.com/go/auth` 0.24.1 | Only when `GOOGLE_AUTH_TRUST_BOUNDARY_ENABLED` is `true` or `1` (`internal/regionalaccessboundary.IsEnabled`) | The same variable, `false` |
+| Node `google-auth-library` 11.3.4, Java `google-auth-library-oauth2-http` 1.58.0 | Never: neither has the lookup | — |
+
+Both variables are exported as `false`, not left unset, so a truthy value elsewhere in the
+developer's environment cannot turn a lookup on; each is the libraries' default, so nothing else
+changes. gcloud's bundled google-auth is not a concern under `env`, which disables gcloud's
+credentials (below).
+
+Measured at the network layer, not through a proxy: `TestServedClientsSendNothingOffTheMachine` runs
+a served Cloud KMS client in Go, Node and Python, over gRPC and REST, pointed at the instance with
+the fixture as `GOOGLE_APPLICATION_CREDENTIALS`, in a container on an internal Docker network (no
+route out) whose nat table sends every TCP connection, UDP datagram and DNS query bound off the
+machine to a sink that logs it and answers nothing real. It passes the two variables as
+`cloudburrow env --format plain` prints them, and fails if either is not `false`. Each client must
+make no attempt off the machine. Two controls run the same Python and Go clients with the one
+switch set to `true`, and must each see lookups of `iamcredentials.googleapis.com`, stopped in the
+container, and nothing else, so a zero is not the count missing the lookup and the exported value
+is what keeps it local. Measured on 2026-11-28 with google-auth 2.63.1: Python, Go and Node made no
+attempt; with the switch on, Python made 10 lookups from one gRPC and one REST call, and Go 2.
+
+Before google-auth 2.63.0 nothing CloudBurrow could export stopped it (measured on 2026-11-20 with
+2.62.2, the same way):
+
+| Fixture | Go | Node | Python 2.62.2 |
 |---|---|---|---|
 | Today's `service_account` | Works, no attempt | Works, no attempt | Works, and 5 DNS queries and 5 connections to `iamcredentials.googleapis.com:443` from one gRPC and one REST call |
 | `universe_domain` in the fixture (no variable) | **Fails**: "the configured universe domain (googleapis.com) does not match ... (cloudburrow.localhost)" | **Fails**: the same, thrown unhandled from `createStub` | Works, no attempt |
 | `authorized_user`, `token_uri` at the instance | **Fails**, and refreshes at `oauth2.googleapis.com` | REST **refreshes at `oauth2.googleapis.com`** (google-auth-library reads no `token_uri` for this type) | **Refreshes at `oauth2.googleapis.com`** |
 
-What the libraries' source leaves:
+- 2.62.2 skips the lookup only for a credential whose universe is not `googleapis.com`, for a
+  request to a `*.rep.googleapis.com` host, or for a boundary seeded in code
+  (`_set_regional_access_boundary`, which gcloud uses).
+- A universe in the fixture is read by every library alike: `""`, `null` or `0` mean the default
+  to Python (`universe_domain or DEFAULT`) as they do to Node (`json.universe_domain || ...`), so
+  there is no value only Python sees, and `GOOGLE_CLOUD_UNIVERSE_DOMAIN` with it fixes Go but not
+  Node (the table above).
+- Another credential type loses the private key, so signing (signed URLs, ID tokens, custom
+  tokens) falls back to IAM `signBlob` at `iamcredentials.googleapis.com`, besides the refreshes
+  above; `external_account` (a local `token_url`) has the same loss.
 
-- **No override for the lookup.** Python builds the URL from the constant `googleapis.com`
-  (`_regional_access_boundary_utils._get_domain`; only `GOOGLE_API_USE_CLIENT_CERTIFICATE` changes
-  it, to `iamcredentials.mtls.googleapis.com`). It skips the lookup only for a credential whose
-  universe is not `googleapis.com`, for a request to a `*.rep.googleapis.com` host, or for a
-  boundary seeded in code (`_set_regional_access_boundary`, which gcloud uses). Serving the lookup
-  locally would take a DNS or network interception on the developer's machine.
-- **A universe in the fixture**, read by Python, is read by every library alike: `""`, `null` or
-  `0` mean the default to Python (`universe_domain or DEFAULT`) as they do to Node
-  (`json.universe_domain || ...`), so there is no value only Python sees. The variable
-  `GOOGLE_CLOUD_UNIVERSE_DOMAIN` with it fixes Go but not Node (the table above).
-- **Another credential type** loses the private key, so signing (signed URLs, ID tokens, custom
-  tokens) falls back to IAM `signBlob` at `iamcredentials.googleapis.com`, as Node's
-  `GoogleAuth.sign` does for any client without a key, besides the refreshes above.
-  `external_account` (a local `token_url`) has the same loss.
-  Java was not measured: no Google Java client is installed or pinned here.
-
-So the fixture stays a `service_account` file in the default universe. A Python program that must
-send nothing can move the credential to another universe itself, as the second row does
+So the fixture stays a `service_account` file in the default universe. A program that must keep an
+older google-auth can move the credential to another universe itself, as the second row does
 (google-api-core's universe validation is off, so the client still works):
 `google.auth.default()[0].with_universe_domain("cloudburrow.localhost")`, passed as
-`credentials=` (measured the same way: no attempt). The compat test
-`TestServedClientsSendNothingOffTheMachine` runs the Go, Node and Python clients in that
-container: Go and Node must make no attempt, and Python fails on any attempt but this lookup and
-skips, naming #1981, while the lookup remains.
+`credentials=`.
 
 ## Unconfined containers: opt-in (#2162)
 
