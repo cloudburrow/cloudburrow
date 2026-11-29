@@ -512,6 +512,8 @@ func (p computeGroupsProvider) groupFields(templates, networks, healthChecks []s
 			ShowWhen: "autoscaling=" + autoscaleOff, Section: "Autoscaling"})
 	// Autohealing (#2225).
 	fields = append(fields, autohealingFields(nil, healthChecks, "Autohealing", managed)...)
+	// Repairs (#2220, #2225).
+	fields = append(fields, lifecycleFields(nil, "Action on failure", "Autohealing", managed)...)
 	fields = append(fields,
 		namedPortsField(nil, "Port mapping"),
 		// A workload policy (#2206): the group's VMs' placement intent.
@@ -572,6 +574,9 @@ func (p computeGroupsProvider) Create(ctx context.Context, project string, value
 	}
 	if len(healing) > 0 {
 		b["autoHealingPolicies"] = healing
+	}
+	if lc := lifecyclePolicy(values); lc != nil {
+		b["instanceLifecyclePolicy"] = lc
 	}
 	b["instanceTemplate"] = templateBase([]string{loc, tpl})
 	b["baseInstanceName"] = name
@@ -728,7 +733,8 @@ func (p computeGroupsProvider) Detail(ctx context.Context, project string, path 
 			console.Property{Label: "Workload policy", Value: vpcDash(vpcLast(vpcStr(vmMap(mgr, "resourcePolicies"), "workloadPolicy")))},
 			console.Property{Label: "Status", Value: migStatusLabel(mgr)})
 		groups = append(groups, console.PropertyGroup{Heading: "Autoscaling", Properties: p.autoscalingProps(p.autoscalerOf(project, mgr))},
-			console.PropertyGroup{Heading: "Autohealing", Properties: autohealingProps(mgr)})
+			console.PropertyGroup{Heading: "Autohealing", Properties: autohealingProps(mgr)},
+			console.PropertyGroup{Heading: "Instance lifecycle", Properties: lifecycleProps(mgr)})
 	}
 	props = append(props, console.Property{Label: "Named ports", Value: vpcDash(strings.Join(ports, ", "))},
 		console.Property{Label: "Description", Value: vpcDash(vpcStr(g, "description"))},

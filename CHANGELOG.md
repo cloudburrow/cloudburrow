@@ -30,6 +30,10 @@ section and add its link at the bottom.
 - Managed instance group autohealing driven by health checks (part of #2225), retries of VM
   creations that fail with `listErrors` (part of #2220), and load balancer connection draining
   with the `DRAINING` health state (#2226).
+- Managed instance groups repair failed VMs as Google does: a VM stopped or deleted outside the
+  group is made again by its name, and `instanceLifecyclePolicy` (`defaultActionOnFailure`,
+  `onFailedHealthCheck`, `forceUpdateOnRepair`) turns repairs and autohealing off or applies the
+  latest template on repair, in the API, gcloud, Terraform and the console (#2220, #2225).
 
 ### Databases
 

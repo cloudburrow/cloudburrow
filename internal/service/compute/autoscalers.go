@@ -157,6 +157,9 @@ func (s *Server) checkTargetLocked(c call, l igLoc, target, self string) (string
 		return "", errf(http.StatusBadRequest, "resourceInUseByAnotherResource",
 			"The resource '%s' is already being used by '%s'", t, str(a, "selfLink"))
 	}
+	if err := s.checkAutoscaledRepairsLocked(t); err != nil {
+		return "", err
+	}
 	return t, nil
 }
 

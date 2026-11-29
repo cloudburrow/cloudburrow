@@ -25,7 +25,9 @@ import (
 // stable. The health check moved to port 81, which nothing serves, the
 // VMs go TIMEOUT and the group recreates them by the same names (new ids),
 // never more at a time than maxUnavailable (1); moved back, the group is
-// stable again. Out-of-range initialDelaySec and two policies are refused.
+// stable again. With instanceLifecyclePolicy.onFailedHealthCheck DO_NOTHING
+// (#2220) the health check moved away again leaves both TIMEOUT and not
+// recreated. Out-of-range initialDelaySec and two policies are refused.
 // covers: compute.instanceGroupManagers.insert, compute.instanceGroupManagers.patch, compute.instanceGroupManagers.get, compute.instanceGroupManagers.listManagedInstances
 func TestComputeMIGAutohealing2225(t *testing.T) {
 	h := New(t)
@@ -181,6 +183,39 @@ func TestComputeMIGAutohealing2225(t *testing.T) {
 		}
 		return stable()
 	})
+	// onFailedHealthCheck DO_NOTHING (#2220): the VMs go TIMEOUT and stay,
+	// probed and reported but not recreated.
+	for _, mi := range list() {
+		ids[mi.GetName()] = mi.GetId()
+	}
+	lifecycle := func(v string) {
+		t.Helper()
+		op, err := igms.Patch(ctx, &computepb.PatchInstanceGroupManagerRequest{Project: project, Zone: zone, InstanceGroupManager: n("web"),
+			InstanceGroupManagerResource: &computepb.InstanceGroupManager{InstanceLifecyclePolicy: &computepb.InstanceGroupManagerInstanceLifecyclePolicy{
+				OnFailedHealthCheck: proto.String(v)}}})
+		do("onFailedHealthCheck "+v, op, err)
+	}
+	lifecycle("DO_NOTHING")
+	op, err = hcs.Update(ctx, &computepb.UpdateHealthCheckRequest{Project: project, HealthCheck: n("hc"), HealthCheckResource: hcOf(81)})
+	do("the health check moved to port 81 again", op, err)
+	waitFor(t, "both VMs TIMEOUT", 5*time.Minute, func() bool {
+		mis := list()
+		return len(mis) == 2 && health(mis[0]) == "TIMEOUT" && health(mis[1]) == "TIMEOUT"
+	})
+	time.Sleep(30 * time.Second)
+	for _, mi := range list() {
+		if mi.GetId() != ids[mi.GetName()] || health(mi) != "TIMEOUT" {
+			t.Fatalf("recreated with onFailedHealthCheck DO_NOTHING: %v", mi)
+		}
+	}
+	op, err = hcs.Update(ctx, &computepb.UpdateHealthCheckRequest{Project: project, HealthCheck: n("hc"), HealthCheckResource: hcOf(80)})
+	do("the health check moved back to port 80 again", op, err)
+	waitFor(t, "both VMs HEALTHY again, not recreated", 5*time.Minute, func() bool {
+		mis := list()
+		return len(mis) == 2 && health(mis[0]) == "HEALTHY" && health(mis[1]) == "HEALTHY" &&
+			mis[0].GetId() == ids[mis[0].GetName()] && mis[1].GetId() == ids[mis[1].GetName()]
+	})
+	lifecycle("DEFAULT_ACTION")
 	// The initial delay patched.
 	op, err = igms.Patch(ctx, &computepb.PatchInstanceGroupManagerRequest{Project: project, Zone: zone, InstanceGroupManager: n("web"),
 		InstanceGroupManagerResource: &computepb.InstanceGroupManager{
@@ -274,6 +309,9 @@ func TestGcloudComputeMIGAutohealing2225(t *testing.T) {
 // through `cloudburrow terraform` with egress to Google blocked; the
 // official clients read both policies back; the plan is clean; a new
 // initial_delay_sec (120) applies in place and the plan is clean again;
+// each group's instance_lifecycle_policy (#2220: default_action_on_failure
+// DO_NOTHING, on_failed_health_check REPAIR, force_update_on_repair YES)
+// is read back alike, and removed with the policies, plans clean;
 // the auto_healing_policies blocks removed clear both groups' policies;
 // destroy removes every resource.
 // covers: compute.instanceGroupManagers.insert, compute.instanceGroupManagers.get, compute.instanceGroupManagers.patch, compute.instanceGroupManagers.delete, compute.regionInstanceGroupManagers.insert, compute.regionInstanceGroupManagers.get, compute.regionInstanceGroupManagers.patch, compute.regionInstanceGroupManagers.delete
@@ -291,6 +329,17 @@ func TestTerraformComputeMIGAutohealing2225(t *testing.T) {
 	const zone, region = "us-central1-a", "us-central1"
 	name := fmt.Sprintf("tfah-%d", time.Now().UnixNano()%1e6)
 	module := func(delay int) string {
+		// instanceLifecyclePolicy (#2220): repairs off, autohealing on,
+		// updates on repair, while the autohealing policy is set.
+		lifecycle := ""
+		if delay >= 0 {
+			lifecycle = `
+  instance_lifecycle_policy {
+    default_action_on_failure = "DO_NOTHING"
+    on_failed_health_check    = "REPAIR"
+    force_update_on_repair    = "YES"
+  }`
+		}
 		policy := ""
 		if delay >= 0 {
 			policy = fmt.Sprintf(`
@@ -332,7 +381,7 @@ resource "google_compute_instance_group_manager" "zonal" {
   target_size        = 1
   version {
     instance_template = google_compute_instance_template.tpl.id
-  }%[5]s
+  }%[5]s%[6]s
 }
 resource "google_compute_region_instance_group_manager" "regional" {
   project                   = %[1]q
@@ -343,9 +392,9 @@ resource "google_compute_region_instance_group_manager" "regional" {
   distribution_policy_zones = ["us-central1-a", "us-central1-b"]
   version {
     instance_template = google_compute_instance_template.tpl.id
-  }%[5]s
+  }%[5]s%[6]s
 }
-`, m.project, name, zone, region, policy)
+`, m.project, name, zone, region, policy, lifecycle)
 	}
 	check := func(delay int32) {
 		t.Helper()
@@ -366,6 +415,15 @@ resource "google_compute_region_instance_group_manager" "regional" {
 			}
 			if len(pols) != 1 || pols[0].GetInitialDelaySec() != delay || !strings.HasSuffix(pols[0].GetHealthCheck(), "/global/healthChecks/"+name+"-hc") {
 				t.Fatalf("the %s group's autoHealingPolicies: %v, want %s-hc with %ds", what, pols, name, delay)
+			}
+		}
+		lc := z.GetInstanceLifecyclePolicy()
+		if delay >= 0 && (lc.GetDefaultActionOnFailure() != "DO_NOTHING" || lc.GetOnFailedHealthCheck() != "REPAIR" || lc.GetForceUpdateOnRepair() != "YES") {
+			t.Fatalf("the zonal group's instanceLifecyclePolicy: %v", lc)
+		}
+		if l := r.GetInstanceLifecyclePolicy(); l.GetDefaultActionOnFailure() != "DO_NOTHING" || l.GetOnFailedHealthCheck() != "REPAIR" || l.GetForceUpdateOnRepair() != "YES" {
+			if delay >= 0 {
+				t.Fatalf("the regional group's instanceLifecyclePolicy: %v", l)
 			}
 		}
 	}
