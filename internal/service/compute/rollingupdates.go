@@ -111,7 +111,19 @@ func (s *Server) checkVersionsLocked(project, region string, raw any, size int) 
 			names[n] = true
 			nv["name"] = n
 		}
-		if ts, ok := v["targetSize"]; ok && ts != nil {
+		// A targetSize of neither fixed nor percent (its calculated
+		// value is output only) sizes nothing: Terraform sends the
+		// calculated size it read back (#2283).
+		ts, _ := v["targetSize"].(map[string]any)
+		if ts != nil && ts["fixed"] == nil && ts["percent"] == nil {
+			ts = nil
+		}
+		if v["targetSize"] != nil && ts == nil {
+			if _, isMap := v["targetSize"].(map[string]any); !isMap {
+				return nil, invalid("Invalid value for field 'resource.versions[%d].targetSize': must be an object.", i)
+			}
+		}
+		if ts != nil {
 			if len(list) == 1 {
 				return nil, invalid("Invalid value for field 'resource.versions[0].targetSize': a group's only version takes all its VMs and has no target size.")
 			}

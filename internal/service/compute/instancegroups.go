@@ -643,10 +643,13 @@ func (s *Server) insertManager(c call, l igLoc) (obj, error) {
 	if _, ok := s.res[rel]; ok {
 		return nil, errf(http.StatusConflict, "alreadyExists", "The resource '%s' already exists", rel)
 	}
-	tref := str(b, "instanceTemplate")
-	if versions := listOf(b["versions"]); tref == "" && len(versions) > 0 {
+	tref, vname := str(b, "instanceTemplate"), ""
+	if versions := listOf(b["versions"]); len(versions) > 0 {
 		v, _ := versions[0].(map[string]any)
-		tref = str(v, "instanceTemplate")
+		if tref == "" {
+			tref = str(v, "instanceTemplate")
+		}
+		vname = str(v, "name") // kept, as Google's (#2283: Terraform's version name)
 	}
 	if tref == "" {
 		return nil, required("resource.instanceTemplate")
@@ -688,6 +691,9 @@ func (s *Server) insertManager(c call, l igLoc) (obj, error) {
 		"versions":                []any{obj{"instanceTemplate": t, "targetSize": obj{"calculated": size}}},
 		"updatePolicy":            obj{"type": "OPPORTUNISTIC", "minimalAction": "REPLACE", "replacementMethod": "SUBSTITUTE"},
 		"instanceLifecyclePolicy": lifecycle}
+	if vname != "" {
+		m["versions"].([]any)[0].(obj)["name"] = vname
+	}
 	if l.regional() {
 		dp, err := checkDistributionPolicy(b, l.region)
 		if err != nil {
