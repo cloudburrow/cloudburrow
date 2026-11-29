@@ -266,11 +266,20 @@ runs, so even a cancelled part shows the step it reached. `byocfakes` is built o
 `cmd/cloudburrow` is also split for `-race`. It imports every service, so compiling it under
 `-race` was 12.8 of its part's 13 minutes. `race-binaries` compiles its race test binary once per
 platform (`go test -c -race`). `unit-cli` runs that binary in two halves, `cli-1` and `cli-2`,
-which split its tests by a hash of their names. `race-binaries` keeps a Go build cache of its own
-(`race-gocache-<os>-<arch>-go<version>-<go.sum hash>-complete`, or a cut build's `-partial-<run>` one, restored by prefix). setup-go's shared cache
-often held no `-race` objects, and a cold `-race` build on macos-latest ran past 14 minutes. The
-compile is cut at 12 minutes and the cache saved anyway, so a re-run continues from where it
-stopped.
+which split its tests by a hash of their names.
+
+That compile fits in 15 minutes from a cold build cache, with no cache restored. Cold on
+macos-latest it ran past 12 minutes (run 46267197759) and past 14 (run 46219642980). About 63% of
+it is the packages outside this module (449 of 710 CPU seconds, cold, on an M-series Mac).
+`race-warm` compiles those in three jobs a platform, the groups `scripts/race-warm.sh` chooses:
+each dependency module goes to the group whose closure it adds the fewest Go files to, so each
+group is 218 to 256 of those 449 seconds. Each job packs its build cache as an artifact.
+`race-binaries` merges the three, and compiles only this module's packages and links, 259 CPU
+seconds with the merged cache (261 after a single cold build of them all). Go's build cache is content-addressed, so
+the merge needs no more than extracting each into one directory. Neither job uses `actions/cache`:
+the repository's 10 GB of caches is full, and a cache per group would evict the others.
+`test/repo`'s `TestRaceWarmGroupsCoverEveryDependencyOnce` checks that every dependency package
+is in exactly one group, and that the workflow's part count matches the script's.
 
 Outside `ci.yml`, `release.yml`'s Spanner emulator and LiteRT-LM builds take hours. So do the
 nightly workflows (`nightly-sql-ephemeral.yml`, `upgrade.yml`, `offline.yml`, `arm64.yml`) and

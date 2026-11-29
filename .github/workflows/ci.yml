@@ -361,65 +361,97 @@ jobs:
   # imports every service, so compiling it under -race is most of its
   # test time (12.8 of the 13 minutes its single part took on
   # ubuntu-latest, PR #2274), and unit-cli runs it in two halves.
+  # The -race build cache of cmd/cloudburrow's dependencies outside this
+  # module, in scripts/race-warm.sh's groups, one job a group, for
+  # race-binaries: from a cold cache the whole race build ran past 12
+  # minutes on macos-latest (run 46267197759; past 14 in 46219642980), and
+  # about 63% of it is these. Every run compiles them cold, the groups side
+  # by side: no actions/cache, as the repository's 10 GB of caches is full
+  # (2026-11-29) and a cache per group would evict the others. Each job's
+  # build cache goes to race-binaries as an artifact.
+  race-warm:
+    name: race build cache (${{ matrix.target.os }}, go ${{ matrix.target.go }}, ${{ matrix.part }} of 3)
+    runs-on: ${{ matrix.target.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON((github.event_name == 'merge_group' || github.event_name == 'pull_request') && '[{"go":"1.27","os":"ubuntu-latest"}]' || '[{"go":"1.26","os":"ubuntu-latest"},{"go":"1.27","os":"ubuntu-latest"},{"go":"1.27","os":"macos-latest"}]') }}
+        # scripts/race-warm.sh's RACE_WARM_PARTS (test/repo checks).
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Not setup-go's cache: that one is shared by every job of the OS and
+      # Go version and saved by whichever finishes first, so what it holds
+      # varies from run to run; this job is sized for a cold build.
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: ${{ matrix.target.go }}
+          check-latest: false
+          cache: false
+      - name: Go's build cache directory
+        id: gopaths
+        run: echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+      - name: go build -race (scripts/race-warm.sh pkgs ${{ matrix.part }})
+        run: |
+          scripts/race-warm.sh pkgs ${{ matrix.part }} > "$RUNNER_TEMP/race-warm.txt"
+          wc -l < "$RUNNER_TEMP/race-warm.txt"
+          xargs go build -race < "$RUNNER_TEMP/race-warm.txt"
+      - name: Pack the build cache
+        env:
+          GOCACHE_DIR: ${{ steps.gopaths.outputs.build }}
+        run: |
+          tar -cf - -C "$GOCACHE_DIR" . | zstd -T0 -3 -q -o "$RUNNER_TEMP/race-warm.tar.zst"
+          ls -l "$RUNNER_TEMP/race-warm.tar.zst"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: race-warm-${{ matrix.target.os }}-go${{ matrix.target.go }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/race-warm.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
   race-binaries:
     name: build the race test binary (${{ matrix.os }}, go ${{ matrix.go }})
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
+    needs: race-warm
     strategy:
       fail-fast: false
       matrix:
         include: ${{ fromJSON((github.event_name == 'merge_group' || github.event_name == 'pull_request') && '[{"go":"1.27","os":"ubuntu-latest"}]' || '[{"go":"1.26","os":"ubuntu-latest"},{"go":"1.27","os":"ubuntu-latest"},{"go":"1.27","os":"macos-latest"}]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # A build cache of its own, not setup-go's: that one is shared by
-      # every job of the OS and Go version and saved by whichever finishes
-      # first, so it held no -race objects as often as not, and a cold
-      # -race build on macos-latest ran past 14 minutes (run 46219642980;
-      # 8 with them, run 46208758112). Restored by prefix, so a go.sum
-      # change starts from the last one; saved unless a finished one was
-      # restored, even if the build was cut short, so the next run goes on
-      # from where it stopped (run 46267197759 cut a cold macOS build at
-      # 12 minutes and saved 643 MB).
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: ${{ matrix.go }}
           check-latest: false
           cache: false
-      - name: Go's build cache directory
-        id: gopaths
-        run: echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        id: racecache
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: ${{ steps.gopaths.outputs.build }}
-          key: race-gocache-${{ runner.os }}-${{ runner.arch }}-go${{ matrix.go }}-${{ hashFiles('go.sum') }}-complete
-          restore-keys: |
-            race-gocache-${{ runner.os }}-${{ runner.arch }}-go${{ matrix.go }}-${{ hashFiles('go.sum') }}-
-            race-gocache-${{ runner.os }}-${{ runner.arch }}-go${{ matrix.go }}-
+          pattern: race-warm-${{ matrix.os }}-go${{ matrix.go }}-*
+          path: ${{ runner.temp }}/race-warm
+      # The race-warm jobs' caches, merged: Go's build cache is
+      # content-addressed, so the same file from two of them is the same
+      # file, and what is left to compile is this module's packages.
+      - name: Merge the race-warm build caches
+        run: |
+          cache=$(go env GOCACHE)
+          mkdir -p "$cache"
+          n=0
+          for f in "$RUNNER_TEMP"/race-warm/*/race-warm.tar.zst; do
+            zstd -dc -q "$f" | tar -xf - -C "$cache"
+            n=$((n + 1))
+          done
+          [ "$n" = 3 ] || { echo "merged $n race-warm caches; want 3"; exit 1; }
+          du -sh "$cache"
       - name: go test -c -race ./cmd/cloudburrow/
-        id: build
         # Named cloudburrow.test, as go test names it: the tests find an
-        # up they fake by its process's name (detach.go's isOurUp). Cut at
-        # 12 minutes, so a cold cache is still saved below in time.
+        # up they fake by its process's name (detach.go's isOurUp).
         run: |
           mkdir -p "$RUNNER_TEMP/race"
-          # Cut by its own PID, as macos-latest has no timeout command.
-          go test -c -race -o "$RUNNER_TEMP/race/cloudburrow.test" ./cmd/cloudburrow/ &
-          build=$!
-          ( sleep 720; kill -TERM "$build" 2>/dev/null ) &
-          watchdog=$!
-          rc=0
-          wait "$build" || rc=$?
-          kill "$watchdog" 2>/dev/null || true
-          [ "$rc" = 0 ] || { echo "go test -c -race exited $rc (143: cut at 12 minutes; the cache is saved for a re-run)"; exit "$rc"; }
-      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        if: always() && steps.racecache.outputs.cache-hit != 'true'
-        with:
-          path: ${{ steps.gopaths.outputs.build }}
-          # A finished build's cache as -complete, which later runs restore
-          # exactly and do not save again; a cut one's under the run's own
-          # key, which the next run restores by prefix and goes on from.
-          key: ${{ steps.build.outcome == 'success' && format('race-gocache-{0}-{1}-go{2}-{3}-complete', runner.os, runner.arch, matrix.go, hashFiles('go.sum')) || format('race-gocache-{0}-{1}-go{2}-{3}-partial-{4}-{5}', runner.os, runner.arch, matrix.go, hashFiles('go.sum'), github.run_id, github.run_attempt) }}
+          go test -c -race -o "$RUNNER_TEMP/race/cloudburrow.test" ./cmd/cloudburrow/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: race-cli-${{ matrix.os }}-go${{ matrix.go }}
@@ -2078,7 +2110,7 @@ jobs:
   # failure, so a broken main is a single thing to watch.
   report-main-failure:
     name: report main failure
-    needs: [bigquery-emulator, bigquery-emulator-patches, check, unit, race-binaries, unit-cli, build, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, compat, compat-coverage]
+    needs: [bigquery-emulator, bigquery-emulator-patches, check, unit, race-warm, race-binaries, unit-cli, build, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, compat, compat-coverage]
     if: failure() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -2108,7 +2140,7 @@ jobs:
   # And a green main closes that issue, so it never outlives the problem.
   report-main-recovered:
     name: report main recovered
-    needs: [bigquery-emulator, bigquery-emulator-patches, check, unit, race-binaries, unit-cli, build, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, compat, compat-coverage]
+    needs: [bigquery-emulator, bigquery-emulator-patches, check, unit, race-warm, race-binaries, unit-cli, build, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, compat, compat-coverage]
     if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -2136,7 +2168,7 @@ jobs:
     name: ci-green
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, unit, race-binaries, unit-cli, build, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, integration, compat, compat-coverage]
+    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, unit, race-warm, race-binaries, unit-cli, build, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, integration, compat, compat-coverage]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:

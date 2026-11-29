@@ -58,7 +58,10 @@ func TestWorkbenchInstancesThroughThePages(t *testing.T) {
 		}
 	}
 
-	p := open(t)
+	// A tab for the create's wait below: on a CI part's fresh instance the
+	// runtime's image is pulled first, past open's 3 minutes (runs
+	// 46208758112, 46219642980 and 46267197759).
+	p := openWithin(t, 10*time.Minute)
 	listPath := "/agent-platform/workbench/instances" + q
 	p.navigate(listPath)
 	p.waitFor(settled)

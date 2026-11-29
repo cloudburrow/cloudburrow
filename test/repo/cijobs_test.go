@@ -338,3 +338,77 @@ cat "$FAKE_GH/jobs.json"
 		}
 	})
 }
+
+// Every package of cmd/cloudburrow's dependency modules is compiled by
+// exactly one of scripts/race-warm.sh's groups, none of this module's is,
+// and ci.yml's race-warm job runs one part a group and race-binaries merges
+// as many caches (docs/ci.md, "No job over 15 minutes").
+func TestRaceWarmGroupsCoverEveryDependencyOnce(t *testing.T) {
+	if _, err := exec.LookPath("go"); err != nil {
+		t.Skip("go is not on PATH")
+	}
+	root := filepath.Join("..", "..")
+	warm := func(args ...string) []string {
+		t.Helper()
+		cmd := exec.Command("sh", append([]string{filepath.Join("scripts", "race-warm.sh")}, args...)...)
+		cmd.Dir = root
+		out, err := cmd.Output()
+		if err != nil {
+			t.Fatalf("race-warm.sh %s: %v", strings.Join(args, " "), err)
+		}
+		return strings.Fields(string(out))
+	}
+	parts := warm("parts")
+	n, err := strconv.Atoi(strings.Join(parts, ""))
+	if err != nil || n < 1 {
+		t.Fatalf("race-warm.sh parts = %q", parts)
+	}
+	cmd := exec.Command("go", "list", "-deps", "-test", "-f", "{{if .Module}}{{if ne .Module.Path \"github.com/cloudburrow/cloudburrow\"}}{{.ImportPath}}{{end}}{{end}}", "./cmd/cloudburrow/")
+	cmd.Dir = root
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("go list -deps: %v", err)
+	}
+	want := map[string]bool{}
+	for _, p := range strings.Fields(string(out)) {
+		want[p] = true
+	}
+	seen := map[string]int{}
+	for g := 1; g <= n; g++ {
+		pkgs := warm("pkgs", strconv.Itoa(g))
+		if len(pkgs) == 0 {
+			t.Errorf("group %d has no packages", g)
+		}
+		for _, p := range pkgs {
+			if !want[p] {
+				t.Errorf("group %d compiles %s, which is not a dependency outside this module", g, p)
+			}
+			if h, ok := seen[p]; ok {
+				t.Errorf("%s is in groups %d and %d", p, h, g)
+			}
+			seen[p] = g
+		}
+	}
+	for p := range want {
+		if _, ok := seen[p]; !ok {
+			t.Errorf("%s is in no group of race-warm.sh", p)
+		}
+	}
+	ci, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "ci.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var list []string
+	for g := 1; g <= n; g++ {
+		list = append(list, strconv.Itoa(g))
+	}
+	for _, s := range []string{
+		"        part: [" + strings.Join(list, ", ") + "]\n",
+		"of " + strconv.Itoa(n) + ")\n",
+		`[ "$n" = ` + strconv.Itoa(n) + ` ] || { echo "merged $n race-warm caches; want ` + strconv.Itoa(n) + `"; exit 1; }`,
+	} {
+		if !strings.Contains(string(ci), s) {
+			t.Errorf("ci.yml has no %q: race-warm's parts must be race-warm.sh's %d", s, n)
+		}
+	}
+}
