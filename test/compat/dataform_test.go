@@ -75,7 +75,10 @@ func dataformWrite(ctx context.Context, t *testing.T, c *dataform.Client, ws, pa
 
 func waitInvocation(ctx context.Context, t *testing.T, c *dataform.Client, name string) *dfpb.WorkflowInvocation {
 	t.Helper()
-	deadline := time.Now().Add(4 * time.Minute)
+	// Ten minutes: a notebook pipeline's first invocation on an instance
+	// builds the notebook runtime image first, which took 4.4 minutes beside
+	// a part's other tests (CI run 46314075305, TestDataformPipelineConfig).
+	deadline := time.Now().Add(10 * time.Minute)
 	for {
 		inv, err := c.GetWorkflowInvocation(ctx, &dfpb.GetWorkflowInvocationRequest{Name: name})
 		if err != nil {
@@ -85,7 +88,7 @@ func waitInvocation(ctx context.Context, t *testing.T, c *dataform.Client, name 
 			return inv
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("invocation %s still %v after 4 minutes", name, inv.GetState())
+			t.Fatalf("invocation %s still %v after 10 minutes", name, inv.GetState())
 		}
 		time.Sleep(time.Second)
 	}
