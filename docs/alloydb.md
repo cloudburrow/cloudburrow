@@ -244,9 +244,11 @@ CloudBurrow process, never to Google:
 
 - A Vertex AI model's URL (`*aiplatform.googleapis.com`, the pre-registered models' and
   `google_ml.create_model`'s `google` provider) is sent to the instance's local Agent Platform
-  endpoint (`up --local-ai-model` / `--local-ai-embeddings`), under the same path. Only the models
-  that endpoint serves answer (EmbeddingGemma for embeddings, the local generation model for
-  `ai.*`); with no local endpoint the call is refused. Any other Google host, such as the
+  endpoint (`up --local-ai-model` / `--local-ai-embeddings`, or Cloud Run, which starts it for
+  deployed endpoints), under the same path. Only the models that endpoint serves answer
+  (EmbeddingGemma for embeddings, the local generation model for `ai.*`), the same answers the
+  official aiplatform client gets there (`TestAlloyDBAgentPlatformModels2287`, #2287); a model it
+  does not serve is its `NOT_FOUND`, and with no local endpoint the call is refused. Any other Google host, such as the
   Discovery Engine ranking API the semantic rankers use, is refused.
 - Another provider's URL (`open_ai`, `anthropic`, `hugging_face`, `custom`) is called only when
   its host is on this machine or a private network (loopback, RFC 1918, link-local); a host on
@@ -280,7 +282,7 @@ A call the gateway refuses (no local endpoint, a host on the internet) reaches n
 is counted by `prediction_function_call_count` and not by `model_call_count` or
 `model_error_count`.
 
-UNVERIFIED, because Google does not show them: `model_info_view`'s columns beyond the model's
+UNVERIFIED (re-read 2026-11-29: the model-endpoint reference and register-model-endpoint), because Google does not show them: `model_info_view`'s columns beyond the model's
 registration, and the `function_name` label's values (`text_embedding`, `mm_text_embedding`,
 `mm_image_embedding`, `mm_video_embedding`, `predict_row`, `llm_if`, `llm_rank`, `llm_generate`,
 `llm_sentiment`, `llm_summarize`, `llm_agg_summarize`, `sem_rank`).

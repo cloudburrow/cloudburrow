@@ -281,7 +281,7 @@ COMPAT_DATAFLOW_TESTS='^Test(PythonDataflow|JavaDataflow|GoDataflow|DataflowJobs
 COMPAT_NIGHTLY_TESTS="$COMPAT_SPARK_TESTS|$COMPAT_DATAFLOW_TESTS"
 
 # The shards, in the order ci.yml's matrix lists them.
-COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics acceptance iam localai localaispeech remotehosts"
+COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics acceptance iam localai localaispeech alloydbai remotehosts"
 
 # The crossservice shard's tests (COMPAT_CROSSSERVICE_TESTS), which the run shard skips:
 # Eventarc's, whose triggers route events from Cloud Storage, Pub/Sub,
@@ -355,6 +355,13 @@ COMPAT_SQL_ALLOYDB_TESTS='^Test(AlloyDB|GcloudAlloyDB|TerraformAlloyDB|BackupDRA
 # model endpoints on the runner, with its node/mlintegration metrics:
 # the three about 420 s, the shard about 500 s on an M-series Mac.
 COMPAT_SQL_ALLOYDB_METRICS_TESTS='^TestAlloyDB((PgAudit|ReadPoolAutoscaling)2278|MLIntegration2285)$'
+# And alloydbai (#2287), an instance of the localai shard's build and
+# models with AlloyDB and Cloud Monitoring, for google_ml_integration's
+# calls of Agent Platform models, which CloudBurrow answers from that
+# instance's local endpoint (EmbeddingGemma and the generation model): a
+# cluster, its primary and a few generations, about 300 s, which the alloydb
+# shard skips (no local models there) and no other shard runs.
+COMPAT_ALLOYDB_AI_TESTS='^TestAlloyDBAgentPlatformModels2287$'
 
 # The console's headless-browser suite (#594) runs in the storage, run,
 # emulators, memorystore and sql shards: the Cloud KMS and Cloud Run
@@ -955,6 +962,17 @@ compat_shard() {
       # host (2026-11-20), generation and whisper.cpp on the CPU: the
       # runner's four vCPUs are slower, so twice the other shards' 60m.
       COMPAT_TIMEOUT=120m ;;
+    alloydbai)
+      # AlloyDB AI's Agent Platform models (#2287): AlloyDB, whose model
+      # gateway answers a Vertex AI URL from the local endpoint, the
+      # localai shard's local models on that endpoint (an onnx build, as
+      # in localai), and Cloud Monitoring as SQL_MONITORING for the
+      # node/mlintegration series.
+      SERVICES=alloydb,monitoring
+      TEST_VARS+=,LOCALAI,EMBEDDINGS,ALLOYDB,ALLOYDB_CONNECTOR,ALLOYDB_TLS,ALLOYDB_CA,SQL_MONITORING
+      UP_FLAGS=(--local-ai-model "${CLOUDBURROW_LOCALAI_MODEL-}" --local-ai-embeddings)
+      COMPAT_RUN=$COMPAT_ALLOYDB_AI_TESTS
+      COMPAT_TIMEOUT=30m ;;
     emulators)
       # pubsub for TestEmulatorsBehindAFrontRefuseOtherPods (#1114), which
       # dials both emulators from a pod; PUBSUB is not exported, so the
@@ -1068,7 +1086,7 @@ compat_shard() {
         COMPAT_RUN=$COMPAT_SQL_REPLICA_TESTS
       elif [ "$1" = alloydb ]; then
         COMPAT_RUN=$COMPAT_SQL_ALLOYDB_TESTS
-        COMPAT_SKIP=$COMPAT_SQL_ALLOYDB_METRICS_TESTS
+        COMPAT_SKIP="$COMPAT_SQL_ALLOYDB_METRICS_TESTS|$COMPAT_ALLOYDB_AI_TESTS"
       elif [ "$1" = alloydbmetrics ]; then
         COMPAT_RUN=$COMPAT_SQL_ALLOYDB_METRICS_TESTS
       else
