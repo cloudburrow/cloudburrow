@@ -12,7 +12,8 @@
 # image; TestGcloudDataflowYAMLRunJavaProvider, which 46162008268's
 # deadline stopped, the spark shard's two steps (x) and
 # TestDataprocTableFormats' three tests (one test a cluster since #2276,
-# 519 s together) are estimates.
+# 519 s together), and the JDBC templates' tests, which skipped until the
+# dataflow shard served Cloud SQL (#2276), are estimates.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	71
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -259,10 +260,11 @@ crossservice	c	TestVertexAIPipelineResolverAndLimits	5
 crossservice	c	TestVertexAIPipelineSchedules	39
 dataflow	c	TestDataflowProvidedBigQueryToParquet	875
 dataflow	c	TestDataflowProvidedBigQueryToTFRecord	71
-dataflow	c	TestDataflowProvidedFlexModules	224
+dataflow	c	TestDataflowProvidedFlexModules	420
 dataflow	c	TestDataflowProvidedFlexTemplates	281
 dataflow	c	TestDataflowProvidedFlexTemplatesMore	148
 dataflow	c	TestDataflowProvidedFlexTemplatesV2	414
+dataflow	c	TestDataflowProvidedJdbcToBigQuery	300
 dataflow	c	TestDataflowProvidedSpanner	288
 dataflow	c	TestDataflowProvidedTemplates	1206
 dataflow	c	TestDataflowProvidedTemplatesMore	709
