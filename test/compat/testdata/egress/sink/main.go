@@ -197,8 +197,18 @@ func relay(ln net.Listener, target string) {
 				return
 			}
 			defer u.Close()
-			go io.Copy(u, c)
-			io.Copy(c, u)
+			// The client's end is passed on (CloseWrite) when it ends, so a
+			// client that gives up (gcloud's HTTP timeout) is seen by the
+			// instance as gone, as it would be without the relay, and a
+			// call's server context is cancelled (#2254). The relay ends,
+			// as before, when the target's end does.
+			go func() {
+				_, _ = io.Copy(u, c)
+				if tc, ok := u.(*net.TCPConn); ok {
+					_ = tc.CloseWrite()
+				}
+			}()
+			_, _ = io.Copy(c, u)
 		}()
 	}
 }
