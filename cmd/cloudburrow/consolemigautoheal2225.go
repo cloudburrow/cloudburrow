@@ -119,6 +119,9 @@ func healthStatusLabel(mi map[string]any) string {
 
 func (p computeGroupsProvider) autohealingAction(project string, mgr map[string]any) console.Action {
 	fields := append(autohealingFields(mgr, p.healthCheckOptions(project), "", nil), lifecycleFields(mgr, "", "", nil)...)
+	if vpcStr(mgr, "region") != "" {
+		fields = append(fields, changingZoneField(mgr, "", nil, ""))
+	}
 	return console.Action{ID: "editautohealing", Label: "Edit autohealing", Submit: "Save", Fields: fields}
 }
 
@@ -131,6 +134,14 @@ func (p computeGroupsProvider) setAutohealing(project, mg string, values map[str
 	}
 	body := map[string]any{"autoHealingPolicies": pols}
 	if lc := lifecyclePolicy(values); lc != nil {
+		body["instanceLifecyclePolicy"] = lc
+	}
+	if v, ok := values["allowChangingZone"]; ok && strings.HasPrefix(mg, "regions/") {
+		lc, _ := body["instanceLifecyclePolicy"].(map[string]any)
+		if lc == nil {
+			lc = map[string]any{}
+		}
+		lc["onRepair"] = map[string]any{"allowChangingZone": checkedYesNo(v)}
 		body["instanceLifecyclePolicy"] = lc
 	}
 	_, err = p.call("PATCH", project, mg, nil, body)
@@ -171,6 +182,30 @@ func lifecycleFields(mgr map[string]any, section, healSection string, when map[s
 	}
 }
 
+// changingZoneField is a regional group's "Change zone during VM instance
+// repair" (#2275), as Google's console has it in VM instance lifecycle
+// (compute/docs/instance-groups/repair-vm-in-alternate-zone, read
+// 2026-11-28): the checkbox "Allow repair of VMs in an alternate zone",
+// which needs Updates during VM instance repair's Update the instance
+// configuration and the Balanced or Any shape.
+func changingZoneField(mgr map[string]any, section string, when map[string]string, showWhen string) console.Field {
+	def := "false"
+	if vpcStr(vmMap(vmMap(mgr, "instanceLifecyclePolicy"), "onRepair"), "allowChangingZone") == "YES" {
+		def = "true"
+	}
+	return console.Field{Name: "allowChangingZone", Label: "Allow repair of VMs in an alternate zone", Type: "checkbox", Default: def,
+		Section: section, VisibleWhen: when, ShowWhen: showWhen,
+		Help: "Change zone during VM instance repair: when a VM cannot be repaired in its zone, the group repairs it in another of its zones. Needs Update the instance configuration and the Balanced or Any shape."}
+}
+
+// checkedYesNo is a checkbox's value as YES or NO.
+func checkedYesNo(v string) string {
+	if v == "true" || v == "on" {
+		return "YES"
+	}
+	return "NO"
+}
+
 // lifecyclePolicy reads the instance lifecycle fields: nil when none was
 // given.
 func lifecyclePolicy(values map[string]string) map[string]any {
@@ -197,9 +232,26 @@ func lifecyclePolicy(values map[string]string) map[string]any {
 func lifecycleProps(mgr map[string]any) []console.Property {
 	lc := vmMap(mgr, "instanceLifecyclePolicy")
 	label := func(k, d string) string { return lifecycleLabels[k][vpcOr(vpcStr(lc, k), d)] }
-	return []console.Property{
+	props := []console.Property{
 		{Label: "Default action on failure", Value: label("defaultActionOnFailure", "REPAIR")},
 		{Label: "On failed health check", Value: label("onFailedHealthCheck", "DEFAULT_ACTION")},
 		{Label: "Updates during VM instance repair", Value: label("forceUpdateOnRepair", "NO")},
+	}
+	if vpcStr(mgr, "region") != "" {
+		v := "Repair in the original zone"
+		if vpcStr(vmMap(lc, "onRepair"), "allowChangingZone") == "YES" {
+			v = "Allow repair of VMs in an alternate zone"
+		}
+		props = append(props, console.Property{Label: "Change zone during VM instance repair", Value: v})
+	}
+	return props
+}
+
+// standbyProps are a managed group's stopped and suspended VMs' targets
+// (#2275), as Google's console names them under Standby pool.
+func standbyProps(mgr map[string]any) []console.Property {
+	return []console.Property{
+		{Label: "Stopped VMs", Value: strconv.Itoa(int(vpcNum(mgr, "targetStoppedSize")))},
+		{Label: "Suspended VMs", Value: strconv.Itoa(int(vpcNum(mgr, "targetSuspendedSize")))},
 	}
 }

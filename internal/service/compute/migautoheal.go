@@ -262,6 +262,9 @@ func (s *Server) autohealManagerLocked(rel string, m obj) bool {
 			o["_ahWasHealthy"] = true
 			changed = true
 		}
+		if heldOf(o) != "" {
+			continue // stopped or suspended by the group (#2275)
+		}
 		if s.baseActionLocked(vm, o) != "NONE" || str(o, "status") != stRunning {
 			busy++
 			continue
@@ -304,6 +307,7 @@ func (s *Server) autohealManagerLocked(rel string, m obj) bool {
 		o := s.res[vm]
 		// The VM's own template, unless forceUpdateOnRepair.
 		tpl := s.repairTemplateLocked(rel, m, vm, o)
+		o["_repair"] = true // a repair: it may change zone (#2275)
 		if err := s.remakeManagedLocked(projectOfRel(rel), rel, m, vm, o, tpl); err != nil {
 			continue
 		}

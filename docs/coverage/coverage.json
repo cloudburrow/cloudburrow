@@ -16638,35 +16638,35 @@
         "method": "compute.autoscalers.delete",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:346 TestComputeAutoscalerScalesOnRealCPU"
+          "test/compat/computegroups2139_test.go:362 TestComputeAutoscalerScalesOnRealCPU"
         ]
       },
       {
         "method": "compute.autoscalers.get",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:346 TestComputeAutoscalerScalesOnRealCPU"
+          "test/compat/computegroups2139_test.go:362 TestComputeAutoscalerScalesOnRealCPU"
         ]
       },
       {
         "method": "compute.autoscalers.insert",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:346 TestComputeAutoscalerScalesOnRealCPU"
+          "test/compat/computegroups2139_test.go:362 TestComputeAutoscalerScalesOnRealCPU"
         ]
       },
       {
         "method": "compute.autoscalers.list",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:346 TestComputeAutoscalerScalesOnRealCPU"
+          "test/compat/computegroups2139_test.go:362 TestComputeAutoscalerScalesOnRealCPU"
         ]
       },
       {
         "method": "compute.autoscalers.patch",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:346 TestComputeAutoscalerScalesOnRealCPU"
+          "test/compat/computegroups2139_test.go:362 TestComputeAutoscalerScalesOnRealCPU"
         ]
       },
       {
@@ -16678,7 +16678,7 @@
         "method": "compute.autoscalers.update",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:346 TestComputeAutoscalerScalesOnRealCPU"
+          "test/compat/computegroups2139_test.go:362 TestComputeAutoscalerScalesOnRealCPU"
         ]
       },
       {
@@ -17525,7 +17525,7 @@
         "method": "compute.instanceGroupManagers.delete",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:346 TestComputeAutoscalerScalesOnRealCPU",
+          "test/compat/computegroups2139_test.go:362 TestComputeAutoscalerScalesOnRealCPU",
           "test/compat/computemigautoheal2225_test.go:318 TestTerraformComputeMIGAutohealing2225",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
@@ -17546,7 +17546,7 @@
         "method": "compute.instanceGroupManagers.get",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:346 TestComputeAutoscalerScalesOnRealCPU",
+          "test/compat/computegroups2139_test.go:362 TestComputeAutoscalerScalesOnRealCPU",
           "test/compat/computemigautoheal2225_test.go:318 TestTerraformComputeMIGAutohealing2225",
           "test/compat/computemigautoheal2225_test.go:32 TestComputeMIGAutohealing2225",
           "test/compat/computemigrepair2220_test.go:34 TestComputeMIGRepairs2220",
@@ -17557,10 +17557,11 @@
         "method": "compute.instanceGroupManagers.insert",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:346 TestComputeAutoscalerScalesOnRealCPU",
+          "test/compat/computegroups2139_test.go:362 TestComputeAutoscalerScalesOnRealCPU",
           "test/compat/computemigautoheal2225_test.go:318 TestTerraformComputeMIGAutohealing2225",
           "test/compat/computemigautoheal2225_test.go:32 TestComputeMIGAutohealing2225",
           "test/compat/computemigrepair2220_test.go:34 TestComputeMIGRepairs2220",
+          "test/compat/computemigrepairzone2275_test.go:39 TestComputeMIGRepairZone2275",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
       },
@@ -17627,7 +17628,7 @@
         "method": "compute.instanceGroupManagers.setInstanceTemplate",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:69 TestComputeRegionalGroupsThroughTheGoClient",
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient",
           "test/compat/computemigrepair2220_test.go:34 TestComputeMIGRepairs2220"
         ]
       },
@@ -17708,7 +17709,7 @@
         "method": "compute.instanceGroups.setNamedPorts",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:69 TestComputeRegionalGroupsThroughTheGoClient"
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient"
         ]
       },
       {
@@ -18026,6 +18027,7 @@
           "test/compat/computediskciphertext_test.go:51 TestComputeDiskVolumeIsCiphertextWhileTheVMWrites",
           "test/compat/computediskencryption_test.go:79 TestComputeDiskEncryptionAndInstancePoliciesThroughTheGoClient",
           "test/compat/computemigrepair2220_test.go:34 TestComputeMIGRepairs2220",
+          "test/compat/computemigrepairzone2275_test.go:39 TestComputeMIGRepairZone2275",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
         ]
       },
@@ -18386,35 +18388,35 @@
         "method": "compute.regionAutoscalers.delete",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:69 TestComputeRegionalGroupsThroughTheGoClient"
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionAutoscalers.get",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:69 TestComputeRegionalGroupsThroughTheGoClient"
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionAutoscalers.insert",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:69 TestComputeRegionalGroupsThroughTheGoClient"
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionAutoscalers.list",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:69 TestComputeRegionalGroupsThroughTheGoClient"
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionAutoscalers.patch",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:69 TestComputeRegionalGroupsThroughTheGoClient"
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient"
         ]
       },
       {
@@ -18426,7 +18428,7 @@
         "method": "compute.regionAutoscalers.update",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:69 TestComputeRegionalGroupsThroughTheGoClient"
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient"
         ]
       },
       {
@@ -18710,8 +18712,10 @@
         "method": "compute.regionInstanceGroupManagers.delete",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:69 TestComputeRegionalGroupsThroughTheGoClient",
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient",
           "test/compat/computemigautoheal2225_test.go:318 TestTerraformComputeMIGAutohealing2225",
+          "test/compat/computemigrepairzone2275_test.go:263 TestTerraformComputeMIGRepairZone2275",
+          "test/compat/computemigrepairzone2275_test.go:39 TestComputeMIGRepairZone2275",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
       },
@@ -18719,7 +18723,7 @@
         "method": "compute.regionInstanceGroupManagers.deleteInstances",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:69 TestComputeRegionalGroupsThroughTheGoClient"
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient"
         ]
       },
       {
@@ -18731,8 +18735,10 @@
         "method": "compute.regionInstanceGroupManagers.get",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:69 TestComputeRegionalGroupsThroughTheGoClient",
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient",
           "test/compat/computemigautoheal2225_test.go:318 TestTerraformComputeMIGAutohealing2225",
+          "test/compat/computemigrepairzone2275_test.go:263 TestTerraformComputeMIGRepairZone2275",
+          "test/compat/computemigrepairzone2275_test.go:39 TestComputeMIGRepairZone2275",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
       },
@@ -18740,8 +18746,10 @@
         "method": "compute.regionInstanceGroupManagers.insert",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:69 TestComputeRegionalGroupsThroughTheGoClient",
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient",
           "test/compat/computemigautoheal2225_test.go:318 TestTerraformComputeMIGAutohealing2225",
+          "test/compat/computemigrepairzone2275_test.go:263 TestTerraformComputeMIGRepairZone2275",
+          "test/compat/computemigrepairzone2275_test.go:39 TestComputeMIGRepairZone2275",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
       },
@@ -18749,7 +18757,7 @@
         "method": "compute.regionInstanceGroupManagers.list",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:69 TestComputeRegionalGroupsThroughTheGoClient"
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient"
         ]
       },
       {
@@ -18763,7 +18771,8 @@
         "method": "compute.regionInstanceGroupManagers.listManagedInstances",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:69 TestComputeRegionalGroupsThroughTheGoClient"
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient",
+          "test/compat/computemigrepairzone2275_test.go:39 TestComputeMIGRepairZone2275"
         ]
       },
       {
@@ -18775,7 +18784,10 @@
         "method": "compute.regionInstanceGroupManagers.patch",
         "status": "Verified",
         "tests": [
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient",
           "test/compat/computemigautoheal2225_test.go:318 TestTerraformComputeMIGAutohealing2225",
+          "test/compat/computemigrepairzone2275_test.go:263 TestTerraformComputeMIGRepairZone2275",
+          "test/compat/computemigrepairzone2275_test.go:39 TestComputeMIGRepairZone2275",
           "test/compat/computeupdates2139_test.go:28 TestComputeRollingUpdatesThroughTheGoClient2139"
         ]
       },
@@ -18788,28 +18800,28 @@
         "method": "compute.regionInstanceGroupManagers.recreateInstances",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:69 TestComputeRegionalGroupsThroughTheGoClient"
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionInstanceGroupManagers.resize",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:69 TestComputeRegionalGroupsThroughTheGoClient"
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionInstanceGroupManagers.resumeInstances",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:69 TestComputeRegionalGroupsThroughTheGoClient"
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionInstanceGroupManagers.setInstanceTemplate",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:69 TestComputeRegionalGroupsThroughTheGoClient"
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient"
         ]
       },
       {
@@ -18821,21 +18833,23 @@
         "method": "compute.regionInstanceGroupManagers.startInstances",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:69 TestComputeRegionalGroupsThroughTheGoClient"
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient",
+          "test/compat/computemigrepairzone2275_test.go:39 TestComputeMIGRepairZone2275"
         ]
       },
       {
         "method": "compute.regionInstanceGroupManagers.stopInstances",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:69 TestComputeRegionalGroupsThroughTheGoClient"
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient",
+          "test/compat/computemigrepairzone2275_test.go:39 TestComputeMIGRepairZone2275"
         ]
       },
       {
         "method": "compute.regionInstanceGroupManagers.suspendInstances",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:69 TestComputeRegionalGroupsThroughTheGoClient"
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient"
         ]
       },
       {
@@ -18847,28 +18861,29 @@
         "method": "compute.regionInstanceGroups.get",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:69 TestComputeRegionalGroupsThroughTheGoClient"
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient",
+          "test/compat/computemigrepairzone2275_test.go:39 TestComputeMIGRepairZone2275"
         ]
       },
       {
         "method": "compute.regionInstanceGroups.list",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:69 TestComputeRegionalGroupsThroughTheGoClient"
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionInstanceGroups.listInstances",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:69 TestComputeRegionalGroupsThroughTheGoClient"
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient"
         ]
       },
       {
         "method": "compute.regionInstanceGroups.setNamedPorts",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:69 TestComputeRegionalGroupsThroughTheGoClient"
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient"
         ]
       },
       {

@@ -514,6 +514,8 @@ func (p computeGroupsProvider) groupFields(templates, networks, healthChecks []s
 	fields = append(fields, autohealingFields(nil, healthChecks, "Autohealing", managed)...)
 	// Repairs (#2220, #2225).
 	fields = append(fields, lifecycleFields(nil, "Action on failure", "Autohealing", managed)...)
+	// A regional group's repair in another zone (#2275).
+	fields = append(fields, changingZoneField(nil, "Action on failure", managed, multi))
 	fields = append(fields,
 		namedPortsField(nil, "Port mapping"),
 		// A workload policy (#2206): the group's VMs' placement intent.
@@ -576,6 +578,14 @@ func (p computeGroupsProvider) Create(ctx context.Context, project string, value
 		b["autoHealingPolicies"] = healing
 	}
 	if lc := lifecyclePolicy(values); lc != nil {
+		b["instanceLifecyclePolicy"] = lc
+	}
+	if values["locationType"] == groupMultipleZones && checkedYesNo(values["allowChangingZone"]) == "YES" {
+		lc, _ := b["instanceLifecyclePolicy"].(map[string]any)
+		if lc == nil {
+			lc = map[string]any{}
+		}
+		lc["onRepair"] = map[string]any{"allowChangingZone": "YES"}
 		b["instanceLifecyclePolicy"] = lc
 	}
 	b["instanceTemplate"] = templateBase([]string{loc, tpl})
@@ -734,7 +744,8 @@ func (p computeGroupsProvider) Detail(ctx context.Context, project string, path 
 			console.Property{Label: "Status", Value: migStatusLabel(mgr)})
 		groups = append(groups, console.PropertyGroup{Heading: "Autoscaling", Properties: p.autoscalingProps(p.autoscalerOf(project, mgr))},
 			console.PropertyGroup{Heading: "Autohealing", Properties: autohealingProps(mgr)},
-			console.PropertyGroup{Heading: "Instance lifecycle", Properties: lifecycleProps(mgr)})
+			console.PropertyGroup{Heading: "Instance lifecycle", Properties: lifecycleProps(mgr)},
+			console.PropertyGroup{Heading: "Standby pool", Properties: standbyProps(mgr)})
 	}
 	props = append(props, console.Property{Label: "Named ports", Value: vpcDash(strings.Join(ports, ", "))},
 		console.Property{Label: "Description", Value: vpcDash(vpcStr(g, "description"))},
