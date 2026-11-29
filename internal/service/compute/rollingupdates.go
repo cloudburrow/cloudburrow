@@ -273,9 +273,6 @@ func (s *Server) patchManagerLocked(c call, l igLoc, rel string, m obj) (obj, er
 		}
 		lifecycle = lc
 	}
-	if err := checkStandby(b, m); err != nil {
-		return nil, err
-	}
 	for _, f := range []string{"name", "zone", "region", "baseInstanceName", "instanceGroup"} {
 		if v, ok := b[f]; ok && v != nil && str(b, f) != "" && lastSeg(str(b, f)) != lastSeg(str(m, f)) {
 			return nil, invalid("Invalid value for field 'resource.%s': '%s'. The field cannot be changed.", f, str(b, f))
@@ -338,6 +335,20 @@ func (s *Server) patchManagerLocked(c call, l igLoc, rel string, m obj) (obj, er
 	if err != nil {
 		return nil, err
 	}
+	// The standby pool (#2283), over the resulting versions and repairs.
+	lc := lifecycle
+	if lc == nil {
+		lc, _ = m["instanceLifecyclePolicy"].(map[string]any)
+	}
+	var vtpls []string
+	for _, v := range vs {
+		vtpls = append(vtpls, str(v.(obj), "instanceTemplate"))
+	}
+	standby, err := s.checkStandbyLocked(b, m, lc, len(vs), vtpls)
+	if err != nil {
+		return nil, err
+	}
+	resize := size != int(m["targetSize"].(float64)) || standby.stopped != vpcFloat(m["targetStoppedSize"]) || standby.suspended != vpcFloat(m["targetSuspendedSize"])
 	if _, ok := b["namedPorts"]; ok {
 		np, err := checkNamedPorts("resource.namedPorts", b["namedPorts"])
 		if err != nil {
@@ -376,7 +387,14 @@ func (s *Server) patchManagerLocked(c call, l igLoc, rel string, m obj) (obj, er
 	if lifecycle != nil {
 		m["instanceLifecyclePolicy"] = lifecycle
 	}
+	applyStandby(m, standby)
 	m["fingerprint"] = newFingerprint()
+	if resize {
+		// A new targetSize or standby pool size (#2283).
+		if err := s.resizeToLocked(l.project, rel, m); err != nil {
+			return nil, err
+		}
+	}
 	if _, err := s.rollManagerLocked(l.project, rel, m); err != nil {
 		return nil, err
 	}
@@ -529,7 +547,7 @@ func (s *Server) settledLocked(rel string) bool {
 	}
 	for _, vm := range s.managedLocked(rel) {
 		o := s.res[vm]
-		if o == nil || o["_deleting"] == true || o["_drain"] != nil || s.queued[vm] > 0 || str(o, "status") != stRunning {
+		if o == nil || o["_deleting"] == true || o["_drain"] != nil || s.queued[vm] > 0 || str(o, "status") != stRunning || str(o, "_standby") != "" {
 			return false
 		}
 	}
@@ -770,6 +788,10 @@ func (s *Server) rollOnce() {
 	}
 	// Autohealing (#2225).
 	if s.autohealLocked() {
+		changed = true
+	}
+	// Standby pools' VMs past their initial delay (#2283).
+	if s.standbyOnceLocked() {
 		changed = true
 	}
 	for k, m := range s.res {

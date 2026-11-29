@@ -246,12 +246,3 @@ func lifecycleProps(mgr map[string]any) []console.Property {
 	}
 	return props
 }
-
-// standbyProps are a managed group's stopped and suspended VMs' targets
-// (#2275), as Google's console names them under Standby pool.
-func standbyProps(mgr map[string]any) []console.Property {
-	return []console.Property{
-		{Label: "Stopped VMs", Value: strconv.Itoa(int(vpcNum(mgr, "targetStoppedSize")))},
-		{Label: "Suspended VMs", Value: strconv.Itoa(int(vpcNum(mgr, "targetSuspendedSize")))},
-	}
-}

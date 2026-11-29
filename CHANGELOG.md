@@ -19,6 +19,11 @@ section and add its link at the bottom.
 
 ### Compute and networking
 
+- Managed instance group standby pools (#2283): `targetStoppedSize` and `targetSuspendedSize` set
+  directly fill a pool of stopped and suspended VMs after `standbyPolicy.initialDelaySec`, and
+  `standbyPolicy.mode` SCALE_OUT_POOL resumes and starts them when the group (or its autoscaler)
+  scales out, then replenishes the pool, in the API, gcloud, Terraform and the console's Edit
+  standby pool.
 - Bring your own cloud, part of #2209: run an instance's compute on a VM in your own AWS account or
   Azure subscription, created, resized, started, stopped and deleted from the console's Compute
   capacity page or `cloudburrow cloud`, with the console and APIs staying on this machine;
