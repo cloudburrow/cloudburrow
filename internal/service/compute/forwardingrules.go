@@ -43,7 +43,7 @@ func (s *Server) endpointAddressLocked(project, region, network, ref, sub string
 		}
 	} else if ref != "" {
 		for k, a := range s.res {
-			if strings.Contains(k, "/regions/"+region+"/addresses/") && str(a, "address") == ref && str(a, "network") == network {
+			if strings.Contains(k, "/regions/"+region+"/addresses/") && str(a, "address") == ref && addressNetwork(a) == network {
 				addrRel = k
 			}
 		}
@@ -56,7 +56,7 @@ func (s *Server) endpointAddressLocked(project, region, network, ref, sub string
 		if pu := str(a, "purpose"); str(a, "addressType") != "INTERNAL" || lastSeg(str(a, "region")) != region || (pu != "" && pu != "GCE_ENDPOINT") {
 			return "", "", "", invalid("Invalid value for field 'resource.IPAddress': '%s'. A Private Service Connect endpoint's address must be a regional internal address in region '%s'.", ref, region)
 		}
-		if str(a, "network") != network {
+		if addressNetwork(a) != network {
 			return "", "", "", invalid("Invalid value for field 'resource.IPAddress': '%s'. The address is not in network '%s'.", ref, network)
 		}
 		if users := strs(a, "users"); len(users) > 0 {

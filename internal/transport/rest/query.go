@@ -145,11 +145,18 @@ func parseQuery(raw string, h http.Header, req protoreflect.Message, rt *Route) 
 }
 
 // queryField resolves a parameter name to a request field the route leaves
-// to the query: not bound by the path, not in the body.
+// to the query: not bound by the path, not in the body. On a route whose
+// body is "*" http.proto says there is no query parameter, every field
+// being the path's or the body's, but Google's front binds one naming a
+// field anyway: Terraform's google_colab_runtime assigns its runtime at
+// notebookRuntimes:assign?notebook_runtime_id=NAME (body "*", the ID in no
+// body field, provider 8.12.0) and reads it back by that NAME, which its
+// acceptance tests pass against Google (#1578). Here the body's value wins
+// and the query fills only what the body leaves unset (fillUnset); which
+// wins when both set a field differently is UNVERIFIED (re-read 2026-11-29:
+// https://github.com/googleapis/googleapis/blob/master/google/api/http.proto,
+// HttpRule's body "*" rule, which does not say).
 func queryField(md protoreflect.MessageDescriptor, rt *Route, name string) (param, bool) {
-	if rt.Body == "*" {
-		return param{}, false
-	}
 	p := param{}
 	var jsonPath, protoPath []string
 	segs := strings.Split(name, ".")
@@ -375,4 +382,18 @@ func mixedFieldMask(v string) ([]string, bool) {
 		out = append(out, p)
 	}
 	return out, len(out) > 0
+}
+
+// fillUnset sets on dst each field src has and dst does not, descending
+// into messages both have: what a body "*" route's query adds to its body.
+func fillUnset(dst, src protoreflect.Message) {
+	src.Range(func(fd protoreflect.FieldDescriptor, v protoreflect.Value) bool {
+		switch {
+		case !dst.Has(fd):
+			dst.Set(fd, v)
+		case fd.Message() != nil && !fd.IsList() && !fd.IsMap():
+			fillUnset(dst.Mutable(fd).Message(), v.Message())
+		}
+		return true
+	})
 }

@@ -239,6 +239,14 @@ func TestNotebookRuntimeTemplatesAndRuntimes(t *testing.T) {
 	for _, c := range []struct{ method, path, body, want string }{
 		{"POST", "/v1/" + parent + "/notebookRuntimeTemplates?notebookRuntimeTemplateId=json", `{"displayName":"J"}`, "/notebookRuntimeTemplates/json/operations/"},
 		{"GET", "/v1/" + parent + "/notebookRuntimeTemplates/json", "", `"pd-standard"`},
+		// EUC is enabled unless eucDisabled, so the owner's ActAs check is
+		// bypassed (#1578).
+		{"GET", "/v1/" + parent + "/notebookRuntimeTemplates/json", "", `"eucConfig":{"bypassActasCheck":true}`},
+		// assign's body is "*", and Terraform names the runtime in the
+		// query (#1578).
+		{"POST", "/v1/" + parent + "/notebookRuntimes:assign?notebook_runtime_id=jsonrt",
+			`{"notebookRuntimeTemplate":"` + parent + `/notebookRuntimeTemplates/json","notebookRuntime":{"displayName":"R","runtimeUser":"j@example.com"}}`, `"name"`},
+		{"GET", "/v1/" + parent + "/notebookRuntimes/jsonrt", "", `"runtimeUser":"j@example.com"`},
 		{"PATCH", "/v1/" + parent + "/notebookRuntimeTemplates/json?updateMask=displayName", `{"displayName":"K"}`, `"K"`},
 		{"GET", "/v1/" + parent + "/notebookRuntimes", "", `"notebookRuntimes"`},
 	} {

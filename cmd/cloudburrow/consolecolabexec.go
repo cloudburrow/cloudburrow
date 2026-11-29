@@ -47,6 +47,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/console"
 	"github.com/cloudburrow/cloudburrow/internal/service/dataform"
+	"github.com/cloudburrow/cloudburrow/internal/service/vertexai"
 )
 
 func (v vertexAPI) schedules(ctx context.Context) (*aiplatform.ScheduleClient, error) {
@@ -179,7 +180,7 @@ func (p colabExecutionsProvider) Detail(ctx context.Context, project string, pat
 		{Label: "Runtime template", Value: dashIfEmpty(j.GetNotebookRuntimeTemplateResourceName())},
 		{Label: "Schedule", Value: dashIfEmpty(j.GetScheduleResourceName())},
 		{Label: "Executed as", Value: dashIfEmpty(identity)},
-		{Label: "Execution timeout", Value: j.GetExecutionTimeout().AsDuration().String()},
+		{Label: "Execution timeout", Value: vertexai.ExecutionTimeout(j).String()},
 		result,
 		{Label: "Created", Value: vertexTime(j.GetCreateTime())},
 		{Label: "Updated", Value: vertexTime(j.GetUpdateTime())},

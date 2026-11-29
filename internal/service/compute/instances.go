@@ -259,7 +259,7 @@ func (s *Server) nicLocked(project, zone string, e map[string]any, i int) (obj, 
 	if err := s.regionalInternal(project, region, obj{"subnetwork": sub}, tmp, "", str(e, "networkIP")); err != nil {
 		return nil, err
 	}
-	nic := obj{"kind": "compute#networkInterface", "name": "nic" + strconv.Itoa(i), "network": tmp["network"],
+	nic := obj{"kind": "compute#networkInterface", "name": "nic" + strconv.Itoa(i), "network": addressNetwork(tmp),
 		"subnetwork": tmp["subnetwork"], "networkIP": tmp["address"], "stackType": "IPV4_ONLY",
 		"fingerprint": newFingerprint()}
 	if st, ok := tmp["_static"]; ok {

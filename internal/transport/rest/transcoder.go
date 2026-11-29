@@ -435,9 +435,13 @@ func (t *Transcoder) decode(r *http.Request, rt *Route, captures []string, req p
 	switch rt.Body {
 	case "":
 	case "*":
+		// The body replaces the message, so what the query set is kept
+		// aside and fills what the body leaves unset (queryField).
+		fromQuery := proto.Clone(req)
 		if err := t.decodeBody(r, req); err != nil {
 			return q, err
 		}
+		fillUnset(root, fromQuery.ProtoReflect())
 	default:
 		fd, parent, err := resolve(root, rt.Body, true)
 		if err != nil {

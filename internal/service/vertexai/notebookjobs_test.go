@@ -144,7 +144,7 @@ func TestNotebookExecutionJobs(t *testing.T) {
 			t.Fatalf("create %s = %v, %v", c.id, op, err)
 		}
 		j := waitJob(t, n, parent+"/notebookExecutionJobs/"+c.id)
-		if j.GetJobState() != aiplatformpb.JobState_JOB_STATE_SUCCEEDED || j.GetExecutionTimeout().AsDuration() != 24*time.Hour {
+		if j.GetJobState() != aiplatformpb.JobState_JOB_STATE_SUCCEEDED || j.GetExecutionTimeout() != nil || ExecutionTimeout(j) != 24*time.Hour {
 			t.Errorf("%s = %v", c.id, j)
 		}
 		if out := string(x.objects["out/results/"+c.id+"/"+c.file]); !strings.Contains(out, `"42"`) {
