@@ -210,8 +210,58 @@ func TestConsoleDataMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if cl, err := (dmsConversionProvider{}).List(ctx, project); err != nil || !strings.Contains(cl.Unavailable, "UNIMPLEMENTED") {
+	// Conversion workspaces (#2257): created, a rule added and imported,
+	// committed and rolled back, and deleted from the page.
+	conv := dmsConversionProvider{svc: svc}
+	_, cwf := conv.CreateForm()
+	cw, err := conv.Create(ctx, project, formDefaults(cwf, map[string]string{"id": "cw", "displayName": "Ora to PG"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cl, err := conv.List(ctx, project); err != nil || len(cl.Items) != 1 || cl.Items[0].Fields["Source"] != "Oracle 19" {
 		t.Errorf("Conversion workspaces = %+v, %v", cl, err)
+	}
+	cwPath := []string{cw}
+	cwActs := map[string]bool{}
+	for _, a := range conv.DetailActions(ctx, project, cwPath) {
+		cwActs[a.ID] = true
+	}
+	for _, want := range []string{"seed", "convert", "apply", "commit", "rollback", "import", "addRule", "deleteRule", "edit", "delete"} {
+		if !cwActs[want] {
+			t.Errorf("the workspace page has no %s", want)
+		}
+	}
+	if err := conv.ActAt(ctx, project, cwPath, "addRule", map[string]string{"id": "r1", "kind": "Rename", "scope": "Table",
+		"entity": "HR.EMP", "value": "employees", "order": "10"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := conv.ActAt(ctx, project, cwPath, "import", map[string]string{"filename": "m.conf", "content": "EXPORT_SCHEMA 1\nSCHEMA HR\nMOVE_TABLES dept:org\n", "autoCommit": "true"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := conv.ActAt(ctx, project, cwPath, "deleteRule", map[string]string{"id": "r1"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := conv.ActAt(ctx, project, cwPath, "rollback", nil); err != nil {
+		t.Fatal(err)
+	}
+	cwd, err := conv.Detail(ctx, project, cwPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var rules, revs console.Listing
+	for _, sec := range cwd.Sections {
+		switch sec.ID {
+		case "rules":
+			rules = sec.Listing
+		case "revisions":
+			revs = sec.Listing
+		}
+	}
+	if rules.Total != 2 || revs.Total != 1 {
+		t.Errorf("after the rollback: rules %+v, revisions %+v", rules, revs)
+	}
+	if err := conv.ActAt(ctx, project, cwPath, "delete", nil); err != nil {
+		t.Fatal(err)
 	}
 	if a := (alloyDBProvider{migrate: true}).ListActions(ctx, project); len(a) != 1 || a[0].Href != dmsHref {
 		t.Errorf("AlloyDB's Migrate: %+v", a)

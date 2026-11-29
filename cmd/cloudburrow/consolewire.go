@@ -445,7 +445,7 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 	// Conversion workspaces, Connection profiles and Private connectivity
 	// configurations.
 	if enabled[config.ServiceDataMigration] && d.dataMigration != nil {
-		providers = append(providers, dmsJobsProvider{svc: d.dataMigration}, dmsConversionProvider{},
+		providers = append(providers, dmsJobsProvider{svc: d.dataMigration}, dmsConversionProvider{svc: d.dataMigration},
 			dmsProfilesProvider{svc: d.dataMigration}, dmsPrivateProvider{svc: d.dataMigration})
 	}
 	if enabled[config.ServiceAppHub] && d.appHub != nil {

@@ -458,12 +458,14 @@ func (s *Server) VerifyMigrationJob(_ context.Context, req *dmspb.VerifyMigratio
 	s.mu.Unlock()
 	name, opName := j.GetName(), op.Name
 	s.background(func() {
-		ctx, cancel := context.WithTimeout(context.Background(), stepTimeout)
+		ctx, cancel := s.opContext(opName, stepTimeout)
 		defer cancel()
 		errs := s.verify(ctx, jc, !started)
 		s.mu.Lock()
 		defer s.mu.Unlock()
-		if len(errs) > 0 {
+		if err := s.cancelled(opName, nil); err != nil {
+			s.finishOp(opName, nil, err)
+		} else if len(errs) > 0 {
 			s.finishOp(opName, nil, verificationFailed(errs))
 		} else if cur := s.jobs[name]; cur != nil {
 			s.finishOp(opName, s.answer(cur), nil)
