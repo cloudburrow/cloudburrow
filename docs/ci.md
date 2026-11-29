@@ -180,8 +180,8 @@ not fit is split:
   - `vertexai-wasm` runs `internal/service/vertexai`'s three WebAssembly tests, the slowest under
     `-race`, and `vertexai-rest` runs the rest of that package.
   - `embedding` and `speech` are one WebAssembly package each.
-  - `cli` is `cmd/cloudburrow` alone. It imports every service, so it is the slowest package to
-    compile under `-race`.
+  - `cli-1` and `cli-2` are `cmd/cloudburrow`, its tests split in two. The `unit-cli` job runs
+    them from the binary `race-binaries` compiles; see below.
   - `rest-1` to `rest-4` hold every other package. They are balanced by the seconds in
     `RACE_WEIGHTS` (macos-latest), and a package with no weight goes to a part chosen by a hash of
     its path.
@@ -231,17 +231,33 @@ from the same `deploy/litert-lm`) if that directory is unchanged since the relea
 `deploy/litert-lm` changes on main, can be run by hand, and nothing waits on it. It is the one job
 allowed past 15 minutes, because no merge or release waits on it.
 
-**Still over 15 minutes.** A few single tests take longer than a part may, and each needs a split
-in the test itself:
+**Tests split to fit.** Four single tests took longer than a part may. Each is now several
+top-level tests that keep every check it made, and each part's share is in
+`scripts/compat-durations.tsv`. The times for the new tests are estimates until a run measures them.
 
-| Test | Shard | Seconds |
+| Was | Seconds | Now |
 |---|---|---|
-| `TestByocFirstRunWalkThrough` | remotehosts | 975 |
-| `TestSpeechDiarization2131` | localaispeech | 646 to 862 |
-| `TestSpeechRecognitionFeatures1799` | localaispeech | 621 |
-| `TestGKERollbackSafeUpgrade` | gkeupgrade | 546 to 563 |
+| `TestByocFirstRunWalkThrough` (remotehosts) | 975 | `TestByocFirstRunWalkThrough`, `TestByocWalkThroughMovesAcrossClouds`, `TestByocWalkThroughOnTheAzureVM` |
+| `TestSpeechDiarization2131` (localaispeech) | 646 to 862 | the same, plus `...PerChannelAndBatch` and `...V1` |
+| `TestSpeechRecognitionFeatures1799` (localaispeech) | 621 to 813 | the same, plus `...Languages`, `...AMR` and `...Denoise` |
+| `TestGKERollbackSafeUpgrade` (gkeupgrade) | 546 to 563 | the same, plus `TestGKERollbackSafeUpgradeComplete` |
 
-Each has a part of its own. Until it is split, the guard reports that part when the test runs long.
+The walk-through's three tests each run on an instance of their own (`remote-compute-shard.sh
+walkthrough <dir> <cli> <log> <test>`), each with two moves of the instance between machines:
+
+- The first moves the instance onto the AWS VM and back.
+- The second moves it onto the AWS VM and then to the Azure VM.
+- The third moves it onto the Azure VM and back.
+
+Moving across clouds needs the instance on one VM first, so no test can make fewer than two moves.
+Each test logs a line at each step (`walk-through <step> at <time>`), so a part's time can be read
+from its log.
+
+`cmd/cloudburrow` is also split for `-race`. It imports every service, so compiling it under
+`-race` was 12.8 of its part's 13 minutes. `race-binaries` compiles its race test binary once per
+platform (`go test -c -race`). `unit-cli` runs that binary in two halves, `cli-1` and `cli-2`,
+which split its tests by a hash of their names.
+
 Outside `ci.yml`, `release.yml`'s Spanner emulator and LiteRT-LM builds take hours. So do the
 nightly workflows (`nightly-sql-ephemeral.yml`, `upgrade.yml`, `offline.yml`, `arm64.yml`) and
 `functions.yml`. No merge waits on any of them.
@@ -357,8 +373,10 @@ does the work, for ci.yml and `scripts/verify-local.sh` alike:
 - The compat suite runs `^TestRemoteCompute` against that instance, with the `DOCKER_HOST` and
   ingress `compat_remote_exports` reads from `cloudburrow env`; compat-coverage counts them, and
   no `never` entry hides them.
-- The browser step runs `TestRemoteComputeConsole` there, then `walkthrough` runs
-  `TestByocFirstRunWalkThrough` on an instance of its own on the runner's Docker, started with
+- The browser step runs `TestRemoteComputeConsole` there. Until #2274 it was also on the never-run
+  list (`COMPAT_BROWSER_NEVER_TESTS`), so it skipped there too. Then `walkthrough` runs each of the
+  walk-through's tests (`TestByocFirstRunWalkThrough` and `TestByocWalkThrough*`) on an instance
+  of its own on the runner's Docker, started with
   `CLOUDBURROW_BYOC_FAKES`, whose AWS and Azure VMs boot as two more stand-ins
   (`BROWSER_OWN_INSTANCE` in `compat_browser_select`); its result joins the suite's, which must pass.
 

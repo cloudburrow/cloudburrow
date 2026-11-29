@@ -73,29 +73,87 @@ func TestCIGreenNeedsEveryJob(t *testing.T) {
 	}
 }
 
-// race-shards.sh's parts are the unit job's matrix, in order.
+// race-shards.sh's parts are the unit and unit-cli jobs' matrices: the
+// cli parts unit-cli's, from the race-binaries job's binary, the rest the
+// unit job's.
 func TestRaceShardsMatchTheUnitMatrix(t *testing.T) {
 	_, ci := workflowJobs(t, "ci.yml")
-	m := regexp.MustCompile(`(?m)^\s+part: \[([^\]]*)\]`).FindStringSubmatch(ci["unit"])
-	if m == nil {
-		t.Fatal("ci.yml's unit job has no part matrix")
+	parts := func(job string) []string {
+		m := regexp.MustCompile(`(?m)^\s+part: \[([^\]]*)\]`).FindStringSubmatch(ci[job])
+		if m == nil {
+			t.Fatalf("ci.yml's %s job has no part matrix", job)
+		}
+		var matrix []string
+		for _, p := range strings.Split(m[1], ",") {
+			matrix = append(matrix, strings.TrimSpace(p))
+		}
+		return matrix
 	}
-	var matrix []string
-	for _, p := range strings.Split(m[1], ",") {
-		matrix = append(matrix, strings.TrimSpace(p))
+	unit, cli := parts("unit"), parts("unit-cli")
+	var wantUnit, wantCLI []string
+	for _, p := range raceShards(t, "list") {
+		if strings.HasPrefix(p, "cli-") {
+			wantCLI = append(wantCLI, p)
+		} else {
+			wantUnit = append(wantUnit, p)
+		}
 	}
-	if got := raceShards(t, "list"); !slices.Equal(got, matrix) {
-		t.Errorf("race-shards.sh list = %q, the unit job's parts = %q", got, matrix)
+	if !slices.Equal(unit, wantUnit) || !slices.Equal(cli, wantCLI) {
+		t.Errorf("race-shards.sh list = %q and %q; the unit job's parts = %q, unit-cli's %q", wantUnit, wantCLI, unit, cli)
 	}
-	if !strings.Contains(ci["unit"], "make test-race-part RACE_PART=${{ matrix.part }}") {
-		t.Error("ci.yml's unit job does not run make test-race-part RACE_PART=${{ matrix.part }}")
+	for _, job := range []string{"unit", "unit-cli"} {
+		if !strings.Contains(ci[job], "make test-race-part RACE_PART=${{ matrix.part }}") {
+			t.Errorf("ci.yml's %s job does not run make test-race-part RACE_PART=${{ matrix.part }}", job)
+		}
+	}
+	if !strings.Contains(ci["unit-cli"], `CLI_RACE_TEST="$RUNNER_TEMP/race/cli.race.test"`) || !strings.Contains(ci["unit-cli"], "needs: race-binaries") ||
+		!strings.Contains(ci["race-binaries"], "go test -c -race -o \"$RUNNER_TEMP/race/cli.race.test\" ./cmd/cloudburrow/") {
+		t.Error("ci.yml's unit-cli job does not run the race-binaries job's cmd/cloudburrow race test binary")
+	}
+}
+
+// The cli parts split cmd/cloudburrow's tests: each test in exactly one,
+// neither empty.
+func TestRaceShardsSplitTheCLITestsOnce(t *testing.T) {
+	var names []string
+	for i := 0; i < 400; i++ {
+		names = append(names, "TestCLI"+strconv.Itoa(i*7919))
+	}
+	list := filepath.Join(t.TempDir(), "cli.list")
+	if err := os.WriteFile(list, []byte(strings.Join(names, "\n")+"\nBenchmarkX\nok  \tpkg\t0.1s\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]string{}
+	for _, part := range raceShards(t, "list") {
+		if !strings.HasPrefix(part, "cli-") {
+			continue
+		}
+		got := raceShards(t, "cli-tests", strings.TrimPrefix(part, "cli-"), list)
+		if len(got) == 0 {
+			t.Errorf("%s runs none of 400 tests", part)
+		}
+		for _, n := range got {
+			if q, ok := seen[n]; ok {
+				t.Errorf("%s is in %s and %s", n, q, part)
+			}
+			seen[n] = part
+		}
+	}
+	for _, n := range names {
+		if _, ok := seen[n]; !ok {
+			t.Errorf("%s is in no cli part", n)
+		}
+	}
+	if len(seen) != len(names) {
+		t.Errorf("the cli parts run %d names, want the %d tests", len(seen), len(names))
 	}
 }
 
 // Every package make test-race runs is in exactly one of race-shards.sh's
 // parts: the rest parts hold every package but the WebAssembly ones, each
 // once, and each WebAssembly package is a part's (internal/service/vertexai
-// two parts', split by test name, -run and -skip of one pattern).
+// two parts', split by test name, -run and -skip of one pattern), and so is
+// cmd/cloudburrow (cli-1 and cli-2, split by a hash of its tests' names).
 func TestRaceShardsRunEveryPackageOnce(t *testing.T) {
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go is not on PATH")
@@ -137,7 +195,8 @@ func TestRaceShardsRunEveryPackageOnce(t *testing.T) {
 			if strings.HasPrefix(part, "rest-") && (wasmSet[p] || p == "./cmd/cloudburrow") {
 				t.Errorf("part %s runs the WebAssembly package %s", part, p)
 			}
-			if q, ok := seen[p]; ok && !(p == "./internal/service/vertexai" && q != part) {
+			// vertexai's and cmd/cloudburrow's parts split their tests.
+			if q, ok := seen[p]; ok && !((p == "./internal/service/vertexai" || p == "./cmd/cloudburrow") && q != part) {
 				t.Errorf("%s is in parts %s and %s", p, q, part)
 			}
 			seen[p] = part

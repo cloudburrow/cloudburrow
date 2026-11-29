@@ -178,7 +178,10 @@ COMPAT_LOCALAI_TEST_NAMES="
   ModelGardenDeploysAnMLXModel ModelGardenHuggingFacePublisherModel
   RawPredictOnTheEmbeddingModel RawPredictOnTheGenerationModel
   SpeechAdaptationBoost SpeechAdaptationResources SpeechBatchRecognize SpeechDiarization2131
-  SpeechRecognitionFeatures1799 SpeechRecognizers SpeechStreamingRecognize SpeechV1
+  SpeechDiarization2131PerChannelAndBatch SpeechDiarization2131V1
+  SpeechRecognitionFeatures1799 SpeechRecognitionFeatures1799Languages
+  SpeechRecognitionFeatures1799AMR SpeechRecognitionFeatures1799Denoise
+  SpeechRecognizers SpeechStreamingRecognize SpeechV1
   SpeechV1AdaptationResources
   StreamGenerateContentThroughTheOfficialSDK
   StreamGenerateContentThroughThePredictionClient
@@ -217,7 +220,7 @@ COMPAT_GKE_TESTS='^Test(GKE[A-Za-z0-9_]*|GcloudContainer[A-Za-z0-9_]*|TerraformC
 # stopped TestGKENodeLabelsAndTaints, and TestGKERollbackSafeUpgrade alone
 # 577 s. These took 2,080 s of that, which leaves gke about 1,480 s with
 # its three tests that never ran (about 30 minutes in all).
-COMPAT_GKE_UPGRADE_TEST_NAMES="GKERollbackSafeUpgrade GKEUpgradeMasterThenNodePool
+COMPAT_GKE_UPGRADE_TEST_NAMES="GKERollbackSafeUpgrade GKERollbackSafeUpgradeComplete GKEUpgradeMasterThenNodePool
   GcloudContainerClustersUpgrade GKERotationLocationsAndUpgradeInfo
   GcloudContainerRotationLocationsAndUpgradeInfo GKERollbackNodePoolUpgrade
   GcloudContainerNodePoolsRollback GKEAutoUpgradePausesPastItsWindow
@@ -295,7 +298,7 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # job is about 12 with its setup and the instance's start; the counts come
 # from scripts/compat-durations.tsv (main runs 46104074032 and 45823073864,
 # each test's longer time), and a shard whose parts outgrow that gets more.
-COMPAT_SHARD_PARTS="storage:10 served:11 gke:7 gkeupgrade:5 computevms:6 vpcvms:4 run:9 crossservice:12 scale:6 emulators:8 memorystore:11 sql:12 sqlreplicas:7 alloydb:3 acceptance:1 iam:2 localai:9 localaispeech:9 remotehosts:3"
+COMPAT_SHARD_PARTS="storage:10 served:11 gke:7 gkeupgrade:5 computevms:6 vpcvms:4 run:9 crossservice:12 scale:6 emulators:8 memorystore:11 sql:12 sqlreplicas:7 alloydb:3 acceptance:1 iam:2 localai:9 localaispeech:9 remotehosts:5"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
 # w a browser test on an instance of its own, x a step of the shard's), that
 # compat_part_items balances the parts by; scripts/compat-durations.sh
@@ -546,16 +549,19 @@ COMPAT_BROWSER_SPARK_SHARD_TESTS='^Test(BigQueryStudioNotebookRuntimeThroughTheP
 # stand-ins as the AWS and Azure VMs: compat_browser_select names it in
 # BROWSER_OWN_INSTANCE, which the browser step leaves to
 # scripts/remote-compute-shard.sh walkthrough after the suite.
-COMPAT_BROWSER_REMOTEHOSTS_SHARD_TESTS='^Test(RemoteComputeConsole|ByocFirstRunWalkThrough)$'
-COMPAT_BROWSER_REMOTEHOSTS_OWN_INSTANCE_TESTS='^TestByocFirstRunWalkThrough$'
+# The walk-through is three tests (ByocFirstRunWalkThrough and the
+# ByocWalkThrough* phases), each on an instance of its own, so that none
+# runs past what a part may take (docs/ci.md, "No job over 15 minutes").
+COMPAT_BROWSER_REMOTEHOSTS_SHARD_TESTS='^Test(RemoteComputeConsole|ByocFirstRunWalkThrough|ByocWalkThrough[A-Za-z]+)$'
+COMPAT_BROWSER_REMOTEHOSTS_OWN_INSTANCE_TESTS='^Test(ByocFirstRunWalkThrough|ByocWalkThrough[A-Za-z]+)$'
 # Browser tests no shard runs: Functions' Edit, Download and Permissions
 # builds a function from source with Google's builder, as the compat
 # suite's Functions tests do, so it runs only when asked for
 # (CLOUDBURROW_TEST_FUNCTIONS) on amd64 nodes.
-# TestByocFirstRunWalkThrough and TestRemoteComputeConsole need stand-in
-# remote hosts and the BYOC fakes, which no v0.8.0 shard starts: the
-# remotehosts shard that runs them is #2259 (fix/after-169-followups).
-COMPAT_BROWSER_NEVER_TESTS='^(TestCloudRunFunctionsEditDownloadAndPermissionsThroughThePage|TestByocFirstRunWalkThrough|TestRemoteComputeConsole)$'
+# (The walk-through and TestRemoteComputeConsole were listed here too,
+# from before the remotehosts shard, #2259, which runs them: listed, they
+# skipped there as well, and TestRemoteComputeConsole ran nowhere.)
+COMPAT_BROWSER_NEVER_TESTS='^(TestCloudRunFunctionsEditDownloadAndPermissionsThroughThePage)$'
 
 # compat_browser_select <shard>: sets, for that shard's browser step,
 #   BROWSER_RUN   its go test -run pattern (every test when empty)

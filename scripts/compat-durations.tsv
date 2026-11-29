@@ -4,6 +4,8 @@
 # own step). Each test's longer time in main runs 46104074032 and
 # 45823073864; tests under 2 s are left out and spread by name. Refresh
 # with scripts/compat-durations.sh <run-id>... > scripts/compat-durations.tsv.
+# The tests split for the 15-minute rule (#2274) carry estimates, their
+# whole time shared by their requests, until a run measures them.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	71
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -547,7 +549,8 @@ gke	c	TestTerraformContainerClusterAndNodePool	125
 gkeupgrade	c	TestGKEAutoUpgradePausesPastItsWindow	164
 gkeupgrade	c	TestGKEBlueGreenCompleteNodePoolUpgrade	106
 gkeupgrade	c	TestGKERollbackNodePoolUpgrade	113
-gkeupgrade	c	TestGKERollbackSafeUpgrade	563
+gkeupgrade	c	TestGKERollbackSafeUpgrade	430
+gkeupgrade	c	TestGKERollbackSafeUpgradeComplete	320
 gkeupgrade	c	TestGKERotationLocationsAndUpgradeInfo	92
 gkeupgrade	c	TestGKEUpgradeMasterThenNodePool	309
 gkeupgrade	c	TestGcloudContainerClustersUpgrade	315
@@ -661,9 +664,14 @@ localaispeech	c	TestBigQueryMLTranscribe	511
 localaispeech	c	TestBigQueryMLTranscribeLongAndAMR	496
 localaispeech	c	TestSpeechAdaptationBoost	99
 localaispeech	c	TestSpeechBatchRecognize	447
-localaispeech	c	TestSpeechDiarization2131	862
+localaispeech	c	TestSpeechDiarization2131	370
+localaispeech	c	TestSpeechDiarization2131PerChannelAndBatch	190
+localaispeech	c	TestSpeechDiarization2131V1	300
 localaispeech	c	TestSpeechFeatureMatrix2127	404
-localaispeech	c	TestSpeechRecognitionFeatures1799	813
+localaispeech	c	TestSpeechRecognitionFeatures1799	255
+localaispeech	c	TestSpeechRecognitionFeatures1799AMR	255
+localaispeech	c	TestSpeechRecognitionFeatures1799Denoise	150
+localaispeech	c	TestSpeechRecognitionFeatures1799Languages	155
 localaispeech	c	TestSpeechRecognizers	99
 localaispeech	c	TestSpeechStreamingRecognize	99
 localaispeech	c	TestSpeechV1	185
@@ -780,8 +788,11 @@ memorystore	c	TestTerraformRedisMaintenancePolicy	34
 memorystore	c	TestTerraformRedisStandardTier	64
 memorystore	c	TestValkeyClusterModeAutomaticFailover	30
 memorystore	c	TestValkeyRescheduleMaintenance	48
+remotehosts	b	TestRemoteComputeConsole	120
 remotehosts	c	TestRemoteComputeServesTheDefaultServices	7
-remotehosts	w	TestByocFirstRunWalkThrough	975
+remotehosts	w	TestByocFirstRunWalkThrough	650
+remotehosts	w	TestByocWalkThroughMovesAcrossClouds	700
+remotehosts	w	TestByocWalkThroughOnTheAzureVM	700
 remotehosts	x	standin	654
 run	b	TestAgentPlatformMonitoringThroughThePages	18
 run	b	TestCloudRunAndCICDScreensMeetWCAG	108

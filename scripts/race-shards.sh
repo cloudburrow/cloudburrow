@@ -20,14 +20,19 @@
 # 151 of its 226 s under -race on an M-series Mac) and the rest.
 # cmd/cloudburrow, which imports every service and so takes the longest to
 # compile under -race (its part of rest-1 took 13 of that job's 14 minutes
-# on ubuntu-latest, PR #2274's first run), is the cli part alone. The other
-# packages are split over RACE_REST_PARTS parts by their measured seconds
+# on ubuntu-latest, PR #2274's first run, and 12.8 alone in its second), is
+# in two parts of its own, cli-1 and cli-2, its tests split by a hash of
+# their names (cli-tests); ci.yml compiles its race test binary once
+# (go test -c -race, the race-binaries job) and both run it, named by
+# CLI_RACE_TEST, from cmd/cloudburrow. Without CLI_RACE_TEST they run go
+# test -race with the half's -run. The other packages are split over RACE_REST_PARTS parts by their measured seconds
 # (RACE_WEIGHTS, macos-latest, main runs 46104074032 and 45823073864),
 # longest first to the lightest part, and those with no weight by a hash
 # of their path.
 set -eu
 
 RACE_REST_PARTS=4
+RACE_CLI_PARTS=2
 VERTEXAI_WASM_TESTS='^(TestSpeechBatchRecognize|TestDocumentAIBatchShards|TestRecognize)$'
 RACE_WEIGHTS='./test/repo 243
 ./internal/netfwd 121
@@ -50,7 +55,11 @@ list() {
   echo vertexai-rest
   echo embedding
   echo speech
-  echo cli
+  i=1
+  while [ "$i" -le "$RACE_CLI_PARTS" ]; do
+    echo "cli-$i"
+    i=$((i + 1))
+  done
   i=1
   while [ "$i" -le "$RACE_REST_PARTS" ]; do
     echo "rest-$i"
@@ -94,7 +103,12 @@ pkgs() {
     vertexai-wasm | vertexai-rest) echo ./internal/service/vertexai/ ;;
     embedding) echo ./internal/embedding/ ;;
     speech) echo ./internal/speech/ ;;
-    cli) echo ./cmd/cloudburrow/ ;;
+    cli-*)
+      n=${part#cli-}
+      case "$n" in '' | *[!0-9]*) echo "race-shards.sh: unknown part $part" >&2; exit 2 ;; esac
+      [ "$n" -ge 1 ] && [ "$n" -le "$RACE_CLI_PARTS" ] || { echo "race-shards.sh: unknown part $part" >&2; exit 2; }
+      echo ./cmd/cloudburrow/
+      ;;
     rest-*)
       part=${part#rest-}
       case "$part" in '' | *[!0-9]*) echo "race-shards.sh: unknown part rest-$part" >&2; exit 2 ;; esac
@@ -105,9 +119,26 @@ pkgs() {
   esac
 }
 
+# cli_tests <n> <list>: the tests of cmd/cloudburrow (one a line in the
+# file <list>, as -test.list prints them) that cli-<n> runs, by a hash of
+# each name.
+cli_tests() {
+  grep '^Test' "$2" | LC_ALL=C awk -v parts="$RACE_CLI_PARTS" -v part="$1" '
+    BEGIN { for (i = 32; i < 127; i++) ord[sprintf("%c", i)] = i }
+    {
+      h = 5381
+      for (i = 1; i <= length($0); i++) h = (h * 33 + ord[substr($0, i, 1)]) % 2147483647
+      if (h % parts + 1 == part) print
+    }'
+}
+
 cmd=${1:-}
 case "$cmd" in
   list) list ;;
+  cli-tests)
+    [ $# -eq 3 ] || { echo "usage: race-shards.sh cli-tests <n> <list-file>" >&2; exit 2; }
+    cli_tests "$2" "$3"
+    ;;
   pkgs)
     [ $# -ge 2 ] || { echo "usage: race-shards.sh pkgs <part> <wasm-pkg>..." >&2; exit 2; }
     shift
@@ -120,6 +151,24 @@ case "$cmd" in
     p=$(pkgs "$part" "$@")
     [ -n "$p" ] || { echo "race-shards.sh: part $part has no packages" >&2; exit 1; }
     case "$part" in
+      cli-*)
+        n=${part#cli-}
+        tmp=$(mktemp)
+        if [ -n "${CLI_RACE_TEST:-}" ]; then
+          (cd cmd/cloudburrow && "$CLI_RACE_TEST" -test.list '.*') >"$tmp"
+        else
+          go test -race -list '.*' ./cmd/cloudburrow/ >"$tmp"
+        fi
+        run="^($(cli_tests "$n" "$tmp" | paste -sd'|' -))\$"
+        [ "$run" != '^()$' ] || { echo "race-shards.sh: $part has no tests" >&2; exit 1; }
+        echo "== $part: $(cli_tests "$n" "$tmp" | wc -l | tr -d ' ') of cmd/cloudburrow's $(grep -c '^Test' "$tmp") tests"
+        rm -f "$tmp"
+        if [ -n "${CLI_RACE_TEST:-}" ]; then
+          cd cmd/cloudburrow
+          exec "$CLI_RACE_TEST" -test.timeout "$timeout" -test.run "$run"
+        fi
+        exec go test -race -timeout "$timeout" -run "$run" ./cmd/cloudburrow/
+        ;;
       vertexai-wasm) set -- -p 1 -timeout "$wasm_timeout" -run "$VERTEXAI_WASM_TESTS" ;;
       vertexai-rest) set -- -p 1 -timeout "$wasm_timeout" -skip "$VERTEXAI_WASM_TESTS" ;;
       embedding | speech) set -- -p 1 -timeout "$wasm_timeout" ;;
