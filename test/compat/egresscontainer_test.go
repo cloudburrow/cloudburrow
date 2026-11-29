@@ -41,13 +41,18 @@ import (
 // loopback for its own duration (hostForwarder); on CI every client got EOF
 // or a timeout without it.
 //
-// Go and Node must make no attempt. Python's google-auth starts a Regional
-// Access Boundary lookup at iamcredentials.googleapis.com for any
-// service-account credential in the default universe, and no fixture or
-// variable turns it off without breaking every Node or Go client
-// (docs/security.md, "Nothing reaches Google"): while those lookups are the
-// only attempts the Python subtest skips naming #1981, and any other
-// attempt fails it. Nothing is sent off the machine either way.
+// Each client also gets the variables `cloudburrow env` exports to turn off
+// the auth libraries' Regional Access Boundary lookup (#1981), which goes to
+// iamcredentials.googleapis.com/v1/projects/-/serviceAccounts/<email>/allowedLocations,
+// a URL built from the constant googleapis.com that no endpoint setting
+// moves: GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED
+// (Python's google-auth 2.63.0 and later look up only when it is truthy)
+// and GOOGLE_AUTH_TRUST_BOUNDARY_ENABLED (Go's cloud.google.com/go/auth
+// looks up only when it is "true" or "1"). With them every client must make
+// no attempt. Two controls turn each lookup back on and require it to be
+// seen, stopped in the container, so a zero is not the counter missing it
+// and the exported value is what keeps it local. google-auth 2.55.0 to
+// 2.62.2 look up whatever the environment says (docs/security.md).
 func TestServedClientsSendNothingOffTheMachine(t *testing.T) {
 	h := New(t)
 	addr := h.Endpoint(EnvKMS)
@@ -71,6 +76,15 @@ func TestServedClientsSendNothingOffTheMachine(t *testing.T) {
 		t.Fatalf("the fixture has no usable token_uri or project_id (%v)", err)
 	}
 	h.requireLocal(tok.Host)
+	// The lookup switches, as `cloudburrow env` exports them.
+	exported := envVarsFromCLI(t)
+	var rabEnv []string
+	for _, k := range []string{pythonRABVariable, goRABVariable} {
+		if exported[k] != "false" {
+			t.Fatalf("cloudburrow env exports %s=%q, want false (#1981)", k, exported[k])
+		}
+		rabEnv = append(rabEnv, "-e", k+"="+exported[k])
+	}
 	_, kmsPort, err := net.SplitHostPort(addr)
 	if err != nil {
 		t.Fatal(err)
@@ -106,15 +120,19 @@ func TestServedClientsSendNothingOffTheMachine(t *testing.T) {
 		t.Fatalf("connect the relay: %v\n%s", err, b)
 	}
 
-	run := func(t *testing.T, client string) (ok, failed, attempts []string) {
+	// run runs one client with env (docker run -e arguments, the later
+	// value of a variable winning) and returns its results.
+	run := func(t *testing.T, client string, env ...string) (ok, failed, attempts []string) {
 		t.Helper()
-		out, err := exec.CommandContext(ctx, "docker", "run", "--rm", "--network", network, "--cap-add", "NET_ADMIN",
-			"-v", dir+":/egress:ro",
-			"-e", "EGRESS_KMS=127.0.0.1:"+kmsPort,
-			"-e", "EGRESS_PARENT=projects/"+adc.ProjectID+"/locations/global",
-			"-e", "EGRESS_PORTS="+kmsPort+" "+tok.Port(),
-			"-e", "GOOGLE_APPLICATION_CREDENTIALS=/egress/adc.json",
-			"--entrypoint", "bash", image, "/egress/run.sh", "self", client).CombinedOutput()
+		a := []string{"run", "--rm", "--network", network, "--cap-add", "NET_ADMIN",
+			"-v", dir + ":/egress:ro",
+			"-e", "EGRESS_KMS=127.0.0.1:" + kmsPort,
+			"-e", "EGRESS_PARENT=projects/" + adc.ProjectID + "/locations/global",
+			"-e", "EGRESS_PORTS=" + kmsPort + " " + tok.Port(),
+			"-e", "GOOGLE_APPLICATION_CREDENTIALS=/egress/adc.json"}
+		a = append(a, env...)
+		a = append(a, "--entrypoint", "bash", image, "/egress/run.sh", "self", client)
+		out, err := exec.CommandContext(ctx, "docker", a...).CombinedOutput()
 		if err != nil || !strings.Contains(string(out), "DONE") {
 			t.Fatalf("the %s probe: %v\n%s", client, err, out)
 		}
@@ -141,33 +159,52 @@ func TestServedClientsSendNothingOffTheMachine(t *testing.T) {
 		return ok, failed, attempts
 	}
 
-	for _, client := range []string{"go", "node"} {
+	for _, client := range []string{"go", "node", "python"} {
 		t.Run(client, func(t *testing.T) {
-			ok, _, attempts := run(t, client)
+			ok, _, attempts := run(t, client, rabEnv...)
 			if len(attempts) > 0 {
 				t.Errorf("served %s clients tried to leave the machine %d times (stopped in the container): %v", client, len(attempts), attempts)
 			}
 			t.Logf("%v; no connection attempt off the machine", ok)
 		})
 	}
-	t.Run("python", func(t *testing.T) {
-		ok, _, attempts := run(t, "python")
-		lookups := 0
-		for _, a := range attempts {
-			switch {
-			case strings.HasPrefix(a, "dns iamcredentials.googleapis.com "), a == "tcp 198.18.0.1:443":
-				lookups++
-			default:
-				t.Errorf("a served Python client tried to leave the machine (stopped in the container): %s", a)
+
+	// The controls: each lookup turned back on must be seen, and nothing
+	// else. Each runs the same probe with the exported variables, then the
+	// one switch set to true.
+	for _, c := range []struct{ client, variable string }{
+		{"python", pythonRABVariable},
+		{"go", goRABVariable},
+	} {
+		t.Run("control: "+c.client+" with "+c.variable+"=true", func(t *testing.T) {
+			ok, _, attempts := run(t, c.client, append(append([]string{}, rabEnv...), "-e", c.variable+"=true")...)
+			lookups := 0
+			for _, a := range attempts {
+				switch {
+				case strings.HasPrefix(a, "dns iamcredentials.googleapis.com "):
+					lookups++
+				case a == "tcp 198.18.0.1:443":
+					// The sink's answer to that lookup.
+				default:
+					t.Errorf("a served %s client tried to leave the machine (stopped in the container): %s", c.client, a)
+				}
 			}
-		}
-		if lookups > 0 && !t.Failed() {
-			t.Skipf("#1981: %v, but google-auth's Regional Access Boundary lookup tried iamcredentials.googleapis.com "+
-				"(%d DNS queries and connections, all stopped in the container): %v", ok, lookups, attempts)
-		}
-		t.Logf("%v; no connection attempt off the machine", ok)
-	})
+			if lookups == 0 {
+				t.Fatalf("with %s=true the %s client made no Regional Access Boundary lookup, so the zero above proves "+
+					"nothing about the exported value: %v %v", c.variable, c.client, ok, attempts)
+			}
+			t.Logf("%v; with the lookup on, %d lookups of iamcredentials.googleapis.com (all stopped in the container)", ok, lookups)
+		})
+	}
 }
+
+// The variables that turn the auth libraries' Regional Access Boundary
+// lookup on (#1981): Python's google-auth 2.63.0 and later, and Go's
+// cloud.google.com/go/auth (and google-auth up to 2.54.0).
+const (
+	pythonRABVariable = "GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED"
+	goRABVariable     = "GOOGLE_AUTH_TRUST_BOUNDARY_ENABLED"
+)
 
 // bridgeGateway is the host's address on Docker's default bridge network,
 // where the relay starts.
