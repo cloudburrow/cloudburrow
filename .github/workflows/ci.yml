@@ -1923,9 +1923,14 @@ jobs:
         if: failure() && (matrix.shard == 'storage' || matrix.shard == 'served' || matrix.shard == 'vpcvms' || matrix.shard == 'run' || matrix.shard == 'crossservice' || matrix.shard == 'emulators' || matrix.shard == 'memorystore' || matrix.shard == 'sql' || matrix.shard == 'localai' || matrix.shard == 'remotehosts')
         with:
           name: browser-screenshots-${{ matrix.shard }}-${{ matrix.part }}
+          # And a failed BYOC walk-through's own (remotehosts, #2259):
+          # byocfakes's and the instance's logs, its cluster and the page's
+          # network log, which remote-compute-shard.sh keeps there.
           path: |
             ${{ runner.temp }}/browser-screenshots
             browser.log
+            walk-*.log
+            walkthrough-artifacts
           retention-days: 7
           if-no-files-found: ignore
 

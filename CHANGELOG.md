@@ -100,6 +100,12 @@ section and add its link at the bottom.
 
 ### Fixed
 
+- The console's Cloud Run Create service no longer gives up with "did not answer within 70s" while
+  the revision is still pulling its image (seen on a remote compute host, #2259): a deploy waits
+  for its revision as long as the Cloud Run adapter does (`readyTimeout`, 5 minutes by default,
+  plus 30 s). The page's own deadline on a mutation is now the server's budget for that service
+  plus 10 s, so the longer budgets of Cloud Run instances, worker pools and functions apply in
+  the browser too.
 - A resource page's Logs tab no longer drops a click on its own buttons (Cloud Tasks' Enable logs)
   made just as its entries finish loading: the button stays in place while the entries are drawn
   under it, so the prompt opens.

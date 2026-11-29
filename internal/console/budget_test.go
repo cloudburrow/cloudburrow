@@ -2,6 +2,7 @@ package console
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"strings"
 	"testing"
@@ -50,6 +51,49 @@ func TestMutationBudgetIsTheProviders(t *testing.T) {
 		resp.Body.Close()
 		if resp.StatusCode != http.StatusOK || left < tc.min || left > tc.max {
 			t.Errorf("budget %v: create = %d with %v left; want between %v and %v", tc.budget, resp.StatusCode, left, tc.min, tc.max)
+		}
+	}
+}
+
+// The services list carries a provider's budget where it is over the
+// default minute, as mutationBudgetMs, and nothing for the rest, so the
+// page's deadline on that provider's mutations is its budget and slack
+// rather than the default 70 s (#2259: a Cloud Run deploy still pulling its
+// image onto a remote compute host was cut off at 70 s). The page's side:
+// writeDeadlineFor in send.
+func TestServicesListTheirMutationBudget(t *testing.T) {
+	var left time.Duration
+	srv := serve(t,
+		budgetProvider{fakeProvider: fakeProvider{id: "slow", title: "Slow"}, budget: 5*time.Minute + 30*time.Second, left: &left},
+		budgetProvider{fakeProvider: fakeProvider{id: "short", title: "Short"}, budget: time.Second, left: &left},
+		fakeProvider{id: "plain", title: "Plain"})
+	code, body := get(t, srv, "/api/services", nil)
+	if code != http.StatusOK {
+		t.Fatalf("GET /api/services = %d %s", code, body)
+	}
+	var listed struct {
+		Services []map[string]any `json:"services"`
+	}
+	if err := json.Unmarshal([]byte(body), &listed); err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]any{}
+	for _, s := range listed.Services {
+		got[s["id"].(string)] = s["mutationBudgetMs"]
+	}
+	if got["slow"] != float64(330000) || got["short"] != nil || got["plain"] != nil {
+		t.Errorf("mutationBudgetMs = %v; want slow 330000 and none for short or plain", got)
+	}
+
+	src := consoleAsset(t, "console.js")
+	for _, want := range []string{
+		"function writeDeadlineFor(path)",
+		"capabilityOf(decodeURIComponent(m[1])).mutationBudgetMs",
+		"budget + 10000",
+		"deadline: writeDeadlineFor(path),",
+	} {
+		if !strings.Contains(src, want) {
+			t.Errorf("console.js send is missing %q", want)
 		}
 	}
 }

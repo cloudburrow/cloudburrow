@@ -1689,10 +1689,22 @@ async function api(path, options = {}) {
   return body;
 }
 
+// writeDeadlineFor is a mutation's deadline: WRITE_DEADLINE_MS, or, for a
+// service whose server budget is longer than the default minute (its
+// capability's mutationBudgetMs: a Cloud Run deploy waits until the
+// revision is ready, a function's create until it is built), that budget
+// with the same slack on top (#2259). Without it the page gave up at 70 s
+// on a create the server was still allowed to finish.
+function writeDeadlineFor(path) {
+  const m = /^\/api\/(?:resources|actions)\/([^/?]+)/.exec(path);
+  const budget = m ? Number(capabilityOf(decodeURIComponent(m[1])).mutationBudgetMs) || 0 : 0;
+  return Math.max(WRITE_DEADLINE_MS, budget > 0 ? budget + 10000 : 0);
+}
+
 const send = (path, method, body) =>
   api(path, {
     method,
-    deadline: WRITE_DEADLINE_MS,
+    deadline: writeDeadlineFor(path),
     headers: body ? { "Content-Type": "application/json" } : {},
     body: body ? JSON.stringify(body) : undefined,
   });
