@@ -376,8 +376,10 @@ jobs:
       # first, so it held no -race objects as often as not, and a cold
       # -race build on macos-latest ran past 14 minutes (run 46219642980;
       # 8 with them, run 46208758112). Restored by prefix, so a go.sum
-      # change starts from the last one; saved on a miss even if the build
-      # was cut short, so a re-run goes on from where it stopped.
+      # change starts from the last one; saved unless a finished one was
+      # restored, even if the build was cut short, so the next run goes on
+      # from where it stopped (run 46267197759 cut a cold macOS build at
+      # 12 minutes and saved 643 MB).
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: ${{ matrix.go }}
@@ -390,9 +392,12 @@ jobs:
         id: racecache
         with:
           path: ${{ steps.gopaths.outputs.build }}
-          key: race-gocache-${{ runner.os }}-${{ runner.arch }}-go${{ matrix.go }}-${{ hashFiles('go.sum') }}
-          restore-keys: race-gocache-${{ runner.os }}-${{ runner.arch }}-go${{ matrix.go }}-
+          key: race-gocache-${{ runner.os }}-${{ runner.arch }}-go${{ matrix.go }}-${{ hashFiles('go.sum') }}-complete
+          restore-keys: |
+            race-gocache-${{ runner.os }}-${{ runner.arch }}-go${{ matrix.go }}-${{ hashFiles('go.sum') }}-
+            race-gocache-${{ runner.os }}-${{ runner.arch }}-go${{ matrix.go }}-
       - name: go test -c -race ./cmd/cloudburrow/
+        id: build
         # Named cloudburrow.test, as go test names it: the tests find an
         # up they fake by its process's name (detach.go's isOurUp). Cut at
         # 12 minutes, so a cold cache is still saved below in time.
@@ -411,7 +416,10 @@ jobs:
         if: always() && steps.racecache.outputs.cache-hit != 'true'
         with:
           path: ${{ steps.gopaths.outputs.build }}
-          key: race-gocache-${{ runner.os }}-${{ runner.arch }}-go${{ matrix.go }}-${{ hashFiles('go.sum') }}
+          # A finished build's cache as -complete, which later runs restore
+          # exactly and do not save again; a cut one's under the run's own
+          # key, which the next run restores by prefix and goes on from.
+          key: ${{ steps.build.outcome == 'success' && format('race-gocache-{0}-{1}-go{2}-{3}-complete', runner.os, runner.arch, matrix.go, hashFiles('go.sum')) || format('race-gocache-{0}-{1}-go{2}-{3}-partial-{4}-{5}', runner.os, runner.arch, matrix.go, hashFiles('go.sum'), github.run_id, github.run_attempt) }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: race-cli-${{ matrix.os }}-go${{ matrix.go }}

@@ -267,7 +267,7 @@ runs, so even a cancelled part shows the step it reached. `byocfakes` is built o
 `-race` was 12.8 of its part's 13 minutes. `race-binaries` compiles its race test binary once per
 platform (`go test -c -race`). `unit-cli` runs that binary in two halves, `cli-1` and `cli-2`,
 which split its tests by a hash of their names. `race-binaries` keeps a Go build cache of its own
-(`race-gocache-<os>-<arch>-go<version>-<go.sum hash>`, restored by prefix). setup-go's shared cache
+(`race-gocache-<os>-<arch>-go<version>-<go.sum hash>-complete`, or a cut build's `-partial-<run>` one, restored by prefix). setup-go's shared cache
 often held no `-race` objects, and a cold `-race` build on macos-latest ran past 14 minutes. The
 compile is cut at 12 minutes and the cache saved anyway, so a re-run continues from where it
 stopped.
