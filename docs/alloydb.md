@@ -328,7 +328,7 @@ the default stays `POSTGRES_16` for now (#2291).
   date or timestamp `timestamp_col`) and forecasts with TimesFM deployed as Google's page deploys it:
   from Model Garden to a Vertex AI endpoint. `ModelGardenService.Deploy` of
   `google/timesfm-2.5-200m-pytorch` (Google's public Apache-2.0 checkpoint) serves it on the local
-  Agent Platform endpoint with Google's `timesfm` package ([prediction.md](prediction.md#timesfm-2288));
+  Agent Platform endpoint with Google's `timesfm` package ([prediction.md](prediction.md#timesfm-2288-2292));
   register the endpoint's `https://REGION-aiplatform.googleapis.com/v1/projects/P/locations/REGION/endpoints/ID:predict`
   URL as a `ts_forecasting` model and `ai.forecast` (or `google_ml.forecast`) answers one row a step:
   `forecast_timestamp` (the last timestamp plus the series' median interval, each step),

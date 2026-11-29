@@ -2844,9 +2844,15 @@ var parityRows = []parityRow{
 			"licence and the end user's Hugging Face access token, which goes into a Secret), and Deploy on a downloaded model runs it " +
 			"in Docker; both open Endpoints, which lists the deployments with their serving container, where they run and state " +
 			"(Deploying with its step and image pull progress, Ready, Failed with the reason) and the selected endpoint's details: its " +
-			"resource name, model, revision, licence, image and REST paths",
+			"resource name, model, revision, licence, image and REST paths. Google's own models by publisher_model_name (#2292): " +
+			"TimesFM's card (Google, Forecasting, Apache 2.0) opens Deploy on Agent Platform: Resource ID (google/timesfm-2.0, " +
+			"google/timesfm-1.0, google/timesfm-2.5) with its checkpoint, model and endpoint names " +
+			"(google_timesfm-VERSION-one-click-deploy), region, machine spec and Endpoint access (dedicated or Public (Shared " +
+			"endpoint)); Deploy runs Deploy with the publisher model and opens Endpoints, whose details name the Model Garden model " +
+			"and whose Test your model forecasts a pasted series (point_forecast, p10, p90)",
 		Tests: []string{"TestModelGardenDeploysADownloadedHuggingFaceModel", "TestModelGardenDeploysHuggingFaceModels",
-			"TestModelGardenBrowsesHuggingFace", "TestModelGardenPageDeploysAHubModelOnTheCluster", "TestModelGardenDeploysAHubModelOnTheCluster"}},
+			"TestModelGardenBrowsesHuggingFace", "TestModelGardenPageDeploysAHubModelOnTheCluster", "TestModelGardenDeploysAHubModelOnTheCluster",
+			"TestModelGardenDeploysTimesFM", "TestModelGardenTimesFM2Publisher2292", "TestModelGardenTimesFM1Publisher2292"}},
 	{Resource: "Model Garden: test, undeploy and delete a deployment", Service: "vertexai",
 		Methods: []string{"EndpointService/UndeployModel", "EndpointService/DeleteEndpoint", "ModelService/GetModel",
 			"ModelService/ListModels", "ModelService/DeleteModel"},

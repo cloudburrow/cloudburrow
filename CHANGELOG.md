@@ -97,6 +97,10 @@ section and add its link at the bottom.
 - BigQuery `AI.FORECAST`, `AI.DETECT_ANOMALIES` and `AI.EVALUATE` run on the instance's own TimesFM
   2.5, started on the cluster at the first call, with no endpoint to deploy; from the client
   libraries, `bq` and BigQuery Studio's query editor (#2293).
+- Model Garden deploys TimesFM by its publisher model names (`publishers/google/models/timesfm`,
+  `timesfm2`) from the API and the console's **Deploy on Agent Platform** pane, serving TimesFM 2.0
+  and 1.0 from Google's PyTorch checkpoints, and every TimesFM endpoint takes the container's `freq`,
+  timestamps and covariates (#2292).
 
 ### Developer tools
 

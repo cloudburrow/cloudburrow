@@ -88,6 +88,10 @@ type Model struct {
 	ID          string `json:"id"`
 	DisplayName string `json:"displayName"`
 	HFModelID   string `json:"hfModelId"`
+	// Publisher is the publisher model version it was deployed as
+	// (publishers/google/models/timesfm2@timesfm-2.0-500m, #2292), empty
+	// for a Hugging Face model.
+	Publisher   string `json:"publisher,omitempty"`
 	Revision    string `json:"revision"`
 	License     string `json:"license"`
 	PipelineTag string `json:"pipelineTag"`
@@ -121,8 +125,12 @@ func PublisherModel(hfID string) string {
 type Request struct {
 	Project, Location string
 	HFModelID         string
-	AcceptEULA        bool
-	TokenSet          bool // hugging_face_access_token was set
+	// Publisher is the publisher model version deployed by
+	// publisher_model_name (#2292), whose checkpoint is HFModelID at
+	// Publisher.Revision; zero for a Hugging Face model.
+	Publisher  PublisherCheckpoint
+	AcceptEULA bool
+	TokenSet   bool // hugging_face_access_token was set
 	// HFToken is model_config.hugging_face_access_token. On the cluster it
 	// goes into the workload's Secret and nowhere else; on Docker it is
 	// refused. It is never persisted, logged or returned.
@@ -305,9 +313,16 @@ func (m *Manager) Prepare(ctx context.Context, r Request) (Prepared, error) {
 	if (r.TokenSet || r.HFToken != "") && runtime != RuntimeCluster {
 		return Prepared{}, apierror.InvalidArgument("%s", TokenRefusal)
 	}
+	if r.Publisher.Model != "" {
+		// Google's own model (#2292): its checkpoint, on the cluster.
+		r.HFModelID = r.Publisher.HFModelID
+		if runtime != RuntimeCluster {
+			return Prepared{}, apierror.FailedPrecondition("%s is served on the instance's cluster, and this instance has none: "+
+				"start it with a cluster (--services including run)", r.Publisher.Model)
+		}
+	}
 	if r.HFModelID == "" {
-		return Prepared{}, apierror.InvalidArgument("hugging_face_model_id is required: CloudBurrow deploys Hugging Face models; " +
-			"publisher_model_name (Google's own Model Garden models) is not served")
+		return Prepared{}, apierror.InvalidArgument("hugging_face_model_id or publisher_model_name is required")
 	}
 	if err := hfmodels.CheckID(r.HFModelID); err != nil {
 		return Prepared{}, apierror.InvalidArgument("hugging_face_model_id %q is not a Hugging Face model ID ({author}/{model})", r.HFModelID)
@@ -380,15 +395,22 @@ func (m *Manager) Prepare(ctx context.Context, r Request) (Prepared, error) {
 		return Prepared{}, apierror.AlreadyExists("model projects/%s/locations/%s/models/%s already exists", r.Project, r.Location, modelID)
 	}
 	base := strings.ToLower(strings.ReplaceAll(r.HFModelID[strings.Index(r.HFModelID, "/")+1:], ".", "-"))
+	suffix := "-mg-one-click-deploy"
+	if r.Publisher.Model != "" {
+		// A Google model's one-click deployment, named after its resource
+		// ID: google_timesfm-2.0-one-click-deploy (AlloyDB's
+		// perform-time-series-forecasting page).
+		base, suffix = strings.ReplaceAll(r.Publisher.ResourceID, "/", "_"), "-one-click-deploy"
+	}
 	now := m.clock()
 	modelName := r.ModelDisplayName
 	if modelName == "" {
 		// Model Garden's generated names, e.g. gemma2-2b-it-mg-one-click-deploy.
-		modelName = base + "-mg-one-click-deploy"
+		modelName = base + suffix
 	}
 	epName := r.EndpointDisplayName
 	if epName == "" {
-		epName = base + "-mg-one-click-deploy"
+		epName = base + suffix
 	}
 	machine := r.MachineType
 	if machine == "" {
@@ -397,8 +419,12 @@ func (m *Manager) Prepare(ctx context.Context, r Request) (Prepared, error) {
 			machine = MetalMachineType
 		}
 	}
+	publisher, google := PublisherModel(r.HFModelID), ""
+	if r.Publisher.Model != "" {
+		publisher, google = r.Publisher.Name(), r.Publisher.Name()
+	}
 	model := &Model{Project: r.Project, Location: r.Location, ID: modelID, DisplayName: modelName, HFModelID: r.HFModelID,
-		Revision: info.Revision, License: info.License, PipelineTag: info.PipelineTag, Engine: eng.Name, File: file, Image: eng.Image,
+		Publisher: google, Revision: info.Revision, License: info.License, PipelineTag: info.PipelineTag, Engine: eng.Name, File: file, Image: eng.Image,
 		Env: eng.Env(r.HFModelID), Created: now, Updated: now}
 	if runtime == RuntimeCluster {
 		model.Env = eng.Pod(Plan{HFID: r.HFModelID, Revision: info.Revision, Task: info.PipelineTag, File: file}).Env
@@ -423,7 +449,7 @@ func (m *Manager) Prepare(ctx context.Context, r Request) (Prepared, error) {
 	m.models[key(r.Project, r.Location, modelID)] = model
 	m.endpoints[key(r.Project, r.Location, epID)] = ep
 	m.save()
-	return Prepared{Endpoint: epID, Model: modelID, DeployedModel: dmID, PublisherModel: PublisherModel(r.HFModelID),
+	return Prepared{Endpoint: epID, Model: modelID, DeployedModel: dmID, PublisherModel: publisher,
 		EndpointName: ep.Name(), ModelName: model.Name(), runtime: runtime, token: r.HFToken}, nil
 }
 

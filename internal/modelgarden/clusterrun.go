@@ -17,7 +17,7 @@ import (
 // "Model ... is a gated Hugging Face model. The token is not valid or does
 // not have permission").
 func (m *Manager) prepareCluster(ctx context.Context, r Request) (hfmodels.Info, Engine, string, error) {
-	info, eng, file, err := m.Choose(ctx, r.HFModelID)
+	info, eng, file, err := m.ChooseAt(ctx, r.HFModelID, r.Publisher.Revision)
 	if err != nil {
 		return hfmodels.Info{}, Engine{}, "", err
 	}
@@ -46,7 +46,13 @@ func (m *Manager) prepareCluster(ctx context.Context, r Request) (hfmodels.Info,
 // Choose reads a Hub model's card and picks its runtime from its task and
 // library, and the file that runtime loads for a GGUF or ONNX repository.
 func (m *Manager) Choose(ctx context.Context, hfID string) (hfmodels.Info, Engine, string, error) {
-	card, err := m.Models.Card(ctx, hfID)
+	return m.ChooseAt(ctx, hfID, "")
+}
+
+// ChooseAt is Choose at a commit of the repository (its head when revision
+// is empty): a publisher model's pinned checkpoint (#2292).
+func (m *Manager) ChooseAt(ctx context.Context, hfID, revision string) (hfmodels.Info, Engine, string, error) {
+	card, err := m.Models.CardAt(ctx, hfID, revision)
 	if err != nil {
 		return hfmodels.Info{}, Engine{}, "", lookupError(hfID, err)
 	}
@@ -68,6 +74,23 @@ func (m *Manager) Choose(ctx context.Context, hfID string) (hfmodels.Info, Engin
 	case EngineONNX:
 		if file = onnxFile(card.Files); file == "" {
 			return hfmodels.Info{}, Engine{}, "", apierror.InvalidArgument("cannot deploy %s: the repository has no ONNX file", hfID)
+		}
+	case EngineTimesFM:
+		// TimesFM 1.0's and 2.0's PyTorch checkpoint is torch_model.ckpt
+		// (timesfm 1.3.0's module); TimesFM 2.5's is model.safetensors with
+		// its config.json (timesfm 3.0.2's). JAX checkpoints have neither.
+		have := map[string]bool{}
+		for _, f := range card.Files {
+			have[f.Path] = true
+		}
+		switch {
+		case have[TimesFMCheckpoint]:
+			eng, file = engines[EngineTimesFMV1], TimesFMCheckpoint
+		case have["model.safetensors"] && have["config.json"]:
+		default:
+			return hfmodels.Info{}, Engine{}, "", apierror.InvalidArgument("cannot deploy %s: the repository has no TimesFM PyTorch "+
+				"checkpoint (torch_model.ckpt for TimesFM 1.0 and 2.0, model.safetensors for TimesFM 2.5); JAX checkpoints are not "+
+				"served, their PyTorch conversions are (google/timesfm-1.0-200m-pytorch, google/timesfm-2.0-500m-pytorch)", hfID)
 		}
 	}
 	return info, eng, file, nil

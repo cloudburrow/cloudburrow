@@ -53,6 +53,7 @@ type gardenView struct {
 		ID, Local, Unavailable string
 		Deployable             bool
 		LocalState             *localai.ModelState
+		Versions               []gardenVersion
 	}
 	Filters []struct {
 		Name   string
@@ -114,6 +115,12 @@ func TestModelGardenDeploysOnlyWhatRunsLocally(t *testing.T) {
 			if m.Deployable || !strings.Contains(m.Unavailable, "gated") {
 				t.Errorf("gated gemma-3n reads deployable=%v %q", m.Deployable, m.Unavailable)
 			}
+		case "timesfm":
+			// Deployed on the instance's cluster, not as a local model
+			// (TestModelGardenTimesFMCard).
+			if m.Deployable {
+				t.Errorf("timesfm is deployable with no cluster")
+			}
 		default:
 			if m.Deployable {
 				t.Errorf("%s is deployable with no local runtime", m.ID)
@@ -144,4 +151,23 @@ func TestAgentGardenLinksEachSampleToItsSource(t *testing.T) {
 			t.Errorf("agent %+v has no public source", a)
 		}
 	}
+}
+
+// TestModelGardenTimesFMCard (#2292): TimesFM's card lists its resource
+// IDs, each a publisher_model_name, and deploys only where the instance
+// has a cluster to run it.
+func TestModelGardenTimesFMCard(t *testing.T) {
+	v := modelGarden(t, New("", func(context.Context) Status { return Status{} }))
+	for _, m := range v.Models {
+		if m.ID != "timesfm" {
+			continue
+		}
+		if m.Deployable || !strings.Contains(m.Unavailable, "cluster") || len(m.Versions) != 3 ||
+			m.Versions[0].ResourceID != "google/timesfm-2.0" || m.Versions[0].Name != "publishers/google/models/timesfm@timesfm-2.0-500m" ||
+			m.Versions[0].DeployName != "google_timesfm-2.0-one-click-deploy" {
+			t.Errorf("TimesFM's card = %+v", m)
+		}
+		return
+	}
+	t.Error("no TimesFM card")
 }

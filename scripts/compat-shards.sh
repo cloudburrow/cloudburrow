@@ -281,7 +281,7 @@ COMPAT_DATAFLOW_TESTS='^Test(PythonDataflow|JavaDataflow|GoDataflow|DataflowJobs
 COMPAT_NIGHTLY_TESTS="$COMPAT_SPARK_TESTS|$COMPAT_DATAFLOW_TESTS"
 
 # The shards, in the order ci.yml's matrix lists them.
-COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics acceptance iam localai localaispeech alloydbai bqforecast remotehosts"
+COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics acceptance iam localai localaispeech alloydbai bqforecast mgtimesfm mgtimesfm1 remotehosts"
 
 # The crossservice shard's tests (COMPAT_CROSSSERVICE_TESTS), which the run shard skips:
 # Eventarc's, whose triggers route events from Cloud Storage, Pub/Sub,
@@ -374,6 +374,15 @@ COMPAT_ALLOYDB_AI_TESTS='^TestAlloyDB(AgentPlatformModels2287|AIRemainder2286|AI
 # start and 10 s of queries on an M-series Mac. The emulators shard runs
 # the test too, without CLOUDBURROW_TEST_TIMESFM, and it skips there.
 COMPAT_BQ_FORECAST_TESTS='^TestBigQueryAIForecast2293$'
+# And mgtimesfm and mgtimesfm1 (#2292): Model Garden's TimesFM publisher
+# models deployed through the official ModelGardenClient, each pod
+# installing its timesfm runtime and downloading its checkpoint from
+# Hugging Face anonymously, then Predict with timestamps, freq and
+# covariates. mgtimesfm deploys TimesFM 2.0 (2.0 GB; 194 s of test on an
+# M-series Mac, cold), mgtimesfm1 TimesFM 1.0 (814 MB, 122 s) and 2.5
+# (925 MB, 90 s), so that each shard stays inside 15 minutes on a runner.
+COMPAT_MG_TIMESFM_TESTS='^TestModelGardenTimesFM2Publisher2292$'
+COMPAT_MG_TIMESFM1_TESTS='^TestModelGardenTimesFM(1Publisher|25Covariates)2292$'
 
 # The console's headless-browser suite (#594) runs in the storage, run,
 # emulators, memorystore and sql shards: the Cloud KMS and Cloud Run
@@ -994,6 +1003,17 @@ compat_shard() {
       export CLOUDBURROW_TEST_TIMESFM=1
       COMPAT_RUN=$COMPAT_BQ_FORECAST_TESTS
       COMPAT_TIMEOUT=15m ;;
+    mgtimesfm|mgtimesfm1)
+      # Model Garden's TimesFM (#2292, COMPAT_MG_TIMESFM_TESTS and
+      # COMPAT_MG_TIMESFM1_TESTS): Cloud Run alone starts the local Agent
+      # Platform endpoint (LOCALAI) that serves Model Garden, and the
+      # switch compat-env.sh has no source for lets the tests deploy
+      # TimesFM and download its checkpoints.
+      SERVICES=run
+      TEST_VARS+=,LOCALAI
+      export CLOUDBURROW_TEST_TIMESFM=1
+      if [ "$1" = mgtimesfm ]; then COMPAT_RUN=$COMPAT_MG_TIMESFM_TESTS; else COMPAT_RUN=$COMPAT_MG_TIMESFM1_TESTS; fi
+      COMPAT_TIMEOUT=13m ;;
     emulators)
       # pubsub for TestEmulatorsBehindAFrontRefuseOtherPods (#1114), which
       # dials both emulators from a pod; PUBSUB is not exported, so the

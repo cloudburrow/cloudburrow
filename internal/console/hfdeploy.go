@@ -28,6 +28,14 @@ type HFDeployer interface {
 	DeployHF(ctx context.Context, project, location, hfID string, acceptEULA bool, token, runtime, accelerator string) (op, endpoint string, err error)
 }
 
+// PublisherDeployer runs ModelGardenService.Deploy for one of Google's
+// own models by publisher_model_name (#2292), with the Deploy on Agent
+// Platform pane's model and endpoint names and its Endpoint access
+// (shared: Public (Shared endpoint), not dedicated).
+type PublisherDeployer interface {
+	DeployPublisher(ctx context.Context, project, location, name, modelName, endpointName string, shared bool) (op, endpoint string, err error)
+}
+
 // SetModelGarden offers Deploy on downloaded Hugging Face models; a nil
 // manager offers none.
 func (s *Server) SetModelGarden(m *modelgarden.Manager, d HFDeployer, project string) {
@@ -93,10 +101,16 @@ func (s *Server) handleHFDeploymentAction(w http.ResponseWriter, r *http.Request
 		// Accelerator is the form's Accelerator type (#2155): an
 		// accelerator type (NVIDIA_L4 is the Apple GPU), "none", or "" for
 		// the instance's default.
-		Accelerator string          `json:"accelerator"`
-		Endpoint    string          `json:"endpoint"`
-		Mode        string          `json:"mode"`
-		Body        json.RawMessage `json:"body"`
+		Accelerator string `json:"accelerator"`
+		// Publisher is a Google model's publisher_model_name (#2292), with
+		// the Deploy pane's names and Endpoint access.
+		Publisher    string          `json:"publisher"`
+		ModelName    string          `json:"modelName"`
+		EndpointName string          `json:"endpointName"`
+		Shared       bool            `json:"shared"`
+		Endpoint     string          `json:"endpoint"`
+		Mode         string          `json:"mode"`
+		Body         json.RawMessage `json:"body"`
 	}
 	b, _ := io.ReadAll(io.LimitReader(r.Body, 1<<20))
 	if json.Unmarshal(b, &req) != nil {
@@ -104,6 +118,20 @@ func (s *Server) handleHFDeploymentAction(w http.ResponseWriter, r *http.Request
 		return
 	}
 	action := r.PathValue("action")
+	if action == "deploy" && req.Publisher != "" {
+		pd, ok := s.hfDeploy.(PublisherDeployer)
+		if !ok {
+			writeJSON(w, http.StatusNotImplemented, map[string]string{"error": "deploying Google's models is not available on this instance"})
+			return
+		}
+		op, ep, err := pd.DeployPublisher(r.Context(), s.hfProject, HFLocation, req.Publisher, req.ModelName, req.EndpointName, req.Shared)
+		if err != nil {
+			writeAPIError(w, err)
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]string{"operation": op, "endpoint": ep})
+		return
+	}
 	if action == "deploy" {
 		runtime := ""
 		if req.Local {

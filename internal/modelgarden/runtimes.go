@@ -28,9 +28,10 @@ import (
 //   - ONNX Runtime (MIT), through optimum's ORTModel classes (Apache-2.0),
 //     for ONNX-only repositories.
 //   - Google's timesfm package (Apache-2.0) on PyTorch's CPU build for
-//     TimesFM 2.5 checkpoints (#2288), answering as Model Garden's TimesFM
-//     serving container does: {"input", "horizon"} instances in,
-//     point_forecast, mean and p10 to p90 out.
+//     TimesFM checkpoints, answering as Model Garden's TimesFM serving
+//     container does: {"input", "horizon"} instances in, point_forecast,
+//     mean and p10 to p90 out, covariates fitted with its XReg. timesfm
+//     3.0.2 serves TimesFM 2.5 (#2288), 1.3.0 TimesFM 1.0 and 2.0 (#2292).
 //
 // Google's Model Garden documents none of GGUF, MLX or ONNX; their Predict
 // and RawPredict follow the shapes of the documented runtimes they are
@@ -65,14 +66,24 @@ var requirements = map[string][]string{
 		"huggingface_hub==0.30.2", "diffusers==0.33.1", "accelerate==1.6.0", "starlette==0.46.2", "uvicorn==0.34.2",
 		"orjson==3.10.16", "numpy==1.26.4", "Pillow==11.2.1"},
 	EngineMLX: {"mlx[cpu]==0.32.4", "mlx-lm[cpu]==0.32.2", "transformers==5.22.2"},
-	// Google's timesfm (Apache-2.0), TimesFM 2.5's PyTorch module.
-	EngineTimesFM: {torchIndex, "torch==2.5.1", "timesfm==3.0.2", "huggingface_hub==2.5.0", "numpy==2.4.6"},
+	// Google's timesfm (Apache-2.0), TimesFM 2.5's PyTorch module, with
+	// JAX (Apache-2.0) and scikit-learn (BSD-3-Clause) for its XReg
+	// covariates (timesfm[xreg], #2292).
+	EngineTimesFM: {torchIndex, "torch==2.5.1", "timesfm==3.0.2", "huggingface_hub==2.5.0", "numpy==2.4.6",
+		"jax==0.10.2", "scikit-learn==1.9.1"},
+	// timesfm 1.3.0's PyTorch module for TimesFM 1.0 and 2.0 (#2292): the
+	// packages it imports (pandas, utilsforecast; JAX and scikit-learn for
+	// XReg), timesfm itself without its dependencies (wandb, typer, paxml
+	// and lingvo, which only its JAX module and fine-tuning use).
+	EngineTimesFMV1: {torchIndex, "torch==2.5.1", "numpy==1.26.4", "pandas==3.0.6", "utilsforecast==0.2.17",
+		"huggingface_hub==2.5.0", "jax==0.7.1", "scikit-learn==1.9.1"},
 	EngineONNX: {torchIndex, "torch==2.5.1", "optimum-onnx[onnxruntime]==0.1.0", "optimum==2.1.0", "onnxruntime==1.23.2",
 		"transformers[sentencepiece,vision]==4.57.1", "numpy==1.26.4", "Pillow==11.2.1"},
 }
 
 var requirementsNoDeps = map[string][]string{
 	EngineHFPyTorch: {"huggingface-inference-toolkit @ " + ToolkitSource},
+	EngineTimesFMV1: {"timesfm==1.3.0"},
 }
 
 //go:embed runtime/*
@@ -98,7 +109,7 @@ func runtimeConfig(engine string) map[string]string {
 		names = append(names, "cloudburrow_hf.py", "cloudburrow_hf_audio.py")
 	case EngineONNX:
 		names = append(names, "onnx_server.py", "cloudburrow_hf_audio.py")
-	case EngineTimesFM:
+	case EngineTimesFM, EngineTimesFMV1:
 		names = append(names, "timesfm_server.py")
 	}
 	for _, n := range names {

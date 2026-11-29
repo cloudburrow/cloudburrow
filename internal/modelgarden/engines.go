@@ -60,15 +60,25 @@ const (
 	// TimesFM 2.5 checkpoints (#2288), with Model Garden's TimesFM serving
 	// container's request and answer.
 	EngineTimesFM = "timesfm"
+	// EngineTimesFMV1 is the same server on timesfm 1.3.0, the package's
+	// last release with the TimesFM 1.0 and 2.0 modules, for their PyTorch
+	// checkpoints (torch_model.ckpt, #2292).
+	EngineTimesFMV1 = "timesfm-v1"
 )
 
 // TimesFMHorizon and TimesFMContext are a TimesFM deployment's most
-// forecast steps and input points, Model Garden's TimesFM notebook's
-// horizon and max_context.
+// forecast steps and input points, Model Garden's TimesFM 2.0 notebook's
+// horizon and max_context; TimesFM1Horizon is the TimesFM 1.0 notebook's
+// horizon (model_garden_timesfm_deployment_on_vertex), whose context is
+// the model's 512 points.
 const (
-	TimesFMHorizon = 128
-	TimesFMContext = 512
+	TimesFMHorizon  = 128
+	TimesFMContext  = 512
+	TimesFM1Horizon = 256
 )
+
+// TimesFMCheckpoint is the file a timesfm-v1 deployment loads.
+const TimesFMCheckpoint = "torch_model.ckpt"
 
 // containerPort is the port both engines serve on inside their container,
 // Vertex's AIP_HTTP_PORT default and Model Garden's serving_container_ports.
@@ -112,6 +122,8 @@ var engines = map[string]Engine{
 	EngineONNX: {Name: EngineONNX, Title: "ONNX Runtime", Image: PythonImage, HealthRoute: "/health",
 		PredictRoute: "/predict", Python: true, Pipeline: true},
 	EngineTimesFM: {Name: EngineTimesFM, Title: "TimesFM", Image: PythonImage, HealthRoute: "/health",
+		PredictRoute: "/predict", Python: true, Pipeline: true},
+	EngineTimesFMV1: {Name: EngineTimesFMV1, Title: "TimesFM 1.0 and 2.0", Image: PythonImage, HealthRoute: "/health",
 		PredictRoute: "/predict", Python: true, Pipeline: true},
 }
 
@@ -162,10 +174,13 @@ func EngineForModel(task, library string, tags []string) (Engine, error) {
 	}
 	weights := has["safetensors"] || has["pytorch"]
 	if library == "timesfm" || task == "time-series-forecasting" {
-		if library == "timesfm" && has["safetensors"] {
+		// The timesfm library's checkpoints: TimesFM 2.5's safetensors, or
+		// 1.0's and 2.0's torch_model.ckpt, which Choose tells apart by the
+		// repository's files.
+		if library == "timesfm" && (has["safetensors"] || has["pytorch"] || has["timesfm"]) {
 			return engines[EngineTimesFM], nil
 		}
-		return Engine{}, fmt.Errorf("time-series forecasting is served for TimesFM 2.5 checkpoints (the timesfm library's safetensors), not %s",
+		return Engine{}, fmt.Errorf("time-series forecasting is served for TimesFM checkpoints (the timesfm library's), not %s",
 			labelOf(library))
 	}
 	switch {
@@ -304,6 +319,20 @@ func (e Engine) Pod(p Plan) PodSpec {
 		env["TIMESFM_CONTEXT"] = strconv.Itoa(TimesFMContext)
 		env["TIMESFM_BACKEND"] = "cpu"
 		env["MODEL_FILES"] = "config.json\nmodel.safetensors"
+		env["HF_HUB_DISABLE_IMPLICIT_TOKEN"] = "1"
+	case EngineTimesFMV1:
+		// The TimesFM 1.0 notebook's horizon (256) for a 1.0 checkpoint,
+		// the 2.0 notebook's horizon and context for the rest; the server
+		// reads which it is from the checkpoint's layers.
+		env["TIMESFM_HORIZON"] = strconv.Itoa(TimesFMHorizon)
+		if TimesFMVersionOf(p.HFID) == "1.0" {
+			env["TIMESFM_HORIZON"] = strconv.Itoa(TimesFM1Horizon)
+		}
+		env["TIMESFM_CONTEXT"] = strconv.Itoa(TimesFMContext)
+		env["TIMESFM_BACKEND"] = "cpu"
+		env["MODEL_FILES"] = TimesFMCheckpoint
+		// Google's checkpoints are public: anonymous downloads only.
+		env["HF_HUB_DISABLE_IMPLICIT_TOKEN"] = "1"
 	}
 	return PodSpec{Command: []string{"sh", "/etc/cloudburrow/start.sh"}, Env: env, Files: runtimeConfig(e.Name)}
 }
