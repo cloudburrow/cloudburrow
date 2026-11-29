@@ -383,17 +383,13 @@ jobs:
           go-version: ${{ matrix.go }}
           check-latest: false
           cache: false
-      - name: Go's cache directories
+      - name: Go's build cache directory
         id: gopaths
-        run: |
-          echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
-          echo "mod=$(go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+        run: echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         id: racecache
         with:
-          path: |
-            ${{ steps.gopaths.outputs.build }}
-            ${{ steps.gopaths.outputs.mod }}
+          path: ${{ steps.gopaths.outputs.build }}
           key: race-gocache-${{ runner.os }}-${{ runner.arch }}-go${{ matrix.go }}-${{ hashFiles('go.sum') }}
           restore-keys: race-gocache-${{ runner.os }}-${{ runner.arch }}-go${{ matrix.go }}-
       - name: go test -c -race ./cmd/cloudburrow/
@@ -402,16 +398,19 @@ jobs:
         # 12 minutes, so a cold cache is still saved below in time.
         run: |
           mkdir -p "$RUNNER_TEMP/race"
-          # timeout is coreutils' (gtimeout from Homebrew on an older macOS).
-          cut=$(command -v timeout || command -v gtimeout || true)
-          [ -n "$cut" ] || { echo "no timeout command on this runner"; exit 1; }
-          "$cut" 12m go test -c -race -o "$RUNNER_TEMP/race/cloudburrow.test" ./cmd/cloudburrow/
+          # Cut by its own PID, as macos-latest has no timeout command.
+          go test -c -race -o "$RUNNER_TEMP/race/cloudburrow.test" ./cmd/cloudburrow/ &
+          build=$!
+          ( sleep 720; kill -TERM "$build" 2>/dev/null ) &
+          watchdog=$!
+          rc=0
+          wait "$build" || rc=$?
+          kill "$watchdog" 2>/dev/null || true
+          [ "$rc" = 0 ] || { echo "go test -c -race exited $rc (143: cut at 12 minutes; the cache is saved for a re-run)"; exit "$rc"; }
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         if: always() && steps.racecache.outputs.cache-hit != 'true'
         with:
-          path: |
-            ${{ steps.gopaths.outputs.build }}
-            ${{ steps.gopaths.outputs.mod }}
+          path: ${{ steps.gopaths.outputs.build }}
           key: race-gocache-${{ runner.os }}-${{ runner.arch }}-go${{ matrix.go }}-${{ hashFiles('go.sum') }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
