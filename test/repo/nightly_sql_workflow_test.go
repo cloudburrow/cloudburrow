@@ -289,6 +289,28 @@ func TestNightlyPrebuildsAreCachedAndShared(t *testing.T) {
 			t.Errorf("%s's dataflow-templates job does not contain %q", nightlySQLWorkflow, want)
 		}
 	}
+	// v1's libraries are fetched in a job of their own (its cold build ran
+	// past 15 minutes), cached by the build's own pins, which the build
+	// job waits for and restores.
+	dl := jobs["dataflow-libraries"]
+	for _, want := range []string{
+		"module: [v1]", "lookup-only: true", "key: ${{ steps.key.outputs.m2 }}",
+		`go run ./tools/prebuild dataflow-libraries -cache "$RUNNER_TEMP/cb" -module "$MODULE"`,
+		"uses: actions/cache/save@",
+	} {
+		if !strings.Contains(dl, want) {
+			t.Errorf("%s's dataflow-libraries job does not contain %q", nightlySQLWorkflow, want)
+		}
+	}
+	keyOf := func(job string) string {
+		return regexp.MustCompile(`(?s)pins=\$\(.*?\| sha256sum`).FindString(job)
+	}
+	if k := keyOf(dl); k == "" || !strings.Contains(keyOf(dt), strings.TrimSuffix(k, "; } | sha256sum")) {
+		t.Errorf("%s's dataflow-libraries job keys its libraries by other pins than dataflow-templates': %q", nightlySQLWorkflow, k)
+	}
+	if !strings.Contains(dt, "needs: [dataflow-libraries]") || !strings.Contains(dt, "key: ${{ steps.key.outputs.m2 }}") {
+		t.Errorf("%s's dataflow-templates job does not restore dataflow-libraries' libraries", nightlySQLWorkflow)
+	}
 	if !strings.Contains(jobs["dataflow"], "needs: [matrix, build, test-binaries, dataflow-templates]") ||
 		!strings.Contains(jobs["dataflow"], "pattern: dataflow-templates-*") ||
 		!strings.Contains(jobs["dataflow"], `grep -qE "$COMPAT_DATAFLOW_TEMPLATE_TESTS" "$d/c"`) {

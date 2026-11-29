@@ -276,11 +276,17 @@ one reached go test's 120-minute deadline. It builds the CLI and the test binari
     Maven, one job per module (`beamrun.ProvidedModules`). They are cached by the pins and Maven
     commands in `internal/beamrun/provided.go`, plus `yaml.go` for the python module. The dataflow
     parts that launch one (`COMPAT_DATAFLOW_TEMPLATE_TESTS`) unpack them into the instance's state
-    directory.
+    directory. v1's cold build ran past 15 minutes, so `dataflow-libraries` first fetches its Maven
+    libraries (`tools/prebuild dataflow-libraries`, building nothing) into a cache keyed by the same
+    pins, which v1's build job restores.
   - The RANGER component's Admin image: `ranger-image` builds it from Apache Ranger's source and
     caches it by its build context (`internal/sparkproc/ranger`). The spark parts that run a Ranger
     test load it.
 - Each part's `go test` gets what is left of 13 minutes from the moment its tests were chosen.
+  A part spends about 3.5 minutes before its tests, so the part counts leave about 6 minutes of
+  tests each. The runners' disk is not cleared: a part's images fit the 81 GB free.
+- The CLI asks Maven Central again, after `Retry-After` or a doubling wait, while it answers
+  `429 Too Many Requests` (or 502, 503, 504), as it did to the parallel spark parts.
   Every test of a spark or dataflow part must pass, not skip, as the single jobs required.
 - `nightly-coverage` checks the logs: every part left one, ran the split `compat_part_items` gives,
   reached each of its tests and none beyond them, and no test ran in two parts of a shard. Every

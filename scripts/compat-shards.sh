@@ -315,9 +315,14 @@ COMPAT_SHARD_PARTS="storage:10 served:11 gke:7 gkeupgrade:5 computevms:6 vpcvms:
 # run 46162008268). The counts come from scripts/compat-durations.tsv's
 # spark and dataflow rows (nightly runs 46162008268, 46038209387 and
 # 45737772345, each test's longest time), whose Maven and image builds the
-# nightly now does once, in jobs of their own, and caches.
+# nightly now does once, in jobs of their own, and caches. A part spends
+# about 3.5 minutes before its tests (the Spark images, the instance's
+# start, kind) and its tests stop 13 minutes after they are chosen, so
+# the counts leave a part about 5.5 (spark) and 6.5 (dataflow) minutes of
+# tests: 20 and 16 parts' 7 and 8.5 ran past that deadline in run
+# 46214741398.
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
-COMPAT_NIGHTLY_SHARD_PARTS="spark:20 dataflow:16"
+COMPAT_NIGHTLY_SHARD_PARTS="spark:26 dataflow:20"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
 # w a browser test on an instance of its own, x a step of the shard's), that
 # compat_part_items balances the parts by; scripts/compat-durations.sh

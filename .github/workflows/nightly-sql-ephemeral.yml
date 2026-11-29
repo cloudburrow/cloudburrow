@@ -209,6 +209,65 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # The Maven libraries of the Dataflow template modules whose cold build
+  # alone is longer than a job may be: v1's, cancelled at 15 minutes in
+  # nightly run 46214741398 (each v2 module's took 10 to 12). Fetched here
+  # (tools/prebuild dataflow-libraries: Maven's go-offline over the module,
+  # building nothing) into the builds' Maven repository, kept in
+  # actions/cache by the same pins as the build, which the module's
+  # dataflow-templates job then restores, so that its build reads Maven
+  # Central for little. Nothing is fetched when the build itself is cached.
+  dataflow-libraries:
+    name: fetch the Dataflow templates' libraries (${{ matrix.module }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [v1]
+    env:
+      MODULE: ${{ matrix.module }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: key
+        name: Key the module's build by its pins
+        run: |
+          slug=$(echo "$MODULE" | tr '/' '-')
+          pins=$( { sed -n '/^const (/,/^)/p' internal/beamrun/provided.go; grep -F -A1 'const mavenSkip' internal/beamrun/provided.go
+            grep -F 'mvn -B' internal/beamrun/provided.go; } | sha256sum | cut -c1-16)
+          {
+            echo "key=dataflow-templates-$slug-$pins"
+            echo "m2=dataflow-m2-$slug-$pins"
+          } | tee -a "$GITHUB_OUTPUT"
+      - id: built
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/dataflow-templates-${{ matrix.module }}.tar
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+      - id: m2
+        if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/cb/dataflow-templates/m2
+          key: ${{ steps.key.outputs.m2 }}
+          lookup-only: true
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        if: steps.built.outputs.cache-hit != 'true' && steps.m2.outputs.cache-hit != 'true'
+        with:
+          go-version: "1.27"
+          check-latest: false
+      - name: Fetch the module's libraries
+        if: steps.built.outputs.cache-hit != 'true' && steps.m2.outputs.cache-hit != 'true'
+        run: |
+          go run ./tools/prebuild dataflow-libraries -cache "$RUNNER_TEMP/cb" -module "$MODULE"
+          du -sh "$RUNNER_TEMP/cb/dataflow-templates/m2"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.built.outputs.cache-hit != 'true' && steps.m2.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/cb/dataflow-templates/m2
+          key: ${{ steps.key.outputs.m2 }}
+
   # Google's Dataflow templates (#2215), which the instance builds on the
   # first launch of one of a module's templates: Maven in Docker over
   # Google's DataflowTemplates sources at the pinned release
@@ -226,6 +285,7 @@ jobs:
     name: build the Dataflow templates (${{ matrix.module }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    needs: [dataflow-libraries]
     strategy:
       fail-fast: false
       matrix:
@@ -240,17 +300,26 @@ jobs:
         name: Key the module's build by its pins
         run: |
           slug=$(echo "$MODULE" | tr '/' '-')
-          pins=$( { sed -n '/^const (/,/^)/p' internal/beamrun/provided.go; grep -F 'mvn -B' internal/beamrun/provided.go
+          pins=$( { sed -n '/^const (/,/^)/p' internal/beamrun/provided.go; grep -F -A1 'const mavenSkip' internal/beamrun/provided.go
+            grep -F 'mvn -B' internal/beamrun/provided.go
             if [ "$MODULE" = python ]; then cat internal/beamrun/yaml.go; fi; } | sha256sum | cut -c1-16)
           {
             echo "slug=$slug"
             echo "key=dataflow-templates-$slug-$pins"
+            echo "m2=dataflow-m2-$slug-$pins"
           } | tee -a "$GITHUB_OUTPUT"
       - id: cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/dataflow-templates-${{ steps.key.outputs.slug }}.tar
           key: ${{ steps.key.outputs.key }}
+      # The libraries dataflow-libraries fetched, for a module it fetches
+      # for; a miss for the others.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/cb/dataflow-templates/m2
+          key: ${{ steps.key.outputs.m2 }}
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         if: steps.cache.outputs.cache-hit != 'true'
         with:
@@ -527,7 +596,8 @@ jobs:
     runs-on: ubuntu-latest
     # 15, as every job here: the shard's 150m suite and its browser step's
     # 90m in one job took 167 minutes in nightly run 46162008268. A part's
-    # tests are about 6 minutes, beside the pulls and the instance's starts;
+    # tests are about 5.5 minutes, beside the pulls and the instance's
+    # starts (about 3.5);
     # go test's timeouts come from PART_DEADLINE, 13 minutes after the
     # part's tests are chosen.
     timeout-minutes: 15
@@ -599,10 +669,11 @@ jobs:
           key: spark-bigquery-connectors-${{ hashFiles('cmd/cloudburrow/sparkrunner.go') }}
 
       # The apache/spark images (about 1.5 GB each) beside the kind cluster.
-      - name: Free disk for the Spark images
+      # A part's images fit the runner's 81 GB free (run 46214741398), so
+      # the disk is not cleared as the whole shard's one job did: that took
+      # 80 to 150 s of a part's 15 minutes.
+      - name: Raise the inotify limits
         run: |
-          df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift
           df -h /
           # TestDataprocOnGKE's Kubernetes Engine cluster (#2245) adds node
           # containers beside the instance's and the Dataproc clusters':
@@ -636,7 +707,8 @@ jobs:
         run: |
           images=$(grep -oE 'apache/spark@sha256:[0-9a-f]{64}' cmd/cloudburrow/sparkrunner.go | sort -u)
           [ -n "$images" ] || { echo "no apache/spark pin in cmd/cloudburrow/sparkrunner.go"; exit 1; }
-          for i in $images; do docker pull --quiet "$i"; done
+          # At once: one at a time took 75 to 105 s of a part.
+          echo "$images" | xargs -P 6 -n 1 docker pull --quiet
 
       # The Ranger Admin image ranger-image built (or kept), for a part that
       # runs a Ranger test: the CLI finds it by its tag and builds nothing.
@@ -840,7 +912,7 @@ jobs:
     runs-on: ubuntu-latest
     # 15, as every job here: the shard's single job reached go test's 120m
     # deadline in nightly run 46162008268 (#2276). A part's tests are about
-    # 6 minutes; go test's timeouts come from PART_DEADLINE, 13 minutes
+    # 6.5 minutes; go test's timeouts come from PART_DEADLINE, 13 minutes
     # after the part's tests are chosen.
     timeout-minutes: 15
     needs: [matrix, build, test-binaries, dataflow-templates]
@@ -894,12 +966,11 @@ jobs:
             echo "PART_DEADLINE=$(( $(date +%s) + 13 * 60 ))"
           } >> "$GITHUB_ENV"
 
-      # The Flink job server's, the Beam SDKs' and the Flex Templates' images.
-      - name: Free disk for the Beam images
-        run: |
-          df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift
-          df -h /
+      # The Flink job server's, the Beam SDKs' and the Flex Templates'
+      # images fit a part's runner's 81 GB free; the disk is not cleared
+      # (80 to 150 s of a spark part in run 46214741398).
+      - name: Show the free disk
+        run: df -h /
 
       - name: Install kubectl
         run: |
@@ -1103,7 +1174,7 @@ jobs:
     name: no job took longer than 15 minutes
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [matrix, bigquery-emulator, build, test-binaries, dataflow-templates, ranger-image, sql-ephemeral, spark, dataflow, nightly-coverage]
+    needs: [matrix, bigquery-emulator, build, test-binaries, dataflow-libraries, dataflow-templates, ranger-image, sql-ephemeral, spark, dataflow, nightly-coverage]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:

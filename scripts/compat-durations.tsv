@@ -10,7 +10,9 @@
 # in nightly-sql-ephemeral.yml runs 46162008268, 46038209387 and
 # 45737772345, when each part built its own Dataflow templates and Ranger
 # image; TestGcloudDataflowYAMLRunJavaProvider, which 46162008268's
-# deadline stopped, and the spark shard's two steps (x) are estimates.
+# deadline stopped, the spark shard's two steps (x) and
+# TestDataprocTableFormats' three tests (one test a cluster since #2276,
+# 519 s together) are estimates.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	71
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -1295,7 +1297,9 @@ spark	c	TestDataprocRangerComponent	1185
 spark	c	TestDataprocServerlessBatches	43
 spark	c	TestDataprocServerlessSessions	24
 spark	c	TestDataprocSparkAndHiveOnYarn	252
-spark	c	TestDataprocTableFormats	519
+spark	c	TestDataprocTableFormats	240
+spark	c	TestDataprocTableFormatsHudi	140
+spark	c	TestDataprocTableFormatsIceberg30	140
 spark	c	TestDataprocWorkflowTemplates	321
 spark	c	TestDataprocYARNHighAvailability	335
 spark	c	TestDataprocZeppelin	283

@@ -299,6 +299,11 @@ func (p *Provided) Dir(module string) string {
 	return filepath.Join(p.Cache, "dataflow-templates", TemplatesRelease+"-"+strings.ReplaceAll(module, "/", "-"))
 }
 
+// mavenSkip are the Maven properties every build of the templates is
+// run with: no tests, images, formatting or analysis.
+const mavenSkip = " -DskipTests -Dmaven.test.skip=true -Djib.skip=true -Dspotless.skip=true -Dspotless.check.skip=true" +
+	" -Dcheckstyle.skip=true -Djacoco.skip=true -Dmdep.analyze.skip=true"
+
 // build builds DataflowTemplates' module (v1, or a v2 module) into Dir,
 // unless a build is there: the release's sources (checked against
 // templatesSHA256), Maven's install of the module, Google's
@@ -310,11 +315,68 @@ func (p *Provided) build(ctx context.Context, module string) (string, error) {
 	if _, err := os.Stat(filepath.Join(dir, "ok")); err == nil {
 		return dir, nil
 	}
+	script := "set -e; cd /src" +
+		"; mvn -B -q -Dmaven.repo.local=/m2 -pl " + module + ",plugins/templates-maven-plugin -am" + mavenSkip + " install" +
+		"; mvn -B -q -Dmaven.repo.local=/m2 -pl " + module + mavenSkip + " dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory=/out/deps" +
+		"; mvn -B -q -Dmaven.repo.local=/m2 -pl " + module + mavenSkip + " com.google.cloud.teleport:templates-maven-plugin:1.0-SNAPSHOT:spec" +
+		"; mkdir -p /out/classes /out/metadata; cp -r " + module + "/target/classes/. /out/classes/" +
+		"; find " + module + "/target -maxdepth 2 -name '*-generated-metadata.json' -exec cp {} /out/metadata/ \\;" +
+		"; chmod -R a+rwX /out /m2"
+	p.D.logf("dataflow: building Google-provided templates (DataflowTemplates %s %s) with Maven", TemplatesRelease, module)
+	out, err := p.maven(ctx, module, script)
+	if err != nil {
+		return "", fmt.Errorf("build DataflowTemplates %s %s: %w", TemplatesRelease, module, err)
+	}
+	if err := os.WriteFile(filepath.Join(out, "ok"), []byte(templatesCommit+"\n"), 0o644); err != nil {
+		return "", err
+	}
+	_ = os.RemoveAll(dir)
+	if err := os.Rename(out, dir); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+// PrefetchModule fills the builds' Maven repository (beside Dir, m2) with
+// the libraries and plugins module's build reads from Maven Central
+// (Maven's dependency:go-offline over the module, Google's
+// templates-maven-plugin and the modules they need), so that a build
+// after it downloads little. It builds nothing. v1's cold build took
+// longer than a nightly job may (#2276), so the nightly fetches its
+// libraries in a job of their own first; a module already built is left
+// alone.
+func (p *Provided) PrefetchModule(ctx context.Context, module string) error {
+	if module == "python" || !slices.Contains(ProvidedModules(), module) {
+		return fmt.Errorf("no Google-provided template is built with Maven in DataflowTemplates module %q", module)
+	}
+	if _, err := os.Stat(filepath.Join(p.Dir(module), "ok")); err == nil {
+		return nil
+	}
+	// go-offline leaves out the reactor's own modules (excludeReactor),
+	// which the build makes.
+	script := "set -e; cd /src" +
+		"; mvn -B -q -Dmaven.repo.local=/m2 -pl " + module + ",plugins/templates-maven-plugin -am" + mavenSkip +
+		" -DexcludeReactor=true org.apache.maven.plugins:maven-dependency-plugin:3.8.1:go-offline" +
+		"; chmod -R a+rwX /m2"
+	p.D.logf("dataflow: fetching the libraries of DataflowTemplates %s %s with Maven", TemplatesRelease, module)
+	out, err := p.maven(ctx, module, script)
+	if err != nil {
+		return fmt.Errorf("prefetch DataflowTemplates %s %s: %w", TemplatesRelease, module, err)
+	}
+	return os.RemoveAll(out)
+}
+
+// maven runs script in the Maven image over the release's sources
+// (/src), the builds' Maven repository (/m2) and a new output directory
+// (/out), which it answers: it is the caller's to keep or remove, beside
+// Dir(module).
+func (p *Provided) maven(ctx context.Context, module, script string) (string, error) {
 	if _, err := exec.LookPath("docker"); err != nil {
 		return "", errors.New("docker is not on PATH: Google-provided templates are built with Maven in Docker")
 	}
 	ctx, cancel := context.WithTimeout(ctx, buildTimeout)
 	defer cancel()
+	dir := p.Dir(module)
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return "", err
 	}
@@ -331,19 +393,13 @@ func (p *Provided) build(ctx context.Context, module string) (string, error) {
 	if err := os.MkdirAll(m2, 0o777); err != nil {
 		return "", err
 	}
-	out := filepath.Join(work, "out")
-	if err := os.MkdirAll(out, 0o777); err != nil {
+	out, err := os.MkdirTemp(filepath.Dir(dir), "out-")
+	if err != nil {
 		return "", err
 	}
-	skip := " -DskipTests -Dmaven.test.skip=true -Djib.skip=true -Dspotless.skip=true -Dspotless.check.skip=true" +
-		" -Dcheckstyle.skip=true -Djacoco.skip=true -Dmdep.analyze.skip=true"
-	script := "set -e; cd /src" +
-		"; mvn -B -q -Dmaven.repo.local=/m2 -pl " + module + ",plugins/templates-maven-plugin -am" + skip + " install" +
-		"; mvn -B -q -Dmaven.repo.local=/m2 -pl " + module + skip + " dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory=/out/deps" +
-		"; mvn -B -q -Dmaven.repo.local=/m2 -pl " + module + skip + " com.google.cloud.teleport:templates-maven-plugin:1.0-SNAPSHOT:spec" +
-		"; mkdir -p /out/classes /out/metadata; cp -r " + module + "/target/classes/. /out/classes/" +
-		"; find " + module + "/target -maxdepth 2 -name '*-generated-metadata.json' -exec cp {} /out/metadata/ \\;" +
-		"; chmod -R a+rwX /out /m2"
+	if err := os.Chmod(out, 0o777); err != nil {
+		return "", err
+	}
 	name := "cb-df-templates-build-" + fmt.Sprint(time.Now().UnixNano()%1e9)
 	args := []string{"run", "--rm", "--name", name, "--label", InstanceLabel + "=" + p.D.Instance,
 		"-v", src + ":/src", "-v", m2 + ":/m2", "-v", out + ":/out", "--entrypoint", "sh", MavenImage, "-c", script}
@@ -352,18 +408,11 @@ func (p *Provided) build(ctx context.Context, module string) (string, error) {
 		defer cancel()
 		_, _ = p.D.docker(c, "rm", "-f", "-v", name)
 	}()
-	p.D.logf("dataflow: building Google-provided templates (DataflowTemplates %s %s) with Maven", TemplatesRelease, module)
 	if b, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
-		return "", fmt.Errorf("build DataflowTemplates %s %s: %v: %s", TemplatesRelease, module, err, lastLines(string(b), 5))
+		_ = os.RemoveAll(out)
+		return "", fmt.Errorf("%v: %s", err, lastLines(string(b), 5))
 	}
-	if err := os.WriteFile(filepath.Join(out, "ok"), []byte(templatesCommit+"\n"), 0o644); err != nil {
-		return "", err
-	}
-	_ = os.RemoveAll(dir)
-	if err := os.Rename(out, dir); err != nil {
-		return "", err
-	}
-	return dir, nil
+	return out, nil
 }
 
 // fetchSources writes the release's sources into dir, from the

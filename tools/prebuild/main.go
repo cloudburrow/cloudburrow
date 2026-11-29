@@ -9,6 +9,11 @@
 //	    builds MODULE of Google's DataflowTemplates (Maven in Docker, as the
 //	    instance's first launch of one of its templates does) into
 //	    DIR/dataflow-templates, the instance's state directory's
+//	prebuild dataflow-libraries -cache DIR -module MODULE
+//	    fetches the libraries and plugins MODULE's build reads from Maven
+//	    Central into DIR/dataflow-templates/m2, the builds' Maven
+//	    repository, building nothing: v1's cold build is longer than a
+//	    nightly job may be, so its downloads are a job of their own
 //	ranger
 //	    builds the Dataproc RANGER component's Admin image (Apache Ranger
 //	    from its pinned source release) and prints its tag
@@ -25,6 +30,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"syscall"
 
@@ -45,7 +51,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: prebuild dataflow-modules | dataflow-templates -cache DIR -module MODULE | ranger")
+	fmt.Fprintln(os.Stderr, "usage: prebuild dataflow-modules | dataflow-templates|dataflow-libraries -cache DIR -module MODULE | ranger")
 	os.Exit(2)
 }
 
@@ -54,7 +60,7 @@ func run(ctx context.Context, cmd string, args []string) error {
 	case "dataflow-modules":
 		fmt.Println(strings.Join(beamrun.ProvidedModules(), "\n"))
 		return nil
-	case "dataflow-templates":
+	case "dataflow-templates", "dataflow-libraries":
 		fs := flag.NewFlagSet(cmd, flag.ExitOnError)
 		cache := fs.String("cache", "", "the directory the builds are kept in (an instance's --state-dir)")
 		module := fs.String("module", "", "the DataflowTemplates module to build")
@@ -63,6 +69,13 @@ func run(ctx context.Context, cmd string, args []string) error {
 			usage()
 		}
 		p := &beamrun.Provided{D: &beamrun.Docker{Logf: log.Printf}, Cache: *cache}
+		if cmd == "dataflow-libraries" {
+			if err := p.PrefetchModule(ctx, *module); err != nil {
+				return err
+			}
+			log.Printf("the libraries of DataflowTemplates %s %s are in %s", beamrun.TemplatesRelease, *module, filepath.Join(*cache, "dataflow-templates", "m2"))
+			return nil
+		}
 		if err := p.BuildModule(ctx, *module); err != nil {
 			return err
 		}

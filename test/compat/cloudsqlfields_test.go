@@ -3,6 +3,7 @@
 package compat
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"os"
@@ -31,8 +32,13 @@ func sqlKey(t *testing.T, h *Harness, ring string) (string, func(kmspb.CryptoKey
 		t.Fatal(err)
 	}
 	key := ck.GetName()
+	// Each call has a minute of its own: ctx's minute runs from the key's
+	// creation, and a test re-enables the version in its cleanup, which a
+	// slow night reached after it (#2276).
 	return key, func(st kmspb.CryptoKeyVersion_CryptoKeyVersionState) {
 		t.Helper()
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		defer cancel()
 		if _, err := kc.UpdateCryptoKeyVersion(ctx, &kmspb.UpdateCryptoKeyVersionRequest{
 			CryptoKeyVersion: &kmspb.CryptoKeyVersion{Name: key + "/cryptoKeyVersions/1", State: st},
 			UpdateMask:       &fieldmaskpb.FieldMask{Paths: []string{"state"}}}); err != nil {
