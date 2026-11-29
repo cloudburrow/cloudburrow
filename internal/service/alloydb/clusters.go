@@ -490,7 +490,7 @@ func (s *Server) DeleteCluster(_ context.Context, req *alloydbpb.DeleteClusterRe
 	}
 	var servers []string
 	for _, k := range insts {
-		servers = append(servers, serverName(k))
+		servers = append(servers, serversOf(s.instances[k])...)
 	}
 	name := c.GetName()
 	s.background(op.Name, func(ctx context.Context) error {

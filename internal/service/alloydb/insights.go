@@ -37,8 +37,12 @@ type MetricInstance struct {
 	// Instance its parts.
 	Name, Project, Location, Cluster, Instance string
 	Type                                       alloydbpb.Instance_InstanceType
-	// Server is the Engine's server.
+	// Server is the Engine's server: node 0's.
 	Server string
+	// Servers are its nodes' servers, node 0's first (a read pool runs
+	// one per node, #2277), and NodeIDs their nodes' IDs as instance.nodes
+	// (a primary's writable_node) names them.
+	Servers, NodeIDs []string
 	// CPUs is the machine's vCPUs, Nodes a read pool's node count (1
 	// otherwise).
 	CPUs, Nodes int32
@@ -90,6 +94,7 @@ func (s *Server) MetricInstances(project string) []MetricInstance {
 		if in.GetInstanceType() == alloydbpb.Instance_READ_POOL {
 			mi.Nodes = in.GetReadPoolConfig().GetNodeCount()
 		}
+		mi.Servers, mi.NodeIDs = serversOf(in), NodeIDs(in)
 		out = append(out, mi)
 	}
 	return out
@@ -358,10 +363,17 @@ func statementOp(q string) string {
 
 // InstanceStats reads instance name's server figures.
 func (s *Server) InstanceStats(ctx context.Context, name string) (InstanceStats, error) {
+	return s.NodeStats(ctx, name, 0)
+}
+
+// NodeStats are the figures of node's server of instance name (node 0's
+// the instance's own server; a read pool runs one per node, #2277).
+func (s *Server) NodeStats(ctx context.Context, name string, node int) (InstanceStats, error) {
 	server, _, err := s.serverOf(name)
 	if err != nil {
 		return InstanceStats{}, err
 	}
+	server = nodeServer(name, node)
 	ctx, cancel := context.WithTimeout(ctx, insightsTimeout)
 	defer cancel()
 	c, err := s.insightsConn(ctx, server, "postgres")

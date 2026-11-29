@@ -471,22 +471,32 @@ func (s *Server) telemetryTick() {
 		return
 	}
 	seen := map[string]bool{}
+	var nodes []MetricInstance
 	for _, mi := range s.MetricInstances("") {
 		if !mi.Serving {
 			continue
 		}
-		seen[mi.Name] = true
+		// Each node's server is read on its own (#2277).
+		for _, srv := range mi.Servers {
+			n := mi
+			n.Server = srv
+			nodes = append(nodes, n)
+		}
+	}
+	for _, mi := range nodes {
+		key := telemetryKey(mi.Name, mi.Server)
+		seen[key] = true
 		s.telMu.Lock()
 		if s.tel == nil {
 			s.tel = map[string]*telemetryState{}
 		}
-		st := s.tel[mi.Name]
+		st := s.tel[key]
 		if st == nil || st.instance.Server != mi.Server {
 			if st != nil {
 				st.close()
 			}
 			st = newTelemetryState(mi)
-			s.tel[mi.Name] = st
+			s.tel[key] = st
 		}
 		s.telMu.Unlock()
 		st.mu.Lock()
@@ -1242,15 +1252,28 @@ func (s *Server) readQueryTexts(ctx context.Context, c *pgx.Conn, st *telemetryS
 
 // ---- reads ----
 
+// telemetryKey is the collector's key of instance name's server: the
+// instance's name for node 0's, and the server after it for the other
+// nodes of a read pool.
+func telemetryKey(name, server string) string {
+	if server == serverName(name) {
+		return name
+	}
+	return name + "\x00" + server
+}
+
 func (s *Server) telemetryOf(name string) *telemetryState {
 	s.telMu.Lock()
 	defer s.telMu.Unlock()
 	return s.tel[name]
 }
 
-// TelemetryOf is instance name's readings so far.
-func (s *Server) TelemetryOf(name string) Telemetry {
-	st := s.telemetryOf(name)
+// TelemetryOf is instance name's readings so far: its node 0's.
+func (s *Server) TelemetryOf(name string) Telemetry { return s.NodeTelemetry(name, 0) }
+
+// NodeTelemetry is the readings of node's server of instance name.
+func (s *Server) NodeTelemetry(name string, node int) Telemetry {
+	st := s.telemetryOf(telemetryKey(name, nodeServer(name, node)))
 	if st == nil {
 		return Telemetry{}
 	}
@@ -1307,18 +1330,22 @@ func (s *Server) TelemetryOf(name string) Telemetry {
 // QueryPlans are instance name's sampled plans of query queryID (every
 // query's when 0), newest first.
 func (s *Server) QueryPlans(name string, queryID int64) []PlanSample {
-	st := s.telemetryOf(name)
-	if st == nil {
-		return nil
-	}
-	st.mu.Lock()
-	defer st.mu.Unlock()
+	// Every node's: a read pool's queries run on each of its nodes.
 	var out []PlanSample
-	for i := len(st.plans) - 1; i >= 0; i-- {
-		if p := st.plans[i]; queryID == 0 || p.QueryID == queryID {
-			out = append(out, p)
+	for _, srv := range s.NodeServers(name) {
+		st := s.telemetryOf(telemetryKey(name, srv))
+		if st == nil {
+			continue
 		}
+		st.mu.Lock()
+		for i := len(st.plans) - 1; i >= 0; i-- {
+			if p := st.plans[i]; queryID == 0 || p.QueryID == queryID {
+				out = append(out, p)
+			}
+		}
+		st.mu.Unlock()
 	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
 	return out
 }
 

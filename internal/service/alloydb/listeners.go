@@ -538,17 +538,17 @@ func (s *Server) serverAddr(in *alloydbpb.Instance, pooled, connectors bool) (st
 	if s.opts.Engine == nil {
 		return "", errors.New("no engine runs AlloyDB instances here")
 	}
-	server := serverName(in.GetName())
 	if pooled {
 		if !in.GetConnectionPoolConfig().GetEnabled() {
 			return "", fmt.Errorf("instance %s does not pool connections (connection_pool_config.enabled)", in.GetName())
 		}
-		if a := s.opts.Engine.PoolerAddr(server, connectors); a != "" {
+		if a := s.nodeAddr(in, true, connectors); a != "" {
 			return a, nil
 		}
 		return "", fmt.Errorf("the connection pooler of instance %s does not answer", in.GetName())
 	}
-	if a := s.opts.Engine.Addr(server); a != "" {
+	// A read pool's next serving node (nodes.go).
+	if a := s.nodeAddr(in, false, false); a != "" {
 		return a, nil
 	}
 	return "", fmt.Errorf("instance %s does not answer", in.GetName())

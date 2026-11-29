@@ -209,6 +209,10 @@ type Server struct {
 	bdr    map[string]*bdrState
 	bdrAPI BackupDR
 
+	// turns are the read pools' turns among their nodes, by instance
+	// (nodes.go).
+	turns sync.Map
+
 	ca *authority
 	// conn is the listeners, once ServeConnector runs.
 	conn *Connector
@@ -632,8 +636,8 @@ func (s *Server) Servers() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []string
-	for name := range s.instances {
-		out = append(out, serverName(name))
+	for _, in := range s.instances {
+		out = append(out, serversOf(in)...)
 	}
 	sort.Strings(out)
 	return out
@@ -660,7 +664,12 @@ func (s *Server) Resume(ctx context.Context) {
 		cluster := instanceRE.FindStringSubmatch(name)[1]
 		switch in.GetInstanceType() {
 		case alloydbpb.Instance_READ_POOL:
-			pools = append(pools, job{name, cluster, spec})
+			// Each node's server (nodes.go).
+			for i, srv := range serversOf(in) {
+				sp := spec
+				sp.Server = srv
+				pools = append(pools, job{fmt.Sprintf("%s (node %d)", name, i), cluster, sp})
+			}
 		case alloydbpb.Instance_SECONDARY:
 			secondaries = append(secondaries, job{name, cluster, spec})
 		default:
@@ -696,7 +705,7 @@ func (s *Server) ResetProject(ctx context.Context, project string) error {
 	var servers []string
 	for k := range s.instances {
 		if strings.HasPrefix(k, prefix) {
-			servers = append(servers, serverName(k))
+			servers = append(servers, serversOf(s.instances[k])...)
 			s.releaseAddress(s.instances[k])
 			delete(s.instances, k)
 		}
