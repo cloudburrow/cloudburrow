@@ -63,6 +63,7 @@ type Connect struct {
 	GcloudSetup    Command `json:"gcloudSetup"`
 	GcloudTeardown Command `json:"gcloudTeardown"`
 	Terraform      Command `json:"terraform"`
+	Node           Command `json:"node"`
 	Env            Command `json:"env"`
 	Diagnose       Command `json:"diagnose"`
 	// DiagnoseExcluded names what a bundle never collects.

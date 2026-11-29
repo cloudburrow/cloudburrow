@@ -344,6 +344,24 @@ func envVars(cfg config.Config, project, adcPath string) []envVar {
 		// (iam_endpoint.py). CloudBurrow serves unauthenticated requests.
 		{"CLOUDSDK_AUTH_DISABLE_CREDENTIALS", "true",
 			"read by gcloud: sends no credential (CloudBurrow authenticates nothing), so it never looks up a service account's Regional Access Boundary at Google"},
+		// The auth libraries' own Regional Access Boundary lookup (#1981),
+		// at iamcredentials.googleapis.com/v1/.../allowedLocations, a URL
+		// built from the constant googleapis.com that no endpoint setting
+		// moves. Python's google-auth 2.63.0 and later look up only when
+		// this variable is truthy (_regional_access_boundary_utils.py
+		// is_regional_access_boundary_lookup_enabled); 2.55.0 to 2.62.2
+		// look up for every service account in the default universe, the
+		// fixture included, with no switch, so those versions need an
+		// upgrade (docs/security.md). Exported as false so a truthy value
+		// elsewhere in the developer's environment cannot turn it on.
+		{"GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED", "false",
+			"read by Python's google-auth 2.63.0 and later: no Regional Access Boundary lookup at Google's IAM Credentials host"},
+		// The older switch: Go's cloud.google.com/go/auth looks up only when
+		// it is "true" or "1" (internal/regionalaccessboundary IsEnabled),
+		// as did Python's google-auth up to 2.54.0. Node's
+		// google-auth-library and Java's have no lookup.
+		{"GOOGLE_AUTH_TRUST_BOUNDARY_ENABLED", "false",
+			"read by Go's cloud.google.com/go/auth (and Python's google-auth up to 2.54.0): no Regional Access Boundary lookup at Google"},
 		{"CLOUDSDK_API_ENDPOINT_OVERRIDES_IAMCREDENTIALS", "http://" + addr(cfg.Endpoints.Metadata) + "/",
 			"read by gcloud for --impersonate-service-account (docs/credentials.md)"},
 		// gcloud refreshes a credential_file_override service account at

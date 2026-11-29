@@ -6,6 +6,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -130,6 +131,13 @@ func TestEnvResolvesNoGoogleName(t *testing.T) {
 		}
 	}
 	envDNSFiles(ctx, t, dir)
+	// The CLI for the daemon's Linux, which the node-token client runs as
+	// `cloudburrow node` (#2040), with the metadata port the variables name.
+	linuxCLI := linuxCLIFor(ctx, t, cli)
+	_, metadataPort, err := net.SplitHostPort(vars["GCE_METADATA_HOST"])
+	if err != nil {
+		t.Fatalf("GCE_METADATA_HOST %q: %v", vars["GCE_METADATA_HOST"], err)
+	}
 	if err := os.WriteFile(filepath.Join(dir, "env"), []byte(envFile.String()), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -163,7 +171,8 @@ func TestEnvResolvesNoGoogleName(t *testing.T) {
 	run := func(t *testing.T, client string, withEnv bool) (ok []string, attempts []string, out string) {
 		t.Helper()
 		a := []string{"run", "--rm", "--network", network, "--cap-add", "NET_ADMIN",
-			"-v", dir + ":/egress:ro", "-e", "EGRESS_PORTS=" + strings.Join(ports, " ")}
+			"-v", dir + ":/egress:ro", "-e", "EGRESS_PORTS=" + strings.Join(ports, " "),
+			"-v", linuxCLI + ":/cloudburrow/cloudburrow:ro", "-e", "EGRESS_METADATA_PORT=" + metadataPort}
 		a = append(a, mounts...)
 		if withEnv {
 			a = append(a, "--env-file", filepath.Join(dir, "env"))
@@ -215,6 +224,23 @@ func TestEnvResolvesNoGoogleName(t *testing.T) {
 		}
 	})
 
+	// Without `cloudburrow node`, Node's getAccessToken() for the fixture
+	// must still be seen looking up oauth2.googleapis.com and connecting
+	// (both stopped in the container), or the node-token subtest's clean
+	// record would prove nothing (#2040).
+	t.Run("control: node-token without cloudburrow node", func(t *testing.T) {
+		ok, attempts, out := run(t, "node-token-bare", true)
+		if slices.Contains(ok, "node token") {
+			t.Errorf("Node's token exchange succeeded with every connection off the machine stopped:\n%s", out)
+		}
+		if !slices.ContainsFunc(attempts, func(a string) bool {
+			f := strings.Fields(a)
+			return len(f) >= 2 && f[0] == "dns" && strings.TrimSuffix(f[1], ".") == "oauth2.googleapis.com"
+		}) {
+			t.Errorf("Node without cloudburrow node did not look up oauth2.googleapis.com, so the record proves nothing:\n%s", out)
+		}
+	})
+
 	for _, c := range []struct {
 		client  string
 		withEnv bool
@@ -241,8 +267,11 @@ func TestEnvResolvesNoGoogleName(t *testing.T) {
 		// gtoken's hard-coded token URL: a program's own getAccessToken()
 		// for a service-account key. No variable, fixture field or
 		// universe moves it (#2040); another fixture type would lose the
-		// key, and signing would go to iamcredentials.googleapis.com.
-		{client: "node-token", withEnv: true, known: "oauth2.googleapis.com", issue: "#2040"},
+		// key, and signing would go to iamcredentials.googleapis.com. Run
+		// as `cloudburrow node`, the exchange is answered by the
+		// instance's token endpoint through the per-process intercept,
+		// and nothing is looked up or leaves the machine.
+		{client: "node-token", withEnv: true, want: []string{"node token", "cloudburrow node served-locally"}},
 	} {
 		t.Run(c.client, func(t *testing.T) {
 			ok, attempts, out := run(t, c.client, c.withEnv)
@@ -341,4 +370,31 @@ func envDNSFiles(ctx context.Context, t *testing.T, dir string) {
 			t.Fatal(err)
 		}
 	}
+}
+
+// linuxCLIFor is a cloudburrow CLI the daemon's Linux runs: cli itself
+// when this is Linux on the daemon's architecture (CI), otherwise the
+// module's cmd/cloudburrow built for it, in a directory of the test's.
+func linuxCLIFor(ctx context.Context, t *testing.T, cli string) string {
+	t.Helper()
+	b, err := exec.CommandContext(ctx, "docker", "version", "--format", "{{.Server.Arch}}").Output()
+	if err != nil {
+		t.Fatalf("docker version: %v", err)
+	}
+	arch := strings.TrimSpace(string(b))
+	if runtime.GOOS == "linux" && runtime.GOARCH == arch {
+		if p, err := exec.LookPath(cli); err == nil {
+			if p, err := filepath.Abs(p); err == nil {
+				return p
+			}
+		}
+	}
+	out := filepath.Join(t.TempDir(), "cloudburrow")
+	build := exec.CommandContext(ctx, "go", "build", "-trimpath", "-o", out, "./cmd/cloudburrow")
+	build.Dir = moduleRoot(t)
+	build.Env = append(os.Environ(), "GOOS=linux", "GOARCH="+arch, "CGO_ENABLED=0")
+	if b, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build the CLI for linux/%s: %v\n%s", arch, err, b)
+	}
+	return out
 }

@@ -97,6 +97,10 @@ section and add its link at the bottom.
 - `cloudburrow terraform` points the Certificate Manager, Network Security, Network Services,
   Identity-Aware Proxy, Serverless VPC Access and Dataproc resources at the instance instead of
   refusing them (part of #1578).
+- `cloudburrow node` runs Node with its auth library's hard-coded token exchange at
+  `oauth2.googleapis.com` answered by the instance, through a per-process intercept (a loopback
+  proxy and an ephemeral CA only that process trusts) that refuses every other request off the
+  machine; a Node process started outside it still sends the request (#2040).
 
 ### Fixed
 

@@ -112,6 +112,10 @@ func (c consoleConnect) Connect(context.Context) (console.Connect, error) {
 	out.Terraform = console.Command{Command: "cloudburrow terraform" + flags + " -- plan",
 		Writes: "Writes cloudburrow_providers.tf (cloudburrow_providers_override.tf when the module declares provider \"google\") " +
 			"in the module's directory, runs terraform with the arguments after --, and removes the file when terraform exits."}
+	out.Node = console.Command{Command: `eval "$(cloudburrow env` + flags + `)"; cloudburrow node` + flags + " -- app.js",
+		Writes: "Writes only an ephemeral CA certificate, in a node-intercept-* directory of the instance's state directory, removed when node exits. " +
+			"node alone (and what it starts) trusts it and sends its requests through a loopback proxy that answers the token exchange at " +
+			"oauth2.googleapis.com from this instance and refuses everything else; nothing system-wide changes (#2040)."}
 	out.Diagnose = console.Command{Command: "cloudburrow diagnose" + flags,
 		Writes: "Writes the same bundle as the download below, cloudburrow-diagnose-" + served.Name + "-<time>.tar.gz, in the current directory."}
 	return out, nil

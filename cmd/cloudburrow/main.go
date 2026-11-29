@@ -49,6 +49,8 @@ Commands:
   storage-server
               Run the builtin Cloud Storage server alone: the one up runs, with unbuilt methods answering 501 (#485)
   terraform   Run terraform (or --binary tofu) with the google provider pointed here
+  node        Run node (or --binary npm, npx...) with its hard-coded token exchange
+              (oauth2.googleapis.com) answered here, nothing else let out
   cloud       Run the instance's compute on a VM in your own AWS account or
               Azure subscription (cloud connect|disconnect|create|status|
               scale|start|stop|delete|resources)
@@ -296,6 +298,10 @@ func run(args []string, stdout, stderr io.Writer) error {
 	case "terraform":
 		// No help flag of our own: `terraform --help` is terraform's.
 		return runTerraform(args[1:], stdout, stderr)
+
+	case "node":
+		// No help flag of our own either: `node --help` is node's.
+		return runNode(args[1:], stdout, stderr)
 
 	case "cloud":
 		return runCloud(args[1:], stdout, stderr)

@@ -26,7 +26,7 @@ RUN printf '%s\n' 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80cloudburrow-sn
 RUN apt-get update && apt-get install -y --no-install-recommends python3 python3-venv iptables iproute2 ca-certificates \
  && rm -rf /var/lib/apt/lists/*
 RUN python3 -m venv /py && /py/bin/pip install --no-cache-dir \
-    google-cloud-kms==3.19.0 google-auth==2.62.2 google-api-core==2.44.0
+    google-cloud-kms==3.19.0 google-auth==2.63.1 google-api-core==2.44.0
 RUN mkdir /node && cd /node && npm init -y >/dev/null \
  && npm install --no-audit --no-fund @google-cloud/kms@6.3.0 google-gax@6.17.0 google-auth-library@11.3.4 @grpc/grpc-js
 RUN apt-get update && apt-get install -y --no-install-recommends curl openjdk-17-jdk-headless maven \

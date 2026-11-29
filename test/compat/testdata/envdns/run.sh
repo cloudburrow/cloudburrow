@@ -75,7 +75,22 @@ for client in "$@"; do
     go) /egress/goprobe ;;
     python) /py/bin/python -I /egress/probe.py ;;
     node) NODE_PATH=/node/node_modules node /egress/probe.js ;;
-    node-token) NODE_PATH=/node/node_modules node /egress/probe.js token ;;
+    # The program's own token exchange for the fixture (#2040), under
+    # `cloudburrow node` (the CLI mounted at /cloudburrow, its state in the
+    # container, pointed at the metadata port the variables name), whose
+    # report must say it served the exchange locally and refused nothing.
+    node-token)
+      out=$(CLOUDBURROW_STATE_DIR=$(mktemp -d) NODE_PATH=/node/node_modules \
+        /cloudburrow/cloudburrow node --port-metadata "$EGRESS_METADATA_PORT" -- /egress/probe.js token 2>&1)
+      printf '%s\n' "$out"
+      if printf '%s\n' "$out" | grep -Eq '^cloudburrow node served [1-9][0-9]* request\(s\) to oauth2\.googleapis\.com locally$' &&
+        ! printf '%s\n' "$out" | grep -q '^cloudburrow node refused'; then
+        echo "OK cloudburrow node served-locally"
+      fi
+      ;;
+    # The control: the same program without it, which still posts to the
+    # hard-coded host (stopped in the container).
+    node-token-bare) NODE_PATH=/node/node_modules node /egress/probe.js token ;;
     java) java -cp '/java:/java/lib/*' Probe ;;
   esac
 done
