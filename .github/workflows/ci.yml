@@ -1577,6 +1577,15 @@ jobs:
             done
           fi
 
+          # A later part with browser tests keeps its instance for them: the
+          # browser step's up --detach leaves a running instance alone (as
+          # checked above), and a stop and start again took 1.5 to 2 of the
+          # part's minutes (run 46219642980). The first part, which has the
+          # restart probes, and every part without browser tests still stop
+          # here and check the stop.
+          if [ "$PART_FIRST" != true ] && [ -s "$PART_DIR/b" ]; then
+            echo "== the instance is kept running for this part's browser tests"
+          else
           # stop ends the detached process and removes its pidfile.
           ./bin/cloudburrow stop "${CB[@]}"
           if kill -0 "$PID" 2>/dev/null; then echo "up (pid $PID) survived stop"; exit 1; fi
@@ -1586,6 +1595,7 @@ jobs:
               { echo "the shutdown.d hook did not reach storage before the cluster stopped"; cat "$RUNNER_TEMP/cb-shutdown-hook.json" 2>&1; exit 1; }
           fi
           [ ! -e "$RUNTIME" ] || { echo "stop left $RUNTIME behind"; exit 1; }
+          fi
 
           # Durability across a restart, measured (#296, #297, #307, #418,
           # #483, #596): the suite left a probe key, a probe row, a probe entity and
@@ -1721,9 +1731,10 @@ jobs:
           export CLOUDBURROW_TEST_CHROME_NO_SANDBOX=1
           export CLOUDBURROW_TEST_SCREENSHOTS="$RUNNER_TEMP/browser-screenshots"
 
-          # The shard's instance, brought up again, for this part's browser
-          # tests on it ($PART_DIR/b); a part whose only browser test starts
-          # an instance of its own ($PART_DIR/w) brings up none.
+          # The shard's instance, brought up again (or, in a part past the
+          # first, still running from the step above), for this part's
+          # browser tests on it ($PART_DIR/b); a part whose only browser test
+          # starts an instance of its own ($PART_DIR/w) brings up none.
           rc=0
           : > browser.log
           if [ -s "$PART_DIR/b" ]; then

@@ -302,7 +302,7 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # plus its shard's setup within about 11.5 minutes, or the shard's longest
 # single test where that alone is more (gkeupgrade, scale, crossservice,
 # localaispeech, remotehosts); a shard whose parts outgrow that gets more.
-COMPAT_SHARD_PARTS="storage:10 served:12 gke:7 gkeupgrade:5 computevms:6 vpcvms:4 run:14 crossservice:15 scale:7 emulators:11 memorystore:11 sql:13 sqlreplicas:8 alloydb:4 acceptance:1 iam:2 localai:9 localaispeech:10 remotehosts:5"
+COMPAT_SHARD_PARTS="storage:11 served:13 gke:7 gkeupgrade:5 computevms:6 vpcvms:4 run:17 crossservice:18 scale:7 emulators:11 memorystore:11 sql:14 sqlreplicas:8 alloydb:4 acceptance:1 iam:2 localai:9 localaispeech:10 remotehosts:5"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
 # w a browser test on an instance of its own, x a step of the shard's), that
 # compat_part_items balances the parts by; scripts/compat-durations.sh

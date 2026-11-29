@@ -192,7 +192,7 @@ not fit is split:
   of `make build` still runs there. Every package is in exactly one part
   (`TestRaceShardsRunEveryPackageOnce`). Each `go test` has `-timeout 12m`.
 - **Each compat shard, in parts.** `COMPAT_SHARD_PARTS` in `scripts/compat-shards.sh` gives each
-  shard its number of parts, 154 in all. The `changes` job writes the matrix (`compat_matrix`), and
+  shard its number of parts, 163 in all. The `changes` job writes the matrix (`compat_matrix`), and
   each part is a job named `official SDK compatibility (<shard> <part>/<parts>)`.
   `compat_part_items` decides what a part runs. It takes the shard's compat tests (the
   `COMPAT_RUN`/`COMPAT_SKIP` selection), its browser tests (`compat_browser_select`), its browser
@@ -205,7 +205,10 @@ not fit is split:
     the probes read (`PART1_TESTS`). It also runs the Node.js and Python suites and the logs
     check, and its load starts at their seconds (`PART1_SECONDS`).
   - A part's job is its tests' seconds plus 2.5 to 6.5 minutes of setup, instance start and
-    browser restart (most in the browser-heavy `run` and `crossservice` shards). Each count keeps
+    browser restart (most in the browser-heavy `run` and `crossservice` shards). A part past the
+    first that has browser tests keeps its instance running for them, rather than stopping it and
+    starting it again; the first part, with the restart probes, and parts without browser tests
+    still stop it and check the stop. Each count keeps
     the fullest part within about 11.5 minutes, or the shard's longest single test where that alone
     is more. Each `go test`, and each walk-through phase, gets what is left of 12 minutes from the
     moment the part's tests were chosen (`PART_DEADLINE`).

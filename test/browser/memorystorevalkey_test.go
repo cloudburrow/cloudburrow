@@ -76,7 +76,11 @@ func TestMemorystoreValkeySecondaryThroughThePage(t *testing.T) {
 		p.setField("form.create-page #f-"+f, v)
 	}
 	p.run(chromedp.Click(chromedp.CSS(`form.create-page button[type="submit"]`)))
-	p.waitFor(fmt.Sprintf(`document.querySelector("#view").textContent.includes(%q) && document.querySelector("form.create-page") === null`, sid))
+	// The page leaves the form once the create's operation is done: on an
+	// instance that has not yet pulled the instance's image, as a
+	// memorystore part's may not have, that took past 30 s (runs
+	// 46208758112 and 46219642980).
+	p.waitForWithin(fmt.Sprintf(`document.querySelector("#view").textContent.includes(%q) && document.querySelector("form.create-page") === null`, sid), 3*time.Minute)
 	sname := parent + "/instances/" + sid
 	sec, err := c.GetInstance(ctx, &memorystorepb.GetInstanceRequest{Name: sname})
 	if err != nil || sec.GetEngineVersion() != "VALKEY_9_0" ||
