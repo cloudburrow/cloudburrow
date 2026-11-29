@@ -7475,6 +7475,7 @@
         "method": "google.cloud.aiplatform.v1.ModelGardenService/Deploy",
         "status": "Verified",
         "tests": [
+          "test/compat/alloydbai2288_test.go:46 TestAlloyDBAIForecast2288",
           "test/compat/modelgardencluster2148_test.go:33 TestModelGardenDeploysAHubModelOnTheCluster",
           "test/compat/modelgardendeploy_test.go:62 TestModelGardenDeploysHuggingFaceModels",
           "test/compat/modelgardenmetal2155_test.go:200 TestModelGardenDeploysAGGUFModelOnTheAppleGPU",
@@ -7906,6 +7907,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydbai2287_test.go:52 TestAlloyDBAgentPlatformModels2287",
+          "test/compat/alloydbai2288_test.go:46 TestAlloyDBAIForecast2288",
           "test/compat/embedmultimodalpredict_test.go:52 TestMultimodalEmbeddingPredictThroughThePredictionClient",
           "test/compat/modelgardencluster2148_test.go:33 TestModelGardenDeploysAHubModelOnTheCluster",
           "test/compat/modelgardenmetal2155_test.go:200 TestModelGardenDeploysAGGUFModelOnTheAppleGPU",
@@ -26050,6 +26052,7 @@
           "test/compat/alloydb_test.go:129 TestAlloyDBClusterLifecycle",
           "test/compat/alloydbai2286_test.go:62 TestAlloyDBAIRemainder2286",
           "test/compat/alloydbai2287_test.go:52 TestAlloyDBAgentPlatformModels2287",
+          "test/compat/alloydbai2288_test.go:46 TestAlloyDBAIForecast2288",
           "test/compat/alloydbinsights2261_test.go:43 TestAlloyDBInsightsExecutions2261"
         ]
       },
@@ -26060,6 +26063,7 @@
           "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbai2286_test.go:62 TestAlloyDBAIRemainder2286",
           "test/compat/alloydbai2287_test.go:52 TestAlloyDBAgentPlatformModels2287",
+          "test/compat/alloydbai2288_test.go:46 TestAlloyDBAIForecast2288",
           "test/compat/alloydbinsights2261_test.go:43 TestAlloyDBInsightsExecutions2261",
           "test/compat/alloydbmetrics2278_test.go:101 TestAlloyDBPgAudit2278",
           "test/compat/alloydbmetrics2278_test.go:310 TestAlloyDBReadPoolAutoscaling2278",

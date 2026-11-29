@@ -1401,10 +1401,71 @@ END $$;
 -- ts_forecasting model's forecast of a series. Google documents its
 -- arguments and their ranges, not its output columns (these are
 -- BigQuery's AI.FORECAST's, UNVERIFIED, re-read 2026-11-29) nor what a
--- ts_forecasting model is sent (TimesFM's Model Garden instance,
--- UNVERIFIED, re-read 2026-11-29). The local Agent
--- Platform endpoint serves no forecasting model, so a Vertex AI endpoint's
--- answer is its refusal (docs/alloydb.md).
+-- ts_forecasting model is sent. The model is TimesFM deployed from Model
+-- Garden to a Vertex AI endpoint, which the local Agent Platform endpoint
+-- serves (#2288); its request and answer are Model Garden's TimesFM
+-- serving container's (Google's TimesFM deployment notebook): an
+-- {"input", "horizon"} instance of the series' values in timestamp order,
+-- and a prediction of point_forecast (the median) and the deciles p10 to
+-- p90 of each step. The prediction interval of conf_level is the
+-- (1 - conf_level) / 2 and (1 + conf_level) / 2 quantiles, interpolated
+-- between the deciles and, past p10 and p90, extended by the normal
+-- distribution's quantiles; forecast_timestamp steps on from the last
+-- timestamp by the series' median interval. Both are
+-- UNVERIFIED, re-read 2026-11-29: perform-time-series-forecasting and
+-- Google's model_garden_timesfm_2_0_deployment_on_vertex notebook.
+
+-- The standard normal distribution's quantile (Acklam's approximation,
+-- relative error under 1.2e-9).
+CREATE FUNCTION google_ml._norm_ppf(p double precision) RETURNS double precision
+  LANGUAGE plpgsql IMMUTABLE STRICT AS $$
+DECLARE
+  a double precision[] := ARRAY[-3.969683028665376e+01, 2.209460984245205e+02, -2.759285104469687e+02, 1.383577518672690e+02,
+    -3.066479806614716e+01, 2.506628277459239e+00];
+  b double precision[] := ARRAY[-5.447609879822406e+01, 1.615858368580409e+02, -1.556989798598866e+02, 6.680131188771972e+01,
+    -1.328068155288572e+01];
+  c double precision[] := ARRAY[-7.784894002430293e-03, -3.223964580411365e-01, -2.400758277161838e+00, -2.549732539343734e+00,
+    4.374664141464968e+00, 2.938163982698783e+00];
+  d double precision[] := ARRAY[7.784695709041462e-03, 3.224671290700398e-01, 2.445134137142996e+00, 3.754408661907416e+00];
+  q double precision;
+  r double precision;
+BEGIN
+  IF p <= 0 OR p >= 1 THEN
+    RAISE EXCEPTION 'a probability must be between 0 and 1, not %', p USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  IF p < 0.02425 THEN
+    q := sqrt(-2 * ln(p));
+    RETURN (((((c[1]*q + c[2])*q + c[3])*q + c[4])*q + c[5])*q + c[6]) / ((((d[1]*q + d[2])*q + d[3])*q + d[4])*q + 1);
+  ELSIF p > 1 - 0.02425 THEN
+    RETURN -google_ml._norm_ppf(1 - p);
+  END IF;
+  q := p - 0.5;
+  r := q * q;
+  RETURN (((((a[1]*r + a[2])*r + a[3])*r + a[4])*r + a[5])*r + a[6])*q / (((((b[1]*r + b[2])*r + b[3])*r + b[4])*r + b[5])*r + 1);
+END $$;
+
+-- The level-p quantile of one step, from its deciles deciles[1..9] (0.1 to
+-- 0.9): interpolated between them, and past them the normal
+-- distribution's spread of the outer decile from the median.
+CREATE FUNCTION google_ml._forecast_quantile(deciles double precision[], p double precision) RETURNS double precision
+  LANGUAGE plpgsql IMMUTABLE AS $$
+DECLARE
+  i integer;
+  f double precision;
+BEGIN
+  IF deciles IS NULL OR cardinality(deciles) <> 9 OR array_position(deciles, NULL) IS NOT NULL THEN
+    RETURN NULL;
+  END IF;
+  IF p < 0.1 THEN
+    RETURN deciles[5] - (deciles[5] - deciles[1]) * google_ml._norm_ppf(1 - p) / google_ml._norm_ppf(0.9);
+  ELSIF p > 0.9 THEN
+    RETURN deciles[5] + (deciles[9] - deciles[5]) * google_ml._norm_ppf(p) / google_ml._norm_ppf(0.9);
+  END IF;
+  f := p * 10;
+  i := least(floor(f)::integer, 8);
+  RETURN deciles[i] + (deciles[i + 1] - deciles[i]) * (f - i);
+END $$;
+
 CREATE FUNCTION ai.forecast(model_id varchar(100), source_table text DEFAULT NULL, source_query text DEFAULT NULL,
     data_col text DEFAULT NULL, timestamp_col text DEFAULT NULL, horizon integer DEFAULT NULL, conf_level double precision DEFAULT NULL)
   RETURNS TABLE (forecast_timestamp timestamptz, forecast_value double precision, confidence_level double precision,
@@ -1414,7 +1475,14 @@ DECLARE
   m google_ml.model_info_view;
   src text;
   vals double precision[];
+  stamps timestamptz[];
+  step interval;
   resp json;
+  pred json;
+  points double precision[];
+  deciles double precision[];
+  k integer;
+  j integer;
 BEGIN
   PERFORM google_ml._require('enable_forecasting', false, 'ai.forecast');
   m := google_ml._model(model_id, NULL);
@@ -1440,14 +1508,44 @@ BEGIN
   ELSE
     src := '(' || source_query || ') AS ai_forecast_source';
   END IF;
-  EXECUTE format('SELECT array_agg(%1$I::double precision ORDER BY %2$I) FROM %3$s WHERE %1$I IS NOT NULL', data_col, timestamp_col, src) INTO vals;
+  BEGIN
+    EXECUTE format('SELECT array_agg(%1$I::double precision ORDER BY %2$I), array_agg(%2$I::timestamptz ORDER BY %2$I) '
+      'FROM %3$s WHERE %1$I IS NOT NULL AND %2$I IS NOT NULL', data_col, timestamp_col, src) INTO vals, stamps;
+  EXCEPTION WHEN cannot_coerce OR datatype_mismatch THEN
+    RAISE EXCEPTION 'timestamp_col "%" must be a date or timestamp column, and data_col "%" a numeric one', timestamp_col, data_col
+      USING ERRCODE = 'datatype_mismatch';
+  END;
   IF coalesce(cardinality(vals), 0) < 2 THEN
     RAISE EXCEPTION 'data_col "%" must contain more than one value', data_col USING ERRCODE = 'invalid_parameter_value';
   END IF;
+  SELECT percentile_disc(0.5) WITHIN GROUP (ORDER BY d) INTO step
+    FROM (SELECT s - lag(s) OVER (ORDER BY o) AS d FROM unnest(stamps) WITH ORDINALITY AS u(s, o)) x WHERE d IS NOT NULL;
+  IF step IS NULL OR step <= interval '0' THEN
+    RAISE EXCEPTION 'timestamp_col "%" must hold more than one distinct timestamp', timestamp_col USING ERRCODE = 'invalid_parameter_value';
+  END IF;
   resp := google_ml._call('ts_forecast', true, m, json_build_object('instances', json_build_array(json_build_object('input', vals, 'horizon', horizon))),
     google_ml._headers(m, vals::text));
-  RAISE EXCEPTION 'ai.forecast: model "%" answered, but reading a forecasting model''s answer is not built (docs/alloydb.md)', model_id
-    USING ERRCODE = 'feature_not_supported';
+  pred := resp->'predictions'->0;
+  IF json_typeof(pred->'point_forecast') IS DISTINCT FROM 'array' OR json_array_length(pred->'point_forecast') < horizon THEN
+    RAISE EXCEPTION 'model "%" answered no forecast of % steps: %', model_id, horizon, left(resp::text, 2000)
+      USING ERRCODE = 'external_routine_exception';
+  END IF;
+  SELECT array_agg(v::double precision ORDER BY o) INTO points FROM json_array_elements_text(pred->'point_forecast') WITH ORDINALITY AS e(v, o);
+  FOR k IN 1 .. horizon LOOP
+    deciles := NULL;
+    IF json_typeof(pred->'p10') = 'array' THEN
+      deciles := '{}';
+      FOR j IN 1 .. 9 LOOP
+        deciles := deciles || (pred->('p' || (j * 10))->>(k - 1))::double precision;
+      END LOOP;
+    END IF;
+    forecast_timestamp := stamps[cardinality(stamps)] + step * k;
+    forecast_value := points[k];
+    confidence_level := conf_level;
+    prediction_interval_lower_bound := google_ml._forecast_quantile(deciles, (1 - conf_level) / 2);
+    prediction_interval_upper_bound := google_ml._forecast_quantile(deciles, (1 + conf_level) / 2);
+    RETURN NEXT;
+  END LOOP;
 END $$;
 
 CREATE FUNCTION google_ml.forecast(model_id varchar(100), source_table text DEFAULT NULL, source_query text DEFAULT NULL,

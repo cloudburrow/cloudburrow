@@ -323,10 +323,19 @@ the default stays `POSTGRES_16` for now (#2291).
   has the LLM answer a sample once a statement and sends the statement to it when the F1 score is
   below `proxy_models_f1_score_threshold`. `ai.retrain_optimized_model`, `retrain_optimized_models`,
   `delete_optimized_model` and `delete_all_optimized_models`.
-- `ai.forecast` (behind `enable_forecasting`) checks its arguments (one of `source_table` and
-  `source_query`, `horizon` 1 to 128, `conf_level` between 0 and 1, a `ts_forecasting` model) and
-  calls the model; the local Agent Platform serves no TimesFM, so the call fails with the local
-  endpoint's answer (docs/gaps.md).
+- `ai.forecast` (behind `enable_forecasting`, #2288) checks its arguments (one of `source_table`
+  and `source_query`, `horizon` 1 to 128, `conf_level` between 0 and 1, a `ts_forecasting` model, a
+  date or timestamp `timestamp_col`) and forecasts with TimesFM deployed as Google's page deploys it:
+  from Model Garden to a Vertex AI endpoint. `ModelGardenService.Deploy` of
+  `google/timesfm-2.5-200m-pytorch` (Google's public Apache-2.0 checkpoint) serves it on the local
+  Agent Platform endpoint with Google's `timesfm` package ([prediction.md](prediction.md#timesfm-2288));
+  register the endpoint's `https://REGION-aiplatform.googleapis.com/v1/projects/P/locations/REGION/endpoints/ID:predict`
+  URL as a `ts_forecasting` model and `ai.forecast` (or `google_ml.forecast`) answers one row a step:
+  `forecast_timestamp` (the last timestamp plus the series' median interval, each step),
+  `forecast_value` (the point forecast), `confidence_level`, and `prediction_interval_lower_bound` and
+  `_upper_bound`, the `(1 - conf_level) / 2` and `(1 + conf_level) / 2` quantiles of TimesFM's
+  deciles (interpolated between them, and past p10 and p90 extended by the normal distribution's
+  quantiles).
 
 The nodes also publish `node/mlintegration/incremental_bulk_embedding_call_count`
 (`ai.initialize_embeddings`), `refresh_bulk_embedding_call_count` (`ai.refresh_embeddings`;
@@ -339,10 +348,10 @@ does not show them: the manual mode's tracking column's name (`<embedding column
 which call each bulk metric counts; the proxy model's kind (a logistic regression) and its model
 ID's form (`com_if_<table oid>_<hash>`); the retrain and delete functions' return type (void);
 the token savings estimate (four characters a token of the prompt the LLM would have read); and
-`ai.forecast`'s output columns (BigQuery's `AI.FORECAST`'s) and request.
+`ai.forecast`'s output columns (BigQuery's `AI.FORECAST`'s), its request (Model Garden's TimesFM
+container's `{"input", "horizon"}` instance), its interval from the deciles and its timestamps' step.
 
-Not built yet (docs/gaps.md): `ai.forecast`'s forecasts (no local TimesFM, #2288), the proxy
-models' periodic retraining (`proxy_models_retraining_interval_minutes`, #2289), and counting
+Not built yet (docs/gaps.md): the proxy models' periodic retraining (`proxy_models_retraining_interval_minutes`, #2289), and counting
 calls on the Omni engine (#2290), whose image has Google's own extension, which calls Google and
 not the gateway: Omni runs only under the end user's acceptance of Google's terms and never in
 tests, so nothing there could be verified, and nothing was built.

@@ -48,8 +48,8 @@ import (
 //     text no longer matches their (stale) embeddings fails the check and
 //     goes to the LLM; ai.retrain_optimized_model retrains it, and
 //     ai.delete_optimized_model deletes it;
-//   - ai.forecast refuses a TimesFM endpoint the local Agent Platform does
-//     not serve, and a horizon past 128;
+//   - ai.forecast refuses an endpoint the local Agent Platform does not
+//     serve, and a horizon past 128;
 //
 // and the official Cloud Monitoring client reads the node's
 // node/mlintegration/incremental_bulk_embedding_call_count,
@@ -405,15 +405,15 @@ func TestAlloyDBAIRemainder2286(t *testing.T) {
 		t.Errorf("times_trained after ai.retrain_optimized_models: %d, before %d, %v", after, before, err)
 	}
 
-	// ai.forecast: no TimesFM on the local Agent Platform. The request
+	// ai.forecast of an endpoint that does not exist (TimesFM deployed
+	// from Model Garden is TestAlloyDBAIForecast2288's). The request
 	// reaches the local endpoint, which answers it as it answers the
-	// official client for an endpoint it does not serve (here 501: custom
-	// endpoints are Cloud Run services, not on this shard), and the call
+	// official client for an endpoint it does not serve, and the call
 	// fails with that answer.
 	exec(fmt.Sprintf(`CALL google_ml.create_model(model_id => 'timesfm',
 		model_request_url => 'https://us-central1-aiplatform.googleapis.com/v1/projects/%s/locations/us-central1/endpoints/2286:predict',
 		model_qualified_name => 'timesfm_v2', model_provider => 'google', model_type => 'ts_forecasting', model_auth_type => 'alloydb_service_agent_iam')`, project))
-	refused(`SELECT * FROM ai.forecast(model_id => 'timesfm', source_query => 'SELECT d, v FROM (VALUES (1, 10.0), (2, 12.0), (3, 11.0)) x(d, v)',
+	refused(`SELECT * FROM ai.forecast(model_id => 'timesfm', source_query => 'SELECT d, v FROM (VALUES (date ''2026-01-01'', 10.0), (date ''2026-01-02'', 12.0), (date ''2026-01-03'', 11.0)) x(d, v)',
 		data_col => 'v', timestamp_col => 'd', horizon => 2, conf_level => 0.8)`, `model "timesfm" request failed with status`)
 	refused(`SELECT * FROM ai.forecast(model_id => 'timesfm', source_table => 'reviews', data_col => 'id', timestamp_col => 'id',
 		horizon => 200, conf_level => 0.8)`, "horizon")

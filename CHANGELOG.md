@@ -91,6 +91,9 @@ section and add its link at the bottom.
 - Agent Platform Model Monitoring (v1 and v2), Neural Architecture Search and data labeling, with a
   local mail sink for email notifications (the console's Mail page) and console clocks to advance
   scheduled runs (#2214).
+- Model Garden deploys Google's TimesFM 2.5 (`google/timesfm-2.5-200m-pytorch`) on a local
+  `timesfm` runtime that answers as Model Garden's TimesFM container does, and AlloyDB AI's
+  `ai.forecast` forecasts with it: point forecasts, prediction intervals and timestamps (#2288).
 
 ### Developer tools
 

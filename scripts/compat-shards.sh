@@ -363,8 +363,10 @@ COMPAT_SQL_ALLOYDB_METRICS_TESTS='^TestAlloyDB((PgAudit|ReadPoolAutoscaling)2278
 # shard skips (no local models there) and no other shard runs. And the
 # rest of AlloyDB AI (#2286) on a POSTGRES_18 cluster: auto embeddings,
 # the cursor forms, ai.extract and ai.classify, optimized ai.if's proxy
-# models and their metrics.
-COMPAT_ALLOYDB_AI_TESTS='^TestAlloyDB(AgentPlatformModels2287|AIRemainder2286)$'
+# models and their metrics. And ai.forecast (#2288) with TimesFM 2.5
+# deployed from Model Garden on the instance's cluster, whose pod installs
+# PyTorch's CPU build and timesfm and downloads the 925 MB checkpoint.
+COMPAT_ALLOYDB_AI_TESTS='^TestAlloyDB(AgentPlatformModels2287|AIRemainder2286|AIForecast2288)$'
 
 # The console's headless-browser suite (#594) runs in the storage, run,
 # emulators, memorystore and sql shards: the Cloud KMS and Cloud Run

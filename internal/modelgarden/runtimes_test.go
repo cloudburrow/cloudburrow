@@ -148,6 +148,31 @@ func TestDeployOnTheClusterServesEachRuntime(t *testing.T) {
 		}
 	})
 
+	t.Run("timesfm", func(t *testing.T) {
+		var seen []string
+		m, c := newClusterManager(t, "time-series-forecasting", "timesfm", "", fakePipeline(t, &seen))
+		p := deploy(t, m)
+		w := c.applied[workloadName(p.Endpoint)]
+		model, _ := m.Model("p", "us-central1", p.Model)
+		if model.Engine != EngineTimesFM || w.Image != PythonImage || w.Env["RUNTIME"] != EngineTimesFM ||
+			w.Env["TIMESFM_HORIZON"] != "128" || w.Env["TIMESFM_CONTEXT"] != "512" || w.Env["MODEL_FILES"] != "config.json\nmodel.safetensors" ||
+			!strings.Contains(w.Files["requirements.txt"], "timesfm==3.0.2") || !strings.Contains(w.Files["constraints.txt"], "timesfm==3.0.2") ||
+			!strings.Contains(w.Files["timesfm_server.py"], "point_forecast") || !strings.Contains(w.Files["start.sh"], "timesfm_server.py") {
+			t.Errorf("model = %+v, workload = %+v", model, w.Env)
+		}
+		// The container's own predictions are relayed.
+		out, err := m.Predict(ctx, "p", "us-central1", p.Endpoint, []byte(`{"instances":[{"input":[1,2,3],"horizon":2}]}`))
+		if err != nil || !strings.Contains(string(out), "POSITIVE") || seen[len(seen)-1] != "application/json" {
+			t.Errorf("predict = %s, %v", out, err)
+		}
+		// Not a TimesFM 2.5 checkpoint: refused before anything runs.
+		for _, lib := range []string{"", "transformers"} {
+			if _, err := EngineForModel("time-series-forecasting", lib, []string{"safetensors"}); err == nil {
+				t.Errorf("EngineForModel(time-series-forecasting, %q) succeeded", lib)
+			}
+		}
+	})
+
 	t.Run("gguf", func(t *testing.T) {
 		m, c := newClusterManager(t, "text-generation", "gguf", "", fakeOpenAI(t, "acme/tiny"))
 		p := deploy(t, m)
