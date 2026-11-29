@@ -46,8 +46,11 @@ one of two engines (#2207):
   pinned by digest in `dependencies.json` (15.18.0, 16.14.0 and 17.10.0, linux/amd64 and
   linux/arm64, arm64 in preview as Google marks it; Google publishes no Omni of PostgreSQL 14, and
   its PostgreSQL 18 images are behind a registration form, so a `POSTGRES_14` cluster runs
-  PostgreSQL 14 whatever you accepted). The server keeps Omni's own `shared_preload_libraries`, so
-  AlloyDB's engine features are there: the columnar engine, the `google_ml_integration` extension
+  PostgreSQL 14 whatever you accepted). The server keeps Omni's own `shared_preload_libraries`
+  (`g_stats,google_columnar_engine,google_job_scheduler,google_ml_integration,google_storage`, as
+  each image's published build steps set them), adding Query insights' `pg_stat_statements` and
+  `auto_explain` and any `shared_preload_libraries` flag after them, so System insights and Query
+  insights read an Omni server as they do a PostgreSQL one, and AlloyDB's engine features are there: the columnar engine, the `google_ml_integration` extension
   and model endpoint management, `alloydb_scann`, the query plan cache and the index advisor. Their
   flags (`google_columnar_engine.*`, `google_db_advisor.enabled`, `google_ml_integration.*`) take
   effect as Omni's settings. Its container's shared memory is sized for the columnar engine's store
@@ -117,7 +120,8 @@ bin/cloudburrow stop --name omni && bin/cloudburrow delete --name omni
 It creates a `POSTGRES_16` cluster whose primary runs with the columnar engine, index advisor and
 model support flags on, checks the server is Omni 16 with `google_columnar_engine`,
 `google_ml_integration` and `alloydb_scann` (and creates them), that each flag took effect, and
-that a table goes into the column store; then a `POSTGRES_17` cluster asked for by
+that a table goes into the column store, that Omni's preloads are kept beside `pg_stat_statements`
+and `auto_explain` and the server writes the csvlog Query insights reads; then a `POSTGRES_17` cluster asked for by
 `X-CloudBurrow-AlloyDB-Engine: OMNI`, which runs Omni 17, and a `POSTGRES_14` one, which runs
 PostgreSQL. Without the opt-in, `TestAlloyDBOmniRefusedWithoutAcceptance` runs instead.
 
