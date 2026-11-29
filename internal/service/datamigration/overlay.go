@@ -138,6 +138,26 @@ func addFields(f *descriptorpb.FileDescriptorProto) {
 		overlayField("dump_type", "dumpType", 1003, tStr, ""),
 		overlayField("purpose", "purpose", 1004, tStr, ""),
 		overlayField("objects_config", "objectsConfig", 1005, tMsg, pkg+"MigrationJobObjectsConfig"))
+	// A conversion workspace's providers (#2257), DatabaseEngine
+	// SQLSERVER (3) and DatabaseEntityView DATABASE_ENTITY_VIEW_FULL_COMPACT
+	// (4, what gcloud's describe-entities sends), which Google's v1 has.
+	add("ConversionWorkspace",
+		enumField("destination_provider", "destinationProvider", 1001, pkg+"DatabaseProvider"),
+		enumField("source_provider", "sourceProvider", 1002, pkg+"DatabaseProvider"))
+	extra := map[string][2]any{"DatabaseEngine": {"SQLSERVER", int32(3)}, "DatabaseEntityView": {"DATABASE_ENTITY_VIEW_FULL_COMPACT", int32(fullCompactView)}}
+	for _, e := range f.GetEnumType() {
+		x, ok := extra[e.GetName()]
+		if !ok {
+			continue
+		}
+		have := false
+		for _, v := range e.GetValue() {
+			have = have || v.GetName() == x[0].(string)
+		}
+		if !have {
+			e.Value = append(e.Value, &descriptorpb.EnumValueDescriptorProto{Name: proto.String(x[0].(string)), Number: proto.Int32(x[1].(int32))})
+		}
+	}
 	if ssl := byName["SslConfig"]; ssl != nil {
 		for _, e := range ssl.GetEnumType() {
 			if e.GetName() != "SslType" {
@@ -257,4 +277,17 @@ func SetNativeLogical(j *dmspb.MigrationJob, on bool) error {
 	}
 	proto.Reset(j)
 	return overlay.Unmarshal(b, j)
+}
+
+// enumField is an added enum field of m, 0 when unset.
+func enumOfField(m proto.Message, field protoreflect.Name) protoreflect.EnumNumber {
+	if v, ok := overlay.Get(m, field); ok {
+		return v.Enum()
+	}
+	return 0
+}
+
+// setEnum sets an added enum field of m.
+func setEnum(m proto.Message, field protoreflect.Name, n protoreflect.EnumNumber) {
+	_ = overlay.Set(m, field, protoreflect.ValueOfEnum(n))
 }

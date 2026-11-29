@@ -652,8 +652,8 @@ func TestDataMigrationMySQLToCloudSQL(t *testing.T) {
 }
 
 // TestDataMigrationUnserved (#2252): what Database Migration Service
-// does not run answers UNIMPLEMENTED: conversion workspaces, an Oracle
-// source and the SSH script; fetchStaticIps answers the address the
+// does not run answers UNIMPLEMENTED: an Oracle source and the SSH
+// script (conversion workspaces are served since #2257); fetchStaticIps answers the address the
 // destinations connect from.
 // covers: google.cloud.clouddms.v1.DataMigrationService/FetchStaticIps, google.cloud.clouddms.v1.DataMigrationService/CreatePrivateConnection, google.cloud.clouddms.v1.DataMigrationService/GetPrivateConnection, google.cloud.clouddms.v1.DataMigrationService/ListPrivateConnections, google.cloud.clouddms.v1.DataMigrationService/DeletePrivateConnection
 func TestDataMigrationUnserved(t *testing.T) {
@@ -661,9 +661,6 @@ func TestDataMigrationUnserved(t *testing.T) {
 	c := dmsClient(t, h)
 	ctx := dmsCtx(t)
 	parent := "projects/" + h.Project() + "/locations/us-central1"
-	if _, err := c.ListConversionWorkspaces(ctx, &dmspb.ListConversionWorkspacesRequest{Parent: parent}).Next(); status.Code(err) != codes.Unimplemented {
-		t.Errorf("conversion workspaces: %v", err)
-	}
 	if _, err := c.CreateConnectionProfile(ctx, &dmspb.CreateConnectionProfileRequest{Parent: parent, ConnectionProfileId: "ora",
 		ConnectionProfile: &dmspb.ConnectionProfile{ConnectionProfile: &dmspb.ConnectionProfile_Oracle{Oracle: &dmspb.OracleConnectionProfile{
 			Host: "ora", Port: 1521, Username: "u", Password: "p", DatabaseService: "ORCL"}}}}); status.Code(err) != codes.Unimplemented {
