@@ -92,6 +92,11 @@ var ProvidedFlexNames = map[string]string{
 	"Spanner_Change_Streams_to_BigQuery":             "v2/googlecloud-to-googlecloud",
 	"Spanner_Change_Streams_to_Google_Cloud_Storage": "v2/googlecloud-to-googlecloud",
 	"Spanner_Change_Streams_to_PubSub":               "v2/googlecloud-to-googlecloud",
+	// #2281: Bigtable's change streams templates, whose reads the
+	// runner checkpoints (third_party/apache-beam/PROVENANCE.md).
+	"Bigtable_Change_Streams_to_BigQuery":             "v2/googlecloud-to-googlecloud",
+	"Bigtable_Change_Streams_to_Google_Cloud_Storage": "v2/googlecloud-to-googlecloud",
+	"Bigtable_Change_Streams_to_PubSub":               "v2/googlecloud-to-googlecloud",
 	// #2256: an Xlang template, with a Python UDF (xlang.go).
 	"GCS_Text_to_BigQuery_Xlang": "v2/googlecloud-to-googlecloud",
 	// Google's YAML template, a Python program (yaml.go).
