@@ -530,6 +530,34 @@ jobs:
           echo "$SUMS  SHA256SUMS" | shasum -a 256 -c -
           shasum -a 256 -c SHA256SUMS
           cp bigquery-emulator-* "$GITHUB_WORKSPACE/internal/bigqueryimage/bin/"
+      # The patched Spanner emulator (#2029), built from these inputs by
+      # spanner-emulator.yml or release.yml (hours of Bazel, so never here),
+      # checked against its sum and held to the patches checked out, then
+      # embedded by make build, so every compat part's instance runs it and
+      # TestSpannerGraphOnThePatchedEmulator runs on it (#2263). On a miss
+      # the CLI embeds none and that test fails, naming spanner-emulator.yml
+      # (CLOUDBURROW_REQUIRE_PATCHED_SPANNER in the compat job).
+      - name: Restore the patched Spanner emulator
+        id: spanner-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/spanner-emulator-linux-amd64
+          key: spanner-emulator-linux-amd64-${{ hashFiles('third_party/spanner-emulator/sources.json', 'third_party/spanner-emulator/Dockerfile.tail', 'third_party/spanner-emulator/patches/**', 'scripts/spanner-emulator-binaries.sh') }}
+      - name: Check the Spanner emulator archive and put it in place
+        shell: bash
+        env:
+          HIT: ${{ steps.spanner-cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          if [ "$HIT" != true ]; then
+            echo "::warning title=Spanner emulator not cached::no patched Spanner emulator is cached for third_party/spanner-emulator's inputs: this CLI embeds none, so TestSpannerGraphOnThePatchedEmulator fails. Run the Spanner emulator workflow (spanner-emulator.yml, hours), then re-run this workflow (docs/ci.md)"
+            exit 0
+          fi
+          cd "$RUNNER_TEMP/spanner-emulator-linux-amd64"
+          shasum -a 256 -c SHA256SUMS-amd64
+          cp spanner-emulator-*-linux-amd64.tar.gz "$GITHUB_WORKSPACE/internal/spannerimage/bin/"
+          cd "$GITHUB_WORKSPACE"
+          CLOUDBURROW_REQUIRE_SPANNER_BUILDS=amd64 go test -count=1 -run TestEmbeddedBuilds ./internal/spannerimage/
       - run: make build
 
       - name: Verify the binary runs
@@ -985,6 +1013,9 @@ jobs:
       SHARD: ${{ matrix.shard }}
       PART: ${{ matrix.part }}
       PARTS: ${{ matrix.parts }}
+      # The build job's CLI embeds the patched Spanner emulator, so the test
+      # of it fails, naming spanner-emulator.yml, rather than skip (#2263).
+      CLOUDBURROW_REQUIRE_PATCHED_SPANNER: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -2090,12 +2121,11 @@ jobs:
           # each job fails unless every test its pattern matches passed
           # (#2245). The remote compute tests (#2209) run in the remotehosts
           # shard, on an instance whose compute is a stand-in remote host
-          # (#2259), so none is here.
-          # TestSpannerGraphOnThePatchedEmulator (#2029) needs CloudBurrow's
-          # patched Spanner emulator, which only release.yml builds (hours of
-          # Bazel): a CLI built here embeds none, so it skips, until CI
-          # builds and caches it (#2263).
-          never='^Test(FunctionsFrameworkBuiltWithBuildpacks|FunctionsRebuildReusesLayers|FunctionsBuildBrokenModulePathFails|StorageSignedURLV2RegisteredCert|StorageVersioningPersistentMode|FunctionsSubmitBuildBuildpacks|FunctionsNodejsBuiltWithBuildpacks|FunctionsPythonBuiltWithBuildpacks|FunctionsJavaBuiltWithBuildpacks|FunctionsRubyBuiltWithBuildpacks|FunctionsPHPBuiltWithBuildpacks|FunctionsDotnetBuiltWithBuildpacks|FunctionsAPIBuildsAndServes|GcloudFunctions|TerraformCloudFunctions2Function|FunctionsEventTriggerBuilds|GcloudFunctionsEventTriggers|CloudBuildHostStepsOff|FunctionsV1BuildsAndServes|GcloudFunctionsV1|ConsoleFunctionsV1|TerraformCloudFunctionsFunction|FunctionsSecretsBuildsAndMounts|ModelGardenDeploysHuggingFaceModels|ModelGardenDeploysOnHuggingFacePyTorchInference|ModelGardenDeploysAnONNXModel|ModelGardenDeploysAnMLXModel|ModelGardenDeploysAGGUFModelOnTheAppleGPU|ModelGardenDeploysAnMLXModelOnTheAppleGPU|GenerateContentOnTheAppleGPU|CloudSQLServerInstance|AlloyDBOmniEngine|SpannerGraphOnThePatchedEmulator)$'
+          # (#2259), so none is here. TestSpannerGraphOnThePatchedEmulator
+          # (#2029) runs on the patched Spanner emulator the build job's CLI
+          # embeds, from spanner-emulator.yml's cache (#2263), so it is not
+          # here either.
+          never='^Test(FunctionsFrameworkBuiltWithBuildpacks|FunctionsRebuildReusesLayers|FunctionsBuildBrokenModulePathFails|StorageSignedURLV2RegisteredCert|StorageVersioningPersistentMode|FunctionsSubmitBuildBuildpacks|FunctionsNodejsBuiltWithBuildpacks|FunctionsPythonBuiltWithBuildpacks|FunctionsJavaBuiltWithBuildpacks|FunctionsRubyBuiltWithBuildpacks|FunctionsPHPBuiltWithBuildpacks|FunctionsDotnetBuiltWithBuildpacks|FunctionsAPIBuildsAndServes|GcloudFunctions|TerraformCloudFunctions2Function|FunctionsEventTriggerBuilds|GcloudFunctionsEventTriggers|CloudBuildHostStepsOff|FunctionsV1BuildsAndServes|GcloudFunctionsV1|ConsoleFunctionsV1|TerraformCloudFunctionsFunction|FunctionsSecretsBuildsAndMounts|ModelGardenDeploysHuggingFaceModels|ModelGardenDeploysOnHuggingFacePyTorchInference|ModelGardenDeploysAnONNXModel|ModelGardenDeploysAnMLXModel|ModelGardenDeploysAGGUFModelOnTheAppleGPU|ModelGardenDeploysAnMLXModelOnTheAppleGPU|GenerateContentOnTheAppleGPU|CloudSQLServerInstance|AlloyDBOmniEngine)$'
           none=$(comm -23 all.txt ran.txt | grep -vE "$never" | grep -vE "$COMPAT_NIGHTLY_TESTS" || true)
           if [ -n "$none" ]; then
             echo "tests that ran in no shard:"; echo "$none"; exit 1

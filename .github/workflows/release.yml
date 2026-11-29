@@ -390,6 +390,21 @@ jobs:
         run: |
           cd "$RUNNER_TEMP/spanner-emulator"
           sha256sum spanner-emulator-*-linux-${{ matrix.arch }}.tar.gz | tee SHA256SUMS-${{ matrix.arch }}
+      # The amd64 build, under the key ci.yml's build job restores, so CI
+      # tests this build's inputs without building them (#2263; the same
+      # path and key as spanner-emulator.yml). A save under a key already
+      # cached does nothing; the release itself never reads the cache.
+      - name: Stage the amd64 archive for ci.yml
+        if: matrix.arch == 'amd64'
+        run: |
+          mkdir -p "$RUNNER_TEMP/spanner-emulator-linux-amd64"
+          cp "$RUNNER_TEMP"/spanner-emulator/spanner-emulator-*-linux-amd64.tar.gz "$RUNNER_TEMP"/spanner-emulator/SHA256SUMS-amd64 "$RUNNER_TEMP/spanner-emulator-linux-amd64/"
+      - name: Save the amd64 archive for ci.yml
+        if: matrix.arch == 'amd64'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/spanner-emulator-linux-amd64
+          key: spanner-emulator-linux-amd64-${{ hashFiles('third_party/spanner-emulator/sources.json', 'third_party/spanner-emulator/Dockerfile.tail', 'third_party/spanner-emulator/patches/**', 'scripts/spanner-emulator-binaries.sh') }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: spanner-emulator-linux-${{ matrix.arch }}

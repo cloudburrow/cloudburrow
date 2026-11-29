@@ -11,6 +11,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -172,14 +173,29 @@ func TestBuildNotEmbedded(t *testing.T) {
 
 // The real embedded archives, when make spanner-binaries or the release
 // put them there, are whole builds. CLOUDBURROW_REQUIRE_SPANNER_BUILDS=1
-// (the release's build jobs) fails rather than skips without both.
+// (the release's build jobs) fails rather than skips without both; set to
+// architectures, comma-separated (ci.yml's build job: amd64, #2263), it
+// fails without a build for each of those.
 func TestEmbeddedBuilds(t *testing.T) {
-	require := os.Getenv("CLOUDBURROW_REQUIRE_SPANNER_BUILDS") == "1"
+	env := os.Getenv("CLOUDBURROW_REQUIRE_SPANNER_BUILDS")
+	required := map[string]bool{}
+	for _, a := range strings.Split(env, ",") {
+		if a = strings.TrimSpace(a); a == "1" {
+			for _, arch := range Arches {
+				required[arch] = true
+			}
+		} else if a != "" {
+			if !slices.Contains(Arches, a) {
+				t.Fatalf("CLOUDBURROW_REQUIRE_SPANNER_BUILDS=%q: %q is not one of %v", env, a, Arches)
+			}
+			required[a] = true
+		}
+	}
 	for _, arch := range Arches {
 		err := Check()[arch]
 		switch {
 		case err == nil:
-		case require:
+		case required[arch]:
 			t.Errorf("%s: %v", arch, err)
 		case errors.Is(err, ErrNotEmbedded):
 			t.Logf("%s: no embedded build (make spanner-binaries): %v", arch, err)
