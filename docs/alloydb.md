@@ -28,7 +28,10 @@ from the supported list, its value), and Create backup's Description and Labels;
 edits a backup's labels. Since #2253 System insights has Log errors, Query latency, Wait time
 and Wait count and an instance's node charts, Query insights has each instance's Tags, and a
 query or tag opens its details: Database load, Latency (P50, P95, P99, and P99 latency across the
-cluster) and, for a query, its Query plan samples, each opening the plan's operations.
+cluster) and, for a query, its Query plan samples, each opening the plan's operations. Since
+#2261 the Queries table is by client address too (Google's Client address filter, Load by lock
+wait), the Tags table has Avg rows fetched, Load by CPU and Load by IO wait, and a tag's Database
+load has its IO wait.
 
 ## The engine: PostgreSQL, or AlloyDB Omni
 
@@ -325,9 +328,31 @@ session's logging off:
   `log_min_duration_statement` would log it, is written to Cloud Logging as `projects/P/logs/alloydb.googleapis.com%2Fpostgres.log` on the
   `alloydb.googleapis.com/Instance` resource, which System insights' Log errors counts (severity
   ERROR and above, the last day) and opens in Logs Explorer;
-- keeps auto_explain's plans, at most the instance's Maximum sampling rate a minute per query,
-  tuning `auto_explain.sample_rate` (with `ALTER SYSTEM` and a reload, every minute) to the
-  executions it sees; Query plan sampling off sets `auto_explain.log_min_duration` to -1.
+- has auto_explain log every top-level execution's plan (`auto_explain.sample_rate` 1 and
+  `log_min_duration` 0, with `ALTER SYSTEM` and a reload, #2261): each execution's rows (the top
+  node's, or for an INSERT, UPDATE, DELETE or MERGE without RETURNING the rows it wrote: ON
+  CONFLICT's and MERGE's tuples, else its subplan's rows), its shared blocks hit and read and its
+  IO read and write time (with the instance's `track_io_timing` flag on, as PostgreSQL counts it),
+  by user, database, client address, query and tag, with its duration line's execution time.
+  These are the `insights/aggregate`, `perquery` and `pertag` `execution_time`, `io_time`,
+  `row_count` and `shared_blk_access_count` DELTAs, each with its `client_addr`; while a server's
+  log is not read, the aggregate and per-query ones come from `pg_stat_statements` instead, with
+  no `client_addr`, and a series never mixes the two. A query's series starts once its normalized
+  text is read from `pg_stat_statements` (within seconds), its executions until then included.
+  Sessions on the server's own socket are CloudBurrow's set-up, left out as AlloyDB leaves out its
+  own;
+- keeps the first plans of each minute, at most the instance's Maximum sampling rate, as the
+  Query plan samples (none with Query plan sampling off).
+
+An instance on a C4A machine with local SSD (`c4a-highmem-N-lssd`, N from 4, which the API now
+accepts) has `instance/postgres/ultrafastcache_hitrate` (and its node's): of the blocks its server
+read that were not in its buffer cache (`pg_stat_database.blks_read`), the share its storage did
+not serve, from its container's cgroup `io.stat` read bytes; the page cache on the server's disk
+is the cache between them. 0 with no such read, as Google's "a zero value indicates either no
+workload being run or the traffic being served from the buffer cache or the storage layer".
+Each cluster's storage quota is published on the `alloydb.googleapis.com/Location` resource:
+`quota/storage_usage_per_cluster/usage` (its `cluster/storage/usage`), `limit` (Google's default,
+16 TiB) and `exceeded` (0), labelled `cluster` and `limit_name`.
 
 Where an instance's one node is its server (a primary, or a read pool of one node), its metrics
 are also published as Google's `node/*` and `node/database/*` series on the

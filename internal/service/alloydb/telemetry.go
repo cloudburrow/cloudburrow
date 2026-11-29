@@ -14,9 +14,14 @@ package alloydb
 //     distributions per query, per application tag (sqlcommenter comments
 //     in the statement's text, docs.cloud.google.com/alloydb/docs/
 //     using-query-insights#adding-tags-to-sql-queries) and in aggregate;
-//   - auto_explain, sampling plans with EXPLAIN ANALYZE at the rate that
-//     keeps to the instance's query_plans_per_minute, the plans kept no
-//     more than that many a minute;
+//   - auto_explain, logging every top-level execution's plan with EXPLAIN
+//     (ANALYZE, BUFFERS) (#2261): its rows (retrieved or affected), shared
+//     blocks hit and read, and IO read and write time (the track_io_timing
+//     flag on, as PostgreSQL counts it), with its query_id, user, database,
+//     client address and tags, the per-execution figures of the
+//     aggregate, perquery and pertag execution_time, io_time, row_count
+//     and shared_blk_access_count, and the Query plan samples, no more
+//     than query_plans_per_minute a minute kept;
 //   - pg_stat_activity, sampled every second: the wait events of the
 //     processes doing work (wait_count, wait_time), and each query's lock
 //     waits (lock_time per query, per tag and in aggregate), which a 1 s
@@ -60,7 +65,7 @@ const (
 )
 
 // The collector's cadence: pg_stat_activity every second, the log every
-// five, and the plan sampling rate once a minute.
+// five, and auto_explain's logging checked once a minute.
 const (
 	waitSampleEvery = time.Second
 	logReadEvery    = 5
@@ -293,6 +298,23 @@ type LockStat struct {
 	Us                               int64
 }
 
+// ExecStat is one key's executions since the collector started reading
+// the server, per (database, user, client address), and per query
+// (QueryID) or per tag (TagHash) when set (#2261): Calls and ExecUs from
+// the duration lines (the latencies' count and sum), the rest from the
+// executions' plans: rows retrieved or affected, shared blocks hit and
+// read, IO read and write time in microseconds.
+type ExecStat struct {
+	Database, User, Client string
+	QueryID                int64
+	TagHash                string
+	Calls                  int64
+	ExecUs                 float64
+	Rows, SharedHit        int64
+	SharedRead             int64
+	IOReadUs, IOWriteUs    float64
+}
+
 // WaitEventStat is one wait event's waits seen (a process found waiting
 // on it at a sample where it was not at the last) and their time.
 type WaitEventStat struct {
@@ -336,8 +358,14 @@ type Telemetry struct {
 	// LogsRead is whether its log was read (its server writes csvlog).
 	LogsRead                    bool
 	Aggregate, PerQuery, PerTag []LatencyStat
-	Locks                       []LockStat
-	Waits                       []WaitEventStat
+	// Executions is whether the server's log is read, so AggregateExec,
+	// PerQueryExec and PerTagExec hold every execution's figures (#2261):
+	// its duration line's, and its plan's once auto_explain logs every
+	// execution (sample_rate 1, set the collector's second tick).
+	Executions                              bool
+	AggregateExec, PerQueryExec, PerTagExec []ExecStat
+	Locks                                   []LockStat
+	Waits                                   []WaitEventStat
 	// TagValues are the tags by hash; Queries the normalized queries by
 	// query_id, as pg_stat_statements names them.
 	TagValues map[string]Tags
@@ -362,18 +390,19 @@ type telemetryState struct {
 	agg     map[latKey]*Histogram
 	perQ    map[latKey]*Histogram
 	perT    map[latKey]*Histogram
-	tags    map[string]Tags
-	queries map[int64]string
-	locks   map[lockKey]int64
-	waits   map[[2]string]*WaitEventStat
+	// exA, exQ and exT are the executions' figures (#2261).
+	exA, exQ, exT map[latKey]*ExecStat
+	tags          map[string]Tags
+	queries       map[int64]string
+	locks         map[lockKey]int64
+	waits         map[[2]string]*WaitEventStat
 	// lastWait is each process's wait event at the last sample.
 	lastWait  map[int32][2]string
 	lastAt    time.Time
-	execs     int64 // executions logged since the last plan tuning
 	planMin   time.Time
 	planCount int
 	plans     []PlanSample
-	rate      float64 // auto_explain.sample_rate last set; -1 for off
+	rate      float64 // auto_explain.sample_rate set (1), or -2 before
 	logsRead  bool
 }
 
@@ -397,6 +426,7 @@ type logFile struct {
 func newTelemetryState(mi MetricInstance) *telemetryState {
 	return &telemetryState{instance: mi, files: map[string]*logFile{}, pending: map[string]float64{},
 		agg: map[latKey]*Histogram{}, perQ: map[latKey]*Histogram{}, perT: map[latKey]*Histogram{}, tags: map[string]Tags{},
+		exA: map[latKey]*ExecStat{}, exQ: map[latKey]*ExecStat{}, exT: map[latKey]*ExecStat{},
 		queries: map[int64]string{}, locks: map[lockKey]int64{}, waits: map[[2]string]*WaitEventStat{},
 		lastWait: map[int32][2]string{}, rate: -2}
 }
@@ -538,11 +568,31 @@ func (s *Server) collect(st *telemetryState) {
 	fail(s.sampleActivity(ctx, conn, st))
 	if tick%logReadEvery == 1 || logReadEvery == 1 {
 		fail(s.readLog(ctx, conn, st))
+		// The texts of the queries just seen, so their per-query series
+		// carry their querystring from the start (#2261).
+		if ids := st.unnamedQueries(); len(ids) > 0 {
+			s.readQueryTexts(ctx, conn, st, ids...)
+		}
 	}
 	if tick%planTuneEvery == 2 {
 		s.tunePlans(ctx, conn, st)
 		s.readQueryTexts(ctx, conn, st)
 	}
+}
+
+// unnamedQueries are the query_ids executed whose text is not kept yet.
+func (st *telemetryState) unnamedQueries() []int64 {
+	st.mu.Lock()
+	defer st.mu.Unlock()
+	seen := map[int64]bool{}
+	var out []int64
+	for k := range st.exQ {
+		if _, ok := st.queries[k.query]; !ok && !seen[k.query] && len(st.queries) < maxLatencyKeys {
+			seen[k.query] = true
+			out = append(out, k.query)
+		}
+	}
+	return out
 }
 
 // ---- pg_stat_activity ----
@@ -683,6 +733,8 @@ func (s *Server) readLog(ctx context.Context, c *pgx.Conn, st *telemetryState) e
 	st.mu.Lock()
 	primed := st.primed
 	st.primed = true
+	// The server writes csvlog: its log is read from here on.
+	st.logsRead = st.logsRead || len(files) > 0
 	st.mu.Unlock()
 	for _, f := range files {
 		head, err := readChunk(ctx, c, f.name, 0, 64)
@@ -723,7 +775,6 @@ func (s *Server) readLog(ctx context.Context, c *pgx.Conn, st *telemetryState) e
 		recs, used := splitCSVRecords(buf)
 		st.mu.Lock()
 		lf.offset = offset + int64(used)
-		st.logsRead = true
 		var lines []LogLine
 		for _, rec := range recs {
 			if l, ok := st.observeRecord(rec, s.opts.AdminUser); ok {
@@ -871,10 +922,17 @@ func (st *telemetryState) observeRecord(rec []string, admin string) (LogLine, bo
 		client = clientHost(rec[csvFrom])
 	}
 	ship := true
+	// A session on the server's own socket is CloudBurrow's (its set-up
+	// runs psql in the server's pod; clients connect over TCP): its
+	// executions are left out of Query insights, as AlloyDB's own are.
+	own := rec[csvFrom] == "[local]"
 	if m := durationRE.FindStringSubmatch(rec[csvMessage]); m != nil && rec[csvSeverity] == "LOG" {
 		ms, _ := strconv.ParseFloat(m[1], 64)
 		kind, _, _ := strings.Cut(m[2], " ")
 		session := rec[csvSession]
+		if own {
+			kind = "own"
+		}
 		switch kind {
 		case "bind":
 			st.pending[session] += ms
@@ -883,9 +941,10 @@ func (st *telemetryState) observeRecord(rec []string, admin string) (LogLine, bo
 			delete(st.pending, session)
 			st.observeExecution(rec[csvDatabase], rec[csvUser], client, queryID, m[3], total*1000)
 		case "plan":
+			st.observePlanStats(rec[csvDatabase], rec[csvUser], client, queryID, m[3])
 			st.observePlan(at, rec[csvDatabase], rec[csvUser], client, queryID, ms, m[3])
 		}
-		ship = kind != "plan" && userLogsDuration(st.instance.Flags, ms)
+		ship = kind != "plan" && kind != "own" && userLogsDuration(st.instance.Flags, ms)
 	}
 	if !ship {
 		return LogLine{}, false
@@ -937,7 +996,6 @@ func (st *telemetryState) logLine(rec []string, at time.Time) LogLine {
 // observeExecution adds one execution's latency, in microseconds. The
 // caller holds st.mu.
 func (st *telemetryState) observeExecution(db, user, client string, queryID int64, statement string, us float64) {
-	st.execs++
 	add := func(m map[latKey]*Histogram, k latKey) {
 		h := m[k]
 		if h == nil {
@@ -949,16 +1007,145 @@ func (st *telemetryState) observeExecution(db, user, client string, queryID int6
 		}
 		h.add(us)
 	}
+	call := func(e *ExecStat) {
+		e.Calls++
+		e.ExecUs += us
+	}
 	add(st.agg, latKey{db: db, user: user, client: client})
+	st.exec(st.exA, latKey{db: db, user: user, client: client}, call)
 	if queryID != 0 {
 		add(st.perQ, latKey{db: db, user: user, client: client, query: queryID})
+		st.exec(st.exQ, latKey{db: db, user: user, client: client, query: queryID}, call)
 	}
-	if st.instance.Insights.GetRecordApplicationTags() {
-		if t, ok := ParseTags(statement); ok {
-			h := t.Hash()
-			st.tags[h] = t
-			add(st.perT, latKey{db: db, user: user, client: client, tag: h})
+	if h := st.tagOf(statement); h != "" {
+		add(st.perT, latKey{db: db, user: user, client: client, tag: h})
+		st.exec(st.exT, latKey{db: db, user: user, client: client, tag: h}, call)
+	}
+}
+
+// tagOf is the hash of statement's tags, kept, when the instance records
+// them ("" otherwise). The caller holds st.mu.
+func (st *telemetryState) tagOf(statement string) string {
+	if !st.instance.Insights.GetRecordApplicationTags() {
+		return ""
+	}
+	t, ok := ParseTags(statement)
+	if !ok {
+		return ""
+	}
+	h := t.Hash()
+	st.tags[h] = t
+	return h
+}
+
+// exec applies f to m's figures of k, made when m has room. The caller
+// holds st.mu.
+func (st *telemetryState) exec(m map[latKey]*ExecStat, k latKey, f func(*ExecStat)) {
+	e := m[k]
+	if e == nil {
+		if len(m) >= maxLatencyKeys {
+			return
 		}
+		e = &ExecStat{Database: k.db, User: k.user, Client: k.client, QueryID: k.query, TagHash: k.tag}
+		m[k] = e
+	}
+	f(e)
+}
+
+// planDoc is auto_explain's JSON (EXPLAIN (ANALYZE, BUFFERS, FORMAT
+// JSON)), as much of it as an execution's figures need.
+type planDoc struct {
+	Text string   `json:"Query Text"`
+	Plan planNode `json:"Plan"`
+}
+
+// planNode is one plan node: a top node's buffers and IO time are its
+// whole tree's (EXPLAIN counts a node's children in its own).
+type planNode struct {
+	NodeType    string   `json:"Node Type"`
+	Relation    string   `json:"Parent Relationship"`
+	ActualRows  *float64 `json:"Actual Rows"`
+	ActualLoops *float64 `json:"Actual Loops"`
+	SharedHit   int64    `json:"Shared Hit Blocks"`
+	SharedRead  int64    `json:"Shared Read Blocks"`
+	// PostgreSQL 14 to 16's IO time (shared and local blocks), and 17's.
+	IORead        float64 `json:"I/O Read Time"`
+	IOWrite       float64 `json:"I/O Write Time"`
+	SharedIORead  float64 `json:"Shared I/O Read Time"`
+	SharedIOWrite float64 `json:"Shared I/O Write Time"`
+	LocalIORead   float64 `json:"Local I/O Read Time"`
+	LocalIOWrite  float64 `json:"Local I/O Write Time"`
+	// A ModifyTable's: INSERT ... ON CONFLICT's and MERGE's tuples.
+	Resolution  string     `json:"Conflict Resolution"`
+	Inserted    *float64   `json:"Tuples Inserted"`
+	Conflicting float64    `json:"Conflicting Tuples"`
+	Updated     float64    `json:"Tuples Updated"`
+	Deleted     float64    `json:"Tuples Deleted"`
+	Plans       []planNode `json:"Plans"`
+}
+
+// rows are the node's rows over all its loops.
+func (n planNode) rows() float64 {
+	if n.ActualRows == nil {
+		return 0
+	}
+	loops := 1.0
+	if n.ActualLoops != nil && *n.ActualLoops > 0 {
+		loops = *n.ActualLoops
+	}
+	return *n.ActualRows * loops
+}
+
+// statementRows are the rows an execution retrieved or affected, as
+// pg_stat_statements counts them: the top node's rows, or, for an INSERT,
+// UPDATE, DELETE or MERGE without RETURNING (a ModifyTable returning
+// none), the rows it wrote: ON CONFLICT's and MERGE's tuples as EXPLAIN
+// counts them, else the rows its subplan fed it.
+func (n planNode) statementRows() int64 {
+	r := n.rows()
+	if n.NodeType == "ModifyTable" && r == 0 {
+		switch {
+		case n.Inserted != nil:
+			r = *n.Inserted + n.Updated + n.Deleted
+			if n.Resolution == "UPDATE" {
+				r += n.Conflicting
+			}
+		default:
+			for _, c := range n.Plans {
+				if c.Relation == "Outer" || c.Relation == "Member" {
+					r = c.rows()
+					break
+				}
+			}
+		}
+	}
+	return int64(math.Round(r))
+}
+
+// observePlanStats adds one execution's plan figures: rows, shared blocks
+// and IO time. The caller holds st.mu.
+func (st *telemetryState) observePlanStats(db, user, client string, queryID int64, body string) {
+	var doc planDoc
+	if json.Unmarshal([]byte(body), &doc) != nil {
+		return
+	}
+	n := doc.Plan
+	read := (n.IORead + n.SharedIORead + n.LocalIORead) * 1000
+	write := (n.IOWrite + n.SharedIOWrite + n.LocalIOWrite) * 1000
+	rows := n.statementRows()
+	f := func(e *ExecStat) {
+		e.Rows += rows
+		e.SharedHit += n.SharedHit
+		e.SharedRead += n.SharedRead
+		e.IOReadUs += read
+		e.IOWriteUs += write
+	}
+	st.exec(st.exA, latKey{db: db, user: user, client: client}, f)
+	if queryID != 0 {
+		st.exec(st.exQ, latKey{db: db, user: user, client: client, query: queryID}, f)
+	}
+	if h := st.tagOf(doc.Text); h != "" {
+		st.exec(st.exT, latKey{db: db, user: user, client: client, tag: h}, f)
 	}
 }
 
@@ -995,49 +1182,43 @@ func planLimit(q *alloydbpb.Instance_QueryInsightsInstanceConfig) int {
 	return int(q.GetQueryPlansPerMinute())
 }
 
-// tunePlans sets auto_explain's sampling: off without plan sampling, else
-// the rate at which the last minute's executions would have given twice
-// query_plans_per_minute plans (the cap keeps that many), at most 1.
+// tunePlans has auto_explain log every top-level execution's plan
+// (sample_rate 1, #2261): each execution's rows, shared blocks and IO
+// time are in its plan, and the Query plan samples are the first
+// query_plans_per_minute of them a minute (observePlan). The setting is
+// kept in the server's postgresql.auto.conf, on its volume; a new server
+// is a new telemetryState, which sets it again.
 func (s *Server) tunePlans(ctx context.Context, c *pgx.Conn, st *telemetryState) {
 	st.mu.Lock()
-	limit := planLimit(st.instance.Insights)
-	execs := st.execs
-	st.execs = 0
-	prev := st.rate
+	set := st.rate == 1
 	st.mu.Unlock()
-	rate := -1.0
-	if limit > 0 {
-		rate = 1
-		if execs > 0 {
-			rate = math.Min(1, math.Max(0.0001, float64(2*limit)/float64(execs)))
-		}
-	}
-	if prev != -2 && (rate < 0) == (prev < 0) && (rate < 0 || math.Abs(rate-prev) <= prev*0.1) {
+	if set {
 		return
 	}
-	var err error
-	if rate < 0 {
-		_, err = c.Exec(ctx, "ALTER SYSTEM SET auto_explain.log_min_duration = -1")
-	} else {
-		if _, err = c.Exec(ctx, "ALTER SYSTEM SET auto_explain.log_min_duration = 0"); err == nil {
-			_, err = c.Exec(ctx, fmt.Sprintf("ALTER SYSTEM SET auto_explain.sample_rate = %g", rate))
-		}
+	_, err := c.Exec(ctx, "ALTER SYSTEM SET auto_explain.log_min_duration = 0")
+	if err == nil {
+		_, err = c.Exec(ctx, "ALTER SYSTEM SET auto_explain.sample_rate = 1")
 	}
 	if err == nil {
 		_, err = c.Exec(ctx, "SELECT /* "+insightsMarker+" */ pg_reload_conf()")
 	}
 	if err != nil {
-		s.logf("AlloyDB: sampling the query plans of %s: %v", st.instance.Name, err)
+		s.logf("AlloyDB: logging the executions' plans of %s: %v", st.instance.Name, err)
 		return
 	}
 	st.mu.Lock()
-	st.rate = rate
+	st.rate = 1
 	st.mu.Unlock()
 }
 
-// readQueryTexts keeps the normalized queries' texts by query_id.
-func (s *Server) readQueryTexts(ctx context.Context, c *pgx.Conn, st *telemetryState) {
-	rows, err := c.Query(ctx, `SELECT /* `+insightsMarker+` */ queryid, query FROM pg_stat_statements WHERE queryid IS NOT NULL`)
+// readQueryTexts keeps the normalized queries' texts by query_id: of
+// only ids when given.
+func (s *Server) readQueryTexts(ctx context.Context, c *pgx.Conn, st *telemetryState, ids ...int64) {
+	q, args := `SELECT /* `+insightsMarker+` */ queryid, query FROM pg_stat_statements WHERE queryid IS NOT NULL`, []any{}
+	if len(ids) > 0 {
+		q, args = q+` AND queryid = ANY($1)`, []any{ids}
+	}
+	rows, err := c.Query(ctx, q, args...)
 	if err != nil {
 		return
 	}
@@ -1092,6 +1273,19 @@ func (s *Server) TelemetryOf(name string) Telemetry {
 		return o
 	}
 	out.Aggregate, out.PerQuery, out.PerTag = conv(st.agg), conv(st.perQ), conv(st.perT)
+	out.Executions = st.logsRead
+	exec := func(m map[latKey]*ExecStat) []ExecStat {
+		o := make([]ExecStat, 0, len(m))
+		for _, e := range m {
+			o = append(o, *e)
+		}
+		sort.Slice(o, func(i, j int) bool {
+			a, b := o[i], o[j]
+			return fmt.Sprint(a.Database, a.User, a.Client, a.QueryID, a.TagHash) < fmt.Sprint(b.Database, b.User, b.Client, b.QueryID, b.TagHash)
+		})
+		return o
+	}
+	out.AggregateExec, out.PerQueryExec, out.PerTagExec = exec(st.exA), exec(st.exQ), exec(st.exT)
 	for k, us := range st.locks {
 		out.Locks = append(out.Locks, LockStat{Database: k.db, User: k.user, Client: k.client, LockType: k.lock, QueryID: k.query, TagHash: k.tag, Us: us})
 	}

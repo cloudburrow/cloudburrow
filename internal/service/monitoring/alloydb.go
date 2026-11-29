@@ -154,9 +154,20 @@ type AlloyDBInstance struct {
 	// HasTelemetry is whether the collector reads the server (#2253):
 	// its latency distributions, lock waits and wait events, cumulative.
 	HasTelemetry bool
-	Latencies    []AlloyDBLatency
-	Locks        []AlloyDBLockWait
-	WaitEvents   []AlloyDBWaitEvent
+	// HasExecutions is whether Executions has every execution's figures
+	// (#2261), which then give the execution, IO, row and block metrics
+	// with their client_addr in place of Load's and Queries'.
+	HasExecutions bool
+	// UltraFastCache is whether the instance has the Ultra Fast Cache (a
+	// C4A machine with local SSD); HasStorageReads whether its server's
+	// container's storage reads (StorageReadBytes, of BlockSize blocks)
+	// were read, for its hit rate (#2261).
+	UltraFastCache, HasStorageReads bool
+	StorageReadBytes, BlockSize     int64
+	Executions                      []AlloyDBExec
+	Latencies                       []AlloyDBLatency
+	Locks                           []AlloyDBLockWait
+	WaitEvents                      []AlloyDBWaitEvent
 }
 
 // AlloyDBCluster is one cluster's readings at one sample: its primary's
@@ -297,6 +308,7 @@ func (b *AlloyDBBuiltin) sampleAt(now time.Time) {
 		if c.HasStorage {
 			b.add(AlloyDBStorage, nil, clone(res), at, int64Value(c.StorageBytes))
 		}
+		b.quotaLocked(c, at, span)
 		for _, typ := range sqlKeys(c.LastBackups) {
 			b.add(AlloyDBLastBackup, map[string]string{"backup_type": typ}, clone(res), at, int64Value(c.LastBackups[typ].UnixMicro()))
 		}
@@ -384,12 +396,14 @@ func (b *AlloyDBBuiltin) sampleAt(now time.Time) {
 				}
 			}
 			if withPrev && prev.HasServer {
+				b.ufcLocked(in, prev, res, at)
 				b.deltasLocked(in, prev, res, span)
 				b.queriesLocked(in, prev, span)
 			}
 		}
 		if withPrev {
 			b.telemetryLocked(in, prev, res, span)
+			in.Executions = b.executionsLocked(in, prev, span)
 		}
 		b.mirror = nil
 		b.prev[key] = in
@@ -456,6 +470,28 @@ func (b *AlloyDBBuiltin) deltasLocked(in, prev AlloyDBInstance, res *monitoredre
 	if !in.HasLoad || !prev.HasLoad {
 		return
 	}
+	b.loadLocked(in, prev, span)
+	oldStmt := map[[2]string]int64{}
+	for _, s := range prev.Statements {
+		oldStmt[[2]string{s.Database, s.Operation}] = s.Calls
+	}
+	for _, s := range in.Statements {
+		n := s.Calls - oldStmt[[2]string{s.Database, s.Operation}]
+		if n < 0 {
+			continue
+		}
+		b.add(AlloyDBStatements, map[string]string{"operation_type": s.Operation}, alloyDBDatabaseRes(in, s.Database), span, int64Value(n))
+	}
+}
+
+// loadLocked records the insights aggregate DELTAs from pg_stat_statements'
+// totals per user and database, where every execution's figures are not
+// read (executionsLocked): with no client_addr, which pg_stat_statements
+// does not record. The caller holds mu.
+func (b *AlloyDBBuiltin) loadLocked(in, prev AlloyDBInstance, span *monitoringpb.TimeInterval) {
+	if !alloyDBStatementTotals(in, prev) {
+		return
+	}
 	oldLoad := map[[2]string]AlloyDBLoad{}
 	for _, l := range prev.Load {
 		oldLoad[[2]string{l.User, l.Database}] = l
@@ -494,17 +530,6 @@ func (b *AlloyDBBuiltin) deltasLocked(in, prev AlloyDBInstance, res *monitoredre
 		}
 		b.add(AlloyDBLockTime, map[string]string{"user": w.User, "client_addr": "", "lock_type": w.LockType},
 			alloyDBDatabaseRes(in, w.Database), span, int64Value(w.Sessions*us))
-	}
-	oldStmt := map[[2]string]int64{}
-	for _, s := range prev.Statements {
-		oldStmt[[2]string{s.Database, s.Operation}] = s.Calls
-	}
-	for _, s := range in.Statements {
-		n := s.Calls - oldStmt[[2]string{s.Database, s.Operation}]
-		if n < 0 {
-			continue
-		}
-		b.add(AlloyDBStatements, map[string]string{"operation_type": s.Operation}, alloyDBDatabaseRes(in, s.Database), span, int64Value(n))
 	}
 }
 
@@ -586,7 +611,7 @@ func (b *AlloyDBBuiltin) Descriptors(project string) []*metricpb.MetricDescripto
 	out := make([]*metricpb.MetricDescriptor, 0, len(alloyDBDescriptors))
 	for _, d := range alloyDBDescriptors {
 		md := &metricpb.MetricDescriptor{Name: descriptorName(project, d.typ), Type: d.typ, MetricKind: d.kind, ValueType: d.vt,
-			Unit: d.unit, DisplayName: d.name, Description: d.desc + alloyDBSampled, MonitoredResourceTypes: []string{d.resource}}
+			Unit: d.unit, DisplayName: d.name, Description: d.desc + alloyDBSampledText(d.typ), MonitoredResourceTypes: []string{d.resource}}
 		for _, l := range d.labels {
 			md.Labels = append(md.Labels, &labelpb.LabelDescriptor{Key: l, ValueType: labelpb.LabelDescriptor_STRING})
 		}

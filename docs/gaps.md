@@ -36,14 +36,14 @@ tracks it; a closed issue is named only where it says what was built.
 | Cloud SQL, Memorystore | 6 | 1 | 4 | 1 | 0 |
 | Functions, credentials, tooling | 1 | 0 | 1 | 0 | 0 |
 | App Hub | 5 | 1 | 1 | 3 | 0 |
-| AlloyDB for PostgreSQL | 10 | 2 | 5 | 3 | 0 |
+| AlloyDB for PostgreSQL | 11 | 2 | 5 | 4 | 0 |
 | Filestore | 6 | 1 | 4 | 1 | 0 |
 | Dataflow | 4 | 2 | 1 | 1 | 0 |
 | Dataform | 8 | 0 | 3 | 5 | 0 |
 | Console | 11 | 5 | 5 | 1 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 2 | 1 | 0 | 0 | 1 |
-| **Total** | **117** | **20** | **39** | **51** | **7** |
+| **Total** | **118** | **20** | **39** | **52** | **7** |
 
 ## Cloud Storage
 
@@ -375,8 +375,11 @@ and Overview charts over them; maintenance windows and deny periods with Google'
 database flags picker; backup descriptions and labels. Since #2253: each server's own telemetry
 (its csvlog, auto_explain's sampled plans and `pg_stat_activity` every second) backs System
 insights' Log errors (the servers' lines in Cloud Logging), the latency distributions, wait
-events, `node/*`, Query insights' Tags, a query's latency and plan samples, and `client_addr`. See
-[alloydb.md](alloydb.md).
+events, `node/*`, Query insights' Tags, a query's latency and plan samples, and `client_addr`. Since
+#2261: every execution's plan backs the per-query and per-tag rows, IO and shared blocks with
+their `client_addr`, the Tags table's Avg rows fetched and the Queries table by client address;
+C4A local SSD machines have the Ultra Fast Cache hit rate, and clusters the storage quota
+metrics. See [alloydb.md](alloydb.md).
 
 | Gap | Why open | Size |
 |---|---|---|
@@ -387,9 +390,10 @@ events, `node/*`, Query insights' Tags, a query's latency and plan samples, and 
 | The AlloyDB connector's refusal of an IAM sign-in whose token is not valid reads `IAM authentication failed for user "…"` (FATAL 28P01), and so does AlloyDB Studio's of an IAM sign-in as a principal that is no IAM user of the cluster; Google documents no text (UNVERIFIED) | not built yet | S |
 | Google's error messages, the cluster etag (none), a bare network name written with the project's ID rather than its number, the flag bounds given in other units, the instance exports and imports run on (the primary), `pooler_count`'s sizing, and the deletes refused under replication are CloudBurrow's choices, dated UNVERIFIED in compatibility.md's AlloyDB section | not documented by Google | S |
 | The AlloyDB console's list of a cluster's own migration jobs is left out: the Clusters page's **Migrate** opens Database Migration Service's Migration jobs (#2252), which lists every job with its destination | not built yet | S |
-| AlloyDB metrics no local reading backs are not published: per-tag `io_time`, `row_count` and `shared_blk_access_count` and the Tags table's Avg rows fetched (the server's log has no per-statement row or block counts), `client_addr` on the per-query metrics read from `pg_stat_statements` (recorded ""), and the ultra-fast cache, `mlintegration`, audit, autoscaler and quota metrics (#2261) | not built yet | M |
-| AlloyDB metrics read from one server where Google has a fleet: a read pool of several nodes is one server, so `postgres/instances` reports its nodes up or down together and it has no `node/*` series (a primary's and a one-node read pool's are published); `cluster/storage/usage` is the databases' size and the primary's WAL, not AlloyDB's storage layer; lock time and wait events are sampled from `pg_stat_activity` every second, so shorter waits are missed; a client's address is the one the server sees, a loopback or Docker bridge address for a client on the host; the events timeline has the Admin API's operations and the user events, no maintenance events (#2261) | no emulator support | S |
+| AlloyDB metrics no local reading backs are not published (#2278): `node/mlintegration/*` and `node/database/logging/audit/*`, as the PostgreSQL engine has no `google_ml_integration` and no `pgaudit` (their flags are accepted with no effect; on the Omni engine the extension is there but its calls are not counted); `instance/postgres/autoscaler_total_connections`, as the v1 API has no read pool autoscaling to act on (`ReadPoolConfig` is `node_count` alone, re-read 2026-11-28) | not built yet | M |
+| AlloyDB metrics read from one server where Google has a fleet: a read pool of several nodes is one server, so `postgres/instances` reports its nodes up or down together and it has no `node/*` series (a primary's and a one-node read pool's are published); `cluster/storage/usage` is the databases' size and the primary's WAL, not AlloyDB's storage layer; lock time and wait events are sampled from `pg_stat_activity` every second, so shorter waits are missed; a client's address is the one the server sees, a loopback or Docker bridge address for a client on the host; the events timeline has the Admin API's operations and the user events, no maintenance events (#2277) | no emulator support | S |
 | AlloyDB's insights latency distributions' buckets (64 exponential, growth 1.4, scale 1 µs), the text of the servers' log lines in Cloud Logging (`alloydb.googleapis.com/postgres.log`), FATAL and PANIC lines as severity ALERT, and Log errors counting the last day are CloudBurrow's choices; Google documents none of them (UNVERIFIED) (#2253) | not documented by Google | S |
+| AlloyDB's storage quota metrics' `limit_name` (`StorageUsagePerCluster`) and the `alloydb.googleapis.com/Location` resource's display name and description; the Ultra Fast Cache hit rate read as the share of buffer-cache misses the server's storage did not serve (the page cache on its disk standing for the cache); the rows of a write without RETURNING taken from its plan (ON CONFLICT's and MERGE's tuples, else its subplan's rows): CloudBurrow's choices, as Google documents none of them (UNVERIFIED, re-read 2026-11-28) (#2261) | not documented by Google | S |
 | AlloyDB's console has Labels on Create backup and a backup's Edit labels; Google's backup/create-on-demand page documents no labels field in its console (the API's `Backup.labels` is served; UNVERIFIED) (#2253) | not documented by Google | S |
 
 ## Filestore
