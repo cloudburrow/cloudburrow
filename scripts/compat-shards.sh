@@ -964,9 +964,12 @@ compat_shard() {
       # Pub/Sub to Redis template writes to an instance authorized on the
       # job's network (TestDataflowProvidedPubSubToRedis), whose server runs
       # in the instance's cluster.
+      # And Compute Engine's VMs (#2266): Google's Kafka templates read and
+      # write a broker on a VM of the job's network, at its internal IP
+      # (TestDataflowProvidedKafkaToBigQuery and the other Kafka tests).
       if [ "$1" = dataflow ]; then
-        SERVICES+=,memorystore
-        TEST_VARS+=,MEMORYSTORE_ADMIN,MEMORYSTORE_PROJECT
+        SERVICES+=,memorystore,compute
+        TEST_VARS+=,MEMORYSTORE_ADMIN,MEMORYSTORE_PROJECT,COMPUTE
       fi
       export CLOUDBURROW_TEST_SPARK=1
       # The dataflow shard (#2215), nightly-sql-ephemeral.yml's dataflow job,

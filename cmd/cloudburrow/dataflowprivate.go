@@ -18,9 +18,18 @@ package main
 // address (redisadmin's network.go), so a worker on its network reaches
 // that address, its primary endpoint's, and its read endpoint's with read
 // replicas; a worker on another network does not.
+//
+// And the Compute Engine VMs running on it (#2266): a server a template
+// reads or writes (a Kafka broker) "must be accessible from the Dataflow
+// workers' subnetwork" (templates/provided/kafka-to-bigquery, read
+// 2026-11-29), as a VM on the workers' network is at its internal IP.
+// Each port its guest listens on when the job starts that the network's
+// firewall rules let a worker in to (a worker's address in its subnetwork,
+// the tag dataflow: compute.Server.PeerPorts) is relayed to the VM's port.
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"strconv"
 	"strings"
@@ -51,6 +60,7 @@ func dataflowPrivateServices(sql func() *sqladmin.Server, redis redisLister, api
 			return nil
 		}
 		out := memorystorePrivateServices(redis, project, rel)
+		out = append(out, vmPrivateServices(api, project, rel, subnetwork, region)...)
 		var srv *sqladmin.Server
 		if sql != nil {
 			srv = sql()
@@ -112,6 +122,60 @@ func memorystorePrivateServices(redis redisLister, project, rel string) []beamru
 	}
 	return out
 }
+
+// vmPrivateServices are the internal addresses and ports of the running
+// VMs on network rel (projects/P/global/networks/N) that a worker of a
+// job in region, on subnetwork (or the network's subnetwork in region),
+// reaches: each port the VM listens on that the network's firewall rules
+// let the worker in to, relayed to the VM's port.
+func vmPrivateServices(api func() *compute.Server, project, rel, subnetwork, region string) []beamrun.PrivateService {
+	if api == nil {
+		return nil
+	}
+	c := api()
+	if c == nil {
+		return nil
+	}
+	peers := c.NetworkPeers(rel)
+	if len(peers) == 0 {
+		return nil
+	}
+	sub := ""
+	if subnetwork != "" {
+		sub = compute.Rel(subnetwork, project)
+		if !strings.Contains(sub, "/") {
+			sub = "projects/" + project + "/regions/" + region + "/subnetworks/" + sub
+		}
+	}
+	src := c.WorkerSource(rel, sub, region)
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	var out []beamrun.PrivateService
+	for _, p := range peers {
+		name := p.Instance[strings.LastIndex(p.Instance, "/")+1:]
+		ports, err := c.PeerPorts(ctx, p, src, compute.DataflowWorkerTag)
+		if err != nil {
+			dataflowPrivateLog("dataflow: instance %s on %s is not reached: %v", name, rel, err)
+			continue
+		}
+		if len(ports) == 0 {
+			dataflowPrivateLog("dataflow: instance %s on %s has no port a worker at %s reaches", name, rel, src)
+		}
+		for _, port := range ports {
+			addr, err := c.PeerAddr(ctx, p, port)
+			if err != nil {
+				dataflowPrivateLog("dataflow: instance %s's port %d is not reached: %v", name, port, err)
+				continue
+			}
+			out = append(out, beamrun.PrivateService{Name: "instance " + name, IP: p.IP, Port: port, Target: addr})
+		}
+	}
+	return out
+}
+
+// dataflowPrivateLog says why a VM's port is not reached, on up's
+// output.
+var dataflowPrivateLog = func(format string, args ...any) { fmt.Printf("cloudburrow: "+format+"\n", args...) }
 
 // dataflowNetwork is the relative name (projects/P/global/networks/N) of
 // the network a job's workers run on: its subnetwork's network when it
