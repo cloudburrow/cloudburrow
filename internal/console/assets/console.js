@@ -1689,10 +1689,23 @@ async function api(path, options = {}) {
   return body;
 }
 
-// A deadline longer than WRITE_DEADLINE_MS is for a call the server gives
-// more than its 60 seconds: a provider's create with its own budget
-// (createForm.budgetMs), or a Studio call that compiles.
-const send = (path, method, body, deadline = WRITE_DEADLINE_MS) =>
+// writeDeadlineFor is a mutation's deadline: WRITE_DEADLINE_MS, or, for a
+// service whose server budget is longer than the default minute (its
+// capability's mutationBudgetMs: a Cloud Run deploy waits until the
+// revision is ready, a function's create until it is built, a Workbench
+// instance's or Colab runtime's create until its runtime image is built),
+// that budget with the same slack on top (#2259). Without it the page gave
+// up at 70 s on a create the server was still allowed to finish.
+function writeDeadlineFor(path) {
+  const m = /^\/api\/(?:resources|actions)\/([^/?]+)/.exec(path);
+  const budget = m ? Number(capabilityOf(decodeURIComponent(m[1])).mutationBudgetMs) || 0 : 0;
+  return Math.max(WRITE_DEADLINE_MS, budget > 0 ? budget + 10000 : 0);
+}
+
+// A caller's deadline replaces writeDeadlineFor's for a call outside
+// /api/resources and /api/actions whose server budget is its own: a Studio
+// call that compiles a Dataform repository (bqDfCall).
+const send = (path, method, body, deadline = writeDeadlineFor(path)) =>
   api(path, {
     method,
     deadline,
@@ -11130,14 +11143,12 @@ function linesToMap(text) {
 async function submitCreate(route, spec, values, onOneTime = () => {}) {
   const op = recordOperation(`${spec.label} in ${route.title}`);
   try {
-    // A provider whose create waits longer than the default budget, as a
-    // Workbench instance's waits for its runtime image to be built on an
-    // instance's first create, gets that budget and the same slack: the
-    // 70 seconds aborted that create while it was still running (CI run
-    // 46299285467), and the page stayed on the form.
+    // A provider whose create outlasts the default minute is given its
+    // budget by writeDeadlineFor (a Workbench instance's first create builds
+    // its runtime image: CI run 46299285467).
     const res = await send(
       `/api/resources/${route.service}?project=${encodeURIComponent(currentProject())}`,
-      "POST", values, spec.budgetMs ? spec.budgetMs + 10000 : WRITE_DEADLINE_MS);
+      "POST", values);
     // The id is what lets the local entry and the server's record be
     // recognised as the same operation rather than shown twice.
     op.succeeded(res.name, res.operation);

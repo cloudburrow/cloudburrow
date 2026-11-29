@@ -2532,6 +2532,13 @@ func (s *Server) handleServices(w http.ResponseWriter, r *http.Request) {
 			"deleteSelected": caps.DeleteSelected, "deleteSubmit": caps.DeleteSubmit, "deleteTitle": caps.DeleteTitle, "editRow": caps.EditRow, "editRowFirst": caps.EditRowFirst,
 			"deleteIcon": caps.DeleteIcon, "rowMenuOrder": caps.RowMenuOrder, "page": caps.Page, "scope": caps.Scope, "filters": caps.Filters,
 		})
+		// A provider whose mutations outlast the default minute says how
+		// long, so the page's own deadline on them is that budget plus its
+		// slack rather than the default 70 s, which cut a Cloud Run deploy
+		// still pulling its image short (#2259).
+		if b := budgetFor(p); b > mutationBudget {
+			out[len(out)-1]["mutationBudgetMs"] = b.Milliseconds()
+		}
 	}
 	// The playground is advertised only when local AI is configured, so the
 	// navigation never offers a screen that cannot work. It is not a
@@ -2791,10 +2798,6 @@ type createForm struct {
 	// Submit is the create page's submit label when it differs from the
 	// button that opens it (CreateSubmitter).
 	Submit string `json:"submit,omitempty"`
-	// BudgetMs is the provider's create budget, in milliseconds, when it is
-	// longer than mutationBudget (MutationBudgeter): the page waits for the
-	// create that long, and a little more, instead of its default.
-	BudgetMs int64 `json:"budgetMs,omitempty"`
 	// Page means the form is rendered at its own address instead of in a
 	// dialog. Decided here rather than in the client so that "long enough to
 	// deserve a page" has one definition.
@@ -2895,9 +2898,6 @@ func (s *Server) capabilitiesOf(p Provider) capabilities {
 		}
 		if cs, ok := p.(CreateSubmitter); ok {
 			c.Create.Submit = cs.CreateSubmit()
-		}
-		if b := budgetFor(p); b > mutationBudget {
-			c.Create.BudgetMs = b.Milliseconds()
 		}
 		if _, ok := p.(ProjectCreateFormer); ok {
 			c.Create.PerProject = true
