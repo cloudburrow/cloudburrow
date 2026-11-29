@@ -81,7 +81,11 @@ func TestMemorystoreValkeyChooseVersion91(t *testing.T) {
 		p.setField("form.create-page #f-"+f, v)
 	}
 	p.run(chromedp.Click(chromedp.CSS(`form.create-page button[type="submit"]`)))
-	p.waitFor(fmt.Sprintf(`document.querySelector("#view").textContent.includes(%q) && document.querySelector("form.create-page") === null`, id))
+	// The page leaves the form once the create's operation is done: on an
+	// instance that has not yet pulled the instance's image, as a
+	// memorystore part's may not have, that took past 30 s (runs
+	// 46208758112 and 46219642980).
+	p.waitForWithin(fmt.Sprintf(`document.querySelector("#view").textContent.includes(%q) && document.querySelector("form.create-page") === null`, id), 3*time.Minute)
 	inst, err := c.GetInstance(ctx, &memorystorepb.GetInstanceRequest{Name: name})
 	if err != nil || inst.GetEngineVersion() != "VALKEY_9_1" {
 		t.Fatalf("after Create instance, GetInstance = %q, %v; want VALKEY_9_1", inst.GetEngineVersion(), err)

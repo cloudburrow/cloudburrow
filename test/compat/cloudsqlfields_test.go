@@ -31,9 +31,13 @@ func sqlKey(t *testing.T, h *Harness, ring string) (string, func(kmspb.CryptoKey
 		t.Fatal(err)
 	}
 	key := ck.GetName()
+	// Each state change gets a context of its own: the test calls it
+	// minutes after the key is made, past the first context's 60 s, when
+	// the instance's database image had to be pulled first (the sql shard's
+	// part 4 of 12, run 46208758112).
 	return key, func(st kmspb.CryptoKeyVersion_CryptoKeyVersionState) {
 		t.Helper()
-		if _, err := kc.UpdateCryptoKeyVersion(ctx, &kmspb.UpdateCryptoKeyVersionRequest{
+		if _, err := kc.UpdateCryptoKeyVersion(h.Context(), &kmspb.UpdateCryptoKeyVersionRequest{
 			CryptoKeyVersion: &kmspb.CryptoKeyVersion{Name: key + "/cryptoKeyVersions/1", State: st},
 			UpdateMask:       &fieldmaskpb.FieldMask{Paths: []string{"state"}}}); err != nil {
 			t.Fatalf("UpdateCryptoKeyVersion %v: %v", st, err)
