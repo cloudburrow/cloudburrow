@@ -611,6 +611,15 @@ func (s *Server) DescribeDatabaseEntities(_ context.Context, req *dmspb.Describe
 		// property of the request is ignored. The returned page will only
 		// include the top-most node types."
 		return &dmspb.DescribeDatabaseEntitiesResponse{DatabaseEntities: rootSummary(filtered)}, nil
+	case fullCompactView:
+		// "Returns full entity details except for ddls and schema custom
+		// features."
+		for _, e := range filtered {
+			e.EntityDdl = nil
+			if sc := e.GetSchema(); sc != nil {
+				sc.CustomFeatures = nil
+			}
+		}
 	default:
 		// BASIC, the default: "Does not return DDLs or Issues."
 		for _, e := range filtered {
@@ -623,6 +632,10 @@ func (s *Server) DescribeDatabaseEntities(_ context.Context, req *dmspb.Describe
 	}
 	return &dmspb.DescribeDatabaseEntitiesResponse{DatabaseEntities: out, NextPageToken: next}, nil
 }
+
+// fullCompactView is DatabaseEntityView DATABASE_ENTITY_VIEW_FULL_COMPACT
+// (4), which Google's v1 REST API has and the Go SDK does not.
+const fullCompactView = dmspb.DatabaseEntityView(4)
 
 // rootSummary is the tree's top-most nodes (databases, else schemas),
 // each with its descendants' count per entity type in its body's
@@ -708,6 +721,7 @@ func (s *Server) SearchBackgroundJobs(_ context.Context, req *dmspb.SearchBackgr
 	seen := map[dmspb.BackgroundJobType]bool{}
 	out := &dmspb.SearchBackgroundJobsResponse{}
 	// The most recent first (UNVERIFIED: the reference gives no order).
+// Docs re-read 2026-11-28, still unanswered: https://docs.cloud.google.com/database-migration/docs/reference/rest/v1/projects.locations.conversionWorkspaces/searchBackgroundJobs
 	for i := len(r.Jobs) - 1; i >= 0 && len(out.Jobs) < max; i-- {
 		j := r.Jobs[i]
 		if until := req.GetCompletedUntilTime(); until != nil {

@@ -46,7 +46,12 @@
 // replication for PostgreSQL); AlloyDB destinations subscribe the primary
 // to a publication of each source database. Neither runs pglogical, which
 // CloudBurrow's images do not have: a standard PostgreSQL migration still
-// checks for it, as Google's does. What is not served answers
+// checks for it, as Google's does. Conversion workspaces (#2257,
+// conversion.go) keep their mapping rules, commits and background jobs
+// here; a seed from a PostgreSQL destination profile reads its catalog
+// (entities.go), and conversion mapping files are parsed in
+// mappingfile.go. An Oracle or SQL Server source needs a licensed server,
+// so a workspace's SOURCE tree is never seeded. What is not served answers
 // UNIMPLEMENTED and is listed in docs/gaps.md.
 //
 // What the docs leave unsaid is marked UNVERIFIED where it is decided.

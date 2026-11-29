@@ -138,21 +138,24 @@ func addFields(f *descriptorpb.FileDescriptorProto) {
 		overlayField("dump_type", "dumpType", 1003, tStr, ""),
 		overlayField("purpose", "purpose", 1004, tStr, ""),
 		overlayField("objects_config", "objectsConfig", 1005, tMsg, pkg+"MigrationJobObjectsConfig"))
-	// A conversion workspace's providers (#2257) and DatabaseEngine
-	// SQLSERVER (3), which Google's v1 has.
+	// A conversion workspace's providers (#2257), DatabaseEngine
+	// SQLSERVER (3) and DatabaseEntityView DATABASE_ENTITY_VIEW_FULL_COMPACT
+	// (4, what gcloud's describe-entities sends), which Google's v1 has.
 	add("ConversionWorkspace",
 		enumField("destination_provider", "destinationProvider", 1001, pkg+"DatabaseProvider"),
 		enumField("source_provider", "sourceProvider", 1002, pkg+"DatabaseProvider"))
+	extra := map[string][2]any{"DatabaseEngine": {"SQLSERVER", int32(3)}, "DatabaseEntityView": {"DATABASE_ENTITY_VIEW_FULL_COMPACT", int32(fullCompactView)}}
 	for _, e := range f.GetEnumType() {
-		if e.GetName() != "DatabaseEngine" {
+		x, ok := extra[e.GetName()]
+		if !ok {
 			continue
 		}
 		have := false
 		for _, v := range e.GetValue() {
-			have = have || v.GetName() == "SQLSERVER"
+			have = have || v.GetName() == x[0].(string)
 		}
 		if !have {
-			e.Value = append(e.Value, &descriptorpb.EnumValueDescriptorProto{Name: proto.String("SQLSERVER"), Number: proto.Int32(3)})
+			e.Value = append(e.Value, &descriptorpb.EnumValueDescriptorProto{Name: proto.String(x[0].(string)), Number: proto.Int32(x[1].(int32))})
 		}
 	}
 	if ssl := byName["SslConfig"]; ssl != nil {

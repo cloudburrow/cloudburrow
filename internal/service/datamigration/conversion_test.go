@@ -292,6 +292,21 @@ func TestConversionWorkspaces(t *testing.T) {
 	if c, m := restCall(t, h, http.MethodGet, "/v1/"+name+"/mappingRules", ""); c != 200 || len(m["mappingRules"].([]any)) != 21 {
 		t.Fatalf("REST list rules: %d", c)
 	}
+	// gcloud describe-entities' view, FULL_COMPACT, which only the REST
+	// API's enum has: no DDLs.
+	c, m := restCall(t, h, http.MethodGet, "/v1/"+name+":describeDatabaseEntities?tree=DESTINATION_TREE&uncommitted=true&view=DATABASE_ENTITY_VIEW_FULL_COMPACT", "")
+	ents, _ := m["databaseEntities"].([]any)
+	if c != 200 || len(ents) != 6 {
+		t.Fatalf("REST describeDatabaseEntities FULL_COMPACT: %d %v", c, m)
+	}
+	for _, e := range ents {
+		if _, ddl := e.(map[string]any)["entityDdl"]; ddl {
+			t.Errorf("a FULL_COMPACT entity has DDLs: %v", e)
+		}
+	}
+	if c, _ := restCall(t, h, http.MethodGet, "/v1/"+name+":describeDatabaseEntities?tree=DESTINATION_TREE&view=NO_SUCH_VIEW", ""); c != 400 {
+		t.Errorf("an unknown view: %d", c)
+	}
 	mustOK(t, wait(t, s2)(s2.DeleteConversionWorkspace(ctx, &dmspb.DeleteConversionWorkspaceRequest{Name: name})))
 	if _, err := s2.GetConversionWorkspace(ctx, &dmspb.GetConversionWorkspaceRequest{Name: name}); apierror.From(err).Code != codes.NotFound {
 		t.Fatalf("deleted: %v", err)

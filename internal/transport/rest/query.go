@@ -135,6 +135,10 @@ func parseQuery(raw string, h http.Header, req protoreflect.Message, rt *Route) 
 		if rt != nil && rt.snakeMasks && fd.Message() != nil && fd.Message().FullName() == "google.protobuf.FieldMask" {
 			v = camelMask(v)
 		}
+		if n, ok := rt.overlayEnum(fd, v); ok {
+			m.Set(p.fd, protoreflect.ValueOfEnum(n))
+			continue
+		}
 		val, err := scalar(fd, p.name, v, func() protoreflect.Value { return m.NewField(fd) })
 		if err != nil {
 			return q, err
@@ -142,6 +146,28 @@ func parseQuery(raw string, h http.Header, req protoreflect.Message, rt *Route) 
 		m.Set(p.fd, val)
 	}
 	return q, nil
+}
+
+// overlayEnum is the number of the value v names of fd's enum when only
+// the route's Overlay has it: a value the REST API has and the generated
+// enum does not, as Database Migration Service's
+// DATABASE_ENTITY_VIEW_FULL_COMPACT (#2257).
+func (rt *Route) overlayEnum(fd protoreflect.FieldDescriptor, v string) (protoreflect.EnumNumber, bool) {
+	if rt == nil || rt.overlay == nil || fd.Kind() != protoreflect.EnumKind || fd.Enum().Values().ByName(protoreflect.Name(v)) != nil {
+		return 0, false
+	}
+	d, err := rt.overlay.files.FindDescriptorByName(fd.Enum().FullName())
+	if err != nil {
+		return 0, false
+	}
+	ed, ok := d.(protoreflect.EnumDescriptor)
+	if !ok {
+		return 0, false
+	}
+	if ev := ed.Values().ByName(protoreflect.Name(v)); ev != nil {
+		return ev.Number(), true
+	}
+	return 0, false
 }
 
 // queryField resolves a parameter name to a request field the route leaves

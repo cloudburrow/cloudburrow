@@ -27,12 +27,14 @@ import (
 // (`import-rules --file-format ORA2PG`), one without EXPORT_SCHEMA fails;
 // the workspace is seeded from an existing Cloud SQL for PostgreSQL
 // destination whose catalog has a schema with a table (columns, primary
-// key, index, trigger), a view, a sequence and a function, and
-// describe-entities answers them from the DESTINATION tree; convert,
+// key, index, trigger), a view, a sequence and a function, which
+// describeDatabaseEntities answers from the DESTINATION tree (gcloud's
+// describe-entities, which takes only SOURCE and DRAFT, answers the
+// empty SOURCE tree); convert,
 // apply --dry-run against the destination, commit with a name, rollback,
 // list-background-jobs and the revisions are answered; an operation
 // already done is cancelled as a no-op, and the workspace is deleted.
-// covers: google.cloud.clouddms.v1.DataMigrationService/CreateConversionWorkspace, google.cloud.clouddms.v1.DataMigrationService/GetConversionWorkspace, google.cloud.clouddms.v1.DataMigrationService/ListConversionWorkspaces, google.cloud.clouddms.v1.DataMigrationService/UpdateConversionWorkspace, google.cloud.clouddms.v1.DataMigrationService/DeleteConversionWorkspace, google.cloud.clouddms.v1.DataMigrationService/CreateMappingRule, google.cloud.clouddms.v1.DataMigrationService/GetMappingRule, google.cloud.clouddms.v1.DataMigrationService/ListMappingRules, google.cloud.clouddms.v1.DataMigrationService/DeleteMappingRule, google.cloud.clouddms.v1.DataMigrationService/ImportMappingRules, google.cloud.clouddms.v1.DataMigrationService/SeedConversionWorkspace, google.cloud.clouddms.v1.DataMigrationService/ConvertConversionWorkspace, google.cloud.clouddms.v1.DataMigrationService/ApplyConversionWorkspace, google.cloud.clouddms.v1.DataMigrationService/CommitConversionWorkspace, google.cloud.clouddms.v1.DataMigrationService/RollbackConversionWorkspace, google.cloud.clouddms.v1.DataMigrationService/DescribeDatabaseEntities, google.cloud.clouddms.v1.DataMigrationService/SearchBackgroundJobs, google.cloud.clouddms.v1.DataMigrationService/DescribeConversionWorkspaceRevisions, google.longrunning.Operations/CancelOperation
+// covers: google.cloud.clouddms.v1.DataMigrationService/CreateConversionWorkspace, google.cloud.clouddms.v1.DataMigrationService/GetConversionWorkspace, google.cloud.clouddms.v1.DataMigrationService/ListConversionWorkspaces, google.cloud.clouddms.v1.DataMigrationService/UpdateConversionWorkspace, google.cloud.clouddms.v1.DataMigrationService/DeleteConversionWorkspace, google.cloud.clouddms.v1.DataMigrationService/CreateMappingRule, google.cloud.clouddms.v1.DataMigrationService/GetMappingRule, google.cloud.clouddms.v1.DataMigrationService/ListMappingRules, google.cloud.clouddms.v1.DataMigrationService/DeleteMappingRule, google.cloud.clouddms.v1.DataMigrationService/ImportMappingRules, google.cloud.clouddms.v1.DataMigrationService/SeedConversionWorkspace, google.cloud.clouddms.v1.DataMigrationService/ConvertConversionWorkspace, google.cloud.clouddms.v1.DataMigrationService/ApplyConversionWorkspace, google.cloud.clouddms.v1.DataMigrationService/CommitConversionWorkspace, google.cloud.clouddms.v1.DataMigrationService/RollbackConversionWorkspace, google.cloud.clouddms.v1.DataMigrationService/DescribeDatabaseEntities, google.cloud.clouddms.v1.DataMigrationService/SearchBackgroundJobs, google.cloud.clouddms.v1.DataMigrationService/DescribeConversionWorkspaceRevisions
 func TestDataMigrationConversionWorkspaces(t *testing.T) {
 	h := New(t)
 	if os.Getenv(EnvCloudSQL) == "" {
@@ -137,15 +139,17 @@ func TestDataMigrationConversionWorkspaces(t *testing.T) {
 		t.Fatal(err)
 	}
 	run("conversion-workspaces", "import-rules", cwID, "--config-files", good, "--file-format", "ORA2PG", "--no-auto-commit")
+	// gcloud waits for the import's operation; the file without
+	// EXPORT_SCHEMA fails it, which gcloud prints ("Imported mapping
+	// rules ... failed with error [...]"), and its background job says why.
 	if out, err := try("conversion-workspaces", "import-rules", cwID, "--config-files", missing, "--file-format", "ORA2PG"); err == nil &&
-		!strings.Contains(out, "EXPORT_SCHEMA") {
-		// import-rules waits for nothing: the job's failure is in the
-		// background jobs.
-		jobs, _ := c.SearchBackgroundJobs(ctx, &dmspb.SearchBackgroundJobsRequest{ConversionWorkspace: cw, MaxSize: 1})
-		if len(jobs.GetJobs()) == 0 || jobs.GetJobs()[0].GetCompletionState() != dmspb.BackgroundJobLogEntry_FAILED ||
-			!strings.Contains(jobs.GetJobs()[0].GetCompletionComment(), "EXPORT_SCHEMA") {
-			t.Errorf("a file without EXPORT_SCHEMA: %s %v", out, jobs)
-		}
+		(!strings.Contains(out, "failed with error") || !strings.Contains(out, "EXPORT_SCHEMA")) {
+		t.Errorf("a file without EXPORT_SCHEMA was imported: %s", out)
+	}
+	jobs, err := c.SearchBackgroundJobs(ctx, &dmspb.SearchBackgroundJobsRequest{ConversionWorkspace: cw, MaxSize: 1})
+	if err != nil || len(jobs.GetJobs()) == 0 || jobs.GetJobs()[0].GetCompletionState() != dmspb.BackgroundJobLogEntry_FAILED ||
+		!strings.Contains(jobs.GetJobs()[0].GetCompletionComment(), "EXPORT_SCHEMA") {
+		t.Errorf("the failed import's job: %v %v", jobs, err)
 	}
 	var rules []*dmspb.MappingRule
 	it := c.ListMappingRules(ctx, &dmspb.ListMappingRulesRequest{Parent: cw})
@@ -166,9 +170,10 @@ func TestDataMigrationConversionWorkspaces(t *testing.T) {
 
 	// Seed from the destination, and its entities.
 	run("conversion-workspaces", "seed", cwID, "--destination-connection-profile", dstID, "--no-async")
-	if out := run("conversion-workspaces", "describe-entities", cwID, "--tree-type", "DESTINATION", "--format", "value(shortName,parentEntity,entityType)"); !strings.Contains(out, "employees") ||
-		!strings.Contains(out, "names") || !strings.Contains(out, "badge") || !strings.Contains(out, "touch") {
-		t.Errorf("describe-entities DESTINATION: %s", out)
+	// gcloud describes the SOURCE and DRAFT trees (its --tree-type takes
+	// only those); the source cannot be seeded here, so both are empty.
+	if out := run("conversion-workspaces", "describe-entities", cwID, "--tree-type", "SOURCE", "--uncommitted", "--format", "value(shortName)"); strings.Contains(out, "employees") {
+		t.Errorf("describe-entities SOURCE: %s", out)
 	}
 	ents := map[string]*dmspb.DatabaseEntity{}
 	eit := c.DescribeDatabaseEntities(ctx, &dmspb.DescribeDatabaseEntitiesRequest{ConversionWorkspace: cw, Tree: dmspb.DescribeDatabaseEntitiesRequest_DESTINATION_TREE,
@@ -229,7 +234,7 @@ func TestDataMigrationConversionWorkspaces(t *testing.T) {
 		!strings.Contains(out, "CONVERT") || !strings.Contains(out, "APPLY_DESTINATION") || !strings.Contains(out, "IMPORT_RULES_FILE") {
 		t.Errorf("list-background-jobs: %s", out)
 	}
-	jobs, err := c.SearchBackgroundJobs(ctx, &dmspb.SearchBackgroundJobsRequest{ConversionWorkspace: cw})
+	jobs, err = c.SearchBackgroundJobs(ctx, &dmspb.SearchBackgroundJobsRequest{ConversionWorkspace: cw})
 	if err != nil {
 		t.Fatal(err)
 	}
