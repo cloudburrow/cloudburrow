@@ -237,8 +237,28 @@ the latest release's runtime image (`ghcr.io/cloudburrow/litert-lm:<tag>`, built
 from the same `deploy/litert-lm`) if that directory is unchanged since the release, and the first
 `localai` part saves it to the cache. If the directory has changed, the parts fail and name
 `litert-lm-image.yml`. That workflow builds the image and saves the cache. It runs when
-`deploy/litert-lm` changes on main, can be run by hand, and nothing waits on it. It is the one job
-allowed past 15 minutes, because no merge or release waits on it.
+`deploy/litert-lm` changes on main, can be run by hand, and nothing waits on it. It may run
+past 15 minutes, because no merge or release waits on it.
+
+**The patched Spanner emulator.** Every CLI a release ships embeds CloudBurrow's build of Google's
+Spanner emulator (#2029, `third_party/spanner-emulator`), hours of Bazel per architecture, so no
+`ci.yml` job builds it either (#2263). `spanner-emulator.yml` builds the linux/amd64 archive with
+`scripts/spanner-emulator-binaries.sh`, as `release.yml` does, and saves it to the Actions cache
+under a key of the build's inputs (`sources.json`, `Dockerfile.tail`, the patches and the script).
+It runs when those change on main, can be run by hand, builds nothing when the key is cached, and
+nothing waits on it, so it too may run past 15 minutes. `release.yml`'s `spanner-emulator` job saves
+its own amd64 build under the same key, so each release refreshes it. The `build` job restores the
+archive into `internal/spannerimage/bin/`, checks it against its `SHA256SUMS-amd64` and runs
+`TestEmbeddedBuilds` with `CLOUDBURROW_REQUIRE_SPANNER_BUILDS=amd64`, before `make build` embeds it.
+So every compat part's instance runs the patched emulator, and
+`TestSpannerGraphOnThePatchedEmulator` runs with the rest of the Spanner suite. On a cache miss the
+CLI embeds none, the `build` job warns, and, because the compat job sets
+`CLOUDBURROW_REQUIRE_PATCHED_SPANNER`, that test fails, naming the workflow, instead of skipping. A
+pull request that changes the build's inputs misses until the change is on main. To test it before
+then, run `gh workflow run spanner-emulator.yml --ref <branch>` and then `gh workflow run ci.yml
+--ref <branch>`: a cache saved from a branch is read only by that branch's runs. `test/repo`'s
+`TestCIEmbedsThePatchedSpannerEmulator` holds the three cache steps to one path and key. Releases
+never read the cache: what a release ships is built by its own run.
 
 **Tests split to fit.** Four single tests took longer than a part may. Each is now several
 top-level tests that keep every check it made, and each part's share is in
@@ -281,7 +301,8 @@ the repository's 10 GB of caches is full, and a cache per group would evict the 
 `test/repo`'s `TestRaceWarmGroupsCoverEveryDependencyOnce` checks that every dependency package
 is in exactly one group, and that the workflow's part count matches the script's.
 
-Outside `ci.yml`, `release.yml`'s Spanner emulator and LiteRT-LM builds take hours. So do the
+Outside `ci.yml`, `release.yml`'s Spanner emulator and LiteRT-LM builds take hours, as do
+`spanner-emulator.yml` and `litert-lm-image.yml`, which build the same for CI's cache. So do the
 nightly workflows (`nightly-sql-ephemeral.yml`, `upgrade.yml`, `offline.yml`, `arm64.yml`) and
 `functions.yml`. No merge waits on any of them.
 
