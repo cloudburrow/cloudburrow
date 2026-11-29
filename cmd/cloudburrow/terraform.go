@@ -823,6 +823,12 @@ func terraformProviderFilesAuth(cfg config.Config, dir string, auth terraformAut
 // the binary's, and the instance is chosen by the environment and config
 // file, as for any command.
 func terraformArgs(args []string) (ours, theirs []string, binary string, err error) {
+	return wrapperArgs(args, "terraform")
+}
+
+// wrapperArgs splits a wrapper command's arguments as terraformArgs does,
+// the binary defaulting to def.
+func wrapperArgs(args []string, def string) (ours, theirs []string, binary string, err error) {
 	for i, a := range args {
 		if a == "--" {
 			ours, theirs = args[:i], args[i+1:]
@@ -836,7 +842,7 @@ func terraformArgs(args []string) (ours, theirs []string, binary string, err err
 	if err != nil {
 		return nil, nil, "", err
 	}
-	binary = "terraform"
+	binary = def
 	if found {
 		binary = v
 	}
@@ -947,10 +953,16 @@ func runTerraform(args []string, stdout, stderr io.Writer) error {
 		env = ic.env(env, cfg.BindAddress)
 	}
 	cmd.Env = env
-	// Terraform handles Ctrl-C itself: the terminal delivers SIGINT to it
-	// directly, and it stops cleanly and saves state. This process only has
-	// to outlive it, so the file is removed afterwards rather than under a
-	// run still reading it. SIGTERM, sent to this process alone, is passed on.
+	return runWrapped(cmd, binary)
+}
+
+// runWrapped runs a wrapped binary (terraform, node) to its end and
+// returns its exit status. The binary handles Ctrl-C itself: the terminal
+// delivers SIGINT to it directly, and Terraform stops cleanly and saves
+// state. This process only has to outlive it, so the wrapper's files and
+// intercept are removed afterwards rather than under a run still using them.
+// SIGTERM, sent to this process alone, is passed on.
+func runWrapped(cmd *exec.Cmd, binary string) error {
 	sigs := make(chan os.Signal, 2)
 	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
 	defer signal.Stop(sigs)
