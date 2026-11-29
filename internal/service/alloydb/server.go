@@ -201,6 +201,12 @@ type Server struct {
 	telMu   sync.Mutex
 	tel     map[string]*telemetryState
 	logSink func(LogLine)
+	// auditSink is where it sends the servers' pgAudit records (#2278).
+	auditSink func(AuditEntry)
+	// autoscale are the read pools' autoscalers, by instance (#2278), and
+	// signals the readings they act on; mu guards both.
+	autoscale map[string]*autoscaleState
+	signals   AutoscaleSignals
 	// userEvents are the users created, updated and deleted, for System
 	// insights' events timeline (#2253).
 	userEvents []UserEvent
@@ -504,6 +510,8 @@ type diskState struct {
 	// Omni is read by `cloudburrow status` too (cmd/cloudburrow).
 	Omni     map[string]*OmniAcceptance `json:"omni,omitempty"`
 	BackupDR map[string]*bdrState       `json:"backupdr,omitempty"`
+	// Autoscale are the read pools' autoscalers (#2278).
+	Autoscale map[string]*autoscaleState `json:"autoscale,omitempty"`
 }
 
 func marshalAll[T proto.Message](m map[string]T) ([]json.RawMessage, error) {
@@ -555,6 +563,7 @@ func (s *Server) save() error {
 	st.Epochs = s.epochs
 	st.Omni = s.omni
 	st.BackupDR = s.bdr
+	st.Autoscale = s.autoscale
 	b, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
@@ -617,6 +626,12 @@ func (s *Server) load() error {
 	}
 	for k, v := range st.BackupDR {
 		s.bdr[k] = v
+	}
+	for k, v := range st.Autoscale {
+		if s.autoscale == nil {
+			s.autoscale = map[string]*autoscaleState{}
+		}
+		s.autoscale[k] = v
 	}
 	// An operation a restart interrupted ends in error, and its resource
 	// is left as it was recorded. UNVERIFIED: Google's operations survive
@@ -708,6 +723,7 @@ func (s *Server) ResetProject(ctx context.Context, project string) error {
 			servers = append(servers, serversOf(s.instances[k])...)
 			s.releaseAddress(s.instances[k])
 			delete(s.instances, k)
+			delete(s.autoscale, k)
 		}
 	}
 	for _, m := range []map[string]*alloydbpb.Cluster{s.clusters} {

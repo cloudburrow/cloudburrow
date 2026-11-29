@@ -281,7 +281,7 @@ COMPAT_DATAFLOW_TESTS='^Test(PythonDataflow|JavaDataflow|GoDataflow|DataflowJobs
 COMPAT_NIGHTLY_TESTS="$COMPAT_SPARK_TESTS|$COMPAT_DATAFLOW_TESTS"
 
 # The shards, in the order ci.yml's matrix lists them.
-COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb acceptance iam localai localaispeech remotehosts"
+COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics acceptance iam localai localaispeech remotehosts"
 
 # The crossservice shard's tests (COMPAT_CROSSSERVICE_TESTS), which the run shard skips:
 # Eventarc's, whose triggers route events from Cloud Storage, Pub/Sub,
@@ -348,6 +348,11 @@ COMPAT_SQL_REPLICA_TESTS='^Test[A-Za-z]*SQL[A-Za-z0-9]*(HighAvailability|Replica
 # and DR's of AlloyDB, and Database Migration Service's, whose destinations
 # are this instance's Cloud SQL instances and AlloyDB clusters.
 COMPAT_SQL_ALLOYDB_TESTS='^Test(AlloyDB|GcloudAlloyDB|TerraformAlloyDB|BackupDRAlloyDB|DataMigration|GcloudDatabaseMigration)[A-Za-z0-9_]*$'
+# And alloydbmetrics, the instance a fourth time, for pgAudit's and read
+# pool autoscaling's tests (#2278), about 400 s (an autoscaled pool starts
+# a server for each node it adds), which the alloydb shard skips: it was
+# already past 15 minutes.
+COMPAT_SQL_ALLOYDB_METRICS_TESTS='^TestAlloyDB(PgAudit|ReadPoolAutoscaling)2278$'
 
 # The console's headless-browser suite (#594) runs in the storage, run,
 # emulators, memorystore and sql shards: the Cloud KMS and Cloud Run
@@ -1013,7 +1018,7 @@ compat_shard() {
       # with and without persistence_config (#1557).
       PROBE_TESTS="TestMemorystoreAcrossRestart TestMemorystoreCreatedAcrossRestart TestMemorystoreRDBAcrossRestart TestMemorystoreClustersAcrossRestart"
       PROBE_VARS=MEMORYSTORE,MEMORYSTORE_ADMIN,MEMORYSTORE_PROJECT ;;
-    sql|sqlreplicas|alloydb)
+    sql|sqlreplicas|alloydb|alloydbmetrics)
       # Cloud SQL for PostgreSQL (#311, #584) and for MySQL with its
       # generated password (#297), the Cloud SQL Admin API over both
       # servers (#1301), and the Backup and DR Service over their backups
@@ -1061,6 +1066,9 @@ compat_shard() {
         COMPAT_RUN=$COMPAT_SQL_REPLICA_TESTS
       elif [ "$1" = alloydb ]; then
         COMPAT_RUN=$COMPAT_SQL_ALLOYDB_TESTS
+        COMPAT_SKIP=$COMPAT_SQL_ALLOYDB_METRICS_TESTS
+      elif [ "$1" = alloydbmetrics ]; then
+        COMPAT_RUN=$COMPAT_SQL_ALLOYDB_METRICS_TESTS
       else
         COMPAT_SKIP="$COMPAT_SQL_REPLICA_TESTS|$COMPAT_SQL_ALLOYDB_TESTS"
         # Cloud SQL for PostgreSQL (#701): a table with a row.
@@ -1074,7 +1082,7 @@ compat_shard() {
   # bq's (#696) run in the emulators shard, with BigQuery, and gcloud sql's
   # in the sql shard.
   case "$1" in
-    storage|served|gke|gkeupgrade|computevms|vpcvms|run|crossservice|scale|emulators|memorystore|sql|sqlreplicas|alloydb) TEST_VARS+=,GCLOUD ;;
+    storage|served|gke|gkeupgrade|computevms|vpcvms|run|crossservice|scale|emulators|memorystore|sql|sqlreplicas|alloydb|alloydbmetrics) TEST_VARS+=,GCLOUD ;;
   esac
 }
 

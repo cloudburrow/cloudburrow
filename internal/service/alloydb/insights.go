@@ -52,6 +52,8 @@ type MetricInstance struct {
 	Insights *alloydbpb.Instance_QueryInsightsInstanceConfig
 	// Flags are the instance's database flags.
 	Flags map[string]string
+	// Autoscaled is whether a read pool's autoscaler is on (#2278).
+	Autoscaled bool
 	// MachineType is its machine_config.machine_type: one ending in -lssd
 	// (C4A with local SSD) has the ultra-fast cache (#2261).
 	MachineType string
@@ -92,7 +94,8 @@ func (s *Server) MetricInstances(project string) []MetricInstance {
 			mi.Flags[k] = v
 		}
 		if in.GetInstanceType() == alloydbpb.Instance_READ_POOL {
-			mi.Nodes = in.GetReadPoolConfig().GetNodeCount()
+			mi.Nodes = int32(nodeCount(in))
+			mi.Autoscaled = s.autoscale[k].GetConfig().enabled()
 		}
 		mi.Servers, mi.NodeIDs = serversOf(in), NodeIDs(in)
 		out = append(out, mi)

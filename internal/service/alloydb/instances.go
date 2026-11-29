@@ -301,7 +301,10 @@ func (s *Server) stampAddresses(in *alloydbpb.Instance, c *alloydbpb.Cluster) {
 		}
 	case alloydbpb.Instance_READ_POOL:
 		zones := []string{region + "-a", region + "-b", region + "-c"}
-		for i := int32(0); i < in.GetReadPoolConfig().GetNodeCount(); i++ {
+		// The nodes its autoscaler scaled it to (#2278), at least its
+		// node_count.
+		n := max(in.GetReadPoolConfig().GetNodeCount(), s.autoNodes(in))
+		for i := int32(0); i < n; i++ {
 			in.Nodes = append(in.Nodes, &alloydbpb.Instance_Node{ZoneId: zones[int(i)%len(zones)], Id: id(int(i)), Ip: host, State: "RUNNING"})
 		}
 	}
@@ -690,6 +693,7 @@ func (s *Server) DeleteInstance(_ context.Context, req *alloydbpb.DeleteInstance
 		}
 		delete(s.instances, name)
 		delete(s.epochs, name)
+		delete(s.autoscale, name)
 		return nil, nil
 	})
 	return op, nil

@@ -51,7 +51,8 @@ func (m monitoringAlloyDB) AlloyDBSample() ([]monitoring.AlloyDBCluster, []monit
 	for _, mi := range all {
 		r := monitoring.AlloyDBInstance{Project: mi.Project, Location: mi.Location, Cluster: mi.Cluster, Instance: mi.Instance,
 			ReadPool: mi.Type == alloydbpb.Instance_READ_POOL, VCPUs: int64(mi.CPUs), Nodes: int64(mi.Nodes),
-			MemoryMachine: int64(mi.CPUs) * alloyDBMachineBytes, UltraFastCache: alloydb.UltraFastCache(mi.MachineType)}
+			MemoryMachine: int64(mi.CPUs) * alloyDBMachineBytes, UltraFastCache: alloydb.UltraFastCache(mi.MachineType),
+			Autoscaled: mi.Autoscaled}
 		if len(mi.Servers) > 1 {
 			for i := range mi.Servers {
 				n := r
@@ -138,7 +139,12 @@ func (m monitoringAlloyDB) readNode(ctx context.Context, srv *alloydb.Server, mi
 			r.Waits = append(r.Waits, monitoring.AlloyDBWait{User: w.User, Database: w.Database, LockType: w.LockType, Sessions: w.Sessions})
 		}
 	}
-	alloyDBTelemetryInto(r, srv.NodeTelemetry(mi.Name, i))
+	t := srv.NodeTelemetry(mi.Name, i)
+	alloyDBTelemetryInto(r, t)
+	if t.Reading && strings.EqualFold(mi.Flags["alloydb.enable_pgaudit"], "on") {
+		// pgAudit's pipeline (#2278).
+		r.HasAudit, r.AuditBytes, r.AuditEntries, r.AuditBacklog = true, t.AuditBytes, t.AuditEntries, t.AuditBacklog
+	}
 	return size, ok
 }
 

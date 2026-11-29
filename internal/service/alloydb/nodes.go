@@ -40,11 +40,16 @@ func nodeServer(instance string, i int) string {
 	return fmt.Sprintf("%s-%d", serverName(instance), i)
 }
 
-// nodeCount is the servers in runs on: a read pool's node_count, one
-// otherwise (a primary's standby is not a server here).
+// nodeCount is the servers in runs on: a read pool's nodes (its
+// node_count, or the nodes its autoscaler scaled it to, #2278, which
+// stampAddresses lists), one otherwise (a primary's standby is not a
+// server here).
 func nodeCount(in *alloydbpb.Instance) int {
 	if in.GetInstanceType() == alloydbpb.Instance_READ_POOL {
-		if n := int(in.GetReadPoolConfig().GetNodeCount()); n > 1 {
+		if n := len(in.GetNodes()); n > 1 {
+			return n
+		}
+		if n := int(in.GetReadPoolConfig().GetNodeCount()); n > 1 && len(in.GetNodes()) == 0 {
 			return n
 		}
 	}

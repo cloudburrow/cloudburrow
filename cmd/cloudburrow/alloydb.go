@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -25,11 +26,14 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/images"
 	"github.com/cloudburrow/cloudburrow/internal/lifecycle"
 	"github.com/cloudburrow/cloudburrow/internal/metadata"
 	"github.com/cloudburrow/cloudburrow/internal/netfwd"
 	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
 	"github.com/cloudburrow/cloudburrow/internal/service/logging"
+	"github.com/cloudburrow/cloudburrow/internal/service/resourcemanager"
 	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
 	"github.com/cloudburrow/cloudburrow/internal/telemetry"
 	grpctransport "github.com/cloudburrow/cloudburrow/internal/transport/grpc"
@@ -59,6 +63,9 @@ type alloyDBService struct {
 	// logging is the instance's Cloud Logging, which the servers' log
 	// lines are written to (#2253); nil, or nil from it, writes none.
 	logging func() *logging.Server
+	// registry is the projects' IAM policies, whose audit configs enable
+	// the pgAudit records' Data Access entries (#2278); nil enables none.
+	registry func() *resourcemanager.Registry
 
 	server *grpctransport.Server
 	api    *alloydb.Server
@@ -254,8 +261,13 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 	// Cloud Logging (#2253).
 	if s.logging != nil {
 		api.SetLogSink(alloyDBLogWriter(s.logging))
+		// pgAudit's records as Data Access audit logs (#2278).
+		api.SetAuditSink(alloyDBAuditWriter(s.logging, s.registry))
 	}
 	go api.RunTelemetry(s.stop)
+	// Read pool autoscaling (#2278), on the pools' CPU and connections.
+	api.SetAutoscaleSignals((&alloyDBAutoscaleSignals{cfg: s.cfg, api: s.API}).read)
+	go api.RunAutoscaler(s.stop)
 	return nil
 }
 
@@ -330,6 +342,11 @@ type alloyDBEngine struct {
 	// pools are the managed connection poolers' tunnels, by server and
 	// then by port, while their server pools connections.
 	pools map[string]map[int]*netfwd.Forwarder
+	// pgaudit are the pgAudit images built (#2278), by database version;
+	// buildPgAudit builds one (nil: alloyDBPgAuditImage).
+	pgaudit      map[string]string
+	pgauditMu    sync.Mutex
+	buildPgAudit func(ctx context.Context, version string) (string, error)
 }
 
 func newAlloyDBEngine(cfg config.Config, logw io.Writer) *alloyDBEngine {
@@ -379,6 +396,15 @@ func (e *alloyDBEngine) backend(spec alloydb.ServerSpec) components.Backend {
 		// none of (POSTGRES_14) stays PostgreSQL, as the API decides too.
 		b, _ = components.AlloyDBOmniBackend(b, spec.Version, flags)
 	}
+	if components.AlloyDBPgAuditSet(flags) {
+		// pgAudit (#2278): Omni's image has it; PostgreSQL's server runs
+		// the image ensurePgAudit built with it.
+		if spec.Omni.Accepted() && b.Image != components.CloudSQLVersionImages[spec.Version] {
+			b = components.WithAlloyDBPgAudit(b, "")
+		} else if img := e.pgauditImage(spec.Version); img != "" {
+			b = components.WithAlloyDBPgAudit(b, img)
+		}
+	}
 	if spec.PITR {
 		if len(b.Args) == 0 {
 			b.Args = []string{"postgres"}
@@ -402,6 +428,76 @@ func (e *alloyDBEngine) backend(spec alloydb.ServerSpec) components.Backend {
 	// in as its management role. The initial user's password is set by
 	// the API (setupPrimary).
 	return components.WithPostgresAuth(b, components.AlloyDBAdminUser, postgresAdminPassword(e.cfg), "", "")
+}
+
+// pgauditImage is the pgAudit image built for version, "" before one is.
+func (e *alloyDBEngine) pgauditImage(version string) string {
+	e.pgauditMu.Lock()
+	defer e.pgauditMu.Unlock()
+	return e.pgaudit[version]
+}
+
+// ensurePgAudit builds and loads the pgAudit image of spec's version
+// when it sets the alloydb.enable_pgaudit flag (components.AlloyDBPgAuditSet)
+// and runs PostgreSQL (#2278): built once per version, from the version's
+// pinned image and pgAudit release (components.AlloyDBPgAuditBuild).
+func (e *alloyDBEngine) ensurePgAudit(ctx context.Context, spec alloydb.ServerSpec) error {
+	if _, set := spec.Flags["alloydb.enable_pgaudit"]; !set {
+		return nil
+	}
+	if spec.Omni.Accepted() && components.AlloyDBOmniImage(spec.Version) != "" {
+		return nil
+	}
+	e.pgauditMu.Lock()
+	defer e.pgauditMu.Unlock()
+	if e.pgaudit[spec.Version] != "" {
+		return nil
+	}
+	build := e.buildPgAudit
+	if build == nil {
+		build = func(ctx context.Context, version string) (string, error) {
+			return alloyDBPgAuditImage(ctx, e.cfg, version)
+		}
+	}
+	img, err := build(ctx, spec.Version)
+	if err != nil {
+		return fmt.Errorf("alloydb.enable_pgaudit: the pgAudit image of %s: %w", spec.Version, err)
+	}
+	if e.pgaudit == nil {
+		e.pgaudit = map[string]string{}
+	}
+	e.pgaudit[spec.Version] = img
+	return nil
+}
+
+// alloyDBPgAuditImage builds version's pgAudit image for the cluster's
+// nodes' architecture, labelled for the instance (whose stop or delete
+// removes it, #2152), unless it is built, and loads it into the cluster.
+func alloyDBPgAuditImage(ctx context.Context, cfg config.Config, version string) (string, error) {
+	tag, _, args, ok := components.AlloyDBPgAuditBuild(version)
+	if !ok {
+		return "", fmt.Errorf("no pgAudit release for %s", version)
+	}
+	loader := &images.Loader{ClusterName: cfg.ClusterName(), Runner: images.ExecRunner{}}
+	if err := exec.CommandContext(ctx, "docker", "image", "inspect", tag).Run(); err != nil {
+		arch, err := loader.NodeArchitecture(ctx, cfg.KubeconfigPath())
+		if err != nil {
+			return "", fmt.Errorf("the cluster's node architecture: %w", err)
+		}
+		build := append(append([]string{"build", "--platform", "linux/" + arch}, dockergc.LabelArgs(cfg.Name)...), "-t", tag)
+		for _, a := range args {
+			build = append(build, "--build-arg", a)
+		}
+		cmd := exec.CommandContext(ctx, "docker", append(build, "-")...)
+		cmd.Stdin = strings.NewReader(components.PgAuditDockerfile)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return "", fmt.Errorf("docker build: %v\n%s", err, tailLines(string(out), 25))
+		}
+	}
+	if err := loader.Load(ctx, tag, cfg.KubeconfigPath()); err != nil {
+		return "", err
+	}
+	return tag, nil
 }
 
 // alloyDBWALSenders is every server's max_wal_senders unless its flags
@@ -490,6 +586,9 @@ func (e *alloyDBEngine) psql(ctx context.Context, server, script string) (string
 }
 
 func (e *alloyDBEngine) Start(ctx context.Context, spec alloydb.ServerSpec) error {
+	if err := e.ensurePgAudit(ctx, spec); err != nil {
+		return err
+	}
 	b := e.backend(spec)
 	if err := e.inst.Apply(ctx, b.Manifest(e.inst.Namespace, e.inst.Instance)); err != nil {
 		return err

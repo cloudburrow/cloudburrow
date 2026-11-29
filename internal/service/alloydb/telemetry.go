@@ -64,6 +64,10 @@ const (
 	telemetryChunk = 1 << 20
 )
 
+// telemetryProcessStart is when this process started: a server started
+// after it is read from its start (readLog).
+var telemetryProcessStart = time.Now()
+
 // The collector's cadence: pg_stat_activity every second, the log every
 // five, and auto_explain's logging checked once a minute.
 const (
@@ -372,6 +376,10 @@ type Telemetry struct {
 	Queries   map[int64]string
 	// QueryStringLength is the instance's query_string_length.
 	QueryStringLength int
+	// AuditBytes and AuditEntries are the pgAudit records' bytes and
+	// entries processed, AuditBacklog the bytes of the server's log not
+	// read yet (#2278).
+	AuditBytes, AuditEntries, AuditBacklog int64
 }
 
 // telemetryState is the collector's state for one server.
@@ -404,6 +412,12 @@ type telemetryState struct {
 	plans     []PlanSample
 	rate      float64 // auto_explain.sample_rate set (1), or -2 before
 	logsRead  bool
+	// audits are the pgAudit records read and not yet handed to the audit
+	// sink; auditBytes and auditEntries the records' bytes and entries
+	// processed, and auditBacklog the bytes of the log not read yet at the
+	// last read (#2278).
+	audits                                 []AuditEntry
+	auditBytes, auditEntries, auditBacklog int64
 }
 
 type latKey struct {
@@ -547,6 +561,8 @@ func (s *Server) telemetryConn(ctx context.Context, server string) (*pgx.Conn, e
 	cfg.RuntimeParams["log_min_duration_statement"] = "-1"
 	cfg.RuntimeParams["log_statement"] = "none"
 	cfg.RuntimeParams["auto_explain.log_min_duration"] = "-1"
+	// Nor audited by pgAudit (#2278): its reads of the log would be.
+	cfg.RuntimeParams["pgaudit.log"] = "none"
 	return pgx.ConnectConfig(ctx, cfg)
 }
 
@@ -721,18 +737,19 @@ func (st *telemetryState) observeActivity(rows []activityRow, now time.Time) {
 
 // readLog reads what the server's log files gained since the last read.
 func (s *Server) readLog(ctx context.Context, c *pgx.Conn, st *telemetryState) error {
-	rows, err := c.Query(ctx, `SELECT /* `+insightsMarker+` */ name, size FROM pg_ls_logdir() WHERE name LIKE '%.csv' ORDER BY modification, name`)
+	rows, err := c.Query(ctx, `SELECT /* `+insightsMarker+` */ name, size, modification FROM pg_ls_logdir() WHERE name LIKE '%.csv' ORDER BY modification, name`)
 	if err != nil {
 		return err
 	}
 	type entry struct {
-		name string
-		size int64
+		name     string
+		size     int64
+		modified time.Time
 	}
 	var files []entry
 	for rows.Next() {
 		var e entry
-		if rows.Scan(&e.name, &e.size) == nil {
+		if rows.Scan(&e.name, &e.size, &e.modified) == nil {
 			files = append(files, e)
 		}
 	}
@@ -742,6 +759,19 @@ func (s *Server) readLog(ctx context.Context, c *pgx.Conn, st *telemetryState) e
 	}
 	st.mu.Lock()
 	primed := st.primed
+	st.mu.Unlock()
+	// A server started after this process was (a new instance's, or one
+	// restarted since) is read from its start: its first statements, and
+	// their pgAudit records (#2278), are not lost to the collector's
+	// first tick. One this process found running is read from now on.
+	var started time.Time
+	if !primed {
+		if err := c.QueryRow(ctx, `SELECT /* `+insightsMarker+` */ pg_postmaster_start_time()`).Scan(&started); err != nil ||
+			started.Before(telemetryProcessStart) {
+			started = time.Time{}
+		}
+	}
+	st.mu.Lock()
 	st.primed = true
 	// The server writes csvlog: its log is read from here on.
 	st.logsRead = st.logsRead || len(files) > 0
@@ -755,8 +785,9 @@ func (s *Server) readLog(ctx context.Context, c *pgx.Conn, st *telemetryState) e
 		lf := st.files[f.name]
 		if lf == nil {
 			lf = &logFile{}
-			if !primed {
-				// Lines written before the collector started are not read.
+			if !primed && (started.IsZero() || f.modified.Before(started)) {
+				// Lines written before the collector started are not read,
+				// but for a server started since this process was.
 				lf.offset = f.size
 			}
 			st.files[f.name] = lf
@@ -791,16 +822,33 @@ func (s *Server) readLog(ctx context.Context, c *pgx.Conn, st *telemetryState) e
 				lines = append(lines, l)
 			}
 		}
+		audits := st.audits
+		st.audits = nil
 		st.mu.Unlock()
 		s.telMu.Lock()
-		sink := s.logSink
+		sink, auditSink := s.logSink, s.auditSink
 		s.telMu.Unlock()
 		if sink != nil {
 			for _, l := range lines {
 				sink(l)
 			}
 		}
+		if auditSink != nil {
+			for _, a := range audits {
+				auditSink(a)
+			}
+		}
 	}
+	// The audit backlog: what the server wrote that is not read yet.
+	backlog := int64(0)
+	st.mu.Lock()
+	for _, f := range files {
+		if lf := st.files[f.name]; lf != nil && f.size > lf.offset {
+			backlog += f.size - lf.offset
+		}
+	}
+	st.auditBacklog = backlog
+	st.mu.Unlock()
 	st.mu.Lock()
 	// Forget the files the server removed.
 	for name := range st.files {
@@ -925,6 +973,30 @@ func (st *telemetryState) observeRecord(rec []string, admin string) (LogLine, bo
 		at = time.Now()
 	}
 	at = at.UTC()
+	if es, ok := parseAudit(rec); ok {
+		// A pgAudit record goes to the audit sink, not postgres.log
+		// (#2278), while alloydb.enable_pgaudit is on (off, the server
+		// keeps pgaudit loaded, components.AlloyDBPgAuditSet, and its
+		// records are dropped); CloudBurrow's own sessions (the server's
+		// socket) are not audited, as AlloyDB's own are not.
+		if rec[csvFrom] != "[local]" && strings.EqualFold(st.instance.Flags["alloydb.enable_pgaudit"], "on") {
+			mi := st.instance
+			node := ""
+			for i, srv := range mi.Servers {
+				if srv == mi.Server && i < len(mi.NodeIDs) {
+					node = mi.NodeIDs[i]
+				}
+			}
+			for _, e := range es {
+				e.Instance, e.Project, e.Location, e.Cluster, e.InstanceID, e.NodeID, e.At =
+					mi.Name, mi.Project, mi.Location, mi.Cluster, mi.Instance, node, at
+				st.audits = append(st.audits, e)
+			}
+			st.auditBytes += recordBytes(rec)
+			st.auditEntries += int64(len(es))
+		}
+		return LogLine{}, false
+	}
 	queryID, _ := strconv.ParseInt(rec[csvQueryID], 10, 64)
 	q := st.instance.Insights
 	client := ""
@@ -1324,6 +1396,7 @@ func (s *Server) NodeTelemetry(name string, node int) Telemetry {
 	for k, v := range st.queries {
 		out.Queries[k] = v
 	}
+	out.AuditBytes, out.AuditEntries, out.AuditBacklog = st.auditBytes, st.auditEntries, st.auditBacklog
 	return out
 }
 

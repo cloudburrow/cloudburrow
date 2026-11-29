@@ -515,6 +515,7 @@ func (s *Server) DeleteCluster(_ context.Context, req *alloydbpb.DeleteClusterRe
 				s.releaseAddress(in)
 			}
 			delete(s.instances, k)
+			delete(s.autoscale, k)
 			delete(s.epochs, k)
 		}
 		if c, ok := s.clusters[name]; ok && c.GetClusterType() == alloydbpb.Cluster_SECONDARY {
