@@ -76,6 +76,10 @@ section and add its link at the bottom.
   network, and the BigQuery Storage API v1beta1 is served (part of #2215).
 - Google's Dataflow YAML template (`gcloud dataflow yaml run`) runs with no network access off the
   instance (#2255).
+- Google's Spanner change streams Dataflow templates (to Cloud Storage, BigQuery and Pub/Sub) and
+  Text Files on Cloud Storage to BigQuery with a Python UDF (`GCS_Text_to_BigQuery_Xlang`); a
+  streaming Dataflow job whose reads have all ended finishes, and BigQuery's insertAll takes
+  `"AUTO"` for a TIMESTAMP as the insert time (part of #2256).
 - Real JupyterLab in Vertex AI Workbench instances, Colab Enterprise runtimes and Dataproc
   Component Gateway, with Google's JupyterLab plugins (#2198).
 
@@ -100,6 +104,9 @@ section and add its link at the bottom.
 
 ### Fixed
 
+- Cloud Storage: a multipart upload whose body is gzipped (`Content-Encoding: gzip`, as Google's
+  Java client sends `Storage.create` of a byte array) is decoded instead of being refused with "The
+  multipart body has no metadata part" (#2256).
 - Dataflow: the first launch of a Google-provided template, which waits for its Maven build (about
   15 minutes), no longer fails `gcloud dataflow flex-template run` with ALREADY_EXISTS (#2254).
   gcloud gives up on a request after 300 seconds and sends it again; the abandoned request made

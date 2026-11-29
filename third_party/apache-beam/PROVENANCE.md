@@ -1,8 +1,9 @@
-# Apache Beam's GreedyPCollectionFusers, FlinkBatchPortablePipelineTranslator and ExecutableStageDoFnOperator, fixed
+# Apache Beam's GreedyPCollectionFusers, FlinkBatchPortablePipelineTranslator, FlinkStreamingPortablePipelineTranslator and ExecutableStageDoFnOperator, fixed
 
 Source: Apache Beam v2.78.0 (tag commit `adbb48f0a6cbe686993a95adc3107d9d689b719c`),
 `sdks/java/core/src/main/java/org/apache/beam/sdk/util/construction/graph/GreedyPCollectionFusers.java`
-`runners/flink/src/main/java/org/apache/beam/runners/flink/FlinkBatchPortablePipelineTranslator.java`
+`runners/flink/src/main/java/org/apache/beam/runners/flink/FlinkBatchPortablePipelineTranslator.java`,
+`runners/flink/src/main/java/org/apache/beam/runners/flink/FlinkStreamingPortablePipelineTranslator.java`
 and `runners/flink/src/main/java/org/apache/beam/runners/flink/translation/wrappers/streaming/ExecutableStageDoFnOperator.java`,
 Copyright The Apache Software Foundation, Apache License 2.0 (`LICENSE`).
 
@@ -27,6 +28,14 @@ flushes its last batch there, so an auto-sharded file write (`TextIO.write()` wi
 count: the Flex Template Cloud_PubSub_to_GCS_Text_Flex's default) dropped the elements of its
 window's last batch unless its processing-time buffering timer fired first (#2215).
 
+And Beam's portable Flink runner cannot checkpoint a streaming stage that reads a side input: the
+view it gives the stage's `SideInputHandler` has the windowed `Iterable<T>`'s coder, while the
+handler keeps each window's elements in Flink operator state with `IterableCoder.of(the view's
+coder)`, so the state's copy at a checkpoint fails ("class [B cannot be cast to class
+WindowedValue") and the job restarts. SpannerIO's change stream read (`Wait.OnSignal` before its
+cleanup) has such a stage: the Spanner change streams templates' jobs restarted forever, their
+metadata table already dropped (#2256).
+
 Changes (each marked "Modified by CloudBurrow" in the file's header, as the Apache License asks):
 
 - `GreedyPCollectionFusers.java`: the Flatten URN's fusibility checker is `canFuseFlatten`, which
@@ -40,6 +49,10 @@ Changes (each marked "Modified by CloudBurrow" in the file's header, as the Apac
   export's `KV<String, List<String>>` beside its `KV<String, Iterable<String>>`). The
   `@AutoService` annotation on `IsFlinkNativeTransform` is dropped (its processor is not on the
   job server's classpath; the jar's `META-INF/services` entry stands).
+- `FlinkStreamingPortablePipelineTranslator.java`: `getSideInputIdToPCollectionViewMap` gives
+  each side input's `RunnerPCollectionView` its elements' coder (the windowed value coder's value
+  coder). The `@AutoService` annotation on `IsFlinkNativeTransform` is dropped, as in the batch
+  translator.
 - `ExecutableStageDoFnOperator.java`: `SdkHarnessDoFnRunner.onWindowExpiration` sends, within the
   bundle (the state is cleaned up after it), the timer of each of the stage's ParDos'
   `@OnWindowExpiration` timer family (`ParDoPayload.on_window_expiration_timer_family_spec`) for

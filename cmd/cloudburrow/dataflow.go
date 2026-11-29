@@ -251,6 +251,11 @@ func (l flexLauncher) Launch(ctx context.Context, f dataflow.FlexLaunch) error {
 			return fmt.Errorf("the image %s is not a Google-provided Flex Template's", f.Image)
 		}
 		fl.Provided, fl.ProvidedDir = &tpl, dir
+		if tpl.IsXlang() {
+			if fl.ProvidedImage, err = l.provided.BuildXlangLauncher(ctx); err != nil {
+				return err
+			}
+		}
 		if tpl.Language == "YAML" {
 			if l.seedYAML != nil {
 				if err := l.seedYAML(ctx); err != nil {
