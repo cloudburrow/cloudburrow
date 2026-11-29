@@ -123,6 +123,11 @@ section and add its link at the bottom.
   plus 30 s). The page's own deadline on a mutation is now the server's budget for that service
   plus 10 s, so the longer budgets of Cloud Run instances, worker pools and functions apply in
   the browser too.
+- Dataflow: the first launch of a Google-provided template, which waits for its Maven build (about
+  15 minutes), no longer fails `gcloud dataflow flex-template run` with ALREADY_EXISTS (#2254).
+  gcloud gives up on a request after 300 seconds and sends it again; the abandoned request made
+  the job, so the retry was refused for its name. A request whose caller is gone now makes no job,
+  and the build carries on for the retry instead of starting over.
 - A resource page's Logs tab no longer drops a click on its own buttons (Cloud Tasks' Enable logs)
   made just as its entries finish loading: the button stays in place while the entries are drawn
   under it, so the prompt opens.

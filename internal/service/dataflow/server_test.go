@@ -574,3 +574,98 @@ func TestProvidedTemplates(t *testing.T) {
 		t.Errorf("a provided template without a Provided = %v; want FAILED_PRECONDITION", err)
 	}
 }
+
+// slowProvided stages its one template only when the test releases each
+// call, as a Google-provided template's first use waits for its Maven
+// build: the build goes on when the caller gives up (gone is told).
+type slowProvided struct {
+	path    string
+	calls   chan chan struct{}
+	gone    chan struct{}
+	release sync.Once
+}
+
+func (p *slowProvided) Stage(ctx context.Context, _ string) (string, error) {
+	r := make(chan struct{})
+	p.calls <- r
+	select {
+	case <-ctx.Done():
+		p.gone <- struct{}{}
+		<-r
+	case <-r:
+	}
+	return p.path, nil
+}
+
+// TestFlexLaunchRetriedWhileStaging (#2254): gcloud gives a request 300 s,
+// then sends it again; a launch that first stages a Google-provided
+// template can take longer (its Maven build, about 15 minutes). The
+// abandoned request makes no job, so the retry's launch is the one job of
+// its name, not ALREADY_EXISTS for the job the abandoned one made.
+func TestFlexLaunchRetriedWhileStaging(t *testing.T) {
+	spec := `{"image": "gcr.io/dataflow-templates/2026-11-18-00_rc00/bigquery-to-parquet", "sdkInfo": {"language": "JAVA"},
+		"metadata": {"name": "BigQuery to Parquet", "parameters": [{"name": "tableRef", "label": "Table"}]}}`
+	p := &slowProvided{path: "gs://dataflow-templates/latest/flex/BigQuery_to_Parquet", calls: make(chan chan struct{}, 4), gone: make(chan struct{}, 4)}
+	var s *Server
+	got := make(chan FlexLaunch, 4)
+	s = newTestServer(t, Options{Storage: memStorage{p.path: spec}, Provided: p, Launcher: fakeLauncher{s: &s, got: got}})
+	srv := httptest.NewServer(NewRESTHandler(s))
+	defer srv.Close()
+	body := `{"launchParameter": {"jobName": "provided-parquet", "parameters": {"tableRef": "p:d.t"},
+		"containerSpecGcsPath": "gs://dataflow-templates-us-central1/latest/flex/BigQuery_to_Parquet"}}`
+	launch := func(timeout time.Duration) (*http.Response, string, error) {
+		c := &http.Client{Timeout: timeout}
+		resp, err := c.Post(srv.URL+"/v1b3/projects/p/locations/us-central1/flexTemplates:launch", "application/json", strings.NewReader(body))
+		if err != nil {
+			return nil, "", err
+		}
+		defer resp.Body.Close()
+		var b bytes.Buffer
+		_, _ = b.ReadFrom(resp.Body)
+		return resp, b.String(), nil
+	}
+	// The first request times out while its template is staged.
+	if _, _, err := launch(300 * time.Millisecond); err == nil {
+		t.Fatal("the first launch answered before its template was staged")
+	}
+	first := <-p.calls
+	select {
+	case <-p.gone:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the abandoned launch's context was not cancelled")
+	}
+	// The retry waits for the same staging.
+	type answer struct {
+		code int
+		body string
+		err  error
+	}
+	retry := make(chan answer, 1)
+	go func() {
+		resp, b, err := launch(30 * time.Second)
+		a := answer{body: b, err: err}
+		if resp != nil {
+			a.code = resp.StatusCode
+		}
+		retry <- a
+	}()
+	second := <-p.calls
+	// The staging ends; the abandoned request goes on first.
+	close(first)
+	deadline := time.Now().Add(500 * time.Millisecond)
+	for time.Now().Before(deadline) && len(s.Jobs("p")) == 0 {
+		time.Sleep(10 * time.Millisecond)
+	}
+	if n := len(s.Jobs("p")); n != 0 {
+		t.Errorf("the abandoned launch made %d jobs; want none", n)
+	}
+	close(second)
+	a := <-retry
+	if a.err != nil || a.code != http.StatusOK || !strings.Contains(a.body, `"provided-parquet"`) {
+		t.Fatalf("the retried launch = %d %v: %s", a.code, a.err, a.body)
+	}
+	<-got
+	if n := len(s.Jobs("p")); n != 1 {
+		t.Errorf("the project has %d jobs; want the retry's one", n)
+	}
+}

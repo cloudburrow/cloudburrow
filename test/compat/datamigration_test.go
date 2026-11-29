@@ -168,6 +168,38 @@ func dmsVerificationCodes(t *testing.T, ctx context.Context, c *clouddms.DataMig
 	return out
 }
 
+// dmsOpDone waits for the operation gcloud started (a declarative
+// migration-jobs verb, which answers its operation and does not wait for
+// it: run with --format=value(name)) and fails the test with its error.
+// The job's state alone does not say a verb is done (#2254): an existing
+// destination is a replica on Cloud SQL's side a moment before
+// demoteDestination's operation is done, and a start before then fails
+// its own operation as not demoted, leaving the job NOT_STARTED.
+func dmsOpDone(t *testing.T, ctx context.Context, c *clouddms.DataMigrationClient, verb, gcloudOut string) *longrunningpb.Operation {
+	t.Helper()
+	name := strings.TrimSpace(gcloudOut)
+	if !strings.Contains(name, "/operations/") || strings.ContainsAny(name, " \n") {
+		t.Fatalf("%s: gcloud answered no operation name: %q", verb, gcloudOut)
+	}
+	deadline := time.Now().Add(10 * time.Minute)
+	for {
+		op, err := c.GetOperation(ctx, &longrunningpb.GetOperationRequest{Name: name})
+		if err != nil {
+			t.Fatalf("%s: get %s: %v", verb, name, err)
+		}
+		if op.GetDone() {
+			if e := op.GetError(); e != nil {
+				t.Fatalf("%s: operation %s failed: %s %v", verb, name, codes.Code(e.GetCode()), e.GetMessage())
+			}
+			return op
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s: operation %s is not done after 10 minutes", verb, name)
+		}
+		time.Sleep(time.Second)
+	}
+}
+
 func dmsJobState(t *testing.T, ctx context.Context, c *clouddms.DataMigrationClient, name string) *dmspb.MigrationJob {
 	t.Helper()
 	j, err := c.GetMigrationJob(ctx, &dmspb.GetMigrationJobRequest{Name: name})

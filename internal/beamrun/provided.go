@@ -220,7 +220,12 @@ func (p *Provided) Template(ctx context.Context, name string) (ProvidedTemplate,
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if m.built == nil {
-		dir, err := p.build(ctx, module)
+		// The build is the module's, not the caller's (#2254): every
+		// launch of one of its templates waits for it, and a caller that
+		// gives up (gcloud's 300 s HTTP timeout, which it then retries)
+		// must not throw away a Maven build its retry would wait for
+		// again. It ends with buildTimeout.
+		dir, err := p.build(context.WithoutCancel(ctx), module)
 		if err != nil {
 			return ProvidedTemplate{}, false, err
 		}

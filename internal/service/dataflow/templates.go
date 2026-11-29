@@ -9,6 +9,7 @@ import (
 
 	"cloud.google.com/go/dataflow/apiv1beta3/dataflowpb"
 	"google.golang.org/genproto/googleapis/rpc/status"
+	grpcstatus "google.golang.org/grpc/status"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/structpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -247,7 +248,23 @@ func (s *Server) CreateJobFromTemplate(ctx context.Context, req *dataflowpb.Crea
 	if err := checkParameters(s.metadataOf(ctx, req.GetGcsPath()), req.GetParameters()); err != nil {
 		return nil, err
 	}
+	if err := callerGone(ctx); err != nil {
+		return nil, err
+	}
 	return s.create(req.GetProjectId(), loc, fromTemplate(job, req.GetProjectId(), req.GetGcsPath(), req.GetJobName(), req.GetParameters(), req.GetEnvironment()), "", dataflowpb.JobView_JOB_VIEW_SUMMARY)
+}
+
+// callerGone is the caller's context's error once it is done: a launch
+// staged a Google-provided template first, which its first use builds
+// (Maven, about 15 minutes), and a caller that gave up meanwhile (gcloud
+// waits 300 s, then sends the request again) gets no job (#2254). A job
+// made for the abandoned request would take the name its retry asks for,
+// which Dataflow then refuses as an active job's (ALREADY_EXISTS).
+func callerGone(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return grpcstatus.FromContextError(err).Err()
+	}
+	return nil
 }
 
 // LaunchTemplate launches a classic template (projects.locations.templates.launch).
@@ -283,6 +300,9 @@ func (s *Server) LaunchTemplate(ctx context.Context, req *dataflowpb.LaunchTempl
 			return nil, apierror.InvalidArgument("(%s): Invalid job name: %q.", req.GetProjectId(), job.GetName())
 		}
 		return &dataflowpb.LaunchTemplateResponse{}, nil
+	}
+	if err := callerGone(ctx); err != nil {
+		return nil, err
 	}
 	replace := ""
 	if lp.GetUpdate() {
@@ -430,6 +450,9 @@ func (s *Server) LaunchFlexTemplate(ctx context.Context, req *dataflowpb.LaunchF
 		Labels: env.GetAdditionalUserLabels(), JobMetadata: &dataflowpb.JobMetadata{}}
 	if streaming {
 		job.Type = dataflowpb.JobType_JOB_TYPE_STREAMING
+	}
+	if err := callerGone(ctx); err != nil {
+		return nil, err
 	}
 	s.mu.Lock()
 	for _, r := range s.jobs {
