@@ -376,13 +376,15 @@ jobs:
           go-version: ${{ matrix.go }}
           check-latest: false
       - name: go test -c -race ./cmd/cloudburrow/
+        # Named cloudburrow.test, as go test names it: the tests find an
+        # up they fake by its process's name (detach.go's isOurUp).
         run: |
           mkdir -p "$RUNNER_TEMP/race"
-          go test -c -race -o "$RUNNER_TEMP/race/cli.race.test" ./cmd/cloudburrow/
+          go test -c -race -o "$RUNNER_TEMP/race/cloudburrow.test" ./cmd/cloudburrow/
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: race-cli-${{ matrix.os }}-go${{ matrix.go }}
-          path: ${{ runner.temp }}/race/cli.race.test
+          path: ${{ runner.temp }}/race/cloudburrow.test
           retention-days: 1
           if-no-files-found: error
           overwrite: true
@@ -412,8 +414,8 @@ jobs:
           path: ${{ runner.temp }}/race
       - name: make test-race-part RACE_PART=${{ matrix.part }}
         run: |
-          chmod +x "$RUNNER_TEMP/race/cli.race.test"
-          CLI_RACE_TEST="$RUNNER_TEMP/race/cli.race.test" make test-race-part RACE_PART=${{ matrix.part }} RACE_TEST_TIMEOUT=12m WASM_TEST_TIMEOUT=12m
+          chmod +x "$RUNNER_TEMP/race/cloudburrow.test"
+          CLI_RACE_TEST="$RUNNER_TEMP/race/cloudburrow.test" make test-race-part RACE_PART=${{ matrix.part }} RACE_TEST_TIMEOUT=12m WASM_TEST_TIMEOUT=12m
 
   # make build, on the same platforms as check. The Linux Go 1.27 build's
   # CLI is the one every compat part and the builtin storage job run

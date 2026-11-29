@@ -106,8 +106,8 @@ func TestRaceShardsMatchTheUnitMatrix(t *testing.T) {
 			t.Errorf("ci.yml's %s job does not run make test-race-part RACE_PART=${{ matrix.part }}", job)
 		}
 	}
-	if !strings.Contains(ci["unit-cli"], `CLI_RACE_TEST="$RUNNER_TEMP/race/cli.race.test"`) || !strings.Contains(ci["unit-cli"], "needs: race-binaries") ||
-		!strings.Contains(ci["race-binaries"], "go test -c -race -o \"$RUNNER_TEMP/race/cli.race.test\" ./cmd/cloudburrow/") {
+	if !strings.Contains(ci["unit-cli"], `CLI_RACE_TEST="$RUNNER_TEMP/race/cloudburrow.test"`) || !strings.Contains(ci["unit-cli"], "needs: race-binaries") ||
+		!strings.Contains(ci["race-binaries"], "go test -c -race -o \"$RUNNER_TEMP/race/cloudburrow.test\" ./cmd/cloudburrow/") {
 		t.Error("ci.yml's unit-cli job does not run the race-binaries job's cmd/cloudburrow race test binary")
 	}
 }
