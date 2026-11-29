@@ -147,7 +147,7 @@ type Upgrader interface {
 func (s *Server) checkUpgrade(c *created, version string, includeReplicas bool) error {
 	cur := c.spec.DatabaseVersion
 	if IsSQLServer(cur) {
-		return sqlServerUnimplemented("a major version upgrade")
+		return s.checkMSUpgrade(c, version, includeReplicas)
 	}
 	// MYSQL_5_7, from MYSQL_5_6, is a target where the node runs its
 	// image (#1524).
@@ -263,6 +263,25 @@ func (s *Server) upgradeReplicas(project, primary, version string) error {
 func (s *Server) upgradeReplica(name, version string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*startTimeout)
 	defer cancel()
+	if IsSQLServer(version) {
+		// Rebuilt on the new version, and seeded from its upgraded primary
+		// (#1916).
+		err := s.msUpgradeReplica(ctx, name, version)
+		s.emu.Lock()
+		c := s.writes.byName[name]
+		s.emu.Unlock()
+		if c != nil {
+			if err != nil {
+				s.failReplica(c, err)
+			} else {
+				s.emu.Lock()
+				c.state, c.failure = "RUNNABLE", ""
+				_ = s.saveLocked()
+				s.emu.Unlock()
+			}
+		}
+		return err
+	}
 	s.emu.Lock()
 	c := s.writes.byName[name]
 	pc := s.writes.byName[c.spec.MasterInstanceName]
@@ -329,7 +348,12 @@ func (s *Server) failReplica(c *created, err error) {
 func (s *Server) upgrade(name string, from, to Spec, opID string, includeReplicas bool) {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*startTimeout)
 	defer cancel()
-	err := s.writes.prov.(Upgrader).Upgrade(ctx, from, to)
+	var err error
+	if IsSQLServer(to.DatabaseVersion) {
+		err = s.msUpgrade(ctx, from, to)
+	} else {
+		err = s.writes.prov.(Upgrader).Upgrade(ctx, from, to)
+	}
 	s.emu.Lock()
 	// The replicas upgraded before their primary (#1462) replicated the
 	// old server, which the upgrade replaced with a new one: each is

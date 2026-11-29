@@ -467,10 +467,12 @@ func (p cloudSQLInstancesProvider) detailAllOf(ctx context.Context, project stri
 		dbUserActs = databaseUserActions(in, dbNames, userRefs)
 	}
 	backupActs, transferActs := p.backupActions(ids, sqlOtherInstances(ctx, svc, project, in)), transferActions()
+	replicaActs := replicaActions(in)
 	if sqladmin.IsSQLServer(in.DatabaseVersion) {
 		backupActs, transferActs = sqlServerBackupActions(backupActs), sqlServerTransferActions()
+		replicaActs = sqlServerReplicaActions(in, replicaActs)
 	}
-	d.Actions = append(append(append(backupActs, replicaActions(in)...), transferActs...), certActions(fps, casSigned(in))...)
+	d.Actions = append(append(append(backupActs, replicaActs...), transferActs...), certActions(fps, casSigned(in))...)
 	d.Actions = append(d.Actions, serverCertActions(in, otherServerCerts)...)
 	d.Actions = append(d.Actions, upgradeActions(in)...)
 	if !upSQLInstance(name) {
@@ -1328,8 +1330,18 @@ func (p cloudSQLInstancesProvider) actAt(ctx context.Context, project string, pa
 	case "delete-backup":
 		_, err = svc.BackupRuns.Delete(project, name, id).Context(ctx).Do()
 	case "create-replica":
-		_, err = svc.Instances.Insert(project, &sqladminapi.DatabaseInstance{Name: strings.TrimSpace(v["replica"]),
-			MasterInstanceName: name, InstanceType: "READ_REPLICA_INSTANCE", Region: strings.TrimSpace(v["region"])}).Context(ctx).Do()
+		rep := &sqladminapi.DatabaseInstance{Name: strings.TrimSpace(v["replica"]),
+			MasterInstanceName: name, InstanceType: "READ_REPLICA_INSTANCE", Region: strings.TrimSpace(v["region"])}
+		if v["cascadable"] == "true" {
+			rep.ReplicaConfiguration = &sqladminapi.ReplicaConfiguration{CascadableReplica: true}
+		}
+		call := svc.Instances.Insert(project, rep).Context(ctx)
+		if v["mssqlEula"] == "true" {
+			// The user's own acceptance of Microsoft's licence for the new
+			// SQL Server replica, the checkbox they checked (#1916).
+			call.Header().Set(sqladmin.EULAHeader, "Y")
+		}
+		_, err = call.Do()
 	case "upgrade":
 		_, err = svc.Instances.Patch(project, name, &sqladminapi.DatabaseInstance{DatabaseVersion: v["databaseVersion"],
 			IncludeReplicasForMajorVersionUpgrade: v["includeReplicas"] == "true"}).Context(ctx).Do()

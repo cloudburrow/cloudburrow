@@ -208,10 +208,10 @@ func TestCloudSQLConsoleSQLServer(t *testing.T) {
 	if _, err := p.Create(ctx, "proj", in); err != nil {
 		t.Fatal(err)
 	}
-	// Automated backups are served on SQL Server; point-in-time recovery
-	// is not, and the create page leaves it out.
+	// Automated backups and point-in-time recovery are served on SQL
+	// Server (#1916), as the create page sets them.
 	if header != "" || !strings.Contains(body, `"databaseVersion":"SQLSERVER_2019_WEB"`) ||
-		!strings.Contains(body, `"backupConfiguration":{"enabled":true,"pointInTimeRecoveryEnabled":false}`) {
+		!strings.Contains(body, `"backupConfiguration":{"enabled":true,"pointInTimeRecoveryEnabled":true}`) {
 		t.Errorf("unchecked: header %q, body %s", header, body)
 	}
 	in["mssqlEula"] = "true"

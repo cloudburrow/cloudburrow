@@ -228,10 +228,10 @@ func (s *Server) sqlServerServed(version string) (bool, string) {
 
 // sqlServerWhy is why the steps limitedRefusal refuses are not served on
 // a SQL Server instance.
-const sqlServerWhy = "CloudBurrow's recovery, replication, standby and upgrade steps are PostgreSQL's and MySQL's " +
-	"replication statements and WAL or binary log replay, and none is built yet for SQL Server's transaction logs and " +
-	"its replication; a SQL Server instance here serves its server, the sqlserver user, databases, users, flags, " +
-	"connections, backups, restores, clones and BAK imports and exports"
+const sqlServerWhy = "CloudBurrow's replication to and from outside servers, demotion, blue-green deployments, DR switchovers " +
+	"and customer-managed keys are PostgreSQL's and MySQL's; a SQL Server instance here serves its server, the sqlserver user, " +
+	"databases, users, flags, connections, backups, restores, clones, point-in-time recovery, read replicas, high availability, " +
+	"major version upgrades and BAK and SQL files"
 
 // sqlServerUnimplemented is the 501 for what, on a SQL Server instance.
 func sqlServerUnimplemented(what string) error {
@@ -249,32 +249,26 @@ func limitedUnimplemented(version, what string) error {
 	return nil
 }
 
-// sqlServerEngine is the 501 for what on e when it is a SQL Server
-// instance's server, or nil.
-func sqlServerEngine(e Engine, what string) error {
-	if IsSQLServer(e.DatabaseVersion()) {
-		return sqlServerUnimplemented(what)
-	}
-	return nil
-}
-
-// sqlServerRefusal is the 501 for the settings of spec a SQL Server
+// sqlServerRefusal is the refusal of the settings of spec a SQL Server
 // instance cannot have here, or nil.
 func sqlServerRefusal(spec Spec) error {
 	if !IsSQLServer(spec.DatabaseVersion) {
 		return nil
 	}
 	switch {
-	case spec.MasterInstanceName != "":
-		return sqlServerUnimplemented("a read replica")
-	case spec.Regional():
-		return sqlServerUnimplemented("availabilityType REGIONAL")
-	case spec.PITREnabled():
-		return sqlServerUnimplemented("point-in-time recovery")
 	case spec.External != nil:
 		return sqlServerUnimplemented("an external primary's replica")
 	case spec.KMSKey != "":
 		return sqlServerUnimplemented("a customer-managed encryption key")
+	case spec.PITREnabled() && !spec.BackupEnabled:
+		// "PITR requires automated backups"
+		// (docs.cloud.google.com/sql/docs/sqlserver/backup-recovery/configure-pitr,
+		// read 2026-11-28). UNVERIFIED: the wording.
+		return Errorf(http.StatusBadRequest, "Invalid request: point-in-time recovery requires automated backups: "+
+			"set settings.backupConfiguration.enabled to true with pointInTimeRecoveryEnabled.")
+	case spec.PITREnabled() && spec.MasterInstanceName != "":
+		// "You can't configure backups on a replica" (replication).
+		return Errorf(http.StatusBadRequest, "Invalid request: backups and point-in-time recovery can't be configured on a read replica.")
 	}
 	return checkSQLServerFlags(spec.Flags)
 }

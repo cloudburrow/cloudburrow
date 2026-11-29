@@ -84,8 +84,14 @@ func (s *Server) pitrSpec(name string) (Spec, bool) {
 // takePITRBase takes a base for a created instance that keeps its log; it
 // is a no-op for any other. Errors are the operation's caller's to report.
 func (s *Server) takePITRBase(name string) error {
-	p := s.pitr()
 	spec, ok := s.pitrSpec(name)
+	if ok && IsSQLServer(spec.DatabaseVersion) {
+		// A new base of each database (#1916), in the instance's log chain.
+		ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
+		defer cancel()
+		return s.msLogCycle(ctx, name, true)
+	}
+	p := s.pitr()
 	if p == nil || !ok {
 		return nil
 	}
@@ -102,8 +108,8 @@ func (s *Server) takePITRBase(name string) error {
 // pitrUnavailable is why an instance cannot be recovered to a time, or
 // nil when it can.
 func (s *Server) pitrUnavailable(e Engine) error {
-	if err := sqlServerEngine(e, "point-in-time recovery"); err != nil {
-		return err
+	if IsSQLServer(e.DatabaseVersion()) {
+		return s.msPITRUnavailable(e)
 	}
 	if s.pitr() == nil {
 		return unimplemented("point-in-time recovery", "this server was started without a backup store (docs/cloudsql.md)")
@@ -136,6 +142,9 @@ func (s *Server) latestRecoveryTime(project string, e Engine) (any, error) {
 		return nil, err
 	}
 	if !ok {
+		if IsSQLServer(e.DatabaseVersion()) {
+			return nil, msNoBackupErr()
+		}
 		return nil, Errorf(http.StatusBadRequest, "Invalid request: instance %s has no base backup to recover from yet.", e.Instance())
 	}
 	return map[string]any{"kind": "sql#getLatestRecoveryTime",
@@ -170,8 +179,17 @@ func (s *Server) checkPointInTime(e Engine, raw string) (time.Time, error) {
 	return at, nil
 }
 
-// copyAt is copyData to a point in time.
-func (s *Server) copyAt(src, dst DumpTarget, at time.Time) error {
+// copyAt is copyData to a point in time; only, on SQL Server, names the
+// databases copied (cloneContext.databaseNames).
+func (s *Server) copyAt(src, dst DumpTarget, at time.Time, only []string) error {
+	if IsSQLServer(src.Version) {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*startTimeout)
+		defer cancel()
+		if err := s.msCopyAt(ctx, src.Instance, dst.Instance, at, only); err != nil {
+			return fmt.Errorf("recover %s to %s: %w", src.Instance, at.UTC().Format(time.RFC3339Nano), err)
+		}
+		return nil
+	}
 	dir, err := os.MkdirTemp(s.backups.dir, "pitr-")
 	if err != nil {
 		return err
@@ -385,6 +403,14 @@ func (s *Server) retentionStart(spec Spec) time.Time {
 // recoveryWindow is the dumper's window, starting no earlier than the
 // retention window does.
 func (s *Server) recoveryWindow(ctx context.Context, e Engine) (time.Time, time.Time, bool, error) {
+	if IsSQLServer(e.DatabaseVersion()) {
+		spec, _ := s.pitrSpec(e.Instance())
+		// The newest log backup first, so the window ends now.
+		if err := s.msLogCycle(ctx, e.Instance(), false); err != nil {
+			return time.Time{}, time.Time{}, false, err
+		}
+		return s.msRecoveryWindow(e.Instance(), spec)
+	}
 	earliest, latest, ok, err := s.pitr().RecoveryWindow(ctx, s.target(e))
 	if err != nil || !ok {
 		return earliest, latest, ok, err
@@ -408,8 +434,10 @@ func (s *Server) recoveryWindow(ctx context.Context, e Engine) (time.Time, time.
 func (s *Server) sweepRetention() {
 	p := s.pitr()
 	if p == nil {
+		s.msSweep()
 		return
 	}
+	defer s.msSweep()
 	type due struct {
 		t     DumpTarget
 		start time.Time
@@ -418,7 +446,8 @@ func (s *Server) sweepRetention() {
 	s.emu.RLock()
 	if s.writes != nil {
 		for name, c := range s.writes.byName {
-			if c.spec.PITREnabled() && c.state == "RUNNABLE" {
+			// A SQL Server instance's chain is pruned by its cycle (#1916).
+			if c.spec.PITREnabled() && c.state == "RUNNABLE" && !IsSQLServer(c.spec.DatabaseVersion) {
 				dues = append(dues, due{DumpTarget{Instance: name, MySQL: c.spec.MySQL(), Created: true, Version: c.spec.DatabaseVersion}, s.retentionStart(c.spec)})
 			}
 		}

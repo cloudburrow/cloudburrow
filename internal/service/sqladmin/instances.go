@@ -128,6 +128,9 @@ type Spec struct {
 	// which only CloudBurrow uses; never answered.
 	MSSQLEULA  *EULAAcceptance `json:"mssqlEulaAcceptance,omitempty"`
 	SAPassword string          `json:"saPassword,omitempty"`
+	// MSCascadable is a SQL Server read replica's
+	// replicaConfiguration.cascadableReplica (#1916): it can have replicas.
+	MSCascadable bool `json:"msCascadable,omitempty"`
 	// PrivateIP is the instance's private IP on PrivateNetwork
 	// (projects/P/global/networks/N), from its allocated range (#2141).
 	PrivateIP      string `json:"privateIp,omitempty"`
@@ -353,6 +356,11 @@ func (s *Server) bringUp(name, opID string) {
 	}
 	if err == nil {
 		err = s.seedExternal(ctx, name, spec)
+	}
+	if err == nil && fresh && IsSQLServer(spec.DatabaseVersion) && spec.MasterInstanceName != "" {
+		// A new SQL Server replica is restored from its primary's log
+		// chain (#1916) before it is RUNNABLE.
+		err = s.msSeedReplica(ctx, name)
 	}
 	if err == nil && spec.PITREnabled() && spec.MasterInstanceName == "" {
 		// The first base, so the instance is recoverable from its start.
@@ -702,7 +710,7 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 	if err := sqlServerRefusal(spec); err != nil {
 		return nil, err
 	}
-	if IsSQLServer(spec.DatabaseVersion) {
+	if IsSQLServer(spec.DatabaseVersion) && !replica {
 		if spec.RootPassword == "" {
 			// Cloud SQL for SQL Server asks for the sqlserver user's password
 			// at creation (gcloud's --root-password is required for it).
@@ -741,7 +749,7 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 	if err := checkInstanceCustom(r.Context(), project, insertResource(b, project, spec.region()), orgpolicy.MethodCreate); err != nil {
 		return nil, err
 	}
-	if replica && spec.Regional() {
+	if replica && spec.Regional() && !s.sqlServerReplica(project, b.MasterInstanceName) {
 		return nil, unimplemented("availabilityType REGIONAL on a read replica",
 			"a read replica here is one server; make the primary REGIONAL, and its replicas follow it across a failover (docs/cloudsql.md)")
 	}
@@ -758,7 +766,7 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 		s.emu.RUnlock()
 		if pc != nil {
 			// Before prepareReplica, which turns on the primary's GTIDs.
-			if err := limitedUnimplemented(pc.spec.DatabaseVersion, "a read replica"); err != nil {
+			if err := limitedUnimplemented(pc.spec.DatabaseVersion, "a read replica"); err != nil && !IsSQLServer(pc.spec.DatabaseVersion) {
 				return nil, err
 			}
 			if pc.spec.DatabaseVersion == "MYSQL_5_6" && pc.spec.MasterInstanceName != "" {
@@ -769,7 +777,13 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 			return nil, err
 		}
 		b.DatabaseVersion = spec.DatabaseVersion
-		if err := limitedUnimplemented(spec.DatabaseVersion, "a read replica"); err != nil {
+		if IsSQLServer(spec.DatabaseVersion) {
+			// A replica is a new SQL Server server: its user accepts
+			// Microsoft's licence for it, as for any other (#1916).
+			if spec.MSSQLEULA, err = s.eulaFor(r, spec.DatabaseVersion); err != nil {
+				return nil, err
+			}
+		} else if err := limitedUnimplemented(spec.DatabaseVersion, "a read replica"); err != nil {
 			return nil, err
 		}
 	} else if b.Settings == nil || b.Settings.Tier == "" {
@@ -1070,6 +1084,22 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 	// the server again with its pooler (#2141).
 	pooling := next.poolingKey() != c.spec.poolingKey()
 	restart := !flagsEqual(serverFlags(next.Flags), serverFlags(c.spec.Flags)) || c.state == "FAILED" || haChange || activation || pooling
+	// "If you enable PITR on an existing instance, then the instance
+	// restarts" (SQL Server's configure-pitr, read 2026-11-28); its start
+	// takes the log chain's first bases (#1916). Turned off, the chain's
+	// files go, unless read replicas still restore from it.
+	msPITROn := IsSQLServer(next.DatabaseVersion) && next.PITREnabled() && !c.spec.PITREnabled()
+	msPITROff := IsSQLServer(next.DatabaseVersion) && !next.PITREnabled() && c.spec.PITREnabled() &&
+		len(s.replicaNamesLocked(project, name)) == 0
+	restart = restart || msPITROn
+	if IsSQLServer(next.DatabaseVersion) && next.MasterInstanceName != "" {
+		// "To disable replication, set settings.databaseReplicationEnabled
+		// to false" (SQL Server's replication/manage-replicas): the replica
+		// stops restoring its primary's log, and resumes with true.
+		if v, ok := b.raw["databaseReplicationEnabled"].(bool); ok {
+			next.ReplicationStopped = !v
+		}
+	}
 	if restart && !next.Stopped() {
 		// A server whose key cannot be used is not started again (#1538).
 		if err := s.keyUsableWith(s.kms, next); err != nil {
@@ -1086,6 +1116,11 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 	s.emu.Unlock()
 	if err != nil {
 		return nil, err
+	}
+	if msPITROff {
+		s.mslog.mu.Lock()
+		s.dropMSChain(name)
+		s.mslog.mu.Unlock()
 	}
 	if s.conn != nil {
 		if err := s.conn.installServerCert(name, newCert); err != nil {
@@ -1185,6 +1220,12 @@ func (s *Server) deleteInstance(r *http.Request, base, project, name string) (an
 		if err == nil {
 			s.removeInstanceBackups(project, name, retainBackups(c.spec))
 		}
+		if err == nil && IsSQLServer(c.spec.DatabaseVersion) {
+			// Its transaction log chain goes with it (#1916).
+			s.mslog.mu.Lock()
+			s.dropMSChain(name)
+			s.mslog.mu.Unlock()
+		}
 		s.finish(id, err)
 	}()
 	return op, nil
@@ -1276,7 +1317,15 @@ func (s *Server) createdJSON(ctx context.Context, base string, c *created) (map[
 	}
 	// A replica is upgraded on its own: MySQL's (#1462), and PostgreSQL's
 	// (#1524), which then waits for its primary's upgrade.
-	if up := upgradable(spec.DatabaseVersion); len(up) > 0 {
+	if IsSQLServer(spec.DatabaseVersion) {
+		var up []any
+		for _, v := range msUpgradable(spec.DatabaseVersion) {
+			up = append(up, map[string]any{"majorVersion": v, "name": v, "displayName": sqlServerVersionName(v)})
+		}
+		if len(up) > 0 {
+			in["upgradableDatabaseVersions"] = up
+		}
+	} else if up := upgradable(spec.DatabaseVersion); len(up) > 0 {
 		in["upgradableDatabaseVersions"] = up
 	}
 	if spec.MySQL() {
@@ -1295,6 +1344,9 @@ func (s *Server) createdJSON(ctx context.Context, base string, c *created) (map[
 		rc := map[string]any{"kind": "sql#replicaConfiguration", "failoverTarget": false}
 		if ext := spec.External; ext != nil && spec.MySQL() {
 			rc["mysqlReplicaConfiguration"] = map[string]any{"kind": "sql#mysqlReplicaConfiguration", "username": ext.User}
+		}
+		if spec.MSCascadable {
+			rc["cascadableReplica"] = true
 		}
 		in["replicaConfiguration"] = rc
 		st["replicationType"] = "ASYNCHRONOUS"

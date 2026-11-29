@@ -10,6 +10,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/console"
 	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
+	sqladminapi "google.golang.org/api/sqladmin/v1"
 )
 
 // A SQL Server instance's console actions (#1916): Export and Import
@@ -45,6 +46,15 @@ func TestCloudSQLConsoleSQLServerActions(t *testing.T) {
 	if _, ok := fields("import")["noRecovery"]; !ok {
 		t.Error("Import has no NORECOVERY")
 	}
+	if f := fields("import")["fileType"]; strings.Join(f.Options, ",") != "BAK,SQL" {
+		t.Errorf("Import's formats %v, want BAK and SQL", f.Options)
+	}
+	if f := fields("export")["bakType"]; strings.Join(f.Options, ",") != "FULL,DIFF,TLOG" {
+		t.Errorf("Export's backup types %v", f.Options)
+	}
+	if f := fields("export")["exportLogStartTime"]; f.VisibleWhen["bakType"] != "TLOG" {
+		t.Errorf("Export's start time %+v, want it on a transaction log export", f)
+	}
 	if f := fields("clone")["mssqlEula"]; f.Type != "checkbox" || len(f.Links) != 2 || f.Links[0].URL != sqladmin.MSSQLEULAURL {
 		t.Errorf("Create a clone's licence checkbox %+v", f)
 	}
@@ -71,6 +81,14 @@ func TestCloudSQLConsoleSQLServerActions(t *testing.T) {
 		{"clone", map[string]string{"destination": "c", "cloneFrom": "current", "mssqlEula": "true"}, []string{"/clone Y "}},
 		{"restore-backup", map[string]string{"backup": "7", "restoreTo": "new", "newInstance": "n", "mssqlEula": "true"},
 			[]string{"/instances/n/restoreBackup Y "}},
+		{"export", map[string]string{"uri": "gs://b/logs", "fileType": "BAK", "database": "app", "bakType": "TLOG",
+			"exportLogStartTime": "2026-11-28T10:00:00Z", "differentialBase": "true"},
+			[]string{`"bakExportOptions":{"bakType":"TLOG","exportLogStartTime":"2026-11-28T10:00:00Z"}`}},
+		{"import", map[string]string{"uri": "gs://b/f.sql", "fileType": "SQL", "database": "app"},
+			[]string{"/import  ", `"fileType":"SQL"`, `"database":"app"`}},
+		{"create-replica", map[string]string{"replica": "rep", "region": "europe-west1", "cascadable": "true", "mssqlEula": "true"},
+			[]string{"/instances Y ", `"masterInstanceName":"ms"`, `"replicaConfiguration":{"cascadableReplica":true}`}},
+		{"create-replica", map[string]string{"replica": "rep2"}, []string{"/instances  "}},
 	} {
 		got = nil
 		if err := p.ActAt(ctx, "proj", path, c.action, c.v); err != nil {
@@ -82,5 +100,41 @@ func TestCloudSQLConsoleSQLServerActions(t *testing.T) {
 				t.Errorf("%s sent %s; want %s", c.action, all, w)
 			}
 		}
+	}
+}
+
+// Create read replica on SQL Server has the licence checkbox and
+// Cascadable replica, and a replica offers it only when it is cascadable.
+func TestCloudSQLConsoleSQLServerReplicaActions(t *testing.T) {
+	has := func(acts []console.Action, id, field string) bool {
+		for _, a := range acts {
+			if a.ID != id {
+				continue
+			}
+			if field == "" {
+				return true
+			}
+			for _, f := range a.Fields {
+				if f.Name == field {
+					return true
+				}
+			}
+		}
+		return false
+	}
+	pri := &sqladminapi.DatabaseInstance{Name: "pri", DatabaseVersion: "SQLSERVER_2022_ENTERPRISE"}
+	acts := sqlServerReplicaActions(pri, replicaActions(pri))
+	if !has(acts, "create-replica", "mssqlEula") || !has(acts, "create-replica", "cascadable") {
+		t.Errorf("a primary's Create read replica: %+v", acts)
+	}
+	rep := &sqladminapi.DatabaseInstance{Name: "rep", DatabaseVersion: "SQLSERVER_2022_ENTERPRISE", MasterInstanceName: "proj:pri",
+		Settings: &sqladminapi.Settings{DatabaseReplicationEnabled: true}}
+	acts = sqlServerReplicaActions(rep, replicaActions(rep))
+	if has(acts, "create-replica", "") || !has(acts, "promote-replica", "") || !has(acts, "stop-replica", "") {
+		t.Errorf("a replica that is not cascadable: %+v", acts)
+	}
+	rep.ReplicaConfiguration = &sqladminapi.ReplicaConfiguration{CascadableReplica: true}
+	if acts = sqlServerReplicaActions(rep, replicaActions(rep)); !has(acts, "create-replica", "mssqlEula") {
+		t.Errorf("a cascadable replica's actions: %+v", acts)
 	}
 }

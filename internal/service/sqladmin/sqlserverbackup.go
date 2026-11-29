@@ -92,6 +92,12 @@ type BAKRestore struct {
 	RecoveryOnly bool
 	StopAt       string
 	StopAtMark   string
+	// Standby, a read replica's, leaves the database read-only between
+	// log restores, with its undo file at this path (WITH STANDBY).
+	Standby string
+	// KillSessions ends the other sessions using the database first: a
+	// read replica's readers, which RESTORE needs gone.
+	KillSessions bool
 }
 
 // BAKSet is one backup set of a .bak file, as RESTORE HEADERONLY lists it.
@@ -100,6 +106,8 @@ type BAKSet struct {
 	// one, 2 a transaction log backup.
 	Type     int
 	Database string
+	// FirstLSN and LastLSN are the set's log sequence numbers.
+	FirstLSN, LastLSN string
 }
 
 // bakTypeCode is a bakType's HEADERONLY BackupType.
@@ -115,6 +123,15 @@ type msServer interface {
 	Logins(ctx context.Context) ([]MSLogin, error)
 	ReplaceLogins(ctx context.Context, logins []MSLogin) error
 	Setup(ctx context.Context, rootPassword string, flags []Flag) error
+	// The transaction log chain's (sqlserverlog.go).
+	PrepareLogChain(ctx context.Context, db string) error
+	BackupLog(ctx context.Context, db, path string, o BAKLog) error
+	ServerTime(ctx context.Context) (time.Time, error)
+	// ReplicaIneligible names the databases that keep the instance from
+	// having a read replica, and why.
+	ReplicaIneligible(ctx context.Context) ([]string, error)
+	// RunBatches runs a SQL file's batches (sqlservertransfer.go).
+	RunBatches(ctx context.Context, database string, batches []string) error
 }
 
 // msManifest is a SQL Server backup's directory's index.
@@ -347,9 +364,9 @@ func bakBackupOf(o *bakExportJSON) (BAKBackup, error) {
 	if o.Striped || o.StripeCount > 0 {
 		return BAKBackup{}, unimplemented("striped BAK exports", "a BAK export here is one file")
 	}
-	if o.ExportLogStart != "" || o.ExportLogEnd != "" {
-		return BAKBackup{}, unimplemented("exportLogStartTime and exportLogEndTime",
-			"transaction log exports need point-in-time recovery, which is not built for SQL Server")
+	if (o.ExportLogStart != "" || o.ExportLogEnd != "") && o.BakType != "TLOG" {
+		return BAKBackup{}, Errorf(http.StatusBadRequest, "Invalid request: exportLogStartTime and exportLogEndTime apply only to "+
+			"a transaction log export (bakType TLOG).")
 	}
 	switch o.BakType {
 	case "", "BAK_TYPE_UNSPECIFIED", "FULL":
@@ -367,8 +384,8 @@ func bakBackupOf(o *bakExportJSON) (BAKBackup, error) {
 		}
 		return BAKBackup{Differential: true}, nil
 	case "TLOG":
-		return BAKBackup{}, unimplemented("bakType TLOG exports",
-			"transaction log exports need point-in-time recovery, which is not built for SQL Server")
+		// exportTLOG's (sqlservertransfer.go).
+		return BAKBackup{}, nil
 	}
 	return BAKBackup{}, Errorf(http.StatusBadRequest, "Invalid request: bakExportOptions.bakType %q is not FULL, DIFF or TLOG.", o.BakType)
 }
@@ -384,13 +401,32 @@ func (s *Server) exportBAK(base, project string, e Engine, raw []byte, databases
 	if len(databases) != 1 || databases[0] == "" {
 		return nil, Errorf(http.StatusBadRequest, "Invalid request: a SQL Server export names exactly one database in exportContext.databases.")
 	}
+	if o != nil && o.BakType == "TLOG" {
+		if _, _, _, _, err := s.msOf(e.Instance()); err != nil {
+			return nil, err
+		}
+		x, err := s.tlogExportOf(e, o)
+		if err != nil {
+			return nil, err
+		}
+		// The uri is a folder: "the folder that the transaction logs are
+		// exported to" (import-export-bak).
+		return s.exportTLOG(base, project, e, raw, databases[0], bucket, object, x)
+	}
 	bo, err := bakBackupOf(o)
 	if err != nil {
 		return nil, err
 	}
-	m, server, files, _, err := s.msOf(e.Instance())
+	m, server, files, spec, err := s.msOf(e.Instance())
 	if err != nil {
 		return nil, err
+	}
+	if spec.MasterInstanceName != "" && (bo.Differential || !bo.CopyOnly) {
+		// Exports of DIFF, and FULL with differentialBase, are refused on a
+		// read replica (import-export-bak, read 2026-11-28). UNVERIFIED: the
+		// wording.
+		return nil, Errorf(http.StatusBadRequest, "Invalid request: a differential export, or a full export that is a differential "+
+			"base, can't be taken from a read replica.")
 	}
 	if err := s.busy(e.Instance()); err != nil {
 		return nil, err
@@ -519,9 +555,20 @@ func (s *Server) importBAK(base, project string, e Engine, raw []byte, database,
 	if !ro.RecoveryOnly && !strings.HasSuffix(object, ".bak") && !strings.HasSuffix(object, ".bak.gz") {
 		return nil, Errorf(http.StatusBadRequest, "Invalid request: %s: the only supported BAK extensions are .bak and .bak.gz.", uri)
 	}
-	m, server, files, _, err := s.msOf(e.Instance())
+	m, server, files, spec, err := s.msOf(e.Instance())
 	if err != nil {
 		return nil, err
+	}
+	if err := s.msWritable(e.Instance()); err != nil {
+		return nil, err
+	}
+	if spec.PITREnabled() && (ro.Kind != "FULL" || ro.NoRecovery) {
+		// "Differential and transaction log BAK imports aren't supported on
+		// instances with point-in-time recovery enabled": they need
+		// noRecovery, which would leave a database outside the log chain
+		// (import-export-bak, read 2026-11-28). UNVERIFIED: the wording.
+		return nil, Errorf(http.StatusBadRequest, "Invalid request: differential and transaction log imports, and imports with "+
+			"noRecovery, aren't supported on an instance with point-in-time recovery enabled.")
 	}
 	if err := s.busy(e.Instance()); err != nil {
 		return nil, err
@@ -675,9 +722,12 @@ func RestoreStatement(db, path string, o BAKRestore, files []msFile) string {
 	if o.Replace {
 		with = append(with, "REPLACE")
 	}
-	if o.NoRecovery {
+	switch {
+	case o.Standby != "":
+		with = append(with, "STANDBY = "+msString(o.Standby))
+	case o.NoRecovery:
 		with = append(with, "NORECOVERY")
-	} else {
+	default:
 		with = append(with, "RECOVERY")
 	}
 	if o.StopAt != "" {
@@ -755,18 +805,22 @@ func (m *SQLServer) RestoreDatabase(ctx context.Context, db, path string, o BAKR
 			files = append(files, msFile{Logical: r[0], Type: strings.TrimSpace(r[1])})
 		}
 	}
-	return m.longExec(ctx, RestoreStatement(db, path, o, files))
+	stmts := []string{RestoreStatement(db, path, o, files)}
+	if o.KillSessions {
+		stmts = append([]string{killSessionsStatement(db)}, stmts...)
+	}
+	return m.longExec(ctx, stmts...)
 }
 
 func (m *SQLServer) BAKHeader(ctx context.Context, path string) ([]BAKSet, error) {
-	rows, err := m.queryColumns(ctx, "RESTORE HEADERONLY FROM DISK = "+msString(path), "BackupType", "DatabaseName")
+	rows, err := m.queryColumns(ctx, "RESTORE HEADERONLY FROM DISK = "+msString(path), "BackupType", "DatabaseName", "FirstLSN", "LastLSN")
 	if err != nil {
 		return nil, err
 	}
 	var out []BAKSet
 	for _, r := range rows {
 		n, _ := strconv.Atoi(r[0])
-		out = append(out, BAKSet{Type: n, Database: r[1]})
+		out = append(out, BAKSet{Type: n, Database: r[1], FirstLSN: r[2], LastLSN: r[3]})
 	}
 	return out, nil
 }

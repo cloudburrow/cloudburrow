@@ -402,7 +402,8 @@ func checkReplicationSetting(raw map[string]any, spec Spec) error {
 		}
 		return nil
 	}
-	if on != !spec.ReplicationStopped {
+	if on != !spec.ReplicationStopped && !IsSQLServer(spec.DatabaseVersion) {
+		// SQL Server's replicas are stopped and started this way (#1916).
 		return Errorf(http.StatusBadRequest, "Invalid request: settings.databaseReplicationEnabled is not changed by a patch here; "+
 			"stop or start the replica's replication with instances.stopReplica or instances.startReplica.")
 	}

@@ -36,6 +36,9 @@ type sqlProvisioner struct {
 	// fwds are the tunnels, by instance name; up is which have started.
 	fwds map[string]*netfwd.Forwarder
 	up   map[string]bool
+	// primaries are which node is each REGIONAL server's primary, as
+	// last started: a SQL Server's files are moved in and out of it.
+	primaries map[string]int
 	// pools are the managed connection poolers' tunnels (#2141), by
 	// instance name, while their instance pools connections.
 	pools map[string]*netfwd.Forwarder
@@ -59,6 +62,7 @@ func newSQLProvisioner(cfg config.Config, logw io.Writer) *sqlProvisioner {
 		fwds:       map[string]*netfwd.Forwarder{},
 		up:         map[string]bool{},
 		pools:      map[string]*netfwd.Forwarder{},
+		primaries:  map[string]int{},
 	}
 }
 
@@ -509,6 +513,9 @@ func (p *sqlProvisioner) Start(ctx context.Context, spec sqladmin.Spec) error {
 		return err
 	}
 	primary := spec.PrimaryNode()
+	p.mu.Lock()
+	p.primaries[spec.ServerName()] = primary
+	p.mu.Unlock()
 	b := p.nodeBackend(spec, primary)
 	if primary != 0 {
 		// The instance's Service, which the tunnel and the replicas reach,
@@ -559,7 +566,10 @@ func (p *sqlProvisioner) Start(ctx context.Context, spec sqladmin.Spec) error {
 		return err
 	}
 	if sqladmin.IsSQLServer(spec.DatabaseVersion) {
-		return p.sqlServerSetup(ctx, spec)
+		if err := p.sqlServerSetup(ctx, spec); err != nil {
+			return err
+		}
+		return p.standby(ctx, spec)
 	}
 	if err := p.syncPooler(ctx, spec); err != nil {
 		return err
@@ -611,7 +621,13 @@ func (p *sqlProvisioner) sqlServerSetup(ctx context.Context, spec sqladmin.Spec)
 	if !ok {
 		return nil
 	}
-	if err := ss.Setup(ctx, spec.RootPassword, spec.Flags); err != nil {
+	root := spec.RootPassword
+	if spec.MasterInstanceName != "" {
+		// A read replica's logins, its sqlserver user's included, are its
+		// primary's, copied as it is seeded (sqladmin's sqlserverlog.go).
+		root = ""
+	}
+	if err := ss.Setup(ctx, root, spec.Flags); err != nil {
 		return fmt.Errorf("set up the sqlserver user and flags of %s: %w", spec.Name, err)
 	}
 	return nil
@@ -665,6 +681,7 @@ func (p *sqlProvisioner) Remove(ctx context.Context, name string) error {
 	f := p.fwds[name]
 	delete(p.fwds, name)
 	delete(p.up, name)
+	delete(p.primaries, name)
 	p.mu.Unlock()
 	if f != nil {
 		_ = f.Stop(ctx)
