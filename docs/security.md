@@ -137,7 +137,10 @@ What no configuration can redirect, and so only an egress block (a proxy or fire
   `CLOUDSDK_AUTH_TOKEN_HOST`, the instance (#2034). Turning credentials back on with
   `CLOUDSDK_AUTH_DISABLE_CREDENTIALS=false` brings back the lookup below (docs/credentials.md).
 - **Hard-coded Google URLs in the provider**, which `unpointedResources` refuses by resource
-  type and `--intercept-hardcoded` serves locally (#1578).
+  type and `--intercept-hardcoded` serves locally (#1578). One is not a resource: under `TF_LOG`
+  at `DEBUG` or `TRACE` hashicorp/google asks `https://openidconnect.googleapis.com/v1/userinfo`
+  for the identity it logs. Only `--intercept-hardcoded` keeps that request local, served by the
+  metadata server's OpenID Connect userinfo (#2279); without the flag it goes to Google.
 - **Node's token exchange at `oauth2.googleapis.com`** for a service account key or an
   `authorized_user` file, a program's own `getAccessToken()` (#2040): served locally only under
   `cloudburrow node`; a Node process started any other way still sends it

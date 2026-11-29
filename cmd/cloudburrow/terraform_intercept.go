@@ -10,6 +10,7 @@ import (
 
 	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
 	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/metadata"
 )
 
 // `cloudburrow terraform --intercept-hardcoded` (#1578): an opt-in, local
@@ -35,6 +36,15 @@ import (
 // error, so without this the plan goes ahead in place even where Google's
 // would replace the table.
 //
+// Under TF_LOG at DEBUG or TRACE the provider asks
+// https://openidconnect.googleapis.com/v1/userinfo for the identity it logs
+// (GetCurrentUserEmail in transport/config.go, 8.12.0, read 2026-11-28),
+// a literal no endpoint argument moves (#2279). With the flag it is served
+// by the metadata server's OpenID Connect userinfo (internal/metadata's
+// userinfo.go): the account the provider's token stands for. So is the
+// data source google_client_openid_userinfo, which asks the same URL:
+// without the flag the wrapper refuses a module declaring it.
+//
 // With the flag, for every subcommand that calls the provider (not init),
 // the wrapper runs the binary alone behind the shared per-process intercept
 // (intercept.go: an ephemeral CA name-constrained to the intercepted hosts,
@@ -54,6 +64,7 @@ type interceptedHost struct {
 	service config.Service // the terraformEndpoints row whose front serves it
 	attr    string         // that row's provider argument, for its host and port
 	prefix  string         // the only paths sent on; anything else is 403
+	exact   bool           // prefix is the one path, not a prefix
 	under   string         // prepended to the path on the front ("" for none)
 	unlocks []string       // the data sources unpointedResources no longer refuses
 }
@@ -68,6 +79,11 @@ var interceptedHosts = []interceptedHost{
 	// list; Artifact Registry's is under run.ArtifactRegistryPrefix.
 	{host: "artifactregistry.googleapis.com", service: config.ServiceRun, attr: "artifact_registry_custom_endpoint", prefix: "/v1/projects/",
 		under: runadapter.ArtifactRegistryPrefix, unlocks: []string{"google_artifact_registry_locations"}},
+	// OpenID Connect's userinfo (#2279), on the metadata server, whose
+	// iam_credentials_ row gives its address; only /v1/userinfo.
+	// The data source google_client_openid_userinfo asks it too.
+	{host: "openidconnect.googleapis.com", service: metadataEndpoint, attr: "iam_credentials_custom_endpoint", prefix: metadata.UserinfoPath, exact: true,
+		unlocks: []string{"google_client_openid_userinfo"}},
 }
 
 // interceptRoutes are the intercepted hosts cfg's instance serves, each
@@ -131,14 +147,14 @@ func startIntercept(cfg config.Config, log io.Writer) (*terraformIntercept, erro
 	var hosts []string
 	for _, h := range interceptedHosts {
 		if routes[h.host] != nil {
-			prefix := h.prefix
+			prefix, exact := h.prefix, h.exact
 			served[h.host] = interceptRoute{to: routes[h.host], under: h.under,
-				allow: func(p string) bool { return strings.HasPrefix(p, prefix) }}
+				allow: func(p string) bool { return p == prefix || !exact && strings.HasPrefix(p, prefix) }}
 			hosts = append(hosts, h.host)
 		}
 	}
 	if len(hosts) == 0 {
-		return nil, fmt.Errorf("--%s: this instance serves none of the services it intercepts (BigQuery, Cloud Run, Artifact Registry)", interceptFlag)
+		return nil, fmt.Errorf("--%s: this instance serves none of the services it intercepts (BigQuery, Cloud Run, Artifact Registry, the metadata server's userinfo)", interceptFlag)
 	}
 	ic, err := startLocalIntercept(cfg.InstanceDir(), "terraform-intercept-", "cloudburrow terraform --"+interceptFlag, hosts, served, log)
 	if err != nil {
@@ -176,14 +192,17 @@ func interceptedHostNames() []string {
 	return out
 }
 
-// interceptTrustWarning names, on macOS, google providers in the module's
-// .terraform directory built with a Go older than 1.27, which ignore
-// SSL_CERT_FILE there. "" when there are none or this is not macOS.
+// interceptTrustWarning names, on macOS, google providers for macOS in the
+// module's .terraform directory built with a Go older than 1.27, which
+// ignore SSL_CERT_FILE there. A provider for another OS (linux_amd64, when
+// the terraform binary is a shim that runs it in a Linux container, as the
+// compat harness's tools container does) honours it, so it is not named. "" when there are none or this is not
+// macOS.
 func interceptTrustWarning(dir, goos string) string {
 	if goos != "darwin" {
 		return ""
 	}
-	bins, _ := filepath.Glob(filepath.Join(dir, ".terraform", "providers", "*", "hashicorp", "google", "*", "*", "terraform-provider-google*"))
+	bins, _ := filepath.Glob(filepath.Join(dir, ".terraform", "providers", "*", "hashicorp", "google", "*", "darwin_*", "terraform-provider-google*"))
 	var old []string
 	for _, b := range bins {
 		info, err := buildinfo.ReadFile(b)

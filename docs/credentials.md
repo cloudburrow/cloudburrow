@@ -331,8 +331,12 @@ place, where Google's would replace a table with row access policies. The data s
 `google_cloud_run_locations` and `google_artifact_registry_locations` list at literal
 `https://run.googleapis.com/v1/projects/{project}/locations` and
 `https://artifactregistry.googleapis.com/v1/projects/{project}/locations` (8.4.0 to 8.12.0 and main,
-re-read 2026-11-21), so without the flag the wrapper refuses a module declaring either. With the
-flag, for every subcommand but `init`:
+re-read 2026-11-21), so without the flag the wrapper refuses a module declaring either. Under
+`TF_LOG` at `DEBUG` or `TRACE` the provider also asks a literal
+`https://openidconnect.googleapis.com/v1/userinfo` for the identity it logs (`GetCurrentUserEmail`,
+`transport/config.go`, 8.12.0, read 2026-11-28; #2279), as the data source
+`google_client_openid_userinfo` always does. Without the flag the wrapper refuses a module
+declaring that data source, but the `TF_LOG` request goes to Google. With the flag, for every subcommand but `init`:
 
 ```sh
 cloudburrow terraform --intercept-hardcoded -- plan
@@ -340,8 +344,8 @@ cloudburrow terraform --intercept-hardcoded -- plan
 
 - the wrapper mints, in memory, an ephemeral CA (valid one day, name-constrained to the
   intercepted hosts the instance serves: `bigquery.googleapis.com` with BigQuery,
-  `run.googleapis.com` and `artifactregistry.googleapis.com` with the Run port) and a leaf for
-  them. Only the CA **certificate** is written, to
+  `run.googleapis.com` and `artifactregistry.googleapis.com` with the Run port,
+  `openidconnect.googleapis.com` with the metadata server) and a leaf for them. Only the CA **certificate** is written, to
   a `terraform-intercept-*` directory in the instance's state directory, removed when the run
   ends. Neither private key is written or printed, and nothing is installed in a keychain or
   system trust store.
@@ -350,10 +354,15 @@ cloudburrow terraform --intercept-hardcoded -- plan
   BigQuery front, each `run.googleapis.com/v1/projects/` request, path unchanged, to the Run port
   (Cloud Run v1's locations list), and each `artifactregistry.googleapis.com/v1/projects/` request
   to the Run port under `/artifactregistry` (Artifact Registry's own, as the Run port's plain
-  `/v1/projects/{p}/locations` is Cloud Run's). Any other host, port, path or plain proxy request
+  `/v1/projects/{p}/locations` is Cloud Run's), and `openidconnect.googleapis.com/v1/userinfo`
+  alone to the metadata server's OpenID Connect userinfo, which answers as Google's does: the
+  token's account as `sub` (its unique ID), and `email` and `email_verified` when the token has
+  the email scope; `owner`, the token the wrapper presents without IAM enforcement, is the
+  instance's own account, and a token the instance did not mint is 401 `invalid_token`. Any other host, port, path or plain proxy request
   is refused 403: nothing is forwarded to the internet. The run ends with a line per host naming how
   many requests it served, and one naming what it refused. The two locations data sources are then
-  no longer refused; `google_iam_testable_permissions` (IAM is not served) still is.
+  no longer refused, nor is `google_client_openid_userinfo`, which asks the userinfo URL;
+  `google_iam_testable_permissions` (IAM is not served) still is.
 - only the Terraform process gets `HTTPS_PROXY`/`HTTP_PROXY` (that proxy), `NO_PROXY` reset to
   loopback, `SSL_CERT_FILE`/`SSL_CERT_DIR` (that CA alone) and
   `GODEBUG=x509sslcertoverrideplatform=1`.
@@ -361,7 +370,8 @@ cloudburrow terraform --intercept-hardcoded -- plan
 Linux honours `SSL_CERT_FILE` with every Go. On macOS only a provider built with Go 1.27 or later
 does; the released providers through 8.12.0 are built with Go 1.26, so there the wrapper warns, the
 call fails its TLS check (still locally) and the plan behaves as without the flag.
-`TestTerraformBigQueryTableDropColumnIntercepted` (emulators shard) and
+`TestTerraformBigQueryTableDropColumnIntercepted` (emulators shard; one of its plans runs under
+`TF_LOG=DEBUG` and the tools container logs no escape) and
 `TestTerraformLocationsIntercepted` (run shard) cover it.
 
 ### Node's hard-coded token exchange: `cloudburrow node` (#2040)

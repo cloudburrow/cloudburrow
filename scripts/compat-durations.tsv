@@ -1708,6 +1708,7 @@ storage	c	TestTerraformAppEngineTargets	12
 storage	c	TestTerraformAppliesAndDestroysThroughTheWrapper	19
 storage	c	TestTerraformBillingProjectInfoAndBudget	57
 storage	c	TestTerraformClientConfigAndTagLists	14
+storage	c	TestTerraformClientOpenIDUserinfo	20
 storage	c	TestTerraformCloudIdentityGroupAndMembership	27
 storage	c	TestTerraformCloudQuotasPreference	11
 storage	c	TestTerraformCloudTasksQueueIAM	31

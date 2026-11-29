@@ -253,6 +253,9 @@ func (s *Server) Handler() http.Handler {
 	// The Security Token Service (#1941), for workload identity
 	// federation; see sts.go.
 	mux.HandleFunc(STSPath, s.sts)
+	// OpenID Connect's userinfo (#2279), for
+	// openidconnect.googleapis.com; see userinfo.go.
+	mux.HandleFunc(UserinfoPath, s.userinfo)
 
 	// metadata.google.internal is the name clients use on GCE; it is in a
 	// top-level domain no attacker can register, so a client that maps it
@@ -295,7 +298,8 @@ func (s *Server) requireFlavor(next http.Handler) http.Handler {
 		// And the Security Token Service (#1941), another Google API.
 		// And the OAuth endpoints of the local clients (#2030), which a
 		// browser and an application reach.
-		if r.URL.Path == "/token" || r.URL.Path == "/certs" || r.URL.Path == STSPath || strings.HasPrefix(r.URL.Path, iamPrefix) || isCertPath(r.URL.Path) ||
+		// And OpenID Connect's userinfo (#2279), another Google API.
+		if r.URL.Path == "/token" || r.URL.Path == "/certs" || r.URL.Path == STSPath || r.URL.Path == UserinfoPath || strings.HasPrefix(r.URL.Path, iamPrefix) || isCertPath(r.URL.Path) ||
 			r.URL.Path == authplatform.AuthorizePath || r.URL.Path == authplatform.AuthorizePathV1 || r.URL.Path == authplatform.RevokePath {
 			next.ServeHTTP(w, r)
 			return

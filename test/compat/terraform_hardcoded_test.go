@@ -5,6 +5,7 @@ package compat
 import (
 	"encoding/json"
 	"fmt"
+	"os"
 	"slices"
 	"sort"
 	"strings"
@@ -63,12 +64,14 @@ func TestTerraformRefusesHardCodedDataSources(t *testing.T) {
 // that log needs, also makes the provider ask
 // https://openidconnect.googleapis.com/v1/userinfo for the identity it logs
 // (GetCurrentUserEmail in transport/config.go, 8.12.0, read 2026-11-28): a
-// second hard-coded host, blocked and asserted the same way, until #2279
-// keeps it local. Before #2174 a closed proxy refused both, uncounted.
-// The wrapper cannot refuse the resource for it; its opt-in
-// --intercept-hardcoded serves the call locally
-// (TestTerraformBigQueryTableDropColumnIntercepted). When a provider honours
-// the endpoint this test fails: then docs/gaps.md's row moves.
+// second hard-coded host, blocked and asserted the same way: this is the
+// plain wrapper, the control, which since #2279 warns that TF_LOG sends it. Before #2174 a closed proxy refused both,
+// uncounted. The wrapper cannot refuse the resource for it; its opt-in
+// --intercept-hardcoded serves both calls locally, the userinfo from the
+// metadata server since #2279, so nothing leaves the machine even under
+// TF_LOG=DEBUG (TestTerraformBigQueryTableDropColumnIntercepted). When a
+// provider honours the endpoint, or stops asking userinfo, this test
+// fails: then docs/gaps.md's row moves.
 func TestTerraformBigQueryTableDropColumnHardCoded(t *testing.T) {
 	h := New(t)
 	_, project := bigqueryClient(t, h) // skips without CLOUDBURROW_TEST_BIGQUERY
@@ -111,7 +114,10 @@ resource "google_bigquery_table" "t" {
 		t.Errorf("the plan did not look up and dial bigquery.googleapis.com:443 in the tools container (escapes %v); if the provider now honours bigquery_custom_endpoint, update docs/gaps.md", all())
 	}
 	if !slices.ContainsFunc(got, func(l string) bool { return strings.HasPrefix(l, "EGRESS dns openidconnect.googleapis.com") }) {
-		t.Errorf("under TF_LOG=DEBUG the provider did not look up openidconnect.googleapis.com (escapes %v); if it no longer does, or #2279 serves it, drop it here and update docs/gaps.md", all())
+		t.Errorf("under TF_LOG=DEBUG the plain provider did not look up openidconnect.googleapis.com (escapes %v); if it no longer does, drop it here and update docs/gaps.md", all())
+	}
+	if !strings.Contains(out, "TF_LOG=DEBUG makes hashicorp/google ask https://openidconnect.googleapis.com/v1/userinfo") {
+		t.Errorf("the plain wrapper did not warn that TF_LOG=DEBUG sends the provider's userinfo call to Google:\n%s", lastLines(out, 20))
 	}
 	if other := all(); len(other) != len(got) {
 		t.Errorf("the plan tried to reach more than bigquery.googleapis.com:443 and openidconnect.googleapis.com:443: %v", other)
@@ -137,7 +143,12 @@ resource "google_bigquery_table" "t" {
 //     the next plan is clean;
 //   - with a row access policy on the table, dropping a column plans a
 //     replacement, as the provider does against Google, where egress
-//     blocked it planned in place (TestTerraformBigQueryTableDropColumnHardCoded).
+//     blocked it planned in place (TestTerraformBigQueryTableDropColumnHardCoded);
+//   - the first of those plans runs under TF_LOG=DEBUG, where the provider
+//     also asks https://openidconnect.googleapis.com/v1/userinfo for the
+//     identity it logs: the intercept serves it from the metadata server
+//     (#2279), the provider logs the instance's account, and the tools
+//     container's egress block logs no escape at all.
 //
 // On macOS a provider built with a Go before 1.27 ignores SSL_CERT_FILE,
 // which the wrapper names; the test then skips. Linux, CI's, honours it.
@@ -172,12 +183,28 @@ resource "google_bigquery_table" "t" {
 	m.planClean()
 
 	m.write(module(colA))
+	t.Setenv("TF_LOG", "DEBUG") // toolEnv passes it on
+	escapes := toolEscapes(t)
 	out := m.must("plan", "-input=false", "-no-color")
+	t.Setenv("TF_LOG", "")
 	if strings.Contains(out, "ignores SSL_CERT_FILE") {
 		t.Skipf("the provider cannot trust the intercept's CA on this OS:\n%s", lastLines(out, 5))
 	}
+	if got := escapes(); len(got) != 0 {
+		t.Errorf("under TF_LOG=DEBUG with --intercept-hardcoded the plan tried to leave the machine: %v", got)
+	}
 	if !interceptServed(out) {
 		t.Fatalf("the plan's rowAccessPolicies call did not go through the intercept:\n%s", lastLines(out, 30))
+	}
+	if !interceptServedHost(out, "openidconnect.googleapis.com") {
+		t.Errorf("under TF_LOG=DEBUG the provider's userinfo call did not go through the intercept:\n%s", lastLines(out, 30))
+	}
+	me := strings.TrimPrefix(callerMember(project), "serviceAccount:")
+	if !strings.Contains(out, "Terraform is using this identity: "+me) {
+		t.Errorf("under TF_LOG=DEBUG the provider did not log the instance's account %s from userinfo:\n%s", me, lastLines(out, 40))
+	}
+	if strings.Contains(out, "--intercept-hardcoded refused") {
+		t.Errorf("the intercept refused a request of the plan:\n%s", lastLines(out, 20))
 	}
 	if !strings.Contains(out, "update in-place") || strings.Contains(out, "must be replaced") {
 		t.Fatalf("with no row access policy, dropping a column should update in place:\n%s", lastLines(out, 40))
@@ -297,6 +324,74 @@ output "ar"  { value = data.google_artifact_registry_locations.ar.locations }
 		if strings.Join(got, ",") != strings.Join(c.want, ",") {
 			t.Errorf("output %s = %v; the official client lists %v", c.name, got, c.want)
 		}
+	}
+	m.planClean()
+}
+
+// TestTerraformClientOpenIDUserinfo (#2279): the data source
+// google_client_openid_userinfo asks a literal
+// https://openidconnect.googleapis.com/v1/userinfo (GetCurrentUserEmail in
+// transport/config.go, 8.12.0, read 2026-11-28), which no endpoint argument
+// moves. The plain wrapper refuses a module declaring it, naming that host,
+// before Terraform runs; with --intercept-hardcoded the intercept serves
+// the host from the metadata server's OpenID Connect userinfo, the data
+// source reads the instance's account (the ADC fixture's client_email, as
+// Google answers for the provider's token), and the tools container's
+// egress block logs no escape.
+func TestTerraformClientOpenIDUserinfo(t *testing.T) {
+	h := New(t)
+	h.Endpoint(EnvMetadata)
+	h.Endpoint(EnvResourceManager)
+	path := strings.TrimSpace(os.Getenv(EnvCredentials))
+	if path == "" {
+		t.Skipf("%s is not set", EnvCredentials)
+	}
+	raw, err := os.ReadFile(path)
+	var fixture struct {
+		ClientEmail string `json:"client_email"`
+	}
+	if err != nil || json.Unmarshal(raw, &fixture) != nil || fixture.ClientEmail == "" {
+		t.Fatalf("read the fixture's client_email from %s: %v", path, err)
+	}
+	body := `
+data "google_client_openid_userinfo" "me" {}
+output "email" { value = data.google_client_openid_userinfo.me.email }
+`
+	plain := newTFModule(t)
+	plain.write(body)
+	plain.must("init", "-input=false", "-no-color")
+	out, err := plain.tf("plan", "-input=false", "-no-color")
+	if err == nil {
+		t.Fatalf("plan of google_client_openid_userinfo ran without --intercept-hardcoded:\n%s", lastLines(out, 20))
+	}
+	if !strings.Contains(out, "refusing to run terraform plan") || !strings.Contains(out, "google_client_openid_userinfo (") || !strings.Contains(out, "openidconnect.googleapis.com") {
+		t.Errorf("plan of google_client_openid_userinfo failed, but not with the wrapper's refusal naming it and openidconnect.googleapis.com:\n%s", lastLines(out, 20))
+	}
+
+	m := newTFModule(t)
+	m.flags = append(m.flags, "--intercept-hardcoded")
+	m.write(body)
+	m.must("init", "-input=false", "-no-color")
+	escapes := toolEscapes(t)
+	out, err = m.tf("apply", "-auto-approve", "-input=false", "-no-color")
+	if strings.Contains(out, "ignores SSL_CERT_FILE") {
+		t.Skipf("the provider cannot trust the intercept's CA on this OS:\n%s", lastLines(out, 5))
+	}
+	if err != nil {
+		t.Fatalf("apply: %v\n%s", err, lastLines(out, 30))
+	}
+	if got := escapes(); len(got) != 0 {
+		t.Errorf("google_client_openid_userinfo with --intercept-hardcoded tried to leave the machine: %v", got)
+	}
+	if !interceptServedHost(out, "openidconnect.googleapis.com") {
+		t.Errorf("the data source's userinfo call did not go through the intercept:\n%s", lastLines(out, 30))
+	}
+	var email string
+	if err := json.Unmarshal([]byte(m.stdout("output", "-json", "email")), &email); err != nil {
+		t.Fatalf("output email: %v", err)
+	}
+	if email != fixture.ClientEmail {
+		t.Errorf("google_client_openid_userinfo.email = %q, want the instance's account %s", email, fixture.ClientEmail)
 	}
 	m.planClean()
 }
