@@ -134,7 +134,7 @@ func TestRaceShardsRunEveryPackageOnce(t *testing.T) {
 			if !all[p] {
 				t.Errorf("part %s runs %s, which go list ./... does not list", part, p)
 			}
-			if strings.HasPrefix(part, "rest-") && wasmSet[p] {
+			if strings.HasPrefix(part, "rest-") && (wasmSet[p] || p == "./cmd/cloudburrow") {
 				t.Errorf("part %s runs the WebAssembly package %s", part, p)
 			}
 			if q, ok := seen[p]; ok && !(p == "./internal/service/vertexai" && q != part) {

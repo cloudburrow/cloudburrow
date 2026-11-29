@@ -310,7 +310,7 @@ jobs:
 
   # make test-race, in parts (scripts/race-shards.sh, make test-race-part):
   # the WebAssembly packages one a part (internal/service/vertexai in two),
-  # the rest by their measured times in four. Every package runs in exactly
+  # cmd/cloudburrow alone (cli), the rest by their measured times in four. Every package runs in exactly
   # one part (test/repo's TestRaceShardsRunEveryPackageOnce), on the same
   # platforms as check.
   unit:
@@ -324,7 +324,7 @@ jobs:
       fail-fast: false
       matrix:
         target: ${{ fromJSON((github.event_name == 'merge_group' || github.event_name == 'pull_request') && '[{"go":"1.27","os":"ubuntu-latest"}]' || '[{"go":"1.26","os":"ubuntu-latest"},{"go":"1.27","os":"ubuntu-latest"},{"go":"1.27","os":"macos-latest"}]') }}
-        part: [vertexai-wasm, vertexai-rest, embedding, speech, rest-1, rest-2, rest-3, rest-4]
+        part: [vertexai-wasm, vertexai-rest, embedding, speech, cli, rest-1, rest-2, rest-3, rest-4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0

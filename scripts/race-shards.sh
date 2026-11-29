@@ -17,7 +17,10 @@
 # them, each in a part of its own; internal/service/vertexai, the slowest
 # (up to 600 s on macos-latest), in two: its three wasm tests
 # (TestSpeechBatchRecognize, TestDocumentAIBatchShards and TestRecognize,
-# 151 of its 226 s under -race on an M-series Mac) and the rest. The other
+# 151 of its 226 s under -race on an M-series Mac) and the rest.
+# cmd/cloudburrow, which imports every service and so takes the longest to
+# compile under -race (its part of rest-1 took 13 of that job's 14 minutes
+# on ubuntu-latest, PR #2274's first run), is the cli part alone. The other
 # packages are split over RACE_REST_PARTS parts by their measured seconds
 # (RACE_WEIGHTS, macos-latest, main runs 46104074032 and 45823073864),
 # longest first to the lightest part, and those with no weight by a hash
@@ -26,8 +29,7 @@ set -eu
 
 RACE_REST_PARTS=4
 VERTEXAI_WASM_TESTS='^(TestSpeechBatchRecognize|TestDocumentAIBatchShards|TestRecognize)$'
-RACE_WEIGHTS='./cmd/cloudburrow 260
-./test/repo 243
+RACE_WEIGHTS='./test/repo 243
 ./internal/netfwd 121
 ./internal/bigqueryfront 93
 ./internal/ocr 71
@@ -48,6 +50,7 @@ list() {
   echo vertexai-rest
   echo embedding
   echo speech
+  echo cli
   i=1
   while [ "$i" -le "$RACE_REST_PARTS" ]; do
     echo "rest-$i"
@@ -58,8 +61,9 @@ list() {
 # rest <n>: the packages of rest-<n>, as ./relative paths.
 rest() {
   # Separate commands, so a go list failure fails the script (sh has no
-  # pipefail) rather than leaving the wasm packages in a rest part.
-  wasm=$(go list "$@")
+  # pipefail) rather than leaving the wasm packages, or cmd/cloudburrow
+  # (the cli part), in a rest part.
+  wasm=$(go list "$@" ./cmd/cloudburrow/)
   all=$(go list ./...)
   printf '%s\n' "$all" | grep -vxF -e "$wasm" | sed 's|^github.com/cloudburrow/cloudburrow|.|' |
     RACE_WEIGHTS=$RACE_WEIGHTS LC_ALL=C awk '
@@ -90,6 +94,7 @@ pkgs() {
     vertexai-wasm | vertexai-rest) echo ./internal/service/vertexai/ ;;
     embedding) echo ./internal/embedding/ ;;
     speech) echo ./internal/speech/ ;;
+    cli) echo ./cmd/cloudburrow/ ;;
     rest-*)
       part=${part#rest-}
       case "$part" in '' | *[!0-9]*) echo "race-shards.sh: unknown part rest-$part" >&2; exit 2 ;; esac

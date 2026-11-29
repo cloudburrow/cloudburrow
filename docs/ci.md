@@ -180,6 +180,8 @@ not fit is split:
   - `vertexai-wasm` runs `internal/service/vertexai`'s three WebAssembly tests, the slowest under
     `-race`, and `vertexai-rest` runs the rest of that package.
   - `embedding` and `speech` are one WebAssembly package each.
+  - `cli` is `cmd/cloudburrow` alone. It imports every service, so it is the slowest package to
+    compile under `-race`.
   - `rest-1` to `rest-4` hold every other package. They are balanced by the seconds in
     `RACE_WEIGHTS` (macos-latest), and a package with no weight goes to a part chosen by a hash of
     its path.
