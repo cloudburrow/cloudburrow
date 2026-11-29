@@ -15,16 +15,21 @@ import (
 	"google.golang.org/api/option"
 )
 
-// TestTerraformRefusesHardCodedDataSources (#1578): three data sources whose
-// URLs hashicorp/google 8.4.0 builds from a fixed Google host, whatever the
-// custom endpoints say, are refused by `cloudburrow terraform` before
-// Terraform runs, though the Run port and Resource Manager are served: a
-// plan of google_cloud_run_locations (https://run.googleapis.com/v1/),
-// google_artifact_registry_locations
-// (https://artifactregistry.googleapis.com/v1/) or
-// google_iam_testable_permissions (https://iam.googleapis.com/v1/) fails
-// naming it and why, and `init` (offline) still runs. Before #1578 the
-// wrapper let them through to Google.
+// TestTerraformRefusesHardCodedDataSources (#1578): the data sources whose
+// URLs hashicorp/google 8.12.0 builds from a fixed Google host, whatever the
+// custom endpoints say, are refused by the plain `cloudburrow terraform`
+// before Terraform runs, though the Run port, Storage and Resource Manager
+// are served: a plan of google_cloud_run_locations
+// (https://run.googleapis.com/v1/), google_artifact_registry_locations
+// (https://artifactregistry.googleapis.com/v1/), google_storage_buckets
+// (https://storage.googleapis.com/storage/v1/b), google_projects
+// (https://cloudresourcemanager.googleapis.com/v1/projects) or
+// google_folders (.../v3/folders) fails naming it and why, and `init`
+// (offline) still runs. Before #1578 the wrapper let the first two through
+// to Google. google_iam_testable_permissions is no longer here: from 8.11.0
+// it honours iam_beta_custom_endpoint (TestTerraformIAMTestablePermissions).
+// --intercept-hardcoded serves all five locally
+// (TestTerraformLocationsIntercepted, TestTerraformListDataSourcesIntercepted).
 func TestTerraformRefusesHardCodedDataSources(t *testing.T) {
 	h := New(t)
 	shardEndpoint(h, envRunResourceManager, EnvResourceManager)
@@ -32,9 +37,13 @@ func TestTerraformRefusesHardCodedDataSources(t *testing.T) {
 	for _, c := range []struct{ typ, body, host string }{
 		{"google_cloud_run_locations", `data "google_cloud_run_locations" "l" {}`, "run.googleapis.com"},
 		{"google_artifact_registry_locations", `data "google_artifact_registry_locations" "l" {}`, "artifactregistry.googleapis.com"},
-		{"google_iam_testable_permissions", `data "google_iam_testable_permissions" "p" {
-  full_resource_name = "//cloudresourcemanager.googleapis.com/projects/p"
-}`, "iam.googleapis.com"},
+		{"google_storage_buckets", `data "google_storage_buckets" "b" {}`, "storage.googleapis.com"},
+		{"google_projects", `data "google_projects" "p" {
+  filter = "id:p"
+}`, "cloudresourcemanager.googleapis.com"},
+		{"google_folders", `data "google_folders" "f" {
+  parent_id = "organizations/100000000001"
+}`, "cloudresourcemanager.googleapis.com"},
 	} {
 		t.Run(c.typ, func(t *testing.T) {
 			m := newTFModule(t)

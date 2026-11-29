@@ -22,8 +22,9 @@ import (
 // TestTerraformInterceptServesOnlyBigQueryLocally (#1578): the intercept's
 // proxy tunnels CONNECT bigquery.googleapis.com:443 to the instance's
 // BigQuery front, path unchanged, under a certificate only its own CA
-// signs; it refuses every other host, port, plain proxy request and path
-// outside /bigquery/v2/; and when it stops, its CA directory is gone. Only
+// signs; it refuses every host it does not intercept, every other port,
+// plain proxy request and path outside /bigquery/v2/, and a served host's
+// other paths (Storage's, outside its bucket list); and when it stops, its CA directory is gone. Only
 // the CA certificate is ever on disk.
 func TestTerraformInterceptServesOnlyBigQueryLocally(t *testing.T) {
 	var gotPath, gotHost string
@@ -82,7 +83,8 @@ func TestTerraformInterceptServesOnlyBigQueryLocally(t *testing.T) {
 	}
 
 	for _, u := range []string{
-		"https://storage.googleapis.com/storage/v1/b",        // another Google host
+		"https://pubsub.googleapis.com/v1/projects/p/topics", // a host not intercepted
+		"https://storage.googleapis.com/storage/v1/b/x/o",    // outside Storage's bucket list
 		"https://example.com/",                               // the internet
 		"http://bigquery.googleapis.com" + path,              // plain proxying
 		"https://bigquery.googleapis.com/discovery/v1/apis",  // outside /bigquery/v2/
@@ -122,21 +124,22 @@ func TestTerraformInterceptServesOnlyBigQueryLocally(t *testing.T) {
 		t.Errorf("the CA directory survived stop: %v", err)
 	}
 	if !strings.Contains(log.String(), "served 1 request(s) to bigquery.googleapis.com locally") ||
-		!strings.Contains(log.String(), "storage.googleapis.com:443") {
+		!strings.Contains(log.String(), "pubsub.googleapis.com:443") || !strings.Contains(log.String(), "storage.googleapis.com/storage/v1/b/x/o") {
 		t.Errorf("stop reported %q", log.String())
 	}
 }
 
-// TestTerraformInterceptNeedsAServedHost: with neither BigQuery, the Run
-// port nor the metadata server served there is nothing to send a host to,
-// so the intercept refuses to start.
+// TestTerraformInterceptNeedsAServedHost: with none of BigQuery, the Run
+// port, the metadata server, Storage or Resource Manager served there is
+// nothing to send a host to, so the intercept refuses to start.
 func TestTerraformInterceptNeedsAServedHost(t *testing.T) {
 	cfg := config.Default()
 	cfg.StateDir = t.TempDir()
-	cfg.Services = []config.Service{config.ServiceStorage}
+	cfg.Services = []config.Service{config.ServicePubSub}
 	cfg.Endpoints.Metadata = 0
+	cfg.Endpoints.ResourceManager = 0
 	if _, err := startIntercept(cfg, io.Discard); err == nil {
-		t.Fatal("the intercept started without BigQuery, Cloud Run or the metadata server")
+		t.Fatal("the intercept started without BigQuery, Cloud Run, the metadata server, Storage or Resource Manager")
 	}
 }
 
@@ -228,8 +231,9 @@ func TestTerraformInterceptServesUserinfo(t *testing.T) {
 // Registry's under run.ArtifactRegistryPrefix (the Run port's plain
 // /v1/projects/{p}/locations is Cloud Run v1's list), refuses their other
 // paths and bigquery.googleapis.com (not served here), and unlocks
-// google_cloud_run_locations and google_artifact_registry_locations, but
-// not google_iam_testable_permissions.
+// google_cloud_run_locations and google_artifact_registry_locations (and,
+// with Storage and Resource Manager served, the list data sources of
+// TestTerraformInterceptServesTheListHosts).
 func TestTerraformInterceptServesTheLocationsHosts(t *testing.T) {
 	var gotPaths []string
 	front := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -277,7 +281,7 @@ func TestTerraformInterceptServesTheLocationsHosts(t *testing.T) {
 		"https://run.googleapis.com/apis/serving.knative.dev/v1/namespaces/p/services", // outside /v1/projects/
 		"https://artifactregistry.googleapis.com/v1beta2/projects/p/locations",
 		"https://bigquery.googleapis.com/bigquery/v2/projects/p/datasets", // BigQuery is not served
-		"https://iam.googleapis.com/v1/permissions:queryTestablePermissions",
+		"https://iam.googleapis.com/v1/roles",                             // only queryTestablePermissions is intercepted
 	} {
 		if resp, err := client.Get(u); err == nil {
 			resp.Body.Close()
@@ -290,7 +294,7 @@ func TestTerraformInterceptServesTheLocationsHosts(t *testing.T) {
 		t.Errorf("a refused request reached the Run port: %q", gotPaths)
 	}
 	ic.stop()
-	for _, w := range []string{"served 1 request(s) to run.googleapis.com locally", "served 1 request(s) to artifactregistry.googleapis.com locally", "iam.googleapis.com:443"} {
+	for _, w := range []string{"served 1 request(s) to run.googleapis.com locally", "served 1 request(s) to artifactregistry.googleapis.com locally", "iam.googleapis.com/v1/roles"} {
 		if !strings.Contains(log.String(), w) {
 			t.Errorf("stop reported %q, without %q", log.String(), w)
 		}
@@ -303,7 +307,7 @@ func TestTerraformInterceptServesTheLocationsHosts(t *testing.T) {
 	for _, f := range interceptUnlocked(cfg, unpointedResources(cfg)) {
 		got[f.prefix] = true
 	}
-	if got["google_cloud_run_locations"] || got["google_artifact_registry_locations"] || !got["google_iam_testable_permissions"] || !got["google_storage_buckets"] {
+	if got["google_cloud_run_locations"] || got["google_artifact_registry_locations"] || got["google_iam_testable_permissions"] || got["google_storage_buckets"] {
 		t.Errorf("with the intercept the refused families are %v", got)
 	}
 	noRun := cfg
@@ -340,5 +344,117 @@ func TestTFLogUserinfoWarning(t *testing.T) {
 	}
 	if w := tfLogUserinfoWarning([]string{"TF_LOG=DEBUG", "TF_LOG=WARN"}); w != "" {
 		t.Errorf("the last TF_LOG wins, as for exec: %q", w)
+	}
+}
+
+// TestTerraformInterceptServesTheListHosts (#1578): the intercept tunnels
+// the list paths the provider builds from fixed hosts to the instance:
+// storage.googleapis.com's /storage/v1/b to the Storage port,
+// cloudresourcemanager.googleapis.com's /v1/projects and /v3/folders and
+// iam.googleapis.com's /v1/permissions:queryTestablePermissions to the
+// Resource Manager port, each path and query unchanged; it refuses those
+// hosts' other paths, and unlocks google_storage_buckets, google_projects,
+// google_folders and google_iam_testable_permissions.
+func TestTerraformInterceptServesTheListHosts(t *testing.T) {
+	var storageGot, rmGot []string
+	storage := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		storageGot = append(storageGot, r.Method+" "+r.URL.RequestURI())
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	defer storage.Close()
+	rm := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		rmGot = append(rmGot, r.Method+" "+r.URL.RequestURI())
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	defer rm.Close()
+	_, sport, _ := net.SplitHostPort(storage.Listener.Addr().String())
+	_, rport, _ := net.SplitHostPort(rm.Listener.Addr().String())
+	cfg := config.Default()
+	cfg.StateDir = t.TempDir()
+	cfg.Services = []config.Service{config.ServiceStorage}
+	cfg.Endpoints.Storage, _ = strconv.Atoi(sport)
+	cfg.Endpoints.ResourceManager, _ = strconv.Atoi(rport)
+	cfg.Endpoints.Metadata = 0
+
+	var log strings.Builder
+	ic, err := startIntercept(cfg, &log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caPEM, err := os.ReadFile(ic.caFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	pool.AppendCertsFromPEM(caPEM)
+	proxyURL, _ := url.Parse("http://" + ic.listener.Addr().String())
+	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL), TLSClientConfig: &tls.Config{RootCAs: pool}}}
+	for _, c := range []struct{ method, url string }{
+		{"GET", "https://storage.googleapis.com/storage/v1/b?prefix=a&project=p"},
+		{"GET", "https://cloudresourcemanager.googleapis.com/v1/projects?filter=name%3Ap%2A"},
+		{"GET", "https://cloudresourcemanager.googleapis.com/v3/folders?parent=organizations%2F1"},
+		{"POST", "https://iam.googleapis.com/v1/permissions:queryTestablePermissions"},
+	} {
+		req, _ := http.NewRequest(c.method, c.url, strings.NewReader(`{}`))
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatalf("%s %s through the intercept: %v", c.method, c.url, err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode != 200 {
+			t.Errorf("%s %s through the intercept: %d", c.method, c.url, resp.StatusCode)
+		}
+	}
+	if want := "GET /storage/v1/b?prefix=a&project=p"; strings.Join(storageGot, " | ") != want {
+		t.Errorf("the Storage port got %q, want %q", storageGot, want)
+	}
+	if want := "GET /v1/projects?filter=name%3Ap%2A | GET /v3/folders?parent=organizations%2F1 | POST /v1/permissions:queryTestablePermissions"; strings.Join(rmGot, " | ") != want {
+		t.Errorf("the Resource Manager port got %q, want %q", rmGot, want)
+	}
+	for _, u := range []string{
+		"https://storage.googleapis.com/storage/v1/b/bucket",          // a bucket, not the list
+		"https://storage.googleapis.com/upload/storage/v1/b/bucket/o", // an upload
+		"https://cloudresourcemanager.googleapis.com/v1/projects/p",   // a project, not the list
+		"https://cloudresourcemanager.googleapis.com/v3/projects",     // not a hard-coded list
+		"https://iam.googleapis.com/v1/projects/p/serviceAccounts",
+	} {
+		if resp, err := client.Get(u); err == nil {
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusForbidden {
+				t.Errorf("%s through the intercept: %d, want 403", u, resp.StatusCode)
+			}
+		}
+	}
+	if len(storageGot) != 1 || len(rmGot) != 3 {
+		t.Errorf("a refused request reached a front: storage %q, resource manager %q", storageGot, rmGot)
+	}
+	ic.stop()
+	for _, w := range []string{"served 1 request(s) to storage.googleapis.com locally", "served 2 request(s) to cloudresourcemanager.googleapis.com locally",
+		"served 1 request(s) to iam.googleapis.com locally"} {
+		if !strings.Contains(log.String(), w) {
+			t.Errorf("stop reported %q, without %q", log.String(), w)
+		}
+	}
+
+	got := map[string]bool{}
+	for _, f := range interceptUnlocked(cfg, unpointedResources(cfg)) {
+		got[f.prefix] = true
+	}
+	for _, d := range []string{"google_storage_buckets", "google_projects", "google_folders", "google_iam_testable_permissions"} {
+		if got[d] {
+			t.Errorf("with the intercept %s is still refused", d)
+		}
+	}
+	if !got["google_cloud_run_locations"] {
+		t.Errorf("without the Run port the intercept unlocked google_cloud_run_locations: %v", got)
+	}
+	noStorage := cfg
+	noStorage.Services = []config.Service{config.ServicePubSub}
+	got = map[string]bool{}
+	for _, f := range interceptUnlocked(noStorage, unpointedResources(noStorage)) {
+		got[f.prefix] = true
+	}
+	if !got["google_storage_buckets"] || got["google_projects"] {
+		t.Errorf("without Storage the refused families are %v; want google_storage_buckets refused, google_projects not", got)
 	}
 }

@@ -106,6 +106,16 @@ section and add its link at the bottom.
   Connect userinfo endpoint, so a plan under `TF_LOG=DEBUG` and the `google_client_openid_userinfo`
   data source send nothing off the machine. Without the flag the wrapper refuses that data source
   and warns that `TF_LOG` at `DEBUG` or `TRACE` sends the call to Google (#2279).
+- `cloudburrow terraform --intercept-hardcoded` also serves the list data sources
+  `google_storage_buckets`, `google_projects` and `google_folders` locally, whose URLs
+  hashicorp/google hard-codes at `storage.googleapis.com` and `cloudresourcemanager.googleapis.com`;
+  only those list paths are sent on, from the Storage and Resource Manager ports. Without the flag
+  they stay refused (#1578).
+- `google_iam_testable_permissions` is no longer refused when the module's lock pins hashicorp/google
+  (and google-beta) 8.11.0 or later, which build its URL from `iam_beta_custom_endpoint`; through
+  8.10.0 it posts to a literal `iam.googleapis.com`, which the wrapper still refuses unless
+  `--intercept-hardcoded` serves it from the Resource Manager port. Its lists are empty for now:
+  the instance serves no permission's launch stage, which the provider filters on (#1578).
 
 ### Fixed
 

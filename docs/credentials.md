@@ -336,7 +336,16 @@ re-read 2026-11-21), so without the flag the wrapper refuses a module declaring 
 `https://openidconnect.googleapis.com/v1/userinfo` for the identity it logs (`GetCurrentUserEmail`,
 `transport/config.go`, 8.12.0, read 2026-11-28; #2279), as the data source
 `google_client_openid_userinfo` always does. Without the flag the wrapper refuses a module
-declaring that data source, but the `TF_LOG` request goes to Google. With the flag, for every subcommand but `init`:
+declaring that data source, but the `TF_LOG` request goes to Google. The list data sources
+`google_storage_buckets`, `google_projects` and `google_folders` list at literal
+`https://storage.googleapis.com/storage/v1/b`, `https://cloudresourcemanager.googleapis.com/v1/projects`
+and `.../v3/folders` (8.4.0 to 8.12.0 and main, re-read 2026-11-29), and
+`google_iam_testable_permissions` posts to a literal
+`https://iam.googleapis.com/v1/permissions:queryTestablePermissions` through 8.10.0 (from 8.11.0
+it honours `iam_beta_custom_endpoint`, so the wrapper lets it through when the module's
+`.terraform.lock.hcl` locks every `hashicorp/google` and `google-beta` at 8.11.0 or later). Without
+the flag the wrapper refuses each; with it, the intercept serves exactly those list paths from the
+Storage and Resource Manager ports (#1578). With the flag, for every subcommand but `init`:
 
 ```sh
 cloudburrow terraform --intercept-hardcoded -- plan
