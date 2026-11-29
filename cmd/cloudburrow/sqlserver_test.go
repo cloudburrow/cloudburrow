@@ -52,3 +52,25 @@ func TestMSSQLEULAOf(t *testing.T) {
 		t.Errorf("status with none: %q", l)
 	}
 }
+
+// A REGIONAL SQL Server instance's two servers mount the instance's one
+// volume, as Cloud SQL's standby takes over its regional disk (#1916);
+// the instance's Service selects the primary's server.
+func TestSQLServerNodeBackends(t *testing.T) {
+	spec := sqladmin.Spec{Name: "ms", DatabaseVersion: "SQLSERVER_2022_STANDARD", SAPassword: "Cb9!x", HAPrimary: "b", HAEpochs: [2]int{0, 1}}
+	var p sqlProvisioner
+	a, b := p.nodeBackend(spec, 0), p.nodeBackend(spec, 1)
+	if a.Name != nodeName("ms", 0) || b.Name != nodeName("ms", 1) || a.Name == b.Name {
+		t.Fatalf("the servers' names: %s %s", a.Name, b.Name)
+	}
+	want := nodeName("ms", 0) + "-data"
+	if a.ClaimName != want || b.ClaimName != want || !strings.Contains(b.Manifest("ns", "inst"), "claimName: "+want) {
+		t.Errorf("the servers' volumes: %q %q, want both %q", a.ClaimName, b.ClaimName, want)
+	}
+	if a.Selects != nodeName("ms", 1) || b.Selects != "" {
+		t.Errorf("the Service selects %q (node 1 is the primary)", a.Selects)
+	}
+	if !strings.Contains(a.Manifest("ns", "inst"), "Recreate") {
+		t.Error("a SQL Server Deployment is rolled, not replaced: two servers could open the same files")
+	}
+}

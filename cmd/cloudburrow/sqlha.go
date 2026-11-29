@@ -40,6 +40,9 @@ func nodeName(name string, node int) string {
 // instance's Service, which selects the primary's server; a server that
 // has been a standby keeps the standby's start, at its epoch.
 func (p *sqlProvisioner) nodeBackend(spec sqladmin.Spec, node int) components.Backend {
+	if sqladmin.IsSQLServer(spec.DatabaseVersion) {
+		return sqlServerNodeBackend(spec, node)
+	}
 	base := spec
 	if spec.HAEpochs[node] > 0 {
 		// A standby replicates from its own instance's primary, whatever
@@ -163,6 +166,9 @@ func (p *sqlProvisioner) pgPromoteStandby(ctx context.Context, deployment, versi
 // for a ZONAL one, and sets the primary's synchronous replication to
 // match.
 func (p *sqlProvisioner) standby(ctx context.Context, spec sqladmin.Spec) error {
+	if sqladmin.IsSQLServer(spec.DatabaseVersion) {
+		return p.sqlServerStandby(ctx, spec)
+	}
 	if spec.MySQL() {
 		return p.mysqlStandby(ctx, spec)
 	}
@@ -226,6 +232,9 @@ func (p *sqlProvisioner) standby(ctx context.Context, spec sqladmin.Spec) error 
 // Failover makes the standby the primary and rebuilds the old primary as
 // the new standby (#1408).
 func (p *sqlProvisioner) Failover(ctx context.Context, from, to sqladmin.Spec) error {
+	if sqladmin.IsSQLServer(from.DatabaseVersion) {
+		return p.sqlServerFailover(ctx, from, to)
+	}
 	oldPrimary := nodeName(from.ServerName(), from.PrimaryNode())
 	newPrimary := nodeName(to.ServerName(), to.PrimaryNode())
 	// The Service first: a client reconnecting once the old primary has

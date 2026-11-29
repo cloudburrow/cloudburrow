@@ -4,9 +4,11 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -23,6 +25,18 @@ type msProv struct {
 	mu      sync.Mutex
 	files   map[string]map[string][]byte
 	engines map[string]*msFake
+	// failVersion is a databaseVersion whose servers do not start.
+	failVersion string
+}
+
+func (p *msProv) Start(ctx context.Context, s Spec) error {
+	p.mu.Lock()
+	fail := p.failVersion != "" && p.failVersion == s.DatabaseVersion
+	p.mu.Unlock()
+	if fail {
+		return errFakeStart
+	}
+	return p.legacyProv.Start(ctx, s)
 }
 
 func newMSProv() *msProv {
@@ -36,12 +50,34 @@ func (p *msProv) Engine(s Spec) Engine {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if e := p.engines[s.Name]; e != nil {
+		// The same server's fake, at the version it now runs.
+		e.mu.Lock()
+		e.version = s.DatabaseVersion
+		e.mu.Unlock()
 		return e
 	}
 	e := &msFake{prov: p, name: s.Name, server: s.ServerName(), version: s.DatabaseVersion, dbs: map[string]string{},
 		logins: []MSLogin{{Name: "sqlserver", PasswordHash: "0x0200AA", SID: "0x01" + fmt.Sprintf("%X", len(p.engines)+1), RootRole: true}}}
 	p.engines[s.Name] = e
 	return e
+}
+
+// Remove is the removal of a server and its volume: a SQL Server one's
+// fake is left empty, as a new server is.
+func (p *msProv) Remove(ctx context.Context, name string) error {
+	p.mu.Lock()
+	var f *msFake
+	for _, e := range p.engines {
+		if e.server == name {
+			f = e
+		}
+	}
+	delete(p.files, name)
+	p.mu.Unlock()
+	if f != nil {
+		f.reset()
+	}
+	return p.legacyProv.Remove(ctx, name)
 }
 
 func (p *msProv) ReadServerFile(_ context.Context, server, path string, w io.Writer) error {
@@ -95,7 +131,9 @@ func (p *msProv) engine(name string) *msFake {
 
 // msFake is a SQL Server server: its databases' contents, its logins,
 // and the statements' effects on its files. A .bak file is
-// "BAK|<type>|<database>|<content>".
+// "BAK|<type>|<database>|<content>"; a full backup's content ends with
+// "\x00<lsn>", a log backup's (type 2) is the JSON of the writes it
+// holds. Each set is a write with its own log sequence number and time.
 type msFake struct {
 	prov                  *msProv
 	name, server, version string
@@ -106,6 +144,38 @@ type msFake struct {
 	setups   int
 	restores []BAKRestore
 	backups  []BAKBackup
+
+	// The log: each database's writes, the last log sequence number
+	// written and backed up, whether a full backup started its chain, and
+	// its state (ONLINE, RESTORING or STANDBY) and recovery model.
+	hist       map[string][]msWrite
+	lsn        map[string]int
+	logged     map[string]int
+	chained    map[string]bool
+	state      map[string]string
+	model      map[string]string
+	logBackups int
+	ineligible []string
+	batches    map[string][]string
+	failLogs   error
+}
+
+type msWrite struct {
+	LSN     int       `json:"lsn"`
+	At      time.Time `json:"at"`
+	Content string    `json:"content"`
+}
+
+type msLogFile struct {
+	First, Last int
+	Writes      []msWrite
+}
+
+func (f *msFake) init() {
+	if f.hist == nil {
+		f.hist, f.lsn, f.logged, f.chained = map[string][]msWrite{}, map[string]int{}, map[string]int{}, map[string]bool{}
+		f.state, f.model, f.batches = map[string]string{}, map[string]string{}, map[string][]string{}
+	}
 }
 
 func (f *msFake) Instance() string                                 { return f.name }
@@ -122,16 +192,20 @@ func (f *msFake) ListDatabases(context.Context) ([]Database, error) {
 	return out, nil
 }
 func (f *msFake) CreateDatabase(_ context.Context, d Database) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.dbs[d.Name] = ""
+	f.set(d.Name, "")
 	return nil
 }
 func (f *msFake) UpdateDatabase(context.Context, Database) error { return nil }
 func (f *msFake) DeleteDatabase(_ context.Context, n string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.init()
 	delete(f.dbs, n)
+	delete(f.hist, n)
+	delete(f.lsn, n)
+	delete(f.logged, n)
+	delete(f.chained, n)
+	delete(f.state, n)
 	return nil
 }
 func (f *msFake) ListUsers(context.Context) ([]User, error)      { return nil, nil }
@@ -145,17 +219,26 @@ func (f *msFake) Setup(context.Context, string, []Flag) error {
 	return nil
 }
 func (f *msFake) Logins(context.Context) ([]MSLogin, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	return append([]MSLogin(nil), f.logins...), nil
 }
 func (f *msFake) ReplaceLogins(_ context.Context, l []MSLogin) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	f.logins = append([]MSLogin(nil), l...)
 	return nil
 }
 
 func (f *msFake) BackupDatabase(ctx context.Context, db, path string, o BAKBackup) error {
 	f.mu.Lock()
+	f.init()
 	content, ok := f.dbs[db]
 	f.backups = append(f.backups, o)
+	lsn := f.lsn[db]
+	if ok && !o.CopyOnly && !o.Differential {
+		f.chained[db] = true
+	}
 	f.mu.Unlock()
 	if !ok {
 		return Errorf(404, "Database '%s' does not exist.", db)
@@ -164,7 +247,71 @@ func (f *msFake) BackupDatabase(ctx context.Context, db, path string, o BAKBacku
 	if o.Differential {
 		typ = "5"
 	}
-	return f.prov.WriteServerFile(ctx, f.server, path, strings.NewReader("BAK|"+typ+"|"+db+"|"+content))
+	return f.prov.WriteServerFile(ctx, f.server, path, strings.NewReader("BAK|"+typ+"|"+db+"|"+content+"\x00"+strconv.Itoa(lsn)))
+}
+
+func (f *msFake) BackupLog(ctx context.Context, db, path string, o BAKLog) error {
+	f.mu.Lock()
+	f.init()
+	if f.failLogs != nil {
+		f.mu.Unlock()
+		return f.failLogs
+	}
+	if _, ok := f.dbs[db]; !ok {
+		f.mu.Unlock()
+		return Errorf(404, "Database '%s' does not exist.", db)
+	}
+	if !f.chained[db] {
+		f.mu.Unlock()
+		return Errorf(400, "BACKUP LOG cannot be performed because there is no current database backup.")
+	}
+	lf := msLogFile{First: f.logged[db], Last: f.lsn[db]}
+	for _, w := range f.hist[db] {
+		if w.LSN > f.logged[db] {
+			lf.Writes = append(lf.Writes, w)
+		}
+	}
+	f.logged[db] = f.lsn[db]
+	f.logBackups++
+	f.mu.Unlock()
+	raw, _ := json.Marshal(lf)
+	return f.prov.WriteServerFile(ctx, f.server, path, strings.NewReader("BAK|2|"+db+"|"+string(raw)))
+}
+
+// breakChain is someone else's BACKUP LOG of db: the log it took is not in
+// the chain.
+func (f *msFake) breakChain(db string) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.logged[db] = f.lsn[db] + 1
+	f.lsn[db] += 2
+}
+
+func (f *msFake) PrepareLogChain(_ context.Context, db string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.init()
+	f.model[db] = "FULL"
+	return nil
+}
+
+func (f *msFake) ServerTime(context.Context) (time.Time, error) { return time.Now().UTC(), nil }
+
+func (f *msFake) ReplicaIneligible(context.Context) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return append([]string(nil), f.ineligible...), nil
+}
+
+func (f *msFake) RunBatches(_ context.Context, db string, batches []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.init()
+	if _, ok := f.dbs[db]; !ok {
+		return Errorf(400, "Database '%s' does not exist.", db)
+	}
+	f.batches[db] = append(f.batches[db], batches...)
+	return nil
 }
 
 func (f *msFake) read(path string) ([]string, error) {
@@ -179,11 +326,35 @@ func (f *msFake) read(path string) ([]string, error) {
 	return p, nil
 }
 
+// fullContent is a full or differential backup's content and LSN.
+func fullContent(payload string) (string, int) {
+	c, lsn, ok := strings.Cut(payload, "\x00")
+	if !ok {
+		return payload, 0
+	}
+	n, _ := strconv.Atoi(lsn)
+	return c, n
+}
+
 func (f *msFake) RestoreDatabase(_ context.Context, db, path string, o BAKRestore) error {
 	f.mu.Lock()
+	f.init()
 	f.restores = append(f.restores, o)
 	f.mu.Unlock()
+	state := "ONLINE"
+	switch {
+	case o.Standby != "":
+		state = "STANDBY"
+	case o.NoRecovery:
+		state = "RESTORING"
+	}
 	if o.RecoveryOnly {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if _, ok := f.dbs[db]; !ok {
+			return Errorf(404, "Database '%s' does not exist.", db)
+		}
+		f.state[db] = "ONLINE"
 		return nil
 	}
 	p, err := f.read(path)
@@ -192,7 +363,51 @@ func (f *msFake) RestoreDatabase(_ context.Context, db, path string, o BAKRestor
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.dbs[db] = p[3]
+	if p[1] != "2" {
+		content, lsn := fullContent(p[3])
+		f.dbs[db] = content
+		f.lsn[db], f.logged[db] = lsn, lsn
+		f.hist[db] = []msWrite{{LSN: lsn, At: time.Now().UTC(), Content: content}}
+		f.chained[db] = true
+		f.state[db] = state
+		return nil
+	}
+	var lf msLogFile
+	if err := json.Unmarshal([]byte(p[3]), &lf); err != nil {
+		return err
+	}
+	if st := f.state[db]; st != "RESTORING" && st != "STANDBY" {
+		return Errorf(400, "The database %s is not in the restoring state: the log cannot be restored.", db)
+	}
+	cur := f.lsn[db]
+	if lf.First > cur {
+		return Errorf(400, "The log in this backup set begins at LSN %d, which is too recent to apply to the database (%d).", lf.First, cur)
+	}
+	if lf.Last < cur {
+		return Errorf(400, "The log in this backup set terminates at LSN %d, which is too early to apply to the database (%d).", lf.Last, cur)
+	}
+	var stop time.Time
+	if o.StopAt != "" {
+		stop, _ = time.Parse("2006-01-02T15:04:05.000", o.StopAt)
+	}
+	stopped := false
+	for _, w := range lf.Writes {
+		if w.LSN <= cur {
+			continue
+		}
+		if !stop.IsZero() && w.At.Truncate(time.Millisecond).After(stop) {
+			stopped = true
+			break
+		}
+		f.dbs[db] = w.Content
+		f.lsn[db] = w.LSN
+		f.hist[db] = append(f.hist[db], w)
+	}
+	if !stopped {
+		f.lsn[db] = lf.Last
+	}
+	f.logged[db] = f.lsn[db]
+	f.state[db] = state
 	return nil
 }
 
@@ -203,9 +418,18 @@ func (f *msFake) BAKHeader(_ context.Context, path string) ([]BAKSet, error) {
 	}
 	var n int
 	fmt.Sscan(p[1], &n)
-	sets := []BAKSet{{Type: n, Database: p[2]}}
+	set := BAKSet{Type: n, Database: p[2]}
+	if n == 2 {
+		var lf msLogFile
+		_ = json.Unmarshal([]byte(p[3]), &lf)
+		set.FirstLSN, set.LastLSN = strconv.Itoa(lf.First), strconv.Itoa(lf.Last)
+	} else {
+		_, lsn := fullContent(p[3])
+		set.FirstLSN, set.LastLSN = strconv.Itoa(lsn), strconv.Itoa(lsn)
+	}
+	sets := []BAKSet{set}
 	if strings.HasPrefix(p[3], "MULTI") {
-		sets = append(sets, BAKSet{Type: n, Database: p[2]})
+		sets = append(sets, set)
 	}
 	return sets, nil
 }
@@ -217,10 +441,37 @@ func (f *msFake) db(name string) (string, bool) {
 	return v, ok
 }
 
+func (f *msFake) dbState(name string) string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.init()
+	if _, ok := f.dbs[name]; !ok {
+		return ""
+	}
+	if st := f.state[name]; st != "" {
+		return st
+	}
+	return "ONLINE"
+}
+
+// set writes content into database name, a write of its own in its log.
 func (f *msFake) set(name, content string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	f.init()
+	f.lsn[name]++
 	f.dbs[name] = content
+	f.hist[name] = append(f.hist[name], msWrite{LSN: f.lsn[name], At: time.Now().UTC(), Content: content})
+}
+
+// reset is a new, empty server, as Remove leaves.
+func (f *msFake) reset() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.dbs = map[string]string{}
+	f.hist = nil
+	f.logins = []MSLogin{{Name: "sqlserver", PasswordHash: "0x0200AA", SID: "0x01FF", RootRole: true}}
+	f.init()
 }
 
 func msBackupServer(t *testing.T) (*Server, *sqladminapi.Service, *msProv, *fakeObjects) {
@@ -452,12 +703,13 @@ func TestSQLServerClone(t *testing.T) {
 	if msg := opErr(t, svc, op, err); !strings.Contains(msg, "nope") {
 		t.Errorf("databaseNames [nope]: %q, want the clone to fail naming it", msg)
 	}
-	// Point-in-time recovery is not built for SQL Server.
+	// src has no point-in-time recovery (sqlserverpitr_test.go has one
+	// that does).
 	call = svc.Instances.Clone("proj", "src", &sqladminapi.InstancesCloneRequest{
 		CloneContext: &sqladminapi.CloneContext{DestinationInstanceName: "pitr", PointInTime: "2026-11-28T00:00:00Z"}})
 	call.Header().Set(EULAHeader, "Y")
-	if _, err := call.Do(); code(err) != 501 {
-		t.Errorf("a point-in-time clone: %v, want 501", err)
+	if _, err := call.Do(); code(err) != 400 || !strings.Contains(err.Error(), "not enabled") {
+		t.Errorf("a point-in-time clone of an instance without it: %v, want 400", err)
 	}
 }
 
@@ -512,7 +764,7 @@ func TestSQLServerBAKImportExport(t *testing.T) {
 	if msg := exportMsg("gs://b/app.bak", []string{"app"}, nil); msg != "" {
 		t.Fatalf("export: %s", msg)
 	}
-	if got := string(objs.objs["b/app.bak"]); got != "BAK|1|app|rows" {
+	if got, _ := fullContent(string(objs.objs["b/app.bak"])); got != "BAK|1|app|rows" {
 		t.Errorf("exported %q", got)
 	}
 	if b := ms.backups[len(ms.backups)-1]; !b.CopyOnly || b.Differential {
@@ -530,7 +782,7 @@ func TestSQLServerBAKImportExport(t *testing.T) {
 	}
 	if zr, err := gzip.NewReader(bytes.NewReader(objs.objs["b/base.bak.gz"])); err != nil {
 		t.Errorf(".bak.gz is not gzip: %v", err)
-	} else if raw, _ := io.ReadAll(zr); string(raw) != "BAK|1|app|rows" {
+	} else if raw, _ := io.ReadAll(zr); !strings.HasPrefix(string(raw), "BAK|1|app|rows\x00") {
 		t.Errorf(".bak.gz holds %q", raw)
 	}
 	if msg := exportMsg("gs://b/diff.bak", []string{"app"}, &sqladminapi.ExportContextBakExportOptions{BakType: "DIFF"}); msg != "" {
@@ -546,16 +798,27 @@ func TestSQLServerBAKImportExport(t *testing.T) {
 	}{
 		"two databases": {[]string{"app", "x"}, nil, 400},
 		"none":          {nil, nil, 400},
-		"TLOG":          {[]string{"app"}, &sqladminapi.ExportContextBakExportOptions{BakType: "TLOG"}, 501},
-		"striped":       {[]string{"app"}, &sqladminapi.ExportContextBakExportOptions{Striped: true}, 501},
+		// Transaction logs are exported from an instance with point-in-time
+		// recovery on (sqlserverpitr_test.go), which this is not.
+		"TLOG":       {[]string{"app"}, &sqladminapi.ExportContextBakExportOptions{BakType: "TLOG"}, 400},
+		"log window": {[]string{"app"}, &sqladminapi.ExportContextBakExportOptions{ExportLogStartTime: "2026-11-28T00:00:00Z"}, 400},
+		"striped":    {[]string{"app"}, &sqladminapi.ExportContextBakExportOptions{Striped: true}, 501},
 	} {
 		if _, err := export("gs://b/"+strings.ReplaceAll(name, " ", "")+".bak", c.dbs, c.o); code(err) != c.code {
 			t.Errorf("export %s: %v, want %d", name, err, c.code)
 		}
 	}
 	if _, err := svc.Instances.Export("proj", "ms", &sqladminapi.InstancesExportRequest{ExportContext: &sqladminapi.ExportContext{
-		Uri: "gs://b/x.sql", FileType: "SQL", Databases: []string{"app"}}}).Do(); code(err) != 501 {
-		t.Errorf("a SQL export of SQL Server: %v, want 501", err)
+		Uri: "gs://b/x.sql", FileType: "SQL", Databases: []string{"app"}}}).Do(); code(err) != 400 || !strings.Contains(err.Error(), "isn't supported") {
+		// "Exporting from Cloud SQL to a SQL dump file isn't supported for
+		// SQL Server."
+		t.Errorf("a SQL export of SQL Server: %v, want 400", err)
+	}
+	if _, err := svc.Instances.Export("proj", "ms", &sqladminapi.InstancesExportRequest{ExportContext: &sqladminapi.ExportContext{
+		Uri: "gs://b/x.csv", FileType: "CSV", Databases: []string{"app"},
+		CsvExportOptions: &sqladminapi.ExportContextCsvExportOptions{SelectQuery: "SELECT 1"}}}).Do(); code(err) != 400 {
+		// "CSV is not currently supported in Cloud SQL for SQL Server."
+		t.Errorf("a CSV export of SQL Server: %v, want 400", err)
 	}
 
 	imp := func(uri, db string, o *sqladminapi.ImportContextBakImportOptions) (*sqladminapi.Operation, error) {
@@ -624,8 +887,9 @@ func TestSQLServerBAKImportExport(t *testing.T) {
 		t.Errorf("importUser on SQL Server: %v, want 400", err)
 	}
 	if _, err := svc.Instances.Import("proj", "ms", &sqladminapi.InstancesImportRequest{ImportContext: &sqladminapi.ImportContext{
-		Uri: "gs://b/x.sql", FileType: "SQL", Database: "app"}}).Do(); code(err) != 501 {
-		t.Errorf("a SQL import into SQL Server: %v, want 501", err)
+		Uri: "gs://b/x.csv", FileType: "CSV", Database: "app",
+		CsvImportOptions: &sqladminapi.ImportContextCsvImportOptions{Table: "t"}}}).Do(); code(err) != 400 {
+		t.Errorf("a CSV import into SQL Server: %v, want 400", err)
 	}
 	if left := prov.leftFiles("ms"); len(left) != 0 {
 		t.Errorf("files left in the server: %v", left)

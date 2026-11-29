@@ -110,7 +110,7 @@ _, err := svc.Databases.Insert(project, "postgres", &sqladmin.Database{Name: "or
 
 What answers 501, saying why: `pointInTimeRestore` and `restoreBackup` with `backupdrBackup` unless the instance runs `--services backupdr` ([backupdr.md](backupdr.md), #1433), SQL Server
 versions and `MYSQL_5_7` and `MYSQL_5_6` on a node that cannot run linux/amd64 images, SQL Server's
-replicas, high availability, point-in-time recovery and upgrades anywhere (see [Cloud SQL for SQL Server](#cloud-sql-for-sql-server)), BAK and TDE imports and exports on a PostgreSQL or MySQL instance (SQL Server's files; a SQL Server instance imports and exports BAK files, #1916),
+customer-managed keys, striped and encrypted BAK files and TDE certificates (see [Cloud SQL for SQL Server](#cloud-sql-for-sql-server)), BAK and TDE imports and exports on a PostgreSQL or MySQL instance (SQL Server's files; a SQL Server instance imports and exports BAK files, #1916),
 and promoting or switching over to a PostgreSQL read replica upgraded on its own before its primary is upgraded (#1524); read
 replicas, high availability and point-in-time recovery on PostgreSQL 9.6 to 11 are served since #1524, with
 `recovery.conf` and `pg_ctl promote`. A legacy failover replica
@@ -1848,12 +1848,93 @@ is 501 saying why. Under emulation it runs unsupported by Microsoft, and slower.
     was exported from a higher version").
   - The console's Export and Import on a SQL Server instance's page offer BAK with these options.
 
-501, saying why: read replicas, `REGIONAL` high availability, point-in-time recovery (and a clone
-or `bakExportOptions` of a time range, which need it), major version upgrades, demotion, blue-green
-deployments, source representation instances, customer-managed keys, striped BAK files, encrypted
-BAK imports and TDE certificates (`fileType` `TDE`), and SQL and CSV (bcp) imports and exports.
-CloudBurrow's steps for the replication and recovery ones are PostgreSQL's and MySQL's statements
-and WAL or binary log replay, and none is built yet for SQL Server's transaction logs.
+- **Point-in-time recovery** ([Google's guide](https://docs.cloud.google.com/sql/docs/sqlserver/backup-recovery/pitr),
+  read 2026-11-28), on SQL Server's own transaction log backups:
+  - `backupConfiguration.pointInTimeRecoveryEnabled`, which needs `enabled` (400 otherwise, as
+    Google's "PITR requires automated backups"); turning it on with `patch` restarts the instance,
+    as Google's does. `transactionLogRetentionDays` is Google's: 1 to 7 on Enterprise (default 7),
+    1 to 35 on Enterprise Plus (default 14).
+  - Each user database is put in the `FULL` recovery model ("Cloud SQL sets the recovery model of
+    every database to full"), given a base (`BACKUP DATABASE`, the first one starting its log chain,
+    later ones `COPY_ONLY`), then a `BACKUP LOG` about every minute, kept in the instance's backup
+    store with each backup's log sequence numbers (`RESTORE HEADERONLY`'s `FirstLSN` and `LastLSN`).
+    A gap in a database's chain (a `BACKUP LOG` taken by someone else, a recovery model changed)
+    starts it again from a new base. Files older than the retention window go, but never one a read
+    replica has yet to restore.
+  - `instances.clone` with `cloneContext.pointInTime` (and `databaseNames`) restores each
+    database's base and log backups `WITH NORECOVERY`, the last `WITH STOPAT` at the time in UTC,
+    then recovers it, into a new instance (whose user accepts Microsoft's licence, as for any
+    clone); the logins are the source's current ones (UNVERIFIED: Google does not say which
+    logins a point-in-time clone has). A time outside the window is 400, and an instance without
+    a log backup answers Google's "Successful backup required for carrying out the operation was
+    not found." `getLatestRecoveryTime` answers the window.
+  - A restore into the instance ("Restoring from a backup deletes the archived logs") starts the
+    chain again. Differential and transaction log BAK imports, and imports with `noRecovery`, are
+    400 on an instance with point-in-time recovery, as they would leave a database outside the
+    chain.
+  - **Transaction log exports**: `bakExportOptions.bakType` `TLOG`, with optional
+    `exportLogStartTime` and `exportLogEndTime` (UTC; the start defaults to the retention's, the
+    end to now), on an instance with point-in-time recovery (400 otherwise), write each log backup
+    of the one database in the window into the folder `uri` names. A file already there is not
+    written again, as Google documents. UNVERIFIED: Google does not document the files' names;
+    here they are `<database>_log_<firstLSN>_<lastLSN>.trn`.
+- **Read replicas** ([Google's guide](https://docs.cloud.google.com/sql/docs/sqlserver/replication),
+  read 2026-11-28), of SQL Server 2017, 2019 and 2022 Enterprise ("Read replicas are supported for
+  SQL Server Enterprise edition"; another edition or 2025 is 400), up to 8 per primary, each a
+  new SQL Server instance whose user accepts Microsoft's licence (412 otherwise).
+  - **A difference from Google**: Cloud SQL replicates with Always On availability groups (read-scale
+    groups); here a replica is **log shipping**, SQL Server's own: it is seeded from a base of each
+    of the primary's databases and the primary's logins, restored `WITH STANDBY` (readable,
+    read-only), then restores each of the primary's log backups, at most about 10 seconds behind
+    (sessions on a database are ended for each restore). A database made on the primary follows;
+    one dropped there is dropped. Logins are copied once, as the replica is made: "Logins aren't
+    replicated" afterwards, as Google documents. Its `sqlserver` password is its primary's, as on
+    Google (the logins are copied).
+  - A primary must be RUNNABLE and its databases eligible: a single-user, offline, read-only,
+    auto-close, distribution, published or snapshot database is Google's 400 "Instance is not
+    eligible for replica creation."
+  - `stopReplica` and `startReplica`, and `settings.databaseReplicationEnabled` false or true
+    ("You cannot stop a replica"; replication is disabled with the setting), pause and resume
+    restoring. `promoteReplica` recovers each database (`RESTORE ... WITH RECOVERY`), and the
+    promoted instance has automated backups, as Google's. An import into a replica is 400, and a
+    restore into a primary with replicas is 400.
+  - **Cascading replicas**: `replicaConfiguration.cascadableReplica`, of an Enterprise Plus
+    primary and in another region (400 otherwise), can have replicas of its own, up to four levels
+    with the primary; a replica of a replica that is not cascadable is 400. A cascaded replica
+    restores the same log backups after its parent. A replica's `REGIONAL` availability is served.
+- **High availability**: `availabilityType` `REGIONAL` on every edition, and `instances.failover`
+  with `failoverContext.settingsVersion`. Cloud SQL's standby takes over the instance's regional
+  persistent disk; here the primary's and the standby's servers mount the instance's one volume,
+  and only one runs at a time: a failover stops the primary's server (SQL Server checkpoints on
+  shutdown), then starts the standby's on the same files behind the same Service, which recovers
+  each database from its log. Every committed transaction is kept, as on a regional disk.
+- **Major version upgrades** ([Google's guide](https://docs.cloud.google.com/sql/docs/sqlserver/upgrade-major-db-version-inplace),
+  read 2026-11-28): `patch` of `databaseVersion`, which "must be later than the current version".
+  UNVERIFIED: Google publishes no table of paths; `upgradableDatabaseVersions` lists, and a patch
+  takes, a later release of the same or a higher edition, or the same release of a higher edition
+  (Express, Web, Standard, Enterprise, in that order); another is 400. The upgrade backs up each
+  database and the logins, replaces the server with one of the new version and restores them, which
+  upgrades each database and keeps its compatibility level, as Google says; a failed upgrade starts
+  the old version again with the backup. A replica is upgraded with its primary
+  (`includeReplicasForMajorVersionUpgrade`, 400 without it when the primary has replicas): each is
+  rebuilt on the new version and seeded again.
+- **SQL file imports** ([Google's guide](https://docs.cloud.google.com/sql/docs/sqlserver/import-export/import-export-sql),
+  read 2026-11-28): `instances.import` with `fileType` `SQL` (`.sql` or `.sql.gz`) runs the file as
+  `sqlcmd` does, its batches split on `GO` lines (with a count, `GO 3`), on one session that starts
+  in `database`, which must exist; a `USE` statement in the file overrides it. `sqlImportOptions`'
+  `parallel`, `threads` and `postgresImportOptions` are 400.
+- **Refused as Google refuses them**: a SQL export ("Exporting from Cloud SQL to a SQL dump file
+  isn't supported for SQL Server") and CSV imports and exports ("CSV is not currently supported in
+  Cloud SQL for SQL Server"; bcp runs against the instance from a client, through the Auth Proxy)
+  are 400. A differential export, or a full one that is a differential base, from a read replica
+  is 400.
+- The console: Create instance's point-in-time recovery and Zonal availability, Create read
+  replica (with *Cascadable replica* and the licence checkbox), Promote, Stop and Start
+  replication, Failover, Upgrade, Export of a transaction log with its start and end, and Import of
+  a SQL file.
+
+501, saying why: demotion, blue-green deployments, source representation instances, customer-managed
+keys, striped BAK files, encrypted BAK imports and exports, and TDE certificates (`fileType` `TDE`).
 
 ### Running the SQL Server tests
 
@@ -1872,13 +1953,22 @@ about 460 MB), checks it becomes `RUNNABLE`, makes a database and a user, and qu
 `sqlserver` through the official Go connector, reading back a database flag.
 `TestCloudSQLServerBackupsAndBAK` takes an on-demand backup and restores it over a later row, exports
 a database to a BAK file and imports it as another, and clones one database, which a user of the
-source signs in to with their password. Without the variable they skip, and
+source signs in to with their password. `TestCloudSQLServerPITR` clones a `SQLSERVER_2022_ENTERPRISE`
+instance to a time between two writes and exports its transaction logs; `TestCloudSQLServerReadReplica`
+makes a read replica, reads its primary's rows, waits for a later one and promotes it;
+`TestCloudSQLServerHAUpgradeAndSQLImport` imports a SQL file into a `REGIONAL` instance, fails it
+over and upgrades it from 2019 to 2022, keeping the rows. Each makes its instances and deletes them;
+together they take about 25 minutes, so run them yourself, not in CI. Without the variable they skip, and
 `TestCloudSQLServerRefusedWithoutEULA` checks the refusal instead; the unit tests in
 `internal/service/sqladmin`, `internal/config` and `cmd/cloudburrow` always check the refusal and that
 `ACCEPT_EULA` is never set without an acceptance on record, and check the backups, restores, clones
 and BAK files' API answers and statements against a stand-in server (`TestSQLServerBackupAndRestore`,
 `TestSQLServerAutomatedAndFinalBackups`, `TestSQLServerClone`, `TestSQLServerRestoreToNewInstance`,
-`TestSQLServerBAKImportExport`, `TestSQLServerBackupStatements`, `TestCloudSQLConsoleSQLServerActions`).
+`TestSQLServerBAKImportExport`, `TestSQLServerBackupStatements`, `TestSQLServerPITR`,
+`TestSQLServerPITRPatchAndImports`, `TestSQLServerTLOGExport`, `TestSQLServerReadReplica`,
+`TestSQLServerCascadingReplica`, `TestSQLServerHighAvailability`, `TestSQLServerMajorVersionUpgrade`,
+`TestSQLServerSQLImport`, `TestSQLServerLogStatements`, `TestSQLServerNodeBackends`,
+`TestCloudSQLConsoleSQLServerActions`, `TestCloudSQLConsoleSQLServerReplicaActions`).
 No test that runs SQL Server itself has run in CloudBurrow's CI, which never accepts the licence.
 
 ## Managed connection pooling

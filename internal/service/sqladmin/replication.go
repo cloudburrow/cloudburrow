@@ -235,6 +235,9 @@ func (s *Server) prepareReplica(ctx context.Context, project string, b instanceB
 	if b.FailoverReplica != nil {
 		return legacyFailoverErr()
 	}
+	if m, err := masterName(project, b.MasterInstanceName); err == nil && s.sqlServerReplica(project, m) {
+		return s.prepareMSReplica(ctx, project, m, b, spec)
+	}
 	if b.ReplicaConfiguration != nil {
 		var rc struct {
 			FailoverTarget bool            `json:"failoverTarget"`
@@ -455,13 +458,50 @@ func (s *Server) replicaVerb(base, project, name, verb string) (any, error) {
 		return nil, unimplemented("instances."+verb+" on a replica waiting for its primary's major version upgrade", why)
 	}
 	s.emu.Unlock()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	var opType string
+	if IsSQLServer(c.spec.DatabaseVersion) {
+		// A SQL Server replica restores its primary's log backups (#1916):
+		// stopping it stops the restores, and promoting it recovers its
+		// databases.
+		switch verb {
+		case "promoteReplica":
+			opType = "PROMOTE_REPLICA"
+			s.mslog.mu.Lock()
+			err = s.msPromote(ctx, name)
+			s.mslog.mu.Unlock()
+		case "stopReplica":
+			opType = "STOP_REPLICA"
+		case "startReplica":
+			opType = "START_REPLICA"
+		}
+		if err != nil {
+			return nil, err
+		}
+		s.emu.Lock()
+		switch verb {
+		case "promoteReplica":
+			c.spec.MasterInstanceName, c.spec.ReplicationStopped, c.spec.MSCascadable = "", false, false
+			// "Promoted replicas are automatically configured with backups"
+			// (SQL Server's replication/manage-replicas, read 2026-11-28).
+			c.spec.BackupEnabled = true
+		case "stopReplica":
+			c.spec.ReplicationStopped = true
+		case "startReplica":
+			c.spec.ReplicationStopped = false
+		}
+		err = s.saveLocked()
+		s.emu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		return s.done(base, project, c.engine, opType, name), nil
+	}
 	r, ok := c.engine.(replicator)
 	if !ok {
 		return nil, unimplemented("instances."+verb, "this server cannot be a replica")
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	var opType string
 	switch verb {
 	case "promoteReplica":
 		opType = "PROMOTE_REPLICA"

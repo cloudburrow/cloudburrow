@@ -163,10 +163,6 @@ const bakWhy = "BAK (a SQL Server backup) and TDE (a SQL Server Transparent Data
 // tdeWhy is why TDE files are refused on a SQL Server instance.
 const tdeWhy = "a TDE file is a Transparent Data Encryption certificate, and TDE certificates are not built for SQL Server yet"
 
-// sqlServerTransferWhy is why SQL and CSV files are refused on a SQL
-// Server instance.
-const sqlServerTransferWhy = "a SQL Server instance here imports and exports BAK files; its SQL and CSV files (bcp) are not built yet"
-
 func (s *Server) exportInstance(r *http.Request, base, project string, e Engine) (any, error) {
 	if s.transfers == nil {
 		return nil, s.noTransfers("instances.export")
@@ -222,7 +218,7 @@ func (s *Server) exportInstance(r *http.Request, base, project string, e Engine)
 		case "TDE":
 			return nil, unimplemented("exports of fileType TDE", tdeWhy)
 		case "SQL", "CSV":
-			return nil, unimplemented("exports of fileType "+ft+" from a SQL Server instance", sqlServerTransferWhy)
+			return nil, sqlServerFileTypeRefusal(ft, true)
 		}
 	}
 	var run func(ctx context.Context, w io.Writer) error
@@ -391,8 +387,15 @@ func (s *Server) importInstance(r *http.Request, base, project string, e Engine)
 			return s.importBAK(base, project, e, raw, x.Database, x.URI, bucket, object, x.BakImportOptions)
 		case "TDE":
 			return nil, unimplemented("imports of fileType TDE", tdeWhy)
-		case "SQL", "CSV":
-			return nil, unimplemented("imports of fileType "+ft+" into a SQL Server instance", sqlServerTransferWhy)
+		case "CSV":
+			return nil, sqlServerFileTypeRefusal(ft, false)
+		case "SQL":
+			if x.SQLImportOptions != nil && (x.SQLImportOptions.Parallel || x.SQLImportOptions.Threads != 0 ||
+				x.SQLImportOptions.PostgresImportOptions != nil) {
+				return nil, Errorf(http.StatusBadRequest, "Invalid request: sqlImportOptions' parallel, threads and postgresImportOptions "+
+					"are for MySQL and PostgreSQL instances.")
+			}
+			return s.importMSSQL(base, project, e, raw, x.Database, x.URI, bucket, object)
 		}
 	}
 	var run func(ctx context.Context, r io.Reader) error

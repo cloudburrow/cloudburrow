@@ -590,6 +590,16 @@ func (s *Server) restoreBackup(r *http.Request, base, project string, e Engine) 
 		if _, _, _, _, err := s.msOf(e.Instance()); err != nil {
 			return nil, err
 		}
+		// "You can't restore ... a primary instance while it has read
+		// replicas" (SQL Server's replication, read 2026-11-28).
+		// UNVERIFIED: the wording.
+		s.emu.RLock()
+		rs := s.replicaNamesLocked(project, e.Instance())
+		s.emu.RUnlock()
+		if len(rs) > 0 {
+			return nil, Errorf(http.StatusBadRequest, "Invalid request: %s has read replicas (%s); a backup can't be restored into a "+
+				"primary instance with read replicas. Delete or promote the replicas first.", e.Instance(), strings.Join(rs, ", "))
+		}
 	}
 	if err := s.busy(e.Instance()); err != nil {
 		return nil, err
@@ -605,6 +615,15 @@ func (s *Server) restoreBackup(r *http.Request, base, project string, e Engine) 
 		ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
 		defer cancel()
 		err := s.loadFrom(ctx, t, b.runDir(cp.ID))
+		if err == nil && IsSQLServer(t.Version) {
+			// "Restoring from a backup deletes the archived logs" (SQL
+			// Server's backup-recovery/restore): the log chain starts again
+			// from new bases.
+			s.mslog.mu.Lock()
+			s.dropMSChain(t.Instance)
+			s.mslog.mu.Unlock()
+			err = s.takePITRBase(t.Instance)
+		}
 		if prev != "" {
 			s.setState(e.Instance(), prev)
 		}
@@ -735,7 +754,7 @@ func (s *Server) cloneInstance(r *http.Request, base, project string, e Engine) 
 		} else if at.IsZero() {
 			err = s.copyData(src, dst, only)
 		} else {
-			err = s.copyAt(src, dst, at)
+			err = s.copyAt(src, dst, at, only)
 		}
 		if err == nil {
 			err = s.takePITRBase(dest)
