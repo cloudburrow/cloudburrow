@@ -8,8 +8,12 @@
 #
 #   ci-job-durations.sh <owner/repo> <run-id> <attempt> [<max-minutes>]
 #
-# A job's time is completed_at - started_at, the time a runner had it (its
-# wait for a runner is not counted), from the run attempt's jobs. Jobs not
+# A job's time is the time a runner had it: from its first step's
+# started_at to its last step's completed_at. The job's own started_at is
+# when it was queued, not when a runner took it (run 46285930834: jobs
+# waiting for one of the runners showed 13 minutes and more before their
+# first step), so a job's started_at and completed_at are used only for a
+# job with no timed steps. Jobs not
 # yet completed (ci-green itself) are left out. Prints every job's minutes,
 # longest first, and with GITHUB_STEP_SUMMARY set the ones over the limit
 # there too. Needs gh, authenticated with actions: read, and jq.
@@ -28,7 +32,11 @@ trap 'rm -rf "$tmp"' EXIT
 gh api --paginate "repos/${repo}/actions/runs/${run}/attempts/${attempt}/jobs?per_page=100" >"$tmp/jobs.json"
 jq -r '.jobs[]
   | select(.status == "completed" and .started_at != null and .completed_at != null)
-  | [((.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601)), .conclusion, .name]
+  | [(.steps // [])[] | select(.started_at != null and .completed_at != null)] as $steps
+  | (if ($steps | length) > 0
+     then ($steps | map(.completed_at | fromdateiso8601) | max) - ($steps | map(.started_at | fromdateiso8601) | min)
+     else (.completed_at | fromdateiso8601) - (.started_at | fromdateiso8601) end) as $secs
+  | [$secs, .conclusion, .name]
   | @tsv' "$tmp/jobs.json" | LC_ALL=C sort -t "	" -k1,1nr >"$tmp/durations"
 
 n=$(wc -l <"$tmp/durations" | tr -d ' ')

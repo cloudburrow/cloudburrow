@@ -240,7 +240,8 @@ func raceShards(t *testing.T, args ...string) []string {
 
 // ci-job-durations.sh, against a fake gh: it passes when every completed
 // job took 15 minutes or less, fails naming each that took longer, writes
-// those to the step summary, and leaves out jobs not yet completed.
+// those to the step summary, leaves out jobs not yet completed, and counts
+// only a job's time on a runner, not its wait for one.
 func TestCIJobDurationsFailsAJobOverTheLimit(t *testing.T) {
 	sh, err := exec.LookPath("sh")
 	if err != nil {
@@ -311,6 +312,37 @@ cat "$FAKE_GH/jobs.json"
 		}
 		if sum != "" {
 			t.Errorf("a summary was written: %q", sum)
+		}
+	})
+	// A job's started_at is when it was queued: only its steps' times are
+	// a runner's (run 46285930834).
+	queued := func(name, queuedAt, first, last string) string {
+		return `{"name":"` + name + `","status":"completed","conclusion":"success","started_at":"` + queuedAt +
+			`","completed_at":"` + last + `","steps":[` +
+			`{"name":"Set up job","started_at":"` + first + `","completed_at":"` + first + `"},` +
+			`{"name":"skipped","started_at":null,"completed_at":null},` +
+			`{"name":"Complete job","started_at":"` + last + `","completed_at":"` + last + `"}]}`
+	}
+	t.Run("queued 20 minutes, ran 5", func(t *testing.T) {
+		code, out, _ := run(t,
+			queued("unit tests (ubuntu-latest, go 1.27, rest-4)", "2026-11-28T10:00:00Z", "2026-11-28T10:20:00Z", "2026-11-28T10:25:00Z"),
+			job("cross (linux/amd64)", "completed", "2026-11-28T10:00:00Z", "2026-11-28T10:06:00Z"))
+		if code != 0 {
+			t.Fatalf("exit %d, want 0: the wait for a runner was counted:\n%s", code, out)
+		}
+		if !strings.Contains(out, "5.0  success   unit tests (ubuntu-latest, go 1.27, rest-4)") {
+			t.Errorf("output does not give the job its 5 minutes on a runner:\n%s", out)
+		}
+	})
+	t.Run("queued 20 minutes, ran 16", func(t *testing.T) {
+		code, out, _ := run(t,
+			queued("unit tests (ubuntu-latest, go 1.27, rest-3)", "2026-11-28T10:00:00Z", "2026-11-28T10:20:00Z", "2026-11-28T10:36:00Z"),
+			job("cross (linux/amd64)", "completed", "2026-11-28T10:00:00Z", "2026-11-28T10:06:00Z"))
+		if code != 1 {
+			t.Fatalf("exit %d, want 1:\n%s", code, out)
+		}
+		if !strings.Contains(out, "over 15 minutes: unit tests (ubuntu-latest, go 1.27, rest-3) took 16.0") {
+			t.Errorf("output does not name the job's 16 minutes on a runner:\n%s", out)
 		}
 	})
 	t.Run("over the limit", func(t *testing.T) {

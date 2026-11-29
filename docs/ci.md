@@ -219,8 +219,8 @@ not fit is split:
     `compat_part_items` gives (`part-items.tsv`) and reached each of its tests, and no browser test
     ran in two parts of a shard.
 - **The guard.** `ci-green`, the required check, also runs `scripts/ci-job-durations.sh` on its own
-  run attempt. It lists every completed job's runner time (`completed_at - started_at`, without the
-  wait for a runner), longest first, and fails the run if any job took longer than 15 minutes,
+  run attempt. It lists every completed job's runner time, from its first step's start to its last
+  step's end. A job's own `started_at` is when it was queued, so the wait for a runner is not counted. It lists them longest first, and fails the run if any job took longer than 15 minutes,
   naming each in the step summary. So a slow job fails the run the first time it happens, even when
   it is still under its timeout. Run it on any run with
   `sh scripts/ci-job-durations.sh cloudburrow/cloudburrow <run-id> <attempt>`.
