@@ -31,7 +31,8 @@ async function step(name, f) {
     // file's token_uri says.
     await step('token', async () => {
       const client = await new GoogleAuth({scopes}).getClient();
-      await client.getAccessToken();
+      const {token} = await client.getAccessToken();
+      if (!token) throw new Error('no access token');
     });
     return;
   }

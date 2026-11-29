@@ -138,6 +138,10 @@ What no configuration can redirect, and so only an egress block (a proxy or fire
   `CLOUDSDK_AUTH_DISABLE_CREDENTIALS=false` brings back the lookup below (docs/credentials.md).
 - **Hard-coded Google URLs in the provider**, which `unpointedResources` refuses by resource
   type and `--intercept-hardcoded` serves locally (#1578).
+- **Node's token exchange at `oauth2.googleapis.com`** for a service account key or an
+  `authorized_user` file, a program's own `getAccessToken()` (#2040): served locally only under
+  `cloudburrow node`; a Node process started any other way still sends it
+  ([below](#no-google-name-is-resolved-2038)).
 
 ### No Google name is resolved (#2038)
 
@@ -170,9 +174,8 @@ Compute Engine credentials and project from the metadata server). A control look
 `control.googleapis.com` must be logged, and gcloud under the variables before #2038 must be seen
 looking up `metadata.google.internal`; any other lookup of a Google name, or any connection off
 the machine, fails it. Measured on 2026-11-20 with nothing looked up, gcloud with the fixture as
-its credential included. The test skipped two cases by name; one is fixed, and the other, which
-nothing `env` can export stops, is still skipped naming its issue (every attempt stopped in the
-container):
+its credential included. The test skipped two cases by name; both are fixed, and neither skips
+now:
 
 - **gcloud with the fixture as `auth/credential_file_override`** no longer looks anything up
   (#2040). With credentials on, gcloud 593.0.0's bundled google-auth starts the Regional Access
@@ -193,8 +196,17 @@ container):
   `gdch_service_account`, and each has no `client_email` with a private key, so
   `GoogleAuth.sign`, Storage signed URLs and Firebase custom tokens would go to IAM `signBlob` at
   `iamcredentials.${universe}` instead: a new Google call on a commoner path. The fixture stays a
-  `service_account` file and #2040 stays open. Served clients are unaffected: google-gax sets
-  `useJWTAccessWithScope`, a self-signed JWT with no exchange, which the test's Node probe uses.
+  `service_account` file. Since #2040, **`cloudburrow node`** runs Node behind a per-process
+  intercept (`HTTPS_PROXY` at a loopback proxy, `NODE_USE_ENV_PROXY=1`, and an ephemeral CA
+  name-constrained to `oauth2.googleapis.com` in `NODE_EXTRA_CA_CERTS`, trusted by that process
+  alone and removed when it exits) that answers the exchange from the instance's token endpoint and
+  refuses and counts every other request off the machine (docs/credentials.md). The test runs the
+  probe as `cloudburrow node` and passes with nothing looked up; its control, the same probe run as
+  plain `node`, must still be seen looking up `oauth2.googleapis.com`. **A Node process started
+  outside `cloudburrow node` still sends the request**: nothing system-wide changes (no hosts
+  file, no resolver, no trust store), so there only an egress block stops it. Served clients are
+  unaffected either way: google-gax sets `useJWTAccessWithScope`, a self-signed JWT with no
+  exchange, which the test's Node probe uses.
 
 The instance's metadata server now answers `instance/service-accounts/<account>/?recursive=true`
 with the account's JSON, as GCE does: Python's `compute_engine.Credentials` reads it before every

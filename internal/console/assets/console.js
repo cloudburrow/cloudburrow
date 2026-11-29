@@ -22999,13 +22999,17 @@ async function renderConnect(view) {
       : el("p", { class: "muted", text: "This instance serves no service whose client needs more than the environment." }));
 
   const toolsCard = el("section", { class: "card", id: "connect-tools", "aria-labelledby": "connect-tools-title" },
-    el("h2", { id: "connect-tools-title", text: "gcloud and Terraform" }),
+    el("h2", { id: "connect-tools-title", text: "gcloud, Terraform and Node.js" }),
     el("p", { text: "Run these in a terminal. The console does not write gcloud or Terraform configuration itself." }),
     el("h3", { text: "gcloud" }),
     connectCommand("connect-gcloud-setup", data.gcloudSetup),
     connectCommand("connect-gcloud-teardown", data.gcloudTeardown),
     el("h3", { text: "Terraform" }),
-    connectCommand("connect-terraform", data.terraform));
+    connectCommand("connect-terraform", data.terraform),
+    el("h3", { text: "Node.js" }),
+    el("p", { class: "form-help", text: "Node's auth library posts a key's token exchange to oauth2.googleapis.com whatever token_uri says. " +
+      "Started this way, node gets that exchange answered here; started any other way, it still sends it to Google." }),
+    connectCommand("connect-node", data.node));
 
   const aboutCard = el("section", { class: "card", id: "connect-about", "aria-labelledby": "connect-about-title" },
     el("h2", { id: "connect-about-title", text: "About" }),

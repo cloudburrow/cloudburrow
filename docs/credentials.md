@@ -362,6 +362,58 @@ call fails its TLS check (still locally) and the plan behaves as without the fla
 `TestTerraformBigQueryTableDropColumnIntercepted` (emulators shard) and
 `TestTerraformLocationsIntercepted` (run shard) cover it.
 
+### Node's hard-coded token exchange: `cloudburrow node` (#2040)
+
+`google-auth-library` for Node (11.3.4, the latest, and its main branch, re-read 2026-11-28)
+exchanges a service account key's signed JWT at the constant `https://oauth2.googleapis.com/token`
+(gtoken's `getToken`), whatever the key file's `token_uri` says. A program's own
+`getAccessToken()` (or `getRequestHeaders()` without `useJWTAccessWithScope`) for the ADC fixture
+therefore sends the fixture's assertion to Google: no variable, file field or universe setting
+moves it, and gaxios reads only `NO_PROXY` and `HTTPS_PROXY`. An `authorized_user` file refreshes
+there too. The served clients are not affected: google-gax uses a self-signed JWT, with no
+exchange.
+
+`cloudburrow node` runs Node with a per-process intercept, the same one `cloudburrow terraform
+--intercept-hardcoded` uses:
+
+```sh
+eval "$(cloudburrow env)"
+cloudburrow node app.js
+cloudburrow node --binary npm -- test        # or npx, tsx: anything that starts node
+```
+
+- it mints, in memory, an ephemeral CA (valid one day, name-constrained to `oauth2.googleapis.com`)
+  and a leaf for that host. Only the CA **certificate** is written, to a `node-intercept-*`
+  directory in the instance's state directory, removed when the process ends. Neither private key
+  is written or printed.
+- it starts an HTTPS proxy on loopback that accepts `CONNECT oauth2.googleapis.com:443` alone,
+  terminates TLS there, and sends `/token` and `/revoke`, path unchanged, to the instance's
+  metadata server, the token endpoint the fixture's `token_uri` names (as served for every other
+  client). Every other path, host (any other Google host, and the internet), port and plain proxy
+  request is refused 403 and counted: nothing is forwarded off the machine. When Node exits, the
+  wrapper prints how many requests it served and each refused target with its count.
+- only that process, and the processes it starts, get `HTTPS_PROXY`/`HTTP_PROXY` (that proxy),
+  `NO_PROXY` reset to loopback and the bind address (so the instance's own endpoints are reached
+  directly), `NODE_USE_ENV_PROXY=1` (so Node's own `fetch`, which gaxios uses, and `http`/`https`
+  honour the proxy) and `NODE_EXTRA_CA_CERTS` naming that CA alone. The caller's own values of
+  those variables are dropped for the run.
+
+Nothing system-wide changes: no hosts file or resolver entry, nothing in a keychain or system trust
+store. The rest of the environment is the caller's, so run it under `eval "$(cloudburrow env)"` for
+the fixture and the endpoints. Because every request off the machine is refused, a program that
+also calls a non-Google host on the internet cannot do so under `cloudburrow node`.
+
+What it does **not** cover: a Node process started any other way (a plain `node app.js`, an IDE's
+runner, a container) still posts the assertion to `oauth2.googleapis.com`; only an egress block
+stops it there (docs/security.md). Node older than 22.21 (or 23.x) ignores `NODE_USE_ENV_PROXY`, so
+its request would not reach the intercept; the wrapper checks `node --version` first and warns.
+A program that sets its own `ca` option or agent on a request bypasses the CA or the proxy.
+`TestEnvResolvesNoGoogleName` (`node-token`, at the network layer in a container with no route
+out) runs `getAccessToken()` for the fixture under `cloudburrow node` and sees the token issued
+locally with no Google name looked up, and, as its control, the same program without it looking up
+`oauth2.googleapis.com`; `TestNodeInterceptServesOnlyTheTokenEndpoint` pins the routing, the
+refusals and the environment.
+
 The original manual run, full create/read/destroy against the `hashicorp/google` provider:
 
 ```
