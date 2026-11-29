@@ -71,13 +71,48 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # make check (fmt-check, vet and test-race: what ci.yml's check job runs)
+  # and make build, in parts that each finish well inside 15 minutes
+  # (#2273). As one job it took 19 minutes before the wasm packages and
+  # was cancelled at its 30-minute timeout in them, seven nights running.
+  # test-race-shard splits test-race's own package list, so every package
+  # still runs, each under -race, and the four numbered shards plus the
+  # three wasm ones are the whole of it (the Makefile checks WASM_SHARDS).
   check:
-    name: check (ubuntu-24.04-arm, go 1.27)
+    name: check ${{ matrix.part }} (ubuntu-24.04-arm, go 1.27)
     needs: bigquery-emulator
     env:
       BQENGINE_FLAGS: -prebuilt
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 30
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: fmt-check and vet
+            run: make fmt-check vet
+          - part: race 1/4
+            run: make test-race-shard RACE_SHARDS=4 RACE_SHARD=0
+          - part: race 2/4
+            run: make test-race-shard RACE_SHARDS=4 RACE_SHARD=1
+          - part: race 3/4
+            run: make test-race-shard RACE_SHARDS=4 RACE_SHARD=2
+          - part: race 4/4
+            run: make test-race-shard RACE_SHARDS=4 RACE_SHARD=3
+          # WASM_TEST_TIMEOUT below the job's 15 minutes, so a hang ends in
+          # go test's goroutine dump rather than a bare cancellation.
+          - part: race wasm 1/3
+            run: make test-race-shard WASM_SHARDS=3 RACE_SHARD=wasm-1 WASM_TEST_TIMEOUT=13m
+          - part: race wasm 2/3
+            run: make test-race-shard WASM_SHARDS=3 RACE_SHARD=wasm-2 WASM_TEST_TIMEOUT=13m
+          - part: race wasm 3/3
+            run: make test-race-shard WASM_SHARDS=3 RACE_SHARD=wasm-3 WASM_TEST_TIMEOUT=13m
+          - part: build
+            run: |
+              make build
+              ./bin/cloudburrow version
+              go version -m bin/cloudburrow | tee buildinfo.txt
+              grep -qE '^\s+build\s+GOARCH=arm64$' buildinfo.txt || { echo "bin/cloudburrow is not an arm64 binary"; exit 1; }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -101,16 +136,11 @@ jobs:
           sha256sum -c SHA256SUMS
           cp bigquery-emulator-* "$GITHUB_WORKSPACE/internal/bigqueryimage/bin/"
 
-      # fmt-check, vet and test-race: what ci.yml's check job runs, through
-      # the one target a developer runs locally.
-      - run: make check
-      - run: make build
-
-      - name: Verify the binary runs and is arm64
+      - name: ${{ matrix.part }}
+        shell: bash
         run: |
-          ./bin/cloudburrow version
-          go version -m bin/cloudburrow | tee buildinfo.txt
-          grep -qE '^\s+build\s+GOARCH=arm64$' buildinfo.txt || { echo "bin/cloudburrow is not an arm64 binary"; exit 1; }
+          set -euo pipefail
+          ${{ matrix.run }}
 
   cluster:
     name: cluster and SDK subset (ubuntu-24.04-arm)
