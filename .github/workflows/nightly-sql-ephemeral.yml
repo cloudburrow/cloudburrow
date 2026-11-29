@@ -773,8 +773,9 @@ jobs:
           cp "$d/items" part-items.tsv
           {
             echo "browser=$([ -s "$d/b" ] && echo true || echo false)"
-            # The Ranger tests' clusters run the Admin image ranger-image built.
-            echo "ranger=$(grep -q 'Ranger' "$d/items" && echo true || echo false)"
+            # The clusters with RANGER (COMPAT_RANGER_TESTS) run the Admin
+            # image ranger-image built.
+            echo "ranger=$(cut -f2 "$d/items" | grep -qE "$COMPAT_RANGER_TESTS" && echo true || echo false)"
           } | tee -a "$GITHUB_OUTPUT"
           {
             echo "PART_DIR=$d"

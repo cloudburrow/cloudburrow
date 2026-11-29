@@ -2,6 +2,7 @@ package repo
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
@@ -368,4 +369,74 @@ func TestNightlyPrebuildsAreCachedAndShared(t *testing.T) {
 	if n == 0 {
 		t.Error("COMPAT_DATAFLOW_TEMPLATE_TESTS names no compat test")
 	}
+}
+
+// TestNightlyRangerPartsGetTheImage: COMPAT_RANGER_TESTS, which picks the
+// spark parts given ranger-image's Admin image, names exactly the compat
+// and browser tests whose functions name the RANGER component. A part
+// that runs such a test without the image builds it, which takes longer
+// than the part may run (TestDataprocYARNHighAvailability in run
+// 46218672887).
+func TestNightlyRangerPartsGetTheImage(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is not on PATH")
+	}
+	out, err := exec.Command(bash, "-c", `set -eu; . "$1"; printf '%s\n' "$COMPAT_RANGER_TESTS"`, "bash",
+		filepath.Join("..", "..", "scripts", "compat-shards.sh")).Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pat := regexp.MustCompile(strings.TrimSpace(string(out)))
+	decl := regexp.MustCompile(`(?m)^func (Test[A-Za-z0-9_]+)\(t \*testing\.T\)`)
+	names := map[string]bool{}
+	var ranger []string
+	for _, dir := range []string{"compat", "browser"} {
+		files, err := filepath.Glob(filepath.Join("..", dir, "*_test.go"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range files {
+			b, err := os.ReadFile(f)
+			if err != nil {
+				t.Fatal(err)
+			}
+			src := string(b)
+			locs := decl.FindAllStringSubmatchIndex(src, -1)
+			for _, l := range locs {
+				end := len(src)
+				if next := strings.Index(src[l[1]:], "\nfunc "); next >= 0 {
+					end = l[1] + next
+				}
+				name := src[l[2]:l[3]]
+				names[name] = true
+				body := src[l[1]:end]
+				if strings.Contains(body, "Component_RANGER") || strings.Contains(body, `"RANGER"`) {
+					ranger = append(ranger, name)
+				}
+			}
+		}
+	}
+	if len(ranger) == 0 {
+		t.Fatal("no test names the RANGER component")
+	}
+	for _, n := range ranger {
+		if !pat.MatchString(n) {
+			t.Errorf("%s makes a cluster with RANGER, which COMPAT_RANGER_TESTS (%s) does not name", n, pat)
+		}
+	}
+	for n := range names {
+		if pat.MatchString(n) && !slices.Contains(ranger, n) {
+			t.Errorf("COMPAT_RANGER_TESTS names %s, which does not name the RANGER component", n)
+		}
+	}
+	if !strings.Contains(nightlyJob(t, "spark"), `grep -qE "$COMPAT_RANGER_TESTS"`) {
+		t.Errorf("%s's spark parts do not choose the Ranger image by COMPAT_RANGER_TESTS", nightlySQLWorkflow)
+	}
+}
+
+func nightlyJob(t *testing.T, name string) string {
+	t.Helper()
+	_, jobs := workflowJobs(t, nightlySQLWorkflow)
+	return jobs[name]
 }

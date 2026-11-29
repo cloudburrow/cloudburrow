@@ -287,6 +287,13 @@ COMPAT_DATAFLOW_TESTS='^Test(PythonDataflow|JavaDataflow|GoDataflow|DataflowJobs
 # given the builds nightly-sql-ephemeral.yml's dataflow-templates jobs
 # made (#2276).
 COMPAT_DATAFLOW_TEMPLATE_TESTS='^Test(DataflowProvided|GcloudDataflowYAMLRun)'
+# The spark shard's tests (compat and browser) whose clusters have the
+# RANGER component, which runs the Admin image the instance builds on its
+# first use: the spark parts that run one are given the image
+# nightly-sql-ephemeral.yml's ranger-image job built (#2276; a part that
+# was not built it itself and ran out of time in run 46218672887).
+# test/repo holds it to the tests that name the component.
+COMPAT_RANGER_TESTS='^(TestDataprocRangerComponent|TestDataprocRangerThroughThePage|TestDataprocYARNHighAvailability)$'
 # Both nightly patterns, which compat-coverage leaves to those jobs.
 COMPAT_NIGHTLY_TESTS="$COMPAT_SPARK_TESTS|$COMPAT_DATAFLOW_TESTS"
 
