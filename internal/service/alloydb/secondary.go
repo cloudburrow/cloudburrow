@@ -250,6 +250,9 @@ func (s *Server) primarySpec(in *alloydbpb.Instance, c *alloydbpb.Cluster) Serve
 	spec := ServerSpec{Server: serverName(in.GetName()), Version: c.GetDatabaseVersion().String(), Flags: map[string]string{},
 		Password: s.passwords[c.GetName()], PITR: s.pitrOn(c), Pooler: poolerOf(in),
 		Omni: s.omniSpec(c.GetName())}
+	if m := instanceRE.FindStringSubmatch(in.GetName()); m != nil {
+		spec.Project, spec.Location = m[2], m[3]
+	}
 	for k, v := range in.GetDatabaseFlags() {
 		spec.Flags[k] = v
 	}

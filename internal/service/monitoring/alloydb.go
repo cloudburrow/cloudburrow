@@ -184,6 +184,10 @@ type AlloyDBInstance struct {
 	// AuditBacklog the bytes of the server's log it has not read (#2278).
 	HasAudit                               bool
 	AuditBytes, AuditEntries, AuditBacklog int64
+	// HasML is whether the node's google_ml_integration readings are in
+	// ML (#2285): its model calls and registered models.
+	HasML bool
+	ML    AlloyDBML
 	// Autoscaled is whether a read pool's autoscaler is on (#2278): its
 	// connections are then instance/postgres/autoscaler_total_connections.
 	Autoscaled bool
@@ -443,6 +447,10 @@ func (b *AlloyDBBuiltin) sampleOneLocked(in AlloyDBInstance, key string, primari
 		}
 		if in.HasServer && in.Replica && in.ReadPool {
 			b.add(AlloyDBNodeReplayLag, nil, clone(nr), at, int64Value(in.ReplayLagMs))
+		}
+		if in.HasML {
+			// AlloyDB AI's model calls (#2285).
+			b.mlLocked(in, prev, had, nr, at, span, !start.IsZero() && elapsed > 0)
 		}
 		if in.HasAudit {
 			// pgAudit's pipeline (#2278).

@@ -88,6 +88,9 @@ type ServerSpec struct {
 	// server on Google's AlloyDB Omni image of Version (#2207); nil runs
 	// PostgreSQL.
 	Omni *OmniAcceptance
+	// Project and Location are the instance's, for the URLs its
+	// google_ml_integration infers (#2285).
+	Project, Location string
 }
 
 // Engine runs the instances' PostgreSQL servers. Every method may take
@@ -207,6 +210,12 @@ type Server struct {
 	// signals the readings they act on; mu guards both.
 	autoscale map[string]*autoscaleState
 	signals   AutoscaleSignals
+	// ml is the model gateway google_ml_integration calls (#2285), and
+	// mlModels the models each server's databases registered, by server
+	// and database; mu guards mlModels.
+	ml       *mlGateway
+	mlOnce   sync.Once
+	mlModels map[string]map[string][]MLModel
 	// userEvents are the users created, updated and deleted, for System
 	// insights' events timeline (#2253).
 	userEvents []UserEvent
@@ -512,6 +521,8 @@ type diskState struct {
 	BackupDR map[string]*bdrState       `json:"backupdr,omitempty"`
 	// Autoscale are the read pools' autoscalers (#2278).
 	Autoscale map[string]*autoscaleState `json:"autoscale,omitempty"`
+	// MLModels are the servers' registered models (#2285).
+	MLModels map[string]map[string][]MLModel `json:"mlModels,omitempty"`
 }
 
 func marshalAll[T proto.Message](m map[string]T) ([]json.RawMessage, error) {
@@ -564,6 +575,8 @@ func (s *Server) save() error {
 	st.Omni = s.omni
 	st.BackupDR = s.bdr
 	st.Autoscale = s.autoscale
+	s.pruneMLModelsLocked()
+	st.MLModels = s.mlModels
 	b, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
@@ -626,6 +639,9 @@ func (s *Server) load() error {
 	}
 	for k, v := range st.BackupDR {
 		s.bdr[k] = v
+	}
+	if len(st.MLModels) > 0 {
+		s.mlModels = st.MLModels
 	}
 	for k, v := range st.Autoscale {
 		if s.autoscale == nil {

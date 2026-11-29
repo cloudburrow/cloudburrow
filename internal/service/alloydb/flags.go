@@ -40,6 +40,13 @@ func strFlag(name string, restart, multi bool) flag {
 
 var onOff = []string{"on", "off"}
 
+// mlFloatFlags are google_ml_integration's decimal flags and their bounds
+// (reference/model-endpoint).
+var mlFloatFlags = map[string][2]float64{
+	"google_ml_integration.proxy_models_f1_score_threshold":  {0, 1},
+	"google_ml_integration.proxy_models_sampling_percentage": {0.1, 100},
+}
+
 // supportedFlags are the database flags of AlloyDB's supported-flags page
 // (docs.cloud.google.com/alloydb/docs/reference/database-flags, read
 // 2026-11-23) that this instance knows: the PostgreSQL settings the
@@ -60,7 +67,30 @@ var supportedFlags = []flag{
 	intFlag("google_columnar_engine.memory_size_in_mb", 128, 262144, true),
 	enumFlag("google_columnar_engine.enable_auto_columnarization", false, onOff...),
 	enumFlag("google_db_advisor.enabled", true, onOff...),
+	// google_ml_integration's (#2285; reference/alloydb-flags and
+	// reference/model-endpoint, read 2026-11-29), none restarting the
+	// server: enable_model_support, enable_ai_query_engine and
+	// enable_preview_ai_functions gate the extension's functions; the
+	// others are accepted and stored (docs/alloydb.md).
 	enumFlag("google_ml_integration.enable_model_support", false, onOff...),
+	enumFlag("google_ml_integration.enable_ai_query_engine", false, onOff...),
+	enumFlag("google_ml_integration.enable_faster_embedding_generation", false, onOff...),
+	enumFlag("google_ml_integration.enable_ai_function_acceleration", false, onOff...),
+	enumFlag("google_ml_integration.enable_cost_optimized_ai_functions", false, onOff...),
+	enumFlag("google_ml_integration.runtime_accuracy_check", false, onOff...),
+	enumFlag("google_ml_integration.enable_forecasting", false, onOff...),
+	enumFlag("google_ml_integration.enable_preview_ai_functions", false, onOff...),
+	intFlag("google_ml_integration.max_memory_usage_mb", 0, 2147483647, false),
+	enumFlag("google_ml_integration.optimized_ml_agent", false, onOff...),
+	enumFlag("google_ml_integration.proxy_models_enable_accuracy_check", false, onOff...),
+	enumFlag("google_ml_integration.proxy_models_enable_llm_fallback", false, onOff...),
+	enumFlag("google_ml_integration.proxy_models_enable_online_training", false, onOff...),
+	intFlag("google_ml_integration.proxy_models_training_wait_timeout", 0, 3600, false),
+	intFlag("google_ml_integration.proxy_models_retraining_interval_minutes", 0, 2147483647, false),
+	intFlag("google_ml_integration.proxy_models_retraining_batch_size", 1, 10000, false),
+	strFlag("google_ml_integration.proxy_models_f1_score_threshold", false, false),
+	strFlag("google_ml_integration.proxy_models_sampling_percentage", false, false),
+	intFlag("google_ml_integration.proxy_models_max_sampling_count", 10, 10000, false),
 	enumFlag("password.enforce_complexity", false, onOff...),
 	intFlag("password.min_pass_length", 0, 2147483647, false),
 	enumFlag("autovacuum", false, onOff...),
@@ -143,6 +173,14 @@ func checkFlags(flags map[string]string, _ alloydbpb.DatabaseVersion) error {
 			}
 			if !okv {
 				return apierror.InvalidArgument("database flag %s must be one of %s, not %q", name, strings.Join(f.values, ", "), v)
+			}
+		}
+		if b, ok := mlFloatFlags[name]; ok {
+			lo, hi := b[0], b[1]
+			// google_ml_integration's two decimal flags (#2285).
+			f, err := strconv.ParseFloat(v, 64)
+			if err != nil || f < lo || f > hi {
+				return apierror.InvalidArgument("database flag %s must be a number from %g to %g, not %q", name, lo, hi, v)
 			}
 		}
 		if name == "pgaudit.log" {

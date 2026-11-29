@@ -145,7 +145,41 @@ func (m monitoringAlloyDB) readNode(ctx context.Context, srv *alloydb.Server, mi
 		// pgAudit's pipeline (#2278).
 		r.HasAudit, r.AuditBytes, r.AuditEntries, r.AuditBacklog = true, t.AuditBytes, t.AuditEntries, t.AuditBacklog
 	}
+	// AlloyDB AI's model calls and registered models (#2285).
+	r.HasML, r.ML = alloyDBMLInto(srv.MLTelemetry(server))
 	return size, ok
+}
+
+// alloyDBMLInto is a server's model gateway counts as the sampler reads
+// them; has is false when the server made no call and registered none.
+func alloyDBMLInto(st alloydb.MLStats) (has bool, out monitoring.AlloyDBML) {
+	for k, v := range st.Calls {
+		out.Calls = append(out.Calls, monitoring.AlloyDBMLCount{Provider: k.Provider, ModelType: k.ModelType, QualifiedName: k.QualifiedName, Count: v})
+	}
+	for k, v := range st.Errors {
+		out.Errors = append(out.Errors, monitoring.AlloyDBMLCount{Provider: k.Provider, ModelType: k.ModelType, QualifiedName: k.QualifiedName,
+			ErrorCode: k.ErrorCode, Count: v})
+	}
+	for f, v := range st.Functions {
+		out.Functions = append(out.Functions, monitoring.AlloyDBMLFunction{Function: f, Calls: v})
+	}
+	for k, h := range st.Latencies {
+		out.Latencies = append(out.Latencies, monitoring.AlloyDBMLFunction{Function: k.Function, Model: k.Model,
+			Hist: monitoring.AlloyDBHistogram{Count: h.Count, Sum: h.Sum, SumSq: h.SumSq, Buckets: h.Buckets}})
+	}
+	for _, m := range st.Models {
+		out.Models = append(out.Models, monitoring.AlloyDBMLModel{ModelID: m.ModelID, Provider: labelOrUnspecified(m.Provider),
+			ModelType: labelOrUnspecified(m.ModelType), QualifiedName: m.QualifiedName, Database: m.Database})
+	}
+	has = len(out.Calls)+len(out.Errors)+len(out.Functions)+len(out.Latencies)+len(out.Models) > 0
+	return has, out
+}
+
+func labelOrUnspecified(v string) string {
+	if v == "" {
+		return "unspecified"
+	}
+	return v
 }
 
 // queryLength is the instance's query_string_length (1024 by default).

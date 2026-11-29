@@ -351,8 +351,10 @@ COMPAT_SQL_ALLOYDB_TESTS='^Test(AlloyDB|GcloudAlloyDB|TerraformAlloyDB|BackupDRA
 # And alloydbmetrics, the instance a fourth time, for pgAudit's and read
 # pool autoscaling's tests (#2278), about 400 s (an autoscaled pool starts
 # a server for each node it adds), which the alloydb shard skips: it was
-# already past 15 minutes.
-COMPAT_SQL_ALLOYDB_METRICS_TESTS='^TestAlloyDB(PgAudit|ReadPoolAutoscaling)2278$'
+# already past 15 minutes. And google_ml_integration's (#2285), against
+# model endpoints on the runner, with its node/mlintegration metrics:
+# the three about 420 s, the shard about 500 s on an M-series Mac.
+COMPAT_SQL_ALLOYDB_METRICS_TESTS='^TestAlloyDB((PgAudit|ReadPoolAutoscaling)2278|MLIntegration2285)$'
 
 # The console's headless-browser suite (#594) runs in the storage, run,
 # emulators, memorystore and sql shards: the Cloud KMS and Cloud Run

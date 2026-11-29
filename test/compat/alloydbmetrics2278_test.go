@@ -100,8 +100,10 @@ func pointSum(ts []*monitoringpb.TimeSeries) int64 {
 // covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance, google.cloud.alloydb.v1.AlloyDBAdmin/UpdateInstance, google.logging.v2.LoggingServiceV2/ListLogEntries, google.monitoring.v3.MetricService/ListTimeSeries, google.cloud.resourcemanager.v3.Projects/SetIamPolicy
 func TestAlloyDBPgAudit2278(t *testing.T) {
 	h := New(t)
-	h.Endpoint(EnvLogging)
-	h.Endpoint(EnvResourceManager)
+	// The sql shards' Logging and Resource Manager, which they export as
+	// SQL_LOGGING and SQL_RESOURCEMANAGER.
+	shardEndpoint(h, envSQLLogging, EnvLogging)
+	shardEndpoint(h, envSQLResourceManager, EnvResourceManager)
 	c := alloyDBClients(t, h)["grpc"]
 	mc := alloyDBMonitoring(t, h)
 	lc, err := vlogging.NewClient(h.Context(), loggingClientOptions(h)...)

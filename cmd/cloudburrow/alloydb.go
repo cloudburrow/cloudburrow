@@ -66,6 +66,15 @@ type alloyDBService struct {
 	// registry is the projects' IAM policies, whose audit configs enable
 	// the pgAudit records' Data Access entries (#2278); nil enables none.
 	registry func() *resourcemanager.Registry
+	// localAI is the local Agent Platform endpoint's address, which the
+	// model gateway answers Vertex AI's models from (#2285); nil, or ""
+	// from it, serves none. secrets is the instance's Secret Manager, for
+	// secret_manager authentication; nil refuses it.
+	localAI func() string
+	secrets *secretsService
+	// mlServer is the model gateway (#2285), at mlAddr.
+	mlServer *http.Server
+	mlAddr   string
 
 	server *grpctransport.Server
 	api    *alloydb.Server
@@ -235,6 +244,10 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 		s.tlsFront = front
 		s.logf("AlloyDB: the admin API over TLS is at %s (its CA: %s)", front.Addr(), alloyDBCAFile(s.cfg))
 	}
+	// AlloyDB AI's model gateway (#2285), before any server starts.
+	if err := s.serveML(api); err != nil {
+		s.logf("AlloyDB: the model gateway: %v; google_ml_integration is not available", err)
+	}
 	// The servers of the instances kept (a persistent instance's), and
 	// the removal of those that are not; then the automated backups.
 	s.stop = make(chan struct{})
@@ -315,6 +328,10 @@ func (s *alloyDBService) Stop(ctx context.Context) error {
 	}
 	_ = s.connector.Close()
 	s.tlsFront.Close()
+	if s.mlServer != nil {
+		_ = s.mlServer.Close()
+		s.mlServer, s.mlAddr = nil, ""
+	}
 	if s.engine != nil {
 		s.engine.Close()
 	}
@@ -347,6 +364,14 @@ type alloyDBEngine struct {
 	pgaudit      map[string]string
 	pgauditMu    sync.Mutex
 	buildPgAudit func(ctx context.Context, version string) (string, error)
+	// ml are the google_ml_integration images built (#2285), by version
+	// (alloyDBMLKey), and mlFailed the versions whose build failed;
+	// buildML builds one (nil: alloyDBMLImage); pgauditMu guards them.
+	// mlGateway is the model gateway's URL the servers are given.
+	ml        map[string]string
+	mlFailed  map[string]bool
+	buildML   func(ctx context.Context, version, base string) (string, error)
+	mlGateway string
 }
 
 func newAlloyDBEngine(cfg config.Config, logw io.Writer) *alloyDBEngine {
@@ -405,6 +430,8 @@ func (e *alloyDBEngine) backend(spec alloydb.ServerSpec) components.Backend {
 			b = components.WithAlloyDBPgAudit(b, img)
 		}
 	}
+	// google_ml_integration (#2285), over pgAudit's image when it runs that.
+	b = e.withML(b, spec)
 	if spec.PITR {
 		if len(b.Args) == 0 {
 			b.Args = []string{"postgres"}
@@ -588,6 +615,9 @@ func (e *alloyDBEngine) psql(ctx context.Context, server, script string) (string
 func (e *alloyDBEngine) Start(ctx context.Context, spec alloydb.ServerSpec) error {
 	if err := e.ensurePgAudit(ctx, spec); err != nil {
 		return err
+	}
+	if e.mlGateway != "" {
+		e.ensureML(ctx, spec)
 	}
 	b := e.backend(spec)
 	if err := e.inst.Apply(ctx, b.Manifest(e.inst.Namespace, e.inst.Instance)); err != nil {

@@ -1500,6 +1500,16 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	if alloyDBSvc != nil {
+		// AlloyDB AI's model gateway answers Vertex AI's models from the
+		// local Agent Platform endpoint (#2285), and reads secret_manager
+		// authentication's secrets from Secret Manager.
+		if localAISrv != nil {
+			la := localAISrv
+			alloyDBSvc.localAI = la.Addr
+		}
+		alloyDBSvc.secrets = secretsSvc
+	}
 
 	// The ingress gateway's host address, empty when it is not published.
 	// The runtime file records it with the rest, so `env` and `status` for an
@@ -1822,6 +1832,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if a := alloyDBSvc.Addr(); a != "" {
 			live["alloydb"] = a
 		}
+		if a := alloyDBSvc.MLAddr(); a != "" {
+			// AlloyDB AI's model gateway, for the servers' pods (#2285).
+			live[alloyDBMLService] = a
+		}
 		if a := filestoreSvc.Addr(); a != "" {
 			live["filestore"] = a
 		}
@@ -1912,7 +1926,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// clusters' nodes (#2100).
 	gkeLogs := gkeSvc != nil && loggingSvc != nil
 	pubsubKMS := serviceEnabled(cfg, config.ServicePubSub) && serviceEnabled(cfg, config.ServiceKMS)
-	if runEnabled || serviceEnabled(cfg, config.ServiceBigQuery) || serviceEnabled(cfg, config.ServiceStorage) || pubsubKMS || firestoreKMS(cfg) || spannerKMS(cfg) || memorystoreCMEK(cfg) || computeEnabled(cfg) || gkeLogs {
+	if runEnabled || serviceEnabled(cfg, config.ServiceBigQuery) || serviceEnabled(cfg, config.ServiceStorage) || pubsubKMS || firestoreKMS(cfg) || spannerKMS(cfg) || memorystoreCMEK(cfg) || computeEnabled(cfg) || gkeLogs || alloyDBSvc != nil {
 		// The Cloud SQL Admin API and its connector are published for Cloud
 		// SQL volumes (#1346): the Auth Proxy a revision runs reaches both.
 		published := map[string]bool{"run": true, "tasks": true, "secretmanager": true, "kms": true,
@@ -1954,6 +1968,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		if gkeLogs {
 			published["logging"] = true
+		}
+		// AlloyDB's servers call AlloyDB AI's model gateway (#2285).
+		if alloyDBSvc != nil {
+			published[alloyDBMLService] = true
 		}
 		hostComp = newClusterHost(cfg, stdout, func() map[string]string {
 			out := map[string]string{}
