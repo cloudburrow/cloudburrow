@@ -36,6 +36,15 @@ WindowedValue") and the job restarts. SpannerIO's change stream read (`Wait.OnSi
 cleanup) has such a stage: the Spanner change streams templates' jobs restarted forever, their
 metadata table already dropped (#2256).
 
+And Beam's portable Flink runner never truncates a splittable DoFn's restrictions on a drain: as
+an operator finishes (Flink's stop with `--drain`, which a Dataflow drain is), it fires the stage's
+self-checkpointed residuals until its output watermark reaches the end of time, and an unbounded
+restriction (`GenerateSequence`'s, an unbounded source's) resumes forever, so the operator never
+finishes and the drain's savepoint never completes. Dataflow drains such a DoFn by truncating its
+restrictions (`@TruncateRestriction`; Beam's default drops an unbounded one and keeps a bounded
+one). The Spanner change streams to BigQuery template's dead-letter-queue reconsumer
+(`FileBasedDeadLetterQueueReconsumer`, a `GenerateSequence`) never drained (#2282).
+
 Changes (each marked "Modified by CloudBurrow" in the file's header, as the Apache License asks):
 
 - `GreedyPCollectionFusers.java`: the Flatten URN's fusibility checker is `canFuseFlatten`, which
@@ -59,6 +68,12 @@ Changes (each marked "Modified by CloudBurrow" in the file's header, as the Apac
   the key and window, firing at the window's end with its hold at the start of time (the DoFn's
   output may carry any timestamp of the window). The SpotBugs `@SuppressFBWarnings` annotation is
   dropped (not on the job server's classpath; it has no effect on the class).
+  And when the operator finishes (`flushData`), a stage whose input is a splittable DoFn's
+  `ProcessSizedElementsAndRestrictions` is run from then on with a TruncateAndSize
+  (`beam:transform:sdf_truncate_sized_restrictions:v1`, as `SplittableParDoExpander`'s drain
+  expansion places it, with the same side inputs) before that transform (`drainingStage`), so what
+  the operator still processes, its residuals, is truncated first, as a draining runner does.
 
 To update: copy the new Beam version's file, reapply the change, record the version here and run
-the Dataflow compat tests (`TestDataflowProvidedSpanner`, `TestDataflowProvided`, `TestDataflowProvidedFlexTemplates`).
+the Dataflow compat tests (`TestDataflowProvidedSpanner`, `TestDataflowProvided`, `TestDataflowProvidedFlexTemplates`,
+`TestDataflowProvidedSpannerChangeStreamsToBigQuery` for the drain).

@@ -23,6 +23,16 @@
  * on_window_expiration_timer_family_spec), as the portable model has the
  * runner do; Beam's left it empty, so a DoFn's @OnWindowExpiration (as
  * GroupIntoBatches flushes its last batch) never ran.
+ *
+ * And (#2282): when the operator finishes (Flink's stop --drain, a
+ * Dataflow drain), a stage whose root is a splittable DoFn's
+ * ProcessSizedElementsAndRestrictions is run from then on with a
+ * TruncateAndSize before it (SplittableParDoExpander's drain expansion,
+ * beam:transform:sdf_truncate_sized_restrictions:v1), so the SDK truncates
+ * each restriction it is given (an unbounded one to nothing: the DoFn's
+ * @TruncateRestriction, or Beam's default) and its self-checkpointed
+ * residuals end; Beam's ran them again forever, so flushData never returned
+ * and the drain's savepoint never completed.
  */
 package org.apache.beam.runners.flink.translation.wrappers.streaming;
 
@@ -36,6 +46,7 @@ import java.util.ArrayDeque;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Set;
 import java.util.EnumMap;
@@ -109,6 +120,7 @@ import org.apache.beam.sdk.transforms.windowing.BoundedWindow;
 import org.apache.beam.sdk.transforms.windowing.GlobalWindow;
 import org.apache.beam.sdk.transforms.windowing.PaneInfo;
 import org.apache.beam.sdk.util.construction.PTransformTranslation;
+import org.apache.beam.sdk.util.construction.ParDoTranslation;
 import org.apache.beam.sdk.util.construction.Timer;
 import org.apache.beam.sdk.util.construction.graph.ExecutableStage;
 import org.apache.beam.sdk.util.construction.graph.PipelineNode;
@@ -180,6 +192,8 @@ public class ExecutableStageDoFnOperator<InputT, OutputT>
   private transient BundleCheckpointHandler checkpointHandler;
   private transient boolean hasSdfProcessFn;
   private transient StageBundleFactory stageBundleFactory;
+  /** The stage run once the operator finishes (CloudBurrow, #2282; drainingStage). */
+  private transient @Nullable StageBundleFactory drainStageBundleFactory;
   private transient ExecutableStage executableStage;
   private transient SdkHarnessDoFnRunner<InputT, OutputT> sdkHarnessRunner;
 
@@ -272,7 +286,7 @@ public class ExecutableStageDoFnOperator<InputT, OutputT>
     stageContext = contextFactory.get(jobInfo);
 
     stageBundleFactory = stageContext.getStageBundleFactory(executableStage);
-    stateRequestHandler = getStateRequestHandler(executableStage);
+    stateRequestHandler = getStateRequestHandler(executableStage, sideInputIds, stageBundleFactory);
     progressHandler =
         new BundleProgressHandler() {
           @Override
@@ -338,7 +352,10 @@ public class ExecutableStageDoFnOperator<InputT, OutputT>
                             .SPLITTABLE_PROCESS_SIZED_ELEMENTS_AND_RESTRICTIONS_URN));
   }
 
-  private StateRequestHandler getStateRequestHandler(ExecutableStage executableStage) {
+  private StateRequestHandler getStateRequestHandler(
+      ExecutableStage executableStage,
+      Map<RunnerApi.ExecutableStagePayload.SideInputId, PCollectionView<?>> sideInputIds,
+      StageBundleFactory stageBundleFactory) {
 
     final StateRequestHandler sideInputStateHandler;
     if (executableStage.getSideInputs().size() > 0) {
@@ -728,6 +745,9 @@ public class ExecutableStageDoFnOperator<InputT, OutputT>
   @Override
   public void flushData() throws Exception {
     closed = true;
+    if (hasSdfProcessFn) {
+      truncateRestrictions();
+    }
     // We might still hold back the watermark and Flink does not trigger the timer
     // callback for watermark advancement anymore.
     processWatermark1(Watermark.MAX_WATERMARK);
@@ -748,9 +768,116 @@ public class ExecutableStageDoFnOperator<InputT, OutputT>
     super.flushData();
   }
 
+  /**
+   * From now on, runs the stage with a TruncateAndSize before its splittable DoFn's
+   * ProcessSizedElementsAndRestrictions (CloudBurrow, #2282): the operator is finishing (a drain),
+   * so what it still processes (its self-checkpointed residuals, fired by flushData) is truncated
+   * first, as a runner does on a drain.
+   */
+  private void truncateRestrictions() throws Exception {
+    Map<RunnerApi.ExecutableStagePayload.SideInputId, RunnerApi.ExecutableStagePayload.SideInputId>
+        aliases = new HashMap<>();
+    RunnerApi.ExecutableStagePayload draining = drainingStage(payload, aliases);
+    if (draining == null) {
+      return;
+    }
+    invokeFinishBundle();
+    // The TruncateAndSize reads its ProcessSizedElementsAndRestrictions' side inputs.
+    Map<RunnerApi.ExecutableStagePayload.SideInputId, PCollectionView<?>> ids =
+        new HashMap<>(sideInputIds);
+    aliases.forEach((truncate, process) -> ids.put(truncate, sideInputIds.get(process)));
+    ExecutableStage stage = ExecutableStage.fromPayload(draining);
+    drainStageBundleFactory = stageContext.getStageBundleFactory(stage);
+    sdkHarnessRunner.useStage(
+        drainStageBundleFactory, getStateRequestHandler(stage, ids, drainStageBundleFactory));
+  }
+
+  /**
+   * The stage's payload with a TruncateAndSize (SplittableParDoExpander's drain expansion) before
+   * each splittable DoFn's ProcessSizedElementsAndRestrictions that reads the stage's input, or
+   * null if it has none (CloudBurrow, #2282). aliases gets each TruncateAndSize side input's
+   * ProcessSizedElementsAndRestrictions side input.
+   */
+  static RunnerApi.@Nullable ExecutableStagePayload drainingStage(
+      RunnerApi.ExecutableStagePayload payload,
+      Map<RunnerApi.ExecutableStagePayload.SideInputId, RunnerApi.ExecutableStagePayload.SideInputId>
+          aliases)
+      throws IOException {
+    RunnerApi.Components.Builder components = payload.getComponents().toBuilder();
+    RunnerApi.ExecutableStagePayload.Builder out = payload.toBuilder();
+    boolean any = false;
+    for (String id : payload.getTransformsList()) {
+      RunnerApi.PTransform process = components.getTransformsOrThrow(id);
+      if (!PTransformTranslation.SPLITTABLE_PROCESS_SIZED_ELEMENTS_AND_RESTRICTIONS_URN.equals(
+          process.getSpec().getUrn())) {
+        continue;
+      }
+      String main = ParDoTranslation.getMainInputName(process);
+      String input = process.getInputsOrThrow(main);
+      if (!input.equals(payload.getInput())) {
+        continue;
+      }
+      RunnerApi.PCollection inputPCollection = components.getPcollectionsOrThrow(input);
+      String truncated = input + "/TruncateAndSize";
+      while (components.containsPcollections(truncated)) {
+        truncated += "'";
+      }
+      // The same elements, sized restrictions, as the input.
+      components.putPcollections(
+          truncated,
+          inputPCollection.toBuilder()
+              .setUniqueName(inputPCollection.getUniqueName() + "/TruncateAndSize")
+              .build());
+      String truncate = id + "/TruncateAndSize";
+      while (components.containsTransforms(truncate)) {
+        truncate += "'";
+      }
+      components.putTransforms(
+          truncate,
+          RunnerApi.PTransform.newBuilder()
+              .setUniqueName(process.getUniqueName() + "/TruncateAndSize")
+              .setSpec(
+                  RunnerApi.FunctionSpec.newBuilder()
+                      .setUrn(PTransformTranslation.SPLITTABLE_TRUNCATE_SIZED_RESTRICTION_URN)
+                      .setPayload(process.getSpec().getPayload()))
+              .setEnvironmentId(process.getEnvironmentId())
+              .putAllInputs(process.getInputsMap())
+              .putOutputs("out", truncated)
+              .build());
+      components.putTransforms(id, process.toBuilder().putInputs(main, truncated).build());
+      out.addTransforms(truncate);
+      for (String side :
+          RunnerApi.ParDoPayload.parseFrom(process.getSpec().getPayload())
+              .getSideInputsMap()
+              .keySet()) {
+        RunnerApi.ExecutableStagePayload.SideInputId sideInput =
+            RunnerApi.ExecutableStagePayload.SideInputId.newBuilder()
+                .setTransformId(truncate)
+                .setLocalName(side)
+                .build();
+        out.addSideInputs(sideInput);
+        aliases.put(
+            sideInput,
+            RunnerApi.ExecutableStagePayload.SideInputId.newBuilder()
+                .setTransformId(id)
+                .setLocalName(side)
+                .build());
+      }
+      any = true;
+    }
+    return any ? out.setComponents(components).build() : null;
+  }
+
   @Override
   public void cleanUp() throws Exception {
     // may be called multiple times when an exception is thrown
+    if (drainStageBundleFactory != null) {
+      try {
+        drainStageBundleFactory.close();
+      } finally {
+        drainStageBundleFactory = null;
+      }
+    }
     if (stageContext != null) {
       // Remove the reference to stageContext and make stageContext available for garbage
       // collection.
@@ -944,8 +1071,9 @@ public class ExecutableStageDoFnOperator<InputT, OutputT>
 
     private final DoFn<InputT, OutputT> doFn;
     private final LinkedBlockingQueue<KV<String, OutputT>> outputQueue;
-    private final StageBundleFactory stageBundleFactory;
-    private final StateRequestHandler stateRequestHandler;
+    // Not final (CloudBurrow, #2282): useStage.
+    private StageBundleFactory stageBundleFactory;
+    private StateRequestHandler stateRequestHandler;
     private final BundleProgressHandler progressHandler;
     private final BundleFinalizationHandler finalizationHandler;
     private final BundleCheckpointHandler checkpointHandler;
@@ -1163,6 +1291,16 @@ public class ExecutableStageDoFnOperator<InputT, OutputT>
 
     boolean isBundleInProgress() {
       return remoteBundle != null;
+    }
+
+    /**
+     * Runs the bundles from now on on stage, with its state handler (CloudBurrow, #2282: a
+     * draining stage). Called between bundles.
+     */
+    void useStage(StageBundleFactory stage, StateRequestHandler handler) {
+      Preconditions.checkState(remoteBundle == null, "A bundle is in progress");
+      this.stageBundleFactory = stage;
+      this.stateRequestHandler = handler;
     }
 
     private void emitResults() {
