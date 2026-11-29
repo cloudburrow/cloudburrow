@@ -290,7 +290,7 @@ func TestGcloudContainerClusterLoggingAndMonitoring(t *testing.T) {
 	gc := func(args ...string) string {
 		t.Helper()
 		cmd := exec.Command(gcloud, append(args, "--project", h.Project(), "--quiet")...)
-		cmd.Env = append(gcloudTargetEnv(noGoogleEgress()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+cfg,
+		cmd.Env = append(gcloudTargetEnv(toolEnv()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+cfg,
 			"CLOUDSDK_CONTAINER_USE_CLIENT_CERTIFICATE=true", "KUBECONFIG="+kubeconfig)
 		b, err := cmd.CombinedOutput()
 		if err != nil {

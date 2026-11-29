@@ -229,7 +229,7 @@ func TestGcloudComputeMIGCreationRetries2220(t *testing.T) {
 	cfg := gcloudSetup(t, cli, gdir)
 	run := func(args ...string) (string, error) {
 		cmd := exec.Command(gcloud, append(args, "--project", h.Project(), "--quiet")...)
-		cmd.Env = append(gcloudTargetEnv(noGoogleEgress()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+cfg, "HOME="+home)
+		cmd.Env = append(gcloudTargetEnv(toolEnv()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+cfg, "HOME="+home)
 		b, err := cmd.CombinedOutput()
 		return string(b), err
 	}

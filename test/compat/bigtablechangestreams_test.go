@@ -568,7 +568,7 @@ func TestTerraformBigtableTableChangeStream(t *testing.T) {
 		cmd.Dir = dir
 		cmd.Env = os.Environ()
 		if args[0] != "init" {
-			cmd.Env = noGoogleEgress()
+			cmd.Env = toolEnv()
 		}
 		// The provider's Bigtable address comes from the wrapper.
 		cmd.Env = append(cmd.Env, "BIGTABLE_EMULATOR_HOST=")

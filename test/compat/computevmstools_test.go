@@ -46,7 +46,7 @@ func TestGcloudComputeInstances(t *testing.T) {
 			args = append(args, "--project", h.Project())
 		}
 		cmd := exec.Command(gcloud, append(args, "--quiet")...)
-		cmd.Env = append(gcloudTargetEnv(noGoogleEgress()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+name, "HOME="+home)
+		cmd.Env = append(gcloudTargetEnv(toolEnv()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+name, "HOME="+home)
 		b, err := cmd.CombinedOutput()
 		return string(b), err
 	}

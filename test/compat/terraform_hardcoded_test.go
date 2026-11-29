@@ -5,6 +5,7 @@ package compat
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -56,7 +57,14 @@ func TestTerraformRefusesHardCodedDataSources(t *testing.T) {
 // whatever bigquery_custom_endpoint says (bigQueryTableHasRowAccessPolicy
 // in resource_bigquery_table.go). The provider ignores that call's error,
 // so the plan succeeds, proposing an in-place update, but the request goes
-// to Google (here to the closed proxy; its debug log shows the request).
+// to Google: here the tools container's internal network blocks it and
+// logs it (#2174), and the test expects exactly that escape and asserts it
+// was made; the provider's debug log shows the request. TF_LOG=DEBUG, which
+// that log needs, also makes the provider ask
+// https://openidconnect.googleapis.com/v1/userinfo for the identity it logs
+// (GetCurrentUserEmail in transport/config.go, 8.12.0, read 2026-11-28): a
+// second hard-coded host, blocked and asserted the same way, until #2279
+// keeps it local. Before #2174 a closed proxy refused both, uncounted.
 // The wrapper cannot refuse the resource for it; its opt-in
 // --intercept-hardcoded serves the call locally
 // (TestTerraformBigQueryTableDropColumnIntercepted). When a provider honours
@@ -89,11 +97,24 @@ resource "google_bigquery_table" "t" {
 	m.apply()
 	m.planClean()
 	m.write(module(`{ name = "a", type = "STRING", mode = "NULLABLE" }`))
-	t.Setenv("TF_LOG", "DEBUG") // noGoogleEgress passes it on
+	t.Setenv("TF_LOG", "DEBUG") // toolEnv passes it on
+	all := toolEscapes(t)
+	google := expectEscapes(t, []string{"bigquery.googleapis.com", "openidconnect.googleapis.com"}, 443)
 	out, err := m.tf("plan", "-input=false", "-no-color")
 	t.Setenv("TF_LOG", "")
+	got := google()
 	if err != nil {
 		t.Fatalf("a plan dropping a column failed: %v\n%s", err, lastLines(out, 20))
+	}
+	if !slices.ContainsFunc(got, func(l string) bool { return strings.HasPrefix(l, "EGRESS dns bigquery.googleapis.com") }) ||
+		!slices.Contains(got, "EGRESS tcp 198.18.0.1:443") {
+		t.Errorf("the plan did not look up and dial bigquery.googleapis.com:443 in the tools container (escapes %v); if the provider now honours bigquery_custom_endpoint, update docs/gaps.md", all())
+	}
+	if !slices.ContainsFunc(got, func(l string) bool { return strings.HasPrefix(l, "EGRESS dns openidconnect.googleapis.com") }) {
+		t.Errorf("under TF_LOG=DEBUG the provider did not look up openidconnect.googleapis.com (escapes %v); if it no longer does, or #2279 serves it, drop it here and update docs/gaps.md", all())
+	}
+	if other := all(); len(other) != len(got) {
+		t.Errorf("the plan tried to reach more than bigquery.googleapis.com:443 and openidconnect.googleapis.com:443: %v", other)
 	}
 	path := "/bigquery/v2/projects/" + project + "/datasets/" + ds + "/tables/t/rowAccessPolicies"
 	if !strings.Contains(out, "GET "+path) || !strings.Contains(out, "Host: bigquery.googleapis.com") {

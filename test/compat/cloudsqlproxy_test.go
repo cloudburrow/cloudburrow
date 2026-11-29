@@ -75,7 +75,10 @@ func startCloudSQLProxy(t *testing.T, h *Harness, bin string, ports map[string]i
 	cmd := exec.Command(bin, args...)
 	// No HTTPS request may leave the machine: the Admin API is plain HTTP on
 	// loopback, and the connector is TLS straight to it, not through a proxy.
-	cmd.Env = noGoogleEgress()
+	// The Auth Proxy runs on the host, not in the tools container (#2174
+	// covers gcloud and Terraform), so a closed HTTPS proxy is its guard.
+	cmd.Env = append(withoutProxy(os.Environ()), "HTTPS_PROXY=http://127.0.0.1:1", "https_proxy=http://127.0.0.1:1",
+		"NO_PROXY=127.0.0.1,localhost", "no_proxy=127.0.0.1,localhost")
 	out := &syncBuffer{}
 	pr, pw := io.Pipe()
 	cmd.Stdout, cmd.Stderr = io.MultiWriter(out, pw), io.MultiWriter(out, pw)

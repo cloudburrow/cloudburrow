@@ -236,7 +236,7 @@ func TestGcloudStartIAPTunnel(t *testing.T) {
 	// call), but a tunnel needs its caller's access token, as IAP does:
 	// gcloud then loads the configuration's credential file and refreshes
 	// it at this instance's token endpoint (auth/token_host).
-	env := append(gcloudTargetEnv(noGoogleEgress()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+name, "HOME="+home,
+	env := append(gcloudTargetEnv(toolEnv()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+name, "HOME="+home,
 		"CLOUDSDK_AUTH_DISABLE_CREDENTIALS=false",
 		// gcloud prints "Listening on port" to stdout, which Python
 		// buffers when it is a pipe.

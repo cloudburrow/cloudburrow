@@ -549,7 +549,7 @@ func TestGcloudContainerRotationLocationsAndUpgradeInfo(t *testing.T) {
 	kubeconfig := t.TempDir() + "/kubeconfig"
 	run := func(args ...string) (string, error) {
 		cmd := exec.Command(gcloud, append(args, "--project", h.Project(), "--quiet")...)
-		cmd.Env = append(gcloudTargetEnv(noGoogleEgress()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+cfg,
+		cmd.Env = append(gcloudTargetEnv(toolEnv()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+cfg,
 			"CLOUDSDK_CONTAINER_USE_CLIENT_CERTIFICATE=true", "KUBECONFIG="+kubeconfig)
 		b, err := cmd.CombinedOutput()
 		return string(b), err

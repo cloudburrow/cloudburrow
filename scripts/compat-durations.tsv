@@ -1778,7 +1778,7 @@ storage	c	TestTerraformTasksQueueHTTPTarget	12
 storage	c	TestTofuAppliesAndDestroysThroughTheWrapper	19
 storage	c	TestTofuSchedulerAndSubscription	16
 storage	b	TestToolbarPanelsCloseOnEscapeAndGiveFocusBack	10
-storage	c	TestToolsContainerBlocksGoogleAtTheNetworkLayer	36
+storage	c	TestToolsContainerBlocksGoogleAtTheNetworkLayer	70
 storage	b	TestViewportsDrawerBadgeAndTableScroll	4
 vpcvms	b	TestAddressGroupsThroughTheBrowser2160	2
 vpcvms	b	TestBackendAuthenticationThroughTheBrowser2160	2

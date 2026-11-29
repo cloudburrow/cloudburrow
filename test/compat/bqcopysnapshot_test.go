@@ -15,7 +15,7 @@ import (
 //
 // TestBqCopySnapshotCloneAndRestore (#1002): bq cp --snapshot --expiration,
 // bq cp --clone and bq cp --restore, through the real bq CLI (the harness's
-// isolated configuration, behind egressGuard), send copy jobs with
+// isolated configuration, in the tools container), send copy jobs with
 // operationType SNAPSHOT, CLONE and RESTORE (and destinationExpirationTime),
 // and the official Go client reads each result back: a SNAPSHOT of the base
 // with its snapshotDefinition and an expiration about an hour from the

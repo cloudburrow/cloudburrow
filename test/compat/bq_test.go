@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -15,7 +16,7 @@ import (
 // bq, the Cloud SDK's BigQuery CLI, against the BigQuery emulator (#696).
 // Every command runs in a fresh CLOUDSDK_CONFIG and an empty BIGQUERYRC,
 // with nothing inherited from the caller's CLOUDSDK_*, GOOGLE_* or GCE_*
-// variables, and behind egressGuard.
+// variables, in the tools container with no proxy variable (#2174).
 //
 // bq sends no credential CloudBurrow needs, but it must be given one to
 // start: its gcloud wrapper refuses every command with "You do not currently
@@ -45,7 +46,7 @@ type bqSession struct {
 }
 
 // newBqSession is bq with the given variables and global flags, in an
-// isolated configuration, behind egressGuard.
+// isolated configuration, in the tools container with no proxy variable.
 func newBqSession(t *testing.T, vars map[string]string, flags ...string) *bqSession {
 	t.Helper()
 	bin := bqBinary(t)
@@ -67,7 +68,7 @@ func newBqSession(t *testing.T, vars map[string]string, flags ...string) *bqSess
 	env = append(env, "CLOUDSDK_CONFIG="+filepath.Join(dir, "gcloud"), "BIGQUERYRC="+rc,
 		"CLOUDSDK_CORE_DISABLE_PROMPTS=1", "CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true",
 		"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true", "CLOUDSDK_CORE_CHECK_GCE_METADATA=false")
-	return &bqSession{t: t, bin: bin, env: append(env, egressGuard(t)...), flags: flags}
+	return &bqSession{t: t, bin: bin, env: withoutProxy(env), flags: flags}
 }
 
 // run returns bq's stdout and stderr apart: bq --format=json prints the
@@ -203,39 +204,40 @@ func TestBqThroughTheAPIFlag(t *testing.T) {
 // are needed. With the exported variables alone, bq's wrapper refuses before
 // any request. With the placeholder token but not --nouse_google_auth, bq
 // reads no gcloud property, and its only request is to bigquery.googleapis.com,
-// which the recording proxy refuses.
+// which the tools container's internal network blocks and logs (#2174):
+// the test expects exactly that escape and asserts it was made.
 func TestBqIgnoresTheOverrideWithoutNouseGoogleAuth(t *testing.T) {
 	h := New(t)
 	vars := bqEnv(t, h)
 
 	t.Run("no token", func(t *testing.T) {
 		b := newBqSession(t, vars)
-		proxy, hosts := refreshRecorder(t)
-		out, errOut, err := b.run(proxy, "ls")
+		escapes := toolEscapes(t)
+		out, errOut, err := b.run(nil, "ls")
 		if err == nil {
 			t.Fatalf("bq ls ran with no credential; it is documented to refuse:\n%s", out)
 		}
 		if !strings.Contains(out+errOut, "You do not currently have an active account selected") {
 			t.Errorf("bq failed otherwise than for want of an account:\n%s\n%s", out, errOut)
 		}
-		if got := hosts(); len(got) != 0 {
+		if got := escapes(); len(got) != 0 {
 			t.Errorf("bq sent requests off the machine: %v", got)
 		}
 	})
 
 	t.Run("token without --nouse_google_auth", func(t *testing.T) {
 		b := newBqSession(t, vars, bqToken)
-		proxy, hosts := refreshRecorder(t)
-		out, errOut, err := b.run(proxy, "ls")
+		all := toolEscapes(t)
+		google := expectEscapes(t, []string{"bigquery.googleapis.com"}, 443)
+		out, errOut, err := b.run(nil, "ls")
 		t.Logf("bq ls:\nstdout:\n%s\nstderr:\n%s", out, errOut)
-		got := hosts()
-		if len(got) == 0 {
-			t.Fatalf("bq sent nothing off the machine (err %v); if it now honours the override here, update docs/compatibility.md", err)
+		got := google()
+		if !slices.ContainsFunc(got, func(l string) bool { return strings.HasPrefix(l, "EGRESS dns bigquery.googleapis.com") }) ||
+			!slices.Contains(got, "EGRESS tcp 198.18.0.1:443") {
+			t.Fatalf("bq did not look up and dial bigquery.googleapis.com:443 (err %v; escapes %v); if it now honours the override here, update docs/compatibility.md", err, all())
 		}
-		for _, host := range got {
-			if host != "bigquery.googleapis.com:443" {
-				t.Errorf("bq tried to reach %s", host)
-			}
+		if other := all(); len(other) != len(got) {
+			t.Errorf("bq tried to reach more than bigquery.googleapis.com:443: %v", other)
 		}
 		if err == nil {
 			t.Errorf("bq ls succeeded though its request was refused")
