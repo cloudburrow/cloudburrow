@@ -574,7 +574,7 @@ browser_suite() {  # <shard> <dir> <flags...>
     # its phases (BROWSER_OWN_INSTANCE's tests) on an instance of its own.
     if [ "$shard" = remotehosts ] && [ -n "$BROWSER_OWN_INSTANCE" ]; then
       for walk in $(go test -tags=browser -list "$BROWSER_OWN_INSTANCE" ./test/browser/ | grep '^Test'); do
-        scripts/remote-compute-shard.sh walkthrough "$WORK/remotecompute" "$CLI" "$dir/walk.log" "$walk" 2>> "$dir/browser-prepare.err" || true
+        scripts/remote-compute-shard.sh walkthrough "$WORK/remotecompute" "$CLI" "$dir/walk.log" "$walk" > /dev/null 2>> "$dir/browser-prepare.err" || true
         cat "$dir/walk.log" >> "$dir/browser.log" 2>/dev/null || true
       done
     fi

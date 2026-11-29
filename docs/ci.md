@@ -192,19 +192,25 @@ not fit is split:
   of `make build` still runs there. Every package is in exactly one part
   (`TestRaceShardsRunEveryPackageOnce`). Each `go test` has `-timeout 12m`.
 - **Each compat shard, in parts.** `COMPAT_SHARD_PARTS` in `scripts/compat-shards.sh` gives each
-  shard its number of parts, 135 in all. The `changes` job writes the matrix (`compat_matrix`), and
+  shard its number of parts, 154 in all. The `changes` job writes the matrix (`compat_matrix`), and
   each part is a job named `official SDK compatibility (<shard> <part>/<parts>)`.
   `compat_part_items` decides what a part runs. It takes the shard's compat tests (the
   `COMPAT_RUN`/`COMPAT_SKIP` selection), its browser tests (`compat_browser_select`), its browser
   tests on an instance of their own, and its own steps (`SHARD_STEPS`, the `remotehosts` stand-in
   tests). It weighs each by its measured seconds in `scripts/compat-durations.tsv` and gives each
   to the lightest part, longest first. A test with no measured time goes to a part chosen by a hash
-  of its name, so a new test never moves the others.
+  of its name, so a new test never moves the others. A browser test on an instance of its own, or a
+  shard step, gets a part of its own past the first, so that part starts no shard instance.
   - The first part also runs the shard's restart probes, its setup tests and the tests whose data
     the probes read (`PART1_TESTS`). It also runs the Node.js and Python suites and the logs
     check, and its load starts at their seconds (`PART1_SECONDS`).
-  - Each part's tests are about 7 minutes. Each `go test` gets what is left of 12 minutes from the
+  - A part's job is its tests' seconds plus 2.5 to 6.5 minutes of setup, instance start and
+    browser restart (most in the browser-heavy `run` and `crossservice` shards). Each count keeps
+    the fullest part within about 11.5 minutes, or the shard's longest single test where that alone
+    is more. Each `go test`, and each walk-through phase, gets what is left of 12 minutes from the
     moment the part's tests were chosen (`PART_DEADLINE`).
+  - The free-disk step removes the runner's unused toolchains only when under 60 GiB are free. The
+    removal took 50 to 110 seconds, and runners have come with 81 GiB free.
   - Every test runs in exactly one part of its shard (`TestCompatPartsSplitEachShardOnce`).
     `compat-coverage` checks it again from the logs: every part left one, ran the split
     `compat_part_items` gives (`part-items.tsv`) and reached each of its tests, and no browser test
@@ -220,7 +226,7 @@ not fit is split:
 refresh `scripts/compat-durations.tsv` from a main push run. Run
 `scripts/compat-durations.sh <run-id>...`, which reads the runs' `compat-log-*` artifacts and keeps
 each test's longest time, then raise that shard's count in `COMPAT_SHARD_PARTS` if its parts are
-still too full.
+still too full. Give only runs since #2274: earlier runs time the split tests below as one.
 
 **The LiteRT-LM image.** Building it takes 40 to 57 minutes, so no `ci.yml` job builds it. The
 `localai` and `localaispeech` parts restore it from the Actions cache. On a cache miss they take
@@ -233,7 +239,7 @@ allowed past 15 minutes, because no merge or release waits on it.
 
 **Tests split to fit.** Four single tests took longer than a part may. Each is now several
 top-level tests that keep every check it made, and each part's share is in
-`scripts/compat-durations.tsv`. The times for the new tests are estimates until a run measures them.
+`scripts/compat-durations.tsv`, from run 46208758112, the first in parts.
 
 | Was | Seconds | Now |
 |---|---|---|
@@ -250,8 +256,9 @@ walkthrough <dir> <cli> <log> <test>`), each with two moves of the instance betw
 - The third moves it onto the Azure VM and back.
 
 Moving across clouds needs the instance on one VM first, so no test can make fewer than two moves.
-Each test logs a line at each step (`walk-through <step> at <time>`), so a part's time can be read
-from its log.
+Each test logs a line at each step (`walk-through <step> at <time>`), shown in the job's log as it
+runs, so even a cancelled part shows the step it reached. `byocfakes` is built once, in
+`test-binaries`.
 
 `cmd/cloudburrow` is also split for `-race`. It imports every service, so compiling it under
 `-race` was 12.8 of its part's 13 minutes. `race-binaries` compiles its race test binary once per

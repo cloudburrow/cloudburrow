@@ -35,7 +35,10 @@
 #       and events, and the page's network log, HTML and
 #       screenshot (CLOUDBURROW_TEST_BYOC_ARTIFACTS).
 #       The browser suite's variables (CLOUDBURROW_TEST_CHROME and the
-#       rest) come from the caller's environment.
+#       rest) come from the caller's environment. The test's output goes to
+#       stdout too, as it runs, so a job cancelled mid-phase still shows
+#       how far it got; WALK_TIMEOUT is its go test -timeout (120m unless
+#       given), BYOCFAKES a prebuilt byocfakes (built here unless given).
 #   remote-compute-shard.sh cleanup <dir>
 #       Removes every stand-in this script started, by container ID, and
 #       ends byocfakes by its PID. Images are left to the caller, which
@@ -147,9 +150,15 @@ case "$cmd" in
     containers=$dir/walk-containers
     standin 23025 "$dir/walk-key" >/dev/null
     standin 23026 "$dir/walk-key" >/dev/null
-    (cd "$root" && go build -o "$dir/byocfakes" ./test/tools/byocfakes)
+    # byocfakes, prebuilt when BYOCFAKES names it (ci.yml's test-binaries
+    # job: its build here took a minute of each walk-through part).
+    fakesbin=${BYOCFAKES:-}
+    if [ -z "$fakesbin" ]; then
+      (cd "$root" && go build -o "$dir/byocfakes" ./test/tools/byocfakes)
+      fakesbin=$dir/byocfakes
+    fi
     # Each phase's fakes and instance state in directories of its own.
-    "$dir/byocfakes" --dir "$dir/fakes-$test" --aws-standin cb-remotehost-23025=127.0.0.1:23025 \
+    "$fakesbin" --dir "$dir/fakes-$test" --aws-standin cb-remotehost-23025=127.0.0.1:23025 \
       --azure-standin cb-remotehost-23026=127.0.0.1:23026 > "$dir/fakes.log" 2>&1 &
     echo $! > "$dir/fakes.pid"
     for _ in $(seq 1 60); do [ -s "$dir/fakes-$test/fakes.json" ] && break; sleep 1; done
@@ -167,11 +176,11 @@ case "$cmd" in
       export CLOUDBURROW_TEST_BYOC_WALKTHROUGH=$fakes CLOUDBURROW_TEST_BYOC_INSTANCE_DIR=$wstate/$name \
         CLOUDBURROW_TEST_REMOTE_STANDIN=cb-remotehost-23025 CLOUDBURROW_TEST_REMOTE_STANDIN_2=cb-remotehost-23026
       if [ -n "${BROWSER_TEST:-}" ]; then
-        cd "$root/test/browser" && "$BROWSER_TEST" -test.count=1 -test.timeout 120m -test.v -test.run "^$test\$"
+        cd "$root/test/browser" && "$BROWSER_TEST" -test.count=1 -test.timeout "${WALK_TIMEOUT:-120m}" -test.v -test.run "^$test\$"
       else
-        cd "$root" && go test -tags=browser -count=1 -timeout 120m -v -run "^$test\$" ./test/browser/
+        cd "$root" && go test -tags=browser -count=1 -timeout "${WALK_TIMEOUT:-120m}" -v -run "^$test\$" ./test/browser/
       fi
-    ) > "$log" 2>&1 || rc=1
+    ) 2>&1 | tee "$log" || rc=1
     grep -q -- "^--- PASS: $test (" "$log" || rc=1
     if [ "$rc" != 0 ]; then
       # What the test cannot see itself: the fakes' side and the instance's.

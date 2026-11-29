@@ -294,11 +294,15 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # variables), runs its share of the shard's compat and browser tests, and
 # the first part also the shard's checks that are not tests (the restart
 # probes, the Python and Node.js suites, the logs check): compat_part_items
-# picks the share. A part's tests are held to about 7 minutes, so a part's
-# job is about 12 with its setup and the instance's start; the counts come
-# from scripts/compat-durations.tsv (main runs 46104074032 and 45823073864,
-# each test's longer time), and a shard whose parts outgrow that gets more.
-COMPAT_SHARD_PARTS="storage:10 served:11 gke:7 gkeupgrade:5 computevms:6 vpcvms:4 run:9 crossservice:12 scale:6 emulators:8 memorystore:11 sql:12 sqlreplicas:7 alloydb:3 acceptance:1 iam:2 localai:9 localaispeech:9 remotehosts:5"
+# picks the share. A part's job is its tests' seconds in
+# scripts/compat-durations.tsv plus the shard's setup, the instance's start
+# and the browser step's restart: 2.5 to 6.5 minutes, the most in the
+# browser-heavy run and crossservice shards (run 46208758112, the first run
+# in parts). Each count is the least that keeps the fullest part's tests
+# plus its shard's setup within about 11.5 minutes, or the shard's longest
+# single test where that alone is more (gkeupgrade, scale, crossservice,
+# localaispeech, remotehosts); a shard whose parts outgrow that gets more.
+COMPAT_SHARD_PARTS="storage:10 served:12 gke:7 gkeupgrade:5 computevms:6 vpcvms:4 run:14 crossservice:15 scale:7 emulators:11 memorystore:11 sql:13 sqlreplicas:8 alloydb:4 acceptance:1 iam:2 localai:9 localaispeech:10 remotehosts:5"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
 # w a browser test on an instance of its own, x a step of the shard's), that
 # compat_part_items balances the parts by; scripts/compat-durations.sh
@@ -1270,7 +1274,10 @@ compat_part_candidates() {
 # by their time in COMPAT_DURATIONS, longest first, each to the part with
 # the least so far (the first starting at PART1_SECONDS); and those with no
 # time there (new tests, and the ones that skip or take under 2 s) by a
-# hash of their name. Deterministic: ci.yml's parts and compat-coverage
+# hash of their name. An own-instance browser test (w) or a shard step (x)
+# gets a part of its own past the first, which no other item joins, so
+# that part starts no instance of the shard (run 46208758112: a walk-through
+# phase beside one compat test lost the instance's start to it). Deterministic: ci.yml's parts and compat-coverage
 # compute the same split from the same binaries and file.
 compat_part_items() {
   local shard=$1 part=$2 parts=$3 cands
@@ -1292,7 +1299,7 @@ compat_part_items() {
       }
       NF == 2 {
         k = $1 "\t" $2
-        print (index(pins, " " $2 " ") ? "0" : "1") "\t" ((k in w) ? w[k] : -1) "\t" k
+        print (index(pins, " " $2 " ") ? "0" : ($1 == "w" || $1 == "x") ? "1" : "2") "\t" ((k in w) ? w[k] : -1) "\t" k
       }' |
     LC_ALL=C sort -t "	" -k1,1 -k2,2nr -k3,3 -k4,4 |
     LC_ALL=C awk -F '\t' -v parts="$parts" -v part="$part" -v preload="${PART1_SECONDS:-0}" '
@@ -1304,13 +1311,23 @@ compat_part_items() {
       {
         if ($1 == "0") {
           b = 1
+        } else if ($3 == "w" || $3 == "x") {
+          # An own-instance browser test or a shard step: a part of its
+          # own past the first, so it starts no instance of the shard.
+          b = 0
+          for (i = 2; i <= parts; i++) if (!own[i] && (b == 0 || load[i] < load[b])) b = i
+          if (b == 0) for (i = 1; i <= parts; i++) if (b == 0 || load[i] < load[b]) b = i
+          own[b] = 1
         } else if ($2 >= 0) {
-          b = 1
-          for (i = 2; i <= parts; i++) if (load[i] < load[b]) b = i
+          b = 0
+          for (i = 1; i <= parts; i++) if (!own[i] && (b == 0 || load[i] < load[b])) b = i
+          if (b == 0) b = 1
         } else {
           h = 5381
           for (i = 1; i <= length($4); i++) h = (h * 33 + ord[substr($4, i, 1)]) % 2147483647
-          b = h % parts + 1
+          n = 0
+          for (i = 1; i <= parts; i++) if (!own[i]) free[++n] = i
+          b = n ? free[h % n + 1] : h % parts + 1
         }
         if ($2 > 0) load[b] += $2
         if (b == part) print $3 "\t" $4
