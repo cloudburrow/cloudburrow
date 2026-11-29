@@ -27,6 +27,7 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	dfpb "cloud.google.com/go/dataform/apiv1/dataformpb"
 	"cloud.google.com/go/iam/apiv1/iampb"
@@ -588,6 +589,27 @@ func studioRepoFiles(ctx context.Context, s *dataform.Server, in studioAssetReq)
 }
 
 var _ console.Studio = dataformProvider{}
+
+// dataformCompileCallTimeout is how long a Studio call that compiles a
+// repository may run: Dataform core's compile is bounded at five minutes
+// (dataformDocker.Compile), and the first compile on an instance installs
+// the CLI and the core version before it. The console's 20-second read
+// budget cancelled that first compile, killing it (signal: killed) on a
+// fresh instance (CI run 46299285467,
+// TestDataformBigQueryStudioPipelineTaskTypesThroughThePage).
+const dataformCompileCallTimeout = 10 * time.Minute
+
+// StudioTimeout gives the calls that compile a repository
+// dataformCompileCallTimeout; every other call keeps the read budget.
+func (dataformProvider) StudioTimeout(call string) time.Duration {
+	switch call {
+	case "run", "runselected", "runschedule", "createschedule", "createtrigger":
+		return dataformCompileCallTimeout
+	}
+	return 0
+}
+
+var _ console.StudioTimeouter = dataformProvider{}
 
 // dataformUUID is a random version-4 UUID.
 func dataformUUID() string {

@@ -53,3 +53,25 @@ func TestMutationBudgetIsTheProviders(t *testing.T) {
 		}
 	}
 }
+
+// The page is told a create budget longer than the default, so its own
+// deadline does not abort the create first; a provider on the default
+// budget is told nothing (CI run 46299285467: a Workbench instance's
+// create, waiting for its runtime image, outlived the page's 70 seconds).
+func TestCreateBudgetReachesThePage(t *testing.T) {
+	var left time.Duration
+	s := &Server{}
+	for _, tc := range []struct {
+		budget time.Duration
+		want   int64
+	}{
+		{0, 0},
+		{30 * time.Second, 0},
+		{35 * time.Minute, (35 * time.Minute).Milliseconds()},
+	} {
+		c := s.capabilitiesOf(budgetProvider{budget: tc.budget, left: &left})
+		if c.Create == nil || c.Create.BudgetMs != tc.want {
+			t.Errorf("budget %v: create = %+v, want budgetMs %d", tc.budget, c.Create, tc.want)
+		}
+	}
+}

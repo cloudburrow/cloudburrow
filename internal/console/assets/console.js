@@ -1689,10 +1689,13 @@ async function api(path, options = {}) {
   return body;
 }
 
-const send = (path, method, body) =>
+// A deadline longer than WRITE_DEADLINE_MS is for a call the server gives
+// more than its 60 seconds: a provider's create with its own budget
+// (createForm.budgetMs), or a Studio call that compiles.
+const send = (path, method, body, deadline = WRITE_DEADLINE_MS) =>
   api(path, {
     method,
-    deadline: WRITE_DEADLINE_MS,
+    deadline,
     headers: body ? { "Content-Type": "application/json" } : {},
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -11127,9 +11130,14 @@ function linesToMap(text) {
 async function submitCreate(route, spec, values, onOneTime = () => {}) {
   const op = recordOperation(`${spec.label} in ${route.title}`);
   try {
+    // A provider whose create waits longer than the default budget, as a
+    // Workbench instance's waits for its runtime image to be built on an
+    // instance's first create, gets that budget and the same slack: the
+    // 70 seconds aborted that create while it was still running (CI run
+    // 46299285467), and the page stayed on the form.
     const res = await send(
       `/api/resources/${route.service}?project=${encodeURIComponent(currentProject())}`,
-      "POST", values);
+      "POST", values, spec.budgetMs ? spec.budgetMs + 10000 : WRITE_DEADLINE_MS);
     // The id is what lets the local entry and the server's record be
     // recognised as the same operation rather than shown twice.
     op.succeeded(res.name, res.operation);
@@ -24228,8 +24236,14 @@ const BQ_SPARK_NOTEBOOK = [
   ["code", "spark.stop()"],
 ];
 const bqSavedNote = () => (bqDataformOn() ? BQ_DATAFORM_NOTE : BQ_SAVED_NOTE);
+// The calls that compile the repository: the server gives them ten minutes
+// (dataformProvider.StudioTimeout), as Dataform core's first compile on an
+// instance installs the CLI first; the page waits as long, and ten seconds.
+const BQ_DF_COMPILE_CALLS = new Set(["run", "runselected", "runschedule", "createschedule", "createtrigger"]);
+const BQ_DF_COMPILE_DEADLINE_MS = 10 * 60 * 1000 + 10000;
 const bqDfCall = (call, body = {}) =>
-  send(`/api/studio/dataform?call=${encodeURIComponent(call)}&project=${encodeURIComponent(currentProject())}`, "POST", body);
+  send(`/api/studio/dataform?call=${encodeURIComponent(call)}&project=${encodeURIComponent(currentProject())}`, "POST", body,
+    BQ_DF_COMPILE_CALLS.has(call) ? BQ_DF_COMPILE_DEADLINE_MS : WRITE_DEADLINE_MS);
 
 // bqAssetQuery is a Dataform code asset as the saved-query code reads one.
 const bqAssetQuery = (e) => ({ id: e.name, name: e.displayName, kind: e.kind, parent: e.parent || "",
