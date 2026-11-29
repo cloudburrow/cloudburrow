@@ -34,6 +34,12 @@ section and add its link at the bottom.
   group is made again by its name, and `instanceLifecyclePolicy` (`defaultActionOnFailure`,
   `onFailedHealthCheck`, `forceUpdateOnRepair`) turns repairs and autohealing off or applies the
   latest template on repair, in the API, gcloud, Terraform and the console (#2220, #2225).
+- A regional managed instance group with `instanceLifecyclePolicy.onRepair.allowChangingZone` YES
+  repairs a VM its zone cannot make again in another of its zones, by the same name, in the API,
+  gcloud, Terraform and the console (#2275).
+- Managed instance groups' `stopInstances` and `suspendInstances` move VMs from `targetSize` to
+  `targetStoppedSize` and `targetSuspendedSize`, and `startInstances` and `resumeInstances` move
+  them back, as Google's v1 API documents; only running VMs can be stopped or suspended (#2275).
 
 ### Databases
 

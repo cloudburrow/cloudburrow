@@ -166,7 +166,11 @@ func checkUpdatePolicy(cur obj, raw any, zones, size int, regional bool, shape s
 	if str(up, "minimalAction") == "" {
 		up["minimalAction"] = "REPLACE"
 	}
-	if str(up, "mostDisruptiveAllowedAction") == "" {
+	// mostDisruptiveAllowedAction is REPLACE when unset, and Google does
+	// not report it then (Terraform's most_disruptive_allowed_action is
+	// not computed, #2275).
+	mostGiven := str(up, "mostDisruptiveAllowedAction") != ""
+	if !mostGiven {
 		up["mostDisruptiveAllowedAction"] = "REPLACE"
 	}
 	if str(up, "replacementMethod") == "" {
@@ -225,6 +229,9 @@ func checkUpdatePolicy(cur obj, raw any, zones, size int, regional bool, shape s
 	} else {
 		delete(up, "instanceRedistributionType")
 	}
+	if !mostGiven {
+		delete(up, "mostDisruptiveAllowedAction")
+	}
 	return up, nil
 }
 
@@ -257,7 +264,17 @@ func (s *Server) patchManagerLocked(c call, l igLoc, rel string, m obj) (obj, er
 		if err := s.checkRepairsOffLocked(rel, lc); err != nil {
 			return nil, err
 		}
+		shape := ""
+		if l.regional() {
+			shape = targetShapeOf(m)
+		}
+		if err := checkChangingZone(lc, l.regional(), shape); err != nil {
+			return nil, err
+		}
 		lifecycle = lc
+	}
+	if err := checkStandby(b, m); err != nil {
+		return nil, err
 	}
 	for _, f := range []string{"name", "zone", "region", "baseInstanceName", "instanceGroup"} {
 		if v, ok := b[f]; ok && v != nil && str(b, f) != "" && lastSeg(str(b, f)) != lastSeg(str(m, f)) {
@@ -580,11 +597,13 @@ func (s *Server) rollManagerLocked(project, rel string, m obj) (bool, error) {
 		return false, nil
 	}
 	size := int(m["targetSize"].(float64))
-	live := s.liveManagedLocked(rel)
-	out, acts, tpls := s.outdatedLocked(rel, obj(m), str(up, "minimalAction"), str(up, "mostDisruptiveAllowedAction"))
+	// targetSize counts the VMs the group has not stopped or suspended
+	// (#2275).
+	live := s.activeOf(s.liveManagedLocked(rel))
+	out, acts, tpls := s.outdatedLocked(rel, obj(m), str(up, "minimalAction"), vpcOrStr(str(up, "mostDisruptiveAllowedAction"), "REPLACE"))
 	if len(live) > size {
 		// Surplus after a surge: the outdated ones go first.
-		victims := append([]string(nil), out...)
+		victims := s.activeOf(out)
 		for _, vm := range live {
 			if !hasStr(victims, vm) {
 				victims = append(victims, vm)
@@ -678,7 +697,7 @@ func (s *Server) addManagedVMLocked(project, rel string, m obj) error {
 // syncGroupSizeLocked sets the instance group's size to the manager's.
 func (s *Server) syncGroupSizeLocked(m obj) error {
 	if g, ok := s.res[str(m, "instanceGroup")]; ok {
-		g["size"] = m["targetSize"]
+		g["size"] = groupSizeOf(m)
 	}
 	return nil
 }

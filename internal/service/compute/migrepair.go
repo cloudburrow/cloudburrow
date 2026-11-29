@@ -68,17 +68,15 @@ func checkLifecyclePolicy(cur obj, v any) (obj, error) {
 			continue
 		}
 		if k == "onRepair" {
-			// A regional group's repair in another zone: NO, the default,
-			// is what this machine's zones (which never lack capacity)
-			// do; YES is not built.
+			// A regional group's repair in another zone (#2275): NO, the
+			// default, keeps a repaired VM in its zone; YES lets the
+			// group make it in another zone of its distribution when its
+			// own cannot (checkChangingZone).
 			r, _ := p[k].(map[string]any)
 			switch z, _ := r["allowChangingZone"].(string); z {
-			case "", "NO":
-				if z != "" {
-					out["onRepair"] = obj{"allowChangingZone": "NO"}
-				}
-			case "YES":
-				return nil, unimplemented("instanceLifecyclePolicy.onRepair.allowChangingZone YES is not served: a regional group repairs a VM in its own zone")
+			case "":
+			case "NO", "YES":
+				out["onRepair"] = obj{"allowChangingZone": z}
 			default:
 				return nil, invalid("Invalid value for field 'resource.instanceLifecyclePolicy.onRepair.allowChangingZone': '%v'. Must be one of [YES, NO].", r["allowChangingZone"])
 			}
@@ -95,6 +93,35 @@ func checkLifecyclePolicy(cur obj, v any) (obj, error) {
 		out[k] = s
 	}
 	return out, nil
+}
+
+// checkChangingZone refuses onRepair.allowChangingZone YES where Google
+// documents it does not apply (compute/docs/instance-groups/repair-vm-in-
+// alternate-zone, read 2026-11-28): it is for regional groups, it needs
+// forceUpdateOnRepair YES ("Update on repair must be enabled"), and the
+// EVEN and ANY_SINGLE_ZONE target distribution shapes do not support it
+// (BALANCED and ANY do). shape is "" for a zonal group.
+func checkChangingZone(pol obj, regional bool, shape string) error {
+	if !allowsChangingZone(pol) {
+		return nil
+	}
+	const f = "Invalid value for field 'resource.instanceLifecyclePolicy.onRepair.allowChangingZone': 'YES'. "
+	switch {
+	case !regional:
+		return invalid(f + "Repairing a VM in another zone is supported only for regional managed instance groups.")
+	case str(pol, "forceUpdateOnRepair") != "YES":
+		return invalid(f + "Repairing a VM in another zone requires instanceLifecyclePolicy.forceUpdateOnRepair YES.")
+	case shape == "EVEN" || shape == "ANY_SINGLE_ZONE":
+		return invalid(f+"Repairing a VM in another zone is not supported with the %s target distribution shape: use BALANCED or ANY.", shape)
+	}
+	return nil
+}
+
+// allowsChangingZone is whether a lifecycle policy lets repairs change a
+// VM's zone.
+func allowsChangingZone(pol obj) bool {
+	r, _ := pol["onRepair"].(map[string]any)
+	return str(r, "allowChangingZone") == "YES"
 }
 
 // lifecycleOf is a group's instanceLifecyclePolicy, the defaults filled in.
@@ -189,13 +216,14 @@ func (s *Server) repairLocked() bool {
 				s.baseActionLocked(vm, o) != "NONE" || pendingEntry(m, vm) != nil {
 				continue
 			}
+			o["_repair"] = true // it may change zone (#2275)
 			if err := s.remakeManagedLocked(projectOfRel(rel), rel, m, vm, o, s.repairTemplateLocked(rel, m, vm, o)); err == nil {
 				changed = true
 			}
 		}
 		// A VM lost while repairs were off (deleted outside the group)
 		// is made again: the group keeps its target size.
-		if len(s.membersLocked(rel, m)) < int(vpcFloat(m["targetSize"])) {
+		if len(s.activeMembersLocked(rel, m)) < int(vpcFloat(m["targetSize"])) {
 			if err := s.resizeToLocked(projectOfRel(rel), rel, m); err == nil {
 				changed = true
 			}
@@ -217,7 +245,13 @@ func (s *Server) deletedOutsideLocked(vm string, o obj, opRel string) {
 	if m["_pending"] == nil {
 		m["_pending"] = map[string]any{}
 	}
-	pendingOf(m)[vm] = map[string]any{"zone": zone, "name": name, "action": "CREATING", "template": tpl, "inFlight": true}
+	// A repair (it may change zone, #2275); a VM the group had stopped
+	// or suspended is stopped or suspended again once made.
+	e := map[string]any{"zone": zone, "name": name, "action": "CREATING", "template": tpl, "inFlight": true, "repair": true}
+	if h := heldOf(o); h != "" {
+		e["hold"] = h
+	}
+	pendingOf(m)[vm] = e
 	mgrAction(o, "DELETING")
 	s.queued[vm]++
 	go func() {
@@ -253,4 +287,71 @@ func holdLocked(o obj, verb string) {
 	default:
 		delete(o, "_mgrHeld")
 	}
+}
+
+// changeRepairZoneLocked moves a repair the VM's zone failed to make to
+// another zone of the group's distribution, when its lifecycle policy
+// allows changing zone (#2275, compute/docs/instance-groups/repair-vm-in-
+// alternate-zone: "If a MIG can't repair a VM in its original zone, the
+// MIG can repair the VM in another zone", choosing it "based on available
+// capacity and quota"). The move follows the immediate retry's failure in
+// the zone, the point at which the group records the error: the VM keeps
+// its name, and its instance URL names the new zone. The zone is the one
+// of the group's zones not yet tried for this repair with the fewest of
+// its VMs; once every zone has been tried, each is tried again.
+func (s *Server) changeRepairZoneLocked(m obj, vm string, e obj) {
+	if e["repair"] != true || !allowsChangingZone(lifecycleOf(m)) || str(m, "region") == "" || vpcFloat(e["zoneFailures"]) < 2 {
+		return
+	}
+	if _, exists := s.res[vm]; exists {
+		return
+	}
+	project, name, cur := projectOfRel(vm), str(e, "name"), str(e, "zone")
+	tried := strsAny(e["triedZones"])
+	if !hasStr(tried, cur) {
+		tried = append(tried, cur)
+	}
+	free := func(z string) bool {
+		to := zoneRel(project, z, "instances", name)
+		_, taken := s.res[to]
+		return z != cur && !taken && pendingEntry(m, to) == nil
+	}
+	var cands []string
+	for _, z := range managerZones(m) {
+		if free(z) && !hasStr(tried, z) {
+			cands = append(cands, z)
+		}
+	}
+	if len(cands) == 0 {
+		// Every zone tried: start the round again from this one.
+		tried = []string{cur}
+		for _, z := range managerZones(m) {
+			if free(z) {
+				cands = append(cands, z)
+			}
+		}
+	}
+	if len(cands) == 0 {
+		return
+	}
+	count := map[string]int{}
+	for _, mv := range s.membersLocked(str(m, "selfLink"), m) {
+		count[zoneOfRel(mv)]++
+	}
+	best := cands[0]
+	for _, z := range cands[1:] {
+		if count[z] < count[best] {
+			best = z
+		}
+	}
+	to := zoneRel(project, best, "instances", name)
+	var tl []any
+	for _, z := range append(tried, best) {
+		tl = append(tl, z)
+	}
+	e["zone"], e["triedZones"], e["zoneFailures"] = best, tl, 0.0
+	delete(e, "op")
+	p := pendingOf(m)
+	delete(p, vm)
+	p[to] = map[string]any(e)
 }

@@ -125,6 +125,9 @@ func (s *Server) createManagedLocked(project, mgr string, m obj, zone, name, tpl
 			return // the group or this member deleted, or re-made, meanwhile
 		}
 		if _, made := s.res[vm]; made {
+			// One the group had stopped or suspended is stopped or
+			// suspended again (#2275).
+			s.reholdLocked(projectOfRel(mgr), vm, pendingEntry(cur, vm))
 			dropPendingLocked(cur, vm)
 			_ = s.saveLocked()
 			return
@@ -173,6 +176,9 @@ func (s *Server) creationFailedLocked(mgr string, m obj, vm, msg, code string) {
 		m["_errors"] = errs
 	}
 	e["next"] = float64(now.Add(wait).UnixNano())
+	// A repair its zone cannot make may be made in another (#2275).
+	e["zoneFailures"] = vpcFloat(e["zoneFailures"]) + 1
+	s.changeRepairZoneLocked(m, vm, e)
 }
 
 // retryManagersLocked starts the attempts that are due, for every
