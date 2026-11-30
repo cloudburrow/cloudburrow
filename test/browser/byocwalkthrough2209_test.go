@@ -548,7 +548,22 @@ func (w *walk) moveAcross() {
 	w.t.Helper()
 	p := w.p
 	p.navigate("/compute-capacity")
-	w.clickWhenEnabled("capacity-" + w.vmB + "-move")
+	// The AWS VM's card draws the move just made onto it (its steps)
+	// after the page loads, which moves the Azure VM's button down: a
+	// click aimed before that lands on nothing (remotehosts 4/5, CI run
+	// 46333822489). The click is aimed again until the dialog opens.
+	id := "capacity-" + w.vmB + "-move"
+	for try := 1; ; try++ {
+		p.waitForWithin(fmt.Sprintf(`document.getElementById(%q) !== null && !document.getElementById(%q).disabled`, id, id), 2*time.Minute)
+		p.clickExpr(fmt.Sprintf(`document.getElementById(%q)`, id))
+		open := false
+		for end := time.Now().Add(10 * time.Second); !open && time.Now().Before(end); time.Sleep(250 * time.Millisecond) {
+			p.eval(`document.querySelector(".modal") !== null`, &open)
+		}
+		if open || try == 3 {
+			break
+		}
+	}
 	var detail string
 	p.waitFor(`document.querySelector(".modal") !== null`)
 	p.eval(`document.querySelector(".modal").textContent`, &detail)
