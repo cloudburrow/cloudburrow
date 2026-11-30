@@ -102,6 +102,9 @@ section and add its link at the bottom.
   Text Files on Cloud Storage to BigQuery with a Python UDF (`GCS_Text_to_BigQuery_Xlang`); a
   streaming Dataflow job whose reads have all ended finishes, and BigQuery's insertAll takes
   `"AUTO"` for a TIMESTAMP as the insert time (part of #2256).
+- Google's streaming Dataflow templates with Python UDFs: Pub/Sub to BigQuery, Pub/Sub Proto to
+  BigQuery and Cloud Storage Text to BigQuery (Stream) (`PubSub_to_BigQuery_Xlang`,
+  `PubSub_Proto_to_BigQuery_Xlang`, `Stream_GCS_Text_to_BigQuery_Xlang`) (part of #2256).
 - Real JupyterLab in Vertex AI Workbench instances, Colab Enterprise runtimes and Dataproc
   Component Gateway, with Google's JupyterLab plugins (#2198).
 

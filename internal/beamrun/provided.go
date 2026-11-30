@@ -114,6 +114,11 @@ var ProvidedFlexNames = map[string]string{
 	"Mqtt_to_PubSub": "v2/mqtt-to-pubsub",
 	// #2256: an Xlang template, with a Python UDF (xlang.go).
 	"GCS_Text_to_BigQuery_Xlang": "v2/googlecloud-to-googlecloud",
+	// And the streaming Xlang templates, whose Python UDF runs in a
+	// Python SDK harness beside the Java one for as long as the job runs.
+	"PubSub_to_BigQuery_Xlang":          "v2/googlecloud-to-googlecloud",
+	"PubSub_Proto_to_BigQuery_Xlang":    "v2/googlecloud-to-googlecloud",
+	"Stream_GCS_Text_to_BigQuery_Xlang": "v2/googlecloud-to-googlecloud",
 	// Google's YAML template, a Python program (yaml.go).
 	YAMLTemplateName: "python",
 }

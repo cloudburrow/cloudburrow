@@ -38,7 +38,8 @@
 # mgtimesfm, mgtimesfm1, the Bigtable change streams' dataflow tests,
 # TestTerraformDataprocClusterJobAndBatch in spark, #1524's Memorystore
 # node types and Cloud SQL roles, #1868's IAP and Dataform tests, and
-# Landing 172's TestGcloudDataflowProvidedXlangTextToBigQuery) are
+# Landing 172's TestGcloudDataflowProvidedXlangTextToBigQuery, #2256's
+# streaming Xlang tests) are
 # estimates until a run measures them: their branches' local times
 # (landing notes, 2026-11-29) times 1.5, or a like test's time.
 # TestBigQueryPartitionTruncateKeepsStreamingBuffer and
@@ -390,12 +391,15 @@ dataflow	c	TestDataflowProvidedSpanner	288
 dataflow	c	TestDataflowProvidedSpannerToGCSText	555
 dataflow	c	TestDataflowProvidedTemplateMetadata	60
 dataflow	c	TestDataflowProvidedWordCount	120
+dataflow	c	TestDataflowProvidedXlangPubSubProtoToBigQuery	250
+dataflow	c	TestDataflowProvidedXlangPubSubToBigQuery	280
 dataflow	c	TestDataflowSnapshots	104
 dataflow	c	TestGcloudDataflow	77
 dataflow	c	TestGcloudDataflowProvidedBigtableChangeStreamsToPubSub	210
 dataflow	c	TestGcloudDataflowProvidedKafkaToGCS	67
 dataflow	c	TestGcloudDataflowProvidedPubSubToJmsAndMqtt	169
 dataflow	c	TestGcloudDataflowProvidedPubSubToRedis	45
+dataflow	c	TestGcloudDataflowProvidedXlangStreamTextToBigQuery	250
 dataflow	c	TestGcloudDataflowProvidedXlangTextToBigQuery	200
 dataflow	c	TestGcloudDataflowYAMLRun	480
 dataflow	c	TestGcloudDataflowYAMLRunJavaProvider	480
