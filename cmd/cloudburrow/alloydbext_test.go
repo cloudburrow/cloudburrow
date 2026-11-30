@@ -29,6 +29,9 @@ func TestAlloyDBBackendExtensions2302(t *testing.T) {
 		tag, _, _ := components.AlloyDBExtBuild(v)
 		return tag, nil
 	}
+	// The extensions image alone: its PostGIS image (#2310) is not built.
+	e.buildPostGIS = func(context.Context, string, string) (string, error) { return "", errors.New("no PostGIS") }
+	e.loadImage = func(context.Context, string) error { return nil }
 	bases := map[string]string{}
 	e.buildPgAudit = func(_ context.Context, v string) (string, error) {
 		bases["pgaudit"] = e.baseImage(v)
@@ -112,4 +115,83 @@ func alloyDBPreloads(args []string) string {
 		}
 	}
 	return out
+}
+
+// TestAlloyDBBackendPostGIS2310: a PostgreSQL-engine server runs its
+// version's PostGIS image, built over its extensions image once per
+// version, and pgAudit's and google_ml_integration's images are built
+// over that; a PostGIS build that fails leaves the extensions image,
+// loaded, and one whose load fails too the version's image.
+func TestAlloyDBBackendPostGIS2310(t *testing.T) {
+	e := newAlloyDBEngine(config.Config{}, nil)
+	e.mlGateway = "http://cloudburrow-host.ns.svc.cluster.local:24001/tok"
+	e.buildExt = func(_ context.Context, v string) (string, error) {
+		tag, _, _ := components.AlloyDBExtBuild(v)
+		return tag, nil
+	}
+	gis := []string{}
+	e.buildPostGIS = func(_ context.Context, v, base string) (string, error) {
+		gis = append(gis, v)
+		if v != "POSTGRES_17" {
+			return "", errors.New("offline")
+		}
+		tag, _, _ := components.AlloyDBPostGISBuild(v, base)
+		return tag, nil
+	}
+	loaded := []string{}
+	e.loadImage = func(_ context.Context, tag string) error {
+		loaded = append(loaded, tag)
+		if strings.Contains(tag, ":15-") {
+			return errors.New("kind load")
+		}
+		return nil
+	}
+	bases := map[string]string{}
+	e.buildPgAudit = func(_ context.Context, v string) (string, error) {
+		bases["pgaudit"] = e.baseImage(v)
+		tag, _, _, _ := components.AlloyDBPgAuditBuildFrom(v, e.baseImage(v))
+		return tag, nil
+	}
+	e.buildML = func(_ context.Context, v, base string) (string, error) {
+		bases["ml"] = base
+		tag, _, _ := components.AlloyDBMLBuild(v, base)
+		return tag, nil
+	}
+
+	ext17, _, _ := components.AlloyDBExtBuild("POSTGRES_17")
+	gis17, _, _ := components.AlloyDBPostGISBuild("POSTGRES_17", ext17)
+	spec := alloydb.ServerSpec{Server: "alloydb-a", Version: "POSTGRES_17", Flags: map[string]string{}}
+	for i := 0; i < 2; i++ {
+		e.ensureExt(context.Background(), spec)
+	}
+	if b := e.backend(spec); b.Image != gis17 || b.PullPolicy != "Never" || alloyDBPreloads(b.Args) != "pg_stat_statements,pg_textsearch,auto_explain" {
+		t.Errorf("POSTGRES_17: %s %v", b.Image, b.Args)
+	}
+	e.ensureML(context.Background(), spec)
+	if b := e.backend(spec); bases["ml"] != gis17 || !strings.Contains(b.Image, ":17-ext-ml") {
+		t.Errorf("google_ml_integration over PostGIS: %s %v", b.Image, bases)
+	}
+	spec.Flags = map[string]string{"alloydb.enable_pgaudit": "on"}
+	if err := e.ensurePgAudit(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	if bases["pgaudit"] != gis17 {
+		t.Errorf("pgAudit over %s, want %s", bases["pgaudit"], gis17)
+	}
+
+	ext16, _, _ := components.AlloyDBExtBuild("POSTGRES_16")
+	spec16 := alloydb.ServerSpec{Server: "alloydb-b", Version: "POSTGRES_16", Flags: map[string]string{}}
+	e.ensureExt(context.Background(), spec16)
+	if b := e.backend(spec16); b.Image != ext16 {
+		t.Errorf("a failed PostGIS build: %s, want the extensions image %s", b.Image, ext16)
+	}
+	spec15 := alloydb.ServerSpec{Server: "alloydb-c", Version: "POSTGRES_15", Flags: map[string]string{}}
+	e.ensureExt(context.Background(), spec15)
+	e.ensureExt(context.Background(), spec15)
+	if b := e.backend(spec15); b.Image != components.CloudSQLVersionImages["POSTGRES_15"] {
+		t.Errorf("a failed PostGIS build and load: %s", b.Image)
+	}
+	if strings.Join(gis, ",") != "POSTGRES_17,POSTGRES_16,POSTGRES_15" || len(loaded) != 2 || loaded[0] != ext16 {
+		t.Errorf("built %v, loaded %v", gis, loaded)
+	}
 }

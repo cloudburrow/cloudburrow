@@ -58,13 +58,17 @@
 # 46316992350 (683 s in 46328158858 when its part built the module, which
 # the nightly now prebuilds); its 875 s in 46162008268 was the module's
 # build and the ALREADY_EXISTS failure #2254 fixed.
-# TestAlloyDBExtensions2302Postgres14To16 and
-# TestAlloyDBExtensions2302Postgres17And18 (alloydb, #2302) are estimates,
-# 210 and 160: 44 s and 42 s on an M-series Mac with the versions' extensions
-# images built, plus each version's image build (about 25 s on the Mac) and
-# CI's slower runners.
 # TestBigQueryPartitionsTableCap (#2306) is an estimate, 100: about twice its
 # 43 to 58 s in a kind cluster on a Mac (1,001 tables made and deleted).
+# TestAlloyDBExtensionsPostgres14 to TestAlloyDBExtensionsPostgres18
+# (alloydb, #2302 and #2310, one a version since each version's extensions
+# and PostGIS images take about 2 minutes to build on an M-series Mac and
+# about 5 on CI's runners) are estimates, 200 for 14 to 16 and 300 for 17
+# and 18: 87 to 90 s and 138 to 139 s on the Mac with the images built
+# (TestAlloyDBExtensionsPostgres14/2310's CREATE EXTENSION
+# postgis_tiger_geocoder alone is about 50 s on a kind cluster's server),
+# about twice that on CI's runners, with the images the alloydb-images job
+# built loaded into the cluster.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -82,8 +86,11 @@ alloydb	c	TestAlloyDBConnectionPoolingAndAddresses	37
 alloydb	c	TestAlloyDBConnectorsSendRealSQL	170
 alloydb	c	TestAlloyDBDefaultVersion2291	14
 alloydb	c	TestAlloyDBExportAndImport	19
-alloydb	c	TestAlloyDBExtensions2302Postgres14To16	210
-alloydb	c	TestAlloyDBExtensions2302Postgres17And18	160
+alloydb	c	TestAlloyDBExtensionsPostgres14	200
+alloydb	c	TestAlloyDBExtensionsPostgres15	200
+alloydb	c	TestAlloyDBExtensionsPostgres16	200
+alloydb	c	TestAlloyDBExtensionsPostgres17	300
+alloydb	c	TestAlloyDBExtensionsPostgres18	300
 alloydb	c	TestAlloyDBInstanceOperations	51
 alloydb	c	TestAlloyDBInstancesConnectorAndBackups	73
 alloydb	c	TestAlloyDBOmniRefusedWithoutAcceptance	12

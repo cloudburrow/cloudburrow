@@ -37,19 +37,11 @@ func alloyDBExtWant(version alloydbpb.DatabaseVersion) map[string]string {
 	return want
 }
 
-// alloyDBCheckExtensions creates a cluster of version with a primary
+// alloyDBExtensionsPrimary creates a cluster of version with a primary
 // whose pg_cron, pg_hint_plan, pglogical and logical decoding flags are
-// on, and through the official Go connector and pgx checks each
-// extension: listed in pg_available_extensions at its version, made by
-// CREATE EXTENSION at it, and working: a pg_cron job runs every second,
-// a pg_hint_plan hint changes a plan, pglogical makes a node over logical
-// WAL, pgvector answers a nearest neighbour from an HNSW index, pgcrypto
-// a digest, pg_textsearch a BM25 search (17 and 18); below 17
-// pg_textsearch is neither listed nor made.
-func alloyDBCheckExtensions(t *testing.T, h *Harness, version alloydbpb.DatabaseVersion, suffix int64) {
+// on, and connects to it through the official Go connector and pgx.
+func alloyDBExtensionsPrimary(ctx context.Context, t *testing.T, h *Harness, version alloydbpb.DatabaseVersion, suffix int64) *pgx.Conn {
 	c := alloyDBClients(t, h)["grpc"]
-	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
-	defer cancel()
 	major := strings.TrimPrefix(version.String(), "POSTGRES_")
 	cl := alloyDBNewCluster(ctx, t, h, c, fmt.Sprintf("ext%s-%d", major, suffix), version)
 	primary := alloyDBNewPrimary(ctx, t, c, cl.GetName(), map[string]string{"alloydb.enable_pg_cron": "on", "alloydb.enable_pg_hint_plan": "on",
@@ -58,6 +50,19 @@ func alloyDBCheckExtensions(t *testing.T, h *Harness, version alloydbpb.Database
 	if v := alloyDBScalar(ctx, t, pg, "SHOW server_version_num"); !strings.HasPrefix(v, major) {
 		t.Fatalf("server_version_num %s, want %s", v, major)
 	}
+	return pg
+}
+
+// alloyDBCheckExtensions checks, on pg, a primary of version from
+// alloyDBExtensionsPrimary, each extension of #2302: listed in
+// pg_available_extensions at its version, made by CREATE EXTENSION at it,
+// and working: a pg_cron job runs every second, a pg_hint_plan hint
+// changes a plan, pglogical makes a node over logical WAL, pgvector
+// answers a nearest neighbour from an HNSW index, pgcrypto a digest,
+// pg_textsearch a BM25 search (17 and 18); below 17 pg_textsearch is
+// neither listed nor made.
+func alloyDBCheckExtensions(ctx context.Context, t *testing.T, pg *pgx.Conn, version alloydbpb.DatabaseVersion) {
+	major := strings.TrimPrefix(version.String(), "POSTGRES_")
 	if v := alloyDBScalar(ctx, t, pg, "SHOW wal_level"); v != "logical" {
 		t.Errorf("wal_level %s with alloydb.logical_decoding on, want logical", v)
 	}
@@ -163,31 +168,5 @@ func alloyDBCheckExtensions(t *testing.T, h *Harness, version alloydbpb.Database
 		if id := alloyDBScalar(ctx, t, pg, "SELECT id::text FROM docs ORDER BY body <@> 'lazy dog' LIMIT 1"); id != "2" {
 			t.Errorf("pg_textsearch's best match %s, want 2", id)
 		}
-	}
-}
-
-// TestAlloyDBExtensions2302Postgres14To16 (#2302): PostgreSQL 14, 15 and
-// 16 clusters' extensions, one cluster each, side by side.
-// covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateCluster, google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance
-func TestAlloyDBExtensions2302Postgres14To16(t *testing.T) {
-	alloyDBExtensionsOn(t, alloydbpb.DatabaseVersion_POSTGRES_14, alloydbpb.DatabaseVersion_POSTGRES_15, alloydbpb.DatabaseVersion_POSTGRES_16)
-}
-
-// TestAlloyDBExtensions2302Postgres17And18 (#2302): PostgreSQL 17 and 18
-// clusters' extensions, pg_textsearch's among them.
-// covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateCluster, google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance
-func TestAlloyDBExtensions2302Postgres17And18(t *testing.T) {
-	alloyDBExtensionsOn(t, alloydbpb.DatabaseVersion_POSTGRES_17, alloydbpb.DatabaseVersion_POSTGRES_18)
-}
-
-func alloyDBExtensionsOn(t *testing.T, versions ...alloydbpb.DatabaseVersion) {
-	h := New(t)
-	suffix := time.Now().UnixNano() % 1e6
-	for _, v := range versions {
-		t.Run(v.String(), func(t *testing.T) {
-			h := h.For(t)
-			t.Parallel()
-			alloyDBCheckExtensions(t, h, v, suffix)
-		})
 	}
 }

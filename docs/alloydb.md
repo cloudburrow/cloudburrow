@@ -224,8 +224,36 @@ own socket (`cron.host`); the database is `cron.database_name` (default `postgre
 `pg_textsearch` library must be preloaded and has no flag, so a 17 or 18 server always preloads
 it ("AlloyDB manages shared preload libraries automatically").
 
-Some things are not built yet: PostGIS 3.6.4 and its extensions, pgRouting (3.3.0 on 14, 3.6.2 on
-15 and later), and the page's other non-contrib extensions. On PostgreSQL 16 to 18, contrib
+### PostGIS and pgRouting (#2310)
+
+The page lists PostGIS 3.6.4 and the extensions it includes, and pgRouting "3.3.0 (PostgreSQL 14)
+3.6.2 (PostgreSQL 15 and later)", with no flag. Every PostgreSQL-engine server runs its version's
+PostGIS image, built over its extensions image (`components.AlloyDBPostGISBuild`), once per
+version per machine and reused by its tag's hash:
+
+| Extension | 14 | 15 | 16 | 17 | 18 | Google lists |
+| --- | --- | --- | --- | --- | --- | --- |
+| `postgis` | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 |
+| `postgis_raster` | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | included in PostGIS |
+| `postgis_sfcgal` | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | included in PostGIS |
+| `postgis_tiger_geocoder` | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | included in PostGIS |
+| `postgis_topology` | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | included in PostGIS |
+| `address_standardizer` | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | included in PostGIS |
+| `address_standardizer_data_us` | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | included in PostGIS |
+| `pgrouting` | 3.3.0 | 3.6.2 | 3.6.2 | 3.6.2 | 3.6.2 | the same, by version |
+
+PostGIS is OSGeo's 3.6.4 release tarball and pgRouting its GitHub release archive, each pinned by
+hash; alpine's own `postgis` package is 3.6.3 and built for alpine's PostgreSQL, not the images'.
+They are compiled against alpine's GEOS, PROJ, GDAL (raster), SFCGAL, JSON-C, protobuf-c and Boost
+packages. PostGIS and pgRouting are GPL: their source is downloaded and compiled into the local
+image on your machine, as alpine's packages are installed into it, and none of it is in this
+repository. The build takes about 1.5 minutes per version on an M-series Mac, the first time a
+server of that version starts; a build that fails leaves the server on its extensions image
+without PostGIS and pgRouting, and says why in the log. UNVERIFIED (re-read 2026-11-30): the
+GEOS, PROJ, GDAL and SFCGAL versions Google builds PostGIS with, and the GDAL drivers it enables
+(`postgis.gdal_enabled_drivers`, which here is PostGIS's default), which the page does not give.
+
+Some things are not built yet: the page's other non-contrib extensions. On PostgreSQL 16 to 18, contrib
 modules that the page lists at an older version than the server's contrib (`pg_stat_statements`
 1.10, `citext` 1.6, ...) keep the server's version. [gaps](gaps.md) lists all of these.
 
