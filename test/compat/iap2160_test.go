@@ -241,27 +241,16 @@ func TestGcloudStartIAPTunnel(t *testing.T) {
 		// gcloud prints "Listening on port" to stdout, which Python
 		// buffers when it is a pipe.
 		"PYTHONUNBUFFERED=1")
-	// With its credentials on, gcloud 593.0.0's bundled google-auth looks
-	// up the service account's Regional Access Boundary at
-	// iamcredentials.googleapis.com, a host built from the constant
-	// googleapis.com that no gcloud property moves (docs/security.md,
-	// #1981, #2040). The tools container's network block stops it here; a
-	// user's tunnel sends it to Google (#2303, docs/gaps.md). Exactly that
-	// is expected: lookups of iamcredentials.googleapis.com and the
-	// connections to port 443 that follow them. Any other host, or an
-	// address dialled without a lookup, still fails the test. The sink logs
-	// DNS and TCP, not the HTTPS path, so it cannot single out
-	// allowedLocations. Registered before the cleanup below, so the
-	// cleanup's gcloud commands are inside it, and checked before
-	// containedTools' check of unexpected escapes.
-	rab := expectEscapes(t, []string{"iamcredentials.googleapis.com"}, 443)
+	// gcloud-setup's credential is an authorized_user (#2303): with a
+	// service account loaded, gcloud 593.0.0's bundled google-auth looked
+	// up its Regional Access Boundary at iamcredentials.googleapis.com, a
+	// host no gcloud property moves. Nothing may leave the machine,
+	// asserted over the whole test: registered before the cleanup below, so
+	// it runs after the cleanup's gcloud commands.
+	escapes := toolEscapes(t)
 	t.Cleanup(func() {
-		looked := false
-		for _, l := range rab() {
-			looked = looked || strings.HasPrefix(l, "EGRESS dns iamcredentials.googleapis.com")
-		}
-		if !looked {
-			t.Errorf("gcloud with credentials on made no Regional Access Boundary lookup of iamcredentials.googleapis.com; if it no longer does, drop this expectation and close #2303 (docs/gaps.md, docs/security.md)")
+		if got := escapes(); len(got) != 0 {
+			t.Errorf("gcloud tried to leave the machine (blocked by the tools container's network): %v", got)
 		}
 	})
 	override := "--iap-tunnel-url-override=ws://" + addr
@@ -355,8 +344,9 @@ func TestGcloudStartIAPTunnel(t *testing.T) {
 		time.Sleep(300 * time.Millisecond)
 	}
 
-	// gcloud-setup sets no core/account: gcloud's caller is the service
-	// account of its auth/credential_file_override.
+	// gcloud-setup sets no core/account: gcloud's caller is whom its
+	// auth/credential_file_override is refreshed for, an authorized_user
+	// whose refresh token this instance answers for its own account.
 	lines := strings.Split(strings.TrimSpace(gc("config", "get-value", "auth/credential_file_override")), "\n")
 	credFile := strings.TrimSpace(lines[len(lines)-1]) // after gcloud's "Your active configuration" note
 	raw, err := os.ReadFile(credFile)
@@ -364,12 +354,12 @@ func TestGcloudStartIAPTunnel(t *testing.T) {
 		t.Fatalf("reading gcloud's credential file: %v", err)
 	}
 	var cred struct {
-		ClientEmail string `json:"client_email"`
+		Type string `json:"type"`
 	}
-	if err := json.Unmarshal(raw, &cred); err != nil || cred.ClientEmail == "" {
-		t.Fatalf("gcloud's credential file names no client_email (%v)", err)
+	if err := json.Unmarshal(raw, &cred); err != nil || cred.Type != "authorized_user" {
+		t.Fatalf("gcloud's credential file is not an authorized_user (%v): a service account makes gcloud look up its Regional Access Boundary at Google (#2303)", err)
 	}
-	member := "serviceAccount:" + cred.ClientEmail
+	member := "serviceAccount:cloudburrow-local@" + h.Project() + ".iam.gserviceaccount.com"
 	ctx := context.Background()
 	admin, err := iap.NewIdentityAwareProxyAdminRESTClient(ctx, opts...)
 	if err != nil {
