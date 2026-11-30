@@ -276,6 +276,7 @@ emulators	b	TestBigQueryCopyTableAndAvroExportThroughTheForms	3
 emulators	b	TestBigQueryCreateDatasetAndTableAsGoogles	8
 emulators	b	TestBigQueryCreateTableInsertRowsAndDeleteThroughTheForms	3
 emulators	b	TestBigQueryDataGovernanceTagsOnTheSchemaTab	2
+emulators	b	TestBigQueryDifferentialPrivacyBudgetOnTheViewPage	3
 emulators	b	TestBigQueryEditDatasetThroughTheForm	14
 emulators	b	TestBigQueryEditorRunsAScriptWithIF	2
 emulators	b	TestBigQueryEditorRunsExecuteImmediate	2
@@ -389,6 +390,7 @@ emulators	c	TestBigQueryDataTransferScheduledQuery	4
 emulators	c	TestBigQueryDefaultKeyOfResumableAndCloudStorageLoads	17
 emulators	c	TestBigQueryDefaultKeyOfScriptAndUploadTables	4
 emulators	c	TestBigQueryDefaultTimeZoneOfCoercedStrings	2
+emulators	c	TestBigQueryDifferentialPrivacyBudgetRemaining	1
 emulators	c	TestBigQueryDifferentialPrivacyMore	4
 emulators	c	TestBigQueryDropSchema	3
 emulators	c	TestBigQueryEmulatorRestartsPromptly	25

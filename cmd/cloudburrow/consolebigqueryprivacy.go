@@ -22,7 +22,9 @@ import (
 	"strings"
 
 	"cloud.google.com/go/bigquery"
+	bqv2 "google.golang.org/api/bigquery/v2"
 	"google.golang.org/api/iterator"
+	"google.golang.org/api/option"
 
 	"github.com/cloudburrow/cloudburrow/internal/console"
 )
@@ -51,6 +53,7 @@ func (p bigqueryProvider) analysisRulesGroup(ctx context.Context, c *bigquery.Cl
 	kind := "TABLE"
 	if view {
 		kind = "VIEW"
+		props = append(props, p.budgetRemainingProps(ctx, datasetID, tableID)...)
 	}
 	props = append(props, console.Property{Label: "Edit analysis rules", Value: fmt.Sprintf(
 		"Google's console has no form for them: run ALTER %s `%s.%s` SET OPTIONS (privacy_policy = '…') in the query "+
@@ -155,4 +158,42 @@ func ruleSettings(v json.RawMessage) string {
 		parts[i] = k + ": " + s
 	}
 	return strings.Join(parts, "; ")
+}
+
+// budgetRemainingProps are a view's differential privacy budget remaining
+// (#1589): the output-only epsilonBudgetRemaining and deltaBudgetRemaining
+// of its tables.get resource's differentialPrivacyPolicy, which the Go
+// client's TableMetadata has no field for, so the generated client reads
+// them. None when the view has no budget, or its resource cannot be read.
+func (p bigqueryProvider) budgetRemainingProps(ctx context.Context, datasetID, tableID string) []console.Property {
+	svc, err := bqv2.NewService(ctx, option.WithEndpoint("http://"+p.endpoint), option.WithoutAuthentication())
+	if err != nil {
+		return nil
+	}
+	t, err := svc.Tables.Get(p.project, datasetID, tableID).Context(ctx).Do()
+	if err != nil {
+		return nil
+	}
+	return budgetProps(t)
+}
+
+// budgetProps are the remaining budget properties of t, a view's resource.
+func budgetProps(t *bqv2.Table) []console.Property {
+	if t == nil || t.View == nil || t.View.PrivacyPolicy == nil || t.View.PrivacyPolicy.DifferentialPrivacyPolicy == nil {
+		return nil
+	}
+	dp := t.View.PrivacyPolicy.DifferentialPrivacyPolicy
+	// 12 significant digits: 25.6 less 10 is 15.6 on the page, not the
+	// double's 15.600000000000001.
+	num := func(v float64) string { return strconv.FormatFloat(v, 'g', 12, 64) }
+	var props []console.Property
+	if dp.EpsilonBudget != 0 {
+		props = append(props, console.Property{Label: "Epsilon budget remaining",
+			Value: num(dp.EpsilonBudgetRemaining) + " of " + num(dp.EpsilonBudget)})
+	}
+	if dp.DeltaBudget != 0 {
+		props = append(props, console.Property{Label: "Delta budget remaining",
+			Value: num(dp.DeltaBudgetRemaining) + " of " + num(dp.DeltaBudget)})
+	}
+	return props
 }
