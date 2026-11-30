@@ -86,6 +86,15 @@ func (s *Server) createPlan(r *http.Request, loc string) (any, error) {
 	if err == nil {
 		err = checkPlanRetention(body.Rules, logDays, body.MaxOnDemandDays, v, body.ResourceType)
 	}
+	if err == nil && isDiskType(body.ResourceType) && v.KMSKey != "" {
+		// "Compute Engine disk | The source disk encryption key": "You must
+		// store these backups in a backup vault that is not configured
+		// with CMEK" (#2321, docs re-read 2026-11-30:
+		// <https://docs.cloud.google.com/backup-disaster-recovery/docs/concepts/cmek>).
+		// UNVERIFIED wording (re-read 2026-11-30, same page): Google quotes no error.
+		err = invalid("backupPlan.backupVault %s is encrypted with the customer-managed key %s: a disk's backups are encrypted with the source disk's key, "+
+			"and are kept in a backup vault without a customer-managed key.", body.Vault, v.KMSKey)
+	}
 	if err != nil {
 		s.mu.Unlock()
 		return nil, err

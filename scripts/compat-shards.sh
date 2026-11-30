@@ -307,8 +307,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # gkeupgrade from 5 to 6, sqlreplicas from 8 to 10, run from 17 to 20,
 # crossservice from 18 to 21 and emulators from 11 to 13 (their fullest
 # part is one long test, but their other parts had reached 12.5 to 13.1
-# minutes), with every test's weight refreshed from that run.
-COMPAT_SHARD_PARTS="storage:11 served:13 gke:9 gkeupgrade:6 computevms:6 vpcvms:4 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:4 acceptance:1 iam:2 localai:9 localaispeech:10 remotehosts:5"
+# minutes), with every test's weight refreshed from that run. served went
+# from 13 to 14 with #2321's Filestore vault test, its fullest part's tests
+# past 8 minutes (503 s) at 13.
+COMPAT_SHARD_PARTS="storage:11 served:14 gke:9 gkeupgrade:6 computevms:6 vpcvms:4 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:4 acceptance:1 iam:2 localai:9 localaispeech:10 remotehosts:5"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
 # w a browser test on an instance of its own, x a step of the shard's), that
 # compat_part_items balances the parts by; scripts/compat-durations.sh
@@ -373,8 +375,9 @@ COMPAT_SQL_NETWORK_TESTS='^Test(CloudSQLZonesPrivateIPAndPSCEndpoints|CloudSQLPr
 # And, for the same reason (the sql shard's suite reached its 60m in the
 # nightly ephemeral run of Landing 169, at 3,504 s of tests): the
 # password authentication test, an instance of every Cloud SQL version
-# (#2208), and Backup and DR's Compute Engine round trips (#1433, #2206).
-COMPAT_SQL_HEAVY_TESTS='^Test(CloudSQLPasswordAuthentication|BackupDRComputeVMAndDiskRoundTrip|BackupDRRegionalDiskRoundTrip)$'
+# (#2208), and Backup and DR's Compute Engine round trips (#1433, #2206,
+# #2321).
+COMPAT_SQL_HEAVY_TESTS='^Test(CloudSQLPasswordAuthentication|BackupDRComputeVMAndDiskRoundTrip|BackupDRRegionalDiskRoundTrip|BackupDRComputeCMEKVaultRoundTrip)$'
 COMPAT_SQL_REPLICA_TESTS='^Test[A-Za-z]*SQL[A-Za-z0-9]*(HighAvailability|Replica|BlueGreen|External|Switchover|Demote|Failover|Promote)|'"$COMPAT_SQL_NETWORK_TESTS"'|'"$COMPAT_SQL_HEAVY_TESTS"
 # The alloydb shard's tests: AlloyDB's own, gcloud's and Terraform's, Backup
 # and DR's of AlloyDB, and Database Migration Service's, whose destinations

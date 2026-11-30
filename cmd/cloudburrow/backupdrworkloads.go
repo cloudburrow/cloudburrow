@@ -137,7 +137,13 @@ func (w backupDRFilestore) Protect(context.Context, string, string, string, int6
 func (w backupDRFilestore) Unprotect(context.Context, string) error { return nil }
 
 func (w backupDRFilestore) Backup(ctx context.Context, name, runID string) (int64, map[string]any, error) {
-	size, err := w.api.BackupDRBackup(ctx, name, runID)
+	return w.BackupSealed(ctx, name, runID, nil)
+}
+
+// BackupSealed is a backup into a vault with a customer-managed key, the
+// share's copy sealed with the vault's key (#2321).
+func (w backupDRFilestore) BackupSealed(ctx context.Context, name, runID string, key []byte) (int64, map[string]any, error) {
+	size, err := w.api.BackupDRBackup(ctx, name, runID, key)
 	if err != nil {
 		return 0, nil, toBackupDR(err)
 	}
@@ -170,6 +176,11 @@ func (b backupDRRestores) AlloyDBDataSource(name string) (string, error) {
 func (b backupDRRestores) FilestoreBackup(name string) (string, error) {
 	id, err := b.s.FilestoreBackup(name)
 	return id, fromBackupDR(err)
+}
+
+func (b backupDRRestores) FilestoreVaultKey(name string) ([]byte, error) {
+	k, err := b.s.VaultKeyFor(name)
+	return k, fromBackupDR(err)
 }
 
 func (b backupDRRestores) RestoreStarted(category, source, restoreProject, restoreResource, recoveryPoint string) string {

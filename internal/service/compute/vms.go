@@ -610,13 +610,20 @@ func (s *Server) createSnapshot(project, diskRel string, b obj, scope string) (o
 	if err := s.snapshotKeyLocked(snap, d, b, dek); err != nil {
 		return nil, err
 	}
+	var vaultDEK []byte
 	if v, _ := b[VaultSnapshot].(bool); v {
 		// A Backup and DR vault's (#2075): kept out of the project's own
 		// snapshots, as a vaulted backup is not one of them.
 		snap[VaultSnapshot] = true
+		if vk := str(b, VaultSnapshotKey); vk != "" {
+			if vaultDEK, err = s.vaultSealLocked(snap, vk); err != nil {
+				return nil, err
+			}
+		}
 	}
 	s.res[rel] = norm(snap)
 	spec := s.diskSpecLocked(d)
+	spec.SnapshotDataKey = vaultDEK
 	key := vmKey("snap", s.res[rel])
 	return s.runOpLocked(project, scope, "createSnapshot", diskRel, func(ctx context.Context) error {
 		return s.opts.VMs.Snapshot(ctx, spec, key)
@@ -635,6 +642,15 @@ func (s *Server) createSnapshot(project, diskRel string, b obj, scope string) (o
 // in an in-process createSnapshot's body, and the query parameter that
 // reaches it with snapshots.get and delete.
 const VaultSnapshot = "_backupdr"
+
+// VaultSnapshotKey, in an in-process createSnapshot's body with
+// VaultSnapshot, is the key (base64, 256 bits) of the vault with a
+// customer-managed key the snapshot is for (#2321): "Compute Engine
+// instance | Backup vault CMEK", "the vault's Cloud Key Management Service
+// key encrypts the backup data, regardless of the instance's disk
+// encryption status" (docs re-read 2026-11-30:
+// <https://docs.cloud.google.com/backup-disaster-recovery/docs/concepts/cmek>).
+const VaultSnapshotKey = "_backupdrKey"
 
 func regionOfZone(zone string) string {
 	if i := strings.LastIndex(zone, "-"); i > 0 {

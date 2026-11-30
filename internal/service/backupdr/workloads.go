@@ -61,8 +61,9 @@ type Workload interface {
 }
 
 // KeyedWorkload is a Workload whose backups into a vault with a
-// customer-managed key are sealed with VaultKeyFor's key (#2313): AlloyDB
-// clusters'. Backup is used for a vault without one.
+// customer-managed key are sealed with VaultKeyFor's key: AlloyDB
+// clusters' (#2313) and Filestore instances' (#2321). Backup is used for a
+// vault without one.
 type KeyedWorkload interface {
 	BackupSealed(ctx context.Context, name, runID string, key []byte) (int64, map[string]any, error)
 }

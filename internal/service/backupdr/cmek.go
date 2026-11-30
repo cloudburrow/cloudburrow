@@ -8,9 +8,16 @@ package backupdr
 // each backup into the vault and each restore from it: while the key (its
 // primary version, or the version that wrapped the data key) is disabled
 // or destroyed, both fail with FAILED_PRECONDITION, as a vault whose key
-// is unusable cannot be written or read. The backups themselves are Cloud
-// SQL backup runs, dumps the Cloud SQL Admin API keeps; they are not
-// encrypted with the key (docs/backupdr.md).
+// is unusable cannot be written or read. What the key encrypts follows
+// Google's table of workloads
+// (<https://docs.cloud.google.com/backup-disaster-recovery/docs/concepts/cmek>,
+// re-read 2026-11-30): a Compute Engine VM's, an AlloyDB cluster's and a
+// Filestore instance's backups are sealed with a key derived from the
+// vault's data key (VaultKeyFor; #2313, #2321); a Cloud SQL instance's
+// backup runs keep "the source instance's encryption key", as the Cloud
+// SQL Admin API's backups do; a disk's backups keep "the source disk
+// encryption key" and so are kept in a vault without one (a disk plan in a
+// vault with a key is refused) (docs/backupdr.md).
 
 import (
 	"context"
@@ -95,7 +102,9 @@ func (s *Server) checkVaultKeyFor(name string) error {
 // data key, which its Cloud KMS key unwraps; nil for a vault with none.
 // "AlloyDB cluster backups use the Backup and DR backup vault key to
 // encrypt the backup, rather than the source cluster key" (#2313, docs
-// re-read 2026-11-30: <https://docs.cloud.google.com/backup-disaster-recovery/docs/cloud-console/alloydb/alloydb-backup>).
+// re-read 2026-11-30: <https://docs.cloud.google.com/backup-disaster-recovery/docs/cloud-console/alloydb/alloydb-backup>),
+// and a Filestore instance's and a Compute Engine instance's use "Backup
+// vault CMEK" (#2321, concepts/cmek below, re-read 2026-11-30).
 // An error when the key cannot be used: "If you temporarily disable or
 // permanently destroy the CMEK, the data protected by that key becomes
 // inaccessible" (<https://docs.cloud.google.com/backup-disaster-recovery/docs/concepts/cmek>).

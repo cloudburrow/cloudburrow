@@ -16939,6 +16939,7 @@
         "method": "compute.disks.insert",
         "status": "Verified",
         "tests": [
+          "test/compat/backupdrvaultcmek2321_test.go:280 TestBackupDRComputeCMEKVaultRoundTrip",
           "test/compat/computediskciphertext_test.go:51 TestComputeDiskVolumeIsCiphertextWhileTheVMWrites",
           "test/compat/computediskcmek_test.go:77 TestComputeDiskCMEKThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
@@ -17897,6 +17898,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/backupdrcompute_test.go:57 TestBackupDRComputeVMAndDiskRoundTrip",
+          "test/compat/backupdrvaultcmek2321_test.go:280 TestBackupDRComputeCMEKVaultRoundTrip",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
           "test/compat/computeconcurrentboot2250_test.go:34 TestComputeConcurrentVMBootsAnswerSSH2250",
           "test/compat/computediskciphertext_test.go:51 TestComputeDiskVolumeIsCiphertextWhileTheVMWrites",
@@ -21124,6 +21126,7 @@
         "method": "backupdr.projects.locations.backupPlanAssociations.triggerBackup",
         "status": "Verified",
         "tests": [
+          "test/compat/alloydbcmekvault2313_test.go:39 TestBackupDRAlloyDBCMEKVault",
           "test/compat/backupdr1921_test.go:252 TestBackupDRJobLogsStoredBytesAndOnDemandRetention",
           "test/compat/backupdr1922_test.go:46 TestBackupDRRestoreToANewInstance",
           "test/compat/backupdr_cli_test.go:36 TestGcloudBackupDR",
@@ -21132,7 +21135,8 @@
           "test/compat/backupdrcmek_test.go:26 TestBackupDRVaultEncryptionConfig",
           "test/compat/backupdrcompute_test.go:57 TestBackupDRComputeVMAndDiskRoundTrip",
           "test/compat/backupdrfilestore_test.go:39 TestGKEFilestoreBackupDRRoundTrip",
-          "test/compat/backupdrregiondisk_test.go:32 TestBackupDRRegionalDiskRoundTrip"
+          "test/compat/backupdrregiondisk_test.go:32 TestBackupDRRegionalDiskRoundTrip",
+          "test/compat/backupdrvaultcmek2321_test.go:114 TestBackupDRFilestoreCMEKVault"
         ]
       },
       {
@@ -21150,6 +21154,7 @@
           "test/compat/backupdrcompute_test.go:57 TestBackupDRComputeVMAndDiskRoundTrip",
           "test/compat/backupdrfilestore_test.go:39 TestGKEFilestoreBackupDRRoundTrip",
           "test/compat/backupdrregiondisk_test.go:32 TestBackupDRRegionalDiskRoundTrip",
+          "test/compat/backupdrvaultcmek2321_test.go:280 TestBackupDRComputeCMEKVaultRoundTrip",
           "test/compat/terraform_batch8_test.go:279 TestTerraformBackupDRVaultAndPlanUpdates"
         ]
       },
@@ -21215,6 +21220,7 @@
         "method": "backupdr.projects.locations.backupVaults.create",
         "status": "Verified",
         "tests": [
+          "test/compat/alloydbcmekvault2313_test.go:39 TestBackupDRAlloyDBCMEKVault",
           "test/compat/backupdr1921_test.go:143 TestBackupDRPlanRuleChecks",
           "test/compat/backupdr1921_test.go:36 TestBackupDRVaultLocationsAndRetentionLock",
           "test/compat/backupdr1921_test.go:435 TestGcloudBackupDRRetentionLockAndPlanDays",
@@ -21222,6 +21228,7 @@
           "test/compat/backupdr_cli_test.go:91 TestTerraformBackupDR",
           "test/compat/backupdr_test.go:88 TestBackupDRCloudSQLRestore",
           "test/compat/backupdrcmek_test.go:26 TestBackupDRVaultEncryptionConfig",
+          "test/compat/backupdrvaultcmek2321_test.go:114 TestBackupDRFilestoreCMEKVault",
           "test/compat/iamenforcementround12_backup_1879_test.go:52 TestIAMEnforcementBackupDR",
           "test/compat/terraform_batch8_test.go:279 TestTerraformBackupDRVaultAndPlanUpdates"
         ]
@@ -21284,7 +21291,8 @@
           "test/compat/backupdrcompute_test.go:305 TestGcloudBackupDRRestoreDisk",
           "test/compat/backupdrcompute_test.go:372 TestGcloudBackupDRRestoreCompute",
           "test/compat/backupdrcompute_test.go:57 TestBackupDRComputeVMAndDiskRoundTrip",
-          "test/compat/backupdrregiondisk_test.go:32 TestBackupDRRegionalDiskRoundTrip"
+          "test/compat/backupdrregiondisk_test.go:32 TestBackupDRRegionalDiskRoundTrip",
+          "test/compat/backupdrvaultcmek2321_test.go:280 TestBackupDRComputeCMEKVaultRoundTrip"
         ]
       },
       {
@@ -26135,7 +26143,8 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/CreateBackup",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydbcmek2313_test.go:52 TestAlloyDBCMEK"
         ]
       },
       {
@@ -26143,6 +26152,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydb_test.go:129 TestAlloyDBClusterLifecycle",
+          "test/compat/alloydbcmek2313_test.go:52 TestAlloyDBCMEK",
           "test/compat/alloydbinsights2261_test.go:43 TestAlloyDBInsightsExecutions2261"
         ]
       },
@@ -26238,7 +26248,8 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/GetBackup",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydbcmek2313_test.go:52 TestAlloyDBCMEK"
         ]
       },
       {
@@ -26246,6 +26257,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydb_test.go:129 TestAlloyDBClusterLifecycle",
+          "test/compat/alloydbcmek2313_test.go:52 TestAlloyDBCMEK",
           "test/compat/backupdralloydb_test.go:78 TestBackupDRAlloyDBRoundTrip"
         ]
       },
@@ -26347,6 +26359,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydbcmek2313_test.go:52 TestAlloyDBCMEK",
+          "test/compat/alloydbcmekvault2313_test.go:39 TestBackupDRAlloyDBCMEKVault",
           "test/compat/backupdralloydb_test.go:78 TestBackupDRAlloyDBRoundTrip"
         ]
       },
@@ -26417,6 +26431,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/backupdrfilestore_test.go:39 TestGKEFilestoreBackupDRRoundTrip",
+          "test/compat/backupdrvaultcmek2321_test.go:114 TestBackupDRFilestoreCMEKVault",
           "test/compat/filestore_test.go:96 TestFilestoreInstancesSnapshotsAndBackups",
           "test/compat/filestoretools_test.go:139 TestTerraformFilestore",
           "test/compat/filestoretools_test.go:55 TestGcloudFilestore"
