@@ -226,6 +226,17 @@ not fit is split:
   it is still under its timeout. Run it on any run with
   `sh scripts/ci-job-durations.sh cloudburrow/cloudburrow <run-id> <attempt>`.
 
+**The CLI integration workflow.** `cli-integration.yml` (push to main, outside `ci-green`) keeps the
+same limit (#2334). Its one job took 13 to 41 minutes: the storage server's builds, 6.7 minutes
+compiling `cmd/cloudburrow`'s integration-tagged tests, then the tests. Now `storage-server` and
+`bigquery-emulator` build the embedded binaries once. `test-binary` runs
+`go test -c -tags=integration` and `cli` builds the CLI that the tests start as a separate process
+(`CLOUDBURROW_TEST_CLI`), side by side. Each `shard` job runs its tests from those binaries, with no
+Go build of its own. Every integration test of `cmd/cloudburrow` is in exactly one shard's `tests:`
+list, or nightly in `offline.yml` (test/repo's `TestCLIIntegrationShardsRunEveryTestOnce`), so a
+new test fails that check until it is given a shard. Its `durations` job runs
+`scripts/ci-job-durations.sh` on the run, as `ci-green` does.
+
 **Refreshing the durations.** When a part comes close to 12 minutes, or a shard gains many tests,
 refresh `scripts/compat-durations.tsv` from a main push run. Run
 `scripts/compat-durations.sh <run-id>...`, which reads the runs' `compat-log-*` artifacts and keeps
