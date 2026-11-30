@@ -6,11 +6,14 @@ import (
 	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"golang.org/x/net/websocket"
+
+	"github.com/cloudburrow/cloudburrow/internal/terminal"
 )
 
 // terminalPrepare bounds the first connection, which waits for the
@@ -144,11 +147,13 @@ func (c *consoleTerminal) run(cmd string, within time.Duration) (string, int) {
 // answer from this instance with no configuration typed, and the shell
 // follows the toolbar's project.
 //
-// Behind an egress guard: the shell's proxy is set to a closed port on the
-// pod's own loopback with only cluster addresses exempt, so a request for
-// anywhere else fails. The gcloud commands passing therefore shows they
-// reached the instance; a command for a service with no local override is
-// checked to fail, which shows the guard was in force.
+// Behind a network-layer block (blockPodEgress, #2284), not a proxy: the
+// pod's own network namespace reaches only the cluster, and every attempt
+// to go further, DNS included, is refused and counted. The gcloud commands
+// passing therefore shows they reached the instance, and any attempt they
+// made to leave the cluster fails the test. Two controls, for a service
+// with no local override and for an address dialled directly, must be
+// counted, which shows the block was in force and its counter works.
 func TestConsoleTerminalReachesThisInstanceAndNotGoogle(t *testing.T) {
 	h := New(t)
 	addr := consoleAddr(t, h)
@@ -160,12 +165,10 @@ func TestConsoleTerminalReachesThisInstanceAndNotGoogle(t *testing.T) {
 	term := openConsoleTerminal(t, addr, h.Project())
 	term.untilFrom(0, regexp.MustCompile(`cloudburrow \(`+regexp.QuoteMeta(h.Project())+`\):`), time.Minute)
 
-	guard := "export HTTPS_PROXY=http://127.0.0.1:9 HTTP_PROXY=http://127.0.0.1:9 " +
-		"https_proxy=http://127.0.0.1:9 http_proxy=http://127.0.0.1:9 " +
-		"NO_PROXY=.svc.cluster.local,.svc,10.0.0.0/8,localhost,127.0.0.1 " +
-		"no_proxy=.svc.cluster.local,.svc,10.0.0.0/8,localhost,127.0.0.1"
-	if _, code := term.run(guard, time.Minute); code != 0 {
-		t.Fatalf("setting the egress guard exited %d", code)
+	block := blockPodEgress(t, "", terminal.PodName, "shell")
+	// No proxy is part of the block: the shell has none set.
+	if out, code := term.run(`echo "proxies=$(env | grep -ci '_proxy=')"`, time.Minute); code != 0 || !regexp.MustCompile(`proxies=0\b`).MatchString(out) {
+		t.Errorf("the shell has a proxy variable set; the block must not rest on one")
 	}
 
 	if out, code := term.run("gcloud version 2>&1 | head -1; kubectl version --client 2>&1 | head -1", time.Minute); code != 0 ||
@@ -186,13 +189,30 @@ func TestConsoleTerminalReachesThisInstanceAndNotGoogle(t *testing.T) {
 	if out, code := term.run("kubectl get pods", 2*time.Minute); code != 0 || !strings.Contains(out, "cloudburrow-terminal") {
 		t.Errorf("kubectl get pods: exit %d; want the instance's pods, the terminal's among them", code)
 	}
-	// A gcloud request for a host outside the cluster meets the guard. The
-	// host is under .invalid rather than a Google name, so a guard that was
-	// not in force would fail on DNS instead of reaching anyone.
-	if out, code := term.run("CLOUDSDK_API_ENDPOINT_OVERRIDES_COMPUTE=http://egress-check.invalid/compute/v1/ "+
-		"gcloud compute zones list --quiet >/tmp/egress.log 2>&1; e=$?; echo refused-by-proxy=$(grep -c 'Unable to connect to proxy' /tmp/egress.log); (exit $e)", 3*time.Minute); code == 0 ||
-		!regexp.MustCompile(`refused-by-proxy=[1-9]`).MatchString(out) {
-		t.Errorf("a request for a host outside the cluster exited %d without meeting the egress guard", code)
+	// The controls. A gcloud request for a host outside the cluster meets
+	// the block: its lookup and then its connection are counted, and it
+	// fails. The host is under .invalid rather than a Google name, so a
+	// block that was not in force would fail on DNS, uncounted, instead of
+	// reaching anyone; and without the block's DNS there is no connection
+	// to count.
+	start := block.count(t)
+	if _, code := term.run("CLOUDSDK_API_ENDPOINT_OVERRIDES_COMPUTE=http://egress-check.invalid/compute/v1/ "+
+		"gcloud compute zones list --quiet >/tmp/egress.log 2>&1", 3*time.Minute); code == 0 {
+		t.Errorf("a gcloud request for a host outside the cluster succeeded")
+	}
+	got := block.expect(t, start, "egress-check.invalid", []int{80})
+	if !slices.ContainsFunc(got, func(l string) bool { return strings.HasPrefix(l, "EGRESS dns egress-check.invalid") }) ||
+		!slices.Contains(got, "EGRESS tcp 198.18.0.1:80") {
+		t.Errorf("the block did not count the gcloud request for a host outside the cluster, its lookup and its connection; counted %q", got)
+	}
+	// An address dialled without a lookup is counted too, and answered
+	// with nothing: the sink closes it before a byte.
+	start = block.count(t)
+	if out, _ := term.run(`echo "answered=$(timeout 10 bash -c 'exec 3<>/dev/tcp/192.0.2.1/443 && head -c1 <&3' 2>/dev/null | wc -c)"`, time.Minute); !regexp.MustCompile(`answered=0\b`).MatchString(out) {
+		t.Errorf("a direct dial of 192.0.2.1:443 was answered")
+	}
+	if got := block.expect(t, start, "", nil, "192.0.2.1:443"); len(got) != 1 {
+		t.Errorf("the block did not count the direct dial of 192.0.2.1:443 once; counted %q", got)
 	}
 
 	// The toolbar switches project: the console says so, and the shell's
