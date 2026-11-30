@@ -54,8 +54,10 @@
 # prebuilt, are 300 (Admin, no job) and 420 (Hive, YARN, HDFS): a RANGER
 # cluster's like TestDataprocOptionalComponents (283 s) plus their jobs.
 # TestDataflowProvidedBigQueryToParquet is one launch with no subtests to
-# split: 150, like TestDataflowProvidedBigQueryToTFRecord (71 s, the same
-# module); its 875 s in 46162008268 was the module's build and a failure.
+# split: 150, its 141 s and 145 s in nightly runs 46295556857 and
+# 46316992350 (683 s in 46328158858 when its part built the module, which
+# the nightly now prebuilds); its 875 s in 46162008268 was the module's
+# build and the ALREADY_EXISTS failure #2254 fixed.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
