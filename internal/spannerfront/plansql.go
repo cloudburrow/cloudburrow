@@ -415,6 +415,14 @@ func (ps *sqlParser) dml() (*sqlDML, error) {
 			return ps.errAt("a table name")
 		}
 		f := &sqlFrom{kind: fromTable, name: []string{name}, lo: lo}
+		// a named schema's table: schema.table
+		for ps.acceptP(".") {
+			n, ok := ps.ident()
+			if !ok {
+				return ps.errAt("a table name")
+			}
+			f.name = append(f.name, n)
+		}
 		if err := ps.itemHints(f); err != nil {
 			return err
 		}
@@ -1085,7 +1093,7 @@ func parseHintBody(body string) map[string]string {
 		if !ok {
 			continue
 		}
-		out[strings.ToUpper(strings.TrimSpace(k))] = strings.Trim(strings.TrimSpace(v), "`\"")
+		out[strings.ToUpper(strings.TrimSpace(k))] = strings.Trim(strings.TrimSpace(v), "`\"'")
 	}
 	return out
 }

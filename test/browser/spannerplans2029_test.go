@@ -26,7 +26,8 @@ import (
 // Compact; and Download JSON. Explain (PLAN mode) of a query through an
 // index draws its Index scan, and selecting a card shows its Iterator
 // information, with the Seek Condition. An INTERSECT and a TABLESAMPLE
-// query draw their operators too.
+// query draw their operators too, and so does a query of a named schema's
+// table (CREATE SCHEMA), its Table scan on schema.table.
 func TestSpannerQueryPlanView(t *testing.T) {
 	needService(t, "spanner")
 	project := uniqueProject(t)
@@ -43,7 +44,8 @@ func TestSpannerQueryPlanView(t *testing.T) {
 		consoleDo(t, http.MethodPost, "/api/actions/spanner"+q, string(b))
 	})
 	mk, _ := json.Marshal(map[string]any{"Path": []string{inst}, "Action": "createdatabase", "Values": map[string]string{"database": "plandb",
-		"ddl": "CREATE TABLE Singers (SingerId INT64 NOT NULL, FirstName STRING(1024), LastName STRING(1024)) PRIMARY KEY (SingerId);\nCREATE INDEX SingersByLastName ON Singers(LastName);"}})
+		"ddl": "CREATE TABLE Singers (SingerId INT64 NOT NULL, FirstName STRING(1024), LastName STRING(1024)) PRIMARY KEY (SingerId);\nCREATE INDEX SingersByLastName ON Singers(LastName);\n" +
+			"CREATE SCHEMA mus;\nCREATE TABLE mus.Artists (ArtistId INT64 NOT NULL, Name STRING(MAX)) PRIMARY KEY (ArtistId);"}})
 	if code, out := consoleDo(t, http.MethodPost, "/api/actions/spanner"+q, string(mk)); code != http.StatusOK {
 		t.Fatalf("Create database through the console API = %d: %s", code, out)
 	}
@@ -51,6 +53,12 @@ func TestSpannerQueryPlanView(t *testing.T) {
 		"sql": "INSERT INTO Singers (SingerId, FirstName, LastName) VALUES (1, 'Marc', 'Richards'), (2, 'Catalina', 'Smith'), (3, 'Alice', 'Trentor')"})
 	if code, out := consoleDo(t, http.MethodPost, "/api/studio/spanner"+q+"&call=run", string(ins)); code != http.StatusOK || !strings.Contains(out, "3 row") {
 		t.Fatalf("insert through Spanner Studio = %d: %s", code, out)
+	}
+
+	ins, _ = json.Marshal(map[string]any{"instance": inst, "database": "plandb", "write": true,
+		"sql": "INSERT INTO mus.Artists (ArtistId, Name) VALUES (1, 'Lea'), (2, 'David')"})
+	if code, out := consoleDo(t, http.MethodPost, "/api/studio/spanner"+q+"&call=run", string(ins)); code != http.StatusOK || !strings.Contains(out, "2 row") {
+		t.Fatalf("insert into the named schema through Spanner Studio = %d: %s", code, out)
 	}
 
 	p := open(t)
@@ -133,4 +141,11 @@ func TestSpannerQueryPlanView(t *testing.T) {
 	p.waitFor(`(() => { const c = [...document.querySelectorAll(".spanner-plan-card")];
 		const s = c.find((e) => e.querySelector(".spanner-plan-name").textContent === "Sort limit");
 		return s && s.textContent.includes("Rows returned: 2") && c.some((e) => e.querySelector(".spanner-plan-name").textContent === "Random id assign") })()`)
+
+	// A named schema's table: its Table scan on mus.Artists, with its rows.
+	setSQL("SELECT Name FROM mus.Artists")
+	p.run(chromedp.Click(chromedp.CSS(`#spanner-run`)))
+	p.waitFor(`(document.querySelector("#spanner-results") || {}).textContent?.includes("David")`)
+	p.run(chromedp.Click(chromedp.CSS(`#spanner-tab-explanation`)))
+	p.waitFor(`[...document.querySelectorAll(".spanner-plan-card")].some((c) => c.textContent.includes("Table scan") && c.textContent.includes("on mus.Artists") && c.textContent.includes("Rows returned: 2"))`)
 }

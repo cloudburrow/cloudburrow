@@ -13445,6 +13445,7 @@
           "test/compat/spannerplans2029_test.go:230 TestSpannerQueryPlans",
           "test/compat/spannerplans2029b_test.go:182 TestSpannerQueryPlansForEveryShape",
           "test/compat/spannerplans2029b_test.go:323 TestSpannerGraphQueryPlans",
+          "test/compat/spannerplans2029f_test.go:34 TestSpannerQueryPlansOfNamedSchemas",
           "test/compat/spannerprofile_test.go:28 TestSpannerQueryModes",
           "test/compat/spannerproto2017_test.go:59 TestSpannerProtoBundleColumns"
         ]
@@ -13462,6 +13463,7 @@
           "test/compat/spannerplans2029_test.go:230 TestSpannerQueryPlans",
           "test/compat/spannerplans2029b_test.go:182 TestSpannerQueryPlansForEveryShape",
           "test/compat/spannerplans2029b_test.go:323 TestSpannerGraphQueryPlans",
+          "test/compat/spannerplans2029f_test.go:34 TestSpannerQueryPlansOfNamedSchemas",
           "test/compat/spannerprofile_test.go:28 TestSpannerQueryModes"
         ]
       },
