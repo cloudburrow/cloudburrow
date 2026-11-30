@@ -339,6 +339,7 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 			storageAddr:    runStorage,
 			pubsubAddr:     runPubSub,
 			functions:      functions,
+			readyTimeout:   time.Duration(d.cfg.ReadyTimeout),
 		}, runDomainsProvider{run: runProvider{
 			kubeconfig:     d.cfg.KubeconfigPath(),
 			namespace:      runadapter.WorkloadNamespace,

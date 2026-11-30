@@ -576,6 +576,9 @@ type runProvider struct {
 	// functions is this instance's Cloud Functions screen, nil when it is
 	// not served: Write a function creates through it (#1852).
 	functions *functionsProvider
+	// readyTimeout is the adapter's: how long a deploy's operation waits
+	// for the revision's pods and route to be ready (#2259).
+	readyTimeout time.Duration
 }
 
 func (runProvider) ID() string    { return "run" }

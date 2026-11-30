@@ -248,7 +248,7 @@ func (d *Docker) loop(ctx context.Context, wake <-chan struct{}, done chan<- str
 	applied := map[string]string{}
 	appliedAt := map[string]time.Time{}
 	srcApplied := map[string]string{}
-	routesApplied := map[string]string{}
+	routesApplied := map[string]routesState{}
 	t := time.NewTicker(loopEvery)
 	defer t.Stop()
 	for {
@@ -294,9 +294,22 @@ func (d *Docker) syncNodes(ctx context.Context, applied map[string]string, appli
 	}
 }
 
+// routesState is the routes a server container took, and when.
+type routesState struct {
+	want string
+	at   time.Time
+}
+
 // syncSources loads each node's source rules and each server's routes
-// back to its clients, where they changed.
-func (d *Docker) syncSources(ctx context.Context, applied, routesApplied map[string]string) {
+// back to its clients, where they changed. The routes a server took are
+// remembered by its container's ID, not its name: Ensure makes a server
+// again under the same name when its configuration changes, and the new
+// container has none of the old one's routes, so remembering them by name
+// left a VM's or pod's replies unrouted (CI runs 46287396989 and
+// 46314075305, TestFilestoreExportIPRangesMatchVMAndPodAddresses: the
+// server held no connection from either). They are loaded again every
+// minute too, as the nodes' rules are, for a server Docker restarted.
+func (d *Docker) syncSources(ctx context.Context, applied map[string]string, routesApplied map[string]routesState) {
 	nodes, err := d.nodes(ctx)
 	if err != nil {
 		return
@@ -346,19 +359,26 @@ func (d *Docker) syncSources(ctx context.Context, applied, routesApplied map[str
 		fmt.Fprintf(&rb, "%s %s\n", a, routes[a])
 	}
 	want := rb.String()
-	out, err := d.docker(ctx, "ps", "--filter", "label="+d.label(), "--format", "{{.Names}}")
+	out, err := d.docker(ctx, "ps", "--no-trunc", "--filter", "label="+d.label(), "--format", "{{.ID}}")
 	if err != nil {
 		return
 	}
-	for _, name := range strings.Fields(out) {
-		if routesApplied[name] == want {
+	running := map[string]bool{}
+	for _, id := range strings.Fields(out) {
+		running[id] = true
+		if st, ok := routesApplied[id]; ok && st.want == want && time.Since(st.at) < time.Minute {
 			continue
 		}
-		if err := d.runner().Run(ctx, strings.NewReader(want), io.Discard, "docker", "exec", "-i", name, "sh", "-c", routeScript); err != nil {
-			d.logf("filestore: server %s: routes: %v", name, err)
+		if err := d.runner().Run(ctx, strings.NewReader(want), io.Discard, "docker", "exec", "-i", id, "sh", "-c", routeScript); err != nil {
+			d.logf("filestore: server %s: routes: %v", id, err)
 			continue
 		}
-		routesApplied[name] = want
+		routesApplied[id] = routesState{want: want, at: time.Now()}
+	}
+	for id := range routesApplied {
+		if !running[id] {
+			delete(routesApplied, id)
+		}
 	}
 }
 

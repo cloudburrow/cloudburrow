@@ -95,7 +95,9 @@ func TestTerraformAppHub(t *testing.T) {
 	h := New(t)
 	c := appHubClients(t, h)["grpc"] // skips without CLOUDBURROW_TEST_APPHUB
 	h.Endpoint(EnvRun)
-	ctx := h.Context()
+	// Each read-back gets a context of its own: the deploy and the
+	// Terraform runs between them took past one 60 s context on a CI part's
+	// runner, whose provider cache starts cold (run 46219642980).
 	m := newTFModule(t)
 	detachAppHubProject(t, h, c, m.project)
 	suffix := time.Now().UnixNano() % 1e6
@@ -150,22 +152,22 @@ resource "google_apphub_service" "hello" {
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
 	name := "projects/" + m.project + "/locations/global/applications/" + app
-	a, err := c.GetApplication(ctx, &apphubpb.GetApplicationRequest{Name: name})
+	a, err := c.GetApplication(h.Context(), &apphubpb.GetApplicationRequest{Name: name})
 	if err != nil || a.GetAttributes().GetEnvironment().GetType() != apphubpb.Environment_STAGING {
 		t.Fatalf("the application Terraform made: %v, %v", a, err)
 	}
-	if s, err := c.GetService(ctx, &apphubpb.GetServiceRequest{Name: name + "/services/hello"}); err != nil || s.GetServiceReference().GetUri() != "//run.googleapis.com/"+svcName {
+	if s, err := c.GetService(h.Context(), &apphubpb.GetServiceRequest{Name: name + "/services/hello"}); err != nil || s.GetServiceReference().GetUri() != "//run.googleapis.com/"+svcName {
 		t.Fatalf("the service Terraform registered: %v, %v", s, err)
 	}
 	m.planClean()
 	m.write(conf("PRODUCTION"))
 	m.apply()
-	if a, err := c.GetApplication(ctx, &apphubpb.GetApplicationRequest{Name: name}); err != nil || a.GetAttributes().GetEnvironment().GetType() != apphubpb.Environment_PRODUCTION {
+	if a, err := c.GetApplication(h.Context(), &apphubpb.GetApplicationRequest{Name: name}); err != nil || a.GetAttributes().GetEnvironment().GetType() != apphubpb.Environment_PRODUCTION {
 		t.Fatalf("after the update: %v, %v", a, err)
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := c.GetApplication(ctx, &apphubpb.GetApplicationRequest{Name: name}); pmCode(err) != codes.NotFound {
+	if _, err := c.GetApplication(h.Context(), &apphubpb.GetApplicationRequest{Name: name}); pmCode(err) != codes.NotFound {
 		t.Errorf("after destroy: %v; want NOT_FOUND", err)
 	}
 }

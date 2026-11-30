@@ -835,6 +835,16 @@ func (f front) checkBucketAccess(r *http.Request, project, sa, bucket string) (i
 	if err == nil && status == http.StatusOK && bindingsGrant(pol.Bindings, member, permObjectsList) {
 		return 0, ""
 	}
+	// A bucket policy that could not be read is not one that denies: only
+	// a missing bucket (404) or one the front may not read (403) is the
+	// denial below. Anything else was reported as that denial, which named
+	// a grant the caller had made (CI run 46267197759).
+	if err != nil {
+		return 500, "cloudburrow: could not read the IAM policy of bucket " + bucket + " from Cloud Storage: " + err.Error()
+	}
+	if status != http.StatusOK && status != http.StatusNotFound && status != http.StatusForbidden {
+		return 500, fmt.Sprintf("cloudburrow: could not read the IAM policy of bucket %s from Cloud Storage: HTTP %d", bucket, status)
+	}
 	return 403, fmt.Sprintf("Access Denied: BigQuery BigQuery: Permission denied while globbing file pattern. %s does not have "+
 		"%s access to the Google Cloud Storage bucket. Permission '%s' denied on resource (or it may not exist).",
 		sa, permObjectsList, permObjectsList)

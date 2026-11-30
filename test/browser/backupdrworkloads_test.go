@@ -89,7 +89,8 @@ func TestBackupDRAlloyDBRestoresThroughThePages(t *testing.T) {
 	})
 
 	// The cluster, on AlloyDB's page, and its primary ready.
-	p := open(t)
+	// A tab for the waits on the backups below (up to five minutes each).
+	p := openWithin(t, 15*time.Minute)
 	p.navigate("/alloydb/clusters?project=" + project)
 	p.clickText("#view button", "Create cluster")
 	p.submitForm(map[string]string{"clusterId": cl, "password": "burrow-pw", "instanceId": "primary"}, "clusterId")
@@ -164,6 +165,29 @@ func TestBackupDRAlloyDBRestoresThroughThePages(t *testing.T) {
 	if !strings.Contains(summary, "AlloyDB") || !strings.Contains(summary, "Cluster UID") {
 		t.Errorf("the cluster's page: %q", summary)
 	}
+	// The plan's window is the whole day, so the association's first
+	// scheduled backup starts at once, and one backup job runs at a time:
+	// on a fresh instance it was still running here (CI run 46299285467).
+	// So the on-demand backup is asked for once no backup is being made,
+	// and is the one backup that was not there before.
+	before := map[string]bool{}
+	for deadline := time.Now().Add(5 * time.Minute); ; time.Sleep(2 * time.Second) {
+		l, err := bdr.Projects.Locations.BackupVaults.DataSources.Backups.List(a.DataSource).Do()
+		if err != nil {
+			t.Fatalf("backups.list: %v", err)
+		}
+		busy := false
+		for _, b := range l.Backups {
+			before[b.Name] = true
+			busy = busy || b.State == "CREATING"
+		}
+		if !busy {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the scheduled backup was still being made after five minutes")
+		}
+	}
 	p.pageAction("Create on-demand backup", map[string]string{"rule": "daily"}, "")
 	var backup *backupdr.Backup
 	for deadline := time.Now().Add(5 * time.Minute); backup == nil && time.Now().Before(deadline); time.Sleep(2 * time.Second) {
@@ -172,7 +196,7 @@ func TestBackupDRAlloyDBRestoresThroughThePages(t *testing.T) {
 			t.Fatalf("backups.list: %v", err)
 		}
 		for _, b := range l.Backups {
-			if b.State == "ACTIVE" {
+			if b.State == "ACTIVE" && !before[b.Name] {
 				backup = b
 			}
 		}

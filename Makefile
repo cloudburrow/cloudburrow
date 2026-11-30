@@ -161,12 +161,16 @@ ONNX_PKGS := ./internal/admin/ ./internal/bigqueryfront/ ./internal/console/ ./i
 
 ## onnx-compile: Build and vet the onnx-tagged CLI alone, without making the embedded binaries (CI's onnx job)
 .PHONY: onnx-compile
-onnx-compile: $(TOKENIZERS_LIB_DIR)/libtokenizers.a
+onnx-compile: onnx-binary
+	CGO_ENABLED=1 CGO_LDFLAGS="-L$(abspath $(TOKENIZERS_LIB_DIR)) $(CGO_LDFLAGS)" \
+		go vet -tags onnx $(ONNX_PKGS) ./cmd/$(BINARY)/
+
+## onnx-binary: Build bin/cloudburrow-onnx alone, without vetting or making the embedded binaries (ci.yml's build-onnx job)
+.PHONY: onnx-binary
+onnx-binary: $(TOKENIZERS_LIB_DIR)/libtokenizers.a
 	@mkdir -p $(BIN_DIR)
 	CGO_ENABLED=1 CGO_LDFLAGS="-L$(abspath $(TOKENIZERS_LIB_DIR)) $(CGO_LDFLAGS)" \
 		go build -tags onnx -trimpath -ldflags "$(LDFLAGS)" -o $(BIN_DIR)/$(BINARY)-onnx ./cmd/$(BINARY)
-	CGO_ENABLED=1 CGO_LDFLAGS="-L$(abspath $(TOKENIZERS_LIB_DIR)) $(CGO_LDFLAGS)" \
-		go vet -tags onnx $(ONNX_PKGS) ./cmd/$(BINARY)/
 
 ## onnx-test: Run the unit tests of ONNX_PKGS with -tags onnx (CI's onnx job); needs ONNXRUNTIME_LIB (scripts/localai-models.sh --onnx-runtime-only on Linux amd64, Homebrew's onnxruntime on macOS)
 .PHONY: onnx-test
@@ -318,6 +322,15 @@ ifeq ($(RACE_PKGS),./...)
 else
 	go test -race -timeout $(RACE_TEST_TIMEOUT) $(RACE_PKGS)
 endif
+
+## test-race-part: Run one part of test-race, as ci.yml's unit job does (RACE_PART=rest-1; scripts/race-shards.sh list names them)
+# The same go test -race, timeouts and -p 1 for WASM_PKGS as test-race,
+# split so no job passes 15 minutes (docs/ci.md); every package is in
+# exactly one part.
+.PHONY: test-race-part
+test-race-part:
+	@test -n "$(RACE_PART)" || { echo "test-race-part: set RACE_PART to one of: $$(sh scripts/race-shards.sh list | paste -sd' ' -)"; exit 2; }
+	sh scripts/race-shards.sh run $(RACE_PART) $(RACE_TEST_TIMEOUT) $(WASM_TEST_TIMEOUT) $(WASM_PKGS)
 
 ## test-cover: Run unit tests and report coverage
 .PHONY: test-cover

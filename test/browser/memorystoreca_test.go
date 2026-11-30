@@ -78,7 +78,11 @@ func TestMemorystoreClusterServerCATabsThroughThePage(t *testing.T) {
 		// Security's IAM Auth checks and locks TLS (#1862).
 		p.run(chromedp.Click(chromedp.CSS(`form.create-page label[for="f-security-0"]`)),
 			chromedp.Click(chromedp.CSS(`form.create-page button[type="submit"]`)))
-		p.waitFor(fmt.Sprintf(`document.querySelector("#view").textContent.includes(%q) && document.querySelector("form.create-page") === null`, fields["id"]))
+		// The page leaves the form once the create's operation is done: on
+		// an instance that has not yet pulled the cluster's or instance's
+		// image, as the memorystore shard's first part's has not, that took
+		// past 30 s (run 46208758112).
+		p.waitForWithin(fmt.Sprintf(`document.querySelector("#view").textContent.includes(%q) && document.querySelector("form.create-page") === null`, fields["id"]), 3*time.Minute)
 	}
 	serverCA := func(screen, id string) (page, tab string) {
 		t.Helper()
