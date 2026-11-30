@@ -201,20 +201,37 @@ func (s *Instances) readPlanSchema(ctx context.Context, session string) (*planSc
 	return sc, nil
 }
 
-// readGraphs reads the database's property graphs.
+// readGraphs reads the database's property graphs, those of the default
+// schema and those created in a named schema (CREATE PROPERTY GRAPH sch.G,
+// <https://docs.cloud.google.com/spanner/docs/graph/create-update-drop-schema>,
+// "Create a property graph in a named schema"), keyed as a query names them:
+// G, or sch.G.
 func (s *Instances) readGraphs(ctx context.Context, session string) (map[string]*graphMeta, error) {
 	rows, _, err := s.engineSQL(ctx, session, singleUse(),
-		"SELECT PROPERTY_GRAPH_NAME, TO_JSON_STRING(PROPERTY_GRAPH_METADATA_JSON) FROM INFORMATION_SCHEMA.PROPERTY_GRAPHS WHERE PROPERTY_GRAPH_SCHEMA = ''", nil, nil)
+		"SELECT PROPERTY_GRAPH_SCHEMA, PROPERTY_GRAPH_NAME, TO_JSON_STRING(PROPERTY_GRAPH_METADATA_JSON) FROM INFORMATION_SCHEMA.PROPERTY_GRAPHS", nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("reading the property graphs: %w", err)
 	}
+	return graphsFromRows(rows)
+}
+
+// graphsFromRows reads INFORMATION_SCHEMA.PROPERTY_GRAPHS rows (schema, name,
+// metadata JSON). Each element table's base table is folded into its
+// schema-qualified name (sch1.Person), as the planner keys a named schema's
+// tables, so its scans, seeks and SQL read the right table.
+func graphsFromRows(rows [][]string) (map[string]*graphMeta, error) {
 	out := map[string]*graphMeta{}
 	for _, r := range rows {
-		g, err := parseGraphMeta(r[1])
+		g, err := parseGraphMeta(r[2])
 		if err != nil {
 			return nil, err
 		}
-		out[strings.ToLower(r[0])] = g
+		for _, els := range [][]graphElement{g.NodeTables, g.EdgeTables} {
+			for i := range els {
+				els[i].BaseTableName = qualified(false, els[i].BaseSchemaName, els[i].BaseTableName)
+			}
+		}
+		out[strings.ToLower(qualified(false, r[0], r[1]))] = g
 	}
 	return out, nil
 }
