@@ -288,8 +288,20 @@ when the job reached 15 minutes, and `served` 11/13's build failed in `apt-get` 
 `internal/vmimages`), and those parts download the tars and set `CLOUDBURROW_VM_IMAGES` to them:
 the instance loads a family's tar when a VM first needs that image, and builds it only when no tar
 is there, as a developer's instance does. If `vm-images` fails, those parts fail at once, naming it,
-rather than each build the images. The build retries apt's and curl's fetches inside the
-Dockerfile, and runs `docker build` again, up to three times, when it still fails.
+rather than each build the images. The build retries apt's, dnf's and curl's fetches inside the
+Dockerfiles, and runs `docker build` again, up to three times, when it still fails. Each attempt
+is stopped after four minutes (`internal/vmimages`, `AttemptTimeout`) and run again, the whole
+build is stopped at 12 minutes (`-timeout 12m`) so it fails, saying where, inside the job's 15, and the job
+streams `docker build`'s output step by step (`--progress=plain`): in main run 46394824719 the
+`ubuntu-2404-lts` build printed nothing for the job's whole 15 minutes, while `debian-12` took
+2m12s and `rocky-linux-9` 2m49s. It had not hung: snapshot.ubuntu.com answers a file it has not
+served lately in seconds to minutes, often 5xx first, and apt fetched every Ubuntu index and
+package from it one at a time (locally the old build was still in its first `apt-get install`
+after 14 minutes). Now apt reads only the indexes from the snapshot and fetches the packages they
+name from the live archive first, the snapshot second (apt mirror lists, checked against the
+snapshot's signed indexes, so the same versions and bytes install), `guest/apt-install` runs a
+failed `apt-get update` again, and apt's lists and packages are BuildKit cache mounts, so a later
+attempt keeps what an earlier one fetched.
 
 **Tests split to fit.** Five single tests took longer than a part may. Each is now several
 top-level tests that keep every check it made, and each part's share is in
@@ -375,9 +387,9 @@ one reached go test's 120-minute deadline. It builds the CLI and the test binari
 ephemeral sql parts' logs. It keeps the rows of shards that the runs it is given have no logs for,
 so a `ci.yml` run and a nightly run can each refresh their own shards.
 
-Outside `ci.yml`, `release.yml`'s Spanner emulator and LiteRT-LM builds take hours, as do
-`spanner-emulator.yml` and `litert-lm-image.yml`, which build the same for CI's cache. So do the
-other nightly workflows (`upgrade.yml`, `offline.yml`, `arm64.yml`) and `functions.yml`. No merge
+Outside `ci.yml`, `spanner-emulator-publish.yml`'s Spanner emulator build and `release.yml`'s
+LiteRT-LM build take hours, as do `spanner-emulator.yml` and `litert-lm-image.yml`, which build the
+same for CI's cache. So do the other nightly workflows (`upgrade.yml`, `offline.yml`, `arm64.yml`) and `functions.yml`. No merge
 waits on any of them.
 
 ### The upgrade test
@@ -564,6 +576,39 @@ Releases do not use the cache. `release.yml` builds the binaries from source onc
 release's Go (`dependencies.json` `toolchain.goRelease`), in its own `bigquery-emulator` job, and
 its four `build` jobs check them the same way and embed them with `-prebuilt`: every CLI of a
 release embeds the same bytes, built from the pinned, checksummed modules by that run.
+
+### The embedded Spanner emulator
+
+Every CLI embeds CloudBurrow's patched build of Google's Spanner emulator (#2029,
+[third_party/spanner-emulator](../third_party/spanner-emulator/PROVENANCE.md)), linux/amd64 and
+linux/arm64. Bazel builds GoogleSQL and the emulator from nothing: 1 h 40 min to 2 h 20 min an
+architecture on a standard runner, and v0.10.0's arm64 build lost its runner after 2 hours. So the
+release no longer builds it (#2332):
+
+- **Built once a version.** `.github/workflows/spanner-emulator-publish.yml`, run by hand
+  (`gh workflow run spanner-emulator-publish.yml -R cloudburrow/cloudburrow [--ref <branch>]`),
+  builds both architectures on their own runners with `scripts/spanner-emulator-binaries.sh` and
+  publishes them as this repository's prerelease `spanner-emulator-<version>`, never marked
+  latest: the two archives, the licence bundle of each as `LICENSES-spanner-emulator-linux-<arch>.txt`,
+  `SHA256SUMS` and a `prebuilt.json`. `<version>` is `scripts/spanner-emulator-binaries.sh
+  -version`, `internal/spannerimage.Version`: the upstream tag and a hash of the patches. It
+  refuses a version that already has a release or tag, so a published build is never replaced. Its
+  two build jobs are the only jobs over 15 minutes on this path, and unavoidably: Bazel's output
+  base is many gigabytes in a BuildKit cache mount that no later job can resume from. Nothing
+  waits on them.
+- **Pinned in the repository.** `third_party/spanner-emulator/prebuilt.json` names the version, the
+  release and each archive's SHA-256. After the workflow publishes, copy the release's
+  `prebuilt.json` (also in the run's summary) over it in a pull request.
+- **The release only downloads it.** `release.yml`'s `spanner-emulator` jobs (one an
+  architecture, under 15 minutes, seconds in practice) fail unless the pin's version is this
+  checkout's, a SHA-256 is pinned, the release has the archive, and the archive's SHA-256 is the
+  pinned one. There is no fallback to a build of their own, a cache or an unpinned file. They hand
+  the `build` jobs the same `spanner-emulator-linux-<arch>` artifacts as before, archive and
+  `SHA256SUMS-<arch>`, which check the sums again and run `TestEmbeddedBuilds` with
+  `CLOUDBURROW_REQUIRE_SPANNER_BUILDS=1`, holding each archive to the patches checked out.
+
+So a change to the patches needs the workflow run, on its branch or on `main`, and the new pin,
+before the next release: until then the release fails, naming the workflow.
 
 ## Releasing
 
