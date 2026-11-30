@@ -325,7 +325,12 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # crossservice from 18 to 21 and emulators from 11 to 13 (their fullest
 # part is one long test, but their other parts had reached 12.5 to 13.1
 # minutes), with every test's weight refreshed from that run.
-COMPAT_SHARD_PARTS="storage:11 served:13 gke:9 gkeupgrade:6 computevms:6 vpcvms:4 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:4 alloydbmetrics:1 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:1 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5"
+# Landing 173's shards: alloydbmetrics (four tests, about 860 s on a
+# runner by their estimates) and alloydbai (four, about 1290 s) in three
+# parts each, at most 485 s of tests a part; bqforecast, mgtimesfm and
+# mgtimesfm1 in one each (180 to 320 s). vpcvms from 4 parts to 5: #1868's,
+# #2298's and #2301's IAP tests took its parts from 507 s of tests to 517.
+COMPAT_SHARD_PARTS="storage:11 served:13 gke:9 gkeupgrade:6 computevms:6 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:4 alloydbmetrics:3 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5"
 # The nightly shards (#2276), nightly-sql-ephemeral.yml's, held to the
 # same 15 minutes: its sql, sqlreplicas and alloydb jobs split each shard
 # as ci.yml does (COMPAT_SHARD_PARTS, on an ephemeral instance), and the

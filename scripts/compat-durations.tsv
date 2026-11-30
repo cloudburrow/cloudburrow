@@ -34,6 +34,13 @@
 # estimate, 6: 5.1 s on a Mac against a compute-only instance.
 # TestDataformRemoteBranchesThroughThePage2299 (crossservice, #2299) is an
 # estimate, 30: 11.5 s on a Mac, about twice that on CI's runners.
+# Landing 173's new tests (alloydb, alloydbmetrics, alloydbai, bqforecast,
+# mgtimesfm, mgtimesfm1, the Bigtable change streams' dataflow tests,
+# TestTerraformDataprocClusterJobAndBatch in spark, #1524's Memorystore
+# node types and Cloud SQL roles, #1868's IAP and Dataform tests, and
+# Landing 172's TestGcloudDataflowProvidedXlangTextToBigQuery) are
+# estimates until a run measures them: their branches' local times
+# (landing notes, 2026-11-29) times 1.5, or a like test's time.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -49,12 +56,15 @@ acceptance	c	TestSingleRevisionTakesAllTraffic	2
 acceptance	c	TestUnknownHostIsNotRoutedSomewhereElse	2
 alloydb	c	TestAlloyDBConnectionPoolingAndAddresses	37
 alloydb	c	TestAlloyDBConnectorsSendRealSQL	170
+alloydb	c	TestAlloyDBDefaultVersion2291	14
 alloydb	c	TestAlloyDBExportAndImport	19
 alloydb	c	TestAlloyDBInstanceOperations	51
 alloydb	c	TestAlloyDBInstancesConnectorAndBackups	73
 alloydb	c	TestAlloyDBOmniRefusedWithoutAcceptance	12
 alloydb	c	TestAlloyDBPasswordAuthentication	18
+alloydb	c	TestAlloyDBReadPoolNodes2277	70
 alloydb	c	TestAlloyDBSecondaryClusters	41
+alloydb	c	TestAlloyDBUpgradePaths2291	70
 alloydb	c	TestBackupDRAlloyDBRoundTrip	47
 alloydb	c	TestDataMigrationMySQLClientCertReverseSSH	74
 alloydb	c	TestDataMigrationMySQLDumpPath	81
@@ -67,6 +77,15 @@ alloydb	c	TestDataMigrationPostgresVerifiedSSLForwardSSH	125
 alloydb	c	TestGcloudAlloyDB	99
 alloydb	c	TestGcloudDatabaseMigration	88
 alloydb	c	TestTerraformAlloyDB	116
+alloydbai	c	TestAlloyDBAIForecast2288	165
+alloydbai	c	TestAlloyDBAIProxyRetraining2289	375
+alloydbai	c	TestAlloyDBAIRemainder2286	300
+alloydbai	c	TestAlloyDBAgentPlatformModels2287	450
+alloydbmetrics	c	TestAlloyDBMLIntegration2285	140
+alloydbmetrics	c	TestAlloyDBPgAudit18Default2291	120
+alloydbmetrics	c	TestAlloyDBPgAudit2278	225
+alloydbmetrics	c	TestAlloyDBReadPoolAutoscaling2278	375
+bqforecast	c	TestBigQueryAIForecast2293	180
 computevms	c	TestComputeAutoscalerScalesOnRealCPU	140
 computevms	c	TestComputeConcurrentVMBootsAnswerSSH2250	163
 computevms	c	TestComputeDiskEncryptionAndInstancePoliciesThroughTheGoClient	460
@@ -102,6 +121,7 @@ crossservice	b	TestDataformBigQueryStudioPipelineTaskTypesThroughThePage	52
 crossservice	b	TestDataformBigQueryStudioPipelineThroughThePage	161
 crossservice	b	TestDataformBigQueryStudioScheduledNotebookThroughThePage	167
 crossservice	b	TestDataformBranchesAndTriggersThroughThePage	34
+crossservice	b	TestDataformFileSearchThroughThePage1868	20
 crossservice	b	TestDataformRemoteBranchesThroughThePage2299	30
 crossservice	b	TestDataformThroughThePage	80
 crossservice	b	TestDataformUnitTestsAndSSHThroughThePage	31
@@ -285,18 +305,30 @@ crossservice	c	TestVertexAIPipelineResolverAndLimits	5
 crossservice	c	TestVertexAIPipelineSchedules	51
 dataflow	c	TestDataflowProvidedBigQueryToParquet	875
 dataflow	c	TestDataflowProvidedBigQueryToTFRecord	71
+dataflow	c	TestDataflowProvidedBigtableChangeStreamsToBigQuery	210
+dataflow	c	TestDataflowProvidedBigtableChangeStreamsToGCS	210
 dataflow	c	TestDataflowProvidedFlexModules	420
 dataflow	c	TestDataflowProvidedFlexTemplates	281
 dataflow	c	TestDataflowProvidedFlexTemplatesMore	148
 dataflow	c	TestDataflowProvidedFlexTemplatesV2	414
 dataflow	c	TestDataflowProvidedJdbcToBigQuery	300
+dataflow	c	TestDataflowProvidedJmsToPubSub	70
+dataflow	c	TestDataflowProvidedKafkaToBigQuery	91
+dataflow	c	TestDataflowProvidedKafkaToKafka	106
+dataflow	c	TestDataflowProvidedPubSubToRedis	150
 dataflow	c	TestDataflowProvidedSpanner	288
 dataflow	c	TestDataflowProvidedTemplates	1206
 dataflow	c	TestDataflowProvidedTemplatesMore	709
 dataflow	c	TestDataflowSnapshots	104
 dataflow	c	TestGcloudDataflow	77
+dataflow	c	TestGcloudDataflowProvidedBigtableChangeStreamsToPubSub	210
+dataflow	c	TestGcloudDataflowProvidedKafkaToGCS	67
+dataflow	c	TestGcloudDataflowProvidedPubSubToJmsAndMqtt	169
+dataflow	c	TestGcloudDataflowProvidedPubSubToRedis	45
+dataflow	c	TestGcloudDataflowProvidedXlangTextToBigQuery	200
 dataflow	c	TestGcloudDataflowYAMLRun	480
 dataflow	c	TestGcloudDataflowYAMLRunJavaProvider	480
+dataflow	c	TestGcloudDataflowYAMLRunPythonProviderPackages	163
 dataflow	c	TestGcloudDataflowYAMLRunUserPackages	310
 dataflow	c	TestGoDataflowBigQuery	121
 dataflow	c	TestGoDataflowBigQueryRead	73
@@ -890,6 +922,7 @@ memorystore	c	TestMemorystoreRDBPersistence	11
 memorystore	c	TestMemorystoreRedisCluster	60
 memorystore	c	TestMemorystoreRedisClusterHostAndPodClients	27
 memorystore	c	TestMemorystoreRedisClusterInTransitEncryption	27
+memorystore	c	TestMemorystoreRedisClusterNodeTypes1524	120
 memorystore	c	TestMemorystoreRedisClusterTokenAuthBackups	39
 memorystore	c	TestMemorystoreRescheduleMaintenance	28
 memorystore	c	TestMemorystoreReservedIPRanges	22
@@ -913,6 +946,7 @@ memorystore	c	TestMemorystoreValkeyInTransitEncryption	37
 memorystore	c	TestMemorystoreValkeyInstance	70
 memorystore	c	TestMemorystoreValkeyKmsKey	33
 memorystore	c	TestMemorystoreValkeyMigration	30
+memorystore	c	TestMemorystoreValkeyNodeTypes1524	120
 memorystore	c	TestMemorystoreValkeyReaderAndFailover	31
 memorystore	c	TestMemorystoreValkeyServerCA	31
 memorystore	c	TestMemorystoreValkeyTokenAuthBackups	49
@@ -943,6 +977,9 @@ memorystore	c	TestTerraformRedisMaintenancePolicy	34
 memorystore	c	TestTerraformRedisStandardTier	64
 memorystore	c	TestValkeyClusterModeAutomaticFailover	33
 memorystore	c	TestValkeyRescheduleMaintenance	48
+mgtimesfm	c	TestModelGardenTimesFM2Publisher2292	290
+mgtimesfm1	c	TestModelGardenTimesFM1Publisher2292	185
+mgtimesfm1	c	TestModelGardenTimesFM25Covariates2292	135
 remotehosts	b	TestRemoteComputeConsole	10
 remotehosts	c	TestRemoteComputeServesTheDefaultServices	9
 remotehosts	w	TestByocFirstRunWalkThrough	700
@@ -1452,6 +1489,7 @@ spark	c	TestDataprocYARNHighAvailability	335
 spark	c	TestDataprocZeppelin	283
 spark	c	TestDataprocZeppelin30	270
 spark	c	TestGcloudDataproc	143
+spark	c	TestTerraformDataprocClusterJobAndBatch	330
 spark	c	TestTerraformDataprocTemplatesAndPolicy	13
 spark	c	TestWorkbenchJupyterLabBearerAndIdentity	172
 spark	x	dockeroff	90
@@ -1517,6 +1555,7 @@ sql	c	TestCloudSQLBackups	72
 sql	c	TestCloudSQLCloneToBinLogCoordinates	49
 sql	c	TestCloudSQLCustomerManagedCA	11
 sql	c	TestCloudSQLDataAPIAndFinalBackup	57
+sql	c	TestCloudSQLDatabaseRoles1524	90
 sql	c	TestCloudSQLFieldsNeverSilentlyDropped	20
 sql	c	TestCloudSQLIAMDatabaseAuthentication	32
 sql	c	TestCloudSQLIAMGroupAuthentication	33
@@ -1947,6 +1986,7 @@ vpcvms	b	TestCreateInstanceInServiceProjectMeetsWCAG2140	8
 vpcvms	b	TestCreateInstanceOnSharedSubnetThroughTheBrowser2140	7
 vpcvms	b	TestCustomAuthorizationPolicyThroughTheBrowser2160	28
 vpcvms	b	TestFirewallRuleLogsThroughTheBrowser	8
+vpcvms	b	TestIAPAttributePropagationThroughTheBrowser1868	30
 vpcvms	b	TestIAPBrowserSignIn2160	2
 vpcvms	b	TestIAPTCPThroughTheBrowser2160	11
 vpcvms	b	TestIAPThroughTheBrowser2160	2
@@ -1978,17 +2018,10 @@ vpcvms	c	TestCloudRouterBGPWithARouterApplianceVM2140	240
 vpcvms	c	TestComputeIPv6ThroughTheGoClient	179
 vpcvms	c	TestComputeVMNetworkingThroughTheGoClient	169
 vpcvms	c	TestGcloudStartIAPTunnel	82
+vpcvms	c	TestIAPAttributePropagationThroughTheGoClient	8
 vpcvms	c	TestIAPWorkforceOIDCSignInThroughTheGoClient	6
 vpcvms	c	TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140	114
 vpcvms	c	TestInternalLBAndPSCEndpointCarryVMTraffic2140	164
 vpcvms	c	TestRegionalAndInternalIPv6ForwardingRules2140	75
 vpcvms	c	TestRelayedConnectionsFollowTheEgressFirewall	145
 vpcvms	c	TestVMIdentityThroughALoadBalancerAndSecureWebProxy	72
-dataflow	c	TestDataflowProvidedPubSubToRedis	150
-dataflow	c	TestGcloudDataflowProvidedPubSubToRedis	45
-dataflow	c	TestGcloudDataflowYAMLRunPythonProviderPackages	163
-dataflow	c	TestDataflowProvidedKafkaToBigQuery	91
-dataflow	c	TestDataflowProvidedKafkaToKafka	106
-dataflow	c	TestGcloudDataflowProvidedKafkaToGCS	67
-dataflow	c	TestGcloudDataflowProvidedPubSubToJmsAndMqtt	169
-dataflow	c	TestDataflowProvidedJmsToPubSub	70
