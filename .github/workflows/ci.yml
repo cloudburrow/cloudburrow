@@ -530,30 +530,34 @@ jobs:
           echo "$SUMS  SHA256SUMS" | shasum -a 256 -c -
           shasum -a 256 -c SHA256SUMS
           cp bigquery-emulator-* "$GITHUB_WORKSPACE/internal/bigqueryimage/bin/"
-      # The patched Spanner emulator (#2029), built from these inputs by
-      # spanner-emulator.yml or release.yml (hours of Bazel, so never here),
-      # checked against its sum and held to the patches checked out, then
+      # The patched Spanner emulator (#2029): the linux/amd64 build
+      # spanner-emulator-publish.yml published and
+      # third_party/spanner-emulator/prebuilt.json pins (#2332), fetched and
+      # checked by scripts/spanner-emulator-fetch.sh as release.yml's
+      # spanner-emulator job fetches it (#2336; building it is hours of
+      # Bazel, so never here), held to the patches checked out, then
       # embedded by make build, so every compat part's instance runs it and
-      # TestSpannerGraphOnThePatchedEmulator runs on it (#2263). On a miss
-      # the CLI embeds none and that test fails, naming spanner-emulator.yml
-      # (CLOUDBURROW_REQUIRE_PATCHED_SPANNER in the compat job).
-      - name: Restore the patched Spanner emulator
-        id: spanner-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/spanner-emulator-linux-amd64
-          key: spanner-emulator-linux-amd64-${{ hashFiles('third_party/spanner-emulator/sources.json', 'third_party/spanner-emulator/Dockerfile.tail', 'third_party/spanner-emulator/patches/**', 'scripts/spanner-emulator-binaries.sh') }}
-      - name: Check the Spanner emulator archive and put it in place
+      # TestSpannerGraphOnThePatchedEmulator runs on it (#2263). A missing
+      # release or archive, or one whose sum or contents differ from the pin,
+      # fails this job. While no build is pinned for these patches (status
+      # 3: an empty sum, or patches changed since the pin), this job says so
+      # in an error and the CLI embeds none, so that test fails, naming the
+      # pin (CLOUDBURROW_REQUIRE_PATCHED_SPANNER in the compat job): it never
+      # skips, and the rest of the run still reports.
+      - name: Fetch the pinned Spanner emulator and put it in place
         shell: bash
         env:
-          HIT: ${{ steps.spanner-cache.outputs.cache-hit }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [ "$HIT" != true ]; then
-            echo "::warning title=Spanner emulator not cached::no patched Spanner emulator is cached for third_party/spanner-emulator's inputs: this CLI embeds none, so TestSpannerGraphOnThePatchedEmulator fails. Run the Spanner emulator workflow (spanner-emulator.yml, hours), then re-run this workflow (docs/ci.md)"
+          status=0
+          sh scripts/spanner-emulator-fetch.sh -arch amd64 -out "$RUNNER_TEMP/spanner-emulator" || status=$?
+          if [ "$status" = 3 ]; then
+            echo "::error title=Spanner emulator not pinned::third_party/spanner-emulator/prebuilt.json pins no build of these patches, so this CLI embeds none and TestSpannerGraphOnThePatchedEmulator fails. Run spanner-emulator-publish.yml and commit its release's prebuilt.json (docs/ci.md)"
             exit 0
           fi
-          cd "$RUNNER_TEMP/spanner-emulator-linux-amd64"
+          [ "$status" = 0 ] || exit "$status"
+          cd "$RUNNER_TEMP/spanner-emulator"
           shasum -a 256 -c SHA256SUMS-amd64
           cp spanner-emulator-*-linux-amd64.tar.gz "$GITHUB_WORKSPACE/internal/spannerimage/bin/"
           cd "$GITHUB_WORKSPACE"
@@ -1164,7 +1168,7 @@ jobs:
       PART: ${{ matrix.part }}
       PARTS: ${{ matrix.parts }}
       # The build job's CLI embeds the patched Spanner emulator, so the test
-      # of it fails, naming spanner-emulator.yml, rather than skip (#2263).
+      # of it fails, naming the pin, rather than skip (#2263, #2336).
       CLOUDBURROW_REQUIRE_PATCHED_SPANNER: "1"
     steps:
       # The alloydb* parts run AlloyDB's servers on the images the
@@ -2318,7 +2322,7 @@ jobs:
           # shard, on an instance whose compute is a stand-in remote host
           # (#2259), so none is here. TestSpannerGraphOnThePatchedEmulator
           # (#2029) runs on the patched Spanner emulator the build job's CLI
-          # embeds, from spanner-emulator.yml's cache (#2263), so it is not
+          # embeds, the pinned prebuilt build (#2263, #2336), so it is not
           # here either.
           never='^Test(FunctionsFrameworkBuiltWithBuildpacks|FunctionsRebuildReusesLayers|FunctionsBuildBrokenModulePathFails|StorageSignedURLV2RegisteredCert|StorageVersioningPersistentMode|FunctionsSubmitBuildBuildpacks|FunctionsNodejsBuiltWithBuildpacks|FunctionsPythonBuiltWithBuildpacks|FunctionsJavaBuiltWithBuildpacks|FunctionsRubyBuiltWithBuildpacks|FunctionsPHPBuiltWithBuildpacks|FunctionsDotnetBuiltWithBuildpacks|FunctionsAPIBuildsAndServes|GcloudFunctions|TerraformCloudFunctions2Function|FunctionsEventTriggerBuilds|GcloudFunctionsEventTriggers|CloudBuildHostStepsOff|FunctionsV1BuildsAndServes|GcloudFunctionsV1|ConsoleFunctionsV1|TerraformCloudFunctionsFunction|FunctionsSecretsBuildsAndMounts|ModelGardenDeploysHuggingFaceModels|ModelGardenDeploysOnHuggingFacePyTorchInference|ModelGardenDeploysAnONNXModel|ModelGardenDeploysAnMLXModel|ModelGardenDeploysAGGUFModelOnTheAppleGPU|ModelGardenDeploysAnMLXModelOnTheAppleGPU|GenerateContentOnTheAppleGPU|CloudSQLServerInstance|CloudSQLServerBackupsAndBAK|CloudSQLServerHAUpgradeAndSQLImport|CloudSQLServerPITR|CloudSQLServerReadReplica|AlloyDBOmniEngine)$'
           none=$(comm -23 all.txt ran.txt | grep -vE "$never" | grep -vE "$COMPAT_NIGHTLY_TESTS" || true)

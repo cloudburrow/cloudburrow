@@ -48,20 +48,29 @@ func TestReleaseFetchesThePinnedSpannerEmulator(t *testing.T) {
 
 	_, rel := workflowJobs(t, "release.yml")
 	job := rel["spanner-emulator"]
+	// The job runs scripts/spanner-emulator-fetch.sh, which ci.yml's build
+	// job runs too (#2336); the checks are the script's.
+	if !strings.Contains(job, `sh scripts/spanner-emulator-fetch.sh -arch "${{ matrix.arch }}" -out "$RUNNER_TEMP/spanner-emulator"`) ||
+		!strings.Contains(job, "name: spanner-emulator-linux-${{ matrix.arch }}") {
+		t.Error("release.yml's spanner-emulator job does not fetch each architecture with scripts/spanner-emulator-fetch.sh and hand it on")
+	}
+	script, err := os.ReadFile(filepath.Join("..", "..", "scripts", "spanner-emulator-fetch.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, want := range []string{
 		"third_party/spanner-emulator/prebuilt.json",
-		"bash scripts/spanner-emulator-binaries.sh -version",
+		`"$root/scripts/spanner-emulator-binaries.sh" -version`,
 		`gh release download "$tag"`,
-		`sha256sum -c "SHA256SUMS-$ARCH"`,
-		"name: spanner-emulator-linux-${{ matrix.arch }}",
+		`sha256 -c "SHA256SUMS-$arch"`,
 	} {
-		if !strings.Contains(job, want) {
-			t.Errorf("release.yml's spanner-emulator job lacks %q", want)
+		if !strings.Contains(string(script), want) {
+			t.Errorf("scripts/spanner-emulator-fetch.sh lacks %q", want)
 		}
 	}
-	for _, bad := range []string{"-arch", "docker buildx", "actions/cache/restore", "continue-on-error"} {
-		if strings.Contains(job, bad) {
-			t.Errorf("release.yml's spanner-emulator job has %q: it must only download and check the pinned build", bad)
+	for _, bad := range []string{"spanner-emulator-binaries.sh -arch", `spanner-emulator-binaries.sh" -arch`, "docker buildx", "actions/cache", "continue-on-error"} {
+		if strings.Contains(job, bad) || strings.Contains(string(script), bad) {
+			t.Errorf("release.yml's spanner-emulator job or its script has %q: it must only download and check the pinned build", bad)
 		}
 	}
 	m := regexp.MustCompile(`(?m)^    timeout-minutes: (\d+)$`).FindStringSubmatch(job)

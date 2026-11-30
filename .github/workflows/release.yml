@@ -365,6 +365,7 @@ jobs:
   # one this checkout's sources.json and patches give: never a fallback to a
   # build of its own, a cache, or an unpinned file. It hands the build jobs
   # the same artifact, archive and SHA256SUMS-<arch>, the build job used to.
+  # ci.yml's build job fetches the same pinned amd64 archive (#2336).
   spanner-emulator:
     name: fetch the Spanner emulator linux/${{ matrix.arch }}
     needs: require-ci-green
@@ -377,58 +378,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.RELEASE_REF }}
+      # scripts/spanner-emulator-fetch.sh, which ci.yml's build job runs too
+      # (#2336): any status but 0, including 3 (no build pinned for these
+      # patches), fails the release.
       - name: Download the pinned archive and check it
         env:
           GH_TOKEN: ${{ github.token }}
-          ARCH: ${{ matrix.arch }}
-        run: |
-          set -euo pipefail
-          pin=third_party/spanner-emulator/prebuilt.json
-          version=$(bash scripts/spanner-emulator-binaries.sh -version)
-          pinned=$(jq -r .version "$pin")
-          tag=$(jq -r .release "$pin")
-          sum=$(jq -r --arg a "$ARCH" '.sha256[$a] // ""' "$pin")
-          if [ "$pinned" != "$version" ] || [ "$tag" != "spanner-emulator-$version" ]; then
-            echo "::error title=Spanner emulator not pinned::$pin pins $pinned ($tag), but this checkout's patches are $version: run spanner-emulator-publish.yml on this commit and copy its release's prebuilt.json over $pin"
-            exit 1
-          fi
-          if ! printf '%s' "$sum" | grep -Eqx '[0-9a-f]{64}'; then
-            echo "::error title=Spanner emulator not pinned::$pin pins no SHA-256 for linux/$ARCH: run spanner-emulator-publish.yml and copy its release's prebuilt.json over $pin"
-            exit 1
-          fi
-          archive="spanner-emulator-$version-linux-$ARCH.tar.gz"
-          mkdir -p "$RUNNER_TEMP/spanner-emulator"
-          cd "$RUNNER_TEMP/spanner-emulator"
-          if ! gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$archive"; then
-            echo "::error title=Spanner emulator missing::$archive is not in the release $tag"
-            exit 1
-          fi
-          echo "$sum  $archive" > "SHA256SUMS-$ARCH"
-          if ! sha256sum -c "SHA256SUMS-$ARCH"; then
-            echo "::error title=Spanner emulator sum mismatch::$archive in $tag is not the build $pin pins ($sum)"
-            exit 1
-          fi
-          got=$(tar -tzf "$archive" | sort | paste -sd' ' -)
-          if [ "$got" != "emulator_main gateway_main licenses.txt.gz" ]; then
-            echo "::error::$archive holds $got, want emulator_main gateway_main licenses.txt.gz"
-            exit 1
-          fi
-          ls -l
-      # The amd64 build, under the key ci.yml's build job restores, so CI
-      # tests this build's inputs without building them (#2263; the same
-      # path and key as spanner-emulator.yml). A save under a key already
-      # cached does nothing; the release itself never reads the cache.
-      - name: Stage the amd64 archive for ci.yml
-        if: matrix.arch == 'amd64'
-        run: |
-          mkdir -p "$RUNNER_TEMP/spanner-emulator-linux-amd64"
-          cp "$RUNNER_TEMP"/spanner-emulator/spanner-emulator-*-linux-amd64.tar.gz "$RUNNER_TEMP"/spanner-emulator/SHA256SUMS-amd64 "$RUNNER_TEMP/spanner-emulator-linux-amd64/"
-      - name: Save the amd64 archive for ci.yml
-        if: matrix.arch == 'amd64'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/spanner-emulator-linux-amd64
-          key: spanner-emulator-linux-amd64-${{ hashFiles('third_party/spanner-emulator/sources.json', 'third_party/spanner-emulator/Dockerfile.tail', 'third_party/spanner-emulator/patches/**', 'scripts/spanner-emulator-binaries.sh') }}
+        run: sh scripts/spanner-emulator-fetch.sh -arch "${{ matrix.arch }}" -out "$RUNNER_TEMP/spanner-emulator"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: spanner-emulator-linux-${{ matrix.arch }}
