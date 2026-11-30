@@ -198,7 +198,10 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 		s.logf("AlloyDB: recording the AlloyDB Omni terms' acceptance: %v", err)
 	}
 	if terms != nil {
-		s.logf("AlloyDB: new clusters of POSTGRES_15, 16 and 17 run AlloyDB Omni, its terms (%s) accepted by %s via %s",
+		// AlloyDB's default version, POSTGRES_18, has no Omni image
+		// (#2291): a cluster that names no version runs PostgreSQL 18.
+		s.logf("AlloyDB: new clusters of POSTGRES_15, 16 and 17 run AlloyDB Omni, its terms (%s) accepted by %s via %s; "+
+			"clusters of POSTGRES_14 and 18, AlloyDB's default when a request names no version, run PostgreSQL",
 			alloydb.OmniTermsURL, terms.AcceptedBy, terms.Via)
 	}
 	s.server = grpctransport.New(net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.AlloyDB)))

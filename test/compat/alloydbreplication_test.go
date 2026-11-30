@@ -297,9 +297,10 @@ func alloyDBConnDB(ctx context.Context, t *testing.T, d *alloydbconn.Dialer, ins
 // TestAlloyDBSecondaryClusters (#2191): cross-region replication through
 // the official client. A secondary cluster in another region, with its
 // secondary instance, replicates the primary's writes and refuses its own;
-// the primary lists it; a switchover swaps the roles with nothing lost,
-// and a promotion then makes the former primary standalone.
-// covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateSecondaryCluster, google.cloud.alloydb.v1.AlloyDBAdmin/CreateSecondaryInstance, google.cloud.alloydb.v1.AlloyDBAdmin/PromoteCluster, google.cloud.alloydb.v1.AlloyDBAdmin/SwitchoverCluster
+// the primary lists it; neither can be upgraded in place (#2291); a
+// switchover swaps the roles with nothing lost, and a promotion then makes
+// the former primary standalone.
+// covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateSecondaryCluster, google.cloud.alloydb.v1.AlloyDBAdmin/CreateSecondaryInstance, google.cloud.alloydb.v1.AlloyDBAdmin/PromoteCluster, google.cloud.alloydb.v1.AlloyDBAdmin/SwitchoverCluster, google.cloud.alloydb.v1.AlloyDBAdmin/UpgradeCluster
 func TestAlloyDBSecondaryClusters(t *testing.T) {
 	h := New(t)
 	clients := alloyDBClients(t, h)
@@ -338,7 +339,9 @@ func TestAlloyDBSecondaryClusters(t *testing.T) {
 	// After the switchover and the promotion it is a cluster of its own,
 	// which the primary's cleanup no longer reaches.
 	t.Cleanup(func() { alloyDBDelete(t, clients["grpc"], sloc+"/clusters/"+sid) })
-	if sc.GetClusterType() != alloydbpb.Cluster_SECONDARY || sc.GetSecondaryConfig().GetPrimaryClusterName() != pname || sc.GetDatabaseVersion() != alloydbpb.DatabaseVersion_POSTGRES_16 {
+	// The secondary takes its primary's version: the default, POSTGRES_18
+	// since #2291.
+	if sc.GetClusterType() != alloydbpb.Cluster_SECONDARY || sc.GetSecondaryConfig().GetPrimaryClusterName() != pname || sc.GetDatabaseVersion() != alloydbpb.DatabaseVersion_POSTGRES_18 {
 		t.Errorf("the secondary cluster: %v", sc)
 	}
 	if p, err := c.GetCluster(ctx, &alloydbpb.GetClusterRequest{Name: pname}); err != nil || len(p.GetPrimaryConfig().GetSecondaryClusterNames()) != 1 || p.GetPrimaryConfig().GetSecondaryClusterNames()[0] != sname {
@@ -349,6 +352,13 @@ func TestAlloyDBSecondaryClusters(t *testing.T) {
 	}
 	if _, err := c.DeleteCluster(ctx, &alloydbpb.DeleteClusterRequest{Name: pname, Force: true}); alloyDBCode(err) != codes.FailedPrecondition {
 		t.Errorf("deleting a primary cluster with a secondary: %v, want FAILED_PRECONDITION", err)
+	}
+	// In-place major version upgrades (#2291): never of a secondary
+	// cluster, nor of a primary with cross-region replicas.
+	for _, n := range []string{sname, pname} {
+		if _, err := c.UpgradeCluster(ctx, &alloydbpb.UpgradeClusterRequest{Name: n, Version: alloydbpb.DatabaseVersion_POSTGRES_18}); alloyDBCode(err) != codes.FailedPrecondition {
+			t.Errorf("upgrading %s: %v, want FAILED_PRECONDITION", n, err)
+		}
 	}
 	iop, err := c.CreateSecondaryInstance(ctx, &alloydbpb.CreateSecondaryInstanceRequest{Parent: sname, InstanceId: "secondary", Instance: &alloydbpb.Instance{}})
 	if err != nil {

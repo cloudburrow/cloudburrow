@@ -188,9 +188,12 @@ func TestAlloyDBMLIntegration2285(t *testing.T) {
 			_ = op.Wait(alloyDBWait(t))
 		}
 	})
+	// POSTGRES_16, named (#2291): the refusal of ai.extract and
+	// ai.classify below is that of a version before 18, the default.
 	op, err := c.CreateCluster(ctx, &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: id, Cluster: &alloydbpb.Cluster{
-		PscConfig:   &alloydbpb.Cluster_PscConfig{PscEnabled: true},
-		InitialUser: &alloydbpb.UserPassword{User: "postgres", Password: "burrow-pw"}}})
+		DatabaseVersion: alloydbpb.DatabaseVersion_POSTGRES_16,
+		PscConfig:       &alloydbpb.Cluster_PscConfig{PscEnabled: true},
+		InitialUser:     &alloydbpb.UserPassword{User: "postgres", Password: "burrow-pw"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

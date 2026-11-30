@@ -44,7 +44,8 @@ one of two engines (#2207):
 
 - **PostgreSQL** (the default, and what every cluster ran before #2207): the PostgreSQL server
   Cloud SQL for PostgreSQL uses here, of the cluster's major version (`POSTGRES_14` to
-  `POSTGRES_17`; `POSTGRES_16` by default). The differences listed below follow.
+  `POSTGRES_18`; `POSTGRES_18` by default, [below](#database-versions-and-upgrades-2291)). The
+  differences listed below follow.
 - **AlloyDB Omni**, once you accept the terms: Google's image of the cluster's major version,
   pinned by digest in `dependencies.json` (15.18.0, 16.14.0 and 17.10.0, linux/amd64 and
   linux/arm64, arm64 in preview as Google marks it; Google publishes no Omni of PostgreSQL 14, and
@@ -91,13 +92,22 @@ explicit only its own request headers, on `CreateCluster` and `RestoreCluster`:
 
 | Header (gRPC metadata in lower case) | Without an acceptance | With `up`'s acceptance |
 |---|---|---|
-| none | PostgreSQL | Omni (PostgreSQL for `POSTGRES_14`) |
+| none | PostgreSQL | Omni (PostgreSQL for `POSTGRES_14` and `POSTGRES_18`, the default) |
 | `X-CloudBurrow-AlloyDB-Engine: OMNI` | `FAILED_PRECONDITION`, saying how to accept; no cluster is made | Omni |
 | `X-CloudBurrow-AlloyDB-Engine: POSTGRES` | PostgreSQL | PostgreSQL |
 | `X-CloudBurrow-Accept-AlloyDB-Omni-Terms: Y` | Omni, accepted by this request | Omni, accepted by this request |
 
 An explicit Omni request for `POSTGRES_14`, an engine other than `OMNI` or `POSTGRES`, an acceptance
-other than `Y`, or both `Y` and `POSTGRES`, is `INVALID_ARGUMENT`. AlloyDB's engine flags are not
+other than `Y`, or both `Y` and `POSTGRES`, is `INVALID_ARGUMENT`; so is one for `POSTGRES_18`.
+
+The version a cluster gets when its request names none (#2291): AlloyDB's default, `POSTGRES_18`,
+has no Omni image here, so an explicit Omni request (`OMNI` or `Y`) that names no version takes the
+Omni engine's own default, the image Google publishes untagged: `google/alloydbomni:latest` is
+16.14.0 (the same digest, Docker Hub's tag list read 2026-11-29; Omni's version policy names no
+default), so `POSTGRES_16`. Every other request takes `POSTGRES_18`, as Google's API answers it,
+even when `up` accepted the terms: that cluster runs PostgreSQL 18, which `up` says when it starts.
+The console's Create cluster preselects PostgreSQL 18; with the Omni box checked, choose 15, 16 or
+17. AlloyDB's engine flags are not
 taken as a request for Omni: clusters and Terraform configurations made before #2207 carry them, and
 on PostgreSQL they are still accepted and stored, as before. With the Go client, set a header with
 `callctx.SetHeaders(ctx, "x-cloudburrow-alloydb-engine", "OMNI")`
@@ -136,6 +146,51 @@ PostgreSQL. Without the opt-in, `TestAlloyDBOmniRefusedWithoutAcceptance` runs i
   autovacuum, the AlloyDB query plan cache and index advisor. Their flags
   (`google_columnar_engine.*`, `alloydb.*`, `google_db_advisor.enabled`) are accepted, validated
   and stored, and PostgreSQL keeps them as placeholder settings with no effect.
+
+## Database versions and upgrades (#2291)
+
+New clusters are `POSTGRES_14` to `POSTGRES_18`, and one whose request names no version is
+`POSTGRES_18`, which Google's version policy names the default ("PostgreSQL 18 (default)",
+re-read 2026-11-29: <https://docs.cloud.google.com/alloydb/docs/db-version-policies>). The API
+reference says only that "a default database version will be used" and `gcloud alloydb clusters
+create` names no default for `--database-version`, so the API's default is what gcloud without the
+flag, Terraform without `database_version` (optional and computed: it reads `POSTGRES_18` back and
+plans clean) and the console's Create cluster (PostgreSQL 18 preselected, labelled "(default)")
+get. A secondary cluster takes its primary's version.
+
+Database flags follow the version notes of Google's flags page (re-read 2026-11-29:
+<https://docs.cloud.google.com/alloydb/docs/reference/database-flags>): the PostgreSQL settings it
+marks "(PostgreSQL 16 or later)" (`createrole_self_grant`, `debug_io_direct`,
+`debug_logical_replication_streaming`, `enable_presorted_aggregate`, `gss_accept_delegation`,
+`icu_validation_level`, `max_parallel_apply_workers_per_subscription`, `reserved_connections`,
+`scram_iterations`, `send_abort_for_crash`, `send_abort_for_kill`, `vacuum_buffer_usage_limit`),
+"(PostgreSQL 17 or later)" (`allow_alter_system`, `commit_timestamp_buffers`,
+`enable_group_by_reordering`, `event_triggers`, `max_notify_queue_pages`,
+`multixact_member_buffers`, `notify_buffers`, `serializable_buffers`, `subtransaction_buffers`,
+`trace_connection_negotiation`, `transaction_buffers`, `transaction_timeout`) and "(PostgreSQL 18 or
+later)" (`autovacuum_vacuum_max_threshold`, `autovacuum_worker_slots`,
+`enable_distinct_reordering`, `enable_self_join_elimination`, `file_copy_method`,
+`io_max_combine_limit`, `io_max_concurrency`, `io_method` with only `sync` and `worker`, as Google
+supports, `max_active_replication_origins`, `md5_password_warnings`, `ssl_groups`,
+`ssl_tls13_ciphers`, `vacuum_max_eager_freeze_failure_rate`, `vacuum_truncate`) are accepted from
+that version, listed by `ListSupportedDatabaseFlags` with those `supported_db_versions` (and
+offered by the console's flags picker only on such a cluster), and refused with
+`INVALID_ARGUMENT` on an older one. The page gives no types or bounds for them: they are
+PostgreSQL's own (UNVERIFIED, re-read 2026-11-29: Google's wording of the refusal). Extensions are the server's: on
+PostgreSQL 18, pgAudit 18.0 ([pgAudit](#pgaudit-2278)), `google_ml_integration` with `ai.extract`
+and `ai.classify`, and PostgreSQL's contrib modules (`hstore` 1.8, `pg_trgm` 1.6 and `uuid-ossp` 1.1, the versions
+Google lists; `pgcrypto` is PostgreSQL 18's 1.4, where Google lists 1.3 for every version; #2302).
+
+`UpgradeCluster` is an in-place major version upgrade as Google documents it (re-read 2026-11-29:
+<https://docs.cloud.google.com/alloydb/docs/upgrade-db-inplace-major-version>): from any version to
+any later one (14 to 15, 16, 17 or 18; 15 to 16, 17 or 18; 16 to 17 or 18; 17 to 18); the same or
+an earlier version is `INVALID_ARGUMENT`. A secondary cluster, and a primary with secondary
+clusters ("in-place major version upgrades don't support cross-region replicas"), are
+`FAILED_PRECONDITION`. A cluster whose databases have large objects (`pg_largeobject_metadata`)
+fails the upgrade's pre-upgrade check: the operation ends `FAILED_PRECONDITION`, and the cluster
+stays on its version with its instances `READY`. Otherwise the primary's data is dumped and loaded
+into a server of the new version, and the read pools are rebuilt from it. UNVERIFIED (re-read 2026-11-29): the
+codes and wording of the refusals, which Google does not show.
 
 ### On both engines
 
@@ -293,7 +348,7 @@ registration, and the `function_name` label's values (`text_embedding`, `mm_text
 pgAudit's), as Google's is, for the optimized `ai.if` and its training worker. PostgreSQL 18
 clusters (`POSTGRES_18`, which Google lists for new clusters, re-read 2026-11-29:
 <https://docs.cloud.google.com/alloydb/docs/db-version-policies>) are created, with pgAudit 18.0;
-the default stays `POSTGRES_16` for now (#2291).
+since #2291 it is the default.
 
 - Auto embeddings (re-read 2026-11-29: <https://docs.cloud.google.com/alloydb/docs/ai/generate-manage-auto-embeddings-for-tables>):
   `ai.initialize_embeddings` (behind `enable_faster_embedding_generation`) fills an embedding

@@ -12,7 +12,7 @@ import (
 	"google.golang.org/grpc/codes"
 )
 
-// TestGcloudAlloyDB (#2191): gcloud alloydb, through gcloud-setup's
+// TestGcloudAlloyDB (#2191, #2291 for the default version): gcloud alloydb, through gcloud-setup's
 // alloydb override alone, creates a cluster and its primary instance,
 // lists and describes them, creates a user and an on-demand backup, and
 // deletes everything; the official client reads back what gcloud made.
@@ -41,6 +41,13 @@ func TestGcloudAlloyDB(t *testing.T) {
 	if err != nil || cl.GetState() != alloydbpb.Cluster_READY || !strings.HasSuffix(cl.GetNetworkConfig().GetNetwork(), "/networks/default") {
 		t.Fatalf("the cluster gcloud created: %v, %v", cl, err)
 	}
+	// No --database-version: the default, PostgreSQL 18 (#2291).
+	if cl.GetDatabaseVersion() != alloydbpb.DatabaseVersion_POSTGRES_18 {
+		t.Errorf("the cluster gcloud created is %s, want POSTGRES_18", cl.GetDatabaseVersion())
+	}
+	if out := run("clusters", "describe", id, "--region", "us-central1", "--format", "value(databaseVersion)"); strings.TrimSpace(out) != "POSTGRES_18" {
+		t.Errorf("gcloud alloydb clusters describe: %q, want POSTGRES_18", out)
+	}
 	if out := run("clusters", "list", "--region", "us-central1", "--format", "value(name)"); !strings.Contains(out, id) {
 		t.Errorf("gcloud alloydb clusters list: %s", out)
 	}
@@ -66,7 +73,7 @@ func TestGcloudAlloyDB(t *testing.T) {
 	}
 }
 
-// TestTerraformAlloyDB (#2191): google_alloydb_cluster,
+// TestTerraformAlloyDB (#2191, #2291 for the default version): google_alloydb_cluster,
 // google_alloydb_instance, google_alloydb_user and google_alloydb_backup
 // apply against this instance through alloydb_custom_endpoint, plan
 // clean, update the instance's flags in place and destroy; the official
@@ -120,6 +127,10 @@ resource "google_alloydb_backup" "b" {
   cluster_name = google_alloydb_cluster.c.name
   depends_on   = [google_alloydb_instance.primary]
 }
+
+output "database_version" {
+  value = google_alloydb_cluster.c.database_version
+}
 `, m.project, id, statementTimeout)
 	}
 	m.write(conf("30000"))
@@ -132,6 +143,15 @@ resource "google_alloydb_backup" "b" {
 	}
 	if u, err := c.GetUser(ctx, &alloydbpb.GetUserRequest{Name: name + "/users/app"}); err != nil || len(u.GetDatabaseRoles()) != 1 {
 		t.Fatalf("the user Terraform made: %v, %v", u, err)
+	}
+	// No database_version: the API's default, PostgreSQL 18 (#2291),
+	// which the provider reads back into the computed attribute and plans
+	// clean with.
+	if v := strings.TrimSpace(m.stdout("output", "-raw", "database_version")); v != "POSTGRES_18" {
+		t.Errorf("database_version = %q, want POSTGRES_18", v)
+	}
+	if cl, err := c.GetCluster(ctx, &alloydbpb.GetClusterRequest{Name: name}); err != nil || cl.GetDatabaseVersion() != alloydbpb.DatabaseVersion_POSTGRES_18 {
+		t.Errorf("the cluster Terraform made: %v, %v", cl, err)
 	}
 	m.planClean()
 	m.write(conf("60000"))
