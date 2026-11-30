@@ -1618,17 +1618,18 @@ func (p spannerProvider) spannerTableDetail(ctx context.Context, project, instan
 	}
 	// The table name is a parameter, never interpolated: it arrives from a URL
 	// segment, and a name pasted into SQL is an injection point whatever the
-	// catalogue is.
+	// catalogue is. A named schema's table is schema.name (#2304).
+	schema, name := spannerSplitName(false, table)
 	colStmt := spanner.Statement{
 		SQL: `SELECT c.COLUMN_NAME, c.SPANNER_TYPE, c.IS_NULLABLE,
 		             IFNULL(k.ORDINAL_POSITION, 0), IFNULL(c.IS_GENERATED, 'NEVER')
 		      FROM INFORMATION_SCHEMA.COLUMNS c
 		      LEFT JOIN INFORMATION_SCHEMA.INDEX_COLUMNS k
-		        ON k.TABLE_NAME = c.TABLE_NAME AND k.COLUMN_NAME = c.COLUMN_NAME
+		        ON k.TABLE_SCHEMA = c.TABLE_SCHEMA AND k.TABLE_NAME = c.TABLE_NAME AND k.COLUMN_NAME = c.COLUMN_NAME
 		           AND k.INDEX_NAME = 'PRIMARY_KEY'
-		      WHERE c.TABLE_SCHEMA = '' AND c.TABLE_NAME = @table
+		      WHERE c.TABLE_SCHEMA = @schema AND c.TABLE_NAME = @table
 		      ORDER BY c.ORDINAL_POSITION`,
-		Params: map[string]any{"table": table},
+		Params: map[string]any{"schema": schema, "table": name},
 	}
 	iter := c.Single().Query(ctx, colStmt)
 	for {
@@ -1673,11 +1674,11 @@ func (p spannerProvider) spannerTableDetail(ctx context.Context, project, instan
 		             STRING_AGG(ic.COLUMN_NAME, ', ' ORDER BY ic.ORDINAL_POSITION)
 		      FROM INFORMATION_SCHEMA.INDEXES i
 		      LEFT JOIN INFORMATION_SCHEMA.INDEX_COLUMNS ic
-		        ON ic.TABLE_NAME = i.TABLE_NAME AND ic.INDEX_NAME = i.INDEX_NAME
-		      WHERE i.TABLE_SCHEMA = '' AND i.TABLE_NAME = @table
+		        ON ic.TABLE_SCHEMA = i.TABLE_SCHEMA AND ic.TABLE_NAME = i.TABLE_NAME AND ic.INDEX_NAME = i.INDEX_NAME
+		      WHERE i.TABLE_SCHEMA = @schema AND i.TABLE_NAME = @table
 		      GROUP BY i.INDEX_NAME, i.INDEX_TYPE, i.IS_UNIQUE, i.INDEX_STATE
 		      ORDER BY i.INDEX_NAME`,
-		Params: map[string]any{"table": table},
+		Params: map[string]any{"schema": schema, "table": name},
 	}
 	idx := c.Single().Query(ctx, idxStmt)
 	for {

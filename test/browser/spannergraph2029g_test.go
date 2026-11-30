@@ -20,7 +20,9 @@ import (
 // "Create a property graph in a named schema"), Spanner Studio runs GRAPH
 // sch2.FinGraph and shows its rows, and its Explanation draws the plan: a
 // Table scan on each element table, named by its schema. Explain of a
-// GRAPH_TABLE over it draws its Table scan on sch1.Person. It needs
+// GRAPH_TABLE over it draws its Table scan on sch1.Person. The Explorer
+// (#2304) lists the graph under Schemas > sch2 > Graphs, with its Nodes
+// and Edges, and each schema's tables as schema.name. It needs
 // CloudBurrow's patched emulator (third_party/spanner-emulator patch 0004).
 func TestSpannerStudioGraphInNamedSchema(t *testing.T) {
 	needService(t, "spanner")
@@ -65,9 +67,32 @@ func TestSpannerStudioGraphInNamedSchema(t *testing.T) {
 	p.navigate("/spanner/" + inst + "/schemagraph" + q)
 	p.waitFor(`document.querySelector("#view .side-nav #tab-studio") !== null`)
 	p.run(chromedp.Click(chromedp.CSS(`#tab-studio`)))
-	// the Explorer lists the default schema's objects only (follow-up issue),
-	// so wait for the editor
-	p.waitFor(`document.querySelector("#spanner-editor") !== null && document.querySelector("#spanner-explorer") !== null`)
+	// the Explorer (#2304): sch2's Graphs holds sch2.FinGraph with its
+	// element tables, and each schema its own tables, named schema.name
+	sch := func(s string) string { return `#spanner-explorer .spanner-explorer-schema[data-schema=` + s + `]` }
+	p.waitFor(fmt.Sprintf(`document.querySelector(%q) !== null && document.querySelector("#spanner-editor") !== null`, sch("sch2")+" .spanner-explorer-graph"))
+	var explorer struct {
+		Sch1, Sch2, Graph []string
+		Top               string
+	}
+	p.eval(fmt.Sprintf(`(() => {
+		const names = (s) => [...document.querySelectorAll(s + " .spanner-explorer-table summary .mono")].map((n) => n.textContent);
+		const g = document.querySelector(%q);
+		return { sch1: names(%q), sch2: names(%q),
+			graph: [g.querySelector("summary .mono").textContent,
+				...[...g.querySelectorAll("details.spanner-explorer-group")].map((d) => d.querySelector("summary").textContent + ": " +
+					[...d.querySelectorAll("li")].map((li) => li.textContent).join(","))],
+			top: [...document.querySelectorAll("#spanner-explorer > details.spanner-explorer-group > summary")].map((s) => s.textContent).join(", ") };
+	})()`, sch("sch2")+" .spanner-explorer-graph", sch("sch1"), sch("sch2")), &explorer)
+	if strings.Join(explorer.Sch1, ",") != "sch1.Person,sch1.PersonOwnAccount" || strings.Join(explorer.Sch2, ",") != "sch2.Account" {
+		t.Errorf("the Explorer's Schemas list sch1 %q and sch2 %q; want sch1.Person, sch1.PersonOwnAccount and sch2.Account", explorer.Sch1, explorer.Sch2)
+	}
+	if got := strings.Join(explorer.Graph, " | "); got != "sch2.FinGraph | Nodes (2): Account,Person | Edges (1): PersonOwnAccount" {
+		t.Errorf("sch2's Graphs read %q; want sch2.FinGraph with Nodes Account, Person and Edges PersonOwnAccount", got)
+	}
+	if want := "Tables (0), Views (0), Indexes (0), Change streams (0), Sequences (0), Graphs (0), Schemas (2)"; explorer.Top != want {
+		t.Errorf("the Explorer's top level is %q; want %q", explorer.Top, want)
+	}
 	setSQL := func(sql string) {
 		p.eval(fmt.Sprintf(`(() => { const e = document.querySelector("#spanner-editor"); e.value = %q;
 			e.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`, sql), nil)

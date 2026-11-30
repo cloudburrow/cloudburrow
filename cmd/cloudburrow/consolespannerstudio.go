@@ -57,8 +57,56 @@ type spannerCatalog struct {
 	Views         [][2]string `json:"views"`         // name, definition
 	ChangeStreams [][2]string `json:"changeStreams"` // name, all
 	Sequences     [][2]string `json:"sequences"`     // name, type
+	// Schemas are the database's named schemas (#2304), the Explorer's
+	// Schemas node: a table, view, index or graph in one is named
+	// schema.name, as a query names it
+	// (<https://docs.cloud.google.com/spanner/docs/named-schemas>).
+	Schemas []string `json:"schemas"`
+	// Graphs are the database's property graphs (GoogleSQL's only), the
+	// Explorer's Graphs node with each graph's Nodes and Edges.
+	Graphs []spannerGraph `json:"graphs"`
 	// Errors names the part that could not be read, by its key.
 	Errors map[string]string `json:"errors,omitempty"`
+}
+
+// spannerGraph is a property graph as the Explorer lists it: its name
+// (schema.name in a named schema) and its node and edge tables' element
+// names.
+type spannerGraph struct {
+	Name  string   `json:"name"`
+	Nodes []string `json:"nodes"`
+	Edges []string `json:"edges"`
+}
+
+// spannerSystemSchemas are the schemas the catalogue leaves out: Spanner's
+// own, read-only ("System-level views in the INFORMATION_SCHEMA and
+// SPANNER_SYS schemas are read-only",
+// <https://docs.cloud.google.com/spanner/docs/manage-data-using-console>).
+const (
+	spannerSystemSchemasSQL = "('INFORMATION_SCHEMA', 'SPANNER_SYS')"
+	spannerSystemSchemasPG  = "('information_schema', 'spanner_sys', 'pg_catalog')"
+)
+
+// spannerQualified is an object's name as a query names it: name in the
+// default schema (empty in GoogleSQL, public in PostgreSQL), schema.name in a
+// named one.
+func spannerQualified(pg bool, schema, name string) string {
+	if schema == "" || pg && schema == "public" {
+		return name
+	}
+	return schema + "." + name
+}
+
+// spannerSplitName is spannerQualified's inverse. A Spanner identifier has
+// no dot, so the first one separates the schema.
+func spannerSplitName(pg bool, qualified string) (schema, name string) {
+	if s, n, ok := strings.Cut(qualified, "."); ok {
+		return s, n
+	}
+	if pg {
+		return "public", qualified
+	}
+	return "", qualified
 }
 
 // spannerRows runs sql and renders every cell as text.
@@ -94,28 +142,34 @@ func spannerRows(ctx context.Context, c *spanner.Client, sql string) ([][]string
 // public schema.
 var spannerCatalogSQL = map[string]map[string]string{
 	"GOOGLE_STANDARD_SQL": {
-		"tables": "SELECT TABLE_NAME, IFNULL(PARENT_TABLE_NAME, '') FROM INFORMATION_SCHEMA.TABLES " +
-			"WHERE TABLE_SCHEMA = '' AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_NAME",
-		"columns": "SELECT TABLE_NAME, COLUMN_NAME, SPANNER_TYPE FROM INFORMATION_SCHEMA.COLUMNS " +
-			"WHERE TABLE_SCHEMA = '' ORDER BY TABLE_NAME, ORDINAL_POSITION",
-		"indexes": "SELECT TABLE_NAME, INDEX_NAME, IS_UNIQUE, IFNULL(INDEX_STATE, '') FROM INFORMATION_SCHEMA.INDEXES " +
-			"WHERE TABLE_SCHEMA = '' AND INDEX_TYPE = 'INDEX' ORDER BY TABLE_NAME, INDEX_NAME",
-		"views": "SELECT TABLE_NAME, IFNULL(VIEW_DEFINITION, '') FROM INFORMATION_SCHEMA.VIEWS " +
-			"WHERE TABLE_SCHEMA = '' ORDER BY TABLE_NAME",
+		"tables": "SELECT TABLE_SCHEMA, TABLE_NAME, IFNULL(PARENT_TABLE_NAME, '') FROM INFORMATION_SCHEMA.TABLES " +
+			"WHERE TABLE_SCHEMA NOT IN " + spannerSystemSchemasSQL + " AND TABLE_TYPE = 'BASE TABLE' ORDER BY TABLE_SCHEMA, TABLE_NAME",
+		"columns": "SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, SPANNER_TYPE FROM INFORMATION_SCHEMA.COLUMNS " +
+			"WHERE TABLE_SCHEMA NOT IN " + spannerSystemSchemasSQL + " ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION",
+		"indexes": "SELECT TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, IS_UNIQUE, IFNULL(INDEX_STATE, '') FROM INFORMATION_SCHEMA.INDEXES " +
+			"WHERE TABLE_SCHEMA NOT IN " + spannerSystemSchemasSQL + " AND INDEX_TYPE = 'INDEX' ORDER BY TABLE_SCHEMA, TABLE_NAME, INDEX_NAME",
+		"views": "SELECT TABLE_SCHEMA, TABLE_NAME, IFNULL(VIEW_DEFINITION, '') FROM INFORMATION_SCHEMA.VIEWS " +
+			"WHERE TABLE_SCHEMA NOT IN " + spannerSystemSchemasSQL + " ORDER BY TABLE_SCHEMA, TABLE_NAME",
 		"changeStreams": "SELECT CHANGE_STREAM_NAME, `ALL` FROM INFORMATION_SCHEMA.CHANGE_STREAMS ORDER BY CHANGE_STREAM_NAME",
 		"sequences":     "SELECT NAME, DATA_TYPE FROM INFORMATION_SCHEMA.SEQUENCES ORDER BY NAME",
+		"schemas": "SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA " +
+			"WHERE SCHEMA_NAME != '' AND SCHEMA_NAME NOT IN " + spannerSystemSchemasSQL + " ORDER BY SCHEMA_NAME",
+		"graphs": "SELECT PROPERTY_GRAPH_SCHEMA, PROPERTY_GRAPH_NAME, TO_JSON_STRING(PROPERTY_GRAPH_METADATA_JSON) " +
+			"FROM INFORMATION_SCHEMA.PROPERTY_GRAPHS ORDER BY PROPERTY_GRAPH_SCHEMA, PROPERTY_GRAPH_NAME",
 	},
 	"POSTGRESQL": {
-		"tables": "SELECT table_name, COALESCE(parent_table_name, '') FROM information_schema.tables " +
-			"WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name",
-		"columns": "SELECT table_name, column_name, spanner_type FROM information_schema.columns " +
-			"WHERE table_schema = 'public' ORDER BY table_name, ordinal_position",
-		"indexes": "SELECT table_name, index_name, is_unique, COALESCE(index_state, '') FROM information_schema.indexes " +
-			"WHERE table_schema = 'public' AND index_type = 'INDEX' ORDER BY table_name, index_name",
-		"views": "SELECT table_name, COALESCE(view_definition, '') FROM information_schema.views " +
-			"WHERE table_schema = 'public' ORDER BY table_name",
+		"tables": "SELECT table_schema, table_name, COALESCE(parent_table_name, '') FROM information_schema.tables " +
+			"WHERE table_schema NOT IN " + spannerSystemSchemasPG + " AND table_type = 'BASE TABLE' ORDER BY table_schema, table_name",
+		"columns": "SELECT table_schema, table_name, column_name, spanner_type FROM information_schema.columns " +
+			"WHERE table_schema NOT IN " + spannerSystemSchemasPG + " ORDER BY table_schema, table_name, ordinal_position",
+		"indexes": "SELECT table_schema, table_name, index_name, is_unique, COALESCE(index_state, '') FROM information_schema.indexes " +
+			"WHERE table_schema NOT IN " + spannerSystemSchemasPG + " AND index_type = 'INDEX' ORDER BY table_schema, table_name, index_name",
+		"views": "SELECT table_schema, table_name, COALESCE(view_definition, '') FROM information_schema.views " +
+			"WHERE table_schema NOT IN " + spannerSystemSchemasPG + " ORDER BY table_schema, table_name",
 		"changeStreams": `SELECT change_stream_name, "all" FROM information_schema.change_streams ORDER BY change_stream_name`,
 		"sequences":     "SELECT name, data_type FROM information_schema.sequences ORDER BY name",
+		"schemas": "SELECT schema_name FROM information_schema.schemata " +
+			"WHERE schema_name != 'public' AND schema_name NOT IN " + spannerSystemSchemasPG + " ORDER BY schema_name",
 	},
 }
 
@@ -134,8 +188,23 @@ func readSpannerCatalog(ctx context.Context, c *spanner.Client, dialect string) 
 		}
 		return rows
 	}
+	pg := dialect == "POSTGRESQL"
+	// part's rows with the default schema's first (PostgreSQL's public
+	// schema sorts among the named ones), the first column, the schema,
+	// folded into the second, the name, as schema.name.
+	qualified := func(key string) [][]string {
+		rows := part(key)
+		sort.SliceStable(rows, func(i, j int) bool {
+			return spannerQualified(pg, rows[i][0], "") == "" && spannerQualified(pg, rows[j][0], "") != ""
+		})
+		out := make([][]string, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, append([]string{spannerQualified(pg, r[0], r[1])}, r[2:]...))
+		}
+		return out
+	}
 	index := map[string]int{}
-	for _, r := range part("tables") {
+	for _, r := range qualified("tables") {
 		cat.Tables = append(cat.Tables, struct {
 			Name    string      `json:"name"`
 			Parent  string      `json:"parent,omitempty"`
@@ -143,30 +212,81 @@ func readSpannerCatalog(ctx context.Context, c *spanner.Client, dialect string) 
 		}{Name: r[0], Parent: r[1], Columns: [][2]string{}})
 		index[r[0]] = len(cat.Tables) - 1
 	}
-	for _, r := range part("columns") {
+	for _, r := range qualified("columns") {
 		if i, ok := index[r[0]]; ok {
 			cat.Tables[i].Columns = append(cat.Tables[i].Columns, [2]string{r[1], r[2]})
 		}
 	}
 	cat.Indexes = [][4]string{}
 	for _, r := range part("indexes") {
-		cat.Indexes = append(cat.Indexes, [4]string{r[0], r[1], spannerYes(r[2]), r[3]})
+		// a named schema's index is schema.index on schema.table
+		cat.Indexes = append(cat.Indexes, [4]string{spannerQualified(pg, r[0], r[1]), spannerQualified(pg, r[0], r[2]), spannerYes(r[3]), r[4]})
 	}
-	two := func(key string) [][2]string {
+	sort.SliceStable(cat.Indexes, func(i, j int) bool {
+		return !strings.Contains(cat.Indexes[i][0], ".") && strings.Contains(cat.Indexes[j][0], ".")
+	})
+	two := func(rows [][]string) [][2]string {
 		out := [][2]string{}
-		for _, r := range part(key) {
+		for _, r := range rows {
 			out = append(out, [2]string{r[0], r[1]})
 		}
 		return out
 	}
-	cat.Views, cat.ChangeStreams, cat.Sequences = two("views"), two("changeStreams"), two("sequences")
+	cat.Views, cat.ChangeStreams, cat.Sequences = two(qualified("views")), two(part("changeStreams")), two(part("sequences"))
 	for i := range cat.ChangeStreams {
 		cat.ChangeStreams[i][1] = spannerYes(cat.ChangeStreams[i][1])
+	}
+	cat.Schemas = []string{}
+	for _, r := range part("schemas") {
+		cat.Schemas = append(cat.Schemas, r[0])
+	}
+	cat.Graphs = []spannerGraph{}
+	if !pg {
+		gs, err := spannerGraphsFromRows(part("graphs"))
+		if err != nil {
+			cat.Errors["graphs"] = err.Error()
+		}
+		cat.Graphs = gs
 	}
 	if len(cat.Errors) == 0 {
 		cat.Errors = nil
 	}
 	return cat
+}
+
+// spannerGraphsFromRows reads INFORMATION_SCHEMA.PROPERTY_GRAPHS rows
+// (schema, name, metadata JSON), the default schema's graphs first, each
+// graph's node and edge tables by name.
+func spannerGraphsFromRows(rows [][]string) ([]spannerGraph, error) {
+	out := []spannerGraph{}
+	for _, r := range rows {
+		var meta struct {
+			NodeTables []struct {
+				Name string `json:"name"`
+			} `json:"nodeTables"`
+			EdgeTables []struct {
+				Name string `json:"name"`
+			} `json:"edgeTables"`
+		}
+		if err := json.Unmarshal([]byte(r[2]), &meta); err != nil {
+			return out, fmt.Errorf("reading property graph %s's metadata: %w", spannerQualified(false, r[0], r[1]), err)
+		}
+		g := spannerGraph{Name: spannerQualified(false, r[0], r[1]), Nodes: []string{}, Edges: []string{}}
+		for _, n := range meta.NodeTables {
+			g.Nodes = append(g.Nodes, n.Name)
+		}
+		for _, e := range meta.EdgeTables {
+			g.Edges = append(g.Edges, e.Name)
+		}
+		// by name: the engine's metadata lists them in no documented order
+		sort.Strings(g.Nodes)
+		sort.Strings(g.Edges)
+		out = append(out, g)
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		return !strings.Contains(out[i].Name, ".") && strings.Contains(out[j].Name, ".")
+	})
+	return out, nil
 }
 
 // spannerYes renders a catalogue boolean, BOOL in GoogleSQL and YES/NO in
@@ -679,13 +799,15 @@ type spannerColumn struct {
 }
 
 func spannerTableColumns(ctx context.Context, c *spanner.Client, table string) ([]spannerColumn, error) {
+	schema, name := spannerSplitName(false, table)
 	it := c.Single().Query(ctx, spanner.Statement{
 		SQL: `SELECT c.COLUMN_NAME, c.SPANNER_TYPE, c.IS_NULLABLE, IFNULL(k.ORDINAL_POSITION, 0), IFNULL(c.IS_GENERATED, 'NEVER')
 		      FROM INFORMATION_SCHEMA.COLUMNS c
 		      LEFT JOIN INFORMATION_SCHEMA.INDEX_COLUMNS k
-		        ON k.TABLE_NAME = c.TABLE_NAME AND k.COLUMN_NAME = c.COLUMN_NAME AND k.INDEX_NAME = 'PRIMARY_KEY'
-		      WHERE c.TABLE_SCHEMA = '' AND c.TABLE_NAME = @table ORDER BY c.ORDINAL_POSITION`,
-		Params: map[string]any{"table": table}})
+		        ON k.TABLE_SCHEMA = c.TABLE_SCHEMA AND k.TABLE_NAME = c.TABLE_NAME AND k.COLUMN_NAME = c.COLUMN_NAME
+		           AND k.INDEX_NAME = 'PRIMARY_KEY'
+		      WHERE c.TABLE_SCHEMA = @schema AND c.TABLE_NAME = @table ORDER BY c.ORDINAL_POSITION`,
+		Params: map[string]any{"schema": schema, "table": name}})
 	defer it.Stop()
 	var out []spannerColumn
 	for {
@@ -807,7 +929,7 @@ func spannerDataSection(ctx context.Context, c *spanner.Client, d spannerDialect
 		}
 		order = " ORDER BY " + strings.Join(quoted, ", ")
 	}
-	it := c.Single().Query(ctx, spanner.Statement{SQL: "SELECT " + strings.Join(names, ", ") + " FROM " + d.quote(table) + order + " LIMIT 200"})
+	it := c.Single().Query(ctx, spanner.Statement{SQL: "SELECT " + strings.Join(names, ", ") + " FROM " + d.quoteName(table) + order + " LIMIT 200"})
 	defer it.Stop()
 	if len(keys) > 0 {
 		l.NameColumn = keys[0]
@@ -965,7 +1087,7 @@ func (p spannerProvider) spannerRowAct(ctx context.Context, project string, path
 		if len(names) == 0 {
 			return errors.New("no values to insert")
 		}
-		sql = fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)", d.quote(table), strings.Join(names, ", "), strings.Join(exprs, ", "))
+		sql = fmt.Sprintf("INSERT INTO %s (%s) VALUES (%s)", d.quoteName(table), strings.Join(names, ", "), strings.Join(exprs, ", "))
 	case "editrow":
 		cond, err := where()
 		if err != nil {
@@ -987,13 +1109,13 @@ func (p spannerProvider) spannerRowAct(ctx context.Context, project string, path
 		if len(sets) == 0 {
 			return errors.New("nothing to change: a key column cannot change")
 		}
-		sql = fmt.Sprintf("UPDATE %s SET %s WHERE %s", d.quote(table), strings.Join(sets, ", "), cond)
+		sql = fmt.Sprintf("UPDATE %s SET %s WHERE %s", d.quoteName(table), strings.Join(sets, ", "), cond)
 	case "deleterow":
 		cond, err := where()
 		if err != nil {
 			return err
 		}
-		sql = fmt.Sprintf("DELETE FROM %s WHERE %s", d.quote(table), cond)
+		sql = fmt.Sprintf("DELETE FROM %s WHERE %s", d.quoteName(table), cond)
 	default:
 		return fmt.Errorf("unknown action %q", action)
 	}

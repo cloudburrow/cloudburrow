@@ -462,6 +462,7 @@ emulators	b	TestSpannerQueryPlanView	2
 emulators	b	TestSpannerSchemaAndPartitionsThroughThePage	4
 emulators	b	TestSpannerStudioGraphInNamedSchema	1
 emulators	b	TestSpannerStudioGraphQueryPlans	2
+emulators	b	TestSpannerStudioNamedSchemaObjects	3
 emulators	b	TestSpannerStudioRunOptionsAndQueryStatistics	2
 emulators	c	TestAPodDialingTheBigQueryServiceGetsTheFrontWithoutCloudRun	83
 emulators	c	TestAPodsFirestoreCallsReachMetricsAndTheRequestLog	81

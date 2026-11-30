@@ -30650,6 +30650,10 @@ function renderSpannerStudio(panel, route, segments, project) {
   clear.addEventListener("click", () => { editor.value = ""; tabs[current].sql = ""; save(); editor.focus(); });
 
   const quote = (dialect, n) => (dialect === "POSTGRESQL" ? `"${n.replaceAll('"', '""')}"` : `\`${n.replaceAll("`", "\\`")}\``);
+  // A named schema's object is schema.name (#2304); a Spanner identifier has
+  // no dot, so each part is quoted on its own.
+  const quoteName = (dialect, n) => n.split(".").map((part) => quote(dialect, part)).join(".");
+  const schemaOf = (n) => (n.includes(".") ? n.slice(0, n.indexOf(".")) : "");
   const group = (title, items, row) => el("details", { class: "spanner-explorer-group", open: true },
     el("summary", { text: `${title} (${items.length})` }),
     items.length ? el("ul", {}, ...items.map(row)) : el("p", { class: "unavailable", text: `No ${title.toLowerCase()}` }));
@@ -30661,24 +30665,49 @@ function renderSpannerStudio(panel, route, segments, project) {
           el("summary", {}, el("span", { class: "mono", text: t.name }),
             bqMenu(`View actions for ${t.name}`, [
               { label: "Preview data", run: () => {
-                openTab(`SELECT * FROM ${quote(cat.dialect, t.name)} LIMIT 100;`, t.name);
+                openTab(`SELECT * FROM ${quoteName(cat.dialect, t.name)} LIMIT 100;`, t.name);
                 execute();
               } },
               { label: "Insert data", run: () => {
                 const cols = t.columns.map((c) => quote(cat.dialect, c[0]));
-                openTab(`INSERT INTO ${quote(cat.dialect, t.name)} (${cols.join(", ")})\nVALUES (${t.columns.map((c) => `/* ${c[1]} */`).join(", ")});`, `Insert into ${t.name}`);
+                openTab(`INSERT INTO ${quoteName(cat.dialect, t.name)} (${cols.join(", ")})\nVALUES (${t.columns.map((c) => `/* ${c[1]} */`).join(", ")});`, `Insert into ${t.name}`);
               } },
               { label: "Open table page", run: () => navigate(detailHref(route, [instance, database, t.name])) },
             ])),
           el("ul", { class: "spanner-columns" }, ...t.columns.map((c) =>
             el("li", {}, el("span", { class: "mono", text: c[0] }), el("span", { class: "unavailable", text: ` ${c[1]}` }))))));
+      // A property graph (#2304), as Google's Explorer lists Graphs: its
+      // Nodes and Edges, by element name.
+      const graphRow = (g) => el("li", { class: "spanner-explorer-graph" },
+        el("details", {},
+          el("summary", {}, el("span", { class: "mono", text: g.name })),
+          group("Nodes", g.nodes || [], (n) => el("li", { class: "mono", text: n })),
+          group("Edges", g.edges || [], (n) => el("li", { class: "mono", text: n }))));
+      const inSchema = (schema, items, nameOf) => items.filter((x) => schemaOf(nameOf(x)) === schema);
+      const graphs = cat.graphs || [];
+      // The default schema's objects at the top, as before; with named
+      // schemas, the Schemas node (Google's "In the Explorer pane, click the
+      // toggle node to expand the Schemas drop-down list",
+      // https://docs.cloud.google.com/spanner/docs/named-schemas) holds each
+      // one's Tables, Views, Indexes and Graphs, named schema.name.
+      const schemas = cat.schemas || [];
+      const schemaNode = (s) => el("details", { class: "spanner-explorer-schema", "data-schema": s },
+        el("summary", { class: "mono", text: s }),
+        group("Tables", inSchema(s, cat.tables || [], (t) => t.name), tableRow),
+        group("Views", inSchema(s, cat.views || [], (v) => v[0]), (v) => el("li", { class: "mono", text: v[0] })),
+        group("Indexes", inSchema(s, cat.indexes || [], (i) => i[1]), (i) => el("li", { class: "mono", text: `${i[1]} (${i[0]})` })),
+        cat.dialect === "POSTGRESQL" ? null : group("Graphs", inSchema(s, graphs, (g) => g.name), graphRow));
       setChildren(explorer, el("h3", { text: "Explorer" }),
         el("p", { class: "spanner-explorer-db mono", text: `${database} (${cat.dialect === "POSTGRESQL" ? "PostgreSQL" : "GoogleSQL"})` }),
-        group("Tables", cat.tables || [], tableRow),
-        group("Views", cat.views || [], (v) => el("li", { class: "mono", text: v[0] })),
-        group("Indexes", cat.indexes || [], (i) => el("li", { class: "mono", text: `${i[1]} (${i[0]})` })),
+        group("Tables", inSchema("", cat.tables || [], (t) => t.name), tableRow),
+        group("Views", inSchema("", cat.views || [], (v) => v[0]), (v) => el("li", { class: "mono", text: v[0] })),
+        group("Indexes", inSchema("", cat.indexes || [], (i) => i[1]), (i) => el("li", { class: "mono", text: `${i[1]} (${i[0]})` })),
         group("Change streams", cat.changeStreams || [], (c) => el("li", { class: "mono", text: c[0] })),
         group("Sequences", cat.sequences || [], (q) => el("li", { class: "mono", text: q[0] })),
+        cat.dialect === "POSTGRESQL" ? null : group("Graphs", inSchema("", graphs, (g) => g.name), graphRow),
+        schemas.length ? el("details", { class: "spanner-explorer-group spanner-explorer-schemas", open: true },
+          el("summary", { text: `Schemas (${schemas.length})` }),
+          el("div", {}, ...schemas.map(schemaNode))) : null,
         ...Object.entries(cat.errors || {}).map(([k, v]) => el("p", { class: "unavailable", text: `${k}: ${v}` })));
     } catch (err) {
       setChildren(explorer, el("h3", { text: "Explorer" }), el("p", { class: "form-error", role: "alert", text: err.message }));
