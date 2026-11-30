@@ -973,7 +973,7 @@ run	c	TestDataformInvocationRunOptions	27
 run	c	TestDataformLongRunningCompileAndCancel	19
 run	c	TestDataformNotebookOnRuntimeTemplate	110
 run	c	TestDataformNotebooksTestsAndDataPreparations	155
-run	c	TestDataformPipelineConfig	108
+run	c	TestDataformPipelineConfig	420
 run	c	TestDataformSSHRemote	3
 run	c	TestDataformV1beta1CompileInvokeAndTrigger	48
 run	c	TestDiagnoseBundleHoldsNoCredentials	2

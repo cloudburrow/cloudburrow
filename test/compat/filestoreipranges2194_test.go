@@ -170,10 +170,24 @@ spec:
 		out, err := kubectlRun(kc, "", 2*time.Minute, "exec", "ct-ipr", "--", "sh", "-c", hold)
 		podOut <- fmt.Sprintf("%s %v", out, err)
 	}()
+	// paths is what carries each client's packets to the server and its
+	// replies back: the server's routes to its clients, and each node's
+	// DNAT and source chains, for a failure to say which part is missing.
+	paths := func() string {
+		var b strings.Builder
+		out, _ := exec.Command("docker", "exec", server, "sh", "-c", "ip -4 route; ss -tan").CombinedOutput()
+		fmt.Fprintf(&b, "\n-- server %s:\n%s", server, out)
+		podNode, _ := kubectlRun(kc, "", time.Minute, "get", "pod", "ct-ipr", "-o", "jsonpath={.spec.nodeName}")
+		for _, n := range []string{node, strings.TrimSpace(podNode)} {
+			out, _ := nodeSh(t, n, "iptables -t nat -S CLOUDBURROW-FILESTORE; iptables -t nat -S CLOUDBURROW-FILESTORE-SRC; iptables -t nat -S POSTROUTING | head -5; ip -4 route | grep veth")
+			fmt.Fprintf(&b, "\n-- node %s:\n%s", n, out)
+		}
+		return b.String()
+	}
 	deadline := time.Now().Add(time.Minute)
 	for !holds(vmIP) || !holds(podIP) {
 		if time.Now().After(deadline) {
-			t.Fatalf("the server's NFS connections are from\n%s\nwant the VM's internal IP %s and the pod's address %s (VM: %s; pod: %s; all connections: %s)", peers(), vmIP, podIP, <-vmOut, <-podOut, allConns())
+			t.Fatalf("the server's NFS connections are from\n%s\nwant the VM's internal IP %s and the pod's address %s (VM: %s; pod: %s; all connections: %s)%s", peers(), vmIP, podIP, <-vmOut, <-podOut, allConns(), paths())
 		}
 		time.Sleep(2 * time.Second)
 	}
