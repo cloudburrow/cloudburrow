@@ -14,7 +14,8 @@ import (
 // quietly: the job has no continue-on-error, ci-green needs it, the compat
 // job's alloydb* parts fail at once, naming it, when it did not succeed,
 // and the load step requires an artifact for every version the job's
-// matrix builds.
+// matrix builds. Since #2311, alloydb-ext-images builds the extensions
+// images and alloydb-images the PostGIS images over them.
 func TestAlloyDBImagesFailLoudly(t *testing.T) {
 	_, jobs := workflowJobs(t, "ci.yml")
 	images, ok := jobs["alloydb-images"]
@@ -64,5 +65,32 @@ func TestAlloyDBImagesFailLoudly(t *testing.T) {
 	green := jobs["ci-green"]
 	if !regexp.MustCompile(`needs: \[[^\]]*\balloydb-images\b`).MatchString(green) {
 		t.Error("ci-green does not need alloydb-images")
+	}
+
+	// #2311: the extensions images are built in a job of their own, which
+	// alloydb-images needs, loads and fails at once without, so each stays
+	// well under 15 minutes.
+	ext, ok := jobs["alloydb-ext-images"]
+	if !ok {
+		t.Fatal("ci.yml has no alloydb-ext-images job")
+	}
+	if strings.Contains(ext, "continue-on-error") {
+		t.Error("alloydb-ext-images has continue-on-error")
+	}
+	if em := regexp.MustCompile(`major: \[([^\]]*)\]`).FindStringSubmatch(ext); em == nil || em[1] != m[1] {
+		t.Errorf("alloydb-ext-images's matrix.major is not alloydb-images's %s", m[1])
+	}
+	if !strings.Contains(ext, "-stage ext ") || !strings.Contains(images, "-stage postgis ") || !strings.Contains(images, "docker load") {
+		t.Error("alloydb-ext-images does not build the extensions images (-stage ext), or alloydb-images does not load them and build PostGIS over them (-stage postgis)")
+	}
+	if !regexp.MustCompile(`needs: \[[^\]]*\balloydb-ext-images\b`).MatchString(images) || !strings.Contains(images, "!cancelled()") {
+		t.Error("alloydb-images does not need alloydb-ext-images, or does not run (to fail) when it failed")
+	}
+	if !regexp.MustCompile(`(?s)- name: Require the extensions images\n\s+if: needs\.alloydb-ext-images\.result != 'success'\n.*?::error.*?exit 1`).MatchString(images) ||
+		strings.Index(images, "Require the extensions images") > strings.Index(images, "actions/checkout@") {
+		t.Error("alloydb-images does not fail at once, naming alloydb-ext-images, when that did not succeed")
+	}
+	if !regexp.MustCompile(`needs: \[[^\]]*\balloydb-ext-images\b`).MatchString(green) {
+		t.Error("ci-green does not need alloydb-ext-images")
 	}
 }

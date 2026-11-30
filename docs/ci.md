@@ -174,14 +174,17 @@ not fit is split:
   The jobs run those binaries through `.github/scripts/test-bin.sh`, which runs one as `go test`
   runs its package: from its directory, with `-run`, `-timeout` and the rest as `-test.*` flags.
   `make -o build compat-node` and `compat-python` use the downloaded CLI without rebuilding it.
-  `alloydb-images` builds AlloyDB's server images, a job a PostgreSQL version: each version's
-  extensions image and the PostGIS image over it (`go run ./tools/alloydbimages`, #2302, #2310),
-  about 5 minutes a version from source. The `alloydb*` shards' parts load them before their
-  instance starts, which then loads them into its cluster instead of building them in the part's
-  12 minutes. A failed `alloydb-images` fails the run: the `alloydb*` parts fail at once, naming
-  the job, when it failed or a version's artifact is missing, rather than build the images past
-  15 minutes; the other shards' parts still run, and `ci-green` needs the job. A developer's
-  instance still builds the images it does not find.
+  AlloyDB's server images are built in two jobs a PostgreSQL version (`go run
+  ./tools/alloydbimages`, #2302, #2310, #2311). `alloydb-ext-images` builds each version's
+  extensions image (`-stage ext`), and `alloydb-images` loads it and builds the PostGIS image over
+  it (`-stage postgis`), each several minutes from source; one job did both until #2311's
+  extensions took it to about 13 minutes. The `alloydb*` shards' parts load `alloydb-images`'
+  artifacts, both images a version, before their instance starts, which then loads them into its
+  cluster instead of building them in the part's 12 minutes. A failed build fails the run:
+  `alloydb-images` fails at once, naming `alloydb-ext-images`, when that failed, and the
+  `alloydb*` parts fail at once, naming `alloydb-images`, when it failed or a version's artifact is
+  missing, rather than build the images past 15 minutes; the other shards' parts still run, and
+  `ci-green` needs both jobs. A developer's instance still builds the images it does not find.
 - **The check job, in four.** `check` keeps `fmt-check`, `vet`, `docs-check`, the coverage check
   and shellcheck. `unit` runs `make test-race` in parts (`make test-race-part RACE_PART=...`,
   `scripts/race-shards.sh`), on the same platforms:

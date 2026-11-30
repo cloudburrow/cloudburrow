@@ -117,6 +117,15 @@ func (s *Server) setupPrimary(ctx context.Context, cluster, server string) error
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '` + SuperuserRole + `') THEN
     CREATE ROLE ` + SuperuserRole + ` WITH CREATEDB CREATEROLE NOLOGIN;
   END IF;
+END$$`,
+		// Its members CREATE EXTENSION, which a trusted extension allows
+		// with CREATE on the database; the extensions image's
+		// alloydb_extensions grants it on each new database (#2311).
+		`DO $$DECLARE d name;
+BEGIN
+  FOR d IN SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate LOOP
+    EXECUTE format('GRANT CREATE ON DATABASE %I TO ` + SuperuserRole + `', d);
+  END LOOP;
 END$$`}
 	for _, u := range users {
 		id := u.GetName()[strings.LastIndex(u.GetName(), "/")+1:]

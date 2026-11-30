@@ -648,19 +648,23 @@ jobs:
   # (.github/scripts/test-bin.sh), compiled once: each compat job compiled
   # the compat package itself for 3 to 6 minutes, and the browser package
   # for 2 to 4 (main run 46104074032).
-  # AlloyDB's server images (#2302, #2310), built once a run, a job a
-  # database version, for the AlloyDB shards' parts: each version's
-  # extensions image and the PostGIS image over it, as the CLI builds them
-  # the first time a server of that version starts
-  # (go run ./tools/alloydbimages). PostGIS and pgRouting compiled from
-  # source are about 5 minutes a version on a runner, which every part with
-  # a server of that version would otherwise spend of its 12. A failed
-  # build fails the run: the AlloyDB parts fail at once without its images
-  # rather than build them, which would take a part past 15 minutes
-  # (docs/ci.md, "No job over 15 minutes"); a developer's instance still
-  # builds what it does not find.
-  alloydb-images:
-    name: AlloyDB server images (PostgreSQL ${{ matrix.major }})
+  # AlloyDB's server images (#2302, #2310, #2311), built once a run, for
+  # the AlloyDB shards' parts, as the CLI builds them the first time a
+  # server of that version starts (go run ./tools/alloydbimages), in two
+  # jobs a database version: alloydb-ext-images builds its extensions image
+  # (#2302's and #2311's extensions, about 1.5 minutes on an M-series Mac),
+  # and alloydb-images loads it and builds the PostGIS image over it
+  # (PostGIS and pgRouting compiled from source, about 2 minutes on the
+  # Mac), each several times that on a runner. One job did both until
+  # #2311's 22 extensions took its estimate to about 13 of its 15 minutes;
+  # split, each stays well under. Every part with a server of a version
+  # would otherwise spend those minutes of its 12. A failed build fails the
+  # run: the AlloyDB parts fail at once without the images rather than
+  # build them, which would take a part past 15 minutes (docs/ci.md, "No
+  # job over 15 minutes"); a developer's instance still builds what it
+  # does not find.
+  alloydb-ext-images:
+    name: AlloyDB extensions images (PostgreSQL ${{ matrix.major }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: changes
@@ -675,12 +679,60 @@ jobs:
         with:
           go-version: "1.27"
           check-latest: false
-      - name: Build the extensions and PostGIS images
+      - name: Build the extensions image
         env:
           MAJOR: ${{ matrix.major }}
         run: |
+          mkdir -p "$RUNNER_TEMP/alloydb-ext-images"
+          time go run ./tools/alloydbimages -stage ext -versions "POSTGRES_$MAJOR" -save "$RUNNER_TEMP/alloydb-ext-images/alloydb-ext-$MAJOR.tar"
+          ls -l "$RUNNER_TEMP/alloydb-ext-images"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: alloydb-ext-images-${{ matrix.major }}
+          path: ${{ runner.temp }}/alloydb-ext-images
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  alloydb-images:
+    name: AlloyDB server images (PostgreSQL ${{ matrix.major }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [changes, alloydb-ext-images]
+    # It runs when alloydb-ext-images failed too, and fails at once, so
+    # that the compat job (which runs on its success or failure) runs its
+    # other shards' parts and its AlloyDB parts fail naming it.
+    if: >-
+      !cancelled() && needs.changes.result == 'success' && needs.alloydb-ext-images.result != 'skipped' &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration'))
+    strategy:
+      fail-fast: false
+      matrix:
+        major: ["14", "15", "16", "17", "18"]
+    steps:
+      - name: Require the extensions images
+        if: needs.alloydb-ext-images.result != 'success'
+        env:
+          RESULT: ${{ needs.alloydb-ext-images.result }}
+        run: |
+          echo "::error title=alloydb-ext-images::the alloydb-ext-images job ($RESULT) built no extensions images, which this job builds the PostGIS images over; re-run alloydb-ext-images (AlloyDB extensions images (PostgreSQL N)) and this job"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          check-latest: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: alloydb-ext-images-${{ matrix.major }}
+          path: ${{ runner.temp }}/alloydb-ext-images
+      - name: Build the PostGIS image over the extensions image
+        env:
+          MAJOR: ${{ matrix.major }}
+        run: |
+          docker load -i "$RUNNER_TEMP/alloydb-ext-images/alloydb-ext-$MAJOR.tar"
           mkdir -p "$RUNNER_TEMP/alloydb-images"
-          time go run ./tools/alloydbimages -versions "POSTGRES_$MAJOR" -save "$RUNNER_TEMP/alloydb-images/alloydb-$MAJOR.tar"
+          time go run ./tools/alloydbimages -stage postgis -versions "POSTGRES_$MAJOR" -save "$RUNNER_TEMP/alloydb-images/alloydb-$MAJOR.tar"
           ls -l "$RUNNER_TEMP/alloydb-images"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -2244,7 +2296,7 @@ jobs:
     name: ci-green
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, unit, race-warm, race-binaries, unit-cli, build, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, alloydb-images, cross, integration, compat, compat-coverage]
+    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, unit, race-warm, race-binaries, unit-cli, build, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-images, cross, integration, compat, compat-coverage]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:

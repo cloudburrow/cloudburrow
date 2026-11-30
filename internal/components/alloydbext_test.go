@@ -8,7 +8,7 @@ import (
 // TestAlloyDBExtBuild2302: every PostgreSQL version AlloyDB supports has
 // an extensions image of Google's pg_hint_plan release for it, with
 // pg_textsearch on 17 and 18 only and pgcrypto's default set to 1.3 on
-// 18 alone; the tag changes with its inputs.
+// 18 alone (a #2311 cap); the tag changes with its inputs.
 func TestAlloyDBExtBuild2302(t *testing.T) {
 	tags := map[string]bool{}
 	for v, hint := range map[string]string{"POSTGRES_14": "REL14_1_4_2", "POSTGRES_15": "REL15_1_5_0", "POSTGRES_16": "REL16_1_6_0",
@@ -21,7 +21,7 @@ func TestAlloyDBExtBuild2302(t *testing.T) {
 			t.Errorf("%s: %s %v", v, tag, args)
 		}
 		text := v == "POSTGRES_17" || v == "POSTGRES_18"
-		if strings.Contains(a, "pg_textsearch") != text || strings.Contains(a, "PGCRYPTO_DEFAULT=1.3") != (v == "POSTGRES_18") {
+		if strings.Contains(a, "PG_TEXTSEARCH_URL=") != text || strings.Contains(a, "pgcrypto=1.3") != (v == "POSTGRES_18") {
 			t.Errorf("%s: %v", v, args)
 		}
 		if _, ok := AlloyDBExtVersions(v)["pg_textsearch"]; ok != text {
@@ -49,10 +49,14 @@ func TestWithAlloyDBExtensions2302(t *testing.T) {
 	got := WithAlloyDBExtensions(b, "dev.local/x:1", "POSTGRES_17", []SQLInstanceFlag{{Name: "alloydb.enable_pg_cron", Value: "on"},
 		{Name: "alloydb.enable_pglogical", Value: "off"}, {Name: "alloydb.logical_decoding", Value: "ON"}})
 	if got.Image != "dev.local/x:1" || got.PullPolicy != "Never" ||
-		strings.Join(got.Args, " ") != "postgres -c work_mem=4MB -c shared_preload_libraries=pg_stat_statements,pg_cron,pg_textsearch -c cron.host=/var/run/postgresql -c wal_level=logical" {
+		strings.Join(got.Args, " ") != "postgres -c work_mem=4MB -c shared_preload_libraries=pg_stat_statements,pg_cron,pg_textsearch,alloydb_extensions,pg_squeeze "+
+			"-c cron.host=/var/run/postgresql -c wal_level=logical -c "+alloyDBOutputPlugins {
 		t.Errorf("%s %v", got.Image, got.Args)
 	}
-	if got := WithAlloyDBExtensions(Backend{}, "dev.local/x:1", "POSTGRES_14", nil); len(got.Args) != 0 || got.Image != "dev.local/x:1" {
-		t.Errorf("no preloads on 14 with no flags: %v", got.Args)
+	// #2311: the hook and pg_squeeze, and the output plugins, with no
+	// flags too.
+	if got := WithAlloyDBExtensions(Backend{}, "dev.local/x:1", "POSTGRES_14", nil); got.Image != "dev.local/x:1" ||
+		strings.Join(got.Args, " ") != "postgres -c shared_preload_libraries=alloydb_extensions,pg_squeeze -c "+alloyDBOutputPlugins {
+		t.Errorf("14 with no flags: %v", got.Args)
 	}
 }

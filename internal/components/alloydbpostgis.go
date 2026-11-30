@@ -82,7 +82,9 @@ func AlloyDBPostGISVersions(version string) map[string]string {
 // longer include for them, so it is compiled with -include cstdint; its
 // sources are not changed. After the build, the shared libraries the
 // installed modules link (scanelf) are kept as alpine packages and the
-// build tools removed.
+// build tools removed. Each extension's control file is marked trusted,
+// as the extensions image marks the page's others (#2311), so that
+// alloydbsuperuser's members create them.
 const AlloyDBPostGISDockerfile = `ARG BASE=postgres
 FROM ${BASE}
 ARG POSTGIS_URL
@@ -108,7 +110,9 @@ RUN set -eux; \
     apk add --no-cache --virtual .alloydb-postgis-run $runDeps; \
     apk del --no-network .alloydb-postgis-build; \
     ext="$(pg_config --sharedir)/extension"; \
-    for e in postgis postgis_raster postgis_sfcgal postgis_tiger_geocoder postgis_topology address_standardizer address_standardizer_data_us pgrouting; do test -f "$ext/$e.control"; done
+    for e in postgis postgis_raster postgis_sfcgal postgis_tiger_geocoder postgis_topology address_standardizer address_standardizer_data_us pgrouting; do \
+      ctl="$ext/$e.control"; test -f "$ctl"; sed -i '/^ *trusted *=/d' "$ctl"; echo "trusted = true" >> "$ctl"; \
+    done
 `
 
 // AlloyDBPostGISBuild is what builds version's PostGIS image over base,

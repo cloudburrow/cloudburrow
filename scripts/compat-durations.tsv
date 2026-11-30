@@ -69,6 +69,10 @@
 # postgis_tiger_geocoder alone is about 50 s on a kind cluster's server),
 # about twice that on CI's runners, with the images the alloydb-images job
 # built loaded into the cluster.
+# TestAlloyDBExtensions2311Postgres14 to 18 (alloydb, #2311) are estimates,
+# 360 each: 223 s to 227 s on an M-series Mac, the five side by side, each
+# building its version's extensions image (the 22 more extensions, about
+# 3 minutes; 13 s to 20 s once built), plus CI's slower runners.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -86,6 +90,11 @@ alloydb	c	TestAlloyDBConnectionPoolingAndAddresses	37
 alloydb	c	TestAlloyDBConnectorsSendRealSQL	170
 alloydb	c	TestAlloyDBDefaultVersion2291	14
 alloydb	c	TestAlloyDBExportAndImport	19
+alloydb	c	TestAlloyDBExtensions2311Postgres14	360
+alloydb	c	TestAlloyDBExtensions2311Postgres15	360
+alloydb	c	TestAlloyDBExtensions2311Postgres16	360
+alloydb	c	TestAlloyDBExtensions2311Postgres17	360
+alloydb	c	TestAlloyDBExtensions2311Postgres18	360
 alloydb	c	TestAlloyDBExtensionsPostgres14	200
 alloydb	c	TestAlloyDBExtensionsPostgres15	200
 alloydb	c	TestAlloyDBExtensionsPostgres16	200

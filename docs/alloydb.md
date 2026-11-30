@@ -203,8 +203,8 @@ the hash of its GitHub archive:
 
 Each version is the extension's `default_version` in `pg_available_extensions` and the
 `extversion` that `CREATE EXTENSION` makes. On PostgreSQL 18, `pgcrypto`'s control file has
-default 1.3, which the contrib's own `pgcrypto--1.3.sql` installs; `ALTER EXTENSION pgcrypto
-UPDATE` still reaches PostgreSQL 18's 1.4. On 14 to 16, `pg_textsearch` is not listed and
+default 1.3, which the contrib's own `pgcrypto--1.3.sql` installs, and its update to 1.4 is removed
+(#2311). On 14 to 16, `pg_textsearch` is not listed and
 `CREATE EXTENSION pg_textsearch` fails with PostgreSQL's "not available" error. UNVERIFIED
 (re-read 2026-11-30): the wording of that error and of the flag-off refusals below, which Google
 does not show; and that Google's `pg_textsearch` is 1.3.0 and not a later 1.3.x.
@@ -253,9 +253,85 @@ without PostGIS and pgRouting, and says why in the log. UNVERIFIED (re-read 2026
 GEOS, PROJ, GDAL and SFCGAL versions Google builds PostGIS with, and the GDAL drivers it enables
 (`postgis.gdal_enabled_drivers`, which here is PostGIS's default), which the page does not give.
 
-Some things are not built yet: the page's other non-contrib extensions. On PostgreSQL 16 to 18, contrib
-modules that the page lists at an older version than the server's contrib (`pg_stat_statements`
-1.10, `citext` 1.6, ...) keep the server's version. [gaps](gaps.md) lists all of these.
+### The page's other extensions, contrib versions and alloydbsuperuser (#2311)
+
+The extensions image also builds the page's other extensions and its two logical decoding plugins
+(`components.AlloyDBMoreExtVersions`). Each comes from its source archive, pinned by hash, at the
+page's "Latest supported version" on every database version: `anon` 1.3.2, `hypopg` 1.3.2, `ip4r`
+2.4, `orafce` 4.13, `pg_background` 1.4, `pg_bigm` 1.2, `pg_ivm` 1.11, `pg_partman` 5.4.3,
+`pg_proctab` 0.0.10, `pg_repack` 1.5.3, `pg_similarity` 1.0, `pg_squeeze` 1.9, `pg_wait_sampling`
+1.1, `pgfincore` 1.4, `pgtap` 1.3.4, `pgtt` 4.6.0, `plproxy` 2.12.0, `hll` (postgresql-hll) 2.20,
+`prefix` 1.2.0, `rum` 1.3, `temporal_tables` 1.2.2 and `tds_fdw` 2.0.5. The plugins are `wal2json`
+and `decoderbufs`, beside PostgreSQL's `pgoutput` and `test_decoding`. Every server allows them
+and pglogical's `pglogical_output` as output plugins (`output_plugin_libraries`). They are
+plugins, not extensions, so `decoderbufs` is not in `pg_available_extensions`.
+
+Some releases of Google's version do not build on every PostgreSQL version. For those, the image
+uses a newer release's library with Google's version's SQL, which that library still serves:
+
+- `hypopg` 1.3.2 was never tagged. It is the last commit before 1.4.0, and its C does not build on
+  16 and later, so the library is 1.4.5's and the SQL is 1.3.2's. Its ExecutorEnd hook is patched to
+  clear its EXPLAIN flag after the hooks it chains to: query insights has `auto_explain` log every
+  plan, and upstream's order made `auto_explain` fail to name a hypothetical index in an EXPLAIN.
+- `pg_ivm` 1.11 does not build on 18, so the library is 1.12's with its 1.11 scripts.
+- `pg_background`'s v1.5 tag still makes 1.4. `pg_similarity` 1.0 is the last commit before the
+  page's date. `pg_proctab` 0.0.10 and `pgfincore` 1.4 are the last commits at those versions.
+
+Four extensions need their flag before `CREATE EXTENSION`: `anon` (`alloydb.enable_anon`),
+`pg_bigm` (`alloydb.enable_pg_bigm`), `pg_squeeze` (`alloydb.enable_pg_squeeze`) and
+`pg_wait_sampling` (`alloydb.enable_pg_wait_sampling`). With the flag off, `CREATE EXTENSION`
+fails with "extension "…" is not enabled on this instance", and its hint names the flag. The flags
+page says three of these flags restart the instance; with one of them on, the server preloads its
+library. `alloydb.enable_pg_squeeze` does not restart the instance, so `pg_squeeze` is always
+preloaded. `pg_squeeze` and the plugins decode WAL, which needs `alloydb.logical_decoding=on`.
+
+**Contrib versions.** The page gives one version for each contrib module. Those versions are
+PostgreSQL 15's contrib. On 16 to 18, each module the server's contrib has at a later version is
+lowered to the page's: its control file's default, with the update scripts past it removed, so
+`ALTER EXTENSION ... UPDATE` cannot go past the page either (`components.AlloyDBContribCaps`):
+
+| Server | Lowered to the page's version |
+| --- | --- |
+| 16 | `earthdistance` 1.1, `fuzzystrmatch` 1.1, `pageinspect` 1.11, `pg_buffercache` 1.3 |
+| 17 | those, and `amcheck` 1.3, `ltree` 1.2, `pg_stat_statements` 1.10 |
+| 18 | those, and `btree_gist` 1.7, `citext` 1.6, `isn` 1.2, `lo` 1.1, `pg_freespacemap` 1.2, `postgres_fdw` 1.1, `pgcrypto` 1.3 |
+
+PostgreSQL 14's contrib is older than the page for three modules, which stay at their own
+versions: `btree_gist` 1.6, `pageinspect` 1.9 and `pg_stat_statements` 1.9. Their newer scripts
+call C functions that 14's libraries do not have. Query insights reads `pg_stat_statements`'s IO
+times from whichever columns its version has: 1.10's `blk_read_time` and `blk_write_time`, or
+1.11's `shared_`, `local_` and `temp_` columns. UNVERIFIED (re-read 2026-11-30): that AlloyDB's 16
+to 18 servers make the page's contrib versions. The page gives one version for every database
+version, and AlloyDB Omni's extensions pages give none.
+
+**alloydbsuperuser.** "Only database users who are members of the alloydbsuperuser role can run
+the CREATE EXTENSION command." Every extension the page lists is marked trusted (pgAudit's and
+PostGIS's images too), so a member creates even the extensions PostgreSQL reserves to its superuser, and owns them.
+A trusted extension also needs `CREATE` on the database, so alloydbsuperuser is granted it on
+each database the primary has and on each one created later.
+CloudBurrow's `alloydb_extensions` library is preloaded on every server, and it refuses `CREATE
+EXTENSION` to any other role: "permission denied to create extension "…"", hinting that only
+alloydbsuperuser's members can. It also lets a member `LOAD 'auto_explain'` and `LOAD
+'pg_hint_plan'` "for one session", as the page says, where PostgreSQL allows that only to its
+superuser. UNVERIFIED (re-read 2026-11-30): the wording of these refusals, which Google does not
+show; that Google gives alloydbsuperuser `CREATE` on databases rather than another route; and `pg_available_extension_versions.trusted`, which is `true` here for the page's
+extensions. Objects that an extension's script keeps from PUBLIC, such as `pg_buffercache`'s view,
+stay that way: a member reads them once granted.
+Not built yet: a member's `CREATE EXTENSION postgis_tiger_geocoder` in a database the member does
+not own fails with "must be owner of database", because the extension's script runs `ALTER
+DATABASE ... SET search_path` (#2320).
+
+Not built: `plv8` 3.2.3 (it compiles V8), `rdkit` 4.8.0 (it compiles RDKit's C++ with Boost),
+`oracle_fdw` 1.2 (it links Oracle's Instant Client, under Oracle's licence, which only you may
+accept), and AlloyDB's own `alloydb_scann`, `google_columnar_engine`, `google_db_advisor`,
+`google_plan_management`, `parameterized_secure_views`, `bigquery_fdw` and `external_search_fdw`,
+whose source Google does not publish. `CREATE EXTENSION` of any of these answers that it is not
+available. [gaps](gaps.md) has the follow-up issues.
+
+The licences of the sources compiled into the local image are PostgreSQL, BSD, 0BSD, ISC,
+Apache-2.0, MIT and, for `pg_background`, GPL-3.0. As with PostGIS, none of their source or
+binaries is in this repository, only their addresses and hashes. `tds_fdw` links alpine's FreeTDS
+and `decoderbufs` alpine's protobuf-c.
 
 `UpgradeCluster` is an in-place major version upgrade as Google documents it (re-read 2026-11-29:
 <https://docs.cloud.google.com/alloydb/docs/upgrade-db-inplace-major-version>): from any version to

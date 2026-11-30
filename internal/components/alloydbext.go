@@ -28,8 +28,11 @@ import (
 //     PostgreSQL 17 or higher";
 //   - pgcrypto at Google's 1.3: PostgreSQL 18's contrib makes 1.4 by
 //     default, so its control file's default_version is set to 1.3, which
-//     the contrib's own pgcrypto--1.3.sql installs (1.4 stays reachable by
-//     ALTER EXTENSION pgcrypto UPDATE).
+//     the contrib's own pgcrypto--1.3.sql installs, as the other contrib
+//     modules past the page's version are (AlloyDBContribCaps, #2311).
+//
+// The page's other extensions and the contrib versions are #2311's
+// (alloydbext2311.go).
 //
 // Each is under a permissive licence (the PostgreSQL licence: pg_cron,
 // pglogical, pgvector, pg_textsearch; BSD: pg_hint_plan), downloaded and
@@ -50,9 +53,25 @@ type ExtRelease struct {
 	Repo, Tag, SHA256 string
 }
 
-// URL is the archive's address.
+// URL is the archive's address: GitHub's of the tag, or of the commit
+// when Tag is one's 40-character hash (#2311), or GitLab's for a Repo
+// under gitlab.com/.
 func (r ExtRelease) URL() string {
+	if p, ok := strings.CutPrefix(r.Repo, "gitlab.com/"); ok {
+		return "https://gitlab.com/" + p + "/-/archive/" + r.Tag + "/" + p[strings.LastIndex(p, "/")+1:] + "-" + r.Tag + ".tar.gz"
+	}
+	if isCommit(r.Tag) {
+		return "https://github.com/" + r.Repo + "/archive/" + r.Tag + ".tar.gz"
+	}
 	return "https://github.com/" + r.Repo + "/archive/refs/tags/" + r.Tag + ".tar.gz"
+}
+
+func isCommit(ref string) bool {
+	if len(ref) != 40 {
+		return false
+	}
+	_, err := hex.DecodeString(ref)
+	return err == nil
 }
 
 var (
@@ -74,8 +93,9 @@ var AlloyDBPgHintPlanReleases = map[string]ExtRelease{
 
 // AlloyDBExtVersions are the extension versions (pg_extension's
 // extversion after CREATE EXTENSION) the image of each database version
-// makes, of the extensions it adds or changes: the versions the tests
-// check (test/compat/alloydbextensions2302_test.go).
+// makes, of #2302's extensions: the versions the tests check
+// (test/compat/alloydbextensions2302_test.go). #2311's are
+// AlloyDBMoreExtVersions and AlloyDBContribWant.
 func AlloyDBExtVersions(version string) map[string]string {
 	hint := map[string]string{"POSTGRES_14": "1.4.2", "POSTGRES_15": "1.5", "POSTGRES_16": "1.6.0", "POSTGRES_17": "1.7.0", "POSTGRES_18": "1.8.0"}[version]
 	if hint == "" {
@@ -100,7 +120,9 @@ func alloyDBTextSearch(version string) bool {
 // same stream to the COPY that reads stdin. pgvector is built with OPTFLAGS empty (no
 // -march=native, so the image runs on any CPU of its architecture), and
 // nothing with LLVM bitcode (with_llvm=no). The build tools are removed
-// after, so the image adds the extensions' libraries and files.
+// after, so the image adds the extensions' libraries and files. #2311's
+// extensions are a second RUN (alloyDBMoreExtRun), which also sets
+// pgcrypto's default on 18.
 const AlloyDBExtDockerfile = `ARG BASE=postgres
 FROM ${BASE}
 ARG PG_HINT_PLAN_URL
@@ -113,7 +135,6 @@ ARG PGVECTOR_URL
 ARG PGVECTOR_SHA256
 ARG PG_TEXTSEARCH_URL=
 ARG PG_TEXTSEARCH_SHA256=
-ARG PGCRYPTO_DEFAULT=
 RUN set -eux; \
     apk add --no-cache --virtual .alloydb-ext-build build-base openssl-dev krb5-dev zlib-dev readline-dev libedit-dev lz4-dev zstd-dev libxml2-dev libxslt-dev icu-dev linux-headers flex bison; \
     fetch() { wget -q -O "/tmp/$1.tar.gz" "$2"; echo "$3  /tmp/$1.tar.gz" | sha256sum -c -; mkdir "/tmp/$1"; tar -xzf "/tmp/$1.tar.gz" -C "/tmp/$1" --strip-components=1; rm "/tmp/$1.tar.gz"; }; \
@@ -135,15 +156,9 @@ RUN set -eux; \
       fetch pg_textsearch "$PG_TEXTSEARCH_URL" "$PG_TEXTSEARCH_SHA256"; \
       make -C /tmp/pg_textsearch with_llvm=no install; \
     fi; \
-    if [ -n "$PGCRYPTO_DEFAULT" ]; then \
-      ctl="$(pg_config --sharedir)/extension/pgcrypto.control"; \
-      test -f "$(pg_config --sharedir)/extension/pgcrypto--$PGCRYPTO_DEFAULT.sql"; \
-      sed -i "s/^default_version = .*/default_version = '$PGCRYPTO_DEFAULT'/" "$ctl"; \
-      grep -q "^default_version = '$PGCRYPTO_DEFAULT'" "$ctl"; \
-    fi; \
     rm -rf /tmp/pg_hint_plan /tmp/pg_cron /tmp/pglogical /tmp/pgvector /tmp/pg_textsearch; \
     apk del --no-network .alloydb-ext-build
-`
+` + alloyDBMoreExtRun
 
 // AlloyDBExtBuild is what builds version's extensions image: its tag and
 // build arguments; ok is false for a version with none.
@@ -161,10 +176,9 @@ func AlloyDBExtBuild(version string) (tag string, args []string, ok bool) {
 	if alloyDBTextSearch(version) {
 		args = append(args, "PG_TEXTSEARCH_URL="+pgTextSearchRelease.URL(), "PG_TEXTSEARCH_SHA256="+pgTextSearchRelease.SHA256)
 	}
-	if version == "POSTGRES_18" {
-		// PostgreSQL 18's contrib pgcrypto is 1.4; Google lists 1.3.
-		args = append(args, "PGCRYPTO_DEFAULT=1.3")
-	}
+	// The page's other extensions and contrib versions (#2311), pgcrypto
+	// 1.3 on 18 among them.
+	args = append(args, alloyDBMoreExtArgs(version)...)
 	h := sha256.New()
 	h.Write([]byte(AlloyDBExtDockerfile))
 	for _, a := range args {
@@ -182,7 +196,10 @@ func AlloyDBExtBuild(version string) (tag string, args []string, ok bool) {
 // alloydb.enable_* flag on, pg_textsearch on 17 and 18 always, pg_cron's
 // jobs over the server's socket, and wal_level=logical with alloydb.logical_decoding on (pglogical's, and
 // logical replication's: "set the database flags alloydb.enable_pglogical
-// and alloydb.logical_decoding").
+// and alloydb.logical_decoding"); and #2311's: the alloydb_extensions
+// hook, pg_squeeze, anon, pg_bigm and pg_wait_sampling
+// (alloyDBMoreExtPreloads) and the output plugins every server allows
+// (alloyDBOutputPlugins).
 func AlloyDBExtPreloads(version string, flags []SQLInstanceFlag) (preload []string, settings []string) {
 	on := map[string]bool{}
 	for _, f := range flags {
@@ -200,6 +217,7 @@ func AlloyDBExtPreloads(version string, flags []SQLInstanceFlag) (preload []stri
 	if alloyDBTextSearch(version) {
 		preload = append(preload, "pg_textsearch")
 	}
+	preload = append(preload, alloyDBMoreExtPreloads(on)...)
 	if on["alloydb.enable_pg_cron"] {
 		// pg_cron runs a job over libpq, by default over TCP to
 		// localhost, where every sign-in needs a password (#2208); its
@@ -209,6 +227,7 @@ func AlloyDBExtPreloads(version string, flags []SQLInstanceFlag) (preload []stri
 	if on["alloydb.logical_decoding"] {
 		settings = append(settings, "wal_level=logical")
 	}
+	settings = append(settings, alloyDBOutputPlugins)
 	return preload, settings
 }
 

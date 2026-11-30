@@ -44,7 +44,7 @@ func TestAlloyDBPostGISBuild2310(t *testing.T) {
 		t.Error("a PostGIS image with no base")
 	}
 	for _, s := range []string{"sha256sum -c -", "with_llvm=no", "--with-sfcgal", "--with-raster", "--with-topology", "--with-address-standardizer",
-		"apk del --no-network .alloydb-postgis-build"} {
+		"apk del --no-network .alloydb-postgis-build", `echo "trusted = true" >> "$ctl"`} {
 		if !strings.Contains(AlloyDBPostGISDockerfile, s) {
 			t.Errorf("the Dockerfile lacks %q", s)
 		}
