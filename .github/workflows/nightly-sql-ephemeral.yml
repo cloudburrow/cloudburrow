@@ -414,7 +414,7 @@ jobs:
       matrix:
         # beamrun.ProvidedModules (tools/prebuild dataflow-modules); a
         # test/repo test holds the two to the same list.
-        module: [python, v1, v2/googlecloud-to-googlecloud, v2/jdbc-and-googlecloud, v2/mysql-to-googlecloud, v2/postgresql-to-googlecloud, v2/streaming-data-generator]
+        module: [python, v1, v2/googlecloud-and-jms, v2/googlecloud-and-kafka, v2/googlecloud-to-googlecloud, v2/jdbc-and-googlecloud, v2/mqtt-to-pubsub, v2/mysql-to-googlecloud, v2/postgresql-to-googlecloud, v2/pubsub-to-redis, v2/streaming-data-generator]
     env:
       MODULE: ${{ matrix.module }}
     steps:
@@ -1090,7 +1090,7 @@ jobs:
           done
           ls -la "$RUNNER_TEMP/cb/dataflow-templates"
           n=$(find "$RUNNER_TEMP/cb/dataflow-templates" -mindepth 2 -maxdepth 2 -name ok | wc -l)
-          [ "$n" -ge 7 ] || { echo "only $n of the 7 modules' builds are here"; exit 1; }
+          [ "$n" -ge 11 ] || { echo "only $n of the 11 modules' builds are here"; exit 1; }
 
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
