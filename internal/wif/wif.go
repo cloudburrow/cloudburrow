@@ -487,6 +487,11 @@ type Provider struct {
 	SAMLMetadata string
 	// DecryptionKeys are a SAML provider's live encryption keys (#2065).
 	DecryptionKeys []*rsa.PrivateKey
+	// WebSSO is a workforce OIDC provider's web sign-in configuration
+	// and client secret (#2301, oidcweb.go).
+	WebSSO WebSSO
+	// Extra is a workforce provider's extraAttributesOauth2Client.
+	Extra *ExtraAttributes
 }
 
 // SAMLAudience is the Audience a SAML assertion for p must name: its

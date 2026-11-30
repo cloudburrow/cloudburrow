@@ -266,7 +266,7 @@ func (s *Server) sts(w http.ResponseWriter, r *http.Request) {
 	var attrs wif.Attributes
 	var session time.Time
 	if wantKind == wif.KindSAML {
-		attrs, session, err = exchangeSAML(p, in.SubjectToken, now)
+		attrs, session, err = exchangeSAML(r.Context(), p, in.SubjectToken, now)
 	} else {
 		attrs, err = s.exchangeOIDC(r.Context(), p, in.SubjectToken, now)
 	}
@@ -324,7 +324,7 @@ func (s *Server) sts(w http.ResponseWriter, r *http.Request) {
 // exchangeSAML verifies a base64 SAML response or assertion for p
 // (#2065, internal/wif's saml.go) and maps its attributes; session is its
 // SessionNotOnOrAfter, zero for none.
-func exchangeSAML(p wif.Provider, token string, now time.Time) (wif.Attributes, time.Time, error) {
+func exchangeSAML(ctx context.Context, p wif.Provider, token string, now time.Time) (wif.Attributes, time.Time, error) {
 	md, err := wif.ParseSAMLMetadata(p.SAMLMetadata)
 	if err != nil {
 		return wif.Attributes{}, time.Time{}, err
@@ -339,7 +339,13 @@ func exchangeSAML(p wif.Provider, token string, now time.Time) (wif.Attributes, 
 	}
 	var attrs wif.Attributes
 	if p.Workforce {
-		attrs, err = wif.ApplyWorkforce(mapping, p.Condition, a.Map())
+		// A workforce provider's extra attributes (#2301): the user's
+		// groups from the IdP replace the assertion's.
+		assertion := a.Map()
+		if err := wif.ApplyExtraAttributes(ctx, p, assertion); err != nil {
+			return wif.Attributes{}, time.Time{}, err
+		}
+		attrs, err = wif.ApplyWorkforce(mapping, p.Condition, assertion)
 	} else {
 		attrs, err = wif.Apply(mapping, p.Condition, a.Map())
 	}
@@ -398,7 +404,11 @@ func (s *Server) exchangeOIDC(ctx context.Context, p wif.Provider, token string,
 		mapping = map[string]string{"google.subject": "assertion.sub"}
 	}
 	if p.Workforce {
-		return wif.ApplyWorkforce(mapping, p.Condition, t.Assertion())
+		assertion := t.Assertion()
+		if err := wif.ApplyExtraAttributes(ctx, p, assertion); err != nil {
+			return wif.Attributes{}, err
+		}
+		return wif.ApplyWorkforce(mapping, p.Condition, assertion)
 	}
 	return wif.Apply(mapping, p.Condition, t.Assertion())
 }

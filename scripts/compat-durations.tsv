@@ -25,6 +25,8 @@
 # TestDataprocTableFormats' three tests (one test a cluster since #2276,
 # 519 s together), and the JDBC templates' tests, which skipped until the
 # dataflow shard served Cloud SQL (#2276), are estimates.
+# TestIAPWorkforceOIDCSignInThroughTheGoClient (vpcvms, #2301) is an
+# estimate, 6: 5.1 s on a Mac against a compute-only instance.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -1963,6 +1965,7 @@ vpcvms	c	TestCloudRouterBGPWithARouterApplianceVM2140	240
 vpcvms	c	TestComputeIPv6ThroughTheGoClient	179
 vpcvms	c	TestComputeVMNetworkingThroughTheGoClient	169
 vpcvms	c	TestGcloudStartIAPTunnel	82
+vpcvms	c	TestIAPWorkforceOIDCSignInThroughTheGoClient	6
 vpcvms	c	TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140	114
 vpcvms	c	TestInternalLBAndPSCEndpointCarryVMTraffic2140	164
 vpcvms	c	TestRegionalAndInternalIPv6ForwardingRules2140	75

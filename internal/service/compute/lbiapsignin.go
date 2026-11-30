@@ -84,6 +84,8 @@ type iapPending struct {
 	// the session's lifetime when the sign-in bounds it.
 	pool, provider string
 	ttl            time.Duration
+	// nonce is an OIDC provider's sign-in nonce (#2301).
+	nonce string
 }
 
 // iapWho is a signed-in identity: a Google account (email), or a

@@ -22913,6 +22913,7 @@
           "test/compat/iamworkforceidentity2056_test.go:523 TestGcloudIAMWorkforcePools",
           "test/compat/iamworkforceidentity2056_test.go:54 TestWorkforcePools",
           "test/compat/iapattributes2298_test.go:106 TestIAPAttributePropagationThroughTheGoClient",
+          "test/compat/iapworkforceoidc2301_test.go:63 TestIAPWorkforceOIDCSignInThroughTheGoClient",
           "test/compat/terraform_served1578_test.go:357 TestTerraformIAMWorkforcePool"
         ]
       },
@@ -22931,6 +22932,7 @@
         "tests": [
           "test/compat/iamworkforceidentity2056_test.go:523 TestGcloudIAMWorkforcePools",
           "test/compat/iamworkforceidentity2056_test.go:54 TestWorkforcePools",
+          "test/compat/iapworkforceoidc2301_test.go:63 TestIAPWorkforceOIDCSignInThroughTheGoClient",
           "test/compat/terraform_served1578_test.go:357 TestTerraformIAMWorkforcePool"
         ]
       },
@@ -22999,6 +23001,7 @@
           "test/compat/iamworkforceidentity2056_test.go:523 TestGcloudIAMWorkforcePools",
           "test/compat/iamworkforceidentity2056_test.go:54 TestWorkforcePools",
           "test/compat/iamworkforcescimapi2068_test.go:83 TestWorkforceScimProvisioning",
+          "test/compat/iapworkforceoidc2301_test.go:63 TestIAPWorkforceOIDCSignInThroughTheGoClient",
           "test/compat/terraform_served1578_test.go:357 TestTerraformIAMWorkforcePool"
         ]
       },
@@ -28112,6 +28115,7 @@
           "test/compat/iap2160_test.go:224 TestGcloudStartIAPTunnel",
           "test/compat/iap2160_test.go:55 TestIAPBrowserSignInThroughAGoClient",
           "test/compat/iapattributes2298_test.go:106 TestIAPAttributePropagationThroughTheGoClient",
+          "test/compat/iapworkforceoidc2301_test.go:63 TestIAPWorkforceOIDCSignInThroughTheGoClient",
           "test/compat/terraform_compute1578_test.go:603 TestTerraformIdentityAwareProxy"
         ]
       },
@@ -28128,6 +28132,7 @@
         "tests": [
           "test/compat/certmanageriap2160_test.go:271 TestIdentityAwareProxyThroughTheGoClient",
           "test/compat/iapattributes2298_test.go:106 TestIAPAttributePropagationThroughTheGoClient",
+          "test/compat/iapworkforceoidc2301_test.go:63 TestIAPWorkforceOIDCSignInThroughTheGoClient",
           "test/compat/terraform_compute1578_test.go:603 TestTerraformIdentityAwareProxy"
         ]
       },
