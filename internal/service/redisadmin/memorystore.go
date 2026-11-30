@@ -1043,9 +1043,9 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 	}
 	vf.Updated = c.now()
 	reshape := next.ShardCount != r.ShardCount || next.ReplicaCount != r.ReplicaCount
-	if syncACL && (reshape || upgradeTo != "") {
-		return nil, apierror.Unimplemented("acl_policy and the instance's shape or engine_version cannot be changed in one update")
-	}
+	// An acl_policy changed with the shape or engine_version (#1524) is
+	// set by the shape change on every node it keeps (reshapeNodes), and
+	// by an upgrade on the new nodes, which start with the policy's users.
 	shards, replicas := next.ShardCount, next.ReplicaCount
 	next.ShardCount, next.ReplicaCount = r.ShardCount, r.ReplicaCount // until the nodes are
 	if err := c.save(&next); err != nil {
@@ -1080,7 +1080,7 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 			c.finish(op, out, err)
 		})
 	}
-	if syncACL {
+	if syncACL && !reshape {
 		// The policy's users on every node, and the users of the policy
 		// it replaced removed (aclpolicy.go), then done.
 		c.busy[r.Name] = op
