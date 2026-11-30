@@ -296,7 +296,7 @@ COMPAT_DATAFLOW_TEMPLATE_TESTS='^Test(DataflowProvided|GcloudDataflowYAMLRun)'
 # nightly-sql-ephemeral.yml's ranger-image job built (#2276; a part that
 # was not built it itself and ran out of time in run 46218672887).
 # test/repo holds it to the tests that name the component.
-COMPAT_RANGER_TESTS='^(TestDataprocRangerComponent|TestDataprocRangerThroughThePage|TestDataprocYARNHighAvailability)$'
+COMPAT_RANGER_TESTS='^(TestDataprocRangerComponent(Admin|Hive|YARN|HDFS)|TestDataprocRangerThroughThePage|TestDataprocYARNHighAvailability)$'
 # Both nightly patterns, which compat-coverage leaves to those jobs.
 COMPAT_NIGHTLY_TESTS="$COMPAT_SPARK_TESTS|$COMPAT_DATAFLOW_TESTS"
 

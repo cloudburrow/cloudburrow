@@ -44,6 +44,18 @@
 # TestBigQueryPartitionTruncateKeepsStreamingBuffer and
 # TestBigQueryPartitionsUnpartitionedTiers (#1458) are estimates, 20 and 14:
 # twice their 9.4 s and 6.7 s on a Mac.
+# The tests split from TestDataflowProvidedTemplates, ...TemplatesMore and
+# TestDataprocRangerComponent for the 15-minute rule (Landing 173) are
+# estimates: each template's subtest time in nightly runs 46038209387 and
+# 46162008268 (the longest, Spanner_to_GCS_Text's 494.72 s, when it failed)
+# plus 60 s for the setup each test now has of its own, the Dataflow
+# templates prebuilt (#2276); TestDataflowProvidedTemplateMetadata, 60,
+# makes no job. The four Ranger tests, a cluster each with the Admin image
+# prebuilt, are 300 (Admin, no job) and 420 (Hive, YARN, HDFS): a RANGER
+# cluster's like TestDataprocOptionalComponents (283 s) plus their jobs.
+# TestDataflowProvidedBigQueryToParquet is one launch with no subtests to
+# split: 150, like TestDataflowProvidedBigQueryToTFRecord (71 s, the same
+# module); its 875 s in 46162008268 was the module's build and a failure.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -306,22 +318,29 @@ crossservice	c	TestTerraformStorageInsightsDatasetConfig	15
 crossservice	c	TestVertexAIPipelineJobs	3
 crossservice	c	TestVertexAIPipelineResolverAndLimits	5
 crossservice	c	TestVertexAIPipelineSchedules	51
-dataflow	c	TestDataflowProvidedBigQueryToParquet	875
+dataflow	c	TestDataflowProvidedBigQueryToParquet	150
 dataflow	c	TestDataflowProvidedBigQueryToTFRecord	71
 dataflow	c	TestDataflowProvidedBigtableChangeStreamsToBigQuery	210
 dataflow	c	TestDataflowProvidedBigtableChangeStreamsToGCS	210
+dataflow	c	TestDataflowProvidedBulkCompressAndDecompress	190
 dataflow	c	TestDataflowProvidedFlexModules	420
 dataflow	c	TestDataflowProvidedFlexTemplates	281
 dataflow	c	TestDataflowProvidedFlexTemplatesMore	148
 dataflow	c	TestDataflowProvidedFlexTemplatesV2	414
+dataflow	c	TestDataflowProvidedGCSTextToBigQuery	120
+dataflow	c	TestDataflowProvidedGCSTextToPubSub	130
 dataflow	c	TestDataflowProvidedJdbcToBigQuery	300
 dataflow	c	TestDataflowProvidedJmsToPubSub	70
 dataflow	c	TestDataflowProvidedKafkaToBigQuery	91
 dataflow	c	TestDataflowProvidedKafkaToKafka	106
+dataflow	c	TestDataflowProvidedPubSubSubscriptionToBigQuery	150
+dataflow	c	TestDataflowProvidedPubSubToGCSText	170
 dataflow	c	TestDataflowProvidedPubSubToRedis	150
+dataflow	c	TestDataflowProvidedPubSubTopicToBigQuery	180
 dataflow	c	TestDataflowProvidedSpanner	288
-dataflow	c	TestDataflowProvidedTemplates	1206
-dataflow	c	TestDataflowProvidedTemplatesMore	709
+dataflow	c	TestDataflowProvidedSpannerToGCSText	555
+dataflow	c	TestDataflowProvidedTemplateMetadata	60
+dataflow	c	TestDataflowProvidedWordCount	120
 dataflow	c	TestDataflowSnapshots	104
 dataflow	c	TestGcloudDataflow	77
 dataflow	c	TestGcloudDataflowProvidedBigtableChangeStreamsToPubSub	210
@@ -1484,7 +1503,10 @@ spark	c	TestDataprocKernelGateway	256
 spark	c	TestDataprocNotebookMagics	47
 spark	c	TestDataprocOnGKE	142
 spark	c	TestDataprocOptionalComponents	283
-spark	c	TestDataprocRangerComponent	1185
+spark	c	TestDataprocRangerComponentAdmin	300
+spark	c	TestDataprocRangerComponentHDFS	420
+spark	c	TestDataprocRangerComponentHive	420
+spark	c	TestDataprocRangerComponentYARN	420
 spark	c	TestDataprocServerlessBatches	43
 spark	c	TestDataprocServerlessSessions	24
 spark	c	TestDataprocSparkAndHiveOnYarn	252

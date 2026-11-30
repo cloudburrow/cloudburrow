@@ -396,8 +396,9 @@ jobs:
   # Google's DataflowTemplates sources at the pinned release
   # (internal/beamrun/provided.go), into its state directory's
   # dataflow-templates. Each test that was first to use a module paid for
-  # its build (TestDataflowProvidedTemplates 962 to 1,206 s, most of it v1's;
-  # TestDataflowProvidedBigQueryToParquet 875 s), more than a part may take.
+  # its build (TestDataflowProvidedTemplates, one test then, 962 to
+  # 1,206 s, most of it v1's; TestDataflowProvidedBigQueryToParquet 875 s),
+  # more than a part may take.
   # Built here once a module, by tools/prebuild as that first launch builds
   # it, kept in actions/cache keyed by the pins and the build's Maven
   # commands (the python module's by yaml.go's packages too), so a night
@@ -474,8 +475,9 @@ jobs:
   # The Dataproc RANGER component's Admin image (#2162), which the instance
   # builds from the pinned Apache Ranger 2.8.0 source release on the first
   # cluster with RANGER (internal/sparkproc/ranger): a Maven build, most of
-  # TestDataprocRangerComponent's 963 to 1,185 s. Built here once by
-  # tools/prebuild, as that first cluster builds it, kept as a saved image in
+  # TestDataprocRangerComponent's 963 to 1,185 s when it was one test.
+  # Built here once by tools/prebuild, as that first cluster builds it, kept
+  # as a saved image in
   # actions/cache keyed by its build context (the files its tag hashes), and
   # given to the spark parts that run a Ranger test as an artifact.
   ranger-image:

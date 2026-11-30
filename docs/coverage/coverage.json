@@ -25155,7 +25155,10 @@
           "test/compat/dataproc2162d_test.go:152 TestDataprocDockerComponent",
           "test/compat/dataproc2162d_test.go:230 TestDataprocDockerComponentOff",
           "test/compat/dataproc2162e_test.go:42 TestDataprocOnGKE",
-          "test/compat/dataproc2162f_test.go:55 TestDataprocRangerComponent",
+          "test/compat/dataproc2162f_test.go:200 TestDataprocRangerComponentAdmin",
+          "test/compat/dataproc2162f_test.go:243 TestDataprocRangerComponentHive",
+          "test/compat/dataproc2162f_test.go:351 TestDataprocRangerComponentYARN",
+          "test/compat/dataproc2162f_test.go:422 TestDataprocRangerComponentHDFS",
           "test/compat/dataproc2186_test.go:33 TestDataprocHDFS",
           "test/compat/dataproc2188_test.go:119 TestDataprocHDFSHighAvailability",
           "test/compat/dataproc2188_test.go:244 TestDataprocHDFSLocalSSDs",
@@ -25272,7 +25275,9 @@
           "test/compat/dataproc2162d_test.go:152 TestDataprocDockerComponent",
           "test/compat/dataproc2162d_test.go:46 TestDataprocSparkAndHiveOnYarn",
           "test/compat/dataproc2162e_test.go:42 TestDataprocOnGKE",
-          "test/compat/dataproc2162f_test.go:55 TestDataprocRangerComponent",
+          "test/compat/dataproc2162f_test.go:243 TestDataprocRangerComponentHive",
+          "test/compat/dataproc2162f_test.go:351 TestDataprocRangerComponentYARN",
+          "test/compat/dataproc2162f_test.go:422 TestDataprocRangerComponentHDFS",
           "test/compat/dataproc2186_test.go:33 TestDataprocHDFS",
           "test/compat/dataproc2188_test.go:119 TestDataprocHDFSHighAvailability",
           "test/compat/dataproc2188_test.go:244 TestDataprocHDFSLocalSSDs",
@@ -25616,7 +25621,7 @@
         "method": "google.dataflow.v1beta3.TemplatesService/GetTemplate",
         "status": "Verified",
         "tests": [
-          "test/compat/dataflowprovided2215_test.go:46 TestDataflowProvidedTemplates",
+          "test/compat/dataflowprovided2215_test.go:153 TestDataflowProvidedTemplateMetadata",
           "test/compat/dataflowprovidedflex2215_test.go:38 TestDataflowProvidedFlexTemplates",
           "test/compat/dataflowtools_test.go:104 TestGcloudDataflow"
         ]
@@ -25626,7 +25631,14 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataflowjdbc2215_test.go:144 TestDataflowProvidedJdbcToBigQuery",
-          "test/compat/dataflowprovided2215_test.go:46 TestDataflowProvidedTemplates",
+          "test/compat/dataflowprovided2215_test.go:176 TestDataflowProvidedWordCount",
+          "test/compat/dataflowprovided2215_test.go:208 TestDataflowProvidedGCSTextToBigQuery",
+          "test/compat/dataflowprovided2215_test.go:245 TestDataflowProvidedPubSubSubscriptionToBigQuery",
+          "test/compat/dataflowprovided2215_test.go:250 TestDataflowProvidedPubSubTopicToBigQuery",
+          "test/compat/dataflowprovided2215_test.go:330 TestDataflowProvidedGCSTextToPubSub",
+          "test/compat/dataflowprovided2215_test.go:359 TestDataflowProvidedPubSubToGCSText",
+          "test/compat/dataflowprovided2215_test.go:410 TestDataflowProvidedBulkCompressAndDecompress",
+          "test/compat/dataflowprovided2215_test.go:442 TestDataflowProvidedSpannerToGCSText",
           "test/compat/dataflowprovidedio2215_test.go:163 TestDataflowProvidedBigQueryToTFRecord",
           "test/compat/dataflowprovidedio2215_test.go:40 TestDataflowProvidedSpanner",
           "test/compat/dataflowtools_test.go:104 TestGcloudDataflow"
