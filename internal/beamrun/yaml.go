@@ -340,6 +340,11 @@ func globOne(dir, pattern string) string {
 // the instance's Python index. Google's launcher image caches both kinds
 // of artifact ahead of time too (Beam's
 // apache_beam.yaml.cache_provider_artifacts).
+//
+// The launcher's Dataflow runner stages each environment's artifacts
+// apart (#2266): cb_stage_names.py applies Beam's own fix #40699, from
+// after 2.78.0, so a Python provider's environment's requirements.txt
+// is not staged over the main environment's.
 const yamlDockerfile = `FROM %[2]s AS jdk
 FROM %[1]s
 COPY --from=jdk /opt/java/openjdk /opt/java/openjdk
@@ -351,6 +356,8 @@ RUN python -m pip install --no-index --no-deps --require-hashes --disable-pip-ve
  && mkdir -p /tmp/dataflow-requirements-cache && cp /tmp/cb-packages/*.whl /tmp/dataflow-requirements-cache/ \
  && rm -f /tmp/dataflow-requirements-cache/job_builder_util_transforms-*.whl /tmp/dataflow-requirements-cache/virtualenv_clone-*.whl && rm -rf /tmp/cb-packages
 RUN python -c "` + cloneVenvScript + `"
+COPY patches/cb_stage_names.py /tmp/cb_stage_names.py
+RUN python /tmp/cb_stage_names.py && rm /tmp/cb_stage_names.py
 ENV FLEX_TEMPLATE_PYTHON_PY_FILE=main.py
 WORKDIR /template
 `
@@ -386,6 +393,13 @@ func (p *Provided) buildYAMLImage(ctx context.Context, classes, dir string, pack
 		return os.WriteFile(p, b, 0o644)
 	}
 	if err := write("Dockerfile", fmt.Appendf(nil, yamlDockerfile, PythonImages[LauncherImage], JavaImages[providedJava])); err != nil {
+		return "", err
+	}
+	patch, err := assets.ReadFile("assets/yaml/cb_stage_names.py")
+	if err != nil {
+		return "", err
+	}
+	if err := write("patches/cb_stage_names.py", patch); err != nil {
 		return "", err
 	}
 	for _, f := range []string{"main.py", "ml_dependencies.py", "requirements.txt"} {

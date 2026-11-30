@@ -1048,6 +1048,14 @@ compat_shard() {
         TEST_VARS+=,CLOUDSQL,CLOUDSQL_PASSWORD,MYSQL,MYSQL_PASSWORD,SQLADMIN,COMPUTE
       fi
       [ "$1" = dataflow ] || TEST_VARS+=,GKE
+      # And Memorystore for Redis on the dataflow shard (#2266): Google's
+      # Pub/Sub to Redis template writes to an instance authorized on the
+      # job's network (TestDataflowProvidedPubSubToRedis), whose server runs
+      # in the instance's cluster.
+      if [ "$1" = dataflow ]; then
+        SERVICES+=,memorystore
+        TEST_VARS+=,MEMORYSTORE_ADMIN,MEMORYSTORE_PROJECT
+      fi
       export CLOUDBURROW_TEST_SPARK=1
       # The dataflow shard (#2215), nightly-sql-ephemeral.yml's dataflow job,
       # is the same instance for the Dataflow tests alone: together they

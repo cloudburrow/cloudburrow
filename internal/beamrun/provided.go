@@ -98,6 +98,9 @@ var ProvidedFlexNames = map[string]string{
 	"Bigtable_Change_Streams_to_BigQuery":             "v2/googlecloud-to-googlecloud",
 	"Bigtable_Change_Streams_to_Google_Cloud_Storage": "v2/googlecloud-to-googlecloud",
 	"Bigtable_Change_Streams_to_PubSub":               "v2/googlecloud-to-googlecloud",
+	// #2266: Pub/Sub to Redis, whose workers reach the Memorystore for
+	// Redis instances authorized on their network (Docker.Private).
+	"Cloud_PubSub_to_Redis": "v2/pubsub-to-redis",
 	// #2256: an Xlang template, with a Python UDF (xlang.go).
 	"GCS_Text_to_BigQuery_Xlang": "v2/googlecloud-to-googlecloud",
 	// Google's YAML template, a Python program (yaml.go).
@@ -202,6 +205,12 @@ type Provided struct {
 	// so one module's build does not hold up another's templates.
 	mu      sync.Mutex
 	modules map[string]*providedModuleBuild
+
+	// mavenMu serializes the modules' Maven builds, which share one local
+	// repository (m2): two Maven processes resolving into it at once can
+	// fail each other's build (#2266: v2/pubsub-to-redis's, beside
+	// Yaml_Template's python module's).
+	mavenMu sync.Mutex
 
 	// yamlMu guards yamlBuilt, Yaml_Template's launcher as built by this
 	// process (BuildYAMLLauncher).
@@ -419,6 +428,8 @@ func (p *Provided) maven(ctx context.Context, module, script string) (string, er
 		defer cancel()
 		_, _ = p.D.docker(c, "rm", "-f", "-v", name)
 	}()
+	p.mavenMu.Lock()
+	defer p.mavenMu.Unlock()
 	if b, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
 		_ = os.RemoveAll(out)
 		return "", fmt.Errorf("%v: %s", err, lastLines(string(b), 5))
