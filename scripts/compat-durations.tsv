@@ -41,6 +41,9 @@
 # Landing 172's TestGcloudDataflowProvidedXlangTextToBigQuery) are
 # estimates until a run measures them: their branches' local times
 # (landing notes, 2026-11-29) times 1.5, or a like test's time.
+# TestBigQueryPartitionTruncateKeepsStreamingBuffer and
+# TestBigQueryPartitionsUnpartitionedTiers (#1458) are estimates, 20 and 14:
+# twice their 9.4 s and 6.7 s on a Mac.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -529,7 +532,9 @@ emulators	c	TestBigQueryPartitionByAndClusterByReadBack	5
 emulators	c	TestBigQueryPartitionDestinations	2
 emulators	c	TestBigQueryPartitionDestinationsRest	2
 emulators	c	TestBigQueryPartitionLastWritesKept	19
+emulators	c	TestBigQueryPartitionTruncateKeepsStreamingBuffer	20
 emulators	c	TestBigQueryPartitionsBytesAndWriteTimes	11
+emulators	c	TestBigQueryPartitionsUnpartitionedTiers	14
 emulators	c	TestBigQueryPastIngestionTimeCopies	4
 emulators	c	TestBigQueryPerProjectIAM	11
 emulators	c	TestBigQueryPerProjectIAM1780	10

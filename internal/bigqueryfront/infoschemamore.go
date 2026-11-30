@@ -133,6 +133,25 @@ func partitionIDExpr(m partitionMeta) (string, bool) {
 		"THEN '__UNPARTITIONED__' ELSE FORMAT_TIMESTAMP('%s', %s, 'UTC') END", col, expr, expr, format, expr), true
 }
 
+// partitionsTableCap is how many tables a query of PARTITIONS can read
+// (partitionsRows).
+const partitionsTableCap = 1000
+
+// partitionsTableCapRefusal is why a query of PARTITIONS that reads tables
+// (those of type TABLE) is refused, or "" (partitionsRows).
+func partitionsTableCapRefusal(tables []infoTable) string {
+	read := 0
+	for _, t := range tables {
+		if str(t, "type") == "TABLE" || str(t, "type") == "" {
+			read++
+		}
+	}
+	if read > partitionsTableCap {
+		return "INFORMATION_SCHEMA.PARTITIONS query attempted to read too many tables. Please add more restrictive filters."
+	}
+	return ""
+}
+
 // partitionsRows returns the subquery of dataset's tables' partitions.
 func (f front) partitionsRows(r *http.Request, dataset string, m *datasetMeta) (string, int, string) {
 	tables, st, msg := f.tablesOf(r, dataset, m)
@@ -150,6 +169,15 @@ func (f front) partitionsRows(r *http.Request, dataset string, m *datasetMeta) (
 	billable := "p.b"
 	if f.physicalBilling(r, dataset) {
 		billable = "CAST(NULL AS INT64)"
+	}
+	// "Querying is limited to 1000 tables" (#1458, read 2026-11-29:
+	// https://docs.cloud.google.com/bigquery/docs/information-schema-partitions):
+	// the tables the query can read, after a table_name the WHERE names
+	// (infoschemanames.go), which the page advises narrowing by. Status
+	// and reason UNVERIFIED (docs re-read 2026-11-29: the page gives the
+	// message only).
+	if msg := partitionsTableCapRefusal(tables); msg != "" {
+		return "", http.StatusBadRequest, msg
 	}
 	var selects []string
 	for _, t := range tables {
@@ -197,9 +225,27 @@ func (f front) partitionsRows(r *http.Request, dataset string, m *datasetMeta) (
 		if c := f.lastWrites(r, project, dataset, name, pm, pid, hours); c != "" {
 			changed = "SELECT * FROM " + c
 		}
-		selects = append(selects, "SELECT "+head+"p.pid AS partition_id, p.n AS total_rows, p.b AS total_logical_bytes, "+
-			billable+" AS total_billable_bytes, c.t AS last_modified_time, "+tier+" AS storage_tier FROM ("+parts+") AS p LEFT JOIN ("+
-			changed+") AS c ON p.pid = c.pid OR p.pid IS NULL AND c.pid IS NULL")
+		sel := "SELECT " + head + "p.pid AS partition_id, p.n AS total_rows, p.b AS total_logical_bytes, " +
+			billable + " AS total_billable_bytes, c.t AS last_modified_time, " + tier + " AS storage_tier FROM (" + parts + ") AS p LEFT JOIN (" +
+			changed + ") AS c ON p.pid = c.pid OR p.pid IS NULL AND c.pid IS NULL"
+		// __UNPARTITIONED__ holding both tiers is a row of each
+		// (partitionlastwrites.go, #1458).
+		if tier != "'ACTIVE'" && id != "" {
+			e := f.tableBytesExpr(r, path, pm.Schema.Fields)
+			if tiers, ok := f.unpartitionedTiers(r, project, dataset, name, pm, pid, e); ok {
+				sel += " WHERE p.pid IS NULL OR p.pid != '__UNPARTITIONED__'"
+				for _, tp := range tiers {
+					b := strconv.FormatInt(tp.bytes, 10)
+					tb := b
+					if billable != "p.b" {
+						tb = billable
+					}
+					sel += " UNION ALL SELECT " + head + "'__UNPARTITIONED__', " + strconv.FormatInt(tp.rows, 10) + ", " + b + ", " + tb +
+						", TIMESTAMP_MICROS(" + strconv.FormatInt(tp.last, 10) + "), " + sqlString(tp.tier)
+				}
+			}
+		}
+		selects = append(selects, sel)
 	}
 	if len(selects) == 0 {
 		return rowsSubquery(partitionsColumns, nil), 0, ""

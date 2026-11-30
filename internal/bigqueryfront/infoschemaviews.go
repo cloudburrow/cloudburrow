@@ -208,7 +208,8 @@ func (f front) withInformationSchemaViews(w http.ResponseWriter, r *http.Request
 			var msg string
 			sub, status, msg = infoSchemaBuilders[ref.view](f, r, ref.dataset, m)
 			if status != 0 {
-				reason := map[int]string{http.StatusNotFound: "notFound", http.StatusNotImplemented: "notImplemented"}[status]
+				reason := map[int]string{http.StatusNotFound: "notFound", http.StatusNotImplemented: "notImplemented",
+					http.StatusBadRequest: "invalidQuery"}[status]
 				if reason == "" {
 					reason = "internalError"
 				}
