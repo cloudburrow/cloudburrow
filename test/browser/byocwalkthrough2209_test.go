@@ -444,7 +444,7 @@ func (w *walk) deployService() (project, service string) {
 	p.navigate("/run/create?project=" + project)
 	p.waitFor(`document.querySelector("#view #f-image") !== null && document.querySelector("#view #f-name") !== null`)
 	// The image field starts with the page's example; it is replaced.
-	p.setField("#view #f-image", "ghcr.io/knative/helloworld-go:latest")
+	p.setField("#view #f-image", sampleImage)
 	p.setField("#view #f-name", service)
 	p.clickText("#view .is-radio label", "Allow public access")
 	p.clickText(`#view button[type="submit"]`, "Create")

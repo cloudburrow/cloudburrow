@@ -66,7 +66,7 @@ func TestCloudRunRevisionReadsASecretManagerSecret(t *testing.T) {
 		ServiceId: id,
 		Service: &runpb.Service{Template: &runpb.RevisionTemplate{
 			Containers: []*runpb.Container{{
-				Image: "ghcr.io/knative/helloworld-go:latest",
+				Image: sampleImage,
 				Env: []*runpb.EnvVar{{
 					Name: "TARGET",
 					Values: &runpb.EnvVar_ValueSource{ValueSource: &runpb.EnvVarSource{
@@ -177,7 +177,7 @@ func TestSecretKeyRefToAnInaccessibleVersionIsRefused(t *testing.T) {
 		ServiceId: id,
 		Service: &runpb.Service{Template: &runpb.RevisionTemplate{
 			Containers: []*runpb.Container{{
-				Image: "ghcr.io/knative/helloworld-go:latest",
+				Image: sampleImage,
 				Env: []*runpb.EnvVar{{
 					Name: "TARGET",
 					Values: &runpb.EnvVar_ValueSource{ValueSource: &runpb.EnvVarSource{

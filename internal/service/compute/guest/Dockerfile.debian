@@ -7,14 +7,33 @@
 # APT_SNAPSHOT (#2258): snapshot.debian.org for Debian, snapshot.ubuntu.com
 # for Ubuntu (whose archive.ubuntu.com carries arm64 as well as amd64, so
 # one snapshot serves both), so a build installs the same package versions
-# every time and does not depend on a live mirror's health (a debian-12
-# build failed in CI on a mirror download error, apt-get exit 100). The
-# snapshot's Release files are past their Valid-Until, so the snapshot
-# sources alone skip that check; their signatures are still verified
-# against the base's own archive keyring. Downloads are retried, apt's
-# and curl's (every error, not only transient ones), and a stalled fetch
-# times out rather than hang the build; a build that still fails is run
-# again (internal/vmimages, Attempts).
+# every time (a debian-12 build failed in CI on a mirror download error,
+# apt-get exit 100). The snapshot's Release files are past their
+# Valid-Until, so the snapshot sources alone skip that check; their
+# signatures are still verified against the base's own archive keyring.
+#
+# Only the indexes come from the snapshot alone. Each source is an apt
+# mirror list (mirror+file:): the indexes from the snapshot, and the
+# packages those indexes name from the distribution's live archive first
+# (deb.debian.org; archive.ubuntu.com, ports.ubuntu.com for other
+# architectures) and the snapshot when the live archive no longer has that
+# version or fails. apt checks every package against the snapshot's
+# signed indexes, so the bytes installed are the same either way.
+# snapshot.ubuntu.com answers a file it has not served lately in seconds
+# to minutes, often 5xx first: in main run 46394824719 the ubuntu-2404-lts
+# build, all of it from the snapshot one file at a time, ran past its
+# job's 15 minutes, and locally it was still in its first apt-get install
+# after 14 (12 with the packages fetched eight at a time; 16 seconds from
+# archive.ubuntu.com). Ubuntu reads only the suites and components the
+# image installs from.
+#
+# Downloads are retried, apt's and curl's (every error, not only transient
+# ones), and a stalled fetch times out rather than hang the build;
+# apt-install runs apt-get update again while an index failed. apt's lists
+# and downloaded packages are BuildKit cache mounts, one pair per base, in
+# no image layer: the three apt-get runs read the indexes once, and a
+# build attempt stopped or failed part way (internal/vmimages, Attempts and
+# AttemptTimeout) keeps what it fetched for the next.
 # snapshot.ubuntu.com is HTTPS only and the base has no CA certificates,
 # so apt is given distroless's bundle (the image dependencies.json pins
 # for internal/storageimage) for that one host.
@@ -26,33 +45,44 @@
 ARG BASE
 FROM gcr.io/distroless/static-debian12@sha256:d75cdd72874d4790092fcb1b058493ecf6bb5bf2b2b897045b00ff01d91843f2 AS ca
 FROM ${BASE}
+ARG BASE
 ENV container=docker DEBIAN_FRONTEND=noninteractive
 ARG APT_SNAPSHOT=20261120T000000Z
 COPY --from=ca /etc/ssl/certs/ca-certificates.crt /etc/apt/cloudburrow-snapshot-ca.crt
 RUN . /etc/os-release \
- && printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "60";' 'Acquire::https::Timeout "60";' 'Acquire::https::snapshot.ubuntu.com::CaInfo "/etc/apt/cloudburrow-snapshot-ca.crt";' \
+ && rm -f /etc/apt/apt.conf.d/docker-clean \
+ && printf '%s\n' 'Binary::apt::APT::Keep-Downloaded-Packages "true";' 'Acquire::Retries "5";' 'Acquire::http::Timeout "60";' 'Acquire::https::Timeout "60";' 'Acquire::https::snapshot.ubuntu.com::CaInfo "/etc/apt/cloudburrow-snapshot-ca.crt";' \
       > /etc/apt/apt.conf.d/80cloudburrow-snapshot \
+ && mirrors() { printf '%s\tpriority:1\ttype:index\n%s\tpriority:1\ttype:deb\n%s\tpriority:2\ttype:deb\n' "$2" "$3" "$2" > "/etc/apt/cloudburrow-$1.mirrors"; } \
  && case "$ID" in \
-      debian) printf '%s\n' \
-        'Types: deb' "URIs: http://snapshot.debian.org/archive/debian/${APT_SNAPSHOT}" \
+      debian) mirrors debian "http://snapshot.debian.org/archive/debian/${APT_SNAPSHOT}" http://deb.debian.org/debian \
+        && mirrors debian-security "http://snapshot.debian.org/archive/debian-security/${APT_SNAPSHOT}" http://deb.debian.org/debian-security \
+        && printf '%s\n' \
+        'Types: deb' 'URIs: mirror+file:/etc/apt/cloudburrow-debian.mirrors' \
         "Suites: ${VERSION_CODENAME} ${VERSION_CODENAME}-updates" 'Components: main' \
         'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' 'Check-Valid-Until: no' '' \
-        'Types: deb' "URIs: http://snapshot.debian.org/archive/debian-security/${APT_SNAPSHOT}" \
+        'Types: deb' 'URIs: mirror+file:/etc/apt/cloudburrow-debian-security.mirrors' \
         "Suites: ${VERSION_CODENAME}-security" 'Components: main' \
         'Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg' 'Check-Valid-Until: no' \
         > /etc/apt/sources.list.d/debian.sources ;; \
-      ubuntu) printf '%s\n' \
-        'Types: deb' "URIs: https://snapshot.ubuntu.com/ubuntu/${APT_SNAPSHOT}" \
-        "Suites: ${VERSION_CODENAME} ${VERSION_CODENAME}-updates ${VERSION_CODENAME}-backports ${VERSION_CODENAME}-security" \
-        'Components: main universe restricted multiverse' \
+      ubuntu) case "$(dpkg --print-architecture)" in \
+          amd64|i386) live=http://archive.ubuntu.com/ubuntu ;; \
+          *) live=http://ports.ubuntu.com/ubuntu-ports ;; \
+        esac \
+        && mirrors ubuntu "https://snapshot.ubuntu.com/ubuntu/${APT_SNAPSHOT}" "$live" \
+        && printf '%s\n' \
+        'Types: deb' 'URIs: mirror+file:/etc/apt/cloudburrow-ubuntu.mirrors' \
+        "Suites: ${VERSION_CODENAME} ${VERSION_CODENAME}-updates ${VERSION_CODENAME}-security" \
+        'Components: main universe' \
         'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' 'Check-Valid-Until: no' \
         > /etc/apt/sources.list.d/ubuntu.sources ;; \
       *) echo "no archive snapshot for $ID" >&2; exit 1 ;; \
     esac \
- && rm -f /etc/apt/sources.list \
- && apt-get update \
- && apt-get install -y --no-install-recommends systemd systemd-sysv dbus openssh-server sudo curl ca-certificates iproute2 procps less nftables conntrack netcat-openbsd socat e2fsprogs \
- && apt-get clean && rm -rf /var/lib/apt/lists/* \
+ && rm -f /etc/apt/sources.list
+RUN --mount=type=cache,id=cloudburrow-vm-apt-lists-${BASE},target=/var/lib/apt/lists,sharing=locked \
+    --mount=type=cache,id=cloudburrow-vm-apt-cache-${BASE},target=/var/cache/apt,sharing=locked \
+    --mount=type=bind,source=apt-install,target=/cloudburrow/apt-install \
+    sh /cloudburrow/apt-install systemd systemd-sysv dbus openssh-server sudo curl ca-certificates iproute2 procps less nftables conntrack netcat-openbsd socat e2fsprogs \
  && rm -f /etc/ssh/ssh_host_* \
  && (userdel -r ubuntu 2>/dev/null || true)
 # Google's Ops Agent (#2139), pinned, from Google's own package repository
@@ -61,12 +91,13 @@ RUN . /etc/os-release \
 # perl-base for the agent's in-guest metadata relay. It runs only behind
 # CloudBurrow's egress fence (usr/lib/cloudburrow/ops-agent).
 ARG OPS_AGENT_VERSION=2.73.0
-RUN . /etc/os-release \
+RUN --mount=type=cache,id=cloudburrow-vm-apt-lists-${BASE},target=/var/lib/apt/lists,sharing=locked \
+    --mount=type=cache,id=cloudburrow-vm-apt-cache-${BASE},target=/var/cache/apt,sharing=locked \
+    --mount=type=bind,source=apt-install,target=/cloudburrow/apt-install \
+    . /etc/os-release \
  && curl -fsS --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 300 https://packages.cloud.google.com/apt/doc/apt-key.gpg --create-dirs -o /etc/apt/keyrings/google-cloud-ops-agent.asc \
  && echo "deb [signed-by=/etc/apt/keyrings/google-cloud-ops-agent.asc] https://packages.cloud.google.com/apt google-cloud-ops-agent-${VERSION_CODENAME}-all main" > /etc/apt/sources.list.d/google-cloud-ops-agent.list \
- && apt-get update \
- && apt-get install -y --no-install-recommends rsyslog perl-base "google-cloud-ops-agent=${OPS_AGENT_VERSION}~${ID}${VERSION_ID}" \
- && apt-get clean && rm -rf /var/lib/apt/lists/* \
+ && sh /cloudburrow/apt-install rsyslog perl-base "google-cloud-ops-agent=${OPS_AGENT_VERSION}~${ID}${VERSION_ID}" \
  && groupadd -r cloudburrow-opsagent
 # A Shielded VM's vTPM and HTTPS metadata server credentials (#2179):
 # swtpm (BSD-3-Clause), which the vTPM container beside the guest runs
@@ -76,15 +107,16 @@ RUN . /etc/os-release \
 # job alone (etc/default/instance_configs.cfg) behind CloudBurrow's
 # egress fence (usr/lib/cloudburrow/guest-agent-fence).
 ARG GUEST_AGENT_VERSION=1:20261021.00-g1
-RUN . /etc/os-release \
- && apt-get update \
- && apt-get install -y --no-install-recommends swtpm \
+RUN --mount=type=cache,id=cloudburrow-vm-apt-lists-${BASE},target=/var/lib/apt/lists,sharing=locked \
+    --mount=type=cache,id=cloudburrow-vm-apt-cache-${BASE},target=/var/cache/apt,sharing=locked \
+    --mount=type=bind,source=apt-install,target=/cloudburrow/apt-install \
+    . /etc/os-release \
+ && sh /cloudburrow/apt-install swtpm \
  && if [ "$ID" = debian ]; then \
       curl -fsS --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 300 https://packages.cloud.google.com/apt/doc/apt-key.gpg -o /etc/apt/keyrings/google-compute-engine.asc \
       && echo "deb [signed-by=/etc/apt/keyrings/google-compute-engine.asc] https://packages.cloud.google.com/apt google-compute-engine-${VERSION_CODENAME}-stable main" > /etc/apt/sources.list.d/google-compute-engine.list \
-      && apt-get update && apt-get install -y --no-install-recommends "google-guest-agent=${GUEST_AGENT_VERSION}"; \
-    else apt-get install -y --no-install-recommends google-guest-agent; fi \
- && apt-get clean && rm -rf /var/lib/apt/lists/* \
+      && sh /cloudburrow/apt-install "google-guest-agent=${GUEST_AGENT_VERSION}"; \
+    else sh /cloudburrow/apt-install google-guest-agent; fi \
  && groupadd -r cloudburrow-guestagent
 COPY root/ /
 RUN chmod 0755 /usr/lib/cloudburrow/* \

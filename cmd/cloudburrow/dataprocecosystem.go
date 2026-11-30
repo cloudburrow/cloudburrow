@@ -4,20 +4,17 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
-	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/egress"
+	"github.com/cloudburrow/cloudburrow/internal/httpfetch"
 	"github.com/cloudburrow/cloudburrow/internal/sparkproc"
 )
 
@@ -191,25 +188,27 @@ func lakeJarsFor(component, version, iceberg string) ([]lakeJar, error) {
 	return jars, nil
 }
 
+// pinnedFetch is how fetchPinned downloads: behind the egress guard,
+// retrying a transient failure and resuming a body cut short
+// (httpfetch.File, #2329), bounded at 1 GiB. Tests shorten its waits.
+var pinnedFetch = httpfetch.Options{Client: egress.Client(nil), MaxBytes: 1 << 30}
+
 // fetchPinned is the file at p, fetched from url and checked against its
-// pinned SHA-256 on the first use.
+// pinned SHA-256 on the first use: written beside p and renamed only once
+// it matches. A mismatch is not retried.
 func fetchPinned(ctx context.Context, p, url, sum, what string, out io.Writer) (string, error) {
-	if ok, _ := fileHas(p, sum); ok {
+	if ok, _ := httpfetch.FileHasSHA256(p, sum); ok {
 		return p, nil
 	}
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return "", err
-	}
 	fmt.Fprintf(out, "cloudburrow: fetching %s (%s)\n", what, url)
-	tmp := p + ".tmp"
-	if err := download(ctx, url, tmp); err != nil {
+	o := httpfetch.FileOptions{Options: pinnedFetch, SHA256: sum}
+	o.Logf = func(format string, a ...any) {
+		fmt.Fprintf(out, "cloudburrow: %s:"+format, append([]any{what}, a...)...)
+	}
+	if _, err := httpfetch.File(ctx, url, p, o); err != nil {
 		return "", err
 	}
-	if ok, got := fileHas(tmp, sum); !ok {
-		_ = os.Remove(tmp)
-		return "", fmt.Errorf("%s: SHA-256 %s, want the pinned %s", url, got, sum)
-	}
-	return p, os.Rename(tmp, p)
+	return p, nil
 }
 
 // fetchPinnedFrom is fetchPinned from the first of urls that serves the
@@ -228,40 +227,6 @@ func fetchPinnedFrom(ctx context.Context, p string, urls []string, sum, what str
 		errs = append(errs, err.Error())
 	}
 	return "", errors.New(strings.Join(errs, "; "))
-}
-
-func fileHas(p, sum string) (bool, string) {
-	f, err := os.Open(p)
-	if err != nil {
-		return false, ""
-	}
-	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return false, ""
-	}
-	got := hex.EncodeToString(h.Sum(nil))
-	return got == sum, got
-}
-
-func download(ctx context.Context, url, dst string) error {
-	resp, err := getRetrying(ctx, egress.Client(&http.Client{Timeout: 20 * time.Minute}), url)
-	if err != nil {
-		return err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("%s answered %s", url, resp.Status)
-	}
-	f, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	if _, err := io.Copy(f, io.LimitReader(resp.Body, 1<<30)); err != nil {
-		f.Close()
-		return err
-	}
-	return f.Close()
 }
 
 // fetchPig is Apache Pig's home in cache: the release tarball, checked,

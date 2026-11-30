@@ -48,7 +48,7 @@ func TestCloudRunServiceTabsCopyAndRevisionMenuThroughTheBrowser(t *testing.T) {
 	project := uniqueProject(t)
 	id := fmt.Sprintf("browser-tabs-%d", time.Now().UnixNano()%1e6)
 	copyID := id + "-copy"
-	const image = "ghcr.io/knative/helloworld-go:latest"
+	const image = sampleImage
 	body, _ := json.Marshal(map[string]string{"name": id, "image": image, "env": `{"TARGET":"tabs"}`, "maxInstances": "10"})
 	t.Cleanup(func() {
 		consoleDo(t, http.MethodDelete, "/api/resources/run?project="+project+"&name="+copyID, "")

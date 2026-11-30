@@ -14,6 +14,11 @@
 // them (docs/ci.md, "No job over 15 minutes"); a developer's instance
 // still builds what it does not find. The images are built for this
 // machine's Docker platform.
+//
+// docker build's output is streamed to stderr step by step, and each
+// attempt is stopped after vmimages.AttemptTimeout and run again (main run
+// 46394824719: the ubuntu-2404-lts build printed nothing for the job's
+// whole 15 minutes).
 package main
 
 import (
@@ -36,8 +41,14 @@ func main() {
 	}
 	families := flag.String("families", strings.Join(all, ","), "comma-separated image families")
 	save := flag.String("save", "", "write the built images to this file with docker save")
+	timeout := flag.Duration("timeout", 0, "stop building after this long, failing, when not 0 (CI: before its job's timeout, so the failure is reported)")
 	flag.Parse()
 	ctx := context.Background()
+	if *timeout > 0 {
+		var cancel context.CancelFunc
+		ctx, cancel = context.WithTimeout(ctx, *timeout)
+		defer cancel()
+	}
 	var tags []string
 	for _, f := range strings.Split(*families, ",") {
 		f = strings.TrimSpace(f)
@@ -49,7 +60,7 @@ func main() {
 			fmt.Fprintf(os.Stderr, "%s is built\n", img.ImageRef())
 		} else {
 			start := time.Now()
-			if _, err := vmimages.Build(ctx, img, nil, os.Stderr); err != nil {
+			if _, err := vmimages.BuildStreaming(ctx, img, nil, os.Stderr); err != nil {
 				fail("%v", err)
 			}
 			fmt.Fprintf(os.Stderr, "built %s in %s\n", img.ImageRef(), time.Since(start).Round(time.Second))
@@ -57,7 +68,7 @@ func main() {
 		tags = append(tags, img.ImageRef())
 	}
 	if *save != "" {
-		cmd := exec.CommandContext(ctx, "docker", append([]string{"save", "-o", *save}, tags...)...)
+		cmd := exec.Command("docker", append([]string{"save", "-o", *save}, tags...)...)
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {
 			fail("docker save: %v", err)

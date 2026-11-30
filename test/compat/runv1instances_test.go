@@ -60,7 +60,7 @@ func TestRunV1Instances(t *testing.T) {
 	t.Cleanup(func() { _, _ = c.Namespaces.Instances.Delete(name).Do() })
 	in := &runv1.Instance{ApiVersion: "run.googleapis.com/v1", Kind: "Instance",
 		Metadata: &runv1.ObjectMeta{Name: id, Labels: map[string]string{"team": "v1"}},
-		Spec: &runv1.InstanceSpec{Containers: []*runv1.Container{{Image: "ghcr.io/knative/helloworld-go:latest",
+		Spec: &runv1.InstanceSpec{Containers: []*runv1.Container{{Image: sampleImage,
 			Env: []*runv1.EnvVar{{Name: "TARGET", Value: "v1"}}}}}}
 	got, err := c.Namespaces.Instances.Create(ns, in).Do()
 	if err != nil {

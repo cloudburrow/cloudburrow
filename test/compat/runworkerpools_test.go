@@ -244,7 +244,7 @@ func TestRunInstanceLifecycle(t *testing.T) {
 	}
 	op, err := c.CreateInstance(ctx, &runpb.CreateInstanceRequest{Parent: runParent(h), InstanceId: id,
 		Instance: &runpb.Instance{Description: "one box", Ingress: runpb.IngressTraffic_INGRESS_TRAFFIC_ALL,
-			Containers: []*runpb.Container{{Image: "ghcr.io/knative/helloworld-go:latest",
+			Containers: []*runpb.Container{{Image: sampleImage,
 				Env: []*runpb.EnvVar{{Name: "TARGET", Values: &runpb.EnvVar_Value{Value: "instance"}}}}}}})
 	if err != nil {
 		t.Fatalf("CreateInstance: %v", err)

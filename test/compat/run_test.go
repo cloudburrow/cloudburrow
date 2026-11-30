@@ -68,7 +68,7 @@ func TestRunServiceLifecycle(t *testing.T) {
 		Service: &runpb.Service{
 			Template: &runpb.RevisionTemplate{
 				Containers: []*runpb.Container{{
-					Image: "ghcr.io/knative/helloworld-go:latest",
+					Image: sampleImage,
 					Env: []*runpb.EnvVar{{
 						Name:   "TARGET",
 						Values: &runpb.EnvVar_Value{Value: "CloudBurrow"},
@@ -155,7 +155,7 @@ func TestRunRevisions(t *testing.T) {
 	op, err := c.CreateService(ctx, &runpb.CreateServiceRequest{
 		Parent: runParent(h), ServiceId: id,
 		Service: &runpb.Service{Template: &runpb.RevisionTemplate{
-			Containers: []*runpb.Container{{Image: "ghcr.io/knative/helloworld-go:latest"}}}},
+			Containers: []*runpb.Container{{Image: sampleImage}}}},
 	})
 	if err != nil {
 		t.Fatalf("CreateService: %v", err)
@@ -241,7 +241,7 @@ func TestRunUpdateService(t *testing.T) {
 			Image: image, Env: []*runpb.EnvVar{{Name: "TARGET", Values: &runpb.EnvVar_Value{Value: target}}}}}}}
 	}
 	op, err := c.CreateService(ctx, &runpb.CreateServiceRequest{Parent: runParent(h), ServiceId: id,
-		Service: service("ghcr.io/knative/helloworld-go:latest", "first")})
+		Service: service(sampleImage, "first")})
 	if err != nil {
 		t.Fatalf("CreateService: %v", err)
 	}
@@ -456,7 +456,7 @@ func TestRunServiceFieldsAreMappedOrRefused(t *testing.T) {
 			Template: &runpb.RevisionTemplate{
 				Labels: map[string]string{"rev": "one"},
 				Containers: []*runpb.Container{{
-					Image:      "ghcr.io/knative/helloworld-go:latest",
+					Image:      sampleImage,
 					WorkingDir: "/",
 					StartupProbe: &runpb.Probe{PeriodSeconds: 2, FailureThreshold: 30,
 						ProbeType: &runpb.Probe_HttpGet{HttpGet: &runpb.HTTPGetAction{Path: "/"}}},

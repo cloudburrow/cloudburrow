@@ -23,7 +23,7 @@ func TestEventarcTriggersPageThroughTheBrowser(t *testing.T) {
 	needService(t, "eventarc")
 	project := uniqueProject(t)
 	id := fmt.Sprintf("browser-ea-%d", time.Now().UnixNano()%1e6)
-	const image = "ghcr.io/knative/helloworld-go:latest"
+	const image = sampleImage
 	body, _ := json.Marshal(map[string]string{"name": id, "image": image})
 	t.Cleanup(func() {
 		consoleDo(t, http.MethodDelete, "/api/resources/run?project="+project+"&name="+id, "")
@@ -117,7 +117,7 @@ func TestEventarcCreateTriggerNewFieldsThroughTheBrowser(t *testing.T) {
 	needService(t, "datastore")
 	project := uniqueProject(t)
 	id := fmt.Sprintf("browser-ea4-%d", time.Now().UnixNano()%1e6)
-	const image = "ghcr.io/knative/helloworld-go:latest"
+	const image = sampleImage
 	body, _ := json.Marshal(map[string]string{"name": id, "image": image})
 	t.Cleanup(func() {
 		consoleDo(t, http.MethodDelete, "/api/resources/run?project="+project+"&name="+id, "")

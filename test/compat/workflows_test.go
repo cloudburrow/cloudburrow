@@ -484,7 +484,7 @@ func TestWorkflowsCallRunStorageAndPubSub(t *testing.T) {
 
 	svcID := fmt.Sprintf("wf-hello-%d", n)
 	op, err := rc.CreateService(ctx, &runpb.CreateServiceRequest{Parent: runParent(h), ServiceId: svcID,
-		Service: &runpb.Service{Template: &runpb.RevisionTemplate{Containers: []*runpb.Container{{Image: "ghcr.io/knative/helloworld-go:latest",
+		Service: &runpb.Service{Template: &runpb.RevisionTemplate{Containers: []*runpb.Container{{Image: sampleImage,
 			Env: []*runpb.EnvVar{{Name: "TARGET", Values: &runpb.EnvVar_Value{Value: "Workflows"}}}}}}}})
 	if err != nil {
 		t.Fatalf("CreateService: %v", err)

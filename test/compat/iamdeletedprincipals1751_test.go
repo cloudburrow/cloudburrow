@@ -608,7 +608,7 @@ func TestIAMDeletedServiceAccountInRunShardPolicies(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = services.Close() })
 	sop, err := services.CreateService(ctx, &runpb.CreateServiceRequest{Parent: runParent(h), ServiceId: "dse-" + suffix,
-		Service: &runpb.Service{Template: &runpb.RevisionTemplate{Containers: []*runpb.Container{{Image: "ghcr.io/knative/helloworld-go:latest"}}}}})
+		Service: &runpb.Service{Template: &runpb.RevisionTemplate{Containers: []*runpb.Container{{Image: sampleImage}}}}})
 	if err != nil {
 		t.Fatalf("CreateService: %v", err)
 	}

@@ -2,12 +2,13 @@ package localai
 
 import (
 	"context"
+	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/cloudburrow/cloudburrow/internal/httpfetch"
 )
 
 // EmbeddingGemmaONNXID is the catalogue and API identity of the community
@@ -102,22 +103,12 @@ func (c Cache) VerifyPinned(m Model) error {
 	return nil
 }
 
-// HTTPGet is the transport FetchPinned uses; tests replace it.
-var HTTPGet = func(ctx context.Context, url string) (io.ReadCloser, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	if resp.StatusCode != http.StatusOK {
-		resp.Body.Close()
-		return nil, fmt.Errorf("GET %s: %s", url, resp.Status)
-	}
-	return resp.Body, nil
-}
+// PinFetch is how FetchPinned and FetchPinnedFile download a file
+// (httpfetch.File, #2329): a transient failure (5xx, 408, 429, a reset, a
+// timeout, a body cut short) is retried, honouring Retry-After, and a
+// large file cut short is resumed with a Range request. Its Client is
+// http.DefaultClient when nil; tests replace it.
+var PinFetch httpfetch.Options
 
 // FetchPinned downloads every pinned file over HTTPS at the pinned revision,
 // verifying each against its SHA-256 before it is moved into place. Files
@@ -148,47 +139,16 @@ func (c Cache) FetchPinned(ctx context.Context, m Model, progress func(file stri
 }
 
 func fetchOne(ctx context.Context, url, dst string, f PinnedFile, progress func(string, int64)) error {
-	body, err := HTTPGet(ctx, url)
-	if err != nil {
-		return err
-	}
-	defer body.Close()
-	tmp, err := os.CreateTemp(filepath.Dir(dst), ".partial-*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	defer os.Remove(tmpName)
-	var r io.Reader = body
+	o := httpfetch.FileOptions{Options: PinFetch, SHA256: f.SHA256}
 	if progress != nil {
-		r = &progressReader{r: body, fn: func(n int64) { progress(f.Path, n) }}
+		var done int64
+		o.Progress = func(d int64) { done += d; progress(f.Path, done) }
 	}
-	if _, err := io.Copy(tmp, r); err != nil {
-		_ = tmp.Close()
+	if _, err := httpfetch.File(ctx, url, dst, o); err != nil {
+		if errors.Is(err, httpfetch.ErrChecksum) {
+			return fmt.Errorf("%w: %w", ErrChecksumMismatch, err)
+		}
 		return err
 	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	got, err := fileSHA256(tmpName)
-	if err != nil {
-		return err
-	}
-	if got != f.SHA256 {
-		return fmt.Errorf("%w: have %s, want %s", ErrChecksumMismatch, got, f.SHA256)
-	}
-	return os.Rename(tmpName, dst)
-}
-
-type progressReader struct {
-	r  io.Reader
-	n  int64
-	fn func(int64)
-}
-
-func (p *progressReader) Read(b []byte) (int, error) {
-	n, err := p.r.Read(b)
-	p.n += int64(n)
-	p.fn(p.n)
-	return n, err
+	return nil
 }

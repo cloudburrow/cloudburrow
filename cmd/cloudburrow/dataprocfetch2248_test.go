@@ -17,6 +17,7 @@ import (
 // the next one tried; the file is the pinned one whichever served it, and
 // a mirror serving other bytes is refused.
 func TestFetchPinnedFromFallsBack(t *testing.T) {
+	fastPinnedFetch(t)
 	body := []byte("pig release")
 	h := sha256.Sum256(body)
 	sum := hex.EncodeToString(h[:])

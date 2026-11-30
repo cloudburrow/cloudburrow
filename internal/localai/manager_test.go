@@ -1,17 +1,19 @@
 package localai
 
 import (
-	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
 	"io"
+	"net/http"
 	"os"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/httpfetch"
 )
 
 // fakeRuntime records loads.
@@ -45,7 +47,7 @@ func (r *fakeRuntime) Loaded(m Model) bool {
 	return ok
 }
 
-// testPinned adds a small pinned model served by a fake HTTPGet, which
+// testPinned adds a small pinned model served by a fake transport, which
 // records every URL fetched.
 func testPinned(t *testing.T, files map[string]string) (Model, *[]string) {
 	t.Helper()
@@ -59,19 +61,18 @@ func testPinned(t *testing.T, files map[string]string) (Model, *[]string) {
 	catalog[m.ID] = m
 	var fetched []string
 	var mu sync.Mutex
-	old := HTTPGet
-	HTTPGet = func(_ context.Context, url string) (io.ReadCloser, error) {
+	serveGets(t, func(url string) (string, bool) {
 		mu.Lock()
 		fetched = append(fetched, url)
 		mu.Unlock()
 		for p, body := range files {
 			if strings.HasSuffix(url, "/resolve/"+m.Pin.Revision+"/"+p) {
-				return io.NopCloser(bytes.NewReader([]byte(body))), nil
+				return body, true
 			}
 		}
-		return nil, errors.New("not found: " + url)
-	}
-	t.Cleanup(func() { delete(catalog, m.ID); HTTPGet = old })
+		return "", false
+	})
+	t.Cleanup(func() { delete(catalog, m.ID) })
 	return m, &fetched
 }
 
@@ -185,4 +186,25 @@ func TestManagerRefusesGatedDownloads(t *testing.T) {
 	if err := g.Download(m.ID, 9); !errors.Is(err, ErrGated) || len(*fetched) != 0 {
 		t.Fatalf("gated: %v, fetched %v", err, *fetched)
 	}
+}
+
+type roundTripFunc func(*http.Request) (*http.Response, error)
+
+func (f roundTripFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+// serveGets answers PinFetch's requests with get's body, or a 404 when it
+// has none, for the test.
+func serveGets(t *testing.T, get func(url string) (string, bool)) {
+	t.Helper()
+	old := PinFetch
+	t.Cleanup(func() { PinFetch = old })
+	PinFetch = httpfetch.Options{BaseDelay: time.Millisecond, Client: &http.Client{Transport: roundTripFunc(func(r *http.Request) (*http.Response, error) {
+		body, ok := get(r.URL.String())
+		code := http.StatusOK
+		if !ok {
+			code = http.StatusNotFound
+		}
+		return &http.Response{StatusCode: code, Status: http.StatusText(code), Header: http.Header{},
+			ContentLength: int64(len(body)), Body: io.NopCloser(strings.NewReader(body)), Request: r}, nil
+	})}}
 }
