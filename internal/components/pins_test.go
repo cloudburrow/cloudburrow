@@ -356,12 +356,39 @@ func TestRealToolPinsMatchTheInventory(t *testing.T) {
 	if gcloud.Digest == nil || !strings.HasPrefix(*gcloud.Digest, "sha256:") || !strings.Contains(gcloud.Source, "-"+gcloud.Version+"-") {
 		t.Fatalf("realTools.googleCloudCli = %+v; want a versioned source and a sha256 digest", gcloud)
 	}
-	ci := read("../../.github/workflows/ci.yml")
-	if want := "curl --retry 5 --retry-all-errors -fsSLo \"$RUNNER_TEMP/gcloud.tar.gz\" " + gcloud.Source + "\n"; !strings.Contains(ci, want) {
-		t.Errorf("ci.yml does not download %s", gcloud.Source)
+	// Since #2174 CI installs no gcloud on the runner: every gcloud command of
+	// the compat tests runs in the tools container, built FROM Google's
+	// cloud-sdk slim image of the pinned release, at the digest
+	// testOracles.compatToolsBase records.
+	tools := inv["testOracles"]["compatToolsBase"]
+	if want := "google/cloud-sdk:" + gcloud.Version + "-slim"; tools.Image != want {
+		t.Errorf("testOracles.compatToolsBase is %s; want %s, the realTools.googleCloudCli pin", tools.Image, want)
 	}
-	if want := "echo \"" + strings.TrimPrefix(*gcloud.Digest, "sha256:") + "  $RUNNER_TEMP/gcloud.tar.gz\" | sha256sum -c -"; !strings.Contains(ci, want) {
-		t.Errorf("ci.yml does not check the gcloud archive against %s", *gcloud.Digest)
+	if tools.Digest == nil || !strings.HasPrefix(*tools.Digest, "sha256:") {
+		t.Errorf("testOracles.compatToolsBase = %+v; want a sha256 digest", tools)
+	} else if want := "\nFROM " + tools.Image + "@" + *tools.Digest + "\n"; !strings.Contains("\n"+read("../../test/compat/testdata/tools/Dockerfile"), want) {
+		t.Errorf("test/compat/testdata/tools/Dockerfile does not build FROM %s@%s", tools.Image, *tools.Digest)
+	}
+	// A workflow that still downloads the archive must download the pin and
+	// check its checksum.
+	sum := strings.TrimPrefix(*gcloud.Digest, "sha256:")
+	ci := read("../../.github/workflows/ci.yml")
+	if strings.Contains(ci, "google-cloud-cli-") {
+		if want := "curl --retry 5 --retry-all-errors -fsSLo \"$RUNNER_TEMP/gcloud.tar.gz\" " + gcloud.Source + "\n"; !strings.Contains(ci, want) {
+			t.Errorf("ci.yml downloads a gcloud archive, but not %s", gcloud.Source)
+		}
+		if want := "echo \"" + sum + "  $RUNNER_TEMP/gcloud.tar.gz\" | sha256sum -c -"; !strings.Contains(ci, want) {
+			t.Errorf("ci.yml does not check the gcloud archive against %s", *gcloud.Digest)
+		}
+	}
+	// The envdns image (TestEnvResolvesNoGoogleName) installs the archive
+	// for its architecture, checked against the pin's checksum.
+	envdns := read("../../test/compat/testdata/envdns/Dockerfile")
+	if want := "google-cloud-cli-" + gcloud.Version + "-linux-$a.tar.gz"; !strings.Contains(envdns, want) {
+		t.Errorf("test/compat/testdata/envdns/Dockerfile does not download gcloud %s", gcloud.Version)
+	}
+	if !strings.Contains(envdns, "x86_64) a=x86_64 sum="+sum+" ") {
+		t.Errorf("test/compat/testdata/envdns/Dockerfile does not check the x86_64 gcloud archive against %s", *gcloud.Digest)
 	}
 	provider := inv["realTools"]["hashicorpGoogleProvider"].Version
 	if provider == "" {
