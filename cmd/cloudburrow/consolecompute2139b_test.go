@@ -235,6 +235,32 @@ func TestConsoleComputeInstanceGroups2139b(t *testing.T) {
 	if r := vpcRow(gl, "reg"); r == nil || r.Fields["Location"] != "us-central1" || r.Fields["Instances"] != "4" || strings.Join(r.Target, "/") != "us-central1/reg" {
 		t.Fatalf("reg's row = %+v", r)
 	}
+	// Allow instance redistribution, on by default, leaves Google's
+	// default; off, the group is made with NONE, which it needs to stop
+	// specific VMs (#2275).
+	if f := vpcField(gf, "redistribution"); f == nil || f.Type != "checkbox" || f.Default != "true" || f.Section != "Instance redistribution" ||
+		f.ShowWhen != "locationType="+groupMultipleZones+"&targetShape=EVEN" {
+		t.Fatalf("Allow instance redistribution = %+v", f)
+	}
+	if m, _ := s.call("GET", project, "regions/us-central1/instanceGroupManagers/reg", nil, nil); vpcStr(vmMap(m, "updatePolicy"), "instanceRedistributionType") == "NONE" {
+		t.Errorf("reg, made with redistribution on, has updatePolicy %v", vmMap(m, "updatePolicy"))
+	}
+	if _, err := groups.Create(ctx, project, map[string]string{"kind": groupManaged, "name": "reg-none", "template": "global/tpl", "locationType": groupMultipleZones,
+		"region": "us-central1", "zones": "us-central1-b, us-central1-c", "targetShape": "EVEN", "redistribution": "false", "autoscaling": autoscaleOff, "size": "2"}); err != nil {
+		t.Fatal(err)
+	}
+	settleRegion(t, s, project, "us-central1")
+	if m, _ := s.call("GET", project, "regions/us-central1/instanceGroupManagers/reg-none", nil, nil); vpcStr(vmMap(m, "updatePolicy"), "instanceRedistributionType") != "NONE" {
+		t.Fatalf("reg-none's updatePolicy = %v", vmMap(m, "updatePolicy"))
+	}
+	nd, _ := groups.Detail(ctx, project, []string{"us-central1", "reg-none"})
+	if err := groups.ActAt(ctx, project, []string{"us-central1", "reg-none"}, "stopvms", map[string]string{groupVMsField: nd.Sections[0].Listing.Items[0].Name}); err != nil {
+		t.Errorf("Stop in reg-none (redistribution off) = %v", err)
+	}
+	if err := groups.ActAt(ctx, project, []string{"us-central1", "reg"}, "stopvms", map[string]string{groupVMsField: d.Sections[0].Listing.Items[0].Name}); err == nil {
+		t.Error("Stop in reg (EVEN, proactive redistribution) is accepted")
+	}
+	settleRegion(t, s, project, "us-central1")
 	rpath := []string{"us-central1", "reg"}
 	d, _ = groups.Detail(ctx, project, rpath)
 	if p := c2139Props(d); !strings.Contains(p, "Region=us-central1") || !strings.Contains(p, "Zones=us-central1-b, us-central1-c") ||
@@ -265,7 +291,7 @@ func TestConsoleComputeInstanceGroups2139b(t *testing.T) {
 	if r := vpcRow(gl, "reg"); r.Fields["Autoscaling"] != "Only scale out: Target CPU utilization 60%" {
 		t.Fatalf("reg's autoscaling = %+v", r.Fields)
 	}
-	for _, p := range [][]string{rpath, path} {
+	for _, p := range [][]string{rpath, path, {"us-central1", "reg-none"}} {
 		if err := groups.ActAt(ctx, project, p, "delete", nil); err != nil {
 			t.Fatal(err)
 		}

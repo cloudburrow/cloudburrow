@@ -506,6 +506,16 @@ func (p computeGroupsProvider) groupFields(templates, networks, healthChecks []s
 		{Name: "targetShape", Label: "Target distribution shape", Type: "radio", Default: "EVEN", Options: targetShapes, Section: "Location", VisibleWhen: managed, ShowWhen: multi,
 			OptionLabels: map[string]string{"EVEN": "Even", "BALANCED": "Balanced", "ANY": "Any", "ANY_SINGLE_ZONE": "Any single zone"},
 			Help:         "Even keeps the number of VMs in each zone within one of the others'; Balanced and Any place VMs where there is capacity, Any single zone puts them all in one zone."},
+		// Google's console: "If you want to disable [proactive instance
+		// redistribution], then under Instance redistribution, deselect the
+		// Allow instance redistribution checkbox" (distributing-instances-
+		// with-regional-instance-groups, read 2026-11-29), on by default for
+		// the Even shape, which alone allows it. Off is
+		// updatePolicy.instanceRedistributionType NONE, which a group needs
+		// before it stops, suspends, starts or resumes specific VMs (#2275).
+		{Name: "redistribution", Label: "Allow instance redistribution", Type: "checkbox", Default: "true", Section: "Instance redistribution",
+			VisibleWhen: managed, ShowWhen: multi + "&targetShape=EVEN",
+			Help: "The group moves VMs between zones to keep them even. Turn it off to stop, suspend, start or resume specific VMs."},
 	}
 	fields = append(fields, autoscalingFields(nil, "Autoscaling", managed)...)
 	fields = append(fields,
@@ -611,6 +621,14 @@ func (p computeGroupsProvider) Create(ctx context.Context, project string, value
 			dp["zones"] = zl
 		}
 		b["distributionPolicy"] = dp
+		if dp["targetShape"] == "EVEN" && values["redistribution"] == "false" {
+			up, _ := b["updatePolicy"].(map[string]any)
+			if up == nil {
+				up = map[string]any{}
+			}
+			up["instanceRedistributionType"] = "NONE"
+			b["updatePolicy"] = up
+		}
 	}
 	if wp := strings.TrimSpace(values["workloadPolicy"]); wp != "" {
 		region := where

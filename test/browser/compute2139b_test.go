@@ -72,7 +72,10 @@ func TestComputeEngineInstanceGroupsThroughTheBrowser2139b(t *testing.T) {
 		t.Fatal("Location's Multiple zones is disabled")
 	}
 	p.submitForm(map[string]string{"name": group, "template": "global/" + tpl, "locationType": "Multiple zones", "region": "us-central1",
-		"zones": "us-central1-b,us-central1-c", "targetShape": "EVEN", "autoscaling": "Off: do not autoscale", "size": "2"}, "name")
+		"zones": "us-central1-b,us-central1-c", "targetShape": "EVEN",
+		// Off, so Stop below is allowed: an EVEN group with proactive
+		// redistribution cannot stop specific VMs (#2275), as Google's.
+		"redistribution": "false", "autoscaling": "Off: do not autoscale", "size": "2"}, "name")
 	p.waitFor(`location.pathname === "/compute/instanceGroups" && ` + rowReady(group))
 	code, body := consoleDo(t, http.MethodGet, "/api/resources/compute-instance-groups"+q, "")
 	if code != http.StatusOK || !strings.Contains(body, `"Location":"us-central1"`) || !strings.Contains(body, `"Autoscaling":"Off"`) {
