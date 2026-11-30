@@ -86,6 +86,12 @@ import (
 // the value on". It also lets a member "use the command LOAD
 // 'auto_explain'" and LOAD 'pg_hint_plan' "to load this extension for one
 // session", which PostgreSQL allows superusers alone.
+// postgis_tiger_geocoder's control file says superuser = false, so its
+// script runs as the member, and its ALTER DATABASE ... SET search_path
+// needs the database's owner: the hook runs that one statement (the
+// current database, search_path with tiger appended) as the bootstrap
+// superuser while a member's CREATE or ALTER EXTENSION runs the script
+// (#2320; UNVERIFIED, re-read 2026-11-30 at docs.cloud.google.com/alloydb/docs/reference/extensions: how AlloyDB allows it).
 
 //go:embed alloydbext2311.c.in
 var alloyDBExtHook string

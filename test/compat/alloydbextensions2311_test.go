@@ -292,8 +292,43 @@ func alloyDBCheck2311(t *testing.T, h *Harness, version alloydbpb.DatabaseVersio
 	if v := alloyDBScalar(ctx, t, member, "SHOW pg_hint_plan.enable_hint"); v != "on" {
 		t.Errorf("pg_hint_plan after a member's LOAD: %s", v)
 	}
+	// postgis_tiger_geocoder (#2320): its control file says superuser =
+	// false, so its script runs as the member, and its ALTER DATABASE
+	// postgres SET search_path, in a database the member does not own,
+	// works for this extension's script alone. A new session has tiger on
+	// its search_path and geocodes an address against TIGER rows the
+	// member owns the tables of; the member's own ALTER DATABASE is still
+	// refused, and so is a user without alloydbsuperuser.
+	alloyDBExec(ctx, t, member, "CREATE EXTENSION postgis_tiger_geocoder CASCADE")
+	if o := alloyDBScalar(ctx, t, pg, "SELECT extversion || ' ' || extowner::regrole::text FROM pg_extension WHERE extname = 'postgis_tiger_geocoder'"); o != "3.6.4 member" {
+		t.Errorf("postgis_tiger_geocoder: %s, want 3.6.4 member", o)
+	}
+	if s := alloyDBScalar(ctx, t, pg, "SELECT coalesce(array_to_string(setconfig, ';'), '') FROM pg_db_role_setting WHERE setdatabase = (SELECT oid FROM pg_database WHERE datname = 'postgres') AND setrole = 0"); s != `search_path="$user", public, tiger` {
+		t.Errorf("postgres's settings after postgis_tiger_geocoder: %q", s)
+	}
+	_ = member.Close(ctx)
+	member = alloyDBConn(ctx, t, d, primary.GetName(), "member", "member-pw")
+	alloyDBExec(ctx, t, member,
+		"INSERT INTO tiger.state (statefp, stusps, name) VALUES ('25', 'MA', 'Massachusetts')",
+		"INSERT INTO tiger.zip_state (zip, stusps, statefp) VALUES ('02109', 'MA', '25')",
+		"INSERT INTO tiger.place (statefp, placefp, plcidfp, name) VALUES ('25', '07000', '2507000', 'Boston')",
+		"INSERT INTO tiger.faces (tfid, statefp, countyfp, placefp) VALUES (1, '25', '025', '07000')",
+		"INSERT INTO tiger.edges (statefp, countyfp, tlid, tfidl, tfidr, mtfcc, fullname, the_geom) VALUES ('25', '025', 1, 1, 1, 'S1400', 'Devonshire Pl', "+
+			"ST_GeomFromText('MULTILINESTRING((-71.0570 42.3590, -71.0560 42.3600))', 4269))",
+		"INSERT INTO tiger.featnames (tlid, fullname, name, suftypabrv, mtfcc, statefp) VALUES (1, 'Devonshire Pl', 'Devonshire', 'Pl', 'S1400', '25')",
+		"INSERT INTO tiger.addr (tlid, fromhn, tohn, side, zip, statefp) VALUES (1, '1', '99', 'L', '02109', '25')")
+	if g := alloyDBScalar(ctx, t, member, "SELECT g.rating || ' ' || pprint_addy(g.addy) || ' ' || round(ST_X(g.geomout)::numeric, 4) || ' ' || round(ST_Y(g.geomout)::numeric, 4) "+
+		"FROM geocode('1 Devonshire Place, Boston, MA 02109', 1) g"); g != "0 1 Devonshire Pl, Boston, MA 02109 -71.0571 42.3591" {
+		t.Errorf("geocode: %q", g)
+	}
+	if n := alloyDBScalar(ctx, t, member, "SELECT pprint_addy(normalize_address('1 Devonshire Place, Boston, MA 02109'))"); n != "1 Devonshire Pl, Boston, MA 02109" {
+		t.Errorf("normalize_address: %q", n)
+	}
+	if _, err := member.Exec(ctx, "ALTER DATABASE postgres SET search_path = public"); err == nil || !strings.Contains(err.Error(), "must be owner of database") {
+		t.Errorf("a member's own ALTER DATABASE postgres SET search_path: %v, want it refused", err)
+	}
 	outsider := alloyDBConn(ctx, t, d, primary.GetName(), "outsider", "outsider-pw")
-	for _, q := range []string{"CREATE EXTENSION citext", "CREATE EXTENSION pg_freespacemap", "LOAD 'auto_explain'"} {
+	for _, q := range []string{"CREATE EXTENSION citext", "CREATE EXTENSION pg_freespacemap", "LOAD 'auto_explain'", "CREATE EXTENSION postgis_tiger_geocoder CASCADE"} {
 		if _, err := outsider.Exec(ctx, q); err == nil || !strings.Contains(err.Error(), "not allowed") && !strings.Contains(err.Error(), "permission denied") {
 			t.Errorf("%s by a user without alloydbsuperuser: %v, want it refused", q, err)
 		}
