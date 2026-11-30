@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -526,6 +527,59 @@ func dataformInvocationConfig(values map[string]string) (*dfpb.InvocationConfig,
 	return ic, nil
 }
 
+// dataformFilesListing is a workspace's Files pane (dataform/docs/
+// workspaces, read 2026-11-29): its files and directories, depth first,
+// and its "Type to search" field, which searches them by path. The
+// search is SearchFiles with path:"TEXT" (contains); text that is
+// already a filter (path="*.sqlx", path:"defs") is sent as it is.
+func dataformFilesListing(ctx context.Context, s *dataform.Server, ws string, wsPath []string, search string) console.Listing {
+	files := console.Listing{Columns: []string{"Type"}, NameColumn: "Path", Noun: "files",
+		ServerFilter: &console.ServerFilter{Value: search, Label: "Type to search", Placeholder: "Type to search",
+			Help: `Searches the workspace's files and directories by path: text the path contains, or a filter such as path="*.sqlx".`}}
+	if search == "" {
+		if err := dataformFiles(ctx, s, ws, "", &files.Items, wsPath); err != nil {
+			files.Unavailable = consoleErr(err)
+		}
+		files.Total = len(files.Items)
+		return files
+	}
+	filter := search
+	if !dataformPathFilterRE.MatchString(search) {
+		filter = "path:" + strconv.Quote(search)
+	}
+	token := ""
+	for {
+		resp, err := s.SearchFiles(ctx, &dfpb.SearchFilesRequest{Workspace: ws, Filter: filter, PageSize: 1000, PageToken: token})
+		if err != nil {
+			files.ServerFilter.Error = consoleErr(err)
+			files.Items = nil
+			break
+		}
+		for _, r := range resp.GetSearchResults() {
+			if d := r.GetDirectory().GetPath(); d != "" {
+				files.Items = append(files.Items, console.Resource{Name: d + "/", Fields: map[string]string{"Type": "Folder"}})
+				continue
+			}
+			f := r.GetFile().GetPath()
+			files.Items = append(files.Items, console.Resource{Name: f, Opens: append(append([]string{}, wsPath...), "files", f),
+				Fields: map[string]string{"Type": "File"}})
+		}
+		if token = resp.GetNextPageToken(); token == "" {
+			break
+		}
+	}
+	if len(files.Items) == 0 && files.ServerFilter.Error == "" {
+		files.Note = "No files or directories of the workspace have a path matching " + filter + "."
+	}
+	files.Total = len(files.Items)
+	return files
+}
+
+// dataformPathFilterRE is a filter in the API's own syntax: a field, an
+// operator and a quoted value (path="*.sqlx"); SearchFiles answers which
+// it takes.
+var dataformPathFilterRE = regexp.MustCompile(`^\s*[A-Za-z_][A-Za-z0-9_.]*\s*(=|!=|:|<=|>=|<|>)\s*"`)
+
 // dataformFiles lists a workspace's files and directories, depth first.
 func dataformFiles(ctx context.Context, s *dataform.Server, ws, dir string, out *[]console.Resource, wsPath []string) error {
 	resp, err := s.QueryDirectoryContents(ctx, &dfpb.QueryDirectoryContentsRequest{Workspace: ws, Path: dir, PageSize: 1000})
@@ -645,11 +699,7 @@ func (p dataformProvider) workspaceDetail(ctx context.Context, s *dataform.Serve
 		return console.Detail{Unavailable: "cannot read the workspace: " + consoleErr(err)}
 	}
 	wsPath := []string{repo.GetName(), "workspaces", lastSegment(ws)}
-	files := console.Listing{Columns: []string{"Type"}, NameColumn: "Path", Noun: "files"}
-	if err := dataformFiles(ctx, s, ws, "", &files.Items, wsPath); err != nil {
-		files.Unavailable = consoleErr(err)
-	}
-	files.Total = len(files.Items)
+	files := dataformFilesListing(ctx, s, ws, wsPath, console.SectionFilter(ctx, "files"))
 
 	changes := console.Listing{Columns: []string{"State"}, NameColumn: "File", Noun: "uncommitted changes"}
 	if resp, err := s.FetchFileGitStatuses(ctx, &dfpb.FetchFileGitStatusesRequest{Name: ws}); err == nil {
