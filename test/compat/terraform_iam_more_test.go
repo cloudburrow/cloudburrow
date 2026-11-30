@@ -35,7 +35,6 @@ func TestTerraformStoredIAM(t *testing.T) {
 	sc := storageClient(t, h)
 	smc := secretsClient(t, h)
 	tc := tasksClient(t, h)
-	ctx := h.Context()
 	p := h.Project()
 	bucket, secret, queue := p+"-tfiam", "tfiam", "tfiam"
 
@@ -82,7 +81,7 @@ resource "google_cloud_tasks_queue" "q" {
 		{kind: "google_storage_bucket", label: "b", policyData: true, ref: map[string]string{"bucket": "google_storage_bucket.b.name"},
 			read: func() map[string][]string {
 				t.Helper()
-				pol, err := sc.Bucket(bucket).IAM().Policy(ctx)
+				pol, err := sc.Bucket(bucket).IAM().Policy(h.Context())
 				if err != nil {
 					t.Fatalf("Bucket.IAM().Policy: %v", err)
 				}
@@ -94,18 +93,18 @@ resource "google_cloud_tasks_queue" "q" {
 			}},
 		{kind: "google_secret_manager_secret", label: "s", policyData: true,
 			ref:  map[string]string{"project": "google_secret_manager_secret.s.project", "secret_id": "google_secret_manager_secret.s.secret_id"},
-			read: fromProto(func() (*iampb.Policy, error) { return smc.GetIamPolicy(ctx, req(secretName)) }, secretName)},
+			read: fromProto(func() (*iampb.Policy, error) { return smc.GetIamPolicy(h.Context(), req(secretName)) }, secretName)},
 		{kind: "google_cloud_tasks_queue", label: "q", policyData: true,
 			ref:  map[string]string{"project": "google_cloud_tasks_queue.q.project", "location": "google_cloud_tasks_queue.q.location", "name": "google_cloud_tasks_queue.q.name"},
-			read: fromProto(func() (*iampb.Policy, error) { return tc.GetIamPolicy(ctx, req(queueName)) }, queueName)},
+			read: fromProto(func() (*iampb.Policy, error) { return tc.GetIamPolicy(h.Context(), req(queueName)) }, queueName)},
 	}
 	runTFIAMPhases(t, m, base, [2]string{"roles/viewer", "roles/editor"}, targets)
 
 	// Destroy removed the bucket, the secret and the queue.
-	if _, err := sc.Bucket(bucket).Attrs(ctx); !errors.Is(err, storage.ErrBucketNotExist) {
+	if _, err := sc.Bucket(bucket).Attrs(h.Context()); !errors.Is(err, storage.ErrBucketNotExist) {
 		t.Errorf("the bucket after destroy: %v; want ErrBucketNotExist", err)
 	}
-	if _, err := smc.GetSecret(ctx, &secretmanagerpb.GetSecretRequest{Name: secretName}); status.Code(err) != codes.NotFound {
+	if _, err := smc.GetSecret(h.Context(), &secretmanagerpb.GetSecretRequest{Name: secretName}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetSecret after destroy: %v; want NotFound", err)
 	}
 }
@@ -120,7 +119,6 @@ func TestTerraformKMSStoredIAM(t *testing.T) {
 	h := New(t)
 	m := newTFModule(t) // skips without terraform or the CLI
 	kc := kmsClients(t, h)["grpc"]
-	ctx := h.Context()
 	p := h.Project()
 	ringID := "tfiam-" + p
 	ring := "projects/" + p + "/locations/us-central1/keyRings/" + ringID
@@ -138,7 +136,7 @@ resource "google_kms_crypto_key" "k" {
 	read := func(name string) func() map[string][]string {
 		return func() map[string][]string {
 			t.Helper()
-			pol, err := kc.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: name})
+			pol, err := kc.GetIamPolicy(h.Context(), &iampb.GetIamPolicyRequest{Resource: name})
 			if err != nil {
 				t.Fatalf("GetIamPolicy on %s: %v", name, err)
 			}
@@ -154,7 +152,7 @@ resource "google_kms_crypto_key" "k" {
 		{kind: "google_kms_crypto_key", label: "k", ref: map[string]string{"crypto_key_id": "google_kms_crypto_key.k.id"}, read: read(ring + "/cryptoKeys/k")},
 	}
 	runTFIAMPhases(t, m, base, [2]string{"roles/viewer", "roles/editor"}, targets)
-	if _, err := kc.GetKeyRing(ctx, &kmspb.GetKeyRingRequest{Name: ring}); err != nil {
+	if _, err := kc.GetKeyRing(h.Context(), &kmspb.GetKeyRingRequest{Name: ring}); err != nil {
 		t.Errorf("GetKeyRing after destroy: %v; want the ring kept, as on Google", err)
 	}
 }
@@ -171,7 +169,6 @@ func TestTerraformStorageACLLists(t *testing.T) {
 	_ = storageClient(t, h) // skips without CLOUDBURROW_TEST_STORAGE
 	s := storageJSON(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	project := h.Project()
 	bucket := project + "-tfacls"
 	const ada, grace = "user-ada@example.com", "user-grace@example.com"
@@ -213,21 +210,21 @@ resource "google_storage_object_acl" "o" {
 	check := func(when string, want map[string]string) {
 		t.Helper()
 		got := map[string]map[string]string{"bucket": {}, "default object": {}, "object": {}}
-		ba, err := s.BucketAccessControls.List(bucket).Context(ctx).Do()
+		ba, err := s.BucketAccessControls.List(bucket).Context(h.Context()).Do()
 		if err != nil {
 			t.Fatalf("%s, bucketAccessControls.list: %v", when, err)
 		}
 		for _, a := range ba.Items {
 			got["bucket"][a.Entity] = a.Role
 		}
-		da, err := s.DefaultObjectAccessControls.List(bucket).Context(ctx).Do()
+		da, err := s.DefaultObjectAccessControls.List(bucket).Context(h.Context()).Do()
 		if err != nil {
 			t.Fatalf("%s, defaultObjectAccessControls.list: %v", when, err)
 		}
 		for _, a := range da.Items {
 			got["default object"][a.Entity] = a.Role
 		}
-		oa, err := s.ObjectAccessControls.List(bucket, "acl.txt").Context(ctx).Do()
+		oa, err := s.ObjectAccessControls.List(bucket, "acl.txt").Context(h.Context()).Do()
 		if err != nil {
 			t.Fatalf("%s, objectAccessControls.list: %v", when, err)
 		}
@@ -255,7 +252,7 @@ resource "google_storage_object_acl" "o" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := s.Buckets.Get(bucket).Context(ctx).Do(); !isCode(err, http.StatusNotFound) {
+	if _, err := s.Buckets.Get(bucket).Context(h.Context()).Do(); !isCode(err, http.StatusNotFound) {
 		t.Errorf("the bucket after destroy: %v; want 404", err)
 	}
 }
@@ -273,7 +270,6 @@ func TestTerraformBigQueryDatasetIAM(t *testing.T) {
 	_, project := bigqueryClient(t, h) // skips without CLOUDBURROW_TEST_BIGQUERY
 	svc := bigqueryService(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	ds := "tfdsiam_" + strings.ReplaceAll(h.Project(), "-", "_")
 	base := fmt.Sprintf(`
 resource "google_bigquery_dataset" "d" {
@@ -288,7 +284,7 @@ resource "google_bigquery_dataset" "d" {
 		ref:               map[string]string{"project": "google_bigquery_dataset.d.project", "dataset_id": "google_bigquery_dataset.d.dataset_id"},
 		read: func() map[string][]string {
 			t.Helper()
-			d, err := svc.Datasets.Get(project, ds).Context(ctx).Do()
+			d, err := svc.Datasets.Get(project, ds).Context(h.Context()).Do()
 			if err != nil {
 				t.Fatalf("datasets.get: %v", err)
 			}
@@ -305,7 +301,7 @@ resource "google_bigquery_dataset" "d" {
 		}}}
 	runTFIAMPhases(t, m, base, [2]string{"roles/bigquery.dataViewer", "roles/bigquery.dataEditor"}, targets)
 
-	if _, err := svc.Datasets.Get(project, ds).Context(ctx).Do(); !isCode(err, http.StatusNotFound) {
+	if _, err := svc.Datasets.Get(project, ds).Context(h.Context()).Do(); !isCode(err, http.StatusNotFound) {
 		t.Errorf("the dataset after destroy: %v; want 404", err)
 	}
 }

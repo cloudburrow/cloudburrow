@@ -188,7 +188,6 @@ func TestTerraformSecureSourceManager(t *testing.T) {
 	h := New(t)
 	m := newTFModule(t)
 	_ = runClient(t, h) // skips without CLOUDBURROW_TEST_RUN
-	ctx := h.Context()
 	c := ssmClient(t, h)
 	suffix := strings.TrimPrefix(h.Project(), "cb-test-")
 	inst, repo := runParent(h)+"/instances/tfi-"+suffix, runParent(h)+"/repositories/tfr-"+suffix
@@ -229,15 +228,15 @@ resource "google_secure_source_manager_instance_iam_member" "m" {
 	}
 	check := func(when, desc, member string) {
 		t.Helper()
-		in, err := c.GetInstance(ctx, &ssmpb.GetInstanceRequest{Name: inst})
+		in, err := c.GetInstance(h.Context(), &ssmpb.GetInstanceRequest{Name: inst})
 		if err != nil || in.GetState() != ssmpb.Instance_ACTIVE {
 			t.Fatalf("%s, the instance = %v, %v", when, in, err)
 		}
-		r, err := c.GetRepository(ctx, &ssmpb.GetRepositoryRequest{Name: repo})
+		r, err := c.GetRepository(h.Context(), &ssmpb.GetRepositoryRequest{Name: repo})
 		if err != nil || r.GetDescription() != desc || r.GetInstance() != inst {
 			t.Fatalf("%s, the repository = %v, %v", when, r, err)
 		}
-		pol, err := c.GetIamPolicyRepo(ctx, &iampb.GetIamPolicyRequest{Resource: repo})
+		pol, err := c.GetIamPolicyRepo(h.Context(), &iampb.GetIamPolicyRequest{Resource: repo})
 		if err != nil || len(pol.GetBindings()) != 1 || len(pol.GetBindings()[0].GetMembers()) != 1 || pol.GetBindings()[0].GetMembers()[0] != member {
 			t.Errorf("%s, the repository's policy = %v, %v", when, pol, err)
 		}
@@ -260,10 +259,10 @@ resource "google_secure_source_manager_instance_iam_member" "m" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := c.GetInstance(ctx, &ssmpb.GetInstanceRequest{Name: inst}); status.Code(err) != codes.NotFound {
+	if _, err := c.GetInstance(h.Context(), &ssmpb.GetInstanceRequest{Name: inst}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetInstance after destroy: %v; want NotFound", err)
 	}
-	if _, err := c.GetRepository(ctx, &ssmpb.GetRepositoryRequest{Name: repo}); status.Code(err) != codes.NotFound {
+	if _, err := c.GetRepository(h.Context(), &ssmpb.GetRepositoryRequest{Name: repo}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetRepository after destroy: %v; want NotFound", err)
 	}
 }

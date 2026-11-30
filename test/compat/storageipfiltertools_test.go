@@ -147,7 +147,6 @@ func TestTerraformStorageBucketIPFilter(t *testing.T) {
 	h.Endpoint(EnvStorage)
 	s := storageJSON(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	bucket := h.Project() + "-tfipf"
 	network := "projects/" + h.Project() + "/global/networks/default"
 	module := func(filter string) string {
@@ -180,7 +179,7 @@ resource "google_storage_bucket" "b" {
     }`
 	get := func(when string) *storagev1.BucketIpFilter {
 		t.Helper()
-		b, err := s.Buckets.Get(bucket).Context(ctx).Do()
+		b, err := s.Buckets.Get(bucket).Context(h.Context()).Do()
 		if err != nil {
 			t.Fatalf("%s, buckets.get: %v", when, err)
 		}
@@ -211,7 +210,7 @@ resource "google_storage_bucket" "b" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	_, err := s.Buckets.Get(bucket).Context(ctx).Do()
+	_, err := s.Buckets.Get(bucket).Context(h.Context()).Do()
 	if e, ok := err.(*googleapi.Error); !ok || e.Code != 404 {
 		t.Errorf("bucket %s after destroy: %v; want 404", bucket, err)
 	}

@@ -365,7 +365,6 @@ func TestMonitoringRequestCounts(t *testing.T) {
 func TestTerraformMonitoringMetricDescriptor(t *testing.T) {
 	h := New(t)
 	c := monitoringClient(t, h) // skips without CLOUDBURROW_TEST_MONITORING
-	ctx := h.Context()
 	m := newTFModule(t)
 	n := time.Now().UnixNano() % 1e6
 	typ := fmt.Sprintf("custom.googleapis.com/tf/queue_depth_%d", n)
@@ -391,7 +390,7 @@ resource "google_monitoring_metric_descriptor" "d" {
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
 	name := "projects/" + m.project + "/metricDescriptors/" + typ
-	md, err := c.GetMetricDescriptor(ctx, &monitoringpb.GetMetricDescriptorRequest{Name: name})
+	md, err := c.GetMetricDescriptor(h.Context(), &monitoringpb.GetMetricDescriptorRequest{Name: name})
 	if err != nil || md.GetDisplayName() != "Queue depth" || md.GetMetricKind() != metricpb.MetricDescriptor_GAUGE || len(md.GetLabels()) != 1 {
 		t.Fatalf("the descriptor Terraform made = %v, %v", md, err)
 	}
@@ -402,13 +401,13 @@ resource "google_monitoring_metric_descriptor" "d" {
   }
 `))
 	m.apply()
-	md, err = c.GetMetricDescriptor(ctx, &monitoringpb.GetMetricDescriptorRequest{Name: name})
+	md, err = c.GetMetricDescriptor(h.Context(), &monitoringpb.GetMetricDescriptorRequest{Name: name})
 	if err != nil || md.GetDescription() != "Messages waiting" || len(md.GetLabels()) != 2 {
 		t.Fatalf("after the update = %v, %v; want the new description and both labels", md, err)
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := c.GetMetricDescriptor(ctx, &monitoringpb.GetMetricDescriptorRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := c.GetMetricDescriptor(h.Context(), &monitoringpb.GetMetricDescriptorRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("after destroy: %v; want NOT_FOUND", err)
 	}
 }

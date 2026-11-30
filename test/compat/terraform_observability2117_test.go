@@ -102,17 +102,17 @@ output "service_account" {
 	scope := global + "/traceScopes/" + scopeID
 	check := func(when, description string) {
 		t.Helper()
-		st, err := c.GetSettings(ctx, &obspb.GetSettingsRequest{Name: global + "/settings"})
+		st, err := c.GetSettings(h.Context(), &obspb.GetSettingsRequest{Name: global + "/settings"})
 		if err != nil || st.GetDefaultStorageLocation() != "us" {
 			t.Errorf("%s: GetSettings = %v, %v; want default storage location us", when, st, err)
 		}
-		if b, err := c.GetBucket(ctx, &obspb.GetBucketRequest{Name: bucket}); err != nil || b.GetDescription() != description || b.GetDisplayName() != "Traces" {
+		if b, err := c.GetBucket(h.Context(), &obspb.GetBucketRequest{Name: bucket}); err != nil || b.GetDescription() != description || b.GetDisplayName() != "Traces" {
 			t.Errorf("%s: GetBucket = %v, %v; want description %q", when, b, err, description)
 		}
-		if l, err := c.GetLink(ctx, &obspb.GetLinkRequest{Name: link}); err != nil || l.GetDescription() != description || l.GetDisplayName() != "Spans in BigQuery" {
+		if l, err := c.GetLink(h.Context(), &obspb.GetLinkRequest{Name: link}); err != nil || l.GetDescription() != description || l.GetDisplayName() != "Spans in BigQuery" {
 			t.Errorf("%s: GetLink = %v, %v; want description %q", when, l, err, description)
 		}
-		if s, err := c.GetTraceScope(ctx, &obspb.GetTraceScopeRequest{Name: scope}); err != nil || s.GetDescription() != description ||
+		if s, err := c.GetTraceScope(h.Context(), &obspb.GetTraceScopeRequest{Name: scope}); err != nil || s.GetDescription() != description ||
 			len(s.GetResourceNames()) != 1 || s.GetResourceNames()[0] != "projects/"+project {
 			t.Errorf("%s: GetTraceScope = %v, %v; want description %q", when, s, err, description)
 		}
@@ -125,7 +125,7 @@ output "service_account" {
 	if sa := strings.TrimSpace(m.must("output", "-raw", "service_account")); sa != before.GetServiceAccountId() || !strings.HasSuffix(sa, "@gcp-sa-observability.iam.gserviceaccount.com") {
 		t.Errorf("the data source's service_account_id = %q; want %q", sa, before.GetServiceAccountId())
 	}
-	if md, err := bq.Dataset(linkID).Table("_AllSpans").Metadata(ctx); err != nil || md.Type != bigquery.ViewTable {
+	if md, err := bq.Dataset(linkID).Table("_AllSpans").Metadata(h.Context()); err != nil || md.Type != bigquery.ViewTable {
 		t.Errorf("_AllSpans of the Terraform link = %v, %v; want a view", md, err)
 	}
 	m.planClean()
@@ -136,17 +136,17 @@ output "service_account" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := c.GetLink(ctx, &obspb.GetLinkRequest{Name: link}); obsCode(err) != codes.NotFound {
+	if _, err := c.GetLink(h.Context(), &obspb.GetLinkRequest{Name: link}); obsCode(err) != codes.NotFound {
 		t.Errorf("GetLink after destroy: %v; want NOT_FOUND", err)
 	}
 	var ge *googleapi.Error
-	if _, err := bq.Dataset(linkID).Metadata(ctx); !errors.As(err, &ge) || ge.Code != http.StatusNotFound {
+	if _, err := bq.Dataset(linkID).Metadata(h.Context()); !errors.As(err, &ge) || ge.Code != http.StatusNotFound {
 		t.Errorf("the link's dataset after destroy = %v; want 404", err)
 	}
-	if _, err := c.GetTraceScope(ctx, &obspb.GetTraceScopeRequest{Name: scope}); obsCode(err) != codes.NotFound {
+	if _, err := c.GetTraceScope(h.Context(), &obspb.GetTraceScopeRequest{Name: scope}); obsCode(err) != codes.NotFound {
 		t.Errorf("GetTraceScope after destroy: %v; want NOT_FOUND", err)
 	}
-	if _, err := c.GetBucket(ctx, &obspb.GetBucketRequest{Name: bucket}); err != nil {
+	if _, err := c.GetBucket(h.Context(), &obspb.GetBucketRequest{Name: bucket}); err != nil {
 		t.Errorf("GetBucket after destroy: %v; want it kept, as the API has no delete", err)
 	}
 }
@@ -211,7 +211,7 @@ output "org_account" {
 	check := func(when, loc string) {
 		t.Helper()
 		for _, name := range []string{folder + "/locations/global/settings", orgGlobal} {
-			if st, err := c.GetSettings(ctx, &obspb.GetSettingsRequest{Name: name}); err != nil || st.GetDefaultStorageLocation() != loc {
+			if st, err := c.GetSettings(h.Context(), &obspb.GetSettingsRequest{Name: name}); err != nil || st.GetDefaultStorageLocation() != loc {
 				t.Errorf("%s: GetSettings %s = %v, %v; want %s", when, name, st, err, loc)
 			}
 		}

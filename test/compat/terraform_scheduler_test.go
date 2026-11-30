@@ -53,7 +53,6 @@ func testTerraformSchedulerAndSubscription(t *testing.T, binary string) {
 	m := newTFModuleWith(t, binary)
 	sched := schedulerClient(t, h) // skips without CLOUDBURROW_TEST_SCHEDULER
 	ps := pubsubClient(t, h)
-	ctx := h.Context()
 	control := h.Endpoint(EnvControl)
 	project := h.Project()
 	topic := "projects/" + project + "/topics/tf-sched"
@@ -92,18 +91,18 @@ resource "google_cloud_scheduler_job" "j" {
 	}
 	check := func(when string, ack int, label, description, schedule string, state schedulerpb.Job_State) {
 		t.Helper()
-		s, err := ps.SubscriptionAdminClient.GetSubscription(ctx, &pubsubpb.GetSubscriptionRequest{Subscription: sub})
+		s, err := ps.SubscriptionAdminClient.GetSubscription(h.Context(), &pubsubpb.GetSubscriptionRequest{Subscription: sub})
 		if err != nil {
 			t.Fatalf("%s, GetSubscription: %v", when, err)
 		}
 		if s.GetTopic() != topic || s.GetAckDeadlineSeconds() != int32(ack) || s.GetLabels()["env"] != label {
 			t.Errorf("%s, the subscription = topic %q, ack %d, labels %v", when, s.GetTopic(), s.GetAckDeadlineSeconds(), s.GetLabels())
 		}
-		tp, err := ps.TopicAdminClient.GetTopic(ctx, &pubsubpb.GetTopicRequest{Topic: topic})
+		tp, err := ps.TopicAdminClient.GetTopic(h.Context(), &pubsubpb.GetTopicRequest{Topic: topic})
 		if err != nil || tp.GetLabels()["env"] != label {
 			t.Errorf("%s, the topic's labels = %v, %v; want env=%s", when, tp.GetLabels(), err, label)
 		}
-		j, err := sched.GetJob(ctx, &schedulerpb.GetJobRequest{Name: job})
+		j, err := sched.GetJob(h.Context(), &schedulerpb.GetJobRequest{Name: job})
 		if err != nil {
 			t.Fatalf("%s, GetJob: %v", when, err)
 		}
@@ -142,13 +141,13 @@ resource "google_cloud_scheduler_job" "j" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := sched.GetJob(ctx, &schedulerpb.GetJobRequest{Name: job}); status.Code(err) != codes.NotFound {
+	if _, err := sched.GetJob(h.Context(), &schedulerpb.GetJobRequest{Name: job}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetJob after destroy: %v; want NotFound", err)
 	}
-	if _, err := ps.SubscriptionAdminClient.GetSubscription(ctx, &pubsubpb.GetSubscriptionRequest{Subscription: sub}); status.Code(err) != codes.NotFound {
+	if _, err := ps.SubscriptionAdminClient.GetSubscription(h.Context(), &pubsubpb.GetSubscriptionRequest{Subscription: sub}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetSubscription after destroy: %v; want NotFound", err)
 	}
-	if _, err := ps.TopicAdminClient.GetTopic(ctx, &pubsubpb.GetTopicRequest{Topic: topic}); status.Code(err) != codes.NotFound {
+	if _, err := ps.TopicAdminClient.GetTopic(h.Context(), &pubsubpb.GetTopicRequest{Topic: topic}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetTopic after destroy: %v; want NotFound", err)
 	}
 

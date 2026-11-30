@@ -222,7 +222,6 @@ func TestTerraformRegionalSecret(t *testing.T) {
 	sm := secretsClient(t, h)
 	keys := cmekKeys(t, h, kmsClients(t, h)["grpc"], "us-central1")
 	m := newTFModule(t)
-	ctx := h.Context()
 	p := h.Project()
 	name := regionalParent(h) + "/secrets/tf-regional"
 	module := func(env, key, role string) string {
@@ -251,18 +250,18 @@ resource "google_secret_manager_regional_secret_iam_member" "m" {
 	}
 	check := func(when, env, key, role string) {
 		t.Helper()
-		s, err := sm.GetSecret(ctx, &secretmanagerpb.GetSecretRequest{Name: name})
+		s, err := sm.GetSecret(h.Context(), &secretmanagerpb.GetSecretRequest{Name: name})
 		if err != nil {
 			t.Fatalf("%s, GetSecret: %v", when, err)
 		}
 		if s.GetLabels()["env"] != env || s.GetCustomerManagedEncryption().GetKmsKeyName() != key {
 			t.Errorf("%s, secret = %v", when, s)
 		}
-		acc, err := sm.AccessSecretVersion(ctx, &secretmanagerpb.AccessSecretVersionRequest{Name: name + "/versions/1"})
+		acc, err := sm.AccessSecretVersion(h.Context(), &secretmanagerpb.AccessSecretVersionRequest{Name: name + "/versions/1"})
 		if err != nil || string(acc.GetPayload().GetData()) != "tf-data" {
 			t.Errorf("%s, AccessSecretVersion = %v, %v", when, acc, err)
 		}
-		pol, err := sm.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: name})
+		pol, err := sm.GetIamPolicy(h.Context(), &iampb.GetIamPolicyRequest{Resource: name})
 		if err != nil || len(pol.GetBindings()) != 1 || pol.GetBindings()[0].GetRole() != role {
 			t.Errorf("%s, GetIamPolicy = %v, %v", when, pol, err)
 		}
@@ -280,7 +279,7 @@ resource "google_secret_manager_regional_secret_iam_member" "m" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := sm.GetSecret(ctx, &secretmanagerpb.GetSecretRequest{Name: name}); kmsCode("grpc", err) != codes.NotFound {
+	if _, err := sm.GetSecret(h.Context(), &secretmanagerpb.GetSecretRequest{Name: name}); kmsCode("grpc", err) != codes.NotFound {
 		t.Errorf("GetSecret after destroy: %v; want NotFound", err)
 	}
 }

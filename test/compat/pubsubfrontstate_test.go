@@ -272,7 +272,6 @@ func TestTerraformPubSubPushAndExpiration(t *testing.T) {
 	h := New(t)
 	m := newTFModule(t)
 	ps := pubsubClient(t, h)
-	ctx := h.Context()
 	project := h.Project()
 	sub := "projects/" + project + "/subscriptions/tf-push-exp"
 	const endpoint, moved = "http://tf-push.example.test/push", "http://tf-push.example.test/moved"
@@ -299,7 +298,7 @@ resource "google_pubsub_subscription" "s" {
 	}
 	check := func(when, endpoint string, ttl time.Duration) {
 		t.Helper()
-		s, err := ps.SubscriptionAdminClient.GetSubscription(ctx, &pubsubpb.GetSubscriptionRequest{Subscription: sub})
+		s, err := ps.SubscriptionAdminClient.GetSubscription(h.Context(), &pubsubpb.GetSubscriptionRequest{Subscription: sub})
 		if err != nil {
 			t.Fatalf("%s, GetSubscription: %v", when, err)
 		}
@@ -337,7 +336,7 @@ resource "google_pubsub_subscription" "s" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := ps.SubscriptionAdminClient.GetSubscription(ctx, &pubsubpb.GetSubscriptionRequest{Subscription: sub}); status.Code(err) != codes.NotFound {
+	if _, err := ps.SubscriptionAdminClient.GetSubscription(h.Context(), &pubsubpb.GetSubscriptionRequest{Subscription: sub}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetSubscription after destroy: %v; want NotFound", err)
 	}
 }

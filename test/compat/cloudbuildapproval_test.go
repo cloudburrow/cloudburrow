@@ -357,14 +357,14 @@ resource "google_cloudbuild_trigger" "t" {
 		t.Errorf("the trigger's approvalConfig = %v", tr["approvalConfig"])
 	}
 	m.planClean()
-	op, err := cb.RunBuildTrigger(ctx, &cbpb.RunBuildTriggerRequest{Name: tr["resourceName"].(string)})
+	op, err := cb.RunBuildTrigger(h.Context(), &cbpb.RunBuildTriggerRequest{Name: tr["resourceName"].(string)})
 	if err != nil {
 		t.Fatalf("RunBuildTrigger: %v", err)
 	}
 	if md, err := op.Metadata(); err != nil || md.GetBuild().GetStatus() != cbpb.Build_PENDING {
 		t.Errorf("the run = %v, %v; want PENDING", md.GetBuild().GetStatus(), err)
 	} else {
-		_, _ = cb.CancelBuild(ctx, &cbpb.CancelBuildRequest{Name: md.GetBuild().GetName()})
+		_, _ = cb.CancelBuild(h.Context(), &cbpb.CancelBuildRequest{Name: md.GetBuild().GetName()})
 	}
 
 	m.write(module(false))

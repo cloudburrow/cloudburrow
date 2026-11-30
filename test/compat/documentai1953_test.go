@@ -201,7 +201,6 @@ func TestTerraformDocumentAIProcessorDefaultVersion(t *testing.T) {
 	h := New(t)
 	g, _ := documentAIClients(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	display := "tf-ocr-" + h.Project()
 	module := func(version string) string {
 		return fmt.Sprintf(`
@@ -223,7 +222,7 @@ resource "google_document_ai_processor_default_version" "processor" {
 	}
 	find := func() *documentaipb.Processor {
 		t.Helper()
-		it := g.ListProcessors(ctx, &documentaipb.ListProcessorsRequest{Parent: "projects/" + m.project + "/locations/us"})
+		it := g.ListProcessors(h.Context(), &documentaipb.ListProcessorsRequest{Parent: "projects/" + m.project + "/locations/us"})
 		for {
 			p, err := it.Next()
 			if err != nil {
@@ -246,13 +245,13 @@ resource "google_document_ai_processor_default_version" "processor" {
 	// back, so the plan stays clean.
 	m.write(strings.Replace(module("pretrained-ocr-v1.2-2022-11-10"), "ignore_changes = [version]", "ignore_changes = []", 1))
 	m.apply()
-	if got, err := g.GetProcessor(ctx, &documentaipb.GetProcessorRequest{Name: p.GetName()}); err != nil ||
+	if got, err := g.GetProcessor(h.Context(), &documentaipb.GetProcessorRequest{Name: p.GetName()}); err != nil ||
 		!strings.HasSuffix(got.GetDefaultProcessorVersion(), "/pretrained-ocr-v1.2-2022-11-10") {
 		t.Errorf("after the second apply, the default is %v (%v)", got.GetDefaultProcessorVersion(), err)
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := g.GetProcessor(ctx, &documentaipb.GetProcessorRequest{Name: p.GetName()}); status.Code(err) != codes.NotFound {
+	if _, err := g.GetProcessor(h.Context(), &documentaipb.GetProcessorRequest{Name: p.GetName()}); status.Code(err) != codes.NotFound {
 		t.Errorf("after destroy, GetProcessor: %v", err)
 	}
 }

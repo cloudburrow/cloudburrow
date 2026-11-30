@@ -87,7 +87,6 @@ func TestGcloudWorkflows(t *testing.T) {
 func TestTerraformWorkflowsWorkflow(t *testing.T) {
 	h := New(t)
 	w := workflowsClients(t, h) // skips without CLOUDBURROW_TEST_WORKFLOWS
-	ctx := h.Context()
 	m := newTFModule(t)
 	id := fmt.Sprintf("tf-wf-%d", time.Now().UnixNano()%1e6)
 	conf := func(ret string) string {
@@ -113,7 +112,7 @@ resource "google_workflows_workflow" "w" {
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
 	name := "projects/" + m.project + "/locations/us-central1/workflows/" + id
-	got, err := w.wf.GetWorkflow(ctx, &workflowspb.GetWorkflowRequest{Name: name})
+	got, err := w.wf.GetWorkflow(h.Context(), &workflowspb.GetWorkflowRequest{Name: name})
 	if err != nil || got.GetDescription() != "from terraform" || got.GetLabels()["team"] != "burrow" || got.GetUserEnvVars()["GREETING"] != "hello" {
 		t.Fatalf("the workflow Terraform made: %v %v", got, err)
 	}
@@ -123,13 +122,13 @@ resource "google_workflows_workflow" "w" {
 	m.planClean()
 	m.write(conf("two"))
 	m.apply()
-	got, err = w.wf.GetWorkflow(ctx, &workflowspb.GetWorkflowRequest{Name: name})
+	got, err = w.wf.GetWorkflow(h.Context(), &workflowspb.GetWorkflowRequest{Name: name})
 	if err != nil || !strings.HasPrefix(got.GetRevisionId(), "000002-") || !strings.Contains(got.GetSourceContents(), "two") {
 		t.Fatalf("after the update: %v %v", got, err)
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := w.wf.GetWorkflow(ctx, &workflowspb.GetWorkflowRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := w.wf.GetWorkflow(h.Context(), &workflowspb.GetWorkflowRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("after destroy: %v; want NOT_FOUND", err)
 	}
 }

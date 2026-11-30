@@ -53,7 +53,6 @@ func TestTerraformCloudIdentityGroupAndMembership(t *testing.T) {
 	h := New(t)
 	svc := cloudIdentity(t, h, h.Endpoint(EnvResourceManager))
 	m := newTFModule(t)
-	ctx := h.Context()
 	email := tfID("tf-ci-", 20) + "@" + localDomain
 	member := tfID("tf-cim-", 20) + "@example-project.iam.gserviceaccount.com"
 	module := func(display string) string {
@@ -94,23 +93,23 @@ output "membership" {
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
 	group := m.must("output", "-raw", "group")
-	g, err := svc.Groups.Get(group).Context(ctx).Do()
+	g, err := svc.Groups.Get(group).Context(h.Context()).Do()
 	if err != nil || g.GroupKey.Id != email || g.DisplayName != "Terraform group" || g.Parent != localCustomer {
 		t.Fatalf("groups.get %s = %+v, %v", group, g, err)
 	}
-	mem, err := svc.Groups.Memberships.Get(m.must("output", "-raw", "membership")).Context(ctx).Do()
+	mem, err := svc.Groups.Memberships.Get(m.must("output", "-raw", "membership")).Context(h.Context()).Do()
 	if err != nil || mem.PreferredMemberKey.Id != member || len(mem.Roles) != 1 || mem.Roles[0].Name != "MEMBER" {
 		t.Fatalf("memberships.get = %+v, %v", mem, err)
 	}
 	m.planClean()
 	m.write(module("Renamed by Terraform"))
 	m.apply()
-	if g, err := svc.Groups.Get(group).Context(ctx).Do(); err != nil || g.DisplayName != "Renamed by Terraform" || g.Name != group {
+	if g, err := svc.Groups.Get(group).Context(h.Context()).Do(); err != nil || g.DisplayName != "Renamed by Terraform" || g.Name != group {
 		t.Errorf("after the update groups.get = %+v, %v; want the same group renamed", g, err)
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := svc.Groups.Get(group).Context(ctx).Do(); apiCode(err) != 403 && apiCode(err) != 404 {
+	if _, err := svc.Groups.Get(group).Context(h.Context()).Do(); apiCode(err) != 403 && apiCode(err) != 404 {
 		t.Errorf("groups.get after destroy = %v; want the group gone", err)
 	}
 }
@@ -126,7 +125,6 @@ func TestTerraformOrgPolicyPolicyAndCustomConstraint(t *testing.T) {
 	h := New(t)
 	c := orgPolicyClients(t, h)["grpc"]
 	m := newTFModule(t)
-	ctx := h.Context()
 	project := tfID("tf-op-", 30)
 	constraint := "custom.tfDenyAutoUpgrade" + strings.TrimPrefix(tfID("x", 9), "x")
 	module := func(enforce, display string) string {
@@ -165,7 +163,7 @@ resource "google_org_policy_custom_constraint" "c" {
 	policy := "projects/" + project + "/policies/compute.disableSerialPortAccess"
 	enforced := func() bool {
 		t.Helper()
-		p, err := c.GetPolicy(ctx, &orgpolicypb.GetPolicyRequest{Name: policy})
+		p, err := c.GetPolicy(h.Context(), &orgpolicypb.GetPolicyRequest{Name: policy})
 		if err != nil || len(p.GetSpec().GetRules()) != 1 {
 			t.Fatalf("GetPolicy %s = %v, %v", policy, p, err)
 		}
@@ -175,7 +173,7 @@ resource "google_org_policy_custom_constraint" "c" {
 		t.Errorf("after apply %s is not enforced", policy)
 	}
 	ccName := localOrg + "/customConstraints/" + constraint
-	cc, err := c.GetCustomConstraint(ctx, &orgpolicypb.GetCustomConstraintRequest{Name: ccName})
+	cc, err := c.GetCustomConstraint(h.Context(), &orgpolicypb.GetCustomConstraintRequest{Name: ccName})
 	if err != nil || cc.GetActionType() != orgpolicypb.CustomConstraint_DENY || cc.GetDisplayName() != "No auto-upgrade off" || len(cc.GetMethodTypes()) != 2 {
 		t.Fatalf("GetCustomConstraint = %v, %v", cc, err)
 	}
@@ -185,12 +183,12 @@ resource "google_org_policy_custom_constraint" "c" {
 	if enforced() {
 		t.Errorf("after the update %s is still enforced", policy)
 	}
-	if cc, err := c.GetCustomConstraint(ctx, &orgpolicypb.GetCustomConstraintRequest{Name: ccName}); err != nil || cc.GetDisplayName() != "Auto-upgrade stays on" {
+	if cc, err := c.GetCustomConstraint(h.Context(), &orgpolicypb.GetCustomConstraintRequest{Name: ccName}); err != nil || cc.GetDisplayName() != "Auto-upgrade stays on" {
 		t.Errorf("after the update GetCustomConstraint = %v, %v", cc, err)
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := c.GetCustomConstraint(ctx, &orgpolicypb.GetCustomConstraintRequest{Name: ccName}); status.Code(err) != codes.NotFound {
+	if _, err := c.GetCustomConstraint(h.Context(), &orgpolicypb.GetCustomConstraintRequest{Name: ccName}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetCustomConstraint after destroy = %v; want NOT_FOUND", err)
 	}
 }
@@ -209,7 +207,6 @@ func TestTerraformIAMDenyPolicy(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = pol.Close() })
 	m := newTFModule(t)
-	ctx := h.Context()
 	project := tfID("tf-deny-", 30)
 	module := func(perm string) string {
 		return fmt.Sprintf(`
@@ -239,7 +236,7 @@ resource "google_iam_deny_policy" "d" {
 	name := "policies/" + url.PathEscape("cloudresourcemanager.googleapis.com/projects/"+project) + "/denypolicies/tf-deny"
 	read := func() []string {
 		t.Helper()
-		p, err := pol.GetPolicy(ctx, &iamv2.GetPolicyRequest{Name: name})
+		p, err := pol.GetPolicy(h.Context(), &iamv2.GetPolicyRequest{Name: name})
 		if err != nil || len(p.GetRules()) != 1 || p.GetDisplayName() != "No public updates" {
 			t.Fatalf("GetPolicy %s = %v, %v", name, p, err)
 		}
@@ -256,7 +253,7 @@ resource "google_iam_deny_policy" "d" {
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := pol.GetPolicy(ctx, &iamv2.GetPolicyRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := pol.GetPolicy(h.Context(), &iamv2.GetPolicyRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetPolicy after destroy = %v; want NOT_FOUND", err)
 	}
 }
@@ -327,11 +324,11 @@ resource "google_iam_projects_policy_binding" "b" {
 	binding := "projects/" + project + "/locations/global/policyBindings/tf-binding"
 	read := func(display string) {
 		t.Helper()
-		p, err := pc.GetPrincipalAccessBoundaryPolicy(ctx, &iamv3.GetPrincipalAccessBoundaryPolicyRequest{Name: policy})
+		p, err := pc.GetPrincipalAccessBoundaryPolicy(h.Context(), &iamv3.GetPrincipalAccessBoundaryPolicyRequest{Name: policy})
 		if err != nil || p.GetDisplayName() != display || len(p.GetDetails().GetRules()) != 1 {
 			t.Fatalf("GetPrincipalAccessBoundaryPolicy = %v, %v", p, err)
 		}
-		b, err := bc.GetPolicyBinding(ctx, &iamv3.GetPolicyBindingRequest{Name: binding})
+		b, err := bc.GetPolicyBinding(h.Context(), &iamv3.GetPolicyBindingRequest{Name: binding})
 		if err != nil || b.GetPolicy() != policy || b.GetDisplayName() != display || b.GetPolicyKind() != iamv3.PolicyBinding_PRINCIPAL_ACCESS_BOUNDARY {
 			t.Fatalf("GetPolicyBinding = %v, %v", b, err)
 		}
@@ -343,7 +340,7 @@ resource "google_iam_projects_policy_binding" "b" {
 	read("Renamed boundary")
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := pc.GetPrincipalAccessBoundaryPolicy(ctx, &iamv3.GetPrincipalAccessBoundaryPolicyRequest{Name: policy}); status.Code(err) != codes.NotFound {
+	if _, err := pc.GetPrincipalAccessBoundaryPolicy(h.Context(), &iamv3.GetPrincipalAccessBoundaryPolicyRequest{Name: policy}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetPrincipalAccessBoundaryPolicy after destroy = %v; want NOT_FOUND", err)
 	}
 }
@@ -359,7 +356,6 @@ func TestTerraformIAMWorkforcePool(t *testing.T) {
 	h.Endpoint(EnvResourceManager)
 	svc := iamREST(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	pool := wfPoolID(h, "tfwf-")
 	module := func(display string) string {
 		return fmt.Sprintf(`
@@ -396,11 +392,11 @@ resource "google_iam_workforce_pool_provider" "o" {
 	name := "locations/global/workforcePools/" + pool
 	read := func(display string) {
 		t.Helper()
-		p, err := svc.Locations.WorkforcePools.Get(name).Context(ctx).Do()
+		p, err := svc.Locations.WorkforcePools.Get(name).Context(h.Context()).Do()
 		if err != nil || p.DisplayName != display || p.SessionDuration != "7200s" || p.Parent != localOrg {
 			t.Fatalf("workforcePools.get = %+v, %v", p, err)
 		}
-		pr, err := svc.Locations.WorkforcePools.Providers.Get(name + "/providers/tf-oidc").Context(ctx).Do()
+		pr, err := svc.Locations.WorkforcePools.Providers.Get(name + "/providers/tf-oidc").Context(h.Context()).Do()
 		if err != nil || pr.DisplayName != display || pr.Oidc == nil || pr.Oidc.IssuerUri != "https://accounts.example.com" {
 			t.Fatalf("providers.get = %+v, %v", pr, err)
 		}
@@ -412,7 +408,7 @@ resource "google_iam_workforce_pool_provider" "o" {
 	read("Renamed pool")
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if p, err := svc.Locations.WorkforcePools.Get(name).Context(ctx).Do(); err != nil || p.State != "DELETED" {
+	if p, err := svc.Locations.WorkforcePools.Get(name).Context(h.Context()).Do(); err != nil || p.State != "DELETED" {
 		t.Errorf("workforcePools.get after destroy = %+v, %v; want DELETED", p, err)
 	}
 }
@@ -578,13 +574,13 @@ resource "google_storage_batch_operations_job" "j" {
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
 	name := "projects/" + m.project + "/locations/global/jobs/" + job
-	j, err := c.GetJob(ctx, &storagebatchoperationspb.GetJobRequest{Name: name})
+	j, err := c.GetJob(h.Context(), &storagebatchoperationspb.GetJobRequest{Name: name})
 	if err != nil || len(j.GetBucketList().GetBuckets()) != 1 || j.GetPutMetadata().GetCustomMetadata()["key"] != "value" {
 		t.Fatalf("GetJob %s = %v, %v", name, j, err)
 	}
 	deadline := time.Now().Add(2 * time.Minute)
 	for {
-		attrs, err := sc.Bucket(bucket).Object("bkt/one.txt").Attrs(ctx)
+		attrs, err := sc.Bucket(bucket).Object("bkt/one.txt").Attrs(h.Context())
 		if err == nil && attrs.Metadata["key"] == "value" {
 			break
 		}
@@ -615,7 +611,6 @@ func TestTerraformContainerAnalysisNoteAndOccurrence(t *testing.T) {
 	t.Cleanup(func() { _ = ca.Close() })
 	g := ca.GetGrafeasClient()
 	m := newTFModule(t)
-	ctx := h.Context()
 	note := tfID("tf-note-", 30)
 	module := func(hint string) string {
 		return fmt.Sprintf(`
@@ -652,7 +647,7 @@ output "occurrence" {
 	noteName := "projects/" + m.project + "/notes/" + note
 	readNote := func(hint string) {
 		t.Helper()
-		n, err := g.GetNote(ctx, &gpb.GetNoteRequest{Name: noteName})
+		n, err := g.GetNote(h.Context(), &gpb.GetNoteRequest{Name: noteName})
 		if err != nil || n.GetAttestation().GetHint().GetHumanReadableName() != hint {
 			t.Fatalf("GetNote = %v, %v", n, err)
 		}
@@ -662,7 +657,7 @@ output "occurrence" {
 	if !strings.HasPrefix(occ, "projects/") {
 		occ = "projects/" + m.project + "/occurrences/" + occ
 	}
-	if o, err := g.GetOccurrence(ctx, &gpb.GetOccurrenceRequest{Name: occ}); err != nil || o.GetNoteName() != noteName {
+	if o, err := g.GetOccurrence(h.Context(), &gpb.GetOccurrenceRequest{Name: occ}); err != nil || o.GetNoteName() != noteName {
 		t.Fatalf("GetOccurrence %s = %v, %v", occ, o, err)
 	}
 	m.planClean()
@@ -671,7 +666,7 @@ output "occurrence" {
 	readNote("Renamed attestor")
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := g.GetNote(ctx, &gpb.GetNoteRequest{Name: noteName}); status.Code(err) != codes.NotFound {
+	if _, err := g.GetNote(h.Context(), &gpb.GetNoteRequest{Name: noteName}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetNote after destroy = %v; want NOT_FOUND", err)
 	}
 }
@@ -686,7 +681,6 @@ func TestTerraformNetworkConnectivityServiceConnectionPolicy(t *testing.T) {
 	h := New(t)
 	c := ncClient(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	nw := tfID("tf-scp-", 30)
 	module := func(limit int) string {
 		return fmt.Sprintf(`
@@ -721,7 +715,7 @@ resource "google_network_connectivity_service_connection_policy" "p" {
 	name := "projects/" + m.project + "/locations/us-central1/serviceConnectionPolicies/" + nw
 	read := func() int64 {
 		t.Helper()
-		p, err := c.GetServiceConnectionPolicy(ctx, &ncpb.GetServiceConnectionPolicyRequest{Name: name})
+		p, err := c.GetServiceConnectionPolicy(h.Context(), &ncpb.GetServiceConnectionPolicyRequest{Name: name})
 		if err != nil || p.GetServiceClass() != "tf-class" || len(p.GetPscConfig().GetSubnetworks()) != 1 {
 			t.Fatalf("GetServiceConnectionPolicy = %v, %v", p, err)
 		}
@@ -738,7 +732,7 @@ resource "google_network_connectivity_service_connection_policy" "p" {
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := c.GetServiceConnectionPolicy(ctx, &ncpb.GetServiceConnectionPolicyRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := c.GetServiceConnectionPolicy(h.Context(), &ncpb.GetServiceConnectionPolicyRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetServiceConnectionPolicy after destroy = %v; want NOT_FOUND", err)
 	}
 }
@@ -754,7 +748,6 @@ func TestTerraformSecureSourceManagerBranchRuleAndHook(t *testing.T) {
 	_ = runClient(t, h) // skips without CLOUDBURROW_TEST_RUN
 	c := ssmClient(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	suffix := strings.TrimPrefix(h.Project(), "cb-test-")
 	repo := runParent(h) + "/repositories/tfbr-" + suffix
 	module := func(approvals int, event string) string {
@@ -804,11 +797,11 @@ resource "google_secure_source_manager_hook" "w" {
 	m.apply()
 	read := func(approvals int32, event ssmpb.Hook_HookEventType) {
 		t.Helper()
-		r, err := c.GetBranchRule(ctx, &ssmpb.GetBranchRuleRequest{Name: repo + "/branchRules/tf-main"})
+		r, err := c.GetBranchRule(h.Context(), &ssmpb.GetBranchRuleRequest{Name: repo + "/branchRules/tf-main"})
 		if err != nil || r.GetIncludePattern() != "main" || !r.GetRequirePullRequest() || r.GetMinimumApprovalsCount() != approvals || !r.GetRequireLinearHistory() {
 			t.Fatalf("GetBranchRule = %v, %v; want %d approvals", r, err, approvals)
 		}
-		w, err := c.GetHook(ctx, &ssmpb.GetHookRequest{Name: repo + "/hooks/tf-hook"})
+		w, err := c.GetHook(h.Context(), &ssmpb.GetHookRequest{Name: repo + "/hooks/tf-hook"})
 		if err != nil || w.GetTargetUri() != "https://hooks.example.com/ssm" || len(w.GetEvents()) != 1 || w.GetEvents()[0] != event ||
 			w.GetPushOption().GetBranchFilter() != "main" {
 			t.Fatalf("GetHook = %v, %v; want %v", w, err, event)
@@ -821,7 +814,7 @@ resource "google_secure_source_manager_hook" "w" {
 	read(2, ssmpb.Hook_PULL_REQUEST)
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := c.GetBranchRule(ctx, &ssmpb.GetBranchRuleRequest{Name: repo + "/branchRules/tf-main"}); status.Code(err) != codes.NotFound {
+	if _, err := c.GetBranchRule(h.Context(), &ssmpb.GetBranchRuleRequest{Name: repo + "/branchRules/tf-main"}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetBranchRule after destroy = %v; want NOT_FOUND", err)
 	}
 }
@@ -837,7 +830,6 @@ func TestTerraformFirestoreUserCreds(t *testing.T) {
 	h.Endpoint(EnvFirestore)
 	c := firestoreAdmin(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	db := tfID("tf-ent-", 30)
 	m.write(fmt.Sprintf(`
 resource "google_firestore_database" "d" {
@@ -863,7 +855,7 @@ output "has_password" {
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
 	name := "projects/" + h.Project() + "/databases/" + db + "/userCreds/tf-user"
-	uc, err := c.GetUserCreds(ctx, &adminpb.GetUserCredsRequest{Name: name})
+	uc, err := c.GetUserCreds(h.Context(), &adminpb.GetUserCredsRequest{Name: name})
 	if err != nil || uc.GetState() != adminpb.UserCreds_ENABLED || uc.GetSecurePassword() != "" {
 		t.Fatalf("GetUserCreds = %v, %v; want ENABLED with no password", uc, err)
 	}
@@ -872,7 +864,7 @@ output "has_password" {
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := c.GetUserCreds(ctx, &adminpb.GetUserCredsRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := c.GetUserCreds(h.Context(), &adminpb.GetUserCredsRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetUserCreds after destroy = %v; want NOT_FOUND", err)
 	}
 }

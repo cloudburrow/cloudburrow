@@ -25,7 +25,6 @@ func TestTerraformBigQueryAccess(t *testing.T) {
 	_, project := bigqueryClient(t, h) // skips without CLOUDBURROW_TEST_BIGQUERY
 	svc := bigqueryService(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	ds := "tfa_" + strings.ReplaceAll(h.Project(), "-", "_")
 	views := ds + "_views"
 	const user = "ada@example.com"
@@ -92,7 +91,7 @@ resource "google_bigquery_row_access_policy" "p" {
 	}
 	check := func(when, region, grantee string) {
 		t.Helper()
-		d, err := svc.Datasets.Get(project, ds).Context(ctx).Do()
+		d, err := svc.Datasets.Get(project, ds).Context(h.Context()).Do()
 		if err != nil {
 			t.Fatalf("%s, datasets.get: %v", when, err)
 		}
@@ -104,7 +103,7 @@ resource "google_bigquery_row_access_policy" "p" {
 		if !reader || !view {
 			t.Errorf("%s, the dataset's access = %+v; want READER for %s and the authorized view", when, d.Access, user)
 		}
-		p, err := svc.RowAccessPolicies.Get(project, ds, "orders", "only_region").Context(ctx).Do()
+		p, err := svc.RowAccessPolicies.Get(project, ds, "orders", "only_region").Context(h.Context()).Do()
 		if err != nil {
 			t.Fatalf("%s, rowAccessPolicies.get: %v", when, err)
 		}
@@ -128,7 +127,7 @@ resource "google_bigquery_row_access_policy" "p" {
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
 	for _, d := range []string{ds, views} {
-		_, err := svc.Datasets.Get(project, d).Context(ctx).Do()
+		_, err := svc.Datasets.Get(project, d).Context(h.Context()).Do()
 		if e, ok := err.(*googleapi.Error); !ok || e.Code != 404 {
 			t.Errorf("dataset %s after destroy: %v; want 404", d, err)
 		}

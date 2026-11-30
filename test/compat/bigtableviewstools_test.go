@@ -90,18 +90,18 @@ resource "google_bigtable_materialized_view" "mv" {
 `, h.Project(), id, cluster, table, base64.StdEncoding.EncodeToString([]byte("eu#")), table, table))
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
-	if info, err := ac.AuthorizedViewInfo(ctx, table, "eu"); err != nil || string(info.AuthorizedView.(*bigtable.SubsetViewInfo).RowPrefixes[0]) != "eu#" {
+	if info, err := ac.AuthorizedViewInfo(h.Context(), table, "eu"); err != nil || string(info.AuthorizedView.(*bigtable.SubsetViewInfo).RowPrefixes[0]) != "eu#" {
 		t.Errorf("AuthorizedViewInfo = %+v, %v", info, err)
 	}
-	if lv, err := iac.LogicalViewInfo(ctx, id, "lv"); err != nil || lv.Query != "SELECT _key FROM "+table {
+	if lv, err := iac.LogicalViewInfo(h.Context(), id, "lv"); err != nil || lv.Query != "SELECT _key FROM "+table {
 		t.Errorf("LogicalViewInfo = %+v, %v", lv, err)
 	}
-	if mv, err := iac.MaterializedViewInfo(ctx, id, "mv"); err != nil || !strings.Contains(mv.Query, "GROUP BY") {
+	if mv, err := iac.MaterializedViewInfo(h.Context(), id, "mv"); err != nil || !strings.Contains(mv.Query, "GROUP BY") {
 		t.Errorf("MaterializedViewInfo = %+v, %v", mv, err)
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := iac.LogicalViewInfo(ctx, id, "lv"); status.Code(err) != codes.NotFound {
+	if _, err := iac.LogicalViewInfo(h.Context(), id, "lv"); status.Code(err) != codes.NotFound {
 		t.Errorf("LogicalViewInfo after destroy = %v, want NotFound", err)
 	}
 }
