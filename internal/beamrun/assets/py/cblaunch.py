@@ -455,6 +455,17 @@ def savepoint(rest, snapshot_id, out):
 # MAX_WATERMARK is Flink's end-of-time watermark (Long.MAX_VALUE).
 MAX_WATERMARK = 2 ** 63 - 1
 
+# GLOBAL_WINDOW_END is the end of Beam's global window, in milliseconds
+# (GlobalWindow.INSTANCE.maxTimestamp(): BoundedWindow.TIMESTAMP_MAX_VALUE,
+# Long.MAX_VALUE microseconds, less a day). A watermark past it is past
+# every window's end, so a Beam stage emits nothing more: Beam's Flink
+# operators advance their output watermark only to just past it (one
+# millisecond past, the global window's garbage collection) until Flink's
+# own end of time reaches them as their input ends. SpannerIO's change
+# stream cleanup (Wait.OnSignal, ParDo(CleanUpReadChangeStream)) holds
+# its output there for as long as the job runs.
+GLOBAL_WINDOW_END = (2 ** 63 - 1) // 1000 - 86400000
+
 
 def _input_watermark(base, job):
     """The lowest watermark of the job's operators, or None if not known:
@@ -465,7 +476,8 @@ def _input_watermark(base, job):
     (#2266): a read fused with every transform after it (Pub/Sub to Redis's
     read and write, one vertex) holds its operator's output watermark, while
     every vertex's input watermark is the Impulse's end of time as soon as
-    the Impulse has run."""
+    the Impulse has run. A watermark past the end of the global window
+    (GLOBAL_WINDOW_END) is the end of time."""
     low = None
     for v in _rest(base, "GET", "/jobs/%s" % job).get("vertices", []):
         path = "/jobs/%s/vertices/%s/subtasks/metrics" % (job, v["id"])
@@ -478,6 +490,10 @@ def _input_watermark(base, job):
         for m in ms:
             if m.get("id") in names and "min" in m:
                 w = int(m["min"])
+                if w > GLOBAL_WINDOW_END:
+                    # Past the end of every window: the end of time, as
+                    # far as the job's output is concerned (#2256).
+                    w = MAX_WATERMARK
                 low = w if low is None else min(low, w)
     return low
 
