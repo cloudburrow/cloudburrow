@@ -7,13 +7,13 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/httpfetch"
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
 )
 
@@ -40,33 +40,18 @@ type Installer struct {
 const maxManifestBytes = 16 << 20
 
 // FetchManifest downloads a release YAML over HTTPS, bounded in time and
-// size. It does not check the pin: the caller compares the bytes with
-// Manifest.SHA256 before using them, as InstallKnative does.
+// size, retrying a transient failure (httpfetch.Get): one 500 from
+// GitHub's release download failed a whole up. It does not check the
+// pin: the caller compares the bytes with Manifest.SHA256 before using
+// them, as InstallKnative does, so a mismatch is never retried.
 func FetchManifest(ctx context.Context, url string) ([]byte, error) { return httpFetch(ctx, url) }
 
+// manifestFetch is FetchManifest's httpfetch.Options; tests shorten its
+// waits.
+var manifestFetch = httpfetch.Options{MaxBytes: maxManifestBytes}
+
 func httpFetch(ctx context.Context, url string) ([]byte, error) {
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return nil, err
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
-		return nil, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("GET %s: %s", url, resp.Status)
-	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, maxManifestBytes+1))
-	if err != nil {
-		return nil, err
-	}
-	if len(b) > maxManifestBytes {
-		return nil, fmt.Errorf("GET %s: larger than %d bytes", url, maxManifestBytes)
-	}
-	return b, nil
+	return httpfetch.Get(ctx, url, manifestFetch)
 }
 
 // kubectl runs kubectl --kubeconfig K ARGS, in kubectl's default context;

@@ -79,8 +79,9 @@ func (l *Loader) logf(format string, a ...any) {
 }
 
 // Fetcher returns the Knative YAML fetch `up` uses: the cached copy when
-// there is one, else fallback, or, offline, a refusal. The installer checks
-// what it returns against the pin before applying it either way.
+// there is one, else fallback, whose result it caches when it matches the
+// pin, or, offline, a refusal. The installer checks what it returns
+// against the pin before applying it either way.
 func (c Cache) Fetcher(plan Plan, fallback Fetcher, offline bool) Fetcher {
 	return func(ctx context.Context, url string) ([]byte, error) {
 		for _, m := range plan.Knative {
@@ -94,6 +95,18 @@ func (c Cache) Fetcher(plan Plan, fallback Fetcher, offline bool) Fetcher {
 			if offline {
 				return nil, c.MissingError(a)
 			}
+			b, err := fallback(ctx, url)
+			if err != nil {
+				return nil, err
+			}
+			// A copy that matches its pin is kept, so the next up reads it
+			// here rather than downloading it again. One that does not is
+			// returned uncached: the installer refuses it with the pin in
+			// its error. A failed write only costs the next up a download.
+			if sha256Hex(b) == a.SHA256 {
+				_ = writeAtomic(c.Path(a), func(w io.Writer) error { _, err := w.Write(b); return err })
+			}
+			return b, nil
 		}
 		if offline {
 			return nil, fmt.Errorf("%w: %s is not a cached manifest", ErrMissing, url)

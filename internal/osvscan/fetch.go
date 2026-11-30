@@ -12,6 +12,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/cloudburrow/cloudburrow/internal/httpfetch"
 )
 
 // Dir is where a prefetch cache (internal/prefetch's <state dir>/cache)
@@ -48,6 +50,9 @@ type Fetcher struct {
 	// <base>/<MirrorSnapshotAsset or MirrorBinaryAsset>. A snapshot that
 	// is not Mirrored is fetched from upstream only.
 	Mirrors []string
+	// Retry tunes each source's retries (httpfetch); its Client and Logf
+	// are the Fetcher's. The zero value is httpfetch's defaults.
+	Retry httpfetch.Options
 }
 
 func (f Fetcher) logf(format string, a ...any) {
@@ -170,43 +175,21 @@ func (f Fetcher) FetchFile(ctx context.Context, urls []string, path, sum string,
 		path, sum, strings.Join(failures, "; "))
 }
 
+// fetchOne downloads one source (httpfetch.File, #2329): a transient
+// failure is retried, honouring Retry-After, and a body cut short is
+// resumed; a 4xx or other bytes fail at once, for FetchFile to try the
+// next source.
 func (f Fetcher) fetchOne(ctx context.Context, url, path, sum string, mode os.FileMode) (int64, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return 0, err
+	o := httpfetch.FileOptions{Options: f.Retry, SHA256: sum, Mode: mode}
+	o.Client = f.Client
+	if f.Logf != nil {
+		o.Logf = func(format string, a ...any) { f.Logf("  osv-scanner:"+format, a...) }
 	}
-	c := f.Client
-	if c == nil {
-		c = http.DefaultClient
-	}
-	resp, err := c.Do(req)
-	if err != nil {
-		return 0, err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("download %s: %s", url, resp.Status)
-	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".download-*")
-	if err != nil {
-		return 0, err
-	}
-	defer os.Remove(tmp.Name())
-	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(tmp, h), resp.Body)
-	if cerr := tmp.Close(); err == nil {
-		err = cerr
-	}
+	n, err := httpfetch.File(ctx, url, path, o)
 	if err != nil {
 		return n, fmt.Errorf("download %s: %w", url, err)
 	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != sum {
-		return n, fmt.Errorf("download %s: sha256 %s, not the pinned %s", url, got, sum)
-	}
-	if err := os.Chmod(tmp.Name(), mode); err != nil {
-		return n, err
-	}
-	return n, os.Rename(tmp.Name(), path)
+	return n, nil
 }
 
 // verified caches Ready's check of a directory: hashing the snapshots
