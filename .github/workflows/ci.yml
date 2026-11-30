@@ -815,6 +815,45 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # The remotehosts shard's stand-in tests' binaries (#2309), compiled
+  # once a run: internal/remotecompute's and cmd/cloudburrow's (go test -c),
+  # which scripts/remote-compute-shard.sh standin-tests runs as go test
+  # runs them (REMOTECOMPUTE_TEST, CLOUDBURROW_CMD_TEST). Building them in
+  # the part was most of its step's 11 minutes (main run 46411429005,
+  # remotehosts 3/5: 674 s, the tests themselves 289 s). A job of its own, not
+  # test-binaries, so every other part does not download cmd/cloudburrow's
+  # 400 MB binary, and stripped (-s -w) for its size; a panic's stack keeps
+  # its functions, files and lines. A failed build fails the standin part
+  # at once, naming this job ("Require the stand-in tests' binaries").
+  remotehosts-binaries:
+    name: build the remotehosts stand-in test binaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration')
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          check-latest: false
+      - name: go test -c
+        run: |
+          mkdir -p "$RUNNER_TEMP/remotehosts-binaries"
+          time go test -c -ldflags='-s -w' -o "$RUNNER_TEMP/remotehosts-binaries/remotecompute.test" ./internal/remotecompute/
+          time go test -c -ldflags='-s -w' -o "$RUNNER_TEMP/remotehosts-binaries/cloudburrow-cmd.test" ./cmd/cloudburrow/
+          # The stand-in tests remote-compute-shard.sh's all_passed requires.
+          "$RUNNER_TEMP/remotehosts-binaries/remotecompute.test" -test.list 'StandIn|Provisioned|SessionManagerTunnel'
+          "$RUNNER_TEMP/remotehosts-binaries/cloudburrow-cmd.test" -test.list '^TestProvisionedCompute'
+          ls -l "$RUNNER_TEMP/remotehosts-binaries"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: remotehosts-binaries
+          path: ${{ runner.temp }}/remotehosts-binaries
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
   # The -tags onnx CLI the localai and localaispeech parts run (#1985),
   # built once: make build-onnx took 16.5 minutes in each of their jobs.
   # The build alone (make onnx-binary); onnx.yml vets it on every push to
@@ -1131,18 +1170,21 @@ jobs:
     timeout-minutes: 15
     # Same rule as integration: the suite that caught #268 only after it merged.
     # The CLI (build), its onnx build (build-onnx), the test binaries
-    # (test-binaries), Compute Engine's VM images (vm-images) and AlloyDB's
-    # server images (alloydb-images), each built once for every part.
-    # A failed vm-images or alloydb-images job stops only the parts that
-    # load its images ("Require Compute Engine's VM images" and "Require
-    # AlloyDB's server images" below), not every shard's: the other parts
-    # run, and ci-green, which needs both, fails.
-    needs: [changes, build, build-onnx, test-binaries, vm-images, alloydb-images]
+    # (test-binaries), Compute Engine's VM images (vm-images), AlloyDB's
+    # server images (alloydb-images) and the remotehosts stand-in tests'
+    # binaries (remotehosts-binaries), each built once for every part.
+    # A failed vm-images, alloydb-images or remotehosts-binaries job stops
+    # only the parts that use what it builds ("Require Compute Engine's VM
+    # images", "Require AlloyDB's server images" and "Require the stand-in
+    # tests' binaries" below), not every shard's: the other parts run, and
+    # ci-green, which needs all three, fails.
+    needs: [changes, build, build-onnx, test-binaries, vm-images, alloydb-images, remotehosts-binaries]
     if: >-
       !cancelled() && needs.changes.result == 'success' && needs.build.result == 'success' &&
       needs.build-onnx.result == 'success' && needs.test-binaries.result == 'success' &&
       (needs.vm-images.result == 'success' || needs.vm-images.result == 'failure') &&
       (needs.alloydb-images.result == 'success' || needs.alloydb-images.result == 'failure') &&
+      (needs.remotehosts-binaries.result == 'success' || needs.remotehosts-binaries.result == 'failure') &&
       (github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration'))
     strategy:
       fail-fast: false
@@ -1179,14 +1221,14 @@ jobs:
       # (test_bin), and restoring the cache took a median 21 to 34 s a part
       # and up to 4m53s (main run 46370230558's storage 1/11, which its 15
       # minutes then stopped). acceptance runs go test on test/e2e and
-      # test/k8s, localai the aac-go conformance fetch, run go run
-      # ./tools/osvmirror, and remotehosts go test on
-      # internal/remotecompute (scripts/remote-compute-shard.sh
-      # standin-tests).
+      # test/k8s, localai the aac-go conformance fetch, and run go run
+      # ./tools/osvmirror. remotehosts runs the remotehosts-binaries job's
+      # stand-in test binaries (#2309) and test-binaries's browser.test and
+      # byocfakes, so it compiles no Go either.
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: "1.27"
-          cache: ${{ contains(fromJSON('["acceptance", "localai", "run", "remotehosts"]'), matrix.shard) }}
+          cache: ${{ contains(fromJSON('["acceptance", "localai", "run"]'), matrix.shard) }}
 
       # The CLI the build job made (the onnx build's for localai and
       # localaispeech, #1985), and the compat and browser test binaries,
@@ -1544,11 +1586,29 @@ jobs:
       # whose target compat_shard reads from CLOUDBURROW_TEST_REMOTE_HOST.
       # Every host is on 127.0.0.1; nothing signs in to a cloud.
       # The two halves are separate steps (remote-compute-shard.sh
-      # standin-tests and instance-host), since the stand-in tests, about
-      # 11 minutes with their build, are a part of their own (SHARD_STEPS).
+      # standin-tests and instance-host), since the stand-in tests, about 5
+      # minutes with their stand-ins, are a part of their own (SHARD_STEPS).
+      # They run the remotehosts-binaries job's compiled tests (#2309):
+      # building them here was most of its 11 minutes. Without them the part
+      # fails at once, naming the job, rather than build them in its 15.
+      - name: Require the stand-in tests' binaries
+        if: matrix.shard == 'remotehosts' && steps.part.outputs.standin == 'true' && needs.remotehosts-binaries.result != 'success'
+        env:
+          RESULT: ${{ needs.remotehosts-binaries.result }}
+        run: |
+          echo "::error title=remotehosts-binaries::the remotehosts-binaries job ($RESULT) built no stand-in test binaries, which this part runs instead of building them; re-run remotehosts-binaries (build the remotehosts stand-in test binaries) and this part"
+          exit 1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.shard == 'remotehosts' && steps.part.outputs.standin == 'true'
+        with:
+          name: remotehosts-binaries
+          path: ${{ runner.temp }}/remotehosts-binaries
       - name: Run the stand-in remote hosts' tests
         if: matrix.shard == 'remotehosts' && steps.part.outputs.standin == 'true'
         run: |
+          chmod +x "$RUNNER_TEMP"/remotehosts-binaries/*.test
+          export REMOTECOMPUTE_TEST=$RUNNER_TEMP/remotehosts-binaries/remotecompute.test
+          export CLOUDBURROW_CMD_TEST=$RUNNER_TEMP/remotehosts-binaries/cloudburrow-cmd.test
           scripts/remote-compute-shard.sh standin-tests "$RUNNER_TEMP/remotecompute" standin.log ||
             { grep -E -- '^(--- FAIL|    .*_test.go)' standin.log | head -40; exit 1; }
           grep -E -- '^--- (PASS|FAIL|SKIP)' standin.log
@@ -2388,7 +2448,7 @@ jobs:
     name: ci-green
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, unit, race-warm, race-binaries, unit-cli, build, build-macos, build-embedded-macos, test-binaries, vm-images, build-onnx, builtin-storage, alloydb-ext-images, alloydb-images, cross, integration, compat, compat-coverage]
+    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, unit, race-warm, race-binaries, unit-cli, build, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-images, cross, integration, compat, compat-coverage]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:
