@@ -870,7 +870,10 @@ for db in $dbs; do
       fi
     fi
   fi
-  dst -d "$db" -c "CREATE SUBSCRIPTION cloudsql_external_$n CONNECTION '$conn dbname=$db' PUBLICATION $pub WITH (slot_name = '${pub}_$n')"
+  # A restart of some databases (Database Migration Service's objectsFilter,
+  # #2257) names their subscriptions and slots apart from the others'.
+  sfx="${CLOUDSQL_SUB_PREFIX:-}$n"
+  dst -d "$db" -c "CREATE SUBSCRIPTION cloudsql_external_$sfx CONNECTION '$conn dbname=$db' PUBLICATION $pub WITH (slot_name = '${pub}_$sfx')"
 done
 touch "$marker"
 `

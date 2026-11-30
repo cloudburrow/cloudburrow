@@ -132,6 +132,38 @@ func addFields(f *descriptorpb.FileDescriptorProto) {
 		overlayField("forward_ssh_connectivity", "forwardSshConnectivity", 1004, tMsg, pkg+"ForwardSshTunnelConnectivity"))
 	add("CloudSqlSettings", overlayField("database_version_name", "databaseVersionName", 1001, tStr, ""))
 	add("AlloyDbSettings", overlayField("database_version", "databaseVersion", 1001, tStr, ""))
+	// The primary's network (#2257): PrimaryInstanceSettings'
+	// instanceNetworkConfig, which gcloud's `connection-profiles create
+	// alloydb` always sends (--enable-public-ip, --enable-outbound-public-ip,
+	// --authorized-network-cidr-ranges), and clouddmspb v1.16.1 lacks
+	// (https://docs.cloud.google.com/database-migration/docs/reference/rest/v1/projects.locations.connectionProfiles#instancenetworkconfig,
+	// read 2026-11-30).
+	if adb := byName["AlloyDbSettings"]; adb != nil {
+		for _, nt := range adb.GetNestedType() {
+			if nt.GetName() != "PrimaryInstanceSettings" {
+				continue
+			}
+			have := false
+			for _, fd := range nt.GetField() {
+				have = have || fd.GetName() == "instance_network_config"
+			}
+			if have {
+				break
+			}
+			nt.NestedType = append(nt.NestedType, &descriptorpb.DescriptorProto{Name: proto.String("InstanceNetworkConfig"),
+				Field: []*descriptorpb.FieldDescriptorProto{
+					repeated(overlayField("authorized_external_networks", "authorizedExternalNetworks", 1, tMsg,
+						pkg+"AlloyDbSettings.PrimaryInstanceSettings.InstanceNetworkConfig.AuthorizedNetwork")),
+					overlayField("enable_public_ip", "enablePublicIp", 2, tBool, ""),
+					overlayField("enable_outbound_public_ip", "enableOutboundPublicIp", 3, tBool, ""),
+				},
+				NestedType: []*descriptorpb.DescriptorProto{{Name: proto.String("AuthorizedNetwork"), Field: []*descriptorpb.FieldDescriptorProto{
+					overlayField("cidr_range", "cidrRange", 1, tStr, ""),
+				}}}})
+			nt.Field = append(nt.Field, overlayField("instance_network_config", "instanceNetworkConfig", 1001, tMsg,
+				pkg+"AlloyDbSettings.PrimaryInstanceSettings.InstanceNetworkConfig"))
+		}
+	}
 	add("MigrationJob",
 		overlayField("postgres_homogeneous_config", "postgresHomogeneousConfig", 1001, tMsg, pkg+"PostgresHomogeneousConfig"),
 		overlayField("mysql_homogeneous_config", "mysqlHomogeneousConfig", 1002, tMsg, pkg+"MySqlHomogeneousConfig"),

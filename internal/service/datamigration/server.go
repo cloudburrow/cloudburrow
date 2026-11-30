@@ -169,6 +169,10 @@ type Migration struct {
 	DumpFlags []string
 	// Physical is dumpType PHYSICAL: a file-based copy.
 	Physical bool
+	// Partial is a restart of some of a PostgreSQL target's databases
+	// (restart's objectsFilter, #2257) while its others go on
+	// replicating: their subscriptions and slots take names of their own.
+	Partial bool
 }
 
 // Backend runs the destinations and moves the data. Every method that
@@ -215,6 +219,15 @@ type Backend interface {
 	// Release stops what reaching a source took (its SSH tunnel), once its
 	// profile is deleted.
 	Release(ctx context.Context, src Source) error
+	// PromoteDatabases ends the replication of some of an AlloyDB
+	// target's databases (promote's objectsFilter, #2257): their
+	// subscriptions are dropped, the others' kept.
+	PromoteDatabases(ctx context.Context, t Target, databases []string) error
+	// ResetDatabases undoes the migration of some of an AlloyDB target's
+	// databases (restart's objectsFilter, #2257): their subscriptions and
+	// the databases are dropped, the others' kept, so Migrate with
+	// Partial can copy them again.
+	ResetDatabases(ctx context.Context, t Target, databases []string) error
 }
 
 // Options are the server's collaborators.

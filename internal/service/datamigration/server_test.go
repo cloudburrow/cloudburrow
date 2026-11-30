@@ -45,13 +45,15 @@ type fakeBackend struct {
 	sources    map[string]Source
 	// targetDBs are the existing MySQL destinations' user databases.
 	targetDBs map[string][]string
+	// promotedDBs and resetDBs record PromoteDatabases and ResetDatabases.
+	promotedDBs, resetDBs map[string][]string
 }
 
 func newFake() *fakeBackend {
 	return &fakeBackend{walLevel: "logical", pglogical: true, gtid: "ON", reach: true,
 		migrated: map[string]bool{}, paused: map[string]bool{}, promoted: map[string]bool{}, deleted: map[string]bool{},
 		existing: map[string]string{}, resets: map[string][]string{}, migrations: map[string]Migration{}, sources: map[string]Source{},
-		targetDBs: map[string][]string{}}
+		targetDBs: map[string][]string{}, promotedDBs: map[string][]string{}, resetDBs: map[string][]string{}}
 }
 
 func (f *fakeBackend) CreateCloudSQL(_ context.Context, t Target, _ *dmspb.CloudSqlSettings, _ Source) (CloudSQLAddresses, error) {
@@ -192,6 +194,20 @@ func (f *fakeBackend) Reset(_ context.Context, t Target, _ Source, dbs []string)
 	defer f.mu.Unlock()
 	delete(f.migrated, t.ID)
 	f.resets[t.ID] = dbs
+	return nil
+}
+
+func (f *fakeBackend) PromoteDatabases(_ context.Context, t Target, dbs []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.promotedDBs[t.ID] = append(f.promotedDBs[t.ID], dbs...)
+	return nil
+}
+
+func (f *fakeBackend) ResetDatabases(_ context.Context, t Target, dbs []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.resetDBs[t.ID] = append(f.resetDBs[t.ID], dbs...)
 	return nil
 }
 
