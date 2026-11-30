@@ -4,6 +4,7 @@ package compat
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"os"
 	"strings"
@@ -187,19 +188,17 @@ func TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK(t *testing.T) {
 // cmekKeyName creates its replica with that key
 // (diskEncryptionConfiguration, which Cloud SQL checks with Cloud KMS);
 // one whose key is in another region is refused by Cloud SQL and the
-// profile's creation fails. promote and restart with --databases-filter
-// on a job into a Cloud SQL destination answer UNIMPLEMENTED: the
-// destination is one replica, promoted and rebuilt whole.
-// covers: google.cloud.clouddms.v1.DataMigrationService/CreateConnectionProfile, google.cloud.clouddms.v1.DataMigrationService/GetConnectionProfile, google.cloud.clouddms.v1.DataMigrationService/CreateMigrationJob, google.cloud.clouddms.v1.DataMigrationService/PromoteMigrationJob, google.cloud.clouddms.v1.DataMigrationService/RestartMigrationJob, google.cloud.clouddms.v1.DataMigrationService/DeleteMigrationJob, google.cloud.clouddms.v1.DataMigrationService/DeleteConnectionProfile
+// profile's creation fails; a job is created into the destination.
+// covers: google.cloud.clouddms.v1.DataMigrationService/CreateConnectionProfile, google.cloud.clouddms.v1.DataMigrationService/GetConnectionProfile, google.cloud.clouddms.v1.DataMigrationService/CreateMigrationJob, google.cloud.clouddms.v1.DataMigrationService/DeleteMigrationJob, google.cloud.clouddms.v1.DataMigrationService/DeleteConnectionProfile
 func TestDataMigrationCloudSQLDestinationCMEK(t *testing.T) {
 	h := New(t)
 	if os.Getenv(EnvCloudSQL) == "" || os.Getenv(EnvKMS) == "" {
 		t.Skip("needs --services cloudsql,kms")
 	}
 	c := dmsClient(t, h)
-	sql := sqlAdminService(t, h)
+	sqlsvc := sqlAdminService(t, h)
 	ctx := dmsCtx(t)
-	_, try, project := dmsGcloud(t, h)
+	project := h.Project()
 	parent := "projects/" + project + "/locations/us-central1"
 	n := time.Now().UnixNano() % 1e6
 	key := dmsKey(t, h, "us-central1", "dms-sql")
@@ -232,7 +231,7 @@ func TestDataMigrationCloudSQLDestinationCMEK(t *testing.T) {
 		t.Errorf("a destination whose key is in another region: %v", err)
 	}
 	dmsCreateProfile(t, ctx, c, parent, dstID, dest(dstID, key))
-	in, err := sql.Instances.Get(project, dstID).Do()
+	in, err := sqlsvc.Instances.Get(project, dstID).Do()
 	if err != nil {
 		t.Fatalf("the destination instance: %v", err)
 	}
@@ -249,13 +248,159 @@ func TestDataMigrationCloudSQLDestinationCMEK(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := jop.Wait(ctx); err != nil {
-		t.Fatal(err)
+	if j, err := jop.Wait(ctx); err != nil || j.GetState() != dmspb.MigrationJob_NOT_STARTED {
+		t.Fatalf("create the job into the CMEK destination: %v %v", j, err)
 	}
-	for _, verb := range []string{"promote", "restart"} {
-		out, err := try("migration-jobs", verb, jobID, "--databases-filter", "postgres")
-		if err == nil || !strings.Contains(out, "UNIMPLEMENTED") && !strings.Contains(out, "501") && !strings.Contains(out, "not implemented") {
-			t.Errorf("%s --databases-filter into Cloud SQL: %v\n%s", verb, err, out)
+}
+
+// TestDataMigrationPostgresCloudSQLSelectedDatabases (#2257), through
+// gcloud and the official Go clients: a continuous migration of a
+// PostgreSQL source's shop and crm (--databases-filter) into a new Cloud
+// SQL for PostgreSQL destination; `migration-jobs promote
+// --databases-filter crm` promotes crm alone: its object is COMPLETED,
+// its slot on the source goes, a row then written to the source's crm
+// does not arrive, while shop goes on replicating, the job stays RUNNING
+// in CDC and the destination is still a replica (Cloud SQL's
+// masterInstanceName); `migration-jobs restart --databases-filter shop`
+// empties shop in the destination and copies it again, through the
+// replica's server, after which it replicates again and crm is left as it
+// was; promoting shop completes the job, leaves no slot on the source,
+// and the instance is standalone (promoteReplica) and takes writes.
+// covers: google.cloud.clouddms.v1.DataMigrationService/CreateConnectionProfile, google.cloud.clouddms.v1.DataMigrationService/CreateMigrationJob, google.cloud.clouddms.v1.DataMigrationService/StartMigrationJob, google.cloud.clouddms.v1.DataMigrationService/PromoteMigrationJob, google.cloud.clouddms.v1.DataMigrationService/RestartMigrationJob, google.cloud.clouddms.v1.DataMigrationService/GetMigrationJob, google.cloud.clouddms.v1.DataMigrationService/DeleteMigrationJob
+func TestDataMigrationPostgresCloudSQLSelectedDatabases(t *testing.T) {
+	h := New(t)
+	if os.Getenv(EnvCloudSQL) == "" {
+		t.Skip("needs --services cloudsql")
+	}
+	c := dmsClient(t, h)
+	sqlsvc := sqlAdminService(t, h)
+	ctx := dmsCtx(t)
+	run, _, project := dmsGcloud(t, h)
+	parent := "projects/" + project + "/locations/us-central1"
+	n := time.Now().UnixNano() % 1e6
+	src := startDMSSource(t, false)
+	dmsPostgresSeed(t, src)
+	src.mustExec(t, "", "CREATE DATABASE crm")
+	src.mustExec(t, "crm", "CREATE TABLE contacts (id serial PRIMARY KEY, name text NOT NULL)",
+		"INSERT INTO contacts (name) SELECT 'contact-' || g FROM generate_series(1, 10) g")
+
+	srcID, dstID, jobID := fmt.Sprintf("csel-src-%d", n), fmt.Sprintf("csel-dst-%d", n), fmt.Sprintf("csel-job-%d", n)
+	job := parent + "/migrationJobs/" + jobID
+	t.Cleanup(func() {
+		ctx := context.Background()
+		if op, err := c.DeleteMigrationJob(ctx, &dmspb.DeleteMigrationJobRequest{Name: job, Force: true}); err == nil {
+			_ = op.Wait(ctx)
 		}
+		for _, p := range []string{dstID, srcID} {
+			if op, err := c.DeleteConnectionProfile(ctx, &dmspb.DeleteConnectionProfileRequest{Name: parent + "/connectionProfiles/" + p, Force: true}); err == nil {
+				_ = op.Wait(ctx)
+			}
+		}
+		_, _ = sqlsvc.Instances.Delete(project, dstID).Do()
+	})
+	run("connection-profiles", "create", "postgresql", srcID, "--host", src.ip, "--port", "5432", "--username", "postgres", "--password", dmsSourcePass, "--no-async")
+	dmsCreateProfile(t, ctx, c, parent, dstID, &dmspb.ConnectionProfile{ConnectionProfile: &dmspb.ConnectionProfile_Cloudsql{
+		Cloudsql: &dmspb.CloudSqlConnectionProfile{Settings: &dmspb.CloudSqlSettings{SourceId: parent + "/connectionProfiles/" + srcID,
+			DatabaseVersion: dmspb.CloudSqlSettings_POSTGRES_15, Tier: "db-custom-1-3840", RootPassword: pgRootPassword}}}})
+	run("migration-jobs", "create", jobID, "--source", srcID, "--destination", dstID, "--type", "CONTINUOUS", "--use-postgres-native",
+		"--databases-filter", "shop,crm", "--no-async")
+	dmsOpDone(t, ctx, c, "start", run("migration-jobs", "start", jobID, "--skip-validation", "--format", "value(name)"))
+	dmsWaitFor(t, ctx, c, job, "the CDC phase", inCDC)
+
+	conn := project + ":us-central1:" + dstID
+	shop := sqlEngine{}.open(t, h, conn, "postgres", pgRootPassword, "shop")
+	crm := sqlEngine{}.open(t, h, conn, "postgres", pgRootPassword, "crm")
+	count := func(db *sql.DB, table string) (string, error) {
+		var k string
+		err := db.QueryRowContext(ctx, "SELECT count(*) FROM "+table).Scan(&k)
+		return k, err
+	}
+	waitCount := func(what string, db *sql.DB, table, want string) {
+		t.Helper()
+		eventually(t, what, func() error {
+			if k, err := count(db, table); err != nil || k != want {
+				return fmt.Errorf("%s rows, %v", k, err)
+			}
+			return nil
+		})
+	}
+	waitCount("shop's full dump", shop, "orders", "50")
+	waitCount("crm's full dump", crm, "contacts", "10")
+	slots := func() string {
+		k, err := src.exec("postgres", "SELECT count(*) FROM pg_replication_slots")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return k
+	}
+	if k := slots(); k != "2" {
+		t.Fatalf("the source's replication slots while both databases replicate: %s", k)
+	}
+	replica := func() string {
+		in, err := sqlsvc.Instances.Get(project, dstID).Do()
+		if err != nil {
+			t.Fatalf("the destination instance: %v", err)
+		}
+		return in.MasterInstanceName
+	}
+
+	// Promote crm alone: the instance stays a replica, shop replicates.
+	dmsOpDone(t, ctx, c, "promote crm", run("migration-jobs", "promote", jobID, "--databases-filter", "crm", "--format", "value(name)"))
+	if j := dmsJobState(t, ctx, c, job); !inCDC(j) {
+		t.Fatalf("the job after promoting crm: %v %v", j.GetState(), j.GetPhase())
+	}
+	if out := run("objects", "lookup", "--migration-job", jobID, "--database", "crm", "--format", "value(state)"); !strings.Contains(out, "COMPLETED") {
+		t.Errorf("crm's object after its promotion: %s", out)
+	}
+	if k := slots(); k != "1" {
+		t.Errorf("the source's replication slots after promoting crm: %s", k)
+	}
+	if m := replica(); m == "" {
+		t.Errorf("the destination is no longer a replica after promoting crm alone")
+	}
+	src.mustExec(t, "crm", "INSERT INTO contacts (name) VALUES ('source-after-promote')")
+	src.mustExec(t, "shop", "INSERT INTO orders (item) VALUES ('after-crm-promote')")
+	waitCount("shop's CDC row after crm's promotion", shop, "orders", "51")
+	if k, err := count(crm, "contacts"); err != nil || k != "10" {
+		t.Errorf("the promoted crm took a source row: %s %v", k, err)
+	}
+
+	// Restart shop alone: emptied and copied again, then it replicates.
+	src.mustExec(t, "shop", "INSERT INTO orders (item) VALUES ('before-restart')")
+	dmsOpDone(t, ctx, c, "restart shop", run("migration-jobs", "restart", jobID, "--databases-filter", "shop", "--skip-validation", "--format", "value(name)"))
+	dmsWaitFor(t, ctx, c, job, "the CDC phase after restarting shop", inCDC)
+	shop.Close()
+	shop = sqlEngine{}.open(t, h, conn, "postgres", pgRootPassword, "shop")
+	waitCount("shop copied again", shop, "orders", "52")
+	src.mustExec(t, "shop", "INSERT INTO orders (item) VALUES ('after-restart')")
+	waitCount("shop's CDC row after its restart", shop, "orders", "53")
+	if k, err := count(crm, "contacts"); err != nil || k != "10" {
+		t.Errorf("crm after shop's restart: %s %v", k, err)
+	}
+	if k := slots(); k != "1" {
+		t.Errorf("the source's replication slots after restarting shop: %s", k)
+	}
+
+	// Promoting shop completes the job: the instance is standalone.
+	dmsOpDone(t, ctx, c, "promote shop", run("migration-jobs", "promote", jobID, "--databases-filter", "shop", "--format", "value(name)"))
+	if j := dmsJobState(t, ctx, c, job); j.GetState() != dmspb.MigrationJob_COMPLETED {
+		t.Errorf("the job after promoting every database: %v %v", j.GetState(), j.GetPhase())
+	}
+	if k := slots(); k != "0" {
+		t.Errorf("the source's replication slots after promoting both: %s", k)
+	}
+	eventually(t, "the destination standalone", func() error {
+		if m := replica(); m != "" {
+			return fmt.Errorf("still a replica of %s", m)
+		}
+		return nil
+	})
+	// The sequences came with the data: rows of the destination's own.
+	var id int
+	if err := shop.QueryRowContext(ctx, "INSERT INTO orders (item) VALUES ('on-destination') RETURNING id").Scan(&id); err != nil || id != 54 {
+		t.Errorf("a write on the promoted shop: id %d, %v", id, err)
+	}
+	if err := crm.QueryRowContext(ctx, "INSERT INTO contacts (name) VALUES ('destination-own') RETURNING id").Scan(&id); err != nil || id != 11 {
+		t.Errorf("a write on the promoted crm: id %d, %v", id, err)
 	}
 }

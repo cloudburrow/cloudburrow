@@ -166,8 +166,14 @@ func (s *Server) verifyPostgres(ctx context.Context, jc jobContext, fresh bool) 
 	}
 	if fresh && !t.Existing {
 		// An existing destination's databases of the migrated names are
-		// dropped by its demotion.
-		out = append(out, s.conflicting(ctx, t, dbs)...)
+		// dropped by its demotion. A restart of some databases (#2257)
+		// checks only those, which it has just dropped: the job's others
+		// are the destination's, replicating.
+		copied := dbs
+		if jc.only != nil {
+			copied = jc.only
+		}
+		out = append(out, s.conflicting(ctx, t, copied)...)
 	}
 	return out
 }

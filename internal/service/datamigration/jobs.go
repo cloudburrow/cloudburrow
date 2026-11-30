@@ -770,6 +770,11 @@ func (s *Server) PromoteMigrationJob(_ context.Context, req *dmspb.PromoteMigrat
 					// The job's other databases go on replicating.
 					return prevState, dmspb.MigrationJob_CDC, nil
 				}
+				// The last databases: the destination is promoted, a
+				// Cloud SQL replica becoming standalone (promoteReplica).
+				if err := s.opts.Backend.Promote(ctx, jc.target); err != nil {
+					return dmspb.MigrationJob_FAILED, 0, err
+				}
 			} else if err := s.promoteTarget(ctx, jc, dbs); err != nil {
 				return dmspb.MigrationJob_FAILED, 0, err
 			}

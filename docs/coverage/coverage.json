@@ -25719,8 +25719,9 @@
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
           "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK",
-          "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
+          "test/compat/datamigrationfilters2257_test.go:193 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:270 TestDataMigrationPostgresCloudSQLSelectedDatabases",
+          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
         ]
       },
       {
@@ -25750,8 +25751,9 @@
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
           "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK",
-          "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
+          "test/compat/datamigrationfilters2257_test.go:193 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:270 TestDataMigrationPostgresCloudSQLSelectedDatabases",
+          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
         ]
       },
       {
@@ -25768,7 +25770,7 @@
           "test/compat/datamigration2257_test.go:488 TestDataMigrationPostgresVerifiedSSLForwardSSH",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK"
+          "test/compat/datamigrationfilters2257_test.go:193 TestDataMigrationCloudSQLDestinationCMEK"
         ]
       },
       {
@@ -25797,8 +25799,9 @@
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
           "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK",
-          "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
+          "test/compat/datamigrationfilters2257_test.go:193 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:270 TestDataMigrationPostgresCloudSQLSelectedDatabases",
+          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
         ]
       },
       {
@@ -25845,7 +25848,7 @@
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK"
+          "test/compat/datamigrationfilters2257_test.go:193 TestDataMigrationCloudSQLDestinationCMEK"
         ]
       },
       {
@@ -25868,7 +25871,8 @@
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
+          "test/compat/datamigrationfilters2257_test.go:270 TestDataMigrationPostgresCloudSQLSelectedDatabases",
+          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
         ]
       },
       {
@@ -25933,16 +25937,16 @@
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
           "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK",
-          "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
+          "test/compat/datamigrationfilters2257_test.go:270 TestDataMigrationPostgresCloudSQLSelectedDatabases",
+          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
         ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/RestartMigrationJob",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK",
-          "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
+          "test/compat/datamigrationfilters2257_test.go:270 TestDataMigrationPostgresCloudSQLSelectedDatabases",
+          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
         ]
       },
       {
@@ -25987,7 +25991,8 @@
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
           "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
+          "test/compat/datamigrationfilters2257_test.go:270 TestDataMigrationPostgresCloudSQLSelectedDatabases",
+          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
         ]
       },
       {

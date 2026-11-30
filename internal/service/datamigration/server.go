@@ -219,11 +219,12 @@ type Backend interface {
 	// Release stops what reaching a source took (its SSH tunnel), once its
 	// profile is deleted.
 	Release(ctx context.Context, src Source) error
-	// PromoteDatabases ends the replication of some of an AlloyDB
+	// PromoteDatabases ends the replication of some of a PostgreSQL
 	// target's databases (promote's objectsFilter, #2257): their
-	// subscriptions are dropped, the others' kept.
+	// subscriptions are dropped, the others' kept; a Cloud SQL target
+	// stays a replica until Promote.
 	PromoteDatabases(ctx context.Context, t Target, databases []string) error
-	// ResetDatabases undoes the migration of some of an AlloyDB target's
+	// ResetDatabases undoes the migration of some of a PostgreSQL target's
 	// databases (restart's objectsFilter, #2257): their subscriptions and
 	// the databases are dropped, the others' kept, so Migrate with
 	// Partial can copy them again.

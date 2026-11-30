@@ -47,6 +47,9 @@ type fakeBackend struct {
 	targetDBs map[string][]string
 	// promotedDBs and resetDBs record PromoteDatabases and ResetDatabases.
 	promotedDBs, resetDBs map[string][]string
+	// pgTables are the PostgreSQL destinations' databases that hold
+	// tables, beside postgres, by database: their count.
+	pgTables map[string]string
 }
 
 func newFake() *fakeBackend {
@@ -131,7 +134,13 @@ func (f *fakeBackend) QueryTarget(_ context.Context, t Target, db, q string) ([]
 		f.setvals = append(f.setvals, db+":"+q)
 		return [][]string{{"42"}}, nil
 	case strings.Contains(q, "FROM pg_database"):
-		return [][]string{{"postgres"}}, nil
+		out := [][]string{{"postgres"}}
+		for d := range f.pgTables {
+			out = append(out, []string{d})
+		}
+		return out, nil
+	case strings.Contains(q, "relkind IN ('r', 'p')") && f.pgTables[db] != "":
+		return [][]string{{f.pgTables[db]}}, nil
 	case strings.Contains(q, "information_schema.schemata"):
 		var out [][]string
 		for _, d := range f.targetDBs[t.ID] {

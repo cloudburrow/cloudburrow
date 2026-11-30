@@ -631,7 +631,7 @@ func (b *dmsBackend) Migrate(ctx context.Context, t datamigration.Target, src da
 	if err != nil {
 		return err
 	}
-	if t.CloudSQL {
+	if t.CloudSQL && !m.Partial {
 		// The job's source as the destination reaches it (a tunnel, a
 		// bastion), its certificates, databases, dump file and dump flags
 		// (#2257), on the destination replica before its sync.
@@ -662,7 +662,10 @@ func (b *dmsBackend) Migrate(ctx context.Context, t datamigration.Target, src da
 	// The PostgreSQL external replica's setup (sqlinstances.go), run in
 	// the AlloyDB primary: each database's schema by pg_dump, then a
 	// subscription to a publication of its tables. An existing cluster's
-	// databases of the migrated names are dropped first (#2257).
+	// databases of the migrated names are dropped first (#2257). A Cloud
+	// SQL replica's restarted databases (#2257) are set up the same way
+	// in its server, beside the subscriptions its startExternalSync made
+	// for the others: the same script, publication and sync ID.
 	demoted := ""
 	if t.Existing {
 		demoted = " CLOUDSQL_DEMOTED=1"
@@ -823,12 +826,10 @@ func (b *dmsBackend) dropSubscription(ctx context.Context, t datamigration.Targe
 	return nil
 }
 
-// PromoteDatabases drops the subscriptions of an AlloyDB target's
-// databases named (#2257), keeping the others'.
+// PromoteDatabases drops the subscriptions of a PostgreSQL target's
+// databases named (#2257), keeping the others': an AlloyDB primary's, or
+// a Cloud SQL replica's, which stays a replica until Promote.
 func (b *dmsBackend) PromoteDatabases(ctx context.Context, t datamigration.Target, databases []string) error {
-	if t.CloudSQL {
-		return apierror.Unimplemented("a Cloud SQL destination is promoted whole")
-	}
 	want := map[string]bool{}
 	for _, db := range databases {
 		want[db] = true
@@ -841,13 +842,10 @@ func (b *dmsBackend) PromoteDatabases(ctx context.Context, t datamigration.Targe
 	})
 }
 
-// ResetDatabases drops an AlloyDB target's databases named and their
-// subscriptions (#2257), keeping the others'; the cluster's own postgres
+// ResetDatabases drops a PostgreSQL target's databases named and their
+// subscriptions (#2257), keeping the others'; the server's own postgres
 // database is emptied of what was migrated into it instead.
 func (b *dmsBackend) ResetDatabases(ctx context.Context, t datamigration.Target, databases []string) error {
-	if t.CloudSQL {
-		return apierror.Unimplemented("a Cloud SQL destination is rebuilt whole")
-	}
 	if err := b.PromoteDatabases(ctx, t, databases); err != nil {
 		return err
 	}
@@ -891,15 +889,15 @@ func (b *dmsBackend) Reset(ctx context.Context, t datamigration.Target, src data
 	return run(ctx, nil, io.Discard, "sh", "-c", `rm -f "$(dirname "$PGDATA")/cloudsql-external-synced"`)
 }
 
-// dropMigrated drops an AlloyDB target's migrated databases; its own
+// dropMigrated drops a PostgreSQL target's migrated databases; its own
 // postgres database stays, emptied of what was migrated into it.
 func (b *dmsBackend) dropMigrated(ctx context.Context, t datamigration.Target, databases []string) error {
 	for _, db := range databases {
 		if db == "postgres" {
-			// The cluster's own postgres database stays; what was migrated
-			// into it goes.
+			// The server's own postgres database stays; what was migrated
+			// into it goes (AlloyDB's and Cloud SQL's own schemas stay).
 			rows, err := b.QueryTarget(ctx, t, db, `SELECT nspname FROM pg_namespace WHERE nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
-			  AND nspname NOT LIKE 'pg\_%' AND nspname NOT LIKE 'alloydb%' AND nspname NOT LIKE 'google%'`)
+			  AND nspname NOT LIKE 'pg\_%' AND nspname NOT LIKE 'alloydb%' AND nspname NOT LIKE 'google%' AND nspname NOT LIKE 'cloudsql%'`)
 			if err != nil {
 				return err
 			}
