@@ -25035,8 +25035,8 @@
           "test/compat/dataproc2162f_test.go:55 TestDataprocRangerComponent",
           "test/compat/dataproc2186_test.go:33 TestDataprocHDFS",
           "test/compat/dataproc2188_test.go:119 TestDataprocHDFSHighAvailability",
-          "test/compat/dataproc2188_test.go:227 TestDataprocHDFSLocalSSDs",
-          "test/compat/dataproc2188_test.go:289 TestDataprocHDFSRestartSetup",
+          "test/compat/dataproc2188_test.go:244 TestDataprocHDFSLocalSSDs",
+          "test/compat/dataproc2188_test.go:306 TestDataprocHDFSRestartSetup",
           "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability"
         ]
       },
@@ -25046,7 +25046,7 @@
         "tests": [
           "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
           "test/compat/dataproc2186_test.go:33 TestDataprocHDFS",
-          "test/compat/dataproc2188_test.go:316 TestDataprocHDFSAcrossRestart"
+          "test/compat/dataproc2188_test.go:333 TestDataprocHDFSAcrossRestart"
         ]
       },
       {
@@ -25065,7 +25065,7 @@
           "test/compat/dataproc2162c_test.go:298 TestDataprocZeppelin",
           "test/compat/dataproc2162c_test.go:304 TestDataprocZeppelin30",
           "test/compat/dataproc2188_test.go:119 TestDataprocHDFSHighAvailability",
-          "test/compat/dataproc2188_test.go:316 TestDataprocHDFSAcrossRestart",
+          "test/compat/dataproc2188_test.go:333 TestDataprocHDFSAcrossRestart",
           "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability"
         ]
       },
@@ -25144,9 +25144,9 @@
           "test/compat/dataproc2162f_test.go:55 TestDataprocRangerComponent",
           "test/compat/dataproc2186_test.go:33 TestDataprocHDFS",
           "test/compat/dataproc2188_test.go:119 TestDataprocHDFSHighAvailability",
-          "test/compat/dataproc2188_test.go:227 TestDataprocHDFSLocalSSDs",
-          "test/compat/dataproc2188_test.go:289 TestDataprocHDFSRestartSetup",
-          "test/compat/dataproc2188_test.go:316 TestDataprocHDFSAcrossRestart",
+          "test/compat/dataproc2188_test.go:244 TestDataprocHDFSLocalSSDs",
+          "test/compat/dataproc2188_test.go:306 TestDataprocHDFSRestartSetup",
+          "test/compat/dataproc2188_test.go:333 TestDataprocHDFSAcrossRestart",
           "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability"
         ]
       },
