@@ -32,8 +32,7 @@ func TestTerraformDeveloperConnectAccountConnector(t *testing.T) {
 	h := New(t)
 	_ = runClient(t, h) // skips without CLOUDBURROW_TEST_RUN
 	m := newTFModule(t)
-	ctx := h.Context()
-	dc, err := developerconnect.NewClient(ctx, runClientOptions(h)...)
+	dc, err := developerconnect.NewClient(h.Context(), runClientOptions(h)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -42,8 +41,8 @@ func TestTerraformDeveloperConnectAccountConnector(t *testing.T) {
 	connID := "tfac-" + suffix
 	name := runParent(h) + "/accountConnectors/" + connID
 	t.Cleanup(func() {
-		if op, err := dc.DeleteAccountConnector(ctx, &dcpb.DeleteAccountConnectorRequest{Name: name, Force: true}); err == nil {
-			_ = op.Wait(ctx)
+		if op, err := dc.DeleteAccountConnector(h.Context(), &dcpb.DeleteAccountConnectorRequest{Name: name, Force: true}); err == nil {
+			_ = op.Wait(h.Context())
 		}
 	})
 	module := func(team, note string, scopes ...string) string {
@@ -71,7 +70,7 @@ output "start" {
 	}
 	check := func(when, team, note string, scopes ...string) {
 		t.Helper()
-		a, err := dc.GetAccountConnector(ctx, &dcpb.GetAccountConnectorRequest{Name: name})
+		a, err := dc.GetAccountConnector(h.Context(), &dcpb.GetAccountConnectorRequest{Name: name})
 		if err != nil {
 			t.Fatalf("%s, GetAccountConnector: %v", when, err)
 		}
@@ -119,7 +118,7 @@ output "start" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := dc.GetAccountConnector(ctx, &dcpb.GetAccountConnectorRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := dc.GetAccountConnector(h.Context(), &dcpb.GetAccountConnectorRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetAccountConnector after destroy: %v; want NotFound", err)
 	}
 
@@ -128,7 +127,7 @@ output "start" {
 	if out, err := m.tf("apply", "-auto-approve", "-input=false", "-no-color"); err == nil || !strings.Contains(out, "501") && !strings.Contains(out, "UNIMPLEMENTED") && !strings.Contains(out, "not implemented") {
 		t.Errorf("a GITHUB connector applied, or failed otherwise (%v):\n%s", err, lastLines(out, 20))
 	}
-	if _, err := dc.GetAccountConnector(ctx, &dcpb.GetAccountConnectorRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := dc.GetAccountConnector(h.Context(), &dcpb.GetAccountConnectorRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetAccountConnector after the GITHUB apply: %v; want NotFound", err)
 	}
 }

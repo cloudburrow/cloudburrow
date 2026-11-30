@@ -738,7 +738,9 @@ func (s *MemorystoreServer) CreateInstance(ctx context.Context, req *memorystore
 			if !cn.auto {
 				// Their target is a service attachment of the instance,
 				// which exists once it is created (userpsc.go). The
-				// error is UNVERIFIED.
+				// error is UNVERIFIED (re-read 2026-11-30:
+				// https://docs.cloud.google.com/memorystore/docs/valkey/multiple-vpcs-user-registered-psc-connection
+				// registers only after create).
 				return nil, apierror.InvalidArgument("endpoints.connections.psc_connection: a user-registered connection targets one of the instance's service attachments, so it is registered by updating endpoints once the instance is created")
 			}
 		}

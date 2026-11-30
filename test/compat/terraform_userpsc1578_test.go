@@ -104,13 +104,12 @@ func TestTerraformMemorystoreUserCreatedEndpoints(t *testing.T) {
 	id, net := fmt.Sprintf("tf-upsc-%d", sfx), fmt.Sprintf("upsc-%d", sfx)
 	name := "projects/" + m.project + "/locations/us-central1/instances/" + id
 	t.Cleanup(func() {
-		ctx := h.Context()
-		if op, err := vc.UpdateInstance(ctx, &memorystorepb.UpdateInstanceRequest{Instance: &memorystorepb.Instance{Name: name},
+		if op, err := vc.UpdateInstance(h.Context(), &memorystorepb.UpdateInstanceRequest{Instance: &memorystorepb.Instance{Name: name},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"endpoints"}}}); err == nil {
-			_, _ = op.Wait(ctx)
+			_, _ = op.Wait(h.Context())
 		}
-		if op, err := vc.DeleteInstance(ctx, &memorystorepb.DeleteInstanceRequest{Name: name}); err == nil {
-			_ = waitLRODone(ctx, op)
+		if op, err := vc.DeleteInstance(h.Context(), &memorystorepb.DeleteInstanceRequest{Name: name}); err == nil {
+			_ = waitLRODone(h.Context(), op)
 		}
 	})
 	att := func(i int) string {
@@ -235,13 +234,12 @@ func TestTerraformRedisClusterUserCreatedConnections(t *testing.T) {
 	id, net := fmt.Sprintf("tf-rcpsc-%d", sfx), fmt.Sprintf("rcpsc-%d", sfx)
 	name := "projects/" + m.project + "/locations/us-central1/clusters/" + id
 	t.Cleanup(func() {
-		ctx := h.Context()
-		if op, err := c.UpdateCluster(ctx, &clusterpb.UpdateClusterRequest{Cluster: &clusterpb.Cluster{Name: name},
+		if op, err := c.UpdateCluster(h.Context(), &clusterpb.UpdateClusterRequest{Cluster: &clusterpb.Cluster{Name: name},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"cluster_endpoints"}}}); err == nil {
-			_, _ = op.Wait(ctx)
+			_, _ = op.Wait(h.Context())
 		}
-		if op, err := c.DeleteCluster(ctx, &clusterpb.DeleteClusterRequest{Name: name}); err == nil {
-			_ = waitLRODone(ctx, op)
+		if op, err := c.DeleteCluster(h.Context(), &clusterpb.DeleteClusterRequest{Name: name}); err == nil {
+			_ = waitLRODone(h.Context(), op)
 		}
 	})
 	att := func(i int) string {

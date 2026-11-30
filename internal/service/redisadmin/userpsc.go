@@ -44,7 +44,7 @@ import (
 // this instance's own (Google's are in a tenant project, whose name it
 // does not document).
 //
-// Checks where Google documents none (UNVERIFIED, each
+// Checks where Google documents none (UNVERIFIED, re-read 2026-11-30, each
 // INVALID_ARGUMENT): psc_connection_id, the IP address, forwarding_rule,
 // network and service_attachment are required; the service attachment is
 // one of the instance's; and, when this instance serves Compute Engine,
