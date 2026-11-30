@@ -256,16 +256,27 @@ func (s *Server) insertSource(base, project string, b instanceBody) (any, error)
 			rep.Region = b.Region
 		}
 	}
+	// Its tags (#1524), as any instance's.
+	tags, err := instanceTags(b.whole)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkTags(project, b.Name, tags); err != nil {
+		return nil, err
+	}
 	s.emu.Lock()
 	if s.engineLocked(b.Name) != nil || s.writes.sources[b.Name] != nil {
 		s.emu.Unlock()
 		return nil, Errorf(http.StatusConflict, "The Cloud SQL instance already exists.")
 	}
 	s.writes.sources[b.Name] = rep
-	err := s.saveSourcesLocked()
+	err = s.saveSourcesLocked()
 	s.emu.Unlock()
 	if err != nil {
 		return nil, fmt.Errorf("sqladmin: keep instance %s: %w", b.Name, err)
+	}
+	if err := s.bindTags(project, b.Name, tags); err != nil {
+		return nil, err
 	}
 	return s.done(base, project, namedEngine(b.Name), "CREATE", b.Name), nil
 }
@@ -336,6 +347,7 @@ func (s *Server) sourceRoute(r *http.Request, base, project string, rep *SourceR
 			if err != nil {
 				return "sql.instances.delete", nil, err
 			}
+			s.unbindTags(rep.Project, rep.Name)
 			return "sql.instances.delete", s.done(base, project, namedEngine(rep.Name), "DELETE", rep.Name), nil
 		case http.MethodPatch, http.MethodPut:
 			return "sql.instances.patch", nil, Errorf(http.StatusBadRequest,

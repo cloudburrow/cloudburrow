@@ -249,6 +249,9 @@ func (p cloudSQLInstancesProvider) Create(ctx context.Context, project string, v
 	if k := strings.TrimSpace(v["kmsKeyName"]); k != "" {
 		in.DiskEncryptionConfiguration = &sqladminapi.DiskEncryptionConfiguration{KmsKeyName: k}
 	}
+	if in.Tags, err = console.ParseMap(v["tags"]); err != nil {
+		return "", fmt.Errorf("tags: %w", err)
+	}
 	call := svc.Instances.Insert(project, in).Context(ctx)
 	if sqladmin.IsSQLServer(in.DatabaseVersion) && v["mssqlEula"] == "true" {
 		// The user's own acceptance of Microsoft's licence for this

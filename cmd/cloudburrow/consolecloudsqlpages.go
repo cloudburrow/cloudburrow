@@ -293,6 +293,11 @@ func (p cloudSQLInstancesProvider) sqlCreateFormIn(project string) []console.Fie
 			Help: "The instance's Query insights page lists its top queries, read from the server's own statistics."},
 	}, sqlInsightsFields(insightsSec)...)...), []console.Field{
 		{Name: "labels", Label: "Labels", Type: "text", Section: labelsSec, Help: "key=value pairs, separated by commas."},
+		// DatabaseInstance.tags (#1524): input only and immutable, bound through
+		// Resource Manager, as gcloud sql instances create --tags sends them.
+		{Name: "tags", Label: "Tags", Type: "map", Section: labelsSec,
+			Help: "Optional. One tag key=value per line, each by its namespaced name or ID (tagKeys/…, tagValues/…), such as " +
+				"100000000001/env=prod; bound through Resource Manager to the instance when it is created."},
 		{Name: "sourceHostPort", Label: "External server host:port", Type: "text", Section: externalSec,
 			Help: "Set to record a MySQL or PostgreSQL server outside Cloud SQL as a source representation instance (ON_PREMISES_INSTANCE) instead: " +
 				"no server runs for it; create a read replica of it, then Start external sync. Another CloudBurrow instance is sqlinst-NAME:3306 (MySQL) or sqlinst-NAME:5432 (PostgreSQL)."},

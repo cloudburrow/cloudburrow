@@ -1413,6 +1413,13 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			// service connection policies (#2141).
 			sqlAdminSrv.SetAutoConnector(sqlAutoConnections{svc: computeSvc})
 		}
+		// DatabaseInstance.tags are Resource Manager's tag bindings (#1524).
+		sqlAdminSrv.SetTagBinder(func() sqladmin.TagBinder {
+			if projectRegistry != nil {
+				return projectRegistry
+			}
+			return nil
+		})
 		// executeSql reads a user's password from Secret Manager (#1462).
 		if secretsSvc != nil {
 			sqlAdminSrv.SetSecretAccessor(buildSecretAccessor{svc: secretsSvc})

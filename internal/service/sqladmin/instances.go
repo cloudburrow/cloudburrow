@@ -827,6 +827,14 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 	if err != nil {
 		return nil, err
 	}
+	// DatabaseInstance.tags (#1524), checked before the instance is kept.
+	tags, err := instanceTags(b.whole)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkTags(project, b.Name, tags); err != nil {
+		return nil, err
+	}
 	s.emu.Lock()
 	if s.engineLocked(b.Name) != nil || s.writes.sources[b.Name] != nil {
 		s.emu.Unlock()
@@ -842,6 +850,9 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 	s.emu.Unlock()
 	if err != nil {
 		return nil, fmt.Errorf("sqladmin: keep instance %s: %w", b.Name, err)
+	}
+	if err := s.bindTags(project, b.Name, tags); err != nil {
+		return nil, err
 	}
 	if s.conn != nil {
 		if err := s.conn.addInstance(b.Name); err != nil {
@@ -901,6 +912,9 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 		return nil, err
 	}
 	if err := b.unsupported(); err != nil {
+		return nil, err
+	}
+	if err := tagsImmutable(b.whole); err != nil {
 		return nil, err
 	}
 	if err := s.checkPrivateNetwork(project, b.raw); err != nil {
@@ -1212,6 +1226,10 @@ func (s *Server) deleteInstance(r *http.Request, base, project, name string) (an
 		s.emu.Unlock()
 		if err == nil && s.conn != nil {
 			s.conn.removeInstance(name)
+		}
+		if err == nil {
+			// Its tag bindings go with it (#1524).
+			s.unbindTags(c.spec.Project, name)
 		}
 		if err == nil {
 			// Its automatic endpoints go with it (#2141).

@@ -143,6 +143,9 @@ type Server struct {
 	// autoConn makes Private Service Connect's automatic endpoints
 	// (autoconnect.go, #2141), nil for none; guarded by emu.
 	autoConn AutoConnector
+	// tags binds DatabaseInstance.tags through Resource Manager (tags.go,
+	// #1524), nil for none; guarded by emu.
+	tags func() TagBinder
 	// writes are the created instances, nil unless EnableInstanceWrites
 	// was called; emu guards them.
 	emu    sync.RWMutex

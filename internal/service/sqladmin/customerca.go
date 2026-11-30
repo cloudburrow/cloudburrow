@@ -231,26 +231,7 @@ func checkServerCA(ctx context.Context, cas CertificateAuthorityService, prev *S
 // caServiceError is the answer for an error of Certificate Authority
 // Service's, its status kept.
 func caServiceError(pool string, err error) error {
-	st, ok := status.FromError(err)
-	if !ok {
-		return err
-	}
-	codeOf := map[codes.Code]struct {
-		http int
-		name string
-	}{
-		codes.InvalidArgument: {http.StatusBadRequest, "INVALID_ARGUMENT"}, codes.FailedPrecondition: {http.StatusBadRequest, "FAILED_PRECONDITION"},
-		codes.NotFound: {http.StatusNotFound, "NOT_FOUND"}, codes.PermissionDenied: {http.StatusForbidden, "PERMISSION_DENIED"},
-		codes.ResourceExhausted: {http.StatusTooManyRequests, "RESOURCE_EXHAUSTED"}, codes.AlreadyExists: {http.StatusConflict, "ALREADY_EXISTS"},
-		codes.Unimplemented: {http.StatusNotImplemented, "UNIMPLEMENTED"}, codes.Unavailable: {http.StatusServiceUnavailable, "UNAVAILABLE"},
-	}
-	c, ok := codeOf[st.Code()]
-	if !ok {
-		c.http, c.name = http.StatusInternalServerError, "INTERNAL"
-	}
-	code, name := c.http, c.name
-	return &apiError{code: code, status: name,
-		msg: fmt.Sprintf("The server certificate cannot be issued by the CA pool %s: %s", pool, st.Message())}
+	return grpcAnswer("The server certificate cannot be issued by the CA pool "+pool, err)
 }
 
 // certificateID is a server certificate's ID in the pool, unique per

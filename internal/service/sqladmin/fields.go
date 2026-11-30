@@ -163,7 +163,8 @@ var instanceFields = map[string]fieldRule{
 	"replicationCluster": kept,
 	"switchTransactionLogsToCloudStorageEnabled": refused501("point-in-time recovery logs are kept with the instance's backups, " +
 		"not on its data disk, so there is nothing to switch"),
-	"tags": refused501("tag bindings are not made for Cloud SQL instances"),
+	// Resource Manager's tag bindings, made by instances.insert (tags.go, #1524).
+	"tags": kept,
 }
 
 // settingsFields are Settings' properties.
