@@ -3,6 +3,8 @@ package main
 import (
 	"strconv"
 	"testing"
+
+	bqv2 "google.golang.org/api/bigquery/v2"
 )
 
 // TestAnalysisRuleProps (#1580): a privacy_policy, the DDL's JSON or the
@@ -36,5 +38,24 @@ func TestAnalysisRuleProps(t *testing.T) {
 	}
 	if got := unquoteOption("'{}'"); got != "{}" {
 		t.Errorf("unquoteOption: %q", got)
+	}
+}
+
+// TestBudgetProps (#1589): a view's differential privacy budget remaining,
+// from its resource's output-only fields, one property per budget it has.
+func TestBudgetProps(t *testing.T) {
+	v := &bqv2.Table{View: &bqv2.ViewDefinition{PrivacyPolicy: &bqv2.PrivacyPolicy{DifferentialPrivacyPolicy: &bqv2.DifferentialPrivacyPolicy{
+		EpsilonBudget: 25.6, EpsilonBudgetRemaining: 25.6 - 10 - 10, DeltaBudget: 0.1, DeltaBudgetRemaining: 0.08}}}}
+	got := budgetProps(v)
+	if len(got) != 2 || got[0].Label != "Epsilon budget remaining" || got[0].Value != "5.6 of 25.6" ||
+		got[1].Label != "Delta budget remaining" || got[1].Value != "0.08 of 0.1" {
+		t.Errorf("budgetProps = %v", got)
+	}
+	v.View.PrivacyPolicy.DifferentialPrivacyPolicy.DeltaBudget = 0
+	if got := budgetProps(v); len(got) != 1 {
+		t.Errorf("without a delta budget: %v", got)
+	}
+	if got := budgetProps(&bqv2.Table{View: &bqv2.ViewDefinition{}}); got != nil {
+		t.Errorf("a view with no policy: %v", got)
 	}
 }

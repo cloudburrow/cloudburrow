@@ -600,7 +600,7 @@ func Wrap(next http.Handler, opts ...Option) http.Handler {
 			f.insertTable(w, r, dataset, table, true)
 		case r.Method == http.MethodGet && m[4] != "" && m[5] == "" && f.serveObjectTableGet(w, r, dataset, table): // #1783, objecttables.go
 		case r.Method == http.MethodGet && m[4] != "" && m[5] == "":
-			f.withModified(w, r, dataset, table, func(w http.ResponseWriter) { f.getTable(w, r, dataset, table) }) // #1014, #1002, #2105
+			f.withModified(w, r, dataset, table, func(w http.ResponseWriter) { f.getTablePrivacy(w, r, dataset, table) }) // #1014, #1002, #2105, #1589 privacybudget.go
 		case r.Method == http.MethodGet && m[3] != "" && m[4] == "" && strings.HasSuffix(r.URL.EscapedPath(), "/tables"):
 			if !f.objects.any() {
 				f.listTables(w, r, dataset) // #1002, snapshots.go
@@ -1043,6 +1043,7 @@ func (f front) insertTableChecked(w http.ResponseWriter, r *http.Request, datase
 		return
 	}
 	raw = legacyTableTypes(r, raw, body.Schema) // #1034, typenames.go
+	raw = withoutBudgetRemaining(r, raw)        // #1589, privacybudget.go
 	if !update && body.View == nil && body.MaterializedView == nil {
 		raw = f.defaultTableKey(r, dataset, raw)       // #1417, projectdefaults.go
 		raw = f.defaultTableCollation(r, dataset, raw) // #1459, collation.go
