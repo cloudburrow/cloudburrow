@@ -286,11 +286,12 @@ func (s *Server) managedLocked(mgr string) []string {
 	return out
 }
 
-// liveManagedLocked are a manager's VMs less those it is deleting.
+// liveManagedLocked are a manager's VMs less those it is deleting or
+// abandoning (#2319).
 func (s *Server) liveManagedLocked(mgr string) []string {
 	var out []string
 	for _, vm := range s.managedLocked(mgr) {
-		if s.res[vm]["_deleting"] != true {
+		if s.res[vm]["_deleting"] != true && !abandoning(s.res[vm]) {
 			out = append(out, vm)
 		}
 	}
@@ -391,6 +392,8 @@ func (s *Server) instanceGroupManagers(c call, l igLoc) (obj, error) {
 		return s.listErrorsLocked(c, m)
 	case post && verb == "applyUpdatesToInstances":
 		return s.applyUpdatesLocked(c, l, rel, m)
+	case post && verb == "abandonInstances":
+		return s.abandonInstancesLocked(c, l, rel, m)
 	case n == 4 && del:
 		for _, vm := range s.managedLocked(rel) {
 			if o := s.res[vm]; o["deletionProtection"] == true {
@@ -598,8 +601,11 @@ func (s *Server) baseActionLocked(vm string, o obj) string {
 	}
 	switch {
 	case o["_drain"] != nil:
-		// Draining before its manager deletes or recreates it (#2226).
+		// Draining before its manager deletes, recreates or abandons
+		// it (#2226, #2319).
 		return str(drainOf(o), "action")
+	case abandoning(o):
+		return "ABANDONING"
 	case o["_deleting"] == true:
 		return "DELETING"
 	case str(o, "_mgrAction") != "":
@@ -618,7 +624,7 @@ var servedGroupVerbs = map[string]bool{"addInstances": true, "removeInstances": 
 
 var servedManagerVerbs = map[string]bool{"resize": true, "setInstanceTemplate": true, "listManagedInstances": true,
 	"recreateInstances": true, "deleteInstances": true, "startInstances": true, "stopInstances": true,
-	"suspendInstances": true, "resumeInstances": true, "applyUpdatesToInstances": true}
+	"suspendInstances": true, "resumeInstances": true, "applyUpdatesToInstances": true, "abandonInstances": true}
 
 func instanceTemplateOf(o obj) string {
 	for _, it := range listOf(vmMetadataItems(o)) {
@@ -1026,7 +1032,7 @@ func (s *Server) refreshManagerLocked(m obj) {
 		if t := s.targetStatusLocked(m, vm, o); (t == "STOPPED" || t == "SUSPENDED") && !atTargetStatus(str(o, "status"), t) {
 			stable = false
 		}
-		if a != "DELETING" {
+		if a != "DELETING" && a != "ABANDONING" {
 			live++
 		}
 		if k := key[a]; k != "" {

@@ -16567,9 +16567,9 @@
     "Key": "compute",
     "Title": "Compute Engine API (v1): VPC networking",
     "counts": {
-      "Implemented": 257,
-      "Unimplemented": 66,
-      "Verified": 263
+      "Implemented": 256,
+      "Unimplemented": 64,
+      "Verified": 266
     },
     "rows": [
       {
@@ -17501,8 +17501,11 @@
       },
       {
         "method": "compute.instanceGroupManagers.abandonInstances",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigabandon2319_test.go:242 TestGcloudComputeMIGAbandonInstances2319",
+          "test/compat/computemigabandon2319_test.go:44 TestComputeMIGAbandonInstances2319"
+        ]
       },
       {
         "method": "compute.instanceGroupManagers.aggregatedList",
@@ -17587,6 +17590,7 @@
         "method": "compute.instanceGroupManagers.listManagedInstances",
         "status": "Verified",
         "tests": [
+          "test/compat/computemigabandon2319_test.go:44 TestComputeMIGAbandonInstances2319",
           "test/compat/computemigautoheal2225_test.go:32 TestComputeMIGAutohealing2225",
           "test/compat/computemigrepair2220_test.go:34 TestComputeMIGRepairs2220",
           "test/compat/computemigretry2220_test.go:77 TestComputeMIGCreationRetries2220",
@@ -17711,8 +17715,10 @@
       },
       {
         "method": "compute.instanceGroups.listInstances",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigabandon2319_test.go:44 TestComputeMIGAbandonInstances2319"
+        ]
       },
       {
         "method": "compute.instanceGroups.removeInstances",
@@ -17847,6 +17853,7 @@
           "test/compat/backupdrcompute_test.go:57 TestBackupDRComputeVMAndDiskRoundTrip",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
           "test/compat/computeconcurrentboot2250_test.go:34 TestComputeConcurrentVMBootsAnswerSSH2250",
+          "test/compat/computemigabandon2319_test.go:44 TestComputeMIGAbandonInstances2319",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
           "test/compat/computevmstools_test.go:178 TestTerraformComputeInstance",
@@ -18709,8 +18716,11 @@
       },
       {
         "method": "compute.regionInstanceGroupManagers.abandonInstances",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigabandon2319_test.go:242 TestGcloudComputeMIGAbandonInstances2319",
+          "test/compat/computemigabandon2319_test.go:44 TestComputeMIGAbandonInstances2319"
+        ]
       },
       {
         "method": "compute.regionInstanceGroupManagers.applyUpdatesToInstances",
@@ -18786,6 +18796,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient",
+          "test/compat/computemigabandon2319_test.go:44 TestComputeMIGAbandonInstances2319",
           "test/compat/computemigrepairzone2275_test.go:39 TestComputeMIGRepairZone2275"
         ]
       },

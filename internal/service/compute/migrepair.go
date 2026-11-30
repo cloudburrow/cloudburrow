@@ -238,7 +238,7 @@ func (s *Server) repairLocked() bool {
 func (s *Server) deletedOutsideLocked(vm string, o obj, opRel string) {
 	rel := managerOfVM(o)
 	m, ok := s.res[rel]
-	if !ok || o["_deleting"] == true || !repairsFailed(m) || pendingEntry(m, vm) != nil {
+	if !ok || o["_deleting"] == true || abandoning(o) || !repairsFailed(m) || pendingEntry(m, vm) != nil {
 		return
 	}
 	zone, name, tpl := lastSeg(str(o, "zone")), str(o, "name"), s.repairTemplateLocked(rel, m, vm, o)
