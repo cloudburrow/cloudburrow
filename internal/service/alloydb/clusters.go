@@ -23,14 +23,16 @@ import (
 const DefaultVersion = alloydbpb.DatabaseVersion_POSTGRES_16
 
 // supportedVersions are the major versions a new cluster may have: those
-// Google lists as generally available for new clusters
+// Google lists for new clusters
 // (docs.cloud.google.com/alloydb/docs/db-version-policies, read
-// 2026-11-23), each served by the PostgreSQL image of that version.
+// 2026-11-23; re-read 2026-11-29, which lists PostgreSQL 18 too, #2286),
+// each served by the PostgreSQL image of that version.
 var supportedVersions = map[alloydbpb.DatabaseVersion]bool{
 	alloydbpb.DatabaseVersion_POSTGRES_14: true,
 	alloydbpb.DatabaseVersion_POSTGRES_15: true,
 	alloydbpb.DatabaseVersion_POSTGRES_16: true,
 	alloydbpb.DatabaseVersion_POSTGRES_17: true,
+	alloydbpb.DatabaseVersion_POSTGRES_18: true,
 }
 
 // defaultRecoveryWindowDays is continuous backup's default window.

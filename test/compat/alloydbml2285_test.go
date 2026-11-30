@@ -141,7 +141,8 @@ func (s *mlStub) serve(w http.ResponseWriter, r *http.Request) {
 // answers ai.if, ai.rank, ai.generate (scalar and array forms),
 // ai.analyze_sentiment, google_ml.predict_row and, with
 // enable_preview_ai_functions set in the session, ai.summarize and
-// ai.agg_summarize; a reranking model with Cohere's transforms answers
+// ai.agg_summarize, and refuses ai.extract and ai.classify, which need
+// PostgreSQL 18 (#2286); a reranking model with Cohere's transforms answers
 // ai.rank's rows; alter_model, list_model and drop_model, and the
 // refusals: a duplicate, a generic model with transforms, an http URL, a
 // secret in use, a Vertex AI model with no local endpoint, a host on the
@@ -307,6 +308,12 @@ func TestAlloyDBMLIntegration2285(t *testing.T) {
 		!strings.Contains(text, "second row") {
 		t.Errorf("ai.agg_summarize = %q, %v", text, err)
 	}
+	// ai.extract and ai.classify are PostgreSQL 18's (#2286): this
+	// cluster's default version refuses them, Preview flag or not.
+	refused(`SELECT ai.extract(input => 'Spoke with Alex.', output_schema => '{"name": "string"}', model_id => 'stub-llm')`,
+		"supported on PostgreSQL version 18 and later")
+	refused("SELECT ai.classify(input => 'A burrow.', categories => ARRAY['animals', 'tools'], model_id => 'stub-llm')",
+		"supported on PostgreSQL version 18 and later")
 
 	// A reranking model with Cohere's transforms (register-model-endpoint).
 	exec(`CREATE FUNCTION app.rank_in(model_id varchar(100), search_string text, documents text[], top_n int DEFAULT NULL) RETURNS json

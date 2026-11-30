@@ -35,9 +35,9 @@ func alloyDBAPI(svc *alloyDBService) (*alloydb.Server, error) {
 	return s, nil
 }
 
-var alloyDBVersions = []string{"POSTGRES_17", "POSTGRES_16", "POSTGRES_15", "POSTGRES_14"}
+var alloyDBVersions = []string{"POSTGRES_18", "POSTGRES_17", "POSTGRES_16", "POSTGRES_15", "POSTGRES_14"}
 
-var alloyDBVersionLabels = map[string]string{"POSTGRES_17": "PostgreSQL 17", "POSTGRES_16": "PostgreSQL 16 (default)",
+var alloyDBVersionLabels = map[string]string{"POSTGRES_18": "PostgreSQL 18", "POSTGRES_17": "PostgreSQL 17", "POSTGRES_16": "PostgreSQL 16 (default)",
 	"POSTGRES_15": "PostgreSQL 15", "POSTGRES_14": "PostgreSQL 14"}
 
 var alloyDBCPUs = []string{"2", "4", "8", "16", "32", "64", "96", "128"}

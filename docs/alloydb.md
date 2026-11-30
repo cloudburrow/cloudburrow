@@ -287,10 +287,65 @@ registration, and the `function_name` label's values (`text_embedding`, `mm_text
 `mm_image_embedding`, `mm_video_embedding`, `predict_row`, `llm_if`, `llm_rank`, `llm_generate`,
 `llm_sentiment`, `llm_summarize`, `llm_agg_summarize`, `sem_rank`).
 
-Not built yet (docs/gaps.md): auto embeddings (`ai.initialize_embeddings`,
-`ai.refresh_embeddings` and their metrics), the cursor forms, proxy and optimized models,
-`ai.forecast`, `ai.extract` and `ai.classify` (PostgreSQL 18), and counting calls on the Omni
-engine, whose image has Google's own extension.
+### Auto embeddings, cursor forms, extract and classify, optimized functions (#2286)
+
+`google_ml_integration` is preloaded (`shared_preload_libraries`, after Query insights' and
+pgAudit's), as Google's is, for the optimized `ai.if` and its training worker. PostgreSQL 18
+clusters (`POSTGRES_18`, which Google lists for new clusters, re-read 2026-11-29:
+<https://docs.cloud.google.com/alloydb/docs/db-version-policies>) are created, with pgAudit 18.0;
+the default stays `POSTGRES_16` for now (#2291).
+
+- Auto embeddings (re-read 2026-11-29: <https://docs.cloud.google.com/alloydb/docs/ai/generate-manage-auto-embeddings-for-tables>):
+  `ai.initialize_embeddings` (behind `enable_faster_embedding_generation`) fills an embedding
+  column in batches, committing each, `incremental_refresh_mode` `manual` (an insert or an update
+  of the content marks the row stale; `ai.refresh_embeddings` embeds the stale rows) or
+  `transactional` (a trigger embeds each insert and update in its transaction; refresh is
+  refused); `ai.embedding_progress_view`, `ai.drop_embedding_config`,
+  `ai.embedding_prepare_partition` and partitioned tables; each also as `google_ml.*`. The batch
+  request is Google's `instances` format (and the model's batch transforms for a custom model).
+- The cursor forms of `ai.if`, `ai.rank`, `ai.generate`, `ai.analyze_sentiment`, `ai.summarize`,
+  `ai.extract` and `ai.classify`: a cursor of `(input, output)` rows, `batch_size` 10 by default.
+- `ai.extract` and `ai.classify` (Preview, PostgreSQL 18 only, behind
+  `enable_preview_ai_functions`): scalar, array and cursor forms; an older version is refused with
+  Google's "supported on PostgreSQL version 18 and later".
+- Optimized `ai.if(prompt, embedding, llm_model_id)` (re-read 2026-11-29: <https://docs.cloud.google.com/alloydb/docs/ai/accelerate-queries-optimized-functions>),
+  behind `enable_cost_optimized_ai_functions` and `enable_ai_function_acceleration`: a query's
+  `ai.if` whose arguments are one table's columns is rewritten at parse time to carry the table,
+  the content expression and the embedding column. Its first query registers a proxy model and a
+  background worker, "Cost Optimized AI Function Worker" (`google_ml.proxy_training_jobs`),
+  trains it: the LLM answers a sample of the table (`proxy_models_sampling_percentage`,
+  `proxy_models_max_sampling_count`) and the model gateway fits a logistic regression to the
+  rows' embeddings and answers. Once `READY` (`ai.optimized_functions_view`) the proxy model
+  answers each row with no model call; until then, or when the table has row-level security,
+  the LLM does, with Google's warning, or Google's error when
+  `proxy_models_enable_llm_fallback` is off. `proxy_models_enable_online_training` trains in the
+  query, at most `proxy_models_training_wait_timeout` seconds; `proxy_models_enable_accuracy_check`
+  has the LLM answer a sample once a statement and sends the statement to it when the F1 score is
+  below `proxy_models_f1_score_threshold`. `ai.retrain_optimized_model`, `retrain_optimized_models`,
+  `delete_optimized_model` and `delete_all_optimized_models`.
+- `ai.forecast` (behind `enable_forecasting`) checks its arguments (one of `source_table` and
+  `source_query`, `horizon` 1 to 128, `conf_level` between 0 and 1, a `ts_forecasting` model) and
+  calls the model; the local Agent Platform serves no TimesFM, so the call fails with the local
+  endpoint's answer (docs/gaps.md).
+
+The nodes also publish `node/mlintegration/incremental_bulk_embedding_call_count`
+(`ai.initialize_embeddings`), `refresh_bulk_embedding_call_count` (`ai.refresh_embeddings`;
+`total` when it starts), `optimized_models` (a gauge per `function_type`),
+`proxy_model_rows_evaluated_count`, `proxy_model_estimated_token_savings_count` and
+`queries_redirected_to_llm_count`.
+
+UNVERIFIED (re-read 2026-11-29: the pages above and the model-endpoint reference), because Google
+does not show them: the manual mode's tracking column's name (`<embedding column>_ai_stale`);
+which call each bulk metric counts; the proxy model's kind (a logistic regression) and its model
+ID's form (`com_if_<table oid>_<hash>`); the retrain and delete functions' return type (void);
+the token savings estimate (four characters a token of the prompt the LLM would have read); and
+`ai.forecast`'s output columns (BigQuery's `AI.FORECAST`'s) and request.
+
+Not built yet (docs/gaps.md): `ai.forecast`'s forecasts (no local TimesFM, #2288), the proxy
+models' periodic retraining (`proxy_models_retraining_interval_minutes`, #2289), and counting
+calls on the Omni engine (#2290), whose image has Google's own extension, which calls Google and
+not the gateway: Omni runs only under the end user's acceptance of Google's terms and never in
+tests, so nothing there could be verified, and nothing was built.
 
 ## Managed connection pooling
 

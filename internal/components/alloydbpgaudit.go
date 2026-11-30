@@ -34,6 +34,8 @@ var AlloyDBPgAuditReleases = map[string]PgAuditRelease{
 	"POSTGRES_15": {"1.7.0", "8f4a73e451c88c567e516e6cba7dc1e23bc91686bb6f1f77f8f3126d428a8bd8"},
 	"POSTGRES_16": {"16.0", "d53ef985f2d0b15ba25c512c4ce967dce07b94fd4422c95bd04c4c1a055fe738"},
 	"POSTGRES_17": {"17.0", "7d0d08d030275d525f36cd48b38c6455f1023da863385badff0cec44965bfd8c"},
+	// PostgreSQL 18's pgAudit (#2286): 18.0, the release for 18.
+	"POSTGRES_18": {"18.0", "988e8afeda320ebe0a3e632ef6b6bce5d3a08346c2e100a173a585c9521d1fa5"},
 }
 
 // PgAuditDockerfile builds pgAudit into a PostgreSQL image: BASE is the

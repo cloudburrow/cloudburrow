@@ -198,7 +198,7 @@ BEGIN
   SELECT * INTO r FROM google_ml.cloudburrow_post(gw || '/models', ARRAY['Content-Type: application/json'],
     json_build_object('server', google_ml._setting('cloudburrow.ml_server', ''), 'database', current_database(),
       'models', coalesce((SELECT json_agg(json_build_object('model_id', model_id, 'provider', model_provider, 'model_type', model_type,
-        'model_qualified_name', coalesce(model_qualified_name, ''))) FROM google_ml.model_info_table), '[]'::json))::text, 10000);
+        'model_qualified_name', coalesce(model_qualified_name, ''))) FROM google_ml.model_info_table), '[]'::json))::text, 60000);
 EXCEPTION WHEN OTHERS THEN
   RAISE DEBUG 'google_ml_integration: the model gateway was not told of the registration: %', SQLERRM;
 END $$;
@@ -1007,6 +1007,1355 @@ BEGIN
     model_auth_id, generate_headers_fn, model_in_transform_fn, model_out_transform_fn, model_batch_in_transform_fn, model_batch_out_transform_fn);
 END $$;
 CREATE PROCEDURE ai.drop_model(model_id varchar(100)) LANGUAGE plpgsql AS $$ BEGIN CALL google_ml.drop_model(model_id); END $$;
+
+-- ---------------------------------------------------------------------
+-- #2286: the cursor forms, ai.extract and ai.classify (PostgreSQL 18),
+-- ai.forecast, auto embeddings and optimized AI functions
+-- (reference/model-endpoint, ai/evaluate-semantic-queries-ai-operators,
+-- ai/extract-structured-data, ai/classify-text, ai/perform-time-series-
+-- forecasting, ai/generate-manage-auto-embeddings-for-tables,
+-- ai/accelerate-queries-optimized-functions, read 2026-11-29).
+-- ---------------------------------------------------------------------
+
+-- The next n rows of a cursor: each row's first column, as text.
+CREATE FUNCTION google_ml._fetch(c refcursor, n integer) RETURNS text[]
+  LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+  v text;
+  out text[] := '{}';
+BEGIN
+  FOR i IN 1 .. n LOOP
+    FETCH c INTO v;
+    EXIT WHEN NOT FOUND;
+    out := out || v;
+  END LOOP;
+  RETURN out;
+END $$;
+
+CREATE FUNCTION google_ml._batch(batch_size integer) RETURNS integer
+  LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN
+  IF batch_size IS NOT NULL AND batch_size < 1 THEN
+    RAISE EXCEPTION 'batch_size must be positive, not %', batch_size USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  -- "if you don't specify a batch size, the default batch size is 10"
+  RETURN coalesce(batch_size, 10);
+END $$;
+
+CREATE FUNCTION google_ml._cursor_required(c refcursor) RETURNS void
+  LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN
+  IF c IS NULL THEN
+    RAISE EXCEPTION 'input_cursor must be an open cursor, not NULL' USING ERRCODE = 'null_value_not_allowed';
+  END IF;
+END $$;
+
+-- A cursor form's prompt for one record: the context prompt, then the
+-- record (the examples' 'Is the given statement true? ' || record).
+CREATE FUNCTION google_ml._with_prompt(prompt text, input text) RETURNS text
+  LANGUAGE sql IMMUTABLE AS $$
+    SELECT CASE WHEN input IS NULL THEN NULL
+                WHEN coalesce(prompt, '') = '' THEN input
+                WHEN prompt ~ '\s$' THEN prompt || input
+                ELSE prompt || ' ' || input END
+  $$;
+
+-- The cursor forms: each reads its input cursor a batch at a time and
+-- returns a cursor of (input, output) rows (evaluate-semantic-queries-ai-
+-- operators' FETCH result_cursor INTO rec; rec.input, rec.output).
+CREATE FUNCTION ai."if"(prompt text, input_cursor refcursor, batch_size integer DEFAULT NULL, model_id varchar(100) DEFAULT NULL)
+  RETURNS refcursor LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+  m google_ml.model_info_view;
+  n integer := google_ml._batch(batch_size);
+  b text[];
+  ins text[] := '{}';
+  outs boolean[] := '{}';
+  first boolean := true;
+  p text;
+  result refcursor;
+BEGIN
+  PERFORM google_ml._require('enable_ai_query_engine', true, 'ai.if');
+  PERFORM google_ml._cursor_required(input_cursor);
+  m := google_ml._llm(model_id);
+  LOOP
+    b := google_ml._fetch(input_cursor, n);
+    EXIT WHEN cardinality(b) = 0;
+    FOR i IN 1 .. cardinality(b) LOOP
+      p := google_ml._with_prompt(prompt, b[i]);
+      ins := ins || b[i];
+      outs := outs || CASE WHEN p IS NULL THEN NULL::boolean
+        ELSE google_ml._if_answer(google_ml._generate('llm_if', first, m, google_ml._if_prompt(p))) END;
+      first := false;
+    END LOOP;
+  END LOOP;
+  OPEN result FOR SELECT u.input, u.output FROM unnest(ins, outs) AS u(input, output);
+  RETURN result;
+END $$;
+
+CREATE FUNCTION ai.rank(prompt text, input_cursor refcursor, batch_size integer DEFAULT NULL, model_id varchar(100) DEFAULT NULL)
+  RETURNS refcursor LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+  m google_ml.model_info_view;
+  n integer := google_ml._batch(batch_size);
+  b text[];
+  ins text[] := '{}';
+  outs real[] := '{}';
+  first boolean := true;
+  p text;
+  result refcursor;
+BEGIN
+  PERFORM google_ml._require('enable_ai_query_engine', true, 'ai.rank');
+  PERFORM google_ml._cursor_required(input_cursor);
+  m := google_ml._llm(model_id);
+  LOOP
+    b := google_ml._fetch(input_cursor, n);
+    EXIT WHEN cardinality(b) = 0;
+    FOR i IN 1 .. cardinality(b) LOOP
+      p := google_ml._with_prompt(prompt, b[i]);
+      ins := ins || b[i];
+      outs := outs || CASE WHEN p IS NULL THEN NULL::real
+        ELSE google_ml._rank_answer(google_ml._generate('llm_rank', first, m, google_ml._rank_prompt(p))) END;
+      first := false;
+    END LOOP;
+  END LOOP;
+  OPEN result FOR SELECT u.input, u.output FROM unnest(ins, outs) AS u(input, output);
+  RETURN result;
+END $$;
+
+CREATE FUNCTION ai.generate(prompt text, input_cursor refcursor, batch_size integer DEFAULT NULL, model_id varchar(100) DEFAULT NULL)
+  RETURNS refcursor LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+  m google_ml.model_info_view;
+  n integer := google_ml._batch(batch_size);
+  b text[];
+  ins text[] := '{}';
+  outs text[] := '{}';
+  first boolean := true;
+  p text;
+  result refcursor;
+BEGIN
+  PERFORM google_ml._require('enable_ai_query_engine', true, 'ai.generate');
+  PERFORM google_ml._cursor_required(input_cursor);
+  m := google_ml._llm(model_id);
+  LOOP
+    b := google_ml._fetch(input_cursor, n);
+    EXIT WHEN cardinality(b) = 0;
+    FOR i IN 1 .. cardinality(b) LOOP
+      p := google_ml._with_prompt(prompt, b[i]);
+      ins := ins || b[i];
+      outs := outs || CASE WHEN p IS NULL THEN NULL::text ELSE google_ml._generate('llm_generate', first, m, p) END;
+      first := false;
+    END LOOP;
+  END LOOP;
+  OPEN result FOR SELECT u.input, u.output FROM unnest(ins, outs) AS u(input, output);
+  RETURN result;
+END $$;
+
+CREATE FUNCTION ai.analyze_sentiment(input_cursor refcursor, batch_size integer DEFAULT NULL, model_id varchar(100) DEFAULT NULL)
+  RETURNS refcursor LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+  m google_ml.model_info_view;
+  n integer := google_ml._batch(batch_size);
+  b text[];
+  ins text[] := '{}';
+  outs text[] := '{}';
+  first boolean := true;
+  result refcursor;
+BEGIN
+  PERFORM google_ml._require('enable_ai_query_engine', true, 'ai.analyze_sentiment');
+  PERFORM google_ml._cursor_required(input_cursor);
+  m := google_ml._llm(model_id);
+  LOOP
+    b := google_ml._fetch(input_cursor, n);
+    EXIT WHEN cardinality(b) = 0;
+    FOR i IN 1 .. cardinality(b) LOOP
+      ins := ins || b[i];
+      outs := outs || google_ml._sentiment('llm_sentiment', first, m, b[i]);
+      first := false;
+    END LOOP;
+  END LOOP;
+  OPEN result FOR SELECT u.input, u.output FROM unnest(ins, outs) AS u(input, output);
+  RETURN result;
+END $$;
+
+CREATE FUNCTION ai.summarize(input_cursor refcursor, additional_instructions text DEFAULT NULL, batch_size integer DEFAULT NULL,
+    model_id varchar(100) DEFAULT NULL)
+  RETURNS refcursor LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+  m google_ml.model_info_view;
+  n integer := google_ml._batch(batch_size);
+  b text[];
+  ins text[] := '{}';
+  outs text[] := '{}';
+  first boolean := true;
+  result refcursor;
+BEGIN
+  PERFORM google_ml._require('enable_preview_ai_functions', false, 'ai.summarize');
+  PERFORM google_ml._cursor_required(input_cursor);
+  m := google_ml._llm(model_id);
+  LOOP
+    b := google_ml._fetch(input_cursor, n);
+    EXIT WHEN cardinality(b) = 0;
+    FOR i IN 1 .. cardinality(b) LOOP
+      ins := ins || b[i];
+      outs := outs || google_ml._summarize('llm_summarize', first, m, b[i], additional_instructions);
+      first := false;
+    END LOOP;
+  END LOOP;
+  OPEN result FOR SELECT u.input, u.output FROM unnest(ins, outs) AS u(input, output);
+  RETURN result;
+END $$;
+
+-- ai.extract and ai.classify: Preview, PostgreSQL 18 and later.
+CREATE FUNCTION google_ml._pg18(what text) RETURNS void
+  LANGUAGE plpgsql STABLE AS $$
+BEGIN
+  IF current_setting('server_version_num')::integer < 180000 THEN
+    RAISE EXCEPTION 'The % function is supported on PostgreSQL version 18 and later', what USING ERRCODE = 'feature_not_supported';
+  END IF;
+  PERFORM google_ml._require('enable_ai_query_engine', true, what);
+  PERFORM google_ml._require('enable_preview_ai_functions', false, what);
+END $$;
+
+-- A model's answer without the Markdown code fence an LLM may put round it.
+CREATE FUNCTION google_ml._unfence(answer text) RETURNS text
+  LANGUAGE sql IMMUTABLE AS $$
+    SELECT btrim(regexp_replace(regexp_replace(btrim(answer), '^```[A-Za-z]*[ \t]*\n?', ''), '\n?```$', ''))
+  $$;
+
+CREATE FUNCTION google_ml._extract(counted boolean, m google_ml.model_info_view, input text, output_schema text) RETURNS text
+  LANGUAGE plpgsql VOLATILE AS $$
+BEGIN
+  IF input IS NULL THEN
+    RETURN NULL;
+  END IF;
+  IF output_schema IS NULL OR btrim(output_schema) = '' THEN
+    RAISE EXCEPTION 'Invalid input: output_schema cannot be null or empty.' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  RETURN google_ml._unfence(google_ml._generate('llm_extract', counted, m,
+    'Extract structured data from the following text as this specification describes. When the specification is a JSON schema, ' ||
+    'answer with one JSON object with exactly its fields; otherwise answer in the form it asks for. Answer with the extracted data alone.' ||
+    E'\n\nSpecification:\n' || output_schema || E'\n\nText:\n' || input));
+END $$;
+
+CREATE FUNCTION ai.extract(input text, output_schema text, model_id varchar(100) DEFAULT NULL) RETURNS text
+  LANGUAGE plpgsql VOLATILE AS $$
+BEGIN
+  PERFORM google_ml._pg18('ai.extract');
+  RETURN google_ml._extract(true, google_ml._llm(model_id), input, output_schema);
+END $$;
+
+CREATE FUNCTION ai.extract(inputs text[], output_schema text, batch_size integer DEFAULT 10, model_id varchar(100) DEFAULT NULL) RETURNS text[]
+  LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+  m google_ml.model_info_view;
+  out text[] := '{}';
+BEGIN
+  PERFORM google_ml._pg18('ai.extract');
+  PERFORM google_ml._batch(batch_size);
+  IF inputs IS NULL THEN
+    RETURN NULL;
+  END IF;
+  m := google_ml._llm(model_id);
+  FOR i IN 1 .. coalesce(array_length(inputs, 1), 0) LOOP
+    out := out || google_ml._extract(i = 1, m, inputs[i], output_schema);
+  END LOOP;
+  RETURN out;
+END $$;
+
+CREATE FUNCTION ai.extract(input_cursor refcursor, output_schema text, batch_size integer DEFAULT NULL, model_id varchar(100) DEFAULT NULL)
+  RETURNS refcursor LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+  m google_ml.model_info_view;
+  n integer := google_ml._batch(batch_size);
+  b text[];
+  ins text[] := '{}';
+  outs text[] := '{}';
+  first boolean := true;
+  result refcursor;
+BEGIN
+  PERFORM google_ml._pg18('ai.extract');
+  PERFORM google_ml._cursor_required(input_cursor);
+  m := google_ml._llm(model_id);
+  LOOP
+    b := google_ml._fetch(input_cursor, n);
+    EXIT WHEN cardinality(b) = 0;
+    FOR i IN 1 .. cardinality(b) LOOP
+      ins := ins || b[i];
+      outs := outs || google_ml._extract(first, m, b[i], output_schema);
+      first := false;
+    END LOOP;
+  END LOOP;
+  OPEN result FOR SELECT u.input, u.output FROM unnest(ins, outs) AS u(input, output);
+  RETURN result;
+END $$;
+
+-- ai.classify's categories: a label each, or label and description pairs
+-- (TEXT[][]).
+CREATE FUNCTION google_ml._labels(categories text[]) RETURNS TABLE (label text, description text)
+  LANGUAGE plpgsql IMMUTABLE AS $$
+BEGIN
+  IF categories IS NULL OR cardinality(categories) = 0 THEN
+    RAISE EXCEPTION 'Invalid input: categories cannot be null or empty.' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  IF array_ndims(categories) = 1 THEN
+    RETURN QUERY SELECT btrim(c), NULL::text FROM unnest(categories) WITH ORDINALITY AS u(c, o) ORDER BY o;
+  ELSIF array_ndims(categories) = 2 THEN
+    RETURN QUERY SELECT btrim(categories[i][1]), CASE WHEN array_length(categories, 2) >= 2 THEN categories[i][2] END
+      FROM generate_series(array_lower(categories, 1), array_upper(categories, 1)) AS i ORDER BY i;
+  ELSE
+    RAISE EXCEPTION 'categories must be a one- or two-dimensional text array' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+END $$;
+
+CREATE FUNCTION google_ml._classify(counted boolean, m google_ml.model_info_view, input text, categories text[], examples text, output_mode text)
+  RETURNS text LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+  mode text := lower(coalesce(output_mode, 'single'));
+  list text;
+  answer text;
+  picked text;
+BEGIN
+  IF mode NOT IN ('single', 'multi') THEN
+    RAISE EXCEPTION 'output_mode must be single or multi, not "%"', output_mode USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  SELECT string_agg('- ' || l.label || coalesce(': ' || nullif(btrim(l.description), ''), ''), E'\n') INTO list FROM google_ml._labels(categories) l;
+  IF input IS NULL THEN
+    RETURN NULL;
+  END IF;
+  answer := google_ml._generate('llm_classify', counted, m,
+    CASE WHEN mode = 'single' THEN 'Classify the following text into exactly one of these categories. Answer with that category''s label alone.'
+         ELSE 'Classify the following text into every one of these categories that applies. Answer with their labels alone, separated by commas.' END ||
+    E'\n\nCategories:\n' || list ||
+    coalesce(E'\n\nExamples:\n' || nullif(btrim(examples), ''), '') || E'\n\nText:\n' || input);
+  -- The labels the answer names, in the categories' order.
+  SELECT string_agg(l.label, ',' ORDER BY l.pos) INTO picked FROM (
+    SELECT g.label, row_number() OVER () AS pos FROM google_ml._labels(categories) g) l
+   WHERE lower(google_ml._unfence(answer)) ~ ('(^|[^a-z0-9_-])' || regexp_replace(lower(l.label), '([.^$*+?()\[\]{}|\\-])', '\\\1', 'g') || '($|[^a-z0-9_-])');
+  IF picked IS NULL THEN
+    RETURN NULL;
+  END IF;
+  IF mode = 'single' THEN
+    RETURN split_part(picked, ',', 1);
+  END IF;
+  RETURN picked;
+END $$;
+
+CREATE FUNCTION ai.classify(input text, categories text[], examples text DEFAULT NULL, output_mode varchar DEFAULT 'single',
+    model_id varchar(100) DEFAULT NULL) RETURNS text
+  LANGUAGE plpgsql VOLATILE AS $$
+BEGIN
+  PERFORM google_ml._pg18('ai.classify');
+  RETURN google_ml._classify(true, google_ml._llm(model_id), input, categories, examples, output_mode);
+END $$;
+
+CREATE FUNCTION ai.classify(inputs text[], categories text[], examples text DEFAULT NULL, output_mode varchar DEFAULT 'single',
+    batch_size integer DEFAULT 10, model_id varchar(100) DEFAULT NULL) RETURNS text[]
+  LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+  m google_ml.model_info_view;
+  out text[] := '{}';
+BEGIN
+  PERFORM google_ml._pg18('ai.classify');
+  PERFORM google_ml._batch(batch_size);
+  IF inputs IS NULL THEN
+    RETURN NULL;
+  END IF;
+  m := google_ml._llm(model_id);
+  FOR i IN 1 .. coalesce(array_length(inputs, 1), 0) LOOP
+    out := out || google_ml._classify(i = 1, m, inputs[i], categories, examples, output_mode);
+  END LOOP;
+  RETURN out;
+END $$;
+
+CREATE FUNCTION ai.classify(input_cursor refcursor, categories text[], examples text DEFAULT NULL, output_mode varchar DEFAULT NULL,
+    batch_size integer DEFAULT NULL, model_id varchar(100) DEFAULT NULL) RETURNS refcursor
+  LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+  m google_ml.model_info_view;
+  n integer := google_ml._batch(batch_size);
+  b text[];
+  ins text[] := '{}';
+  outs text[] := '{}';
+  first boolean := true;
+  result refcursor;
+BEGIN
+  PERFORM google_ml._pg18('ai.classify');
+  PERFORM google_ml._cursor_required(input_cursor);
+  m := google_ml._llm(model_id);
+  LOOP
+    b := google_ml._fetch(input_cursor, n);
+    EXIT WHEN cardinality(b) = 0;
+    FOR i IN 1 .. cardinality(b) LOOP
+      ins := ins || b[i];
+      outs := outs || google_ml._classify(first, m, b[i], categories, examples, output_mode);
+      first := false;
+    END LOOP;
+  END LOOP;
+  OPEN result FOR SELECT u.input, u.output FROM unnest(ins, outs) AS u(input, output);
+  RETURN result;
+END $$;
+
+-- ai.forecast (perform-time-series-forecasting, Preview): a registered
+-- ts_forecasting model's forecast of a series. Google documents its
+-- arguments and their ranges, not its output columns (these are
+-- BigQuery's AI.FORECAST's, UNVERIFIED, re-read 2026-11-29) nor what a
+-- ts_forecasting model is sent (TimesFM's Model Garden instance,
+-- UNVERIFIED, re-read 2026-11-29). The local Agent
+-- Platform endpoint serves no forecasting model, so a Vertex AI endpoint's
+-- answer is its refusal (docs/alloydb.md).
+CREATE FUNCTION ai.forecast(model_id varchar(100), source_table text DEFAULT NULL, source_query text DEFAULT NULL,
+    data_col text DEFAULT NULL, timestamp_col text DEFAULT NULL, horizon integer DEFAULT NULL, conf_level double precision DEFAULT NULL)
+  RETURNS TABLE (forecast_timestamp timestamptz, forecast_value double precision, confidence_level double precision,
+    prediction_interval_lower_bound double precision, prediction_interval_upper_bound double precision)
+  LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+  m google_ml.model_info_view;
+  src text;
+  vals double precision[];
+  resp json;
+BEGIN
+  PERFORM google_ml._require('enable_forecasting', false, 'ai.forecast');
+  m := google_ml._model(model_id, NULL);
+  IF m.model_type <> 'ts_forecasting' THEN
+    RAISE EXCEPTION 'model "%" is a % model, not a ts_forecasting model', model_id, m.model_type USING ERRCODE = 'wrong_object_type';
+  END IF;
+  IF (source_table IS NULL) = (source_query IS NULL) THEN
+    RAISE EXCEPTION 'ai.forecast takes either source_table or source_query' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  IF data_col IS NULL OR timestamp_col IS NULL THEN
+    RAISE EXCEPTION 'ai.forecast needs data_col and timestamp_col' USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  IF horizon IS NULL OR horizon < 1 OR horizon > 128 THEN
+    RAISE EXCEPTION 'horizon must be from 1 to 128, not %', coalesce(horizon::text, 'NULL') USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  IF conf_level IS NULL OR conf_level <= 0 OR conf_level >= 1 THEN
+    RAISE EXCEPTION 'conf_level must be greater than 0 and less than 1, not %', coalesce(conf_level::text, 'NULL') USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  IF source_table IS NOT NULL THEN
+    src := source_table::regclass::text;
+  ELSIF btrim(source_query) LIKE '(%' THEN
+    src := source_query;
+  ELSE
+    src := '(' || source_query || ') AS ai_forecast_source';
+  END IF;
+  EXECUTE format('SELECT array_agg(%1$I::double precision ORDER BY %2$I) FROM %3$s WHERE %1$I IS NOT NULL', data_col, timestamp_col, src) INTO vals;
+  IF coalesce(cardinality(vals), 0) < 2 THEN
+    RAISE EXCEPTION 'data_col "%" must contain more than one value', data_col USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  resp := google_ml._call('ts_forecast', true, m, json_build_object('instances', json_build_array(json_build_object('input', vals, 'horizon', horizon))),
+    google_ml._headers(m, vals::text));
+  RAISE EXCEPTION 'ai.forecast: model "%" answered, but reading a forecasting model''s answer is not built (docs/alloydb.md)', model_id
+    USING ERRCODE = 'feature_not_supported';
+END $$;
+
+CREATE FUNCTION google_ml.forecast(model_id varchar(100), source_table text DEFAULT NULL, source_query text DEFAULT NULL,
+    data_col text DEFAULT NULL, timestamp_col text DEFAULT NULL, horizon integer DEFAULT NULL, conf_level double precision DEFAULT NULL)
+  RETURNS TABLE (forecast_timestamp timestamptz, forecast_value double precision, confidence_level double precision,
+    prediction_interval_lower_bound double precision, prediction_interval_upper_bound double precision)
+  LANGUAGE sql VOLATILE AS $$ SELECT * FROM ai.forecast(model_id, source_table, source_query, data_col, timestamp_col, horizon, conf_level) $$;
+
+CREATE FUNCTION google_ml."if"(prompt text, input_cursor refcursor, batch_size integer DEFAULT NULL, model_id varchar(100) DEFAULT NULL)
+  RETURNS refcursor LANGUAGE sql VOLATILE AS $$ SELECT ai."if"(prompt, input_cursor, batch_size, model_id) $$;
+CREATE FUNCTION google_ml.rank(prompt text, input_cursor refcursor, batch_size integer DEFAULT NULL, model_id varchar(100) DEFAULT NULL)
+  RETURNS refcursor LANGUAGE sql VOLATILE AS $$ SELECT ai.rank(prompt, input_cursor, batch_size, model_id) $$;
+CREATE FUNCTION google_ml.generate(prompt text, input_cursor refcursor, batch_size integer DEFAULT NULL, model_id varchar(100) DEFAULT NULL)
+  RETURNS refcursor LANGUAGE sql VOLATILE AS $$ SELECT ai.generate(prompt, input_cursor, batch_size, model_id) $$;
+CREATE FUNCTION google_ml.analyze_sentiment(input_cursor refcursor, batch_size integer DEFAULT NULL, model_id varchar(100) DEFAULT NULL)
+  RETURNS refcursor LANGUAGE sql VOLATILE AS $$ SELECT ai.analyze_sentiment(input_cursor, batch_size, model_id) $$;
+CREATE FUNCTION google_ml.summarize(input_cursor refcursor, additional_instructions text DEFAULT NULL, batch_size integer DEFAULT NULL,
+    model_id varchar(100) DEFAULT NULL)
+  RETURNS refcursor LANGUAGE sql VOLATILE AS $$ SELECT ai.summarize(input_cursor, additional_instructions, batch_size, model_id) $$;
+CREATE FUNCTION google_ml.extract(input text, output_schema text, model_id varchar(100) DEFAULT NULL) RETURNS text
+  LANGUAGE sql VOLATILE AS $$ SELECT ai.extract(input, output_schema, model_id) $$;
+CREATE FUNCTION google_ml.extract(inputs text[], output_schema text, batch_size integer DEFAULT 10, model_id varchar(100) DEFAULT NULL) RETURNS text[]
+  LANGUAGE sql VOLATILE AS $$ SELECT ai.extract(inputs, output_schema, batch_size, model_id) $$;
+CREATE FUNCTION google_ml.extract(input_cursor refcursor, output_schema text, batch_size integer DEFAULT NULL, model_id varchar(100) DEFAULT NULL)
+  RETURNS refcursor LANGUAGE sql VOLATILE AS $$ SELECT ai.extract(input_cursor, output_schema, batch_size, model_id) $$;
+CREATE FUNCTION google_ml.classify(input text, categories text[], examples text DEFAULT NULL, output_mode varchar DEFAULT 'single',
+    model_id varchar(100) DEFAULT NULL) RETURNS text
+  LANGUAGE sql VOLATILE AS $$ SELECT ai.classify(input, categories, examples, output_mode, model_id) $$;
+CREATE FUNCTION google_ml.classify(inputs text[], categories text[], examples text DEFAULT NULL, output_mode varchar DEFAULT 'single',
+    batch_size integer DEFAULT 10, model_id varchar(100) DEFAULT NULL) RETURNS text[]
+  LANGUAGE sql VOLATILE AS $$ SELECT ai.classify(inputs, categories, examples, output_mode, batch_size, model_id) $$;
+CREATE FUNCTION google_ml.classify(input_cursor refcursor, categories text[], examples text DEFAULT NULL, output_mode varchar DEFAULT NULL,
+    batch_size integer DEFAULT NULL, model_id varchar(100) DEFAULT NULL) RETURNS refcursor
+  LANGUAGE sql VOLATILE AS $$ SELECT ai.classify(input_cursor, categories, examples, output_mode, batch_size, model_id) $$;
+
+-- Tells the gateway of an event node/mlintegration/* counts. Never fails.
+CREATE FUNCTION google_ml._event(kind text, status text) RETURNS void
+  LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+  gw text := google_ml._setting('cloudburrow.ml_gateway', '');
+  r record;
+BEGIN
+  IF gw = '' THEN
+    RETURN;
+  END IF;
+  SELECT * INTO r FROM google_ml.cloudburrow_post(gw || '/event', ARRAY['Content-Type: application/json'],
+    json_build_object('server', google_ml._setting('cloudburrow.ml_server', ''), 'kind', kind, 'status', status)::text, 60000);
+  IF r.status <> 200 THEN
+    RAISE LOG 'google_ml_integration: the model gateway refused the % event: % %', kind, r.status, left(r.response, 500);
+  END IF;
+EXCEPTION WHEN OTHERS THEN
+  -- A metric's count, never the caller's failure: the server's log says so.
+  RAISE LOG 'google_ml_integration: the model gateway was not told of %: %', kind, SQLERRM;
+END $$;
+
+-- Auto embeddings (generate-manage-auto-embeddings-for-tables): a table's
+-- embedding columns' settings and their generation's progress, which
+-- every user may read and a user granted INSERT, UPDATE and DELETE on both
+-- may manage.
+CREATE TABLE google_ml.embed_gen_settings (
+  table_oid oid NOT NULL,
+  table_name text NOT NULL,
+  content_column text NOT NULL,
+  embedding_column text NOT NULL,
+  model_id varchar(100) NOT NULL,
+  batch_size integer NOT NULL,
+  incremental_refresh_mode text NOT NULL,
+  tracking_column text,
+  create_time timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (table_oid, embedding_column)
+);
+CREATE TABLE google_ml.embed_gen_progress (
+  table_oid oid NOT NULL,
+  table_name text NOT NULL,
+  content_column text NOT NULL,
+  embedding_column text NOT NULL,
+  model_id varchar(100) NOT NULL,
+  operation text NOT NULL,
+  status text NOT NULL,
+  start_time timestamptz NOT NULL,
+  end_time timestamptz,
+  rows_processed bigint NOT NULL DEFAULT 0,
+  total_rows bigint NOT NULL DEFAULT 0,
+  partition_root text,
+  error_message text,
+  PRIMARY KEY (table_oid, embedding_column)
+);
+
+CREATE VIEW google_ml.embedding_progress_view AS
+  SELECT table_name, content_column, embedding_column, model_id,
+         round(CASE WHEN total_rows > 0 THEN least(100.0, 100.0 * rows_processed / total_rows) ELSE 100 END, 2) AS percent_progress,
+         status, coalesce(end_time, clock_timestamp()) - start_time AS elapsed_time, rows_processed, partition_root
+    FROM google_ml.embed_gen_progress;
+CREATE VIEW ai.embedding_progress_view AS SELECT * FROM google_ml.embedding_progress_view;
+
+-- The tracking column manual refresh adds (its name is CloudBurrow's:
+-- Google documents only "a new boolean tracking column").
+CREATE FUNCTION google_ml._tracking_column(embedding_column text) RETURNS text
+  LANGUAGE sql IMMUTABLE AS $$ SELECT left(embedding_column || '_ai_stale', 63) $$;
+
+-- The trigger that keeps a column's embeddings: in manual mode it marks a
+-- row whose content is new or changed stale; in transactional mode it
+-- embeds the content in the same transaction. Its arguments: the content,
+-- embedding and tracking columns, the model, the mode.
+CREATE FUNCTION google_ml._embedding_trigger() RETURNS trigger
+  LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+  content_col text := TG_ARGV[0];
+  embedding_col text := TG_ARGV[1];
+  tracking_col text := TG_ARGV[2];
+  model text := TG_ARGV[3];
+  mode text := TG_ARGV[4];
+  content text := to_jsonb(NEW)->>content_col;
+  vec real[];
+BEGIN
+  IF TG_OP = 'UPDATE' AND (to_jsonb(OLD)->content_col) IS NOT DISTINCT FROM (to_jsonb(NEW)->content_col) THEN
+    RETURN NEW;
+  END IF;
+  IF mode = 'transactional' THEN
+    IF content IS NOT NULL THEN
+      vec := google_ml._embed('text_embedding', true, google_ml._model(model, NULL), content);
+    END IF;
+    NEW := jsonb_populate_record(NEW, jsonb_build_object(embedding_col, to_jsonb(vec)));
+  ELSE
+    NEW := jsonb_populate_record(NEW, jsonb_build_object(tracking_col, content IS NOT NULL));
+  END IF;
+  RETURN NEW;
+END $$;
+
+-- One batch request's body for texts, by the model's batch format.
+CREATE FUNCTION google_ml._batch_body(m google_ml.model_info_view, texts text[]) RETURNS json
+  LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+  body json;
+BEGIN
+  IF m.model_batch_in_transform_fn IS NOT NULL THEN
+    EXECUTE format('SELECT %s($1, $2)::json', m.model_batch_in_transform_fn) INTO body USING m.model_id, texts;
+  ELSIF m.model_provider = 'google' AND m.model_type = 'multimodal_embedding' THEN
+    body := json_build_object('instances', (SELECT json_agg(json_build_object('text', t) ORDER BY o) FROM unnest(texts) WITH ORDINALITY u(t, o)));
+  ELSIF m.model_provider = 'google' THEN
+    body := json_build_object('instances', (SELECT json_agg(json_build_object('content', t) ORDER BY o) FROM unnest(texts) WITH ORDINALITY u(t, o)));
+  ELSIF m.model_provider = 'open_ai' THEN
+    body := json_build_object('input', to_json(texts), 'model', m.model_qualified_name);
+  ELSE
+    RAISE EXCEPTION 'model "%" needs model_batch_in_transform_fn and model_batch_out_transform_fn for auto embeddings: % models have no built-in batch format',
+      m.model_id, m.model_provider USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  RETURN body;
+END $$;
+
+-- The i-th embedding of a batch response.
+CREATE FUNCTION google_ml._batch_vectors(m google_ml.model_info_view, resp json, n integer) RETURNS real[][]
+  LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+  out real[][];
+  fn text := m.model_batch_out_transform_fn;
+BEGIN
+  IF fn IS NOT NULL THEN
+    -- The JSONB variant of the function when there is one.
+    IF to_regprocedure(fn || '(character varying, jsonb)') IS NOT NULL THEN
+      EXECUTE format('SELECT %s($1, $2::jsonb)::real[][]', fn) INTO out USING m.model_id, resp;
+    ELSE
+      EXECUTE format('SELECT %s($1, $2)::real[][]', fn) INTO out USING m.model_id, resp;
+    END IF;
+  ELSIF m.model_provider = 'google' AND m.model_type = 'multimodal_embedding' THEN
+    SELECT array_agg(ARRAY(SELECT v::real FROM json_array_elements_text(p->'textEmbedding') v) ORDER BY o) INTO out
+      FROM json_array_elements(resp->'predictions') WITH ORDINALITY e(p, o);
+  ELSIF m.model_provider = 'google' THEN
+    SELECT array_agg(ARRAY(SELECT v::real FROM json_array_elements_text(p->'embeddings'->'values') v) ORDER BY o) INTO out
+      FROM json_array_elements(resp->'predictions') WITH ORDINALITY e(p, o);
+  ELSE
+    SELECT array_agg(ARRAY(SELECT v::real FROM json_array_elements_text(d->'embedding') v) ORDER BY coalesce((d->>'index')::integer, o::integer)) INTO out
+      FROM json_array_elements(resp->'data') WITH ORDINALITY e(d, o);
+  END IF;
+  IF out IS NULL OR array_length(out, 1) IS DISTINCT FROM n THEN
+    RAISE EXCEPTION 'AutoEmbeddingGeneration: model "%" answered % embeddings for % inputs', m.model_id, coalesce(array_length(out, 1), 0), n
+      USING ERRCODE = 'external_routine_exception';
+  END IF;
+  RETURN out;
+END $$;
+
+-- One batch of a table's rows to embed: those stale (manual mode) or with
+-- no embedding (transactional), locked as they are embedded. The rows
+-- embedded.
+CREATE FUNCTION google_ml._embed_batch(rel regclass, s google_ml.embed_gen_settings, m google_ml.model_info_view, n integer)
+  RETURNS integer LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+  todo text := CASE WHEN s.tracking_column IS NOT NULL THEN format('%I', s.tracking_column) ELSE format('%I IS NULL', s.embedding_column) END;
+  oids oid[];
+  tids tid[];
+  texts text[];
+  body json;
+  resp json;
+  vecs real[][];
+  coltype text;
+  attempt integer := 0;
+BEGIN
+  -- One pass, so the three arrays are in the same order.
+  EXECUTE format('SELECT array_agg(tableoid), array_agg(ctid), array_agg(c) FROM ('
+    'SELECT tableoid, ctid, %1$I::text AS c FROM %2$s WHERE %3$s AND %1$I IS NOT NULL LIMIT %4$s FOR UPDATE SKIP LOCKED) s',
+    s.content_column, rel, todo, n) INTO oids, tids, texts;
+  IF texts IS NULL THEN
+    RETURN 0;
+  END IF;
+  body := google_ml._batch_body(m, texts);
+  IF octet_length(body::text) > 4 * 1024 * 1024 THEN
+    RAISE EXCEPTION 'AutoEmbeddingGeneration: Request size is greater than 4MB' USING ERRCODE = 'program_limit_exceeded';
+  END IF;
+  -- Transient failures (quota, a provider's 5xx, the connection) are
+  -- retried before the call fails.
+  LOOP
+    attempt := attempt + 1;
+    BEGIN
+      resp := google_ml._call('', false, m, body, google_ml._headers(m, texts[1]));
+      EXIT;
+    EXCEPTION WHEN external_routine_exception OR connection_exception THEN
+      IF attempt >= 3 OR SQLERRM !~ '(status (429|5[0-9][0-9])|could not be reached|failed:)' THEN
+        RAISE;
+      END IF;
+      PERFORM pg_sleep(attempt);
+    END;
+  END LOOP;
+  vecs := google_ml._batch_vectors(m, resp, cardinality(texts));
+  SELECT format_type(a.atttypid, a.atttypmod) INTO coltype FROM pg_attribute a WHERE a.attrelid = rel AND a.attname = s.embedding_column;
+  FOR i IN 1 .. cardinality(texts) LOOP
+    EXECUTE format('UPDATE %s SET %I = $1::%s%s WHERE tableoid = $2 AND ctid = $3', rel, s.embedding_column, coltype,
+      CASE WHEN s.tracking_column IS NOT NULL THEN format(', %I = false', s.tracking_column) ELSE '' END)
+      USING ARRAY(SELECT unnest(vecs[i:i][:])), oids[i], tids[i];
+  END LOOP;
+  RETURN cardinality(texts);
+END $$;
+
+-- Embeds rel's rows to embed, a batch a transaction, recording progress
+-- (ai.embedding_progress_view) and the call's node/mlintegration/* count.
+CREATE PROCEDURE google_ml._generate_embeddings(rel regclass, root regclass, embedding_column text, operation text, batch_size integer)
+  LANGUAGE plpgsql AS $$
+#variable_conflict use_column
+DECLARE
+  s google_ml.embed_gen_settings;
+  m google_ml.model_info_view;
+  todo text;
+  total bigint;
+  done bigint := 0;
+  got integer;
+  err text;
+  kind text := CASE WHEN _generate_embeddings.operation = 'refresh' THEN 'refresh_bulk' ELSE 'incremental_bulk' END;
+BEGIN
+  SELECT * INTO s FROM google_ml.embed_gen_settings g WHERE g.table_oid = _generate_embeddings.root AND g.embedding_column = _generate_embeddings.embedding_column;
+  m := google_ml._model(s.model_id, NULL);
+  todo := CASE WHEN s.tracking_column IS NOT NULL THEN format('%I', s.tracking_column) ELSE format('%I IS NULL', s.embedding_column) END;
+  EXECUTE format('SELECT count(*) FROM %s WHERE %s AND %I IS NOT NULL', _generate_embeddings.rel, todo, s.content_column) INTO total;
+  INSERT INTO google_ml.embed_gen_progress AS p (table_oid, table_name, content_column, embedding_column, model_id, operation, status, start_time,
+      rows_processed, total_rows, partition_root)
+    VALUES (_generate_embeddings.rel, _generate_embeddings.rel::text, s.content_column, s.embedding_column, s.model_id, _generate_embeddings.operation,
+      'running', clock_timestamp(), 0, total,
+      CASE WHEN _generate_embeddings.rel <> _generate_embeddings.root OR (SELECT relkind FROM pg_class WHERE oid = _generate_embeddings.root) = 'p'
+           THEN _generate_embeddings.root::text END)
+  ON CONFLICT (table_oid, embedding_column) DO UPDATE SET model_id = EXCLUDED.model_id, operation = EXCLUDED.operation, status = 'running',
+    start_time = EXCLUDED.start_time, end_time = NULL, rows_processed = 0, total_rows = EXCLUDED.total_rows,
+    partition_root = EXCLUDED.partition_root, error_message = NULL;
+  IF kind = 'refresh_bulk' THEN
+    PERFORM google_ml._event(kind, 'total');
+  END IF;
+  COMMIT;
+  LOOP
+    err := NULL;
+    BEGIN
+      got := google_ml._embed_batch(_generate_embeddings.rel, s, m, coalesce(_generate_embeddings.batch_size, s.batch_size));
+    EXCEPTION WHEN OTHERS THEN
+      err := SQLERRM;
+    END;
+    IF err IS NOT NULL THEN
+      UPDATE google_ml.embed_gen_progress p SET status = 'failed', end_time = clock_timestamp(), error_message = err
+       WHERE p.table_oid = _generate_embeddings.rel AND p.embedding_column = s.embedding_column;
+      PERFORM google_ml._event(kind, 'failure');
+      COMMIT;
+      RAISE EXCEPTION 'AutoEmbeddingGeneration: %', err USING ERRCODE = 'external_routine_exception';
+    END IF;
+    EXIT WHEN got = 0;
+    done := done + got;
+    UPDATE google_ml.embed_gen_progress p SET rows_processed = done, total_rows = greatest(p.total_rows, done)
+     WHERE p.table_oid = _generate_embeddings.rel AND p.embedding_column = s.embedding_column;
+    COMMIT;
+  END LOOP;
+  UPDATE google_ml.embed_gen_progress p SET status = 'success', end_time = clock_timestamp(), total_rows = greatest(p.total_rows, done)
+   WHERE p.table_oid = _generate_embeddings.rel AND p.embedding_column = s.embedding_column;
+  PERFORM google_ml._event(kind, 'success');
+  COMMIT;
+END $$;
+
+CREATE FUNCTION google_ml._embedding_table(table_name text) RETURNS regclass
+  LANGUAGE plpgsql STABLE AS $$
+DECLARE
+  rel regclass := to_regclass(table_name);
+BEGIN
+  IF rel IS NULL THEN
+    RAISE EXCEPTION 'relation "%" does not exist', table_name USING ERRCODE = 'undefined_table';
+  END IF;
+  RETURN rel;
+END $$;
+
+CREATE PROCEDURE google_ml.initialize_embeddings(model_id varchar(100), table_name text, content_column text, embedding_column text,
+    batch_size integer DEFAULT NULL, incremental_refresh_mode text DEFAULT 'manual')
+  LANGUAGE plpgsql AS $$
+#variable_conflict use_column
+DECLARE
+  rel regclass;
+  c pg_class;
+  m google_ml.model_info_view;
+  ctype oid;
+  etype text;
+  mode text := lower(coalesce(initialize_embeddings.incremental_refresh_mode, 'manual'));
+  n integer;
+  tracking text;
+BEGIN
+  PERFORM google_ml._require('enable_model_support', true, 'ai.initialize_embeddings');
+  PERFORM google_ml._require('enable_faster_embedding_generation', false, 'ai.initialize_embeddings');
+  rel := google_ml._embedding_table(initialize_embeddings.table_name);
+  SELECT * INTO c FROM pg_class WHERE oid = rel;
+  IF c.relkind NOT IN ('r', 'p') OR c.relpersistence <> 'p' THEN
+    RAISE EXCEPTION 'auto vector embeddings support only regular and partitioned tables: "%" is not one', rel USING ERRCODE = 'wrong_object_type';
+  END IF;
+  IF c.relispartition THEN
+    RAISE EXCEPTION 'initialize embeddings on the root partitioned table of "%", %', rel, pg_partition_root(rel) USING ERRCODE = 'wrong_object_type';
+  END IF;
+  SELECT a.atttypid INTO ctype FROM pg_attribute a WHERE a.attrelid = rel AND a.attname = initialize_embeddings.content_column AND NOT a.attisdropped AND a.attnum > 0;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'column "%" of relation "%" does not exist', initialize_embeddings.content_column, rel USING ERRCODE = 'undefined_column';
+  END IF;
+  IF ctype NOT IN ('text'::regtype, 'varchar'::regtype, 'bpchar'::regtype) THEN
+    RAISE EXCEPTION 'content_column "%" must be text, varchar or char, not %', initialize_embeddings.content_column, format_type(ctype, NULL)
+      USING ERRCODE = 'datatype_mismatch';
+  END IF;
+  SELECT t.typname INTO etype FROM pg_attribute a JOIN pg_type t ON t.oid = a.atttypid
+   WHERE a.attrelid = rel AND a.attname = initialize_embeddings.embedding_column AND NOT a.attisdropped AND a.attnum > 0;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'column "%" of relation "%" does not exist', initialize_embeddings.embedding_column, rel USING ERRCODE = 'undefined_column';
+  END IF;
+  IF etype NOT IN ('vector', '_float4', '_float8') THEN
+    RAISE EXCEPTION 'embedding_column "%" must be vector, real[] or double precision[]', initialize_embeddings.embedding_column
+      USING ERRCODE = 'datatype_mismatch';
+  END IF;
+  n := coalesce(initialize_embeddings.batch_size, nullif(google_ml._setting('google_ml_integration.default_batch_size', ''), '')::integer, 50);
+  IF n < 1 OR n > 2048 THEN
+    RAISE EXCEPTION 'batch_size must be between 1 and 2048, not %', n USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  IF mode NOT IN ('manual', 'transactional') THEN
+    RAISE EXCEPTION 'incremental_refresh_mode must be manual or transactional, not "%"', initialize_embeddings.incremental_refresh_mode
+      USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  m := google_ml._model(initialize_embeddings.model_id, NULL);
+  IF m.model_type NOT IN ('text_embedding', 'multimodal_embedding') THEN
+    RAISE EXCEPTION 'model "%" is a % model, not a text_embedding model', m.model_id, m.model_type USING ERRCODE = 'wrong_object_type';
+  END IF;
+  IF m.model_provider NOT IN ('google', 'open_ai') AND (m.model_batch_in_transform_fn IS NULL OR m.model_batch_out_transform_fn IS NULL) THEN
+    RAISE EXCEPTION 'model "%" needs model_batch_in_transform_fn and model_batch_out_transform_fn for auto embeddings', m.model_id
+      USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  IF mode = 'transactional' THEN
+    IF NOT pg_has_role(current_user, c.relowner, 'MEMBER') THEN
+      RAISE EXCEPTION 'must be owner of table % to use the transactional incremental refresh mode', c.relname USING ERRCODE = 'insufficient_privilege';
+    END IF;
+    IF m.model_provider NOT IN ('google', 'open_ai') AND (m.model_in_transform_fn IS NULL OR m.model_out_transform_fn IS NULL) THEN
+      RAISE EXCEPTION 'model "%" needs model_in_transform_fn and model_out_transform_fn for the transactional incremental refresh mode', m.model_id
+        USING ERRCODE = 'invalid_parameter_value';
+    END IF;
+  END IF;
+  IF EXISTS (SELECT 1 FROM google_ml.embed_gen_settings g WHERE g.table_oid = rel AND g.embedding_column = initialize_embeddings.embedding_column) THEN
+    RAISE EXCEPTION 'auto embeddings of column "%" of "%" are configured already: call ai.drop_embedding_config first', initialize_embeddings.embedding_column, rel
+      USING ERRCODE = 'duplicate_object';
+  END IF;
+  IF mode = 'manual' THEN
+    tracking := google_ml._tracking_column(initialize_embeddings.embedding_column);
+    -- Every row with content is to embed.
+    EXECUTE format('ALTER TABLE %s ADD COLUMN IF NOT EXISTS %I boolean DEFAULT true', rel, tracking);
+    EXECUTE format('UPDATE %s SET %I = false WHERE %I IS NULL AND %I', rel, tracking, initialize_embeddings.content_column, tracking);
+  END IF;
+  EXECUTE format('CREATE TRIGGER %I BEFORE INSERT OR UPDATE OF %I ON %s FOR EACH ROW EXECUTE FUNCTION google_ml._embedding_trigger(%L, %L, %L, %L, %L)',
+    left(initialize_embeddings.embedding_column || '_ai_embedding', 63), initialize_embeddings.content_column, rel, initialize_embeddings.content_column,
+    initialize_embeddings.embedding_column, coalesce(tracking, ''), m.model_id, mode);
+  INSERT INTO google_ml.embed_gen_settings (table_oid, table_name, content_column, embedding_column, model_id, batch_size, incremental_refresh_mode, tracking_column)
+    VALUES (rel, rel::text, initialize_embeddings.content_column, initialize_embeddings.embedding_column, m.model_id, n, mode, tracking);
+  COMMIT;
+  CALL google_ml._generate_embeddings(rel, rel, initialize_embeddings.embedding_column, 'initialize', n);
+END $$;
+
+-- The settings of rel's (or its partition root's) embedding column.
+CREATE FUNCTION google_ml._embedding_settings(rel regclass, embedding_column text) RETURNS google_ml.embed_gen_settings
+  LANGUAGE plpgsql STABLE AS $$
+#variable_conflict use_column
+DECLARE
+  s google_ml.embed_gen_settings;
+BEGIN
+  SELECT * INTO s FROM google_ml.embed_gen_settings g
+   WHERE g.table_oid IN (rel, coalesce(pg_partition_root(rel), rel)) AND g.embedding_column = _embedding_settings.embedding_column
+   ORDER BY g.table_oid = rel DESC LIMIT 1;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'auto embeddings are not configured for column "%" of "%": call ai.initialize_embeddings first', _embedding_settings.embedding_column, rel
+      USING ERRCODE = 'undefined_object';
+  END IF;
+  RETURN s;
+END $$;
+
+CREATE PROCEDURE google_ml.refresh_embeddings(table_name text, embedding_column text, batch_size integer DEFAULT NULL)
+  LANGUAGE plpgsql AS $$
+#variable_conflict use_column
+DECLARE
+  rel regclass;
+  s google_ml.embed_gen_settings;
+BEGIN
+  PERFORM google_ml._require('enable_model_support', true, 'ai.refresh_embeddings');
+  PERFORM google_ml._require('enable_faster_embedding_generation', false, 'ai.refresh_embeddings');
+  rel := google_ml._embedding_table(refresh_embeddings.table_name);
+  s := google_ml._embedding_settings(rel, refresh_embeddings.embedding_column);
+  IF s.incremental_refresh_mode = 'transactional' THEN
+    RAISE EXCEPTION 'ai.refresh_embeddings is disabled for column "%" of "%": its incremental_refresh_mode is transactional, which keeps its embeddings in sync',
+      refresh_embeddings.embedding_column, rel USING ERRCODE = 'object_not_in_prerequisite_state';
+  END IF;
+  IF refresh_embeddings.batch_size IS NOT NULL AND (refresh_embeddings.batch_size < 1 OR refresh_embeddings.batch_size > 2048) THEN
+    RAISE EXCEPTION 'batch_size must be between 1 and 2048, not %', refresh_embeddings.batch_size USING ERRCODE = 'invalid_parameter_value';
+  END IF;
+  CALL google_ml._generate_embeddings(rel, s.table_oid::regclass, s.embedding_column, 'refresh', refresh_embeddings.batch_size);
+END $$;
+
+-- Removes a table's auto embeddings settings: one embedding column's, or
+-- every one's (Google's CALL ai.drop_embedding_config(table_name =>
+-- 'my_table')). The embeddings stay.
+CREATE PROCEDURE google_ml.drop_embedding_config(table_name text, embedding_column text DEFAULT NULL)
+  LANGUAGE plpgsql AS $$
+#variable_conflict use_column
+DECLARE
+  rel regclass;
+  s google_ml.embed_gen_settings;
+  found boolean := false;
+BEGIN
+  rel := google_ml._embedding_table(drop_embedding_config.table_name);
+  FOR s IN SELECT * FROM google_ml.embed_gen_settings g WHERE g.table_oid = coalesce(pg_partition_root(rel), rel)
+      AND (drop_embedding_config.embedding_column IS NULL OR g.embedding_column = drop_embedding_config.embedding_column) LOOP
+    found := true;
+    EXECUTE format('DROP TRIGGER IF EXISTS %I ON %s', left(s.embedding_column || '_ai_embedding', 63), s.table_oid::regclass);
+    IF s.tracking_column IS NOT NULL THEN
+      EXECUTE format('ALTER TABLE %s DROP COLUMN IF EXISTS %I', s.table_oid::regclass, s.tracking_column);
+    END IF;
+    -- The table's progress, or its partitions' (pg_partition_tree lists
+    -- nothing for a table that is not partitioned).
+    DELETE FROM google_ml.embed_gen_progress p WHERE p.embedding_column = s.embedding_column
+       AND (p.table_oid = s.table_oid OR p.table_oid IN (SELECT t.relid FROM pg_partition_tree(s.table_oid::regclass) t));
+    DELETE FROM google_ml.embed_gen_settings g WHERE g.table_oid = s.table_oid AND g.embedding_column = s.embedding_column;
+  END LOOP;
+  IF NOT found THEN
+    RAISE EXCEPTION 'auto embeddings are not configured for %', CASE WHEN drop_embedding_config.embedding_column IS NULL THEN format('"%s"', rel)
+      ELSE format('column "%s" of "%s"', drop_embedding_config.embedding_column, rel) END USING ERRCODE = 'undefined_object';
+  END IF;
+END $$;
+
+-- Makes a table attachable as a partition of parent_table: the embedding
+-- and tracking columns its auto embeddings need.
+CREATE PROCEDURE google_ml.embedding_prepare_partition(parent_table text, child_table text)
+  LANGUAGE plpgsql AS $$
+DECLARE
+  parent regclass := google_ml._embedding_table(parent_table);
+  child regclass := google_ml._embedding_table(child_table);
+  s google_ml.embed_gen_settings;
+  etype text;
+BEGIN
+  FOR s IN SELECT * FROM google_ml.embed_gen_settings g WHERE g.table_oid = coalesce(pg_partition_root(parent), parent) LOOP
+    SELECT format_type(a.atttypid, a.atttypmod) INTO etype FROM pg_attribute a WHERE a.attrelid = parent AND a.attname = s.embedding_column;
+    EXECUTE format('ALTER TABLE %s ADD COLUMN IF NOT EXISTS %I %s DEFAULT NULL', child, s.embedding_column, etype);
+    IF s.tracking_column IS NOT NULL THEN
+      EXECUTE format('ALTER TABLE %s ADD COLUMN IF NOT EXISTS %I boolean DEFAULT true', child, s.tracking_column);
+      EXECUTE format('UPDATE %s SET %I = (%I IS NOT NULL)', child, s.tracking_column, s.content_column);
+    END IF;
+  END LOOP;
+END $$;
+
+CREATE PROCEDURE ai.initialize_embeddings(model_id varchar(100), table_name text, content_column text, embedding_column text,
+    batch_size integer DEFAULT NULL, incremental_refresh_mode text DEFAULT 'manual')
+  LANGUAGE plpgsql AS $$
+BEGIN
+  CALL google_ml.initialize_embeddings(model_id, table_name, content_column, embedding_column, batch_size, incremental_refresh_mode);
+END $$;
+CREATE PROCEDURE ai.refresh_embeddings(table_name text, embedding_column text, batch_size integer DEFAULT NULL)
+  LANGUAGE plpgsql AS $$ BEGIN CALL google_ml.refresh_embeddings(table_name, embedding_column, batch_size); END $$;
+CREATE PROCEDURE ai.drop_embedding_config(table_name text, embedding_column text DEFAULT NULL)
+  LANGUAGE plpgsql AS $$ BEGIN CALL google_ml.drop_embedding_config(table_name, embedding_column); END $$;
+CREATE PROCEDURE ai.embedding_prepare_partition(parent_table text, child_table text)
+  LANGUAGE plpgsql AS $$ BEGIN CALL google_ml.embedding_prepare_partition(parent_table, child_table); END $$;
+
+-- Optimized AI functions (accelerate-queries-optimized-functions): proxy
+-- models, logistic regressions over a table's embeddings trained on its
+-- baseline LLM's answers for a sample of its rows, which answer ai.if for
+-- that table, content expression and embedding column with no model call.
+-- google_ml_proxy.c rewrites each ai.if(prompt, embedding, llm_model_id)
+-- of a query into google_ml._if_optimized with the table, the content
+-- expression and the embedding column, and trains in a background worker.
+CREATE TABLE google_ml.proxy_models_expr_mapping (
+  model_id text PRIMARY KEY,
+  func_type text NOT NULL,
+  table_oid oid NOT NULL,
+  content_expr text NOT NULL,
+  embedding_column varchar(64) NOT NULL,
+  llm_model_id varchar(100),
+  user_name text NOT NULL DEFAULT current_user,
+  model_type varchar(64) NOT NULL DEFAULT 'logistic_regression',
+  status text NOT NULL DEFAULT 'UNTRAINED',
+  weights real[],
+  bias double precision,
+  dimensions integer,
+  sampling_percentage real NOT NULL,
+  max_sampling_count integer NOT NULL,
+  last_trained_at timestamptz,
+  training_duration interval,
+  times_trained integer NOT NULL DEFAULT 0,
+  last_training_time_start timestamptz,
+  last_error text,
+  UNIQUE (func_type, table_oid, content_expr, embedding_column, llm_model_id)
+);
+
+CREATE VIEW google_ml.optimized_functions_view AS
+  SELECT user_name, table_oid::regclass::text AS table_name, content_expr, embedding_column, llm_model_id, model_type,
+         last_trained_at, training_duration, times_trained, last_training_time_start, status
+    FROM google_ml.proxy_models_expr_mapping;
+CREATE VIEW ai.optimized_functions_view AS SELECT * FROM google_ml.optimized_functions_view;
+CREATE VIEW google_ml.proxy_training_jobs AS
+  SELECT pid, query_start, state, query FROM pg_stat_activity WHERE application_name = 'Cost Optimized AI Function Worker';
+
+-- Starts a training worker with a training request
+-- (google_ml._train_proxy_request's).
+CREATE FUNCTION google_ml._schedule_training(request text) RETURNS boolean
+  AS 'MODULE_PATHNAME', 'google_ml_schedule_training' LANGUAGE C VOLATILE STRICT;
+CREATE FUNCTION google_ml._proxy_tally(rows bigint, tokens double precision) RETURNS void
+  AS 'MODULE_PATHNAME', 'google_ml_proxy_tally' LANGUAGE C VOLATILE;
+
+-- Tells the gateway the database's proxy models, for the
+-- node/mlintegration/optimized_models gauge. Never fails.
+CREATE FUNCTION google_ml._sync_proxies() RETURNS void
+  LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+  gw text := google_ml._setting('cloudburrow.ml_gateway', '');
+  r record;
+BEGIN
+  IF gw = '' THEN
+    RETURN;
+  END IF;
+  SELECT * INTO r FROM google_ml.cloudburrow_post(gw || '/proxy/models', ARRAY['Content-Type: application/json'],
+    json_build_object('server', google_ml._setting('cloudburrow.ml_server', ''), 'database', current_database(),
+      'function_types', coalesce((SELECT json_agg(func_type) FROM google_ml.proxy_models_expr_mapping), '[]'::json))::text, 60000);
+EXCEPTION WHEN OTHERS THEN
+  RAISE LOG 'google_ml_integration: the model gateway was not told of the proxy models: %', SQLERRM;
+END $$;
+
+CREATE FUNCTION google_ml._proxy_sample_size(table_oid oid, pct real, cap integer) RETURNS integer
+  LANGUAGE plpgsql STABLE AS $$
+DECLARE
+  n bigint;
+BEGIN
+  EXECUTE format('SELECT count(*) FROM %s', table_oid::regclass) INTO n;
+  RETURN least(cap, greatest(1, ceil(n * pct / 100.0)))::integer;
+END $$;
+
+-- A sample of the model's table: each row's content and embedding.
+CREATE FUNCTION google_ml._proxy_sample(p google_ml.proxy_models_expr_mapping, OUT contents text[], OUT embeddings real[][])
+  LANGUAGE plpgsql VOLATILE AS $$
+BEGIN
+  EXECUTE format('SELECT array_agg(c), array_agg(e) FROM (SELECT (%s)::text AS c, %I::real[] AS e FROM %s WHERE %I IS NOT NULL ORDER BY random() LIMIT %s) s',
+    p.content_expr, p.embedding_column, p.table_oid::regclass, p.embedding_column,
+    google_ml._proxy_sample_size(p.table_oid, p.sampling_percentage, p.max_sampling_count)) INTO contents, embeddings;
+END $$;
+
+-- The baseline LLM's answer for one row (google_ml._if_answer of llm_if).
+CREATE FUNCTION google_ml._proxy_label(p google_ml.proxy_models_expr_mapping, content text) RETURNS boolean
+  LANGUAGE sql VOLATILE AS $$
+    SELECT google_ml._if_answer(google_ml._generate('llm_if', false, google_ml._llm(p.llm_model_id), google_ml._if_prompt(content)))
+  $$;
+
+-- The proxy model's answer for an embedding.
+CREATE FUNCTION google_ml._proxy_predict(p google_ml.proxy_models_expr_mapping, embedding real[]) RETURNS boolean
+  LANGUAGE plpgsql IMMUTABLE AS $$
+DECLARE
+  z double precision;
+BEGIN
+  IF cardinality(embedding) <> p.dimensions THEN
+    RAISE EXCEPTION 'Optimized AI Function: the embedding has % dimensions, and the proxy model % was trained on %', cardinality(embedding), p.model_id, p.dimensions
+      USING ERRCODE = 'data_exception';
+  END IF;
+  SELECT p.bias + sum(w::double precision * e::double precision) INTO z FROM unnest(p.weights, embedding) AS u(w, e);
+  RETURN z >= 0;
+END $$;
+
+-- Trains (or retrains) a proxy model: the baseline LLM answers a sample
+-- of the table, and the gateway fits a logistic regression to the
+-- sample's embeddings and answers. 'waiting' when the model's row is not
+-- committed yet (the worker waits), 'trained' or 'failed: ...'.
+CREATE FUNCTION google_ml._train_proxy(model_id text, deadline timestamptz DEFAULT NULL) RETURNS text
+  LANGUAGE plpgsql VOLATILE AS $$
+#variable_conflict use_column
+DECLARE
+  p google_ml.proxy_models_expr_mapping;
+  started timestamptz := clock_timestamp();
+  smp record;
+  labels boolean[] := '{}';
+  gw text := google_ml._setting('cloudburrow.ml_gateway', '');
+  r record;
+  fit json;
+BEGIN
+  SELECT * INTO p FROM google_ml.proxy_models_expr_mapping m WHERE m.model_id = _train_proxy.model_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN 'waiting';
+  END IF;
+  UPDATE google_ml.proxy_models_expr_mapping m SET last_training_time_start = started,
+    status = CASE WHEN m.weights IS NULL THEN 'UNTRAINED' ELSE 'RETRAINING_IN_PROGRESS' END WHERE m.model_id = p.model_id;
+  BEGIN
+    IF (SELECT relrowsecurity FROM pg_class WHERE oid = p.table_oid) THEN
+      RAISE EXCEPTION 'training proxy models on tables with row-level security policies is disabled';
+    END IF;
+    SELECT * INTO smp FROM google_ml._proxy_sample(p);
+    IF smp.contents IS NULL THEN
+      RAISE EXCEPTION 'the table has no rows with an embedding to train on';
+    END IF;
+    FOR i IN 1 .. cardinality(smp.contents) LOOP
+      IF deadline IS NOT NULL AND clock_timestamp() > deadline THEN
+        RAISE EXCEPTION 'training did not finish within google_ml_integration.proxy_models_training_wait_timeout';
+      END IF;
+      labels := labels || coalesce(google_ml._proxy_label(p, smp.contents[i]), false);
+    END LOOP;
+    IF gw = '' THEN
+      RAISE EXCEPTION 'this server has no model gateway';
+    END IF;
+    SELECT * INTO r FROM google_ml.cloudburrow_post(gw || '/proxy/train', ARRAY['Content-Type: application/json'],
+      json_build_object('server', google_ml._setting('cloudburrow.ml_server', ''), 'embeddings', to_json(smp.embeddings),
+        'labels', to_json(labels))::text, 600000);
+    IF r.status <> 200 THEN
+      RAISE EXCEPTION 'the model gateway answered %: %', r.status, left(r.response, 2000);
+    END IF;
+    fit := r.response::json;
+    IF coalesce(fit->>'error', '') <> '' THEN
+      RAISE EXCEPTION '%', fit->>'error';
+    END IF;
+    UPDATE google_ml.proxy_models_expr_mapping m SET
+      weights = ARRAY(SELECT v::real FROM json_array_elements_text(fit->'weights') v), bias = (fit->>'bias')::double precision,
+      dimensions = json_array_length(fit->'weights'), status = 'READY', last_trained_at = clock_timestamp(),
+      training_duration = clock_timestamp() - started, times_trained = m.times_trained + 1, last_error = NULL
+     WHERE m.model_id = p.model_id;
+  EXCEPTION WHEN OTHERS THEN
+    UPDATE google_ml.proxy_models_expr_mapping m SET status = CASE WHEN m.weights IS NULL THEN 'UNTRAINED' ELSE 'RETRAINING_FAILED' END,
+      last_error = SQLERRM WHERE m.model_id = p.model_id;
+    PERFORM google_ml._sync_proxies();
+    RETURN 'failed: ' || SQLERRM;
+  END;
+  PERFORM google_ml._sync_proxies();
+  RETURN 'trained';
+END $$;
+
+-- The training worker's request: it registers the model (waiting for the
+-- scheduling query's registration to commit or roll back) and trains it.
+CREATE FUNCTION google_ml._train_proxy_request(req json) RETURNS text
+  LANGUAGE plpgsql VOLATILE AS $$
+BEGIN
+  INSERT INTO google_ml.proxy_models_expr_mapping (model_id, func_type, table_oid, content_expr, embedding_column, llm_model_id,
+      user_name, sampling_percentage, max_sampling_count)
+    VALUES (req->>'model_id', 'IF', (req->>'table_oid')::oid, req->>'content_expr', req->>'embedding_column', req->>'llm_model_id',
+      req->>'user_name', (req->>'sampling_percentage')::real, (req->>'max_sampling_count')::integer)
+    ON CONFLICT DO NOTHING;
+  RETURN google_ml._train_proxy(req->>'model_id');
+END $$;
+
+-- Whether this statement's rows may use the proxy model: once a
+-- statement, when proxy_models_enable_accuracy_check is on, the baseline
+-- LLM answers a sample of the table, and an F1 score below
+-- proxy_models_f1_score_threshold sends the statement to the LLM
+-- (node/mlintegration/queries_redirected_to_llm_count).
+CREATE FUNCTION google_ml._proxy_accurate(p google_ml.proxy_models_expr_mapping) RETURNS boolean
+  LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+  key text := 'cloudburrow.proxy_check_' || p.model_id;
+  stmt text := statement_timestamp()::text || '/' || pg_backend_pid();
+  seen text := current_setting(key, true);
+  smp record;
+  llm boolean;
+  proxy boolean;
+  tp integer := 0;
+  fp integer := 0;
+  fn integer := 0;
+  f1 double precision;
+  ok boolean;
+BEGIN
+  IF NOT google_ml._on('proxy_models_enable_accuracy_check', false) THEN
+    RETURN true;
+  END IF;
+  IF seen LIKE stmt || '=%' THEN
+    RETURN split_part(seen, '=', 2) = 'pass';
+  END IF;
+  SELECT * INTO smp FROM google_ml._proxy_sample(p);
+  FOR i IN 1 .. coalesce(cardinality(smp.contents), 0) LOOP
+    llm := coalesce(google_ml._proxy_label(p, smp.contents[i]), false);
+    proxy := google_ml._proxy_predict(p, ARRAY(SELECT unnest(smp.embeddings[i:i][:])));
+    tp := tp + (llm AND proxy)::integer;
+    fp := fp + (NOT llm AND proxy)::integer;
+    fn := fn + (llm AND NOT proxy)::integer;
+  END LOOP;
+  f1 := CASE WHEN 2 * tp + fp + fn = 0 THEN 1 ELSE 2.0 * tp / (2 * tp + fp + fn) END;
+  ok := f1 >= coalesce(nullif(google_ml._setting('google_ml_integration.proxy_models_f1_score_threshold', ''), '')::double precision, 0.95);
+  PERFORM set_config(key, stmt || '=' || CASE WHEN ok THEN 'pass' ELSE 'fail' END, true);
+  IF NOT ok THEN
+    PERFORM google_ml._event('redirected_to_llm', '');
+  END IF;
+  RETURN ok;
+END $$;
+
+-- The remote LLM's answer when the proxy model cannot answer: Google's
+-- warning once a statement, or its error when fallback is off.
+CREATE FUNCTION google_ml._proxy_fallback(prompt text, llm_model_id varchar(100)) RETURNS boolean
+  LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+  stmt text := statement_timestamp()::text || '/' || pg_backend_pid();
+BEGIN
+  IF NOT google_ml._on('proxy_models_enable_llm_fallback', true) THEN
+    RAISE EXCEPTION 'Optimized AI Function: Optimized model fallback to LLM prevented by GUC google_ml_integration.proxy_models_enable_llm_fallback'
+      USING ERRCODE = 'object_not_in_prerequisite_state';
+  END IF;
+  IF current_setting('cloudburrow.proxy_warned', true) IS DISTINCT FROM stmt THEN
+    RAISE WARNING 'Optimized AI Function is unavailable. Expect reduced performance.';
+    PERFORM set_config('cloudburrow.proxy_warned', stmt, true);
+  END IF;
+  RETURN ai."if"(prompt, llm_model_id);
+END $$;
+
+CREATE FUNCTION google_ml._if_optimized(prompt text, embedding real[], llm_model_id varchar(100), table_oid oid, content_expr text, embedding_column text)
+  RETURNS boolean LANGUAGE plpgsql VOLATILE AS $$
+#variable_conflict use_variable
+DECLARE
+  p google_ml.proxy_models_expr_mapping;
+  id text;
+  req json;
+  online boolean;
+  wait integer;
+  outcome text;
+BEGIN
+  PERFORM google_ml._require('enable_ai_query_engine', true, 'ai.if');
+  IF prompt IS NULL THEN
+    RETURN NULL;
+  END IF;
+  IF NOT (google_ml._on('enable_cost_optimized_ai_functions', false) AND google_ml._on('enable_ai_function_acceleration', false)) THEN
+    RETURN ai."if"(prompt, llm_model_id);
+  END IF;
+  -- "The ai.if() output evaluates to NULL if the embedding column
+  -- contains NULL values."
+  IF embedding IS NULL THEN
+    RETURN NULL;
+  END IF;
+  IF (SELECT relrowsecurity FROM pg_class WHERE oid = table_oid) THEN
+    RETURN google_ml._proxy_fallback(prompt, llm_model_id);
+  END IF;
+  SELECT * INTO p FROM google_ml.proxy_models_expr_mapping m
+   WHERE m.func_type = 'IF' AND m.table_oid = _if_optimized.table_oid AND m.content_expr = _if_optimized.content_expr
+     AND m.embedding_column = _if_optimized.embedding_column AND m.llm_model_id IS NOT DISTINCT FROM _if_optimized.llm_model_id;
+  IF NOT FOUND THEN
+    -- The first query: register the model and schedule its training.
+    req := json_build_object('model_id', 'com_if_' || table_oid || '_' ||
+        abs(hashtext(content_expr || E'\x01' || embedding_column || E'\x01' || coalesce(llm_model_id, ''))),
+      'table_oid', table_oid, 'content_expr', content_expr, 'embedding_column', embedding_column, 'llm_model_id', llm_model_id,
+      'user_name', current_user,
+      'sampling_percentage', coalesce(nullif(google_ml._setting('google_ml_integration.proxy_models_sampling_percentage', ''), '')::real, 5.0),
+      'max_sampling_count', coalesce(nullif(google_ml._setting('google_ml_integration.proxy_models_max_sampling_count', ''), '')::integer, 1000));
+    id := req->>'model_id';
+    INSERT INTO google_ml.proxy_models_expr_mapping (model_id, func_type, table_oid, content_expr, embedding_column, llm_model_id,
+        sampling_percentage, max_sampling_count)
+      VALUES (id, 'IF', table_oid, content_expr, embedding_column, llm_model_id, (req->>'sampling_percentage')::real,
+        (req->>'max_sampling_count')::integer)
+      ON CONFLICT DO NOTHING;
+    SELECT * INTO p FROM google_ml.proxy_models_expr_mapping m WHERE m.model_id = id;
+    PERFORM google_ml._sync_proxies();
+    online := google_ml._on('proxy_models_enable_online_training', false);
+    IF online THEN
+      -- Online training: this query waits for it, at most
+      -- proxy_models_training_wait_timeout seconds.
+      wait := coalesce(nullif(google_ml._setting('google_ml_integration.proxy_models_training_wait_timeout', ''), '')::integer, 60);
+      outcome := google_ml._train_proxy(id, clock_timestamp() + make_interval(secs => wait));
+      SELECT * INTO p FROM google_ml.proxy_models_expr_mapping m WHERE m.model_id = id;
+    ELSE
+      PERFORM google_ml._schedule_training(req::text);
+    END IF;
+  END IF;
+  IF p.weights IS NOT NULL AND p.status IN ('READY', 'RETRAINING_IN_PROGRESS', 'RETRAINING_FAILED') AND google_ml._proxy_accurate(p) THEN
+    -- Answered here: the rows and the tokens the LLM would have read
+    -- (about four characters a token, CloudBurrow's estimate).
+    PERFORM google_ml._proxy_tally(1, ceil(length(google_ml._if_prompt(prompt)) / 4.0));
+    RETURN google_ml._proxy_predict(p, embedding);
+  END IF;
+  RETURN google_ml._proxy_fallback(prompt, llm_model_id);
+END $$;
+
+-- ai.if(prompt, embedding, llm_model_id) where the rewrite does not apply
+-- (its arguments are not one table's columns, or it is in a subquery):
+-- the remote LLM.
+CREATE FUNCTION ai."if"(prompt text, embedding real[], llm_model_id varchar(100) DEFAULT NULL) RETURNS boolean
+  LANGUAGE plpgsql VOLATILE AS $$
+BEGIN
+  PERFORM google_ml._require('enable_ai_query_engine', true, 'ai.if');
+  IF prompt IS NULL THEN
+    RETURN NULL;
+  END IF;
+  IF google_ml._on('enable_cost_optimized_ai_functions', false) AND google_ml._on('enable_ai_function_acceleration', false) THEN
+    RETURN google_ml._proxy_fallback(prompt, llm_model_id);
+  END IF;
+  RETURN ai."if"(prompt, llm_model_id);
+END $$;
+CREATE FUNCTION google_ml."if"(prompt text, embedding real[], llm_model_id varchar(100) DEFAULT NULL) RETURNS boolean
+  LANGUAGE sql VOLATILE AS $$ SELECT ai."if"(prompt, embedding, llm_model_id) $$;
+
+-- Manual retraining and deletion (reference/model-endpoint's Optimized AI
+-- functions). Google documents no return value: these return none.
+CREATE FUNCTION google_ml._retrain(ids text[]) RETURNS void
+  LANGUAGE plpgsql VOLATILE AS $$
+DECLARE
+  outcome text;
+BEGIN
+  FOR i IN 1 .. coalesce(cardinality(ids), 0) LOOP
+    outcome := google_ml._train_proxy(ids[i]);
+    IF outcome <> 'trained' THEN
+      RAISE WARNING 'Optimized AI Function: retraining proxy model % failed: %', ids[i], substr(outcome, 9);
+    END IF;
+  END LOOP;
+END $$;
+
+CREATE FUNCTION google_ml.retrain_optimized_model(table_name text, embedding_column text, content_expr text, llm_model_id varchar(100) DEFAULT NULL)
+  RETURNS void LANGUAGE plpgsql VOLATILE AS $$
+#variable_conflict use_variable
+DECLARE
+  ids text[];
+BEGIN
+  SELECT array_agg(m.model_id) INTO ids FROM google_ml.proxy_models_expr_mapping m
+   WHERE m.table_oid = google_ml._embedding_table(table_name) AND m.embedding_column = embedding_column AND m.content_expr = content_expr
+     AND (llm_model_id IS NULL OR m.llm_model_id = llm_model_id);
+  IF ids IS NULL THEN
+    RAISE EXCEPTION 'no proxy model of table "%", embedding column "%" and content expression %', table_name, embedding_column, content_expr
+      USING ERRCODE = 'undefined_object';
+  END IF;
+  PERFORM google_ml._retrain(ids);
+END $$;
+
+CREATE FUNCTION google_ml.retrain_optimized_model(model_id text) RETURNS void
+  LANGUAGE plpgsql VOLATILE AS $$
+#variable_conflict use_variable
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM google_ml.proxy_models_expr_mapping m WHERE m.model_id = model_id) THEN
+    RAISE EXCEPTION 'proxy model "%" does not exist', model_id USING ERRCODE = 'undefined_object';
+  END IF;
+  PERFORM google_ml._retrain(ARRAY[model_id]);
+END $$;
+
+CREATE FUNCTION google_ml.retrain_optimized_models(table_name text, embedding_column text DEFAULT NULL, content_expr text DEFAULT NULL,
+    llm_model_id varchar(100) DEFAULT NULL) RETURNS void
+  LANGUAGE plpgsql VOLATILE AS $$
+#variable_conflict use_variable
+DECLARE
+  ids text[];
+BEGIN
+  SELECT array_agg(m.model_id ORDER BY m.model_id) INTO ids FROM google_ml.proxy_models_expr_mapping m
+   WHERE m.table_oid = google_ml._embedding_table(table_name) AND (embedding_column IS NULL OR m.embedding_column = embedding_column)
+     AND (content_expr IS NULL OR m.content_expr = content_expr) AND (llm_model_id IS NULL OR m.llm_model_id = llm_model_id);
+  PERFORM google_ml._retrain(ids);
+END $$;
+
+CREATE FUNCTION google_ml.delete_optimized_model(model_id text) RETURNS void
+  LANGUAGE plpgsql VOLATILE AS $$
+#variable_conflict use_variable
+BEGIN
+  DELETE FROM google_ml.proxy_models_expr_mapping m WHERE m.model_id = model_id;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'proxy model "%" does not exist', model_id USING ERRCODE = 'undefined_object';
+  END IF;
+  PERFORM google_ml._sync_proxies();
+END $$;
+
+-- There is no periodic retraining job to stop (docs/alloydb.md).
+CREATE PROCEDURE google_ml.delete_all_optimized_models()
+  LANGUAGE plpgsql AS $$
+BEGIN
+  DELETE FROM google_ml.proxy_models_expr_mapping;
+  PERFORM google_ml._sync_proxies();
+END $$;
+
+CREATE FUNCTION ai.retrain_optimized_model(table_name text, embedding_column text, content_expr text, llm_model_id varchar(100) DEFAULT NULL)
+  RETURNS void LANGUAGE sql VOLATILE AS $$ SELECT google_ml.retrain_optimized_model(table_name, embedding_column, content_expr, llm_model_id) $$;
+CREATE FUNCTION ai.retrain_optimized_model(model_id text) RETURNS void
+  LANGUAGE sql VOLATILE AS $$ SELECT google_ml.retrain_optimized_model(model_id) $$;
+CREATE FUNCTION ai.retrain_optimized_models(table_name text, embedding_column text DEFAULT NULL, content_expr text DEFAULT NULL,
+    llm_model_id varchar(100) DEFAULT NULL) RETURNS void
+  LANGUAGE sql VOLATILE AS $$ SELECT google_ml.retrain_optimized_models(table_name, embedding_column, content_expr, llm_model_id) $$;
+CREATE FUNCTION ai.delete_optimized_model(model_id text) RETURNS void
+  LANGUAGE sql VOLATILE AS $$ SELECT google_ml.delete_optimized_model(model_id) $$;
+CREATE PROCEDURE ai.delete_all_optimized_models()
+  LANGUAGE plpgsql AS $$ BEGIN CALL google_ml.delete_all_optimized_models(); END $$;
+
+-- #2286's grants: auto embeddings' tables readable by every user, managed
+-- by those granted INSERT, UPDATE and DELETE; proxy models trained by
+-- every user who queries, deleted by alloydbsuperuser.
+GRANT SELECT ON google_ml.embed_gen_settings, google_ml.embed_gen_progress, google_ml.embedding_progress_view, ai.embedding_progress_view,
+  google_ml.optimized_functions_view, ai.optimized_functions_view, google_ml.proxy_training_jobs TO PUBLIC;
+GRANT SELECT, INSERT, UPDATE ON google_ml.proxy_models_expr_mapping TO PUBLIC;
+GRANT ALL ON google_ml.embed_gen_settings, google_ml.embed_gen_progress, google_ml.proxy_models_expr_mapping TO @extowner@;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'alloydbsuperuser') THEN
+    GRANT ALL ON google_ml.embed_gen_settings, google_ml.embed_gen_progress, google_ml.proxy_models_expr_mapping TO alloydbsuperuser WITH GRANT OPTION;
+  END IF;
+END $$;
 
 -- Who may use it: the functions every user (GRANT EXECUTE narrows them
 -- as Google's do), the registry its owner and alloydbsuperuser.

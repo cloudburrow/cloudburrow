@@ -57,7 +57,7 @@ func TestAlloyDBBackendPgAudit2278(t *testing.T) {
 // Every AlloyDB version has a pgAudit release, Google's, from its own
 // pinned image.
 func TestAlloyDBPgAuditReleases2278(t *testing.T) {
-	want := map[string]string{"POSTGRES_14": "1.6.1", "POSTGRES_15": "1.7.0", "POSTGRES_16": "16.0", "POSTGRES_17": "17.0"}
+	want := map[string]string{"POSTGRES_14": "1.6.1", "POSTGRES_15": "1.7.0", "POSTGRES_16": "16.0", "POSTGRES_17": "17.0", "POSTGRES_18": "18.0"}
 	for v, rel := range want {
 		tag, base, args, ok := components.AlloyDBPgAuditBuild(v)
 		if !ok || base != components.CloudSQLVersionImages[v] || !strings.Contains(tag, "-pgaudit"+rel+"-") || len(args) != 3 {
