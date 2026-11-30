@@ -130,19 +130,39 @@ func copyObj(o obj) obj {
 }
 
 // waitOp blocks, without the lock, until the operation rel is done or
-// opWaitMax passes.
+// opWaitMax passes: zoneOperations.wait, and a call that waits on an
+// earlier operation (opWaitTarget).
 func (s *Server) waitOp(ctx context.Context, rel string) {
+	ctx, cancel := context.WithTimeout(ctx, s.opWaitMax())
+	defer cancel()
+	s.waitOpDone(ctx, rel)
+}
+
+// opWaitMax is how long waitOp waits: opWaitMax unless Options set it.
+func (s *Server) opWaitMax() time.Duration {
+	if s.opts.OpWaitMax > 0 {
+		return s.opts.OpWaitMax
+	}
+	return opWaitMax
+}
+
+// waitOpDone blocks, without the lock, until the operation rel is done
+// or ctx ends. The goroutines that act on an operation's outcome (a
+// managed group's VM made, or deleted to be made again) wait this way,
+// not for waitOp's two minutes: a VM still booting when those pass is
+// neither made nor failed (#2283: on a cold runner a standby pool VM
+// booted past waitOp's cap was taken for made, its initial delay counted
+// from then, and it was stopped the moment it booted; one whose boot then
+// failed was never made again, #2220).
+func (s *Server) waitOpDone(ctx context.Context, rel string) {
 	s.mu.Lock()
 	ch := s.waiters[rel]
 	s.mu.Unlock()
 	if ch == nil {
 		return
 	}
-	t := time.NewTimer(opWaitMax)
-	defer t.Stop()
 	select {
 	case <-ch:
-	case <-t.C:
 	case <-ctx.Done():
 	}
 }

@@ -117,7 +117,7 @@ func (s *Server) createManagedLocked(project, mgr string, m obj, zone, name, tpl
 	// made), its outcome is no longer this member's.
 	e["op"] = opRel
 	go func() {
-		s.waitOp(context.Background(), opRel)
+		s.waitOpDone(context.Background(), opRel)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		cur, ok := s.res[mgr]
