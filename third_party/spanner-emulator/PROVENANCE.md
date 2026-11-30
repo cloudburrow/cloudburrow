@@ -15,7 +15,7 @@ is committed here: only the pins and the patches.
 
 | Source | Version | Commit or archive | Licence | Changed |
 |---|---|---|---|---|
-| [GoogleCloudPlatform/cloud-spanner-emulator](https://github.com/GoogleCloudPlatform/cloud-spanner-emulator) | v1.5.58 (the release Google's pinned image is) | `a081a7e71aba5f4d05fc8c6b21ef1a269dcbac28` | Apache-2.0 | three patches |
+| [GoogleCloudPlatform/cloud-spanner-emulator](https://github.com/GoogleCloudPlatform/cloud-spanner-emulator) | v1.5.58 (the release Google's pinned image is) | `a081a7e71aba5f4d05fc8c6b21ef1a269dcbac28` | Apache-2.0 | four patches |
 | [google/googlesql](https://github.com/google/googlesql), as the emulator builds it | 2026.7.2 | release archive, sha256 `f734fae677d672c61a278d562473bf8ae2d017f47d4dd2b37fa261e513685278` (the emulator's MODULE.bazel pins its integrity) | Apache-2.0 | one patch, applied after the emulator's own `build/bazel/googlesql.patch` |
 
 Every other dependency is the emulator's own choice in its MODULE.bazel, fetched by Bazel as it
@@ -38,6 +38,7 @@ Each patch begins with a header naming the upstream files it changes and why. Th
 | `patches/cloud-spanner-emulator/0001-apply-cloudburrow-googlesql-patch.patch` | `MODULE.bazel` | Lists the GoogleSQL patch (copied to `build/bazel/cloudburrow_googlesql.patch`) after the emulator's own. |
 | `patches/cloud-spanner-emulator/0002-graph-predicates-and-cheapest-path.patch` | `backend/query/feature_filter/gsql_supported_functions.cc`, `backend/query/analyzer_options.cc`, `backend/query/query_engine.cc` | Turns on Spanner Graph's documented `PROPERTY_EXISTS`, `ALL_DIFFERENT`, `SAME`, `IS SOURCE OF` and `IS DESTINATION OF`, which were missing from the emulator's supported functions. Also turns on `ANY CHEAPEST` and an edge's `COST` (`FEATURE_SQL_GRAPH_CHEAPEST_PATH`). GoogleSQL's evaluator already implements all of them. |
 | `patches/cloud-spanner-emulator/0003-graph-regression-tests.patch` | `backend/query/query_engine_test.cc` | Regression tests for the above, on the emulator's own test graph. |
+| `patches/cloud-spanner-emulator/0004-graphs-in-named-schemas.patch` | `backend/query/{BUILD,catalog.cc,queryable_named_schema.*,queryable_property_graph.*}`, `backend/schema/{builders/named_schema_builder.h,catalog/named_schema.*,catalog/property_graph.cc,printer/print_ddl.cc,updater/schema_updater.cc,validators/named_schema_validator.cc}`, `common/errors.*` | Property graphs in named schemas, which Spanner Graph documents (`CREATE OR REPLACE PROPERTY GRAPH sch2.FinGraph` over `sch1.Person`, ...). The emulator refused a graph in a named schema ("GetPropertyGraph is not implemented yet.": the named schema's catalog had no graphs) and aborted (`ABSL_LOG(FATAL)`) on a graph over a named schema's table. A named schema's catalog now holds its graphs (`GRAPH sch.G`), element tables keep their schema, `DROP SCHEMA` is refused while a graph is in it, and `PROPERTY_GRAPH_METADATA_JSON` and `GetDatabaseDdl` name the schemas. Tested through the official Go client (`TestSpannerGraphsInNamedSchemas`). |
 
 ## How it is built and checked
 

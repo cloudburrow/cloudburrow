@@ -13045,6 +13045,7 @@
           "test/compat/consoledatabases_test.go:210 TestConsoleSpannerDML",
           "test/compat/consolespanneradmin_test.go:75 TestConsoleSpannerSchemaConfigurationsAndPartitions",
           "test/compat/iamenforcementround9_1879_test.go:161 TestIAMEnforcementSpanner",
+          "test/compat/spannergraph2029g_test.go:67 TestSpannerGraphsInNamedSchemas",
           "test/compat/spannerproto2017_test.go:59 TestSpannerProtoBundleColumns"
         ]
       },
@@ -13176,7 +13177,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/spanneradmin_test.go:231 TestSpannerDatabaseAdminSchemaListAndDrop",
-          "test/compat/spannereditions1949_test.go:78 TestSpannerEditionsAutoscalingAndSchedules"
+          "test/compat/spannereditions1949_test.go:78 TestSpannerEditionsAutoscalingAndSchedules",
+          "test/compat/spannergraph2029g_test.go:67 TestSpannerGraphsInNamedSchemas"
         ]
       },
       {
@@ -13442,6 +13444,7 @@
           "test/compat/spannergraph2029c_test.go:140 TestSpannerGraphQueryPlansOfEveryStatement",
           "test/compat/spannergraph2029d_test.go:32 TestSpannerGraphOnThePatchedEmulator",
           "test/compat/spannergraph2029e_test.go:31 TestSpannerGraphQueryPlansOfEveryPattern",
+          "test/compat/spannergraph2029g_test.go:67 TestSpannerGraphsInNamedSchemas",
           "test/compat/spannerplans2029_test.go:230 TestSpannerQueryPlans",
           "test/compat/spannerplans2029b_test.go:182 TestSpannerQueryPlansForEveryShape",
           "test/compat/spannerplans2029b_test.go:323 TestSpannerGraphQueryPlans",
@@ -13459,6 +13462,7 @@
           "test/compat/spannergraph2029c_test.go:140 TestSpannerGraphQueryPlansOfEveryStatement",
           "test/compat/spannergraph2029d_test.go:32 TestSpannerGraphOnThePatchedEmulator",
           "test/compat/spannergraph2029e_test.go:31 TestSpannerGraphQueryPlansOfEveryPattern",
+          "test/compat/spannergraph2029g_test.go:67 TestSpannerGraphsInNamedSchemas",
           "test/compat/spannerinfoschema2215_test.go:26 TestSpannerColumnOptionsIsInherited",
           "test/compat/spannerplans2029_test.go:230 TestSpannerQueryPlans",
           "test/compat/spannerplans2029b_test.go:182 TestSpannerQueryPlansForEveryShape",

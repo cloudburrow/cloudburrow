@@ -28,11 +28,13 @@ type graphMeta struct {
 }
 
 type graphElement struct {
-	Name          string   `json:"name"`
-	BaseTableName string   `json:"baseTableName"`
-	KeyColumns    []string `json:"keyColumns"`
-	LabelNames    []string `json:"labelNames"`
-	PropertyDefs  []struct {
+	Name string `json:"name"`
+	// BaseSchemaName is the base table's named schema, "" in the default one.
+	BaseSchemaName string   `json:"baseSchemaName"`
+	BaseTableName  string   `json:"baseTableName"`
+	KeyColumns     []string `json:"keyColumns"`
+	LabelNames     []string `json:"labelNames"`
+	PropertyDefs   []struct {
 		Name string `json:"propertyDeclarationName"`
 		SQL  string `json:"valueExpressionSql"`
 	} `json:"propertyDefinitions"`

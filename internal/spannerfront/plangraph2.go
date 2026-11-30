@@ -325,6 +325,14 @@ func (t *gqlTranslator) statement() (string, error) {
 	if !ok {
 		return "", ps.errAt("a property graph's name")
 	}
+	// a named schema's graph: GRAPH sch.G, GRAPH_TABLE(sch.G ...)
+	for ps.acceptP(".") {
+		n, ok := ps.ident()
+		if !ok {
+			return "", ps.errAt("a property graph's name")
+		}
+		name += "." + n
+	}
 	t.g = t.graphs[strings.ToLower(name)]
 	if t.g == nil {
 		return "", unsupportedSQL{fmt.Sprintf("property graph %s, which is not in the schema", name)}
