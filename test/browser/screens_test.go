@@ -175,7 +175,7 @@ func TestCloudRunEditFormIsPrefilledAndGivesFocusBack(t *testing.T) {
 	needService(t, "run")
 	project := uniqueProject(t)
 	id := fmt.Sprintf("browser-edit-%d", time.Now().UnixNano()%1e6)
-	const image = "ghcr.io/knative/helloworld-go:latest"
+	const image = sampleImage
 	body, _ := json.Marshal(map[string]string{"name": id, "image": image, "env": `{"TARGET":"browser"}`})
 	t.Cleanup(func() {
 		consoleDo(t, http.MethodDelete, "/api/resources/run?project="+project+"&name="+id, "")

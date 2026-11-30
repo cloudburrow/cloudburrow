@@ -409,7 +409,7 @@ func TestConsoleRunServiceLabelsAndSecrets(t *testing.T) {
 		_, _ = c.DeleteService(dctx, &runpb.DeleteServiceRequest{Name: name})
 	})
 	if code, body := consoleCreate(t, addr, "run", project, map[string]string{
-		"name": id, "image": "ghcr.io/knative/helloworld-go:latest", "labels": `{"team":"web"}`,
+		"name": id, "image": sampleImage, "labels": `{"team":"web"}`,
 		"env": `{"TARGET":"opts"}`, "secretEnv": fmt.Sprintf(`{"TOKEN":%q}`, secretID+":1"),
 	}); code != http.StatusOK {
 		t.Fatalf("console deploy = %d: %s", code, body)

@@ -342,7 +342,7 @@ resource "google_cloud_run_v2_service" "s" {
   deletion_protection = false
   template {
     containers {
-      image = "ghcr.io/knative/helloworld-go:latest"
+      image = "`+sampleImage+`"
     }
   }
 }

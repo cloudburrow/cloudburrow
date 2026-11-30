@@ -47,7 +47,7 @@ func TestTerraformEventarcTrigger(t *testing.T) {
 	parent := runParent(h)
 	service := "tf-eventarc"
 	sop, err := rc.CreateService(ctx, &runpb.CreateServiceRequest{Parent: parent, ServiceId: service, Service: &runpb.Service{
-		Template: &runpb.RevisionTemplate{Containers: []*runpb.Container{{Image: "ghcr.io/knative/helloworld-go:latest"}}}}})
+		Template: &runpb.RevisionTemplate{Containers: []*runpb.Container{{Image: sampleImage}}}}})
 	if err != nil {
 		t.Fatalf("CreateService: %v", err)
 	}

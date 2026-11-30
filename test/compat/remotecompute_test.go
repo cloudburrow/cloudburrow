@@ -197,7 +197,7 @@ func TestRemoteComputeServesTheDefaultServices(t *testing.T) {
 		name := runParent(h) + "/services/" + id
 		op, err := c.CreateService(rctx, &runpb.CreateServiceRequest{Parent: runParent(h), ServiceId: id,
 			Service: &runpb.Service{Template: &runpb.RevisionTemplate{Containers: []*runpb.Container{{
-				Image: "ghcr.io/knative/helloworld-go:latest",
+				Image: sampleImage,
 				Env:   []*runpb.EnvVar{{Name: "TARGET", Values: &runpb.EnvVar_Value{Value: "the remote host"}}},
 			}}}}})
 		if err != nil {
