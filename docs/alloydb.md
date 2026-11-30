@@ -317,9 +317,22 @@ superuser. UNVERIFIED (re-read 2026-11-30): the wording of these refusals, which
 show; that Google gives alloydbsuperuser `CREATE` on databases rather than another route; and `pg_available_extension_versions.trusted`, which is `true` here for the page's
 extensions. Objects that an extension's script keeps from PUBLIC, such as `pg_buffercache`'s view,
 stay that way: a member reads them once granted.
-Not built yet: a member's `CREATE EXTENSION postgis_tiger_geocoder` in a database the member does
-not own fails with "must be owner of database", because the extension's script runs `ALTER
-DATABASE ... SET search_path` (#2320).
+`postgis_tiger_geocoder`'s control file says `superuser = false`, so its script runs as the
+member who creates it rather than as the bootstrap superuser that a trusted extension's script
+switches to. The script's `postgis_extension_AddToSearchPath` runs `ALTER DATABASE <database> SET
+search_path = …, tiger`, which PostgreSQL allows only the database's owner (#2320). While a
+member's `CREATE EXTENSION` or `ALTER EXTENSION` of `postgis_tiger_geocoder` runs its script,
+`alloydb_extensions` runs that one statement as the bootstrap superuser: only on the current
+database, and only setting `search_path` to the value the function computes (the database's own
+`search_path`, or the default, with `tiger` appended). Every other `ALTER DATABASE` a member runs
+keeps PostgreSQL's owner check, and a user without alloydbsuperuser is refused the extension. The
+tiger schema's objects are the member's, so the member loads TIGER data into them and geocodes.
+UNVERIFIED (re-read 2026-11-30, docs.cloud.google.com/alloydb/docs/reference/extensions and
+postgis.net/docs/manual-3.6/postgis_installation.html): how AlloyDB lets a member run this script. The extensions page lists
+`postgis_tiger_geocoder` among PostGIS's extensions and says only alloydbsuperuser's members run
+`CREATE EXTENSION`, but it says nothing about database ownership or the script's `ALTER
+DATABASE`, and PostGIS's install page does not give the privileges either. AlloyDB may instead
+make alloydbsuperuser the owner of its databases; CloudBurrow takes the narrower route.
 
 Not built: `plv8` 3.2.3 (it compiles V8), `rdkit` 4.8.0 (it compiles RDKit's C++ with Boost),
 `oracle_fdw` 1.2 (it links Oracle's Instant Client, under Oracle's licence, which only you may

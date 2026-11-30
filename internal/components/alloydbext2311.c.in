@@ -6,10 +6,25 @@
  * extension also needs CREATE on the database, so every new database
  * grants it to alloydbsuperuser (setupPrimary grants it on the existing
  * ones).
+ *
+ * postgis_tiger_geocoder's control file says superuser = false, so its
+ * script runs as the member who creates it, not as the bootstrap
+ * superuser a trusted superuser extension switches to (as
+ * postgis_topology's does). The script's postgis_extension_AddToSearchPath
+ * runs ALTER DATABASE <current database> SET search_path, which needs the
+ * database's owner (#2320). While a member's CREATE or ALTER EXTENSION of
+ * postgis_tiger_geocoder runs its script, that one statement, on the
+ * current database and search_path alone, runs as the bootstrap
+ * superuser; every other ALTER DATABASE keeps PostgreSQL's owner check.
  */
 #include "postgres.h"
 
 #include "access/xact.h"
+#include "catalog/pg_authid.h"
+#include "commands/dbcommands.h"
+#include "commands/extension.h"
+#include "executor/spi.h"
+#include "lib/stringinfo.h"
 #include "fmgr.h"
 #include "miscadmin.h"
 #include "nodes/parsenodes.h"
@@ -111,6 +126,73 @@ grant_create(const char *dbname)
 	ExecuteGrantStmt(g);
 }
 
+/*
+ * tiger_expected is the search_path postgis_extension_AddToSearchPath
+ * sets on the current database: its own search_path (pg_db_role_setting),
+ * else search_path's default, with ", tiger" appended.
+ */
+static char *
+tiger_expected(void)
+{
+	StringInfoData sql;
+	MemoryContext cxt = CurrentMemoryContext;
+	char	   *cur = NULL;
+
+	initStringInfo(&sql);
+	appendStringInfo(&sql,
+					 "SELECT coalesce((SELECT regexp_replace(c, '^search_path=', '') "
+					 "FROM pg_catalog.pg_db_role_setting, unnest(setconfig) c "
+					 "WHERE setdatabase = %u AND setrole = 0 AND c LIKE 'search_path=%%'), "
+					 "(SELECT boot_val FROM pg_catalog.pg_settings WHERE name = 'search_path'))",
+					 MyDatabaseId);
+	SPI_connect();
+	if (SPI_execute(sql.data, true, 1) == SPI_OK_SELECT && SPI_processed == 1)
+	{
+		char	   *v = SPI_getvalue(SPI_tuptable->vals[0], SPI_tuptable->tupdesc, 1);
+
+		if (v != NULL)
+			cur = MemoryContextStrdup(cxt, psprintf("%s, tiger", v));
+	}
+	SPI_finish();
+	return cur != NULL ? cur : "";
+}
+
+/*
+ * tiger_search_path is whether stmt is postgis_tiger_geocoder's script's
+ * ALTER DATABASE SET search_path on the current database, run for a
+ * member of alloydbsuperuser who is not PostgreSQL's superuser.
+ */
+static bool
+tiger_search_path(AlterDatabaseSetStmt *stmt)
+{
+	char	   *ext;
+	char	   *db;
+
+	if (!creating_extension || superuser() || !is_alloydb_superuser())
+		return false;
+	if (stmt->setstmt == NULL || stmt->setstmt->kind != VAR_SET_VALUE ||
+		stmt->setstmt->name == NULL || strcmp(stmt->setstmt->name, "search_path") != 0)
+		return false;
+	ext = get_extension_name(CurrentExtensionObject);
+	if (ext == NULL || strcmp(ext, "postgis_tiger_geocoder") != 0)
+		return false;
+	db = get_database_name(MyDatabaseId);
+	if (db == NULL || strcmp(stmt->dbname, db) != 0)
+		return false;
+	return strcmp(ExtractSetVariableArgs(stmt->setstmt), tiger_expected()) == 0;
+}
+
+static void
+run_utility(PlannedStmt *pstmt, const char *queryString, bool readOnlyTree,
+			ProcessUtilityContext context, ParamListInfo params,
+			QueryEnvironment *queryEnv, DestReceiver *dest, QueryCompletion *qc)
+{
+	if (prev_utility)
+		prev_utility(pstmt, queryString, readOnlyTree, context, params, queryEnv, dest, qc);
+	else
+		standard_ProcessUtility(pstmt, queryString, readOnlyTree, context, params, queryEnv, dest, qc);
+}
+
 static void
 alloydb_utility(PlannedStmt *pstmt, const char *queryString, bool readOnlyTree,
 				ProcessUtilityContext context, ParamListInfo params,
@@ -122,10 +204,25 @@ alloydb_utility(PlannedStmt *pstmt, const char *queryString, bool readOnlyTree,
 		check_create_extension((CreateExtensionStmt *) node);
 	else if (IsA(node, LoadStmt) && member_load((LoadStmt *) node))
 		return;
-	if (prev_utility)
-		prev_utility(pstmt, queryString, readOnlyTree, context, params, queryEnv, dest, qc);
-	else
-		standard_ProcessUtility(pstmt, queryString, readOnlyTree, context, params, queryEnv, dest, qc);
+	else if (IsA(node, AlterDatabaseSetStmt) && tiger_search_path((AlterDatabaseSetStmt *) node))
+	{
+		Oid			save_userid;
+		int			save_sec_context;
+
+		GetUserIdAndSecContext(&save_userid, &save_sec_context);
+		SetUserIdAndSecContext(BOOTSTRAP_SUPERUSERID, save_sec_context | SECURITY_LOCAL_USERID_CHANGE);
+		PG_TRY();
+		{
+			run_utility(pstmt, queryString, readOnlyTree, context, params, queryEnv, dest, qc);
+		}
+		PG_FINALLY();
+		{
+			SetUserIdAndSecContext(save_userid, save_sec_context);
+		}
+		PG_END_TRY();
+		return;
+	}
+	run_utility(pstmt, queryString, readOnlyTree, context, params, queryEnv, dest, qc);
 	if (IsA(node, CreatedbStmt))
 		grant_create(((CreatedbStmt *) node)->dbname);
 }
