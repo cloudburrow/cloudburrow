@@ -13492,9 +13492,9 @@
           "test/compat/spannergraph2029d_test.go:32 TestSpannerGraphOnThePatchedEmulator",
           "test/compat/spannergraph2029e_test.go:31 TestSpannerGraphQueryPlansOfEveryPattern",
           "test/compat/spannergraph2029g_test.go:67 TestSpannerGraphsInNamedSchemas",
-          "test/compat/spannerplans2029_test.go:230 TestSpannerQueryPlans",
-          "test/compat/spannerplans2029b_test.go:182 TestSpannerQueryPlansForEveryShape",
-          "test/compat/spannerplans2029b_test.go:323 TestSpannerGraphQueryPlans",
+          "test/compat/spannerplans2029_test.go:324 TestSpannerQueryPlans",
+          "test/compat/spannerplans2029b_test.go:183 TestSpannerQueryPlansForEveryShape",
+          "test/compat/spannerplans2029b_test.go:324 TestSpannerGraphQueryPlans",
           "test/compat/spannerplans2029f_test.go:34 TestSpannerQueryPlansOfNamedSchemas",
           "test/compat/spannerprofile_test.go:28 TestSpannerQueryModes",
           "test/compat/spannerproto2017_test.go:59 TestSpannerProtoBundleColumns"
@@ -13511,9 +13511,9 @@
           "test/compat/spannergraph2029e_test.go:31 TestSpannerGraphQueryPlansOfEveryPattern",
           "test/compat/spannergraph2029g_test.go:67 TestSpannerGraphsInNamedSchemas",
           "test/compat/spannerinfoschema2215_test.go:26 TestSpannerColumnOptionsIsInherited",
-          "test/compat/spannerplans2029_test.go:230 TestSpannerQueryPlans",
-          "test/compat/spannerplans2029b_test.go:182 TestSpannerQueryPlansForEveryShape",
-          "test/compat/spannerplans2029b_test.go:323 TestSpannerGraphQueryPlans",
+          "test/compat/spannerplans2029_test.go:324 TestSpannerQueryPlans",
+          "test/compat/spannerplans2029b_test.go:183 TestSpannerQueryPlansForEveryShape",
+          "test/compat/spannerplans2029b_test.go:324 TestSpannerGraphQueryPlans",
           "test/compat/spannerplans2029f_test.go:34 TestSpannerQueryPlansOfNamedSchemas",
           "test/compat/spannerprofile_test.go:28 TestSpannerQueryModes"
         ]

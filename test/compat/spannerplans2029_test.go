@@ -350,9 +350,11 @@ func TestSpannerQueryPlans(t *testing.T) {
 						t.Errorf("want one full Table Scan of Songs:\n%s", p)
 					}
 					du := p.named("Distributed Union")
-					if len(du) != 2 || md(du[0], "call_type") != "" || !strings.EqualFold(md(du[0], "distribution_table"), "Songs") ||
+					if len(du) != 2 || md(du[0], "call_type") != "" || !strings.EqualFold(md(du[0], "distribution_table"), "Singers") ||
 						md(du[1], "call_type") != "Local" || p.nodes[0] != du[0] {
-						t.Errorf("want a global Distributed Union over Songs at the root over a local one:\n%s", p)
+						// Songs is interleaved in Albums in Singers: the union
+						// distributes over its root table's splits
+						t.Errorf("want a global Distributed Union over Singers at the root over a local one:\n%s", p)
 					}
 					if fs := p.named("Filter Scan"); len(fs) != 1 || md(fs[0], "seekable_key_size") != "0" {
 						t.Errorf("want a Filter Scan that seeks nothing over the full scan:\n%s", p)
