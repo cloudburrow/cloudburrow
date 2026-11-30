@@ -236,6 +236,7 @@
         "method": "google.cloud.secretmanager.v1.SecretManagerService/AddSecretVersion",
         "status": "Verified",
         "tests": [
+          "test/compat/alloydbml2285_test.go:156 TestAlloyDBMLIntegration2285",
           "test/compat/secretcmek_test.go:246 TestTerraformSecretCMEK",
           "test/compat/secretcmek_test.go:74 TestSecretManagerCMEK",
           "test/compat/secretmanyversions_test.go:26 TestSecretTwoThousandVersions",
@@ -26144,7 +26145,8 @@
           "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbinsights2261_test.go:43 TestAlloyDBInsightsExecutions2261",
           "test/compat/alloydbmetrics2278_test.go:101 TestAlloyDBPgAudit2278",
-          "test/compat/alloydbmetrics2278_test.go:308 TestAlloyDBReadPoolAutoscaling2278",
+          "test/compat/alloydbmetrics2278_test.go:310 TestAlloyDBReadPoolAutoscaling2278",
+          "test/compat/alloydbml2285_test.go:156 TestAlloyDBMLIntegration2285",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277"
         ]
       },
@@ -26203,6 +26205,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydbml2285_test.go:156 TestAlloyDBMLIntegration2285",
           "test/compat/alloydbpasswordauth2208_test.go:64 TestAlloyDBPasswordAuthentication"
         ]
       },
@@ -26257,7 +26260,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
-          "test/compat/alloydbmetrics2278_test.go:308 TestAlloyDBReadPoolAutoscaling2278",
+          "test/compat/alloydbmetrics2278_test.go:310 TestAlloyDBReadPoolAutoscaling2278",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277"
         ]
       },
@@ -26374,7 +26377,8 @@
           "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydb_test.go:587 TestAlloyDBInstanceOperations",
           "test/compat/alloydbmetrics2278_test.go:101 TestAlloyDBPgAudit2278",
-          "test/compat/alloydbmetrics2278_test.go:308 TestAlloyDBReadPoolAutoscaling2278",
+          "test/compat/alloydbmetrics2278_test.go:310 TestAlloyDBReadPoolAutoscaling2278",
+          "test/compat/alloydbml2285_test.go:156 TestAlloyDBMLIntegration2285",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
           "test/compat/alloydbreplication_test.go:441 TestAlloyDBConnectionPoolingAndAddresses"
         ]
@@ -28962,7 +28966,8 @@
         "tests": [
           "test/compat/alloydbinsights2261_test.go:43 TestAlloyDBInsightsExecutions2261",
           "test/compat/alloydbmetrics2278_test.go:101 TestAlloyDBPgAudit2278",
-          "test/compat/alloydbmetrics2278_test.go:308 TestAlloyDBReadPoolAutoscaling2278",
+          "test/compat/alloydbmetrics2278_test.go:310 TestAlloyDBReadPoolAutoscaling2278",
+          "test/compat/alloydbml2285_test.go:156 TestAlloyDBMLIntegration2285",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
           "test/compat/firestorerules2050_test.go:187 TestFirestoreStreamMetrics",
           "test/compat/firestoreusage_test.go:20 TestFirestoreDocumentMetrics",

@@ -130,11 +130,12 @@ PostgreSQL. Without the opt-in, `TestAlloyDBOmniRefusedWithoutAcceptance` runs i
 
 ### Differences on the PostgreSQL engine
 
-- AlloyDB's own engine features are absent: the columnar engine, the `google_ml_integration`
-  extension and model endpoint management (and so the `node/mlintegration/*` metrics, #2285), `alloydb_scann`, adaptive autovacuum, the AlloyDB
-  query plan cache and index advisor. Their flags (`google_columnar_engine.*`, `alloydb.*`,
-  `google_db_advisor.enabled`, `google_ml_integration.*`) are accepted, validated and stored, and
-  PostgreSQL keeps them as placeholder settings with no effect.
+- `google_ml_integration` is CloudBurrow's own build of its SQL surface, calling model endpoints on
+  this machine ([AlloyDB AI](#alloydb-ai-google_ml_integration-2285)).
+- AlloyDB's other engine features are absent: the columnar engine, `alloydb_scann`, adaptive
+  autovacuum, the AlloyDB query plan cache and index advisor. Their flags
+  (`google_columnar_engine.*`, `alloydb.*`, `google_db_advisor.enabled`) are accepted, validated
+  and stored, and PostgreSQL keeps them as placeholder settings with no effect.
 
 ### On both engines
 
@@ -232,6 +233,62 @@ UNVERIFIED (re-read 2026-11-29: <https://docs.cloud.google.com/alloydb/docs/pgau
 - that the backlog is the bytes of the server's log not yet read.
 
 On the Omni engine, Omni's own pgAudit is used.
+
+## AlloyDB AI: google_ml_integration (#2285)
+
+On the PostgreSQL engine every server's image has CloudBurrow's `google_ml_integration` 1.6.5,
+built on this machine the first time a server of that version starts. It is PL/pgSQL over a small
+C function that posts with libcurl (curl licence), and the extension is trusted, so the `postgres`
+user can `CREATE EXTENSION google_ml_integration`. Its calls go to a model gateway in the
+CloudBurrow process, never to Google:
+
+- A Vertex AI model's URL (`*aiplatform.googleapis.com`, the pre-registered models' and
+  `google_ml.create_model`'s `google` provider) is sent to the instance's local Agent Platform
+  endpoint (`up --local-ai-model` / `--local-ai-embeddings`), under the same path. Only the models
+  that endpoint serves answer (EmbeddingGemma for embeddings, the local generation model for
+  `ai.*`); with no local endpoint the call is refused. Any other Google host, such as the
+  Discovery Engine ranking API the semantic rankers use, is refused.
+- Another provider's URL (`open_ai`, `anthropic`, `hugging_face`, `custom`) is called only when
+  its host is on this machine or a private network (loopback, RFC 1918, link-local); a host on
+  the internet is refused before anything is sent. HTTPS is required, as on Google; the
+  endpoint's certificate is not checked.
+- `secret_manager` authentication reads the version through the local Secret Manager and sends
+  it as `Authorization: Bearer` (`x-api-key` for `anthropic`), with `generate_headers_fn`'s
+  headers.
+
+The SQL surface (re-read 2026-11-29: <https://docs.cloud.google.com/alloydb/docs/reference/model-endpoint>):
+
+- `google_ml.create_model`, `alter_model`, `drop_model`, `list_model`, `model_info_view` (the
+  pre-registered models with the registered ones), `create_sm_secret`, `alter_sm_secret`,
+  `drop_sm_secret`, with Google's checks: an https URL, a known provider and type, transform
+  functions only on typed models, a pre-registered model or a secret in use is not dropped;
+- `google_ml.embedding` / `public.embedding` / `ai.embedding` (real[]), `ai.text_embedding`,
+  `ai.image_embedding`, `ai.video_embedding`, the Vertex AI text embedding transforms;
+- `google_ml.predict_row` / `public.ml_predict_row` (json);
+- `ai.if`, `ai.rank` (an LLM's score, or a reranking model's rows), `ai.generate`, in scalar and
+  array forms, `ai.analyze_sentiment`, and the Preview `ai.summarize` and `ai.agg_summarize`
+  behind `google_ml_integration.enable_preview_ai_functions`; each also as `google_ml.*`;
+- the flags: `enable_model_support` (off refuses model calls, as on Google, except
+  `embedding()`), `enable_ai_query_engine` (off refuses `ai.*`), `enable_preview_ai_functions`,
+  and the others Google lists, checked and stored.
+
+Each node publishes `node/mlintegration/model_call_count`, `model_error_count` (`ERROR_QUOTA`,
+`ERROR_TIMEOUT`, `ERROR_4XX`, `ERROR_5XX`, `ERROR_OTHERS`), `prediction_function_call_count`,
+`prediction_function_latencies` and `registered_models`, from the gateway's counts.
+
+A call the gateway refuses (no local endpoint, a host on the internet) reaches no provider, so it
+is counted by `prediction_function_call_count` and not by `model_call_count` or
+`model_error_count`.
+
+UNVERIFIED, because Google does not show them: `model_info_view`'s columns beyond the model's
+registration, and the `function_name` label's values (`text_embedding`, `mm_text_embedding`,
+`mm_image_embedding`, `mm_video_embedding`, `predict_row`, `llm_if`, `llm_rank`, `llm_generate`,
+`llm_sentiment`, `llm_summarize`, `llm_agg_summarize`, `sem_rank`).
+
+Not built yet (docs/gaps.md): auto embeddings (`ai.initialize_embeddings`,
+`ai.refresh_embeddings` and their metrics), the cursor forms, proxy and optimized models,
+`ai.forecast`, `ai.extract` and `ai.classify` (PostgreSQL 18), and counting calls on the Omni
+engine, whose image has Google's own extension.
 
 ## Managed connection pooling
 
