@@ -241,6 +241,29 @@ func TestGcloudStartIAPTunnel(t *testing.T) {
 		// gcloud prints "Listening on port" to stdout, which Python
 		// buffers when it is a pipe.
 		"PYTHONUNBUFFERED=1")
+	// With its credentials on, gcloud 593.0.0's bundled google-auth looks
+	// up the service account's Regional Access Boundary at
+	// iamcredentials.googleapis.com, a host built from the constant
+	// googleapis.com that no gcloud property moves (docs/security.md,
+	// #1981, #2040). The tools container's network block stops it here; a
+	// user's tunnel sends it to Google (#2303, docs/gaps.md). Exactly that
+	// is expected: lookups of iamcredentials.googleapis.com and the
+	// connections to port 443 that follow them. Any other host, or an
+	// address dialled without a lookup, still fails the test. The sink logs
+	// DNS and TCP, not the HTTPS path, so it cannot single out
+	// allowedLocations. Registered before the cleanup below, so the
+	// cleanup's gcloud commands are inside it, and checked before
+	// containedTools' check of unexpected escapes.
+	rab := expectEscapes(t, []string{"iamcredentials.googleapis.com"}, 443)
+	t.Cleanup(func() {
+		looked := false
+		for _, l := range rab() {
+			looked = looked || strings.HasPrefix(l, "EGRESS dns iamcredentials.googleapis.com")
+		}
+		if !looked {
+			t.Errorf("gcloud with credentials on made no Regional Access Boundary lookup of iamcredentials.googleapis.com; if it no longer does, drop this expectation and close #2303 (docs/gaps.md, docs/security.md)")
+		}
+	})
 	override := "--iap-tunnel-url-override=ws://" + addr
 	run := func(args ...string) (string, error) {
 		if !hasStr(args, "--project") {

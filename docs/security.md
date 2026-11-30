@@ -189,6 +189,10 @@ now:
   `generateIdToken` URLs (`iam_endpoint.py`). So `env` exports `CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true`,
   as `gcloud-setup` and the console terminal set it: no credential is loaded, so no lookup starts,
   and CloudBurrow serves the unauthenticated request.
+  **Open (#2303):** `gcloud compute start-iap-tunnel` needs its credentials on, so against
+  CloudBurrow it still makes that lookup. The compat tools container's network block stops it in
+  `TestGcloudStartIAPTunnel`, which expects exactly those lookups and connections to port 443, but
+  a user's tunnel sends it to Google.
 - **Node's `getAccessToken()` for the fixture** (`google-auth-library` 11.3.4, a program's own
   call): gtoken posts the signed JWT to its hard-coded `https://oauth2.googleapis.com/token`
   (`build/src/gtoken/getToken.js`; the assertion's `aud` is the same constant in `jwsSign.js`).
