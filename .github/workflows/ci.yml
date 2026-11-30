@@ -1966,7 +1966,7 @@ jobs:
           lists=$RUNNER_TEMP/test-binaries
           grep '^Test' "$lists/compat.list" | sort > all.txt
           missing=
-          for shard in storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb iam localai localaispeech remotehosts; do
+          for shard in storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics iam localai localaispeech remotehosts; do
             parts=$(compat_parts "$shard")
             : > "ran-$shard.txt"
             : > "browser-$shard.txt"

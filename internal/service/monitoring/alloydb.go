@@ -178,6 +178,15 @@ type AlloyDBInstance struct {
 	Latencies                       []AlloyDBLatency
 	Locks                           []AlloyDBLockWait
 	WaitEvents                      []AlloyDBWaitEvent
+	// HasAudit is whether pgAudit is on (alloydb.enable_pgaudit) and the
+	// collector reads the server: AuditBytes and AuditEntries are the
+	// audit records' bytes and entries it processed, cumulative, and
+	// AuditBacklog the bytes of the server's log it has not read (#2278).
+	HasAudit                               bool
+	AuditBytes, AuditEntries, AuditBacklog int64
+	// Autoscaled is whether a read pool's autoscaler is on (#2278): its
+	// connections are then instance/postgres/autoscaler_total_connections.
+	Autoscaled bool
 }
 
 // AlloyDBCluster is one cluster's readings at one sample: its primary's
@@ -232,6 +241,15 @@ func alloyDBClusterRes(project, location, cluster string) *monitoredres.Monitore
 func alloyDBInstanceRes(in AlloyDBInstance) *monitoredres.MonitoredResource {
 	return &monitoredres.MonitoredResource{Type: AlloyDBInstanceResource, Labels: map[string]string{
 		"resource_container": in.Project, "location": in.Location, "cluster_id": in.Cluster, "instance_id": in.Instance}}
+}
+
+// alloyDBGenericNodeRes is the generic_node autoscaler_total_connections
+// is on. UNVERIFIED (re-read 2026-11-29: docs.cloud.google.com/monitoring/api/metrics_gcp_a_b): its labels' values; Google documents only the
+// resource type: the project, the region, the cluster as namespace and
+// the instance as node_id.
+func alloyDBGenericNodeRes(in AlloyDBInstance) *monitoredres.MonitoredResource {
+	return &monitoredres.MonitoredResource{Type: "generic_node", Labels: map[string]string{
+		"project_id": in.Project, "location": in.Location, "namespace": in.Cluster, "node_id": in.Instance}}
 }
 
 func alloyDBDatabaseRes(in AlloyDBInstance, db string) *monitoredres.MonitoredResource {
@@ -377,6 +395,22 @@ func (b *AlloyDBBuiltin) sampleAt(now time.Time) {
 			b.sampleOneLocked(r, k, primaries, at, span, start, elapsed)
 		}
 		b.combine = nil
+		if in.Autoscaled {
+			// The connections the autoscaler reads (#2278), across the
+			// pool's serving nodes.
+			total, read := int64(0), false
+			for _, r := range readings {
+				if r.HasServer {
+					read = true
+					for _, n := range r.ByState {
+						total += n
+					}
+				}
+			}
+			if read {
+				b.add(AlloyDBAutoscalerConnections, nil, alloyDBGenericNodeRes(in), at, int64Value(total))
+			}
+		}
 	}
 	for k := range b.prev {
 		if !seen[k] {
@@ -409,6 +443,21 @@ func (b *AlloyDBBuiltin) sampleOneLocked(in AlloyDBInstance, key string, primari
 		}
 		if in.HasServer && in.Replica && in.ReadPool {
 			b.add(AlloyDBNodeReplayLag, nil, clone(nr), at, int64Value(in.ReplayLagMs))
+		}
+		if in.HasAudit {
+			// pgAudit's pipeline (#2278).
+			b.add(AlloyDBAuditBacklog, nil, clone(nr), at, int64Value(in.AuditBacklog))
+			// The collector's counts start at zero (with the server's
+			// telemetry, or the flag turned on): with no earlier reading of
+			// them, the interval's are all of them.
+			var pb, pe int64
+			if had && prev.HasAudit && prev.NodeID == in.NodeID {
+				pb, pe = prev.AuditBytes, prev.AuditEntries
+			}
+			if !start.IsZero() && elapsed > 0 && in.AuditBytes >= pb && in.AuditEntries >= pe {
+				b.add(AlloyDBAuditBytes, nil, clone(nr), span, int64Value(in.AuditBytes-pb))
+				b.add(AlloyDBAuditEntries, nil, clone(nr), span, int64Value(in.AuditEntries-pe))
+			}
 		}
 	}
 	if in.HasPod {
@@ -687,7 +736,7 @@ func (b *AlloyDBBuiltin) Series(project, metricType string, start, end time.Time
 	defer b.mu.Unlock()
 	var out []*monitoringpb.TimeSeries
 	for _, ts := range b.series {
-		if ts.GetMetric().GetType() != metricType || ts.GetResource().GetLabels()["resource_container"] != project {
+		if l := ts.GetResource().GetLabels(); ts.GetMetric().GetType() != metricType || l["resource_container"] != project && l["project_id"] != project {
 			continue
 		}
 		c := &monitoringpb.TimeSeries{Metric: clone(ts.Metric), Resource: clone(ts.Resource),

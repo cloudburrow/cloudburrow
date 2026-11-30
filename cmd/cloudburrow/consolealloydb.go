@@ -247,7 +247,12 @@ func alloyDBInstances(ctx context.Context, s *alloydb.Server, cluster string) ([
 			avail = "Regional (highly available)"
 		}
 		if in.GetInstanceType() == alloydbpb.Instance_READ_POOL {
-			nodes, avail = int(in.GetReadPoolConfig().GetNodeCount()), "-"
+			// The nodes it runs on: its autoscaler's, #2278, at least its
+			// node_count.
+			nodes, avail = max(int(in.GetReadPoolConfig().GetNodeCount()), len(in.GetNodes())), "-"
+			if s.Autoscaled(in.GetName()) {
+				avail = "Autoscaling"
+			}
 		}
 		pooling := "Disabled"
 		if in.GetConnectionPoolConfig().GetEnabled() {
@@ -590,7 +595,17 @@ func (p alloyDBProvider) DetailActions(ctx context.Context, project string, path
 		{ID: "edit-instance", Label: "Edit instance", Fields: []console.Field{
 			{Name: "instance", Label: "Instance", Type: "select", Required: true, Options: names},
 			{Name: "cpu", Label: "Machine", Type: "select", Options: alloyDBCPUs, OptionLabels: alloyDBCPULabels(), Default: "2"},
-			{Name: "nodes", Label: "Node count (read pool)", Type: "number", Default: "1"},
+			{Name: "nodes", Label: "Node count (read pool)", Type: "number", Default: "1",
+				Help: "With autoscaling, the fewest nodes the autoscaler keeps."},
+			// Read pool autoscaling (#2278), Google's Edit read pool's
+			// Autoscaling.
+			{Name: "autoscale", Label: "Enable autoscaling (read pool)", Type: "checkbox"},
+			{Name: "maxNodes", Label: "Maximum nodes", Type: "number", ShowWhen: "autoscale=true", Help: "At most 20 across the cluster's read pools."},
+			{Name: "cpuTarget", Label: "Target CPU utilization (%)", Type: "number", ShowWhen: "autoscale=true"},
+			{Name: "connTarget", Label: "Target connections per node", Type: "number", ShowWhen: "autoscale=true"},
+			{Name: "coolDown", Label: "Cool-down period (seconds)", Type: "number", ShowWhen: "autoscale=true", Default: "300"},
+			{Name: "schedules", Label: "Schedules", Type: "text", ShowWhen: "autoscale=true",
+				Help: "name|cron expression|duration seconds|minimum nodes|time zone, separated by semicolons."},
 			{Name: "flags", Label: "Database flags", Type: "text", Help: "name=value pairs, separated by commas."},
 			{Name: "pooling", Label: "Enable Managed Connection Pooling", Type: "checkbox",
 				Help: "A pooler beside the instance, on port 6432; the connectors and the Auth Proxy are pooled too."},
@@ -691,11 +706,23 @@ func (p alloyDBProvider) ActAt(ctx context.Context, project string, path []strin
 			}
 			paths = append(paths, "connection_pool_config")
 		}
+		if in.GetInstanceType() == alloydbpb.Instance_READ_POOL {
+			// The autoscaling is checked against the node count it sets.
+			if cfgErr := alloyDBConsoleAutoscalingCheck(values, int32(nodes)); cfgErr != nil {
+				return cfgErr
+			}
+		}
 		op, err = s.UpdateInstance(ctx, &alloydbpb.UpdateInstanceRequest{Instance: next, UpdateMask: &fieldmaskpb.FieldMask{Paths: paths}})
 		if err != nil {
 			return err
 		}
-		return alloyDBWait(ctx, s, op, 5*time.Second)
+		if err := alloyDBWait(ctx, s, op, 5*time.Second); err != nil {
+			return err
+		}
+		if in.GetInstanceType() == alloydbpb.Instance_READ_POOL {
+			return alloyDBConsoleAutoscaling(s, inst, values)
+		}
+		return nil
 	case "add-secondary":
 		op, err = s.CreateSecondaryInstance(ctx, &alloydbpb.CreateSecondaryInstanceRequest{Parent: c.GetName(), InstanceId: strings.TrimSpace(values["instanceId"]),
 			Instance: &alloydbpb.Instance{InstanceType: alloydbpb.Instance_SECONDARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: int32(cpu)}}})
@@ -944,4 +971,50 @@ func consoleList(v string) []string {
 		}
 	}
 	return out
+}
+
+// alloyDBConsoleAutoscaling sets read pool inst's autoscaling from the
+// Edit instance form (#2278): off removes it, the pool back to its node
+// count.
+func alloyDBConsoleAutoscaling(s *alloydb.Server, inst string, values map[string]string) error {
+	cfg := alloyDBConsoleAutoscalingConfig(values)
+	if cfg == nil && s.AutoScaling(inst) == nil {
+		return nil
+	}
+	return s.SetAutoScaling(inst, cfg)
+}
+
+// alloyDBConsoleAutoscalingCheck refuses the form's autoscaling for a pool
+// of nodes before anything changes.
+func alloyDBConsoleAutoscalingCheck(values map[string]string, nodes int32) error {
+	return alloyDBConsoleAutoscalingConfig(values).Check(nodes)
+}
+
+// alloyDBConsoleAutoscalingConfig is the form's autoscaling, nil when off.
+func alloyDBConsoleAutoscalingConfig(values map[string]string) *alloydb.AutoScalingConfig {
+	if values["autoscale"] != "true" && values["autoscale"] != "on" {
+		return nil
+	}
+	num := func(k string) int64 {
+		n, _ := strconv.ParseInt(strings.TrimSpace(values[k]), 10, 64)
+		return n
+	}
+	coolDown := int64(-1)
+	if strings.TrimSpace(values["coolDown"]) != "" {
+		coolDown = num("coolDown")
+	}
+	cfg := &alloydb.AutoScalingConfig{Policy: alloydb.NewAutoScalingPolicy(true, num("maxNodes"), float64(num("cpuTarget"))/100, num("connTarget"), coolDown)}
+	for _, sc := range strings.Split(values["schedules"], ";") {
+		if strings.TrimSpace(sc) == "" {
+			continue
+		}
+		f := strings.Split(sc, "|")
+		for len(f) < 5 {
+			f = append(f, "")
+		}
+		d, _ := strconv.ParseInt(strings.TrimSpace(f[2]), 10, 64)
+		m, _ := strconv.ParseInt(strings.TrimSpace(f[3]), 10, 64)
+		cfg.Schedules = append(cfg.Schedules, alloydb.NewAutoScalingSchedule(strings.TrimSpace(f[0]), strings.TrimSpace(f[1]), d, m, strings.TrimSpace(f[4])))
+	}
+	return cfg
 }

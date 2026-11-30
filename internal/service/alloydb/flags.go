@@ -89,8 +89,16 @@ var supportedFlags = []flag{
 	intFlag("max_replication_slots", 0, 262143, true),
 	intFlag("max_wal_senders", 0, 262143, true),
 	intFlag("max_worker_processes", 0, 262143, true),
+	// pgAudit's settings (#2278): the eight the flags page lists, none
+	// restarting the server (re-read 2026-11-29).
 	strFlag("pgaudit.log", false, true),
+	enumFlag("pgaudit.log_catalog", false, onOff...),
+	enumFlag("pgaudit.log_client", false, onOff...),
+	enumFlag("pgaudit.log_level", false, "debug5", "debug4", "debug3", "debug2", "debug1", "info", "notice", "warning", "log"),
 	enumFlag("pgaudit.log_parameter", false, onOff...),
+	enumFlag("pgaudit.log_relation", false, onOff...),
+	enumFlag("pgaudit.log_statement_once", false, onOff...),
+	strFlag("pgaudit.role", false, false),
 	intFlag("random_page_cost", 0, 2147483647, false),
 	strFlag("search_path", false, false),
 	strFlag("shared_preload_libraries", true, true),
@@ -135,6 +143,18 @@ func checkFlags(flags map[string]string, _ alloydbpb.DatabaseVersion) error {
 			}
 			if !okv {
 				return apierror.InvalidArgument("database flag %s must be one of %s, not %q", name, strings.Join(f.values, ", "), v)
+			}
+		}
+		if name == "pgaudit.log" {
+			// pgAudit's classes, each optionally excluded with "-" (its
+			// README); a server would not start with another.
+			for _, c := range strings.Split(v, ",") {
+				c = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(c), "-"))
+				switch c {
+				case "read", "write", "function", "role", "ddl", "misc", "misc_set", "all", "none":
+				default:
+					return apierror.InvalidArgument("database flag pgaudit.log must be a list of read, write, function, role, ddl, misc, misc_set, all and none, each optionally prefixed with -, not %q", v)
+				}
 			}
 		}
 	}

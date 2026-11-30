@@ -298,7 +298,7 @@ COMPAT_RANGER_TESTS='^(TestDataprocRangerComponent|TestDataprocRangerThroughTheP
 COMPAT_NIGHTLY_TESTS="$COMPAT_SPARK_TESTS|$COMPAT_DATAFLOW_TESTS"
 
 # The shards, in the order ci.yml's matrix lists them.
-COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb acceptance iam localai localaispeech remotehosts"
+COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics acceptance iam localai localaispeech remotehosts"
 
 # The parts each shard's tests are split over in ci.yml, one job a part
 # (docs/ci.md, "No job over 15 minutes"): every job of the run is held to
@@ -322,7 +322,7 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # crossservice from 18 to 21 and emulators from 11 to 13 (their fullest
 # part is one long test, but their other parts had reached 12.5 to 13.1
 # minutes), with every test's weight refreshed from that run.
-COMPAT_SHARD_PARTS="storage:11 served:13 gke:9 gkeupgrade:6 computevms:6 vpcvms:4 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:4 acceptance:1 iam:2 localai:9 localaispeech:10 remotehosts:5"
+COMPAT_SHARD_PARTS="storage:11 served:13 gke:9 gkeupgrade:6 computevms:6 vpcvms:4 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:4 alloydbmetrics:1 acceptance:1 iam:2 localai:9 localaispeech:10 remotehosts:5"
 # The nightly shards (#2276), nightly-sql-ephemeral.yml's, held to the
 # same 15 minutes: its sql, sqlreplicas and alloydb jobs split each shard
 # as ci.yml does (COMPAT_SHARD_PARTS, on an ephemeral instance), and the
@@ -411,6 +411,11 @@ COMPAT_SQL_REPLICA_TESTS='^Test[A-Za-z]*SQL[A-Za-z0-9]*(HighAvailability|Replica
 # and DR's of AlloyDB, and Database Migration Service's, whose destinations
 # are this instance's Cloud SQL instances and AlloyDB clusters.
 COMPAT_SQL_ALLOYDB_TESTS='^Test(AlloyDB|GcloudAlloyDB|TerraformAlloyDB|BackupDRAlloyDB|DataMigration|GcloudDatabaseMigration)[A-Za-z0-9_]*$'
+# And alloydbmetrics, the instance a fourth time, for pgAudit's and read
+# pool autoscaling's tests (#2278), about 400 s (an autoscaled pool starts
+# a server for each node it adds), which the alloydb shard skips: it was
+# already past 15 minutes.
+COMPAT_SQL_ALLOYDB_METRICS_TESTS='^TestAlloyDB(PgAudit|ReadPoolAutoscaling)2278$'
 
 # The console's headless-browser suite (#594) runs in the storage, run,
 # emulators, memorystore and sql shards: the Cloud KMS and Cloud Run
@@ -1126,7 +1131,7 @@ compat_shard() {
       PROBE_VARS=MEMORYSTORE,MEMORYSTORE_ADMIN,MEMORYSTORE_PROJECT
       # TestMemorystoreAcrossRestart's key is TestMemorystoreDataPlane's.
       PART1_TESTS="TestMemorystoreDataPlane" PART1_SECONDS=125 ;;
-    sql|sqlreplicas|alloydb)
+    sql|sqlreplicas|alloydb|alloydbmetrics)
       # Cloud SQL for PostgreSQL (#311, #584) and for MySQL with its
       # generated password (#297), the Cloud SQL Admin API over both
       # servers (#1301), and the Backup and DR Service over their backups
@@ -1174,6 +1179,9 @@ compat_shard() {
         COMPAT_RUN=$COMPAT_SQL_REPLICA_TESTS
       elif [ "$1" = alloydb ]; then
         COMPAT_RUN=$COMPAT_SQL_ALLOYDB_TESTS
+        COMPAT_SKIP=$COMPAT_SQL_ALLOYDB_METRICS_TESTS
+      elif [ "$1" = alloydbmetrics ]; then
+        COMPAT_RUN=$COMPAT_SQL_ALLOYDB_METRICS_TESTS
       else
         COMPAT_SKIP="$COMPAT_SQL_REPLICA_TESTS|$COMPAT_SQL_ALLOYDB_TESTS"
         # Cloud SQL for PostgreSQL (#701): a table with a row.
@@ -1189,7 +1197,7 @@ compat_shard() {
   # bq's (#696) run in the emulators shard, with BigQuery, and gcloud sql's
   # in the sql shard.
   case "$1" in
-    storage|served|gke|gkeupgrade|computevms|vpcvms|run|crossservice|scale|emulators|memorystore|sql|sqlreplicas|alloydb) TEST_VARS+=,GCLOUD ;;
+    storage|served|gke|gkeupgrade|computevms|vpcvms|run|crossservice|scale|emulators|memorystore|sql|sqlreplicas|alloydb|alloydbmetrics) TEST_VARS+=,GCLOUD ;;
   esac
 }
 

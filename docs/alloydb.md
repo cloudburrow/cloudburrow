@@ -131,7 +131,7 @@ PostgreSQL. Without the opt-in, `TestAlloyDBOmniRefusedWithoutAcceptance` runs i
 ### Differences on the PostgreSQL engine
 
 - AlloyDB's own engine features are absent: the columnar engine, the `google_ml_integration`
-  extension and model endpoint management, `alloydb_scann`, adaptive autovacuum, the AlloyDB
+  extension and model endpoint management (and so the `node/mlintegration/*` metrics, #2285), `alloydb_scann`, adaptive autovacuum, the AlloyDB
   query plan cache and index advisor. Their flags (`google_columnar_engine.*`, `alloydb.*`,
   `google_db_advisor.enabled`, `google_ml_integration.*`) are accepted, validated and stored, and
   PostgreSQL keeps them as placeholder settings with no effect.
@@ -158,6 +158,80 @@ flags set it, for the nodes streaming from the primary. A read pool takes the pr
 `max_connections`, `max_worker_processes`, `max_wal_senders`, `max_prepared_transactions` and
 `max_locks_per_transaction` where those are higher than its own, as a hot standby must.
 `STOP`/`ALWAYS` activation stops and starts every node's server.
+
+### Read pool autoscaling (#2278)
+
+Google's REST API has `read_pool_config.auto_scaling_config` in v1, v1beta and v1alpha (the
+discovery documents; the published gRPC protos and `cloud.google.com/go/alloydb` do not have it
+yet). CloudBurrow serves it on the JSON API, where `google.golang.org/api/alloydb/v1` and gcloud
+send it, and keeps it with the instance. It is set on a read pool's create or patch, read back on
+every answer that names the instance, and refused on any other instance type. It works as
+`instance-read-pool-scale` describes:
+
+- The policies are `cpu_utilization.utilization_target`, `connections_count.target_count`, and
+  `schedules`. A schedule has a cron expression, a time zone (UTC by default), a duration and a
+  minimum node count.
+- The autoscaler takes whichever policy recommends the most nodes. It keeps at least the pool's
+  `node_count` and at most `policy.max_node_count`, and a cluster's read pools have 20 nodes at
+  most between them.
+- After a scale-out, `cool_down_period_sec` (300 by default) passes before the next one.
+- It scales in once every policy has recommended fewer nodes for 10 minutes.
+- Turning the policy off, or removing the configuration, returns the pool to its `node_count`.
+- The nodes it scales to are the instance's `nodes` and servers, added and removed while the
+  others serve on, as an update of `node_count` does. `node_count` itself keeps the value that was
+  set.
+- The connections it reads are published as `instance/postgres/autoscaler_total_connections` on
+  `generic_node`.
+- The console's Edit of a read pool has the Autoscaling settings, and the Instances list shows
+  the nodes the pool runs on.
+
+UNVERIFIED (re-read 2026-11-29: <https://docs.cloud.google.com/alloydb/docs/instance-read-pool-scale>), because Google documents none of these:
+
+- the arithmetic:
+  - every 15 seconds, each policy's recommendation is computed;
+  - CPU: the nodes times their mean utilization, divided by the target, rounded up;
+  - connections: the connections across the pool's nodes, divided by the target, rounded up;
+- that a scale-out adds every recommended node at once;
+- the bounds' error messages;
+- `generic_node`'s label values: `project_id`, `location`, `namespace` as the cluster and
+  `node_id` as the instance.
+
+## pgAudit (#2278)
+
+Each PostgreSQL major has the pgAudit release Google lists: 1.6.1 for 14, 1.7 for 15, 16.0 for
+16, and 17.0 for 17. Each is built from its source tarball (PostgreSQL licence, checked by its
+SHA-256) into an image derived from the instance's PostgreSQL image, on this machine, the first
+time an instance sets `alloydb.enable_pgaudit`.
+
+With the flag present (on or off), the server preloads `pgaudit`. Turning it on or off restarts
+the instance, as on Google. With it on:
+
+- `CREATE EXTENSION pgaudit` works.
+- The `pgaudit.*` flags Google lists (`log`, `log_catalog`, `log_client`, `log_level`,
+  `log_parameter`, `log_relation`, `log_statement_once`, `role`) take effect. `pgaudit.log`'s
+  classes are checked.
+- Each audit record is written to Cloud Logging as Google writes it, when the project's IAM
+  policy enables Data Access audit logs for `alloydb.googleapis.com` (or `allServices`):
+  - log `projects/P/logs/cloudaudit.googleapis.com%2Fdata_access`;
+  - resource `alloydb.googleapis.com/Instance`;
+  - an `AuditLog` whose `methodName` is `alloydb.instances.query`;
+  - its `request` is a `google.cloud.alloydb.audit.v1.PgAuditEntry` with `auditClass`,
+    `auditType`, `chunkCount`, `chunkIndex`, `command`, `database`, `databaseSessionId`,
+    `parameter`, `statement`, `statementId`, `substatementId` and `user`.
+- The records go to the audit log, not to `postgres.log`.
+- Each node publishes `node/database/logging/audit/backlog_bytes_count`, `processed_bytes_count`
+  and `processed_entries_count`.
+
+With the flag off, nothing is audited, and the instance keeps its `pgaudit.*` settings.
+
+UNVERIFIED (re-read 2026-11-29: <https://docs.cloud.google.com/alloydb/docs/pgaudit/view-audit-log>), because Google does not show these:
+
+- the log type a record needs: `DATA_READ` for the READ class, `DATA_WRITE` for the others;
+- `serviceName` and `resourceName`;
+- the chunk size (100 KiB);
+- that the backlog is the bytes of the server's log not yet read.
+
+On the Omni engine, Omni's own pgAudit is used.
 
 ## Managed connection pooling
 

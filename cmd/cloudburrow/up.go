@@ -1440,6 +1440,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if loggingSvc != nil {
 			ls := loggingSvc
 			alloyDBSvc.logging = func() *logging.Server { return ls.api }
+			alloyDBSvc.registry = func() *resourcemanager.Registry { return projectRegistry }
 		}
 		alloyDBSvc.register(coord)
 	}
