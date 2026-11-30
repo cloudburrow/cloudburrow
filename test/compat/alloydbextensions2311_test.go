@@ -289,6 +289,9 @@ func alloyDBCheck2311(t *testing.T, h *Harness, version alloydbpb.DatabaseVersio
 		"'postgis', 'postgis_raster', 'postgis_sfcgal', 'postgis_tiger_geocoder', 'postgis_topology', 'address_standardizer', 'address_standardizer_data_us', 'pgrouting') AND NOT trusted"); v != "" {
 		t.Errorf("PostGIS's extensions not trusted: %s", v)
 	}
+	if v := alloyDBScalar(ctx, t, member, "SHOW pg_hint_plan.enable_hint"); v != "on" {
+		t.Errorf("pg_hint_plan after a member's LOAD: %s", v)
+	}
 	// postgis_tiger_geocoder (#2320): its control file says superuser =
 	// false, so its script runs as the member, and its ALTER DATABASE
 	// postgres SET search_path, in a database the member does not own,
@@ -323,9 +326,6 @@ func alloyDBCheck2311(t *testing.T, h *Harness, version alloydbpb.DatabaseVersio
 	}
 	if _, err := member.Exec(ctx, "ALTER DATABASE postgres SET search_path = public"); err == nil || !strings.Contains(err.Error(), "must be owner of database") {
 		t.Errorf("a member's own ALTER DATABASE postgres SET search_path: %v, want it refused", err)
-	}
-	if v := alloyDBScalar(ctx, t, member, "SHOW pg_hint_plan.enable_hint"); v != "on" {
-		t.Errorf("pg_hint_plan after a member's LOAD: %s", v)
 	}
 	outsider := alloyDBConn(ctx, t, d, primary.GetName(), "outsider", "outsider-pw")
 	for _, q := range []string{"CREATE EXTENSION citext", "CREATE EXTENSION pg_freespacemap", "LOAD 'auto_explain'", "CREATE EXTENSION postgis_tiger_geocoder CASCADE"} {
