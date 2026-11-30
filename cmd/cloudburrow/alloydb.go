@@ -364,6 +364,13 @@ func (e *alloyDBEngine) backend(spec alloydb.ServerSpec) components.Backend {
 	for _, k := range sortedFlagNames(spec.Flags) {
 		flags = append(flags, components.SQLInstanceFlag{Name: k, Value: spec.Flags[k]})
 	}
+	if _, ok := spec.Flags["max_wal_senders"]; !ok {
+		// Every read pool node streams from the primary (#2277): a
+		// cluster's 20 nodes, its secondaries and a node's base backup
+		// need more WAL senders than PostgreSQL's 10. A replica keeps at
+		// least its primary's (alloydb.floorFlags), so every server has it.
+		flags = append(flags, components.SQLInstanceFlag{Name: "max_wal_senders", Value: alloyDBWALSenders})
+	}
 	b := components.CloudSQLInstanceBackend(spec.Server, spec.Version, true, "", flags)
 	b.Name = spec.Server
 	if spec.Omni.Accepted() {
@@ -396,6 +403,10 @@ func (e *alloyDBEngine) backend(spec alloydb.ServerSpec) components.Backend {
 	// the API (setupPrimary).
 	return components.WithPostgresAuth(b, components.AlloyDBAdminUser, postgresAdminPassword(e.cfg), "", "")
 }
+
+// alloyDBWALSenders is every server's max_wal_senders unless its flags
+// set one.
+const alloyDBWALSenders = "32"
 
 func sortedFlagNames(m map[string]string) []string {
 	out := make([]string, 0, len(m))

@@ -349,7 +349,11 @@ func (s *Server) SwitchoverCluster(_ context.Context, req *alloydbpb.SwitchoverC
 			sp.Pooler = poolerOf(inst)
 		}
 		floorFlags(sp.Flags, sourceFlags)
-		followers = append(followers, follower{inst.GetName(), sp})
+		// Each of a read pool's nodes (nodes.go).
+		for _, srv := range serversOf(inst) {
+			sp.Server = srv
+			followers = append(followers, follower{inst.GetName(), sp})
+		}
 	}
 	oldAsSecondary := clone(old)
 	oldAsSecondary.InstanceType = alloydbpb.Instance_SECONDARY

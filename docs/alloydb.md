@@ -146,10 +146,18 @@ PostgreSQL. Without the opt-in, `TestAlloyDBOmniRefusedWithoutAcceptance` runs i
 
 A cluster's primary instance is one PostgreSQL server; `REGIONAL` availability is recorded (with
 a standby node in `nodes`), and failover swaps the nodes' names and restarts the server. A read
-pool is one streaming replica of the primary whatever its `node_count`, which is recorded; it
-takes the primary's `max_connections`, `max_worker_processes`, `max_wal_senders`,
-`max_prepared_transactions` and `max_locks_per_transaction` where those are higher than its own,
-as a hot standby must. `STOP`/`ALWAYS` activation stops and starts the server.
+pool runs a server per node, as Google runs a VM per node (#2277): each of its `node_count`
+nodes is a streaming replica of the primary, its ID in `nodes`. The instance's address (and the
+connectors' route to it) hands each new connection to the next serving node in turn, so a
+connection stays on its node, as Google advises new connections to spread load over added nodes.
+`UpdateInstance` of `read_pool_config.node_count` starts the added nodes' servers, one at a time,
+or removes the last nodes', while the others serve on (the instance stays `READY`, reconciling);
+`RestartInstance`'s `node_ids` restarts those nodes alone. A cluster's read pools have at most 20
+nodes between them (`instance-read-pool-scale`). Every server has `max_wal_senders` 32 unless its
+flags set it, for the nodes streaming from the primary. A read pool takes the primary's
+`max_connections`, `max_worker_processes`, `max_wal_senders`, `max_prepared_transactions` and
+`max_locks_per_transaction` where those are higher than its own, as a hot standby must.
+`STOP`/`ALWAYS` activation stops and starts every node's server.
 
 ## Managed connection pooling
 
@@ -354,10 +362,13 @@ Each cluster's storage quota is published on the `alloydb.googleapis.com/Locatio
 `quota/storage_usage_per_cluster/usage` (its `cluster/storage/usage`), `limit` (Google's default,
 16 TiB) and `exceeded` (0), labelled `cluster` and `limit_name`.
 
-Where an instance's one node is its server (a primary, or a read pool of one node), its metrics
-are also published as Google's `node/*` and `node/database/*` series on the
-`alloydb.googleapis.com/InstanceNode` and `NodeDatabase` resources, the node ID being the pod's
-name. A read pool of several nodes is one server, so it has none.
+Each node's metrics are also published as Google's `node/*` and `node/database/*` series on the
+`alloydb.googleapis.com/InstanceNode` and `NodeDatabase` resources, `node_id` being the node's ID
+in the instance's `nodes` (a primary's `writable_node`). A read pool of several nodes has each
+node's from its own server (#2277), and its instance-wide series are theirs together: counters
+summed, CPU utilization's mean and maximum, the least available memory, the most lag, and
+`postgres/instances` counting the nodes up and down one by one. System insights draws Node CPU
+usage and Node database availability once per node, named by its ID.
 
 ## Not served
 

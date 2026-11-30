@@ -11,7 +11,8 @@ package main
 //     above) of the period, the servers' lines in Cloud Logging, opening
 //     Logs Explorer on them; the Query latency, Wait time and Wait count
 //     charts, and an instance's Node CPU usage and Node database
-//     availability; the events timeline's user events;
+//     availability (a chart of each per node of a read pool of more than
+//     one, #2277); the events timeline's user events;
 //   - Query insights' Tags table (Action, Controller, Framework, Route,
 //     Application, DB Driver, Database, Load by total time, Avg execution
 //     time (ms), Times called), with the Database and Client address
@@ -33,6 +34,7 @@ import (
 	"time"
 
 	alloydbpb "cloud.google.com/go/alloydb/apiv1/alloydbpb"
+	"cloud.google.com/go/monitoring/apiv3/v2/monitoringpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/cloudburrow/cloudburrow/internal/console"
@@ -84,8 +86,8 @@ var alloyDBWaitCharts = []alloyDBChart{
 	{label: "Wait count", metric: monitoring.AlloyDBWaitCount, unit: "waits per minute", resource: monitoring.AlloyDBInstanceResource, scale: 1},
 }
 
-// alloyDBNodeCharts are an instance's node charts, where its node is its
-// server.
+// alloyDBNodeCharts are an instance's node charts (each of a read pool's
+// nodes, alloyDBNodeSeries).
 var alloyDBNodeCharts = []alloyDBChart{
 	{label: "Node CPU usage", metric: monitoring.AlloyDBNodeCPU, unit: "percent", resource: monitoring.AlloyDBNodeResource, gauge: true, scale: 1, max: 100},
 	{label: "Node database availability", metric: monitoring.AlloyDBNodeUptime, unit: "ratio", resource: monitoring.AlloyDBNodeResource, gauge: true, scale: 1, max: 1},
@@ -148,16 +150,45 @@ func alloyDBLatencySeries(ctx context.Context, a monitoringAdmin, sc alloyDBScop
 func alloyDBRound3Series(ctx context.Context, a monitoringAdmin, v alloyDBView) []console.ChartSeries {
 	out := alloyDBLatencySeries(ctx, a, v.scope, monitoring.AlloyDBLatencies, "Query latency - ", nil)
 	out = append(out, alloyDBCharts(ctx, a, v.scope, alloyDBWaitCharts)...)
-	if v.kind != "cluster" && v.instance != nil && alloyDBNodeIsServer(v.instance) {
-		out = append(out, alloyDBCharts(ctx, a, v.scope, alloyDBNodeCharts)...)
+	if v.kind != "cluster" && v.instance != nil {
+		out = append(out, alloyDBNodeSeries(ctx, a, v.scope, v.instance)...)
 	}
 	return out
 }
 
-// alloyDBNodeIsServer is whether in's one node is its server, so its
-// node/* metrics are published: a primary, or a read pool of one node.
-func alloyDBNodeIsServer(in *alloydbpb.Instance) bool {
-	return in.GetInstanceType() != alloydbpb.Instance_READ_POOL || in.GetReadPoolConfig().GetNodeCount() == 1
+// alloyDBNodeSeries are in's node charts: one of each for its one node,
+// or, for a read pool of more than one node, one of each per node, named
+// by its ID (each node is its own server, #2277).
+func alloyDBNodeSeries(ctx context.Context, a monitoringAdmin, sc alloyDBScope, in *alloydbpb.Instance) []console.ChartSeries {
+	ids := alloydb.NodeIDs(in)
+	if len(ids) <= 1 {
+		return alloyDBCharts(ctx, a, sc, alloyDBNodeCharts)
+	}
+	if _, err := a.server(); err != nil {
+		return alloyDBCharts(ctx, a, sc, alloyDBNodeCharts)
+	}
+	end := time.Now().UTC().Truncate(time.Minute).Add(time.Minute)
+	var out []console.ChartSeries
+	for _, c := range alloyDBNodeCharts {
+		ts, err := alloyDBRead(ctx, a, sc, c.metric, c.resource, c.labels, end.Add(-sqlChartWindow*time.Minute))
+		for _, id := range ids {
+			label := c.label + " - " + id
+			if err != nil {
+				out = append(out, console.ChartSeries{Label: label, Unit: c.unit, Unavailable: err.Error()})
+				continue
+			}
+			var mine []*monitoringpb.TimeSeries
+			for _, s := range ts {
+				if s.GetResource().GetLabels()["node_id"] == id {
+					mine = append(mine, s)
+				}
+			}
+			sc := c.sql()
+			sc.label = label
+			out = append(out, sqlChartSeries(sc, mine, end))
+		}
+	}
+	return out
 }
 
 // alloyDBUserEvents are the events timeline's user events, as Google
