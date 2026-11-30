@@ -16909,7 +16909,7 @@
         "method": "compute.disks.createSnapshot",
         "status": "Verified",
         "tests": [
-          "test/compat/computediskencryption_test.go:79 TestComputeDiskEncryptionAndInstancePoliciesThroughTheGoClient",
+          "test/compat/computediskencryption_test.go:342 TestComputeDiskAsyncReplicationThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
         ]
       },
@@ -16980,14 +16980,14 @@
         "method": "compute.disks.startAsyncReplication",
         "status": "Verified",
         "tests": [
-          "test/compat/computediskencryption_test.go:79 TestComputeDiskEncryptionAndInstancePoliciesThroughTheGoClient"
+          "test/compat/computediskencryption_test.go:342 TestComputeDiskAsyncReplicationThroughTheGoClient"
         ]
       },
       {
         "method": "compute.disks.stopAsyncReplication",
         "status": "Verified",
         "tests": [
-          "test/compat/computediskencryption_test.go:79 TestComputeDiskEncryptionAndInstancePoliciesThroughTheGoClient"
+          "test/compat/computediskencryption_test.go:342 TestComputeDiskAsyncReplicationThroughTheGoClient"
         ]
       },
       {
@@ -17782,7 +17782,8 @@
         "method": "compute.instances.addResourcePolicies",
         "status": "Verified",
         "tests": [
-          "test/compat/computediskencryption_test.go:79 TestComputeDiskEncryptionAndInstancePoliciesThroughTheGoClient"
+          "test/compat/computediskencryption_test.go:383 TestComputePlacementPoliciesThroughTheGoClient",
+          "test/compat/computediskencryption_test.go:427 TestComputeInstanceScheduleStartsTheVMThroughTheGoClient"
         ]
       },
       {
@@ -17925,7 +17926,8 @@
         "method": "compute.instances.removeResourcePolicies",
         "status": "Verified",
         "tests": [
-          "test/compat/computediskencryption_test.go:79 TestComputeDiskEncryptionAndInstancePoliciesThroughTheGoClient"
+          "test/compat/computediskencryption_test.go:383 TestComputePlacementPoliciesThroughTheGoClient",
+          "test/compat/computediskencryption_test.go:427 TestComputeInstanceScheduleStartsTheVMThroughTheGoClient"
         ]
       },
       {
@@ -18021,7 +18023,8 @@
         "tests": [
           "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
           "test/compat/computediskciphertext_test.go:51 TestComputeDiskVolumeIsCiphertextWhileTheVMWrites",
-          "test/compat/computediskencryption_test.go:79 TestComputeDiskEncryptionAndInstancePoliciesThroughTheGoClient",
+          "test/compat/computediskencryption_test.go:224 TestComputeDiskCMEKSealedAndKeyStateThroughTheGoClient",
+          "test/compat/computediskencryption_test.go:290 TestComputeDiskCSEKStartWithEncryptionKeyThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
         ]
       },
@@ -18030,7 +18033,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/computediskciphertext_test.go:51 TestComputeDiskVolumeIsCiphertextWhileTheVMWrites",
-          "test/compat/computediskencryption_test.go:79 TestComputeDiskEncryptionAndInstancePoliciesThroughTheGoClient"
+          "test/compat/computediskencryption_test.go:290 TestComputeDiskCSEKStartWithEncryptionKeyThroughTheGoClient"
         ]
       },
       {
@@ -18039,7 +18042,10 @@
         "tests": [
           "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
           "test/compat/computediskciphertext_test.go:51 TestComputeDiskVolumeIsCiphertextWhileTheVMWrites",
-          "test/compat/computediskencryption_test.go:79 TestComputeDiskEncryptionAndInstancePoliciesThroughTheGoClient",
+          "test/compat/computediskencryption_test.go:224 TestComputeDiskCMEKSealedAndKeyStateThroughTheGoClient",
+          "test/compat/computediskencryption_test.go:290 TestComputeDiskCSEKStartWithEncryptionKeyThroughTheGoClient",
+          "test/compat/computediskencryption_test.go:383 TestComputePlacementPoliciesThroughTheGoClient",
+          "test/compat/computediskencryption_test.go:427 TestComputeInstanceScheduleStartsTheVMThroughTheGoClient",
           "test/compat/computemigrepair2220_test.go:34 TestComputeMIGRepairs2220",
           "test/compat/computemigrepairzone2275_test.go:39 TestComputeMIGRepairZone2275",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
@@ -19248,7 +19254,7 @@
         "method": "compute.resourcePolicies.delete",
         "status": "Verified",
         "tests": [
-          "test/compat/computediskencryption_test.go:79 TestComputeDiskEncryptionAndInstancePoliciesThroughTheGoClient",
+          "test/compat/computediskencryption_test.go:383 TestComputePlacementPoliciesThroughTheGoClient",
           "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
@@ -19257,7 +19263,7 @@
         "method": "compute.resourcePolicies.get",
         "status": "Verified",
         "tests": [
-          "test/compat/computediskencryption_test.go:79 TestComputeDiskEncryptionAndInstancePoliciesThroughTheGoClient",
+          "test/compat/computediskencryption_test.go:427 TestComputeInstanceScheduleStartsTheVMThroughTheGoClient",
           "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
@@ -19272,7 +19278,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/computediskcmek_test.go:161 TestComputeDiskLicensesAndSnapshotSchedulesThroughTheGoClient",
-          "test/compat/computediskencryption_test.go:79 TestComputeDiskEncryptionAndInstancePoliciesThroughTheGoClient",
+          "test/compat/computediskencryption_test.go:383 TestComputePlacementPoliciesThroughTheGoClient",
+          "test/compat/computediskencryption_test.go:427 TestComputeInstanceScheduleStartsTheVMThroughTheGoClient",
           "test/compat/computeregiondisks_test.go:80 TestComputeRegionalDisksHAThroughTheGoClient",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
