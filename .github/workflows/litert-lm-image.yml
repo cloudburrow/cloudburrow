@@ -1,0 +1,60 @@
+name: LiteRT-LM image
+
+# Builds the LiteRT-LM image the localai and localaispeech compat parts load
+# (#1985), as `make litert-lm` builds it (deploy/litert-lm: Google's source at
+# the pinned commit, a Bazel build), and saves it to the cache key ci.yml
+# restores. That build is 40 to 57 minutes on a runner, more than any ci.yml
+# job may take (docs/ci.md, "No job over 15 minutes"), so ci.yml no longer
+# builds it: on a miss its parts fail and name this workflow. It runs when
+# deploy/litert-lm changes on main and by hand, never on a pull request, and
+# nothing waits on it (ci.yml's parts fail until it has saved the image; a
+# re-run of them then loads it). The cache is saved from main, so every
+# branch's runs can read it. It builds nothing when the image for the
+# current inputs is cached already.
+on:
+  push:
+    branches: [main]
+    paths:
+      - deploy/litert-lm/**
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # No job may reach Google Cloud.
+  GOOGLE_APPLICATION_CREDENTIALS: ""
+
+concurrency:
+  group: litert-lm-image-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  image:
+    name: build the LiteRT-LM image
+    runs-on: ubuntu-latest
+    # The one job over 15 minutes, outside ci.yml and off every path a merge
+    # or release waits on (docs/ci.md, "No job over 15 minutes").
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Look for the image of these inputs
+        id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/litert-lm.tar
+          key: litert-lm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('deploy/litert-lm/**') }}
+          lookup-only: true
+      - name: make litert-lm
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          start=$(date +%s)
+          make litert-lm
+          echo "== make litert-lm took $(( $(date +%s) - start )) s"
+          docker save -o "$RUNNER_TEMP/litert-lm.tar" cloudburrow/litert-lm:local
+      - name: Save the image for ci.yml's localai and localaispeech parts
+        if: steps.cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/litert-lm.tar
+          key: litert-lm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('deploy/litert-lm/**') }}

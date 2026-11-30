@@ -570,10 +570,13 @@ browser_suite() {  # <shard> <dir> <flags...>
     export CLOUDBURROW_TEST_CHROME="$chrome" CLOUDBURROW_TEST_SCREENSHOTS="$dir/browser-screenshots"
     go test -tags=browser -count=1 -timeout "$timeout" -v "${select[@]}" ./test/browser/ > "$dir/browser.log" 2>&1 || true
     # As in CI: the remotehosts shard's walk-through, on its own
-    # instance and stand-ins (#2259), its results with the suite's.
+    # instance and stand-ins (#2259), its results with the suite's: each of
+    # its phases (BROWSER_OWN_INSTANCE's tests) on an instance of its own.
     if [ "$shard" = remotehosts ] && [ -n "$BROWSER_OWN_INSTANCE" ]; then
-      scripts/remote-compute-shard.sh walkthrough "$WORK/remotecompute" "$CLI" "$dir/walk.log" 2>> "$dir/browser-prepare.err" || true
-      cat "$dir/walk.log" >> "$dir/browser.log" 2>/dev/null || true
+      for walk in $(go test -tags=browser -list "$BROWSER_OWN_INSTANCE" ./test/browser/ | grep '^Test'); do
+        scripts/remote-compute-shard.sh walkthrough "$WORK/remotecompute" "$CLI" "$dir/walk.log" "$walk" > /dev/null 2>> "$dir/browser-prepare.err" || true
+        cat "$dir/walk.log" >> "$dir/browser.log" 2>/dev/null || true
+      done
     fi
   )
   go_suite browser "$dir/browser.log" "$("$chrome" --version 2>/dev/null || echo chrome)" strict

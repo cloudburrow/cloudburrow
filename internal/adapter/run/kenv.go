@@ -1,10 +1,13 @@
 package run
 
 import (
+	"context"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Cloud Run's K_SERVICE, K_CONFIGURATION and K_REVISION (#1448).
@@ -148,3 +151,90 @@ data:
 
 // kEnvConfigMapName names the ConfigMap of a Knative Service's K_* names.
 func kEnvConfigMapName(kname string) string { return dnsLabel("run-k-env-" + kname) }
+
+// kEnvAwaitLimit bounds kEnvEnsure: past it the service is applied anyway,
+// and a pod the policy has not reached keeps Knative's values, as before.
+const kEnvAwaitLimit = 30 * time.Second
+
+// kEnvProbe is a pod of kname's first revision, as Knative makes it (the
+// two labels the policy matches, a container with K_REVISION), for a
+// server-side dry run: nothing is created.
+func kEnvProbe(kname, namespace string) string {
+	return fmt.Sprintf(`apiVersion: v1
+kind: Pod
+metadata:
+  name: cloudburrow-k-env-probe
+  namespace: %[2]s
+  labels:
+    serving.knative.dev/revision: %[1]s-00001
+    serving.knative.dev/service: %[1]s
+spec:
+  containers:
+    - name: probe
+      image: probe
+      env:
+        - name: K_REVISION
+          value: probe
+`, kname, namespace)
+}
+
+// kEnvEnsure puts the policy and kenv, the service's ConfigMap, in force
+// for kname before its Knative Service is applied: until a server-side dry
+// run of kEnvProbe comes back with K_SERVICE id, it applies kenv and polls,
+// for at most kEnvAwaitLimit. The API server takes in a new admission
+// policy, its binding and each new parameter ConfigMap asynchronously, and
+// the policy fails open, so a service applied at once with them had its first
+// pod started with Knative's scoped names on an instance whose first service
+// it was (CI run 46267197759, TestRunNFSVolumesAndCloudRunEnv). A cluster
+// that cannot answer the dry run is left as before: the caller applies kenv
+// with the service.
+func (k *Knative) kEnvEnsure(ctx context.Context, kenv, kname, namespace, id string) error {
+	probe := func() (bool, error) {
+		out, err := k.Kube.Do(ctx, kEnvProbe(kname, namespace), "create", "--dry-run=server", "-o", "json", "-f", "-")
+		return err == nil && kEnvProbeSet(out, id), err
+	}
+	if ok, err := probe(); ok || err != nil {
+		return nil
+	}
+	if err := k.Apply(ctx, kenv); err != nil {
+		return err
+	}
+	deadline := time.Now().Add(kEnvAwaitLimit)
+	for time.Now().Before(deadline) {
+		if ok, _ := probe(); ok {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return nil
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+	return nil
+}
+
+// kEnvProbeSet reports whether the dry-run pod pod (JSON) came back with
+// K_SERVICE id on its container.
+func kEnvProbeSet(pod, id string) bool {
+	var p struct {
+		Spec struct {
+			Containers []struct {
+				Env []struct {
+					Name  string `json:"name"`
+					Value string `json:"value"`
+				} `json:"env"`
+			} `json:"containers"`
+		} `json:"spec"`
+	}
+	if json.Unmarshal([]byte(pod), &p) != nil {
+		return false
+	}
+	for _, c := range p.Spec.Containers {
+		for _, e := range c.Env {
+			if e.Name == "K_SERVICE" && e.Value == id {
+				return true
+			}
+		}
+	}
+	return false
+}

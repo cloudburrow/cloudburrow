@@ -6,6 +6,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"time"
 
 	dfpb "cloud.google.com/go/dataform/apiv1/dataformpb"
 
@@ -150,6 +151,22 @@ func TestStudioAssetLabels(t *testing.T) {
 	} {
 		if got := dataformAssetKind(&dfpb.Repository{Labels: map[string]string{labels[0]: labels[1]}}); got != kind {
 			t.Errorf("%v reads as %q, want %q", labels, got, kind)
+		}
+	}
+}
+
+// The Studio calls that compile a repository outlive the console's read
+// budget; the others keep it.
+func TestDataformStudioCompileCallsOutliveTheReadBudget(t *testing.T) {
+	var p dataformProvider
+	for _, call := range []string{"run", "runselected", "runschedule", "createschedule", "createtrigger"} {
+		if got := p.StudioTimeout(call); got < 5*time.Minute {
+			t.Errorf("StudioTimeout(%q) = %v, want at least the compile's own five minutes", call, got)
+		}
+	}
+	for _, call := range []string{"executions", "toggleschedule", "files"} {
+		if got := p.StudioTimeout(call); got != 0 {
+			t.Errorf("StudioTimeout(%q) = %v, want the read budget (0)", call, got)
 		}
 	}
 }

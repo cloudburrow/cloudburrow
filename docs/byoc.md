@@ -374,7 +374,15 @@ never reach a real endpoint:
   subtests; on the way it checks that the Azure VM, while the instance runs on it, cannot be
   deleted (the API's 409, the page's typed *Delete VM and this instance's data*, cancelled).
   `CLOUDBURROW_BYOC_FAKES` is refused unless every endpoint is a loopback address, and
-  keeps the fakes' credentials in a directory, never the keychain.
+  keeps the fakes' credentials in a directory, never the keychain. It is four tests, each on an
+  instance of its own, so that none runs past a CI part's 15 minutes
+  ([ci.md](ci.md#no-job-over-15-minutes)). `TestByocFirstRunWalkThrough` connects, creates, moves
+  onto the AWS VM, deploys, moves back and deletes. `TestByocWalkThroughMovesAcrossClouds` moves
+  onto the AWS VM and from it to the Azure VM; `TestByocWalkThroughCarriesAServiceAcrossClouds`
+  does the same with a Cloud Run service deployed on the AWS VM first, which comes back on the
+  Azure VM. `TestByocWalkThroughOnTheAzureVM` scales,
+  stops and starts the Azure VM the instance runs on, and checks that it cannot be deleted, with
+  the WCAG and keyboard subtests, then moves back and deletes both VMs.
 - CI runs the stand-in tests and the walk-through in the compat job's `remotehosts` shard
   (`scripts/remote-compute-shard.sh`, [ci.md](ci.md#the-remotehosts-shard), #2259).
 - Moves are tested for real against the stand-ins: `TestStandInInterruptedMoveResumes` cuts a

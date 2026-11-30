@@ -157,6 +157,135 @@ which flags each CLI version gets.
 The release workflow calls the same self-test once a tag is published, with `version` set to that
 tag, so each release is tested with the action at its own ref (#679).
 
+### No job over 15 minutes
+
+No job in `ci.yml` may run longer than 15 minutes, its setup included. A long job that fails starts
+again from nothing when it is re-run: on 2026-11-28 the `crossservice` shard, then one job of 75 to
+102 minutes, reached its limit, and its re-run took as long again. In main run 46104074032 the
+compat shards took 13 to 141 minutes each and the check jobs 47 to 71. Every job therefore has
+`timeout-minutes: 15` or less (test/repo's `TestCIJobsTimeOutWithin15Minutes`), and work that does
+not fit is split:
+
+- **Built once, used by every job.** Each compat job used to run `make build` (6 to 16 minutes) and
+  compile the compat package (3 to 6) before its first test. Now the `build` job makes the CLI, on
+  both Go versions, and uploads Linux Go 1.27's as `cloudburrow-cli`. `build-onnx` makes the
+  `-tags onnx` CLI for `localai` and `localaispeech` (`make onnx-binary`; `onnx.yml` still vets it).
+  `test-binaries` compiles `compat.test` and `browser.test` (`go test -c`) and their test lists.
+  The jobs run those binaries through `.github/scripts/test-bin.sh`, which runs one as `go test`
+  runs its package: from its directory, with `-run`, `-timeout` and the rest as `-test.*` flags.
+  `make -o build compat-node` and `compat-python` use the downloaded CLI without rebuilding it.
+- **The check job, in four.** `check` keeps `fmt-check`, `vet`, `docs-check`, the coverage check
+  and shellcheck. `unit` runs `make test-race` in parts (`make test-race-part RACE_PART=...`,
+  `scripts/race-shards.sh`), on the same platforms:
+  - `vertexai-wasm` runs `internal/service/vertexai`'s three WebAssembly tests, the slowest under
+    `-race`, and `vertexai-rest` runs the rest of that package.
+  - `embedding` and `speech` are one WebAssembly package each.
+  - `cli-1` and `cli-2` are `cmd/cloudburrow`, its tests split in two. The `unit-cli` job runs
+    them from the binary `race-binaries` compiles; see below.
+  - `rest-1` to `rest-6` hold every other package. They are balanced by the seconds in
+    `RACE_WEIGHTS` (macos-latest, run 46314075305), and a package with no weight goes to a part
+    chosen by a hash of its path. They were four until `rest-4` took 13.4 minutes on macOS in that
+    run, too close to the 15-minute limit.
+
+  `build` runs `make build`, and `builtin-storage` runs the builtin Cloud Storage suite. On macOS,
+  `build-macos` builds the CLI around the Linux build's storage server and logging agent (Linux
+  binaries either way). `build-embedded-macos` builds those two on macOS beside it, so every step
+  of `make build` still runs there. Every package is in exactly one part
+  (`TestRaceShardsRunEveryPackageOnce`). Each `go test` has `-timeout 12m`.
+- **Each compat shard, in parts.** `COMPAT_SHARD_PARTS` in `scripts/compat-shards.sh` gives each
+  shard its number of parts, 176 in all. The `changes` job writes the matrix (`compat_matrix`), and
+  each part is a job named `official SDK compatibility (<shard> <part>/<parts>)`.
+  `compat_part_items` decides what a part runs. It takes the shard's compat tests (the
+  `COMPAT_RUN`/`COMPAT_SKIP` selection), its browser tests (`compat_browser_select`), its browser
+  tests on an instance of their own, and its own steps (`SHARD_STEPS`, the `remotehosts` stand-in
+  tests). It weighs each by its measured seconds in `scripts/compat-durations.tsv` and gives each
+  to the lightest part, longest first. A test with no measured time goes to a part chosen by a hash
+  of its name, so a new test never moves the others. A browser test on an instance of its own, or a
+  shard step, gets a part of its own past the first, so that part starts no shard instance.
+  - The first part also runs the shard's restart probes, its setup tests and the tests whose data
+    the probes read (`PART1_TESTS`). It also runs the Node.js and Python suites and the logs
+    check, and its load starts at their seconds (`PART1_SECONDS`).
+  - A part's job is its tests' seconds plus 2.5 to 6.5 minutes of setup, instance start and
+    browser restart (most in the browser-heavy `run` and `crossservice` shards). A part past the
+    first that has browser tests keeps its instance running for them, rather than stopping it and
+    starting it again; the first part, with the restart probes, and parts without browser tests
+    still stop it and check the stop. Each count keeps
+    the fullest part within about 11.5 minutes, or the shard's longest single test where that alone
+    is more. Each `go test`, and each walk-through phase, gets what is left of 12 minutes from the
+    moment the part's tests were chosen (`PART_DEADLINE`).
+  - The free-disk step removes the runner's unused toolchains only when under 60 GiB are free. The
+    removal took 50 to 110 seconds, and runners have come with 81 GiB free.
+  - Every test runs in exactly one part of its shard (`TestCompatPartsSplitEachShardOnce`).
+    `compat-coverage` checks it again from the logs: every part left one, ran the split
+    `compat_part_items` gives (`part-items.tsv`) and reached each of its tests, and no browser test
+    ran in two parts of a shard.
+- **The guard.** `ci-green`, the required check, also runs `scripts/ci-job-durations.sh` on its own
+  run attempt. It lists every completed job's runner time, from its first step's start to its last
+  step's end. A job's own `started_at` is when it was queued, so the wait for a runner is not counted. It lists them longest first, and fails the run if any job took longer than 15 minutes,
+  naming each in the step summary. So a slow job fails the run the first time it happens, even when
+  it is still under its timeout. Run it on any run with
+  `sh scripts/ci-job-durations.sh cloudburrow/cloudburrow <run-id> <attempt>`.
+
+**Refreshing the durations.** When a part comes close to 12 minutes, or a shard gains many tests,
+refresh `scripts/compat-durations.tsv` from a main push run. Run
+`scripts/compat-durations.sh <run-id>...`, which reads the runs' `compat-log-*` artifacts and keeps
+each test's longest time, then raise that shard's count in `COMPAT_SHARD_PARTS` if its parts are
+still too full. Give only runs since #2274: earlier runs time the split tests below as one.
+
+**The LiteRT-LM image.** Building it takes 40 to 57 minutes, so no `ci.yml` job builds it. The
+`localai` and `localaispeech` parts restore it from the Actions cache. On a cache miss they take
+the latest release's runtime image (`ghcr.io/cloudburrow/litert-lm:<tag>`, built by `release.yml`
+from the same `deploy/litert-lm`) if that directory is unchanged since the release, and the first
+`localai` part saves it to the cache. If the directory has changed, the parts fail and name
+`litert-lm-image.yml`. That workflow builds the image and saves the cache. It runs when
+`deploy/litert-lm` changes on main, can be run by hand, and nothing waits on it. It is the one job
+allowed past 15 minutes, because no merge or release waits on it.
+
+**Tests split to fit.** Four single tests took longer than a part may. Each is now several
+top-level tests that keep every check it made, and each part's share is in
+`scripts/compat-durations.tsv`, from run 46208758112, the first in parts.
+
+| Was | Seconds | Now |
+|---|---|---|
+| `TestByocFirstRunWalkThrough` (remotehosts) | 975 | `TestByocFirstRunWalkThrough`, `TestByocWalkThroughMovesAcrossClouds`, `TestByocWalkThroughCarriesAServiceAcrossClouds`, `TestByocWalkThroughOnTheAzureVM` |
+| `TestSpeechDiarization2131` (localaispeech) | 646 to 862 | the same, plus `...PerChannelAndBatch` and `...V1` |
+| `TestSpeechRecognitionFeatures1799` (localaispeech) | 621 to 813 | the same, plus `...Languages`, `...AMR` and `...Denoise` |
+| `TestGKERollbackSafeUpgrade` (gkeupgrade) | 546 to 563 | the same, plus `TestGKERollbackSafeUpgradeComplete` |
+
+The walk-through's three tests each run on an instance of their own (`remote-compute-shard.sh
+walkthrough <dir> <cli> <log> <test>`), each with two moves of the instance between machines:
+
+- The first moves the instance onto the AWS VM and back.
+- The second moves it onto the AWS VM and then to the Azure VM.
+- The third moves it onto the Azure VM and back.
+
+Moving across clouds needs the instance on one VM first, so no test can make fewer than two moves.
+Each test logs a line at each step (`walk-through <step> at <time>`), shown in the job's log as it
+runs, so even a cancelled part shows the step it reached. `byocfakes` is built once, in
+`test-binaries`.
+
+`cmd/cloudburrow` is also split for `-race`. It imports every service, so compiling it under
+`-race` was 12.8 of its part's 13 minutes. `race-binaries` compiles its race test binary once per
+platform (`go test -c -race`). `unit-cli` runs that binary in two halves, `cli-1` and `cli-2`,
+which split its tests by a hash of their names.
+
+That compile fits in 15 minutes from a cold build cache, with no cache restored. Cold on
+macos-latest it ran past 12 minutes (run 46267197759) and past 14 (run 46219642980). About 63% of
+it is the packages outside this module (449 of 710 CPU seconds, cold, on an M-series Mac).
+`race-warm` compiles those in three jobs a platform, the groups `scripts/race-warm.sh` chooses:
+each dependency module goes to the group whose closure it adds the fewest Go files to, so each
+group is 218 to 256 of those 449 seconds. Each job packs its build cache as an artifact.
+`race-binaries` merges the three, and compiles only this module's packages and links, 259 CPU
+seconds with the merged cache (261 after a single cold build of them all). Go's build cache is content-addressed, so
+the merge needs no more than extracting each into one directory. Neither job uses `actions/cache`:
+the repository's 10 GB of caches is full, and a cache per group would evict the others.
+`test/repo`'s `TestRaceWarmGroupsCoverEveryDependencyOnce` checks that every dependency package
+is in exactly one group, and that the workflow's part count matches the script's.
+
+Outside `ci.yml`, `release.yml`'s Spanner emulator and LiteRT-LM builds take hours. So do the
+nightly workflows (`nightly-sql-ephemeral.yml`, `upgrade.yml`, `offline.yml`, `arm64.yml`) and
+`functions.yml`. No merge waits on any of them.
+
 ### The upgrade test
 
 `.github/workflows/upgrade.yml` ("Upgrade test", #1714) runs the end-to-end upgrade test,
@@ -263,12 +392,15 @@ does the work, for ci.yml and `scripts/verify-local.sh` alike:
   `cmd/cloudburrow` (`TestProvisionedCompute*`) against two stand-ins that accept one bootstrap
   key, with the pinned busybox image (`dependencies.json`'s `realTools.busybox`), and fails unless
   every one passed; then it starts the stand-in the shard's instance runs on (`up --compute`), its
-  own key already authorized.
+  own key already authorized. `standin-tests` and `instance-host` are its two halves, which
+  `ci.yml` runs in separate parts (the stand-in tests are a part of their own, about 11 minutes).
 - The compat suite runs `^TestRemoteCompute` against that instance, with the `DOCKER_HOST` and
   ingress `compat_remote_exports` reads from `cloudburrow env`; compat-coverage counts them, and
   no `never` entry hides them.
-- The browser step runs `TestRemoteComputeConsole` there, then `walkthrough` runs
-  `TestByocFirstRunWalkThrough` on an instance of its own on the runner's Docker, started with
+- The browser step runs `TestRemoteComputeConsole` there. Until #2274 it was also on the never-run
+  list (`COMPAT_BROWSER_NEVER_TESTS`), so it skipped there too. Then `walkthrough` runs each of the
+  walk-through's tests (`TestByocFirstRunWalkThrough` and `TestByocWalkThrough*`) on an instance
+  of its own on the runner's Docker, started with
   `CLOUDBURROW_BYOC_FAKES`, whose AWS and Azure VMs boot as two more stand-ins
   (`BROWSER_OWN_INSTANCE` in `compat_browser_select`); its result joins the suite's, which must pass.
 
@@ -292,9 +424,9 @@ Its instance is the `make build-onnx` CLI, started with `--local-ai-model` and
 `--local-ai-embeddings`, and needs, beyond the other shards:
 
 - **The LiteRT-LM image**, built as `make litert-lm` builds it, from `deploy/litert-lm`, and kept
-  as a saved image in an Actions cache keyed by that directory's files, so it is built again only
-  when they change (a Bazel build from Google's source; 6m17s on 16 cores, so expect several times
-  that on the runner's four vCPUs, which the shard's 180-minute job timeout allows for, beside its suite's 120 minutes).
+  as a saved image in an Actions cache keyed by that directory's files (a Bazel build from Google's
+  source; 6m17s on 16 cores, 40 to 57 minutes on a runner). No `ci.yml` job builds it: see
+  [No job over 15 minutes](#no-job-over-15-minutes).
 - **The pinned generation model and ONNX Runtime**: `scripts/localai-models.sh <dir>` fetches
   `localai.generationModel` (Gemma 4 E2B's community LiteRT-LM conversion, 2,588,147,712 bytes, at
   the pinned Hugging Face revision; public and ungated, so no sign-in and no token) and, on Linux
@@ -326,7 +458,7 @@ about 200 MB, linux/amd64 and linux/arm64. Each check and compat job used to mak
   of those inputs builds nothing; one that changes any builds them, here only, and saves them.
   It uploads them as the run's `bigquery-emulator` artifact with a `SHA256SUMS` file, and reports
   the SHA-256 of that file as a job output.
-- The `check` jobs (both Go versions, and macOS) and the compat shards download the artifact,
+- The `build` jobs (both Go versions, and macOS) and `build-onnx` download the artifact,
   check the sums file against the job output and each file against the sums, put the files in
   `internal/bigqueryimage/bin/`, and build with `BQENGINE_FLAGS=-prebuilt`, which builds nothing
   and fails unless each binary's stamp names the sources checked out. So a binary built by
