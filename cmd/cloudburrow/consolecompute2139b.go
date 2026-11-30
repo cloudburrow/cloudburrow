@@ -151,6 +151,15 @@ func (p computeGroupsProvider) List(ctx context.Context, project string) (consol
 			mgrs[groupLocation(g)+"/"+vpcStr(g, "name")] = g
 		}
 	}
+	// Every zone's and region's autoscalers in one read
+	// (autoscalers.aggregatedList, whose items are zonal and regional
+	// both), by the link a manager's status names its own with.
+	scalers := map[string]map[string]any{}
+	if m, err := p.call("GET", project, "aggregated/autoscalers", nil, nil); err == nil {
+		for _, a := range aggregatedItems(m, "autoscalers") {
+			scalers[relInProject(vpcStr(a, "selfLink"))] = a
+		}
+	}
 	m, err := p.call("GET", project, "aggregated/instanceGroups", nil, nil)
 	if err != nil {
 		return listing, err
@@ -168,7 +177,7 @@ func (p computeGroupsProvider) List(ctx context.Context, project string) (consol
 			} else {
 				status = "Updating"
 			}
-			auto = autoscaleWords(p.autoscalerOf(project, mgr))
+			auto = autoscaleWords(scalers[relInProject(vpcStr(vmMap(mgr, "status"), "autoscaler"))])
 		}
 		size := "0"
 		if f, ok := g["size"].(float64); ok {

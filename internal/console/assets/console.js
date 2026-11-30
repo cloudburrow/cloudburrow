@@ -4652,8 +4652,13 @@ async function renderDetail(view, route, resourcePath) {
     setChildren(nav, ...nodes);
   };
 
+  // A section's server filter (#1868: Dataform's Files pane's "Type to
+  // search") is in the address as sfilter.SECTION and goes with the read.
+  const sectionFilters = [...new URLSearchParams(location.search)]
+    .filter(([k, v]) => k.startsWith("sfilter.") && v)
+    .map(([k, v]) => `&${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join("");
   const path = `/api/detail/${route.service}?project=${encodeURIComponent(project)}` +
-               segments.map((sg) => `&name=${encodeURIComponent(sg)}`).join("");
+               segments.map((sg) => `&name=${encodeURIComponent(sg)}`).join("") + sectionFilters;
   const cancel = new AbortController();
   setChildren(view, ...header,
     loadingState(5, { what: name, onCancel: () => cancel.abort() }));
@@ -5067,6 +5072,16 @@ async function renderDetail(view, route, resourcePath) {
       note = note ? el("div", {}, note, bar) : bar;
       if (!(list.items || []).length && (section.listing.items || []).length) {
         return setChildren(into, note, emptyState(`No ${noun} match`, "Clear a menu's choice to see the others."));
+      }
+    }
+    // A section's filter box the service evaluates (#1868): Dataform's
+    // Files pane searches the workspace's paths with SearchFiles.
+    if (list.serverFilter) {
+      const box = sectionFilterBox(section.id, list.serverFilter, reload);
+      note = note ? el("div", {}, note, box) : box;
+      if (list.serverFilter.value && !(list.items || []).length) {
+        return setChildren(into, note, list.serverFilter.error ? null
+          : emptyState(`No ${noun} match`, list.note || "Clear the search to see them all."));
       }
     }
     // A tab's own summary cards over its rows: a key's Usage tracking
@@ -7276,6 +7291,36 @@ function serverFilterBox(spec, reload) {
                                   text: "Clear", onclick: () => apply("") }) : null),
     spec.help ? el("p", { class: "form-help", id: "server-filter-help", text: spec.help }) : null,
     spec.error ? el("p", { class: "form-error", id: "server-filter-error", role: "alert", text: spec.error }) : null);
+}
+
+// sectionFilterBox is a detail section's filter box (#1868), the list
+// screen's serverFilterBox for one tab: its text goes in the address as
+// sfilter.SECTION and the page reads again; a refusal is shown under it.
+function sectionFilterBox(id, spec, reload) {
+  const key = `sfilter.${id}`;
+  const base = `section-filter-${id}`;
+  const label = spec.label || "Filter";
+  const input = el("input", { type: "search", id: base, name: key,
+    value: spec.value || "", placeholder: spec.placeholder || label,
+    "aria-describedby": [spec.help ? `${base}-help` : "", spec.error ? `${base}-error` : ""].filter(Boolean).join(" ") || null,
+    "aria-invalid": spec.error ? "true" : "false" });
+  const apply = (value) => {
+    const params = new URLSearchParams(location.search);
+    if (value) params.set(key, value); else params.delete(key);
+    params.set("tab", id);
+    history.replaceState(history.state, "", location.pathname + `?${params.toString()}`);
+    reload();
+  };
+  return el("form", { class: "server-filter section-filter", role: "search", "aria-label": label,
+                      onsubmit: (e) => { e.preventDefault(); apply(input.value.trim()); } },
+    el("label", { for: base, class: "sr-only", text: label }),
+    el("div", { class: "server-filter-row" },
+      input,
+      el("button", { type: "submit", class: "secondary", id: `${base}-apply`, text: "Search" }),
+      spec.value ? el("button", { type: "button", class: "secondary", id: `${base}-clear`,
+                                  text: "Clear", onclick: () => apply("") }) : null),
+    spec.help ? el("p", { class: "form-help", id: `${base}-help`, text: spec.help }) : null,
+    spec.error ? el("p", { class: "form-error", id: `${base}-error`, role: "alert", text: spec.error }) : null);
 }
 
 // propertyValue is a property's <dd>: its value, as a link when the

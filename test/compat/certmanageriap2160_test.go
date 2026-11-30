@@ -325,6 +325,19 @@ func TestIdentityAwareProxyThroughTheGoClient(t *testing.T) {
 	if _, err := admin.ValidateIapAttributeExpression(ctx, &iappb.ValidateIapAttributeExpressionRequest{Name: web, Expression: "attributes.saml_attributes.filter("}); computeCode(err) != http.StatusBadRequest {
 		t.Errorf("an invalid expression: %v", err)
 	}
+	// Google's limits (#1868): at most 45 attributes, 1000 characters.
+	var many []string
+	for i := 0; i < 46; i++ {
+		many = append(many, fmt.Sprintf("%q", fmt.Sprintf("attr%d", i)))
+	}
+	if _, err := admin.ValidateIapAttributeExpression(ctx, &iappb.ValidateIapAttributeExpressionRequest{Name: web,
+		Expression: `attributes.saml_attributes.filter(attribute, attribute.name in [` + strings.Join(many, ", ") + `])`}); computeCode(err) != http.StatusBadRequest {
+		t.Errorf("an expression selecting 46 attributes: %v", err)
+	}
+	if _, err := admin.ValidateIapAttributeExpression(ctx, &iappb.ValidateIapAttributeExpressionRequest{Name: web,
+		Expression: `attributes.saml_attributes.filter(attribute, attribute.name in ["` + strings.Repeat("a", 1000) + `"])`}); computeCode(err) != http.StatusBadRequest {
+		t.Errorf("an expression of over 1000 characters: %v", err)
+	}
 	parent := "projects/" + p + "/iap_tunnel/locations/us-central1"
 	gid := "dg-" + fmt.Sprint(time.Now().UnixNano()%1e6)
 	g, err := admin.CreateTunnelDestGroup(ctx, &iappb.CreateTunnelDestGroupRequest{Parent: parent, TunnelDestGroupId: gid,

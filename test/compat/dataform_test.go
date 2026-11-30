@@ -194,6 +194,19 @@ func TestDataformWorkspaceFilesAndGit(t *testing.T) {
 			if strings.Join(found, ",") != "definitions/a.sqlx" {
 				t.Errorf("SearchFiles = %v", found)
 			}
+			// AIP-160's wildcard in an equality, as Google's reference's
+			// path="*.sqlx" (#1868).
+			found = nil
+			for it := c.SearchFiles(ctx, &dfpb.SearchFilesRequest{Workspace: ws.GetName(), Filter: `path="*.sqlx"`}); ; {
+				r, err := it.Next()
+				if err != nil {
+					break
+				}
+				found = append(found, r.GetFile().GetPath())
+			}
+			if strings.Join(found, ",") != "definitions/a.sqlx" {
+				t.Errorf(`SearchFiles path="*.sqlx" = %v`, found)
+			}
 			st, err := c.FetchFileGitStatuses(ctx, &dfpb.FetchFileGitStatusesRequest{Name: ws.GetName()})
 			if err != nil || len(st.GetUncommittedFileChanges()) != 2 || st.GetUncommittedFileChanges()[0].GetState() != dfpb.FetchFileGitStatusesResponse_UncommittedFileChange_ADDED {
 				t.Errorf("FetchFileGitStatuses = %v, %v", st, err)
