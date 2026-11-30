@@ -308,7 +308,8 @@ the repository's 10 GB of caches is full, and a cache per group would evict the 
 `test/repo`'s `TestRaceWarmGroupsCoverEveryDependencyOnce` checks that every dependency package
 is in exactly one group, and that the workflow's part count matches the script's.
 
-Outside `ci.yml`, `release.yml`'s Spanner emulator and LiteRT-LM builds take hours. So do the
+Outside `ci.yml`, `spanner-emulator-publish.yml`'s Spanner emulator build and `release.yml`'s
+LiteRT-LM build take hours. So do the
 nightly workflows (`nightly-sql-ephemeral.yml`, `upgrade.yml`, `offline.yml`, `arm64.yml`) and
 `functions.yml`. No merge waits on any of them.
 
@@ -494,6 +495,39 @@ Releases do not use the cache. `release.yml` builds the binaries from source onc
 release's Go (`dependencies.json` `toolchain.goRelease`), in its own `bigquery-emulator` job, and
 its four `build` jobs check them the same way and embed them with `-prebuilt`: every CLI of a
 release embeds the same bytes, built from the pinned, checksummed modules by that run.
+
+### The embedded Spanner emulator
+
+Every CLI embeds CloudBurrow's patched build of Google's Spanner emulator (#2029,
+[third_party/spanner-emulator](../third_party/spanner-emulator/PROVENANCE.md)), linux/amd64 and
+linux/arm64. Bazel builds GoogleSQL and the emulator from nothing: 1 h 40 min to 2 h 20 min an
+architecture on a standard runner, and v0.10.0's arm64 build lost its runner after 2 hours. So the
+release no longer builds it (#2332):
+
+- **Built once a version.** `.github/workflows/spanner-emulator-publish.yml`, run by hand
+  (`gh workflow run spanner-emulator-publish.yml -R cloudburrow/cloudburrow [--ref <branch>]`),
+  builds both architectures on their own runners with `scripts/spanner-emulator-binaries.sh` and
+  publishes them as this repository's prerelease `spanner-emulator-<version>`, never marked
+  latest: the two archives, the licence bundle of each as `LICENSES-spanner-emulator-linux-<arch>.txt`,
+  `SHA256SUMS` and a `prebuilt.json`. `<version>` is `scripts/spanner-emulator-binaries.sh
+  -version`, `internal/spannerimage.Version`: the upstream tag and a hash of the patches. It
+  refuses a version that already has a release or tag, so a published build is never replaced. Its
+  two build jobs are the only jobs over 15 minutes on this path, and unavoidably: Bazel's output
+  base is many gigabytes in a BuildKit cache mount that no later job can resume from. Nothing
+  waits on them.
+- **Pinned in the repository.** `third_party/spanner-emulator/prebuilt.json` names the version, the
+  release and each archive's SHA-256. After the workflow publishes, copy the release's
+  `prebuilt.json` (also in the run's summary) over it in a pull request.
+- **The release only downloads it.** `release.yml`'s `spanner-emulator` jobs (one an
+  architecture, under 15 minutes, seconds in practice) fail unless the pin's version is this
+  checkout's, a SHA-256 is pinned, the release has the archive, and the archive's SHA-256 is the
+  pinned one. There is no fallback to a build of their own, a cache or an unpinned file. They hand
+  the `build` jobs the same `spanner-emulator-linux-<arch>` artifacts as before, archive and
+  `SHA256SUMS-<arch>`, which check the sums again and run `TestEmbeddedBuilds` with
+  `CLOUDBURROW_REQUIRE_SPANNER_BUILDS=1`, holding each archive to the patches checked out.
+
+So a change to the patches needs the workflow run, on its branch or on `main`, and the new pin,
+before the next release: until then the release fails, naming the workflow.
 
 ## Releasing
 

@@ -1,5 +1,6 @@
-`make spanner-binaries` (scripts/spanner-emulator-binaries.sh) and the
-release's `spanner-emulator` job write
+`make spanner-binaries` (scripts/spanner-emulator-binaries.sh) writes, and the
+release's `spanner-emulator` jobs download from the GitHub release
+`third_party/spanner-emulator/prebuilt.json` pins (#2332),
 `spanner-emulator-<version>-linux-amd64.tar.gz` and
 `spanner-emulator-<version>-linux-arm64.tar.gz` here: Google's Cloud Spanner
 emulator built from source with the patches in `third_party/spanner-emulator`
