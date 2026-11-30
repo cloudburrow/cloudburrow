@@ -139,6 +139,22 @@ type WFOidc struct {
 	WebSsoConfig *WFWebSsoConfig `json:"webSsoConfig,omitempty"`
 }
 
+// WFExtraAttributesClient is a provider's extraAttributesOauth2Client:
+// the OAuth 2.0 client (client credentials grant) that reads the user's
+// groups from the IdP.
+type WFExtraAttributesClient struct {
+	IssuerURI       string               `json:"issuerUri,omitempty"`
+	ClientID        string               `json:"clientId,omitempty"`
+	ClientSecret    *WFClientSecret      `json:"clientSecret,omitempty"`
+	AttributesType  string               `json:"attributesType,omitempty"`
+	QueryParameters *WFExtraQueryOptions `json:"queryParameters,omitempty"`
+}
+
+// WFExtraQueryOptions is extra attributes' query: its filter.
+type WFExtraQueryOptions struct {
+	Filter string `json:"filter,omitempty"`
+}
+
 // WorkforcePoolProvider is a provider, as the API renders it.
 type WorkforcePoolProvider struct {
 	Name                  string            `json:"name,omitempty"`
@@ -154,11 +170,12 @@ type WorkforcePoolProvider struct {
 	VendorType            string            `json:"vendorType,omitempty"`
 	Oidc                  *WFOidc           `json:"oidc,omitempty"`
 	Saml                  *WIFSaml          `json:"saml,omitempty"`
-	// Not modelled: they call the identity provider's own APIs, which a
-	// local instance never reaches, or SCIM (Gemini Enterprise, Looker).
-	ExtraAttributesOauth2Client    json.RawMessage `json:"extraAttributesOauth2Client,omitempty"`
-	ExtendedAttributesOauth2Client json.RawMessage `json:"extendedAttributesOauth2Client,omitempty"`
-	ScimUsage                      string          `json:"scimUsage,omitempty"`
+	// ExtraAttributesOauth2Client reads the user's groups from Microsoft
+	// Entra ID at sign-in (#2301, wif/oidcweb.go). Extended attributes
+	// (Gemini Enterprise's groups, never mapped) are not modelled.
+	ExtraAttributesOauth2Client    *WFExtraAttributesClient `json:"extraAttributesOauth2Client,omitempty"`
+	ExtendedAttributesOauth2Client json.RawMessage          `json:"extendedAttributesOauth2Client,omitempty"`
+	ScimUsage                      string                   `json:"scimUsage,omitempty"`
 }
 
 // WorkforcePoolSubject is a pool's subject, as the console lists it (the
@@ -188,6 +205,11 @@ type wfRecord struct {
 	KeyV       *WorkloadIdentityPoolProviderKey `json:"keyValue,omitempty"`
 	// PrivateKey is a key's PKCS #8 private key (#2065), never rendered.
 	PrivateKey []byte `json:"privateKey,omitempty"`
+	// ClientSecret and ExtraSecret are an OIDC provider's client secret
+	// and its extra attributes client's (#2301), for the web sign-in;
+	// input only, never rendered.
+	ClientSecret string `json:"clientSecret,omitempty"`
+	ExtraSecret  string `json:"extraSecret,omitempty"`
 }
 
 func wfPoolKey(pool string) string           { return wfPoolPrefix + pool }
@@ -514,8 +536,28 @@ func checkWFProvider(p *WorkforcePoolProvider) error {
 	if (p.Oidc == nil) == (p.Saml == nil) {
 		return apierror.InvalidArgument("A provider must specify exactly one of oidc and saml.")
 	}
-	if len(p.ExtraAttributesOauth2Client) > 0 || len(p.ExtendedAttributesOauth2Client) > 0 {
-		return apierror.Unimplemented("extraAttributesOauth2Client and extendedAttributesOauth2Client call the identity provider's own APIs, which CloudBurrow never reaches: they are not supported.")
+	if len(p.ExtendedAttributesOauth2Client) > 0 && string(p.ExtendedAttributesOauth2Client) != "null" {
+		return apierror.Unimplemented("extendedAttributesOauth2Client (Gemini Enterprise's extended group memberships) is not supported.")
+	}
+	if x := p.ExtraAttributesOauth2Client; x != nil {
+		u, err := url.Parse(x.IssuerURI)
+		if x.IssuerURI == "" || err != nil || u.Host == "" || (u.Scheme != "https" && (u.Scheme != "http" || !isLoopbackURL(u))) {
+			return apierror.InvalidArgument("extra_attributes_oauth2_client.issuer_uri must be a valid URI using the https scheme; got %q.", x.IssuerURI)
+		}
+		if x.ClientID == "" {
+			return apierror.InvalidArgument("extra_attributes_oauth2_client.client_id is required.")
+		}
+		if x.ClientSecret == nil || x.ClientSecret.Value == nil || (x.ClientSecret.Value.PlainText == "" && x.ClientSecret.Value.Thumbprint == "") {
+			return apierror.InvalidArgument("extra_attributes_oauth2_client.client_secret is required.")
+		}
+		switch x.AttributesType {
+		case wif.AzureADGroupsMail, wif.AzureADGroupsID, wif.AzureADGroupsDisplayName:
+		default:
+			return apierror.InvalidArgument("extra_attributes_oauth2_client.attributes_type must be AZURE_AD_GROUPS_MAIL, AZURE_AD_GROUPS_ID or AZURE_AD_GROUPS_DISPLAY_NAME.")
+		}
+		if q := x.QueryParameters; q != nil && strings.Contains(strings.ToLower(q.Filter), "$filter") {
+			return apierror.InvalidArgument("Additional $filter query parameters cannot be added using extra_attributes_oauth2_client.query_parameters.filter.")
+		}
 	}
 	switch p.ScimUsage {
 	case "", "SCIM_USAGE_UNSPECIFIED", scimUsageGroups, scimUsageUsersGroups:
@@ -590,14 +632,37 @@ func checkWFProvider(p *WorkforcePoolProvider) error {
 	return nil
 }
 
-// sealSecret keeps a client secret's thumbprint only: the plain text is
-// input only and never stored or returned.
-func sealSecret(o *WFOidc) {
-	if o == nil || o.ClientSecret == nil || o.ClientSecret.Value == nil || o.ClientSecret.Value.PlainText == "" {
-		return
+// sealSecret renders a client secret as its thumbprint only (the plain
+// text is input only and never returned) and is the plain text, "" when
+// cs carries none (a thumbprint kept from before).
+func sealSecret(cs **WFClientSecret) string {
+	c := *cs
+	if c == nil || c.Value == nil || c.Value.PlainText == "" {
+		return ""
 	}
-	sum := sha256.Sum256([]byte(o.ClientSecret.Value.PlainText))
-	o.ClientSecret = &WFClientSecret{Value: &WFClientSecretValue{Thumbprint: base64.RawURLEncoding.EncodeToString(sum[:])}}
+	plain := c.Value.PlainText
+	sum := sha256.Sum256([]byte(plain))
+	*cs = &WFClientSecret{Value: &WFClientSecretValue{Thumbprint: base64.RawURLEncoding.EncodeToString(sum[:])}}
+	return plain
+}
+
+// sealSecrets seals p's client secrets into rec: a new plain text
+// replaces the kept one, and a removed secret is forgotten.
+func sealSecrets(rec *wfRecord, p *WorkforcePoolProvider) {
+	if o := p.Oidc; o != nil {
+		if plain := sealSecret(&o.ClientSecret); plain != "" {
+			rec.ClientSecret = plain
+		} else if o.ClientSecret == nil {
+			rec.ClientSecret = ""
+		}
+	}
+	if x := p.ExtraAttributesOauth2Client; x != nil {
+		if plain := sealSecret(&x.ClientSecret); plain != "" {
+			rec.ExtraSecret = plain
+		}
+	} else {
+		rec.ExtraSecret = ""
+	}
 }
 
 func (r *Registry) wfProvider(pool, id string) (*wfRecord, error) {
@@ -617,7 +682,8 @@ func (r *Registry) CreateWorkforcePoolProvider(pool, id string, in WorkforcePool
 	if err := checkWFProvider(&in); err != nil {
 		return in, err
 	}
-	sealSecret(in.Oidc)
+	rec := &wfRecord{}
+	sealSecrets(rec, &in)
 	wifMu.Lock()
 	defer wifMu.Unlock()
 	pr, err := r.wfPool(pool)
@@ -633,7 +699,7 @@ func (r *Registry) CreateWorkforcePoolProvider(pool, id string, in WorkforcePool
 	if err := r.checkWFScimUsage(pool, id, &in); err != nil {
 		return in, err
 	}
-	rec := &wfRecord{Pool: pool, Provider: id, ProviderV: &in, CreateTime: r.now().UTC()}
+	rec.Pool, rec.Provider, rec.ProviderV, rec.CreateTime = pool, id, &in, r.now().UTC()
 	if err := r.wfSave(wfProviderKey(pool, id), rec); err != nil {
 		return in, err
 	}
@@ -721,6 +787,14 @@ func (r *Registry) UpdateWorkforcePoolProvider(pool, id string, in WorkforcePool
 				o.ClientSecret = v.Oidc.ClientSecret
 			}
 			v.Oidc = &o
+		case "extraAttributesOauth2Client", "extra_attributes_oauth2_client":
+			x := in.ExtraAttributesOauth2Client
+			if x != nil && x.ClientSecret == nil && v.ExtraAttributesOauth2Client != nil {
+				c := *x
+				c.ClientSecret = v.ExtraAttributesOauth2Client.ClientSecret
+				x = &c
+			}
+			v.ExtraAttributesOauth2Client = x
 		case "saml", "saml.idpMetadataXml", "saml.idp_metadata_xml":
 			if v.Saml == nil || in.Saml == nil {
 				return in, apierror.InvalidArgument("A provider's type cannot change.")
@@ -777,7 +851,7 @@ func (r *Registry) UpdateWorkforcePoolProvider(pool, id string, in WorkforcePool
 	if err := r.checkWFScimUsage(pool, id, &v); err != nil {
 		return in, err
 	}
-	sealSecret(v.Oidc)
+	sealSecrets(rec, &v)
 	rec.ProviderV = &v
 	if err := r.wfSave(wfProviderKey(pool, id), rec); err != nil {
 		return in, err
@@ -1053,10 +1127,20 @@ func (r *Registry) workforceProvider(audience string) (wif.Provider, bool) {
 		out.Kind = wif.KindOIDC
 		out.IssuerURI, out.ClientID, out.JWKSJSON = v.Oidc.IssuerURI, v.Oidc.ClientID, v.Oidc.JwksJSON
 		out.AllowedAudiences = []string{v.Oidc.ClientID}
+		out.WebSSO.ClientSecret = pr.ClientSecret
+		if w := v.Oidc.WebSsoConfig; w != nil {
+			out.WebSSO.ResponseType, out.WebSSO.ClaimsBehavior, out.WebSSO.AdditionalScopes = w.ResponseType, w.AssertionClaimsBehavior, w.AdditionalScopes
+		}
 	case v.Saml != nil:
 		out.Kind = wif.KindSAML
 		out.SAMLMetadata = v.Saml.IdpMetadataXML
 		out.DecryptionKeys = r.liveDecryptionKeys(wfKeyPrefix + parts[3] + "/" + parts[5] + "/")
+	}
+	if x := v.ExtraAttributesOauth2Client; x != nil {
+		out.Extra = &wif.ExtraAttributes{IssuerURI: x.IssuerURI, ClientID: x.ClientID, ClientSecret: pr.ExtraSecret, AttributesType: x.AttributesType}
+		if x.QueryParameters != nil {
+			out.Extra.Filter = x.QueryParameters.Filter
+		}
 	}
 	return out, true
 }
