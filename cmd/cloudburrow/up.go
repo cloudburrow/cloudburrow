@@ -246,6 +246,19 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		comps.SetSparkRunner(fmt.Sprintf("%s.%s.svc.cluster.local:%d", ClusterHostService, cfg.Cluster.Namespace,
 			cfg.Endpoints.Spark))
 	}
+	// BigQuery's TimesFM (#2293), through cloudburrow-host, runs
+	// AI.FORECAST, AI.DETECT_ANOMALIES and AI.EVALUATE for the front: its
+	// broker's port is chosen now, since the front's arguments name it.
+	timesFMAddr := ""
+	if timesFMEnabled(cfg) {
+		a, err := pinTimesFMPort(cfg)
+		if err != nil {
+			return err
+		}
+		timesFMAddr = a
+		_, port, _ := net.SplitHostPort(a)
+		comps.SetTimesFM(fmt.Sprintf("%s.%s.svc.cluster.local:%s", ClusterHostService, cfg.Cluster.Namespace, port))
+	}
 	if serviceEnabled(cfg, config.ServiceBigQuery) && localAIServed(cfg) {
 		if err := pinLocalAIPort(&cfg); err != nil {
 			return err
@@ -1766,6 +1779,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if tfConverter != nil {
 		coord.Register(tfConverter)
 	}
+	// BigQuery's TimesFM (#2293), for BigQuery's front.
+	timesFM := newTimesFMService(cfg, timesFMAddr, stdout)
+	if timesFM != nil {
+		coord.Register(timesFM)
+	}
 	// The Spark procedure runner (#2104), for BigQuery's front.
 	sparkRunner := newSparkRunner(cfg, stdout, boundAddrs, func(email string) (string, error) {
 		// An invoker's custom service account (#2104): one that exists
@@ -1905,6 +1923,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if a := sparkRunner.Addr(); a != "" {
 			live["spark"] = a
 		}
+		if a := timesFM.Addr(); a != "" {
+			live["timesfm"] = a
+		}
 		if localAISrv != nil && localAISrv.Addr() != "" {
 			live["localai"] = localAISrv.Addr()
 		}
@@ -1935,9 +1956,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		published := map[string]bool{"run": true, "tasks": true, "secretmanager": true, "kms": true,
 			"scheduler": true, "logging": true, "resourcemanager": true, "serviceusage": true, "apikeys": true, "metadata": true,
 			"storagebatchoperations": true, "storageinsights": true, "storagetransfer": true,
-			"sqladmin": true, "cloudsql-connector": true, "onnx": true, "tfconvert": true, "spark": true, "localai": true, "workflows": true, "parametermanager": true, "dataform": true, "apphub": true, "trace": true, "filestore": true}
+			"sqladmin": true, "cloudsql-connector": true, "onnx": true, "tfconvert": true, "spark": true, "timesfm": true, "localai": true, "workflows": true, "parametermanager": true, "dataform": true, "apphub": true, "trace": true, "filestore": true}
 		if !runEnabled {
-			published = map[string]bool{"resourcemanager": true, "onnx": true, "tfconvert": true, "spark": true, "localai": true}
+			published = map[string]bool{"resourcemanager": true, "onnx": true, "tfconvert": true, "spark": true, "timesfm": true, "localai": true}
 			// The storage server reads IAM service accounts' certificates
 			// from the metadata server (#1787).
 			if serviceEnabled(cfg, config.ServiceStorage) {

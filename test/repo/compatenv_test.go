@@ -81,6 +81,7 @@ var compatEnvExceptions = map[string]string{
 	// is set, which skips only that slower Cloud Run step.
 	"CLOUDBURROW_TEST_VISION_LABELS": "opt-in switch: the label test downloads an 18.6 MB model",
 	"CLOUDBURROW_TEST_VISION_DETECT": "opt-in switch: the detection test downloads 14 MB of models",
+	"CLOUDBURROW_TEST_TIMESFM":       "opt-in switch: the instance starts BigQuery's TimesFM and downloads its 925 MB checkpoint",
 	"CLOUDBURROW_TEST_SKIP_RUN_PULL": "opt-out switch: skips the Cloud Run pull of the registry test",
 	// Model Garden's Hugging Face deploy test (#1840) downloads 1.3 GB of
 	// models and runs 6 GB of engine images, beyond a CI shard's budget.

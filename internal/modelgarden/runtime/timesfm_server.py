@@ -18,10 +18,23 @@
 # (the dynamic_* and static_* fields, xreg_kwargs) are refused: the
 # container fits them with an XReg model this runtime does not run.
 # GET $AIP_HEALTH_ROUTE answers once the model is loaded.
+#
+# With TIMESFM_DYNAMIC=1 it is instead the TimesFM BigQuery's AI.FORECAST,
+# AI.DETECT_ANOMALIES and AI.EVALUATE run on (#2293), which the instance
+# starts on their first use: an instance may also carry "context", the
+# context window BigQuery's context_window argument names (the most recent
+# points the model reads, 64 to 15,360), and "horizon" may be up to
+# TIMESFM_HORIZON (10,000). The model is compiled for each request's
+# context and horizon, as BigQuery chooses a context window per call: the
+# horizon rounded up to the 128-point output patch, the continuous quantile
+# head up to its 1,024 steps (TimesFM 2.5's own limit; past it the deciles
+# are the main head's), and the context cut to what fits beside the
+# horizon in the model's 16,384 points.
 import datetime
 import json
 import os
 import sys
+import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import numpy as np
@@ -37,14 +50,35 @@ class BadRequest(Exception):
     pass
 
 
+# TimesFM 2.5's patch sizes and limits (timesfm_2p5_base.py): the input
+# patch, the output patch, the continuous quantile head's horizon and the
+# most points of context and horizon together.
+INPUT_PATCH, OUTPUT_PATCH, QUANTILE_HEAD, CONTEXT_LIMIT = 32, 128, 1024, 16384
+# BigQuery's context windows for TimesFM 2.5 (AI.FORECAST's context_window).
+CONTEXT_WINDOWS = (64, 128, 256, 512, 1024, 2048, 4096, 8192, 15360)
+
+
+def config(context: int, horizon: int):
+    # The forecast configuration of TimesFM 2.5's model card.
+    return timesfm.ForecastConfig(max_context=context, max_horizon=horizon, normalize_inputs=True,
+                                  use_continuous_quantile_head=horizon <= QUANTILE_HEAD, force_flip_invariance=True,
+                                  infer_is_positive=True, fix_quantile_crossing=True)
+
+
 def load(model_dir: str, horizon: int, context: int):
     torch.set_float32_matmul_precision("high")
     model = timesfm.TimesFM_2p5_200M_torch.from_pretrained(model_dir, torch_compile=False)
-    # The forecast configuration of TimesFM 2.5's model card.
-    model.compile(timesfm.ForecastConfig(max_context=context, max_horizon=horizon, normalize_inputs=True,
-                                         use_continuous_quantile_head=True, force_flip_invariance=True,
-                                         infer_is_positive=True, fix_quantile_crossing=True))
+    model.compile(config(context, horizon))
     return model
+
+
+def plan(points: int, context, horizon: int):
+    """The compiled context and horizon of one dynamic instance."""
+    if context is None:
+        context = next((w for w in CONTEXT_WINDOWS if w >= points), CONTEXT_WINDOWS[-1])
+    h = -(-horizon // OUTPUT_PATCH) * OUTPUT_PATCH
+    c = min(context, (CONTEXT_LIMIT - h) // INPUT_PATCH * INPUT_PATCH)
+    return c, h
 
 
 def future_timestamps(stamps, fmt, n):
@@ -70,13 +104,15 @@ def future_timestamps(stamps, fmt, n):
 def main() -> None:
     max_horizon = int(os.environ.get("TIMESFM_HORIZON", "128"))
     context = int(os.environ.get("TIMESFM_CONTEXT", "512"))
-    model = load(sys.argv[1], max_horizon, context)
+    dynamic = os.environ.get("TIMESFM_DYNAMIC") == "1"
+    model = load(sys.argv[1], OUTPUT_PATCH if dynamic else max_horizon, CONTEXT_WINDOWS[0] if dynamic else context)
+    lock = threading.Lock()
     health, predict = os.environ.get("AIP_HEALTH_ROUTE", "/health"), os.environ.get("AIP_PREDICT_ROUTE", "/predict")
 
     def forecast(instances):
         if not isinstance(instances, list) or not instances:
             raise BadRequest("instances must be a non-empty list")
-        series, horizons = [], []
+        series, horizons, contexts = [], [], []
         for i, inst in enumerate(instances):
             if not isinstance(inst, dict) or not isinstance(inst.get("input"), list):
                 raise BadRequest(f"instances[{i}].input is required: a list of numbers")
@@ -92,15 +128,35 @@ def main() -> None:
             h = inst.get("horizon", max_horizon)
             if not isinstance(h, int) or isinstance(h, bool) or h < 1 or h > max_horizon:
                 raise BadRequest(f"instances[{i}].horizon must be an integer from 1 to {max_horizon}, the deployment's horizon")
+            c = inst.get("context") if dynamic else None
+            if c is not None and (not isinstance(c, int) or isinstance(c, bool) or c < 1):
+                raise BadRequest(f"instances[{i}].context must be a positive integer")
             series.append(x)
             horizons.append(h)
-        points, quantiles = model.forecast(horizon=max(horizons), inputs=series)
+            contexts.append(c)
+        results = [None] * len(series)
+        if dynamic:
+            # One compiled model a context and horizon, as each series
+            # has its own context window.
+            groups = {}
+            for i, x in enumerate(series):
+                groups.setdefault(plan(len(x), contexts[i], horizons[i]), []).append(i)
+            with lock:
+                for (c, h), idx in sorted(groups.items()):
+                    model.compile(config(c, h))
+                    points, quantiles = model.forecast(horizon=max(horizons[i] for i in idx), inputs=[series[i] for i in idx])
+                    for k, i in enumerate(idx):
+                        results[i] = (points[k], quantiles[k])
+        else:
+            points, quantiles = model.forecast(horizon=max(horizons), inputs=series)
+            results = [(points[i], quantiles[i]) for i in range(len(series))]
         out = []
         for i, inst in enumerate(instances):
             h = horizons[i]
-            p = {"point_forecast": points[i, :h].tolist(), "mean": quantiles[i, :h, 0].tolist()}
+            pts, qs = results[i]
+            p = {"point_forecast": pts[:h].tolist(), "mean": qs[:h, 0].tolist()}
             for j, name in enumerate(DECILES):
-                p[name] = quantiles[i, :h, j + 1].tolist()
+                p[name] = qs[:h, j + 1].tolist()
             if inst.get("timestamp") is not None:
                 if not isinstance(inst["timestamp"], list):
                     raise BadRequest(f"instances[{i}].timestamp must be a list of strings")

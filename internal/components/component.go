@@ -82,6 +82,10 @@ type LifecycleComponent struct {
 	// vertexAI is the local Vertex AI endpoint's in-cluster address
 	// (host:port), given to the BigQuery front for remote models (#1760).
 	vertexAI string
+	// timesFM is BigQuery's TimesFM broker's in-cluster address
+	// (host:port, #2293), which AI.FORECAST, AI.DETECT_ANOMALIES and
+	// AI.EVALUATE run on.
+	timesFM string
 	// knative is the Knative install running in the background, nil
 	// before it starts; knativeJoined says KnativeReady waits for it
 	// rather than Start (#1588).
@@ -173,6 +177,10 @@ func (c *LifecycleComponent) SetSparkRunner(addr string) { c.sparkRunner = addr 
 // SetVertexAI records the in-cluster address of the instance's local
 // Vertex AI endpoint, which BigQuery ML's remote models run on (#1760).
 func (c *LifecycleComponent) SetVertexAI(addr string) { c.vertexAI = addr }
+
+// SetTimesFM records the in-cluster address of BigQuery's TimesFM broker,
+// which the BigQuery front's TimesFM functions run on (#2293).
+func (c *LifecycleComponent) SetTimesFM(addr string) { c.timesFM = addr }
 
 // SetStorageSigningKeys records the PEM public keys, by service account
 // email, the builtin storage server accepts RSA signed URLs from.
@@ -414,6 +422,11 @@ func (c *LifecycleComponent) Backends() []Backend {
 					// Remote models run on the local Vertex AI (#1760).
 					if c.vertexAI != "" {
 						b.Front.Args = append(b.Front.Args, "--vertexai", "http://"+c.vertexAI)
+					}
+					// AI.FORECAST and the other TimesFM functions run on
+					// the instance's TimesFM (#2293).
+					if c.timesFM != "" {
+						b.Front.Args = append(b.Front.Args, "--timesfm", "http://"+c.timesFM)
 					}
 					// Continuous queries export to the instance's
 					// Pub/Sub, Bigtable and Spanner (#2193).
