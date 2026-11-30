@@ -81,8 +81,8 @@ func alloyDBScalar(ctx context.Context, t *testing.T, pg *pgx.Conn, q string) st
 // POSTGRES_18. Its primary, with a flag of each version note set
 // (scram_iterations, 16 or later; transaction_timeout, 17 or later;
 // io_method, 18 or later), runs PostgreSQL 18 with them, as the official
-// Go connector reads; hstore, pg_trgm and uuid-ossp are the versions
-// Google lists, pgcrypto PostgreSQL 18's 1.4. ListSupportedDatabaseFlags lists each flag with
+// Go connector reads; hstore, pg_trgm, uuid-ossp and pgcrypto are the
+// versions Google lists (pgcrypto 1.3, #2302). ListSupportedDatabaseFlags lists each flag with
 // the versions from its note; a POSTGRES_16 cluster refuses the 17 and 18
 // ones and takes the 16 one.
 // covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateCluster, google.cloud.alloydb.v1.AlloyDBAdmin/GetCluster, google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance, google.cloud.alloydb.v1.AlloyDBAdmin/ListSupportedDatabaseFlags
@@ -143,12 +143,22 @@ func TestAlloyDBDefaultVersion2291(t *testing.T) {
 		}
 	}
 	// PostgreSQL 18's extensions, at the versions Google lists for every
-	// version (reference/extensions); but pgcrypto, which PostgreSQL 18
-	// ships as 1.4 where Google lists 1.3 (docs/gaps.md).
-	for ext, want := range map[string]string{"hstore": "1.8", "pg_trgm": "1.6", "pgcrypto": "1.4", "uuid-ossp": "1.1"} {
+	// version (reference/extensions); pgcrypto too, which PostgreSQL 18
+	// ships as 1.4, at Google's 1.3 (#2302).
+	for ext, want := range map[string]string{"hstore": "1.8", "pg_trgm": "1.6", "pgcrypto": "1.3", "uuid-ossp": "1.1"} {
 		alloyDBExec(ctx, t, pg, `CREATE EXTENSION "`+ext+`"`)
 		if v := alloyDBScalar(ctx, t, pg, "SELECT extversion FROM pg_extension WHERE extname = '"+ext+"'"); v != want {
 			t.Errorf("%s's version %s, want Google's %s", ext, v, want)
+		}
+	}
+	// pg_cron and pglogical "you must first set the database flag
+	// alloydb.enable_pg_cron [alloydb.enable_pglogical] to the value on"
+	// before CREATE EXTENSION (#2302): this primary has neither.
+	// UNVERIFIED (re-read 2026-11-30: reference/extensions): the message,
+	// which Google does not show; this is each extension's own.
+	for _, ext := range []string{"pg_cron", "pglogical"} {
+		if _, err := pg.Exec(ctx, "CREATE EXTENSION "+ext); err == nil {
+			t.Errorf("CREATE EXTENSION %s with its flag off succeeded, want it refused", ext)
 		}
 	}
 	_ = pg.Close(ctx)

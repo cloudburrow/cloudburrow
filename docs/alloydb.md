@@ -176,10 +176,58 @@ supports, `max_active_replication_origins`, `md5_password_warnings`, `ssl_groups
 that version, listed by `ListSupportedDatabaseFlags` with those `supported_db_versions` (and
 offered by the console's flags picker only on such a cluster), and refused with
 `INVALID_ARGUMENT` on an older one. The page gives no types or bounds for them: they are
-PostgreSQL's own (UNVERIFIED, re-read 2026-11-29: Google's wording of the refusal). Extensions are the server's: on
-PostgreSQL 18, pgAudit 18.0 ([pgAudit](#pgaudit-2278)), `google_ml_integration` with `ai.extract`
-and `ai.classify`, and PostgreSQL's contrib modules (`hstore` 1.8, `pg_trgm` 1.6 and `uuid-ossp` 1.1, the versions
-Google lists; `pgcrypto` is PostgreSQL 18's 1.4, where Google lists 1.3 for every version; #2302).
+PostgreSQL's own (UNVERIFIED, re-read 2026-11-29: Google's wording of the refusal). On
+PostgreSQL 18 the extensions are pgAudit 18.0 ([pgAudit](#pgaudit-2278)),
+`google_ml_integration` with `ai.extract` and `ai.classify`, the [extensions image's](#extensions-by-version-2302)
+(`pgcrypto` at Google's 1.3 among them) and PostgreSQL's contrib modules (`hstore` 1.8, `pg_trgm`
+1.6 and `uuid-ossp` 1.1, the versions Google lists).
+
+## Extensions by version (#2302)
+
+Google's extensions page (re-read 2026-11-30, "Last updated 2026-11-17":
+<https://docs.cloud.google.com/alloydb/docs/reference/extensions>) says "All of these extensions
+are available on every AlloyDB instance". On the PostgreSQL engine every server runs its version's
+extensions image. CloudBurrow builds that image on the machine from the version's pinned
+PostgreSQL image (`components.AlloyDBExtBuild`), once per version, and loads it into the cluster;
+pgAudit's and `google_ml_integration`'s images are built over it. Each release in it is pinned by
+the hash of its GitHub archive:
+
+| Extension | 14 | 15 | 16 | 17 | 18 | Google lists |
+| --- | --- | --- | --- | --- | --- | --- |
+| `pg_hint_plan` | 1.4.2 | 1.5 | 1.6.0 | 1.7.0 | 1.8.0 | the same, by version |
+| `pg_cron` | 1.6 | 1.6 | 1.6 | 1.6 | 1.6 | 1.6.7 (the release; its control file's version is 1.6) |
+| `pglogical` | 2.4.8 | 2.4.8 | 2.4.8 | 2.4.8 | 2.4.8 | 2.4.8 |
+| `vector` | 0.8.5 | 0.8.5 | 0.8.5 | 0.8.5 | 0.8.5 | 0.8.5.google-1 ([gaps](gaps.md)) |
+| `pg_textsearch` | — | — | — | 1.3.0 | 1.3.0 | 1.3, "supported only on ... PostgreSQL 17 or higher" |
+| `pgcrypto` | 1.3 | 1.3 | 1.3 | 1.3 | 1.3 | 1.3 |
+
+Each version is the extension's `default_version` in `pg_available_extensions` and the
+`extversion` that `CREATE EXTENSION` makes. On PostgreSQL 18, `pgcrypto`'s control file has
+default 1.3, which the contrib's own `pgcrypto--1.3.sql` installs; `ALTER EXTENSION pgcrypto
+UPDATE` still reaches PostgreSQL 18's 1.4. On 14 to 16, `pg_textsearch` is not listed and
+`CREATE EXTENSION pg_textsearch` fails with PostgreSQL's "not available" error. UNVERIFIED
+(re-read 2026-11-30): the wording of that error and of the flag-off refusals below, which Google
+does not show; and that Google's `pg_textsearch` is 1.3.0 and not a later 1.3.x.
+
+The page says to set a flag "before you can use CREATE EXTENSION" for `pg_cron`
+(`alloydb.enable_pg_cron`), `pg_hint_plan` (`alloydb.enable_pg_hint_plan`) and `pglogical`
+(`alloydb.enable_pglogical` and `alloydb.logical_decoding`). With its flag `on`, the server
+preloads the library, which restarts it as the flag's restart does. With the flag off it is not
+preloaded:
+
+- `CREATE EXTENSION pg_cron` and `pglogical` fail with the extensions' own errors.
+- `pg_hint_plan` can still be made, and `LOAD 'pg_hint_plan'` loads it for one session, as the
+  page allows.
+
+`alloydb.logical_decoding=on` sets `wal_level=logical`. `pg_cron` runs its jobs over the server's
+own socket (`cron.host`); the database is `cron.database_name` (default `postgres`). The
+`pg_textsearch` library must be preloaded and has no flag, so a 17 or 18 server always preloads
+it ("AlloyDB manages shared preload libraries automatically").
+
+Some things are not built yet: PostGIS 3.6.4 and its extensions, pgRouting (3.3.0 on 14, 3.6.2 on
+15 and later), and the page's other non-contrib extensions. On PostgreSQL 16 to 18, contrib
+modules that the page lists at an older version than the server's contrib (`pg_stat_statements`
+1.10, `citext` 1.6, ...) keep the server's version. [gaps](gaps.md) lists all of these.
 
 `UpgradeCluster` is an in-place major version upgrade as Google documents it (re-read 2026-11-29:
 <https://docs.cloud.google.com/alloydb/docs/upgrade-db-inplace-major-version>): from any version to

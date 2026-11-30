@@ -115,9 +115,14 @@ func AlloyDBMLBuild(version, base string) (tag string, args []string, ok bool) {
 	h.Write([]byte{0})
 	h.Write([]byte(base))
 	major := strings.TrimPrefix(version, "POSTGRES_")
+	// The tag names what base adds: the extensions image (#2302) or a
+	// pgAudit image (of either).
 	extra := ""
 	if base != CloudSQLVersionImages[version] {
 		extra = "-pgaudit"
+		if strings.Contains(base, ":"+major+"-ext-") {
+			extra = "-ext"
+		}
 	}
 	tag = "dev.local/cloudburrow-alloydb-postgres:" + major + extra + "-ml" + AlloyDBMLVersion + "-" + hex.EncodeToString(h.Sum(nil))[:12]
 	return tag, args, true

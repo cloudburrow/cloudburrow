@@ -1,0 +1,115 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"testing"
+
+	"github.com/cloudburrow/cloudburrow/internal/components"
+	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
+)
+
+// TestAlloyDBBackendExtensions2302: a PostgreSQL-engine server runs its
+// version's extensions image, built once per version, preloading
+// pg_cron, pg_hint_plan and pglogical only with their flags on and
+// pg_textsearch on 17 and 18; pgAudit's and google_ml_integration's
+// images are built over it; a failed build leaves the version's image
+// with no preloads it lacks and is not retried; Omni keeps its image.
+func TestAlloyDBBackendExtensions2302(t *testing.T) {
+	e := newAlloyDBEngine(config.Config{}, nil)
+	e.mlGateway = "http://cloudburrow-host.ns.svc.cluster.local:24001/tok"
+	built := []string{}
+	e.buildExt = func(_ context.Context, v string) (string, error) {
+		built = append(built, v)
+		if v == "POSTGRES_15" {
+			return "", errors.New("offline")
+		}
+		tag, _, _ := components.AlloyDBExtBuild(v)
+		return tag, nil
+	}
+	bases := map[string]string{}
+	e.buildPgAudit = func(_ context.Context, v string) (string, error) {
+		bases["pgaudit"] = e.baseImage(v)
+		tag, _, _, _ := components.AlloyDBPgAuditBuildFrom(v, e.baseImage(v))
+		return tag, nil
+	}
+	e.buildML = func(_ context.Context, v, base string) (string, error) {
+		bases["ml"] = base
+		tag, _, _ := components.AlloyDBMLBuild(v, base)
+		return tag, nil
+	}
+	ext18, _, _ := components.AlloyDBExtBuild("POSTGRES_18")
+	spec := alloydb.ServerSpec{Server: "alloydb-a", Version: "POSTGRES_18", Flags: map[string]string{}}
+	for i := 0; i < 2; i++ {
+		e.ensureExt(context.Background(), spec)
+	}
+	b := e.backend(spec)
+	args := alloyDBPreloads(b.Args)
+	if b.Image != ext18 || b.PullPolicy != "Never" || !strings.Contains(args, "pg_textsearch") || strings.Contains(args, "pg_cron") ||
+		strings.Contains(args, "wal_level=logical") {
+		t.Errorf("POSTGRES_18: %s %q", b.Image, args)
+	}
+	spec.Flags = map[string]string{"alloydb.enable_pg_cron": "on", "alloydb.enable_pg_hint_plan": "on", "alloydb.enable_pglogical": "on",
+		"alloydb.logical_decoding": "on"}
+	b = e.backend(spec)
+	if got := alloyDBPreloads(b.Args); got != "pg_stat_statements,pg_cron,pg_hint_plan,pglogical,pg_textsearch,auto_explain" {
+		t.Errorf("flags on: preloads %s", got)
+	}
+	for _, want := range []string{"-c wal_level=logical", "-c cron.host=/var/run/postgresql"} {
+		if !strings.Contains(strings.Join(b.Args, " "), want) {
+			t.Errorf("flags on: %v lacks %s", b.Args, want)
+		}
+	}
+	spec.Flags = map[string]string{"alloydb.enable_pg_cron": "off", "alloydb.enable_pgaudit": "on"}
+	if err := e.ensurePgAudit(context.Background(), spec); err != nil {
+		t.Fatal(err)
+	}
+	e.ensureML(context.Background(), spec)
+	b = e.backend(spec)
+	args = alloyDBPreloads(b.Args)
+	if bases["pgaudit"] != ext18 || !strings.Contains(bases["ml"], ":18-pgaudit18.0-") || !strings.Contains(b.Image, "-pgaudit-ml") ||
+		args != "pg_stat_statements,pg_textsearch,pgaudit,google_ml_integration,auto_explain" {
+		t.Errorf("pgAudit over the extensions: %v %s %q", bases, b.Image, args)
+	}
+
+	spec16 := alloydb.ServerSpec{Server: "alloydb-b", Version: "POSTGRES_16", Flags: map[string]string{"alloydb.enable_pg_hint_plan": "on"}}
+	e.ensureExt(context.Background(), spec16)
+	e.ensureML(context.Background(), spec16)
+	ext16, _, _ := components.AlloyDBExtBuild("POSTGRES_16")
+	b = e.backend(spec16)
+	if bases["ml"] != ext16 || !strings.Contains(b.Image, ":16-ext-ml") ||
+		alloyDBPreloads(b.Args) != "pg_stat_statements,pg_hint_plan,google_ml_integration,auto_explain" {
+		t.Errorf("POSTGRES_16: %s %v %v", b.Image, b.Args, bases)
+	}
+
+	spec15 := alloydb.ServerSpec{Server: "alloydb-c", Version: "POSTGRES_15", Flags: map[string]string{"alloydb.enable_pg_cron": "on"}}
+	e.ensureExt(context.Background(), spec15)
+	e.ensureExt(context.Background(), spec15)
+	if b := e.backend(spec15); b.Image != components.CloudSQLVersionImages["POSTGRES_15"] || alloyDBPreloads(b.Args) != "pg_stat_statements,auto_explain" {
+		t.Errorf("a failed build: %s %v", b.Image, b.Args)
+	}
+
+	omni := alloydb.ServerSpec{Server: "alloydb-o", Version: "POSTGRES_16", Flags: map[string]string{"alloydb.enable_pg_cron": "on"},
+		Omni: &alloydb.OmniAcceptance{AcceptedBy: "dev", AcceptedAt: "2026-11-24T00:00:00Z", Via: alloydb.OmniViaFlag}}
+	e.ensureExt(context.Background(), omni)
+	if b := e.backend(omni); b.Image != components.AlloyDBOmni16Image || strings.Contains(strings.Join(b.Args, " "), "cron.host") {
+		t.Errorf("Omni: %s %v", b.Image, b.Args)
+	}
+	if strings.Join(built, ",") != "POSTGRES_18,POSTGRES_16,POSTGRES_15" {
+		t.Errorf("built %v", built)
+	}
+}
+
+// alloyDBPreloads is the shared_preload_libraries args set last, which
+// PostgreSQL applies.
+func alloyDBPreloads(args []string) string {
+	out := ""
+	for i := 0; i+1 < len(args); i++ {
+		if v, ok := strings.CutPrefix(args[i+1], "shared_preload_libraries="); ok && args[i] == "-c" {
+			out = v
+		}
+	}
+	return out
+}
