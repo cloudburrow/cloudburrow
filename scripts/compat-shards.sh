@@ -1262,6 +1262,11 @@ compat_shard() {
       # Database Migration Service (#2252), whose destinations are this
       # shard's Cloud SQL instances and AlloyDB clusters.
       SERVICES=cloudsql,cloudsql-mysql,backupdr,storage,secretmanager,kms,privateca,logging,compute,monitoring,alloydb,datamigration
+      # AlloyDB's customer-managed keys checked every 10 s, not Google's
+      # five minutes, and its encrypted volumes started at 512 MiB, not
+      # 10 GiB, so TestAlloyDBCMEK sees a cluster stop and start and
+      # TestAlloyDBCMEKVolumeGrows sees a volume grow (#2313).
+      UP_FLAGS=(--alloydb-key-check-interval 10s --alloydb-volume-initial-mib 512)
       TEST_VARS+=,MYSQL,MYSQL_PASSWORD,CLOUDSQL,CLOUDSQL_PASSWORD,SQLADMIN,BACKUPDR,CMEK_KMS,CLOUDSQL_SECRETS,NOPUBSUB_STORAGE,SQL_RESOURCEMANAGER,SQL_SERVICEUSAGE,SQL_PRIVATECA,SQL_LOGGING,SQL_COMPUTE,SQL_MONITORING,ALLOYDB,ALLOYDB_CONNECTOR,ALLOYDB_TLS,ALLOYDB_CA,DATAMIGRATION
       # The replica tests run in sqlreplicas and the AlloyDB and Database
       # Migration Service tests in alloydb, against the same instance, and

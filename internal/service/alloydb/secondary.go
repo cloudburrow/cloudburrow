@@ -48,7 +48,7 @@ import (
 // most (about-cross-region-replication).
 const maxSecondaries = 5
 
-func (s *Server) CreateSecondaryCluster(_ context.Context, req *alloydbpb.CreateSecondaryClusterRequest) (*longrunningpb.Operation, error) {
+func (s *Server) CreateSecondaryCluster(ctx context.Context, req *alloydbpb.CreateSecondaryClusterRequest) (*longrunningpb.Operation, error) {
 	project, location, err := checkParent("parent", req.GetParent(), false)
 	if err != nil {
 		return nil, err
@@ -93,9 +93,14 @@ func (s *Server) CreateSecondaryCluster(_ context.Context, req *alloydbpb.Create
 	if c.GetAutomatedBackupPolicy() == nil && p.GetAutomatedBackupPolicy() != nil {
 		c.AutomatedBackupPolicy = clone(p.GetAutomatedBackupPolicy())
 		c.AutomatedBackupPolicy.Location = ""
+		// Keys are regional: "a primary cluster and a secondary cluster
+		// must use different Cloud KMS keys located in their respective
+		// regions" (#2313, docs.cloud.google.com/alloydb/docs/cmek).
+		c.AutomatedBackupPolicy.EncryptionConfig = nil
 	}
 	if c.GetContinuousBackupConfig() == nil && p.GetContinuousBackupConfig() != nil {
 		c.ContinuousBackupConfig = clone(p.GetContinuousBackupConfig())
+		c.ContinuousBackupConfig.EncryptionConfig = nil
 	}
 	if c.GetInitialUser() != nil {
 		return nil, apierror.InvalidArgument("cluster.initial_user cannot be set on a secondary cluster: its users are the primary cluster's")
@@ -103,9 +108,14 @@ func (s *Server) CreateSecondaryCluster(_ context.Context, req *alloydbpb.Create
 	if err := s.prepareCluster(project, c); err != nil {
 		return nil, err
 	}
+	own, continuous, err := s.sealConfig(ctx, project, location, name, c)
+	if err != nil {
+		return nil, err
+	}
 	if req.GetValidateOnly() {
 		return s.validateOnly(req.GetParent(), "create", name), nil
 	}
+	s.setClusterKeys(name, own, continuous)
 	s.stampCluster(name, c, location)
 	c.ClusterType = alloydbpb.Cluster_SECONDARY
 	c.SecondaryConfig = &alloydbpb.Cluster_SecondaryConfig{PrimaryClusterName: primaryName}
@@ -256,6 +266,9 @@ func (s *Server) primarySpec(in *alloydbpb.Instance, c *alloydbpb.Cluster) Serve
 	for k, v := range in.GetDatabaseFlags() {
 		spec.Flags[k] = v
 	}
+	// An unusable key leaves the spec Encrypted without its key, which the
+	// Engine refuses (#2313).
+	_ = s.applyKey(&spec, c.GetName())
 	return spec
 }
 

@@ -9,6 +9,10 @@ Flags:
     	permit binding a non-loopback address (unsafe)
   -allow-unconfined-containers
     	let the Dataproc DOCKER optional component run each node's Docker daemon with seccomp, AppArmor and the /proc and /sys masks unconfined, which weakens the isolation between those containers and this machine (unsafe; also CLOUDBURROW_ALLOW_UNCONFINED_CONTAINERS=true)
+  -alloydb-key-check-interval duration
+    	how often AlloyDB clusters' customer-managed keys are checked (default 5m, about as often as Google's); shorter only for tests
+  -alloydb-volume-initial-mib int
+    	the first size, in MiB, of the encrypted volume of an AlloyDB server whose cluster has a customer-managed key; it grows on its own as it fills (default 10240); smaller only for tests
   -appengine-url string
     	base URL of a local HTTP server standing in for the App Engine app, such as http://localhost:8080: Cloud Tasks and Cloud Scheduler deliver App Engine targets there (default: none, and every App Engine attempt fails 404)
   -artifact-registry-cleanup-interval duration

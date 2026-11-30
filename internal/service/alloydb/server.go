@@ -47,6 +47,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	alloydbpb "cloud.google.com/go/alloydb/apiv1/alloydbpb"
@@ -58,6 +59,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/aipfilter"
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
+	"github.com/cloudburrow/cloudburrow/internal/cmek"
 	"github.com/cloudburrow/cloudburrow/internal/locations"
 )
 
@@ -94,6 +96,13 @@ type ServerSpec struct {
 	// CPUs is the instance's machine_config.cpu_count: google_ml_integration
 	// retrains proxy models periodically only with 32 or more (#2289).
 	CPUs int32
+	// Encrypted is set for a server of a cluster with a customer-managed
+	// key (#2313): its volume is kept encrypted with DataKey, a 256-bit
+	// key derived from the cluster's data key, which Cloud KMS unwraps. An
+	// Engine refuses an encrypted server without its key, and never makes
+	// its volume in the clear.
+	Encrypted bool
+	DataKey   []byte
 }
 
 // Engine runs the instances' PostgreSQL servers. Every method may take
@@ -163,6 +172,9 @@ type Options struct {
 	Objects   Objects
 	// Logf logs background failures; nil discards them.
 	Logf func(format string, args ...any)
+	// KeyCheckEvery is how often RunKeyChecks checks the customer-managed
+	// keys (#2313); 0 is DefaultKeyCheckEvery.
+	KeyCheckEvery time.Duration
 }
 
 // Server serves google.cloud.alloydb.v1.AlloyDBAdmin.
@@ -229,6 +241,17 @@ type Server struct {
 	// the service that resolves its backups and data sources.
 	bdr    map[string]*bdrState
 	bdrAPI BackupDR
+	// keys is Cloud KMS (#2313), nil until SetKeys; dataKeys are the data
+	// keys sealed with customer-managed keys, by cluster or backup name
+	// (and continuousKeyName, restoreKeyName); down are the clusters
+	// stopped because their key cannot be used.
+	keys     atomic.Pointer[cmek.Keys]
+	dataKeys map[string]*dataKey
+	down     map[string]*keyDown
+	// vaultRestores are the Backup and DR backups or data sources whose
+	// vault's key sealed the data a restored cluster's primary loads, by
+	// cluster (#2313).
+	vaultRestores map[string]string
 
 	// turns are the read pools' turns among their nodes, by instance
 	// (nodes.go).
@@ -274,6 +297,9 @@ func (s *Server) clear() {
 	s.epochs = map[string]int64{}
 	s.omni = map[string]*OmniAcceptance{}
 	s.bdr = map[string]*bdrState{}
+	s.dataKeys = map[string]*dataKey{}
+	s.down = map[string]*keyDown{}
+	s.vaultRestores = map[string]string{}
 }
 
 // Wait waits for the background operations started so far.
@@ -523,8 +549,11 @@ type diskState struct {
 	Bases     map[string]time.Time `json:"bases,omitempty"`
 	Epochs    map[string]int64     `json:"epochs,omitempty"`
 	// Omni is read by `cloudburrow status` too (cmd/cloudburrow).
-	Omni     map[string]*OmniAcceptance `json:"omni,omitempty"`
-	BackupDR map[string]*bdrState       `json:"backupdr,omitempty"`
+	Omni          map[string]*OmniAcceptance `json:"omni,omitempty"`
+	BackupDR      map[string]*bdrState       `json:"backupdr,omitempty"`
+	DataKeys      map[string]*dataKey        `json:"dataKeys,omitempty"`
+	KeyDown       map[string]*keyDown        `json:"keyDown,omitempty"`
+	VaultRestores map[string]string          `json:"vaultRestores,omitempty"`
 	// Autoscale are the read pools' autoscalers (#2278).
 	Autoscale map[string]*autoscaleState `json:"autoscale,omitempty"`
 	// MLModels are the servers' registered models (#2285).
@@ -586,6 +615,7 @@ func (s *Server) save() error {
 	s.pruneMLModelsLocked()
 	st.MLModels = s.mlModels
 	st.MLProxies = s.mlProxies
+	st.DataKeys, st.KeyDown, st.VaultRestores = s.dataKeys, s.down, s.vaultRestores
 	b, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
@@ -661,6 +691,15 @@ func (s *Server) load() error {
 		}
 		s.autoscale[k] = v
 	}
+	for k, v := range st.DataKeys {
+		s.dataKeys[k] = v
+	}
+	for k, v := range st.KeyDown {
+		s.down[k] = v
+	}
+	for k, v := range st.VaultRestores {
+		s.vaultRestores[k] = v
+	}
 	// An operation a restart interrupted ends in error, and its resource
 	// is left as it was recorded. UNVERIFIED: Google's operations survive
 	// its restarts.
@@ -697,14 +736,17 @@ func (s *Server) Resume(ctx context.Context) {
 	var primaries, secondaries, pools []job
 	for _, name := range sortedKeys(s.instances, "") {
 		in := s.instances[name]
-		if in.GetActivationPolicy() == alloydbpb.Instance_NEVER {
+		cluster := instanceRE.FindStringSubmatch(name)[1]
+		if in.GetActivationPolicy() == alloydbpb.Instance_NEVER || s.down[cluster] != nil {
+			// A cluster its key stopped starts when the key can be used
+			// (CheckKeys).
 			continue
 		}
 		spec, err := s.specOf(in)
 		if err != nil {
+			s.logf("alloydb: resuming instance %s: %v", name, err)
 			continue
 		}
-		cluster := instanceRE.FindStringSubmatch(name)[1]
 		switch in.GetInstanceType() {
 		case alloydbpb.Instance_READ_POOL:
 			// Each node's server (nodes.go).
@@ -763,6 +805,7 @@ func (s *Server) ResetProject(ctx context.Context, project string) error {
 				delete(s.lastAuto, k)
 				delete(s.bases, k)
 				delete(s.omni, k)
+				s.forgetKeys(k)
 			}
 		}
 	}
@@ -772,6 +815,7 @@ func (s *Server) ResetProject(ctx context.Context, project string) error {
 			dirs = append(dirs, s.backupDir(s.backups[k]))
 			delete(s.backups, k)
 			delete(s.passwords, k)
+			delete(s.dataKeys, k)
 		}
 	}
 	for k := range s.users {

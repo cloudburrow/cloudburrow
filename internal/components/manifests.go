@@ -90,6 +90,11 @@ type Backend struct {
 	MountPath  string
 	// ClaimName is the PVC to mount. Empty means "<Name>-data".
 	ClaimName string
+	// HostDataPath, when set for a Persistent backend, is a directory of
+	// the cluster's node mounted (hostPath) where its claim would be, and
+	// no claim is declared: an AlloyDB server's volume decrypted by the
+	// node's kernel, its image kept encrypted (#2313).
+	HostDataPath string
 	// OwnsClaim marks the backend responsible for creating the PVC, so two
 	// deployments sharing one claim do not both try to declare it.
 	OwnsClaim bool
@@ -586,7 +591,7 @@ func (b Backend) strategy() string {
 func (b Backend) Manifest(namespace, instance string) string {
 	var sb strings.Builder
 
-	if b.Persistent && (b.OwnsClaim || b.ClaimName == "") {
+	if b.Persistent && (b.OwnsClaim || b.ClaimName == "") && b.HostDataPath == "" {
 		fmt.Fprintf(&sb, `apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -840,6 +845,8 @@ spec:
 		}
 	}
 	switch {
+	case b.dataMount() && b.HostDataPath != "":
+		fmt.Fprintf(&sb, "        - name: data\n          hostPath:\n            path: %s\n            type: Directory\n", b.HostDataPath)
 	case b.dataMount():
 		fmt.Fprintf(&sb, "        - name: data\n          persistentVolumeClaim:\n            claimName: %s\n", b.claim())
 	}

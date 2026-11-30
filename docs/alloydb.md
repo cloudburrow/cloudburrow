@@ -785,6 +785,66 @@ summed, CPU utilization's mean and maximum, the least available memory, the most
 `postgres/instances` counting the nodes up and down one by one. System insights draws Node CPU
 usage and Node database availability once per node, named by its ID.
 
+## Customer-managed encryption keys (#2313)
+
+A cluster's `encryption_config.kms_key_name` is a key of this instance's Cloud KMS (`--services
+kms`), as Google's CMEK pages describe (docs re-read 2026-11-30:
+<https://docs.cloud.google.com/alloydb/docs/cmek>, <https://docs.cloud.google.com/alloydb/docs/use-cmek>):
+
+- **At create** the key must be in the cluster's region (INVALID_ARGUMENT otherwise), exist, have
+  an enabled primary version (FAILED_PRECONDITION), and be usable by the project's AlloyDB service
+  agent, `service-PROJECT_NUMBER@gcp-sa-alloydb.iam.gserviceaccount.com`, which needs
+  `roles/cloudkms.cryptoKeyEncrypterDecrypter` on it (PERMISSION_DENIED under
+  `--iam-enforcement on`). Without Cloud KMS a key is FAILED_PRECONDITION. A secondary cluster
+  takes a key of its own region; the primary's is not copied.
+- **The data is encrypted.** The cluster gets a random 256-bit data key, which Cloud KMS wraps
+  with the key's primary version; only the wrapped key is stored (`alloydb.json`). Each instance's
+  server runs on a dm-crypt volume (aes-xts-plain64, the key derived from the data key with
+  HKDF-SHA256) on the cluster's node, as a Compute Engine disk with a key does: the node's kernel
+  opens it while the server runs and the image under `/var/lib/cloudburrow-alloydb` is ciphertext
+  alone (the WAL archive and continuous backup's bases included). `encryption_info` names the
+  version that wrapped it: AlloyDB does not re-encrypt a cluster when the key rotates.
+- **Storage grows on its own**, as AlloyDB's does: a volume starts at 10 GiB (sparse: only the
+  blocks written take disk) and, once less than 20% of it (or 256 MiB) is free, doubles while the
+  server runs (the image extended, the dm-crypt mapping reloaded, ext4 resized mounted), up to
+  Google's default storage quota of 16 TiB a cluster (docs re-read 2026-11-30:
+  <https://docs.cloud.google.com/alloydb/quotas>). `--alloydb-volume-initial-mib` starts it
+  smaller, for tests.
+- **Backups.** An on-demand backup with `encryption_config` is sealed with a data key of its own,
+  wrapped by that key's primary version at the time of the backup; one without it has Google's
+  default encryption, as Google's backup docs say. An automated backup takes
+  `automated_backup_policy.encryption_config`, else the cluster's key; continuous backup takes
+  `continuous_backup_config.encryption_config`, else the cluster's. A sealed dump is cut into
+  64 KiB chunks, each AES-256-GCM under a key of its own (derived from the data key, a random
+  salt and the file's name), so none of it reaches disk in the clear.
+  `encryption_info` on a backup and on `continuous_backup_info` names the version.
+- **The key disabled or destroyed.** Every five minutes, as Google checks ("about every five
+  minutes"; `--alloydb-key-check-interval` shortens it, for tests), the cluster's version is
+  checked. While it cannot
+  be used, the cluster's servers are stopped and their volumes closed, then the cluster and its
+  instances are `STOPPED`, and work on them (backups, updates, new instances) is
+  FAILED_PRECONDITION. Enabled again, the instances start (`BOOTSTRAPPING`, then `READY`) with
+  their data. A destroyed version never comes back: the data stays unreadable. A backup or
+  point-in-time restore is refused (FAILED_PRECONDITION naming the version) while the version that
+  sealed it is disabled. A restored cluster has Google's default encryption unless the request
+  gives a key, as Google documents.
+- **Backup and DR.** "AlloyDB cluster backups use the Backup and DR backup vault key to encrypt
+  the backup, rather than the source cluster key" (docs re-read 2026-11-30:
+  <https://docs.cloud.google.com/backup-disaster-recovery/docs/cloud-console/alloydb/alloydb-backup>):
+  a backup into a vault with `encryptionConfig.kmsKeyName` is sealed, dump and users, with a key
+  derived from the vault's data key, which the vault's key unwraps. While that key cannot be used
+  the backup fails and its restore (and a point-in-time restore from the vault's data source,
+  whose recovered data is sealed the same way) is FAILED_PRECONDITION. A vault without a key
+  holds Google-managed backups, as it does for a cluster without one.
+- **Console.** Create cluster, Create backup, Restore (a backup, or a point in time) have
+  Google's choice, Google-managed encryption key or Customer-managed encryption key (CMEK), with
+  "Select a customer-managed key"; a cluster's Overview has Encryption, Encryption key and the
+  key versions in use; Clusters and Backups have the Encryption column.
+
+UNVERIFIED (docs re-read 2026-11-30: <https://docs.cloud.google.com/alloydb/docs/cmek>): Google
+documents the downtime but not the states or error texts a cluster reports while its key is
+disabled; `STOPPED` and FAILED_PRECONDITION are CloudBurrow's.
+
 ## Not served
 
 [gaps.md](gaps.md) lists what is open;

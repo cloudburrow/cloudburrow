@@ -123,6 +123,29 @@ func (s *Server) createBackup(name string, b *alloydbpb.Backup, requestID string
 	if s.opts.BackupsDir == "" {
 		return nil, apierror.FailedPrecondition("this instance keeps no backups")
 	}
+	// The backup's key (#2313): its own, or, for an automated backup, its
+	// policy's or the cluster's; its data key is sealed with the key's
+	// primary version now, and its dump is written sealed with it.
+	var dk *dataKey
+	var dek []byte
+	if key := backupKeyOf(b, c); key != "" {
+		m := backupRE.FindStringSubmatch(name)
+		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		field := "backup.encryption_config.kms_key_name"
+		if b.GetEncryptionConfig().GetKmsKeyName() == "" {
+			field = "cluster.encryption_config.kms_key_name"
+		}
+		if dk, err = s.newDataKey(ctx, m[1], m[2], field, key, name); err != nil {
+			return nil, err
+		}
+		if dek, err = s.open(ctx, dk); err != nil {
+			return nil, keyError(field, err)
+		}
+		if b.EncryptionConfig == nil {
+			b.EncryptionConfig = &alloydbpb.EncryptionConfig{KmsKeyName: key}
+		}
+	}
 	if validate {
 		return s.validateOnly(locationOf(name), "create", name), nil
 	}
@@ -133,12 +156,12 @@ func (s *Server) createBackup(name string, b *alloydbpb.Backup, requestID string
 	b.Reconciling = true
 	b.ClusterUid = c.GetUid()
 	b.DatabaseVersion = c.GetDatabaseVersion()
-	if b.EncryptionConfig == nil && c.GetAutomatedBackupPolicy().GetEncryptionConfig() != nil && b.GetType() == alloydbpb.Backup_AUTOMATED {
-		b.EncryptionConfig = clone(c.GetAutomatedBackupPolicy().GetEncryptionConfig())
-	}
-	b.EncryptionInfo = encryptionInfo(b.GetEncryptionConfig())
+	b.EncryptionInfo = encryptionInfo(dk)
 	b.Etag = etag()
 	s.backups[name] = b
+	if dk != nil {
+		s.dataKeys[name] = dk
+	}
 	// The backup keeps the postgres user's password, as a restore of it
 	// keeps the backed-up cluster's users (#2208): the dump has no roles.
 	if pw := s.passwords[c.GetName()]; pw != "" {
@@ -154,10 +177,10 @@ func (s *Server) createBackup(name string, b *alloydbpb.Backup, requestID string
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
 		}
-		if err := writeUsers(dir, users); err != nil {
+		if err := writeUsers(dir, users, dek); err != nil {
 			return err
 		}
-		return s.opts.Engine.Dump(ctx, server, dir)
+		return s.dump(ctx, server, dir, dek)
 	}, func(err error) (proto.Message, error) {
 		b, ok := s.backups[name]
 		if !ok {
@@ -285,6 +308,7 @@ func (s *Server) DeleteBackup(_ context.Context, req *alloydbpb.DeleteBackupRequ
 	}
 	delete(s.backups, b.GetName())
 	delete(s.passwords, b.GetName())
+	delete(s.dataKeys, b.GetName())
 	for k, d := range s.restores {
 		if d == s.backupDir(b) {
 			delete(s.restores, k)
@@ -357,6 +381,7 @@ func (s *Server) expireAutomated(c *alloydbpb.Cluster, now time.Time) {
 		}
 		delete(s.backups, b.GetName())
 		delete(s.passwords, b.GetName())
+		delete(s.dataKeys, b.GetName())
 	}
 }
 
@@ -421,7 +446,9 @@ func (s *Server) usersOf(cluster string) []*alloydbpb.User {
 	return out
 }
 
-func writeUsers(dir string, users []*alloydbpb.User) error {
+// writeUsers writes users beside a dump, sealed with dek when it is not
+// nil.
+func writeUsers(dir string, users []*alloydbpb.User, dek []byte) error {
 	var out []json.RawMessage
 	for _, u := range users {
 		b, err := protojson.Marshal(u)
@@ -434,13 +461,13 @@ func writeUsers(dir string, users []*alloydbpb.User) error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(dir, usersFile), b, 0o600)
+	return writeSealed(dir, usersFile, b, dek)
 }
 
 // readUsers are the users written beside a dump, none when there is no
 // such file (a dump from before it was kept).
-func readUsers(dir string) []*alloydbpb.User {
-	b, err := os.ReadFile(filepath.Join(dir, usersFile))
+func readUsers(dir string, dek []byte) []*alloydbpb.User {
+	b, err := readSealed(dir, usersFile, dek)
 	if err != nil {
 		return nil
 	}

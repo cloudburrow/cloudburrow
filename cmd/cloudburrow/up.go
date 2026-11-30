@@ -1460,6 +1460,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			alloyDBSvc.logging = func() *logging.Server { return ls.api }
 			alloyDBSvc.registry = func() *resourcemanager.Registry { return projectRegistry }
 		}
+		// Customer-managed encryption keys (#2313), this instance's Cloud
+		// KMS, used by the project's AlloyDB service agent.
+		if serviceEnabled(cfg, config.ServiceKMS) {
+			keys := cmekKeys(kmsSvc, iamEnforcer)
+			alloyDBSvc.keys = &keys
+		}
 		alloyDBSvc.register(coord)
 	}
 	// The Backup and DR Service (#1433), over the Admin API's backups.

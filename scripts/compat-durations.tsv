@@ -73,6 +73,11 @@
 # 360 each: 223 s to 227 s on an M-series Mac, the five side by side, each
 # building its version's extensions image (the 22 more extensions, about
 # 3 minutes; 13 s to 20 s once built), plus CI's slower runners.
+# TestAlloyDBCMEK, TestAlloyDBCMEKVolumeGrows, TestBackupDRAlloyDBCMEKVault
+# and TestGcloudAlloyDBCMEK (alloydb, #2313) and TestAlloyDBCMEKThroughThePage
+# (sql) are estimates, 88, 80, 35, 10 and 10: #2313's branch's weights,
+# with the shard's key checks every 10 s and its encrypted volumes started
+# at 512 MiB (compat-shards.sh), until a run measures them.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -86,6 +91,8 @@ acceptance	c	TestPersistentVolumeClaimBindsAndPersists	12
 acceptance	c	TestScaleToZeroHappensWithoutTraffic	63
 acceptance	c	TestSingleRevisionTakesAllTraffic	2
 acceptance	c	TestUnknownHostIsNotRoutedSomewhereElse	2
+alloydb	c	TestAlloyDBCMEK	88
+alloydb	c	TestAlloyDBCMEKVolumeGrows	80
 alloydb	c	TestAlloyDBConnectionPoolingAndAddresses	37
 alloydb	c	TestAlloyDBConnectorsSendRealSQL	170
 alloydb	c	TestAlloyDBDefaultVersion2291	14
@@ -107,6 +114,7 @@ alloydb	c	TestAlloyDBPasswordAuthentication	18
 alloydb	c	TestAlloyDBReadPoolNodes2277	70
 alloydb	c	TestAlloyDBSecondaryClusters	41
 alloydb	c	TestAlloyDBUpgradePaths2291	70
+alloydb	c	TestBackupDRAlloyDBCMEKVault	35
 alloydb	c	TestBackupDRAlloyDBRoundTrip	47
 alloydb	c	TestDataMigrationCloudSQLDestinationCMEK	88
 alloydb	c	TestDataMigrationMySQLClientCertReverseSSH	74
@@ -119,6 +127,7 @@ alloydb	c	TestDataMigrationPostgresToAlloyDB	29
 alloydb	c	TestDataMigrationPostgresToCloudSQL	76
 alloydb	c	TestDataMigrationPostgresVerifiedSSLForwardSSH	125
 alloydb	c	TestGcloudAlloyDB	99
+alloydb	c	TestGcloudAlloyDBCMEK	10
 alloydb	c	TestGcloudDatabaseMigration	88
 alloydb	c	TestTerraformAlloyDB	116
 alloydbai	c	TestAlloyDBAIForecast2288	165
@@ -1554,6 +1563,7 @@ spark	c	TestTerraformDataprocTemplatesAndPolicy	13
 spark	c	TestWorkbenchJupyterLabBearerAndIdentity	172
 spark	x	dockeroff	90
 spark	x	hdfsrestart	230
+sql	b	TestAlloyDBCMEKThroughThePage	10
 sql	b	TestAlloyDBInsightsRound3ThroughThePage2253	182
 sql	b	TestAlloyDBInsightsThroughThePage2251	158
 sql	b	TestAlloyDBOmniTermsCheckboxThroughThePage	38

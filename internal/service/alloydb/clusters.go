@@ -74,6 +74,12 @@ func (s *Server) CreateCluster(ctx context.Context, req *alloydbpb.CreateCluster
 		return nil, err
 	}
 	name := req.GetParent() + "/clusters/" + req.GetClusterId()
+	// The customer-managed keys (#2313): checked, and the cluster's data
+	// key sealed with its key's primary version, before it is recorded.
+	own, continuous, err := s.sealConfig(ctx, project, location, name, c)
+	if err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if op, ok := s.replay(req.GetRequestId()); ok {
@@ -90,6 +96,7 @@ func (s *Server) CreateCluster(ctx context.Context, req *alloydbpb.CreateCluster
 		return s.validateOnly(req.GetParent(), "create", name), nil
 	}
 	s.recordOmni(name, omni)
+	s.setClusterKeys(name, own, continuous)
 	password := c.GetInitialUser().GetPassword()
 	user := c.GetInitialUser().GetUser()
 	s.stampCluster(name, c, location)
@@ -180,7 +187,7 @@ func (s *Server) stampCluster(name string, c *alloydbpb.Cluster, location string
 		cb.RecoveryWindowDays = defaultRecoveryWindowDays
 	}
 	s.stampContinuous(c)
-	c.EncryptionInfo = encryptionInfo(c.GetEncryptionConfig())
+	c.EncryptionInfo = encryptionInfo(s.dataKeys[name])
 	if p := c.GetAutomatedBackupPolicy(); p != nil {
 		if p.Location == "" {
 			p.Location = location
@@ -206,16 +213,31 @@ func (s *Server) stampContinuous(c *alloydbpb.Cluster) {
 	if info == nil || info.EnabledTime == nil {
 		info = &alloydbpb.ContinuousBackupInfo{EnabledTime: timestamppb.New(s.now()), Schedule: allDays}
 	}
-	info.EncryptionInfo = encryptionInfo(c.GetContinuousBackupConfig().GetEncryptionConfig())
+	info.EncryptionInfo = encryptionInfo(s.dataKeys[continuousKeyName(c.GetName())])
 	c.ContinuousBackupInfo = info
 }
 
-func encryptionInfo(cfg *alloydbpb.EncryptionConfig) *alloydbpb.EncryptionInfo {
-	if k := cfg.GetKmsKeyName(); k != "" {
-		return &alloydbpb.EncryptionInfo{EncryptionType: alloydbpb.EncryptionInfo_CUSTOMER_MANAGED_ENCRYPTION,
-			KmsKeyVersions: []string{k + "/cryptoKeyVersions/1"}}
+// continuousKeyOf is the key c's continuous backup is encrypted with, ""
+// for Google's default or continuous backup off.
+func continuousKeyOf(c *alloydbpb.Cluster) string {
+	if cb := c.GetContinuousBackupConfig(); cb != nil && cb.Enabled != nil && !cb.GetEnabled() {
+		return ""
 	}
-	return &alloydbpb.EncryptionInfo{EncryptionType: alloydbpb.EncryptionInfo_GOOGLE_DEFAULT_ENCRYPTION}
+	if k := c.GetContinuousBackupConfig().GetEncryptionConfig().GetKmsKeyName(); k != "" {
+		return k
+	}
+	return c.GetEncryptionConfig().GetKmsKeyName()
+}
+
+// setClusterKeys records a new cluster's data keys; the caller holds mu.
+func (s *Server) setClusterKeys(name string, own, continuous *dataKey) {
+	s.forgetKeys(name)
+	if own != nil {
+		s.dataKeys[name] = own
+	}
+	if continuous != nil {
+		s.dataKeys[continuousKeyName(name)] = continuous
+	}
 }
 
 // projectNumber is a stable 12-digit number derived from uid, for the
@@ -345,7 +367,7 @@ func toSnake(p string) string {
 
 func keys[V any](m map[string]V) []string { return sortedKeys(m, "") }
 
-func (s *Server) UpdateCluster(_ context.Context, req *alloydbpb.UpdateClusterRequest) (*longrunningpb.Operation, error) {
+func (s *Server) UpdateCluster(ctx context.Context, req *alloydbpb.UpdateClusterRequest) (*longrunningpb.Operation, error) {
 	in := req.GetCluster()
 	m := clusterRE.FindStringSubmatch(in.GetName())
 	if m == nil {
@@ -397,8 +419,34 @@ func (s *Server) UpdateCluster(_ context.Context, req *alloydbpb.UpdateClusterRe
 	if err := checkMaintenance(next.GetMaintenanceUpdatePolicy()); err != nil {
 		return nil, err
 	}
+	// A changed continuous backup key gets a data key of its own, and a
+	// changed automated backup key is checked (#2313).
+	reseal := continuousKeyOf(next) != continuousKeyOf(c)
+	var continuous *dataKey
+	if reseal {
+		probe := clone(next)
+		if cb := probe.GetContinuousBackupConfig(); cb != nil && cb.Enabled == nil {
+			cb.Enabled = proto.Bool(true)
+		}
+		var err error
+		if continuous, err = s.continuousKey(ctx, m[1], m[2], c.GetName(), probe); err != nil {
+			return nil, err
+		}
+	}
+	if k := next.GetAutomatedBackupPolicy().GetEncryptionConfig().GetKmsKeyName(); k != "" && k != c.GetAutomatedBackupPolicy().GetEncryptionConfig().GetKmsKeyName() {
+		if err := s.checkKey(ctx, m[1], m[2], "cluster.automated_backup_policy.encryption_config.kms_key_name", k); err != nil {
+			return nil, err
+		}
+	}
 	if req.GetValidateOnly() {
 		return s.validateOnly(locationOf(c.GetName()), "update", c.GetName()), nil
+	}
+	if reseal {
+		if continuous != nil {
+			s.dataKeys[continuousKeyName(c.GetName())] = continuous
+		} else {
+			delete(s.dataKeys, continuousKeyName(c.GetName()))
+		}
 	}
 	if cb := next.GetContinuousBackupConfig(); cb != nil {
 		if cb.Enabled == nil {
@@ -540,6 +588,7 @@ func (s *Server) DeleteCluster(_ context.Context, req *alloydbpb.DeleteClusterRe
 		delete(s.passwords, name)
 		delete(s.omni, name)
 		delete(s.lastAuto, name)
+		s.forgetKeys(name)
 		if d := s.restores[name]; d != "" && strings.HasPrefix(d, s.restoreRoot()) {
 			_ = os.RemoveAll(d)
 		}
@@ -584,6 +633,10 @@ func (s *Server) RestoreCluster(ctx context.Context, req *alloydbpb.RestoreClust
 		dir       string
 		password  string // the postgres user's, which the restored data keeps
 		srcUsers  []*alloydbpb.User
+		// srcKey seals the restored data (#2313): the backup's data key,
+		// or the source's continuous backup's; dek is it unwrapped.
+		srcKey *dataKey
+		dek    []byte
 	)
 	bdr, isBDR, err := s.bdrRestoreSource(req, c)
 	if err != nil {
@@ -594,7 +647,7 @@ func (s *Server) RestoreCluster(ctx context.Context, req *alloydbpb.RestoreClust
 		// A Backup and DR backup or data source (#1524): a new cluster,
 		// whose primary is created next.
 		c.DatabaseVersion = bdr.version
-		dir, srcServer, at = bdr.dir, bdr.server, bdr.at
+		dir, srcServer, at, dek = bdr.dir, bdr.server, bdr.at, bdr.key
 		if srcServer != "" {
 			srcUsers = s.usersOf(bdr.fromCluster)
 		}
@@ -618,6 +671,13 @@ func (s *Server) RestoreCluster(ctx context.Context, req *alloydbpb.RestoreClust
 		c.Source = &alloydbpb.Cluster_BackupSource{BackupSource: &alloydbpb.BackupSource{BackupName: b.GetName(), BackupUid: b.GetUid()}}
 		dir = s.backupDir(b)
 		password = s.passwords[b.GetName()]
+		// "To restore a CMEK-enabled backup, both the key and key version
+		// that was used to encrypt the backup must be available."
+		if srcKey = s.dataKeys[b.GetName()]; srcKey != nil {
+			if _, err := s.openNamed(b.GetName()); err != nil {
+				return nil, apierror.FailedPrecondition("backup %s cannot be restored: %v", b.GetName(), apierror.From(err).Message)
+			}
+		}
 	case req.GetContinuousBackupSource() != nil:
 		src, err := s.cluster(req.GetContinuousBackupSource().GetCluster())
 		if err != nil {
@@ -638,6 +698,11 @@ func (s *Server) RestoreCluster(ctx context.Context, req *alloydbpb.RestoreClust
 		srcServer = serverName(p.GetName())
 		c.DatabaseVersion = src.GetDatabaseVersion()
 		password = s.passwords[src.GetName()]
+		if srcKey = s.dataKeys[continuousKeyName(src.GetName())]; srcKey != nil {
+			if dek, err = s.openNamed(continuousKeyName(src.GetName())); err != nil {
+				return nil, apierror.FailedPrecondition("cluster %s's continuous backup cannot be restored: %v", src.GetName(), apierror.From(err).Message)
+			}
+		}
 		if s.restoreRoot() == "" {
 			return nil, apierror.FailedPrecondition("point-in-time recovery is not available: this instance keeps no backups")
 		}
@@ -659,10 +724,23 @@ func (s *Server) RestoreCluster(ctx context.Context, req *alloydbpb.RestoreClust
 	if err != nil {
 		return nil, err
 	}
+	// "The restored cluster defaults to using Google-managed encryption,
+	// but you can specify a CMEK key to use instead" (#2313).
+	own, continuous, err := s.sealConfig(ctx, strings.Split(req.GetParent(), "/")[1], location, name, c)
+	if err != nil {
+		return nil, err
+	}
 	if req.GetValidateOnly() {
 		return s.validateOnly(req.GetParent(), "restore", name), nil
 	}
 	s.recordOmni(name, omni)
+	s.setClusterKeys(name, own, continuous)
+	if srcKey != nil {
+		s.dataKeys[restoreKeyName(name)] = srcKey
+	}
+	if isBDR && bdr.key != nil {
+		s.vaultRestores[name] = bdr.source
+	}
 	s.stampCluster(name, c, location)
 	s.clusters[name] = c
 	s.addBuiltinUser(name, "")
@@ -697,10 +775,10 @@ func (s *Server) RestoreCluster(ctx context.Context, req *alloydbpb.RestoreClust
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
 		}
-		if err := writeUsers(dir, srcUsers); err != nil {
+		if err := writeUsers(dir, srcUsers, dek); err != nil {
 			return err
 		}
-		return s.opts.Engine.RecoverTo(ctx, srcServer, at, dir)
+		return s.recoverTo(ctx, srcServer, at, dir, dek)
 	}, func(err error) (proto.Message, error) {
 		bdrDone(err)
 		c, ok := s.clusters[name]
@@ -714,7 +792,8 @@ func (s *Server) RestoreCluster(ctx context.Context, req *alloydbpb.RestoreClust
 		}
 		s.restores[name] = dir
 		// The source's users, which the restored data's grants name.
-		for _, u := range readUsers(dir) {
+		restored, _ := s.restoreKey(name)
+		for _, u := range readUsers(dir, restored) {
 			id := u.GetName()[strings.LastIndex(u.GetName(), "/")+1:]
 			if _, ok := s.users[name+"/users/"+id]; ok {
 				continue
@@ -762,6 +841,15 @@ func (s *Server) UpgradeCluster(_ context.Context, req *alloydbpb.UpgradeCluster
 	}
 	if req.GetVersion() <= c.GetDatabaseVersion() {
 		return nil, apierror.InvalidArgument("version %s is not newer than the cluster's %s", req.GetVersion(), c.GetDatabaseVersion())
+	}
+	if err := s.keyBlocks(c.GetName()); err != nil {
+		return nil, err
+	}
+	// The upgrade's copy of a cluster with a key is sealed with its data
+	// key (#2313).
+	dek, err := s.openNamed(c.GetName())
+	if err != nil {
+		return nil, err
 	}
 	if req.GetValidateOnly() {
 		return s.validateOnly(locationOf(c.GetName()), "upgrade", c.GetName()), nil
@@ -819,7 +907,7 @@ func (s *Server) UpgradeCluster(_ context.Context, req *alloydbpb.UpgradeCluster
 		// pg_upgrade's outcome, by a dump of the old server loaded into a
 		// new one of the new version: the read pools are rebuilt from it.
 		e := s.opts.Engine
-		if err := e.Dump(ctx, primarySpec.Server, dir); err != nil {
+		if err := s.dump(ctx, primarySpec.Server, dir, dek); err != nil {
 			return err
 		}
 		for _, sp := range poolSpecs {
@@ -833,7 +921,7 @@ func (s *Server) UpgradeCluster(_ context.Context, req *alloydbpb.UpgradeCluster
 		if err := e.Start(ctx, primarySpec); err != nil {
 			return err
 		}
-		if err := e.Load(ctx, primarySpec.Server, dir); err != nil {
+		if err := s.loadDump(ctx, primarySpec.Server, dir, dek); err != nil {
 			return err
 		}
 		if err := s.setupPrimary(ctx, name, primarySpec.Server); err != nil {

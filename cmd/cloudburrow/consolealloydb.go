@@ -169,6 +169,7 @@ func (p alloyDBProvider) CreateForm() (string, []console.Field) {
 		{Name: "region", Label: "Region", Type: "select", Section: basics, Options: alloydb.Locations(), Default: "us-central1"},
 		{Name: "network", Label: "Network", Type: "text", Section: basics, Default: "default",
 			Help: "The VPC network the cluster's instances are reached on, by private services access."},
+		alloyDBEncryptionFields("cluster")[0], alloyDBEncryptionFields("cluster")[1],
 		{Name: "instanceId", Label: "Instance ID", Type: "text", Required: true, Section: primary, Pattern: `^[a-z]([a-z0-9\-]{0,61}[a-z0-9])?$`},
 		{Name: "availability", Label: "Zonal availability", Type: "radio", Section: primary, Options: []string{"REGIONAL", "ZONAL"}, Default: "REGIONAL",
 			OptionLabels: map[string]string{"REGIONAL": "Multiple zones (Highly available)", "ZONAL": "Single zone"}},
@@ -196,8 +197,12 @@ func (p alloyDBProvider) Create(ctx context.Context, project string, values map[
 		// this cluster, the checkbox they checked (#2207); never otherwise.
 		ctx = alloydb.WithOmniTermsAccepted(ctx)
 	}
+	enc, err := alloyDBEncryptionConfig(values)
+	if err != nil {
+		return "", err
+	}
 	op, err := s.CreateCluster(ctx, &alloydbpb.CreateClusterRequest{Parent: parent, ClusterId: id, Cluster: &alloydbpb.Cluster{
-		DatabaseVersion: version, NetworkConfig: &alloydbpb.Cluster_NetworkConfig{Network: network},
+		DatabaseVersion: version, NetworkConfig: &alloydbpb.Cluster_NetworkConfig{Network: network}, EncryptionConfig: enc,
 		InitialUser: &alloydbpb.UserPassword{User: "postgres", Password: values["password"]}}})
 	if err != nil {
 		return "", err
@@ -323,9 +328,11 @@ func (p alloyDBProvider) Detail(ctx context.Context, project string, path []stri
 	if c.GetAutomatedBackupPolicy().GetEnabled() {
 		auto = "Enabled"
 	}
-	enc := "Google-managed"
+	// Google's detail page names the key ("Encryption key", use-cmek);
+	// the versions are encryption_info's (#2313).
+	enc, encKey := "Google-managed encryption key", "-"
 	if k := c.GetEncryptionConfig().GetKmsKeyName(); k != "" {
-		enc = "Customer-managed (" + k + ")"
+		enc, encKey = "Customer-managed encryption key (CMEK)", k
 	}
 	overview := []console.PropertyGroup{{Heading: "Cluster", Properties: []console.Property{
 		{Label: "Cluster ID", Value: lastSegment(c.GetName())}, {Label: "Status", Value: alloyDBState(c.GetState())},
@@ -333,6 +340,7 @@ func (p alloyDBProvider) Detail(ctx context.Context, project string, path []stri
 		{Label: "Database version", Value: alloyDBVersionLabel(c.GetDatabaseVersion()), Action: "upgrade", ActionText: "Upgrade"},
 		{Label: "Database engine", Value: omniEngineLabel(s.OmniOf(c.GetName()))},
 		{Label: "Network", Value: kmsOrDash(c.GetNetworkConfig().GetNetwork())}, {Label: "Encryption", Value: enc},
+		{Label: "Encryption key", Value: encKey}, {Label: "Key versions in use", Value: alloyDBKeyVersions(c.GetEncryptionInfo())},
 		{Label: "Continuous backup and recovery", Value: cb}, {Label: "Earliest restore point", Value: earliest},
 		{Label: "Automated backups", Value: auto}, {Label: "Labels", Value: alloyDBLabels(c.GetLabels())},
 		{Label: "Created", Value: kmsTime(c.GetCreateTime())}}}}
@@ -432,7 +440,8 @@ func alloyDBDatabases(ctx context.Context, s *alloydb.Server, cluster string) co
 }
 
 func alloyDBBackupListing(ctx context.Context, s *alloydb.Server, cluster, region string) console.Listing {
-	l := console.Listing{Columns: []string{"Backup", "Status", "Type", "Cluster", "Created", "Size", "Expires", "Labels"}, NameColumn: "Name", Noun: "backups"}
+	l := console.Listing{Columns: []string{"Backup", "Status", "Type", "Cluster", "Created", "Size", "Expires", "Labels", "Encryption",
+		"Encryption key", "Key versions in use"}, HiddenColumns: []string{"Encryption key", "Key versions in use"}, NameColumn: "Name", Noun: "backups"}
 	parent := strings.Join(strings.Split(cluster, "/")[:4], "/")
 	if region == "" {
 		parent = cluster
@@ -454,7 +463,10 @@ func alloyDBBackupListing(ctx context.Context, s *alloydb.Server, cluster, regio
 		}
 		l.Items = append(l.Items, console.Resource{Name: lastSegment(b.GetName()), Status: b.GetState().String(), Fields: map[string]string{
 			"Backup": lastSegment(b.GetName()), "Status": alloyDBState(b.GetState()), "Type": typ, "Cluster": lastSegment(b.GetClusterName()),
-			"Created": kmsTime(b.GetCreateTime()), "Size": consoleBytes(b.GetSizeBytes()), "Expires": exp, "Labels": alloyDBLabels(b.GetLabels())}})
+			"Created": kmsTime(b.GetCreateTime()), "Size": consoleBytes(b.GetSizeBytes()), "Expires": exp, "Labels": alloyDBLabels(b.GetLabels()),
+			// Google's Backups page has an Encryption column (use-cmek, #2313).
+			"Encryption": alloyDBEncryption(b.GetEncryptionConfig()), "Encryption key": kmsOrDash(b.GetEncryptionConfig().GetKmsKeyName()),
+			"Key versions in use": alloyDBKeyVersions(b.GetEncryptionInfo())}})
 	}
 	l.Total = len(l.Items)
 	return l
@@ -530,13 +542,14 @@ func (p alloyDBProvider) DetailActions(ctx context.Context, project string, path
 		// Google's optional Description (backup/create-on-demand), and
 		// the backup's labels (#2251).
 		{Name: "description", Label: "Description", Type: "text", Help: "Optional: to help you identify this backup."},
-		alloyDBLabelField("")}}
+		alloyDBLabelField(""), alloyDBEncryptionFields("cluster")[0], alloyDBEncryptionFields("cluster")[1]}}
 	if !hasPrimary {
 		backup.Unavailable = "A backup is taken of the cluster's primary instance, which it does not have."
 	}
 	restore := console.Action{ID: "restore-pitr", Label: "Restore to a point in time", Fields: []console.Field{
 		{Name: "clusterId", Label: "New cluster ID", Type: "text", Required: true, Pattern: idPattern},
-		{Name: "time", Label: "Restore point (RFC 3339, UTC)", Type: "text", Required: true, Default: time.Now().UTC().Format(time.RFC3339)}}}
+		{Name: "time", Label: "Restore point (RFC 3339, UTC)", Type: "text", Required: true, Default: time.Now().UTC().Format(time.RFC3339)},
+		alloyDBEncryptionFields("cluster")[0], alloyDBEncryptionFields("cluster")[1]}}
 	if c.GetContinuousBackupInfo().GetEarliestRestorableTime() == nil {
 		restore.Unavailable = "Continuous backup and recovery has no restore point yet."
 	}
@@ -800,16 +813,25 @@ func (p alloyDBProvider) ActAt(ctx context.Context, project string, path []strin
 		if len(labels) == 0 {
 			labels = nil
 		}
+		enc, eerr := alloyDBEncryptionConfig(values)
+		if eerr != nil {
+			return eerr
+		}
 		op, err = s.CreateBackup(ctx, &alloydbpb.CreateBackupRequest{Parent: loc, BackupId: strings.TrimSpace(values["backupId"]),
-			Backup: &alloydbpb.Backup{ClusterName: c.GetName(), Description: strings.TrimSpace(values["description"]), Labels: labels}})
+			Backup: &alloydbpb.Backup{ClusterName: c.GetName(), Description: strings.TrimSpace(values["description"]), Labels: labels,
+				EncryptionConfig: enc}})
 	case "restore-pitr":
 		at, perr := time.Parse(time.RFC3339, strings.TrimSpace(values["time"]))
 		if perr != nil {
 			return fmt.Errorf("restore point: %v", perr)
 		}
 		loc := strings.Join(strings.Split(c.GetName(), "/")[:4], "/")
+		enc, eerr := alloyDBEncryptionConfig(values)
+		if eerr != nil {
+			return eerr
+		}
 		_, err = s.RestoreCluster(ctx, &alloydbpb.RestoreClusterRequest{Parent: loc, ClusterId: strings.TrimSpace(values["clusterId"]),
-			Cluster: &alloydbpb.Cluster{NetworkConfig: c.GetNetworkConfig()},
+			Cluster: &alloydbpb.Cluster{NetworkConfig: c.GetNetworkConfig(), EncryptionConfig: enc},
 			Source:  &alloydbpb.RestoreClusterRequest_ContinuousBackupSource{ContinuousBackupSource: &alloydbpb.ContinuousBackupSource{Cluster: c.GetName(), PointInTime: timestamppb.New(at)}}})
 		return err
 	case "add-user":
@@ -880,7 +902,10 @@ func (p alloyDBBackupsProvider) List(ctx context.Context, project string) (conso
 		l.Items[i].Actions = []console.Action{
 			{ID: "restore", Label: "Restore", Fields: []console.Field{
 				{Name: "clusterId", Label: "New cluster ID", Type: "text", Required: true, Pattern: `^[a-z]([a-z0-9\-]{0,61}[a-z0-9])?$`},
-				{Name: "network", Label: "Network", Type: "text", Default: "default"}}},
+				{Name: "network", Label: "Network", Type: "text", Default: "default"},
+				// "the Encryption key field appears in the detail panel
+				// after you click Restore" (use-cmek, #2313).
+				alloyDBEncryptionFields("backup")[0], alloyDBEncryptionFields("backup")[1]}},
 			alloyDBEditBackupLabels(backup),
 			{ID: "delete", Label: "Delete", Destructive: true, Confirm: "The backup is deleted."},
 		}
@@ -930,8 +955,12 @@ func (p alloyDBBackupsProvider) Act(ctx context.Context, project, name, action s
 			network = "projects/" + project + "/global/networks/" + network
 		}
 		loc := strings.Join(strings.Split(name, "/")[:4], "/")
+		enc, eerr := alloyDBEncryptionConfig(values)
+		if eerr != nil {
+			return eerr
+		}
 		_, err = s.RestoreCluster(ctx, &alloydbpb.RestoreClusterRequest{Parent: loc, ClusterId: strings.TrimSpace(values["clusterId"]),
-			Cluster: &alloydbpb.Cluster{NetworkConfig: &alloydbpb.Cluster_NetworkConfig{Network: network}},
+			Cluster: &alloydbpb.Cluster{NetworkConfig: &alloydbpb.Cluster_NetworkConfig{Network: network}, EncryptionConfig: enc},
 			Source:  &alloydbpb.RestoreClusterRequest_BackupSource{BackupSource: &alloydbpb.BackupSource{BackupName: name}}})
 		return err
 	case "edit-labels":

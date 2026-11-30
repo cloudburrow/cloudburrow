@@ -60,6 +60,13 @@ type Workload interface {
 	DeleteBackup(ctx context.Context, runID string) error
 }
 
+// KeyedWorkload is a Workload whose backups into a vault with a
+// customer-managed key are sealed with VaultKeyFor's key (#2313): AlloyDB
+// clusters'. Backup is used for a vault without one.
+type KeyedWorkload interface {
+	BackupSealed(ctx context.Context, name, runID string, key []byte) (int64, map[string]any, error)
+}
+
 // workloadRun is an AlloyDB or Filestore backup's run.
 type workloadRun struct {
 	Kind, Resource, Status, Error, EndTime string
@@ -339,7 +346,16 @@ func (s *Server) workloadBackup(assocName, planName, ruleID string, onDemand boo
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Minute)
 		defer cancel()
-		size, props, err := w.Backup(ctx, rel, runID)
+		var size int64
+		var props map[string]any
+		key, err := s.VaultKeyFor(dsName)
+		switch kw, keyed := w.(KeyedWorkload); {
+		case err != nil:
+		case key != nil && keyed:
+			size, props, err = kw.BackupSealed(ctx, rel, runID, key)
+		default:
+			size, props, err = w.Backup(ctx, rel, runID)
+		}
 		var res WorkloadResource
 		if err == nil {
 			res, _ = w.Resource(rel)
