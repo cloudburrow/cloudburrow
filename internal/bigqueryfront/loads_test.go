@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // The tests in this file are #944, #945 and #946.
@@ -285,13 +286,17 @@ func TestCSVLoadFromCloudStorageIsRead(t *testing.T) {
 		}
 	}
 
-	// Cloud Storage that does not answer: 404, as the objects cannot be
-	// found, and nothing is loaded.
+	// Cloud Storage that does not answer, after storageRetry's tries:
+	// 503 backendError, BigQuery's temporary failure, not a 404 that says
+	// the objects are missing, and nothing is loaded.
 	dead := httptest.NewServer(http.NotFoundHandler())
 	dead.Close()
+	defer func(d time.Duration) { storageRetryFor = d }(storageRetryFor)
+	storageRetryFor = 300 * time.Millisecond
 	emu = &uploadRecorder{}
-	if code, got := do(t, Wrap(emu, WithStorage(dead.URL)), "POST", base+"/jobs", gcs(`"gs://b/one.csv"`, "")); code != 404 || emu.loads != 0 {
-		t.Errorf("unreachable Cloud Storage: %d %v, %d loads", code, got, emu.loads)
+	if code, got := do(t, Wrap(emu, WithStorage(dead.URL)), "POST", base+"/jobs", gcs(`"gs://b/one.csv"`, "")); code != 503 || emu.loads != 0 ||
+		!strings.Contains(fmt.Sprint(got), "backendError") {
+		t.Errorf("unreachable Cloud Storage: %d %v, %d loads; want 503 backendError", code, got, emu.loads)
 	}
 }
 

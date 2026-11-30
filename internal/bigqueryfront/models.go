@@ -1767,7 +1767,7 @@ func (f front) modelStatements(w http.ResponseWriter, r *http.Request, q queryOp
 		return false
 	}
 	fail := func(code int, msg string) {
-		reason := map[int]string{400: "invalidQuery", 403: "accessDenied", 404: "notFound", 409: "duplicate", 501: "notImplemented"}[code]
+		reason := map[int]string{400: "invalidQuery", 403: "accessDenied", 404: "notFound", 409: "duplicate", 500: "internalError", 501: "notImplemented", 503: "backendError"}[code]
 		if code == 501 {
 			writeError(w, code, reason, msg)
 			return

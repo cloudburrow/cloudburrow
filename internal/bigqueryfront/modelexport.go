@@ -404,7 +404,7 @@ func (f front) exportDestination(ctx context.Context, uri, loc string) (int, str
 	}
 	st, err := f.storage.do(ctx, "/storage/v1/b/"+url.PathEscape(bucket), &b)
 	if err != nil {
-		return 404, f.storage.unreachable(uri, err).Error()
+		return storageFailure(f.storage.unreachable(uri, err))
 	}
 	if st == http.StatusNotFound {
 		return 404, "Not found: Bucket " + bucket

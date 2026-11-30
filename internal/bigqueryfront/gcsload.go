@@ -50,7 +50,8 @@ func newStorageReader(endpoint string) *storageReader {
 	if !strings.Contains(endpoint, "://") {
 		endpoint = "http://" + endpoint
 	}
-	return &storageReader{base: strings.TrimRight(endpoint, "/"), client: &http.Client{Timeout: 10 * time.Minute}}
+	return &storageReader{base: strings.TrimRight(endpoint, "/"), client: &http.Client{Timeout: 10 * time.Minute,
+		Transport: storageRetry{next: storageTransport}}}
 }
 
 // gsObject is one object a load reads.
@@ -165,9 +166,25 @@ func notFoundURI(uri string, status int) error {
 		msg: fmt.Sprintf("Not found: URI %s (Cloud Storage answered HTTP %d). Nothing was loaded.", uri, status)}
 }
 
+// unreachable is why a read of uri failed when Cloud Storage did not
+// answer at all, even after storageRetry's tries: not that the object is
+// missing (a 404 notFound says that), but BigQuery's "temporary server
+// failure such as a network connection problem", 503 backendError
+// (https://cloud.google.com/bigquery/docs/error-messages), which the
+// client libraries retry.
 func (s *storageReader) unreachable(uri string, err error) error {
-	return &loadDataError{code: http.StatusNotFound, reason: "notFound", msg: fmt.Sprintf("Not found: URI %s: the "+
-		"instance's Cloud Storage at %s did not answer (%v); is Cloud Storage enabled? Nothing was loaded.", uri, s.base, err)}
+	return &loadDataError{code: http.StatusServiceUnavailable, reason: "backendError", msg: fmt.Sprintf("Error while reading "+
+		"%s: the instance's Cloud Storage at %s did not answer (%v); is Cloud Storage enabled? Nothing was loaded.", uri, s.base, err)}
+}
+
+// storageFailure is the code and message of a failed read of the
+// instance's Cloud Storage, said of a statement that ran nothing.
+func storageFailure(err error) (int, string) {
+	msg := strings.Replace(err.Error(), "Nothing was loaded.", "Nothing was run.", 1)
+	if e, ok := err.(*loadDataError); ok {
+		return e.code, msg
+	}
+	return http.StatusInternalServerError, msg
 }
 
 // gcsUpload returns a multipart upload of job, a jobs.insert body, without
