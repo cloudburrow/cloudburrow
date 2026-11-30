@@ -202,7 +202,9 @@ func TestMIGRepairsInAnotherZone(t *testing.T) {
 			}
 			waitIdle(t, s)
 			for i := 0; i < 8; i++ {
+				s.mu.Lock() // create goroutines read the clock under s.mu (holdDueLocked, #2283)
 				*now = now.Add(time.Minute)
+				s.mu.Unlock()
 				retryPass(t, s)
 			}
 			var got *computepb.ManagedInstance
@@ -247,7 +249,9 @@ func TestMIGRepairsInAnotherZone(t *testing.T) {
 			}
 			fullZone("")
 			for i := 0; i < 3; i++ {
+				s.mu.Lock() // create goroutines read the clock under s.mu (holdDueLocked, #2283)
 				*now = now.Add(time.Minute)
+				s.mu.Unlock()
 				retryPass(t, s)
 			}
 			for _, mi := range list() {

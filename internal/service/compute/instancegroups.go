@@ -1146,7 +1146,7 @@ func (s *Server) remakeManagedNowLocked(project, mgr string, m obj, vm string, o
 	// in between and makes one of a new name.
 	s.queued[vm]++
 	go func() {
-		s.waitOp(context.Background(), opRel)
+		s.waitOpDone(context.Background(), opRel)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		defer func() {
