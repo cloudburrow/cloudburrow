@@ -5,7 +5,6 @@ import (
 	"crypto/sha256"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"strings"
 	"testing"
@@ -39,15 +38,13 @@ func TestFetchPinnedFile(t *testing.T) {
 		Files: []PinnedFile{{Path: "script/X.traineddata", Bytes: int64(len(body)),
 			SHA256: fmt.Sprintf("%x", sha256.Sum256([]byte(body)))}}}}
 	gets := 0
-	old := HTTPGet
-	t.Cleanup(func() { HTTPGet = old })
-	HTTPGet = func(_ context.Context, url string) (io.ReadCloser, error) {
+	serveGets(t, func(url string) (string, bool) {
 		gets++
 		if url != "https://example.invalid/abc/script/X.traineddata" {
 			t.Errorf("GET %s", url)
 		}
-		return io.NopCloser(strings.NewReader(body)), nil
-	}
+		return body, true
+	})
 	c := Cache{Dir: t.TempDir()}
 	for range 2 {
 		p, err := c.FetchPinnedFile(context.Background(), m, m.Pin.Files[0])
@@ -63,9 +60,7 @@ func TestFetchPinnedFile(t *testing.T) {
 	}
 	body = "tampered!!!"
 	m.Pin.Files[0].Path = "script/Y.traineddata"
-	HTTPGet = func(context.Context, string) (io.ReadCloser, error) {
-		return io.NopCloser(strings.NewReader(body)), nil
-	}
+	serveGets(t, func(string) (string, bool) { return body, true })
 	if _, err := c.FetchPinnedFile(context.Background(), m, m.Pin.Files[0]); !errors.Is(err, ErrChecksumMismatch) {
 		t.Errorf("a file that does not match its pin: %v; want ErrChecksumMismatch", err)
 	}

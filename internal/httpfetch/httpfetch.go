@@ -1,5 +1,6 @@
 // Package httpfetch downloads a pinned file over HTTP(S), retrying the
-// failures a release CDN produces now and then.
+// failures a release CDN produces now and then: Get into memory, File to
+// disk, resuming a large file cut short.
 //
 // One 500 from GitHub's release download of Knative's serving-core.yaml
 // failed a whole `cloudburrow up` (main run 46411429005, compat part 11).
@@ -191,7 +192,13 @@ func retryable(err error) (time.Duration, bool) {
 		}
 		return 0, false
 	}
-	if errors.Is(err, ErrTooLarge) {
+	if errors.Is(err, ErrTooLarge) || errors.Is(err, ErrChecksum) {
+		return 0, false
+	}
+	// An error that says it is permanent: the egress guard's refusal of a
+	// Google host.
+	var p interface{ Permanent() bool }
+	if errors.As(err, &p) && p.Permanent() {
 		return 0, false
 	}
 	// A body cut short, or a per-attempt timeout (the caller's context is

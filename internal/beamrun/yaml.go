@@ -38,8 +38,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -49,6 +47,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/httpfetch"
 )
 
 // PyPackage is one pinned Python distribution file: a wheel from PyPI,
@@ -215,48 +214,24 @@ func (p *Provided) BuildYAMLLauncher(ctx context.Context) (YAMLLauncher, error) 
 	return out, nil
 }
 
+// pinnedFetch is how fetchPinned and fetchSources download
+// (httpfetch.File, #2329): a transient failure is retried, honouring
+// Retry-After, and a body cut short resumed. Tests shorten its waits.
+var pinnedFetch = httpfetch.Options{}
+
 // fetchPinned writes pk's file to path, from its URL, unless a file of
-// its SHA-256 is there; a download of another hash is refused.
+// its SHA-256 is there; a download of another hash is refused, not
+// retried.
 func fetchPinned(ctx context.Context, pk PyPackage, path string) error {
-	if f, err := os.Open(path); err == nil {
-		h := sha256.New()
-		_, err := io.Copy(h, f)
-		_ = f.Close()
-		if err == nil && hex.EncodeToString(h.Sum(nil)) == pk.SHA256 {
-			return nil
-		}
+	if ok, _ := httpfetch.FileHasSHA256(path, pk.SHA256); ok {
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, pk.URL, nil)
-	if err != nil {
-		return err
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
+	if _, err := httpfetch.File(ctx, pk.URL, path, httpfetch.FileOptions{Options: pinnedFetch, SHA256: pk.SHA256}); err != nil {
 		return fmt.Errorf("download %s %s: %w", pk.Name, pk.Version, err)
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("download %s %s: %s", pk.Name, pk.Version, resp.Status)
-	}
-	f, err := os.CreateTemp(filepath.Dir(path), ".dl-*")
-	if err != nil {
-		return err
-	}
-	defer func() { _ = os.Remove(f.Name()) }()
-	h := sha256.New()
-	_, err = io.Copy(io.MultiWriter(f, h), resp.Body)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	if err != nil {
-		return fmt.Errorf("download %s %s: %w", pk.Name, pk.Version, err)
-	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != pk.SHA256 {
-		return fmt.Errorf("%s from %s has SHA-256 %s, not the pinned %s", pk.File, pk.URL, got, pk.SHA256)
-	}
-	return os.Rename(f.Name(), path)
+	return nil
 }
 
 // buildJobBuilder builds job_builder_util_transforms' sdist and wheel

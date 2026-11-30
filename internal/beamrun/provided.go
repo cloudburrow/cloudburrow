@@ -5,13 +5,10 @@ import (
 	"bytes"
 	"compress/gzip"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
-	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -19,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/httpfetch"
 )
 
 // Google-provided templates (#2215): Google's classic templates
@@ -334,36 +333,19 @@ func (p *Provided) build(ctx context.Context, module string) (string, error) {
 }
 
 // fetchSources writes the release's sources into dir, from the
-// repository's GitHub archive, checked against templatesSHA256.
+// repository's GitHub archive, checked against templatesSHA256 before
+// they are unpacked.
 func fetchSources(ctx context.Context, dir string) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, templatesURL, nil)
-	if err != nil {
-		return err
-	}
-	resp, err := http.DefaultClient.Do(req)
-	if err != nil {
+	arc := dir + ".tar.gz"
+	defer func() { _ = os.Remove(arc) }()
+	if _, err := httpfetch.File(ctx, templatesURL, arc, httpfetch.FileOptions{Options: pinnedFetch, SHA256: templatesSHA256}); err != nil {
 		return fmt.Errorf("download DataflowTemplates %s: %w", TemplatesRelease, err)
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("download DataflowTemplates %s: %s", TemplatesRelease, resp.Status)
-	}
-	f, err := os.CreateTemp(filepath.Dir(dir), "src-*.tar.gz")
+	f, err := os.Open(arc)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = os.Remove(f.Name()) }()
 	defer f.Close()
-	h := sha256.New()
-	if _, err := io.Copy(io.MultiWriter(f, h), resp.Body); err != nil {
-		return err
-	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != templatesSHA256 {
-		return fmt.Errorf("DataflowTemplates %s's archive has SHA-256 %s, not %s", TemplatesRelease, got, templatesSHA256)
-	}
-	if _, err := f.Seek(0, io.SeekStart); err != nil {
-		return err
-	}
 	return untar(f, dir)
 }
 
