@@ -116,14 +116,17 @@ func (p valkeyProvider) List(ctx context.Context, project string) (console.Listi
 	return l, nil
 }
 
-var valkeyNodeTypes = []string{"SHARED_CORE_NANO", "STANDARD_SMALL", "HIGHMEM_MEDIUM", "HIGHMEM_XLARGE"}
+var valkeyNodeTypes = []string{"SHARED_CORE_NANO", "CUSTOM_PICO", "CUSTOM_MICRO", "CUSTOM_MINI", "STANDARD_SMALL",
+	"HIGHMEM_MEDIUM", "HIGHCPU_MEDIUM", "STANDARD_LARGE", "HIGHMEM_XLARGE", "HIGHMEM_2XLARGE"}
 
 // valkeyVersionLabels are the engine versions as Google names them.
 var valkeyVersionLabels = map[string]string{"VALKEY_7_2": "Valkey 7.2", "VALKEY_8_0": "Valkey 8.0", "VALKEY_9_0": "Valkey 9.0", "VALKEY_9_1": "Valkey 9.1"}
 
 // valkeyNodeTypeLabels are the node types as Google's page names them.
-var valkeyNodeTypeLabels = map[string]string{"SHARED_CORE_NANO": "shared-core-nano", "STANDARD_SMALL": "standard-small",
-	"HIGHMEM_MEDIUM": "highmem-medium", "HIGHMEM_XLARGE": "highmem-xlarge"}
+var valkeyNodeTypeLabels = map[string]string{"SHARED_CORE_NANO": "shared-core-nano", "CUSTOM_PICO": "custom-pico",
+	"CUSTOM_MICRO": "custom-micro", "CUSTOM_MINI": "custom-mini", "STANDARD_SMALL": "standard-small",
+	"HIGHMEM_MEDIUM": "highmem-medium", "HIGHCPU_MEDIUM": "highcpu-medium", "STANDARD_LARGE": "standard-large",
+	"HIGHMEM_XLARGE": "highmem-xlarge", "HIGHMEM_2XLARGE": "highmem-2xlarge"}
 
 // CreateForm implements console.Creator: Google's Create instance page, in
 // its order (#1862): Instance ID, Region, Zonal availability, Cluster Mode,

@@ -953,10 +953,12 @@ func (s *Server) users(r *http.Request, base, project string, e Engine, rest []s
 		var u struct {
 			Name, Host, Password, Type, IamEmail, DualPasswordType string
 			PasswordPolicy                                         *userPolicyIn
+			DatabaseRoles                                          []string
 		}
 		if err := readChecked(r, "user", userFields, &u); err != nil {
 			return "sql.users.insert", nil, err
 		}
+
 		if u.DualPasswordType == dualRetain {
 			return "sql.users.insert", nil, Errorf(http.StatusBadRequest, "Invalid request: a new user has no current password to retain (dualPasswordType DUAL_PASSWORD).")
 		}
@@ -966,12 +968,32 @@ func (s *Server) users(r *http.Request, base, project string, e Engine, rest []s
 		if u.Name == "" {
 			return "sql.users.insert", nil, Errorf(http.StatusBadRequest, "Missing parameter: name.")
 		}
-		if u.Type == TypeIAMUser || u.Type == TypeIAMServiceAccount {
-			op, err := s.insertIAMUser(ctx, base, project, e, u.Type, u.Name, u.Host, u.Password)
-			return "sql.users.insert", op, err
-		}
-		if u.Type == TypeIAMGroup {
-			op, err := s.insertIAMGroup(ctx, base, project, e, u.Name, u.Host, u.Password)
+		if u.Type == TypeIAMUser || u.Type == TypeIAMServiceAccount || u.Type == TypeIAMGroup {
+			// An IAM user's or group's roles are granted once it is made
+			// (dbroles.go, #1524).
+			var re roleEngine
+			if len(u.DatabaseRoles) > 0 {
+				var err error
+				if re, err = checkRoleRequest(e, u.DatabaseRoles, u.PasswordPolicy != nil); err != nil {
+					return "sql.users.insert", nil, err
+				}
+				if err := re.CheckRoles(ctx, u.DatabaseRoles); err != nil {
+					return "sql.users.insert", nil, err
+				}
+			}
+			var op any
+			var err error
+			if u.Type == TypeIAMGroup {
+				op, err = s.insertIAMGroup(ctx, base, project, e, u.Name, u.Host, u.Password)
+			} else {
+				op, err = s.insertIAMUser(ctx, base, project, e, u.Type, u.Name, u.Host, u.Password)
+			}
+			if err == nil && re != nil {
+				var made User
+				if made, err = find(u.Name, u.Host); err == nil {
+					err = re.GrantRoles(ctx, made, u.DatabaseRoles, false)
+				}
+			}
 			return "sql.users.insert", op, err
 		}
 		if isGroupMemberType(u.Type) {
@@ -981,6 +1003,13 @@ func (s *Server) users(r *http.Request, base, project string, e Engine, rest []s
 		if u.Type != "" && u.Type != TypeBuiltIn {
 			return "sql.users.insert", nil, unimplemented("users of type "+u.Type,
 				"BUILT_IN, CLOUD_IAM_USER, CLOUD_IAM_SERVICE_ACCOUNT and CLOUD_IAM_GROUP users are served")
+		}
+		var re roleEngine
+		if len(u.DatabaseRoles) > 0 {
+			var err error
+			if re, err = checkRoleRequest(e, u.DatabaseRoles, u.PasswordPolicy != nil); err != nil {
+				return "sql.users.insert", nil, err
+			}
 		}
 		var expiration int64
 		if u.PasswordPolicy != nil {
@@ -992,7 +1021,11 @@ func (s *Server) users(r *http.Request, base, project string, e Engine, rest []s
 		if err := s.checkPassword(project, e.Instance(), u.Name, u.Host, u.Password, false); err != nil {
 			return "sql.users.insert", nil, err
 		}
-		if err := e.CreateUser(ctx, User{Name: u.Name, Host: u.Host}, u.Password); err != nil {
+		if re != nil {
+			if err := re.CreateUserWithRoles(ctx, User{Name: u.Name, Host: u.Host}, u.Password, u.DatabaseRoles); err != nil {
+				return "sql.users.insert", nil, err
+			}
+		} else if err := e.CreateUser(ctx, User{Name: u.Name, Host: u.Host}, u.Password); err != nil {
 			return "sql.users.insert", nil, err
 		}
 		if u.PasswordPolicy != nil {
@@ -1018,6 +1051,29 @@ func (s *Server) users(r *http.Request, base, project string, e Engine, rest []s
 		cur, err := find(name, host)
 		if err != nil {
 			return "sql.users.update", nil, err
+		}
+		// databaseRoles[] and revokeExistingRoles are query parameters;
+		// the body's databaseRoles is ignored, as the reference says
+		// (dbroles.go, #1524).
+		roles, revokeRoles := q["databaseRoles"], strings.EqualFold(q.Get("revokeExistingRoles"), "true")
+		if len(roles) == 1 && roles[0] == "" {
+			roles = nil
+		}
+		if len(roles) > 0 || revokeRoles {
+			if isGroupMemberType(cur.Type) {
+				return "sql.users.update", nil, Errorf(http.StatusBadRequest, "Invalid request: %s is a %s, whose roles are its IAM groups'; "+
+					"assign the roles to the group.", cur.Name, cur.Type)
+			}
+			re, err := checkRoleRequest(e, roles, u.PasswordPolicy != nil)
+			if err != nil {
+				return "sql.users.update", nil, err
+			}
+			if err := re.GrantRoles(ctx, cur, roles, revokeRoles); err != nil {
+				return "sql.users.update", nil, err
+			}
+			if u.Password == "" && u.DualPasswordType == "" {
+				return "sql.users.update", s.done(base, project, e, "UPDATE_USER", name), nil
+			}
 		}
 		if cur.Type == TypeIAMUser || cur.Type == TypeIAMServiceAccount || cur.Type == TypeIAMGroup || isGroupMemberType(cur.Type) {
 			// An IAM user signs in with an access token, never a password.

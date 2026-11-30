@@ -104,13 +104,18 @@ const clusterBusPort = 16379
 // totalSlots is Redis Cluster's hash slot count.
 const totalSlots = 16384
 
-// nodeSizes are the GB a node of each node_type holds, as Memorystore
-// documents.
+// nodeSizes are the GB a node of each node_type holds (its total node
+// capacity), as Memorystore for Redis Cluster's node specification
+// (https://docs.cloud.google.com/memorystore/docs/cluster/cluster-node-specification,
+// re-read 2026-11-29) gives them, every node type it lists (#1524).
 var nodeSizes = map[clusterpb.NodeType]float64{
 	clusterpb.NodeType_REDIS_SHARED_CORE_NANO: 1.4,
 	clusterpb.NodeType_REDIS_STANDARD_SMALL:   6.5,
 	clusterpb.NodeType_REDIS_HIGHMEM_MEDIUM:   13,
+	clusterpb.NodeType_REDIS_HIGHCPU_MEDIUM:   13,
+	clusterpb.NodeType_REDIS_STANDARD_LARGE:   26,
 	clusterpb.NodeType_REDIS_HIGHMEM_XLARGE:   58,
+	clusterpb.NodeType_REDIS_HIGHMEM_2XLARGE:  110,
 }
 
 // clusterNode is one node of a cluster, as it is kept.
