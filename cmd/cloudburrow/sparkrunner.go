@@ -219,11 +219,7 @@ func fetchSparkConnector(ctx context.Context, dir string, rt sparkRuntime, out i
 		return "", err
 	}
 	fmt.Fprintf(out, "cloudburrow: fetching the BigQuery connector for Spark %s (%s)\n", rt.sparkVersion, rt.connectorURL)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rt.connectorURL, nil)
-	if err != nil {
-		return "", err
-	}
-	resp, err := egress.Client(&http.Client{Timeout: 10 * time.Minute}).Do(req)
+	resp, err := getRetrying(ctx, egress.Client(&http.Client{Timeout: 10 * time.Minute}), rt.connectorURL)
 	if err != nil {
 		return "", err
 	}

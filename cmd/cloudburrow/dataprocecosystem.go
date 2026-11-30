@@ -245,11 +245,7 @@ func fileHas(p, sum string) (bool, string) {
 }
 
 func download(ctx context.Context, url, dst string) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return err
-	}
-	resp, err := egress.Client(&http.Client{Timeout: 20 * time.Minute}).Do(req)
+	resp, err := getRetrying(ctx, egress.Client(&http.Client{Timeout: 20 * time.Minute}), url)
 	if err != nil {
 		return err
 	}

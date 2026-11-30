@@ -4586,7 +4586,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/backupdrcmek_test.go:26 TestBackupDRVaultEncryptionConfig",
-          "test/compat/cloudsqlfields_test.go:69 TestCloudSQLFieldsNeverSilentlyDropped",
+          "test/compat/cloudsqlfields_test.go:70 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/consolememorystore_test.go:430 TestConsoleMemorystoreCustomerManagedKey",
           "test/compat/kms_external_test.go:39 TestKMSExternalKeys",
           "test/compat/kms_test.go:282 TestKMSUpdateCryptoKeyVersion",
@@ -15272,7 +15272,7 @@
           "test/compat/cloudsqlbackupkeys_test.go:30 TestCloudSQLBackupLocationsAndReencryption",
           "test/compat/cloudsqlbackups_test.go:248 TestGcloudSQLBackups",
           "test/compat/cloudsqlbackups_test.go:99 TestCloudSQLBackups",
-          "test/compat/cloudsqlfields_test.go:69 TestCloudSQLFieldsNeverSilentlyDropped",
+          "test/compat/cloudsqlfields_test.go:70 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
           "test/compat/cloudsqlmysqlroot1993_test.go:113 TestCloudSQLMySQLRootDeleted",
@@ -15384,7 +15384,7 @@
           "test/compat/cloudsqlexternal_test.go:25 TestCloudSQLExternalPrimaryReplica",
           "test/compat/cloudsqlexternaldump_test.go:26 TestCloudSQLExternalMySQLDumpFileAndOffline",
           "test/compat/cloudsqlexternalpg_test.go:28 TestCloudSQLExternalPostgresPrimary",
-          "test/compat/cloudsqlfields_test.go:69 TestCloudSQLFieldsNeverSilentlyDropped",
+          "test/compat/cloudsqlfields_test.go:70 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/cloudsqlha_test.go:34 TestCloudSQLHighAvailability",
           "test/compat/cloudsqlinstances_test.go:58 TestCloudSQLInstanceWrites",
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
@@ -15579,8 +15579,8 @@
           "test/compat/cloudsqlexternal_test.go:25 TestCloudSQLExternalPrimaryReplica",
           "test/compat/cloudsqlexternaldump_test.go:26 TestCloudSQLExternalMySQLDumpFileAndOffline",
           "test/compat/cloudsqlexternalpg_test.go:28 TestCloudSQLExternalPostgresPrimary",
-          "test/compat/cloudsqlfields_test.go:152 TestTerraformSQLDatabaseInstanceEncryptionKey",
-          "test/compat/cloudsqlfields_test.go:69 TestCloudSQLFieldsNeverSilentlyDropped",
+          "test/compat/cloudsqlfields_test.go:153 TestTerraformSQLDatabaseInstanceEncryptionKey",
+          "test/compat/cloudsqlfields_test.go:70 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/cloudsqlha_cli_test.go:20 TestGcloudSQLHighAvailability",
           "test/compat/cloudsqlha_cli_test.go:60 TestTerraformSQLHighAvailability",
           "test/compat/cloudsqlha_test.go:34 TestCloudSQLHighAvailability",
@@ -15689,8 +15689,8 @@
           "test/compat/cloudsqlexternal_test.go:25 TestCloudSQLExternalPrimaryReplica",
           "test/compat/cloudsqlexternaldump_test.go:26 TestCloudSQLExternalMySQLDumpFileAndOffline",
           "test/compat/cloudsqlexternalpg_test.go:28 TestCloudSQLExternalPostgresPrimary",
-          "test/compat/cloudsqlfields_test.go:152 TestTerraformSQLDatabaseInstanceEncryptionKey",
-          "test/compat/cloudsqlfields_test.go:69 TestCloudSQLFieldsNeverSilentlyDropped",
+          "test/compat/cloudsqlfields_test.go:153 TestTerraformSQLDatabaseInstanceEncryptionKey",
+          "test/compat/cloudsqlfields_test.go:70 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/cloudsqlha_cli_test.go:20 TestGcloudSQLHighAvailability",
           "test/compat/cloudsqlha_cli_test.go:60 TestTerraformSQLHighAvailability",
           "test/compat/cloudsqlha_test.go:34 TestCloudSQLHighAvailability",
@@ -15766,8 +15766,8 @@
           "test/compat/cloudsqlexternal_test.go:25 TestCloudSQLExternalPrimaryReplica",
           "test/compat/cloudsqlexternaldump_test.go:26 TestCloudSQLExternalMySQLDumpFileAndOffline",
           "test/compat/cloudsqlexternalpg_test.go:28 TestCloudSQLExternalPostgresPrimary",
-          "test/compat/cloudsqlfields_test.go:152 TestTerraformSQLDatabaseInstanceEncryptionKey",
-          "test/compat/cloudsqlfields_test.go:69 TestCloudSQLFieldsNeverSilentlyDropped",
+          "test/compat/cloudsqlfields_test.go:153 TestTerraformSQLDatabaseInstanceEncryptionKey",
+          "test/compat/cloudsqlfields_test.go:70 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/cloudsqlha_cli_test.go:20 TestGcloudSQLHighAvailability",
           "test/compat/cloudsqlha_cli_test.go:60 TestTerraformSQLHighAvailability",
           "test/compat/cloudsqlha_test.go:34 TestCloudSQLHighAvailability",
@@ -15851,7 +15851,7 @@
           "test/compat/cloudsqlcustomerca_test.go:210 TestCloudSQLCustomerManagedCA",
           "test/compat/cloudsqldemotepg_test.go:23 TestCloudSQLDemotePostgres",
           "test/compat/cloudsqlexternalpg_test.go:28 TestCloudSQLExternalPostgresPrimary",
-          "test/compat/cloudsqlfields_test.go:69 TestCloudSQLFieldsNeverSilentlyDropped",
+          "test/compat/cloudsqlfields_test.go:70 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/cloudsqlha_cli_test.go:60 TestTerraformSQLHighAvailability",
           "test/compat/cloudsqlha_test.go:34 TestCloudSQLHighAvailability",
           "test/compat/cloudsqlhapg1524_test.go:21 TestCloudSQLHighAvailabilityBeforePostgres13",
@@ -15948,7 +15948,7 @@
         "method": "sql.instances.restart",
         "status": "Verified",
         "tests": [
-          "test/compat/cloudsqlfields_test.go:69 TestCloudSQLFieldsNeverSilentlyDropped",
+          "test/compat/cloudsqlfields_test.go:70 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/cloudsqlinstances_test.go:58 TestCloudSQLInstanceWrites",
           "test/compat/cloudsqlmysqlroot1993_test.go:113 TestCloudSQLMySQLRootDeleted",
           "test/compat/cloudsqlreencrypt_test.go:25 TestCloudSQLReencrypt",
@@ -16046,7 +16046,7 @@
           "test/compat/cloudsqlexternal_test.go:25 TestCloudSQLExternalPrimaryReplica",
           "test/compat/cloudsqlexternaldump_test.go:26 TestCloudSQLExternalMySQLDumpFileAndOffline",
           "test/compat/cloudsqlexternalpg_test.go:28 TestCloudSQLExternalPostgresPrimary",
-          "test/compat/cloudsqlfields_test.go:152 TestTerraformSQLDatabaseInstanceEncryptionKey",
+          "test/compat/cloudsqlfields_test.go:153 TestTerraformSQLDatabaseInstanceEncryptionKey",
           "test/compat/cloudsqlha_cli_test.go:20 TestGcloudSQLHighAvailability",
           "test/compat/cloudsqlha_cli_test.go:60 TestTerraformSQLHighAvailability",
           "test/compat/cloudsqlinstances_test.go:294 TestGcloudSQLInstances",
@@ -16229,7 +16229,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudsqladminverbs_test.go:137 TestCloudSQLDataAPIAndFinalBackup",
-          "test/compat/cloudsqlfields_test.go:69 TestCloudSQLFieldsNeverSilentlyDropped",
+          "test/compat/cloudsqlfields_test.go:70 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/cloudsqliam1944_test.go:48 TestCloudSQLIAMDatabaseAuthentication",
           "test/compat/cloudsqliamgroups1524_test.go:47 TestCloudSQLIAMGroupAuthentication",
           "test/compat/cloudsqlinstances_test.go:58 TestCloudSQLInstanceWrites",
@@ -25039,7 +25039,7 @@
         "tests": [
           "test/compat/dataproc2156_test.go:85 TestDataprocServerlessBatches",
           "test/compat/dataproc2162_test.go:621 TestDataprocJupyterNotebookAndSparkR",
-          "test/compat/dataproc2162c_test.go:215 TestDataprocNotebookMagics"
+          "test/compat/dataproc2162c_test.go:254 TestDataprocNotebookMagics"
         ]
       },
       {
@@ -25055,7 +25055,7 @@
         "tests": [
           "test/compat/dataproc2156_test.go:85 TestDataprocServerlessBatches",
           "test/compat/dataproc2162_test.go:621 TestDataprocJupyterNotebookAndSparkR",
-          "test/compat/dataproc2162c_test.go:215 TestDataprocNotebookMagics"
+          "test/compat/dataproc2162c_test.go:254 TestDataprocNotebookMagics"
         ]
       },
       {
@@ -25071,8 +25071,10 @@
         "tests": [
           "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
           "test/compat/dataproc2162b_test.go:289 TestDataprocOptionalComponents",
-          "test/compat/dataproc2162c_test.go:298 TestDataprocZeppelin",
-          "test/compat/dataproc2162c_test.go:304 TestDataprocZeppelin30",
+          "test/compat/dataproc2162c_test.go:145 TestDataprocTableFormatsIceberg30",
+          "test/compat/dataproc2162c_test.go:167 TestDataprocTableFormatsHudi",
+          "test/compat/dataproc2162c_test.go:337 TestDataprocZeppelin",
+          "test/compat/dataproc2162c_test.go:343 TestDataprocZeppelin30",
           "test/compat/dataproc2162c_test.go:93 TestDataprocTableFormats",
           "test/compat/dataproc2162d_test.go:152 TestDataprocDockerComponent",
           "test/compat/dataproc2162d_test.go:230 TestDataprocDockerComponentOff",
@@ -25080,8 +25082,8 @@
           "test/compat/dataproc2162f_test.go:55 TestDataprocRangerComponent",
           "test/compat/dataproc2186_test.go:33 TestDataprocHDFS",
           "test/compat/dataproc2188_test.go:119 TestDataprocHDFSHighAvailability",
-          "test/compat/dataproc2188_test.go:227 TestDataprocHDFSLocalSSDs",
-          "test/compat/dataproc2188_test.go:289 TestDataprocHDFSRestartSetup",
+          "test/compat/dataproc2188_test.go:244 TestDataprocHDFSLocalSSDs",
+          "test/compat/dataproc2188_test.go:306 TestDataprocHDFSRestartSetup",
           "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability"
         ]
       },
@@ -25091,7 +25093,7 @@
         "tests": [
           "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
           "test/compat/dataproc2186_test.go:33 TestDataprocHDFS",
-          "test/compat/dataproc2188_test.go:316 TestDataprocHDFSAcrossRestart"
+          "test/compat/dataproc2188_test.go:333 TestDataprocHDFSAcrossRestart"
         ]
       },
       {
@@ -25107,10 +25109,10 @@
         "tests": [
           "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
           "test/compat/dataproc2162b_test.go:289 TestDataprocOptionalComponents",
-          "test/compat/dataproc2162c_test.go:298 TestDataprocZeppelin",
-          "test/compat/dataproc2162c_test.go:304 TestDataprocZeppelin30",
+          "test/compat/dataproc2162c_test.go:337 TestDataprocZeppelin",
+          "test/compat/dataproc2162c_test.go:343 TestDataprocZeppelin30",
           "test/compat/dataproc2188_test.go:119 TestDataprocHDFSHighAvailability",
-          "test/compat/dataproc2188_test.go:316 TestDataprocHDFSAcrossRestart",
+          "test/compat/dataproc2188_test.go:333 TestDataprocHDFSAcrossRestart",
           "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability"
         ]
       },
@@ -25182,6 +25184,8 @@
         "tests": [
           "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
           "test/compat/dataproc2162b_test.go:74 TestDataprocHadoopHivePigJobs",
+          "test/compat/dataproc2162c_test.go:145 TestDataprocTableFormatsIceberg30",
+          "test/compat/dataproc2162c_test.go:167 TestDataprocTableFormatsHudi",
           "test/compat/dataproc2162c_test.go:93 TestDataprocTableFormats",
           "test/compat/dataproc2162d_test.go:152 TestDataprocDockerComponent",
           "test/compat/dataproc2162d_test.go:46 TestDataprocSparkAndHiveOnYarn",
@@ -25189,9 +25193,9 @@
           "test/compat/dataproc2162f_test.go:55 TestDataprocRangerComponent",
           "test/compat/dataproc2186_test.go:33 TestDataprocHDFS",
           "test/compat/dataproc2188_test.go:119 TestDataprocHDFSHighAvailability",
-          "test/compat/dataproc2188_test.go:227 TestDataprocHDFSLocalSSDs",
-          "test/compat/dataproc2188_test.go:289 TestDataprocHDFSRestartSetup",
-          "test/compat/dataproc2188_test.go:316 TestDataprocHDFSAcrossRestart",
+          "test/compat/dataproc2188_test.go:244 TestDataprocHDFSLocalSSDs",
+          "test/compat/dataproc2188_test.go:306 TestDataprocHDFSRestartSetup",
+          "test/compat/dataproc2188_test.go:333 TestDataprocHDFSAcrossRestart",
           "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability"
         ]
       },
@@ -25257,7 +25261,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataproc2156_test.go:417 TestDataprocServerlessSessions",
-          "test/compat/dataproc2162c_test.go:379 TestDataprocKernelGateway"
+          "test/compat/dataproc2162c_test.go:418 TestDataprocKernelGateway"
         ]
       },
       {
@@ -25273,7 +25277,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataproc2156_test.go:417 TestDataprocServerlessSessions",
-          "test/compat/dataproc2162c_test.go:379 TestDataprocKernelGateway",
+          "test/compat/dataproc2162c_test.go:418 TestDataprocKernelGateway",
           "test/compat/terraform_compute1578_test.go:875 TestTerraformDataprocTemplatesAndPolicy"
         ]
       },
@@ -25373,7 +25377,7 @@
         "method": "google.dataflow.v1beta3.FlexTemplatesService/LaunchFlexTemplate",
         "status": "Verified",
         "tests": [
-          "test/compat/dataflowflex2215_test.go:134 TestPythonDataflowFlexTemplate",
+          "test/compat/dataflowflex2215_test.go:142 TestPythonDataflowFlexTemplate",
           "test/compat/dataflowflexpkg2215_test.go:183 TestPythonDataflowFlexTemplatePackages",
           "test/compat/dataflowflexpkg2215_test.go:275 TestJavaDataflowFlexTemplate",
           "test/compat/dataflowjdbc2215_test.go:144 TestDataflowProvidedJdbcToBigQuery",

@@ -282,9 +282,51 @@ the repository's 10 GB of caches is full, and a cache per group would evict the 
 `test/repo`'s `TestRaceWarmGroupsCoverEveryDependencyOnce` checks that every dependency package
 is in exactly one group, and that the workflow's part count matches the script's.
 
+**The Cloud SQL ephemeral nightly, in parts too** (#2276). `nightly-sql-ephemeral.yml` follows the
+same rule: its five shard jobs took 44 to 167 minutes (nightly run 46162008268), and the dataflow
+one reached go test's 120-minute deadline. It builds the CLI and the test binaries once (`build`,
+`test-binaries`), and its `matrix` job writes each part job's matrix with `compat_matrix`:
+
+- `sql`, `sqlreplicas` and `alloydb` are split as `ci.yml` splits them (`COMPAT_SHARD_PARTS`), each
+  part on an ephemeral instance. Their browser tests stay `ci.yml`'s.
+- `spark` and `dataflow` are split into the parts `COMPAT_NIGHTLY_SHARD_PARTS` gives, by their
+  rows in `scripts/compat-durations.tsv`. The spark shard's HDFS restart and its DOCKER refusal on
+  an instance without `--allow-unconfined-containers` are steps of their own (`SHARD_STEPS`), each
+  given a part as a test is; their tests (`STEP_TESTS`) are in no part's suite.
+- What the instance builds on a test's first use is built once, in jobs of its own, with
+  `tools/prebuild`, as that first use builds it. It is cached keyed by its pins and handed to the
+  parts as an artifact:
+  - Google's Dataflow templates: the `dataflow-templates` jobs build Google's DataflowTemplates with
+    Maven, one job per module (`beamrun.ProvidedModules`). They are cached by the pins and Maven
+    commands in `internal/beamrun/provided.go`, plus `yaml.go` for the python module. The dataflow
+    parts that launch one (`COMPAT_DATAFLOW_TEMPLATE_TESTS`) unpack them into the instance's state
+    directory. v1's cold build, and its downloads alone, ran past 15 minutes, so three
+    `dataflow-libraries` stages first fetch its Maven libraries (`tools/prebuild
+    dataflow-libraries`, building nothing), each going on from the last one's cache, the first two
+    stopping after 11 minutes (`-for 11m`). All of them are cached by the same pins, and v1's build
+    job restores them.
+  - The RANGER component's Admin image: `ranger-image` builds it from Apache Ranger's source and
+    caches it by its build context (`internal/sparkproc/ranger`). The spark parts that run a Ranger
+    test load it.
+- Each part's `go test` gets what is left of 13 minutes from the moment its tests were chosen.
+  A part spends about 3.5 minutes before its tests, so the part counts leave about 6 minutes of
+  tests each. The runners' disk is not cleared: a part's images fit the 81 GB free.
+- The CLI asks Maven Central again, after `Retry-After` or a doubling wait, while it answers
+  `429 Too Many Requests` (or 502, 503, 504), as it did to the parallel spark parts.
+  Every test of a spark or dataflow part must pass, not skip, as the single jobs required.
+- `nightly-coverage` checks the logs: every part left one, ran the split `compat_part_items` gives,
+  reached each of its tests and none beyond them, and no test ran in two parts of a shard. Every
+  `COMPAT_SPARK_TESTS` and `COMPAT_DATAFLOW_TESTS` test and every spark console test passed in some
+  part, as did the tests #1740 fixed. `job-durations` runs `scripts/ci-job-durations.sh` on the
+  run, as `ci-green` does.
+
+`scripts/compat-durations.sh` reads a nightly run's spark and dataflow logs too, and leaves out its
+ephemeral sql parts' logs. It keeps the rows of shards that the runs it is given have no logs for,
+so a `ci.yml` run and a nightly run can each refresh their own shards.
+
 Outside `ci.yml`, `release.yml`'s Spanner emulator and LiteRT-LM builds take hours. So do the
-nightly workflows (`nightly-sql-ephemeral.yml`, `upgrade.yml`, `offline.yml`, `arm64.yml`) and
-`functions.yml`. No merge waits on any of them.
+other nightly workflows (`upgrade.yml`, `offline.yml`, `arm64.yml`) and `functions.yml`. No merge
+waits on any of them.
 
 ### The upgrade test
 
@@ -312,11 +354,13 @@ check in shape.
 
 `.github/workflows/nightly-sql-ephemeral.yml` ("Cloud SQL ephemeral nightly", #1752) runs the
 compat job's `sql`, `sqlreplicas` and `alloydb` shards, as `scripts/compat-shards.sh` defines them (services,
-`-run`/`-skip` patterns and `go test -timeout`), each on an instance brought up with
+`-run`/`-skip` patterns), in the compat job's parts, each part on an instance brought up with
 `--mode ephemeral`, nightly at 06:47 UTC and by hand (`gh workflow run nightly-sql-ephemeral.yml`).
+It runs the nightly `spark` and `dataflow` shards too, in parts of their own; no job runs over 15
+minutes (see "No job over 15 minutes").
 The compat job runs the shard on a persistent instance only, and a created Cloud SQL server keeps
 its data differently in ephemeral mode: on a volume of its own that goes with the instance's record
-(#1740). The run fails unless the whole suite passed and `TestCloudSQLInstanceWrites` (sql),
+(#1740). The run fails unless every part's suite passed and `TestCloudSQLInstanceWrites` (sql),
 `TestCloudSQLDemoteSkipReplicationSetup`, `TestCloudSQLDemotePostgres`,
 `TestCloudSQLExternalPostgresPrimary` and `TestCloudSQLExternalMySQLPhysical` (sqlreplicas), the
 tests that failed only in this mode, passed rather than skipped. Run as one shard, without sql's

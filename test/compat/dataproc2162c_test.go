@@ -14,6 +14,7 @@ import (
 
 	dataproc "cloud.google.com/go/dataproc/v2/apiv1"
 	"cloud.google.com/go/dataproc/v2/apiv1/dataprocpb"
+	"cloud.google.com/go/storage"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -83,33 +84,16 @@ print("SERIALIZER", spark.conf.get("spark.serializer"))
 // Delta Lake and Iceberg 1.10 (dataproc:dataproc.iceberg.version) runs a
 // PySpark job that writes a Delta table and an Iceberg table (a hadoop
 // catalog of the job's properties) in Cloud Storage and reads their
-// history and snapshots; a cluster with Hudi upserts a Hudi table and
-// reads it at two commits; on image 3.0, Iceberg 1.11's default_iceberg
-// catalog is the master's Iceberg REST catalog (the Hive Metastore 4.2
-// of 3.0's Hive), a table made and read through it; an invalid Iceberg
-// version is refused.
+// history and snapshots; an invalid Iceberg version is refused.
+// TestDataprocTableFormatsIceberg30 and TestDataprocTableFormatsHudi are
+// its other clusters, each a test of its own so that no nightly part
+// holds all three (#2276).
 //
 // covers: google.cloud.dataproc.v1.ClusterController/CreateCluster, google.cloud.dataproc.v1.JobController/SubmitJob
 func TestDataprocTableFormats(t *testing.T) {
-	h, addr, project := dataprocEnv(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Minute)
-	defer cancel()
-	grpcOpts := append(dataprocGRPC(), option.WithEndpoint(addr))
-	cc, err := dataproc.NewClusterControllerClient(ctx, grpcOpts...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { _ = cc.Close() })
-	jc, err := dataproc.NewJobControllerClient(ctx, grpcOpts...)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer jc.Close()
-	sc := storageClient(t, h)
-	bh := bucket(t, h, sc)
-	const region = "us-central1"
-	suffix := dataprocSuffix(h, 30)
-	bucketURI := "gs://" + bh.BucketName()
+	l := newDataprocLake(t)
+	ctx, cc, project, region, suffix := l.ctx, l.cc, l.project, l.region, l.suffix
+	h, bucketURI, sc, run, single := l.h, l.bucketURI, l.sc, l.run, l.single
 
 	// The refusals.
 	for _, c := range []struct {
@@ -126,19 +110,6 @@ func TestDataprocTableFormats(t *testing.T) {
 		if status.Code(err) != c.code {
 			t.Errorf("ICEBERG on %s with %v: %v, want %v", c.version, c.props, err, c.code)
 		}
-	}
-
-	single := map[string]string{"dataproc:dataproc.allow.zero.workers": "true"}
-	run := func(cluster, id, script string, props map[string]string, args ...string) string {
-		main := dataprocPut(t, ctx, bh, id+".py", script)
-		j := dataprocRunJob(t, ctx, jc, project, region, &dataprocpb.Job{Placement: &dataprocpb.JobPlacement{ClusterName: cluster},
-			Reference: &dataprocpb.JobReference{JobId: id + "-" + suffix},
-			TypeJob:   &dataprocpb.Job_PysparkJob{PysparkJob: &dataprocpb.PySparkJob{MainPythonFileUri: main, Args: args, Properties: props}}})
-		out := dataprocGSText(t, ctx, sc, j.GetDriverOutputResourceUri())
-		if j.GetStatus().GetState() != dataprocpb.JobStatus_DONE {
-			t.Fatalf("job %s: %v\n%s", id, j.GetStatus(), out)
-		}
-		return out
 	}
 
 	// Delta Lake and Iceberg 1.10.
@@ -164,32 +135,100 @@ func TestDataprocTableFormats(t *testing.T) {
 	if meta := dataprocGSText(t, ctx, sc, bucketURI+"/iceberg/db/t/metadata/version-hint.text"); strings.TrimSpace(meta) == "" {
 		t.Error("the Iceberg table has no metadata in Cloud Storage")
 	}
+}
+
+// TestDataprocTableFormatsIceberg30 (#2162): on image 3.0, Iceberg 1.11's
+// default_iceberg catalog is the master's Iceberg REST catalog (the Hive
+// Metastore 4.2 of 3.0's Hive), a table made and read through it.
+//
+// covers: google.cloud.dataproc.v1.ClusterController/CreateCluster, google.cloud.dataproc.v1.JobController/SubmitJob
+func TestDataprocTableFormatsIceberg30(t *testing.T) {
+	l := newDataprocLake(t)
+	ctx, h, cc, project, region, suffix, run, single := l.ctx, l.h, l.cc, l.project, l.region, l.suffix, l.run, l.single
 
 	// Iceberg on image 3.0: the default_iceberg REST catalog.
 	ice30 := "ice30-" + suffix
 	dataprocClusterUp(t, ctx, h, cc, project, region, &dataprocpb.Cluster{ProjectId: project, ClusterName: ice30,
 		Config: &dataprocpb.ClusterConfig{SoftwareConfig: &dataprocpb.SoftwareConfig{ImageVersion: "3.0", Properties: single,
 			OptionalComponents: []dataprocpb.Component{dataprocpb.Component_ICEBERG}}}})
-	out = run(ice30, "ice30", dataprocIceberg30Script, nil)
+	out := run(ice30, "ice30", dataprocIceberg30Script, nil)
 	for _, want := range []string{"ICEBERG_ROWS 3", "ICEBERG_SNAPSHOTS 2", "ICEBERG_VERSION 1.11.0", "CATALOG_TYPE rest",
 		"EXTENSIONS org.apache.iceberg.spark.extensions.IcebergSparkSessionExtensions", "TABLES t"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the image 3.0 Iceberg job's output has no %q:\n%s", want, out)
 		}
 	}
+}
+
+// TestDataprocTableFormatsHudi (#2162): a cluster with Hudi upserts a
+// Hudi table and reads it at two commits.
+//
+// covers: google.cloud.dataproc.v1.ClusterController/CreateCluster, google.cloud.dataproc.v1.JobController/SubmitJob
+func TestDataprocTableFormatsHudi(t *testing.T) {
+	l := newDataprocLake(t)
+	ctx, h, cc, project, region, suffix, run, single, bucketURI := l.ctx, l.h, l.cc, l.project, l.region, l.suffix, l.run, l.single, l.bucketURI
 
 	// Hudi.
 	hudi := "hudi-" + suffix
 	dataprocClusterUp(t, ctx, h, cc, project, region, &dataprocpb.Cluster{ProjectId: project, ClusterName: hudi,
 		Config: &dataprocpb.ClusterConfig{SoftwareConfig: &dataprocpb.SoftwareConfig{ImageVersion: "2.2", Properties: single,
 			OptionalComponents: []dataprocpb.Component{dataprocpb.Component_HUDI}}}})
-	out = run(hudi, "hudi", dataprocHudiScript, nil, bucketURI)
+	out := run(hudi, "hudi", dataprocHudiScript, nil, bucketURI)
 	for _, want := range []string{"HUDI_ROWS 3", "HUDI_NAMES apple,blueberry,cherry", "HUDI_COMMITS 2", "HUDI_FIRST 2",
 		"SERIALIZER org.apache.spark.serializer.KryoSerializer"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("the Hudi job's output has no %q:\n%s", want, out)
 		}
 	}
+}
+
+// dataprocLake is what the table format tests share: the Dataproc
+// clients, a bucket, and run, which submits a PySpark script as a job on
+// a cluster and answers its driver output.
+type dataprocLake struct {
+	h                                  *Harness
+	ctx                                context.Context
+	cc                                 *dataproc.ClusterControllerClient
+	sc                                 *storage.Client
+	project, region, suffix, bucketURI string
+	single                             map[string]string
+	run                                func(cluster, id, script string, props map[string]string, args ...string) string
+}
+
+func newDataprocLake(t *testing.T) *dataprocLake {
+	h, addr, project := dataprocEnv(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Minute)
+	t.Cleanup(cancel)
+	grpcOpts := append(dataprocGRPC(), option.WithEndpoint(addr))
+	cc, err := dataproc.NewClusterControllerClient(ctx, grpcOpts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = cc.Close() })
+	jc, err := dataproc.NewJobControllerClient(ctx, grpcOpts...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = jc.Close() })
+	sc := storageClient(t, h)
+	bh := bucket(t, h, sc)
+	const region = "us-central1"
+	suffix := dataprocSuffix(h, 30)
+	bucketURI := "gs://" + bh.BucketName()
+
+	run := func(cluster, id, script string, props map[string]string, args ...string) string {
+		main := dataprocPut(t, ctx, bh, id+".py", script)
+		j := dataprocRunJob(t, ctx, jc, project, region, &dataprocpb.Job{Placement: &dataprocpb.JobPlacement{ClusterName: cluster},
+			Reference: &dataprocpb.JobReference{JobId: id + "-" + suffix},
+			TypeJob:   &dataprocpb.Job_PysparkJob{PysparkJob: &dataprocpb.PySparkJob{MainPythonFileUri: main, Args: args, Properties: props}}})
+		out := dataprocGSText(t, ctx, sc, j.GetDriverOutputResourceUri())
+		if j.GetStatus().GetState() != dataprocpb.JobStatus_DONE {
+			t.Fatalf("job %s: %v\n%s", id, j.GetStatus(), out)
+		}
+		return out
+	}
+	return &dataprocLake{h: h, ctx: ctx, cc: cc, sc: sc, project: project, region: region, suffix: suffix, bucketURI: bucketURI,
+		single: map[string]string{"dataproc:dataproc.allow.zero.workers": "true"}, run: run}
 }
 
 // dataprocMagicsNotebook's cells use IPython's line and cell magics, a
