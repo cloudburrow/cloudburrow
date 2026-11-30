@@ -27,6 +27,8 @@
 # dataflow shard served Cloud SQL (#2276), are estimates.
 # TestIAPWorkforceOIDCSignInThroughTheGoClient (vpcvms, #2301) is an
 # estimate, 6: 5.1 s on a Mac against a compute-only instance.
+# TestDataformRemoteBranchesThroughThePage2299 (crossservice, #2299) is an
+# estimate, 30: 11.5 s on a Mac, about twice that on CI's runners.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -95,6 +97,7 @@ crossservice	b	TestDataformBigQueryStudioPipelineTaskTypesThroughThePage	52
 crossservice	b	TestDataformBigQueryStudioPipelineThroughThePage	161
 crossservice	b	TestDataformBigQueryStudioScheduledNotebookThroughThePage	167
 crossservice	b	TestDataformBranchesAndTriggersThroughThePage	34
+crossservice	b	TestDataformRemoteBranchesThroughThePage2299	30
 crossservice	b	TestDataformThroughThePage	80
 crossservice	b	TestDataformUnitTestsAndSSHThroughThePage	31
 crossservice	b	TestDeveloperConnectAccountConnectorsThroughThePage	20
