@@ -6902,6 +6902,7 @@
           "test/compat/modelgardencluster2148_test.go:33 TestModelGardenDeploysAHubModelOnTheCluster",
           "test/compat/modelgardendeploy_test.go:62 TestModelGardenDeploysHuggingFaceModels",
           "test/compat/modelgardenmetal2155_test.go:200 TestModelGardenDeploysAGGUFModelOnTheAppleGPU",
+          "test/compat/modelgardentimesfm2292_test.go:328 TestModelGardenTimesFM2Publisher2292",
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
           "test/compat/modelregistrycli_test.go:96 TestTerraformVertexAIEndpoint",
@@ -7484,7 +7485,10 @@
           "test/compat/modelgardenruntimes2148_test.go:138 TestModelGardenDeploysAGGUFModelOnLlamaCpp",
           "test/compat/modelgardenruntimes2148_test.go:174 TestModelGardenDeploysOnHuggingFacePyTorchInference",
           "test/compat/modelgardenruntimes2148_test.go:226 TestModelGardenDeploysAnONNXModel",
-          "test/compat/modelgardenruntimes2148_test.go:256 TestModelGardenDeploysAnMLXModel"
+          "test/compat/modelgardenruntimes2148_test.go:256 TestModelGardenDeploysAnMLXModel",
+          "test/compat/modelgardentimesfm2292_test.go:328 TestModelGardenTimesFM2Publisher2292",
+          "test/compat/modelgardentimesfm2292_test.go:383 TestModelGardenTimesFM1Publisher2292",
+          "test/compat/modelgardentimesfm2292_test.go:413 TestModelGardenTimesFM25Covariates2292"
         ]
       },
       {
@@ -7492,6 +7496,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/modelgardenruntimes2148_test.go:282 TestModelGardenHuggingFacePublisherModel",
+          "test/compat/modelgardentimesfm2292_test.go:328 TestModelGardenTimesFM2Publisher2292",
           "test/compat/modelregistry_test.go:490 TestGetPublisherModelDescribesTheServedModels"
         ]
       },
@@ -7545,6 +7550,7 @@
         "tests": [
           "test/compat/modelgardencluster2148_test.go:33 TestModelGardenDeploysAHubModelOnTheCluster",
           "test/compat/modelgardendeploy_test.go:62 TestModelGardenDeploysHuggingFaceModels",
+          "test/compat/modelgardentimesfm2292_test.go:328 TestModelGardenTimesFM2Publisher2292",
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
           "test/compat/modelregistryexport_test.go:58 TestModelRegistryExportsTheImageToArtifactRegistry",
@@ -7917,6 +7923,9 @@
           "test/compat/modelgardenruntimes2148_test.go:174 TestModelGardenDeploysOnHuggingFacePyTorchInference",
           "test/compat/modelgardenruntimes2148_test.go:226 TestModelGardenDeploysAnONNXModel",
           "test/compat/modelgardenruntimes2148_test.go:256 TestModelGardenDeploysAnMLXModel",
+          "test/compat/modelgardentimesfm2292_test.go:328 TestModelGardenTimesFM2Publisher2292",
+          "test/compat/modelgardentimesfm2292_test.go:383 TestModelGardenTimesFM1Publisher2292",
+          "test/compat/modelgardentimesfm2292_test.go:413 TestModelGardenTimesFM25Covariates2292",
           "test/compat/modelregistry_test.go:94 TestModelRegistryDeploysACustomContainer",
           "test/compat/modelregistrycli_test.go:26 TestGcloudAIModelsAndEndpoints",
           "test/compat/modelregistryexport_test.go:58 TestModelRegistryExportsTheImageToArtifactRegistry",

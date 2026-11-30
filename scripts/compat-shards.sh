@@ -298,7 +298,7 @@ COMPAT_RANGER_TESTS='^(TestDataprocRangerComponent|TestDataprocRangerThroughTheP
 COMPAT_NIGHTLY_TESTS="$COMPAT_SPARK_TESTS|$COMPAT_DATAFLOW_TESTS"
 
 # The shards, in the order ci.yml's matrix lists them.
-COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics acceptance iam localai localaispeech alloydbai bqforecast remotehosts"
+COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics acceptance iam localai localaispeech alloydbai bqforecast mgtimesfm mgtimesfm1 remotehosts"
 
 # The parts each shard's tests are split over in ci.yml, one job a part
 # (docs/ci.md, "No job over 15 minutes"): every job of the run is held to
@@ -322,7 +322,7 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # crossservice from 18 to 21 and emulators from 11 to 13 (their fullest
 # part is one long test, but their other parts had reached 12.5 to 13.1
 # minutes), with every test's weight refreshed from that run.
-COMPAT_SHARD_PARTS="storage:11 served:13 gke:9 gkeupgrade:6 computevms:6 vpcvms:4 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:4 alloydbmetrics:1 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:1 bqforecast:1 remotehosts:5"
+COMPAT_SHARD_PARTS="storage:11 served:13 gke:9 gkeupgrade:6 computevms:6 vpcvms:4 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:4 alloydbmetrics:1 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:1 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5"
 # The nightly shards (#2276), nightly-sql-ephemeral.yml's, held to the
 # same 15 minutes: its sql, sqlreplicas and alloydb jobs split each shard
 # as ci.yml does (COMPAT_SHARD_PARTS, on an ephemeral instance), and the
@@ -441,6 +441,15 @@ COMPAT_ALLOYDB_AI_TESTS='^TestAlloyDB(AgentPlatformModels2287|AIRemainder2286|AI
 # start and 10 s of queries on an M-series Mac. The emulators shard runs
 # the test too, without CLOUDBURROW_TEST_TIMESFM, and it skips there.
 COMPAT_BQ_FORECAST_TESTS='^TestBigQueryAIForecast2293$'
+# And mgtimesfm and mgtimesfm1 (#2292): Model Garden's TimesFM publisher
+# models deployed through the official ModelGardenClient, each pod
+# installing its timesfm runtime and downloading its checkpoint from
+# Hugging Face anonymously, then Predict with timestamps, freq and
+# covariates. mgtimesfm deploys TimesFM 2.0 (2.0 GB; 194 s of test on an
+# M-series Mac, cold), mgtimesfm1 TimesFM 1.0 (814 MB, 122 s) and 2.5
+# (925 MB, 90 s), so that each shard stays inside 15 minutes on a runner.
+COMPAT_MG_TIMESFM_TESTS='^TestModelGardenTimesFM2Publisher2292$'
+COMPAT_MG_TIMESFM1_TESTS='^TestModelGardenTimesFM(1Publisher|25Covariates)2292$'
 
 # The console's headless-browser suite (#594) runs in the storage, run,
 # emulators, memorystore and sql shards: the Cloud KMS and Cloud Run
@@ -1106,6 +1115,17 @@ compat_shard() {
       export CLOUDBURROW_TEST_TIMESFM=1
       COMPAT_RUN=$COMPAT_BQ_FORECAST_TESTS
       COMPAT_TIMEOUT=15m ;;
+    mgtimesfm|mgtimesfm1)
+      # Model Garden's TimesFM (#2292, COMPAT_MG_TIMESFM_TESTS and
+      # COMPAT_MG_TIMESFM1_TESTS): Cloud Run alone starts the local Agent
+      # Platform endpoint (LOCALAI) that serves Model Garden, and the
+      # switch compat-env.sh has no source for lets the tests deploy
+      # TimesFM and download its checkpoints.
+      SERVICES=run
+      TEST_VARS+=,LOCALAI
+      export CLOUDBURROW_TEST_TIMESFM=1
+      if [ "$1" = mgtimesfm ]; then COMPAT_RUN=$COMPAT_MG_TIMESFM_TESTS; else COMPAT_RUN=$COMPAT_MG_TIMESFM1_TESTS; fi
+      COMPAT_TIMEOUT=13m ;;
     emulators)
       # pubsub for TestEmulatorsBehindAFrontRefuseOtherPods (#1114), which
       # dials both emulators from a pod; PUBSUB is not exported, so the

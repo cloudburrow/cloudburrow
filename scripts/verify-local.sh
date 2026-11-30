@@ -21,7 +21,7 @@
 #   --shards A,B,...  the shards to run, in order; default every one:
 #                     storage,served,gke,gkeupgrade,computevms,vpcvms,run,crossservice,scale,emulators,
 #                     memorystore,sql,
-#                     sqlreplicas,alloydb,alloydbmetrics,acceptance,iam,localai,localaispeech,alloydbai,bqforecast,remotehosts
+#                     sqlreplicas,alloydb,alloydbmetrics,acceptance,iam,localai,localaispeech,alloydbai,bqforecast,mgtimesfm,mgtimesfm1,remotehosts
 #                     (localai, localaispeech and alloydbai, #1985, #2287, need make build-onnx's CLI, which it builds
 #                     unless --no-build, ONNXRUNTIME_LIB, and the pinned
 #                     generation model at CLOUDBURROW_LOCALAI_MODEL:
@@ -631,7 +631,7 @@ done
 # from ci.yml so the two cannot drift, and the nightly spark shard's.
 compat_coverage() {
   local s never none
-  for s in storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics iam localai localaispeech alloydbai bqforecast remotehosts; do
+  for s in storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics iam localai localaispeech alloydbai bqforecast mgtimesfm mgtimesfm1 remotehosts; do
     case " ${SHARD_LIST[*]} " in *" $s "*) ;; *) return 0 ;; esac
   done
   SUITES="$WORK/coverage.suites" CHECKS="$WORK/coverage.checks"
@@ -640,7 +640,7 @@ compat_coverage() {
   go test -tags=compat -list '.*' ./test/compat/ | grep '^Test' | sort > "$WORK/all.txt"
   # A shard without restart probes has no probe-*.log, and cat's exit 1
   # for the unmatched glob would end the script under set -e.
-  for s in storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics iam localai localaispeech alloydbai bqforecast remotehosts; do
+  for s in storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics iam localai localaispeech alloydbai bqforecast mgtimesfm mgtimesfm1 remotehosts; do
     cat "$LOGS/$s"/compat.log "$LOGS/$s"/probe-*.log 2>/dev/null || true
   done | grep -oE -- '^--- (PASS|FAIL): Test[A-Za-z0-9_]+' | awk '{print $3}' | sort -u > "$WORK/ran.txt"
   # And the nightly spark and dataflow shards' (COMPAT_NIGHTLY_TESTS), which

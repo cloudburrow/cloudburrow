@@ -69,7 +69,7 @@ import (
 // (target_cols, past_covariate_cols, future_covariate_cols), which needs
 // it; and AI.EVALUATE's TabFM form (label_col).
 //
-// UNVERIFIED (the pages quote no other error text and give no formula):
+// UNVERIFIED (re-read 2026-11-29: the pages quote no other error text and give no formula):
 // the refusals' words; the interval and anomaly probability's
 // construction from TimesFM's deciles; the frequency rule; the order of
 // the rows (series by id, then time); a context of 15,360 cut to what

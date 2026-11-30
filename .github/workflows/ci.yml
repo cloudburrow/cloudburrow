@@ -1061,11 +1061,12 @@ jobs:
       # The localai shard (#1985) needs the room too: the LiteRT-LM image
       # and its build, the 2.6 GB generation model and the instance's 1.3 GB
       # of embedding, speech, OCR and vision models, each held twice while
-      # its cache is packed or unpacked. The remotehosts shard (#2259)
+      # its cache is packed or unpacked; mgtimesfm's TimesFM 2.0 pod, its
+      # 2 GB checkpoint beside PyTorch and JAX (#2292). The remotehosts shard (#2259)
       # holds its instance's node image in a stand-in host's Docker, and the
       # walk-through's twice more, in the AWS and the Azure VM's stand-ins.
       - name: Free disk for the Kubernetes Engine API's clusters
-        if: matrix.shard == 'served' || matrix.shard == 'gke' || matrix.shard == 'gkeupgrade' || matrix.shard == 'computevms' || matrix.shard == 'vpcvms' || matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai' || matrix.shard == 'remotehosts'
+        if: matrix.shard == 'served' || matrix.shard == 'gke' || matrix.shard == 'gkeupgrade' || matrix.shard == 'computevms' || matrix.shard == 'vpcvms' || matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai' || matrix.shard == 'mgtimesfm' || matrix.shard == 'remotehosts'
         run: |
           df -h /
           # Only when the image leaves too little: the removal takes 50 to
@@ -1966,7 +1967,7 @@ jobs:
           lists=$RUNNER_TEMP/test-binaries
           grep '^Test' "$lists/compat.list" | sort > all.txt
           missing=
-          for shard in storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics iam localai localaispeech alloydbai bqforecast remotehosts; do
+          for shard in storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics iam localai localaispeech alloydbai bqforecast mgtimesfm mgtimesfm1 remotehosts; do
             parts=$(compat_parts "$shard")
             : > "ran-$shard.txt"
             : > "browser-$shard.txt"

@@ -323,10 +323,23 @@ func weightsBytes(files []File) int64 {
 
 // Card reads a model's card, anonymously.
 func (m *Manager) Card(ctx context.Context, id string) (Card, error) {
+	return m.CardAt(ctx, id, "")
+}
+
+// CardAt reads a model's card at a commit (its head when revision is
+// empty), anonymously.
+func (m *Manager) CardAt(ctx context.Context, id, revision string) (Card, error) {
 	if err := CheckID(id); err != nil {
 		return Card{}, err
 	}
-	resp, err := m.get(ctx, m.base()+"/api/models/"+id+"?blobs=true", false)
+	u := m.base() + "/api/models/" + id + "?blobs=true"
+	if revision != "" {
+		if !revisionPattern.MatchString(revision) {
+			return Card{}, fmt.Errorf("%w: revision %q is not a commit", ErrBadID, revision)
+		}
+		u = m.base() + "/api/models/" + id + "/revision/" + revision + "?blobs=true"
+	}
+	resp, err := m.get(ctx, u, false)
 	if err != nil {
 		return Card{}, fmt.Errorf("read %s from Hugging Face: %w", id, err)
 	}
