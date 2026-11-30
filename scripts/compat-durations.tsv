@@ -79,6 +79,9 @@
 # with the shard's key checks every 10 s and its encrypted volumes started
 # at 512 MiB (compat-shards.sh), until a run measures them.
 # TestComputeMIGAbandonInstances2319, TestGcloudComputeMIGAbandonInstances2319 and TestComputeEngineMIGRemoveFromGroupThroughTheBrowser2319 (served, #2319) are estimates, 130, 100 and 60: 39-63 s, 49 s and 25 s on a Mac, about twice that on CI's runners.
+# TestBackupDRFilestoreCMEKVault (served) and TestBackupDRComputeCMEKVaultRoundTrip
+# (sqlreplicas), #2321, are estimates, 160 and 200: 80 s and 100 s on a Mac,
+# where TestBackupDRComputeVMAndDiskRoundTrip took 137 s of its 265 on CI.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -1350,6 +1353,7 @@ served	b	TestTraceExplorerMeetsWCAG	16
 served	b	TestTraceExplorerThroughThePage	2
 served	b	TestVPCNetworkThroughTheBrowser	13
 served	c	TestBackendMutualTLSThroughTheGoClient	11
+served	c	TestBackupDRFilestoreCMEKVault	160
 served	c	TestCloudArmorAddressGroupsThroughTheGoClient	5
 served	c	TestCloudArmorBlocksRequestsThroughTheGoClient	5
 served	c	TestCloudCDNCachesThroughTheGoClient	5
@@ -1699,6 +1703,7 @@ sql	c	TestTerraformSQLOldPostgresVersion	38
 sql	c	TestTerraformSQLPostgres12Upgrade	61
 sql	c	TestTerraformSQLProvisionScript	38
 sql	c	TestTerraformSQLSourceRepresentation	9
+sqlreplicas	c	TestBackupDRComputeCMEKVaultRoundTrip	200
 sqlreplicas	c	TestBackupDRComputeVMAndDiskRoundTrip	265
 sqlreplicas	c	TestBackupDRRegionalDiskRoundTrip	213
 sqlreplicas	c	TestCloudSQLBlueGreenDeployment	79

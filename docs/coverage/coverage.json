@@ -17011,6 +17011,7 @@
         "method": "compute.disks.insert",
         "status": "Verified",
         "tests": [
+          "test/compat/backupdrvaultcmek2321_test.go:280 TestBackupDRComputeCMEKVaultRoundTrip",
           "test/compat/computediskciphertext_test.go:51 TestComputeDiskVolumeIsCiphertextWhileTheVMWrites",
           "test/compat/computediskcmek_test.go:77 TestComputeDiskCMEKThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
@@ -17976,6 +17977,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/backupdrcompute_test.go:57 TestBackupDRComputeVMAndDiskRoundTrip",
+          "test/compat/backupdrvaultcmek2321_test.go:280 TestBackupDRComputeCMEKVaultRoundTrip",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
           "test/compat/computeconcurrentboot2250_test.go:34 TestComputeConcurrentVMBootsAnswerSSH2250",
           "test/compat/computediskciphertext_test.go:51 TestComputeDiskVolumeIsCiphertextWhileTheVMWrites",
@@ -21216,7 +21218,8 @@
           "test/compat/backupdrcmek_test.go:26 TestBackupDRVaultEncryptionConfig",
           "test/compat/backupdrcompute_test.go:57 TestBackupDRComputeVMAndDiskRoundTrip",
           "test/compat/backupdrfilestore_test.go:39 TestGKEFilestoreBackupDRRoundTrip",
-          "test/compat/backupdrregiondisk_test.go:32 TestBackupDRRegionalDiskRoundTrip"
+          "test/compat/backupdrregiondisk_test.go:32 TestBackupDRRegionalDiskRoundTrip",
+          "test/compat/backupdrvaultcmek2321_test.go:114 TestBackupDRFilestoreCMEKVault"
         ]
       },
       {
@@ -21234,6 +21237,7 @@
           "test/compat/backupdrcompute_test.go:57 TestBackupDRComputeVMAndDiskRoundTrip",
           "test/compat/backupdrfilestore_test.go:39 TestGKEFilestoreBackupDRRoundTrip",
           "test/compat/backupdrregiondisk_test.go:32 TestBackupDRRegionalDiskRoundTrip",
+          "test/compat/backupdrvaultcmek2321_test.go:280 TestBackupDRComputeCMEKVaultRoundTrip",
           "test/compat/terraform_batch8_test.go:279 TestTerraformBackupDRVaultAndPlanUpdates"
         ]
       },
@@ -21307,6 +21311,7 @@
           "test/compat/backupdr_cli_test.go:91 TestTerraformBackupDR",
           "test/compat/backupdr_test.go:88 TestBackupDRCloudSQLRestore",
           "test/compat/backupdrcmek_test.go:26 TestBackupDRVaultEncryptionConfig",
+          "test/compat/backupdrvaultcmek2321_test.go:114 TestBackupDRFilestoreCMEKVault",
           "test/compat/iamenforcementround12_backup_1879_test.go:52 TestIAMEnforcementBackupDR",
           "test/compat/terraform_batch8_test.go:279 TestTerraformBackupDRVaultAndPlanUpdates"
         ]
@@ -21369,7 +21374,8 @@
           "test/compat/backupdrcompute_test.go:305 TestGcloudBackupDRRestoreDisk",
           "test/compat/backupdrcompute_test.go:372 TestGcloudBackupDRRestoreCompute",
           "test/compat/backupdrcompute_test.go:57 TestBackupDRComputeVMAndDiskRoundTrip",
-          "test/compat/backupdrregiondisk_test.go:32 TestBackupDRRegionalDiskRoundTrip"
+          "test/compat/backupdrregiondisk_test.go:32 TestBackupDRRegionalDiskRoundTrip",
+          "test/compat/backupdrvaultcmek2321_test.go:280 TestBackupDRComputeCMEKVaultRoundTrip"
         ]
       },
       {
@@ -26605,6 +26611,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/backupdrfilestore_test.go:39 TestGKEFilestoreBackupDRRoundTrip",
+          "test/compat/backupdrvaultcmek2321_test.go:114 TestBackupDRFilestoreCMEKVault",
           "test/compat/filestore_test.go:96 TestFilestoreInstancesSnapshotsAndBackups",
           "test/compat/filestoretools_test.go:139 TestTerraformFilestore",
           "test/compat/filestoretools_test.go:55 TestGcloudFilestore"

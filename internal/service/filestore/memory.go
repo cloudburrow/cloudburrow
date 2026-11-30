@@ -165,3 +165,26 @@ func (m *MemoryBackend) Running(key string) bool {
 	_, ok := m.servers[key]
 	return ok
 }
+
+// DataKey is the data key backup was sealed with, nil when it is not.
+func (m *MemoryBackend) DataKey(backup string) []byte {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.init()
+	if k := m.deks[backup]; k != "" {
+		return []byte(k)
+	}
+	return nil
+}
+
+// Backups are the keys of the backups kept.
+func (m *MemoryBackend) Backups() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.init()
+	var out []string
+	for k := range m.backups {
+		out = append(out, k)
+	}
+	return out
+}

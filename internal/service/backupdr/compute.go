@@ -1,6 +1,7 @@
 package backupdr
 
 import (
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"net/http"
@@ -40,6 +41,11 @@ const (
 	// VaultSnapshotQuery is the query parameter that shows the compute API
 	// the snapshots a vault holds, which its own snapshots.list leaves out.
 	VaultSnapshotQuery = "_backupdr"
+	// VaultSnapshotKeyField, in an in-process createSnapshot's body, is the
+	// key (base64) a vault's snapshot is sealed with (#2321): the vault's
+	// customer-managed key's, which VaultKeyFor derives; compute's
+	// VaultSnapshotKey.
+	VaultSnapshotKeyField = "_backupdrKey"
 )
 
 // Compute is the Compute Engine API, called in process: method, the path
@@ -216,6 +222,21 @@ type computeRun struct {
 	// nil for a disk's backup.
 	Instance map[string]any `json:",omitempty"`
 	Disks    []computeDisk
+	// VaultSealed is set when the snapshots are sealed with the vault's
+	// key (#2321): a VM's backup into a vault with a customer-managed key.
+	VaultSealed bool `json:",omitempty"`
+
+	// key is the vault's key, for a restore's sourceSnapshotEncryptionKey.
+	key []byte
+}
+
+// snapshotKey is a restore's sourceSnapshotEncryptionKey for the run's
+// snapshots, nil when they are not sealed with the vault's key.
+func (r computeRun) snapshotKey() map[string]any {
+	if r.key == nil {
+		return nil
+	}
+	return map[string]any{"rawKey": base64.StdEncoding.EncodeToString(r.key)}
 }
 
 // computeDisk is one disk of a backup.
@@ -431,15 +452,27 @@ func (s *Server) computeBackup(assocName, planName, ruleID string, onDemand bool
 	s.ops[opName] = op
 	_ = s.saveLocked()
 	out := copyMap(op)
-	kind, project, zone, rname := d.Kind, d.Project, d.Zone, d.Instance
+	kind, project, zone, rname, dsName := d.Kind, d.Project, d.Zone, d.Instance, d.Name
 	s.mu.Unlock()
 	go func() {
-		inst, disks, props, err := takeComputeBackup(c, kind, project, zone, rname, runID)
+		// "Compute Engine instance | Backup vault CMEK"; "Compute Engine
+		// disk | The source disk encryption key" (#2321, docs re-read
+		// 2026-11-30: <https://docs.cloud.google.com/backup-disaster-recovery/docs/concepts/cmek>).
+		var inst, props map[string]any
+		var disks []computeDisk
+		key, err := s.VaultKeyFor(dsName)
+		if err == nil {
+			if kind != ComputeInstanceResourceType {
+				key = nil
+			}
+			inst, disks, props, err = takeComputeBackup(c, kind, project, zone, rname, runID, key)
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		end := s.stamp()
 		if r := s.st.ComputeRuns[runID]; r != nil {
 			r.Instance, r.Disks, r.EndTime = inst, disks, end
+			r.VaultSealed = err == nil && key != nil
 			if err != nil {
 				r.Status, r.Error = "FAILED", err.Error()
 			} else {
@@ -507,9 +540,9 @@ func waitCompute(c Compute, project, zone string, op map[string]any) error {
 }
 
 // takeComputeBackup snapshots the disk, or each disk attached to the VM,
-// into snapshots only the vault lists. On failure the snapshots made so far
-// are deleted.
-func takeComputeBackup(c Compute, kind, project, zone, name, runID string) (map[string]any, []computeDisk, map[string]any, error) {
+// into snapshots only the vault lists, sealed with key, the vault's, when
+// it is not nil. On failure the snapshots made so far are deleted.
+func takeComputeBackup(c Compute, kind, project, zone, name, runID string, key []byte) (map[string]any, []computeDisk, map[string]any, error) {
 	path := scopeKind(kind) + "/" + zone + "/" + collection(kind) + "/" + name
 	rel := "projects/" + project + "/" + path
 	o, err := c.Call(http.MethodGet, project, path, nil, nil)
@@ -546,8 +579,11 @@ func takeComputeBackup(c Compute, kind, project, zone, name, runID string) (map[
 			return nil, nil, nil, fmt.Errorf("disk %s cannot be backed up: %w", sd.disk, computeError(err))
 		}
 		snap := "bdr-" + strings.TrimPrefix(runID, computeRunPrefix) + "-" + strconv.Itoa(i)
-		op, err := c.Call(http.MethodPost, project, sd.disk+"/createSnapshot", nil,
-			map[string]any{"name": snap, "description": "Backup and DR backup of " + rel, VaultSnapshotQuery: true})
+		body := map[string]any{"name": snap, "description": "Backup and DR backup of " + rel, VaultSnapshotQuery: true}
+		if key != nil {
+			body[VaultSnapshotKeyField] = base64.StdEncoding.EncodeToString(key)
+		}
+		op, err := c.Call(http.MethodPost, project, sd.disk+"/createSnapshot", nil, body)
 		if err == nil {
 			err = waitCompute(c, project, strings.Split(sd.disk, "/")[1], op)
 		}
@@ -705,6 +741,18 @@ func (s *Server) restoreCompute(name string, body map[string]any) (any, error) {
 	run := *r
 	kind := d.Kind
 	s.mu.Unlock()
+	if run.VaultSealed {
+		// "Revoking access from the Backup and DR service agent ...
+		// prevents existing backups from being restored" (concepts/cmek).
+		k, err := s.VaultKeyFor(name)
+		if err != nil {
+			return nil, err
+		}
+		if k == nil {
+			return nil, precondition("Backup %s is sealed with its vault's key, which the vault no longer has.", name)
+		}
+		run.key = k
+	}
 	instEnv, hasInst := mapOf("computeInstanceTargetEnvironment")
 	diskEnv, hasZonal := mapOf("diskTargetEnvironment")
 	regionEnv, hasRegional := mapOf("regionDiskTargetEnvironment")
@@ -875,6 +923,9 @@ func diskInsert(name string, run computeRun, props map[string]any, kind, scope s
 	}
 	ins := map[string]any{"name": str(props, "name"), "sourceSnapshot": snapshotRel(run, *src), "sizeGb": strconv.FormatInt(size, 10),
 		"type": scope + "/diskTypes/" + typ}
+	if k := run.snapshotKey(); k != nil {
+		ins["sourceSnapshotEncryptionKey"] = k
+	}
 	if v := str(props, "description"); v != "" {
 		ins["description"] = v
 	} else if src.Description != "" {
@@ -995,6 +1046,9 @@ func instanceInsert(run computeRun, props map[string]any, project, zone string) 
 		}
 		ip := map[string]any{"diskName": dname, "sourceSnapshot": snapshotRel(run, dk), "diskType": "zones/" + zone + "/diskTypes/" + dk.Type,
 			"diskSizeGb": strconv.FormatInt(dk.SizeGb, 10)}
+		if k := run.snapshotKey(); k != nil {
+			ip["sourceSnapshotEncryptionKey"] = k
+		}
 		if len(dk.ReplicaZones) > 0 {
 			// "Source regional persistent disks will be restored with
 			// default replica zones if not specified": the VM's zone and

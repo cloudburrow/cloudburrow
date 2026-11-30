@@ -3,21 +3,43 @@ package filestoreserver
 import (
 	"crypto/aes"
 	"crypto/cipher"
+	"crypto/hkdf"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"io"
 )
 
-// A backup with a customer-managed key (#2192) is kept encrypted: its tar
-// stream is cut into chunks of chunkSize bytes, each sealed with the
-// backup's 256-bit data key (AES-256-GCM), the nonce the chunk's number
-// and whether it is the last, so chunks cannot be reordered, dropped or
-// cut off. The data key itself is kept only as Cloud KMS wrapped it.
+// A backup with a customer-managed key (#2192), or a Backup and DR backup
+// into a vault with one (#2321), is kept encrypted: its tar stream is cut
+// into chunks of chunkSize bytes, each sealed with AES-256-GCM, the nonce
+// the chunk's number and whether it is the last, so chunks cannot be
+// reordered, dropped or cut off. The chunks' key is derived with
+// HKDF-SHA256 from the 256-bit data key given and a random 128-bit salt
+// written after the magic, so no two files share a key however often one
+// data key seals a backup (a vault's key seals every backup in it). The
+// data key itself is kept only as Cloud KMS wrapped it, or derived from
+// the vault's, which Cloud KMS wraps.
 
 const chunkSize = 1 << 16
 
-// sealMagic starts an encrypted backup.
-var sealMagic = []byte("CBFSENC1")
+// sealMagic starts an encrypted backup; sealMagicV1 one written before
+// the salt (#2321), whose chunks are sealed with the data key itself.
+var (
+	sealMagic   = []byte("CBFSENC2")
+	sealMagicV1 = []byte("CBFSENC1")
+)
+
+const saltSize = 16
+
+// fileKey is the chunks' key of a file sealed with dek and salt.
+func fileKey(dek, salt []byte) ([]byte, error) {
+	if len(dek) != 32 {
+		return nil, errors.New("the data key is not 256 bits")
+	}
+	return hkdf.Key(sha256.New, dek, salt, "cloudburrow filestore backup", 32)
+}
 
 func nonce(n uint64, last bool) []byte {
 	b := make([]byte, 12)
@@ -49,11 +71,19 @@ type sealingWriter struct {
 }
 
 func newSealingWriter(w io.Writer, dek []byte) (*sealingWriter, error) {
-	aead, err := gcmOf(dek)
+	salt := make([]byte, saltSize)
+	if _, err := rand.Read(salt); err != nil {
+		return nil, err
+	}
+	k, err := fileKey(dek, salt)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := w.Write(sealMagic); err != nil {
+	aead, err := gcmOf(k)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := w.Write(append(append([]byte{}, sealMagic...), salt...)); err != nil {
 		return nil, err
 	}
 	return &sealingWriter{w: w, aead: aead}, nil
@@ -99,13 +129,28 @@ type openingReader struct {
 }
 
 func newOpeningReader(r io.Reader, dek []byte) (*openingReader, error) {
-	aead, err := gcmOf(dek)
+	magic := make([]byte, len(sealMagic))
+	if _, err := io.ReadFull(r, magic); err != nil {
+		return nil, errors.New("the backup is not encrypted")
+	}
+	k := dek
+	switch string(magic) {
+	case string(sealMagicV1):
+	case string(sealMagic):
+		salt := make([]byte, saltSize)
+		if _, err := io.ReadFull(r, salt); err != nil {
+			return nil, errors.New("the encrypted backup is cut short")
+		}
+		var err error
+		if k, err = fileKey(dek, salt); err != nil {
+			return nil, err
+		}
+	default:
+		return nil, errors.New("the backup is not encrypted")
+	}
+	aead, err := gcmOf(k)
 	if err != nil {
 		return nil, err
-	}
-	magic := make([]byte, len(sealMagic))
-	if _, err := io.ReadFull(r, magic); err != nil || string(magic) != string(sealMagic) {
-		return nil, errors.New("the backup is not encrypted")
 	}
 	return &openingReader{r: r, aead: aead}, nil
 }

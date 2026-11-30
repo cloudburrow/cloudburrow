@@ -337,10 +337,11 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # (360 s each by their estimates) add about 1800 s, and 10 parts plan 458
 # to 474 s of tests each, about 8 minutes (9 parts planned up to 524 s);
 # with #2313's CMEK tests, 481 to 493 s.
-# served from 13 parts to 14 with #2319's three MIG abandonInstances tests
-# (about 290 s by their estimates), which took its parts from 500 s of
-# tests to 522; 14 plan at most 485 s.
-COMPAT_SHARD_PARTS="storage:11 served:14 gke:9 gkeupgrade:6 computevms:6 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:10 alloydbmetrics:3 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5"
+# served from 13 parts to 15: #2319's three MIG abandonInstances tests
+# (about 290 s by their estimates) took its parts from 500 s of tests to
+# 522, and #2321's TestBackupDRFilestoreCMEKVault (160) adds more; 14
+# parts planned up to 497 s, 15 plan at most 463 s.
+COMPAT_SHARD_PARTS="storage:11 served:15 gke:9 gkeupgrade:6 computevms:6 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:10 alloydbmetrics:3 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5"
 # The nightly shards (#2276), nightly-sql-ephemeral.yml's, held to the
 # same 15 minutes: its sql, sqlreplicas and alloydb jobs split each shard
 # as ci.yml does (COMPAT_SHARD_PARTS, on an ephemeral instance), and the
@@ -422,8 +423,9 @@ COMPAT_SQL_NETWORK_TESTS='^Test(CloudSQLZonesPrivateIPAndPSCEndpoints|CloudSQLPr
 # And, for the same reason (the sql shard's suite reached its 60m in the
 # nightly ephemeral run of Landing 169, at 3,504 s of tests): the
 # password authentication test, an instance of every Cloud SQL version
-# (#2208), and Backup and DR's Compute Engine round trips (#1433, #2206).
-COMPAT_SQL_HEAVY_TESTS='^Test(CloudSQLPasswordAuthentication|BackupDRComputeVMAndDiskRoundTrip|BackupDRRegionalDiskRoundTrip)$'
+# (#2208), and Backup and DR's Compute Engine round trips (#1433, #2206,
+# #2321).
+COMPAT_SQL_HEAVY_TESTS='^Test(CloudSQLPasswordAuthentication|BackupDRComputeVMAndDiskRoundTrip|BackupDRRegionalDiskRoundTrip|BackupDRComputeCMEKVaultRoundTrip)$'
 COMPAT_SQL_REPLICA_TESTS='^Test[A-Za-z]*SQL[A-Za-z0-9]*(HighAvailability|Replica|BlueGreen|External|Switchover|Demote|Failover|Promote)|'"$COMPAT_SQL_NETWORK_TESTS"'|'"$COMPAT_SQL_HEAVY_TESTS"
 # The alloydb shard's tests: AlloyDB's own, gcloud's and Terraform's, Backup
 # and DR's of AlloyDB, and Database Migration Service's, whose destinations
