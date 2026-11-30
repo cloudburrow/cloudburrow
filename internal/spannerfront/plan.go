@@ -133,6 +133,11 @@ type planOp struct {
 	scan bool
 	// filtered is set on a Filter Scan with a residual condition.
 	filtered bool
+	// scanned is SQL counting the rows a Table or Index Scan read, when
+	// they are not the rows it returns (planscan.go); coupled says the
+	// scan's counts have been moved.
+	scanned string
+	coupled bool
 	// affected is set on Apply Mutations, whose rows are the rows the
 	// statement changed.
 	affected bool
@@ -459,12 +464,14 @@ func (b *planBuilder) starCols(e *sqlExpr, items []*planItem) []string {
 
 // distUnion puts the global and local Distributed Union over a fragment.
 func (b *planBuilder) distUnion(o *planOp, f *frag) *planOp {
-	local := op("Distributed Union", map[string]string{"call_type": "Local", "distribution_table": f.root}, rel(o, ""))
+	// as Spanner's plans have them: the local union is marked by its
+	// call_type, the global one names the table it distributes over
+	local := op("Distributed Union", map[string]string{"call_type": "Local"}, rel(o, ""))
 	links := []planLink{rel(local, "")}
 	for _, s := range f.split {
 		links = append(links, planLink{sc: s, typ: "Split Range"})
 	}
-	return op("Distributed Union", map[string]string{"call_type": "Global", "distribution_table": f.root}, links...)
+	return op("Distributed Union", map[string]string{"distribution_table": f.root}, links...)
 }
 
 // gather ends a fragment's distribution: its plan as the root sees it.
@@ -1332,7 +1339,7 @@ func (b *planBuilder) planFrom(f *sqlFrom, scope *planScope, conds *[]*cond, nee
 		if outerJoin {
 			dname = "Distributed Outer Apply"
 		}
-		out.op = op(dname, map[string]string{"distribution_table": r.root}, rel(batch, "Input"), rel(mapSide, "Map"))
+		out.op = op(dname, nil, rel(batch, "Input"), rel(mapSide, "Map"))
 	} else {
 		in := b.gather(l)
 		out.op = op(name, nil, rel(in, "Input"), rel(r.op, "Map"))
@@ -1627,7 +1634,7 @@ func (b *planBuilder) access(it *planItem, scope *planScope, conds *[]*cond, nee
 		}
 	}
 	key := keyOf(ix)
-	seekConds, _ := b.seek(it, key, local, boundItems)
+	seekConds, seekN := b.seek(it, key, local, boundItems)
 	var residual, later []*cond
 	for _, c := range local {
 		if containsCond(seekConds, c) {
@@ -1709,7 +1716,7 @@ func (b *planBuilder) access(it *planItem, scope *planScope, conds *[]*cond, nee
 		if len(residual) > 0 {
 			links = append(links, planLink{sc: b.condScalar(residual, nil), typ: "Residual Condition"})
 		}
-		o = op("Filter Scan", nil, links...)
+		o = op("Filter Scan", map[string]string{"seekable_key_size": seekableKeySize(seekConds, seekN, len(key))}, links...)
 		o.rows, o.execs = count(append(append([]*cond{}, seekConds...), residual...)), execs
 		o.filtered = len(residual) > 0
 	}
@@ -1756,12 +1763,12 @@ func (b *planBuilder) access(it *planItem, scope *planScope, conds *[]*cond, nee
 		if len(later) > 0 {
 			tlinks = append(tlinks, planLink{sc: b.condScalar(later, nil), typ: "Residual Condition"})
 		}
-		fs := op("Filter Scan", nil, tlinks...)
+		fs := op("Filter Scan", map[string]string{"seekable_key_size": strconv.Itoa(len(t.pk))}, tlinks...)
 		fs.rows, fs.execs = count(allConds), execs
 		fs.filtered = len(later) > 0
 		ca := op("Cross Apply", nil, rel(bs, "Input"), rel(fs, "Map"))
 		ca.rows = fs.rows
-		dca := op("Distributed Cross Apply", map[string]string{"distribution_table": t.name}, rel(batch, "Input"), rel(ca, "Map"))
+		dca := op("Distributed Cross Apply", nil, rel(batch, "Input"), rel(ca, "Map"))
 		dca.rows = fs.rows
 		f.op, f.dist, f.root, f.split, f.keyOrder = dca, false, "", nil, nil
 		f.conds = condSQL(allConds)
@@ -2005,6 +2012,7 @@ func (b *planBuilder) render(e *sqlExpr) string {
 // planNodes numbers the plan's nodes depth first, as Spanner does, and
 // returns them with each relational operator's node.
 func planNodes(root *planOp) ([]*spannerpb.PlanNode, map[*planOp]*spannerpb.PlanNode) {
+	coupleScans(root, map[*planOp]bool{})
 	var nodes []*spannerpb.PlanNode
 	byOp := map[*planOp]*spannerpb.PlanNode{}
 	var addOp func(o *planOp) int32
@@ -2137,7 +2145,7 @@ func (b *planBuilder) recursiveUnion(f *sqlFrom, it *planItem, q *graphQuant, cc
 	for i, c := range e.Source.EdgeCols {
 		seek = append(seek, "($"+c+" = $"+q.alias+"."+e.Dest.EdgeCols[i]+")")
 	}
-	fs := residual(op("Filter Scan", nil, rel(ms, ""), planLink{sc: &planScalar{name: "Function", desc: strings.Join(seek, " AND ")}, typ: "Seek Condition"}))
+	fs := residual(op("Filter Scan", map[string]string{"seekable_key_size": strconv.Itoa(len(seek))}, rel(ms, ""), planLink{sc: &planScalar{name: "Function", desc: strings.Join(seek, " AND ")}, typ: "Seek Condition"}))
 	fs.rows, fs.execs = ms.rows, spool.rows
 	ca := op("Cross Apply", nil, rel(spool, "Input"), rel(b.distUnion(fs, &frag{root: root}), "Map"))
 	ca.rows, ca.execs = ms.rows, spool.execs

@@ -48,7 +48,7 @@ func TestGcloudSpannerExecuteSQLQueryModes(t *testing.T) {
 
 	plan := exec("PLAN")
 	for _, w := range []string{"RELATIONAL Distributed Union", "RELATIONAL Serialize Result", "RELATIONAL Filter Scan", "RELATIONAL Scan",
-		"scan_target: Items", "scan_type: TableScan", "Full scan: true", "call_type: Global", "SCALAR "} {
+		"scan_target: Items", "scan_type: TableScan", "Full scan: true", "distribution_table: Items", "seekable_key_size: 0", "SCALAR "} {
 		if !strings.Contains(plan, w) {
 			t.Errorf("execute-sql --query-mode=PLAN does not print %q:\n%s", w, plan)
 		}

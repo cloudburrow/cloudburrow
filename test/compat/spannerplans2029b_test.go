@@ -131,6 +131,7 @@ func runPlanShape(t *testing.T, ctx context.Context, client *spanner.Client, s p
 		if !s.dml {
 			wellFormed(t, s.name+" (PROFILE)", pp)
 		}
+		profiledAsSpanner(t, s.name+" (PROFILE)", pp, it.QueryStats)
 		s.check(t, pp)
 		if len(pp.nodes) != planNodes {
 			t.Errorf("%s: PROFILE's plan has %d nodes, PLAN's %d", s.name, len(pp.nodes), planNodes)
@@ -265,7 +266,7 @@ func TestSpannerQueryPlansForEveryShape(t *testing.T) {
 					`SELECT s.songname FROM songs AS s TABLESAMPLE BERNOULLI (50)`), rows: -1, check: sample("Filter")},
 				{name: "FOR UPDATE", sql: q(`SELECT LastName FROM Singers WHERE SingerId = 1 FOR UPDATE`, `SELECT lastname FROM singers WHERE singerid = 1 FOR UPDATE`),
 					rows: 1, rw: true, check: func(t *testing.T, p planView) {
-						if fs := p.named("Filter Scan"); len(fs) != 1 || !p.linkTypes(fs[0])["Seek Condition"] {
+						if len(p.seeking()) != 1 {
 							t.Errorf("want the query's own plan, a seek on the key:\n%s", p)
 						}
 					}},
@@ -389,9 +390,7 @@ func TestSpannerGraphQueryPlans(t *testing.T) {
 		{name: "seek", sql: `GRAPH MusicGraph MATCH (s:Singers {SingerId: 1})-[:Released]->(a:Albums) RETURN a.AlbumTitle ORDER BY a.AlbumTitle`, rows: 2,
 			check: func(t *testing.T, p planView) {
 				joined(t, p)
-				if len(p.find(func(n *sppb.PlanNode) bool {
-					return n.GetDisplayName() == "Filter Scan" && p.linkTypes(n)["Seek Condition"]
-				})) == 0 || len(p.named("Sort")) != 1 {
+				if len(p.seeking()) == 0 || len(p.named("Sort")) != 1 {
 					t.Errorf("want a seek on Singers' key and a Sort:\n%s", p)
 				}
 			}},
@@ -414,7 +413,7 @@ func TestSpannerGraphQueryPlans(t *testing.T) {
 			}},
 		{name: "GRAPH_TABLE", sql: `SELECT g.FirstName FROM GRAPH_TABLE(MusicGraph MATCH (s:Singers) WHERE s.SingerId < 3 COLUMNS (s.FirstName)) AS g`, rows: 2,
 			check: func(t *testing.T, p planView) {
-				if fs := p.named("Filter Scan"); len(fs) != 1 || !p.linkTypes(fs[0])["Seek Condition"] {
+				if len(p.seeking()) != 1 {
 					t.Errorf("want a seek on Singers' key:\n%s", p)
 				}
 			}},

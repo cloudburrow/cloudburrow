@@ -390,6 +390,9 @@ type spannerQueryStats struct {
 	CPUTime      string `json:"cpuTime,omitempty"`
 	RowsScanned  string `json:"rowsScanned,omitempty"`
 	PlanCreation string `json:"planCreation,omitempty"`
+	// RemoteCalls is the Query summary's Remote calls: the first count of
+	// remote_server_calls ("0/0").
+	RemoteCalls string `json:"remoteCalls,omitempty"`
 }
 
 // spannerPlan is a plan's nodes as the Explanation tab draws them.
@@ -412,12 +415,53 @@ func spannerPlan(plan *sppb.QueryPlan) []spannerPlanNode {
 				}
 				return v["total"].GetStringValue()
 			}
-			node.Stats = &spannerNodeStats{Rows: total("rows"), Latency: total("latency"), CPU: total("cpu_time"),
-				Scanned: total("scanned_rows"), Executions: es["execution_summary"].GetStructValue().GetFields()["num_executions"].GetStringValue()}
+			node.Stats = &spannerNodeStats{Rows: total("rows"), CumLatency: total("latency"), CumCPU: total("cpu_time"),
+				Scanned: total("scanned_rows"), RemoteCalls: total("remote_calls"),
+				Executions: es["execution_summary"].GetStructValue().GetFields()["num_executions"].GetStringValue()}
 		}
 		out = append(out, node)
 	}
+	ownTimes(out)
 	return out
+}
+
+// ownTimes sets each operator's Latency and CPU time as the visualizer
+// shows them. A plan's latency and cpu_time are cumulative, the operator's
+// descendants' included (the plans Spanner returns, where a parent's never
+// falls below its children's); the visualizer's Latency and CPU time are
+// what the operator added, its Cumulative latency and Cumulative CPU time
+// the plan's values; a distributed operator's are cumulative
+// (query-operators-distributed: "latency numbers on distributed operators
+// are cumulative, unlike most operators, which report how much latency
+// that operator added").
+func ownTimes(nodes []spannerPlanNode) {
+	byIndex := map[int32]*spannerPlanNode{}
+	for i := range nodes {
+		byIndex[nodes[i].Index] = &nodes[i]
+	}
+	ms := func(v string) float64 {
+		f, _ := strconv.ParseFloat(v, 64)
+		return f
+	}
+	for i := range nodes {
+		n := &nodes[i]
+		if n.Stats == nil {
+			continue
+		}
+		lat, cpu := ms(n.Stats.CumLatency), ms(n.Stats.CumCPU)
+		if !strings.HasPrefix(n.Name, "Distributed ") {
+			for _, l := range n.Links {
+				c := byIndex[l.Child]
+				if c == nil || c.Kind != "RELATIONAL" || c.Stats == nil {
+					continue
+				}
+				lat -= ms(c.Stats.CumLatency)
+				cpu -= ms(c.Stats.CumCPU)
+			}
+		}
+		n.Stats.Latency = strconv.FormatFloat(max(lat, 0), 'f', 2, 64)
+		n.Stats.CPU = strconv.FormatFloat(max(cpu, 0), 'f', 2, 64)
+	}
 }
 
 func spannerPlanJSON(plan *sppb.QueryPlan) json.RawMessage {
@@ -441,6 +485,9 @@ func spannerStats(m map[string]any) *spannerQueryStats {
 	}
 	st := &spannerQueryStats{RowsReturned: str("rows_returned"), ElapsedTime: str("elapsed_time"),
 		CPUTime: str("cpu_time"), RowsScanned: str("rows_scanned"), PlanCreation: str("query_plan_creation_time")}
+	if rc := str("remote_server_calls"); rc != "" {
+		st.RemoteCalls, _, _ = strings.Cut(rc, "/")
+	}
 	if *st == (spannerQueryStats{}) {
 		return nil
 	}
@@ -465,11 +512,16 @@ type spannerPlanLink struct {
 
 // spannerNodeStats are an operator's execution statistics (PROFILE).
 type spannerNodeStats struct {
-	Rows       string `json:"rows,omitempty"`
-	Latency    string `json:"latency,omitempty"`
-	CPU        string `json:"cpu,omitempty"`
-	Scanned    string `json:"scanned,omitempty"`
-	Executions string `json:"executions,omitempty"`
+	Rows string `json:"rows,omitempty"`
+	// Latency and CPU are what the operator added (ownTimes), CumLatency
+	// and CumCPU the plan's cumulative values.
+	Latency     string `json:"latency,omitempty"`
+	CPU         string `json:"cpu,omitempty"`
+	CumLatency  string `json:"cumLatency,omitempty"`
+	CumCPU      string `json:"cumCpu,omitempty"`
+	Scanned     string `json:"scanned,omitempty"`
+	RemoteCalls string `json:"remoteCalls,omitempty"`
+	Executions  string `json:"executions,omitempty"`
 }
 
 // StudioCall implements console.Studio for Spanner Studio.

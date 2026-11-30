@@ -209,6 +209,100 @@ func wellFormed(t *testing.T, what string, p planView) {
 	if len(p.named("Serialize Result")) != 1 {
 		t.Errorf("%s: want one Serialize Result:\n%s", what, p)
 	}
+	// Spanner's own plans (internal/spannerfront/planscan.go names the
+	// captures; Google's leaf operators page): a Filter Scan with
+	// seekable_key_size over every Table and Index Scan, the Seek Condition
+	// on the Scan, the Residual Condition on the Filter Scan; call_type only
+	// on the local Distributed Union, distribution_table only on the global
+	for i, n := range p.nodes {
+		switch n.GetDisplayName() {
+		case "Scan":
+			if st := md(n, "scan_type"); st == "TableScan" || st == "IndexScan" {
+				if par := p.parent(int32(i)); par == nil || par.GetDisplayName() != "Filter Scan" {
+					t.Errorf("%s: Scan %d is not under a Filter Scan:\n%s", what, i, p)
+				}
+			}
+		case "Filter Scan":
+			if _, err := strconv.Atoi(md(n, "seekable_key_size")); err != nil {
+				t.Errorf("%s: Filter Scan %d has no seekable_key_size:\n%s", what, i, p)
+			}
+			if p.linkTypes(n)["Seek Condition"] {
+				t.Errorf("%s: Filter Scan %d has the Seek Condition, which is the Scan's:\n%s", what, i, p)
+			}
+		case "Distributed Union":
+			ct, dt := md(n, "call_type"), md(n, "distribution_table")
+			if !(ct == "Local" && dt == "") && !(ct == "" && dt != "") {
+				t.Errorf("%s: Distributed Union %d has call_type %q, distribution_table %q:\n%s", what, i, ct, dt, p)
+			}
+		}
+	}
+}
+
+// parent is node i's parent.
+func (p planView) parent(i int32) *sppb.PlanNode {
+	for _, n := range p.nodes {
+		for _, l := range n.GetChildLinks() {
+			if l.GetChildIndex() == i {
+				return n
+			}
+		}
+	}
+	return nil
+}
+
+// seeking are the Table and Index Scans that seek: each has a Seek
+// Condition, under a Filter Scan whose seekable_key_size is not 0.
+func (p planView) seeking() []*sppb.PlanNode {
+	return p.find(func(n *sppb.PlanNode) bool {
+		if n.GetDisplayName() != "Scan" || !p.linkTypes(n)["Seek Condition"] {
+			return false
+		}
+		par := p.parent(n.GetIndex())
+		return par != nil && par.GetDisplayName() == "Filter Scan" && md(par, "seekable_key_size") != "0"
+	})
+}
+
+// profiledAsSpanner checks PROFILE's statistics against the plans Spanner
+// returns: an operator's latency and cpu_time are cumulative, never below a
+// relational child's; a Table or Index Scan's filtered_rows are its
+// scanned_rows less its rows; the root's execution summary has its start
+// and end timestamps; the query statistics have is_graph_query and
+// remote_server_calls.
+func profiledAsSpanner(t *testing.T, what string, p planView, qs map[string]any) {
+	t.Helper()
+	ms := func(n *sppb.PlanNode, k string) float64 {
+		f, _ := strconv.ParseFloat(n.GetExecutionStats().GetFields()[k].GetStructValue().GetFields()["total"].GetStringValue(), 64)
+		return f
+	}
+	for _, n := range p.nodes {
+		if n.GetKind() != sppb.PlanNode_RELATIONAL || n.GetExecutionStats() == nil {
+			continue
+		}
+		for _, l := range n.GetChildLinks() {
+			c := p.nodes[l.GetChildIndex()]
+			if c.GetKind() != sppb.PlanNode_RELATIONAL || c.GetExecutionStats() == nil {
+				continue
+			}
+			if ms(n, "latency") < ms(c, "latency") || ms(n, "cpu_time") < ms(c, "cpu_time") {
+				t.Errorf("%s: %s %d's latency %v (cpu %v) is below its child %s %d's %v (cpu %v); Spanner's are cumulative", what,
+					n.GetDisplayName(), n.GetIndex(), ms(n, "latency"), ms(n, "cpu_time"), c.GetDisplayName(), c.GetIndex(), ms(c, "latency"), ms(c, "cpu_time"))
+			}
+		}
+		if st := md(n, "scan_type"); n.GetDisplayName() == "Scan" && (st == "TableScan" || st == "IndexScan") {
+			if statInt(n, "filtered_rows") != statInt(n, "scanned_rows")-statInt(n, "rows") || n.GetExecutionStats().GetFields()["filtered_rows"] == nil {
+				t.Errorf("%s: Scan %d: rows %d, scanned_rows %d, filtered_rows %d", what, n.GetIndex(), statInt(n, "rows"), statInt(n, "scanned_rows"), statInt(n, "filtered_rows"))
+			}
+		}
+	}
+	sum := p.nodes[0].GetExecutionStats().GetFields()["execution_summary"].GetStructValue().GetFields()
+	start, _ := strconv.ParseFloat(sum["execution_start_timestamp"].GetStringValue(), 64)
+	end, _ := strconv.ParseFloat(sum["execution_end_timestamp"].GetStringValue(), 64)
+	if start < 1.7e9 || end < start || sum["num_executions"].GetStringValue() != "1" {
+		t.Errorf("%s: the root's execution_summary is %v", what, sum)
+	}
+	if qs["remote_server_calls"] != "0/0" || (qs["is_graph_query"] != "true" && qs["is_graph_query"] != "false") {
+		t.Errorf("%s: query_stats remote_server_calls %v, is_graph_query %v", what, qs["remote_server_calls"], qs["is_graph_query"])
+	}
 }
 
 func statInt(n *sppb.PlanNode, k string) int64 {
@@ -256,15 +350,19 @@ func TestSpannerQueryPlans(t *testing.T) {
 						t.Errorf("want one full Table Scan of Songs:\n%s", p)
 					}
 					du := p.named("Distributed Union")
-					if len(du) != 2 || md(du[0], "call_type") != "Global" || md(du[1], "call_type") != "Local" || p.nodes[0] != du[0] {
-						t.Errorf("want a global Distributed Union at the root over a local one:\n%s", p)
+					if len(du) != 2 || md(du[0], "call_type") != "" || !strings.EqualFold(md(du[0], "distribution_table"), "Songs") ||
+						md(du[1], "call_type") != "Local" || p.nodes[0] != du[0] {
+						t.Errorf("want a global Distributed Union over Songs at the root over a local one:\n%s", p)
+					}
+					if fs := p.named("Filter Scan"); len(fs) != 1 || md(fs[0], "seekable_key_size") != "0" {
+						t.Errorf("want a Filter Scan that seeks nothing over the full scan:\n%s", p)
 					}
 				}},
 				{"seek on the key", q(`SELECT LastName FROM Singers WHERE SingerId = 1`, `SELECT lastname FROM singers WHERE singerid = 1`), 1, func(t *testing.T, p planView) {
 					ts := p.scans("TableScan")
 					fs := p.named("Filter Scan")
-					if len(ts) != 1 || md(ts[0], "Full scan") != "" || len(fs) != 1 || !p.linkTypes(fs[0])["Seek Condition"] {
-						t.Errorf("want a Filter Scan with a Seek Condition over a Table Scan that is not full:\n%s", p)
+					if len(ts) != 1 || md(ts[0], "Full scan") != "" || len(fs) != 1 || !p.linkTypes(ts[0])["Seek Condition"] || md(fs[0], "seekable_key_size") != "1" {
+						t.Errorf("want a Table Scan that is not full with a Seek Condition, under a Filter Scan of seekable_key_size 1:\n%s", p)
 					}
 				}},
 				{"index", q(`SELECT s.LastName FROM Singers@{FORCE_INDEX=SingersByFirstLastName} AS s WHERE s.FirstName = 'Catalina'`,
@@ -278,8 +376,15 @@ func TestSpannerQueryPlans(t *testing.T) {
 					`SELECT s.birthdate FROM singers AS s WHERE s.firstname = 'Catalina'`), 1, func(t *testing.T, p planView) {
 					ts := p.scans("TableScan")
 					fs := p.named("Filter Scan")
-					if len(ts) != 1 || md(ts[0], "Full scan") != "true" || len(p.scans("IndexScan")) != 0 || len(fs) != 1 || !p.linkTypes(fs[0])["Residual Condition"] {
+					if len(ts) != 1 || md(ts[0], "Full scan") != "true" || len(p.scans("IndexScan")) != 0 || len(fs) != 1 || !p.linkTypes(fs[0])["Residual Condition"] ||
+						md(fs[0], "seekable_key_size") != "0" {
 						t.Errorf("want a full Table Scan with a Residual Condition, and no Index Scan:\n%s", p)
+					}
+					// PROFILE: the coupled scan returns the residual's rows, of
+					// the five it read
+					if ts[0].GetExecutionStats() != nil && (statInt(ts[0], "rows") != 1 || statInt(ts[0], "scanned_rows") != 5 || statInt(ts[0], "filtered_rows") != 4) {
+						t.Errorf("no index: the Table Scan's rows %d, scanned_rows %d, filtered_rows %d; want 1, 5, 4",
+							statInt(ts[0], "rows"), statInt(ts[0], "scanned_rows"), statInt(ts[0], "filtered_rows"))
 					}
 				}},
 				{"join", q(`SELECT al.AlbumTitle, so.SongName FROM Albums AS al, Songs AS so WHERE al.SingerId = so.SingerId AND al.AlbumId = so.AlbumId`,
@@ -342,6 +447,10 @@ func TestSpannerQueryPlans(t *testing.T) {
 				}
 				pp := planView{nodes: it.QueryPlan.GetPlanNodes()}
 				wellFormed(t, s.name+" (PROFILE)", pp)
+				profiledAsSpanner(t, s.name+" (PROFILE)", pp, it.QueryStats)
+				if it.QueryStats["is_graph_query"] != "false" {
+					t.Errorf("%s: is_graph_query %v, want false", s.name, it.QueryStats["is_graph_query"])
+				}
 				s.check(t, pp)
 				if len(pp.nodes) != len(pv.nodes) {
 					t.Errorf("%s: PROFILE's plan has %d nodes, PLAN's %d", s.name, len(pp.nodes), len(pv.nodes))

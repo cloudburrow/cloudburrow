@@ -30402,7 +30402,10 @@ function spannerExplanation(r) {
     full ? el("span", { class: "spanner-plan-full", text: "Full scan" }) : null,
     compact ? null : el("span", { class: "spanner-plan-chips" }, ...chips.map((t) => el("span", { class: "chip", text: t }))),
     st ? el("span", { class: "spanner-plan-rows", text: `Rows returned: ${st.rows || "0"}` }) : null,
-    st && !compact ? el("span", { class: "spanner-plan-times" },
+    // a Filter scan's card shows its rows only: Spanner couples it with
+    // the scan below it and counts their time there (Google's leaf
+    // operators page, and its Filter scan figure)
+    st && !compact && n.name !== "Filter Scan" ? el("span", { class: "spanner-plan-times" },
       el("span", {}, el("span", { text: `Latency: ${spannerMs(st.latency)}` }), bar(st.latency, totalLatency)),
       el("span", {}, el("span", { text: `CPU time: ${spannerMs(st.cpu)}` }), bar(st.cpu, totalCPU))) : null);
     cards.set(n, c);
@@ -30439,7 +30442,7 @@ function spannerExplanation(r) {
     el("h3", { text: "Query summary" }),
     el("dl", { class: "resource-summary" },
       ...[["Total elapsed time", st.elapsedTime], ["CPU time", st.cpuTime], ["Plan creation time", st.planCreation],
-        ["Rows returned", st.rowsReturned], ["Rows scanned", st.rowsScanned]]
+        ["Rows returned", st.rowsReturned], ["Rows scanned", st.rowsScanned], ["Remote calls", st.remoteCalls]]
         .filter(([, v]) => v)
         .flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { class: "mono", id: `spanner-stat-${k.toLowerCase().replaceAll(" ", "-")}`,
           text: /msecs$/.test(v) ? v.replace(" msecs", " ms") : v })])),
@@ -30462,12 +30465,21 @@ function spannerExplanation(r) {
     if (m.iterator_type) props.push(["Iterator type", m.iterator_type]);
     if (m.join_type) props.push(["Join type", m.join_type]);
     if (m.distribution_table) props.push(["Distribution table", m.distribution_table]);
-    for (const [t, d] of scalarText(n, ["Seek Condition", "Residual Condition", "Condition", "Split Range", "Key", "Limit", "Offset"])) props.push([t, d]);
+    // the conditions under the names Google's operator pages give the
+    // properties: Seek condition, Residual condition, Condition
+    for (const [t, d] of scalarText(n, ["Seek Condition", "Residual Condition", "Condition", "Split Range", "Key", "Limit", "Offset"])) {
+      props.push([t.charAt(0) + t.slice(1).toLowerCase(), d]);
+    }
     const vars = (n.links || []).filter((l) => l.variable).map((l) => l.variable);
     if (vars.length) props.push(["Variable assignment", vars.join(", ")]);
     const s = n.stats;
-    const stats = s ? [["Rows returned", s.rows], ["Latency", spannerMs(s.latency)], ["CPU time", spannerMs(s.cpu)],
-      ["Number of executions", s.executions], ...(s.scanned ? [["Scanned rows", s.scanned]] : [])] : [];
+    // the execution statistics Google's operator pages list: every
+    // operator's, a scan's Scanned rows, a distributed operator's Remote
+    // calls
+    const stats = s ? [...(s.scanned ? [["Scanned rows", s.scanned]] : []), ...(s.remoteCalls ? [["Remote calls", s.remoteCalls]] : []),
+      ["Latency", spannerMs(s.latency)], ["Cumulative latency", spannerMs(s.cumLatency)],
+      ["CPU time", spannerMs(s.cpu)], ["Cumulative CPU time", spannerMs(s.cumCpu)],
+      ["Rows returned", s.rows], ["Number of executions", s.executions]] : [];
     return el("section", { class: "spanner-iterator-info", id: "spanner-iterator-info", "aria-label": "Iterator information" },
       el("h3", { text: spannerOpName(n) }),
       m["Full scan"] === "true" ? el("p", { class: "callout callout-warning", text: "This operator performs a full scan. Consider adding an index, or revising the query or schema, to avoid reading the whole table." }) : null,
