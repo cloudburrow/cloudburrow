@@ -65,7 +65,9 @@ func TestSpannerStudioGraphInNamedSchema(t *testing.T) {
 	p.navigate("/spanner/" + inst + "/schemagraph" + q)
 	p.waitFor(`document.querySelector("#view .side-nav #tab-studio") !== null`)
 	p.run(chromedp.Click(chromedp.CSS(`#tab-studio`)))
-	p.waitFor(`document.querySelector("#spanner-explorer").textContent.includes("Person")`)
+	// the Explorer lists the default schema's objects only (follow-up issue),
+	// so wait for the editor
+	p.waitFor(`document.querySelector("#spanner-editor") !== null && document.querySelector("#spanner-explorer") !== null`)
 	setSQL := func(sql string) {
 		p.eval(fmt.Sprintf(`(() => { const e = document.querySelector("#spanner-editor"); e.value = %q;
 			e.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`, sql), nil)

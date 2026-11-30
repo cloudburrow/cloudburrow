@@ -330,7 +330,7 @@ emulators	b	TestSpannerInfoPanelLabelsAndUpgradeThroughThePage	11
 emulators	b	TestSpannerProtoColumnsThroughTheDataTab	13
 emulators	b	TestSpannerQueryPlanView	2
 emulators	b	TestSpannerSchemaAndPartitionsThroughThePage	2
-emulators	b	TestSpannerStudioGraphInNamedSchema	2
+emulators	b	TestSpannerStudioGraphInNamedSchema	1
 emulators	b	TestSpannerStudioGraphQueryPlans	2
 emulators	b	TestSpannerStudioRunOptionsAndQueryStatistics	2
 emulators	c	TestAPodDialingTheBigQueryServiceGetsTheFrontWithoutCloudRun	61
@@ -553,7 +553,7 @@ emulators	c	TestSpannerFromInsideAPod	49
 emulators	c	TestSpannerFrontRestartKeepsItsState	3
 emulators	c	TestSpannerGraphQueryPlansOfEveryPattern	11
 emulators	c	TestSpannerGraphQueryPlansOfEveryStatement	11
-emulators	c	TestSpannerGraphsInNamedSchemas	3
+emulators	c	TestSpannerGraphsInNamedSchemas	2
 emulators	c	TestSpannerQueryPlans	3
 emulators	c	TestSpannerQueryPlansForEveryShape	4
 emulators	c	TestSpannerQueryPlansOfNamedSchemas	4

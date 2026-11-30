@@ -216,7 +216,8 @@ func TestSpannerGraphsInNamedSchemas(t *testing.T) {
 	for _, e := range meta.EdgeTables {
 		elems = append(elems, e.Name+"="+e.BaseSchemaName+"."+e.BaseTableName+" "+e.SourceNodeTable.NodeTableName+"->"+e.DestinationNodeTable.NodeTableName)
 	}
-	if want := "Person=sch1.Person, Account=sch2.Account, PersonOwnAccount=sch1.PersonOwnAccount Person->Account"; meta.Schema != "sch2" || meta.Name != "FinGraph" || strings.Join(elems, ", ") != want {
+	sort.Strings(elems)
+	if want := "Account=sch2.Account, Person=sch1.Person, PersonOwnAccount=sch1.PersonOwnAccount Person->Account"; meta.Schema != "sch2" || meta.Name != "FinGraph" || strings.Join(elems, ", ") != want {
 		t.Errorf("PROPERTY_GRAPH_METADATA_JSON: schema %q, name %q, elements %q; want sch2, FinGraph, %q\n%s", meta.Schema, meta.Name, strings.Join(elems, ", "), want, js)
 	}
 
