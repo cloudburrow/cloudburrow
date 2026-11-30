@@ -357,6 +357,11 @@ func (b *dmsBackend) CreateCloudSQL(ctx context.Context, t datamigration.Target,
 	}
 	replica := map[string]any{"name": t.ID, "databaseVersion": t.Version, "masterInstanceName": sourceRep(t), "region": t.Location,
 		"instanceType": "READ_REPLICA_INSTANCE", "settings": settings}
+	if k := st.GetCmekKeyName(); k != "" {
+		// The destination's customer-managed key (#2257), which Cloud SQL
+		// checks with Cloud KMS.
+		replica["diskEncryptionConfiguration"] = map[string]any{"kmsKeyName": k}
+	}
 	if p := st.GetRootPassword(); p != "" {
 		replica["rootPassword"] = p
 	}
@@ -396,6 +401,10 @@ func (b *dmsBackend) CreateAlloyDB(ctx context.Context, t datamigration.Target, 
 	if v, ok := alloydbpb.DatabaseVersion_value[t.Version]; ok && t.Version != "" {
 		cl.DatabaseVersion = alloydbpb.DatabaseVersion(v)
 	}
+	if k := st.GetEncryptionConfig().GetKmsKeyName(); k != "" {
+		// The cluster's customer-managed key (#2257).
+		cl.EncryptionConfig = &alloydbpb.EncryptionConfig{KmsKeyName: k}
+	}
 	op, err := api.CreateCluster(ctx, &alloydbpb.CreateClusterRequest{Parent: parent, ClusterId: t.ID, Cluster: cl})
 	if err != nil {
 		return "", fmt.Errorf("create the AlloyDB cluster %s: %w", t.ID, err)
@@ -407,6 +416,14 @@ func (b *dmsBackend) CreateAlloyDB(ctx context.Context, t datamigration.Target, 
 	inst := &alloydbpb.Instance{InstanceType: alloydbpb.Instance_PRIMARY, DatabaseFlags: ps.GetDatabaseFlags(), Labels: ps.GetLabels()}
 	if c := ps.GetMachineConfig().GetCpuCount(); c > 0 {
 		inst.MachineConfig = &alloydbpb.Instance_MachineConfig{CpuCount: c}
+	}
+	if nc, ok := datamigration.PrimaryNetworkOf(st); ok {
+		// The primary's instanceNetworkConfig (#2257), as AlloyDB's own.
+		inst.NetworkConfig = &alloydbpb.Instance_InstanceNetworkConfig{EnablePublicIp: nc.PublicIP, EnableOutboundPublicIp: nc.OutboundPublicIP}
+		for _, c := range nc.Authorized {
+			inst.NetworkConfig.AuthorizedExternalNetworks = append(inst.NetworkConfig.AuthorizedExternalNetworks,
+				&alloydbpb.Instance_InstanceNetworkConfig_AuthorizedNetwork{CidrRange: c})
+		}
 	}
 	op, err = api.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: parent + "/clusters/" + t.ID, InstanceId: ps.GetId(), Instance: inst})
 	if err != nil {
@@ -650,6 +667,15 @@ func (b *dmsBackend) Migrate(ctx context.Context, t datamigration.Target, src da
 	if t.Existing {
 		demoted = " CLOUDSQL_DEMOTED=1"
 	}
+	if m.Partial {
+		// Some databases copied again beside the others' subscriptions
+		// (restart's objectsFilter, #2257): their subscriptions and slots
+		// are named apart, and the setup's done marker is cleared.
+		demoted += " CLOUDSQL_SUB_PREFIX=r" + strconv.FormatInt(time.Now().Unix(), 36) + "_"
+		if err := run(ctx, nil, io.Discard, "sh", "-c", `rm -f "$(dirname "$PGDATA")/cloudsql-external-synced"`); err != nil {
+			return err
+		}
+	}
 	env := "export CLOUDSQL_PRIMARY_HOST=" + shellQuote(src.Host) + " CLOUDSQL_PRIMARY_PORT=" + strconv.Itoa(src.Port) +
 		" CLOUDSQL_PRIMARY_USER=" + shellQuote(src.User) + " CLOUDSQL_SYNC_MODE=" + mode +
 		" CLOUDSQL_DATABASES=" + shellQuote(strings.Join(m.Databases, " ")) + demoted +
@@ -780,17 +806,52 @@ func (b *dmsBackend) Demote(ctx context.Context, t datamigration.Target, src dat
 // their slots on the source; one whose source cannot be reached is
 // dropped without its slot.
 func (b *dmsBackend) dropSubscriptions(ctx context.Context, t datamigration.Target) error {
-	return b.eachSubscription(ctx, t, func(db, sub string) error {
-		id := quotePGIdent(sub)
-		if _, err := b.QueryTarget(ctx, t, db, "DROP SUBSCRIPTION "+id); err != nil {
-			for _, st := range []string{"ALTER SUBSCRIPTION " + id + " DISABLE", "ALTER SUBSCRIPTION " + id + " SET (slot_name = NONE)", "DROP SUBSCRIPTION " + id} {
-				if _, err := b.QueryTarget(ctx, t, db, st); err != nil {
-					return err
-				}
+	return b.eachSubscription(ctx, t, func(db, sub string) error { return b.dropSubscription(ctx, t, db, sub) })
+}
+
+// dropSubscription drops one subscription, and its slot on the source when
+// the source answers.
+func (b *dmsBackend) dropSubscription(ctx context.Context, t datamigration.Target, db, sub string) error {
+	id := quotePGIdent(sub)
+	if _, err := b.QueryTarget(ctx, t, db, "DROP SUBSCRIPTION "+id); err != nil {
+		for _, st := range []string{"ALTER SUBSCRIPTION " + id + " DISABLE", "ALTER SUBSCRIPTION " + id + " SET (slot_name = NONE)", "DROP SUBSCRIPTION " + id} {
+			if _, err := b.QueryTarget(ctx, t, db, st); err != nil {
+				return err
 			}
 		}
-		return nil
+	}
+	return nil
+}
+
+// PromoteDatabases drops the subscriptions of an AlloyDB target's
+// databases named (#2257), keeping the others'.
+func (b *dmsBackend) PromoteDatabases(ctx context.Context, t datamigration.Target, databases []string) error {
+	if t.CloudSQL {
+		return apierror.Unimplemented("a Cloud SQL destination is promoted whole")
+	}
+	want := map[string]bool{}
+	for _, db := range databases {
+		want[db] = true
+	}
+	return b.eachSubscription(ctx, t, func(db, sub string) error {
+		if !want[db] {
+			return nil
+		}
+		return b.dropSubscription(ctx, t, db, sub)
 	})
+}
+
+// ResetDatabases drops an AlloyDB target's databases named and their
+// subscriptions (#2257), keeping the others'; the cluster's own postgres
+// database is emptied of what was migrated into it instead.
+func (b *dmsBackend) ResetDatabases(ctx context.Context, t datamigration.Target, databases []string) error {
+	if t.CloudSQL {
+		return apierror.Unimplemented("a Cloud SQL destination is rebuilt whole")
+	}
+	if err := b.PromoteDatabases(ctx, t, databases); err != nil {
+		return err
+	}
+	return b.dropMigrated(ctx, t, databases)
 }
 
 func (b *dmsBackend) Reset(ctx context.Context, t datamigration.Target, src datamigration.Source, databases []string) error {
@@ -820,6 +881,19 @@ func (b *dmsBackend) Reset(ctx context.Context, t datamigration.Target, src data
 	if err := b.dropSubscriptions(ctx, t); err != nil {
 		return err
 	}
+	if err := b.dropMigrated(ctx, t, databases); err != nil {
+		return err
+	}
+	run, err := b.exec(ctx, t)
+	if err != nil {
+		return err
+	}
+	return run(ctx, nil, io.Discard, "sh", "-c", `rm -f "$(dirname "$PGDATA")/cloudsql-external-synced"`)
+}
+
+// dropMigrated drops an AlloyDB target's migrated databases; its own
+// postgres database stays, emptied of what was migrated into it.
+func (b *dmsBackend) dropMigrated(ctx context.Context, t datamigration.Target, databases []string) error {
 	for _, db := range databases {
 		if db == "postgres" {
 			// The cluster's own postgres database stays; what was migrated
@@ -843,11 +917,7 @@ func (b *dmsBackend) Reset(ctx context.Context, t datamigration.Target, src data
 			return err
 		}
 	}
-	run, err := b.exec(ctx, t)
-	if err != nil {
-		return err
-	}
-	return run(ctx, nil, io.Discard, "sh", "-c", `rm -f "$(dirname "$PGDATA")/cloudsql-external-synced"`)
+	return nil
 }
 
 // staticIPs is the address the destinations' servers reach a source

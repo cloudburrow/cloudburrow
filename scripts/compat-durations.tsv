@@ -92,10 +92,12 @@ alloydb	c	TestAlloyDBReadPoolNodes2277	70
 alloydb	c	TestAlloyDBSecondaryClusters	41
 alloydb	c	TestAlloyDBUpgradePaths2291	70
 alloydb	c	TestBackupDRAlloyDBRoundTrip	47
+alloydb	c	TestDataMigrationCloudSQLDestinationCMEK	88
 alloydb	c	TestDataMigrationMySQLClientCertReverseSSH	74
 alloydb	c	TestDataMigrationMySQLDumpPath	81
 alloydb	c	TestDataMigrationMySQLExistingInstanceNoGTID	77
 alloydb	c	TestDataMigrationMySQLToCloudSQL	110
+alloydb	c	TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK	33
 alloydb	c	TestDataMigrationPostgresExistingAlloyDBObjects	45
 alloydb	c	TestDataMigrationPostgresToAlloyDB	29
 alloydb	c	TestDataMigrationPostgresToCloudSQL	76
@@ -1572,6 +1574,7 @@ sql	b	TestCloudSQLStudioThroughThePage	37
 sql	b	TestCloudSQLZonesNetworkingBackupsAndCharts	59
 sql	b	TestConnectionPoliciesThroughTheBrowser	14
 sql	b	TestDataMigrationExistingDestinationThroughThePage	60
+sql	b	TestDataMigrationSelectedDatabasesThroughThePage	29
 sql	b	TestDataMigrationThroughThePage	52
 sql	b	TestPrivateCAKMSKeyCMEKBucketAndRulesThroughThePage	14
 sql	c	TestAPurgedProjectsSQLBackupAndRegistryStartEmpty	22

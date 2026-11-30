@@ -283,11 +283,11 @@ func (s *Server) checkCloudSQL(project, location string, c *dmspb.CloudSqlConnec
 	}
 	if st.GetAvailabilityType() == dmspb.CloudSqlSettings_REGIONAL {
 		return unimplemented("a REGIONAL Cloud SQL destination",
-			"the destination replica runs as one server; create it ZONAL and change its availability after promotion (docs/gaps.md)")
+			"the destination is a read replica, and Cloud SQL here does not run a high-availability (REGIONAL) read replica (docs/gaps.md)")
 	}
-	if st.GetCmekKeyName() != "" {
-		return unimplemented("connection_profile.cloudsql.settings.cmek_key_name", "a migration replica is created without a customer-managed key (docs/gaps.md)")
-	}
+	// cmek_key_name (#2257) is the replica's diskEncryptionConfiguration:
+	// Cloud SQL checks the key, in the destination's region, with this
+	// instance's Cloud KMS when it creates the instance.
 	src := st.GetSourceId()
 	if src == "" {
 		return apierror.InvalidArgument("connection_profile.cloudsql.settings.source_id is required: the destination instance replicates that source profile")
@@ -347,9 +347,7 @@ func (s *Server) checkAlloyDB(a *dmspb.AlloyDbConnectionProfile) error {
 		v != "POSTGRES_14" && v != "POSTGRES_15" && v != "POSTGRES_16" && v != "POSTGRES_17" && v != "POSTGRES_18" {
 		return apierror.InvalidArgument("connection_profile.alloydb.settings.database_version %q must be POSTGRES_14 to POSTGRES_18", v)
 	}
-	if st.GetEncryptionConfig().GetKmsKeyName() != "" {
-		return unimplemented("connection_profile.alloydb.settings.encryption_config", "the destination cluster is created without a customer-managed key (docs/gaps.md)")
-	}
+	// encryption_config (#2257) is the cluster's: AlloyDB checks its form.
 	return nil
 }
 

@@ -166,6 +166,9 @@ type JobObject struct {
 	Database   string    `json:"database"`
 	CreateTime time.Time `json:"createTime"`
 	UpdateTime time.Time `json:"updateTime"`
+	// Promoted is a database promote's objectsFilter promoted (#2257):
+	// it no longer replicates, and is COMPLETED whatever its job's state.
+	Promoted bool `json:"promoted,omitempty"`
 }
 
 // objectID is a database's object ID (UNVERIFIED: Google's are opaque).
@@ -361,6 +364,8 @@ func (s *Server) objectJSON(j *dmspb.MigrationJob, o *JobObject) map[string]any 
 	switch {
 	case !isSelected(j, o.Database):
 		state = "NOT_SELECTED"
+	case o.Promoted:
+		state = "COMPLETED"
 	case j.State == dmspb.MigrationJob_RUNNING || j.State == dmspb.MigrationJob_STARTING || j.State == dmspb.MigrationJob_RESTARTING ||
 		j.State == dmspb.MigrationJob_RESUMING:
 		state = "RUNNING"
@@ -698,6 +703,50 @@ func SetObjectsConfig(j *dmspb.MigrationJob, databases []string) error {
 	}
 	return editJSON(j, func(m map[string]any) {
 		m["objectsConfig"] = map[string]any{"sourceObjectsConfig": map[string]any{"objectsSelectionType": "SPECIFIED_OBJECTS", "objectConfigs": cfgs}}
+	})
+}
+
+// PrimaryNetwork is an AlloyDB destination's primary instanceNetworkConfig
+// (#2257): whether it has a public IP, an outbound public IP, and the
+// external networks authorized to reach it.
+type PrimaryNetwork struct {
+	PublicIP, OutboundPublicIP bool
+	Authorized                 []string
+}
+
+// PrimaryNetworkOf is st's primaryInstanceSettings.instanceNetworkConfig;
+// ok is false when it has none.
+func PrimaryNetworkOf(st *dmspb.AlloyDbSettings) (PrimaryNetwork, bool) {
+	var c struct {
+		Authorized []struct {
+			CIDR string `json:"cidrRange"`
+		} `json:"authorizedExternalNetworks"`
+		Public   bool `json:"enablePublicIp"`
+		Outbound bool `json:"enableOutboundPublicIp"`
+	}
+	ps := st.GetPrimaryInstanceSettings()
+	if ps == nil || !decodeField(ps, "instanceNetworkConfig", &c) {
+		return PrimaryNetwork{}, false
+	}
+	out := PrimaryNetwork{PublicIP: c.Public, OutboundPublicIP: c.Outbound}
+	for _, a := range c.Authorized {
+		out.Authorized = append(out.Authorized, a.CIDR)
+	}
+	return out, true
+}
+
+// SetObjectsFilter sets a promote or restart request's objectsFilter to the
+// databases named (#2257), for the console's Databases tab.
+func SetObjectsFilter(req proto.Message, databases []string) error {
+	if len(databases) == 0 {
+		return nil
+	}
+	var cfgs []any
+	for _, d := range databases {
+		cfgs = append(cfgs, map[string]any{"objectIdentifier": map[string]any{"database": d, "type": "DATABASE"}})
+	}
+	return editJSON(req, func(m map[string]any) {
+		m["objectsFilter"] = map[string]any{"sourceObjectsConfig": map[string]any{"objectsSelectionType": "SPECIFIED_OBJECTS", "objectConfigs": cfgs}}
 	})
 }
 
