@@ -17,6 +17,9 @@
 # TestDataformPipelineConfig (run) is an estimate, 420: a notebook runtime
 # image build alone took 4.4 minutes beside its part's other tests (run
 # 46314075305), where it failed at 240 s.
+# The five tests split from TestComputeDiskEncryptionAndInstancePoliciesThroughTheGoClient
+# (computevms, 412 s in main run 46352489254, past its part's 15 minutes in 46370230558) carry
+# their local times (a Mac, the VM image loaded, not built) times 1.5.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -52,11 +55,15 @@ alloydb	c	TestGcloudDatabaseMigration	88
 alloydb	c	TestTerraformAlloyDB	116
 computevms	c	TestComputeAutoscalerScalesOnRealCPU	140
 computevms	c	TestComputeConcurrentVMBootsAnswerSSH2250	163
-computevms	c	TestComputeDiskEncryptionAndInstancePoliciesThroughTheGoClient	460
+computevms	c	TestComputeDiskAsyncReplicationThroughTheGoClient	142
+computevms	c	TestComputeDiskCMEKSealedAndKeyStateThroughTheGoClient	103
+computevms	c	TestComputeDiskCSEKStartWithEncryptionKeyThroughTheGoClient	73
 computevms	c	TestComputeDiskVolumeIsCiphertextWhileTheVMWrites	124
 computevms	c	TestComputeHyperdiskBalancedHAThroughTheGoClient	327
+computevms	c	TestComputeInstanceScheduleStartsTheVMThroughTheGoClient	265
 computevms	c	TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient	222
 computevms	c	TestComputeOpsAgentWritesLogsAndMetrics	173
+computevms	c	TestComputePlacementPoliciesThroughTheGoClient	34
 computevms	c	TestComputeRegionalDisksHAThroughTheGoClient	204
 computevms	c	TestComputeRegionalDisksThroughTheGoClient	288
 computevms	c	TestComputeRegionalGroupsThroughTheGoClient	175

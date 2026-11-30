@@ -6,11 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
-	"runtime"
 	"strconv"
 	"strings"
 	"sync"
@@ -23,6 +21,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
 	"github.com/cloudburrow/cloudburrow/internal/netfwd"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
+	"github.com/cloudburrow/cloudburrow/internal/vmimages"
 )
 
 // computeVMs is Compute Engine's VM backend (#1963, the user's decision:
@@ -106,31 +105,24 @@ func (b *computeVMs) ensureImage(ctx context.Context, img compute.PublicImage) (
 	if b.built[ref] {
 		return ref, nil
 	}
-	if _, err := vmDocker(ctx, "image", "inspect", "--format", "{{.Id}}", ref); err != nil {
-		dir, err := os.MkdirTemp("", "cloudburrow-vm-image-")
-		if err != nil {
+	// One built ahead (tools/vmimages) is used as is, or loaded from
+	// CLOUDBURROW_VM_IMAGES (CI's vm-images job's artifacts).
+	if !vmimages.Built(ctx, img) {
+		if path, ok, err := vmimages.Load(ctx, img); err != nil {
+			b.logf("the %s image: %v; building it", img.Family, err)
+		} else if ok {
+			b.logf("loaded the %s image %s from %s", img.Family, ref, path)
+		} else if path != "" {
+			b.logf("no %s image %s in %s; building it", img.Family, ref, path)
+		}
+	}
+	if !vmimages.Built(ctx, img) {
+		start := time.Now()
+		b.logf("building the %s image %s", img.Family, ref)
+		if _, err := vmimages.Build(ctx, img, []string{dockergc.Label(b.cfg.Name)}, b.logw); err != nil {
 			return "", err
 		}
-		defer os.RemoveAll(dir)
-		for p, c := range img.BuildContext() {
-			full := filepath.Join(dir, filepath.FromSlash(p))
-			if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-				return "", err
-			}
-			mode := os.FileMode(0o644)
-			if strings.HasPrefix(p, "root/usr/lib/cloudburrow/") {
-				mode = 0o755
-			}
-			if err := os.WriteFile(full, c, mode); err != nil {
-				return "", err
-			}
-		}
-		arch := runtime.GOARCH
-		if _, err := vmDocker(ctx, "build", "--platform", "linux/"+arch, "--build-arg", "BASE="+img.Base,
-			"--label", "cloudburrow.dev/owned=true", "--label", "cloudburrow.dev/vm-image="+img.Family,
-			"--label", dockergc.Label(b.cfg.Name), "-t", ref, dir); err != nil {
-			return "", fmt.Errorf("build the %s image: %w", img.Family, err)
-		}
+		b.logf("built the %s image in %s", img.Family, time.Since(start).Round(time.Second))
 	}
 	if out, err := exec.CommandContext(ctx, "kind", "load", "docker-image", ref, "--name", b.cfg.ClusterName()).CombinedOutput(); err != nil {
 		return "", fmt.Errorf("load the %s image into the cluster: %w: %s", img.Family, err, vmTail(string(out), 3))
