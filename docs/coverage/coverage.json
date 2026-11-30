@@ -22751,6 +22751,7 @@
         "tests": [
           "test/compat/iamworkforceidentity2056_test.go:523 TestGcloudIAMWorkforcePools",
           "test/compat/iamworkforceidentity2056_test.go:54 TestWorkforcePools",
+          "test/compat/iapattributes2298_test.go:106 TestIAPAttributePropagationThroughTheGoClient",
           "test/compat/terraform_served1578_test.go:357 TestTerraformIAMWorkforcePool"
         ]
       },
@@ -22813,6 +22814,7 @@
         "tests": [
           "test/compat/iamworkforceidentity2056_test.go:523 TestGcloudIAMWorkforcePools",
           "test/compat/iamworkforceidentity2056_test.go:54 TestWorkforcePools",
+          "test/compat/iapattributes2298_test.go:106 TestIAPAttributePropagationThroughTheGoClient",
           "test/compat/terraform_served1578_test.go:357 TestTerraformIAMWorkforcePool"
         ]
       },
@@ -23822,8 +23824,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataform_test.go:118 TestDataformWorkspaceFilesAndGit",
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke",
-          "test/compat/dataform_test.go:660 TestDataformSecureSourceManagerRemote"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke",
+          "test/compat/dataform_test.go:673 TestDataformSecureSourceManagerRemote"
         ]
       },
       {
@@ -23831,7 +23833,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataform_pipelines_test.go:658 TestDataformSSHRemote",
-          "test/compat/dataform_test.go:660 TestDataformSecureSourceManagerRemote"
+          "test/compat/dataform_test.go:673 TestDataformSecureSourceManagerRemote"
         ]
       },
       {
@@ -23842,7 +23844,7 @@
           "test/compat/dataform_pipelines_test.go:321 TestDataformPipelineConfig",
           "test/compat/dataform_pipelines_test.go:781 TestDataformDataPreparationMergeValidationAndYAML",
           "test/compat/dataform_template_test.go:25 TestDataformNotebookOnRuntimeTemplate",
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke"
         ]
       },
       {
@@ -23856,7 +23858,7 @@
         "method": "google.cloud.dataform.v1.Dataform/CreateFolder",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:778 TestDataformFoldersAndConfig"
+          "test/compat/dataform_test.go:791 TestDataformFoldersAndConfig"
         ]
       },
       {
@@ -23864,7 +23866,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataform_pipelines_test.go:100 TestDataformNotebooksTestsAndDataPreparations",
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke"
         ]
       },
       {
@@ -23874,15 +23876,15 @@
           "test/compat/dataform_pipelines_test.go:658 TestDataformSSHRemote",
           "test/compat/dataform_terraform_test.go:22 TestTerraformDataformRepository",
           "test/compat/dataform_test.go:118 TestDataformWorkspaceFilesAndGit",
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke",
-          "test/compat/dataform_test.go:660 TestDataformSecureSourceManagerRemote"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke",
+          "test/compat/dataform_test.go:673 TestDataformSecureSourceManagerRemote"
         ]
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/CreateTeamFolder",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:778 TestDataformFoldersAndConfig"
+          "test/compat/dataform_test.go:791 TestDataformFoldersAndConfig"
         ]
       },
       {
@@ -23890,7 +23892,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataform_pipelines_test.go:100 TestDataformNotebooksTestsAndDataPreparations",
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke"
         ]
       },
       {
@@ -23901,7 +23903,7 @@
           "test/compat/dataform_pipelines_test.go:781 TestDataformDataPreparationMergeValidationAndYAML",
           "test/compat/dataform_runoptions_test.go:27 TestDataformInvocationRunOptions",
           "test/compat/dataform_template_test.go:25 TestDataformNotebookOnRuntimeTemplate",
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke"
         ]
       },
       {
@@ -23909,29 +23911,29 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataform_test.go:118 TestDataformWorkspaceFilesAndGit",
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke",
-          "test/compat/dataform_test.go:660 TestDataformSecureSourceManagerRemote"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke",
+          "test/compat/dataform_test.go:673 TestDataformSecureSourceManagerRemote"
         ]
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/DeleteFolder",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:778 TestDataformFoldersAndConfig"
+          "test/compat/dataform_test.go:791 TestDataformFoldersAndConfig"
         ]
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/DeleteFolderTree",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:778 TestDataformFoldersAndConfig"
+          "test/compat/dataform_test.go:791 TestDataformFoldersAndConfig"
         ]
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/DeleteReleaseConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke"
         ]
       },
       {
@@ -23940,36 +23942,36 @@
         "tests": [
           "test/compat/dataform_terraform_test.go:22 TestTerraformDataformRepository",
           "test/compat/dataform_test.go:118 TestDataformWorkspaceFilesAndGit",
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke",
-          "test/compat/dataform_test.go:660 TestDataformSecureSourceManagerRemote"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke",
+          "test/compat/dataform_test.go:673 TestDataformSecureSourceManagerRemote"
         ]
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/DeleteTeamFolder",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:778 TestDataformFoldersAndConfig"
+          "test/compat/dataform_test.go:791 TestDataformFoldersAndConfig"
         ]
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/DeleteTeamFolderTree",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:778 TestDataformFoldersAndConfig"
+          "test/compat/dataform_test.go:791 TestDataformFoldersAndConfig"
         ]
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/DeleteWorkflowConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke"
         ]
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/DeleteWorkflowInvocation",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke"
         ]
       },
       {
@@ -24005,7 +24007,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataform_pipelines_test.go:658 TestDataformSSHRemote",
-          "test/compat/dataform_test.go:660 TestDataformSecureSourceManagerRemote"
+          "test/compat/dataform_test.go:673 TestDataformSecureSourceManagerRemote"
         ]
       },
       {
@@ -24013,21 +24015,21 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataform_test.go:118 TestDataformWorkspaceFilesAndGit",
-          "test/compat/dataform_test.go:660 TestDataformSecureSourceManagerRemote"
+          "test/compat/dataform_test.go:673 TestDataformSecureSourceManagerRemote"
         ]
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/GetCompilationResult",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke"
         ]
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/GetConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:778 TestDataformFoldersAndConfig",
+          "test/compat/dataform_test.go:791 TestDataformFoldersAndConfig",
           "test/compat/dataformkeys_test.go:147 TestDataformCustomerManagedKey"
         ]
       },
@@ -24035,7 +24037,7 @@
         "method": "google.cloud.dataform.v1.Dataform/GetFolder",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:778 TestDataformFoldersAndConfig"
+          "test/compat/dataform_test.go:791 TestDataformFoldersAndConfig"
         ]
       },
       {
@@ -24049,7 +24051,7 @@
         "method": "google.cloud.dataform.v1.Dataform/GetReleaseConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke"
         ]
       },
       {
@@ -24064,14 +24066,14 @@
         "method": "google.cloud.dataform.v1.Dataform/GetTeamFolder",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:778 TestDataformFoldersAndConfig"
+          "test/compat/dataform_test.go:791 TestDataformFoldersAndConfig"
         ]
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/GetWorkflowConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke"
         ]
       },
       {
@@ -24079,7 +24081,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataform_pipelines_test.go:321 TestDataformPipelineConfig",
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke"
         ]
       },
       {
@@ -24087,7 +24089,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataform_test.go:118 TestDataformWorkspaceFilesAndGit",
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke"
         ]
       },
       {
@@ -24102,14 +24104,14 @@
         "method": "google.cloud.dataform.v1.Dataform/ListCompilationResults",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke"
         ]
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/ListReleaseConfigs",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke"
         ]
       },
       {
@@ -24123,14 +24125,14 @@
         "method": "google.cloud.dataform.v1.Dataform/ListWorkflowConfigs",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke"
         ]
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/ListWorkflowInvocations",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke"
         ]
       },
       {
@@ -24165,14 +24167,14 @@
         "method": "google.cloud.dataform.v1.Dataform/MoveFolder",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:778 TestDataformFoldersAndConfig"
+          "test/compat/dataform_test.go:791 TestDataformFoldersAndConfig"
         ]
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/MoveRepository",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:778 TestDataformFoldersAndConfig"
+          "test/compat/dataform_test.go:791 TestDataformFoldersAndConfig"
         ]
       },
       {
@@ -24181,7 +24183,7 @@
         "tests": [
           "test/compat/dataform_pipelines_test.go:658 TestDataformSSHRemote",
           "test/compat/dataform_test.go:118 TestDataformWorkspaceFilesAndGit",
-          "test/compat/dataform_test.go:660 TestDataformSecureSourceManagerRemote"
+          "test/compat/dataform_test.go:673 TestDataformSecureSourceManagerRemote"
         ]
       },
       {
@@ -24190,8 +24192,8 @@
         "tests": [
           "test/compat/dataform_pipelines_test.go:658 TestDataformSSHRemote",
           "test/compat/dataform_test.go:118 TestDataformWorkspaceFilesAndGit",
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke",
-          "test/compat/dataform_test.go:660 TestDataformSecureSourceManagerRemote"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke",
+          "test/compat/dataform_test.go:673 TestDataformSecureSourceManagerRemote"
         ]
       },
       {
@@ -24200,7 +24202,7 @@
         "tests": [
           "test/compat/dataform_pipelines_test.go:100 TestDataformNotebooksTestsAndDataPreparations",
           "test/compat/dataform_pipelines_test.go:781 TestDataformDataPreparationMergeValidationAndYAML",
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke"
         ]
       },
       {
@@ -24214,7 +24216,7 @@
         "method": "google.cloud.dataform.v1.Dataform/QueryFolderContents",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:778 TestDataformFoldersAndConfig"
+          "test/compat/dataform_test.go:791 TestDataformFoldersAndConfig"
         ]
       },
       {
@@ -24228,14 +24230,14 @@
         "method": "google.cloud.dataform.v1.Dataform/QueryTeamFolderContents",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:778 TestDataformFoldersAndConfig"
+          "test/compat/dataform_test.go:791 TestDataformFoldersAndConfig"
         ]
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/QueryUserRootContents",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:778 TestDataformFoldersAndConfig"
+          "test/compat/dataform_test.go:791 TestDataformFoldersAndConfig"
         ]
       },
       {
@@ -24245,7 +24247,7 @@
           "test/compat/dataform_pipelines_test.go:100 TestDataformNotebooksTestsAndDataPreparations",
           "test/compat/dataform_pipelines_test.go:781 TestDataformDataPreparationMergeValidationAndYAML",
           "test/compat/dataform_runoptions_test.go:27 TestDataformInvocationRunOptions",
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke"
         ]
       },
       {
@@ -24274,7 +24276,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataform_test.go:118 TestDataformWorkspaceFilesAndGit",
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke"
         ]
       },
       {
@@ -24295,7 +24297,7 @@
         "method": "google.cloud.dataform.v1.Dataform/SearchTeamFolders",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:778 TestDataformFoldersAndConfig"
+          "test/compat/dataform_test.go:791 TestDataformFoldersAndConfig"
         ]
       },
       {
@@ -24316,7 +24318,7 @@
         "method": "google.cloud.dataform.v1.Dataform/UpdateConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:778 TestDataformFoldersAndConfig",
+          "test/compat/dataform_test.go:791 TestDataformFoldersAndConfig",
           "test/compat/dataformkeys_test.go:147 TestDataformCustomerManagedKey"
         ]
       },
@@ -24324,14 +24326,14 @@
         "method": "google.cloud.dataform.v1.Dataform/UpdateFolder",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:778 TestDataformFoldersAndConfig"
+          "test/compat/dataform_test.go:791 TestDataformFoldersAndConfig"
         ]
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/UpdateReleaseConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke"
         ]
       },
       {
@@ -24346,14 +24348,14 @@
         "method": "google.cloud.dataform.v1.Dataform/UpdateTeamFolder",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:778 TestDataformFoldersAndConfig"
+          "test/compat/dataform_test.go:791 TestDataformFoldersAndConfig"
         ]
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/UpdateWorkflowConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke"
         ]
       },
       {
@@ -24361,7 +24363,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataform_test.go:118 TestDataformWorkspaceFilesAndGit",
-          "test/compat/dataform_test.go:353 TestDataformCompileAndInvoke"
+          "test/compat/dataform_test.go:366 TestDataformCompileAndInvoke"
         ]
       }
     ]
@@ -27911,6 +27913,7 @@
           "test/compat/certmanageriap2160_test.go:271 TestIdentityAwareProxyThroughTheGoClient",
           "test/compat/iap2160_test.go:224 TestGcloudStartIAPTunnel",
           "test/compat/iap2160_test.go:55 TestIAPBrowserSignInThroughAGoClient",
+          "test/compat/iapattributes2298_test.go:106 TestIAPAttributePropagationThroughTheGoClient",
           "test/compat/terraform_compute1578_test.go:603 TestTerraformIdentityAwareProxy"
         ]
       },
@@ -27926,6 +27929,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/certmanageriap2160_test.go:271 TestIdentityAwareProxyThroughTheGoClient",
+          "test/compat/iapattributes2298_test.go:106 TestIAPAttributePropagationThroughTheGoClient",
           "test/compat/terraform_compute1578_test.go:603 TestTerraformIdentityAwareProxy"
         ]
       },
@@ -27941,7 +27945,8 @@
         "method": "google.cloud.iap.v1.IdentityAwareProxyAdminService/ValidateIapAttributeExpression",
         "status": "Verified",
         "tests": [
-          "test/compat/certmanageriap2160_test.go:271 TestIdentityAwareProxyThroughTheGoClient"
+          "test/compat/certmanageriap2160_test.go:271 TestIdentityAwareProxyThroughTheGoClient",
+          "test/compat/iapattributes2298_test.go:106 TestIAPAttributePropagationThroughTheGoClient"
         ]
       },
       {

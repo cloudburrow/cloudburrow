@@ -16,6 +16,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/iapattr"
 )
 
 // Identity-Aware Proxy on backend services (#2160), as
@@ -179,25 +181,36 @@ func (s *Server) iapCheck(w http.ResponseWriter, r *http.Request, bs obj, scheme
 			break
 		}
 	}
-	email := ""
-	if tok == "" {
+	var who iapWho
+	wf := workforceOf(acc)
+	switch {
+	case tok == "" && wf.pool != "":
+		// Workforce Identity Federation's browser sign-in (lbiapworkforce.go).
+		ok := false
+		if mode != "DO_SESSION_REFRESH" {
+			who, ok = s.iapWorkforceSession(r, wf)
+		}
+		if !ok {
+			s.iapWorkforceRedirect(w, r, scheme, bs, wf, "Invalid IAP credentials: empty token")
+			return false
+		}
+	case tok == "":
 		if si := s.iapSignIn(); si != nil && mode != "DO_SESSION_REFRESH" {
 			cid, _ := iapClient(iap, si)
-			email = s.iapSessionEmail(r, cid)
+			who.email = s.iapSessionEmail(r, cid)
 		}
-		if email == "" {
+		if who.email == "" {
 			s.iapRedirectToSignIn(w, r, scheme, bs, "Invalid IAP credentials: empty token")
 			return false
 		}
-	} else {
+	default:
 		if gate == nil {
 			iapGenerated(w)
 			iapRefuse(w, http.StatusUnauthorized, "Invalid IAP credentials: Unable to parse JWT")
 			return false
 		}
-		var aud string
-		var ok bool
-		email, aud, ok = gate.VerifyIDToken(tok)
+		email, aud, ok := gate.VerifyIDToken(tok)
+		who.email = email
 		if !ok {
 			iapGenerated(w)
 			iapRefuse(w, http.StatusUnauthorized, "Invalid IAP credentials: Unable to parse JWT")
@@ -215,10 +228,10 @@ func (s *Server) iapCheck(w http.ResponseWriter, r *http.Request, bs obj, scheme
 	}
 	if mode == "IDENTITY" {
 		// Any signed-in account, with access or not.
-		iapIdentity(w, email)
+		iapIdentity(w, who)
 		return false
 	}
-	if gate == nil || !gate.Allowed(r.Context(), res, email, IAPRequest{Host: r.Host, Path: r.URL.Path, Time: s.opts.Now()}) {
+	if gate == nil || !gate.Allowed(r.Context(), res, who.member(), IAPRequest{Host: r.Host, Path: r.URL.Path, Time: s.opts.Now()}) {
 		iapGenerated(w)
 		if u := str(objOf(acc["accessDeniedPageSettings"]), "accessDeniedPageUri"); u != "" {
 			w.Header().Set("Location", u)
@@ -235,16 +248,47 @@ func (s *Server) iapCheck(w http.ResponseWriter, r *http.Request, bs obj, scheme
 			test = "NOT_SET"
 		}
 	}
-	jwt, err := s.iapAssertion(r.Context(), bs, email, test)
+	// Attribute propagation (#2298, lbiapattrs.go).
+	prop, err := iapPropagate(settings, who, s.opts.Now())
+	if err != nil {
+		iapGenerated(w)
+		iapRefuse(w, http.StatusUnauthorized, "Invalid IAP credentials: "+htmlEscape(err.Error()))
+		return false
+	}
+	var extra obj
+	if prop.creds["JWT"] {
+		extra = obj{"additional_claims": iapattr.Claims(prop.attrs)}
+	}
+	jwt, err := s.iapAssertion(r.Context(), bs, who, test, "", extra)
 	if err != nil {
 		iapGenerated(w)
 		iapRefuse(w, http.StatusBadRequest, "Invalid IAP request: "+htmlEscape(err.Error()))
 		return false
 	}
-	uid := "accounts.google.com:" + iapUserID(email)
+	if prop.rcAud != "" {
+		var rcExtra obj
+		if prop.creds["RCTOKEN"] {
+			rcExtra = obj{"additional_claims": iapattr.Claims(prop.attrs)}
+		}
+		rc, err := s.iapAssertion(r.Context(), bs, who, test, prop.rcAud, rcExtra)
+		if err != nil {
+			iapGenerated(w)
+			iapRefuse(w, http.StatusBadRequest, "Invalid IAP request: "+htmlEscape(err.Error()))
+			return false
+		}
+		r.Header.Set(iapRCTokenHeader, "Istio "+rc)
+	}
+	prop.setHeaders(r)
 	r.Header.Set("X-Goog-Iap-Jwt-Assertion", jwt)
-	r.Header.Set("X-Goog-Authenticated-User-Email", "accounts.google.com:"+email)
-	r.Header.Set("X-Goog-Authenticated-User-Id", uid)
+	// A workforce identity's headers are namespaced sts.google.com:, as
+	// its sub is (UNVERIFIED (docs re-read 2026-11-29:
+	// https://docs.cloud.google.com/iap/docs/signed-headers-howto), which
+	// shows only the JWT's claims); without a google.email mapping it has
+	// no email.
+	if who.email != "" {
+		r.Header.Set("X-Goog-Authenticated-User-Email", who.prefix()+who.email)
+	}
+	r.Header.Set("X-Goog-Authenticated-User-Id", who.prefix()+who.uid())
 	return true
 }
 
@@ -257,8 +301,10 @@ func iapUserID(email string) string {
 
 // iapAssertion is the signed header: ES256, audience
 // /projects/NUMBER/global/backendServices/ID (or regions/R), 10 minutes;
-// test is a SECURE_TOKEN_TEST type ("" for none), which spoils it.
-func (s *Server) iapAssertion(_ context.Context, bs obj, email, test string) (string, error) {
+// test is a SECURE_TOKEN_TEST type ("" for none), which spoils it. With
+// rcAud it is the RCToken, with that audience; extra are claims added
+// (additional_claims).
+func (s *Server) iapAssertion(_ context.Context, bs obj, who iapWho, test, rcAud string, extra obj) (string, error) {
 	s.mu.Lock()
 	k, kid, err := s.iapKeyLocked()
 	s.mu.Unlock()
@@ -283,11 +329,25 @@ func (s *Server) iapAssertion(_ context.Context, bs obj, email, test string) (st
 	if a := str(bs, "cloudburrowIAPAudience"); a != "" {
 		aud = "/projects/" + num + "/" + a
 	}
-	claims := obj{"aud": aud, "email": email,
-		"exp": now.Add(10 * time.Minute).Unix(), "iat": now.Unix(), "iss": iapIssuer, "sub": "accounts.google.com:" + iapUserID(email),
+	if rcAud != "" {
+		aud = rcAud
+	}
+	email := who.email
+	claims := obj{"aud": aud,
+		"exp": now.Add(10 * time.Minute).Unix(), "iat": now.Unix(), "iss": iapIssuer, "sub": who.prefix() + who.uid(),
 		"identity_source": "GOOGLE"}
-	if i := strings.LastIndex(email, "@"); i > 0 && !strings.HasSuffix(email, "gserviceaccount.com") && !strings.HasSuffix(email, "@gmail.com") {
+	if email != "" {
+		claims["email"] = email
+	}
+	if who.principal != "" {
+		// iap/docs/signed-headers-howto's Workforce Identity Federation claims.
+		claims["identity_source"] = "WORKFORCE_IDENTITY"
+		claims["workforce_identity"] = obj{"iam_principal": who.principal, "workforce_pool_name": "locations/global/workforcePools/" + who.pool}
+	} else if i := strings.LastIndex(email, "@"); i > 0 && !strings.HasSuffix(email, "gserviceaccount.com") && !strings.HasSuffix(email, "@gmail.com") {
 		claims["hd"] = email[i+1:]
+	}
+	for k, v := range extra {
+		claims[k] = v
 	}
 	if test != "" {
 		if !iapTestClaims(claims, test, now) {

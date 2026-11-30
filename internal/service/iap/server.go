@@ -49,6 +49,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/iampolicy"
+	"github.com/cloudburrow/cloudburrow/internal/iapattr"
 	"github.com/cloudburrow/cloudburrow/internal/locations"
 	"github.com/cloudburrow/cloudburrow/internal/paging"
 )
@@ -313,6 +314,16 @@ func checkSettings(st *iappb.IapSettings) error {
 		!strings.HasPrefix(u.GetValue(), "https://") {
 		return apierror.InvalidArgument("Invalid access_denied_page_uri '%s': it must be an https URL.", u.GetValue())
 	}
+	// Workforce Identity Federation (iap/docs/use-workforce-identity-federation):
+	// one workforce pool, as locations/global/workforcePools/POOL.
+	if pools := as.GetWorkforceIdentitySettings().GetWorkforcePools(); len(pools) > 0 || hasWorkforceSource(as) {
+		if len(pools) != 1 {
+			return apierror.InvalidArgument("Invalid workforce_identity_settings.workforce_pools: exactly one workforce pool is accepted.")
+		}
+		if !workforcePoolRE.MatchString(pools[0]) {
+			return apierror.InvalidArgument("Invalid workforce_identity_settings.workforce_pools entry '%s': it must be locations/global/workforcePools/POOL_ID.", pools[0])
+		}
+	}
 	if ap := st.GetApplicationSettings().GetAttributePropagationSettings(); ap != nil {
 		if ap.GetEnable() && ap.GetExpression() == "" {
 			return apierror.InvalidArgument("Invalid attribute_propagation_settings: an expression is required when it is enabled.")
@@ -480,7 +491,24 @@ func checkAttributeExpression(expr string) error {
 	if names > maxAttributesSelected {
 		return apierror.InvalidArgument("Invalid expression: it selects %d attributes; an expression can select a maximum of %d attributes.", names, maxAttributesSelected)
 	}
+	// The CEL itself, with the documented functions (filter, in,
+	// selectByName, append, strict, emitAs), as the proxy evaluates it
+	// (#2298, internal/iapattr).
+	if _, err := iapattr.Compile(e); err != nil {
+		return apierror.InvalidArgument("Invalid expression '%s': %v", e, err)
+	}
 	return nil
+}
+
+var workforcePoolRE = regexp.MustCompile(`^locations/global/workforcePools/[a-z][a-z0-9-]{4,61}[a-z0-9]$`)
+
+func hasWorkforceSource(as *iappb.AccessSettings) bool {
+	for _, src := range as.GetIdentitySources() {
+		if src == iappb.AccessSettings_WORKFORCE_IDENTITY_FEDERATION {
+			return true
+		}
+	}
+	return false
 }
 
 // checkGroup checks a destination group's CIDRs and FQDNs.

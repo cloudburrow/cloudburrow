@@ -16,6 +16,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/certificatemanager"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/iap"
+	"github.com/cloudburrow/cloudburrow/internal/wif"
 )
 
 // Certificate Manager and Identity-Aware Proxy (#2160), served on the
@@ -340,3 +341,55 @@ func (g computeIAPGate) Redeem(clientID, secretSHA256, code, redirectURI string)
 }
 
 func (computeIAPGate) ManagedClientID() string { return iapManagedClientID }
+
+// IAP's Workforce Identity Federation sign-in (#2298, compute.IAPWorkforce)
+// over the registry's workforce pools.
+
+// WorkforceProvider is a pool's one live provider: IAP takes a workforce
+// pool with one provider (iap/docs/use-workforce-identity-federation).
+func (g computeIAPGate) WorkforceProvider(pool string) (wif.Provider, bool) {
+	if g.svc.registry == nil {
+		return wif.Provider{}, false
+	}
+	reg := g.svc.registry()
+	if reg == nil {
+		return wif.Provider{}, false
+	}
+	provs, err := reg.WorkforcePoolProviders(pool, false)
+	if err != nil {
+		return wif.Provider{}, false
+	}
+	for _, p := range provs {
+		if p.Disabled {
+			continue
+		}
+		if wp, ok := reg.FederationProvider("//iam.googleapis.com/" + p.Name); ok {
+			return wp, true
+		}
+	}
+	return wif.Provider{}, false
+}
+
+func (g computeIAPGate) RecordWorkforcePrincipal(principal string, sets []string) error {
+	if g.svc.registry == nil || g.svc.registry() == nil {
+		return errors.New("no workforce pools are served")
+	}
+	return g.svc.registry().RecordFederatedPrincipal(principal, sets)
+}
+
+func (g computeIAPGate) WorkforceSessionLive(principal string, issued time.Time) bool {
+	if g.svc.registry == nil || g.svc.registry() == nil {
+		return false
+	}
+	reg := g.svc.registry()
+	return reg.FederatedPrincipalActive(principal) && reg.FederatedSessionLive(principal, issued)
+}
+
+// WorkforceCallbackURL is auth.cloud.google's sign-in callback path on the
+// Compute Engine port, where IAP is served.
+func (g computeIAPGate) WorkforceCallbackURL(pool, provider string) string {
+	return "http://" + g.svc.Addr() + compute.IAPWorkforceCallbackPrefix + pool + "/providers/" + provider
+}
+
+// computeIAPGate offers IAP the workforce sign-in.
+var _ compute.IAPWorkforce = computeIAPGate{}
