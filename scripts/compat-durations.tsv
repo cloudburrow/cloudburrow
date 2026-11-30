@@ -1968,3 +1968,7 @@ vpcvms	c	TestVMIdentityThroughALoadBalancerAndSecureWebProxy	72
 dataflow	c	TestDataflowProvidedPubSubToRedis	150
 dataflow	c	TestGcloudDataflowProvidedPubSubToRedis	45
 dataflow	c	TestGcloudDataflowYAMLRunPythonProviderPackages	163
+dataflow	c	TestDataflowProvidedKafkaToBigQuery	91
+dataflow	c	TestDataflowProvidedKafkaToKafka	106
+dataflow	c	TestGcloudDataflowProvidedKafkaToGCS	67
+dataflow	c	TestGcloudDataflowProvidedPubSubToJmsAndMqtt	169

@@ -51,6 +51,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -59,13 +60,15 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/hostrelay"
 )
 
-//go:embed assets/relay.py assets/py/cblaunch.py assets/py/cbio.py assets/py/sitecustomize.py assets/py/cbfnproxy.py assets/py/cbnet.py assets/py/cbboot.sh assets/java/pool.sh assets/java/CbCredentialFactory.java assets/java/GreedyPCollectionFusers.java assets/java/FlinkBatchPortablePipelineTranslator.java assets/java/ExecutableStageDoFnOperator.java assets/java/FlinkStreamingPortablePipelineTranslator.java assets/yaml/cb_stage_names.py
+//go:embed assets/relay.py assets/py/cblaunch.py assets/py/cbio.py assets/py/sitecustomize.py assets/py/cbfnproxy.py assets/py/cbnet.py assets/py/cbboot.sh assets/java/pool.sh assets/java/CbCredentialFactory.java assets/java/GreedyPCollectionFusers.java assets/java/FlinkBatchPortablePipelineTranslator.java assets/java/ExecutableStageDoFnOperator.java assets/java/FlinkStreamingPortablePipelineTranslator.java assets/java/CbJobJars.java assets/yaml/cb_stage_names.py
 var assets embed.FS
 
 // The pinned images (dependencies.json components.dataflow).
 const (
 	// jobServerScript starts the job server (JobServerImage's
-	// flink-job-server.sh) with the patched classes before its jar, and
+	// flink-job-server.sh) with the patched classes before its jar, with
+	// the agent CbJobJars, which adds a Java job's jars to its class path,
+	// and
 	// with 70% of its container's memory as heap rather than the JVM's
 	// default quarter: Flink's local cluster clones the job graph as it
 	// submits it, and each fused stage of a large pipeline carries the
@@ -73,7 +76,8 @@ const (
 	// Spanner's 933 steps came to about 200 MB of them, and its job failed
 	// with "Java heap space" in about half its runs).
 	jobServerScript = `javac -nowarn -d /tmp/cb-patch -cp "jars/*" /cb-patch/*.java >/tmp/cb-patch.log 2>&1 || { cat /tmp/cb-patch.log; exit 1; }
-exec java -XX:MaxRAMPercentage=70 -cp "/tmp/cb-patch:jars/*" org.apache.beam.runners.flink.FlinkJobServerDriver "$@"`
+printf 'Premain-Class: CbJobJars\n' >/tmp/cb-agent.mf && jar cfm /tmp/cb-agent.jar /tmp/cb-agent.mf -C /tmp/cb-patch CbJobJars.class
+exec java -XX:MaxRAMPercentage=70 -javaagent:/tmp/cb-agent.jar -cp "/tmp/cb-patch:jars/*" org.apache.beam.runners.flink.FlinkJobServerDriver "$@"`
 	// JobServerImage is Beam 2.78.0's Flink 1.20 job server.
 	JobServerImage = "apache/beam_flink1.20_job_server@sha256:b1f7e43440a148151e9db001dfc0498eb4f87bdd4d6808904daf52ab0b532053"
 	// BeamVersion is the Beam release whose SDK harnesses are pinned.
@@ -484,8 +488,31 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 	// checkpointed with (a Spanner change stream read's cleanup stage). They are
 	// compiled against the job server's jar and put before it on the
 	// classpath (as flink-job-server.sh runs it).
-	for _, f := range []string{"GreedyPCollectionFusers.java", "FlinkBatchPortablePipelineTranslator.java", "ExecutableStageDoFnOperator.java", "FlinkStreamingPortablePipelineTranslator.java"} {
+	for _, f := range []string{"GreedyPCollectionFusers.java", "FlinkBatchPortablePipelineTranslator.java", "ExecutableStageDoFnOperator.java", "FlinkStreamingPortablePipelineTranslator.java", "CbJobJars.java"} {
 		jsArgs = append(jsArgs, "-v", filepath.Join(dir, "java", f)+":/cb-patch/"+f+":ro")
+	}
+	// A Java job's staged jars, which its launcher copies there
+	// (cblaunch.py stage_java), are the job server's too, for the coders
+	// that name the job's classes (CbJobJars).
+	userJava := filepath.Join(dir, "java")
+	if err := os.MkdirAll(userJava, 0o777); err != nil {
+		return failed(err.Error())
+	}
+	jsArgs = append(jsArgs, "-v", userJava+":/cb-userjava:ro")
+	if job.SDK == "Java" && d.imageMounts(ctx) {
+		// Its classes may be Java 17's (Google's templates are built with
+		// release 17), which the job server image's Java 11 cannot load:
+		// a Java job's job server runs on the Java 17 SDK image's JDK,
+		// with the module openings Flink's own scripts give Java 17
+		// (env.java.opts.all).
+		if _, err := d.docker(ctx, "image", "inspect", "--format", "{{.Id}}", JavaImages["17"]); err != nil {
+			if out, err := d.docker(ctx, "pull", "-q", JavaImages["17"]); err != nil {
+				return failed("pull the Java 17 SDK image for the job server: " + out)
+			}
+		}
+		jsArgs = append(jsArgs, "--mount", "type=image,source="+JavaImages["17"]+",target=/cb-jdk,image-subpath=opt/java/openjdk",
+			"-e", "JAVA_HOME=/cb-jdk", "-e", "PATH=/cb-jdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+			"-e", "JDK_JAVA_OPTIONS="+jdk17Opens)
 	}
 	jsArgs = append(jsArgs, "--entrypoint", "sh", JobServerImage, "-c", jobServerScript, "sh",
 		"--flink-master=[local]", "--job-host=0.0.0.0", "--flink-conf-dir=/cb-flink")
@@ -629,6 +656,28 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 	}
 	return res
 }
+
+// imageMounts is whether the Docker engine mounts an image's files into
+// a container (--mount type=image, Docker Engine 28 and later).
+func (d *Docker) imageMounts(ctx context.Context) bool {
+	out, err := d.docker(ctx, "version", "--format", "{{.Server.Version}}")
+	if err != nil {
+		return false
+	}
+	major, _, _ := strings.Cut(strings.TrimSpace(out), ".")
+	n, err := strconv.Atoi(major)
+	return err == nil && n >= 28
+}
+
+// jdk17Opens are the module exports and openings Flink 1.20's default
+// configuration gives its JVMs on Java 17 (env.java.opts.all).
+const jdk17Opens = "--add-exports=java.base/sun.net.util=ALL-UNNAMED --add-exports=java.rmi/sun.rmi.registry=ALL-UNNAMED " +
+	"--add-exports=java.security.jgss/sun.security.krb5=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED " +
+	"--add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED " +
+	"--add-opens=java.base/sun.nio.ch=ALL-UNNAMED --add-opens=java.base/java.lang.reflect=ALL-UNNAMED " +
+	"--add-opens=java.base/java.text=ALL-UNNAMED --add-opens=java.base/java.time=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED " +
+	"--add-opens=java.base/java.util.concurrent=ALL-UNNAMED --add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED " +
+	"--add-opens=java.base/java.util.concurrent.locks=ALL-UNNAMED"
 
 // setupFailure begins the line Beam's Python boot logs when a worker
 // cannot install the job's staged packages and requirements.
@@ -1192,7 +1241,7 @@ func writeRelayTLS(dir string, names ...string) error {
 }
 
 func writeAssets(dir string) error {
-	for _, name := range []string{"relay.py", "py/cblaunch.py", "py/cbio.py", "py/sitecustomize.py", "py/cbfnproxy.py", "py/cbnet.py", "py/cbboot.sh", "java/pool.sh", "java/CbCredentialFactory.java", "java/GreedyPCollectionFusers.java", "java/FlinkBatchPortablePipelineTranslator.java", "java/ExecutableStageDoFnOperator.java", "java/FlinkStreamingPortablePipelineTranslator.java"} {
+	for _, name := range []string{"relay.py", "py/cblaunch.py", "py/cbio.py", "py/sitecustomize.py", "py/cbfnproxy.py", "py/cbnet.py", "py/cbboot.sh", "java/pool.sh", "java/CbCredentialFactory.java", "java/GreedyPCollectionFusers.java", "java/FlinkBatchPortablePipelineTranslator.java", "java/ExecutableStageDoFnOperator.java", "java/FlinkStreamingPortablePipelineTranslator.java", "java/CbJobJars.java"} {
 		b, err := assets.ReadFile("assets/" + name)
 		if err != nil {
 			return err

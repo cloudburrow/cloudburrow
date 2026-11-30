@@ -4464,6 +4464,42 @@
         "updateFeed": "docker-hub-tags",
         "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest (the multi-platform index's) with `docker buildx imagetools inspect docker:<version>-dind`."
       },
+      "kafkaNative": {
+        "image": "apache/kafka-native:4.1.1",
+        "version": "4.1.1",
+        "digest": "sha256:b8faca36f5385f90e46861ea0b2f532ebed86e9b2868b717c75a67f6fda0c7ce",
+        "source": "https://hub.docker.com/r/apache/kafka-native",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "license": "Apache-2.0 (Apache Kafka); pulled at test time only, never vendored into the repository or shipped",
+        "redistribution": "not-redistributed",
+        "redistributionPlan": "Pulled from Docker Hub by digest by test/compat's Kafka template tests, which copy its broker binary (/opt/kafka/kafka.Kafka, a GraalVM native image linked against glibc) into a debian-12 Compute Engine VM with gcloud compute scp; never by cloudburrow.",
+        "scope": "test-only",
+        "usedBy": "test/compat/dataflowkafka2266_test.go (#2266): the Kafka broker on a VM of a Dataflow job's network that Google's Kafka_to_BigQuery_Flex, Kafka_to_Gcs_Flex and Kafka_to_Kafka templates read and write; Google publishes no Kafka server to run locally (Managed Service for Apache Kafka is hosted only)",
+        "verification": "compat-tested",
+        "updateFeed": "docker-hub-tags",
+        "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest (the multi-platform index's) with `docker buildx imagetools inspect apache/kafka-native:<version>`."
+      },
+      "activeMQClassic": {
+        "image": "apache/activemq-classic:6.1.8",
+        "version": "6.1.8",
+        "digest": "sha256:015faf259d726f296be16ab9d6e0a97bc195dc321f1d68c931dfdff03e600d72",
+        "source": "https://hub.docker.com/r/apache/activemq-classic",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "license": "Apache-2.0 (Apache ActiveMQ Classic; its Eclipse Temurin runtime GPL-2.0 with the Classpath Exception, run unmodified on a test VM); pulled at test time only, never vendored into the repository or shipped",
+        "redistribution": "not-redistributed",
+        "redistributionPlan": "Pulled from Docker Hub by digest by test/compat's JMS and MQTT template test, which copy its broker (/opt/apache-activemq) and Java runtime (/opt/java/openjdk) into a debian-12 Compute Engine VM with gcloud compute scp; never by cloudburrow.",
+        "scope": "test-only",
+        "usedBy": "test/compat/dataflowjms2266_test.go (#2266): the JMS (OpenWire) and MQTT broker on a VM of a Dataflow job's network that Google's Pubsub_to_Jms and Mqtt_to_PubSub templates write and read; Google publishes no JMS or MQTT server",
+        "verification": "compat-tested",
+        "updateFeed": "docker-hub-tags",
+        "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest (the multi-platform index's) with `docker buildx imagetools inspect apache/activemq-classic:<version>`."
+      },
       "busybox": {
         "image": "busybox:1.37.0",
         "version": "1.37.0",

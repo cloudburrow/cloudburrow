@@ -101,6 +101,16 @@ var ProvidedFlexNames = map[string]string{
 	// #2266: Pub/Sub to Redis, whose workers reach the Memorystore for
 	// Redis instances authorized on their network (Docker.Private).
 	"Cloud_PubSub_to_Redis": "v2/pubsub-to-redis",
+	// And Kafka, whose brokers the workers reach on their network: a
+	// Compute Engine VM's internal IP (cmd/cloudburrow's
+	// vmPrivateServices).
+	"Kafka_to_BigQuery_Flex": "v2/googlecloud-and-kafka",
+	"Kafka_to_Gcs_Flex":      "v2/googlecloud-and-kafka",
+	"Kafka_to_Kafka":         "v2/googlecloud-and-kafka",
+	// And JMS and MQTT, whose brokers are servers on a VM too
+	// (Jms_to_PubSub's read emits nothing on this runner yet).
+	"Pubsub_to_Jms":  "v2/googlecloud-and-jms",
+	"Mqtt_to_PubSub": "v2/mqtt-to-pubsub",
 	// #2256: an Xlang template, with a Python UDF (xlang.go).
 	"GCS_Text_to_BigQuery_Xlang": "v2/googlecloud-to-googlecloud",
 	// Google's YAML template, a Python program (yaml.go).

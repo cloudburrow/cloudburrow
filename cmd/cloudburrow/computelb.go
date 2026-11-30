@@ -8,7 +8,9 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"sort"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/cloudburrow/cloudburrow/internal/config"
@@ -76,6 +78,44 @@ func (l *computeLB) InstanceAddr(_ context.Context, vm compute.VMSpec, port int)
 		return a, nil
 	}
 	return "", fmt.Errorf("the tunnel to %s's port %d is not up yet", vm.Name, port)
+}
+
+// InstancePorts lists the TCP ports the running instance's guest listens
+// on at every address (0.0.0.0 or ::), which its port's tunnel reaches
+// (#2266: a Dataflow job's workers reach those its network's firewall
+// rules allow): the LISTEN sockets of /proc/net/tcp and tcp6 in its pod's
+// network namespace, the guest's own.
+func (l *computeLB) InstancePorts(ctx context.Context, vm compute.VMSpec) ([]int, error) {
+	out, err := l.vms.kubectl(ctx, "exec", vm.Key, "-c", "vm", "--", "cat", "/proc/net/tcp", "/proc/net/tcp6")
+	if err != nil {
+		return nil, fmt.Errorf("list %s's listening ports: %w", vm.Name, err)
+	}
+	return listeningPorts(out), nil
+}
+
+// listeningPorts are the ports of /proc/net/tcp{,6} lines in state LISTEN
+// (0A) on the wildcard address, sorted, each once.
+func listeningPorts(procNet string) []int {
+	seen := map[int]bool{}
+	var out []int
+	for _, line := range strings.Split(procNet, "\n") {
+		f := strings.Fields(line)
+		if len(f) < 4 || f[3] != "0A" {
+			continue
+		}
+		host, port, ok := strings.Cut(f[1], ":")
+		if !ok || strings.Trim(host, "0") != "" {
+			continue
+		}
+		p, err := strconv.ParseInt(port, 16, 32)
+		if err != nil || p <= 0 || seen[int(p)] {
+			continue
+		}
+		seen[int(p)] = true
+		out = append(out, int(p))
+	}
+	sort.Ints(out)
+	return out
 }
 
 // dropLBTunnel forgets a tunnel that failed, so the next request starts
