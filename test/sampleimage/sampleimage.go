@@ -1,0 +1,30 @@
+// Package sampleimage names the helloworld-go images the compat, browser
+// and test/k8s suites deploy, so the image CI preloads into an instance's
+// nodes (tools/sampleimage, #2339) and the image a test deploys are one
+// constant, not two copies of a digest.
+//
+// Each is pinned by its multi-platform index digest. A digest spares a
+// deployment Knative's tag resolution, which asks the registry on every
+// revision as Cloud Run does ("If you deploy from a container image tag,
+// it will be resolved to a digest",
+// https://docs.cloud.google.com/run/docs/deploying); main run 46411429005
+// failed two tests when ghcr.io did not answer Knative's HEAD for :latest
+// within its 10s. A digest still leaves the node's kubelet to pull the
+// image on first use, which a slow ghcr.io failed in the same run's part
+// 19 of 20. CI therefore imports both images into the instance's nodes
+// from an archive cached per digest before the suites run, and nothing
+// pulls them at test time.
+package sampleimage
+
+// Ref is the sample every test that deploys a Cloud Run service runs
+// (ghcr.io/knative/helloworld-go:latest on 2026-11-30; amd64 and arm64
+// among its platforms).
+const Ref = "ghcr.io/knative/helloworld-go@sha256:16e82c48967efd6f537c6a4ecdf2bc68702871b0eb03c7eaf9fb47eab9b4a96b"
+
+// UpdateRef is the same helloworld image under another digest, which a
+// test switches a service to so an update changes the image reference as
+// a redeploy of a new build does.
+const UpdateRef = "ghcr.io/knative/helloworld-go@sha256:a97656c57f547d668318eb45c4c44c4cb0667892c055b40355b37859918c5c18"
+
+// Refs are the images CI preloads, in that order.
+var Refs = []string{Ref, UpdateRef}

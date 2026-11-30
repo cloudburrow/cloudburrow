@@ -1101,10 +1101,16 @@ jobs:
           # images from the vm-images job (CLOUDBURROW_VM_IMAGES).
           vm=false
           if [ "$instance" = true ] && (compat_shard "$SHARD" >/dev/null && case ",$SERVICES," in *,compute,*) true ;; *) false ;; esac); then vm=true; fi
+          # The parts whose instance serves Cloud Run (and acceptance's,
+          # whose test/k8s deploys Knative services) deploy the sample
+          # images, which they preload (tools/sampleimage, #2339).
+          sample=false
+          if [ "$instance" = true ] && (compat_shard "$SHARD" >/dev/null && case ",$SERVICES," in *,run,*) true ;; *) false ;; esac); then sample=true; fi
           {
             echo "first=$first"
             echo "instance=$instance"
             echo "vm=$vm"
+            echo "sample=$sample"
             echo "browser=$browser"
             echo "standin=$(grep -qx standin "$d/x" && echo true || echo false)"
           } | tee -a "$GITHUB_OUTPUT"
@@ -1420,8 +1426,26 @@ jobs:
           scripts/remote-compute-shard.sh instance-host "$RUNNER_TEMP/remotecompute" "$RUNNER_TEMP/cb" ci > "$RUNNER_TEMP/remote-hosts.env"
           sed -n "s/^export \([A-Z0-9_]*\)='\(.*\)'\$/\1=\2/p" "$RUNNER_TEMP/remote-hosts.env" >> "$GITHUB_ENV"
 
+      # The helloworld-go images the suites deploy (test/sampleimage), as
+      # the archives tools/sampleimage imports into the instance's nodes
+      # once it is up, so no test's pod pulls them from ghcr.io (main run
+      # 46411429005's part 19 of 20 failed on a slow pull). Keyed by the
+      # file that pins their digests: ghcr.io is asked only by the first
+      # part that misses after a digest changes, which saves the archives
+      # for the rest (the Save step after the suite).
+      - name: Restore the sample images
+        id: sample-cache
+        if: steps.part.outputs.sample == 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sample-image
+          key: sample-image-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('test/sampleimage/sampleimage.go') }}
+
       - name: Start an instance and run the compatibility suite
         if: steps.part.outputs.instance == 'true'
+        env:
+          SAMPLE: ${{ steps.part.outputs.sample }}
+          SAMPLE_HIT: ${{ steps.sample-cache.outputs.cache-hit }}
         run: |
           # bin/cloudburrow is the build job's make build (the CLI embeds
           # the Linux storage server binaries that `up` builds the storage
@@ -1501,6 +1525,14 @@ jobs:
           compat_remote_exports "$SHARD" env.json
           if ! { [ -s "$CLOUDBURROW_TEST_KUBECONFIG" ] && kind get clusters | grep -qx "$CLOUDBURROW_TEST_CLUSTER"; }; then
             echo "the instance's kubeconfig or kind cluster is not where the compat tests expect"; kind get clusters; exit 1
+          fi
+          # The sample images into the instance's nodes before any test
+          # deploys them (#2339): imported from the restored archives, or,
+          # on a miss, pulled once in the node and archived for the Save
+          # step. The tool checks each node's CRI has each digest.
+          if [ "$SAMPLE" = true ]; then
+            go run ./tools/sampleimage -cache "$RUNNER_TEMP/sample-image" -cluster "$CLOUDBURROW_TEST_CLUSTER"
+            [ "$SAMPLE_HIT" = true ] || echo "SAMPLE_IMAGE_STORED=1" >> "$GITHUB_ENV"
           fi
 
           # -v, so each test's PASS or SKIP is in the log. Without it go test
@@ -1763,6 +1795,13 @@ jobs:
             echo "== restart probes retried: $(grep -h '^RETRIED:' restart.log | sed 's/RETRIED: //' | tr '\n' ' ')"
           fi
 
+      - name: Save the sample images
+        if: always() && env.SAMPLE_IMAGE_STORED == '1' && steps.sample-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/sample-image
+          key: ${{ steps.sample-cache.outputs.cache-primary-key }}
+
       - name: Save the instance's local AI models
         if: always() && matrix.shard == 'localai' && matrix.part == 1 && steps.instance-models.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -1794,6 +1833,8 @@ jobs:
       # exits 0 on a skip, and each skips without its variables or its screen.
       - name: Console in a headless browser
         if: steps.part.outputs.browser == 'true' && (matrix.shard == 'storage' || matrix.shard == 'served' || matrix.shard == 'vpcvms' || matrix.shard == 'run' || matrix.shard == 'crossservice' || matrix.shard == 'emulators' || matrix.shard == 'memorystore' || matrix.shard == 'sql' || matrix.shard == 'localai' || matrix.shard == 'remotehosts')
+        env:
+          SAMPLE: ${{ steps.part.outputs.sample }}
         run: |
           set -o pipefail
           # The browser package's test binary, as in the step above.
@@ -1887,6 +1928,14 @@ jobs:
           if [ "$SHARD" = localai ]; then BROWSER_VARS+=,STORAGE,LOCALAI,EMBEDDINGS; fi
           BROWSER_ENV=$(scripts/compat-env.sh --strict --only "$BROWSER_VARS" --cli "$PWD/bin/cloudburrow" -- "${CB[@]}")
           eval "$BROWSER_ENV"
+          # The sample images the pages deploy, into the restarted
+          # instance's nodes as in the step above (#2339); a node that kept
+          # them imports nothing. -offline: the step above cached them.
+          # Not remotehosts', whose pages deploy none and whose nodes are
+          # in the stand-in host's Docker, which this step does not name.
+          if [ "$SAMPLE" = true ] && [ "$SHARD" != remotehosts ]; then
+            go run ./tools/sampleimage -offline -cache "$RUNNER_TEMP/sample-image" -cluster "$CLOUDBURROW_TEST_CLUSTER"
+          fi
 
           # The run, emulators, memorystore and sql shards' tests, and the rest for the
           # storage shard, from the file scripts/verify-local.sh reads too

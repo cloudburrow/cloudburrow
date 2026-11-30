@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/test/sampleimage"
 )
 
 // These tests measure what Knative actually does with the scaling settings the
@@ -31,11 +33,11 @@ spec:
 %s
     spec:
       containers:
-        - image: ghcr.io/knative/helloworld-go@sha256:16e82c48967efd6f537c6a4ecdf2bc68702871b0eb03c7eaf9fb47eab9b4a96b
+        - image: %s
           env:
             - name: TARGET
               value: scaling
-`, name, annotations)
+`, name, annotations, sampleimage.Ref)
 
 	if out, err := kubectl(t, ctx, manifest, "apply", "-f", "-"); err != nil {
 		t.Fatalf("apply %s: %v\n%s", name, err, out)
