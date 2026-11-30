@@ -357,6 +357,18 @@ func (d *ddlOptions) readOptions(sql string, t []token) string {
 			}
 		default:
 			switch {
+			case d.mv != nil && name == "privacy_policy":
+				// #1589: "You can't add an aggregation threshold analysis
+				// rule to a materialized view" (analysis-rules#limitations),
+				// nor any: "You can set analysis rules only on views, not on
+				// tables or materialized views" (data-clean-rooms), and the
+				// materialized view's option list has no privacy_policy. 400,
+				// CloudBurrow's wording (UNVERIFIED, docs re-read 2026-11-30:
+				// https://docs.cloud.google.com/bigquery/docs/analysis-rules).
+				if d.invalid == "" {
+					d.invalid = "privacy_policy is not an option of a materialized view: an analysis rule can be " +
+						"set only on a view"
+				}
 			case d.mv != nil && name == "max_staleness":
 				o, msg := readMoreOption(name, val, sql)
 				if msg != "" && d.invalid == "" {
@@ -479,6 +491,21 @@ func (f front) ddlWithOptions(w http.ResponseWriter, r *http.Request, q queryOpt
 		}
 		writeError(w, http.StatusNotFound, "notFound", fmt.Sprintf("Not found: Table %s:%s.%s", projectOf(f.base), ds, table))
 		return
+	}
+	if d.alter {
+		// #1589: an analysis rule of one method may not become the other's.
+		for _, o := range d.more {
+			next, ok := o.value.(string)
+			if o.name != "privacy_policy" || !ok {
+				continue
+			}
+			if meta, found := f.metaOf(r, ds, table); found {
+				if msg := privacyPolicySwitch(ds+"."+table, f.privacyOf(projectOf(f.base), ds, table, meta), next); msg != "" {
+					f.failBeforeRun(w, r, q, insert, ds, http.StatusBadRequest, rowError{Reason: "invalidQuery", Message: msg})
+					return
+				}
+			}
+		}
 	}
 	rec := newRecorder()
 	client := jobText{}

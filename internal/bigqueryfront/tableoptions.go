@@ -164,6 +164,8 @@ func readMoreOption(name string, val []token, sql string) (o moreOption, msg str
 		}
 		if s, _ := v.(string); v != nil && !json.Valid([]byte(s)) {
 			return o, "Invalid privacy_policy: it is not valid JSON"
+		} else if msg := privacyPolicyOneOf(s); msg != "" { // #1589
+			return o, msg
 		}
 		if v != nil {
 			o.value = v
