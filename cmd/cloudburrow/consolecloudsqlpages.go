@@ -379,9 +379,6 @@ func sqlCreateValues(v map[string]string) (map[string]string, error) {
 		if out["databaseVersion"] == "" {
 			return nil, fmt.Errorf("choose a SQL Server version")
 		}
-		// Not served on SQL Server here (#1916): the create page's
-		// defaults are left out rather than refused.
-		out["backupsEnabled"], out["pitr"] = "false", "false"
 	case sqlEngineMySQL:
 		out["databaseVersion"] = v["mysqlVersion"]
 	}

@@ -303,32 +303,18 @@ func TestGKERotationLocationsAndUpgradeInfo(t *testing.T) {
 // refused. A soak shorter than six
 // hours is refused, and so is completing with nothing to complete.
 //
+// The checks are two tests, each on a cluster of its own, so that neither
+// runs past what a CI part may take (docs/ci.md, "No job over 15 minutes";
+// as one test they took up to 563 s): step one, the soak's refusals, the
+// rollback and a rollback-safe upgrade again after it here, and step two
+// in TestGKERollbackSafeUpgradeComplete.
+//
 // covers: google.container.v1.ClusterManager/CompleteControlPlaneUpgrade
 func TestGKERollbackSafeUpgrade(t *testing.T) {
-	h := New(t)
-	g, r := gkeClients(t, h)
-	if _, err := exec.LookPath("kubectl"); err != nil {
-		t.Skip("kubectl is required")
-	}
-	ctx := context.Background()
-	project := h.Project()
-	const zone, cluster = "us-central1-b", "rollback-safe-2100"
-	parent := "projects/" + project + "/locations/" + zone
-	name := parent + "/clusters/" + cluster
-	older, newer, _ := gkeUpgradeVersions(t, g, parent)
-	t.Cleanup(func() {
-		if op, err := g.DeleteCluster(context.Background(), &containerpb.DeleteClusterRequest{Name: name}); err == nil {
-			gkeWait(t, g, project, zone, op)
-		}
-	})
-	op, err := g.CreateCluster(ctx, &containerpb.CreateClusterRequest{Parent: parent, Cluster: &containerpb.Cluster{
-		Name: cluster, InitialClusterVersion: older, MaintenancePolicy: gkeNoAutoUpgrade(),
-		MasterAuth: &containerpb.MasterAuth{ClientCertificateConfig: &containerpb.ClientCertificateConfig{IssueClientCertificate: true}},
-		NodePools:  []*containerpb.NodePool{{Name: "default-pool", InitialNodeCount: 1}}}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	gkeWait(t, g, project, zone, op)
+	gk := newGKERollbackSafe(t, "rollback-safe-2100")
+	g, r, ctx, name, project, zone, older, newer := gk.g, gk.r, gk.ctx, gk.name, gk.project, gk.zone, gk.older, gk.newer
+	var op *containerpb.Operation
+	var err error
 	_, err = g.CompleteControlPlaneUpgrade(ctx, &containerpb.CompleteControlPlaneUpgradeRequest{Name: name})
 	wantPrivateCACode(t, "completing with no rollback-safe upgrade", err, codes.FailedPrecondition)
 	_, err = g.UpdateCluster(ctx, &containerpb.UpdateClusterRequest{Name: name, Update: &containerpb.ClusterUpdate{
@@ -416,7 +402,7 @@ func TestGKERollbackSafeUpgrade(t *testing.T) {
 		d[len(d)-1].GetState() != containerpb.UpgradeDetails_SUCCEEDED {
 		t.Errorf("upgrade details after the rollback = %v", d)
 	}
-	// Upgraded again, rollback-safe; then step two.
+	// Upgraded again, rollback-safe: step one works after a rollback.
 	op, err = g.UpdateCluster(ctx, &containerpb.UpdateClusterRequest{Name: name, Update: &containerpb.ClusterUpdate{
 		DesiredMasterVersion: newer, DesiredRollbackSafeUpgrade: &containerpb.RollbackSafeUpgrade{ControlPlaneSoakDuration: durationpb.New(6 * time.Hour)}}})
 	if err != nil {
@@ -424,6 +410,43 @@ func TestGKERollbackSafeUpgrade(t *testing.T) {
 	}
 	if got := gkeWaitLong(t, g, project, zone, op, 15*time.Minute); got.GetError() != nil {
 		t.Fatalf("the second step one: %v", got.GetError())
+	}
+}
+
+// TestGKERollbackSafeUpgradeComplete (#2100): step two, as
+// TestGKERollbackSafeUpgrade describes: after a rollback-safe upgrade,
+// CompleteControlPlaneUpgrade leaves the API server emulating nothing and
+// the status gone, and a downgrade after it is refused.
+//
+// covers: google.container.v1.ClusterManager/CompleteControlPlaneUpgrade
+func TestGKERollbackSafeUpgradeComplete(t *testing.T) {
+	gk := newGKERollbackSafe(t, "rollback-safe-2100-complete")
+	g, ctx, name, project, zone, older, newer := gk.g, gk.ctx, gk.name, gk.project, gk.zone, gk.older, gk.newer
+	op, err := g.UpdateCluster(ctx, &containerpb.UpdateClusterRequest{Name: name, Update: &containerpb.ClusterUpdate{
+		DesiredMasterVersion: newer, DesiredRollbackSafeUpgrade: &containerpb.RollbackSafeUpgrade{ControlPlaneSoakDuration: durationpb.New(6 * time.Hour)}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := gkeWaitLong(t, g, project, zone, op, 15*time.Minute); got.GetError() != nil {
+		t.Fatalf("step one: %v", got.GetError())
+	}
+	c, err := g.GetCluster(ctx, &containerpb.GetClusterRequest{Name: name})
+	if err != nil {
+		t.Fatal(err)
+	}
+	kc := gkeKubeconfig(t, c)
+	minorOf := func(v string) string { return strings.Split(v, ".")[1] }
+	emulation := func() string {
+		out, err := exec.Command("kubectl", "--kubeconfig", kc, "get", "--raw", "/version").CombinedOutput()
+		if err != nil {
+			t.Fatalf("GET /version: %v\n%s", err, out)
+		}
+		var v struct {
+			Minor          string `json:"minor"`
+			EmulationMinor string `json:"emulationMinor"`
+		}
+		_ = json.Unmarshal(out, &v)
+		return v.Minor + "/" + v.EmulationMinor
 	}
 	op, err = g.CompleteControlPlaneUpgrade(ctx, &containerpb.CompleteControlPlaneUpgradeRequest{Name: name})
 	if err != nil {
@@ -437,13 +460,48 @@ func TestGKERollbackSafeUpgrade(t *testing.T) {
 	if c.GetCurrentEmulatedVersion() != newer {
 		t.Errorf("after step two the emulated version = %s, want %s", c.GetCurrentEmulatedVersion(), newer)
 	}
-	info, _ = g.FetchClusterUpgradeInfo(ctx, &containerpb.FetchClusterUpgradeInfoRequest{Name: name})
+	info, _ := g.FetchClusterUpgradeInfo(ctx, &containerpb.FetchClusterUpgradeInfoRequest{Name: name})
 	if info.GetRollbackSafeUpgradeStatus() != nil {
 		t.Errorf("rollback-safe status after step two = %v", info.GetRollbackSafeUpgradeStatus())
 	}
 	// No way back after step two.
 	_, err = g.UpdateCluster(ctx, &containerpb.UpdateClusterRequest{Name: name, Update: &containerpb.ClusterUpdate{DesiredMasterVersion: older}})
 	wantPrivateCACode(t, "a downgrade after step two", err, codes.InvalidArgument)
+}
+
+// gkeRollbackSafe is a rollback-safe upgrade test's cluster, created at
+// the older of two versions with no automatic upgrades, and deleted after.
+type gkeRollbackSafe struct {
+	g, r                              *container.ClusterManagerClient
+	ctx                               context.Context
+	project, zone, name, older, newer string
+}
+
+func newGKERollbackSafe(t *testing.T, cluster string) *gkeRollbackSafe {
+	t.Helper()
+	h := New(t)
+	g, r := gkeClients(t, h)
+	if _, err := exec.LookPath("kubectl"); err != nil {
+		t.Skip("kubectl is required")
+	}
+	gk := &gkeRollbackSafe{g: g, r: r, ctx: context.Background(), project: h.Project(), zone: "us-central1-b"}
+	parent := "projects/" + gk.project + "/locations/" + gk.zone
+	gk.name = parent + "/clusters/" + cluster
+	gk.older, gk.newer, _ = gkeUpgradeVersions(t, g, parent)
+	t.Cleanup(func() {
+		if op, err := g.DeleteCluster(context.Background(), &containerpb.DeleteClusterRequest{Name: gk.name}); err == nil {
+			gkeWait(t, g, gk.project, gk.zone, op)
+		}
+	})
+	op, err := g.CreateCluster(gk.ctx, &containerpb.CreateClusterRequest{Parent: parent, Cluster: &containerpb.Cluster{
+		Name: cluster, InitialClusterVersion: gk.older, MaintenancePolicy: gkeNoAutoUpgrade(),
+		MasterAuth: &containerpb.MasterAuth{ClientCertificateConfig: &containerpb.ClientCertificateConfig{IssueClientCertificate: true}},
+		NodePools:  []*containerpb.NodePool{{Name: "default-pool", InitialNodeCount: 1}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	gkeWait(t, g, gk.project, gk.zone, op)
+	return gk
 }
 
 // gkeWaitLong is gkeWait with a longer deadline.
@@ -491,7 +549,7 @@ func TestGcloudContainerRotationLocationsAndUpgradeInfo(t *testing.T) {
 	kubeconfig := t.TempDir() + "/kubeconfig"
 	run := func(args ...string) (string, error) {
 		cmd := exec.Command(gcloud, append(args, "--project", h.Project(), "--quiet")...)
-		cmd.Env = append(gcloudTargetEnv(noGoogleEgress()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+cfg,
+		cmd.Env = append(gcloudTargetEnv(toolEnv()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+cfg,
 			"CLOUDSDK_CONTAINER_USE_CLIENT_CERTIFICATE=true", "KUBECONFIG="+kubeconfig)
 		b, err := cmd.CombinedOutput()
 		return string(b), err

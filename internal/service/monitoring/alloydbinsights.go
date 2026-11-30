@@ -11,6 +11,7 @@ package monitoring
 // pg_stat_statements per query.
 
 import (
+	"math"
 	"strings"
 
 	"cloud.google.com/go/monitoring/apiv3/v2/monitoringpb"
@@ -20,28 +21,37 @@ import (
 
 // The metric types the console reads.
 const (
-	AlloyDBLatencies       = AlloyDBPrefix + "database/postgresql/insights/aggregate/latencies"
-	AlloyDBQueryLatencies  = AlloyDBPrefix + "database/postgresql/insights/perquery/latencies"
-	AlloyDBQueryExecTime   = AlloyDBPrefix + "database/postgresql/insights/perquery/execution_time"
-	AlloyDBQueryIOTime     = AlloyDBPrefix + "database/postgresql/insights/perquery/io_time"
-	AlloyDBQueryLockTime   = AlloyDBPrefix + "database/postgresql/insights/perquery/lock_time"
-	AlloyDBQueryRowCount   = AlloyDBPrefix + "database/postgresql/insights/perquery/row_count"
-	AlloyDBQuerySharedBlks = AlloyDBPrefix + "database/postgresql/insights/perquery/shared_blk_access_count"
-	AlloyDBTagLatencies    = AlloyDBPrefix + "database/postgresql/insights/pertag/latencies"
-	AlloyDBTagExecTime     = AlloyDBPrefix + "database/postgresql/insights/pertag/execution_time"
-	AlloyDBTagLockTime     = AlloyDBPrefix + "database/postgresql/insights/pertag/lock_time"
-	AlloyDBWaitCount       = AlloyDBPrefix + "instance/postgresql/wait_count"
-	AlloyDBWaitTime        = AlloyDBPrefix + "instance/postgresql/wait_time"
-	AlloyDBNodeCPU         = AlloyDBPrefix + "node/cpu/usage_time"
-	AlloyDBNodeMemory      = AlloyDBPrefix + "node/memory/available_memory"
-	AlloyDBNodeUptime      = AlloyDBPrefix + "node/postgres/uptime"
-	AlloyDBNodeBackends    = AlloyDBPrefix + "node/postgres/backends"
-	AlloyDBNodeReceived    = AlloyDBPrefix + "node/network/received_bytes_count"
-	AlloyDBNodeSent        = AlloyDBPrefix + "node/network/sent_bytes_count"
-	AlloyDBNodeReplayLag   = AlloyDBPrefix + "node/postgres/replay_lag"
-	AlloyDBNodeResource    = "alloydb.googleapis.com/InstanceNode"
-	AlloyDBNodeDBResource  = "alloydb.googleapis.com/NodeDatabase"
-	alloyDBTagLabels       = "action,application,controller,db_driver,framework,route,tag_hash"
+	AlloyDBLatencies        = AlloyDBPrefix + "database/postgresql/insights/aggregate/latencies"
+	AlloyDBQueryLatencies   = AlloyDBPrefix + "database/postgresql/insights/perquery/latencies"
+	AlloyDBQueryExecTime    = AlloyDBPrefix + "database/postgresql/insights/perquery/execution_time"
+	AlloyDBQueryIOTime      = AlloyDBPrefix + "database/postgresql/insights/perquery/io_time"
+	AlloyDBQueryLockTime    = AlloyDBPrefix + "database/postgresql/insights/perquery/lock_time"
+	AlloyDBQueryRowCount    = AlloyDBPrefix + "database/postgresql/insights/perquery/row_count"
+	AlloyDBQuerySharedBlks  = AlloyDBPrefix + "database/postgresql/insights/perquery/shared_blk_access_count"
+	AlloyDBTagLatencies     = AlloyDBPrefix + "database/postgresql/insights/pertag/latencies"
+	AlloyDBTagExecTime      = AlloyDBPrefix + "database/postgresql/insights/pertag/execution_time"
+	AlloyDBTagLockTime      = AlloyDBPrefix + "database/postgresql/insights/pertag/lock_time"
+	AlloyDBTagIOTime        = AlloyDBPrefix + "database/postgresql/insights/pertag/io_time"
+	AlloyDBTagRowCount      = AlloyDBPrefix + "database/postgresql/insights/pertag/row_count"
+	AlloyDBTagSharedBlks    = AlloyDBPrefix + "database/postgresql/insights/pertag/shared_blk_access_count"
+	AlloyDBWaitCount        = AlloyDBPrefix + "instance/postgresql/wait_count"
+	AlloyDBWaitTime         = AlloyDBPrefix + "instance/postgresql/wait_time"
+	AlloyDBNodeCPU          = AlloyDBPrefix + "node/cpu/usage_time"
+	AlloyDBNodeMemory       = AlloyDBPrefix + "node/memory/available_memory"
+	AlloyDBNodeUptime       = AlloyDBPrefix + "node/postgres/uptime"
+	AlloyDBNodeBackends     = AlloyDBPrefix + "node/postgres/backends"
+	AlloyDBNodeReceived     = AlloyDBPrefix + "node/network/received_bytes_count"
+	AlloyDBNodeSent         = AlloyDBPrefix + "node/network/sent_bytes_count"
+	AlloyDBNodeReplayLag    = AlloyDBPrefix + "node/postgres/replay_lag"
+	AlloyDBUFCHitRate       = AlloyDBPrefix + "instance/postgres/ultrafastcache_hitrate"
+	AlloyDBNodeUFCHitRate   = AlloyDBPrefix + "node/postgres/ultrafastcache_hitrate"
+	AlloyDBQuotaUsage       = AlloyDBPrefix + "quota/storage_usage_per_cluster/usage"
+	AlloyDBQuotaLimit       = AlloyDBPrefix + "quota/storage_usage_per_cluster/limit"
+	AlloyDBQuotaExceeded    = AlloyDBPrefix + "quota/storage_usage_per_cluster/exceeded"
+	AlloyDBLocationResource = "alloydb.googleapis.com/Location"
+	AlloyDBNodeResource     = "alloydb.googleapis.com/InstanceNode"
+	AlloyDBNodeDBResource   = "alloydb.googleapis.com/NodeDatabase"
+	alloyDBTagLabels        = "action,application,controller,db_driver,framework,route,tag_hash"
 )
 
 // AlloyDBLatencyBuckets are the latency distributions' bucket options,
@@ -83,6 +93,22 @@ type AlloyDBLockWait struct {
 	Us                               int64
 }
 
+// AlloyDBExec is one key's cumulative executions (#2261): in aggregate,
+// per query (QueryHash) or per tag (TagHash), from the server's duration
+// lines (Calls, ExecUs) and each execution's plan (rows retrieved or
+// affected, shared blocks hit and read, IO time); times in microseconds.
+type AlloyDBExec struct {
+	Database, User, Client string
+	QueryHash, QueryString string
+	TagHash                string
+	Tags                   AlloyDBTags
+	Calls                  int64
+	ExecUs                 float64
+	Rows, SharedHit        int64
+	SharedRead             int64
+	IOReadUs, IOWriteUs    float64
+}
+
 // AlloyDBWaitEvent is one wait event's cumulative waits and time.
 type AlloyDBWaitEvent struct {
 	Type, Name string
@@ -117,6 +143,15 @@ func init() {
 		{AlloyDBTagLatencies, "Latency per tag", "Query latency distribution.", "us", AlloyDBDatabaseResource, delta, dist, lab(t)},
 		{AlloyDBTagExecTime, "Execution time per tag", "Accumulated execution times since the last sample.This is the sum of CPU time, IO wait time, lock wait time, process context switch, and scheduling for all the processes involved in the query execution.", "us{CPU}", AlloyDBDatabaseResource, delta, tInt, lab(t)},
 		{AlloyDBTagLockTime, "Lock time per tag", "Accumulated lock wait time since the last sample.", "us", AlloyDBDatabaseResource, delta, tInt, lab(t, "lock_type")},
+		{AlloyDBTagIOTime, "IO time per tag", "Accumulated IO time since the last sample.", "us", AlloyDBDatabaseResource, delta, tInt, lab(t, "io_type")},
+		{AlloyDBTagRowCount, "Affected rows per tag", "The number of retrieved or affected rows since the last sample.", "1", AlloyDBDatabaseResource, delta, tInt, lab(t)},
+		{AlloyDBTagSharedBlks, "Shared blocks cache accessed per tag", "Shared blocks (regular tables & indexed) accessed by statement execution.", "1", AlloyDBDatabaseResource, delta, tInt, lab(t, "access_type")},
+		// Ultra Fast Cache and the storage quota (#2261).
+		{AlloyDBUFCHitRate, "Ultra Fast Cache hit rate per instance", "Rate of hits in the Ultra Fast Cache for an instance.", "1", AlloyDBInstanceResource, gauge, tDouble, nil},
+		{AlloyDBNodeUFCHitRate, "Ultra Fast Cache hit rate per node", "Rate of hits in the Ultra Fast Cache for a node.", "1", AlloyDBNodeResource, gauge, tDouble, nil},
+		{AlloyDBQuotaUsage, "Storage usage per cluster. quota usage", "Current usage on quota metric alloydb.googleapis.com/storage_usage_per_cluster.", "1", AlloyDBLocationResource, gauge, tInt, []string{"limit_name", "cluster"}},
+		{AlloyDBQuotaLimit, "Storage usage per cluster. quota limit", "Current limit on quota metric alloydb.googleapis.com/storage_usage_per_cluster.", "1", AlloyDBLocationResource, gauge, tInt, []string{"limit_name", "cluster"}},
+		{AlloyDBQuotaExceeded, "Storage usage per cluster. quota exceeded error", "Number of attempts to exceed the limit on quota metric alloydb.googleapis.com/storage_usage_per_cluster.", "1", AlloyDBLocationResource, delta, tInt, []string{"limit_name", "cluster"}},
 		{AlloyDBWaitCount, "Wait count", "Total number of times processes waited for each wait event in the instance.", "1", AlloyDBInstanceResource, delta, tInt, []string{"wait_event_type", "wait_event_name"}},
 		{AlloyDBWaitTime, "Wait time", "Total elapsed wait time for each wait event in the instance.", "us", AlloyDBInstanceResource, delta, tDouble, []string{"wait_event_type", "wait_event_name"}},
 		// node/*: one node of an instance whose nodes are servers.
@@ -278,8 +313,11 @@ func (b *AlloyDBBuiltin) telemetryLocked(in, prev AlloyDBInstance, res *monitore
 			b.add(AlloyDBQueryLatencies, labels, dr, span, distValue(d))
 		case l.TagHash != "":
 			b.add(AlloyDBTagLatencies, tagLabels(labels, l.Tags, l.TagHash), dr, span, distValue(d))
-			exec := map[string]string{"user": l.User, "client_addr": l.Client}
-			b.add(AlloyDBTagExecTime, tagLabels(exec, l.Tags, l.TagHash), clone(dr), span, int64Value(int64(d.Count)*int64(d.Mean+0.5)))
+			if alloyDBStatementTotals(in, prev) {
+				// Without every execution's figures (executionsLocked).
+				exec := map[string]string{"user": l.User, "client_addr": l.Client}
+				b.add(AlloyDBTagExecTime, tagLabels(exec, l.Tags, l.TagHash), clone(dr), span, int64Value(int64(d.Count)*int64(d.Mean+0.5)))
+			}
 		default:
 			b.add(AlloyDBLatencies, labels, dr, span, distValue(d))
 		}
@@ -339,10 +377,102 @@ func (b *AlloyDBBuiltin) telemetryLocked(in, prev AlloyDBInstance, res *monitore
 	}
 }
 
+// alloyDBExecutions is whether both samples have every execution's
+// figures, which then give the execution, IO, row and block metrics with
+// their client_addr (executionsLocked).
+func alloyDBExecutions(in, prev AlloyDBInstance) bool {
+	return in.HasTelemetry && prev.HasTelemetry && in.HasExecutions && prev.HasExecutions
+}
+
+// alloyDBStatementTotals is whether pg_stat_statements' totals give
+// them instead: only while neither sample has every execution's figures
+// (a server whose log is not read), so a series never mixes the two
+// sources, nor has a query run before the collector started reading
+// (the instance's own set-up statements among them).
+func alloyDBStatementTotals(in, prev AlloyDBInstance) bool {
+	return !in.HasExecutions && !prev.HasExecutions
+}
+
+// executionsLocked records in's executions between prev and in (#2261):
+// execution_time, io_time (read, write), row_count and
+// shared_blk_access_count (hit, miss) in aggregate, per query and per
+// tag, each with the client_addr the instance records. A key with no
+// execution in the span records nothing; one whose figures went down (a
+// new collector) records nothing either. A query whose text is not read
+// yet is left for a later sample, so its series has its querystring from
+// the first point: kept answers in's executions with that query's
+// figures as prev had them, the baseline the next sample is to take. The
+// caller holds mu.
+func (b *AlloyDBBuiltin) executionsLocked(in, prev AlloyDBInstance, span *monitoringpb.TimeInterval) (kept []AlloyDBExec) {
+	kept = in.Executions
+	if !alloyDBExecutions(in, prev) {
+		return kept
+	}
+	kept = nil
+	key := func(e AlloyDBExec) string {
+		return e.Database + "\x00" + e.User + "\x00" + e.Client + "\x00" + e.QueryHash + "\x00" + e.TagHash
+	}
+	old := map[string]AlloyDBExec{}
+	for _, e := range prev.Executions {
+		old[key(e)] = e
+	}
+	for _, e := range in.Executions {
+		o, had := old[key(e)]
+		if e.QueryHash != "" && e.QueryString == "" {
+			// Not named yet: its executions so far wait for its text.
+			if had {
+				o.QueryString = ""
+				kept = append(kept, o)
+			}
+			continue
+		}
+		kept = append(kept, e)
+		if e.Calls < o.Calls || e.ExecUs < o.ExecUs || e.Rows < o.Rows || e.SharedHit < o.SharedHit || e.SharedRead < o.SharedRead ||
+			e.IOReadUs < o.IOReadUs || e.IOWriteUs < o.IOWriteUs {
+			continue
+		}
+		if e.Calls == o.Calls && e.Rows == o.Rows && e.SharedHit == o.SharedHit && e.SharedRead == o.SharedRead {
+			continue
+		}
+		exec, io, rows, blks := AlloyDBExecTime, AlloyDBIOTime, AlloyDBRowCount, AlloyDBSharedBlks
+		lab := func(extra ...string) map[string]string {
+			m := map[string]string{"user": e.User, "client_addr": e.Client}
+			switch {
+			case e.QueryHash != "":
+				m["querystring"], m["query_hash"] = e.QueryString, e.QueryHash
+			case e.TagHash != "":
+				tagLabels(m, e.Tags, e.TagHash)
+			}
+			for i := 0; i+1 < len(extra); i += 2 {
+				m[extra[i]] = extra[i+1]
+			}
+			return m
+		}
+		switch {
+		case e.QueryHash != "":
+			exec, io, rows, blks = AlloyDBQueryExecTime, AlloyDBQueryIOTime, AlloyDBQueryRowCount, AlloyDBQuerySharedBlks
+		case e.TagHash != "":
+			exec, io, rows, blks = AlloyDBTagExecTime, AlloyDBTagIOTime, AlloyDBTagRowCount, AlloyDBTagSharedBlks
+		}
+		dr := alloyDBDatabaseRes(in, e.Database)
+		b.add(exec, lab(), clone(dr), span, int64Value(int64(math.Round(e.ExecUs-o.ExecUs))))
+		b.add(io, lab("io_type", "read"), clone(dr), span, int64Value(int64(math.Round(e.IOReadUs-o.IOReadUs))))
+		b.add(io, lab("io_type", "write"), clone(dr), span, int64Value(int64(math.Round(e.IOWriteUs-o.IOWriteUs))))
+		b.add(rows, lab(), clone(dr), span, int64Value(e.Rows-o.Rows))
+		b.add(blks, lab("access_type", "hit"), clone(dr), span, int64Value(e.SharedHit-o.SharedHit))
+		b.add(blks, lab("access_type", "miss"), clone(dr), span, int64Value(e.SharedRead-o.SharedRead))
+	}
+	return kept
+}
+
 // queriesLocked records in's per-query pg_stat_statements DELTAs over
-// span. pg_stat_statements does not record the client, so client_addr is
-// "". The caller holds mu.
+// span, where every execution's figures are not read (executionsLocked):
+// pg_stat_statements does not record the client, so client_addr is "".
+// The caller holds mu.
 func (b *AlloyDBBuiltin) queriesLocked(in, prev AlloyDBInstance, span *monitoringpb.TimeInterval) {
+	if !alloyDBStatementTotals(in, prev) {
+		return
+	}
 	key := func(q AlloyDBQuery) string { return q.Database + "\x00" + q.User + "\x00" + q.QueryHash }
 	old := map[string]AlloyDBQuery{}
 	for _, q := range prev.Queries {
@@ -373,4 +503,79 @@ func (b *AlloyDBBuiltin) queriesLocked(in, prev AlloyDBInstance, span *monitorin
 		b.add(AlloyDBQuerySharedBlks, lab("access_type", "hit"), clone(dr), span, int64Value(q.SharedHit-o.SharedHit))
 		b.add(AlloyDBQuerySharedBlks, lab("access_type", "miss"), clone(dr), span, int64Value(q.SharedRead-o.SharedRead))
 	}
+}
+
+// The storage quota (#2261): "The default value for this quota is 16 TiB
+// per cluster. The maximum supported value is 128 TiB per cluster"
+// (docs.cloud.google.com/alloydb/quotas, read 2026-11-28), a cluster's
+// usage its cluster/storage/usage. UNVERIFIED: the limit_name, which
+// Google's pages do not give (re-read 2026-11-28).
+const (
+	AlloyDBStorageQuotaBytes = int64(16) << 40
+	AlloyDBStorageLimitName  = "StorageUsagePerCluster"
+)
+
+// alloyDBSampledText is a descriptor's sampling sentence: the quota
+// metrics' differ, as Google publishes them.
+func alloyDBSampledText(typ string) string {
+	switch typ {
+	case AlloyDBQuotaUsage, AlloyDBQuotaExceeded:
+		return " After sampling, data is not visible for up to 150 seconds."
+	case AlloyDBQuotaLimit:
+		return " Sampled every 60 seconds. After sampling, data is not visible for up to 150 seconds."
+	}
+	return alloyDBSampled
+}
+
+func alloyDBLocationRes(project, location string) *monitoredres.MonitoredResource {
+	return &monitoredres.MonitoredResource{Type: AlloyDBLocationResource, Labels: map[string]string{
+		"resource_container": project, "location": location}}
+}
+
+// quotaLocked records a cluster's storage quota usage and limit now, and
+// its exceeded attempts over span (none: a cluster here never reaches 16
+// TiB). The caller holds mu.
+func (b *AlloyDBBuiltin) quotaLocked(c AlloyDBCluster, at, span *monitoringpb.TimeInterval) {
+	if !c.HasStorage {
+		return
+	}
+	lab := func() map[string]string {
+		return map[string]string{"limit_name": AlloyDBStorageLimitName, "cluster": c.Cluster}
+	}
+	b.add(AlloyDBQuotaUsage, lab(), alloyDBLocationRes(c.Project, c.Location), at, int64Value(c.StorageBytes))
+	b.add(AlloyDBQuotaLimit, lab(), alloyDBLocationRes(c.Project, c.Location), at, int64Value(AlloyDBStorageQuotaBytes))
+	if span.GetStartTime().AsTime().Unix() > 0 {
+		b.add(AlloyDBQuotaExceeded, lab(), alloyDBLocationRes(c.Project, c.Location), span, int64Value(0))
+	}
+}
+
+// ufcLocked records an instance's Ultra Fast Cache hit rate (#2261), for
+// an instance that has one (a C4A machine with local SSD): of the blocks
+// its server read that were not in its buffer cache, the share its
+// storage did not serve, the cache between the two being the page cache
+// on the server's own disk; 0 with no such read, as Google's "A zero
+// value indicates either no workload being run or the traffic being
+// served from the buffer cache or the storage layer"
+// (docs.cloud.google.com/alloydb/docs/reference/system-insights-metrics).
+// The caller holds mu.
+func (b *AlloyDBBuiltin) ufcLocked(in, prev AlloyDBInstance, res *monitoredres.MonitoredResource, at *monitoringpb.TimeInterval) {
+	if !in.UltraFastCache || !in.HasStorageReads || !prev.HasStorageReads || in.BlockSize <= 0 || in.StorageReadBytes < prev.StorageReadBytes {
+		return
+	}
+	var blocks, before int64
+	for _, d := range in.Databases {
+		blocks += d.BlksRead
+	}
+	for _, d := range prev.Databases {
+		before += d.BlksRead
+	}
+	if blocks < before {
+		return
+	}
+	rate := 0.0
+	if n := blocks - before; n > 0 {
+		rate = 1 - float64(in.StorageReadBytes-prev.StorageReadBytes)/float64(n*in.BlockSize)
+		rate = math.Max(0, math.Min(1, rate))
+	}
+	b.add(AlloyDBUFCHitRate, nil, clone(res), at, doubleValue(rate))
 }

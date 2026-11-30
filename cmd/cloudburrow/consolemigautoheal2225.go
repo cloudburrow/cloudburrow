@@ -118,7 +118,11 @@ func healthStatusLabel(mi map[string]any) string {
 }
 
 func (p computeGroupsProvider) autohealingAction(project string, mgr map[string]any) console.Action {
-	return console.Action{ID: "editautohealing", Label: "Edit autohealing", Submit: "Save", Fields: autohealingFields(mgr, p.healthCheckOptions(project), "", nil)}
+	fields := append(autohealingFields(mgr, p.healthCheckOptions(project), "", nil), lifecycleFields(mgr, "", "", nil)...)
+	if vpcStr(mgr, "region") != "" {
+		fields = append(fields, changingZoneField(mgr, "", nil, ""))
+	}
+	return console.Action{ID: "editautohealing", Label: "Edit autohealing", Submit: "Save", Fields: fields}
 }
 
 // setAutohealing is Edit autohealing: the group patched with the policy,
@@ -128,6 +132,117 @@ func (p computeGroupsProvider) setAutohealing(project, mg string, values map[str
 	if err != nil {
 		return err
 	}
-	_, err = p.call("PATCH", project, mg, nil, map[string]any{"autoHealingPolicies": pols})
+	body := map[string]any{"autoHealingPolicies": pols}
+	if lc := lifecyclePolicy(values); lc != nil {
+		body["instanceLifecyclePolicy"] = lc
+	}
+	if v, ok := values["allowChangingZone"]; ok && strings.HasPrefix(mg, "regions/") {
+		lc, _ := body["instanceLifecyclePolicy"].(map[string]any)
+		if lc == nil {
+			lc = map[string]any{}
+		}
+		lc["onRepair"] = map[string]any{"allowChangingZone": checkedYesNo(v)}
+		body["instanceLifecyclePolicy"] = lc
+	}
+	_, err = p.call("PATCH", project, mg, nil, body)
 	return err
+}
+
+// Instance lifecycle (#2220, #2225), as Google's console has it under Edit,
+// "Instance lifecycle and autohealing" (compute/docs/instance-groups/turn-
+// off-vm-repairs-in-mig and update-on-repair, read 2026-11-28): Action on
+// failure's "Default action on failure" (Repair instance or No action),
+// Autohealing's "On failed health check" (Default action, Repair instance
+// or No action), and "Updates during VM instance repair" (Keep the same
+// instance configuration, or Update the instance configuration).
+
+var lifecycleLabels = map[string]map[string]string{
+	"defaultActionOnFailure": {"REPAIR": "Repair instance", "DO_NOTHING": "No action"},
+	"onFailedHealthCheck":    {"DEFAULT_ACTION": "Default action", "REPAIR": "Repair instance", "DO_NOTHING": "No action"},
+	"forceUpdateOnRepair":    {"NO": "Keep the same instance configuration", "YES": "Update the instance configuration"},
+}
+
+// lifecycleFields are the instance lifecycle fields, set from the group's
+// policy (nil for a new group): On failed health check in healSection
+// (first, so that it follows the Autohealing fields), then Default action
+// on failure and Updates during VM instance repair in section.
+func lifecycleFields(mgr map[string]any, section, healSection string, when map[string]string) []console.Field {
+	lc := vmMap(mgr, "instanceLifecyclePolicy")
+	def := func(k, d string) string { return vpcOr(vpcStr(lc, k), d) }
+	return []console.Field{
+		{Name: "onFailedHealthCheck", Label: "On failed health check", Type: "select", Default: def("onFailedHealthCheck", "DEFAULT_ACTION"),
+			Options: []string{"DEFAULT_ACTION", "REPAIR", "DO_NOTHING"}, OptionLabels: lifecycleLabels["onFailedHealthCheck"], Section: healSection, VisibleWhen: when,
+			Help: "Default action follows Default action on failure."},
+		{Name: "defaultActionOnFailure", Label: "Default action on failure", Type: "select", Default: def("defaultActionOnFailure", "REPAIR"),
+			Options: []string{"REPAIR", "DO_NOTHING"}, OptionLabels: lifecycleLabels["defaultActionOnFailure"], Section: section, VisibleWhen: when,
+			Help: "Repair instance recreates a VM that fails or is stopped or deleted outside the group. Not with autoscaling, or with VMs the group stopped or suspended."},
+		{Name: "forceUpdateOnRepair", Label: "Updates during VM instance repair", Type: "radio", Default: def("forceUpdateOnRepair", "NO"),
+			Options: []string{"NO", "YES"}, OptionLabels: lifecycleLabels["forceUpdateOnRepair"], Section: section, VisibleWhen: when,
+			Help: "Keep the same instance configuration recreates a VM from the template it was made from; Update applies the group's template."},
+	}
+}
+
+// changingZoneField is a regional group's "Change zone during VM instance
+// repair" (#2275), as Google's console has it in VM instance lifecycle
+// (compute/docs/instance-groups/repair-vm-in-alternate-zone, read
+// 2026-11-28): the checkbox "Allow repair of VMs in an alternate zone",
+// which needs Updates during VM instance repair's Update the instance
+// configuration and the Balanced or Any shape.
+func changingZoneField(mgr map[string]any, section string, when map[string]string, showWhen string) console.Field {
+	def := "false"
+	if vpcStr(vmMap(vmMap(mgr, "instanceLifecyclePolicy"), "onRepair"), "allowChangingZone") == "YES" {
+		def = "true"
+	}
+	return console.Field{Name: "allowChangingZone", Label: "Allow repair of VMs in an alternate zone", Type: "checkbox", Default: def,
+		Section: section, VisibleWhen: when, ShowWhen: showWhen,
+		Help: "Change zone during VM instance repair: when a VM cannot be repaired in its zone, the group repairs it in another of its zones. Needs Update the instance configuration and the Balanced or Any shape."}
+}
+
+// checkedYesNo is a checkbox's value as YES or NO.
+func checkedYesNo(v string) string {
+	if v == "true" || v == "on" {
+		return "YES"
+	}
+	return "NO"
+}
+
+// lifecyclePolicy reads the instance lifecycle fields: nil when none was
+// given.
+func lifecyclePolicy(values map[string]string) map[string]any {
+	var out map[string]any
+	for k, labels := range lifecycleLabels {
+		v := strings.TrimSpace(values[k])
+		if v == "" {
+			continue
+		}
+		for val, label := range labels {
+			if v == label {
+				v = val
+			}
+		}
+		if out == nil {
+			out = map[string]any{}
+		}
+		out[k] = v
+	}
+	return out
+}
+
+// lifecycleProps are a group's Instance lifecycle details.
+func lifecycleProps(mgr map[string]any) []console.Property {
+	lc := vmMap(mgr, "instanceLifecyclePolicy")
+	label := func(k, d string) string { return lifecycleLabels[k][vpcOr(vpcStr(lc, k), d)] }
+	props := []console.Property{
+		{Label: "Default action on failure", Value: label("defaultActionOnFailure", "REPAIR")},
+		{Label: "On failed health check", Value: label("onFailedHealthCheck", "DEFAULT_ACTION")},
+		{Label: "Updates during VM instance repair", Value: label("forceUpdateOnRepair", "NO")},
+	}
+	if vpcStr(mgr, "region") != "" {
+		v := "Repair in the original zone"
+		if vpcStr(vmMap(lc, "onRepair"), "allowChangingZone") == "YES" {
+			v = "Allow repair of VMs in an alternate zone"
+		}
+		props = append(props, console.Property{Label: "Change zone during VM instance repair", Value: v})
+	}
+	return props
 }

@@ -191,7 +191,7 @@ func TestTerraformGoogleProject(t *testing.T) {
 		cmd := exec.Command(cli, append(append(append([]string{"terraform"}, flags...), "--"), args...)...)
 		cmd.Dir = dir
 		if args[0] != "init" {
-			cmd.Env = noGoogleEgress()
+			cmd.Env = toolEnv()
 		}
 		b, err := cmd.CombinedOutput()
 		if err != nil {

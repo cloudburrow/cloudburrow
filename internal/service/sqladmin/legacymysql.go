@@ -66,11 +66,9 @@ func (s *Server) versionServed(version string) (ok bool, why string) {
 // copyRefusal is the 501 for what (a clone, a restore to a new instance)
 // of an instance of version, or nil: MySQL 5.7 and 5.6 instances are
 // copied by mysqldump as 8.0's are (#1524), on a node that runs their
-// image; a SQL Server instance's are not built.
+// image, and SQL Server instances by BACKUP DATABASE and RESTORE (#1916)
+// where the node runs their linux/amd64 image.
 func (s *Server) copyRefusal(version, what string) error {
-	if IsSQLServer(version) {
-		return sqlServerUnimplemented(what)
-	}
 	if ok, why := s.versionServed(version); !ok {
 		return unimplemented(what+" of a "+version+" instance", why)
 	}

@@ -56,7 +56,9 @@ instance:
   `GCE_*`, `BOTO_*` or `*_EMULATOR_HOST` variables. It keeps only the endpoint overrides in
   `gcloud-setup`'s configuration that match the harness's endpoint for their service. An
   override for another endpoint fails the test before gcloud runs. An override for a service
-  without a harness variable is dropped, so the egress guard refuses that call instead.
+  without a harness variable is replaced by a refusal (the harness's Resource Manager's, or a
+  closed loopback port; `gcloudRestrictConfig`), and any call that still goes to Google is
+  blocked by the tools container's network.
 
 A test skips when a variable it needs is unset. An instance started with the default services
 leaves most suites skipped, so start one with the services your change touches (`--services`),
@@ -177,8 +179,8 @@ Set by `scripts/compat-env.sh` from a running instance:
 | `CLOUDBURROW_TEST_SPARK` | set by hand (`1`), or by the spark shard of scripts/compat-shards.sh, on a host whose Docker may pull the pinned `apache/spark` images (about 1.5 GB each, one per Spark of the runtime versions) and fetch Google's BigQuery connectors for Spark from Maven Central | `TestBigQuerySparkStoredProcedures`, `TestBqSparkStoredProcedure`, `TestBigQuerySparkProcedureRuntimesAndTypes`, `TestBigQuerySparkProcedureContainerImage` (with `CLOUDBURROW_TEST_RUN`, whose port serves Artifact Registry) and `TestBigQuerySparkProcedureInvoker` (with `CLOUDBURROW_TEST_METADATA` and Resource Manager) (#2104, BigQuery's stored procedures for Apache Spark, with `CLOUDBURROW_TEST_BIGQUERY`, `CLOUDBURROW_TEST_STORAGE` and `CLOUDBURROW_TEST_LOGGING`); set nightly by nightly-sql-ephemeral.yml's spark job, and never in ci.yml, whose `never` list names them |
 | `CLOUDBURROW_TEST_REMOTE_STANDIN`, `CLOUDBURROW_TEST_REMOTE_INGRESS` | set for an instance started with `up --compute ssh://…` on the stand-in remote host (#2209): the stand-in's container name, which `scripts/remote-compute-standin.sh` prints, and the instance's ingress, `127.0.0.1:<--port-ingress>`, which the host publishes and the instance forwards here; run the tests with the `DOCKER_HOST` `cloudburrow env` exports for the instance, so `kind load` reaches the host | `TestRemoteComputeTheClusterRunsOnTheHost`, `TestRemoteComputeServesTheDefaultServices` ([remote-compute.md](../../docs/remote-compute.md)); the rest of the suite runs against such an instance unchanged. CI's `remotehosts` shard sets both (`scripts/remote-compute-shard.sh`, `compat_remote_exports`; #2259) |
 | `CLOUDBURROW_TEST_DOWNLOADS` | set by hand (`1`) to let tests download test data that is not cached yet; not an instance's | `TestEmbedContentEmbedsAFullParametricStereoTrackThroughThePredictionClient` (#1754, with `CLOUDBURROW_TEST_EMBEDDINGS` and `CLOUDBURROW_TEST_CONSOLE`, as the other EmbedContent tests): it reads ISO/IEC 14496-26's `al_sbr_ps_06.mp4` and `al_sbr_ps_06_ur.wav` through `internal/isoconformance`, which fetches them (about 3 MB, by HTTP range requests out of ISO's zips, pinned by SHA-256 and ISO's MD5) into the user's cache directory, never the repository; without the variable a file not cached yet skips the test |
-| `CLOUDBURROW_TEST_GCLOUD` | `--gcloud`, else `gcloud` on PATH | the gcloud, gsutil and bq tests, which then fail rather than skip without the tools container; the gcloud that runs is always the tools image's (#2174) |
-| `CLOUDBURROW_TEST_TOFU` | `--tofu`, else `tofu` on PATH | the `TestTofu*` tests, which then fail rather than skip without the tools container; the tofu that runs is the tools image's (#2174) |
+| `CLOUDBURROW_TEST_GCLOUD` | `--gcloud` (CI: `tools-container`), else `gcloud` on PATH | the gcloud, gsutil and bq tests, which then fail rather than skip without the tools container; the gcloud that runs is always the tools image's (#2174) |
+| `CLOUDBURROW_TEST_TOFU` | `--tofu` (CI: `tools-container`), else `tofu` on PATH | the `TestTofu*` tests, which then fail rather than skip without the tools container; the tofu that runs is the tools image's (#2174) |
 
 Not set by the script, because no instance has a value for them: each is a test mode or a
 fixture a job makes for itself. `test/repo` fails when a variable in `test/compat` is in
@@ -196,7 +198,7 @@ neither list.
 | `CLOUDBURROW_TEST_SIGNING_KEY`, `CLOUDBURROW_TEST_SIGNING_EMAIL` | the signed URL tests, against a builtin `storage-server` started with `--signing-cert` |
 | `CLOUDBURROW_TEST_FUNCTIONS` | `TestFunctionsFrameworkBuiltWithBuildpacks`, `TestFunctionsRebuildReusesLayers` and `TestFunctionsBuildBrokenModulePathFails`, which run only when it is `1` |
 | `CLOUDBURROW_TEST_STEP_IMAGE` | the Cloud Build arbitrary-step tests (#1382): the shell image their steps run, instead of `alpine:3.20`, for one already on the host |
-| `CLOUDBURROW_TEST_CLOUD_SQL_PROXY` | `TestCloudSQLAuthProxyBinary` (#1421): Google's `cloud-sql-proxy` binary, pinned by SHA-256, as `make -s cloud-sql-proxy` downloads it and prints its path; CI's sql shard sets it |
+| `CLOUDBURROW_TEST_CLOUD_SQL_PROXY` | `TestCloudSQLAuthProxyBinary` (#1421): Google's `cloud-sql-proxy` binary, the linux/amd64 release pinned by SHA-256, as `make -s cloud-sql-proxy` downloads it and prints its path; it runs in the tools container, never on the host, and `TestCloudSQLAuthProxyEscapeIsCaught` checks that its attempt on Google's Admin API is blocked and counted (#2280); CI's sql shard sets it |
 | `CLOUDBURROW_TEST_OSV_REQUIRED` | `TestArtifactRegistryVulnerabilityScanning`, `TestGcloudArtifactsVulnerabilityScanning` (#1917), `TestArtifactRegistryLanguagePackageLicenses` (#2072), and the browser suite's `TestCloudRunArtifactRegistryVulnerabilitiesTabThroughThePage` and `TestCloudRunArtifactRegistryLanguageLicensesThroughThePage`: set, a scan that finds the scanner not prefetched fails the test instead of skipping it; CI's run shard sets it after `go run ./tools/osvmirror fetch -dir <state dir>/cache -ecosystems Alpine,Go,Maven,PyPI,npm`; a scan of an ecosystem whose snapshot is not prefetched is reported as not prefetched too |
 | `CLOUDBURROW_TEST_VISION_LABELS` | `TestBigQueryMLAnnotateImageLabels` (#1799): when set, runs ML.ANNOTATE_IMAGE's `LABEL_DETECTION`, for which the instance downloads MediaPipe's EfficientNet-Lite0 classifier (18.6 MB, pinned by SHA-256) from storage.googleapis.com the first time; needs `CLOUDBURROW_TEST_LOCALAI` and `CLOUDBURROW_TEST_BIGQUERY` |
 | `CLOUDBURROW_TEST_VISION_DETECT` | `TestBigQueryMLAnnotateImageDetections` (#1799): when set, runs ML.ANNOTATE_IMAGE's `FACE_DETECTION` and `OBJECT_LOCALIZATION`, for which the instance downloads MediaPipe's EfficientDet-Lite0 object detector (13.8 MB) and BlazeFace short-range face detector (0.2 MB), pinned by SHA-256, from storage.googleapis.com the first time; needs `CLOUDBURROW_TEST_LOCALAI` and `CLOUDBURROW_TEST_BIGQUERY` |
@@ -254,8 +256,19 @@ tests run, runs in the **tools container** (`toolscontainer_test.go`), never on 
 - **It fails closed.** Without Docker, or without an internal network, these tests skip and
   give the reason. They fail instead when `CLOUDBURROW_TEST_GCLOUD` or
   `CLOUDBURROW_TEST_TOFU` is set, as CI sets them. A tool is never run on the host.
-- **The proxy guards stay as a second layer.** `egressGuard` and `noGoogleEgress` still set
-  the proxy variables. Their proxies listen on the host's loopback, which the relay reaches.
+- **No proxy is part of the block.** The harness sets no proxy variable for a tool
+  (`toolEnv`, `withoutProxy`), and the shim passes none the run inherited, nor gcloud's
+  `CLOUDSDK_PROXY_*`, into the container. Before #2174 a refusing proxy stopped a client that
+  honoured it without counting the attempt, and a client that ignored it (as one did on
+  2026-11-20) got round it; a developer's proxy on the loopback would be reached through the
+  relay. Now every attempt meets the network and is counted. The one proxy a tool sees is the
+  one the command under test sets itself: `cloudburrow terraform --intercept-hardcoded`'s
+  loopback intercept, which refuses all but the hosts it serves locally.
+- **A test that measures a known attempt** (a provider's or bq's hard-coded Google host:
+  `TestTerraformBigQueryTableDropColumnHardCoded`, `TestBqIgnoresTheOverrideWithoutNouseGoogleAuth`)
+  calls `expectEscapes` with the host and port, and asserts that the lookup and the
+  connection were logged. Those lines alone fail neither the test nor the run; any other
+  escape does. `toolEscapes` gives a test every escape since a point, to assert none.
 
 `TestToolsContainerBlocksGoogleAtTheNetworkLayer` is the self-test. It runs on a stack of its
 own, and checks these things:
@@ -265,6 +278,12 @@ own, and checks these things:
 - in the tools container, with no proxy variable set, curl to `https://storage.googleapis.com`,
   `http://169.254.169.254` and `http://metadata.google.internal` fails, and so does gcloud
   with no endpoint override. Each attempt is logged as an escape;
+- through the shim, the path every compat test's tools take, with the caller's environment
+  naming an inherited proxy (`HTTPS_PROXY` and the rest, and `CLOUDSDK_PROXY_*`, at a
+  recording server on the host's loopback): gcloud with no endpoint override, and a
+  Terraform plan reading a bucket with no custom endpoint, fail; the proxy is sent nothing;
+  and the lookup of `storage.googleapis.com` and the connection to its answer are logged as
+  escapes;
 - the relay still reaches a server on the host's loopback.
 
 None of these requests leaves the machine.

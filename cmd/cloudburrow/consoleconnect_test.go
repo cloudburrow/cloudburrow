@@ -172,7 +172,7 @@ func TestConnectVariablesAreEnvJSON(t *testing.T) {
 	if bytes.Contains(page, []byte(password)) {
 		t.Error("the Connect page carries the MySQL password")
 	}
-	for _, cmd := range []console.Command{c.GcloudSetup, c.GcloudTeardown, c.Terraform, c.Env, c.Diagnose} {
+	for _, cmd := range []console.Command{c.GcloudSetup, c.GcloudTeardown, c.Terraform, c.Node, c.Env, c.Diagnose} {
 		if !strings.Contains(cmd.Command, "--name connect --state-dir ") {
 			t.Errorf("%q does not name this instance", cmd.Command)
 		}

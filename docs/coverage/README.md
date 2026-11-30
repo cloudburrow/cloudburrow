@@ -49,7 +49,7 @@ Do not edit these files by hand.
 | [Service Usage API (v1)](serviceusage.md) | 10 | 10 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [API Keys API (v2)](apikeys.md) | 9 | 9 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Firebase Rules API (v1)](firebaserules.md) | 11 | 11 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [Compute Engine API (v1): VPC networking](compute.md) | 586 | 259 | 0 | 66 | 261 | 0 | 0 | 0 |
+| [Compute Engine API (v1): VPC networking](compute.md) | 586 | 263 | 0 | 66 | 257 | 0 | 0 | 0 |
 | [Network Connectivity API (v1)](networkconnectivity.md) | 62 | 18 | 0 | 44 | 0 | 0 | 0 | 0 |
 | [Cloud Storage companion APIs (Batch Operations, Insights, Transfer v1)](storagejobs.md) | 50 | 50 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Backup and DR Service API (v1)](backupdr.md) | 61 | 47 | 0 | 14 | 0 | 0 | 0 | 0 |
@@ -65,7 +65,7 @@ Do not edit these files by hand.
 | [Dataform (v1beta1)](dataformv1beta1.md) | 81 | 81 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Dataproc (v1): clusters, jobs, workflow templates, autoscaling policies and Serverless for Apache Spark](dataproc.md) | 44 | 44 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Dataflow (v1b3): jobs, messages, metrics, snapshots and templates](dataflow.md) | 18 | 18 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [Database Migration Service (v1)](datamigration.md) | 41 | 19 | 0 | 20 | 2 | 0 | 0 | 0 |
+| [Database Migration Service (v1)](datamigration.md) | 41 | 37 | 0 | 2 | 2 | 0 | 0 | 0 |
 | [App Hub (v1)](apphub.md) | 31 | 31 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [AlloyDB for PostgreSQL (v1)](alloydb.md) | 37 | 37 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Filestore (v1)](filestore.md) | 18 | 18 | 0 | 0 | 0 | 0 | 0 | 0 |

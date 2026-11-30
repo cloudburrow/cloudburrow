@@ -20,9 +20,10 @@ import (
 // Credentials endpoint (api_endpoint_overrides/iamcredentials, else
 // iamcredentials.googleapis.com) for the impersonated account's token. Where
 // that source comes from decides the outcome, so each configuration is run
-// and its outcome asserted, all behind egressGuard: a request to
-// iamcredentials.googleapis.com, or to any other host off the machine, fails
-// the test.
+// and its outcome asserted, all in the tools container (#2174): a request
+// to iamcredentials.googleapis.com, or to any other host off the machine,
+// is blocked by its internal network, logged as an escape, and fails the
+// test.
 //
 // Measured in CI with Cloud SDK 586.0.0 (#697):
 //
@@ -103,11 +104,10 @@ func envVarsFromCLI(t *testing.T) map[string]string {
 // newEnvGcloudSession is gcloud configured by `cloudburrow env` alone: a
 // fresh CLOUDSDK_CONFIG, nothing inherited from the caller's CLOUDSDK_* or
 // GOOGLE_* variables, the exported variables (the IAM Credentials override
-// replaced by rec's address, same path), and egressGuard. The last three
-// variables are what gcloud-setup's configuration also turns off; without
-// CLOUDSDK_CORE_CHECK_GCE_METADATA=false gcloud may probe
-// metadata.google.internal with its proxy handler disabled, which the guard
-// would not see.
+// replaced by rec's address, same path), and no proxy variable. The last
+// three variables are what gcloud-setup's configuration also turns off;
+// without CLOUDSDK_CORE_CHECK_GCE_METADATA=false gcloud may probe
+// metadata.google.internal, which the tools container logs as an escape.
 func newEnvGcloudSession(t *testing.T, vars map[string]string, rec *iamRecorder) *gcloudSession {
 	t.Helper()
 	bin := gcloudBinary(t)
@@ -126,27 +126,7 @@ func newEnvGcloudSession(t *testing.T, vars map[string]string, rec *iamRecorder)
 	env = append(env, "CLOUDSDK_CONFIG="+t.TempDir(), "CLOUDSDK_CORE_DISABLE_PROMPTS=1",
 		"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true", "CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true",
 		"CLOUDSDK_CORE_CHECK_GCE_METADATA=false")
-	return &gcloudSession{t: t, bin: bin, env: append(env, egressGuard(t)...), project: vars["CLOUDSDK_CORE_PROJECT"]}
-}
-
-// refreshRecorder is a proxy that refuses every request, like egressGuard,
-// but records the hosts instead of failing the test, for the cases where
-// gcloud is expected to try, and be stopped from, leaving the machine. Its
-// variables go last in a command's environment, so they win over the
-// session's egressGuard.
-func refreshRecorder(t *testing.T) ([]string, func() []string) {
-	t.Helper()
-	var mu sync.Mutex
-	var hosts []string
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		hosts = append(hosts, r.Host)
-		mu.Unlock()
-		http.Error(w, "CloudBurrow compat: egress refused", http.StatusForbidden)
-	}))
-	t.Cleanup(srv.Close)
-	return []string{"HTTP_PROXY=" + srv.URL, "HTTPS_PROXY=" + srv.URL, "http_proxy=" + srv.URL, "https_proxy=" + srv.URL},
-		func() []string { mu.Lock(); defer mu.Unlock(); return append([]string(nil), hosts...) }
+	return &gcloudSession{t: t, bin: bin, env: withoutProxy(env), project: vars["CLOUDSDK_CORE_PROJECT"]}
 }
 
 const impersonationWarning = "This command is using service account impersonation"
@@ -230,8 +210,8 @@ func TestGcloudImpersonationThroughEnv(t *testing.T) {
 	t.Run("credentials enabled, fixture as credential_file_override", func(t *testing.T) {
 		rec := newIAMRecorder(t, override)
 		g := newEnvGcloudSession(t, vars, rec)
-		proxy, hosts := refreshRecorder(t)
-		out, err := g.run(append([]string{credentialsOn, "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=" + fixture}, proxy...),
+		escapes := toolEscapes(t)
+		out, err := g.run([]string{credentialsOn, "CLOUDSDK_AUTH_CREDENTIAL_FILE_OVERRIDE=" + fixture},
 			"storage", "ls", "--impersonate-service-account="+sa)
 		t.Logf("gcloud storage ls --impersonate-service-account:\n%s", out)
 		if err == nil {
@@ -240,8 +220,8 @@ func TestGcloudImpersonationThroughEnv(t *testing.T) {
 		if !strings.Contains(out, "PERMISSION_DENIED") || !strings.Contains(out, "iam.serviceAccounts.getAccessToken") {
 			t.Errorf("gcloud failed otherwise than the IAM Credentials refusal")
 		}
-		if got := hosts(); len(got) != 0 {
-			t.Errorf("gcloud tried to leave the machine (refused by the proxy): %v; its token_host is the instance's", got)
+		if got := escapes(); len(got) != 0 {
+			t.Errorf("gcloud tried to leave the machine (blocked by the tools container's network): %v; its token_host is the instance's", got)
 		}
 		if got := rec.seen(); !slices.ContainsFunc(got, func(p string) bool { return strings.HasSuffix(p, ":generateAccessToken") }) {
 			t.Errorf("gcloud did not reach the IAM Credentials override's generateAccessToken: %v", got)
@@ -299,9 +279,9 @@ func TestGcloudImpersonationUnderGcloudSetup(t *testing.T) {
 			t.Fatalf("cloudburrow env exported no IAM Credentials override: %v", vars)
 		}
 		rec := newIAMRecorder(t, override)
-		proxy, hosts := refreshRecorder(t)
-		out, err := g.run(append([]string{"CLOUDSDK_AUTH_DISABLE_CREDENTIALS=false",
-			"CLOUDSDK_API_ENDPOINT_OVERRIDES_IAMCREDENTIALS=" + rec.url}, proxy...),
+		escapes := toolEscapes(t)
+		out, err := g.run([]string{"CLOUDSDK_AUTH_DISABLE_CREDENTIALS=false",
+			"CLOUDSDK_API_ENDPOINT_OVERRIDES_IAMCREDENTIALS=" + rec.url},
 			"storage", "ls", "--impersonate-service-account="+sa)
 		t.Logf("gcloud storage ls --impersonate-service-account:\n%s", out)
 		if err == nil {
@@ -310,8 +290,8 @@ func TestGcloudImpersonationUnderGcloudSetup(t *testing.T) {
 		if !strings.Contains(out, "PERMISSION_DENIED") || !strings.Contains(out, "iam.serviceAccounts.getAccessToken") {
 			t.Errorf("gcloud failed otherwise than the IAM Credentials refusal")
 		}
-		if got := hosts(); len(got) != 0 {
-			t.Errorf("gcloud tried to leave the machine (refused by the proxy): %v; its token_host is the instance's", got)
+		if got := escapes(); len(got) != 0 {
+			t.Errorf("gcloud tried to leave the machine (blocked by the tools container's network): %v; its token_host is the instance's", got)
 		}
 		if got := rec.seen(); !slices.ContainsFunc(got, func(p string) bool { return strings.HasSuffix(p, ":generateAccessToken") }) {
 			t.Errorf("gcloud did not reach the IAM Credentials override's generateAccessToken: %v", got)

@@ -19,6 +19,11 @@ section and add its link at the bottom.
 
 ### Compute and networking
 
+- Managed instance group standby pools (#2283): `targetStoppedSize` and `targetSuspendedSize` set
+  directly fill a pool of stopped and suspended VMs after `standbyPolicy.initialDelaySec`, and
+  `standbyPolicy.mode` SCALE_OUT_POOL resumes and starts them when the group (or its autoscaler)
+  scales out, then replenishes the pool, in the API, gcloud, Terraform and the console's Edit
+  standby pool.
 - Bring your own cloud, part of #2209: run an instance's compute on a VM in your own AWS account or
   Azure subscription, created, resized, started, stopped and deleted from the console's Compute
   capacity page or `cloudburrow cloud`, with the console and APIs staying on this machine;
@@ -30,6 +35,16 @@ section and add its link at the bottom.
 - Managed instance group autohealing driven by health checks (part of #2225), retries of VM
   creations that fail with `listErrors` (part of #2220), and load balancer connection draining
   with the `DRAINING` health state (#2226).
+- Managed instance groups repair failed VMs as Google does: a VM stopped or deleted outside the
+  group is made again by its name, and `instanceLifecyclePolicy` (`defaultActionOnFailure`,
+  `onFailedHealthCheck`, `forceUpdateOnRepair`) turns repairs and autohealing off or applies the
+  latest template on repair, in the API, gcloud, Terraform and the console (#2220, #2225).
+- A regional managed instance group with `instanceLifecyclePolicy.onRepair.allowChangingZone` YES
+  repairs a VM its zone cannot make again in another of its zones, by the same name, in the API,
+  gcloud, Terraform and the console (#2275).
+- Managed instance groups' `stopInstances` and `suspendInstances` move VMs from `targetSize` to
+  `targetStoppedSize` and `targetSuspendedSize`, and `startInstances` and `resumeInstances` move
+  them back, as Google's v1 API documents; only running VMs can be stopped or suspended (#2275).
 
 ### Databases
 
@@ -38,6 +53,8 @@ section and add its link at the bottom.
   `gcloud sql connect` and the Cloud SQL Auth Proxy are tested end to end (#2208).
 - AlloyDB Omni as an opt-in engine for AlloyDB clusters, run only once you accept Google's AlloyDB
   Omni terms at provisioning (first part of #2207).
+- AlloyDB Omni clusters keep Omni's own preloaded libraries and get System insights and Query
+  insights, as PostgreSQL clusters do (#2207).
 - Backup and DR protects AlloyDB clusters and Filestore instances (part of #1524).
 - Filestore multishare instances (v1beta1) for GKE's `enterprise-multishare-rwx`, encryption at
   rest with a customer-managed key, enforced performance limits and export `ip_ranges` (#2194).
@@ -76,6 +93,10 @@ section and add its link at the bottom.
   network, and the BigQuery Storage API v1beta1 is served (part of #2215).
 - Google's Dataflow YAML template (`gcloud dataflow yaml run`) runs with no network access off the
   instance (#2255).
+- Google's Spanner change streams Dataflow templates (to Cloud Storage, BigQuery and Pub/Sub) and
+  Text Files on Cloud Storage to BigQuery with a Python UDF (`GCS_Text_to_BigQuery_Xlang`); a
+  streaming Dataflow job whose reads have all ended finishes, and BigQuery's insertAll takes
+  `"AUTO"` for a TIMESTAMP as the insert time (part of #2256).
 - Real JupyterLab in Vertex AI Workbench instances, Colab Enterprise runtimes and Dataproc
   Component Gateway, with Google's JupyterLab plugins (#2198).
 
@@ -97,9 +118,32 @@ section and add its link at the bottom.
 - `cloudburrow terraform` points the Certificate Manager, Network Security, Network Services,
   Identity-Aware Proxy, Serverless VPC Access and Dataproc resources at the instance instead of
   refusing them (part of #1578).
+- `cloudburrow node` runs Node with its auth library's hard-coded token exchange at
+  `oauth2.googleapis.com` answered by the instance, through a per-process intercept (a loopback
+  proxy and an ephemeral CA only that process trusts) that refuses every other request off the
+  machine; a Node process started outside it still sends the request (#2040).
+- `cloudburrow terraform --intercept-hardcoded` also answers hashicorp/google's hard-coded
+  `https://openidconnect.googleapis.com/v1/userinfo`, from the metadata server's new OpenID
+  Connect userinfo endpoint, so a plan under `TF_LOG=DEBUG` and the `google_client_openid_userinfo`
+  data source send nothing off the machine. Without the flag the wrapper refuses that data source
+  and warns that `TF_LOG` at `DEBUG` or `TRACE` sends the call to Google (#2279).
 
 ### Fixed
 
+- The console's Cloud Run Create service no longer gives up with "did not answer within 70s" while
+  the revision is still pulling its image (seen on a remote compute host, #2259): a deploy waits
+  for its revision as long as the Cloud Run adapter does (`readyTimeout`, 5 minutes by default,
+  plus 30 s). The page's own deadline on a mutation is now the server's budget for that service
+  plus 10 s, so the longer budgets of Cloud Run instances, worker pools and functions apply in
+  the browser too.
+- Cloud Storage: a multipart upload whose body is gzipped (`Content-Encoding: gzip`, as Google's
+  Java client sends `Storage.create` of a byte array) is decoded instead of being refused with "The
+  multipart body has no metadata part" (#2256).
+- Dataflow: the first launch of a Google-provided template, which waits for its Maven build (about
+  15 minutes), no longer fails `gcloud dataflow flex-template run` with ALREADY_EXISTS (#2254).
+  gcloud gives up on a request after 300 seconds and sends it again; the abandoned request made
+  the job, so the retry was refused for its name. A request whose caller is gone now makes no job,
+  and the build carries on for the retry instead of starting over.
 - A resource page's Logs tab no longer drops a click on its own buttons (Cloud Tasks' Enable logs)
   made just as its entries finish loading: the button stays in place while the entries are drawn
   under it, so the prompt opens.

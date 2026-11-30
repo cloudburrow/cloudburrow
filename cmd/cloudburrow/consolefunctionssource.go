@@ -419,9 +419,17 @@ func functionTabOrder(f console.Field) int {
 // function's source with Google's buildpacks before its service rolls out,
 // as the functions page's own create does, so it has the same budget
 // (#1853); the default 60 s answered "did not answer in time" mid-build.
+// Without it, a deploy waits until its revision is ready, as the adapter's
+// operation does, for as long as that can and a little more for the
+// operation's own answer, as a Cloud Run instance's does (#1348): the
+// default minute ended a deploy still pulling its image onto a remote
+// compute host (#2259).
 func (p runProvider) MutationBudget() time.Duration {
 	if p.functions != nil && p.functions.storage {
 		return p.functions.MutationBudget()
 	}
-	return 0
+	if p.readyTimeout <= 0 {
+		return 0
+	}
+	return p.readyTimeout + 30*time.Second
 }

@@ -59,7 +59,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/hostrelay"
 )
 
-//go:embed assets/relay.py assets/py/cblaunch.py assets/py/cbio.py assets/py/sitecustomize.py assets/py/cbfnproxy.py assets/py/cbnet.py assets/py/cbboot.sh assets/java/pool.sh assets/java/CbCredentialFactory.java assets/java/GreedyPCollectionFusers.java assets/java/FlinkBatchPortablePipelineTranslator.java assets/java/ExecutableStageDoFnOperator.java
+//go:embed assets/relay.py assets/py/cblaunch.py assets/py/cbio.py assets/py/sitecustomize.py assets/py/cbfnproxy.py assets/py/cbnet.py assets/py/cbboot.sh assets/java/pool.sh assets/java/CbCredentialFactory.java assets/java/GreedyPCollectionFusers.java assets/java/FlinkBatchPortablePipelineTranslator.java assets/java/ExecutableStageDoFnOperator.java assets/java/FlinkStreamingPortablePipelineTranslator.java
 var assets embed.FS
 
 // The pinned images (dependencies.json components.dataflow).
@@ -455,7 +455,7 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 		}
 		jsArgs = append(jsArgs, "-v", d.Snapshots+":"+snapshotMount)
 	}
-	// The job server runs with three of Beam's classes patched
+	// The job server runs with four of Beam's classes patched
 	// (third_party/apache-beam/PROVENANCE.md): the fuser
 	// (GreedyPCollectionFusers.java, apache/beam#34647), without which a
 	// Flatten one of whose inputs is also consumed elsewhere (a Spanner
@@ -465,10 +465,13 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 	// inputs of one coder, and the stateful stage's operator
 	// (ExecutableStageDoFnOperator.java), which never ran a DoFn's
 	// @OnWindowExpiration (GroupIntoBatches' last batch, so an auto-sharded
-	// file write's last files, were dropped at its window's end). They are
+	// file write's last files, were dropped at its window's end), and the
+	// streaming translator (FlinkStreamingPortablePipelineTranslator.java),
+	// whose side input views had a coder their state could not be
+	// checkpointed with (a Spanner change stream read's cleanup stage). They are
 	// compiled against the job server's jar and put before it on the
 	// classpath (as flink-job-server.sh runs it).
-	for _, f := range []string{"GreedyPCollectionFusers.java", "FlinkBatchPortablePipelineTranslator.java", "ExecutableStageDoFnOperator.java"} {
+	for _, f := range []string{"GreedyPCollectionFusers.java", "FlinkBatchPortablePipelineTranslator.java", "ExecutableStageDoFnOperator.java", "FlinkStreamingPortablePipelineTranslator.java"} {
 		jsArgs = append(jsArgs, "-v", filepath.Join(dir, "java", f)+":/cb-patch/"+f+":ro")
 	}
 	jsArgs = append(jsArgs, "--entrypoint", "sh", JobServerImage, "-c", jobServerScript, "sh",
@@ -1142,7 +1145,7 @@ func writeRelayTLS(dir string, names ...string) error {
 }
 
 func writeAssets(dir string) error {
-	for _, name := range []string{"relay.py", "py/cblaunch.py", "py/cbio.py", "py/sitecustomize.py", "py/cbfnproxy.py", "py/cbnet.py", "py/cbboot.sh", "java/pool.sh", "java/CbCredentialFactory.java", "java/GreedyPCollectionFusers.java", "java/FlinkBatchPortablePipelineTranslator.java", "java/ExecutableStageDoFnOperator.java"} {
+	for _, name := range []string{"relay.py", "py/cblaunch.py", "py/cbio.py", "py/sitecustomize.py", "py/cbfnproxy.py", "py/cbnet.py", "py/cbboot.sh", "java/pool.sh", "java/CbCredentialFactory.java", "java/GreedyPCollectionFusers.java", "java/FlinkBatchPortablePipelineTranslator.java", "java/ExecutableStageDoFnOperator.java", "java/FlinkStreamingPortablePipelineTranslator.java"} {
 		b, err := assets.ReadFile("assets/" + name)
 		if err != nil {
 			return err

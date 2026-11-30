@@ -111,7 +111,19 @@ func (s *Server) checkVersionsLocked(project, region string, raw any, size int) 
 			names[n] = true
 			nv["name"] = n
 		}
-		if ts, ok := v["targetSize"]; ok && ts != nil {
+		// A targetSize of neither fixed nor percent (its calculated
+		// value is output only) sizes nothing: Terraform sends the
+		// calculated size it read back (#2283).
+		ts, _ := v["targetSize"].(map[string]any)
+		if ts != nil && ts["fixed"] == nil && ts["percent"] == nil {
+			ts = nil
+		}
+		if v["targetSize"] != nil && ts == nil {
+			if _, isMap := v["targetSize"].(map[string]any); !isMap {
+				return nil, invalid("Invalid value for field 'resource.versions[%d].targetSize': must be an object.", i)
+			}
+		}
+		if ts != nil {
 			if len(list) == 1 {
 				return nil, invalid("Invalid value for field 'resource.versions[0].targetSize': a group's only version takes all its VMs and has no target size.")
 			}
@@ -166,7 +178,11 @@ func checkUpdatePolicy(cur obj, raw any, zones, size int, regional bool, shape s
 	if str(up, "minimalAction") == "" {
 		up["minimalAction"] = "REPLACE"
 	}
-	if str(up, "mostDisruptiveAllowedAction") == "" {
+	// mostDisruptiveAllowedAction is REPLACE when unset, and Google does
+	// not report it then (Terraform's most_disruptive_allowed_action is
+	// not computed, #2275).
+	mostGiven := str(up, "mostDisruptiveAllowedAction") != ""
+	if !mostGiven {
 		up["mostDisruptiveAllowedAction"] = "REPLACE"
 	}
 	if str(up, "replacementMethod") == "" {
@@ -225,6 +241,9 @@ func checkUpdatePolicy(cur obj, raw any, zones, size int, regional bool, shape s
 	} else {
 		delete(up, "instanceRedistributionType")
 	}
+	if !mostGiven {
+		delete(up, "mostDisruptiveAllowedAction")
+	}
 	return up, nil
 }
 
@@ -245,6 +264,26 @@ func (s *Server) patchManagerLocked(c call, l igLoc, rel string, m obj) (obj, er
 			return nil, err
 		}
 		healing = h
+	}
+	var lifecycle obj
+	if v, ok := b["instanceLifecyclePolicy"]; ok {
+		// Repairs (#2220, #2225): the fields given replace the group's.
+		cur, _ := m["instanceLifecyclePolicy"].(map[string]any)
+		lc, err := checkLifecyclePolicy(cur, v)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.checkRepairsOffLocked(rel, lc); err != nil {
+			return nil, err
+		}
+		shape := ""
+		if l.regional() {
+			shape = targetShapeOf(m)
+		}
+		if err := checkChangingZone(lc, l.regional(), shape); err != nil {
+			return nil, err
+		}
+		lifecycle = lc
 	}
 	for _, f := range []string{"name", "zone", "region", "baseInstanceName", "instanceGroup"} {
 		if v, ok := b[f]; ok && v != nil && str(b, f) != "" && lastSeg(str(b, f)) != lastSeg(str(m, f)) {
@@ -308,6 +347,20 @@ func (s *Server) patchManagerLocked(c call, l igLoc, rel string, m obj) (obj, er
 	if err != nil {
 		return nil, err
 	}
+	// The standby pool (#2283), over the resulting versions and repairs.
+	lc := lifecycle
+	if lc == nil {
+		lc, _ = m["instanceLifecyclePolicy"].(map[string]any)
+	}
+	var vtpls []string
+	for _, v := range vs {
+		vtpls = append(vtpls, str(v.(obj), "instanceTemplate"))
+	}
+	standby, err := s.checkStandbyLocked(b, m, lc, len(vs), vtpls)
+	if err != nil {
+		return nil, err
+	}
+	resize := size != int(m["targetSize"].(float64)) || standby.stopped != vpcFloat(m["targetStoppedSize"]) || standby.suspended != vpcFloat(m["targetSuspendedSize"])
 	if _, ok := b["namedPorts"]; ok {
 		np, err := checkNamedPorts("resource.namedPorts", b["namedPorts"])
 		if err != nil {
@@ -343,7 +396,17 @@ func (s *Server) patchManagerLocked(c call, l igLoc, rel string, m obj) (obj, er
 			m["autoHealingPolicies"] = healing
 		}
 	}
+	if lifecycle != nil {
+		m["instanceLifecyclePolicy"] = lifecycle
+	}
+	applyStandby(m, standby)
 	m["fingerprint"] = newFingerprint()
+	if resize {
+		// A new targetSize or standby pool size (#2283).
+		if err := s.resizeToLocked(l.project, rel, m); err != nil {
+			return nil, err
+		}
+	}
 	if _, err := s.rollManagerLocked(l.project, rel, m); err != nil {
 		return nil, err
 	}
@@ -496,7 +559,7 @@ func (s *Server) settledLocked(rel string) bool {
 	}
 	for _, vm := range s.managedLocked(rel) {
 		o := s.res[vm]
-		if o == nil || o["_deleting"] == true || o["_drain"] != nil || s.queued[vm] > 0 || str(o, "status") != stRunning {
+		if o == nil || o["_deleting"] == true || o["_drain"] != nil || s.queued[vm] > 0 || str(o, "status") != stRunning || str(o, "_standby") != "" {
 			return false
 		}
 	}
@@ -564,11 +627,13 @@ func (s *Server) rollManagerLocked(project, rel string, m obj) (bool, error) {
 		return false, nil
 	}
 	size := int(m["targetSize"].(float64))
-	live := s.liveManagedLocked(rel)
-	out, acts, tpls := s.outdatedLocked(rel, obj(m), str(up, "minimalAction"), str(up, "mostDisruptiveAllowedAction"))
+	// targetSize counts the VMs the group has not stopped or suspended
+	// (#2275).
+	live := s.activeOf(s.liveManagedLocked(rel))
+	out, acts, tpls := s.outdatedLocked(rel, obj(m), str(up, "minimalAction"), vpcOrStr(str(up, "mostDisruptiveAllowedAction"), "REPLACE"))
 	if len(live) > size {
 		// Surplus after a surge: the outdated ones go first.
-		victims := append([]string(nil), out...)
+		victims := s.activeOf(out)
 		for _, vm := range live {
 			if !hasStr(victims, vm) {
 				victims = append(victims, vm)
@@ -662,7 +727,7 @@ func (s *Server) addManagedVMLocked(project, rel string, m obj) error {
 // syncGroupSizeLocked sets the instance group's size to the manager's.
 func (s *Server) syncGroupSizeLocked(m obj) error {
 	if g, ok := s.res[str(m, "instanceGroup")]; ok {
-		g["size"] = m["targetSize"]
+		g["size"] = groupSizeOf(m)
 	}
 	return nil
 }
@@ -725,12 +790,20 @@ func (s *Server) rollOnce() {
 	defer s.mu.Unlock()
 	// Retry the VMs groups failed to make (#2220).
 	changed := s.retryManagersLocked()
+	// Repair the VMs that failed (#2220).
+	if s.repairLocked() {
+		changed = true
+	}
 	// Connection draining's ends (#2226).
 	if s.finishDrainsLocked() {
 		changed = true
 	}
 	// Autohealing (#2225).
 	if s.autohealLocked() {
+		changed = true
+	}
+	// Standby pools' VMs past their initial delay (#2283).
+	if s.standbyOnceLocked() {
 		changed = true
 	}
 	for k, m := range s.res {

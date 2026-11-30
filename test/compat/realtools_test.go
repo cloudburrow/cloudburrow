@@ -85,8 +85,8 @@ func realTool(t *testing.T, name string) string {
 var toolVersions sync.Map
 
 // logToolVersion logs `bin args...`, run once per binary in an empty gcloud
-// configuration and boto file, behind egressGuard, so the command cannot
-// read a developer's configuration or leave the machine.
+// configuration and boto file, in the tools container, so the command
+// cannot read a developer's configuration or leave the machine.
 func logToolVersion(t *testing.T, bin string, args ...string) {
 	t.Helper()
 	key := bin + " " + strings.Join(args, " ")
@@ -98,11 +98,11 @@ func logToolVersion(t *testing.T, bin string, args ...string) {
 			t.Fatal(err)
 		}
 		cmd := exec.Command(bin, args...)
-		cmd.Env = append(append(os.Environ(), "CLOUDSDK_CONFIG="+filepath.Join(dir, "gcloud"), "BOTO_CONFIG="+boto,
+		cmd.Env = append(append(withoutProxy(os.Environ()), "CLOUDSDK_CONFIG="+filepath.Join(dir, "gcloud"), "BOTO_CONFIG="+boto,
 			"CLOUDSDK_CORE_DISABLE_PROMPTS=1", "CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true",
 			// An empty configuration would look up metadata.google.internal,
 			// which the tools container logs as an escape (#2174).
-			"CLOUDSDK_CORE_CHECK_GCE_METADATA=false"), append(noMetadataProbe(), egressGuard(t)...)...)
+			"CLOUDSDK_CORE_CHECK_GCE_METADATA=false"), noMetadataProbe()...)
 		b, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("%s: %v\n%s", key, err, b)
@@ -140,7 +140,7 @@ func useGoogleProviderLock(t *testing.T, dir string) {
 			bin = "tofu"
 		}
 		cmd := exec.Command(bin, "version", "-json")
-		cmd.Dir, cmd.Env = dir, noGoogleEgress()
+		cmd.Dir, cmd.Env = dir, toolEnv()
 		b, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Errorf("%s version -json: %v\n%s", bin, err, b)

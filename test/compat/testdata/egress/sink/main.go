@@ -29,6 +29,21 @@
 // EGRESS lines to a file as well, and -ready names a file it creates once
 // every listener is up.
 //
+// Around the console terminal's pod (test/compat/podblock_test.go, #2284),
+// which runs in the instance's cluster rather than on an internal network,
+// it runs in the pod's network namespace, and the cluster's own names are
+// served: -dns-forward cluster.local=IP:53 relays a query for a name under
+// cluster.local to the cluster's DNS, unlogged, on a socket marked with
+// -mark, the mark the pod's nat and filter rules let through. A name that
+// is a cluster name with one of the pod's further search domains after it
+// (cluster.local.<domain>) is answered NXDOMAIN, unlogged: it is the
+// resolver walking its search list, and the cluster's DNS would have sent
+// it off the machine. Every other name is logged and answered as above.
+// There the resolver listens on -dns-listen 127.0.0.1:53, the address the
+// nat table redirects a query to: a client in the pod asks from the pod's
+// own address, and an answer from a wildcard socket would leave from that
+// address too, match no redirected flow, and be caught as a new datagram.
+//
 // Standard library only: it is built for linux by the test.
 package main
 
@@ -42,6 +57,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 	"unsafe"
 )
 
@@ -53,6 +69,10 @@ func (f *forwards) Set(v string) error { *f = append(*f, v); return nil }
 var (
 	mu      sync.Mutex
 	logFile *os.File
+
+	// -dns-forward and -mark.
+	fwdSuffix, fwdServer string
+	fwdMark              int
 )
 
 func egress(format string, args ...any) {
@@ -72,7 +92,18 @@ func main() {
 	tokenEnv := flag.String("token-env", "", "the variable holding the relay's token")
 	logPath := flag.String("log", "", "a file to append the EGRESS lines to")
 	ready := flag.String("ready", "", "a file to create once every listener is up")
+	dnsForward := flag.String("dns-forward", "", "suffix=server: relay queries for names under suffix to server, unlogged")
+	mark := flag.Int("mark", 0, "the SO_MARK of the sockets -dns-forward relays on")
+	dnsListen := flag.String("dns-listen", ":53", "the resolver's address, UDP and TCP")
 	flag.Parse()
+	if *dnsForward != "" {
+		suffix, server, ok := strings.Cut(*dnsForward, "=")
+		if !ok || suffix == "" || server == "" {
+			fmt.Fprintln(os.Stderr, "bad -dns-forward", *dnsForward)
+			os.Exit(2)
+		}
+		fwdSuffix, fwdServer, fwdMark = strings.ToLower(strings.Trim(suffix, ".")), server, *mark
+	}
 
 	if *logPath != "" {
 		f, err := os.OpenFile(*logPath, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o644)
@@ -110,13 +141,13 @@ func main() {
 		go relay(ln, target)
 	}
 
-	dns, err := net.ListenPacket("udp", ":53")
+	dns, err := net.ListenPacket("udp", *dnsListen)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	go serveDNS(dns)
-	dnsTCP, err := net.Listen("tcp", ":53")
+	dnsTCP, err := net.Listen("tcp", *dnsListen)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
@@ -197,8 +228,18 @@ func relay(ln net.Listener, target string) {
 				return
 			}
 			defer u.Close()
-			go io.Copy(u, c)
-			io.Copy(c, u)
+			// The client's end is passed on (CloseWrite) when it ends, so a
+			// client that gives up (gcloud's HTTP timeout) is seen by the
+			// instance as gone, as it would be without the relay, and a
+			// call's server context is cancelled (#2254). The relay ends,
+			// as before, when the target's end does.
+			go func() {
+				_, _ = io.Copy(u, c)
+				if tc, ok := u.(*net.TCPConn); ok {
+					_ = tc.CloseWrite()
+				}
+			}()
+			_, _ = io.Copy(c, u)
 		}()
 	}
 }
@@ -275,6 +316,16 @@ func serveDNS(pc net.PacketConn) {
 		// <service>.localhost: no query that leaves the machine.
 		lower := strings.ToLower(strings.TrimSuffix(name, "."))
 		local := lower == "localhost" || strings.HasSuffix(lower, ".localhost")
+		if fwdSuffix != "" && !local {
+			switch {
+			case lower == fwdSuffix || strings.HasSuffix(lower, "."+fwdSuffix):
+				go forwardDNS(pc, from, append([]byte(nil), q...))
+				continue
+			case strings.Contains(lower, "."+fwdSuffix+"."):
+				_, _ = pc.WriteTo(nxdomain(q, end), from)
+				continue
+			}
+		}
 		if !local {
 			egress("dns %s type %d", name, qtype)
 		}
@@ -300,6 +351,48 @@ func serveDNS(pc net.PacketConn) {
 		}
 		_, _ = pc.WriteTo(resp, from)
 	}
+}
+
+// forwardDNS relays one query to -dns-forward's server, on a socket with
+// -mark, and its answer back.
+func forwardDNS(pc net.PacketConn, from net.Addr, q []byte) {
+	d := net.Dialer{Timeout: 3 * time.Second, Control: func(_, _ string, c syscall.RawConn) error {
+		var serr error
+		if err := c.Control(func(fd uintptr) {
+			if fwdMark != 0 {
+				serr = syscall.SetsockoptInt(int(fd), syscall.SOL_SOCKET, syscall.SO_MARK, fwdMark)
+			}
+		}); err != nil {
+			return err
+		}
+		return serr
+	}}
+	u, err := d.Dial("udp", fwdServer)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "dns-forward:", err)
+		return
+	}
+	defer u.Close()
+	_ = u.SetDeadline(time.Now().Add(3 * time.Second))
+	if _, err := u.Write(q); err != nil {
+		return
+	}
+	buf := make([]byte, 65535)
+	n, err := u.Read(buf)
+	if err != nil {
+		return
+	}
+	_, _ = pc.WriteTo(buf[:n], from)
+}
+
+// nxdomain is the NXDOMAIN answer to the query q, whose question ends at
+// end.
+func nxdomain(q []byte, end int) []byte {
+	resp := make([]byte, 0, end+4)
+	resp = append(resp, q[0], q[1])
+	resp = append(resp, 0x81, 0x83) // response, recursion desired and available, NXDOMAIN
+	resp = append(resp, 0, 1, 0, 0, 0, 0, 0, 0)
+	return append(resp, q[12:end+4]...)
 }
 
 func questionName(q []byte, off int) (string, int, bool) {

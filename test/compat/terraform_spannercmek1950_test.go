@@ -84,7 +84,7 @@ resource "google_spanner_database" "d" {
 		cmd.Dir = dir
 		cmd.Env = os.Environ()
 		if args[0] != "init" {
-			cmd.Env = noGoogleEgress()
+			cmd.Env = toolEnv()
 		}
 		b, err := cmd.CombinedOutput()
 		return string(b), err

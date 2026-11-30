@@ -3,6 +3,7 @@ package main
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/json"
 	"io"
 	"net"
 	"net/http"
@@ -15,6 +16,7 @@ import (
 	"testing"
 
 	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/metadata"
 )
 
 // TestTerraformInterceptServesOnlyBigQueryLocally (#1578): the intercept's
@@ -125,15 +127,98 @@ func TestTerraformInterceptServesOnlyBigQueryLocally(t *testing.T) {
 	}
 }
 
-// TestTerraformInterceptNeedsAServedHost: with neither BigQuery nor the Run
-// port served there is nothing to send a host to, so the intercept refuses
-// to start.
+// TestTerraformInterceptNeedsAServedHost: with neither BigQuery, the Run
+// port nor the metadata server served there is nothing to send a host to,
+// so the intercept refuses to start.
 func TestTerraformInterceptNeedsAServedHost(t *testing.T) {
 	cfg := config.Default()
 	cfg.StateDir = t.TempDir()
 	cfg.Services = []config.Service{config.ServiceStorage}
+	cfg.Endpoints.Metadata = 0
 	if _, err := startIntercept(cfg, io.Discard); err == nil {
-		t.Fatal("the intercept started without BigQuery or Cloud Run")
+		t.Fatal("the intercept started without BigQuery, Cloud Run or the metadata server")
+	}
+}
+
+// TestTerraformInterceptServesUserinfo (#2279): the intercept tunnels
+// openidconnect.googleapis.com's /v1/userinfo, the one path, to the
+// instance's metadata server, whose userinfo answers the provider's token
+// with the instance's account, and refuses that host's other paths.
+func TestTerraformInterceptServesUserinfo(t *testing.T) {
+	cfg := config.Default()
+	cfg.StateDir = t.TempDir()
+	cfg.Services = []config.Service{config.ServiceStorage}
+	creds, err := metadata.LoadOrCreate(t.TempDir(), cfg.DefaultProject(), "http://127.0.0.1/token")
+	if err != nil {
+		t.Fatal(err)
+	}
+	front := httptest.NewServer(metadata.NewServer(creds, cfg.DefaultProject(), "127.0.0.1", 0).Handler())
+	defer front.Close()
+	_, port, _ := net.SplitHostPort(front.Listener.Addr().String())
+	cfg.Endpoints.Metadata, _ = strconv.Atoi(port)
+
+	var log strings.Builder
+	ic, err := startIntercept(cfg, &log)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caPEM, err := os.ReadFile(ic.caFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	pool := x509.NewCertPool()
+	pool.AppendCertsFromPEM(caPEM)
+	proxyURL, _ := url.Parse("http://" + ic.listener.Addr().String())
+	client := &http.Client{Transport: &http.Transport{Proxy: http.ProxyURL(proxyURL), TLSClientConfig: &tls.Config{RootCAs: pool}}}
+	req, _ := http.NewRequest(http.MethodGet, "https://openidconnect.googleapis.com/v1/userinfo?alt=json", nil)
+	req.Header.Set("Authorization", "Bearer "+terraformAccessToken)
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatalf("GET userinfo through the intercept: %v", err)
+	}
+	var info map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&info)
+	resp.Body.Close()
+	if resp.StatusCode != 200 || info["email"] != creds.Email || info["email_verified"] != true || info["sub"] == nil {
+		t.Errorf("userinfo through the intercept: %d %v, want the instance's account %s", resp.StatusCode, info, creds.Email)
+	}
+	for _, u := range []string{
+		"https://openidconnect.googleapis.com/v1/userinfo/x",
+		"https://openidconnect.googleapis.com/token",
+		"https://openidconnect.googleapis.com/computeMetadata/v1/",
+	} {
+		if resp, err := client.Get(u); err == nil {
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusForbidden {
+				t.Errorf("%s through the intercept: %d, want 403", u, resp.StatusCode)
+			}
+		}
+	}
+	ic.stop()
+	if !strings.Contains(log.String(), "served 1 request(s) to openidconnect.googleapis.com locally") {
+		t.Errorf("stop reported %q", log.String())
+	}
+
+	// google_client_openid_userinfo asks the same URL: refused without the
+	// intercept, unlocked with it where the metadata server is served.
+	refused := func(fs []unpointedPrefix) bool {
+		for _, f := range fs {
+			if f.prefix == "google_client_openid_userinfo" {
+				return true
+			}
+		}
+		return false
+	}
+	if !refused(unpointedResources(cfg)) {
+		t.Error("without the intercept google_client_openid_userinfo is not refused")
+	}
+	if refused(interceptUnlocked(cfg, unpointedResources(cfg))) {
+		t.Error("with the intercept google_client_openid_userinfo is still refused")
+	}
+	noMeta := cfg
+	noMeta.Endpoints.Metadata = 0
+	if !refused(interceptUnlocked(noMeta, unpointedResources(noMeta))) {
+		t.Error("without the metadata server the intercept unlocked google_client_openid_userinfo")
 	}
 }
 
@@ -237,5 +322,23 @@ func TestGoBefore127(t *testing.T) {
 		if got := goBefore127(v); got != want {
 			t.Errorf("goBefore127(%q) = %v, want %v", v, got, want)
 		}
+	}
+}
+
+// TestTFLogUserinfoWarning (#2279): without the intercept, a TF_LOG that
+// makes the provider log at DEBUG or TRACE is named, as it makes the
+// provider ask openidconnect.googleapis.com; other levels are not.
+func TestTFLogUserinfoWarning(t *testing.T) {
+	for env, want := range map[string]bool{
+		"TF_LOG=DEBUG": true, "TF_LOG=trace": true, "TF_LOG=JSON": true,
+		"TF_LOG=INFO": false, "TF_LOG=": false, "TF_LOG_PROVIDER=DEBUG": false, "HOME=/h": false,
+	} {
+		w := tfLogUserinfoWarning([]string{"PATH=/bin", env})
+		if (w != "") != want || want && (!strings.Contains(w, "openidconnect.googleapis.com") || !strings.Contains(w, "--intercept-hardcoded")) {
+			t.Errorf("%s: warning %q, want one: %v", env, w, want)
+		}
+	}
+	if w := tfLogUserinfoWarning([]string{"TF_LOG=DEBUG", "TF_LOG=WARN"}); w != "" {
+		t.Errorf("the last TF_LOG wins, as for exec: %q", w)
 	}
 }

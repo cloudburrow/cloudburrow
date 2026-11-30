@@ -168,6 +168,38 @@ func dmsVerificationCodes(t *testing.T, ctx context.Context, c *clouddms.DataMig
 	return out
 }
 
+// dmsOpDone waits for the operation gcloud started (a declarative
+// migration-jobs verb, which answers its operation and does not wait for
+// it: run with --format=value(name)) and fails the test with its error.
+// The job's state alone does not say a verb is done (#2254): an existing
+// destination is a replica on Cloud SQL's side a moment before
+// demoteDestination's operation is done, and a start before then fails
+// its own operation as not demoted, leaving the job NOT_STARTED.
+func dmsOpDone(t *testing.T, ctx context.Context, c *clouddms.DataMigrationClient, verb, gcloudOut string) *longrunningpb.Operation {
+	t.Helper()
+	name := strings.TrimSpace(gcloudOut)
+	if !strings.Contains(name, "/operations/") || strings.ContainsAny(name, " \n") {
+		t.Fatalf("%s: gcloud answered no operation name: %q", verb, gcloudOut)
+	}
+	deadline := time.Now().Add(10 * time.Minute)
+	for {
+		op, err := c.GetOperation(ctx, &longrunningpb.GetOperationRequest{Name: name})
+		if err != nil {
+			t.Fatalf("%s: get %s: %v", verb, name, err)
+		}
+		if op.GetDone() {
+			if e := op.GetError(); e != nil {
+				t.Fatalf("%s: operation %s failed: %s %v", verb, name, codes.Code(e.GetCode()), e.GetMessage())
+			}
+			return op
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("%s: operation %s is not done after 10 minutes", verb, name)
+		}
+		time.Sleep(time.Second)
+	}
+}
+
 func dmsJobState(t *testing.T, ctx context.Context, c *clouddms.DataMigrationClient, name string) *dmspb.MigrationJob {
 	t.Helper()
 	j, err := c.GetMigrationJob(ctx, &dmspb.GetMigrationJobRequest{Name: name})
@@ -180,6 +212,12 @@ func dmsJobState(t *testing.T, ctx context.Context, c *clouddms.DataMigrationCli
 func dmsWaitFor(t *testing.T, ctx context.Context, c *clouddms.DataMigrationClient, name, what string, ok func(*dmspb.MigrationJob) bool) *dmspb.MigrationJob {
 	t.Helper()
 	deadline := time.Now().Add(8 * time.Minute)
+	// Short of go test's own timeout, so a wait that runs out reports the
+	// job's state and phase rather than only a panic's stacks (CI run
+	// 46267197759's NoGTID job, which never reached CDC).
+	if d, ok := t.Deadline(); ok && d.Add(-30*time.Second).Before(deadline) {
+		deadline = d.Add(-30 * time.Second)
+	}
 	for {
 		j := dmsJobState(t, ctx, c, name)
 		if ok(j) {
@@ -614,8 +652,8 @@ func TestDataMigrationMySQLToCloudSQL(t *testing.T) {
 }
 
 // TestDataMigrationUnserved (#2252): what Database Migration Service
-// does not run answers UNIMPLEMENTED: conversion workspaces, an Oracle
-// source and the SSH script; fetchStaticIps answers the address the
+// does not run answers UNIMPLEMENTED: an Oracle source and the SSH
+// script (conversion workspaces are served since #2257); fetchStaticIps answers the address the
 // destinations connect from.
 // covers: google.cloud.clouddms.v1.DataMigrationService/FetchStaticIps, google.cloud.clouddms.v1.DataMigrationService/CreatePrivateConnection, google.cloud.clouddms.v1.DataMigrationService/GetPrivateConnection, google.cloud.clouddms.v1.DataMigrationService/ListPrivateConnections, google.cloud.clouddms.v1.DataMigrationService/DeletePrivateConnection
 func TestDataMigrationUnserved(t *testing.T) {
@@ -623,9 +661,6 @@ func TestDataMigrationUnserved(t *testing.T) {
 	c := dmsClient(t, h)
 	ctx := dmsCtx(t)
 	parent := "projects/" + h.Project() + "/locations/us-central1"
-	if _, err := c.ListConversionWorkspaces(ctx, &dmspb.ListConversionWorkspacesRequest{Parent: parent}).Next(); status.Code(err) != codes.Unimplemented {
-		t.Errorf("conversion workspaces: %v", err)
-	}
 	if _, err := c.CreateConnectionProfile(ctx, &dmspb.CreateConnectionProfileRequest{Parent: parent, ConnectionProfileId: "ora",
 		ConnectionProfile: &dmspb.ConnectionProfile{ConnectionProfile: &dmspb.ConnectionProfile_Oracle{Oracle: &dmspb.OracleConnectionProfile{
 			Host: "ora", Port: 1521, Username: "u", Password: "p", DatabaseService: "ORCL"}}}}); status.Code(err) != codes.Unimplemented {

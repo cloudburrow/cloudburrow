@@ -46,7 +46,12 @@
 // replication for PostgreSQL); AlloyDB destinations subscribe the primary
 // to a publication of each source database. Neither runs pglogical, which
 // CloudBurrow's images do not have: a standard PostgreSQL migration still
-// checks for it, as Google's does. What is not served answers
+// checks for it, as Google's does. Conversion workspaces (#2257,
+// conversion.go) keep their mapping rules, commits and background jobs
+// here; a seed from a PostgreSQL destination profile reads its catalog
+// (entities.go), and conversion mapping files are parsed in
+// mappingfile.go. An Oracle or SQL Server source needs a licensed server,
+// so a workspace's SOURCE tree is never seeded. What is not served answers
 // UNIMPLEMENTED and is listed in docs/gaps.md.
 //
 // What the docs leave unsaid is marked UNVERIFIED where it is decided.
@@ -260,9 +265,15 @@ type Server struct {
 	versions map[string]string
 	// objects are each job's migration job objects (#2257), by job.
 	objects map[string][]*JobObject
+	// workspaces are the conversion workspaces (#2257), by name.
+	workspaces map[string]*cwRecord
 	// cancel stops each job's runner.
 	cancel map[string]context.CancelFunc
-	work   sync.WaitGroup
+	// opCancel stops each running operation's work, and cancelRequested
+	// are the operations CancelOperation asked to stop (#2257).
+	opCancel        map[string]context.CancelFunc
+	cancelRequested map[string]bool
+	work            sync.WaitGroup
 }
 
 // NewServer loads the records in state ("" keeps them in memory).
@@ -289,6 +300,11 @@ func (s *Server) clear() {
 	s.demoting = map[string]bool{}
 	s.versions = map[string]string{}
 	s.objects = map[string][]*JobObject{}
+	s.workspaces = map[string]*cwRecord{}
+	s.cancelRequested = map[string]bool{}
+	if s.opCancel == nil {
+		s.opCancel = map[string]context.CancelFunc{}
+	}
 	if s.cancel == nil {
 		s.cancel = map[string]context.CancelFunc{}
 	}
@@ -510,6 +526,11 @@ func (s *Server) ResetProject(project string) error {
 			delete(s.cancel, k)
 		}
 	}
+	for k, c := range s.opCancel {
+		if project == "" || strings.HasPrefix(k, prefix) {
+			c()
+		}
+	}
 	if project == "" {
 		s.clear()
 		err := s.save()
@@ -536,6 +557,12 @@ func (s *Server) ResetProject(project string) error {
 	for k := range s.versions {
 		if strings.HasPrefix(k, prefix) {
 			delete(s.versions, k)
+		}
+	}
+	for k := range s.workspaces {
+		if strings.HasPrefix(k, prefix) {
+			delete(s.workspaces, k)
+			delete(s.policies, k)
 		}
 	}
 	for k := range s.privates {
@@ -567,6 +594,8 @@ type diskState struct {
 	Demoted  map[string]bool             `json:"demoted,omitempty"`
 	Versions map[string]string           `json:"versions,omitempty"`
 	Objects  map[string][]*JobObject     `json:"objects,omitempty"`
+	// Workspaces are the conversion workspaces (#2257).
+	Workspaces map[string]*cwRecord `json:"conversionWorkspaces,omitempty"`
 }
 
 func marshalAll[T proto.Message](m map[string]T) ([]json.RawMessage, error) {
@@ -619,6 +648,7 @@ func (s *Server) save() error {
 		}
 	}
 	st.Requests, st.Started, st.Demoted, st.Versions, st.Objects = s.requests, s.started, s.demoted, s.versions, s.objects
+	st.Workspaces = s.workspaces
 	b, err := json.Marshal(st)
 	if err != nil {
 		return err
@@ -679,6 +709,10 @@ func (s *Server) load() error {
 	}
 	if st.Objects != nil {
 		s.objects = st.Objects
+	}
+	for k, r := range st.Workspaces {
+		r.Running = ""
+		s.workspaces[k] = r
 	}
 	return nil
 }

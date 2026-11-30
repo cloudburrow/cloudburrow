@@ -289,7 +289,7 @@ func TestDataMigrationMySQLExistingInstanceNoGTID(t *testing.T) {
 			t.Fatalf("a job of an undemoted destination started: %s", out)
 		}
 	}
-	run("migration-jobs", "demote-destination", jobID)
+	dmsOpDone(t, ctx, c, "demote-destination", run("migration-jobs", "demote-destination", jobID, "--format", "value(name)"))
 	eventually(t, "the destination demoted", func() error {
 		in, err := svc.Instances.Get(project, dest).Do()
 		if err != nil {
@@ -300,8 +300,8 @@ func TestDataMigrationMySQLExistingInstanceNoGTID(t *testing.T) {
 		}
 		return nil
 	})
-	run("migration-jobs", "verify", jobID)
-	run("migration-jobs", "start", jobID)
+	dmsOpDone(t, ctx, c, "verify", run("migration-jobs", "verify", jobID, "--format", "value(name)"))
+	dmsOpDone(t, ctx, c, "start", run("migration-jobs", "start", jobID, "--format", "value(name)"))
 	dmsWaitFor(t, ctx, c, job, "the CDC phase", inCDC)
 
 	db := mysqlOpen(t, h, project+":us-central1:"+dest, "root", "Root-pass1", "mysql")
@@ -366,7 +366,7 @@ func TestDataMigrationPostgresExistingAlloyDBObjects(t *testing.T) {
 	c := dmsClient(t, h)
 	adb := alloyDBClients(t, h)["grpc"]
 	ctx := dmsCtx(t)
-	run, try, project := dmsGcloud(t, h)
+	run, _, project := dmsGcloud(t, h)
 	parent := "projects/" + project + "/locations/us-central1"
 	n := time.Now().UnixNano() % 1e6
 	src := startDMSSource(t, false)
@@ -433,20 +433,11 @@ func TestDataMigrationPostgresExistingAlloyDBObjects(t *testing.T) {
 	if out := run("objects", "lookup", "--migration-job", jobID, "--database", "shop", "--format", "value(name,state)"); !strings.Contains(out, job+"/objects/") || !strings.Contains(out, "NOT_STARTED") {
 		t.Errorf("objects lookup: %s", out)
 	}
-	run("migration-jobs", "demote-destination", jobID)
 	// The demotion's operation runs beside the request; start once it is
-	// done (a start before it fails as not demoted).
-	deadline := time.Now().Add(2 * time.Minute)
-	for {
-		out, err := try("migration-jobs", "start", jobID, "--skip-validation")
-		if err == nil {
-			break
-		}
-		if time.Now().After(deadline) || !strings.Contains(out, "demote") {
-			t.Fatalf("start: %v\n%s", err, out)
-		}
-		time.Sleep(2 * time.Second)
-	}
+	// done (a start before it fails its operation as not demoted, and
+	// gcloud waits for neither).
+	dmsOpDone(t, ctx, c, "demote-destination", run("migration-jobs", "demote-destination", jobID, "--format", "value(name)"))
+	dmsOpDone(t, ctx, c, "start", run("migration-jobs", "start", jobID, "--skip-validation", "--format", "value(name)"))
 	dmsWaitFor(t, ctx, c, job, "the CDC phase", inCDC)
 	primary := parent + "/clusters/" + cluster + "/instances/primary"
 	sqlq := func(db, q string) (string, error) {

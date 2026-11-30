@@ -1,0 +1,34 @@
+# shellcheck shell=bash
+# test-bin.sh: runs a test binary compiled once by ci.yml's test-binaries
+# job (go test -c) as `go test` would run its package: in the package's
+# source directory, with go test's flags turned into the binary's -test.*
+# ones. Sourced by ci.yml's jobs, which each used to compile the compat
+# package for 3 to 6 minutes before their first test (docs/ci.md, "No job
+# over 15 minutes").
+#
+#   test_bin <binary> <package dir> [go test flags]
+#
+# Accepts -v, -run, -skip, -timeout, -count, -list and -parallel (as
+# "-flag value" or "-flag=value"); a -tags or a package path is what the
+# binary was compiled from and is ignored; any other flag is refused rather
+# than passed on to mean something else.
+test_bin() {
+  local bin=$1 dir=$2 args=()
+  shift 2
+  while [ $# -gt 0 ]; do
+    case "$1" in
+      -v) args+=(-test.v) ;;
+      -run | -skip | -timeout | -count | -list | -parallel)
+        [ $# -ge 2 ] || { echo "test_bin: $1 needs a value" >&2; return 2; }
+        args+=("-test.${1#-}" "$2")
+        shift
+        ;;
+      -run=* | -skip=* | -timeout=* | -count=* | -list=* | -parallel=*) args+=("-test.${1#-}") ;;
+      -tags=* | ./*) ;;
+      *) echo "test_bin: unsupported go test flag $1" >&2; return 2 ;;
+    esac
+    shift
+  done
+  [ -x "$bin" ] || { echo "test_bin: $bin is not an executable test binary" >&2; return 2; }
+  (cd "$dir" && "$bin" ${args[@]+"${args[@]}"})
+}

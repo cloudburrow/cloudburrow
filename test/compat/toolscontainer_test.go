@@ -31,8 +31,13 @@ import (
 // run, runs in a container on an internal Docker network (`docker network
 // create --internal`), which has no route out: an egress block at the
 // network layer, which a client that ignores HTTPS_PROXY cannot get round,
-// as one did on 2026-11-20. The proxy guards (egressGuard, noGoogleEgress)
-// stay, as a second layer.
+// as one did on 2026-11-20. No proxy variable is part of the block (#2174):
+// toolEnv and withoutProxy set none, and the shim passes none the run
+// inherited into the container, so every attempt to reach Google meets the
+// network and is counted, where a refusing proxy would have stopped it
+// uncounted. (`cloudburrow terraform --intercept-hardcoded` sets its own
+// loopback proxy, the feature its tests measure; it refuses all but the
+// hosts it serves locally.)
 //
 //   - testdata/tools/Dockerfile: Google's cloud-sdk 593.0.0 image, by
 //     digest, with Terraform 1.16.6, OpenTofu 1.12.6 and the hashicorp/google
@@ -69,14 +74,20 @@ var toolNames = []string{"gcloud", "gsutil", "bq", "docker-credential-gcloud", "
 // shim under each tool's name.
 var toolsShimDir string
 
+// inheritedProxies are the proxy variables' values the test process
+// started with, which the shim never passes to a tool.
+var inheritedProxies []string
+
 type toolsStack struct {
 	image, network, relay, container string
 	dir, logDir                      string
 	mux                              net.Listener
 	token                            string
 
-	mu      sync.Mutex
-	escapes []string // from the mux itself
+	mu       sync.Mutex
+	escapes  []string     // from the mux itself
+	accepted map[int]bool // escapeLines indexes a test expected (expectEscapes)
+	remap    map[int]int  // host loopback ports the mux carries a port to instead (remapPort)
 }
 
 var (
@@ -105,6 +116,11 @@ func setupToolShims() error {
 		}
 	}
 	toolsShimDir = dir
+	for _, kv := range os.Environ() {
+		if k, v, _ := strings.Cut(kv, "="); proxyVariable(k) && v != "" {
+			inheritedProxies = append(inheritedProxies, v)
+		}
+	}
 	return os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 }
 
@@ -112,7 +128,7 @@ func setupToolShims() error {
 // escape it logged, whichever test's tool made it.
 func teardownTools(code int) int {
 	if toolsState != nil {
-		if lines := toolsState.escapesSince(0); len(lines) > 0 {
+		if lines := toolsState.unexpectedSince(0); len(lines) > 0 {
 			fmt.Fprintf(os.Stderr, "compat: a tool tried to leave the machine; the tools container stopped it at the network layer:\n  %s\n",
 				strings.Join(lines, "\n  "))
 			code = 1
@@ -138,15 +154,27 @@ func toolsRequired() bool {
 // escape logged meanwhile.
 func toolBinary(t *testing.T, tool string) string {
 	t.Helper()
+	containedTools(t)
+	return filepath.Join(toolsShimDir, tool)
+}
+
+// containedTools is the tools container, after starting it if this is the
+// first test to ask, for a test that runs something in it (a tool through
+// the shim, or a binary of its own, as the Auth Proxy tests do): it skips
+// (or fails, when toolsRequired) without Docker, and fails the test, when
+// it ends, on any escape logged meanwhile that the test did not expect
+// (expectEscapes).
+func containedTools(t *testing.T) *toolsStack {
+	t.Helper()
 	s := toolsContainer(t)
 	start := s.escapeCount()
 	t.Cleanup(func() {
-		if lines := s.escapesSince(start); len(lines) > 0 {
+		if lines := s.unexpectedSince(start); len(lines) > 0 {
 			t.Errorf("a tool tried to leave the machine during this test (stopped in the tools container, at the network layer):\n  %s",
 				strings.Join(lines, "\n  "))
 		}
 	})
-	return filepath.Join(toolsShimDir, tool)
+	return s
 }
 
 func toolsContainer(t *testing.T) *toolsStack {
@@ -154,12 +182,7 @@ func toolsContainer(t *testing.T) *toolsStack {
 	if toolsShimDir == "" {
 		t.Fatal("TestMain did not set up the tools shim")
 	}
-	toolsOnce.Do(func() {
-		toolsState, toolsErr = startTools(context.Background(), toolsMounts())
-		if toolsErr == nil {
-			toolsErr = toolsState.writeShimConfig()
-		}
-	})
+	startToolsOnce()
 	if toolsErr != nil {
 		if toolsRequired() || !errors.Is(toolsErr, errNoDocker) {
 			t.Fatalf("the tools container (gcloud and Terraform run only there, never on the host): %v", toolsErr)
@@ -167,6 +190,17 @@ func toolsContainer(t *testing.T) *toolsStack {
 		t.Skipf("gcloud and Terraform run only in the tools container, on an internal Docker network: %v", toolsErr)
 	}
 	return toolsState
+}
+
+// startToolsOnce starts the tools container the first time it is called;
+// toolsErr says how that went.
+func startToolsOnce() {
+	toolsOnce.Do(func() {
+		toolsState, toolsErr = startTools(context.Background(), toolsMounts())
+		if toolsErr == nil {
+			toolsErr = toolsState.writeShimConfig()
+		}
+	})
 }
 
 var errNoDocker = errors.New("docker is not available")
@@ -471,6 +505,11 @@ func (s *toolsStack) serveMux() {
 				return
 			}
 			_ = c.SetReadDeadline(time.Time{})
+			s.mu.Lock()
+			if to, ok := s.remap[port]; ok {
+				port = to
+			}
+			s.mu.Unlock()
 			u, err := net.Dial("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 			if err != nil {
 				return
@@ -495,6 +534,29 @@ func (s *toolsStack) serveMux() {
 			<-done
 		}()
 	}
+}
+
+// remapPort makes the mux carry a container's connection to the loopback
+// port from to the host's port to instead, until the test ends: for a
+// client with a port it always dials (the Auth Proxy's 3307) where the
+// instance listens elsewhere, as an instance beside the demo's must.
+func (s *toolsStack) remapPort(t *testing.T, from, to int) {
+	t.Helper()
+	s.mu.Lock()
+	if s.remap == nil {
+		s.remap = map[int]int{}
+	}
+	if _, ok := s.remap[from]; ok {
+		s.mu.Unlock()
+		t.Fatalf("the tools container's port %d is remapped already", from)
+	}
+	s.remap[from] = to
+	s.mu.Unlock()
+	t.Cleanup(func() {
+		s.mu.Lock()
+		delete(s.remap, from)
+		s.mu.Unlock()
+	})
 }
 
 func lastField(f []string) string {
@@ -530,17 +592,119 @@ func (s *toolsStack) escapesSince(n int) []string {
 	return l[n:]
 }
 
+// unexpectedSince is escapesSince(n) without the lines a test expected and
+// asserted (expectEscapes): every other attempt fails the test that made it
+// and the run.
+func (s *toolsStack) unexpectedSince(n int) []string {
+	l := s.escapeLines()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for i := n; i < len(l); i++ {
+		if !s.accepted[i] {
+			out = append(out, l[i])
+		}
+	}
+	return out
+}
+
+// toolEscapes watches the tools container from now: the returned function
+// is every escape logged since, expected or not, for a test that asserts a
+// tool sent nothing off the machine.
+func toolEscapes(t *testing.T) func() []string {
+	t.Helper()
+	s := toolsContainer(t)
+	start := s.escapeCount()
+	return func() []string { return s.escapesSince(start) }
+}
+
+// expectEscapes is for a test that measures a tool trying to reach Google
+// (a gap, such as a provider's hard-coded host): from now, the returned
+// function is the escapes that attempt made, blocked at the network layer
+// and logged, and marks them expected, so they fail neither the test nor
+// the run. They are a DNS query for one of hosts, and, once there is one,
+// TCP connections to the sink's answer, 198.18.0.1, on the given ports. Any
+// other escape (another host, an address dialled without a lookup) stays
+// unexpected and fails the test. The test must call it, and assert on its
+// result, before it ends.
+func expectEscapes(t *testing.T, hosts []string, ports ...int) func() []string {
+	t.Helper()
+	s := toolsContainer(t)
+	start := s.escapeCount()
+	return func() []string {
+		l := s.escapeLines()
+		var got []string
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.accepted == nil {
+			s.accepted = map[int]bool{}
+		}
+		looked := false
+		for i := start; i < len(l); i++ {
+			ok := false
+			for _, h := range hosts {
+				if strings.HasPrefix(l[i], "EGRESS dns "+h+" ") || strings.HasPrefix(l[i], "EGRESS dns "+h+". ") {
+					ok, looked = true, true
+				}
+			}
+			for _, p := range ports {
+				if looked && l[i] == fmt.Sprintf("EGRESS tcp 198.18.0.1:%d", p) {
+					ok = true
+				}
+			}
+			if ok {
+				s.accepted[i] = true
+				got = append(got, l[i])
+			}
+		}
+		return got
+	}
+}
+
 func (s *toolsStack) writeShimConfig() error {
+	return s.writeShimConfigTo(toolsShimDir, toolsMounts(), inheritedProxies)
+}
+
+// writeShimConfigTo writes the shim.json that the shim in dir reads: this
+// stack's container, the test's uid, the mounts, the denied paths and the
+// proxies it drops.
+func (s *toolsStack) writeShimConfigTo(dir string, mounts, proxies []string) error {
 	b, err := json.Marshal(map[string]any{
 		"container": s.container,
 		"user":      fmt.Sprintf("%d:%d", os.Getuid(), os.Getgid()),
-		"mounts":    toolsMounts(),
+		"mounts":    mounts,
 		"denied":    deniedPaths(),
+		"proxies":   proxies,
 	})
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(filepath.Join(toolsShimDir, "shim.json"), b, 0o644)
+	return os.WriteFile(filepath.Join(dir, "shim.json"), b, 0o644)
+}
+
+// proxyVariable reports whether k names a proxy a tool would send its
+// requests through: the curl/Go/Python convention, any case, gRPC's, and
+// gcloud's proxy properties. The shim drops the same ones (proxyVariable in
+// testdata/tools/shim).
+func proxyVariable(k string) bool {
+	switch strings.ToUpper(k) {
+	case "HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "NO_PROXY", "FTP_PROXY", "GRPC_PROXY", "GRPC_NO_PROXY":
+		return true
+	}
+	return strings.HasPrefix(strings.ToUpper(k), "CLOUDSDK_PROXY_")
+}
+
+// withoutProxy is env with every proxy variable removed: a tool's requests
+// go where it sends them, and the tools container's network, not a proxy,
+// stops and counts any bound off the machine (#2174).
+func withoutProxy(env []string) []string {
+	out := make([]string, 0, len(env))
+	for _, kv := range env {
+		if k, _, _ := strings.Cut(kv, "="); !proxyVariable(k) {
+			out = append(out, kv)
+		}
+	}
+	return out
 }
 
 // toolDial connects to addr as the test sees it: a listener a tool opened,

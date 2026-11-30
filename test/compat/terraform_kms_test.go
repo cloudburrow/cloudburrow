@@ -86,7 +86,7 @@ resource "google_kms_crypto_key_iam_binding" "kb" {
 		cmd := exec.Command(cli, append(append(append([]string{"terraform"}, flags...), "--"), args...)...)
 		cmd.Dir = dir
 		if args[0] != "init" {
-			cmd.Env = noGoogleEgress()
+			cmd.Env = toolEnv()
 		}
 		b, err := cmd.CombinedOutput()
 		if left, _ := filepath.Glob(filepath.Join(dir, "cloudburrow_providers*")); len(left) != 0 {

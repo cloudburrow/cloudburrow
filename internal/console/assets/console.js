@@ -1689,10 +1689,26 @@ async function api(path, options = {}) {
   return body;
 }
 
-const send = (path, method, body) =>
+// writeDeadlineFor is a mutation's deadline: WRITE_DEADLINE_MS, or, for a
+// service whose server budget is longer than the default minute (its
+// capability's mutationBudgetMs: a Cloud Run deploy waits until the
+// revision is ready, a function's create until it is built, a Workbench
+// instance's or Colab runtime's create until its runtime image is built),
+// that budget with the same slack on top (#2259). Without it the page gave
+// up at 70 s on a create the server was still allowed to finish.
+function writeDeadlineFor(path) {
+  const m = /^\/api\/(?:resources|actions)\/([^/?]+)/.exec(path);
+  const budget = m ? Number(capabilityOf(decodeURIComponent(m[1])).mutationBudgetMs) || 0 : 0;
+  return Math.max(WRITE_DEADLINE_MS, budget > 0 ? budget + 10000 : 0);
+}
+
+// A caller's deadline replaces writeDeadlineFor's for a call outside
+// /api/resources and /api/actions whose server budget is its own: a Studio
+// call that compiles a Dataform repository (bqDfCall).
+const send = (path, method, body, deadline = writeDeadlineFor(path)) =>
   api(path, {
     method,
-    deadline: WRITE_DEADLINE_MS,
+    deadline,
     headers: body ? { "Content-Type": "application/json" } : {},
     body: body ? JSON.stringify(body) : undefined,
   });
@@ -7362,6 +7378,9 @@ function listingSummary(data) {
 // Studio draws Create dataset and Create table (#1861); openModal clears it.
 let MODAL_SIDE_NEXT = false;
 
+// OPEN_MODALS are the dialogs open, the topmost last: only it holds focus.
+const OPEN_MODALS = [];
+
 function openModal({ labelledBy, canClose = () => true }) {
   // A dialog still fading out goes at once when another opens. Left for its
   // exit, it holds the same IDs as the new one, so the new dialog's
@@ -7391,8 +7410,56 @@ function openModal({ labelledBy, canClose = () => true }) {
     "a[href], button, input, select, textarea, [tabindex]")]
     .filter((n) => !n.disabled && n.tabIndex !== -1 && !n.closest("[hidden]"));
 
+  // Focus stays in the topmost dialog whatever moves it (WCAG 2.1.2,
+  // 2.4.3). The page is inert, but what is exempt from that (the live
+  // region, the snackbars and their Dismiss) and what is appended to the
+  // body after the dialog opened are not: focus moved there comes back to
+  // where it was in the dialog. And a Tab pressed while focus is on none of
+  // the dialog's controls (the focused field hidden or removed under the
+  // user, as a ShowWhen does) goes into the dialog, not past it. A Tab
+  // walk of Add trigger with Cloud Audit Logs left the dialog on a CI
+  // runner (Landing 170 run 46073901317).
+  let lastInside = null;
+  const topmost = () => {
+    const open = OPEN_MODALS.filter((d) => d.isConnected && !d.inert);
+    return open[open.length - 1] === dialog;
+  };
+  const onFocusIn = (e) => {
+    if (!dialog.isConnected) { untrap(); return; }
+    if (dialog.contains(e.target)) { lastInside = e.target; return; }
+    if (!topmost() || OPEN_MODALS.some((d) => d !== dialog && d.contains(e.target))) return;
+    const items = focusable();
+    const back = lastInside && lastInside.isConnected && items.includes(lastInside) ? lastInside : items[0];
+    if (back) back.focus();
+  };
+  const onTabOutside = (e) => {
+    if (e.key !== "Tab" || !topmost() || dialog.contains(document.activeElement)) return;
+    // A control removed from the document has no place to go on from: the
+    // browser's own starting point does, and onFocusIn brings anything
+    // outside back.
+    const from = lastInside;
+    if (!from || !from.isConnected) return;
+    const items = focusable();
+    if (!items.length) return;
+    e.preventDefault();
+    // The control after (or, with Shift, before) the one focus was lost
+    // from, as the walk would have gone on.
+    const after = (n) => from.compareDocumentPosition(n) & Node.DOCUMENT_POSITION_FOLLOWING;
+    const next = e.shiftKey
+      ? [...items].reverse().find((n) => n !== from && !after(n)) || items[items.length - 1]
+      : items.find(after) || items[0];
+    next.focus();
+  };
+  const untrap = () => {
+    document.removeEventListener("focusin", onFocusIn, true);
+    document.removeEventListener("keydown", onTabOutside, true);
+    const i = OPEN_MODALS.indexOf(dialog);
+    if (i >= 0) OPEN_MODALS.splice(i, 1);
+  };
+
   const close = (reason = "explicit") => {
     if (!canClose(reason)) return false;
+    untrap();
     // Removed after the exit, but made inert and untouchable straight away:
     // a dialog that is on its way out must not still be clickable, and the
     // page behind it must come back immediately.
@@ -7430,6 +7497,9 @@ function openModal({ labelledBy, canClose = () => true }) {
 
   for (const n of inerted) n.inert = true;
   document.body.append(dialog);
+  OPEN_MODALS.push(dialog);
+  document.addEventListener("focusin", onFocusIn, true);
+  document.addEventListener("keydown", onTabOutside, true);
   requestAnimationFrame(() => dialog.classList.add("is-open"));
   return { dialog, close };
 }
@@ -11127,6 +11197,9 @@ function linesToMap(text) {
 async function submitCreate(route, spec, values, onOneTime = () => {}) {
   const op = recordOperation(`${spec.label} in ${route.title}`);
   try {
+    // A provider whose create outlasts the default minute is given its
+    // budget by writeDeadlineFor (a Workbench instance's first create builds
+    // its runtime image: CI run 46299285467).
     const res = await send(
       `/api/resources/${route.service}?project=${encodeURIComponent(currentProject())}`,
       "POST", values);
@@ -22980,13 +23053,17 @@ async function renderConnect(view) {
       : el("p", { class: "muted", text: "This instance serves no service whose client needs more than the environment." }));
 
   const toolsCard = el("section", { class: "card", id: "connect-tools", "aria-labelledby": "connect-tools-title" },
-    el("h2", { id: "connect-tools-title", text: "gcloud and Terraform" }),
+    el("h2", { id: "connect-tools-title", text: "gcloud, Terraform and Node.js" }),
     el("p", { text: "Run these in a terminal. The console does not write gcloud or Terraform configuration itself." }),
     el("h3", { text: "gcloud" }),
     connectCommand("connect-gcloud-setup", data.gcloudSetup),
     connectCommand("connect-gcloud-teardown", data.gcloudTeardown),
     el("h3", { text: "Terraform" }),
-    connectCommand("connect-terraform", data.terraform));
+    connectCommand("connect-terraform", data.terraform),
+    el("h3", { text: "Node.js" }),
+    el("p", { class: "form-help", text: "Node's auth library posts a key's token exchange to oauth2.googleapis.com whatever token_uri says. " +
+      "Started this way, node gets that exchange answered here; started any other way, it still sends it to Google." }),
+    connectCommand("connect-node", data.node));
 
   const aboutCard = el("section", { class: "card", id: "connect-about", "aria-labelledby": "connect-about-title" },
     el("h2", { id: "connect-about-title", text: "About" }),
@@ -24228,8 +24305,14 @@ const BQ_SPARK_NOTEBOOK = [
   ["code", "spark.stop()"],
 ];
 const bqSavedNote = () => (bqDataformOn() ? BQ_DATAFORM_NOTE : BQ_SAVED_NOTE);
+// The calls that compile the repository: the server gives them ten minutes
+// (dataformProvider.StudioTimeout), as Dataform core's first compile on an
+// instance installs the CLI first; the page waits as long, and ten seconds.
+const BQ_DF_COMPILE_CALLS = new Set(["run", "runselected", "runschedule", "createschedule", "createtrigger"]);
+const BQ_DF_COMPILE_DEADLINE_MS = 10 * 60 * 1000 + 10000;
 const bqDfCall = (call, body = {}) =>
-  send(`/api/studio/dataform?call=${encodeURIComponent(call)}&project=${encodeURIComponent(currentProject())}`, "POST", body);
+  send(`/api/studio/dataform?call=${encodeURIComponent(call)}&project=${encodeURIComponent(currentProject())}`, "POST", body,
+    BQ_DF_COMPILE_CALLS.has(call) ? BQ_DF_COMPILE_DEADLINE_MS : WRITE_DEADLINE_MS);
 
 // bqAssetQuery is a Dataform code asset as the saved-query code reads one.
 const bqAssetQuery = (e) => ({ id: e.name, name: e.displayName, kind: e.kind, parent: e.parent || "",

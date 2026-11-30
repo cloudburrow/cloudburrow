@@ -15,8 +15,17 @@
 #       its own key already authorized, and its variables printed for eval
 #       (CLOUDBURROW_TEST_REMOTE_HOST, the `up --compute` target;
 #       CLOUDBURROW_TEST_REMOTE_STANDIN; CLOUDBURROW_TEST_REMOTE_COMPUTE).
-#   remote-compute-shard.sh walkthrough <dir> <cli> <log>
-#       TestByocFirstRunWalkThrough: two more stand-ins (the AWS and the
+#   remote-compute-shard.sh standin-tests <dir> <log>
+#       The first half of hosts alone: the stand-in tests, into <log>.
+#   remote-compute-shard.sh instance-host <dir> <state-dir> <instance>
+#       The second half of hosts alone: the stand-in <instance> runs on, its
+#       variables printed for eval. ci.yml runs the two halves in parts of
+#       their own (docs/ci.md, "No job over 15 minutes"): the stand-in
+#       tests' build and run take about 11 minutes.
+#   remote-compute-shard.sh walkthrough <dir> <cli> <log> [<test>]
+#       <test>, TestByocFirstRunWalkThrough unless given (or one of its
+#       phases, TestByocWalkThrough*; with BROWSER_TEST naming the browser
+#       package's compiled test binary it runs that, not go test): two more stand-ins (the AWS and the
 #       Azure VM), byocfakes, an instance of its own on this machine's
 #       Docker started with CLOUDBURROW_BYOC_FAKES, and the browser test,
 #       into <log>; it must pass. The instance is stopped and deleted after.
@@ -26,7 +35,10 @@
 #       and events, and the page's network log, HTML and
 #       screenshot (CLOUDBURROW_TEST_BYOC_ARTIFACTS).
 #       The browser suite's variables (CLOUDBURROW_TEST_CHROME and the
-#       rest) come from the caller's environment.
+#       rest) come from the caller's environment. The test's output goes to
+#       stdout too, as it runs, so a job cancelled mid-phase still shows
+#       how far it got; WALK_TIMEOUT is its go test -timeout (120m unless
+#       given), BYOCFAKES a prebuilt byocfakes (built here unless given).
 #   remote-compute-shard.sh cleanup <dir>
 #       Removes every stand-in this script started, by container ID, and
 #       ends byocfakes by its PID. Images are left to the caller, which
@@ -40,7 +52,7 @@ set -euo pipefail
 unset DOCKER_HOST DOCKER_CONTEXT
 
 root=$(cd "$(dirname "$0")/.." && pwd)
-cmd=${1:?usage: remote-compute-shard.sh hosts|walkthrough|cleanup <dir> ...}
+cmd=${1:?usage: remote-compute-shard.sh hosts|standin-tests|instance-host|walkthrough|cleanup <dir> ...}
 dir=${2:?usage: remote-compute-shard.sh $cmd <dir> ...}
 mkdir -p "$dir"
 dir=$(cd "$dir" && pwd)
@@ -51,12 +63,17 @@ dir=$(cd "$dir" && pwd)
 # digest (dependencies.json components.realTools.busybox).
 image="busybox:$(jq -er '.components.realTools.busybox.version' "$root/dependencies.json")@$(jq -er '.components.realTools.busybox.digest' "$root/dependencies.json")"
 
+# The file the started stand-ins' containers are recorded in, for
+# remove_standins: the walk-through's are its own, removed when it ends, so
+# a part can run its phases one after another.
+containers=$dir/containers
+
 # standin <port> <key dir> [<state-dir> <instance>]: starts one, records its
 # container for cleanup, and prints its variables.
 standin() {
   local out
   out=$("$root/scripts/remote-compute-standin.sh" "$2" "$1" ${3:+"$3"} ${4:+"$4"})
-  sed -n 's/^# container \([0-9a-f]*\), image .*/\1/p' <<< "$out" >> "$dir/containers"
+  sed -n 's/^# container \([0-9a-f]*\), image .*/\1/p' <<< "$out" >> "$containers"
   printf '%s\n' "$out"
 }
 
@@ -73,11 +90,39 @@ all_passed() {
 
 remove_standins() {
   local id
-  [ -s "$dir/containers" ] || return 0
+  [ -s "$containers" ] || return 0
   while read -r id; do
     [ -n "$id" ] && docker rm -f -v "$id" >/dev/null 2>&1 || true
-  done < "$dir/containers"
-  : > "$dir/containers"
+  done < "$containers"
+  : > "$containers"
+}
+
+# standin_tests <log>: the stand-in tests against two stand-ins, every one
+# of which must pass; the stand-ins are removed after.
+standin_tests() {
+  local log=$1 a rc=0
+  docker pull -q "$image" >/dev/null
+  a=$(standin 23022 "$dir/key")
+  standin 23023 "$dir/key" >/dev/null
+  eval "$(grep '^export ' <<< "$a")"
+  export CLOUDBURROW_TEST_REMOTE_HOST_2=ssh://cb@127.0.0.1:23023 CLOUDBURROW_TEST_REMOTE_IMAGE="$image"
+  (cd "$root" && go test -count=1 -timeout 30m -v -run 'StandIn|Provisioned|SessionManagerTunnel' ./internal/remotecompute/) > "$log" 2>&1 || rc=1
+  (cd "$root" && go test -count=1 -timeout 10m -v -run '^TestProvisionedCompute' ./cmd/cloudburrow/) >> "$log" 2>&1 || rc=1
+  all_passed "$log" "" 'StandIn|Provisioned|SessionManagerTunnel' ./internal/remotecompute/ || rc=1
+  all_passed "$log" "" '^TestProvisionedCompute' ./cmd/cloudburrow/ || rc=1
+  echo "== stand-in tests: $(grep -c -- '^--- PASS' "$log") passed, $(grep -c -- '^--- FAIL' "$log") failed, $(grep -c -- '^--- SKIP' "$log") skipped" >&2
+  remove_standins
+  unset CLOUDBURROW_TEST_REMOTE_HOST CLOUDBURROW_TEST_REMOTE_HOST_2 CLOUDBURROW_TEST_REMOTE_BOOTSTRAP_KEY CLOUDBURROW_TEST_REMOTE_STANDIN
+  [ "$rc" = 0 ] || { echo "the stand-in tests did not all pass (see $log)" >&2; return 1; }
+}
+
+# instance_host <state-dir> <instance>: the stand-in the instance runs on,
+# its variables printed for eval.
+instance_host() {
+  local c
+  c=$(standin 23024 "$dir/key-instance" "$1" "$2")
+  grep '^export ' <<< "$c"
+  echo "export CLOUDBURROW_TEST_REMOTE_COMPUTE='ssh://cb@127.0.0.1:23024'"
 }
 
 case "$cmd" in
@@ -85,41 +130,41 @@ case "$cmd" in
     state=${3:?usage: remote-compute-shard.sh hosts <dir> <state-dir> <instance> <log>}
     instance=${4:?usage: remote-compute-shard.sh hosts <dir> <state-dir> <instance> <log>}
     log=${5:?usage: remote-compute-shard.sh hosts <dir> <state-dir> <instance> <log>}
-    docker pull -q "$image" >/dev/null
-    # Two hosts that accept the same bootstrap key, as one user's agent
-    # signs in to both (TestStandInMoveBetweenTwoHosts).
-    a=$(standin 23022 "$dir/key")
-    standin 23023 "$dir/key" >/dev/null
-    eval "$(grep '^export ' <<< "$a")"
-    export CLOUDBURROW_TEST_REMOTE_HOST_2=ssh://cb@127.0.0.1:23023 CLOUDBURROW_TEST_REMOTE_IMAGE="$image"
-    rc=0
-    (cd "$root" && go test -count=1 -timeout 30m -v -run 'StandIn|Provisioned|SessionManagerTunnel' ./internal/remotecompute/) > "$log" 2>&1 || rc=1
-    (cd "$root" && go test -count=1 -timeout 10m -v -run '^TestProvisionedCompute' ./cmd/cloudburrow/) >> "$log" 2>&1 || rc=1
-    all_passed "$log" "" 'StandIn|Provisioned|SessionManagerTunnel' ./internal/remotecompute/ || rc=1
-    all_passed "$log" "" '^TestProvisionedCompute' ./cmd/cloudburrow/ || rc=1
-    echo "== stand-in tests: $(grep -c -- '^--- PASS' "$log") passed, $(grep -c -- '^--- FAIL' "$log") failed, $(grep -c -- '^--- SKIP' "$log") skipped" >&2
-    remove_standins
-    unset CLOUDBURROW_TEST_REMOTE_HOST CLOUDBURROW_TEST_REMOTE_HOST_2 CLOUDBURROW_TEST_REMOTE_BOOTSTRAP_KEY CLOUDBURROW_TEST_REMOTE_STANDIN
-    [ "$rc" = 0 ] || { echo "the stand-in tests did not all pass (see $log)" >&2; exit 1; }
-    # The instance's host, its own key authorized, so `up --compute`
-    # signs in with that key alone.
-    c=$(standin 23024 "$dir/key-instance" "$state" "$instance")
-    grep '^export ' <<< "$c"
-    echo "export CLOUDBURROW_TEST_REMOTE_COMPUTE='ssh://cb@127.0.0.1:23024'"
+    standin_tests "$log"
+    instance_host "$state" "$instance"
+    ;;
+  standin-tests)
+    log=${3:?usage: remote-compute-shard.sh standin-tests <dir> <log>}
+    standin_tests "$log"
+    ;;
+  instance-host)
+    state=${3:?usage: remote-compute-shard.sh instance-host <dir> <state-dir> <instance>}
+    instance=${4:?usage: remote-compute-shard.sh instance-host <dir> <state-dir> <instance>}
+    instance_host "$state" "$instance"
     ;;
   walkthrough)
     cli=${3:?usage: remote-compute-shard.sh walkthrough <dir> <cli> <log>}
-    log=${4:?usage: remote-compute-shard.sh walkthrough <dir> <cli> <log>}
+    log=${4:?usage: remote-compute-shard.sh walkthrough <dir> <cli> <log> [<test>]}
+    test=${5:-TestByocFirstRunWalkThrough}
+    case "$test" in TestByocFirstRunWalkThrough | TestByocWalkThrough[A-Za-z]*) ;; *) echo "remote-compute-shard.sh: $test is not a walk-through test" >&2; exit 2 ;; esac
+    containers=$dir/walk-containers
     standin 23025 "$dir/walk-key" >/dev/null
     standin 23026 "$dir/walk-key" >/dev/null
-    (cd "$root" && go build -o "$dir/byocfakes" ./test/tools/byocfakes)
-    "$dir/byocfakes" --dir "$dir/fakes" --aws-standin cb-remotehost-23025=127.0.0.1:23025 \
+    # byocfakes, prebuilt when BYOCFAKES names it (ci.yml's test-binaries
+    # job: its build here took a minute of each walk-through part).
+    fakesbin=${BYOCFAKES:-}
+    if [ -z "$fakesbin" ]; then
+      (cd "$root" && go build -o "$dir/byocfakes" ./test/tools/byocfakes)
+      fakesbin=$dir/byocfakes
+    fi
+    # Each phase's fakes and instance state in directories of its own.
+    "$fakesbin" --dir "$dir/fakes-$test" --aws-standin cb-remotehost-23025=127.0.0.1:23025 \
       --azure-standin cb-remotehost-23026=127.0.0.1:23026 > "$dir/fakes.log" 2>&1 &
     echo $! > "$dir/fakes.pid"
-    for _ in $(seq 1 60); do [ -s "$dir/fakes/fakes.json" ] && break; sleep 1; done
-    [ -s "$dir/fakes/fakes.json" ] || { echo "byocfakes wrote no fakes file: $(cat "$dir/fakes.log")" >&2; exit 1; }
-    fakes="$dir/fakes/fakes.json"
-    wstate="$dir/walk-state" name=cbwalk
+    for _ in $(seq 1 60); do [ -s "$dir/fakes-$test/fakes.json" ] && break; sleep 1; done
+    [ -s "$dir/fakes-$test/fakes.json" ] || { echo "byocfakes wrote no fakes file: $(cat "$dir/fakes.log")" >&2; exit 1; }
+    fakes="$dir/fakes-$test/fakes.json"
+    wstate="$dir/walk-state-$test" name=cbwalk
     WALK=(--name "$name" --state-dir "$wstate" --port-base 23200)
     CLOUDBURROW_BYOC_FAKES=$fakes "$cli" up --detach --detach-timeout 15m "${WALK[@]}" > "$dir/walk-up.log" 2>&1 ||
       { tail -n 20 "$dir/walk-up.log" >&2; exit 1; }
@@ -130,9 +175,13 @@ case "$cmd" in
       export CLOUDBURROW_TEST_BYOC_ARTIFACTS=$artifacts
       export CLOUDBURROW_TEST_BYOC_WALKTHROUGH=$fakes CLOUDBURROW_TEST_BYOC_INSTANCE_DIR=$wstate/$name \
         CLOUDBURROW_TEST_REMOTE_STANDIN=cb-remotehost-23025 CLOUDBURROW_TEST_REMOTE_STANDIN_2=cb-remotehost-23026
-      cd "$root" && go test -tags=browser -count=1 -timeout 120m -v -run '^TestByocFirstRunWalkThrough$' ./test/browser/
-    ) > "$log" 2>&1 || rc=1
-    grep -q -- '^--- PASS: TestByocFirstRunWalkThrough (' "$log" || rc=1
+      if [ -n "${BROWSER_TEST:-}" ]; then
+        cd "$root/test/browser" && "$BROWSER_TEST" -test.count=1 -test.timeout "${WALK_TIMEOUT:-120m}" -test.v -test.run "^$test\$"
+      else
+        cd "$root" && go test -tags=browser -count=1 -timeout "${WALK_TIMEOUT:-120m}" -v -run "^$test\$" ./test/browser/
+      fi
+    ) 2>&1 | tee "$log" || rc=1
+    grep -q -- "^--- PASS: $test (" "$log" || rc=1
     if [ "$rc" != 0 ]; then
       # What the test cannot see itself: the fakes' side and the instance's.
       mkdir -p "$artifacts"
@@ -152,11 +201,16 @@ case "$cmd" in
     fi
     CLOUDBURROW_BYOC_FAKES=$fakes "$cli" stop "${WALK[@]}" >> "$dir/walk-up.log" 2>&1 || true
     CLOUDBURROW_BYOC_FAKES=$fakes "$cli" delete "${WALK[@]}" >> "$dir/walk-up.log" 2>&1 || true
-    [ "$rc" = 0 ] || { echo "TestByocFirstRunWalkThrough did not pass: $(grep -- '^--- [A-Z]*: TestByocFirstRunWalkThrough' "$log" || echo 'no result')" >&2; exit 1; }
+    # Its stand-ins and fakes go with it: the next phase starts its own.
+    remove_standins
+    if [ -s "$dir/fakes.pid" ]; then kill "$(cat "$dir/fakes.pid")" 2>/dev/null || true; rm -f "$dir/fakes.pid"; fi
+    [ "$rc" = 0 ] || { echo "$test did not pass: $(grep -- "^--- [A-Z]*: $test " "$log" || echo 'no result')" >&2; exit 1; }
     ;;
   cleanup)
     if [ -s "$dir/fakes.pid" ]; then kill "$(cat "$dir/fakes.pid")" 2>/dev/null || true; rm -f "$dir/fakes.pid"; fi
     remove_standins
+    containers=$dir/walk-containers
+    remove_standins
     ;;
-  *) echo "remote-compute-shard.sh: unknown command $cmd (hosts, walkthrough or cleanup)" >&2; exit 2 ;;
+  *) echo "remote-compute-shard.sh: unknown command $cmd (hosts, standin-tests, instance-host, walkthrough or cleanup)" >&2; exit 2 ;;
 esac

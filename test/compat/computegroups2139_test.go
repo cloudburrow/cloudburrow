@@ -61,11 +61,13 @@ func waitFor(t *testing.T, what string, d time.Duration, ok func() bool) {
 // EVEN over the region's zones (each VM a zonal instance), its
 // regionInstanceGroup's get, list, listInstances and setNamedPorts (a
 // stale fingerprint refused), setInstanceTemplate (new VMs only) then
-// resize, per-VM stop, start, suspend, resume, recreate (re-made from the
+// resize, per-VM stop (refused while proactive redistribution is on, as
+// Google refuses it for an EVEN group, then taken with it off, the VM
+// moving from targetSize to targetStoppedSize), start, suspend, resume, recreate (re-made from the
 // new template) and delete; an autoscaler of it (insert, get, list, patch,
 // update) refusing a resize; a zonal unmanaged group's setNamedPorts; and
 // deletion of all of it.
-// covers: compute.regionInstanceGroupManagers.insert, compute.regionInstanceGroupManagers.get, compute.regionInstanceGroupManagers.list, compute.regionInstanceGroupManagers.delete, compute.regionInstanceGroupManagers.resize, compute.regionInstanceGroupManagers.setInstanceTemplate, compute.regionInstanceGroupManagers.listManagedInstances, compute.regionInstanceGroupManagers.recreateInstances, compute.regionInstanceGroupManagers.deleteInstances, compute.regionInstanceGroupManagers.stopInstances, compute.regionInstanceGroupManagers.startInstances, compute.regionInstanceGroupManagers.suspendInstances, compute.regionInstanceGroupManagers.resumeInstances, compute.regionInstanceGroups.get, compute.regionInstanceGroups.list, compute.regionInstanceGroups.listInstances, compute.regionInstanceGroups.setNamedPorts, compute.regionAutoscalers.insert, compute.regionAutoscalers.get, compute.regionAutoscalers.list, compute.regionAutoscalers.patch, compute.regionAutoscalers.update, compute.regionAutoscalers.delete, compute.instanceGroups.setNamedPorts, compute.instanceGroupManagers.setInstanceTemplate
+// covers: compute.regionInstanceGroupManagers.insert, compute.regionInstanceGroupManagers.get, compute.regionInstanceGroupManagers.list, compute.regionInstanceGroupManagers.delete, compute.regionInstanceGroupManagers.patch, compute.regionInstanceGroupManagers.resize, compute.regionInstanceGroupManagers.setInstanceTemplate, compute.regionInstanceGroupManagers.listManagedInstances, compute.regionInstanceGroupManagers.recreateInstances, compute.regionInstanceGroupManagers.deleteInstances, compute.regionInstanceGroupManagers.stopInstances, compute.regionInstanceGroupManagers.startInstances, compute.regionInstanceGroupManagers.suspendInstances, compute.regionInstanceGroupManagers.resumeInstances, compute.regionInstanceGroups.get, compute.regionInstanceGroups.list, compute.regionInstanceGroups.listInstances, compute.regionInstanceGroups.setNamedPorts, compute.regionAutoscalers.insert, compute.regionAutoscalers.get, compute.regionAutoscalers.list, compute.regionAutoscalers.patch, compute.regionAutoscalers.update, compute.regionAutoscalers.delete, compute.instanceGroups.setNamedPorts, compute.instanceGroupManagers.setInstanceTemplate
 func TestComputeRegionalGroupsThroughTheGoClient(t *testing.T) {
 	h := New(t)
 	opts := computeOpts(t, h) // skips without CLOUDBURROW_TEST_COMPUTE
@@ -227,9 +229,23 @@ func TestComputeRegionalGroupsThroughTheGoClient(t *testing.T) {
 			waitFor(t, what, 5*time.Minute, func() bool { return status(oldVM) == want })
 		}
 	}
-	o1, err := rigm.StopInstances(ctx, &computepb.StopInstancesRegionInstanceGroupManagerRequest{Project: project, Region: region, InstanceGroupManager: name,
+	// An EVEN group with proactive redistribution cannot stop, start,
+	// suspend or resume specific VMs (#2275, Google's
+	// suspended-and-stopped-vms-in-mig): redistribution off first.
+	if _, err := rigm.StopInstances(ctx, &computepb.StopInstancesRegionInstanceGroupManagerRequest{Project: project, Region: region, InstanceGroupManager: name,
+		RegionInstanceGroupManagersStopInstancesRequestResource: &computepb.RegionInstanceGroupManagersStopInstancesRequest{Instances: rel}}); computeCode(err) != 400 {
+		t.Fatalf("stopInstances in an EVEN group with proactive redistribution: %v, want 400", err)
+	}
+	o1, err := rigm.Patch(ctx, &computepb.PatchRegionInstanceGroupManagerRequest{Project: project, Region: region, InstanceGroupManager: name,
+		InstanceGroupManagerResource: &computepb.InstanceGroupManager{UpdatePolicy: &computepb.InstanceGroupManagerUpdatePolicy{InstanceRedistributionType: proto.String("NONE")}}})
+	wait("redistribution off", o1, err, "")
+	o1, err = rigm.StopInstances(ctx, &computepb.StopInstancesRegionInstanceGroupManagerRequest{Project: project, Region: region, InstanceGroupManager: name,
 		RegionInstanceGroupManagersStopInstancesRequestResource: &computepb.RegionInstanceGroupManagersStopInstancesRequest{Instances: rel}})
 	wait("stopInstances", o1, err, "TERMINATED")
+	// stopInstances moves the VM from targetSize to targetStoppedSize.
+	if m, err := rigm.Get(ctx, &computepb.GetRegionInstanceGroupManagerRequest{Project: project, Region: region, InstanceGroupManager: name}); err != nil || m.GetTargetSize() != 3 || m.GetTargetStoppedSize() != 1 {
+		t.Fatalf("after stopInstances: targetSize %d, targetStoppedSize %d, %v; want 3, 1", m.GetTargetSize(), m.GetTargetStoppedSize(), err)
+	}
 	o1, err = rigm.StartInstances(ctx, &computepb.StartInstancesRegionInstanceGroupManagerRequest{Project: project, Region: region, InstanceGroupManager: name,
 		RegionInstanceGroupManagersStartInstancesRequestResource: &computepb.RegionInstanceGroupManagersStartInstancesRequest{Instances: rel}})
 	wait("startInstances", o1, err, "RUNNING")

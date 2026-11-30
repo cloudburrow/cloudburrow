@@ -36,9 +36,27 @@ func TestAlloyDBBackendOmniOnlyWhenAccepted(t *testing.T) {
 		t.Errorf("accepted: image %s, memory %s, shm %s", b.Image, b.MemoryRequest, b.ShmSize)
 	}
 	args := strings.Join(b.Args, " ")
-	if strings.Contains(args, "shared_preload_libraries") || !strings.Contains(args, "-c google_columnar_engine.enabled=on") {
-		t.Errorf("accepted: args %q keep Omni's preloads and pass its flags", args)
+	// Omni's own preloads first, then Query insights' (#2253), in the one
+	// setting the server takes last; the flags pass through; the server
+	// writes the csvlog the insights collector reads.
+	want := "-c shared_preload_libraries=" + components.AlloyDBOmniPreload + ",pg_stat_statements,auto_explain"
+	if !strings.HasSuffix(strings.SplitN(args, " -c logging_collector", 2)[0], want) ||
+		!strings.Contains(args, "-c google_columnar_engine.enabled=on") || !strings.Contains(args, "-c log_destination=csvlog") {
+		t.Errorf("accepted: args %q, want Omni's preloads, Query insights' and the flags", args)
 	}
+	// No setting of it on the command line drops Omni's.
+	for _, kv := range strings.Split(args, "-c shared_preload_libraries=")[1:] {
+		if !strings.HasPrefix(kv, components.AlloyDBOmniPreload) {
+			t.Errorf("accepted: a shared_preload_libraries without Omni's: %q", args)
+		}
+	}
+	// A shared_preload_libraries flag adds to Omni's, as to PostgreSQL's.
+	spec.Flags["shared_preload_libraries"] = "pg_cron"
+	if a := strings.Join(e.backend(spec).Args, " "); !strings.Contains(a,
+		"-c shared_preload_libraries="+components.AlloyDBOmniPreload+",pg_stat_statements,pg_cron,auto_explain") {
+		t.Errorf("accepted, with a preload flag: %q", a)
+	}
+	delete(spec.Flags, "shared_preload_libraries")
 	m := b.Manifest("ns", "inst")
 	for _, want := range []string{"google/alloydbomni:16.14.0@sha256:", "mountPath: /dev/shm", "medium: Memory", "sizeLimit: 2304Mi", "PGDATA"} {
 		if !strings.Contains(m, want) {

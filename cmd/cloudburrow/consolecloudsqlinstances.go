@@ -466,7 +466,13 @@ func (p cloudSQLInstancesProvider) detailAllOf(ctx context.Context, project stri
 		d.Sections = append(secs, d.Sections...)
 		dbUserActs = databaseUserActions(in, dbNames, userRefs)
 	}
-	d.Actions = append(append(append(p.backupActions(ids, sqlOtherInstances(ctx, svc, project, in)), replicaActions(in)...), transferActions()...), certActions(fps, casSigned(in))...)
+	backupActs, transferActs := p.backupActions(ids, sqlOtherInstances(ctx, svc, project, in)), transferActions()
+	replicaActs := replicaActions(in)
+	if sqladmin.IsSQLServer(in.DatabaseVersion) {
+		backupActs, transferActs = sqlServerBackupActions(backupActs), sqlServerTransferActions()
+		replicaActs = sqlServerReplicaActions(in, replicaActs)
+	}
+	d.Actions = append(append(append(backupActs, replicaActs...), transferActs...), certActions(fps, casSigned(in))...)
 	d.Actions = append(d.Actions, serverCertActions(in, otherServerCerts)...)
 	d.Actions = append(d.Actions, upgradeActions(in)...)
 	if !upSQLInstance(name) {
@@ -1275,8 +1281,14 @@ func (p cloudSQLInstancesProvider) actAt(ctx context.Context, project string, pa
 			if target == "" {
 				return fmt.Errorf("give the new instance's ID")
 			}
-			_, err = svc.Instances.RestoreBackup(project, target, &sqladminapi.InstancesRestoreBackupRequest{
-				Backup: "projects/" + project + "/backups/" + strconv.FormatInt(id, 10)}).Context(ctx).Do()
+			call := svc.Instances.RestoreBackup(project, target, &sqladminapi.InstancesRestoreBackupRequest{
+				Backup: "projects/" + project + "/backups/" + strconv.FormatInt(id, 10)}).Context(ctx)
+			if v["mssqlEula"] == "true" {
+				// The user's own acceptance of Microsoft's licence for the
+				// new SQL Server instance (#1916); never sent otherwise.
+				call.Header().Set(sqladmin.EULAHeader, "Y")
+			}
+			_, err = call.Do()
 		case "existing":
 			target := strings.TrimSpace(v["targetInstance"])
 			if target == "" {
@@ -1295,7 +1307,14 @@ func (p cloudSQLInstancesProvider) actAt(ctx context.Context, project string, pa
 				return fmt.Errorf("choose the point in time to clone from")
 			}
 		}
-		_, err = svc.Instances.Clone(project, name, &sqladminapi.InstancesCloneRequest{CloneContext: cc}).Context(ctx).Do()
+		cc.DatabaseNames = consoleDatabaseNames(v["databaseNames"])
+		call := svc.Instances.Clone(project, name, &sqladminapi.InstancesCloneRequest{CloneContext: cc}).Context(ctx)
+		if v["mssqlEula"] == "true" {
+			// The user's own acceptance of Microsoft's licence for the
+			// clone, a new SQL Server instance (#1916).
+			call.Header().Set(sqladmin.EULAHeader, "Y")
+		}
+		_, err = call.Do()
 	case "pitr-restore":
 		_, err = svc.Instances.Clone(project, name, &sqladminapi.InstancesCloneRequest{
 			CloneContext: &sqladminapi.CloneContext{DestinationInstanceName: strings.TrimSpace(v["destination"]),
@@ -1311,8 +1330,18 @@ func (p cloudSQLInstancesProvider) actAt(ctx context.Context, project string, pa
 	case "delete-backup":
 		_, err = svc.BackupRuns.Delete(project, name, id).Context(ctx).Do()
 	case "create-replica":
-		_, err = svc.Instances.Insert(project, &sqladminapi.DatabaseInstance{Name: strings.TrimSpace(v["replica"]),
-			MasterInstanceName: name, InstanceType: "READ_REPLICA_INSTANCE", Region: strings.TrimSpace(v["region"])}).Context(ctx).Do()
+		rep := &sqladminapi.DatabaseInstance{Name: strings.TrimSpace(v["replica"]),
+			MasterInstanceName: name, InstanceType: "READ_REPLICA_INSTANCE", Region: strings.TrimSpace(v["region"])}
+		if v["cascadable"] == "true" {
+			rep.ReplicaConfiguration = &sqladminapi.ReplicaConfiguration{CascadableReplica: true}
+		}
+		call := svc.Instances.Insert(project, rep).Context(ctx)
+		if v["mssqlEula"] == "true" {
+			// The user's own acceptance of Microsoft's licence for the new
+			// SQL Server replica, the checkbox they checked (#1916).
+			call.Header().Set(sqladmin.EULAHeader, "Y")
+		}
+		_, err = call.Do()
 	case "upgrade":
 		_, err = svc.Instances.Patch(project, name, &sqladminapi.DatabaseInstance{DatabaseVersion: v["databaseVersion"],
 			IncludeReplicasForMajorVersionUpgrade: v["includeReplicas"] == "true"}).Context(ctx).Do()
@@ -1378,7 +1407,9 @@ func (p cloudSQLInstancesProvider) actAt(ctx context.Context, project string, pa
 		if d := strings.TrimSpace(v["database"]); d != "" {
 			x.Databases = []string{d}
 		}
-		if x.FileType == "CSV" {
+		if x.FileType == "BAK" {
+			sqlServerExport(x, v)
+		} else if x.FileType == "CSV" {
 			x.CsvExportOptions = &sqladminapi.ExportContextCsvExportOptions{SelectQuery: strings.TrimSpace(v["selectQuery"])}
 		} else {
 			o := &sqladminapi.ExportContextSqlExportOptions{Parallel: v["parallel"] == "true"}
@@ -1397,7 +1428,9 @@ func (p cloudSQLInstancesProvider) actAt(ctx context.Context, project string, pa
 		_, err = svc.Instances.Export(project, name, &sqladminapi.InstancesExportRequest{ExportContext: x}).Context(ctx).Do()
 	case "import":
 		x := &sqladminapi.ImportContext{Uri: strings.TrimSpace(v["uri"]), FileType: v["fileType"], Database: strings.TrimSpace(v["database"])}
-		if x.FileType == "CSV" {
+		if x.FileType == "BAK" {
+			sqlServerImport(x, v)
+		} else if x.FileType == "CSV" {
 			x.CsvImportOptions = &sqladminapi.ImportContextCsvImportOptions{Table: strings.TrimSpace(v["table"])}
 		} else if v["parallel"] == "true" {
 			o := &sqladminapi.ImportContextSqlImportOptions{Parallel: true}

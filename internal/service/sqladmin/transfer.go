@@ -153,15 +153,17 @@ func (s *Server) noTransfers(what string) error {
 	return unimplemented(what, "this server was started without the instance's Cloud Storage (docs/cloudsql.md)")
 }
 
-// bakWhy is why BAK and TDE files are refused (#1462): each is read and
-// written only by a SQL Server server, which is not run.
+// bakWhy is why BAK and TDE files are refused on a PostgreSQL or MySQL
+// instance (#1462): each is read and written only by a SQL Server server.
+// A SQL Server instance imports and exports BAK files (#1916,
+// sqlserverbackup.go).
 const bakWhy = "BAK (a SQL Server backup) and TDE (a SQL Server Transparent Data Encryption certificate) files are imported and " +
-	"exported by a SQL Server instance's server, and none runs: " + sqlServerVersionWhy
+	"exported by a SQL Server instance's server, and this instance is not one"
+
+// tdeWhy is why TDE files are refused on a SQL Server instance.
+const tdeWhy = "a TDE file is a Transparent Data Encryption certificate, and TDE certificates are not built for SQL Server yet"
 
 func (s *Server) exportInstance(r *http.Request, base, project string, e Engine) (any, error) {
-	if err := sqlServerEngine(e, "instances.export"); err != nil {
-		return nil, err
-	}
 	if s.transfers == nil {
 		return nil, s.noTransfers("instances.export")
 	}
@@ -185,8 +187,8 @@ func (s *Server) exportInstance(r *http.Request, base, project string, e Engine)
 					MasterData int64 `json:"masterData"`
 				} `json:"mysqlExportOptions"`
 			} `json:"sqlExportOptions"`
-			BakExportOptions any `json:"bakExportOptions"`
-			TdeExportOptions any `json:"tdeExportOptions"`
+			BakExportOptions *bakExportJSON `json:"bakExportOptions"`
+			TdeExportOptions any            `json:"tdeExportOptions"`
 		} `json:"exportContext"`
 	}
 	raw, err := readBody(r)
@@ -208,6 +210,16 @@ func (s *Server) exportInstance(r *http.Request, base, project string, e Engine)
 	ft := x.FileType
 	if ft == "" || ft == "SQL_FILE_TYPE_UNSPECIFIED" {
 		ft = "SQL"
+	}
+	if IsSQLServer(e.DatabaseVersion()) {
+		switch ft {
+		case "BAK":
+			return s.exportBAK(base, project, e, raw, x.Databases, bucket, object, x.BakExportOptions)
+		case "TDE":
+			return nil, unimplemented("exports of fileType TDE", tdeWhy)
+		case "SQL", "CSV":
+			return nil, sqlServerFileTypeRefusal(ft, true)
+		}
 	}
 	var run func(ctx context.Context, w io.Writer) error
 	switch ft {
@@ -320,19 +332,17 @@ func (s *Server) exportInstance(r *http.Request, base, project string, e Engine)
 }
 
 func (s *Server) importInstance(r *http.Request, base, project string, e Engine) (any, error) {
-	if err := sqlServerEngine(e, "instances.import"); err != nil {
-		return nil, err
-	}
 	if s.transfers == nil {
 		return nil, s.noTransfers("instances.import")
 	}
 	var req struct {
 		ImportContext *struct {
-			URI              string       `json:"uri"`
-			FileType         string       `json:"fileType"`
-			Database         string       `json:"database"`
-			ImportUser       string       `json:"importUser"`
-			CSVImportOptions *csvOptsJSON `json:"csvImportOptions"`
+			URI              string         `json:"uri"`
+			FileType         string         `json:"fileType"`
+			Database         string         `json:"database"`
+			ImportUser       string         `json:"importUser"`
+			CSVImportOptions *csvOptsJSON   `json:"csvImportOptions"`
+			BakImportOptions *bakImportJSON `json:"bakImportOptions"`
 			SQLImportOptions *struct {
 				Parallel              bool  `json:"parallel"`
 				Threads               int64 `json:"threads"`
@@ -365,6 +375,28 @@ func (s *Server) importInstance(r *http.Request, base, project string, e Engine)
 	}
 	if x.ImportUser != "" && t.MySQL {
 		return nil, Errorf(http.StatusBadRequest, "Invalid request: importUser is for PostgreSQL instances only.")
+	}
+	if IsSQLServer(e.DatabaseVersion()) {
+		if x.ImportUser != "" {
+			// "The PostgreSQL user for this import operation. PostgreSQL
+			// instances only." (ImportContext.importUser)
+			return nil, Errorf(http.StatusBadRequest, "Invalid request: importUser is for PostgreSQL instances only.")
+		}
+		switch ft {
+		case "BAK":
+			return s.importBAK(base, project, e, raw, x.Database, x.URI, bucket, object, x.BakImportOptions)
+		case "TDE":
+			return nil, unimplemented("imports of fileType TDE", tdeWhy)
+		case "CSV":
+			return nil, sqlServerFileTypeRefusal(ft, false)
+		case "SQL":
+			if x.SQLImportOptions != nil && (x.SQLImportOptions.Parallel || x.SQLImportOptions.Threads != 0 ||
+				x.SQLImportOptions.PostgresImportOptions != nil) {
+				return nil, Errorf(http.StatusBadRequest, "Invalid request: sqlImportOptions' parallel, threads and postgresImportOptions "+
+					"are for MySQL and PostgreSQL instances.")
+			}
+			return s.importMSSQL(base, project, e, raw, x.Database, x.URI, bucket, object)
+		}
 	}
 	var run func(ctx context.Context, r io.Reader) error
 	switch ft {

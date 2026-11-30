@@ -135,6 +135,8 @@ type Server struct {
 	// was given for every SQL Server instance (#1916), nil for none;
 	// guarded by emu.
 	mssqlEULA *EULAAcceptance
+	// mslog runs SQL Server instances' transaction log chains (#1916).
+	mslog msLogs
 	// networks are the Compute Engine networks private IP settings are
 	// checked against (vpc.go, #1936), nil for none; guarded by emu.
 	networks func() Networks
@@ -228,6 +230,7 @@ func (s *Server) Start(context.Context) error {
 	if s.backups != nil {
 		s.stopAuto = make(chan struct{})
 		go s.automate(s.stopAuto)
+		go s.msLogLoop(s.stopAuto)
 	}
 	if s.writes != nil {
 		s.stopMaint = make(chan struct{})

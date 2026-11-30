@@ -136,19 +136,17 @@ func TestSQLServerEULARecorded(t *testing.T) {
 }
 
 // What a SQL Server instance does not serve here is 501, and so is any
-// SQL Server instance on a node that cannot run linux/amd64 images.
+// SQL Server instance on a node that cannot run linux/amd64 images; what
+// Cloud SQL refuses is 400: point-in-time recovery without automated
+// backups ("PITR requires automated backups").
 func TestSQLServerLimits(t *testing.T) {
 	prov := legacyProv{fakeProv: newFakeProv()}
 	srv, svc := sqlServerClient(t, prov, "")
 	srv.AcceptMSSQLEULA(&EULAAcceptance{AcceptedBy: "dev", AcceptedAt: "now", Via: EULAViaEnv})
-	for name, in := range map[string]*sqladminapi.DatabaseInstance{
-		"regional": {Settings: &sqladminapi.Settings{Tier: "t", AvailabilityType: "REGIONAL"}},
-		"backups":  {Settings: &sqladminapi.Settings{Tier: "t", BackupConfiguration: &sqladminapi.BackupConfiguration{Enabled: true}}},
-	} {
-		in.Name, in.DatabaseVersion, in.RootPassword = name, "SQLSERVER_2019_WEB", "Str0ng!Passw0rd"
-		if _, err := svc.Instances.Insert("proj", in).Do(); err == nil || !strings.Contains(err.Error(), "501") {
-			t.Errorf("%s: %v, want 501", name, err)
-		}
+	nobackups := msInstance("nobackups", "SQLSERVER_2019_WEB")
+	nobackups.Settings.BackupConfiguration = &sqladminapi.BackupConfiguration{PointInTimeRecoveryEnabled: true}
+	if _, err := svc.Instances.Insert("proj", nobackups).Do(); code(err) != 400 || !strings.Contains(err.Error(), "automated backups") {
+		t.Errorf("point-in-time recovery without automated backups: %v, want 400", err)
 	}
 	bad := msInstance("flags", "SQLSERVER_2019_WEB")
 	bad.Settings.DatabaseFlags = []*sqladminapi.DatabaseFlags{{Name: "max_connections", Value: "5"}}
@@ -172,9 +170,6 @@ func TestSQLServerLimits(t *testing.T) {
 	if _, err := svc2.Instances.Insert("proj", msInstance("arm", "SQLSERVER_2022_STANDARD")).Do(); err == nil ||
 		!strings.Contains(err.Error(), "501") || !strings.Contains(err.Error(), "aarch64") {
 		t.Errorf("on a node that cannot run amd64: %v, want 501 naming why", err)
-	}
-	if err := sqlServerEngine(namedFake{fake: newFake(), name: "x", version: "SQLSERVER_2017_EXPRESS"}, "a backup"); err == nil {
-		t.Error("backups of a SQL Server instance are not refused")
 	}
 }
 

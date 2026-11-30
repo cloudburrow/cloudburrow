@@ -287,9 +287,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 // client for Java gzips request bodies (the Cloud Storage connector for
 // Hadoop's objects.rewrite, #2162). A JSON API body is never an object's
 // data (uploads are under /upload/), so the encoding is the transport's.
+// A multipart upload's body (multipart/related: the metadata part, then
+// the media part) is never an object's data either: Google's HTTP client
+// for Java gzips it whole (google-cloud-storage's Storage.create of a
+// byte array, as Google's Bigtable change streams to Cloud Storage
+// template checks its output directory with, #2256).
 func gunzipJSONBody(r *http.Request) {
-	if r.Body == nil || !strings.EqualFold(r.Header.Get("Content-Encoding"), "gzip") ||
-		!(strings.HasPrefix(r.URL.Path, "/storage/v1/") || strings.HasPrefix(r.URL.Path, "/batch/")) {
+	if r.Body == nil || !strings.EqualFold(r.Header.Get("Content-Encoding"), "gzip") {
+		return
+	}
+	multipartUpload := strings.HasPrefix(r.URL.Path, "/upload/storage/v1/") && r.URL.Query().Get("uploadType") == "multipart" &&
+		strings.HasPrefix(strings.ToLower(strings.TrimSpace(r.Header.Get("Content-Type"))), "multipart/")
+	if !multipartUpload && !strings.HasPrefix(r.URL.Path, "/storage/v1/") && !strings.HasPrefix(r.URL.Path, "/batch/") {
 		return
 	}
 	zr, err := gzip.NewReader(r.Body)

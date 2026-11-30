@@ -1,12 +1,14 @@
 package repo
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -47,21 +49,200 @@ func compatShard(t *testing.T, shard string) map[string]string {
 	return vars
 }
 
-// The shards the script knows are the compat job's matrix, in its order.
+// The shards the script knows are the compat job's matrix, in its order:
+// the changes job writes it with compat_matrix, one entry a part of each
+// shard (COMPAT_SHARD_PARTS), and the compat job reads it.
 func TestCompatShardsMatchTheCIMatrix(t *testing.T) {
 	_, ci := workflowJobs(t, "ci.yml")
-	m := regexp.MustCompile(`(?m)^\s+shard: \[([^\]]*)\]`).FindStringSubmatch(ci["compat"])
-	if m == nil {
-		t.Fatal("ci.yml's compat job has no shard matrix")
+	if !strings.Contains(ci["compat"], "matrix: ${{ fromJSON(needs.changes.outputs.compat-matrix) }}") {
+		t.Fatal("ci.yml's compat job does not read its matrix from the changes job's compat-matrix")
 	}
-	var matrix []string
-	for _, s := range strings.Split(m[1], ",") {
-		matrix = append(matrix, strings.TrimSpace(s))
+	if !strings.Contains(ci["changes"], "compat-matrix: ${{ steps.matrix.outputs.compat }}") ||
+		!strings.Contains(ci["changes"], `echo "compat=$(compat_matrix)" >> "$GITHUB_OUTPUT"`) {
+		t.Fatal("ci.yml's changes job does not write compat-matrix with compat_matrix")
+	}
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is not on PATH")
+	}
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "compat-shards.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	out, err := exec.Command(bash, "-c", `set -eu; . "$1"; compat_matrix`, "bash", script).Output()
+	if err != nil {
+		t.Fatalf("compat_matrix: %v", err)
+	}
+	var m struct {
+		Include []struct {
+			Shard string `json:"shard"`
+			Part  int    `json:"part"`
+			Parts int    `json:"parts"`
+		} `json:"include"`
+	}
+	if err := json.Unmarshal(out, &m); err != nil {
+		t.Fatalf("compat_matrix printed %q: %v", out, err)
+	}
+	var shards []string
+	for i, e := range m.Include {
+		if e.Part == 1 {
+			shards = append(shards, e.Shard)
+		} else if i == 0 || m.Include[i-1].Shard != e.Shard || m.Include[i-1].Part != e.Part-1 {
+			t.Errorf("compat_matrix's entry %d, part %d of %s, does not follow part %d", i, e.Part, e.Shard, e.Part-1)
+		}
+		if e.Parts < 1 || e.Part > e.Parts {
+			t.Errorf("compat_matrix's entry %d is part %d of %d of %s", i, e.Part, e.Parts, e.Shard)
+		}
+		if i+1 == len(m.Include) || m.Include[i+1].Shard != e.Shard {
+			if e.Part != e.Parts {
+				t.Errorf("%s ends at part %d of %d", e.Shard, e.Part, e.Parts)
+			}
+		}
 	}
 	got := compatShard(t, "")["COMPAT_SHARDS"]
-	if want := strings.Join(matrix, " "); got != want {
-		t.Errorf("COMPAT_SHARDS = %q, ci.yml's compat matrix = %q", got, want)
+	if want := strings.Join(shards, " "); got != want {
+		t.Errorf("COMPAT_SHARDS = %q, compat_matrix's shards = %q", got, want)
 	}
+	// Every part's job is the shard's, named with its part.
+	if !strings.Contains(ci["compat"], "name: official SDK compatibility (${{ matrix.shard }} ${{ matrix.part }}/${{ matrix.parts }})") {
+		t.Error("ci.yml's compat job is not named for its shard and part")
+	}
+}
+
+// compat_part_items splits each shard's tests over its parts: every compat
+// test the shard selects, every browser test it runs, every browser test
+// on an instance of its own and every step of its own is in exactly one
+// part, no part of a split shard is empty, and the tests whose data the restart probes read
+// are in the first, with the probes (docs/ci.md, "No job over 15 minutes").
+func TestCompatPartsSplitEachShardOnce(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is not on PATH")
+	}
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "compat-shards.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	lists := map[string]map[string]bool{"compat.list": compatTestNames(t), "browser.list": browserTestNames(t)}
+	for name, tests := range lists {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(strings.Join(sortedKeys(tests), "\n")+"\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Per shard: its candidates, then each part's items, each after a
+	// marker line.
+	prog := `set -eu; . "$1"
+for s in $COMPAT_SHARDS; do
+  n=$(compat_parts "$s")
+  echo "== $s candidates $n"
+  compat_part_candidates "$s" "$2/compat.list" "$2/browser.list" | cut -f1,2
+  for p in $(seq 1 "$n"); do
+    echo "== $s part $p"
+    compat_part_items "$s" "$p" "$n" "$2/compat.list" "$2/browser.list"
+  done
+  ( compat_shard "$s"; echo "== $s pinned"; for x in $SETUP_TESTS $PROBE_TESTS $PART1_TESTS; do echo "$x"; done )
+done`
+	out, err := exec.Command(bash, "-c", prog, "bash", script, dir).CombinedOutput()
+	if err != nil {
+		t.Fatalf("compat_part_items: %v\n%s", err, out)
+	}
+	type split struct {
+		parts      int
+		candidates []string
+		items      map[int][]string
+		pinned     []string
+	}
+	shards := map[string]*split{}
+	var order []string
+	var cur *split
+	section, part := "", 0
+	for _, line := range strings.Split(strings.TrimRight(string(out), "\n"), "\n") {
+		if f := strings.Fields(line); len(f) >= 3 && f[0] == "==" {
+			if shards[f[1]] == nil {
+				shards[f[1]] = &split{items: map[int][]string{}}
+				order = append(order, f[1])
+			}
+			cur, section = shards[f[1]], f[2]
+			switch section {
+			case "candidates":
+				cur.parts, _ = strconv.Atoi(f[3])
+			case "part":
+				part, _ = strconv.Atoi(f[3])
+				cur.items[part] = cur.items[part][:0:0]
+			}
+			continue
+		}
+		switch section {
+		case "candidates":
+			cur.candidates = append(cur.candidates, line)
+		case "part":
+			k, name, _ := strings.Cut(line, "\t")
+			name, _, _ = strings.Cut(name, "\t")
+			cur.items[part] = append(cur.items[part], k+"\t"+name)
+		case "pinned":
+			cur.pinned = append(cur.pinned, line)
+		}
+	}
+	if len(order) == 0 {
+		t.Fatalf("no shards:\n%s", out)
+	}
+	total := 0
+	for _, s := range order {
+		sp := shards[s]
+		total += sp.parts
+		seen := map[string]int{}
+		for p := 1; p <= sp.parts; p++ {
+			// A shard of one part (acceptance) runs its own suites.
+			if len(sp.items[p]) == 0 && sp.parts > 1 {
+				t.Errorf("part %d of %d of %s has nothing to run", p, sp.parts, s)
+			}
+			for _, it := range sp.items[p] {
+				if q, ok := seen[it]; ok {
+					t.Errorf("%s: %s is in parts %d and %d", s, it, q, p)
+				}
+				seen[it] = p
+			}
+		}
+		for _, c := range sp.candidates {
+			if _, ok := seen[c]; !ok {
+				t.Errorf("%s: %s is in no part", s, c)
+			}
+			delete(seen, c)
+		}
+		for it, p := range seen {
+			t.Errorf("%s: part %d runs %s, which the shard does not", s, p, it)
+		}
+		for _, name := range sp.pinned {
+			for p := 2; p <= sp.parts; p++ {
+				if slices.Contains(sp.items[p], "c\t"+name) {
+					t.Errorf("%s: %s, which the first part's probes need, is in part %d", s, name, p)
+				}
+			}
+		}
+	}
+	t.Logf("%d shards in %d parts", len(order), total)
+}
+
+// browserTestNames is every test the browser package declares.
+func browserTestNames(t *testing.T) map[string]bool {
+	t.Helper()
+	decl := regexp.MustCompile(`(?m)^func (Test[A-Za-z0-9_]+)\(t \*testing\.T\)`)
+	names := map[string]bool{}
+	files, err := filepath.Glob(filepath.Join("..", "browser", "*_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, m := range decl.FindAllStringSubmatch(string(b), -1) {
+			names[m[1]] = true
+		}
+	}
+	return names
 }
 
 // No shard is named as another ci.yml job is, by its id or the first word

@@ -25,6 +25,8 @@ Commands:
   storage-server
               Run the builtin Cloud Storage server alone: the one up runs, with unbuilt methods answering 501 (#485)
   terraform   Run terraform (or --binary tofu) with the google provider pointed here
+  node        Run node (or --binary npm, npx...) with its hard-coded token exchange
+              (oauth2.googleapis.com) answered here, nothing else let out
   cloud       Run the instance's compute on a VM in your own AWS account or
               Azure subscription (cloud connect|disconnect|create|status|
               scale|start|stop|delete|resources)

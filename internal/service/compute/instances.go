@@ -323,7 +323,12 @@ func (s *Server) instances(c call, zone string) (obj, error) {
 	case n == 4 && get:
 		return s.decorate(o), nil
 	case n == 4 && del:
-		return s.deleteInstance(c.project, scope, rel, o)
+		op, err := s.deleteInstance(c.project, scope, rel, o)
+		if err == nil {
+			// A VM a group made, deleted outside it, is repaired (#2220).
+			s.deletedOutsideLocked(rel, o, str(op, "selfLink"))
+		}
+		return op, err
 	case get && verb == "serialPort":
 		return s.serialPort(c, rel, o)
 	case get && verb == "getGuestAttributes":
@@ -392,6 +397,9 @@ func (s *Server) instances(c call, zone string) (obj, error) {
 		}
 		if s.hasCSEKDiskLocked(o) {
 			return nil, invalid("Invalid resource usage: 'You can't suspend instances that have CSEK-protected disks attached.'.")
+		}
+		if why := suspendRefusal(o); why != "" {
+			return nil, invalid("Invalid resource usage: '%s'.", why)
 		}
 		return s.transition(c.project, scope, "suspend", rel, o, stSuspending, stSuspended, stRunning, func(ctx context.Context, vm VMSpec) error {
 			return s.opts.VMs.Suspend(ctx, vm)

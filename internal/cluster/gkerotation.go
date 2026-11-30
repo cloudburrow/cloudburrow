@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -540,9 +541,20 @@ func (g *GKE) setEndpoint(ctx context.Context, kind string, port int, open bool)
 	return nil
 }
 
+// endpointMu serialises the changes to a cluster's endpoint rules and
+// their saved state: KeepEndpoint, which the GKE service runs every
+// minute, read the state a completing rotation had not yet saved (both
+// ports serving) and deleted the REJECT rule closePreviousEndpoint had
+// just added, so the old endpoint served again after the rotation (CI run
+// 46314075305, TestGKERotationLocationsAndUpgradeInfo). Each holds it from
+// reading the state to saving it.
+var endpointMu sync.Mutex
+
 // openNextEndpoint serves the other port too, when the cluster has the
 // spare one.
 func (g *GKE) openNextEndpoint(ctx context.Context, kind string) error {
+	endpointMu.Lock()
+	defer endpointMu.Unlock()
 	if _, err := g.hostPort(ctx, kind, spareAPIPort); err != nil {
 		return nil // made before the spare port: one address
 	}
@@ -560,6 +572,8 @@ func (g *GKE) openNextEndpoint(ctx context.Context, kind string) error {
 
 // closePreviousEndpoint stops serving the port the rotation moved from.
 func (g *GKE) closePreviousEndpoint(ctx context.Context, kind string) error {
+	endpointMu.Lock()
+	defer endpointMu.Unlock()
 	st := g.endpointPorts(kind)
 	if st.Next == 0 {
 		return nil
@@ -581,6 +595,8 @@ func (g *GKE) KeepEndpoint(ctx context.Context, kind string) error {
 	if !strings.HasPrefix(kind, OwnerPrefix) {
 		return fmt.Errorf("%w: %q", ErrNotOwned, kind)
 	}
+	endpointMu.Lock()
+	defer endpointMu.Unlock()
 	st := g.endpointPorts(kind)
 	if st.Serving == defaultAPIPort && st.Next == 0 {
 		return nil

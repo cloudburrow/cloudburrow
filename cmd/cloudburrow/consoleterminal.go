@@ -38,6 +38,23 @@ func podGcloudEnv(inCluster map[string]string) []envVar {
 		{"CLOUDSDK_AUTH_DISABLE_CREDENTIALS", "true", "CloudBurrow authenticates nothing; no credential is sent"},
 		{"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING", "true", ""},
 		{"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK", "true", ""},
+		// As `cloudburrow env` and gcloud-setup set (#2038): gcloud never
+		// asks metadata.google.internal whether it runs on GCE. Without
+		// them every gcloud command in the pod looked it up, and on a node
+		// whose resolv.conf has a search domain the lookup left the
+		// cluster as metadata.google.internal.<domain> (#2284's block,
+		// Landing 172 run 46333822489).
+		{"CLOUDSDK_METRICS_ENVIRONMENT", "cloudburrow", "gcloud's environment named, so it never probes metadata.google.internal"},
+		{"CLOUDSDK_CORE_CHECK_GCE_METADATA", "false", "gcloud takes no account or project from a metadata server"},
+	}
+	// gcloud reads the metadata server at GCE_METADATA_ROOT (default
+	// metadata.google.internal), Python's google-auth and Node's
+	// gcp-metadata ping GCE_METADATA_IP: both this instance's, as
+	// GCE_METADATA_HOST is.
+	if addr := inCluster["metadata"]; isInClusterAddr(addr) {
+		vars = append(vars,
+			envVar{"GCE_METADATA_ROOT", addr, "gcloud's metadata server: this instance's"},
+			envVar{"GCE_METADATA_IP", addr, "google-auth's and gcp-metadata's metadata ping: this instance's"})
 	}
 	for _, v := range gcloudVerified {
 		addr := inCluster[string(v.service)]

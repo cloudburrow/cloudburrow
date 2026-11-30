@@ -213,7 +213,8 @@ func (p computeGroupsProvider) groupActions(project string, g, mgr map[string]an
 			acts = append(acts,
 				p.updateVMsAction(project, mgr),
 				p.autoscalingAction(a),
-				p.autohealingAction(project, mgr))
+				p.autohealingAction(project, mgr),
+				standbyAction(mgr))
 		}
 	} else {
 		zone := zoneOf(vpcStr(g, "zone"))
@@ -505,6 +506,16 @@ func (p computeGroupsProvider) groupFields(templates, networks, healthChecks []s
 		{Name: "targetShape", Label: "Target distribution shape", Type: "radio", Default: "EVEN", Options: targetShapes, Section: "Location", VisibleWhen: managed, ShowWhen: multi,
 			OptionLabels: map[string]string{"EVEN": "Even", "BALANCED": "Balanced", "ANY": "Any", "ANY_SINGLE_ZONE": "Any single zone"},
 			Help:         "Even keeps the number of VMs in each zone within one of the others'; Balanced and Any place VMs where there is capacity, Any single zone puts them all in one zone."},
+		// Google's console: "If you want to disable [proactive instance
+		// redistribution], then under Instance redistribution, deselect the
+		// Allow instance redistribution checkbox" (distributing-instances-
+		// with-regional-instance-groups, read 2026-11-29), on by default for
+		// the Even shape, which alone allows it. Off is
+		// updatePolicy.instanceRedistributionType NONE, which a group needs
+		// before it stops, suspends, starts or resumes specific VMs (#2275).
+		{Name: "redistribution", Label: "Allow instance redistribution", Type: "checkbox", Default: "true", Section: "Instance redistribution",
+			VisibleWhen: managed, ShowWhen: multi + "&targetShape=EVEN",
+			Help: "The group moves VMs between zones to keep them even. Turn it off to stop, suspend, start or resume specific VMs."},
 	}
 	fields = append(fields, autoscalingFields(nil, "Autoscaling", managed)...)
 	fields = append(fields,
@@ -512,6 +523,10 @@ func (p computeGroupsProvider) groupFields(templates, networks, healthChecks []s
 			ShowWhen: "autoscaling=" + autoscaleOff, Section: "Autoscaling"})
 	// Autohealing (#2225).
 	fields = append(fields, autohealingFields(nil, healthChecks, "Autohealing", managed)...)
+	// Repairs (#2220, #2225).
+	fields = append(fields, lifecycleFields(nil, "Action on failure", "Autohealing", managed)...)
+	// A regional group's repair in another zone (#2275).
+	fields = append(fields, changingZoneField(nil, "Action on failure", managed, multi))
 	fields = append(fields,
 		namedPortsField(nil, "Port mapping"),
 		// A workload policy (#2206): the group's VMs' placement intent.
@@ -573,6 +588,17 @@ func (p computeGroupsProvider) Create(ctx context.Context, project string, value
 	if len(healing) > 0 {
 		b["autoHealingPolicies"] = healing
 	}
+	if lc := lifecyclePolicy(values); lc != nil {
+		b["instanceLifecyclePolicy"] = lc
+	}
+	if values["locationType"] == groupMultipleZones && checkedYesNo(values["allowChangingZone"]) == "YES" {
+		lc, _ := b["instanceLifecyclePolicy"].(map[string]any)
+		if lc == nil {
+			lc = map[string]any{}
+		}
+		lc["onRepair"] = map[string]any{"allowChangingZone": "YES"}
+		b["instanceLifecyclePolicy"] = lc
+	}
 	b["instanceTemplate"] = templateBase([]string{loc, tpl})
 	b["baseInstanceName"] = name
 	b["targetSize"] = float64(size)
@@ -595,6 +621,14 @@ func (p computeGroupsProvider) Create(ctx context.Context, project string, value
 			dp["zones"] = zl
 		}
 		b["distributionPolicy"] = dp
+		if dp["targetShape"] == "EVEN" && values["redistribution"] == "false" {
+			up, _ := b["updatePolicy"].(map[string]any)
+			if up == nil {
+				up = map[string]any{}
+			}
+			up["instanceRedistributionType"] = "NONE"
+			b["updatePolicy"] = up
+		}
 	}
 	if wp := strings.TrimSpace(values["workloadPolicy"]); wp != "" {
 		region := where
@@ -728,7 +762,9 @@ func (p computeGroupsProvider) Detail(ctx context.Context, project string, path 
 			console.Property{Label: "Workload policy", Value: vpcDash(vpcLast(vpcStr(vmMap(mgr, "resourcePolicies"), "workloadPolicy")))},
 			console.Property{Label: "Status", Value: migStatusLabel(mgr)})
 		groups = append(groups, console.PropertyGroup{Heading: "Autoscaling", Properties: p.autoscalingProps(p.autoscalerOf(project, mgr))},
-			console.PropertyGroup{Heading: "Autohealing", Properties: autohealingProps(mgr)})
+			console.PropertyGroup{Heading: "Autohealing", Properties: autohealingProps(mgr)},
+			console.PropertyGroup{Heading: "Instance lifecycle", Properties: lifecycleProps(mgr)},
+			console.PropertyGroup{Heading: "Standby pool", Properties: standbyProps(mgr)})
 	}
 	props = append(props, console.Property{Label: "Named ports", Value: vpcDash(strings.Join(ports, ", "))},
 		console.Property{Label: "Description", Value: vpcDash(vpcStr(g, "description"))},
@@ -980,6 +1016,14 @@ func (p computeGroupsProvider) ActAt(ctx context.Context, project string, path [
 		return p.setAutoscaling(project, path[0], path[1], mgr, p.autoscalerOf(project, mgr), values)
 	case "editautohealing":
 		return p.setAutohealing(project, mg, values)
+	case "editstandby":
+		// The standby pool (#2283, consolemigstandby2283.go).
+		body, err := standbyBody(values)
+		if err != nil {
+			return err
+		}
+		_, err = p.call("PATCH", project, mg, nil, body)
+		return err
 	case "editports":
 		ports, err := parseNamedPorts(values["namedPorts"])
 		if err != nil {

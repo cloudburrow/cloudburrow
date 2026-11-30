@@ -477,9 +477,6 @@ func TestOneTimeMySQLToCloudSQL(t *testing.T) {
 func TestUnimplemented(t *testing.T) {
 	ctx := context.Background()
 	s := testServer(t, "", newFake())
-	if _, err := s.ListConversionWorkspaces(ctx, &dmspb.ListConversionWorkspacesRequest{Parent: parent}); apierror.From(err).Code != codes.Unimplemented {
-		t.Fatalf("conversion workspaces: %v", err)
-	}
 	_, err := s.CreateConnectionProfile(ctx, &dmspb.CreateConnectionProfileRequest{Parent: parent, ConnectionProfileId: "ora",
 		ConnectionProfile: &dmspb.ConnectionProfile{ConnectionProfile: &dmspb.ConnectionProfile_Oracle{Oracle: &dmspb.OracleConnectionProfile{
 			Host: "o", Port: 1521, Username: "u", Password: "p", DatabaseService: "ORCL"}}}})
@@ -554,8 +551,9 @@ func TestREST(t *testing.T) {
 	if c, m := post("/v1/"+parent+"/migrationJobs/j:demoteDestination", `{}`); c != 400 || !strings.Contains(fmt.Sprint(m), "only an existing destination") {
 		t.Errorf("demote a created destination: %d %v", c, m)
 	}
-	if c, m := post("/v1/"+parent+"/conversionWorkspaces?conversionWorkspaceId=c", `{}`); c != 501 {
-		t.Errorf("POST a conversion workspace: %d %v", c, m)
+	// Conversion workspaces are served (#2257); one needs its engines.
+	if c, m := post("/v1/"+parent+"/conversionWorkspaces?conversionWorkspaceId=c", `{}`); c != 400 || !strings.Contains(fmt.Sprint(m), "source.engine is required") {
+		t.Errorf("POST a conversion workspace without engines: %d %v", c, m)
 	}
 	for _, p := range []string{"/v1/projects/p1/locations", "/v1/" + parent + "/operations", "/v1/" + parent + "/privateConnections"} {
 		resp, err := http.Get(srv.URL + p)

@@ -311,7 +311,7 @@ func TestGcloudComputeNetworks(t *testing.T) {
 	}
 	run := func(args ...string) (string, error) {
 		cmd := exec.Command(gcloud, append(args, "--project", h.Project(), "--quiet")...)
-		cmd.Env = append(gcloudTargetEnv(noGoogleEgress()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+name)
+		cmd.Env = append(gcloudTargetEnv(toolEnv()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+name)
 		b, err := cmd.CombinedOutput()
 		return string(b), err
 	}

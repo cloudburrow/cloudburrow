@@ -448,8 +448,8 @@ func (s *Server) instanceGroupManagers(c call, l igLoc) (obj, error) {
 		for _, vm := range s.managedLocked(rel) {
 			o := s.res[vm]
 			mi := obj{"instance": vm, "id": o["id"], "name": o["name"], "instanceStatus": str(o, "status"),
-				"currentAction": s.currentActionLocked(vm, o),
-				"version":       obj{"instanceTemplate": instanceTemplateOf(o)}}
+				"currentAction": s.currentActionLocked(vm, o), "targetStatus": targetStatusOf(s.poolMemberLocked(m, vm)),
+				"version": obj{"instanceTemplate": instanceTemplateOf(o)}}
 			if la := lastAttemptOf(pendingEntry(m, vm)); la != nil {
 				mi["lastAttempt"] = la
 			}
@@ -468,7 +468,9 @@ func (s *Server) instanceGroupManagers(c call, l igLoc) (obj, error) {
 		}
 		sort.Strings(pending)
 		for _, vm := range pending {
-			items = append(items, pendingManagedInstance(vm, pendingEntry(m, vm)))
+			mi := pendingManagedInstance(vm, pendingEntry(m, vm))
+			mi["targetStatus"] = targetStatusOf(s.poolMemberLocked(m, vm))
+			items = append(items, mi)
 		}
 		if items == nil {
 			items = []any{}
@@ -481,13 +483,37 @@ func (s *Server) instanceGroupManagers(c call, l igLoc) (obj, error) {
 		}
 		iverb := strings.TrimSuffix(verb, "Instances")
 		action := map[string]string{"start": "STARTING", "stop": "STOPPING", "suspend": "SUSPENDING", "resume": "RESUMING"}[iverb]
+		// The group's targetSize, targetStoppedSize and
+		// targetSuspendedSize follow (#2275, migstandby.go).
+		if err := s.checkStandbyVerbLocked(l, m, iverb, targets); err != nil {
+			return nil, err
+		}
+		held := map[string]string{}
+		for _, ir := range targets {
+			held[ir] = heldOf(s.res[ir])
+		}
 		for _, ir := range targets {
 			z := lastSeg(str(s.res[ir], "zone"))
 			if _, err := s.instances(call{method: http.MethodPost, project: c.project, parts: []string{"zones", z, "instances", lastSeg(ir), iverb}, body: obj{}}, z); err != nil {
 				return nil, err
 			}
 			mgrAction(s.res[ir], action)
+			// Not a failure: the group does not repair a VM it stopped
+			// or suspended.
+			holdLocked(s.res[ir], iverb)
 		}
+		before := m["targetSize"]
+		standbySizes(m, iverb, held)
+		if a := s.autoscalerOfLocked(rel); a != nil && autoscalerMode(a) != "OFF" && (iverb == "stop" || iverb == "suspend") {
+			// Autoscaled, the group "immediately creates new VMs to
+			// maintain the recommended size" (#2283).
+			m["targetSize"] = before
+			syncVersionSizes(m)
+			if err := s.resizeToLocked(c.project, rel, m); err != nil {
+				return nil, err
+			}
+		}
+		_ = s.syncGroupSizeLocked(m)
 		return s.done(c.project, l.scope, verb, rel, m["id"])
 	case post && (verb == "recreateInstances" || verb == "deleteInstances"):
 		targets, err := s.managedTargetsLocked(c, rel)
@@ -499,9 +525,15 @@ func (s *Server) instanceGroupManagers(c call, l igLoc) (obj, error) {
 		if err != nil {
 			return nil, err
 		}
+		heldDeleted := 0
 		for _, vm := range targets {
 			o := s.res[vm]
 			if verb == "deleteInstances" {
+				// A stopped or suspended VM lowers the stopped or
+				// suspended target, not targetSize (#2275).
+				if dropHeldSize(m, s.poolMemberLocked(m, vm)) {
+					heldDeleted++
+				}
 				if err := s.removeMemberLocked(c.project, m, vm); err != nil {
 					return nil, err
 				}
@@ -513,10 +545,8 @@ func (s *Server) instanceGroupManagers(c call, l igLoc) (obj, error) {
 		}
 		if verb == "deleteInstances" {
 			size, _ := m["targetSize"].(float64)
-			m["targetSize"] = max(0, size-float64(len(targets)))
-			if g, ok := s.res[str(m, "instanceGroup")]; ok {
-				g["size"] = m["targetSize"]
-			}
+			m["targetSize"] = max(0, size-float64(len(targets)-heldDeleted))
+			_ = s.syncGroupSizeLocked(m)
 		}
 		return s.done(c.project, l.scope, verb, rel, m["id"])
 	}
@@ -576,6 +606,10 @@ func (s *Server) baseActionLocked(vm string, o obj) string {
 		return str(o, "_mgrAction")
 	case str(o, "status") == stProvisioning || str(o, "status") == "STAGING":
 		return "CREATING"
+	case str(o, "_standby") != "" && heldOf(o) == "":
+		// Scheduled to be stopped or suspended once its initial delay
+		// has passed (#2283).
+		return map[string]string{"STOPPED": "STOPPING", "SUSPENDED": "SUSPENDING"}[str(o, "_standby")]
 	}
 	return "NONE"
 }
@@ -609,10 +643,13 @@ func (s *Server) insertManager(c call, l igLoc) (obj, error) {
 	if _, ok := s.res[rel]; ok {
 		return nil, errf(http.StatusConflict, "alreadyExists", "The resource '%s' already exists", rel)
 	}
-	tref := str(b, "instanceTemplate")
-	if versions := listOf(b["versions"]); tref == "" && len(versions) > 0 {
+	tref, vname := str(b, "instanceTemplate"), ""
+	if versions := listOf(b["versions"]); len(versions) > 0 {
 		v, _ := versions[0].(map[string]any)
-		tref = str(v, "instanceTemplate")
+		if tref == "" {
+			tref = str(v, "instanceTemplate")
+		}
+		vname = str(v, "name") // kept, as Google's (#2283: Terraform's version name)
 	}
 	if tref == "" {
 		return nil, required("resource.instanceTemplate")
@@ -625,6 +662,10 @@ func (s *Server) insertManager(c call, l igLoc) (obj, error) {
 		return nil, invalid("Invalid value for field 'resource.instanceTemplate': '%s'. A regional instance template makes VMs of its region only.", tref)
 	}
 	healing, err := s.checkAutoHealingPoliciesLocked(c.project, l.region, b["autoHealingPolicies"])
+	if err != nil {
+		return nil, err
+	}
+	lifecycle, err := checkLifecyclePolicy(nil, b["instanceLifecyclePolicy"])
 	if err != nil {
 		return nil, err
 	}
@@ -647,8 +688,12 @@ func (s *Server) insertManager(c call, l igLoc) (obj, error) {
 	m := obj{"kind": "compute#instanceGroupManager", "id": newID(), "name": name, locKey: locVal,
 		"selfLink": rel, "creationTimestamp": s.stamp(), "baseInstanceName": base, "instanceTemplate": t, "instanceGroup": group,
 		"targetSize": size, "fingerprint": newFingerprint(), "listManagedInstancesResults": "PAGELESS",
-		"versions":     []any{obj{"instanceTemplate": t, "targetSize": obj{"calculated": size}}},
-		"updatePolicy": obj{"type": "OPPORTUNISTIC", "minimalAction": "REPLACE", "replacementMethod": "SUBSTITUTE"}}
+		"versions":                []any{obj{"instanceTemplate": t, "targetSize": obj{"calculated": size}}},
+		"updatePolicy":            obj{"type": "OPPORTUNISTIC", "minimalAction": "REPLACE", "replacementMethod": "SUBSTITUTE"},
+		"instanceLifecyclePolicy": lifecycle}
+	if vname != "" {
+		m["versions"].([]any)[0].(obj)["name"] = vname
+	}
 	if l.regional() {
 		dp, err := checkDistributionPolicy(b, l.region)
 		if err != nil {
@@ -671,6 +716,35 @@ func (s *Server) insertManager(c call, l igLoc) (obj, error) {
 		}
 		m["updatePolicy"].(obj)["instanceRedistributionType"] = redist
 	}
+	// The rest of updatePolicy (maxSurge, maxUnavailable, ...) as a patch
+	// takes it, with Google's defaults reported (#2275: Terraform sends it
+	// on insert).
+	if in, ok := b["updatePolicy"].(map[string]any); ok {
+		rest := obj{}
+		for k, v := range in {
+			if k != "instanceRedistributionType" {
+				rest[k] = v
+			}
+		}
+		up, err := checkUpdatePolicy(m["updatePolicy"].(obj), rest, len(managerZones(m)), int(size), l.regional(), targetShapeOf(m))
+		if err != nil {
+			return nil, err
+		}
+		m["updatePolicy"] = up
+	}
+	shape := ""
+	if l.regional() {
+		shape = targetShapeOf(m)
+	}
+	if err := checkChangingZone(lifecycle, l.regional(), shape); err != nil {
+		return nil, err
+	}
+	nv := len(listOf(b["versions"]))
+	sp, err := s.checkStandbyLocked(b, nil, lifecycle, nv, []string{t})
+	if err != nil {
+		return nil, err
+	}
+	applyStandby(m, sp)
 	if d := str(b, "description"); d != "" {
 		m["description"] = d
 	}
@@ -852,17 +926,39 @@ func (s *Server) reconcileManagerLocked(l igLoc, rel string, m obj, opType strin
 }
 
 // resizeToLocked makes or deletes a manager's VMs until it has its
-// targetSize.
+// targetSize running and its targetStoppedSize and targetSuspendedSize in
+// its standby pool (#2283): running VMs short are taken from a pool beyond
+// its target (or, in scale out pool mode, from the pool: suspended, then
+// stopped, in the zone scaled out in) before new ones are made; running
+// VMs beyond it go into a pool short of its target before any is deleted;
+// then each pool is filled with new VMs, or its surplus deleted.
 func (s *Server) resizeToLocked(project, rel string, m obj) error {
-	have := s.membersLocked(rel, m)
+	// targetSize counts the running VMs: those the group stopped or
+	// suspended are neither made up for nor deleted (#2275).
+	have := s.activeMembersLocked(rel, m)
+	pool := s.poolMembersLocked(rel, m)
 	want := int(m["targetSize"].(float64))
+	wantPool := map[string]int{"STOPPED": stoppedSizeOf(m), "SUSPENDED": suspendedSizeOf(m)}
+	newName := func(zone string) (string, string) {
+		for {
+			name := str(m, "baseInstanceName") + "-" + randLower(4)
+			vmRel := zoneRel(project, zone, "instances", name)
+			if _, taken := s.res[vmRel]; !taken && pendingEntry(m, vmRel) == nil {
+				return name, vmRel
+			}
+		}
+	}
 	for len(have) < want {
-		name := str(m, "baseInstanceName") + "-" + randLower(4)
 		zone := s.nextZoneLocked(m, have)
-		vmRel := zoneRel(project, zone, "instances", name)
-		if _, taken := s.res[vmRel]; taken || pendingEntry(m, vmRel) != nil {
+		if vm, h := s.pickPoolLocked(m, pool, zone); vm != "" {
+			if err := s.unpoolLocked(project, m, vm); err != nil {
+				return err
+			}
+			pool[h] = without(pool[h], vm)
+			have = append(have, vm)
 			continue
 		}
+		name, vmRel := newName(zone)
 		// A creation that fails is retried (#2220), so the resize
 		// itself succeeds, as Google's does.
 		s.createManagedLocked(project, rel, m, zone, name, s.newVMTemplateLocked(rel, m), "CREATING")
@@ -870,21 +966,40 @@ func (s *Server) resizeToLocked(project, rel string, m obj) error {
 	}
 	for len(have) > want {
 		vm := s.victimLocked(m, have)
-		if err := s.removeMemberLocked(project, m, vm); err != nil {
-			return err
-		}
-		var keep []string
-		for _, h := range have {
-			if h != vm {
-				keep = append(keep, h)
+		h := ""
+		for _, p := range []string{"SUSPENDED", "STOPPED"} {
+			if h == "" && len(pool[p]) < wantPool[p] {
+				h = p
 			}
 		}
-		have = keep
+		if o := s.res[vm]; h != "" && (o == nil || str(o, "status") == stRunning || str(o, "status") == stProvisioning || str(o, "status") == "STAGING") {
+			s.toPoolLocked(m, vm, h)
+			pool[h] = append(pool[h], vm)
+		} else if err := s.removeMemberLocked(project, m, vm); err != nil {
+			return err
+		}
+		have = without(have, vm)
 	}
-	if g, ok := s.res[str(m, "instanceGroup")]; ok {
-		g["size"] = float64(want)
+	for _, h := range []string{"SUSPENDED", "STOPPED"} {
+		for len(pool[h]) < wantPool[h] {
+			zone := s.nextZoneLocked(m, pool[h])
+			name, vmRel := newName(zone)
+			s.createManagedLocked(project, rel, m, zone, name, s.newVMTemplateLocked(rel, m), "CREATING")
+			if e := pendingEntry(m, vmRel); e != nil {
+				e["standby"] = h
+			}
+			pool[h] = append(pool[h], vmRel)
+		}
+		for len(pool[h]) > wantPool[h] {
+			vm := s.victimLocked(m, pool[h])
+			if err := s.removeMemberLocked(project, m, vm); err != nil {
+				return err
+			}
+			pool[h] = without(pool[h], vm)
+		}
 	}
-	return nil
+	s.holdDueLocked(project, rel, m)
+	return s.syncGroupSizeLocked(m)
 }
 
 // refreshManagerLocked sets a manager's currentActions and status from its
@@ -927,10 +1042,21 @@ func (s *Server) refreshManagerLocked(m obj) {
 		stable = false
 		live++
 	}
-	if float64(live) != m["targetSize"] {
+	if float64(live) != groupSizeOf(m) {
 		stable = false
 	}
 	m["currentActions"] = acts
+	if m["instanceLifecyclePolicy"] == nil {
+		m["instanceLifecyclePolicy"] = lifecycleDefaults()
+	}
+	for _, f := range []string{"targetStoppedSize", "targetSuspendedSize"} {
+		if m[f] == nil {
+			m[f] = 0.0
+		}
+	}
+	if m["standbyPolicy"] == nil {
+		m["standbyPolicy"] = standbyPolicyOf(m)
+	}
 	up, _ := m["updatePolicy"].(map[string]any)
 	reached := stable
 	if out, _, _ := s.outdatedLocked(rel, m, "NONE", "REPLACE"); len(out) > 0 {
@@ -1007,7 +1133,14 @@ func (s *Server) remakeManagedNowLocked(project, mgr string, m obj, vm string, o
 	if m["_pending"] == nil {
 		m["_pending"] = map[string]any{}
 	}
-	pendingOf(m)[vm] = map[string]any{"zone": zone, "name": name, "action": "RECREATING", "template": tpl, "inFlight": true}
+	e := map[string]any{"zone": zone, "name": name, "action": "RECREATING", "template": tpl, "inFlight": true}
+	if o["_repair"] == true {
+		e["repair"] = true // a repair: it may change zone (#2275)
+	}
+	if h := str(o, "_standby"); h != "" {
+		e["standby"] = h // made again for the standby pool (#2283)
+	}
+	pendingOf(m)[vm] = e
 	// Until it is made again, the VM is pending (queued under its own
 	// name), so no loop takes the group for settled and short of a VM
 	// in between and makes one of a new name.

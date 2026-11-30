@@ -192,8 +192,10 @@ func checkMachine(in *alloydbpb.Instance) error {
 	}
 	if mc.CpuCount == 0 && mc.MachineType != "" {
 		var n int32
-		i := strings.LastIndex(mc.MachineType, "-")
-		if _, err := fmt.Sscanf(mc.MachineType[i+1:], "%d", &n); err != nil || i < 0 {
+		typ, lssd := strings.CutSuffix(mc.MachineType, "-lssd")
+		i := strings.LastIndex(typ, "-")
+		if _, err := fmt.Sscanf(typ[i+1:], "%d", &n); err != nil || i < 0 ||
+			lssd && (!strings.HasPrefix(typ, "c4a-") || n < 4) {
 			return apierror.InvalidArgument("machine_config.machine_type %q is not an AlloyDB machine type", mc.MachineType)
 		}
 		mc.CpuCount = n

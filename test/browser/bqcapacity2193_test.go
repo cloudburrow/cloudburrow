@@ -195,10 +195,25 @@ func TestBigQueryCapacityManagementThroughThePage(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = job2.Cancel(context.Background()) })
-	next := time.Now().Truncate(5 * time.Second).Add(5 * time.Second)
-	time.Sleep(time.Until(next) + 300*time.Millisecond)
+	// The windows are the instance's clock's, which clock:advance moves
+	// (#1487): a test before this one on the same instance may have moved
+	// it days ahead of this machine's (CI runs 46267197759 and 46287396989,
+	// 8 days ahead). So the window boundary is the instance's, and the
+	// sleeps to it are by the offset from this machine's clock, a second
+	// past each boundary for the offset's error (the query's latency).
+	var skew time.Duration
+	{
+		it, err := bq.Query("SELECT CURRENT_TIMESTAMP()").Read(ctx)
+		var row []bigquery.Value
+		if err != nil || it.Next(&row) != nil {
+			t.Fatalf("the instance's CURRENT_TIMESTAMP(): %v", err)
+		}
+		skew = time.Until(row[0].(time.Time))
+	}
+	next := time.Now().Add(skew).Truncate(5 * time.Second).Add(5 * time.Second)
+	time.Sleep(time.Until(next.Add(-skew)) + time.Second)
 	dml("INSERT INTO `" + project + "." + ds + ".rides` VALUES ('a', 1), ('b', 2)")
-	time.Sleep(time.Until(next.Add(5*time.Second)) + 300*time.Millisecond)
+	time.Sleep(time.Until(next.Add(5*time.Second-skew)) + time.Second)
 	dml("INSERT INTO `" + project + "." + ds + ".rides` VALUES ('c', 3)")
 	deadline = time.Now().Add(90 * time.Second)
 	for {

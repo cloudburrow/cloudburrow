@@ -362,8 +362,11 @@ func (s *Server) takeBackupRun(base, project string, e Engine, typ, description 
 // default. A CMEK instance's backup is wrapped with its key's primary
 // version.
 func (s *Server) takeBackupRunIn(base, project string, e Engine, typ, description string, backupDR bool, location string) (map[string]any, string, error) {
-	if err := sqlServerEngine(e, "a backup"); err != nil {
-		return nil, "", err
+	if IsSQLServer(e.DatabaseVersion()) {
+		// SQL Server's backups are BACKUP DATABASE's files (#1916).
+		if _, _, _, _, err := s.msOf(e.Instance()); err != nil {
+			return nil, "", err
+		}
 	}
 	loc, custom, spec := s.backupPlacement(e.Instance(), location)
 	wrapped, version, err := s.backupKey(spec)
@@ -432,7 +435,7 @@ func (s *Server) dump(t DumpTarget, id string) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
 	defer cancel()
-	if err := b.dumper.Dump(ctx, t, dir); err != nil {
+	if err := s.dumpTo(ctx, t, dir, nil); err != nil {
 		_ = os.RemoveAll(dir)
 		return err
 	}
@@ -511,9 +514,6 @@ func retainedBackups(spec Spec) int {
 // restoreBackup is instances.restoreBackup: the backup run, of this
 // instance or another of the same engine, is loaded into this instance.
 func (s *Server) restoreBackup(r *http.Request, base, project string, e Engine) (any, error) {
-	if err := sqlServerEngine(e, "restoring a backup"); err != nil {
-		return nil, err
-	}
 	b := s.backups
 	if b == nil {
 		return nil, s.noBackups("instances.restoreBackup")
@@ -583,6 +583,24 @@ func (s *Server) restoreBackup(r *http.Request, base, project string, e Engine) 
 	if engineOf(cp.DatabaseVersion) != engineOf(e.DatabaseVersion()) {
 		return nil, Errorf(http.StatusBadRequest, "Invalid request: a %s backup cannot be restored into a %s instance.", cp.DatabaseVersion, e.DatabaseVersion())
 	}
+	if err := sqlServerRestoreRefusal(cp.DatabaseVersion, e.DatabaseVersion()); err != nil {
+		return nil, err
+	}
+	if IsSQLServer(e.DatabaseVersion()) {
+		if _, _, _, _, err := s.msOf(e.Instance()); err != nil {
+			return nil, err
+		}
+		// "You can't restore ... a primary instance while it has read
+		// replicas" (SQL Server's replication). UNVERIFIED: the wording.
+		// Docs re-read 2026-11-28, still unanswered: https://docs.cloud.google.com/sql/docs/sqlserver/replication
+		s.emu.RLock()
+		rs := s.replicaNamesLocked(project, e.Instance())
+		s.emu.RUnlock()
+		if len(rs) > 0 {
+			return nil, Errorf(http.StatusBadRequest, "Invalid request: %s has read replicas (%s); a backup can't be restored into a "+
+				"primary instance with read replicas. Delete or promote the replicas first.", e.Instance(), strings.Join(rs, ", "))
+		}
+	}
 	if err := s.busy(e.Instance()); err != nil {
 		return nil, err
 	}
@@ -596,7 +614,16 @@ func (s *Server) restoreBackup(r *http.Request, base, project string, e Engine) 
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
 		defer cancel()
-		err := b.dumper.Load(ctx, t, b.runDir(cp.ID))
+		err := s.loadFrom(ctx, t, b.runDir(cp.ID))
+		if err == nil && IsSQLServer(t.Version) {
+			// "Restoring from a backup deletes the archived logs" (SQL
+			// Server's backup-recovery/restore): the log chain starts again
+			// from new bases.
+			s.mslog.mu.Lock()
+			s.dropMSChain(t.Instance)
+			s.mslog.mu.Unlock()
+			err = s.takePITRBase(t.Instance)
+		}
 		if prev != "" {
 			s.setState(e.Instance(), prev)
 		}
@@ -631,7 +658,7 @@ func (s *Server) cloneInstance(r *http.Request, base, project string, e Engine) 
 	if body.Ctx == nil || body.Ctx.Destination == "" {
 		return nil, Errorf(http.StatusBadRequest, "Invalid request: cloneContext.destinationInstanceName is required.")
 	}
-	if len(body.Ctx.DatabaseNames) > 0 {
+	if len(body.Ctx.DatabaseNames) > 0 && !IsSQLServer(e.DatabaseVersion()) {
 		// The API's own words: "(SQL Server only) Clone only the specified
 		// databases from the source instance."
 		return nil, Errorf(http.StatusBadRequest, "Invalid request: cloneContext.databaseNames is supported only for SQL Server "+
@@ -670,7 +697,18 @@ func (s *Server) cloneInstance(r *http.Request, base, project string, e Engine) 
 	spec.Name, spec.Project, spec.DatabaseVersion = dest, project, e.DatabaseVersion()
 	spec.CreateTime, spec.SettingsVersion, spec.DeletionProtection = time.Now().UTC().Format(time.RFC3339Nano), 1, false
 	spec.ownServer()
+	if IsSQLServer(spec.DatabaseVersion) {
+		// A clone is a new SQL Server instance: its user accepts
+		// Microsoft's licence for it, as for instances.insert (#1916).
+		if err := s.newSQLServerSpec(r, &spec); err != nil {
+			return nil, err
+		}
+	}
 	if err := s.copyRefusal(spec.DatabaseVersion, "instances.clone"); err != nil {
+		return nil, err
+	}
+	only, err := cloneDatabaseNames(body.Ctx.DatabaseNames)
+	if err != nil {
 		return nil, err
 	}
 	src := s.target(e)
@@ -687,7 +725,7 @@ func (s *Server) cloneInstance(r *http.Request, base, project string, e Engine) 
 	}
 	c := &created{spec: spec, engine: s.writes.prov.Engine(spec), state: "PENDING_CREATE"}
 	s.writes.byName[dest] = c
-	err := s.saveLocked()
+	err = s.saveLocked()
 	s.emu.Unlock()
 	if err != nil {
 		return nil, err
@@ -714,9 +752,9 @@ func (s *Server) cloneInstance(r *http.Request, base, project string, e Engine) 
 		if coords != nil {
 			err = s.copyToCoordinates(src, dst, *coords)
 		} else if at.IsZero() {
-			err = s.copyData(src, dst)
+			err = s.copyData(src, dst, only)
 		} else {
-			err = s.copyAt(src, dst, at)
+			err = s.copyAt(src, dst, at, only)
 		}
 		if err == nil {
 			err = s.takePITRBase(dest)
@@ -734,8 +772,9 @@ func (s *Server) cloneInstance(r *http.Request, base, project string, e Engine) 
 	return op, nil
 }
 
-// copyData dumps src into a scratch directory and loads it into dst.
-func (s *Server) copyData(src, dst DumpTarget) error {
+// copyData dumps src into a scratch directory and loads it into dst;
+// only, on SQL Server, names the databases copied (cloneContext.databaseNames).
+func (s *Server) copyData(src, dst DumpTarget, only []string) error {
 	b := s.backups
 	dir, err := os.MkdirTemp(b.dir, "clone-")
 	if err != nil {
@@ -744,10 +783,10 @@ func (s *Server) copyData(src, dst DumpTarget) error {
 	defer os.RemoveAll(dir)
 	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
 	defer cancel()
-	if err := b.dumper.Dump(ctx, src, dir); err != nil {
+	if err := s.dumpTo(ctx, src, dir, only); err != nil {
 		return fmt.Errorf("dump %s: %w", src.Instance, err)
 	}
-	if err := b.dumper.Load(ctx, dst, dir); err != nil {
+	if err := s.loadFrom(ctx, dst, dir); err != nil {
 		return fmt.Errorf("load into %s: %w", dst.Instance, err)
 	}
 	return nil

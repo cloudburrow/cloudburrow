@@ -157,6 +157,9 @@ func (s *Server) checkTargetLocked(c call, l igLoc, target, self string) (string
 		return "", errf(http.StatusBadRequest, "resourceInUseByAnotherResource",
 			"The resource '%s' is already being used by '%s'", t, str(a, "selfLink"))
 	}
+	if err := s.checkAutoscaledRepairsLocked(t); err != nil {
+		return "", err
+	}
 	return t, nil
 }
 
@@ -511,7 +514,8 @@ func (s *Server) runAutoscalerLocked(rel string, a obj, now time.Time) bool {
 		target = 0.6
 	}
 	cur := int(vpcFloat(m["targetSize"]))
-	vms := s.liveManagedLocked(mrel)
+	// The standby pool's VMs serve no load (#2283).
+	vms := s.activeOf(s.liveManagedLocked(mrel))
 	var load float64
 	serving, running := 0, 0
 	for _, vm := range vms {

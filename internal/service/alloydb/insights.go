@@ -13,6 +13,7 @@ package alloydb
 
 import (
 	"context"
+	"strconv"
 	"strings"
 	"time"
 
@@ -47,7 +48,16 @@ type MetricInstance struct {
 	Insights *alloydbpb.Instance_QueryInsightsInstanceConfig
 	// Flags are the instance's database flags.
 	Flags map[string]string
+	// MachineType is its machine_config.machine_type: one ending in -lssd
+	// (C4A with local SSD) has the ultra-fast cache (#2261).
+	MachineType string
 }
+
+// UltraFastCache is whether an instance of machine type has AlloyDB's
+// ultra-fast cache: a C4A machine with local SSD, c4a-highmem-N-lssd
+// (docs.cloud.google.com/alloydb/docs/reference/rest/v1/projects.locations.clusters.instances,
+// whose machineType example it is).
+func UltraFastCache(machineType string) bool { return strings.HasSuffix(machineType, "-lssd") }
 
 // MetricCluster is one cluster, with its newest READY backup of each type
 // (continuous, automated, on-demand).
@@ -73,7 +83,7 @@ func (s *Server) MetricInstances(project string) []MetricInstance {
 		mi := MetricInstance{Name: k, Project: m[2], Location: m[3], Cluster: m[4], Instance: m[5], Type: in.GetInstanceType(),
 			Server: serverName(k), CPUs: in.GetMachineConfig().GetCpuCount(), Nodes: 1,
 			Serving:  in.GetState() == alloydbpb.Instance_READY && in.GetActivationPolicy() != alloydbpb.Instance_NEVER,
-			Insights: clone(in.GetQueryInsightsConfig()), Flags: map[string]string{}}
+			Insights: clone(in.GetQueryInsightsConfig()), Flags: map[string]string{}, MachineType: in.GetMachineConfig().GetMachineType()}
 		for k, v := range in.GetDatabaseFlags() {
 			mi.Flags[k] = v
 		}
@@ -185,6 +195,13 @@ type InstanceStats struct {
 	// Queries are the top 200 normalized queries' totals by execution
 	// time (#2253), for the perquery metrics.
 	Queries []QueryLoad
+	// StorageReadBytes are the bytes the server's container has read from
+	// storage since it started (its cgroup's io.stat rbytes), and
+	// BlockSize the server's block size: the reads that missed the buffer
+	// cache and the page cache both, for the ultra-fast cache hit rate
+	// (#2261); HasStorageReads is whether they were read.
+	StorageReadBytes, BlockSize int64
+	HasStorageReads             bool
 	// WALBytes is the size of the server's WAL files (pg_ls_waldir), the
 	// rest of what it stores beside its databases; HasWAL whether it was
 	// read.
@@ -413,6 +430,7 @@ func (s *Server) InstanceStats(ctx context.Context, name string) (InstanceStats,
 		_ = c.QueryRow(ctx, `SELECT `+m+`CASE WHEN pg_last_wal_receive_lsn() = pg_last_wal_replay_lsn() THEN 0
 			ELSE COALESCE((extract(epoch FROM now() - pg_last_xact_replay_timestamp()) * 1000)::bigint, 0) END`).Scan(&st.ReplayLagMs)
 	}
+	s.readStorageReads(ctx, c, &st)
 	s.readLoad(ctx, c, &st)
 	if len(st.Databases) < 50 {
 		for i := range st.Databases {
@@ -420,6 +438,41 @@ func (s *Server) InstanceStats(ctx context.Context, name string) (InstanceStats,
 		}
 	}
 	return st, nil
+}
+
+// cgroupIOStat is the server container's cgroup v2 block IO counters.
+const cgroupIOStat = "/sys/fs/cgroup/io.stat"
+
+// readStorageReads reads the bytes the server's container has read from
+// storage (#2261): io.stat's rbytes, summed over its devices.
+func (s *Server) readStorageReads(ctx context.Context, c *pgx.Conn, st *InstanceStats) {
+	var b []byte
+	var bs int64
+	if c.QueryRow(ctx, "SELECT /* "+insightsMarker+" */ pg_read_binary_file($1, true), current_setting('block_size')::bigint", cgroupIOStat).
+		Scan(&b, &bs) != nil || b == nil || bs <= 0 {
+		return
+	}
+	n, ok := ParseIOStatReadBytes(string(b))
+	st.StorageReadBytes, st.BlockSize, st.HasStorageReads = n, bs, ok
+}
+
+// ParseIOStatReadBytes sums a cgroup v2 io.stat's rbytes ("MAJ:MIN
+// rbytes=N wbytes=N rios=N ..." a device a line); ok is whether the file
+// had the counter at all (an empty file: no device read yet, 0 bytes).
+func ParseIOStatReadBytes(text string) (int64, bool) {
+	var total int64
+	for _, line := range strings.Split(text, "\n") {
+		for _, f := range strings.Fields(line) {
+			if v, ok := strings.CutPrefix(f, "rbytes="); ok {
+				n, err := strconv.ParseInt(v, 10, 64)
+				if err != nil {
+					return 0, false
+				}
+				total += n
+			}
+		}
+	}
+	return total, true
 }
 
 // readLoad reads pg_stat_statements' totals and the lock waits now.

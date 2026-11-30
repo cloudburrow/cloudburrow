@@ -161,12 +161,16 @@ ONNX_PKGS := ./internal/admin/ ./internal/bigqueryfront/ ./internal/console/ ./i
 
 ## onnx-compile: Build and vet the onnx-tagged CLI alone, without making the embedded binaries (CI's onnx job)
 .PHONY: onnx-compile
-onnx-compile: $(TOKENIZERS_LIB_DIR)/libtokenizers.a
+onnx-compile: onnx-binary
+	CGO_ENABLED=1 CGO_LDFLAGS="-L$(abspath $(TOKENIZERS_LIB_DIR)) $(CGO_LDFLAGS)" \
+		go vet -tags onnx $(ONNX_PKGS) ./cmd/$(BINARY)/
+
+## onnx-binary: Build bin/cloudburrow-onnx alone, without vetting or making the embedded binaries (ci.yml's build-onnx job)
+.PHONY: onnx-binary
+onnx-binary: $(TOKENIZERS_LIB_DIR)/libtokenizers.a
 	@mkdir -p $(BIN_DIR)
 	CGO_ENABLED=1 CGO_LDFLAGS="-L$(abspath $(TOKENIZERS_LIB_DIR)) $(CGO_LDFLAGS)" \
 		go build -tags onnx -trimpath -ldflags "$(LDFLAGS)" -o $(BIN_DIR)/$(BINARY)-onnx ./cmd/$(BINARY)
-	CGO_ENABLED=1 CGO_LDFLAGS="-L$(abspath $(TOKENIZERS_LIB_DIR)) $(CGO_LDFLAGS)" \
-		go vet -tags onnx $(ONNX_PKGS) ./cmd/$(BINARY)/
 
 ## onnx-test: Run the unit tests of ONNX_PKGS with -tags onnx (CI's onnx job); needs ONNXRUNTIME_LIB (scripts/localai-models.sh --onnx-runtime-only on Linux amd64, Homebrew's onnxruntime on macOS)
 .PHONY: onnx-test
@@ -224,8 +228,11 @@ compat-node: build
 # Downloaded once, checked before it is made executable, and kept under bin/.
 # TestCloudSQLAuthProxyBinary runs it when CLOUDBURROW_TEST_CLOUD_SQL_PROXY
 # names it: export CLOUDBURROW_TEST_CLOUD_SQL_PROXY=$$(make -s cloud-sql-proxy).
+# The linux/amd64 release on every host: the test runs it in the compat
+# tools container (linux/amd64), on an internal Docker network whose one
+# route is the relay to the instance, never on the host (#2280).
 CLOUD_SQL_PROXY_VERSION := v2.19.0
-CLOUD_SQL_PROXY_PLATFORM := $(shell go env GOOS).$(shell go env GOARCH)
+CLOUD_SQL_PROXY_PLATFORM := linux.amd64
 CLOUD_SQL_PROXY_SHA256_linux.amd64 := 218ae2a18ef8295c48809b73962f326caca1270aad4623f16c4ff5fa1e9f7d3e
 CLOUD_SQL_PROXY_SHA256_linux.arm64 := a58e9e0d4f10f368dbe2e24079597eb005dd9352b43fb18726f7983f913e6c1f
 CLOUD_SQL_PROXY_SHA256_darwin.arm64 := 0b8d095a3808a50253c31825b24e30c63d34a9122977de2244749b8da49ad7f7
@@ -317,6 +324,38 @@ ifeq ($(RACE_PKGS),./...)
 	go test -race -p 1 -timeout $(WASM_TEST_TIMEOUT) $(WASM_PKGS)
 else
 	go test -race -timeout $(RACE_TEST_TIMEOUT) $(RACE_PKGS)
+endif
+
+## test-race-part: Run one part of test-race, as ci.yml's unit job does (RACE_PART=rest-1; scripts/race-shards.sh list names them)
+# The same go test -race, timeouts and -p 1 for WASM_PKGS as test-race,
+# split so no job passes 15 minutes (docs/ci.md); every package is in
+# exactly one part.
+.PHONY: test-race-part
+test-race-part:
+	@test -n "$(RACE_PART)" || { echo "test-race-part: set RACE_PART to one of: $$(sh scripts/race-shards.sh list | paste -sd' ' -)"; exit 2; }
+	sh scripts/race-shards.sh run $(RACE_PART) $(RACE_TEST_TIMEOUT) $(WASM_TEST_TIMEOUT) $(WASM_PKGS)
+
+## test-race-shard: test-race's packages in parts, for CI jobs under 15 minutes (RACE_SHARD=0..RACE_SHARDS-1, RACE_SHARD=wasm-N)
+# The linux/arm64 nightly took 19 minutes on the packages without wasm and
+# was cancelled at 30 in the wasm ones (#2273), so arm64.yml runs test-race
+# as RACE_SHARDS jobs plus one per WASM_PKGS entry. Shard i is every
+# RACE_SHARDS-th package of the same list test-race runs, from the i-th;
+# wasm-N is the N-th of WASM_PKGS (from 1), under WASM_TEST_TIMEOUT.
+# WASM_SHARDS is how many wasm-N jobs the caller runs, so a package added to
+# WASM_PKGS cannot go untested there.
+RACE_SHARD  ?=
+RACE_SHARDS ?= 4
+WASM_SHARDS ?=
+.PHONY: test-race-shard
+test-race-shard:
+ifneq ($(filter wasm-%,$(RACE_SHARD)),)
+	@[ "$(WASM_SHARDS)" = "$(words $(WASM_PKGS))" ] || { echo "WASM_SHARDS=$(WASM_SHARDS), but WASM_PKGS has $(words $(WASM_PKGS)): $(WASM_PKGS)"; exit 1; }
+	@[ -n "$(word $(patsubst wasm-%,%,$(RACE_SHARD)),$(WASM_PKGS))" ] || { echo "no WASM_PKGS entry $(RACE_SHARD)"; exit 1; }
+	go test -race -p 1 -timeout $(WASM_TEST_TIMEOUT) $(word $(patsubst wasm-%,%,$(RACE_SHARD)),$(WASM_PKGS))
+else
+	@case "$(RACE_SHARD)" in ''|*[!0-9]*) echo "RACE_SHARD must be 0..$$(($(RACE_SHARDS)-1)) or wasm-N"; exit 1;; esac
+	@[ "$(RACE_SHARD)" -lt "$(RACE_SHARDS)" ] || { echo "RACE_SHARD=$(RACE_SHARD) is not below RACE_SHARDS=$(RACE_SHARDS)"; exit 1; }
+	go test -race -timeout $(RACE_TEST_TIMEOUT) $$(go list ./... | grep -vxF -e "$$(go list $(WASM_PKGS))" | awk -v n=$(RACE_SHARDS) -v i=$(RACE_SHARD) '(NR-1) % n == i')
 endif
 
 ## test-cover: Run unit tests and report coverage

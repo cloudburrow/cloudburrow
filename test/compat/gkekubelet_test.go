@@ -179,7 +179,7 @@ func TestGcloudContainerNodePoolsSystemConfig(t *testing.T) {
 	gc := func(args ...string) string {
 		t.Helper()
 		cmd := exec.Command(gcloud, append(args, "--project", project, "--quiet")...)
-		cmd.Env = append(gcloudTargetEnv(noGoogleEgress()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+cfgName)
+		cmd.Env = append(gcloudTargetEnv(toolEnv()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+cfgName)
 		b, err := cmd.CombinedOutput()
 		if err != nil {
 			t.Fatalf("gcloud %v: %v\n%s", args, err, b)

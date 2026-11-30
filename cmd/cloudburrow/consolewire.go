@@ -339,6 +339,7 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 			storageAddr:    runStorage,
 			pubsubAddr:     runPubSub,
 			functions:      functions,
+			readyTimeout:   time.Duration(d.cfg.ReadyTimeout),
 		}, runDomainsProvider{run: runProvider{
 			kubeconfig:     d.cfg.KubeconfigPath(),
 			namespace:      runadapter.WorkloadNamespace,
@@ -445,7 +446,7 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 	// Conversion workspaces, Connection profiles and Private connectivity
 	// configurations.
 	if enabled[config.ServiceDataMigration] && d.dataMigration != nil {
-		providers = append(providers, dmsJobsProvider{svc: d.dataMigration}, dmsConversionProvider{},
+		providers = append(providers, dmsJobsProvider{svc: d.dataMigration}, dmsConversionProvider{svc: d.dataMigration},
 			dmsProfilesProvider{svc: d.dataMigration}, dmsPrivateProvider{svc: d.dataMigration})
 	}
 	if enabled[config.ServiceAppHub] && d.appHub != nil {

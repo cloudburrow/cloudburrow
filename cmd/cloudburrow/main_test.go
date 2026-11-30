@@ -185,6 +185,10 @@ func TestEnvExportsEveryClientVariable(t *testing.T) {
 		// Read by gcloud: no credential, so no Regional Access Boundary
 		// lookup at Google's IAM Credentials host (#2040).
 		"CLOUDSDK_AUTH_DISABLE_CREDENTIALS",
+		// Read by the auth libraries: no Regional Access Boundary lookup
+		// at iamcredentials.googleapis.com (#1981).
+		"GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED",
+		"GOOGLE_AUTH_TRUST_BOUNDARY_ENABLED",
 		// Read by gcloud, which ignores the two above.
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_STORAGE",
 		"CLOUDSDK_API_ENDPOINT_OVERRIDES_PUBSUB",

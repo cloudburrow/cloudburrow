@@ -96,7 +96,11 @@ func newScaleFixture(t *testing.T) *scaleFixture {
 // pass moves the clock on by d and runs the autoscalers.
 func (f *scaleFixture) pass(d time.Duration) {
 	f.t.Helper()
+	// Under s.mu: a MIG's create goroutines read the clock (holdDueLocked,
+	// #2283) after the operation waitIdle waits for has finished.
+	f.s.mu.Lock()
 	*f.now = f.now.Add(d)
+	f.s.mu.Unlock()
 	f.s.autoscaleOnce(context.Background())
 	waitIdle(f.t, f.s)
 }

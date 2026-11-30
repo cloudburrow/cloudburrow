@@ -11,6 +11,7 @@ import (
 	"google.golang.org/genproto/googleapis/api/annotations"
 	locationpb "google.golang.org/genproto/googleapis/cloud/location"
 	"google.golang.org/grpc"
+	"google.golang.org/protobuf/types/known/anypb"
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/cloudburrow/cloudburrow/internal/aipfilter"
@@ -112,10 +113,20 @@ func (o *operations) DeleteOperation(_ context.Context, req *longrunningpb.Delet
 	return &emptypb.Empty{}, nil
 }
 
-// CancelOperation is accepted for a done operation, which it leaves as it
-// is; a running one (a destination being created, a job's step against
-// the servers) cannot be stopped part-way and is refused (UNVERIFIED).
-// Docs re-read 2026-11-25, still unanswered: https://docs.cloud.google.com/database-migration/docs/reference/rest/v1/projects.locations.operations/cancel
+// CancelOperation stops a running operation whose work can stop part-way
+// without leaving a destination half-changed (#2257): a verification, a
+// conversion workspace's seed and its apply. The operation's metadata
+// records requestedCancellation and, once its work has stopped, it ends
+// with CANCELLED, as Google's OperationMetadata documents ("Operations
+// that have successfully been cancelled have Operation.error value with a
+// google.rpc.Status.code of 1"); a seed or apply leaves its workspace as
+// it was and its background job FAILED. An operation that changes a
+// destination's server (creating a destination, start, stop, resume,
+// promote, restart, delete) runs to its end and is refused with
+// FAILED_PRECONDITION (UNVERIFIED: Google does not say which of its
+// operations can be cancelled; promotion "cannot be stopped or undone").
+// A done operation is left as it is.
+// Docs re-read 2026-11-28, still unanswered: https://docs.cloud.google.com/database-migration/docs/reference/rest/v1/projects.locations.operations/cancel
 func (o *operations) CancelOperation(_ context.Context, req *longrunningpb.CancelOperationRequest) (*emptypb.Empty, error) {
 	o.s.mu.Lock()
 	defer o.s.mu.Unlock()
@@ -123,9 +134,24 @@ func (o *operations) CancelOperation(_ context.Context, req *longrunningpb.Cance
 	if !ok {
 		return nil, apierror.NotFound("Operation '%s' was not found", req.GetName())
 	}
-	if !op.GetDone() {
-		return nil, unimplemented("operations.cancel of a running operation",
-			"its step against the destination's server runs to its end; wait for it, then undo it (delete, restart)")
+	if op.GetDone() {
+		return &emptypb.Empty{}, nil
+	}
+	stop, ok := o.s.opCancel[req.GetName()]
+	if !ok {
+		return nil, failedPrecondition("operation %s changes its destination's server and runs to its end; it cannot be cancelled", req.GetName())
+	}
+	var md dmspb.OperationMetadata
+	if op.GetMetadata() != nil && op.GetMetadata().UnmarshalTo(&md) == nil {
+		md.RequestedCancellation = true
+		if a, err := anypb.New(&md); err == nil {
+			op.Metadata = a
+		}
+	}
+	o.s.cancelRequested[req.GetName()] = true
+	stop()
+	if err := o.s.save(); err != nil {
+		return nil, apierror.Wrap(err)
 	}
 	return &emptypb.Empty{}, nil
 }
@@ -194,8 +220,11 @@ func (i *iamServer) resource(name string) error {
 	case privateRE.MatchString(name):
 		_, err := i.s.privateLocked(name)
 		return err
+	case cwRE.MatchString(name):
+		_, err := i.s.workspaceLocked(name)
+		return err
 	}
-	return apierror.InvalidArgument("resource %q is not a connection profile, migration job or private connection", name)
+	return apierror.InvalidArgument("resource %q is not a connection profile, migration job, private connection or conversion workspace", name)
 }
 
 func (i *iamServer) GetIamPolicy(_ context.Context, req *iampb.GetIamPolicyRequest) (*iampb.Policy, error) {
@@ -261,7 +290,7 @@ func mixins() []*annotations.HttpRule {
 	}
 	for _, coll := range []string{"connectionProfiles", "migrationJobs", "privateConnections", "conversionWorkspaces", "migrationJobs/*/objects"} {
 		sel := "google.iam.v1.IAMPolicy."
-		if coll == "conversionWorkspaces" || coll == "migrationJobs/*/objects" {
+		if coll == "migrationJobs/*/objects" {
 			sel = "google.cloud.clouddms.v1.Unserved."
 		}
 		r := "/v1/{resource=projects/*/locations/*/" + coll + "/*}"

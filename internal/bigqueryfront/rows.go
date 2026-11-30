@@ -152,6 +152,16 @@ func checkValue(f field, v any, loc string, ignoreUnknown bool, errs *[]rowError
 		*errs = append(*errs, invalid(loc, "Field %s is %s; found a JSON object", loc, typ))
 		return v
 	}
+	if s, ok := v.(string); ok && typ == "TIMESTAMP" && s == "AUTO" {
+		// "AUTO" is the time the row is inserted: Google's Spanner change
+		// streams to BigQuery template streams it as each changelog row's
+		// _metadata_big_query_commit_timestamp (DataflowTemplates'
+		// BigQueryUtils, when it does not use the Storage Write API), and
+		// BigQuery stores the row's insert time. Google's insertAll
+		// reference and legacy streaming guide do not document it:
+		// UNVERIFIED (re-read 2026-11-28)
+		return time.Now().UTC().Format("2006-01-02 15:04:05.999999") + " UTC"
+	}
 	if why := scalarProblem(typ, v); why != "" {
 		shown, _ := json.Marshal(v)
 		*errs = append(*errs, invalid(loc, "Cannot convert value %s of field %s to %s: %s", shown, loc, typ, why))

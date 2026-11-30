@@ -453,6 +453,7 @@ Bigtable, like the others, starts from its pinned image with no network access (
 | `cloudburrow logs` | Print emulator, component and Cloud Run logs (`--service`, `--follow`) |
 | `cloudburrow gcloud-setup` / `gcloud-teardown` | Write, or remove, a gcloud configuration for this instance ([credentials.md](credentials.md)) |
 | `cloudburrow terraform -- <args>` | Run terraform (or `--binary tofu`) with the google provider pointed at this instance |
+| `cloudburrow node -- <args>` | Run node (or `--binary npm`, `npx`...) with its hard-coded token exchange at `oauth2.googleapis.com` answered by this instance and every other request off the machine refused, for that process alone ([credentials.md](credentials.md#nodes-hard-coded-token-exchange-cloudburrow-node-2040)) |
 | `cloudburrow state save\|load <file>` | Save the running instance's state to a file, or load it back |
 | `cloudburrow stop` | Stop the cluster, **preserving** state |
 | `cloudburrow reset` | Destroy managed state, **keeping** the cluster (through the running `up` when there is one) |

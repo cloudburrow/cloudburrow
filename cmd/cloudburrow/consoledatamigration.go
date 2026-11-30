@@ -24,7 +24,7 @@ import (
 // with its type, source and destination profiles and connectivity, Create
 // and Create & start; a job's page with its status, phase and details, and
 // Verify, Start, Stop, Resume, Promote, Restart, Edit and Delete),
-// Conversion workspaces (not served: the page says why), Connection
+// Conversion workspaces (list and Create, #2257), Connection
 // profiles (sources and destinations; Create profile for a MySQL or
 // PostgreSQL source, a Cloud SQL or an AlloyDB destination; Edit and
 // Delete) and Private connectivity configurations (Create and Delete).
@@ -927,15 +927,363 @@ func (p dmsPrivateProvider) Delete(ctx context.Context, project, name string) er
 
 // ---- Conversion workspaces ----
 
-// dmsConversionProvider is Google's Conversion workspaces page, which
-// CloudBurrow does not serve: the page says so rather than list nothing.
-type dmsConversionProvider struct{}
+// dmsConversionProvider is Google's Conversion workspaces page (#2257):
+// a project's workspaces in every region; Create workspace with its
+// source engine (Oracle or SQL Server) and PostgreSQL destination; a
+// workspace's page with its details, its Source, Draft and Destination
+// trees, Mapping rules, Background jobs and Revisions, and Seed from the
+// destination, Convert, Apply to the destination, Commit, Roll back,
+// Import rules, Add rule, Delete rule, Edit and Delete. A source cannot be
+// seeded (its server needs a licence: docs/gaps.md), which the Source
+// tab says.
+type dmsConversionProvider struct{ svc *dataMigrationService }
 
 func (dmsConversionProvider) ID() string    { return "datamigration-conversion" }
 func (dmsConversionProvider) Title() string { return "Conversion workspaces" }
 
-func (dmsConversionProvider) List(context.Context, string) (console.Listing, error) {
-	return console.Listing{Columns: []string{"Name"}, Noun: "conversion workspaces",
-		Unavailable: "Conversion workspaces convert an Oracle or SQL Server schema to PostgreSQL with Google's conversion engine, which CloudBurrow does not have " +
-			"(the API answers UNIMPLEMENTED; docs/gaps.md). MySQL and PostgreSQL migrations need none: create them on Migration jobs."}, nil
+var dmsEngineNames = map[dmspb.DatabaseEngine]string{dmspb.DatabaseEngine_ORACLE: "Oracle", dmspb.DatabaseEngine(3): "SQL Server",
+	dmspb.DatabaseEngine_POSTGRESQL: "PostgreSQL", dmspb.DatabaseEngine_MYSQL: "MySQL"}
+
+func dmsEngineInfo(e *dmspb.DatabaseEngineInfo) string {
+	n, ok := dmsEngineNames[e.GetEngine()]
+	if !ok {
+		n = e.GetEngine().String()
+	}
+	if e.GetVersion() != "" {
+		n += " " + e.GetVersion()
+	}
+	return n
+}
+
+func (p dmsConversionProvider) List(ctx context.Context, project string) (console.Listing, error) {
+	s, err := dmsAPI(p.svc)
+	if err != nil {
+		return console.Listing{}, err
+	}
+	l := console.Listing{Columns: []string{"Name", "Source", "Destination", "Region", "Uncommitted changes", "Last committed", "Created"},
+		NameColumn: "Conversion workspace ID", Noun: "conversion workspaces"}
+	if project == "" {
+		l.Prompt = "Database Migration Service lists a project's conversion workspaces. Choose one in the toolbar."
+		return l, nil
+	}
+	for _, loc := range datamigration.Locations() {
+		resp, err := s.ListConversionWorkspaces(ctx, &dmspb.ListConversionWorkspacesRequest{Parent: "projects/" + project + "/locations/" + loc, PageSize: 1000})
+		if err != nil {
+			return console.Listing{}, err
+		}
+		for _, w := range resp.GetConversionWorkspaces() {
+			l.Items = append(l.Items, console.Resource{Name: w.GetName(), Fields: map[string]string{
+				"Name": kmsOrDash(w.GetDisplayName()), "Source": dmsEngineInfo(w.GetSource()), "Destination": dmsEngineInfo(w.GetDestination()),
+				"Region": kmsLocation(w.GetName()), "Uncommitted changes": yesNo(w.GetHasUncommittedChanges()),
+				"Last committed": kmsTime(w.GetLatestCommitTime()), "Created": kmsTime(w.GetCreateTime())}})
+		}
+	}
+	l.Total, l.RowsOpenable = len(l.Items), true
+	return l, nil
+}
+
+func (dmsConversionProvider) CreateTitle() string { return "Create a conversion workspace" }
+
+func (dmsConversionProvider) CreateForm() (string, []console.Field) {
+	return "Create workspace", []console.Field{
+		{Name: "displayName", Label: "Conversion workspace name", Type: "text", Pattern: `^[A-Za-z][A-Za-z0-9 \-]{0,59}$`},
+		{Name: "id", Label: "Conversion workspace ID", Type: "text", Required: true, Pattern: `^[a-z]([a-z0-9\-]{0,61}[a-z0-9])?$`},
+		{Name: "region", Label: "Region", Type: "select", Required: true, Options: datamigration.Locations(), Default: "us-central1"},
+		{Name: "sourceEngine", Label: "Source database engine", Type: "select", Required: true, Options: []string{"Oracle", "SQL Server"}, Default: "Oracle"},
+		{Name: "sourceVersion", Label: "Source database version", Type: "text", Required: true, Default: "19"},
+		{Name: "destination", Label: "Destination database engine", Type: "select", Required: true,
+			Options: []string{"Cloud SQL for PostgreSQL", "AlloyDB for PostgreSQL"}, Default: "Cloud SQL for PostgreSQL"},
+		{Name: "destinationVersion", Label: "Destination database version", Type: "text", Required: true, Default: "16"},
+	}
+}
+
+func (p dmsConversionProvider) Create(ctx context.Context, project string, v map[string]string) (string, error) {
+	s, err := dmsAPI(p.svc)
+	if err != nil {
+		return "", err
+	}
+	if project == "" {
+		return "", fmt.Errorf("choose a project before creating a conversion workspace")
+	}
+	parent := "projects/" + project + "/locations/" + strings.TrimSpace(v["region"])
+	id := strings.TrimSpace(v["id"])
+	src := dmspb.DatabaseEngine_ORACLE
+	if v["sourceEngine"] == "SQL Server" {
+		src = dmspb.DatabaseEngine(3)
+	}
+	ws := &dmspb.ConversionWorkspace{DisplayName: v["displayName"],
+		Source:      &dmspb.DatabaseEngineInfo{Engine: src, Version: strings.TrimSpace(v["sourceVersion"])},
+		Destination: &dmspb.DatabaseEngineInfo{Engine: dmspb.DatabaseEngine_POSTGRESQL, Version: strings.TrimSpace(v["destinationVersion"])}}
+	if v["destination"] == "AlloyDB for PostgreSQL" {
+		datamigration.SetDestinationProvider(ws, dmspb.DatabaseProvider_ALLOYDB)
+	}
+	if err := dmsWait(s)(s.CreateConversionWorkspace(ctx, &dmspb.CreateConversionWorkspaceRequest{Parent: parent, ConversionWorkspaceId: id, ConversionWorkspace: ws})); err != nil {
+		return "", err
+	}
+	return parent + "/conversionWorkspaces/" + id, nil
+}
+
+func (p dmsConversionProvider) workspace(ctx context.Context, project, name string) (*datamigration.Server, *dmspb.ConversionWorkspace, error) {
+	s, err := dmsAPI(p.svc)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := kmsOwned(project, name); err != nil {
+		return nil, nil, err
+	}
+	w, err := s.GetConversionWorkspace(ctx, &dmspb.GetConversionWorkspaceRequest{Name: name})
+	return s, w, err
+}
+
+// dmsEntityListing is one of a workspace's trees, uncommitted.
+func dmsEntityListing(ctx context.Context, s *datamigration.Server, ws string, tree dmspb.DescribeDatabaseEntitiesRequest_DBTreeType, noun string) console.Listing {
+	l := console.Listing{Columns: []string{"Schema", "Type", "Details"}, NameColumn: "Object", Noun: noun}
+	resp, err := s.DescribeDatabaseEntities(ctx, &dmspb.DescribeDatabaseEntitiesRequest{ConversionWorkspace: ws, Tree: tree, Uncommitted: true, PageSize: 1000})
+	if err != nil {
+		l.Unavailable = consoleErr(err)
+		return l
+	}
+	for _, e := range resp.GetDatabaseEntities() {
+		detail := ""
+		if t := e.GetTable(); t != nil {
+			var cols []string
+			for _, c := range t.GetColumns() {
+				cols = append(cols, c.GetName()+" "+c.GetDataType())
+			}
+			detail = strings.Join(cols, ", ")
+		}
+		l.Items = append(l.Items, console.Resource{Name: e.GetShortName(), Fields: map[string]string{
+			"Schema": kmsOrDash(e.GetParentEntity()), "Type": dmsEntityType(e.GetEntityType()), "Details": kmsOrDash(detail)}})
+	}
+	l.Total = len(l.Items)
+	return l
+}
+
+func dmsEntityType(t dmspb.DatabaseEntityType) string {
+	n := strings.ReplaceAll(strings.TrimPrefix(t.String(), "DATABASE_ENTITY_TYPE_"), "_", " ")
+	if n == "" {
+		return "-"
+	}
+	return strings.ToUpper(n[:1]) + strings.ToLower(n[1:])
+}
+
+func dmsRuleKind(m *dmspb.MappingRule) string {
+	switch {
+	case m.GetSingleEntityRename() != nil:
+		return "Rename to " + m.GetSingleEntityRename().GetNewName()
+	case m.GetMultiEntityRename() != nil:
+		return "Rename (" + strings.ToLower(strings.TrimPrefix(m.GetMultiEntityRename().GetSourceNameTransformation().String(), "ENTITY_NAME_TRANSFORMATION_")) + ")"
+	case m.GetEntityMove() != nil:
+		return "Move to " + m.GetEntityMove().GetNewSchema()
+	case m.GetSingleColumnChange() != nil:
+		return "Change column to " + m.GetSingleColumnChange().GetDataType()
+	case m.GetMultiColumnDataTypeChange() != nil:
+		c := m.GetMultiColumnDataTypeChange()
+		return "Change " + c.GetSourceDataTypeFilter() + " columns to " + c.GetNewDataType()
+	case m.GetConvertRowidColumn() != nil:
+		return "Convert ROWID column"
+	case m.GetSetTablePrimaryKey() != nil:
+		return "Set primary key " + strings.Join(m.GetSetTablePrimaryKey().GetPrimaryKeyColumns(), ", ")
+	case m.GetFilterTableColumns() != nil:
+		return "Filter columns"
+	case m.GetSourceSqlChange() != nil:
+		return "Change source SQL"
+	case m.GetConditionalColumnSetValue() != nil:
+		return "Set column value"
+	case m.GetSinglePackageChange() != nil:
+		return "Change package"
+	}
+	return "-"
+}
+
+func (p dmsConversionProvider) Detail(ctx context.Context, project string, path []string) (console.Detail, error) {
+	if len(path) != 1 {
+		return console.DeeperThan(1, path), nil
+	}
+	s, w, err := p.workspace(ctx, project, path[0])
+	if err != nil {
+		return console.Detail{Unavailable: "cannot read the conversion workspace: " + consoleErr(err)}, nil
+	}
+	var settings []string
+	for k, v := range w.GetGlobalSettings() {
+		settings = append(settings, k+"="+v)
+	}
+	sort.Strings(settings)
+	source := dmsEntityListing(ctx, s, w.GetName(), dmspb.DescribeDatabaseEntitiesRequest_SOURCE_TREE, "source objects")
+	if source.Total == 0 && source.Unavailable == "" {
+		source.Prompt = "A source is seeded from its Oracle or SQL Server server, which CloudBurrow does not run: their servers run only under a licence or EULA (docs/gaps.md)."
+	}
+	rules := console.Listing{Columns: []string{"Name", "Scope", "Rule", "Order", "State", "Revision"}, NameColumn: "Rule ID", Noun: "mapping rules"}
+	if rr, err := s.ListMappingRules(ctx, &dmspb.ListMappingRulesRequest{Parent: w.GetName(), PageSize: 1000}); err == nil {
+		for _, m := range rr.GetMappingRules() {
+			rules.Items = append(rules.Items, console.Resource{Name: lastSegment(m.GetName()), Fields: map[string]string{
+				"Name": kmsOrDash(m.GetDisplayName()), "Scope": dmsEntityType(m.GetRuleScope()), "Rule": dmsRuleKind(m),
+				"Order": strconv.FormatInt(m.GetRuleOrder(), 10), "State": m.GetState().String(), "Revision": m.GetRevisionId()}})
+		}
+	}
+	rules.Total = len(rules.Items)
+	jobs := console.Listing{Columns: []string{"Type", "Status", "Started", "Finished", "Comment"}, NameColumn: "Job ID", Noun: "background jobs"}
+	if jr, err := s.SearchBackgroundJobs(ctx, &dmspb.SearchBackgroundJobsRequest{ConversionWorkspace: w.GetName()}); err == nil {
+		for _, j := range jr.GetJobs() {
+			st := j.GetCompletionState().String()
+			if j.GetFinishTime() == nil {
+				st = "RUNNING"
+			}
+			jobs.Items = append(jobs.Items, console.Resource{Name: j.GetId(), Fields: map[string]string{
+				"Type": strings.TrimPrefix(j.GetJobType().String(), "BACKGROUND_JOB_TYPE_"), "Status": st,
+				"Started": kmsTime(j.GetStartTime()), "Finished": kmsTime(j.GetFinishTime()), "Comment": kmsOrDash(j.GetCompletionComment())}})
+		}
+	}
+	jobs.Total = len(jobs.Items)
+	revs := console.Listing{Columns: []string{"Committed"}, NameColumn: "Commit ID", Noun: "revisions"}
+	if rv, err := s.DescribeConversionWorkspaceRevisions(ctx, &dmspb.DescribeConversionWorkspaceRevisionsRequest{ConversionWorkspace: w.GetName()}); err == nil {
+		for _, r := range rv.GetRevisions() {
+			revs.Items = append(revs.Items, console.Resource{Name: r.GetLatestCommitId(), Fields: map[string]string{"Committed": kmsTime(r.GetLatestCommitTime())}})
+		}
+	}
+	revs.Total = len(revs.Items)
+	return console.Detail{
+		Summary: []console.Property{{Label: "Source", Value: dmsEngineInfo(w.GetSource())}, {Label: "Destination", Value: dmsEngineInfo(w.GetDestination())},
+			{Label: "Region", Value: kmsLocation(w.GetName())}},
+		Sections: []console.Section{
+			{ID: "details", Label: "Details", Kind: console.KindProperties, Groups: []console.PropertyGroup{{Heading: "Conversion workspace", Properties: []console.Property{
+				{Label: "Conversion workspace ID", Value: lastSegment(w.GetName())}, {Label: "Conversion workspace name", Value: kmsOrDash(w.GetDisplayName())},
+				{Label: "Source", Value: dmsEngineInfo(w.GetSource())}, {Label: "Destination", Value: dmsEngineInfo(w.GetDestination())},
+				{Label: "Destination provider", Value: datamigration.DestinationProvider(w).String()},
+				{Label: "Global settings", Value: kmsOrDash(strings.Join(settings, ", "))},
+				{Label: "Uncommitted changes", Value: yesNo(w.GetHasUncommittedChanges())}, {Label: "Latest commit", Value: kmsOrDash(w.GetLatestCommitId())},
+				{Label: "Last committed", Value: kmsTime(w.GetLatestCommitTime())}, {Label: "Created", Value: kmsTime(w.GetCreateTime())},
+				{Label: "Last updated", Value: kmsTime(w.GetUpdateTime())}}}}},
+			{ID: "source", Label: "Source", Listing: source},
+			{ID: "draft", Label: "Draft", Listing: dmsEntityListing(ctx, s, w.GetName(), dmspb.DescribeDatabaseEntitiesRequest_DRAFT_TREE, "converted objects (Convert makes them from the source)")},
+			{ID: "destination", Label: "Destination", Listing: dmsEntityListing(ctx, s, w.GetName(), dmspb.DescribeDatabaseEntitiesRequest_DESTINATION_TREE, "destination objects (Seed from the destination reads them)")},
+			{ID: "rules", Label: "Mapping rules", Listing: rules},
+			{ID: "jobs", Label: "Background jobs", Listing: jobs},
+			{ID: "revisions", Label: "Revisions", Listing: revs},
+		},
+	}, nil
+}
+
+// dmsDestinationProfiles are a project's PostgreSQL destination profiles
+// in the workspace's region.
+func dmsDestinationProfiles(ctx context.Context, s *datamigration.Server, ws string) []string {
+	resp, err := s.ListConnectionProfiles(ctx, &dmspb.ListConnectionProfilesRequest{Parent: parentOfName(ws, 2), PageSize: 1000})
+	if err != nil {
+		return nil
+	}
+	var out []string
+	for _, pr := range resp.GetConnectionProfiles() {
+		if e := dmsEngine(pr); !dmsIsSource(pr) && strings.HasSuffix(e, "for PostgreSQL") {
+			out = append(out, pr.GetName())
+		}
+	}
+	return out
+}
+
+func (p dmsConversionProvider) DetailActions(ctx context.Context, project string, path []string) []console.Action {
+	if len(path) != 1 {
+		return nil
+	}
+	s, w, err := p.workspace(ctx, project, path[0])
+	if err != nil {
+		return nil
+	}
+	dsts := dmsDestinationProfiles(ctx, s, w.GetName())
+	def := ""
+	if len(dsts) > 0 {
+		def = dsts[0]
+	}
+	scopes := []string{"Table", "Column", "Schema", "View", "Sequence", "Index", "Constraint", "Function", "Stored procedure", "Materialized view"}
+	return []console.Action{
+		{ID: "seed", Label: "Seed from the destination", Fields: []console.Field{
+			{Name: "profile", Label: "Destination connection profile", Type: "select", Required: true, Options: dsts, Default: def},
+			{Name: "autoCommit", Label: "Commit after the seed", Type: "checkbox", Default: "true"}}},
+		{ID: "convert", Label: "Convert", Fields: []console.Field{
+			{Name: "filter", Label: "Filter", Type: "text", Help: "An AIP-160 filter of the source's objects; empty converts every object."},
+			{Name: "autoCommit", Label: "Commit after the conversion", Type: "checkbox", Default: "true"}}},
+		{ID: "apply", Label: "Apply to destination", Fields: []console.Field{
+			{Name: "profile", Label: "Destination connection profile", Type: "select", Required: true, Options: dsts, Default: def},
+			{Name: "dryRun", Label: "Test only (dry run)", Type: "checkbox"}}},
+		{ID: "commit", Label: "Commit", Fields: []console.Field{{Name: "name", Label: "Commit name", Type: "text"}}},
+		{ID: "rollback", Label: "Roll back", Confirm: "Uncommitted changes since the last commit are discarded."},
+		{ID: "import", Label: "Import rules", Fields: []console.Field{
+			{Name: "filename", Label: "File name", Type: "text", Required: true, Default: "mapping.conf"},
+			{Name: "content", Label: "Conversion mapping file", Type: "textarea", Required: true, Help: "Directives such as EXPORT_SCHEMA 1, SCHEMA, RENAME_TABLES, MOVE_TABLES, DATA_TYPE."},
+			{Name: "autoCommit", Label: "Commit after the import", Type: "checkbox", Default: "true"}}},
+		{ID: "addRule", Label: "Add rule", Fields: []console.Field{
+			{Name: "id", Label: "Rule ID", Type: "text", Required: true},
+			{Name: "kind", Label: "Rule", Type: "select", Required: true, Options: []string{"Rename", "Move to schema", "Change data type"}, Default: "Rename"},
+			{Name: "scope", Label: "Applies to", Type: "select", Required: true, Options: scopes, Default: "Table"},
+			{Name: "entity", Label: "Object", Type: "text", Required: true, Help: "Its fully qualified name: SCHEMA.TABLE, or SCHEMA.TABLE.COLUMN for a column."},
+			{Name: "value", Label: "New name, schema or data type", Type: "text", Required: true},
+			{Name: "order", Label: "Rule order", Type: "number", Required: true, Default: "1000"}}},
+		{ID: "deleteRule", Label: "Delete rule", Fields: []console.Field{{Name: "id", Label: "Rule ID", Type: "text", Required: true}}},
+		{ID: "edit", Label: "Edit", Fields: []console.Field{{Name: "displayName", Label: "Conversion workspace name", Type: "text", Default: w.GetDisplayName()}}},
+		{ID: "delete", Label: "Delete", Destructive: true, Leaves: true, Confirm: "The workspace, its rules and its revisions are deleted."},
+	}
+}
+
+var dmsScopes = map[string]dmspb.DatabaseEntityType{"Table": dmspb.DatabaseEntityType_DATABASE_ENTITY_TYPE_TABLE,
+	"Column": dmspb.DatabaseEntityType_DATABASE_ENTITY_TYPE_COLUMN, "Schema": dmspb.DatabaseEntityType_DATABASE_ENTITY_TYPE_SCHEMA,
+	"View": dmspb.DatabaseEntityType_DATABASE_ENTITY_TYPE_VIEW, "Sequence": dmspb.DatabaseEntityType_DATABASE_ENTITY_TYPE_SEQUENCE,
+	"Index": dmspb.DatabaseEntityType_DATABASE_ENTITY_TYPE_INDEX, "Constraint": dmspb.DatabaseEntityType_DATABASE_ENTITY_TYPE_CONSTRAINT,
+	"Function": dmspb.DatabaseEntityType_DATABASE_ENTITY_TYPE_FUNCTION, "Stored procedure": dmspb.DatabaseEntityType_DATABASE_ENTITY_TYPE_STORED_PROCEDURE,
+	"Materialized view": dmspb.DatabaseEntityType_DATABASE_ENTITY_TYPE_MATERIALIZED_VIEW}
+
+func (p dmsConversionProvider) ActAt(ctx context.Context, project string, path []string, action string, v map[string]string) error {
+	if len(path) != 1 {
+		return fmt.Errorf("no conversion workspace")
+	}
+	s, w, err := p.workspace(ctx, project, path[0])
+	if err != nil {
+		return err
+	}
+	name := w.GetName()
+	auto := v["autoCommit"] == "true" || v["autoCommit"] == "on"
+	switch action {
+	case "seed":
+		return dmsWait(s)(s.SeedConversionWorkspace(ctx, &dmspb.SeedConversionWorkspaceRequest{Name: name, AutoCommit: auto,
+			SeedFrom: &dmspb.SeedConversionWorkspaceRequest_DestinationConnectionProfile{DestinationConnectionProfile: v["profile"]}}))
+	case "convert":
+		return dmsWait(s)(s.ConvertConversionWorkspace(ctx, &dmspb.ConvertConversionWorkspaceRequest{Name: name, AutoCommit: auto, Filter: v["filter"]}))
+	case "apply":
+		return dmsWait(s)(s.ApplyConversionWorkspace(ctx, &dmspb.ApplyConversionWorkspaceRequest{Name: name, DryRun: v["dryRun"] == "true" || v["dryRun"] == "on",
+			Destination: &dmspb.ApplyConversionWorkspaceRequest_ConnectionProfile{ConnectionProfile: v["profile"]}}))
+	case "commit":
+		return dmsWait(s)(s.CommitConversionWorkspace(ctx, &dmspb.CommitConversionWorkspaceRequest{Name: name, CommitName: v["name"]}))
+	case "rollback":
+		return dmsWait(s)(s.RollbackConversionWorkspace(ctx, &dmspb.RollbackConversionWorkspaceRequest{Name: name}))
+	case "import":
+		return dmsWait(s)(s.ImportMappingRules(ctx, &dmspb.ImportMappingRulesRequest{Parent: name, AutoCommit: auto,
+			RulesFormat: dmspb.ImportRulesFileFormat_IMPORT_RULES_FILE_FORMAT_ORATOPG_CONFIG_FILE,
+			RulesFiles:  []*dmspb.ImportMappingRulesRequest_RulesFile{{RulesSourceFilename: v["filename"], RulesContent: v["content"]}}}))
+	case "addRule":
+		order, err := strconv.ParseInt(strings.TrimSpace(v["order"]), 10, 64)
+		if err != nil {
+			return fmt.Errorf("rule order %q is not a number", v["order"])
+		}
+		m := &dmspb.MappingRule{RuleScope: dmsScopes[v["scope"]], RuleOrder: order,
+			Filter: &dmspb.MappingRuleFilter{Entities: []string{strings.TrimSpace(v["entity"])}}}
+		val := strings.TrimSpace(v["value"])
+		switch v["kind"] {
+		case "Move to schema":
+			m.Details = &dmspb.MappingRule_EntityMove{EntityMove: &dmspb.EntityMove{NewSchema: val}}
+		case "Change data type":
+			m.Details = &dmspb.MappingRule_SingleColumnChange{SingleColumnChange: &dmspb.SingleColumnChange{DataType: val}}
+		default:
+			m.Details = &dmspb.MappingRule_SingleEntityRename{SingleEntityRename: &dmspb.SingleEntityRename{NewName: val}}
+		}
+		_, err = s.CreateMappingRule(ctx, &dmspb.CreateMappingRuleRequest{Parent: name, MappingRuleId: strings.TrimSpace(v["id"]), MappingRule: m})
+		return err
+	case "deleteRule":
+		_, err := s.DeleteMappingRule(ctx, &dmspb.DeleteMappingRuleRequest{Name: name + "/mappingRules/" + strings.TrimSpace(v["id"])})
+		return err
+	case "edit":
+		return dmsWait(s)(s.UpdateConversionWorkspace(ctx, &dmspb.UpdateConversionWorkspaceRequest{
+			ConversionWorkspace: &dmspb.ConversionWorkspace{Name: name, DisplayName: v["displayName"]},
+			UpdateMask:          &fieldmaskpb.FieldMask{Paths: []string{"display_name"}}}))
+	case "delete":
+		return dmsWait(s)(s.DeleteConversionWorkspace(ctx, &dmspb.DeleteConversionWorkspaceRequest{Name: name}))
+	}
+	return fmt.Errorf("unknown action %q", action)
 }

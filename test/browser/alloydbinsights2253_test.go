@@ -30,7 +30,9 @@ import (
 //   - a query's details: its Latency (P50, P95, P99), P99 latency across
 //     the cluster, its Query plan samples, and a sampled plan's operations;
 //   - a tag's details, with its lock wait from a statement held behind
-//     an advisory lock.
+//     an advisory lock;
+//   - since #2261, the Tags table's Avg rows fetched and the Queries
+//     table's Client address filter, from every execution's plan.
 //
 // Every screen meets WCAG 2.1 AA, and the keyboard subtest opens a query's
 // details and a plan sample from the keyboard.
@@ -155,7 +157,7 @@ func TestAlloyDBInsightsRound3ThroughThePage2253(t *testing.T) {
 	p.waitFor(`[...document.querySelectorAll("#view tbody tr")].some((r) => r.textContent.includes("shop") && r.textContent.includes("/items"))`)
 	var heads []string
 	p.eval(`[...document.querySelectorAll("#view thead th")].map((h) => h.textContent.trim()).filter((h) => h)`, &heads)
-	for _, want := range []string{"Action", "Controller", "Framework", "Route", "Application", "DB Driver", "Database", "Load by total time", "Avg execution time (ms)", "Times called"} {
+	for _, want := range []string{"Action", "Controller", "Framework", "Route", "Application", "DB Driver", "Database", "Load by total time", "Avg execution time (ms)", "Times called", "Avg rows fetched"} {
 		if !strings.Contains(strings.Join(heads, "|"), want) {
 			t.Errorf("the Tags table has no %s column: %v", want, heads)
 		}
@@ -182,6 +184,13 @@ func TestAlloyDBInsightsRound3ThroughThePage2253(t *testing.T) {
 	p.navigate(qiPath)
 	findQuery := `[...document.querySelectorAll("#view tbody tr")].find((r) => r.textContent.includes("FROM ins3_items WHERE id <"))`
 	p.waitFor(findQuery + ` !== undefined && ` + findQuery + `.querySelector("a") !== null`)
+	// Every execution's figures (#2261): the Queries table is by client
+	// address, with the dashboard's Client address filter.
+	var qmenus []string
+	p.eval(`[...document.querySelectorAll("#view .list-menus .list-menu-label > span")].map((m) => m.textContent.trim())`, &qmenus)
+	if !strings.Contains(strings.Join(qmenus, "|"), "Client address") {
+		t.Errorf("the Queries table has no Client address filter: %v", qmenus)
+	}
 	var queryHref string
 	p.eval(findQuery+`.querySelector("a").getAttribute("href")`, &queryHref)
 	p.navigate(queryHref)

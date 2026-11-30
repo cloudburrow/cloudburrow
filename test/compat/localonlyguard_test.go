@@ -18,10 +18,11 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/unserved"
 )
 
-// The local-only guard (#1975). Every test here runs its tool under
-// noGoogleEgress (HTTPS to a closed loopback proxy), so a request the guard
-// missed fails at the proxy rather than leaving the machine, and the test
-// tells the two apart: a refusal is CloudBurrow's message, not a proxy error.
+// The local-only guard (#1975). Every test here runs its tool in the tools
+// container (#2174), with no proxy variable, so a request the guard missed
+// fails at the internal network's block rather than leaving the machine,
+// and is logged as an escape, which fails the test; the test tells the two
+// apart: a refusal is CloudBurrow's message, not a connection error.
 
 const refusedLocally = "CloudBurrow refused this request locally"
 
@@ -72,7 +73,7 @@ func TestGcloudRefusesAnUnservedAPILocally(t *testing.T) {
 		t.Fatalf("the configuration does not refuse dns:\n%s", conf)
 	}
 	cmd := exec.Command(gcloud, "dns", "managed-zones", "list", "--project", h.Project(), "--quiet")
-	cmd.Env = append(gcloudTargetEnv(noGoogleEgress()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+name)
+	cmd.Env = append(gcloudTargetEnv(toolEnv()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+name)
 	b, err := cmd.CombinedOutput()
 	out := string(b)
 	if err == nil {
@@ -92,8 +93,8 @@ func TestGcloudRefusesAnUnservedAPILocally(t *testing.T) {
 // serves, fails with the instance's refusal. Before #1977 `env` exported
 // overrides only for the served APIs, so gcloud sent it to
 // dns.googleapis.com (the test used Workflows until #1986 served it). gcloud
-// runs behind egressGuard, which fails the test on any request bound off
-// the machine. Credentials are disabled, as gcloud-setup does: with no
+// runs in the tools container, whose network fails the test on any request
+// bound off the machine. Credentials are disabled, as gcloud-setup does: with no
 // account gcloud stops before sending anything ("You do not currently have
 // an active account selected"), which would prove nothing.
 func TestEnvRefusesAnUnservedGcloudAPILocally(t *testing.T) {
@@ -116,7 +117,7 @@ exec "$CB_GCLOUD" dns managed-zones list --project "$CB_PROJECT" --quiet`
 		"CLOUDSDK_CONFIG="+t.TempDir(), "CLOUDSDK_CORE_DISABLE_PROMPTS=1", "CLOUDSDK_CORE_DISABLE_USAGE_REPORTING=true",
 		"CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK=true", "CLOUDSDK_CORE_CHECK_GCE_METADATA=false",
 		"CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true")
-	cmd.Env = append(cmd.Env, egressGuard(t)...)
+	cmd.Env = withoutProxy(cmd.Env)
 	b, err := cmd.CombinedOutput()
 	out := string(b)
 	if code := cmd.ProcessState.ExitCode(); code == 97 || code == 98 {
@@ -180,7 +181,7 @@ func TestPinnedToolsGainNoUnmappedEndpoint(t *testing.T) {
 	t.Run("gcloud", func(t *testing.T) {
 		gcloud := gcloudBinary(t)
 		cmd := exec.Command(gcloud, "info", "--format=value(installation.sdk_root)")
-		cmd.Env = append(append(gcloudTargetEnv(noGoogleEgress()), noMetadataProbe()...), "CLOUDSDK_CONFIG="+t.TempDir())
+		cmd.Env = append(append(gcloudTargetEnv(toolEnv()), noMetadataProbe()...), "CLOUDSDK_CONFIG="+t.TempDir())
 		root, err := cmd.Output()
 		if err != nil {
 			t.Fatalf("gcloud info: %v", err)

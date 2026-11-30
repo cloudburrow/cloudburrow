@@ -109,6 +109,9 @@ type Route struct {
 	vars []string // the field path each capture group sets
 	// snakeMasks is Transcoder.SnakeCaseMasks.
 	snakeMasks bool
+	// overlay is Transcoder.Overlay, whose enums a query parameter's
+	// value may name (#2257).
+	overlay *Overlay
 }
 
 // String names a route for tests and errors.
@@ -181,6 +184,7 @@ func (t *Transcoder) init() {
 		for i := range out {
 			out[i].re, out[i].vars = compileTemplate(out[i].Pattern)
 			out[i].snakeMasks = t.SnakeCaseMasks
+			out[i].overlay = t.Overlay
 		}
 		t.routes = out
 	})

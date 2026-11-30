@@ -26,6 +26,8 @@ var resourceDescriptors = []*monitoredres.MonitoredResourceDescriptor{
 		"resource_container", "location", "cluster_id", "instance_id", "database"),
 	res("alloydb.googleapis.com/Instance", "AlloyDB instance", "Monitored resource representing an AlloyDB instance.",
 		"resource_container", "location", "cluster_id", "instance_id"),
+	res("alloydb.googleapis.com/Location", "AlloyDB location", "Monitored resource representing an AlloyDB location.",
+		"resource_container", "location"),
 	res("alloydb.googleapis.com/InstanceNode", "AlloyDB node", "Monitored resource representing a physical node in AlloyDB instance.",
 		"resource_container", "location", "cluster_id", "instance_id", "node_id"),
 	res("alloydb.googleapis.com/NodeDatabase", "AlloyDB Node Database", "Monitored resource to capture database metrics reported by a specific AlloyDB node.",
