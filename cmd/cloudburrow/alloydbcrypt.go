@@ -35,9 +35,10 @@ import (
 const alloyDBCryptStore = "/var/lib/cloudburrow-alloydb"
 
 // alloyDBVolumeBytes is the size of an encrypted server's file system: a
-// sparse image, which takes on disk only the blocks written. UNVERIFIED as
-// a limit: AlloyDB's storage grows on its own (up to 128 TiB per
-// cluster); this volume stops at 64 GiB.
+// sparse image, which takes on disk only the blocks written. UNVERIFIED
+// (docs re-read 2026-11-30: <https://docs.cloud.google.com/alloydb/docs/overview>)
+// as a limit: AlloyDB's storage grows on its own; this volume stops at
+// 64 GiB.
 const alloyDBVolumeBytes = 64 << 30
 
 var cryptNameRE = regexp.MustCompile(`[^a-z0-9-]`)

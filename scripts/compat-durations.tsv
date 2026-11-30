@@ -1351,6 +1351,7 @@ served	c	TestTerraformPrivateCA	9
 served	c	TestTerraformPrivateCACertificateSubjectKeyID	9
 served	c	TestTerraformPrivateCAKMSKeyAndTemplateRules	14
 served	c	TestTerraformVPCAccessConnector	18
+sql	b	TestAlloyDBCMEKThroughThePage	10
 sql	b	TestAlloyDBInsightsRound3ThroughThePage2253	182
 sql	b	TestAlloyDBInsightsThroughThePage2251	158
 sql	b	TestAlloyDBOmniTermsCheckboxThroughThePage	38

@@ -60,7 +60,8 @@ const AgentDomain = "gcp-sa-alloydb.iam.gserviceaccount.com"
 func AgentOf(project string) string { return cmek.ServiceAgent(project, AgentDomain) }
 
 // DefaultKeyCheckEvery is how often the keys are checked by default.
-// UNVERIFIED: Google calls Cloud KMS "about every five minutes" and takes
+// UNVERIFIED (docs re-read 2026-11-30: <https://docs.cloud.google.com/alloydb/docs/cmek>):
+// Google calls Cloud KMS "about every five minutes" and takes
 // the instances down "within 30 minutes"; a local instance checks sooner.
 const DefaultKeyCheckEvery = 30 * time.Second
 
