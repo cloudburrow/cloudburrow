@@ -31,23 +31,51 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
+// planSchemaSQL reads the schema of every user schema: the default one
+// (GoogleSQL's unnamed schema, PostgreSQL's public) and the named schemas
+// CREATE SCHEMA makes (<https://docs.cloud.google.com/spanner/docs/named-schemas>).
+// Each query's first column is the table's schema.
 var planSchemaSQL = map[bool][]string{
 	false: {
-		"SELECT TABLE_NAME, IFNULL(PARENT_TABLE_NAME, '') FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = '' AND TABLE_TYPE = 'BASE TABLE'",
-		"SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = '' ORDER BY TABLE_NAME, ORDINAL_POSITION",
-		"SELECT TABLE_NAME, INDEX_NAME, INDEX_TYPE, COLUMN_NAME, IFNULL(COLUMN_ORDERING, ''), IFNULL(CAST(ORDINAL_POSITION AS STRING), '') " +
-			"FROM INFORMATION_SCHEMA.INDEX_COLUMNS WHERE TABLE_SCHEMA = '' ORDER BY TABLE_NAME, INDEX_NAME, ORDINAL_POSITION",
-		"SELECT TABLE_NAME, INDEX_NAME, IFNULL(PARENT_TABLE_NAME, '') FROM INFORMATION_SCHEMA.INDEXES WHERE TABLE_SCHEMA = '' AND INDEX_TYPE = 'INDEX'",
-		"SELECT TABLE_NAME, IFNULL(VIEW_DEFINITION, '') FROM INFORMATION_SCHEMA.VIEWS WHERE TABLE_SCHEMA = ''",
+		"SELECT TABLE_SCHEMA, TABLE_NAME, IFNULL(PARENT_TABLE_NAME, '') FROM INFORMATION_SCHEMA.TABLES WHERE " + userSchemas[false] + " AND TABLE_TYPE = 'BASE TABLE'",
+		"SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE " + userSchemas[false] + " ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION",
+		"SELECT TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, INDEX_TYPE, COLUMN_NAME, IFNULL(COLUMN_ORDERING, ''), IFNULL(CAST(ORDINAL_POSITION AS STRING), '') " +
+			"FROM INFORMATION_SCHEMA.INDEX_COLUMNS WHERE " + userSchemas[false] + " ORDER BY TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, ORDINAL_POSITION",
+		"SELECT TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, IFNULL(PARENT_TABLE_NAME, '') FROM INFORMATION_SCHEMA.INDEXES WHERE " + userSchemas[false] + " AND INDEX_TYPE = 'INDEX'",
+		"SELECT TABLE_SCHEMA, TABLE_NAME, IFNULL(VIEW_DEFINITION, '') FROM INFORMATION_SCHEMA.VIEWS WHERE " + userSchemas[false],
 	},
 	true: {
-		"SELECT table_name, COALESCE(parent_table_name, '') FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'",
-		"SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public' ORDER BY table_name, ordinal_position",
-		"SELECT table_name, index_name, index_type, column_name, COALESCE(column_ordering, ''), COALESCE(CAST(ordinal_position AS varchar), '') " +
-			"FROM information_schema.index_columns WHERE table_schema = 'public' ORDER BY table_name, index_name, ordinal_position",
-		"SELECT table_name, index_name, COALESCE(parent_table_name, '') FROM information_schema.indexes WHERE table_schema = 'public' AND index_type = 'INDEX'",
-		"SELECT table_name, COALESCE(view_definition, '') FROM information_schema.views WHERE table_schema = 'public'",
+		"SELECT table_schema, table_name, COALESCE(parent_table_name, '') FROM information_schema.tables WHERE " + userSchemas[true] + " AND table_type = 'BASE TABLE'",
+		"SELECT table_schema, table_name, column_name FROM information_schema.columns WHERE " + userSchemas[true] + " ORDER BY table_schema, table_name, ordinal_position",
+		"SELECT table_schema, table_name, index_name, index_type, column_name, COALESCE(column_ordering, ''), COALESCE(CAST(ordinal_position AS varchar), '') " +
+			"FROM information_schema.index_columns WHERE " + userSchemas[true] + " ORDER BY table_schema, table_name, index_name, ordinal_position",
+		"SELECT table_schema, table_name, index_name, COALESCE(parent_table_name, '') FROM information_schema.indexes WHERE " + userSchemas[true] + " AND index_type = 'INDEX'",
+		"SELECT table_schema, table_name, COALESCE(view_definition, '') FROM information_schema.views WHERE " + userSchemas[true],
 	},
+}
+
+// userSchemas leaves out the system schemas, whose tables Google documents
+// no plan for (docs/gaps.md).
+var userSchemas = map[bool]string{
+	false: "TABLE_SCHEMA NOT IN ('INFORMATION_SCHEMA', 'SPANNER_SYS')",
+	true:  "table_schema NOT IN ('information_schema', 'spanner_sys', 'pg_catalog')",
+}
+
+// defaultSchema is the schema a table's unqualified name is in.
+func defaultSchema(pg bool) string {
+	if pg {
+		return "public"
+	}
+	return ""
+}
+
+// qualified is a table's or an index's name as a query writes it: schema.name
+// in a named schema, the bare name in the default one.
+func qualified(pg bool, schema, name string) string {
+	if name == "" || schema == defaultSchema(pg) {
+		return name
+	}
+	return schema + "." + name
 }
 
 // engineSQL runs one statement on the engine and returns its rows as
@@ -109,6 +137,33 @@ func (s *Instances) readPlanSchema(ctx context.Context, session string) (*planSc
 			return nil, fmt.Errorf("reading the schema: %w", err)
 		}
 		parts[i] = rows
+	}
+	// each row's schema folded into its names, so a named schema's table is
+	// keyed and shown as schema.name, as a query writes it (UNVERIFIED,
+	// re-read 2026-11-29 <https://docs.cloud.google.com/spanner/docs/query-execution-plans>:
+	// Google's plan pages show no named schema's scan)
+	parent := func(schema, p string) string {
+		if p == "" || strings.Contains(p, ".") {
+			return p
+		}
+		return qualified(pg, schema, p)
+	}
+	for i, rows := range parts {
+		for j, r := range rows {
+			q := func(n string) string { return qualified(pg, r[0], n) }
+			switch i {
+			case 0:
+				rows[j] = []string{q(r[1]), parent(r[0], r[2])}
+			case 1:
+				rows[j] = []string{q(r[1]), r[2]}
+			case 2:
+				rows[j] = append([]string{q(r[1]), q(r[2])}, r[3:]...)
+			case 3:
+				rows[j] = []string{q(r[1]), q(r[2]), parent(r[0], r[3])}
+			case 4:
+				rows[j] = []string{q(r[1]), r[2]}
+			}
+		}
 	}
 	for _, r := range parts[0] {
 		sc.tables[strings.ToLower(r[0])] = &planTable{name: r[0], parent: r[1]}

@@ -629,6 +629,7 @@ emulators	c	TestSpannerGraphQueryPlansOfEveryPattern	12
 emulators	c	TestSpannerGraphQueryPlansOfEveryStatement	12
 emulators	c	TestSpannerQueryPlans	3
 emulators	c	TestSpannerQueryPlansForEveryShape	5
+emulators	c	TestSpannerQueryPlansOfNamedSchemas	4
 emulators	c	TestSpannerStateDoesNotSurviveARestart	4
 emulators	c	TestTerraformBigQueryAccess	13
 emulators	c	TestTerraformBigQueryAnalyticsHub	11

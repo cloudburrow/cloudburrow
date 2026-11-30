@@ -72,7 +72,20 @@ type planSchema struct {
 	views   map[string]string     // definitions, by lower-case name
 }
 
-func (s *planSchema) table(name string) *planTable { return s.tables[strings.ToLower(name)] }
+func (s *planSchema) table(name string) *planTable { return s.tables[s.key(name)] }
+
+// index is the index a FORCE_INDEX hint names.
+func (s *planSchema) index(name string) *planIndex { return s.indexes[s.key(name)] }
+
+// key is a table's, an index's or a view's key in the schema: lower case,
+// with PostgreSQL's default schema dropped (public.t is t).
+func (s *planSchema) key(name string) string {
+	k := strings.ToLower(name)
+	if s.pg {
+		k = strings.TrimPrefix(k, "public.")
+	}
+	return k
+}
 
 // root is the top of a table's interleaving.
 func (s *planSchema) root(t *planTable) string {
@@ -373,7 +386,7 @@ func (b *planBuilder) buildDML(d *sqlDML) (*planOp, error) {
 	var outs []planLink
 	for _, it := range d.returning {
 		if it.e.kind == exStar {
-			if t := b.schema.table(d.table.name[0]); t != nil {
+			if t := b.schema.table(strings.Join(d.table.name, ".")); t != nil {
 				for _, c := range t.cols {
 					outs = append(outs, planLink{sc: &planScalar{name: "Reference", desc: "$" + c}})
 				}
@@ -1024,12 +1037,22 @@ func (b *planBuilder) collectItems(f *sqlFrom, scope *planScope) error {
 	case fromTable:
 		name := f.name[len(f.name)-1]
 		it.alias = name
-		if len(f.name) == 1 {
-			if t := b.schema.table(name); t != nil && b.ctes[strings.ToLower(name)] == nil {
+		// a named schema's table or view (schema.name), when the path's
+		// first name is no range variable's
+		qual := strings.Join(f.name, ".")
+		if len(f.name) == 2 {
+			if _, rv := b.lookup(f.name[0], scope); !rv {
+				if _, view := b.schema.views[b.schema.key(qual)]; view || b.schema.table(qual) != nil {
+					name = qual
+				}
+			}
+		}
+		if len(f.name) == 1 || name == qual {
+			if t := b.schema.table(name); t != nil && (len(f.name) > 1 || b.ctes[strings.ToLower(name)] == nil) {
 				it.table = t
-			} else if cte := b.ctes[strings.ToLower(name)]; cte != nil {
+			} else if cte := b.ctes[strings.ToLower(name)]; cte != nil && len(f.name) == 1 {
 				it.cols = b.queryCols(cte.q)
-			} else if v, ok := b.schema.views[strings.ToLower(name)]; ok {
+			} else if v, ok := b.schema.views[b.schema.key(name)]; ok {
 				// a view is planned as its definition, inlined
 				vps, vq, err := parseQuerySQL(v, b.schema.pg)
 				if err != nil {
@@ -1086,7 +1109,7 @@ func (b *planBuilder) queryCols(q *sqlQuery) []string {
 					walk(f.left)
 					walk(f.right)
 				case fromTable:
-					if t := b.schema.table(f.name[len(f.name)-1]); t != nil {
+					if t := b.schema.table(strings.Join(f.name, ".")); t != nil {
 						out = append(out, t.cols...)
 					}
 				}
@@ -1573,7 +1596,14 @@ func (b *planBuilder) access(it *planItem, scope *planScope, conds *[]*cond, nee
 	}
 	var ix *planIndex
 	if h := it.from.hints["FORCE_INDEX"]; h != "" && !strings.EqualFold(h, "_BASE_TABLE") {
-		ix = b.schema.indexes[strings.ToLower(h)]
+		if i := strings.LastIndex(t.name, "."); i > 0 && !strings.Contains(h, ".") {
+			// the engine finds a named schema's index by its bare name too,
+			// in its table's schema (measured on the emulator, 2026-11-29)
+			ix = b.schema.index(t.name[:i+1] + h)
+		}
+		if ix == nil {
+			ix = b.schema.index(h)
+		}
 		if ix == nil {
 			return nil, unsupportedSQL{fmt.Sprintf("FORCE_INDEX=%s, an index not in the schema", h)}
 		}
