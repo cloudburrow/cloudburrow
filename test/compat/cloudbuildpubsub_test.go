@@ -135,7 +135,7 @@ resource "google_cloudbuild_trigger" "ps" {
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
 	var tr *cbpb.BuildTrigger
-	for it := cb.ListBuildTriggers(ctx, &cbpb.ListBuildTriggersRequest{Parent: runParent(h), ProjectId: h.Project()}); ; {
+	for it := cb.ListBuildTriggers(h.Context(), &cbpb.ListBuildTriggersRequest{Parent: runParent(h), ProjectId: h.Project()}); ; {
 		x, err := it.Next()
 		if err != nil {
 			break
@@ -148,12 +148,12 @@ resource "google_cloudbuild_trigger" "ps" {
 		t.Fatalf("the trigger = %v", tr)
 	}
 	sub := tr.GetPubsubConfig().GetSubscription()
-	if s, err := ps.SubscriptionAdminClient.GetSubscription(ctx, &pubsubpb.GetSubscriptionRequest{Subscription: sub}); err != nil || s.GetTopic() != tp {
+	if s, err := ps.SubscriptionAdminClient.GetSubscription(h.Context(), &pubsubpb.GetSubscriptionRequest{Subscription: sub}); err != nil || s.GetTopic() != tp {
 		t.Errorf("the trigger's subscription = %v, %v", s, err)
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := ps.SubscriptionAdminClient.GetSubscription(ctx, &pubsubpb.GetSubscriptionRequest{Subscription: sub}); status.Code(err) != codes.NotFound {
+	if _, err := ps.SubscriptionAdminClient.GetSubscription(h.Context(), &pubsubpb.GetSubscriptionRequest{Subscription: sub}); status.Code(err) != codes.NotFound {
 		t.Errorf("the subscription after destroy: %v; want NotFound", err)
 	}
 }

@@ -29,7 +29,6 @@ func TestTerraformRedisInstance(t *testing.T) {
 	h := New(t)
 	c, _ := memorystoreAdminClient(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	id := fmt.Sprintf("tf-%d", time.Now().UnixNano()%1e8)
 	name := "projects/" + m.project + "/locations/us-central1/instances/" + id
 	module := func(size int, env, period string) string {
@@ -63,7 +62,7 @@ output "auth" {
 	m.write(module(1, "dev", "TWELVE_HOURS"))
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
-	inst, err := c.GetInstance(ctx, &redispb.GetInstanceRequest{Name: name})
+	inst, err := c.GetInstance(h.Context(), &redispb.GetInstanceRequest{Name: name})
 	if err != nil {
 		t.Fatalf("GetInstance after apply: %v", err)
 	}
@@ -71,7 +70,7 @@ output "auth" {
 		inst.GetPersistenceConfig().GetRdbSnapshotPeriod() != redispb.PersistenceConfig_TWELVE_HOURS {
 		t.Errorf("after apply, the instance reads back as %v", inst)
 	}
-	auth, err := c.GetInstanceAuthString(ctx, &redispb.GetInstanceAuthStringRequest{Name: name})
+	auth, err := c.GetInstanceAuthString(h.Context(), &redispb.GetInstanceAuthStringRequest{Name: name})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -80,24 +79,24 @@ output "auth" {
 	}
 	rc := redis.NewClient(&redis.Options{Addr: net.JoinHostPort(inst.GetHost(), strconv.Itoa(int(inst.GetPort()))), Password: auth.GetAuthString()})
 	defer rc.Close()
-	if err := rc.Set(ctx, "tf", "1", 0).Err(); err != nil {
+	if err := rc.Set(h.Context(), "tf", "1", 0).Err(); err != nil {
 		t.Errorf("SET at the instance's address: %v", err)
 	}
 	m.planClean()
 
 	m.write(module(2, "prod", "ONE_HOUR"))
 	m.apply()
-	inst, err = c.GetInstance(ctx, &redispb.GetInstanceRequest{Name: name})
+	inst, err = c.GetInstance(h.Context(), &redispb.GetInstanceRequest{Name: name})
 	if err != nil || inst.GetMemorySizeGb() != 2 || inst.GetLabels()["env"] != "prod" ||
 		inst.GetPersistenceConfig().GetRdbSnapshotPeriod() != redispb.PersistenceConfig_ONE_HOUR {
 		t.Errorf("after the update, GetInstance = %v, %v", inst, err)
 	}
-	if v, err := rc.Get(ctx, "tf").Result(); err != nil || v != "1" {
+	if v, err := rc.Get(h.Context(), "tf").Result(); err != nil || v != "1" {
 		t.Errorf("after the in-place update GET = %q, %v; want the key kept", v, err)
 	}
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := c.GetInstance(ctx, &redispb.GetInstanceRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := c.GetInstance(h.Context(), &redispb.GetInstanceRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetInstance after destroy = %v, want NOT_FOUND", err)
 	}
 }
@@ -175,7 +174,6 @@ func TestTerraformRedisInTransitEncryption(t *testing.T) {
 	h := New(t)
 	c, _ := memorystoreAdminClient(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	id := fmt.Sprintf("tf-tls-%d", time.Now().UnixNano()%1e8)
 	name := "projects/" + m.project + "/locations/us-central1/instances/" + id
 	t.Cleanup(func() {
@@ -198,7 +196,7 @@ output "ca" {
 `, m.project, id))
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
-	inst, err := c.GetInstance(ctx, &redispb.GetInstanceRequest{Name: name})
+	inst, err := c.GetInstance(h.Context(), &redispb.GetInstanceRequest{Name: name})
 	if err != nil {
 		t.Fatalf("GetInstance after apply: %v", err)
 	}
@@ -210,12 +208,12 @@ output "ca" {
 	}
 	rc := tlsRedisAt(t, inst, "")
 	defer rc.Close()
-	if err := rc.Set(ctx, "tf", "1", 0).Err(); err != nil {
+	if err := rc.Set(h.Context(), "tf", "1", 0).Err(); err != nil {
 		t.Errorf("SET over TLS: %v", err)
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := c.GetInstance(ctx, &redispb.GetInstanceRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := c.GetInstance(h.Context(), &redispb.GetInstanceRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetInstance after destroy = %v, want NOT_FOUND", err)
 	}
 }
@@ -231,7 +229,6 @@ func TestTerraformRedisCustomerManagedKey(t *testing.T) {
 	shardEndpoint(h, envCMEKKMS, EnvKMS)
 	c, _ := memorystoreAdminClient(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	key := memorystoreKey(t, h, m.project)
 	id := fmt.Sprintf("tf-cmek-%d", time.Now().UnixNano()%1e8)
 	name := "projects/" + m.project + "/locations/us-central1/instances/" + id
@@ -252,7 +249,7 @@ resource "google_redis_instance" "cmek" {
 `, m.project, id, key))
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
-	inst, err := c.GetInstance(ctx, &redispb.GetInstanceRequest{Name: name})
+	inst, err := c.GetInstance(h.Context(), &redispb.GetInstanceRequest{Name: name})
 	if err != nil {
 		t.Fatalf("GetInstance after apply: %v", err)
 	}
@@ -261,7 +258,7 @@ resource "google_redis_instance" "cmek" {
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := c.GetInstance(ctx, &redispb.GetInstanceRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := c.GetInstance(h.Context(), &redispb.GetInstanceRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetInstance after destroy = %v, want NOT_FOUND", err)
 	}
 }

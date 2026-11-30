@@ -60,7 +60,6 @@ func restoreBucket(t *testing.T, c *vlogging.ConfigClient, name string) {
 func TestTerraformLoggingFolderAndOrganizationExclusionsAndBuckets(t *testing.T) {
 	h := New(t)
 	config := loggingConfigClient(t, h)
-	ctx := h.Context()
 	folder, _ := loggingParentsFixture(t, h, "lge-")
 	orgID := strings.TrimPrefix(localOrg, "organizations/")
 	orgDefault := localOrg + "/locations/global/buckets/_Default"
@@ -101,7 +100,7 @@ resource "google_logging_organization_bucket_config" "o" {
 	check := func(when, severity, description string, retention int32) {
 		t.Helper()
 		for _, name := range exclusions {
-			e, err := config.GetExclusion(ctx, &loggingpb.GetExclusionRequest{Name: name})
+			e, err := config.GetExclusion(h.Context(), &loggingpb.GetExclusionRequest{Name: name})
 			if err != nil {
 				t.Fatalf("%s: GetExclusion %s: %v", when, name, err)
 			}
@@ -110,7 +109,7 @@ resource "google_logging_organization_bucket_config" "o" {
 			}
 		}
 		for _, name := range buckets {
-			b, err := config.GetBucket(ctx, &loggingpb.GetBucketRequest{Name: name})
+			b, err := config.GetBucket(h.Context(), &loggingpb.GetBucketRequest{Name: name})
 			if err != nil {
 				t.Fatalf("%s: GetBucket %s: %v", when, name, err)
 			}
@@ -131,12 +130,12 @@ resource "google_logging_organization_bucket_config" "o" {
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
 	for _, name := range exclusions {
-		if _, err := config.GetExclusion(ctx, &loggingpb.GetExclusionRequest{Name: name}); status.Code(err) != codes.NotFound {
+		if _, err := config.GetExclusion(h.Context(), &loggingpb.GetExclusionRequest{Name: name}); status.Code(err) != codes.NotFound {
 			t.Errorf("GetExclusion %s after destroy: %v; want NotFound", name, err)
 		}
 	}
 	for _, name := range buckets {
-		if _, err := config.GetBucket(ctx, &loggingpb.GetBucketRequest{Name: name}); err != nil {
+		if _, err := config.GetBucket(h.Context(), &loggingpb.GetBucketRequest{Name: name}); err != nil {
 			t.Errorf("GetBucket %s after destroy: %v; want it kept", name, err)
 		}
 	}
@@ -193,7 +192,7 @@ output "folder_settings" {
 	}
 	check := func(when, location string) {
 		t.Helper()
-		st, err := config.GetSettings(ctx, &loggingpb.GetSettingsRequest{Name: localOrg + "/settings"})
+		st, err := config.GetSettings(h.Context(), &loggingpb.GetSettingsRequest{Name: localOrg + "/settings"})
 		if err != nil {
 			t.Fatalf("%s: GetSettings(org): %v", when, err)
 		}
@@ -231,7 +230,7 @@ resource "google_logging_folder_settings" "f" {
 `, strings.TrimPrefix(folder, "folders/")))
 	f.must("init", "-input=false", "-no-color")
 	f.apply()
-	if st, err := config.GetSettings(ctx, &loggingpb.GetSettingsRequest{Name: folder + "/settings"}); err != nil || !st.GetDisableDefaultSink() {
+	if st, err := config.GetSettings(h.Context(), &loggingpb.GetSettingsRequest{Name: folder + "/settings"}); err != nil || !st.GetDisableDefaultSink() {
 		t.Errorf("the folder's settings after apply = %v, %v", st, err)
 	}
 	f.planClean()
@@ -258,7 +257,6 @@ func TestTerraformLoggingBillingAccount(t *testing.T) {
 	// OpenTofu and Resource Manager, so the Logging suite stays in served.
 	shardEndpoint(h, envStorageLogging, EnvLogging)
 	config := loggingConfigClient(t, h)
-	ctx := h.Context()
 	account := billingSubaccount(t, h, "terraform logging")
 	accountID := strings.TrimPrefix(account, "billingAccounts/")
 	module := func(severity, description string, retention int) string {
@@ -291,7 +289,7 @@ resource "google_logging_billing_account_bucket_config" "b" {
 	}
 	check := func(when, severity, description string, retention int32) {
 		t.Helper()
-		s, err := config.GetSink(ctx, &loggingpb.GetSinkRequest{SinkName: account + "/sinks/tf-sink"})
+		s, err := config.GetSink(h.Context(), &loggingpb.GetSinkRequest{SinkName: account + "/sinks/tf-sink"})
 		if err != nil {
 			t.Fatalf("%s: GetSink: %v", when, err)
 		}
@@ -299,14 +297,14 @@ resource "google_logging_billing_account_bucket_config" "b" {
 			len(s.GetExclusions()) != 1 || s.GetExclusions()[0].GetName() != "no-debug" {
 			t.Errorf("%s: sink = %v", when, s)
 		}
-		e, err := config.GetExclusion(ctx, &loggingpb.GetExclusionRequest{Name: account + "/exclusions/tf-exclusion"})
+		e, err := config.GetExclusion(h.Context(), &loggingpb.GetExclusionRequest{Name: account + "/exclusions/tf-exclusion"})
 		if err != nil {
 			t.Fatalf("%s: GetExclusion: %v", when, err)
 		}
 		if e.GetFilter() != "severity<"+severity || e.GetDescription() != description {
 			t.Errorf("%s: exclusion = %v", when, e)
 		}
-		b, err := config.GetBucket(ctx, &loggingpb.GetBucketRequest{Name: account + "/locations/global/buckets/_Default"})
+		b, err := config.GetBucket(h.Context(), &loggingpb.GetBucketRequest{Name: account + "/locations/global/buckets/_Default"})
 		if err != nil {
 			t.Fatalf("%s: GetBucket: %v", when, err)
 		}
@@ -325,13 +323,13 @@ resource "google_logging_billing_account_bucket_config" "b" {
 	check("after the update", "ERROR", "second", 60)
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := config.GetSink(ctx, &loggingpb.GetSinkRequest{SinkName: account + "/sinks/tf-sink"}); status.Code(err) != codes.NotFound {
+	if _, err := config.GetSink(h.Context(), &loggingpb.GetSinkRequest{SinkName: account + "/sinks/tf-sink"}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetSink after destroy: %v; want NotFound", err)
 	}
-	if _, err := config.GetExclusion(ctx, &loggingpb.GetExclusionRequest{Name: account + "/exclusions/tf-exclusion"}); status.Code(err) != codes.NotFound {
+	if _, err := config.GetExclusion(h.Context(), &loggingpb.GetExclusionRequest{Name: account + "/exclusions/tf-exclusion"}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetExclusion after destroy: %v; want NotFound", err)
 	}
-	if _, err := config.GetBucket(ctx, &loggingpb.GetBucketRequest{Name: account + "/locations/global/buckets/_Default"}); err != nil {
+	if _, err := config.GetBucket(h.Context(), &loggingpb.GetBucketRequest{Name: account + "/locations/global/buckets/_Default"}); err != nil {
 		t.Errorf("GetBucket _Default after destroy: %v; want it kept", err)
 	}
 }

@@ -71,7 +71,7 @@ func TestTerraformCloudBuildV2(t *testing.T) {
 	}
 	host := u.Scheme + "://" + u.Host
 	secret := func(value string) string {
-		return "projects/" + project + "/secrets/" + buildSecret(ctx, t, h, project, value) + "/versions/1"
+		return "projects/" + project + "/secrets/" + buildSecret(h.Context(), t, h, project, value) + "/versions/1"
 	}
 	token, readToken, hook := secret("glpat-api"), secret("glpat-read"), secret("webhook-secret")
 	connID := "tfcb2-" + suffix
@@ -123,12 +123,12 @@ output "read" {
 	}
 	check := func(when, note string, disabled bool) {
 		t.Helper()
-		c, err := rm.GetConnection(ctx, &cb2pb.GetConnectionRequest{Name: connName})
+		c, err := rm.GetConnection(h.Context(), &cb2pb.GetConnectionRequest{Name: connName})
 		if err != nil || c.GetAnnotations()["note"] != note || c.GetDisabled() != disabled || c.GetGitlabConfig().GetHostUri() != host ||
 			c.GetInstallationState().GetStage() != cb2pb.InstallationState_COMPLETE {
 			t.Errorf("%s, the connection = %v, %v; want note=%s disabled=%t, installed", when, c, err, note, disabled)
 		}
-		r, err := rm.GetRepository(ctx, &cb2pb.GetRepositoryRequest{Name: repoName})
+		r, err := rm.GetRepository(h.Context(), &cb2pb.GetRepositoryRequest{Name: repoName})
 		if err != nil || r.GetRemoteUri() != remote || r.GetAnnotations()["repo"] != "app" {
 			t.Errorf("%s, the repository = %v, %v", when, r, err)
 		}
@@ -160,10 +160,10 @@ output "read" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := rm.GetRepository(ctx, &cb2pb.GetRepositoryRequest{Name: repoName}); status.Code(err) != codes.NotFound {
+	if _, err := rm.GetRepository(h.Context(), &cb2pb.GetRepositoryRequest{Name: repoName}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetRepository after destroy: %v; want NotFound", err)
 	}
-	if _, err := rm.GetConnection(ctx, &cb2pb.GetConnectionRequest{Name: connName}); status.Code(err) != codes.NotFound {
+	if _, err := rm.GetConnection(h.Context(), &cb2pb.GetConnectionRequest{Name: connName}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetConnection after destroy: %v; want NotFound", err)
 	}
 }

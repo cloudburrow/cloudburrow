@@ -25,7 +25,6 @@ func TestTerraformBigQueryDataTransferConfig(t *testing.T) {
 	g, _ := dataTransferClients(t, h) // skips without CLOUDBURROW_TEST_DATATRANSFER
 	_, project := bigqueryClient(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	ds := "tfdt_" + strings.ReplaceAll(h.Project(), "-", "_")
 
 	module := func(name, schedule string) string {
@@ -54,7 +53,7 @@ output "name" { value = google_bigquery_data_transfer_config.q.name }
 	}
 	find := func(when string) *datatransferpb.TransferConfig {
 		t.Helper()
-		it := g.ListTransferConfigs(ctx, &datatransferpb.ListTransferConfigsRequest{Parent: "projects/" + project + "/locations/us"})
+		it := g.ListTransferConfigs(h.Context(), &datatransferpb.ListTransferConfigsRequest{Parent: "projects/" + project + "/locations/us"})
 		for {
 			c, err := it.Next()
 			if err == iterator.Done {
@@ -88,7 +87,7 @@ output "name" { value = google_bigquery_data_transfer_config.q.name }
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := g.GetTransferConfig(ctx, &datatransferpb.GetTransferConfigRequest{Name: c.GetName()}); status.Code(err) != codes.NotFound {
+	if _, err := g.GetTransferConfig(h.Context(), &datatransferpb.GetTransferConfigRequest{Name: c.GetName()}); status.Code(err) != codes.NotFound {
 		t.Errorf("after destroy: %v, want NOT_FOUND", err)
 	}
 }

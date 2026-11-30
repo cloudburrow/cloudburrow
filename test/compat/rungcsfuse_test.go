@@ -219,7 +219,6 @@ func TestTerraformRunCloudStorageVolume(t *testing.T) {
 	sc := storageClient(t, h)
 	m := newTFModule(t)
 	bucket := fuseBucket(t, h, sc, "tf-fuse")
-	ctx := h.Context()
 	id := "tffuse-" + strings.TrimPrefix(h.Project(), "cb-test-")
 	name := runParent(h) + "/services/" + id
 	m.write(fmt.Sprintf(`
@@ -249,7 +248,7 @@ resource "google_cloud_run_v2_service" "s" {
 `, h.Project(), id, bucket, helloDigest))
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
-	s, err := svcs.GetService(ctx, &runpb.GetServiceRequest{Name: name})
+	s, err := svcs.GetService(h.Context(), &runpb.GetServiceRequest{Name: name})
 	if err != nil {
 		t.Fatalf("GetService: %v", err)
 	}
@@ -259,7 +258,7 @@ resource "google_cloud_run_v2_service" "s" {
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := svcs.GetService(ctx, &runpb.GetServiceRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := svcs.GetService(h.Context(), &runpb.GetServiceRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetService after destroy: %v; want NotFound", err)
 	}
 }

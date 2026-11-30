@@ -202,7 +202,6 @@ func TestTerraformLogViewIAM(t *testing.T) {
 	svc := loggingJSONService(t, h)
 	view := loggingView(t, h, "tf-iam-1519")
 	m := newTFModule(t)
-	ctx := h.Context()
 	p := h.Project()
 	common := fmt.Sprintf(`
   parent   = "projects/%s"
@@ -211,7 +210,7 @@ func TestTerraformLogViewIAM(t *testing.T) {
   name     = "tf-iam-1519"`, p)
 	read := func(when string) map[string][]string {
 		t.Helper()
-		pol, err := svc.Projects.Locations.Buckets.Views.GetIamPolicy(view, &logging.GetIamPolicyRequest{}).Context(ctx).Do()
+		pol, err := svc.Projects.Locations.Buckets.Views.GetIamPolicy(view, &logging.GetIamPolicyRequest{}).Context(h.Context()).Do()
 		if err != nil {
 			t.Fatalf("%s, GetIamPolicy: %v", when, err)
 		}
@@ -270,7 +269,7 @@ resource "google_logging_log_view_iam_policy" "p" {%s
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := svc.Projects.Locations.Buckets.Views.Get(view).Context(ctx).Do(); err != nil {
+	if _, err := svc.Projects.Locations.Buckets.Views.Get(view).Context(h.Context()).Do(); err != nil {
 		t.Errorf("the view is gone after destroy: %v", err)
 	}
 }

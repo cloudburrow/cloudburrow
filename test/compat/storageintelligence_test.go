@@ -211,7 +211,6 @@ func TestTerraformStorageIntelligenceConfigs(t *testing.T) {
 	h.Endpoint(EnvStorage)
 	c := storageControlGRPC(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	folderID := randomFolderID()
 	orgID := strings.TrimPrefix(localOrg, "organizations/")
 	org := intelligenceName("organizations", orgID)
@@ -262,11 +261,11 @@ resource "google_storage_control_organization_intelligence_config" "o" {
 		var err error
 		switch {
 		case strings.HasPrefix(name, "organizations/"):
-			got, err = c.GetOrganizationIntelligenceConfig(ctx, &controlpb.GetOrganizationIntelligenceConfigRequest{Name: name})
+			got, err = c.GetOrganizationIntelligenceConfig(h.Context(), &controlpb.GetOrganizationIntelligenceConfigRequest{Name: name})
 		case strings.HasPrefix(name, "folders/"):
-			got, err = c.GetFolderIntelligenceConfig(ctx, &controlpb.GetFolderIntelligenceConfigRequest{Name: name})
+			got, err = c.GetFolderIntelligenceConfig(h.Context(), &controlpb.GetFolderIntelligenceConfigRequest{Name: name})
 		default:
-			got, err = c.GetProjectIntelligenceConfig(ctx, &controlpb.GetProjectIntelligenceConfigRequest{Name: name})
+			got, err = c.GetProjectIntelligenceConfig(h.Context(), &controlpb.GetProjectIntelligenceConfigRequest{Name: name})
 		}
 		if err != nil {
 			t.Fatalf("get %s: %v", name, err)
@@ -406,7 +405,6 @@ func TestTerraformResourceManagerCapability(t *testing.T) {
 	h := New(t)
 	c := capabilitiesV3(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	label := folderLabel(h, "tfcap-")
 	module := func(value bool) string {
 		return fmt.Sprintf(`
@@ -432,14 +430,14 @@ output "folder" {
 	m.apply()
 	folder := strings.TrimSpace(m.must("output", "-raw", "folder"))
 	name := folder + "/capabilities/app-management"
-	if got, err := c.Folders.Capabilities.Get(name).Context(ctx).Do(); err != nil || !got.Value {
+	if got, err := c.Folders.Capabilities.Get(name).Context(h.Context()).Do(); err != nil || !got.Value {
 		t.Errorf("after apply = %+v, %v", got, err)
 	}
 	m.planClean()
 
 	m.write(module(false))
 	m.apply()
-	if got, err := c.Folders.Capabilities.Get(name).Context(ctx).Do(); err != nil || got.Value {
+	if got, err := c.Folders.Capabilities.Get(name).Context(h.Context()).Do(); err != nil || got.Value {
 		t.Errorf("after setting false = %+v, %v", got, err)
 	}
 	m.planClean()

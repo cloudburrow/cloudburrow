@@ -18,7 +18,6 @@ import (
 // removes it.
 func TestTerraformTagsLocationTagBinding(t *testing.T) {
 	h := New(t)
-	ctx := h.Context()
 	c := newTagClients(t, h)
 	m := newTFModule(t)
 	p, _ := tagsProject(t, h, "tflt-")
@@ -27,7 +26,7 @@ func TestTerraformTagsLocationTagBinding(t *testing.T) {
 	list := func() []*rmpb.TagBinding {
 		t.Helper()
 		var out []*rmpb.TagBinding
-		for it := c.bindings.ListTagBindings(ctx, &rmpb.ListTagBindingsRequest{Parent: svc}); ; {
+		for it := c.bindings.ListTagBindings(h.Context(), &rmpb.ListTagBindingsRequest{Parent: svc}); ; {
 			b, err := it.Next()
 			if err == iterator.Done {
 				return out

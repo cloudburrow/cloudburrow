@@ -141,7 +141,6 @@ func TestTerraformRedisMaintenancePolicy(t *testing.T) {
 	h := New(t)
 	c, _ := memorystoreAdminClient(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	id := fmt.Sprintf("tfmp-%d", time.Now().UnixNano()%1e8)
 	name := "projects/" + m.project + "/locations/us-central1/instances/" + id
 	module := func(day string, hour int) string {
@@ -174,7 +173,7 @@ resource "google_redis_instance" "cache" {
 	})
 	check := func(when string, day string, hour int32) {
 		t.Helper()
-		inst, err := c.GetInstance(ctx, &redispb.GetInstanceRequest{Name: name})
+		inst, err := c.GetInstance(h.Context(), &redispb.GetInstanceRequest{Name: name})
 		if err != nil {
 			t.Fatalf("%s, GetInstance: %v", when, err)
 		}
@@ -200,7 +199,7 @@ resource "google_redis_instance" "cache" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := c.GetInstance(ctx, &redispb.GetInstanceRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := c.GetInstance(h.Context(), &redispb.GetInstanceRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetInstance after destroy = %v, want NOT_FOUND", err)
 	}
 }
@@ -217,7 +216,6 @@ func TestTerraformSecretVersionDeletionPolicy(t *testing.T) {
 	h := New(t)
 	sm := secretsClient(t, h) // skips without CLOUDBURROW_TEST_SECRETS
 	m := newTFModule(t)
-	ctx := h.Context()
 	project := h.Project()
 	secret := "projects/" + project + "/secrets/tf-version-policy"
 	module := func(versions string) string {
@@ -242,7 +240,7 @@ resource "google_secret_manager_secret_version" %q {
 	}
 	state := func(when, name string, want secretmanagerpb.SecretVersion_State) {
 		t.Helper()
-		v, err := sm.GetSecretVersion(ctx, &secretmanagerpb.GetSecretVersionRequest{Name: name})
+		v, err := sm.GetSecretVersion(h.Context(), &secretmanagerpb.GetSecretVersionRequest{Name: name})
 		if err != nil {
 			t.Fatalf("%s, GetSecretVersion(%s): %v", when, name, err)
 		}
@@ -277,7 +275,7 @@ resource "google_secret_manager_secret_version" %q {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := sm.GetSecret(ctx, &secretmanagerpb.GetSecretRequest{Name: secret}); status.Code(err) != codes.NotFound {
+	if _, err := sm.GetSecret(h.Context(), &secretmanagerpb.GetSecretRequest{Name: secret}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetSecret after destroy: %v; want NotFound", err)
 	}
 }
@@ -297,7 +295,6 @@ func TestTerraformFolderAndOrganizationIAM(t *testing.T) {
 	h := New(t)
 	m := newTFModule(t)
 	fc, oc, _ := foldersClients(t, h)
-	ctx := h.Context()
 	folder := folderLabel(h, "tfiam-")
 	base := fmt.Sprintf(`
 resource "google_folder" "f" {
@@ -321,27 +318,27 @@ resource "google_folder" "f" {
 	var folderName string
 	readFolder := func() map[string][]string {
 		if folderName == "" {
-			f, err := fc.SearchFolders(ctx, &rmpb.SearchFoldersRequest{Query: fmt.Sprintf("displayName=%q", folder)}).Next()
+			f, err := fc.SearchFolders(h.Context(), &rmpb.SearchFoldersRequest{Query: fmt.Sprintf("displayName=%q", folder)}).Next()
 			if err != nil {
 				t.Fatalf("SearchFolders(%q): %v", folder, err)
 			}
 			folderName = f.GetName()
 		}
 		return policyOf(func() (*iampb.Policy, error) {
-			return fc.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: folderName})
+			return fc.GetIamPolicy(h.Context(), &iampb.GetIamPolicyRequest{Resource: folderName})
 		})
 	}
 	runTFIAMPhases(t, m, base, [2]string{"roles/resourcemanager.folderViewer", "roles/resourcemanager.folderEditor"}, []tfIAMTarget{{
 		kind: "google_folder", label: "f", policyData: true, ref: map[string]string{"folder": "google_folder.f.name"}, read: readFolder,
 	}})
-	if f, err := fc.GetFolder(ctx, &rmpb.GetFolderRequest{Name: folderName}); err != nil || f.GetState().String() != "DELETE_REQUESTED" {
+	if f, err := fc.GetFolder(h.Context(), &rmpb.GetFolderRequest{Name: folderName}); err != nil || f.GetState().String() != "DELETE_REQUESTED" {
 		t.Errorf("after destroy %s reads %v, %v; want DELETE_REQUESTED", folderName, f, err)
 	}
 
 	// The organization: member and binding only.
 	readOrg := func() map[string][]string {
 		return policyOf(func() (*iampb.Policy, error) {
-			return oc.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: localOrg})
+			return oc.GetIamPolicy(h.Context(), &iampb.GetIamPolicyRequest{Resource: localOrg})
 		})
 	}
 	before := readOrg()

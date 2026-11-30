@@ -105,14 +105,14 @@ output "repositories" {
 	}
 	check := func(when, state, severity, wantRepos string) {
 		t.Helper()
-		c, err := locs.GetProjectConfig(cfgName).Context(ctx).Do()
+		c, err := locs.GetProjectConfig(cfgName).Context(h.Context()).Do()
 		if err != nil {
 			t.Fatalf("%s: GetProjectConfig: %v", when, err)
 		}
 		if c.PlatformLogsConfig == nil || c.PlatformLogsConfig.LoggingState != state || c.PlatformLogsConfig.SeverityLevel != severity {
 			t.Errorf("%s: the project config = %+v (%+v); want %s at %s", when, c, c.PlatformLogsConfig, state, severity)
 		}
-		list, err := locs.Repositories.List("projects/" + p + "/locations/us-west1").Context(ctx).Do()
+		list, err := locs.Repositories.List("projects/" + p + "/locations/us-west1").Context(h.Context()).Do()
 		if err != nil {
 			t.Fatalf("%s: Repositories.List: %v", when, err)
 		}
@@ -144,7 +144,7 @@ output "repositories" {
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
 	for _, id := range []string{"tfds11-a", "tfds11-b", "tfds11-c", "tfother11"} {
-		if _, err := locs.Repositories.Get("projects/" + p + "/locations/us-west1/repositories/" + id).Context(ctx).Do(); httpCode(err) != 404 {
+		if _, err := locs.Repositories.Get("projects/" + p + "/locations/us-west1/repositories/" + id).Context(h.Context()).Do(); httpCode(err) != 404 {
 			t.Errorf("repository %s after destroy: %v; want 404", id, err)
 		}
 	}
@@ -165,7 +165,6 @@ func TestTerraformSecureSourceManagerIAM(t *testing.T) {
 	h := New(t)
 	_ = runClient(t, h) // skips without CLOUDBURROW_TEST_RUN
 	m := newTFModule(t)
-	ctx := h.Context()
 	c := ssmClient(t, h)
 	suffix := strings.TrimPrefix(h.Project(), "cb-test-")
 	inst, repo := runParent(h)+"/instances/tfiam-"+suffix, runParent(h)+"/repositories/tfriam-"+suffix
@@ -190,9 +189,9 @@ resource "google_secure_source_manager_repository" "r" {
 			var pol *iampb.Policy
 			var err error
 			if repoPolicy {
-				pol, err = c.GetIamPolicyRepo(ctx, &iampb.GetIamPolicyRequest{Resource: name})
+				pol, err = c.GetIamPolicyRepo(h.Context(), &iampb.GetIamPolicyRequest{Resource: name})
 			} else {
-				pol, err = c.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: name})
+				pol, err = c.GetIamPolicy(h.Context(), &iampb.GetIamPolicyRequest{Resource: name})
 			}
 			if err != nil {
 				t.Fatalf("GetIamPolicy on %s: %v", name, err)
@@ -246,7 +245,7 @@ output "outputs" {
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := c.GetInstance(ctx, &securesourcemanagerpb.GetInstanceRequest{Name: inst}); status.Code(err) != codes.NotFound {
+	if _, err := c.GetInstance(h.Context(), &securesourcemanagerpb.GetInstanceRequest{Name: inst}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetInstance after destroy: %v; want NotFound", err)
 	}
 }

@@ -25,7 +25,6 @@ func TestTerraformTasksQueueHTTPTarget(t *testing.T) {
 	h := New(t)
 	tc := tasksClient(t, h) // skips without CLOUDBURROW_TEST_TASKS
 	m := newTFModule(t)
-	ctx := h.Context()
 	project := h.Project()
 	queueID := fmt.Sprintf("tf-http-%d", time.Now().UnixNano())
 	queue := "projects/" + project + "/locations/us-central1/queues/" + queueID
@@ -66,7 +65,7 @@ resource "google_cloud_tasks_queue" "q" {
 	}
 	check := func(when string, method cloudtaskspb.HttpMethod, host, header string) {
 		t.Helper()
-		q, err := tc.GetQueue(ctx, &cloudtaskspb.GetQueueRequest{Name: queue})
+		q, err := tc.GetQueue(h.Context(), &cloudtaskspb.GetQueueRequest{Name: queue})
 		if err != nil {
 			t.Fatalf("%s, GetQueue: %v", when, err)
 		}
@@ -98,7 +97,7 @@ resource "google_cloud_tasks_queue" "q" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := tc.GetQueue(ctx, &cloudtaskspb.GetQueueRequest{Name: queue}); status.Code(err) != codes.NotFound {
+	if _, err := tc.GetQueue(h.Context(), &cloudtaskspb.GetQueueRequest{Name: queue}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetQueue after destroy: %v; want NotFound", err)
 	}
 }
@@ -115,7 +114,6 @@ func TestTerraformSecretRotationAndTopics(t *testing.T) {
 	sm := secretsClient(t, h) // skips without CLOUDBURROW_TEST_SECRETS
 	ps := pubsubClient(t, h)  // skips without CLOUDBURROW_TEST_PUBSUB
 	m := newTFModule(t)
-	ctx := h.Context()
 	project := h.Project()
 	secret := "projects/" + project + "/secrets/tf-rotation"
 	topicA := "projects/" + project + "/topics/tf-secret-events-a"
@@ -156,7 +154,7 @@ resource "google_secret_manager_secret" "s" {
   }`
 	check := func(when string, period time.Duration, topics ...string) {
 		t.Helper()
-		s, err := sm.GetSecret(ctx, &secretmanagerpb.GetSecretRequest{Name: secret})
+		s, err := sm.GetSecret(h.Context(), &secretmanagerpb.GetSecretRequest{Name: secret})
 		if err != nil {
 			t.Fatalf("%s, GetSecret: %v", when, err)
 		}
@@ -188,11 +186,11 @@ resource "google_secret_manager_secret" "s" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := sm.GetSecret(ctx, &secretmanagerpb.GetSecretRequest{Name: secret}); status.Code(err) != codes.NotFound {
+	if _, err := sm.GetSecret(h.Context(), &secretmanagerpb.GetSecretRequest{Name: secret}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetSecret after destroy: %v; want NotFound", err)
 	}
 	for _, tp := range []string{topicA, topicB} {
-		if _, err := ps.TopicAdminClient.GetTopic(ctx, &pubsubpb.GetTopicRequest{Topic: tp}); status.Code(err) != codes.NotFound {
+		if _, err := ps.TopicAdminClient.GetTopic(h.Context(), &pubsubpb.GetTopicRequest{Topic: tp}); status.Code(err) != codes.NotFound {
 			t.Errorf("GetTopic %s after destroy: %v; want NotFound", tp, err)
 		}
 	}

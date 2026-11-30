@@ -23,7 +23,6 @@ func TestTerraformMemorystoreACLPolicy(t *testing.T) {
 	h := New(t)
 	c, project := valkeyAdminClient(t, h) // skips without the Memorystore admin endpoint
 	m := newTFModule(t)
-	ctx := h.Context()
 	id := "tf-vacl-" + strings.TrimPrefix(h.Project(), "cb-test-")
 	name := "projects/" + project + "/locations/us-central1/aclPolicies/" + id
 	module := func(readerRule string) string {
@@ -45,7 +44,7 @@ resource "google_memorystore_acl_policy" "p" {
 	}
 	check := func(when, readerRule string, revision int64) {
 		t.Helper()
-		pol, err := c.GetAclPolicy(ctx, &memorystorepb.GetAclPolicyRequest{Name: name})
+		pol, err := c.GetAclPolicy(h.Context(), &memorystorepb.GetAclPolicyRequest{Name: name})
 		if err != nil {
 			t.Fatalf("%s: GetAclPolicy: %v", when, err)
 		}
@@ -57,7 +56,7 @@ resource "google_memorystore_acl_policy" "p" {
 		if want := "[reader=" + readerRule + " writer=on >writerpass ~app:* +@all]"; fmt.Sprint(rules) != want {
 			t.Errorf("%s: the policy's rules are %v; want %s", when, rules, want)
 		}
-		if _, err := c.GetAclPolicyRevision(ctx, &memorystorepb.GetAclPolicyRevisionRequest{Name: fmt.Sprintf("%s/revisions/%d", name, revision)}); err != nil {
+		if _, err := c.GetAclPolicyRevision(h.Context(), &memorystorepb.GetAclPolicyRevisionRequest{Name: fmt.Sprintf("%s/revisions/%d", name, revision)}); err != nil {
 			t.Errorf("%s: GetAclPolicyRevision(%d): %v", when, revision, err)
 		}
 	}
@@ -77,7 +76,7 @@ resource "google_memorystore_acl_policy" "p" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := c.GetAclPolicy(ctx, &memorystorepb.GetAclPolicyRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := c.GetAclPolicy(h.Context(), &memorystorepb.GetAclPolicyRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetAclPolicy after destroy: %v; want NotFound", err)
 	}
 }

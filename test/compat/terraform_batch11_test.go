@@ -124,7 +124,7 @@ output "outputs" {
 	}
 	check := func(when, description, visibility, filter string, scopeResources int) {
 		t.Helper()
-		q, err := svc.Projects.Locations.SavedQueries.Get(queryName).Context(ctx).Do()
+		q, err := svc.Projects.Locations.SavedQueries.Get(queryName).Context(h.Context()).Do()
 		if err != nil {
 			t.Fatalf("%s: SavedQueries.Get: %v", when, err)
 		}
@@ -133,18 +133,18 @@ output "outputs" {
 			q.LoggingQuery.SummaryFields[0].Field != "jsonPayload.msg" {
 			t.Errorf("%s: the saved query = %+v (query %+v)", when, q, q.LoggingQuery)
 		}
-		s, err := svc.Projects.Locations.LogScopes.Get(scopeName).Context(ctx).Do()
+		s, err := svc.Projects.Locations.LogScopes.Get(scopeName).Context(h.Context()).Do()
 		if err != nil {
 			t.Fatalf("%s: LogScopes.Get: %v", when, err)
 		}
 		if s.Description != description || len(s.ResourceNames) != scopeResources || s.ResourceNames[0] != "projects/"+p {
 			t.Errorf("%s: the log scope = %+v; want %d resource names", when, s, scopeResources)
 		}
-		sink, err := config.GetSink(ctx, &loggingpb.GetSinkRequest{SinkName: sinkName})
+		sink, err := config.GetSink(h.Context(), &loggingpb.GetSinkRequest{SinkName: sinkName})
 		if err != nil {
 			t.Fatalf("%s: GetSink: %v", when, err)
 		}
-		cmek, err := config.GetCmekSettings(ctx, &loggingpb.GetCmekSettingsRequest{Name: "projects/" + p + "/cmekSettings"})
+		cmek, err := config.GetCmekSettings(h.Context(), &loggingpb.GetCmekSettingsRequest{Name: "projects/" + p + "/cmekSettings"})
 		if err != nil {
 			t.Fatalf("%s: GetCmekSettings: %v", when, err)
 		}
@@ -176,10 +176,10 @@ output "outputs" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := svc.Projects.Locations.SavedQueries.Get(queryName).Context(ctx).Do(); httpCode(err) != 404 {
+	if _, err := svc.Projects.Locations.SavedQueries.Get(queryName).Context(h.Context()).Do(); httpCode(err) != 404 {
 		t.Errorf("the saved query after destroy: %v; want 404", err)
 	}
-	if _, err := svc.Projects.Locations.LogScopes.Get(scopeName).Context(ctx).Do(); httpCode(err) != 404 {
+	if _, err := svc.Projects.Locations.LogScopes.Get(scopeName).Context(h.Context()).Do(); httpCode(err) != 404 {
 		t.Errorf("the log scope after destroy: %v; want 404", err)
 	}
 }
@@ -282,7 +282,7 @@ output "outputs" {
 	}
 	check := func(when string, want []byte) {
 		t.Helper()
-		info, err := ac.GetSchemaBundle(ctx, table, "tfbundle")
+		info, err := ac.GetSchemaBundle(h.Context(), table, "tfbundle")
 		if err != nil {
 			t.Fatalf("%s: GetSchemaBundle: %v", when, err)
 		}
@@ -305,11 +305,11 @@ output "outputs" {
 				t.Errorf("%s: the %s IAM policy data source = %s (%v); want %s for %s", when, k, got[k], err, role, tfIAMMember)
 			}
 		}
-		ip, err := iac.InstanceIAM(id).Policy(ctx)
+		ip, err := iac.InstanceIAM(id).Policy(h.Context())
 		if err != nil || strings.Join(ip.Members("roles/bigtable.reader"), ",") != tfIAMMember {
 			t.Errorf("%s: the instance's policy through the official client = %v, %v", when, ip, err)
 		}
-		tp, err := ac.TableIAM(table).Policy(ctx)
+		tp, err := ac.TableIAM(table).Policy(h.Context())
 		if err != nil || strings.Join(tp.Members("roles/bigtable.user"), ",") != tfIAMMember {
 			t.Errorf("%s: the table's policy through the official client = %v, %v", when, tp, err)
 		}
@@ -329,7 +329,7 @@ output "outputs" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := iac.InstanceInfo(ctx, id); status.Code(err) != codes.NotFound {
+	if _, err := iac.InstanceInfo(h.Context(), id); status.Code(err) != codes.NotFound {
 		t.Errorf("InstanceInfo after destroy = %v, want NotFound", err)
 	}
 }
@@ -480,7 +480,6 @@ func TestTerraformRegionalSecretIAM(t *testing.T) {
 	h := New(t)
 	sm := secretsClient(t, h) // asks for the Secret Manager endpoint first
 	m := newTFModule(t)
-	ctx := h.Context()
 	name := regionalParent(h) + "/secrets/tf-regional-iam"
 	base := fmt.Sprintf(`
 resource "google_secret_manager_regional_secret" "s" {
@@ -495,7 +494,7 @@ resource "google_secret_manager_regional_secret" "s" {
 			"location": "google_secret_manager_regional_secret.s.location", "secret_id": "google_secret_manager_regional_secret.s.secret_id"},
 		read: func() map[string][]string {
 			t.Helper()
-			pol, err := sm.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: name})
+			pol, err := sm.GetIamPolicy(h.Context(), &iampb.GetIamPolicyRequest{Resource: name})
 			if err != nil {
 				t.Fatalf("GetIamPolicy on %s: %v", name, err)
 			}
@@ -503,7 +502,7 @@ resource "google_secret_manager_regional_secret" "s" {
 		},
 	}}
 	runTFIAMPhases(t, m, base, [2]string{"roles/secretmanager.secretAccessor", "roles/secretmanager.viewer"}, targets)
-	if _, err := sm.GetSecret(ctx, &secretmanagerpb.GetSecretRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := sm.GetSecret(h.Context(), &secretmanagerpb.GetSecretRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetSecret after destroy: %v; want NotFound", err)
 	}
 }
@@ -520,7 +519,6 @@ func TestTerraformRegionalSecretDataSources(t *testing.T) {
 	h := New(t)
 	sm := secretsClient(t, h) // asks for the Secret Manager endpoint first
 	m := newTFModule(t)
-	ctx := h.Context()
 	p := h.Project()
 	parent := regionalParent(h)
 	module := func(env string, second bool) string {
@@ -605,7 +603,7 @@ output "outputs" {
 			t.Fatalf("%s, the outputs: %v", when, err)
 		}
 		var listed []string
-		it := sm.ListSecrets(ctx, &secretmanagerpb.ListSecretsRequest{Parent: parent, Filter: "name:tfds11-"})
+		it := sm.ListSecrets(h.Context(), &secretmanagerpb.ListSecretsRequest{Parent: parent, Filter: "name:tfds11-"})
 		for {
 			s, err := it.Next()
 			if err != nil {
@@ -617,7 +615,7 @@ output "outputs" {
 		if got["secrets"] != strings.Join(listed, ",") || got["secrets"] != "tfds11-a="+env+",tfds11-b=" {
 			t.Errorf("%s: google_secret_manager_regional_secrets = %q; the official client lists %v", when, got["secrets"], listed)
 		}
-		acc, err := sm.AccessSecretVersion(ctx, &secretmanagerpb.AccessSecretVersionRequest{Name: parent + "/secrets/tfds11-a/versions/latest"})
+		acc, err := sm.AccessSecretVersion(h.Context(), &secretmanagerpb.AccessSecretVersionRequest{Name: parent + "/secrets/tfds11-a/versions/latest"})
 		if err != nil {
 			t.Fatalf("%s: AccessSecretVersion latest: %v", when, err)
 		}
@@ -625,7 +623,7 @@ output "outputs" {
 			t.Errorf("%s: the version data sources = latest %q (version %q), first %q; the official client reads %q",
 				when, got["latest"], got["latest_version"], got["first"], acc.GetPayload().GetData())
 		}
-		pol, err := sm.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: parent + "/secrets/tfds11-a"})
+		pol, err := sm.GetIamPolicy(h.Context(), &iampb.GetIamPolicyRequest{Resource: parent + "/secrets/tfds11-a"})
 		if err != nil {
 			t.Fatalf("%s: GetIamPolicy: %v", when, err)
 		}
@@ -659,7 +657,7 @@ output "outputs" {
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
 	for _, id := range []string{"tfds11-a", "tfds11-b"} {
-		if _, err := sm.GetSecret(ctx, &secretmanagerpb.GetSecretRequest{Name: parent + "/secrets/" + id}); status.Code(err) != codes.NotFound {
+		if _, err := sm.GetSecret(h.Context(), &secretmanagerpb.GetSecretRequest{Name: parent + "/secrets/" + id}); status.Code(err) != codes.NotFound {
 			t.Errorf("GetSecret %s after destroy: %v; want NotFound", id, err)
 		}
 	}
@@ -701,7 +699,6 @@ func TestTerraformKMSDataSourcesBatch11(t *testing.T) {
 	h.Endpoint(EnvKMS) // skips without CLOUDBURROW_TEST_KMS
 	c := kmsClients(t, h)["grpc"]
 	m := newTFModule(t)
-	ctx := h.Context()
 	project := h.Project()
 	ringID := fmt.Sprintf("tfds11-%s-%d", strings.TrimPrefix(project, "cb-test-"), time.Now().Unix()%100000)
 	ring := "projects/" + project + "/locations/us-central1/keyRings/" + ringID
@@ -844,9 +841,9 @@ output "outputs" {
 			var pol *iampb.Policy
 			var err error
 			if k == "ekm" {
-				pol, err = ec.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: name})
+				pol, err = ec.GetIamPolicy(h.Context(), &iampb.GetIamPolicyRequest{Resource: name})
 			} else {
-				pol, err = c.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: name})
+				pol, err = c.GetIamPolicy(h.Context(), &iampb.GetIamPolicyRequest{Resource: name})
 			}
 			if err != nil {
 				t.Fatalf("%s: GetIamPolicy on %s: %v", when, name, err)
@@ -856,7 +853,7 @@ output "outputs" {
 			}
 		}
 		var handles []string
-		it := ak.ListKeyHandles(ctx, &kmspb.ListKeyHandlesRequest{Parent: "projects/" + resourceProject + "/locations/us-central1",
+		it := ak.ListKeyHandles(h.Context(), &kmspb.ListKeyHandlesRequest{Parent: "projects/" + resourceProject + "/locations/us-central1",
 			Filter: "resource_type_selector=storage.googleapis.com/Bucket"})
 		for {
 			kh, err := it.Next()
@@ -872,7 +869,7 @@ output "outputs" {
 			!strings.HasPrefix(handles[0], "projects/"+resourceProject+"/locations/us-central1/keyHandles/tf-ds11-bucket=") {
 			t.Errorf("%s: google_kms_key_handles = %q; the official client lists %v", when, got["handles"], handles)
 		}
-		k, err := c.GetCryptoKey(ctx, &kmspb.GetCryptoKeyRequest{Name: ring + "/cryptoKeys/k"})
+		k, err := c.GetCryptoKey(h.Context(), &kmspb.GetCryptoKeyRequest{Name: ring + "/cryptoKeys/k"})
 		if err != nil || k.GetLabels()["team"] != team {
 			t.Errorf("%s: the symmetric key = %v, %v; want label team=%s", when, k, err, team)
 		}
@@ -884,7 +881,7 @@ output "outputs" {
 	m.planClean()
 
 	// The ciphertext the data source decrypts, made with the key's public key.
-	pk, err := c.GetPublicKey(ctx, &kmspb.GetPublicKeyRequest{Name: ring + "/cryptoKeys/asym/cryptoKeyVersions/1"})
+	pk, err := c.GetPublicKey(h.Context(), &kmspb.GetPublicKeyRequest{Name: ring + "/cryptoKeys/asym/cryptoKeyVersions/1"})
 	if err != nil {
 		t.Fatalf("GetPublicKey: %v", err)
 	}
@@ -931,7 +928,6 @@ func TestTerraformStorageObjectContentsDataSource(t *testing.T) {
 	h := New(t)
 	sc := storageClient(t, h) // asks for the Storage endpoint first
 	m := newTFModule(t)
-	ctx := h.Context()
 	bucket := h.Project() + "-tfds11"
 	module := func(a string, third bool) string {
 		extra := ""
@@ -985,7 +981,7 @@ output "contents" {
 	check := func(when string) {
 		t.Helper()
 		var want []string
-		it := sc.Bucket(bucket).Objects(ctx, &storage.Query{Prefix: "logs/"})
+		it := sc.Bucket(bucket).Objects(h.Context(), &storage.Query{Prefix: "logs/"})
 		for {
 			o, err := it.Next()
 			if errors.Is(err, iterator.Done) {
@@ -994,7 +990,7 @@ output "contents" {
 			if err != nil {
 				t.Fatalf("%s: listing the bucket: %v", when, err)
 			}
-			r, err := sc.Bucket(bucket).Object(o.Name).NewReader(ctx)
+			r, err := sc.Bucket(bucket).Object(o.Name).NewReader(h.Context())
 			if err != nil {
 				t.Fatalf("%s: reading %s: %v", when, o.Name, err)
 			}
@@ -1024,7 +1020,7 @@ output "contents" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := sc.Bucket(bucket).Attrs(ctx); !errors.Is(err, storage.ErrBucketNotExist) {
+	if _, err := sc.Bucket(bucket).Attrs(h.Context()); !errors.Is(err, storage.ErrBucketNotExist) {
 		t.Errorf("the bucket after destroy: %v; want it gone", err)
 	}
 }

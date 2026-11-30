@@ -235,7 +235,6 @@ func TestTerraformGoogleFolder(t *testing.T) {
 	h := New(t)
 	m := newTFModule(t)
 	fc, _, _ := foldersClients(t, h)
-	ctx := h.Context()
 	top := folderLabel(h, "tf-")
 	id := v1ID(h, "tff-")
 	module := func(name, parent string) string {
@@ -262,7 +261,7 @@ resource "google_project" "p" {
 	}
 	read := func(when, name string) *rmpb.Folder {
 		t.Helper()
-		f, err := fc.SearchFolders(ctx, &rmpb.SearchFoldersRequest{Query: fmt.Sprintf("displayName=%q", name)}).Next()
+		f, err := fc.SearchFolders(h.Context(), &rmpb.SearchFoldersRequest{Query: fmt.Sprintf("displayName=%q", name)}).Next()
 		if err != nil {
 			t.Fatalf("%s, SearchFolders(%q): %v", when, name, err)
 		}
@@ -277,7 +276,7 @@ resource "google_project" "p" {
 	if child.GetParent() != topF.GetName() || topF.GetParent() != localOrg {
 		t.Errorf("after apply, %s is under %s and %s under %s", child.GetName(), child.GetParent(), topF.GetName(), topF.GetParent())
 	}
-	if p, err := rmV1(t, h).Projects.Get(id).Context(ctx).Do(); err != nil || p.Parent == nil || "folders/"+p.Parent.Id != child.GetName() {
+	if p, err := rmV1(t, h).Projects.Get(id).Context(h.Context()).Do(); err != nil || p.Parent == nil || "folders/"+p.Parent.Id != child.GetName() {
 		t.Errorf("the project reads %+v, %v; want it in %s", p, err, child.GetName())
 	}
 	m.planClean()
@@ -292,7 +291,7 @@ resource "google_project" "p" {
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
 	for _, name := range []string{child.GetName(), topF.GetName()} {
-		if f, err := fc.GetFolder(ctx, &rmpb.GetFolderRequest{Name: name}); err != nil || f.GetState() != rmpb.Folder_DELETE_REQUESTED {
+		if f, err := fc.GetFolder(h.Context(), &rmpb.GetFolderRequest{Name: name}); err != nil || f.GetState() != rmpb.Folder_DELETE_REQUESTED {
 			t.Errorf("after destroy %s reads %v, %v; want DELETE_REQUESTED", name, f, err)
 		}
 	}

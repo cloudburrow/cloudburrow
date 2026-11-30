@@ -141,7 +141,6 @@ func TestGcloudPrivateCA(t *testing.T) {
 func TestTerraformPrivateCA(t *testing.T) {
 	h := New(t)
 	c := privateCAClients(t, h)["grpc"] // skips without CLOUDBURROW_TEST_PRIVATECA
-	ctx := h.Context()
 	m := newTFModule(t)
 	n := time.Now().UnixNano() % 1e6
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -290,18 +289,18 @@ resource "google_privateca_certificate" "c" {
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
 	parent := "projects/" + m.project + "/locations/us-central1"
-	sub, err := c.GetCertificateAuthority(ctx, &privatecapb.GetCertificateAuthorityRequest{Name: fmt.Sprintf("%s/caPools/tfsub-%d/certificateAuthorities/sub", parent, n)})
+	sub, err := c.GetCertificateAuthority(h.Context(), &privatecapb.GetCertificateAuthorityRequest{Name: fmt.Sprintf("%s/caPools/tfsub-%d/certificateAuthorities/sub", parent, n)})
 	if err != nil || sub.GetState() != privatecapb.CertificateAuthority_ENABLED || len(sub.GetPemCaCertificates()) != 2 {
 		t.Fatalf("the subordinate Terraform made = %v, %v; want ENABLED, signed by the root", sub, err)
 	}
-	crt, err := c.GetCertificate(ctx, &privatecapb.GetCertificateRequest{Name: fmt.Sprintf("%s/caPools/tfsub-%d/certificates/tfcert", parent, n)})
+	crt, err := c.GetCertificate(h.Context(), &privatecapb.GetCertificateRequest{Name: fmt.Sprintf("%s/caPools/tfsub-%d/certificates/tfcert", parent, n)})
 	if err != nil || crt.GetIssuerCertificateAuthority() != sub.GetName() ||
 		!crt.GetCertificateDescription().GetX509Description().GetKeyUsage().GetExtendedKeyUsage().GetServerAuth() {
 		t.Fatalf("the certificate Terraform made = %v, %v; want it issued by the subordinate, server auth from the template", crt, err)
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := c.GetCaPool(ctx, &privatecapb.GetCaPoolRequest{Name: fmt.Sprintf("%s/caPools/tfroot-%d", parent, n)}); err == nil {
+	if _, err := c.GetCaPool(h.Context(), &privatecapb.GetCaPoolRequest{Name: fmt.Sprintf("%s/caPools/tfroot-%d", parent, n)}); err == nil {
 		t.Errorf("the root pool survived destroy")
 	}
 }

@@ -30,7 +30,6 @@ func TestTerraformKMSPurposesAndImportJob(t *testing.T) {
 	h := New(t)
 	c := kmsClients(t, h)["grpc"] // skips without CLOUDBURROW_TEST_KMS
 	m := newTFModule(t)
-	ctx := h.Context()
 	project := h.Project()
 	ringID := "tf-purposes-" + strconv.FormatInt(time.Now().UnixNano(), 36)
 	ring := "projects/" + project + "/locations/us-central1/keyRings/" + ringID
@@ -86,7 +85,7 @@ resource "google_kms_crypto_key" %[1]q {
 		t.Helper()
 		for _, k := range keys {
 			name := ring + "/cryptoKeys/" + k.id
-			got, err := c.GetCryptoKey(ctx, &kmspb.GetCryptoKeyRequest{Name: name})
+			got, err := c.GetCryptoKey(h.Context(), &kmspb.GetCryptoKeyRequest{Name: name})
 			if err != nil {
 				t.Fatalf("%s, GetCryptoKey %s: %v", when, k.id, err)
 			}
@@ -98,16 +97,16 @@ resource "google_kms_crypto_key" %[1]q {
 			if got.GetPrimary() != nil {
 				t.Errorf("%s, key %s has a primary %s", when, k.id, got.GetPrimary().GetName())
 			}
-			v, err := c.GetCryptoKeyVersion(ctx, &kmspb.GetCryptoKeyVersionRequest{Name: name + "/cryptoKeyVersions/1"})
+			v, err := c.GetCryptoKeyVersion(h.Context(), &kmspb.GetCryptoKeyVersionRequest{Name: name + "/cryptoKeyVersions/1"})
 			if err != nil || v.GetAlgorithm() != k.alg || v.GetState() != kmspb.CryptoKeyVersion_ENABLED {
 				t.Errorf("%s, key %s version 1 = %v %v, %v; want %v ENABLED", when, k.id, v.GetAlgorithm(), v.GetState(), err, k.alg)
 			}
 		}
-		io, err := c.GetCryptoKey(ctx, &kmspb.GetCryptoKeyRequest{Name: ring + "/cryptoKeys/imported"})
+		io, err := c.GetCryptoKey(h.Context(), &kmspb.GetCryptoKeyRequest{Name: ring + "/cryptoKeys/imported"})
 		if err != nil || !io.GetImportOnly() || io.GetPrimary() != nil || io.GetLabels()["env"] != label {
 			t.Errorf("%s, the import_only key = %v, %v", when, io, err)
 		}
-		j, err := c.GetImportJob(ctx, &kmspb.GetImportJobRequest{Name: job})
+		j, err := c.GetImportJob(h.Context(), &kmspb.GetImportJobRequest{Name: job})
 		if err != nil {
 			t.Fatalf("%s, GetImportJob: %v", when, err)
 		}
@@ -120,7 +119,7 @@ resource "google_kms_crypto_key" %[1]q {
 	m.write(module("local"))
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
-	if _, err := c.GetKeyRing(ctx, &kmspb.GetKeyRingRequest{Name: ring}); err != nil {
+	if _, err := c.GetKeyRing(h.Context(), &kmspb.GetKeyRingRequest{Name: ring}); err != nil {
 		t.Fatalf("the applied key ring: %v", err)
 	}
 	check("after apply", "local")
@@ -132,14 +131,14 @@ resource "google_kms_crypto_key" %[1]q {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := c.GetKeyRing(ctx, &kmspb.GetKeyRingRequest{Name: ring}); err != nil {
+	if _, err := c.GetKeyRing(h.Context(), &kmspb.GetKeyRingRequest{Name: ring}); err != nil {
 		t.Errorf("the key ring is gone after destroy, which the provider never deletes: %v", err)
 	}
-	if _, err := c.GetImportJob(ctx, &kmspb.GetImportJobRequest{Name: job}); err != nil {
+	if _, err := c.GetImportJob(h.Context(), &kmspb.GetImportJobRequest{Name: job}); err != nil {
 		t.Errorf("the import job is gone after destroy, which KMS never deletes: %v", err)
 	}
 	for _, k := range keys {
-		it := c.ListCryptoKeyVersions(ctx, &kmspb.ListCryptoKeyVersionsRequest{Parent: ring + "/cryptoKeys/" + k.id})
+		it := c.ListCryptoKeyVersions(h.Context(), &kmspb.ListCryptoKeyVersionsRequest{Parent: ring + "/cryptoKeys/" + k.id})
 		n := 0
 		for {
 			v, err := it.Next()

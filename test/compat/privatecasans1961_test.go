@@ -146,7 +146,6 @@ func TestPrivateCACustomSANsAndSubjectKeyID(t *testing.T) {
 func TestTerraformPrivateCACertificateSubjectKeyID(t *testing.T) {
 	h := New(t)
 	c := privateCAClients(t, h)["grpc"] // skips without CLOUDBURROW_TEST_PRIVATECA
-	ctx := h.Context()
 	m := newTFModule(t)
 	n := time.Now().UnixNano() % 1e6
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -233,7 +232,7 @@ resource "google_privateca_certificate" "c" {
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
 	name := fmt.Sprintf("projects/%s/locations/us-central1/caPools/tfski-%d/certificates/tfski", h.Project(), n)
-	got, err := c.GetCertificate(ctx, &privatecapb.GetCertificateRequest{Name: name})
+	got, err := c.GetCertificate(h.Context(), &privatecapb.GetCertificateRequest{Name: name})
 	if err != nil {
 		t.Fatalf("GetCertificate %s: %v", name, err)
 	}

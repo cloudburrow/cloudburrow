@@ -250,7 +250,6 @@ func TestTerraformSecretCMEK(t *testing.T) {
 	h.Endpoint(EnvKMS)
 	m := newTFModule(t)
 	sm := secretsClient(t, h)
-	ctx := h.Context()
 	p := h.Project()
 	ring := fmt.Sprintf("tfcmek-%d", time.Now().UnixNano())
 	key := "projects/" + p + "/locations/global/keyRings/" + ring + "/cryptoKeys/k"
@@ -283,24 +282,24 @@ resource "google_secret_manager_secret_version" "v" {
 `, p, ring, p))
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
-	sec, err := sm.GetSecret(ctx, &secretmanagerpb.GetSecretRequest{Name: name})
+	sec, err := sm.GetSecret(h.Context(), &secretmanagerpb.GetSecretRequest{Name: name})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if got := sec.GetReplication().GetAutomatic().GetCustomerManagedEncryption().GetKmsKeyName(); got != key {
 		t.Errorf("kms_key_name = %q; want %q", got, key)
 	}
-	v, err := sm.GetSecretVersion(ctx, &secretmanagerpb.GetSecretVersionRequest{Name: name + "/versions/1"})
+	v, err := sm.GetSecretVersion(h.Context(), &secretmanagerpb.GetSecretVersionRequest{Name: name + "/versions/1"})
 	if err != nil || v.GetReplicationStatus().GetAutomatic().GetCustomerManagedEncryption().GetKmsKeyVersionName() != key+"/cryptoKeyVersions/1" {
 		t.Errorf("version = %v, %v", v, err)
 	}
-	r, err := sm.AccessSecretVersion(ctx, &secretmanagerpb.AccessSecretVersionRequest{Name: name + "/versions/1"})
+	r, err := sm.AccessSecretVersion(h.Context(), &secretmanagerpb.AccessSecretVersionRequest{Name: name + "/versions/1"})
 	if err != nil || string(r.GetPayload().GetData()) != "from terraform" {
 		t.Errorf("AccessSecretVersion = %q, %v", r.GetPayload().GetData(), err)
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := sm.GetSecret(ctx, &secretmanagerpb.GetSecretRequest{Name: name}); err == nil {
+	if _, err := sm.GetSecret(h.Context(), &secretmanagerpb.GetSecretRequest{Name: name}); err == nil {
 		t.Error("the secret survived destroy")
 	}
 }

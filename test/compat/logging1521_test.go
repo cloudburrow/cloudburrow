@@ -224,7 +224,7 @@ resource "google_logging_folder_sink" "f" {
 `, folder, dest))
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
-	if s, err := cc.GetSink(ctx, &loggingpb.GetSinkRequest{SinkName: folder + "/sinks/tf-intercept"}); err != nil || !hasIntercept(s) || !s.GetIncludeChildren() {
+	if s, err := cc.GetSink(h.Context(), &loggingpb.GetSinkRequest{SinkName: folder + "/sinks/tf-intercept"}); err != nil || !hasIntercept(s) || !s.GetIncludeChildren() {
 		t.Errorf("GetSink of Terraform's sink = %v, %v; want include_children and intercept_children", s, err)
 	}
 	m.planClean()

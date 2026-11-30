@@ -130,12 +130,12 @@ output "read" {
 	linkName := conn.GetName() + "/gitRepositoryLinks/tf-link"
 	check := func(when, team, note string, disabled bool) {
 		t.Helper()
-		c, err := dc.GetConnection(ctx, &dcpb.GetConnectionRequest{Name: conn.GetName()})
+		c, err := dc.GetConnection(h.Context(), &dcpb.GetConnectionRequest{Name: conn.GetName()})
 		if err != nil || c.GetLabels()["team"] != team || c.GetAnnotations()["note"] != note || c.GetDisabled() != disabled ||
 			c.GetSecureSourceManagerInstanceConfig().GetInstance() != inst.GetName() {
 			t.Errorf("%s, the connection = %v, %v; want team=%s note=%s disabled=%t", when, c, err, team, note, disabled)
 		}
-		l, err := dc.GetGitRepositoryLink(ctx, &dcpb.GetGitRepositoryLinkRequest{Name: linkName})
+		l, err := dc.GetGitRepositoryLink(h.Context(), &dcpb.GetGitRepositoryLinkRequest{Name: linkName})
 		if err != nil || l.GetCloneUri() != cloneURI || l.GetLabels()["repo"] != "app" {
 			t.Errorf("%s, the link = %v, %v", when, l, err)
 		}
@@ -172,10 +172,10 @@ output "read" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := dc.GetGitRepositoryLink(ctx, &dcpb.GetGitRepositoryLinkRequest{Name: linkName}); status.Code(err) != codes.NotFound {
+	if _, err := dc.GetGitRepositoryLink(h.Context(), &dcpb.GetGitRepositoryLinkRequest{Name: linkName}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetGitRepositoryLink after destroy: %v; want NotFound", err)
 	}
-	if _, err := dc.GetConnection(ctx, &dcpb.GetConnectionRequest{Name: conn.GetName()}); status.Code(err) != codes.NotFound {
+	if _, err := dc.GetConnection(h.Context(), &dcpb.GetConnectionRequest{Name: conn.GetName()}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetConnection after destroy: %v; want NotFound", err)
 	}
 }

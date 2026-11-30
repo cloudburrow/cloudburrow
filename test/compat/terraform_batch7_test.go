@@ -88,7 +88,7 @@ resource "google_artifact_registry_rule" "deny" {
 	}
 	check := func(when string, age time.Duration, keep int32, dryRun bool, action arpb.Rule_Action) {
 		t.Helper()
-		r, err := ar.GetRepository(ctx, &arpb.GetRepositoryRequest{Name: repo})
+		r, err := ar.GetRepository(h.Context(), &arpb.GetRepositoryRequest{Name: repo})
 		if err != nil {
 			t.Fatalf("%s, GetRepository: %v", when, err)
 		}
@@ -100,7 +100,7 @@ resource "google_artifact_registry_rule" "deny" {
 			t.Errorf("%s, the repository's cleanup = dry run %t, %v; want dry run %t, DELETE UNTAGGED older than %s, KEEP %d",
 				when, r.GetCleanupPolicyDryRun(), r.GetCleanupPolicies(), dryRun, age, keep)
 		}
-		got, err := ar.GetRule(ctx, &arpb.GetRuleRequest{Name: rule})
+		got, err := ar.GetRule(h.Context(), &arpb.GetRuleRequest{Name: rule})
 		if err != nil {
 			t.Fatalf("%s, GetRule: %v", when, err)
 		}
@@ -125,10 +125,10 @@ resource "google_artifact_registry_rule" "deny" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := ar.GetRule(ctx, &arpb.GetRuleRequest{Name: rule}); status.Code(err) != codes.NotFound {
+	if _, err := ar.GetRule(h.Context(), &arpb.GetRuleRequest{Name: rule}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetRule after destroy: %v; want NotFound", err)
 	}
-	if _, err := ar.GetRepository(ctx, &arpb.GetRepositoryRequest{Name: repo}); status.Code(err) != codes.NotFound {
+	if _, err := ar.GetRepository(h.Context(), &arpb.GetRepositoryRequest{Name: repo}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetRepository after destroy: %v; want NotFound", err)
 	}
 }

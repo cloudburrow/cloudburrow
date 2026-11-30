@@ -37,7 +37,6 @@ func TestTerraformCloudTasksQueueIAM(t *testing.T) {
 	h := New(t)
 	c := tasksClient(t, h) // asks for the Tasks endpoint first
 	m := newTFModule(t)
-	ctx := h.Context()
 	id := "tf-q-iam-" + strings.TrimPrefix(h.Project(), "cb-test-")
 	name := runParent(h) + "/queues/" + id
 	base := fmt.Sprintf(`
@@ -53,7 +52,7 @@ resource "google_cloud_tasks_queue" "q" {
 			"name": "google_cloud_tasks_queue.q.name"},
 		read: func() map[string][]string {
 			t.Helper()
-			pol, err := c.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: name})
+			pol, err := c.GetIamPolicy(h.Context(), &iampb.GetIamPolicyRequest{Resource: name})
 			if err != nil {
 				t.Fatalf("GetIamPolicy on %s: %v", name, err)
 			}
@@ -61,7 +60,7 @@ resource "google_cloud_tasks_queue" "q" {
 		},
 	}}
 	runTFIAMPhases(t, m, base, [2]string{"roles/cloudtasks.enqueuer", "roles/cloudtasks.viewer"}, targets)
-	if _, err := c.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: name}); status.Code(err) != codes.NotFound {
+	if _, err := c.GetIamPolicy(h.Context(), &iampb.GetIamPolicyRequest{Resource: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetIamPolicy after destroy: %v; want NotFound", err)
 	}
 }
@@ -78,7 +77,6 @@ func TestTerraformStorageBucketIAM(t *testing.T) {
 	h := New(t)
 	sc := storageClient(t, h) // asks for the Storage endpoint first
 	m := newTFModule(t)
-	ctx := h.Context()
 	bucket := h.Project() + "-tfbktiam"
 	base := fmt.Sprintf(`
 resource "google_storage_bucket" "b" {
@@ -94,7 +92,7 @@ resource "google_storage_bucket" "b" {
 		ref: map[string]string{"bucket": "google_storage_bucket.b.name"},
 		read: func() map[string][]string {
 			t.Helper()
-			p, err := sc.Bucket(bucket).IAM().Policy(ctx)
+			p, err := sc.Bucket(bucket).IAM().Policy(h.Context())
 			if err != nil {
 				t.Fatalf("Bucket(%s).IAM().Policy: %v", bucket, err)
 			}
@@ -108,7 +106,7 @@ resource "google_storage_bucket" "b" {
 		},
 	}}
 	runTFIAMPhases(t, m, base, [2]string{"roles/storage.objectViewer", "roles/storage.objectAdmin"}, targets)
-	if _, err := sc.Bucket(bucket).Attrs(ctx); !errors.Is(err, storage.ErrBucketNotExist) {
+	if _, err := sc.Bucket(bucket).Attrs(h.Context()); !errors.Is(err, storage.ErrBucketNotExist) {
 		t.Errorf("bucket %s after destroy: %v; want it gone", bucket, err)
 	}
 }
@@ -208,7 +206,6 @@ func TestTerraformFolderIAMAuditConfig(t *testing.T) {
 	h := New(t)
 	fc, _, _ := foldersClients(t, h) // asks for the Resource Manager endpoint first
 	m := newTFModule(t)
-	ctx := h.Context()
 	folder := folderLabel(h, "tfaud-")
 	module := func(exempt string) string {
 		return fmt.Sprintf(`
@@ -234,13 +231,13 @@ resource "google_folder_iam_audit_config" "a" {
 	check := func(when, exempt string) {
 		t.Helper()
 		if folderName == "" {
-			f, err := fc.SearchFolders(ctx, &rmpb.SearchFoldersRequest{Query: fmt.Sprintf("displayName=%q", folder)}).Next()
+			f, err := fc.SearchFolders(h.Context(), &rmpb.SearchFoldersRequest{Query: fmt.Sprintf("displayName=%q", folder)}).Next()
 			if err != nil {
 				t.Fatalf("%s: SearchFolders(%q): %v", when, folder, err)
 			}
 			folderName = f.GetName()
 		}
-		p, err := fc.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: folderName})
+		p, err := fc.GetIamPolicy(h.Context(), &iampb.GetIamPolicyRequest{Resource: folderName})
 		if err != nil {
 			t.Fatalf("%s: GetIamPolicy on %s: %v", when, folderName, err)
 		}
@@ -264,7 +261,7 @@ resource "google_folder_iam_audit_config" "a" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	f, err := fc.GetFolder(ctx, &rmpb.GetFolderRequest{Name: folderName})
+	f, err := fc.GetFolder(h.Context(), &rmpb.GetFolderRequest{Name: folderName})
 	if err == nil && f.GetState() != rmpb.Folder_DELETE_REQUESTED {
 		t.Errorf("the folder after destroy = %v; want it DELETE_REQUESTED or gone", f)
 	}
@@ -282,7 +279,6 @@ func TestTerraformProjectOrganizationPolicy(t *testing.T) {
 	h := New(t)
 	v1 := rmV1(t, h) // asks for the Resource Manager endpoint first
 	m := newTFModule(t)
-	ctx := h.Context()
 	id := iamProject(t, h, "tfop-")
 	const boolC, listC = "constraints/iam.disableServiceAccountKeyCreation", "constraints/gcp.resourceLocations"
 	module := func(enforced bool, location string) string {
@@ -307,7 +303,7 @@ resource "google_project_organization_policy" "l" {
 	}
 	get := func(when, constraint string) *crmv1.OrgPolicy {
 		t.Helper()
-		p, err := v1.Projects.GetOrgPolicy("projects/"+id, &crmv1.GetOrgPolicyRequest{Constraint: constraint}).Context(ctx).Do()
+		p, err := v1.Projects.GetOrgPolicy("projects/"+id, &crmv1.GetOrgPolicyRequest{Constraint: constraint}).Context(h.Context()).Do()
 		if err != nil {
 			t.Fatalf("%s: getOrgPolicy(%s): %v", when, constraint, err)
 		}
@@ -377,7 +373,7 @@ resource "google_project_iam_member_remove" "r" {
 	}
 	check := func(when string, want map[string]string) {
 		t.Helper()
-		p, err := c.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: res})
+		p, err := c.GetIamPolicy(h.Context(), &iampb.GetIamPolicyRequest{Resource: res})
 		if err != nil {
 			t.Fatalf("%s: GetIamPolicy: %v", when, err)
 		}

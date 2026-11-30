@@ -105,7 +105,6 @@ func TestTerraformLoggingSinkDestinations(t *testing.T) {
 	bq, project := bigqueryClient(t, h) // skips without CLOUDBURROW_TEST_BIGQUERY
 	lc, cc, ps, _ := sinkClients(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	suffix := fmt.Sprint(time.Now().UnixNano() % 1_000_000_000)
 	logID := "tfsinklog" + suffix
 	ds := "tfsinkds" + suffix
@@ -184,7 +183,7 @@ resource "google_bigquery_dataset_iam_member" "bq" {
 	parent := "projects/" + project
 	writer := "serviceAccount:service-" + project + "@gcp-sa-logging.iam.gserviceaccount.com"
 	for _, id := range []string{"tf-gcs-", "tf-topic-", "tf-bq-", "tf-project-"} {
-		sk, err := cc.GetSink(ctx, &loggingpb.GetSinkRequest{SinkName: parent + "/sinks/" + id + suffix})
+		sk, err := cc.GetSink(h.Context(), &loggingpb.GetSinkRequest{SinkName: parent + "/sinks/" + id + suffix})
 		if err != nil {
 			t.Fatalf("GetSink %s: %v", id, err)
 		}
@@ -193,7 +192,7 @@ resource "google_bigquery_dataset_iam_member" "bq" {
 		}
 	}
 	sub := subscription(t, h, ps, "tf-sink-sub-"+suffix, "projects/"+project+"/topics/"+topicID)
-	if _, err := lc.WriteLogEntries(ctx, &loggingpb.WriteLogEntriesRequest{LogName: parent + "/logs/" + logID,
+	if _, err := lc.WriteLogEntries(h.Context(), &loggingpb.WriteLogEntriesRequest{LogName: parent + "/logs/" + logID,
 		Resource: &mrpb.MonitoredResource{Type: "global"},
 		Entries:  []*loggingpb.LogEntry{{Payload: &loggingpb.LogEntry_TextPayload{TextPayload: "from terraform " + suffix}}}}); err != nil {
 		t.Fatal(err)
@@ -204,7 +203,7 @@ resource "google_bigquery_dataset_iam_member" "bq" {
 	q := fmt.Sprintf("SELECT textPayload FROM `%s.%s.%s`", project, ds, logID)
 	var text string
 	for deadline := time.Now().Add(30 * time.Second); text == "" && time.Now().Before(deadline); time.Sleep(time.Second) {
-		it, err := bq.Query(q).Read(ctx)
+		it, err := bq.Query(q).Read(h.Context())
 		if err != nil {
 			continue
 		}

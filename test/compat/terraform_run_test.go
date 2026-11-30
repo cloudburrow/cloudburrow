@@ -26,7 +26,6 @@ func TestTerraformRun(t *testing.T) {
 	m := newTFModule(t)
 	svcs := runClient(t, h) // skips without CLOUDBURROW_TEST_RUN
 	jobs, _ := runJobClients(t, h)
-	ctx := h.Context()
 	control := h.Endpoint(EnvControl)
 	// Knative names are the IDs, shared across projects, so the IDs carry
 	// the test's unique suffix.
@@ -77,7 +76,7 @@ resource "google_cloud_run_v2_job" "j" {
 	// check reads both resources back through gRPC.
 	check := func(when, label, value string) {
 		t.Helper()
-		s, err := svcs.GetService(ctx, &runpb.GetServiceRequest{Name: svc})
+		s, err := svcs.GetService(h.Context(), &runpb.GetServiceRequest{Name: svc})
 		if err != nil {
 			t.Fatalf("%s, GetService: %v", when, err)
 		}
@@ -85,7 +84,7 @@ resource "google_cloud_run_v2_job" "j" {
 			len(env) != 1 || env[0].GetValue() != value || s.GetUri() == "" {
 			t.Errorf("%s, the service = labels %v, env %v, uri %q", when, s.GetLabels(), env, s.GetUri())
 		}
-		j, err := jobs.GetJob(ctx, &runpb.GetJobRequest{Name: job})
+		j, err := jobs.GetJob(h.Context(), &runpb.GetJobRequest{Name: job})
 		if err != nil {
 			t.Fatalf("%s, GetJob: %v", when, err)
 		}
@@ -119,10 +118,10 @@ resource "google_cloud_run_v2_job" "j" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := svcs.GetService(ctx, &runpb.GetServiceRequest{Name: svc}); status.Code(err) != codes.NotFound {
+	if _, err := svcs.GetService(h.Context(), &runpb.GetServiceRequest{Name: svc}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetService after destroy: %v; want NotFound", err)
 	}
-	if _, err := jobs.GetJob(ctx, &runpb.GetJobRequest{Name: job}); status.Code(err) != codes.NotFound {
+	if _, err := jobs.GetJob(h.Context(), &runpb.GetJobRequest{Name: job}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetJob after destroy: %v; want NotFound", err)
 	}
 

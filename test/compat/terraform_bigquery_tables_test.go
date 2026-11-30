@@ -25,7 +25,6 @@ func TestTerraformBigQueryPartitionedTableAndJob(t *testing.T) {
 	h := New(t)
 	c, project := bigqueryClient(t, h) // skips without CLOUDBURROW_TEST_BIGQUERY
 	m := newTFModule(t)
-	ctx := h.Context()
 	ds := "tfp_" + strings.ReplaceAll(h.Project(), "-", "_")
 	jobID := "tf_job_" + strings.ReplaceAll(h.Project(), "-", "_")
 
@@ -76,7 +75,7 @@ resource "google_bigquery_job" "q" {
 	}
 	check := func(when, description, team string, clustering []string) {
 		t.Helper()
-		md, err := c.Dataset(ds).Table("events").Metadata(ctx)
+		md, err := c.Dataset(ds).Table("events").Metadata(h.Context())
 		if err != nil {
 			t.Fatalf("%s, tables.get: %v", when, err)
 		}
@@ -103,16 +102,16 @@ resource "google_bigquery_job" "q" {
 	}
 	checkJob := func() {
 		t.Helper()
-		j, err := c.JobFromIDLocation(ctx, jobID, "US")
+		j, err := c.JobFromIDLocation(h.Context(), jobID, "US")
 		if err != nil {
 			t.Fatalf("jobs.get %s: %v", jobID, err)
 		}
-		st, err := j.Status(ctx)
+		st, err := j.Status(h.Context())
 		if err != nil || st.State != bigquery.Done || st.Err() != nil {
 			t.Fatalf("the job's status = %+v, %v; want DONE with no error", st, err)
 		}
 		var row []bigquery.Value
-		rows := c.Dataset(ds).Table("answers").Read(ctx)
+		rows := c.Dataset(ds).Table("answers").Read(h.Context())
 		if err := rows.Next(&row); err != nil {
 			t.Fatalf("reading the job's destination table: %v", err)
 		}
@@ -136,7 +135,7 @@ resource "google_bigquery_job" "q" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	_, err := c.Dataset(ds).Metadata(ctx)
+	_, err := c.Dataset(ds).Metadata(h.Context())
 	if e, ok := err.(*googleapi.Error); !ok || e.Code != 404 {
 		t.Errorf("dataset %s after destroy: %v; want 404", ds, err)
 	}

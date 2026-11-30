@@ -430,7 +430,6 @@ func TestTerraformPrivateCAKMSKeyAndTemplateRules(t *testing.T) {
 	h := New(t)
 	c := privateCAClients(t, h)["grpc"] // skips without CLOUDBURROW_TEST_PRIVATECA
 	h.Endpoint(EnvKMS)
-	ctx := h.Context()
 	m := newTFModule(t)
 	n := time.Now().UnixNano() % 1e6
 	key, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -568,11 +567,11 @@ resource "google_privateca_certificate" "c" {
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
 	parent := "projects/" + m.project + "/locations/us-central1"
-	ca, err := c.GetCertificateAuthority(ctx, &privatecapb.GetCertificateAuthorityRequest{Name: fmt.Sprintf("%s/caPools/tfkms-%d/certificateAuthorities/root", parent, n)})
+	ca, err := c.GetCertificateAuthority(h.Context(), &privatecapb.GetCertificateAuthorityRequest{Name: fmt.Sprintf("%s/caPools/tfkms-%d/certificateAuthorities/root", parent, n)})
 	if err != nil || !strings.HasSuffix(ca.GetKeySpec().GetCloudKmsKeyVersion(), "/cryptoKeys/ca/cryptoKeyVersions/1") || ca.GetState() != privatecapb.CertificateAuthority_ENABLED {
 		t.Fatalf("the CA Terraform made = %v, %v; want ENABLED with the Cloud KMS key version", ca.GetKeySpec(), err)
 	}
-	crt, err := c.GetCertificate(ctx, &privatecapb.GetCertificateRequest{Name: fmt.Sprintf("%s/caPools/tfkms-%d/certificates/tfcert", parent, n)})
+	crt, err := c.GetCertificate(h.Context(), &privatecapb.GetCertificateRequest{Name: fmt.Sprintf("%s/caPools/tfkms-%d/certificates/tfcert", parent, n)})
 	if err != nil {
 		t.Fatal(err)
 	}

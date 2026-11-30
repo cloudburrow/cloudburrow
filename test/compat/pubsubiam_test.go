@@ -270,7 +270,6 @@ func TestTerraformPubSubIAM(t *testing.T) {
 	h := New(t)
 	c := pubsubClient(t, h) // skips without CLOUDBURROW_TEST_PUBSUB
 	m := newTFModule(t)
-	ctx := h.Context()
 	project := h.Project()
 	topicName := "projects/" + project + "/topics/tf-iam-topic"
 	sub := "projects/" + project + "/subscriptions/tf-iam-sub"
@@ -296,7 +295,7 @@ resource "google_pubsub_schema" "sc" {
 	read := func(get func(context.Context, *iampb.GetIamPolicyRequest) (*iampb.Policy, error), name string) func() map[string][]string {
 		return func() map[string][]string {
 			t.Helper()
-			p, err := get(ctx, &iampb.GetIamPolicyRequest{Resource: name})
+			p, err := get(h.Context(), &iampb.GetIamPolicyRequest{Resource: name})
 			if err != nil {
 				t.Fatalf("GetIamPolicy %s: %v", name, err)
 			}
@@ -323,10 +322,10 @@ resource "google_pubsub_schema" "sc" {
 	}
 	runTFIAMPhases(t, m, base, [2]string{"roles/pubsub.publisher", "roles/pubsub.viewer"}, targets)
 
-	if _, err := c.TopicAdminClient.GetTopic(ctx, &pubsubpb.GetTopicRequest{Topic: topicName}); status.Code(err) != codes.NotFound {
+	if _, err := c.TopicAdminClient.GetTopic(h.Context(), &pubsubpb.GetTopicRequest{Topic: topicName}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetTopic after destroy: %v; want NotFound", err)
 	}
-	if _, err := c.SubscriptionAdminClient.GetSubscription(ctx, &pubsubpb.GetSubscriptionRequest{Subscription: sub}); status.Code(err) != codes.NotFound {
+	if _, err := c.SubscriptionAdminClient.GetSubscription(h.Context(), &pubsubpb.GetSubscriptionRequest{Subscription: sub}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetSubscription after destroy: %v; want NotFound", err)
 	}
 }
