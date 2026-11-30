@@ -237,7 +237,16 @@ func (w *walk) awaitMove(to, cardSteps string) {
 	w.t.Helper()
 	// The page shows the progress while the console is up.
 	w.p.waitForWithin(fmt.Sprintf(`document.querySelectorAll("#%s li").length > 0`, cardSteps), 2*time.Minute)
+	// A move may take up to 40 minutes, but no longer than the test has
+	// left (a CI part's go test -timeout, docs/ci.md "No job over 15
+	// minutes"), less a minute: a move still running when the part's time
+	// is up fails here, with the steps it reached, rather than as go
+	// test's timeout panic, which says only where the test waited (CI run
+	// 46314075305, remotehosts 3/5).
 	deadline := time.Now().Add(40 * time.Minute)
+	if d, ok := w.t.Deadline(); ok && d.Add(-time.Minute).Before(deadline) {
+		deadline = d.Add(-time.Minute)
+	}
 	var st walkMove
 	for time.Now().Before(deadline) {
 		if st = w.moveFile(); st.To == to && st.Done {
@@ -246,7 +255,12 @@ func (w *walk) awaitMove(to, cardSteps string) {
 		time.Sleep(5 * time.Second)
 	}
 	if !st.Done || st.Error != "" || st.Interrupted {
-		w.t.Fatalf("the move to %s: %+v", to, st)
+		var steps []string
+		for _, s := range st.Steps {
+			steps = append(steps, s.Step)
+		}
+		w.t.Fatalf("the move to %s did not finish by %s (%s into the test): done %v, error %q, interrupted %v, steps %v",
+			to, deadline.Format(time.TimeOnly), time.Since(w.start).Round(time.Second), st.Done, st.Error, st.Interrupted, steps)
 	}
 	var steps []string
 	for _, s := range st.Steps {
