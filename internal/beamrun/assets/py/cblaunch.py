@@ -491,6 +491,21 @@ def await_reads_drained(base, timeout=60):
         time.sleep(1)
 
 
+def reads_ended(rest):
+    """Whether the streaming job's reads have all ended: its Flink job is
+    running and the end of time (the Impulse's final watermark, released
+    by every read once its restriction is done, as a change stream's is at
+    its endTimestamp) has reached every operator's input. Google ends such
+    a job DONE once its work is done; Flink's sources here keep running
+    (options_struct), so the job is stopped as a drain stops it."""
+    try:
+        base = "http://" + rest
+        live = [j["id"] for j in _rest(base, "GET", "/jobs").get("jobs", []) if j.get("status") == "RUNNING"]
+        return bool(live) and all((_input_watermark(base, j) or 0) >= MAX_WATERMARK for j in live)
+    except Exception:
+        return False
+
+
 def drain(rest):
     """Drains the job server's Flink job: once its reads have stopped
     (await_reads_drained), Flink's stop with --drain, which takes a
@@ -639,6 +654,7 @@ def main():
     last = 0
     taken = set()
     drained = False
+    ended_check = time.time()
     while t.is_alive():
         t.join(1)
         if not cancelled and os.path.exists(args.cancel_file):
@@ -650,6 +666,14 @@ def main():
         if args.flink_rest and args.streaming and not drained and os.path.exists(os.environ.get("CB_DRAIN", "/cb/ctl/drain")):
             drained = True
             threading.Thread(target=drain, args=(args.flink_rest,), daemon=True).start()
+        # A streaming job whose reads have all ended (a bounded change
+        # stream read) finishes, DONE, as on Google: stopped as a drain
+        # stops it, every window fired (reads_ended).
+        if args.flink_rest and args.streaming and not drained and time.time() - ended_check > 10:
+            ended_check = time.time()
+            if reads_ended(args.flink_rest):
+                drained = True
+                threading.Thread(target=drain, args=(args.flink_rest,), daemon=True).start()
         if args.flink_rest:
             ctl = os.path.dirname(args.cancel_file)
             for name in os.listdir(ctl):

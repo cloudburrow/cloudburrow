@@ -3469,7 +3469,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/runv1global_test.go:38 TestRunV1LocationsAndIAM",
-          "test/compat/terraform_hardcoded_test.go:238 TestTerraformLocationsIntercepted"
+          "test/compat/terraform_hardcoded_test.go:265 TestTerraformLocationsIntercepted"
         ]
       },
       {
@@ -4654,7 +4654,7 @@
           "test/compat/listfilters1943_test.go:97 TestListFiltersFunctions",
           "test/compat/memorystoreops_test.go:34 TestMemorystoreLocationsOperationsMaintenance",
           "test/compat/schedulerlocations_test.go:23 TestSchedulerLocations",
-          "test/compat/terraform_hardcoded_test.go:238 TestTerraformLocationsIntercepted",
+          "test/compat/terraform_hardcoded_test.go:265 TestTerraformLocationsIntercepted",
           "test/compat/vpcaccess2140_test.go:88 TestServerlessVPCAccessConnectorsThroughTheGoClient"
         ]
       },
@@ -6088,7 +6088,7 @@
           "test/compat/listfilters1943_test.go:97 TestListFiltersFunctions",
           "test/compat/memorystoreops_test.go:34 TestMemorystoreLocationsOperationsMaintenance",
           "test/compat/schedulerlocations_test.go:23 TestSchedulerLocations",
-          "test/compat/terraform_hardcoded_test.go:238 TestTerraformLocationsIntercepted",
+          "test/compat/terraform_hardcoded_test.go:265 TestTerraformLocationsIntercepted",
           "test/compat/vpcaccess2140_test.go:88 TestServerlessVPCAccessConnectorsThroughTheGoClient"
         ]
       },
@@ -15355,10 +15355,10 @@
           "test/compat/cloudsqlinstances_test.go:58 TestCloudSQLInstanceWrites",
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
-          "test/compat/cloudsqlpasswordauth2208_test.go:61 TestCloudSQLPasswordAuthentication",
+          "test/compat/cloudsqlpasswordauth2208_test.go:66 TestCloudSQLPasswordAuthentication",
           "test/compat/cloudsqlphysical_test.go:41 TestCloudSQLExternalMySQLPhysical",
           "test/compat/cloudsqlphysical_test.go:54 TestCloudSQLExternalMySQL57Physical",
-          "test/compat/cloudsqlproxy_test.go:138 TestCloudSQLAuthProxyBinary",
+          "test/compat/cloudsqlproxy_test.go:379 TestCloudSQLAuthProxyBinary",
           "test/compat/cloudsqlreplicas_test.go:28 TestCloudSQLReadReplicas",
           "test/compat/cloudsqlreplicaupgrade_test.go:25 TestCloudSQLMySQLReplicaUpgradedOnItsOwn",
           "test/compat/cloudsqlservercerts_test.go:81 TestCloudSQLServerCertificates",
@@ -15389,10 +15389,10 @@
           "test/compat/cloudsqlinstances_test.go:58 TestCloudSQLInstanceWrites",
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
-          "test/compat/cloudsqlpasswordauth2208_test.go:61 TestCloudSQLPasswordAuthentication",
+          "test/compat/cloudsqlpasswordauth2208_test.go:66 TestCloudSQLPasswordAuthentication",
           "test/compat/cloudsqlphysical_test.go:41 TestCloudSQLExternalMySQLPhysical",
           "test/compat/cloudsqlphysical_test.go:54 TestCloudSQLExternalMySQL57Physical",
-          "test/compat/cloudsqlproxy_test.go:138 TestCloudSQLAuthProxyBinary",
+          "test/compat/cloudsqlproxy_test.go:379 TestCloudSQLAuthProxyBinary",
           "test/compat/cloudsqlreplicas_test.go:28 TestCloudSQLReadReplicas",
           "test/compat/cloudsqlreplicaupgrade_test.go:25 TestCloudSQLMySQLReplicaUpgradedOnItsOwn",
           "test/compat/cloudsqlservercerts_test.go:81 TestCloudSQLServerCertificates",
@@ -15562,7 +15562,7 @@
           "test/compat/cloudsqlpitr_test.go:222 TestGcloudSQLPointInTimeClone",
           "test/compat/cloudsqlpitr_test.go:273 TestCloudSQLPointInTimeRetention",
           "test/compat/cloudsqlpitr_test.go:83 TestCloudSQLPointInTimeRecovery",
-          "test/compat/cloudsqlproxy_test.go:138 TestCloudSQLAuthProxyBinary"
+          "test/compat/cloudsqlproxy_test.go:379 TestCloudSQLAuthProxyBinary"
         ]
       },
       {
@@ -15743,7 +15743,7 @@
         "tests": [
           "test/compat/cloudsqlmysqlroot1993_test.go:113 TestCloudSQLMySQLRootDeleted",
           "test/compat/cloudsqlparallel_test.go:48 TestCloudSQLParallelExportAndImport",
-          "test/compat/cloudsqlproxy_test.go:138 TestCloudSQLAuthProxyBinary",
+          "test/compat/cloudsqlproxy_test.go:379 TestCloudSQLAuthProxyBinary",
           "test/compat/cloudsqlreplicaupgrade_test.go:114 TestCloudSQLPostgresOldVersionsAndRefusals",
           "test/compat/cloudsqltransfers_test.go:155 TestCloudSQLImportAndExport"
         ]
@@ -15780,7 +15780,7 @@
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
           "test/compat/cloudsqlmysqlpooling2141_test.go:37 TestCloudSQLMySQLManagedConnectionPooling",
           "test/compat/cloudsqlmysqlroot1993_test.go:277 TestCloudSQLMySQLRootDeletedReplica",
-          "test/compat/cloudsqlpasswordauth2208_test.go:61 TestCloudSQLPasswordAuthentication",
+          "test/compat/cloudsqlpasswordauth2208_test.go:66 TestCloudSQLPasswordAuthentication",
           "test/compat/cloudsqlpasswordpolicy_test.go:27 TestCloudSQLPasswordValidationPolicy",
           "test/compat/cloudsqlpgreplicas1524_test.go:24 TestCloudSQLReadReplicasBeforePostgres12",
           "test/compat/cloudsqlphysical_test.go:41 TestCloudSQLExternalMySQLPhysical",
@@ -16237,7 +16237,7 @@
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
           "test/compat/cloudsqlmysqlpooling2141_test.go:37 TestCloudSQLMySQLManagedConnectionPooling",
           "test/compat/cloudsqlmysqlroot1993_test.go:113 TestCloudSQLMySQLRootDeleted",
-          "test/compat/cloudsqlpasswordauth2208_test.go:61 TestCloudSQLPasswordAuthentication",
+          "test/compat/cloudsqlpasswordauth2208_test.go:66 TestCloudSQLPasswordAuthentication",
           "test/compat/cloudsqlpasswordpolicy_test.go:27 TestCloudSQLPasswordValidationPolicy",
           "test/compat/cloudsqlpooling2141_test.go:35 TestCloudSQLManagedConnectionPooling",
           "test/compat/cloudsqlpoolmetrics2163_test.go:54 TestCloudSQLConnectionPoolingMetrics",
@@ -16257,7 +16257,7 @@
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
           "test/compat/cloudsqlmysqlroot1993_test.go:113 TestCloudSQLMySQLRootDeleted",
-          "test/compat/cloudsqlpasswordauth2208_test.go:61 TestCloudSQLPasswordAuthentication",
+          "test/compat/cloudsqlpasswordauth2208_test.go:66 TestCloudSQLPasswordAuthentication",
           "test/compat/cloudsqlstopstart_test.go:30 TestCloudSQLStopAndStart",
           "test/compat/cloudsqluserpolicy2009_test.go:41 TestCloudSQLUserPasswordPolicy",
           "test/compat/sqladmin_test.go:282 TestSQLAdminDatabasesAndUsersAreTheServers",
@@ -16271,7 +16271,7 @@
         "tests": [
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
-          "test/compat/cloudsqlpasswordauth2208_test.go:61 TestCloudSQLPasswordAuthentication",
+          "test/compat/cloudsqlpasswordauth2208_test.go:66 TestCloudSQLPasswordAuthentication",
           "test/compat/cloudsqlpasswordpolicy_test.go:27 TestCloudSQLPasswordValidationPolicy",
           "test/compat/cloudsqluserpolicy2009_test.go:41 TestCloudSQLUserPasswordPolicy",
           "test/compat/sqladmin_test.go:282 TestSQLAdminDatabasesAndUsersAreTheServers",
@@ -25382,6 +25382,10 @@
           "test/compat/dataflowprovidedflexmore2215_test.go:39 TestDataflowProvidedFlexTemplatesMore",
           "test/compat/dataflowprovidedflexv2255_test.go:49 TestDataflowProvidedFlexTemplatesV2",
           "test/compat/dataflowprovidedmodules2255_test.go:87 TestDataflowProvidedFlexModules",
+          "test/compat/dataflowprovidedstreams2256_test.go:133 TestDataflowProvidedSpannerChangeStreamsToGCS",
+          "test/compat/dataflowprovidedstreams2256_test.go:208 TestDataflowProvidedSpannerChangeStreamsToBigQuery",
+          "test/compat/dataflowprovidedstreams2256_test.go:256 TestGcloudDataflowProvidedSpannerChangeStreamsToPubSub",
+          "test/compat/dataflowprovidedxlang2256_test.go:29 TestGcloudDataflowProvidedXlangTextToBigQuery",
           "test/compat/dataflowyaml2255_test.go:80 TestGcloudDataflowYAMLRun",
           "test/compat/dataflowyaml2256_test.go:116 TestGcloudDataflowYAMLRunUserPackages",
           "test/compat/dataflowyaml2256_test.go:209 TestGcloudDataflowYAMLRunJavaProvider"

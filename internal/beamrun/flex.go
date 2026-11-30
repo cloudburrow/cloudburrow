@@ -65,7 +65,9 @@ type Flex struct {
 	Provided    *ProvidedTemplate
 	ProvidedDir string
 	// ProvidedImage is the launcher image of a provided template whose
-	// program is Python (Google's YAML template: BuildYAMLLauncher).
+	// program is Python (Google's YAML template: BuildYAMLLauncher), or
+	// whose Java program also runs Python (an Xlang template:
+	// BuildXlangLauncher).
 	ProvidedImage string
 	// ProvidedJars are the Java expansion services Google's YAML
 	// template's pipeline uses (Provided.YAMLJars), mounted at Beam's
@@ -245,6 +247,11 @@ func (d *Docker) LaunchFlex(ctx context.Context, f Flex) error {
 		// and sets FLEX_TEMPLATE_JAVA_MAIN_CLASS; here they are the
 		// module's build, mounted.
 		local = JavaImages[providedJava]
+		// An Xlang template's launcher also has Python and Beam
+		// (BuildXlangLauncher), for its Python expansion service.
+		if f.ProvidedImage != "" {
+			local = f.ProvidedImage
+		}
 		env = map[string]string{"FLEX_TEMPLATE_JAVA_MAIN_CLASS": f.Provided.MainClass, "FLEX_TEMPLATE_JAVA_CLASSPATH": "/t/classes:/t/deps/*"}
 		mounts = []string{"-v", f.ProvidedDir + ":/t:ro"}
 		labels := fmt.Sprintf(`{"goog-dataflow-provided-template-name":"%s","goog-dataflow-provided-template-version":"%s","goog-dataflow-provided-template-type":"flex"}`,

@@ -88,6 +88,12 @@ var ProvidedFlexNames = map[string]string{
 	"MySQL_to_BigQuery":                "v2/mysql-to-googlecloud",
 	"PostgreSQL_to_BigQuery":           "v2/postgresql-to-googlecloud",
 	"Streaming_Data_Generator":         "v2/streaming-data-generator",
+	// #2256: Spanner's change streams templates.
+	"Spanner_Change_Streams_to_BigQuery":             "v2/googlecloud-to-googlecloud",
+	"Spanner_Change_Streams_to_Google_Cloud_Storage": "v2/googlecloud-to-googlecloud",
+	"Spanner_Change_Streams_to_PubSub":               "v2/googlecloud-to-googlecloud",
+	// #2256: an Xlang template, with a Python UDF (xlang.go).
+	"GCS_Text_to_BigQuery_Xlang": "v2/googlecloud-to-googlecloud",
 	// Google's YAML template, a Python program (yaml.go).
 	YAMLTemplateName: "python",
 }
