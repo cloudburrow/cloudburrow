@@ -256,9 +256,13 @@ func targetStatusOf(pool string) string {
 // standby pool VM it deletes as the pool shrinks among them; STOPPED
 // ("will eventually reach status TERMINATED") or SUSPENDED for a pool VM
 // from its creation through its initial delay and at rest; RUNNING
-// otherwise, a pool VM being started or resumed among them. (ABANDONED is
-// for abandonInstances, which this emulator does not serve.)
+// otherwise, a pool VM being started or resumed among them; ABANDONED
+// ("will eventually be ABANDONED, i.e. dissociated from the managed
+// instance group") for a VM abandonInstances is taking out (#2319).
 func (s *Server) targetStatusLocked(m obj, vm string, o obj) string {
+	if abandoning(o) {
+		return "ABANDONED"
+	}
 	if o != nil && (o["_deleting"] == true || (o["_drain"] != nil && str(drainOf(o), "action") == "DELETING")) {
 		return "DELETED"
 	}

@@ -78,6 +78,7 @@
 # (sql) are estimates, 88, 80, 35, 10 and 10: #2313's branch's weights,
 # with the shard's key checks every 10 s and its encrypted volumes started
 # at 512 MiB (compat-shards.sh), until a run measures them.
+# TestComputeMIGAbandonInstances2319, TestGcloudComputeMIGAbandonInstances2319 and TestComputeEngineMIGRemoveFromGroupThroughTheBrowser2319 (served, #2319) are estimates, 130, 100 and 60: 39-63 s, 49 s and 25 s on a Mac, about twice that on CI's runners.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -1317,6 +1318,7 @@ served	b	TestComputeEngineMIGAutohealingMeetsWCAG2225	24
 served	b	TestComputeEngineMIGAutohealingThroughTheBrowser2225	7
 served	b	TestComputeEngineMIGCreationRetriesThroughTheBrowser2220	59
 served	b	TestComputeEngineMIGErrorsMeetWCAG2220	20
+served	b	TestComputeEngineMIGRemoveFromGroupThroughTheBrowser2319	60
 served	b	TestComputeEngineParityScreens2139	8
 served	b	TestComputeEngineParityScreensMeetWCAG2139	36
 served	b	TestComputeEngineScreensMeetWCAG	20
@@ -1354,6 +1356,7 @@ served	c	TestCloudCDNCachesThroughTheGoClient	5
 served	c	TestComputeConnectionDraining2226	110
 served	c	TestComputeDiskCMEKThroughTheGoClient	127
 served	c	TestComputeDiskLicensesAndSnapshotSchedulesThroughTheGoClient	3
+served	c	TestComputeMIGAbandonInstances2319	130
 served	c	TestComputeMIGAutohealing2225	130
 served	c	TestComputeMIGCreationRetries2220	110
 served	c	TestComputeZonalDiskGroupReplicationThroughTheGoClient	146
@@ -1378,6 +1381,7 @@ served	c	TestGcloudComputeConnectionDraining2226	53
 served	c	TestGcloudComputeDiskKeysLicensesAndSchedules	136
 served	c	TestGcloudComputeDisksUpdate	44
 served	c	TestGcloudComputeInstancePolicies	103
+served	c	TestGcloudComputeMIGAbandonInstances2319	100
 served	c	TestGcloudComputeMIGAutohealing2225	44
 served	c	TestGcloudComputeMIGCreationRetries2220	121
 served	c	TestGcloudComputeNetworks	65
