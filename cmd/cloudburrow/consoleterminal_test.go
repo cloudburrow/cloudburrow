@@ -74,6 +74,10 @@ func TestTerminalEnvIsGcloudSetupAtInClusterAddresses(t *testing.T) {
 		"STORAGE_EMULATOR_HOST":                                "http://storage.cloudburrow.svc.cluster.local:4443",
 		"PUBSUB_EMULATOR_HOST":                                 "pubsub.cloudburrow.svc.cluster.local:8085",
 		"GCE_METADATA_HOST":                                    "cloudburrow-host.cloudburrow.svc.cluster.local:9009",
+		"GCE_METADATA_ROOT":                                    "cloudburrow-host.cloudburrow.svc.cluster.local:9009",
+		"GCE_METADATA_IP":                                      "cloudburrow-host.cloudburrow.svc.cluster.local:9009",
+		"CLOUDSDK_METRICS_ENVIRONMENT":                         "cloudburrow",
+		"CLOUDSDK_CORE_CHECK_GCE_METADATA":                     "false",
 	} {
 		if env[name] != want {
 			t.Errorf("%s = %q, want %q", name, env[name], want)
