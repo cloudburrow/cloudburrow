@@ -13,8 +13,6 @@ package hfmodels
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -30,6 +28,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/httpfetch"
 )
 
 // DefaultBase is Hugging Face's public endpoint.
@@ -329,65 +329,40 @@ func (m *Manager) fetch(ctx context.Context, st *State, dir string, f File) erro
 	return m.fetchWith(ctx, st, dir, f, m.token())
 }
 
-// fetchWith downloads one file with token (none when empty).
+// FileFetch tunes each file's download (httpfetch.File, #2329): a
+// transient failure (5xx, 408, 429, a reset, a timeout, a body cut
+// short) is retried, honouring Retry-After, and a file cut short is
+// resumed with a Range request. Its Client is the Manager's. Tests
+// shorten its waits.
+var FileFetch httpfetch.Options
+
+// fetchWith downloads one file with token (none when empty), checked
+// against its listed size and SHA-256 before it is moved into place.
 func (m *Manager) fetchWith(ctx context.Context, st *State, dir string, f File, token string) error {
 	u := m.base() + "/" + st.ID + "/resolve/" + st.Revision + "/" + (&url.URL{Path: f.Path}).EscapedPath()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return err
-	}
+	o := httpfetch.FileOptions{Options: FileFetch, SHA256: f.SHA256, Size: f.Size}
+	o.Client = m.client()
 	if token != "" {
-		req.Header.Set("Authorization", "Bearer "+token)
+		o.Header = http.Header{"Authorization": {"Bearer " + token}}
 	}
-	resp, err := m.client().Do(req)
-	if err != nil {
+	o.Progress = func(d int64) {
+		m.mu.Lock()
+		st.Downloaded += d
+		m.mu.Unlock()
+	}
+	if _, err := httpfetch.File(ctx, u, filepath.Join(dir, filepath.FromSlash(f.Path)), o); err != nil {
+		var se *httpfetch.StatusError
+		switch {
+		case errors.As(err, &se):
+			return fmt.Errorf("fetch %s: HTTP %d", f.Path, se.StatusCode)
+		case errors.Is(err, httpfetch.ErrChecksum):
+			return fmt.Errorf("%s does not match its SHA-256 on Hugging Face", f.Path)
+		case errors.Is(err, httpfetch.ErrTooLarge):
+			return fmt.Errorf("%s is larger than its listed %d bytes", f.Path, f.Size)
+		}
 		return fmt.Errorf("fetch %s: %s", f.Path, Scrub(err.Error(), token))
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("fetch %s: HTTP %d", f.Path, resp.StatusCode)
-	}
-	dst := filepath.Join(dir, filepath.FromSlash(f.Path))
-	if err := os.MkdirAll(filepath.Dir(dst), 0o755); err != nil {
-		return err
-	}
-	out, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	defer out.Close()
-	h := sha256.New()
-	var n int64
-	buf := make([]byte, 1<<20)
-	for {
-		k, rerr := resp.Body.Read(buf)
-		if k > 0 {
-			if _, werr := out.Write(buf[:k]); werr != nil {
-				return werr
-			}
-			h.Write(buf[:k])
-			n += int64(k)
-			m.mu.Lock()
-			st.Downloaded += int64(k)
-			m.mu.Unlock()
-			if n > f.Size && f.Size > 0 {
-				return fmt.Errorf("%s is larger than its listed %d bytes", f.Path, f.Size)
-			}
-		}
-		if rerr == io.EOF {
-			break
-		}
-		if rerr != nil {
-			return rerr
-		}
-	}
-	if f.Size > 0 && n != f.Size {
-		return fmt.Errorf("%s: %d bytes, listed as %d", f.Path, n, f.Size)
-	}
-	if f.SHA256 != "" && hex.EncodeToString(h.Sum(nil)) != f.SHA256 {
-		return fmt.Errorf("%s does not match its SHA-256 on Hugging Face", f.Path)
-	}
-	return out.Close()
+	return nil
 }
 
 // FetchFiles downloads files of model id at revision into dir, each

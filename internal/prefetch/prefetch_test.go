@@ -485,6 +485,48 @@ func TestFetcherFallsBackOnlineOnly(t *testing.T) {
 	}
 }
 
+// A YAML `up` downloads is kept in the cache once it matches its pin, so
+// the next up does not download it again; one that does not match is
+// returned, for the installer to refuse, and not kept.
+func TestFetcherCachesWhatMatchesThePin(t *testing.T) {
+	t.Parallel()
+	c := Cache{Dir: t.TempDir()}
+	p := testPlan()
+	a := Artifact{Kind: Manifest, Ref: p.Knative[0].URL, SHA256: p.Knative[0].SHA256, Name: p.Knative[0].Name}
+
+	bad := c.Fetcher(p, func(context.Context, string) ([]byte, error) { return []byte("tampered"), nil }, false)
+	if b, err := bad(context.Background(), a.Ref); err != nil || string(b) != "tampered" {
+		t.Fatalf("mismatched download = %q, %v; want it returned as is", b, err)
+	}
+	if c.Has(a) {
+		t.Fatal("a download that does not match its pin was cached")
+	}
+	if _, err := os.Stat(c.Path(a)); !os.IsNotExist(err) {
+		t.Fatalf("a mismatched download left %s: %v", c.Path(a), err)
+	}
+
+	downloads := 0
+	online := c.Fetcher(p, func(context.Context, string) ([]byte, error) { downloads++; return []byte(coreYAML), nil }, false)
+	for range 2 {
+		if b, err := online(context.Background(), a.Ref); err != nil || string(b) != coreYAML {
+			t.Fatalf("online fetch = %q, %v", b, err)
+		}
+	}
+	if downloads != 1 {
+		t.Errorf("%d downloads, want 1: the verified copy was not cached", downloads)
+	}
+	if !c.Has(a) {
+		t.Error("the verified download is not in the cache")
+	}
+	offline := c.Fetcher(p, func(context.Context, string) ([]byte, error) {
+		t.Fatal("downloaded a YAML an earlier up cached")
+		return nil, nil
+	}, true)
+	if b, err := offline(context.Background(), a.Ref); err != nil || string(b) != coreYAML {
+		t.Errorf("offline fetch after an online up = %q, %v", b, err)
+	}
+}
+
 // The console terminal's image is prefetched like any node image, pulled in
 // the throwaway node, but it is optional (#824): `up --offline` does not
 // need it, LoadNodes leaves it to LoadOptional, which imports it when

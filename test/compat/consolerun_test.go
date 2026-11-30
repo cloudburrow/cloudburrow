@@ -86,7 +86,7 @@ func TestConsoleRunEditAndDeployNewRevision(t *testing.T) {
 	op, err := c.CreateService(h.Context(), &runpb.CreateServiceRequest{
 		Parent: runParent(h), ServiceId: id,
 		Service: &runpb.Service{Template: &runpb.RevisionTemplate{Containers: []*runpb.Container{{
-			Image: "ghcr.io/knative/helloworld-go:latest",
+			Image: sampleImage,
 			Env:   []*runpb.EnvVar{{Name: "TARGET", Values: &runpb.EnvVar_Value{Value: "first"}}},
 		}}}},
 	})
@@ -111,7 +111,7 @@ func TestConsoleRunEditAndDeployNewRevision(t *testing.T) {
 	if label != "Edit and deploy new revision" {
 		t.Errorf("edit label = %q", label)
 	}
-	if values["image"] != "ghcr.io/knative/helloworld-go:latest" {
+	if values["image"] != sampleImage {
 		t.Errorf("image prefilled as %q", values["image"])
 	}
 	var env map[string]string

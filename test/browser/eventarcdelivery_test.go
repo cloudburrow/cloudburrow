@@ -31,7 +31,7 @@ func TestEventarcAdvancedDeliveryThroughTheBrowser(t *testing.T) {
 	n := fmt.Sprintf("%06d", time.Now().UnixNano()%1e6)
 	svc, bus, pipeline, enrollment, source := "ea-sink-"+n, "dbus-"+n, "dpl-"+n, "den-"+n, "dgas-"+n
 	q := "?project=" + project
-	const image = "ghcr.io/knative/helloworld-go:latest"
+	const image = sampleImage
 	t.Cleanup(func() {
 		consoleDo(t, http.MethodDelete, "/api/resources/eventarc-enrollments"+q+"&name="+enrollment, "")
 		consoleDo(t, http.MethodDelete, "/api/resources/eventarc-google-api-sources"+q+"&name="+source, "")

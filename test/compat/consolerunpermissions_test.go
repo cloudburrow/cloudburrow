@@ -24,7 +24,7 @@ func TestConsolePermissionsOnARunServiceAndJob(t *testing.T) {
 	svc := runParent(h) + "/services/" + svcID
 	op, err := sc.CreateService(ctx, &runpb.CreateServiceRequest{Parent: runParent(h), ServiceId: svcID,
 		Service: &runpb.Service{Template: &runpb.RevisionTemplate{Containers: []*runpb.Container{{
-			Image: "ghcr.io/knative/helloworld-go:latest"}}}}})
+			Image: sampleImage}}}}})
 	if err != nil {
 		t.Fatalf("CreateService: %v", err)
 	}

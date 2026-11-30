@@ -100,7 +100,7 @@ func TestRunNamesPerProject(t *testing.T) {
 		}
 		iop, err := ic.CreateInstance(ctx, &runpb.CreateInstanceRequest{Parent: parent, InstanceId: id,
 			Instance: &runpb.Instance{Labels: map[string]string{"side": side}, Ingress: runpb.IngressTraffic_INGRESS_TRAFFIC_ALL,
-				Containers: []*runpb.Container{{Image: "ghcr.io/knative/helloworld-go:latest",
+				Containers: []*runpb.Container{{Image: sampleImage,
 					Env: []*runpb.EnvVar{{Name: "TARGET", Values: &runpb.EnvVar_Value{Value: "side " + side}}}}}}})
 		if err != nil {
 			t.Fatalf("CreateInstance in %s: %v", parent, err)
@@ -222,7 +222,7 @@ func TestRunNamesPerProject(t *testing.T) {
 		name := parents[side] + "/services/" + id
 		sop, err := sc.CreateService(ctx, &runpb.CreateServiceRequest{Parent: parents[side], ServiceId: id,
 			Service: &runpb.Service{Labels: map[string]string{"side": side}, Template: &runpb.RevisionTemplate{Containers: []*runpb.Container{{
-				Image: "ghcr.io/knative/helloworld-go:latest",
+				Image: sampleImage,
 				Env:   []*runpb.EnvVar{{Name: "TARGET", Values: &runpb.EnvVar_Value{Value: "service " + side}}}}}}}})
 		if err != nil {
 			t.Fatalf("CreateService in %s: %v", parents[side], err)

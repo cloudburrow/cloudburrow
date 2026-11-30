@@ -98,6 +98,9 @@ func (e *RefusedError) Error() string {
 	return fmt.Sprintf("refused: %s is Google's, and CloudBurrow sends no request to Google; send to the resource's local URL instead", e.Host)
 }
 
+// Permanent reports that a retry is refused the same way (httpfetch).
+func (e *RefusedError) Permanent() bool { return true }
+
 // API is the API a googleapis.com host and path name, given the served map:
 // the host's first label, a regional prefix dropped when only the
 // unprefixed API is served (us-central1-run → run), and www.googleapis.com's

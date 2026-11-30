@@ -34,7 +34,7 @@ func TestEventarcCreatePipelineWithEnrollmentsAndCloudRun(t *testing.T) {
 	svc, job, bus := "ea-svc-"+n, "ea-job-"+n, "cbus-"+n
 	plSvc, plJob, enSvc, enJob := "to-svc-"+n, "to-job-"+n, "en-svc-"+n, "en-job-"+n
 	q := "?project=" + project
-	const image = "ghcr.io/knative/helloworld-go:latest"
+	const image = sampleImage
 	t.Cleanup(func() {
 		for _, d := range [][2]string{{"eventarc-enrollments", enSvc}, {"eventarc-enrollments", enJob}, {"eventarc-pipelines", plSvc},
 			{"eventarc-pipelines", plJob}, {"eventarc-buses", bus}, {"run-jobs", job}, {"run", svc}} {

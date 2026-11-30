@@ -4,8 +4,6 @@ import (
 	"archive/tar"
 	"compress/gzip"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,6 +13,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/cloudburrow/cloudburrow/internal/httpfetch"
 )
 
 // LlamaCppTag is the llama.cpp release the host runs: the same build as the
@@ -46,13 +46,6 @@ type Installer struct {
 	Run      func(ctx context.Context, name string, args ...string) (string, error)
 
 	mu sync.Mutex
-}
-
-func (in *Installer) client() *http.Client {
-	if in.Client != nil {
-		return in.Client
-	}
-	return http.DefaultClient
 }
 
 func (in *Installer) archive() (string, string) {
@@ -107,36 +100,18 @@ func (in *Installer) LlamaServer(ctx context.Context, progress func(string)) (st
 	return bin, nil
 }
 
+// archiveFetch is how the archive is downloaded (httpfetch.File, #2329):
+// a transient failure is retried and a body cut short resumed. Tests
+// shorten its waits.
+var archiveFetch = httpfetch.Options{MaxBytes: llamaCppArchiveMax}
+
 func (in *Installer) download(ctx context.Context, u, sum, dst string) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
-	if err != nil {
-		return err
-	}
-	resp, err := in.client().Do(req)
-	if err != nil {
+	o := httpfetch.FileOptions{Options: archiveFetch, SHA256: sum}
+	o.Client = in.Client
+	if _, err := httpfetch.File(ctx, u, dst, o); err != nil {
 		return fmt.Errorf("download llama.cpp: %w", err)
 	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("download llama.cpp from %s: HTTP %d", u, resp.StatusCode)
-	}
-	f, err := os.Create(dst)
-	if err != nil {
-		return err
-	}
-	defer f.Close()
-	h := sha256.New()
-	n, err := io.Copy(io.MultiWriter(f, h), io.LimitReader(resp.Body, llamaCppArchiveMax+1))
-	if err != nil {
-		return fmt.Errorf("download llama.cpp: %w", err)
-	}
-	if n > llamaCppArchiveMax {
-		return fmt.Errorf("the llama.cpp archive is larger than %d bytes", llamaCppArchiveMax)
-	}
-	if got := hex.EncodeToString(h.Sum(nil)); got != sum {
-		return fmt.Errorf("the llama.cpp archive's SHA-256 is %s, not the pinned %s", got, sum)
-	}
-	return f.Close()
+	return nil
 }
 
 // untar unpacks a gzip tar, dropping its one top-level directory: regular

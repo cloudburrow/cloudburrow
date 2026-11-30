@@ -186,6 +186,13 @@ func TestMIGRepairsOff(t *testing.T) {
 	}
 	call("POST", "zones/us-central1-a/instances/"+names[0]+"/stop", nil)
 	call("DELETE", "zones/us-central1-a/instances/"+names[1], nil)
+	// The stop and the delete are operations: wait until both are done (a
+	// loaded runner took over a second, macOS rest-5 in run 46411429005),
+	// then a second more to see neither VM repaired.
+	waitFor(t, "the stop and the delete done", func() bool {
+		mis := managedOf(call, repairIGM)
+		return len(mis) == 1 && str(mis[0], "instanceStatus") == stTerminated
+	})
 	time.Sleep(time.Second)
 	mis := managedOf(call, repairIGM)
 	if len(mis) != 1 || str(mis[0], "name") != names[0] || mis[0]["id"] != ids[names[0]] || str(mis[0], "instanceStatus") != stTerminated {
