@@ -62,7 +62,7 @@ func newVMServer(t *testing.T, ctx context.Context, h *Harness, project, vm stri
 	}
 	gdir, home := t.TempDir(), t.TempDir()
 	name := gcloudSetup(t, cli, gdir)
-	env := append(gcloudTargetEnv(noGoogleEgress()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+name, "HOME="+home)
+	env := append(gcloudTargetEnv(toolEnv()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+name, "HOME="+home)
 	run := func(args ...string) (string, error) {
 		if !hasStr(args, "--project") {
 			args = append(args, "--project", project)
