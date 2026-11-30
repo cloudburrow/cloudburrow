@@ -346,7 +346,8 @@ func TestGcloudStartIAPTunnel(t *testing.T) {
 
 	// gcloud-setup sets no core/account: gcloud's caller is whom its
 	// auth/credential_file_override is refreshed for, an authorized_user
-	// whose refresh token this instance answers for its own account.
+	// whose refresh token this instance answers for its own account, the
+	// fixture's.
 	lines := strings.Split(strings.TrimSpace(gc("config", "get-value", "auth/credential_file_override")), "\n")
 	credFile := strings.TrimSpace(lines[len(lines)-1]) // after gcloud's "Your active configuration" note
 	raw, err := os.ReadFile(credFile)
@@ -359,7 +360,14 @@ func TestGcloudStartIAPTunnel(t *testing.T) {
 	if err := json.Unmarshal(raw, &cred); err != nil || cred.Type != "authorized_user" {
 		t.Fatalf("gcloud's credential file is not an authorized_user (%v): a service account makes gcloud look up its Regional Access Boundary at Google (#2303)", err)
 	}
-	member := "serviceAccount:cloudburrow-local@" + h.Project() + ".iam.gserviceaccount.com"
+	// The instance's own account: the one the ADC fixture names.
+	var fixture struct {
+		ClientEmail string `json:"client_email"`
+	}
+	if b, err := os.ReadFile(credentialsFixture(t)); err != nil || json.Unmarshal(b, &fixture) != nil || fixture.ClientEmail == "" {
+		t.Fatalf("the ADC fixture names no client_email (%v)", err)
+	}
+	member := "serviceAccount:" + fixture.ClientEmail
 	ctx := context.Background()
 	admin, err := iap.NewIdentityAwareProxyAdminRESTClient(ctx, opts...)
 	if err != nil {
