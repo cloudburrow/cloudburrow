@@ -258,7 +258,14 @@ IAM is not enforced on any of it, as elsewhere (ADR-0004).
   scheduled ones) and each restore from it (`instances.restoreBackup` with `backupdrBackup`):
   while the key's version is disabled or destroyed both fail `FAILED_PRECONDITION` naming the key,
   and they work again once it is enabled. The backups themselves are Cloud SQL backup runs, the
-  dumps the Cloud SQL Admin API keeps; they are not encrypted with the key. The console's Create
+  dumps the Cloud SQL Admin API keeps; they are not encrypted with the key. An AlloyDB cluster's
+  backup into the vault is: "AlloyDB cluster backups use the Backup and DR backup vault key to
+  encrypt the backup, rather than the source cluster key" (docs re-read 2026-11-30:
+  <https://docs.cloud.google.com/backup-disaster-recovery/docs/cloud-console/alloydb/alloydb-backup>),
+  so its dump and users are sealed with a key derived from the vault's data key, and its restore
+  (`clusters.restore` with `backupdrBackupSource` or `backupdrPitrSource`) is FAILED_PRECONDITION
+  while the vault's key cannot be used ([alloydb.md](alloydb.md#customer-managed-encryption-keys-2313)).
+  The console's Create
   backup vault has the key, and a vault's page shows it.
 - **`resourceBackupConfigs.list`** answers a `ResourceBackupConfig` for each Cloud SQL instance
   of the project in the location (`-` for every one): `targetResource`

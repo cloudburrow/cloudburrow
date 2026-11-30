@@ -182,3 +182,30 @@ func TestConsoleAlloyDBEncryption(t *testing.T) {
 		}
 	}
 }
+
+// TestAlloyDBVolumeGrowth (#2313): an encrypted volume starts at 10 GiB, or
+// the instance's --alloydb-volume-initial-mib, and doubles once less than
+// 20% of it, or 256 MiB, is free, up to Google's 16 TiB quota.
+func TestAlloyDBVolumeGrowth(t *testing.T) {
+	if got := newAlloyDBEngine(config.Config{Name: "dev"}, nil).volumeInitial(); got != 10<<30 {
+		t.Errorf("the default first size = %d", got)
+	}
+	cfg := config.Config{Name: "dev"}
+	cfg.AlloyDB.VolumeInitialMiB = 256
+	if got := newAlloyDBEngine(cfg, nil).volumeInitial(); got != 256<<20 {
+		t.Errorf("the first size of --alloydb-volume-initial-mib 256 = %d", got)
+	}
+	for _, c := range []struct{ size, used, want int64 }{
+		{1 << 30, 500 << 20, 0},
+		{1 << 30, 900 << 20, 2 << 30},
+		{512 << 20, 300 << 20, 1 << 30},
+		{10 << 30, 7 << 30, 0},
+		{10 << 30, 9 << 30, 20 << 30},
+		{10 << 40, 9 << 40, alloyDBVolumeMax},
+		{alloyDBVolumeMax, alloyDBVolumeMax - 1, 0},
+	} {
+		if got := alloyDBGrowTo(c.size, c.used); got != c.want {
+			t.Errorf("alloyDBGrowTo(%d, %d) = %d, want %d", c.size, c.used, got, c.want)
+		}
+	}
+}

@@ -4,7 +4,9 @@ package alloydb
 // one (an upgrade's copy, a restore's data), is kept sealed (#2313): each
 // file of the dump's directory is encrypted as it is written, never on
 // disk in the clear. A file's key is derived with HKDF-SHA256 from the
-// dump's 256-bit data key and the file's name, and its contents are cut
+// dump's 256-bit data key, a random 128-bit salt written after the magic
+// (so no two files share a key, however often one data key seals a file
+// of the same name) and the file's name, and its contents are cut
 // into chunks of sealChunk bytes, each sealed with AES-256-GCM, the nonce
 // the chunk's number and whether it is the last, so chunks cannot be
 // reordered, dropped or cut off. The data key is kept only as Cloud KMS
@@ -17,6 +19,7 @@ import (
 	"crypto/aes"
 	"crypto/cipher"
 	"crypto/hkdf"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
@@ -32,7 +35,9 @@ import (
 const sealChunk = 1 << 16
 
 // SealMagic starts a sealed dump file.
-var SealMagic = []byte("CBADBEN1")
+var SealMagic = []byte("CBADBEN2")
+
+const sealSalt = 16
 
 func sealNonce(n uint64, last bool) []byte {
 	b := make([]byte, 12)
@@ -43,11 +48,11 @@ func sealNonce(n uint64, last bool) []byte {
 	return b
 }
 
-func fileAEAD(dek []byte, name string) (cipher.AEAD, error) {
+func fileAEAD(dek, salt []byte, name string) (cipher.AEAD, error) {
 	if len(dek) != 32 {
 		return nil, errors.New("alloydb: a dump's data key is 256 bits")
 	}
-	k, err := hkdf.Key(sha256.New, dek, nil, "cloudburrow alloydb dump "+filepath.ToSlash(name), 32)
+	k, err := hkdf.Key(sha256.New, dek, salt, "cloudburrow alloydb dump "+filepath.ToSlash(name), 32)
 	if err != nil {
 		return nil, err
 	}
@@ -70,11 +75,15 @@ type sealWriter struct {
 // name (its path in the dump); Close seals the last chunk and must be
 // called.
 func SealWriter(w io.Writer, dek []byte, name string) (io.WriteCloser, error) {
-	aead, err := fileAEAD(dek, name)
+	salt := make([]byte, sealSalt)
+	if _, err := rand.Read(salt); err != nil {
+		return nil, err
+	}
+	aead, err := fileAEAD(dek, salt, name)
 	if err != nil {
 		return nil, err
 	}
-	if _, err := w.Write(SealMagic); err != nil {
+	if _, err := w.Write(append(append([]byte{}, SealMagic...), salt...)); err != nil {
 		return nil, err
 	}
 	return &sealWriter{w: w, aead: aead, buf: make([]byte, 0, sealChunk)}, nil
@@ -129,14 +138,14 @@ type openReader struct {
 
 // OpenReader decrypts the sealed file called name that r reads.
 func OpenReader(r io.Reader, dek []byte, name string) (io.Reader, error) {
-	aead, err := fileAEAD(dek, name)
+	br := bufio.NewReader(r)
+	head := make([]byte, len(SealMagic)+sealSalt)
+	if _, err := io.ReadFull(br, head); err != nil || !bytes.Equal(head[:len(SealMagic)], SealMagic) {
+		return nil, fmt.Errorf("alloydb: %s is not a sealed dump file", name)
+	}
+	aead, err := fileAEAD(dek, head[len(SealMagic):], name)
 	if err != nil {
 		return nil, err
-	}
-	br := bufio.NewReader(r)
-	magic := make([]byte, len(SealMagic))
-	if _, err := io.ReadFull(br, magic); err != nil || !bytes.Equal(magic, SealMagic) {
-		return nil, fmt.Errorf("alloydb: %s is not a sealed dump file", name)
 	}
 	return &openReader{r: br, aead: aead}, nil
 }

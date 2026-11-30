@@ -132,7 +132,7 @@ func (s *Server) createInstance(req *alloydbpb.CreateInstanceRequest) (*longrunn
 	}
 	var restoreDEK []byte
 	if in.GetInstanceType() == alloydbpb.Instance_PRIMARY && s.restores[c.GetName()] != "" {
-		if restoreDEK, err = s.openNamed(restoreKeyName(c.GetName())); err != nil {
+		if restoreDEK, err = s.restoreKey(c.GetName()); err != nil {
 			return nil, err
 		}
 	}
@@ -190,6 +190,7 @@ func (s *Server) createInstance(req *alloydbpb.CreateInstanceRequest) (*longrunn
 		if isPrimary && restore != "" {
 			delete(s.restores, cluster)
 			delete(s.dataKeys, restoreKeyName(cluster))
+			delete(s.vaultRestores, cluster)
 		}
 		return clone(in), nil
 	})

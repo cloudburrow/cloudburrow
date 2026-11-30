@@ -34,12 +34,131 @@ import (
 // alloyDBCryptStore is the node directory of the encrypted servers' images.
 const alloyDBCryptStore = "/var/lib/cloudburrow-alloydb"
 
-// alloyDBVolumeBytes is the size of an encrypted server's file system: a
-// sparse image, which takes on disk only the blocks written. UNVERIFIED
-// (docs re-read 2026-11-30: <https://docs.cloud.google.com/alloydb/docs/overview>)
-// as a limit: AlloyDB's storage grows on its own; this volume stops at
-// 64 GiB.
-const alloyDBVolumeBytes = 64 << 30
+// An encrypted server's volume is a sparse image, which takes on disk only
+// the blocks written. It starts at alloyDBVolumeInitial (10 GiB, or the
+// instance's --alloydb-volume-initial-mib) and grows on its own, online, as
+// AlloyDB's storage does: every alloyDBGrowEvery its file system is read,
+// and once less than alloyDBGrowFree of it, or alloyDBGrowFreeMin, is free
+// (room for what PostgreSQL writes before the next look) it is doubled (the image
+// extended, the loop device and the dm-crypt mapping reloaded, the ext4
+// file system resized while mounted), up to alloyDBVolumeMax: Google's
+// default storage quota, 16 TiB a cluster (docs re-read 2026-11-30:
+// <https://docs.cloud.google.com/alloydb/quotas>; 128 TiB is the most it
+// can be raised to, which this instance does not serve), less 1 MiB, as an
+// ext4 file on the node holds at most 16 TiB. UNVERIFIED (docs re-read
+// 2026-11-30: <https://docs.cloud.google.com/alloydb/quotas>) as to the
+// steps: Google says storage "auto scales", not how.
+const (
+	alloyDBVolumeInitial = 10 << 30
+	alloyDBVolumeMax     = 16<<40 - 1<<20
+	alloyDBGrowFree      = 0.2
+	alloyDBGrowFreeMin   = 256 << 20
+)
+
+// alloyDBGrowEvery is how often an open volume's use is read.
+var alloyDBGrowEvery = 3 * time.Second
+
+func (e *alloyDBEngine) volumeInitial() int64 {
+	if m := e.cfg.AlloyDB.VolumeInitialMiB; m > 0 {
+		return int64(m) << 20
+	}
+	return alloyDBVolumeInitial
+}
+
+// alloyDBGrowTo is the size a volume of size bytes, used bytes of it,
+// grows to, or 0 while it has room.
+func alloyDBGrowTo(size, used int64) int64 {
+	if size <= 0 || size >= alloyDBVolumeMax || size-used >= max(int64(alloyDBGrowFree*float64(size)), alloyDBGrowFreeMin) {
+		return 0
+	}
+	return min(size*2, alloyDBVolumeMax)
+}
+
+// volumeUse is the size and use, in bytes, of the file system mounted at
+// mnt on the node.
+func (e *alloyDBEngine) volumeUse(ctx context.Context, mnt string) (size, used int64, err error) {
+	out, err := nodeSh(ctx, e.cryptNode(), nil, `df -B1 --output=size,used "$1" | tail -n 1`, mnt)
+	if err != nil {
+		return 0, 0, err
+	}
+	f := strings.Fields(string(out))
+	if len(f) != 2 {
+		return 0, 0, fmt.Errorf("df of %s: %q", mnt, out)
+	}
+	if size, err = strconv.ParseInt(f[0], 10, 64); err == nil {
+		used, err = strconv.ParseInt(f[1], 10, 64)
+	}
+	return size, used, err
+}
+
+// imageSize is the size of server's file system as its image holds it.
+func (e *alloyDBEngine) imageSize(ctx context.Context, img string) (int64, error) {
+	out, err := nodeSh(ctx, e.cryptNode(), nil, `stat -c %s "$1"`, img)
+	if err != nil {
+		return 0, err
+	}
+	n, err := strconv.ParseInt(strings.TrimSpace(string(out)), 10, 64)
+	return n - 4096, err
+}
+
+// growVolume grows server's open volume once if too little of it is free,
+// and reports the new size (0 when it had room).
+func (e *alloyDBEngine) growVolume(ctx context.Context, server string) (int64, error) {
+	name, _, img, mnt := e.cryptPaths(server)
+	_, used, err := e.volumeUse(ctx, mnt)
+	if err != nil {
+		return 0, err
+	}
+	size, err := e.imageSize(ctx, img)
+	if err != nil {
+		return 0, err
+	}
+	to := alloyDBGrowTo(size, used)
+	if to == 0 {
+		return 0, nil
+	}
+	if _, err := nodeSh(ctx, e.cryptNode(), nil, cryptGrowSh, name, img, strconv.FormatInt(to, 10)); err != nil {
+		return 0, fmt.Errorf("grow the encrypted volume of %s to %d bytes: %w", server, to, err)
+	}
+	e.logf("AlloyDB server %s: its encrypted volume grew from %d to %d MiB (%d MiB used)", server, size>>20, to>>20, used>>20)
+	return to, nil
+}
+
+// watchVolume grows server's open volume as it fills, until closeVolume.
+func (e *alloyDBEngine) watchVolume(server string) {
+	ctx, cancel := context.WithCancel(context.Background())
+	e.mu.Lock()
+	if stop := e.growers[server]; stop != nil {
+		stop()
+	}
+	e.growers[server] = cancel
+	e.mu.Unlock()
+	go func() {
+		t := time.NewTicker(alloyDBGrowEvery)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+			}
+			cctx, c := context.WithTimeout(ctx, time.Minute)
+			if _, err := e.growVolume(cctx, server); err != nil && ctx.Err() == nil {
+				e.logf("AlloyDB server %s: %v", server, err)
+			}
+			c()
+		}
+	}()
+}
+
+func (e *alloyDBEngine) unwatchVolume(server string) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if stop := e.growers[server]; stop != nil {
+		stop()
+		delete(e.growers, server)
+	}
+}
 
 var cryptNameRE = regexp.MustCompile(`[^a-z0-9-]`)
 
@@ -90,6 +209,7 @@ func (e *alloyDBEngine) openVolume(ctx context.Context, spec alloydb.ServerSpec)
 		if _, err := nodeSh(ctx, node, keyInput(key), cryptOpenSh, name, img, mnt); err != nil {
 			return "", fmt.Errorf("open the encrypted volume of %s: %w", spec.Server, err)
 		}
+		e.watchVolume(spec.Server)
 		return mnt, nil
 	}
 	header, err := compute.CryptHeader(spec.DataKey)
@@ -99,17 +219,19 @@ func (e *alloyDBEngine) openVolume(ctx context.Context, spec alloydb.ServerSpec)
 	if _, err := nodeSh(ctx, node, nil, `mkdir -p "$1"`, dir); err != nil {
 		return "", err
 	}
-	if _, err := nodeSh(ctx, node, keyInput(key, header), cryptFormatSh, name, img, mnt, strconv.FormatInt(alloyDBVolumeBytes, 10)); err != nil {
+	if _, err := nodeSh(ctx, node, keyInput(key, header), cryptFormatSh, name, img, mnt, strconv.FormatInt(e.volumeInitial(), 10)); err != nil {
 		_ = closeCrypt(context.Background(), node, name, mnt)
 		return "", fmt.Errorf("make the encrypted volume of %s: %w", spec.Server, err)
 	}
 	e.logf("AlloyDB server %s: its volume is encrypted with its cluster's customer-managed key", spec.Server)
+	e.watchVolume(spec.Server)
 	return mnt, nil
 }
 
 // closeVolume unmounts and unmaps server's encrypted volume, if it is
 // open; its image stays.
 func (e *alloyDBEngine) closeVolume(ctx context.Context, server string) error {
+	e.unwatchVolume(server)
 	name, _, _, mnt := e.cryptPaths(server)
 	return closeCrypt(ctx, e.cryptNode(), name, mnt)
 }

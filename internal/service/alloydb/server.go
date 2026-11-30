@@ -227,6 +227,10 @@ type Server struct {
 	keys     atomic.Pointer[cmek.Keys]
 	dataKeys map[string]*dataKey
 	down     map[string]*keyDown
+	// vaultRestores are the Backup and DR backups or data sources whose
+	// vault's key sealed the data a restored cluster's primary loads, by
+	// cluster (#2313).
+	vaultRestores map[string]string
 
 	ca *authority
 	// conn is the listeners, once ServeConnector runs.
@@ -270,6 +274,7 @@ func (s *Server) clear() {
 	s.bdr = map[string]*bdrState{}
 	s.dataKeys = map[string]*dataKey{}
 	s.down = map[string]*keyDown{}
+	s.vaultRestores = map[string]string{}
 }
 
 // Wait waits for the background operations started so far.
@@ -519,10 +524,11 @@ type diskState struct {
 	Bases     map[string]time.Time `json:"bases,omitempty"`
 	Epochs    map[string]int64     `json:"epochs,omitempty"`
 	// Omni is read by `cloudburrow status` too (cmd/cloudburrow).
-	Omni     map[string]*OmniAcceptance `json:"omni,omitempty"`
-	BackupDR map[string]*bdrState       `json:"backupdr,omitempty"`
-	DataKeys map[string]*dataKey        `json:"dataKeys,omitempty"`
-	KeyDown  map[string]*keyDown        `json:"keyDown,omitempty"`
+	Omni          map[string]*OmniAcceptance `json:"omni,omitempty"`
+	BackupDR      map[string]*bdrState       `json:"backupdr,omitempty"`
+	DataKeys      map[string]*dataKey        `json:"dataKeys,omitempty"`
+	KeyDown       map[string]*keyDown        `json:"keyDown,omitempty"`
+	VaultRestores map[string]string          `json:"vaultRestores,omitempty"`
 }
 
 func marshalAll[T proto.Message](m map[string]T) ([]json.RawMessage, error) {
@@ -574,7 +580,7 @@ func (s *Server) save() error {
 	st.Epochs = s.epochs
 	st.Omni = s.omni
 	st.BackupDR = s.bdr
-	st.DataKeys, st.KeyDown = s.dataKeys, s.down
+	st.DataKeys, st.KeyDown, st.VaultRestores = s.dataKeys, s.down, s.vaultRestores
 	b, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
@@ -643,6 +649,9 @@ func (s *Server) load() error {
 	}
 	for k, v := range st.KeyDown {
 		s.down[k] = v
+	}
+	for k, v := range st.VaultRestores {
+		s.vaultRestores[k] = v
 	}
 	// An operation a restart interrupted ends in error, and its resource
 	// is left as it was recorded. UNVERIFIED: Google's operations survive

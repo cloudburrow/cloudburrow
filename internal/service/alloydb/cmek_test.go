@@ -19,6 +19,7 @@ import (
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/cmek"
 	"github.com/cloudburrow/cloudburrow/internal/iamcheck"
 	"github.com/cloudburrow/cloudburrow/internal/service/kms"
@@ -474,14 +475,111 @@ func TestSealedDumpFiles(t *testing.T) {
 		t.Error("a cut-off file opened")
 	}
 	// Dropping the last chunk leaves a file that ends early.
-	first := len(SealMagic) + 4 + sealChunk + 16
+	first := len(SealMagic) + sealSalt + 4 + sealChunk + 16
 	if _, err := read(buf.Bytes()[:first], "db/postgres.dump"); err == nil {
 		t.Error("a file without its last chunk opened")
+	}
+	// The same key and name seal two files under two keys: no nonce is
+	// used twice.
+	var again bytes.Buffer
+	w2, _ := SealWriter(&again, dek, "db/postgres.dump")
+	_, _ = w2.Write(plain)
+	_ = w2.Close()
+	if bytes.Equal(again.Bytes()[len(SealMagic)+sealSalt:len(SealMagic)+sealSalt+200], buf.Bytes()[len(SealMagic)+sealSalt:len(SealMagic)+sealSalt+200]) {
+		t.Error("two files sealed with one key and name share their ciphertext")
 	}
 	var empty bytes.Buffer
 	ew, _ := SealWriter(&empty, dek, "e")
 	_ = ew.Close()
 	if got, err := read(empty.Bytes(), "e"); err != nil || len(got) != 0 {
 		t.Errorf("an empty file reads %q, %v", got, err)
+	}
+}
+
+// fakeVaults is the Backup and DR Service with one backup, run1 of
+// cluster, in a vault whose key is key (nil: none; keyErr: unusable).
+type fakeVaults struct {
+	key    []byte
+	keyErr error
+}
+
+func (v *fakeVaults) AlloyDBBackup(string) (string, string, error) { return "run1", cluster, v.keyErr }
+func (v *fakeVaults) AlloyDBDataSource(string) (string, error)     { return cluster, v.keyErr }
+func (v *fakeVaults) AlloyDBVaultKey(string) ([]byte, error)       { return v.key, v.keyErr }
+func (v *fakeVaults) RestoreStarted(string, string, string, string, string) string {
+	return "job"
+}
+func (v *fakeVaults) RestoreFinished(string, error) {}
+
+// TestCMEKBackupDRVaultKey (#2313): a Backup and DR backup into a vault
+// with a customer-managed key is sealed with the vault's key, not the
+// cluster's (Backup and DR's AlloyDB guide): its dump and users never on
+// disk in the clear. A restore from it while the vault's key cannot be
+// used is refused; with it, the restored primary loads the sealed dump. A
+// vault without a key keeps the dump as it was.
+func TestCMEKBackupDRVaultKey(t *testing.T) {
+	ctx := context.Background()
+	f := newFixture(t, Options{})
+	k := newKMS(t)
+	k.grant(t)
+	f.s.SetKeys(k.keys)
+	op, err := f.s.CreateCluster(ctx, &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: "c1", Cluster: cmekCluster(k.key)})
+	wait(t, f.s, op, err)
+	f.primary(t)
+	vk := make([]byte, 32)
+	_, _ = rand.Read(vk)
+	vaults := &fakeVaults{key: vk}
+	f.s.SetBackupDR(vaults)
+	if _, _, err := f.s.BackupDRBackup(ctx, cluster, "run1", vk); err != nil {
+		t.Fatal(err)
+	}
+	dir := f.s.bdrDir("run1")
+	for _, name := range []string{"dump.sql", usersFile} {
+		raw, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.HasPrefix(raw, SealMagic) || bytes.Contains(raw, []byte("secret rows")) || bytes.Contains(raw, []byte("postgres")) {
+			t.Errorf("the vault backup's %s on disk is %q", name, raw[:min(len(raw), 40)])
+		}
+		if _, err := readSealed(dir, name, mustOpen(t, f.s, cluster)); err == nil {
+			t.Errorf("the vault backup's %s opens with the cluster's key", name)
+		}
+	}
+	restore := func(id string) error {
+		req := &alloydbpb.RestoreClusterRequest{Parent: loc, ClusterId: id,
+			Cluster: &alloydbpb.Cluster{NetworkConfig: &alloydbpb.Cluster_NetworkConfig{Network: network}}}
+		if err := setOverlayJSON(req, fieldBDRBackupSource, map[string]any{"backup": "projects/p1/locations/us-central1/backupVaults/v/dataSources/d/backups/b"}); err != nil {
+			t.Fatal(err)
+		}
+		op, err := f.s.RestoreCluster(ctx, req)
+		if err == nil {
+			wait(t, f.s, op, nil)
+		}
+		return err
+	}
+	vaults.keyErr = apierror.FailedPrecondition("The customer-managed encryption key cannot be used")
+	if err := restore("r1"); code(err) != codes.FailedPrecondition {
+		t.Errorf("a restore with the vault's key unusable = %v", err)
+	}
+	vaults.keyErr = nil
+	if err := restore("r1"); err != nil {
+		t.Fatal(err)
+	}
+	pop, err := f.s.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: loc + "/clusters/r1", InstanceId: "p",
+		Instance: &alloydbpb.Instance{InstanceType: alloydbpb.Instance_PRIMARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}}})
+	wait(t, f.s, pop, err)
+	if !f.eng.called("load-sealed " + serverName(loc+"/clusters/r1/instances/p")) {
+		t.Error("the restored primary did not load the sealed vault dump")
+	}
+	if _, err := f.s.GetUser(ctx, &alloydbpb.GetUserRequest{Name: loc + "/clusters/r1/users/postgres"}); err != nil {
+		t.Errorf("the restored cluster's users, read from the sealed file: %v", err)
+	}
+	// A vault without a key: the dump as the engine writes it.
+	if _, _, err := f.s.BackupDRBackup(ctx, cluster, "run2", nil); err != nil {
+		t.Fatal(err)
+	}
+	if !f.eng.called("dump " + serverName(cluster+"/instances/primary")) {
+		t.Error("a backup into a vault without a key was not a plain dump")
 	}
 }

@@ -634,7 +634,7 @@ func (s *Server) RestoreCluster(ctx context.Context, req *alloydbpb.RestoreClust
 		// A Backup and DR backup or data source (#1524): a new cluster,
 		// whose primary is created next.
 		c.DatabaseVersion = bdr.version
-		dir, srcServer, at = bdr.dir, bdr.server, bdr.at
+		dir, srcServer, at, dek = bdr.dir, bdr.server, bdr.at, bdr.key
 		if srcServer != "" {
 			srcUsers = s.usersOf(bdr.fromCluster)
 		}
@@ -725,6 +725,9 @@ func (s *Server) RestoreCluster(ctx context.Context, req *alloydbpb.RestoreClust
 	if srcKey != nil {
 		s.dataKeys[restoreKeyName(name)] = srcKey
 	}
+	if isBDR && bdr.key != nil {
+		s.vaultRestores[name] = bdr.source
+	}
 	s.stampCluster(name, c, location)
 	s.clusters[name] = c
 	s.addBuiltinUser(name, "")
@@ -776,7 +779,7 @@ func (s *Server) RestoreCluster(ctx context.Context, req *alloydbpb.RestoreClust
 		}
 		s.restores[name] = dir
 		// The source's users, which the restored data's grants name.
-		restored, _ := s.openNamed(restoreKeyName(name))
+		restored, _ := s.restoreKey(name)
 		for _, u := range readUsers(dir, restored) {
 			id := u.GetName()[strings.LastIndex(u.GetName(), "/")+1:]
 			if _, ok := s.users[name+"/users/"+id]; ok {

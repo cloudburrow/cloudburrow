@@ -31,6 +31,7 @@ acceptance	c	TestScaleToZeroHappensWithoutTraffic	63
 acceptance	c	TestSingleRevisionTakesAllTraffic	2
 acceptance	c	TestUnknownHostIsNotRoutedSomewhereElse	2
 alloydb	c	TestAlloyDBCMEK	88
+alloydb	c	TestAlloyDBCMEKVolumeGrows	80
 alloydb	c	TestAlloyDBConnectionPoolingAndAddresses	37
 alloydb	c	TestAlloyDBConnectorsSendRealSQL	170
 alloydb	c	TestAlloyDBExportAndImport	19
@@ -39,6 +40,7 @@ alloydb	c	TestAlloyDBInstancesConnectorAndBackups	73
 alloydb	c	TestAlloyDBOmniRefusedWithoutAcceptance	12
 alloydb	c	TestAlloyDBPasswordAuthentication	18
 alloydb	c	TestAlloyDBSecondaryClusters	41
+alloydb	c	TestBackupDRAlloyDBCMEKVault	35
 alloydb	c	TestBackupDRAlloyDBRoundTrip	47
 alloydb	c	TestDataMigrationCloudSQLDestinationCMEK	88
 alloydb	c	TestDataMigrationMySQLClientCertReverseSSH	74

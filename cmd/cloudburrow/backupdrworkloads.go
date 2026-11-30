@@ -103,7 +103,13 @@ func (w backupDRAlloyDB) Unprotect(ctx context.Context, name string) error {
 }
 
 func (w backupDRAlloyDB) Backup(ctx context.Context, name, runID string) (int64, map[string]any, error) {
-	size, version, err := w.api.BackupDRBackup(ctx, name, runID)
+	return w.BackupSealed(ctx, name, runID, nil)
+}
+
+// BackupSealed is a backup into a vault with a customer-managed key, its
+// dump sealed with the vault's key (#2313).
+func (w backupDRAlloyDB) BackupSealed(ctx context.Context, name, runID string, key []byte) (int64, map[string]any, error) {
+	size, version, err := w.api.BackupDRBackup(ctx, name, runID, key)
 	if err != nil {
 		return 0, nil, toBackupDR(err)
 	}
@@ -149,6 +155,11 @@ type backupDRRestores struct{ s *backupdr.Server }
 func (b backupDRRestores) AlloyDBBackup(name string) (string, string, error) {
 	id, cluster, err := b.s.AlloyDBBackup(name)
 	return id, cluster, fromBackupDR(err)
+}
+
+func (b backupDRRestores) AlloyDBVaultKey(name string) ([]byte, error) {
+	k, err := b.s.VaultKeyFor(name)
+	return k, fromBackupDR(err)
 }
 
 func (b backupDRRestores) AlloyDBDataSource(name string) (string, error) {

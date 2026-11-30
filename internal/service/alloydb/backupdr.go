@@ -211,6 +211,10 @@ type BackupDR interface {
 	AlloyDBBackup(backup string) (runID, cluster string, err error)
 	// AlloyDBDataSource is the cluster a data source protects.
 	AlloyDBDataSource(dataSource string) (cluster string, err error)
+	// AlloyDBVaultKey is the key of the vault a backup or data source is
+	// in, which its AlloyDB dumps are sealed with; nil for a vault without
+	// a customer-managed key, an error while that key cannot be used.
+	AlloyDBVaultKey(name string) ([]byte, error)
 	// RestoreStarted and RestoreFinished log a restore job (#1924).
 	RestoreStarted(category, source, restoreProject, restoreResource, recoveryPoint string) string
 	RestoreFinished(jobID string, err error)
@@ -488,9 +492,10 @@ func (s *Server) bdrDir(runID string) string {
 // BackupDRBackup takes a vault's backup of cluster name, kept as runID: its
 // primary's databases dumped with its users, as an AlloyDB backup is, and a
 // new continuous backup base when its WAL is archived for the data source.
-// It answers when the backup is taken, with its size and the cluster's
-// database version.
-func (s *Server) BackupDRBackup(ctx context.Context, name, runID string) (int64, string, error) {
+// The dump and the users are sealed with key, the vault's (#2313), when it
+// is not nil. It answers when the backup is taken, with its size and the
+// cluster's database version.
+func (s *Server) BackupDRBackup(ctx context.Context, name, runID string, key []byte) (int64, string, error) {
 	dir := s.bdrDir(runID)
 	if dir == "" {
 		return 0, "", apierror.FailedPrecondition("this instance keeps no AlloyDB backups")
@@ -521,14 +526,21 @@ func (s *Server) BackupDRBackup(ctx context.Context, name, runID string) (int64,
 		_ = os.RemoveAll(dir)
 		return 0, "", err
 	}
-	if err := writeUsers(dir, users, nil); err != nil {
+	if err := writeUsers(dir, users, key); err != nil {
 		return fail(err)
 	}
-	if err := s.opts.Engine.Dump(ctx, server, dir); err != nil {
+	if err := s.dump(ctx, server, dir, key); err != nil {
 		return fail(err)
 	}
 	if err := writeVersion(dir, version); err != nil {
 		return fail(err)
+	}
+	if key != nil {
+		// A backup taken before vault backups were sealed (#2313) has no
+		// marker, and is read as it was written.
+		if err := os.WriteFile(filepath.Join(dir, sealedFile), nil, 0o600); err != nil {
+			return fail(err)
+		}
 	}
 	if pitr {
 		if err := s.takeBase(ctx, name, server, false); err != nil {
@@ -580,7 +592,14 @@ func (s *Server) bdrRestoreSource(req *alloydbpb.RestoreClusterRequest, c *alloy
 		if v := readVersion(dir); v != "" {
 			version = alloydbpb.DatabaseVersion(alloydbpb.DatabaseVersion_value[v])
 		}
-		src = restoreSource{dir: dir, category: "RESTORE", source: name, fromCluster: cluster, version: version}
+		key, err := s.bdrAPI.AlloyDBVaultKey(name)
+		if err != nil {
+			return restoreSource{}, true, err
+		}
+		if _, err := os.Stat(filepath.Join(dir, sealedFile)); err != nil {
+			key = nil
+		}
+		src = restoreSource{dir: dir, category: "RESTORE", source: name, fromCluster: cluster, version: version, key: key}
 		return src, true, nil
 	}
 	dsName, _ := ps["dataSource"].(string)
@@ -628,7 +647,13 @@ func (s *Server) bdrRestoreSource(req *alloydbpb.RestoreClusterRequest, c *alloy
 	if s.restoreRoot() == "" {
 		return restoreSource{}, true, apierror.FailedPrecondition("point-in-time recovery is not available: this instance keeps no backups")
 	}
-	return restoreSource{server: serverName(p.GetName()), at: at, dir: filepath.Join(s.restoreRoot(), randomHex(8)), category: "PITR",
+	// The recovered data is sealed with the vault's key, as the vault's
+	// backups are (#2313).
+	key, err := s.bdrAPI.AlloyDBVaultKey(dsName)
+	if err != nil {
+		return restoreSource{}, true, err
+	}
+	return restoreSource{key: key, server: serverName(p.GetName()), at: at, dir: filepath.Join(s.restoreRoot(), randomHex(8)), category: "PITR",
 		source: dsName, fromCluster: cluster, version: srcC.GetDatabaseVersion(), recoveryPoint: at.UTC().Format(time.RFC3339Nano)}, true, nil
 }
 
@@ -643,7 +668,26 @@ type restoreSource struct {
 	// category, source and recoveryPoint are the Backup and DR restore
 	// job's.
 	category, source, recoveryPoint string
+	// key is the vault's, which seals dir's files; nil when it has none.
+	key []byte
 }
+
+// restoreKey is the key the data a restored cluster's primary loads is
+// sealed with: a backup's or continuous backup's data key, or a Backup and
+// DR vault's key; nil when it is not sealed. The caller holds mu.
+func (s *Server) restoreKey(cluster string) ([]byte, error) {
+	if src := s.vaultRestores[cluster]; src != "" {
+		if s.bdrAPI == nil {
+			return nil, apierror.FailedPrecondition("the Backup and DR Service, whose vault's key seals the data of %s, is not served", src)
+		}
+		return s.bdrAPI.AlloyDBVaultKey(src)
+	}
+	return s.openNamed(restoreKeyName(cluster))
+}
+
+// sealedFile marks a Backup and DR backup whose files are sealed with its
+// vault's key (#2313).
+const sealedFile = "sealed-with-vault-key"
 
 // versionFile records a Backup and DR backup's database version beside
 // its dump.

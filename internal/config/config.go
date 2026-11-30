@@ -956,6 +956,14 @@ type AlloyDBSettings struct {
 	// found in the working directory, which a repository can ship and the
 	// developer has not necessarily read. Source.OmniTerms says which.
 	AcceptOmniTerms bool `json:"acceptOmniTerms,omitempty"`
+	// KeyCheckInterval is how often the clusters' customer-managed keys
+	// are checked (#2313): 0 is Google's, about every five minutes (`up
+	// --alloydb-key-check-interval`); tests set it shorter.
+	KeyCheckInterval Duration `json:"keyCheckInterval,omitempty"`
+	// VolumeInitialMiB is the first size of an encrypted server's volume,
+	// which grows on its own as it fills (#2313): 0 is 10 GiB (`up
+	// --alloydb-volume-initial-mib`); tests set it smaller, to grow it.
+	VolumeInitialMiB int `json:"volumeInitialMiB,omitempty"`
 }
 
 // OmniTermsURL is Google's AlloyDB Omni licence terms.
@@ -1348,6 +1356,12 @@ func (c *Config) Validate() error {
 	var problems []FieldError
 	add := func(field, value, msg string) {
 		problems = append(problems, FieldError{Field: field, Value: value, Message: msg})
+	}
+	if c.AlloyDB.KeyCheckInterval < 0 {
+		add("alloydb.keyCheckInterval", time.Duration(c.AlloyDB.KeyCheckInterval).String(), "must not be negative")
+	}
+	if c.AlloyDB.VolumeInitialMiB < 0 || (c.AlloyDB.VolumeInitialMiB > 0 && c.AlloyDB.VolumeInitialMiB < 512) {
+		add("alloydb.volumeInitialMiB", strconv.Itoa(c.AlloyDB.VolumeInitialMiB), "must be 0 (10 GiB) or at least 512")
 	}
 
 	switch c.LocalAI.Accelerator {

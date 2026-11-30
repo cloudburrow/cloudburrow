@@ -237,3 +237,72 @@ func TestWorkloadBackups(t *testing.T) {
 		t.Errorf("a missing backup: %v", err)
 	}
 }
+
+// keyedWorkload is a fakeWorkload that seals its backups, recording the key.
+type keyedWorkload struct {
+	*fakeWorkload
+	keys map[string][]byte // by run ID
+}
+
+func (k *keyedWorkload) BackupSealed(ctx context.Context, name, runID string, key []byte) (int64, map[string]any, error) {
+	k.mu.Lock()
+	k.keys[runID] = append([]byte(nil), key...)
+	k.mu.Unlock()
+	return k.Backup(ctx, name, runID)
+}
+
+// TestWorkloadBackupsSealedWithTheVaultKey (#2313): an AlloyDB cluster's
+// backup into a vault with a customer-managed key is sealed with a key
+// derived from the vault's data key, the one VaultKeyFor answers for the
+// backup (for its restore); while the vault's key cannot be used the
+// backup fails and VaultKeyFor is FAILED_PRECONDITION. A vault without a
+// key gets Backup, unsealed.
+func TestWorkloadBackupsSealedWithTheVaultKey(t *testing.T) {
+	s := NewServer("", nil, "")
+	kms := &fakeKMS{disabled: map[string]bool{}}
+	s.UseKMS(kms)
+	adb := &keyedWorkload{fakeWorkload: newFakeWorkload(), keys: map[string][]byte{}}
+	s.SetWorkload(AlloyDBResourceType, func() Workload { return adb })
+	const cluster = "projects/p/locations/us-central1/clusters/c"
+	adb.data[cluster] = "rows"
+	key := "projects/p/locations/us-central1/keyRings/r/cryptoKeys/k"
+	if code, out := call(t, s, "POST", loc+"/backupVaults?backupVaultId=v",
+		`{"backupMinimumEnforcedRetentionDuration":"86400s","encryptionConfig":{"kmsKeyName":"`+key+`"}}`); code != 200 {
+		t.Fatalf("vault: %d %v", code, out)
+	}
+	if code, out := call(t, s, "POST", loc+"/backupPlans?backupPlanId=adb", alloyPlan); code != 200 {
+		t.Fatalf("plan: %d %v", code, out)
+	}
+	if code, out := call(t, s, "POST", loc+"/backupPlanAssociations?backupPlanAssociationId=adb",
+		`{"backupPlan":"projects/p/locations/us-central1/backupPlans/adb","resource":"`+cluster+`","resourceType":"`+AlloyDBResourceType+`"}`); code != 200 {
+		t.Fatalf("association: %d %v", code, out)
+	}
+	_, a := call(t, s, "GET", loc+"/backupPlanAssociations/adb", "")
+	ds := a["dataSource"].(string)
+	code, op := call(t, s, "POST", loc+"/backupPlanAssociations/adb:triggerBackup", `{"ruleId":"daily"}`)
+	if code != 200 {
+		t.Fatalf("triggerBackup: %d %v", code, op)
+	}
+	if out := waitOp(t, s, op); out["error"] != nil {
+		t.Fatalf("backup: %v", out["error"])
+	}
+	_, list := call(t, s, "GET", "/v1/"+ds+"/backups", "")
+	b := list["backups"].([]any)[0].(map[string]any)
+	runID, _, err := s.AlloyDBBackup(b["name"].(string))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := s.VaultKeyFor(b["name"].(string))
+	if err != nil || len(got) != 32 || string(adb.keys[runID]) != string(got) {
+		t.Fatalf("the backup was sealed with %x, VaultKeyFor = %x, %v", adb.keys[runID], got, err)
+	}
+	kms.mu.Lock()
+	kms.disabled[key] = true
+	kms.mu.Unlock()
+	if _, err := s.VaultKeyFor(b["name"].(string)); err == nil || !strings.Contains(err.Error(), key) {
+		t.Errorf("VaultKeyFor with the key disabled = %v", err)
+	}
+	if _, err := s.VaultKeyFor("projects/p/locations/us-central1/clusters/c"); err != nil {
+		t.Errorf("a name in no vault: %v", err)
+	}
+}

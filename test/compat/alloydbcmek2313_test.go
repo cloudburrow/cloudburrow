@@ -57,7 +57,10 @@ func TestAlloyDBCMEK(t *testing.T) {
 	shardEndpoint(h, envCMEKKMS, EnvKMS)
 	k := kmsClients(t, h)["grpc"]
 	node := fsNode(t)
-	ctx := alloyDBWait(t)
+	// The keys are checked every --alloydb-key-check-interval (10s in the
+	// alloydb shard; Google's five minutes by default).
+	ctx, cancel0 := context.WithTimeout(context.Background(), 25*time.Minute)
+	t.Cleanup(cancel0)
 	project := h.Project()
 	loc := "projects/" + project + "/locations/us-central1"
 	network := "projects/" + project + "/global/networks/default"
@@ -138,7 +141,7 @@ func TestAlloyDBCMEK(t *testing.T) {
 
 	// The version disabled: the cluster stops, its volume is closed.
 	setVersionState(t, h, k, v1, kmspb.CryptoKeyVersion_DISABLED)
-	alloyDBWaitState(ctx, t, c, name, alloydbpb.Cluster_STOPPED, 3*time.Minute)
+	alloyDBWaitState(ctx, t, c, name, alloydbpb.Cluster_STOPPED, 7*time.Minute)
 	if in, err := c.GetInstance(ctx, &alloydbpb.GetInstanceRequest{Name: primary.GetName()}); err != nil || in.GetState() != alloydbpb.Instance_STOPPED {
 		t.Errorf("with the version disabled, the primary: %v, %v; want STOPPED", in.GetState(), err)
 	}
@@ -157,7 +160,7 @@ func TestAlloyDBCMEK(t *testing.T) {
 
 	// Enabled again: READY, the rows back.
 	setVersionState(t, h, k, v1, kmspb.CryptoKeyVersion_ENABLED)
-	alloyDBWaitState(ctx, t, c, name, alloydbpb.Cluster_READY, 4*time.Minute)
+	alloyDBWaitState(ctx, t, c, name, alloydbpb.Cluster_READY, 8*time.Minute)
 	pg = alloyDBConn(ctx, t, d, primary.GetName(), "postgres", "burrow-pw")
 	var v string
 	if err := pg.QueryRow(ctx, "SELECT v FROM secrets WHERE id = 1").Scan(&v); err != nil || v != marker {

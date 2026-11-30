@@ -142,7 +142,10 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 	s.engine = newAlloyDBEngine(s.cfg, s.logw)
 	opts := alloydb.Options{Engine: s.engine, BackupsDir: filepath.Join(s.cfg.InstanceDir(), "alloydb-backups"),
 		ConnectorHost: s.cfg.BindAddress, Logf: s.logf,
-		AdminUser: components.AlloyDBAdminUser, AdminPassword: postgresAdminPassword(s.cfg)}
+		AdminUser: components.AlloyDBAdminUser, AdminPassword: postgresAdminPassword(s.cfg),
+		// Google's interval unless the instance was started with a shorter
+		// one (--alloydb-key-check-interval, #2313).
+		KeyCheckEvery: time.Duration(s.cfg.AlloyDB.KeyCheckInterval)}
 	if net.ParseIP(s.cfg.BindAddress) == nil || net.ParseIP(s.cfg.BindAddress).IsUnspecified() {
 		opts.ConnectorHost = "127.0.0.1"
 	}
@@ -338,12 +341,16 @@ type alloyDBEngine struct {
 	// pools are the managed connection poolers' tunnels, by server and
 	// then by port, while their server pools connections.
 	pools map[string]map[int]*netfwd.Forwarder
+	// growers stop the watches that grow the open encrypted volumes, by
+	// server (#2313).
+	growers map[string]func()
 }
 
 func newAlloyDBEngine(cfg config.Config, logw io.Writer) *alloyDBEngine {
 	e := &alloyDBEngine{cfg: cfg, logw: logw,
 		inst: &components.Installer{Kubeconfig: cfg.KubeconfigPath(), Namespace: cfg.Cluster.Namespace, Instance: cfg.Name},
-		fwds: map[string]*netfwd.Forwarder{}, up: map[string]bool{}, pools: map[string]map[int]*netfwd.Forwarder{}}
+		fwds: map[string]*netfwd.Forwarder{}, up: map[string]bool{}, pools: map[string]map[int]*netfwd.Forwarder{},
+		growers: map[string]func(){}}
 	// sqlDumper names a created instance's server sqlinst-<name>; an
 	// AlloyDB server's Deployment is its name alone.
 	e.dump = &sqlDumper{cfg: cfg, exec: func(d string) func(context.Context, io.Reader, io.Writer, ...string) error {

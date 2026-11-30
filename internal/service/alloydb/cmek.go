@@ -59,11 +59,14 @@ const AgentDomain = "gcp-sa-alloydb.iam.gserviceaccount.com"
 // AgentOf is project's AlloyDB service agent, which uses the keys.
 func AgentOf(project string) string { return cmek.ServiceAgent(project, AgentDomain) }
 
-// DefaultKeyCheckEvery is how often the keys are checked by default.
-// UNVERIFIED (docs re-read 2026-11-30: <https://docs.cloud.google.com/alloydb/docs/cmek>):
-// Google calls Cloud KMS "about every five minutes" and takes
-// the instances down "within 30 minutes"; a local instance checks sooner.
-const DefaultKeyCheckEvery = 30 * time.Second
+// DefaultKeyCheckEvery is how often the keys are checked unless the
+// instance says otherwise (--alloydb-key-check-interval, for tests): as
+// Google does, which calls Cloud KMS "about every five minutes" (docs
+// re-read 2026-11-30: <https://docs.cloud.google.com/alloydb/docs/cmek>).
+// UNVERIFIED (docs re-read 2026-11-30: same page) how soon after a failed
+// check Google takes the instances down ("within 30 minutes"); here it is
+// at that check.
+const DefaultKeyCheckEvery = 5 * time.Minute
 
 // dataKey is a data key sealed with a customer-managed key: the cluster's,
 // its continuous backup's, a backup's, or the one a restored cluster's
@@ -474,4 +477,5 @@ func (s *Server) forgetKeys(cluster string) {
 	delete(s.dataKeys, continuousKeyName(cluster))
 	delete(s.dataKeys, restoreKeyName(cluster))
 	delete(s.down, cluster)
+	delete(s.vaultRestores, cluster)
 }
