@@ -2421,13 +2421,61 @@ BEGIN
   PERFORM google_ml._sync_proxies();
 END $$;
 
--- There is no periodic retraining job to stop (docs/alloydb.md).
+-- With no models, the periodic retraining job (below) has none to retrain.
 CREATE PROCEDURE google_ml.delete_all_optimized_models()
   LANGUAGE plpgsql AS $$
 BEGIN
   DELETE FROM google_ml.proxy_models_expr_mapping;
   PERFORM google_ml._sync_proxies();
 END $$;
+
+-- Periodic retraining (#2289; google_ml_proxy.c's launcher, on an
+-- instance of 32 or more vCPUs, every proxy_models_retraining_interval_minutes):
+-- the database's models least recently trained, at most budget of them;
+-- each is marked RETRAINING_IN_PROGRESS, committed, then retrained as the
+-- user whose query trained it, so the training sees no row that user
+-- could not (Google: models "trained under an initiating user's
+-- permissions"). A failed retraining leaves the model
+-- RETRAINING_FAILED with its weights (UNTRAINED with none), as
+-- _train_proxy does.
+CREATE FUNCTION google_ml._retrain_due(budget integer) RETURNS SETOF text
+  LANGUAGE sql STABLE AS $$
+    SELECT m.model_id FROM google_ml.proxy_models_expr_mapping m
+     ORDER BY m.last_training_time_start NULLS FIRST, m.model_id LIMIT greatest(budget, 0)
+  $$;
+
+CREATE FUNCTION google_ml._retrain_mark(model_id text) RETURNS void
+  LANGUAGE sql VOLATILE AS $$
+    UPDATE google_ml.proxy_models_expr_mapping m SET status = 'RETRAINING_IN_PROGRESS'
+     WHERE m.model_id = _retrain_mark.model_id AND m.weights IS NOT NULL
+  $$;
+
+CREATE FUNCTION google_ml._retrain_periodic(model_id text) RETURNS text
+  LANGUAGE plpgsql VOLATILE AS $$
+#variable_conflict use_variable
+DECLARE
+  who text;
+  outcome text;
+BEGIN
+  SELECT m.user_name INTO who FROM google_ml.proxy_models_expr_mapping m WHERE m.model_id = model_id;
+  IF NOT FOUND THEN
+    RETURN 'deleted';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = who) THEN
+    UPDATE google_ml.proxy_models_expr_mapping m SET status = CASE WHEN m.weights IS NULL THEN 'UNTRAINED' ELSE 'RETRAINING_FAILED' END,
+      last_error = format('role "%s" does not exist', who) WHERE m.model_id = model_id;
+    RETURN 'failed: role does not exist';
+  END IF;
+  PERFORM set_config('role', who, true);
+  outcome := google_ml._train_proxy(model_id);
+  PERFORM set_config('role', 'none', true);
+  IF outcome <> 'trained' THEN
+    RAISE LOG 'Optimized AI Function: periodic retraining of proxy model % failed: %', model_id, substr(outcome, 9);
+  END IF;
+  RETURN outcome;
+END $$;
+-- Only the retraining worker (a superuser) marks and retrains this way.
+REVOKE EXECUTE ON FUNCTION google_ml._retrain_mark(text), google_ml._retrain_periodic(text) FROM PUBLIC;
 
 CREATE FUNCTION ai.retrain_optimized_model(table_name text, embedding_column text, content_expr text, llm_model_id varchar(100) DEFAULT NULL)
   RETURNS void LANGUAGE sql VOLATILE AS $$ SELECT google_ml.retrain_optimized_model(table_name, embedding_column, content_expr, llm_model_id) $$;

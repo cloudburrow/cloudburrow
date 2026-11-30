@@ -26143,6 +26143,7 @@
           "test/compat/alloydbai2286_test.go:62 TestAlloyDBAIRemainder2286",
           "test/compat/alloydbai2287_test.go:52 TestAlloyDBAgentPlatformModels2287",
           "test/compat/alloydbai2288_test.go:46 TestAlloyDBAIForecast2288",
+          "test/compat/alloydbai2289_test.go:44 TestAlloyDBAIProxyRetraining2289",
           "test/compat/alloydbinsights2261_test.go:43 TestAlloyDBInsightsExecutions2261",
           "test/compat/alloydbpg18default2291_test.go:306 TestAlloyDBPgAudit18Default2291",
           "test/compat/alloydbpg18default2291_test.go:89 TestAlloyDBDefaultVersion2291"
@@ -26156,6 +26157,7 @@
           "test/compat/alloydbai2286_test.go:62 TestAlloyDBAIRemainder2286",
           "test/compat/alloydbai2287_test.go:52 TestAlloyDBAgentPlatformModels2287",
           "test/compat/alloydbai2288_test.go:46 TestAlloyDBAIForecast2288",
+          "test/compat/alloydbai2289_test.go:44 TestAlloyDBAIProxyRetraining2289",
           "test/compat/alloydbinsights2261_test.go:43 TestAlloyDBInsightsExecutions2261",
           "test/compat/alloydbmetrics2278_test.go:101 TestAlloyDBPgAudit2278",
           "test/compat/alloydbmetrics2278_test.go:313 TestAlloyDBReadPoolAutoscaling2278",
@@ -26393,6 +26395,7 @@
         "tests": [
           "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydb_test.go:587 TestAlloyDBInstanceOperations",
+          "test/compat/alloydbai2289_test.go:44 TestAlloyDBAIProxyRetraining2289",
           "test/compat/alloydbmetrics2278_test.go:101 TestAlloyDBPgAudit2278",
           "test/compat/alloydbmetrics2278_test.go:313 TestAlloyDBReadPoolAutoscaling2278",
           "test/compat/alloydbml2285_test.go:157 TestAlloyDBMLIntegration2285",

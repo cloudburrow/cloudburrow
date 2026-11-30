@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"embed"
 	"encoding/hex"
+	"fmt"
 	"io/fs"
 	"sort"
 	"strings"
@@ -130,8 +131,10 @@ func AlloyDBMLBuild(version, base string) (tag string, args []string, ok bool) {
 // preloaded after whatever b preloads, as Google's is
 // (accelerate-queries-optimized-functions: google_ml_integration in
 // shared_preload_libraries), for its optimized ai.if rewrite and its
-// training worker (alloydbml/google_ml_proxy.c, #2286).
-func WithAlloyDBML(b Backend, image, gateway, server, project, location string) Backend {
+// training worker (alloydbml/google_ml_proxy.c, #2286). cpus, the
+// instance's vCPUs, decides whether its proxy models are retrained
+// periodically (#2289: only with 32 or more).
+func WithAlloyDBML(b Backend, image, gateway, server, project, location string, cpus int32) Backend {
 	if image != "" {
 		b.Image, b.PullPolicy = image, "Never"
 	}
@@ -163,6 +166,7 @@ func WithAlloyDBML(b Backend, image, gateway, server, project, location string) 
 		args = []string{"postgres"}
 	}
 	b.Args = append(args, "-c", "shared_preload_libraries="+strings.Join(preload, ","), "-c", "cloudburrow.ml_gateway="+gateway,
-		"-c", "cloudburrow.ml_server="+server, "-c", "cloudburrow.ml_project="+project, "-c", "cloudburrow.ml_location="+location)
+		"-c", "cloudburrow.ml_server="+server, "-c", "cloudburrow.ml_project="+project, "-c", "cloudburrow.ml_location="+location,
+		"-c", fmt.Sprintf("cloudburrow.ml_vcpus=%d", cpus))
 	return b
 }

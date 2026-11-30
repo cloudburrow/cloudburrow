@@ -91,6 +91,9 @@ type ServerSpec struct {
 	// Project and Location are the instance's, for the URLs its
 	// google_ml_integration infers (#2285).
 	Project, Location string
+	// CPUs is the instance's machine_config.cpu_count: google_ml_integration
+	// retrains proxy models periodically only with 32 or more (#2289).
+	CPUs int32
 }
 
 // Engine runs the instances' PostgreSQL servers. Every method may take
