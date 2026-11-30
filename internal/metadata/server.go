@@ -3,6 +3,7 @@ package metadata
 import (
 	"context"
 	"crypto"
+	"crypto/subtle"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -404,6 +405,15 @@ func (s *Server) token(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.oauthToken(w, r) {
+		return
+	}
+	// gcloud-setup's gcloud credential (#2303): an authorized_user whose
+	// refresh token this instance derived, refreshed as Google's token
+	// endpoint refreshes one, for the instance's own account, as the
+	// fixture's assertion is.
+	if rt := r.PostForm.Get("refresh_token"); r.PostForm.Get("grant_type") == "refresh_token" && rt != "" &&
+		subtle.ConstantTimeCompare([]byte(rt), []byte(s.creds.GcloudRefreshToken())) == 1 {
+		s.writeAccessToken(w, s.creds.Email)
 		return
 	}
 	if r.PostForm.Get("assertion") == "" && r.PostForm.Get("refresh_token") == "" {
