@@ -1,0 +1,58 @@
+package components
+
+import (
+	"strings"
+	"testing"
+)
+
+// TestAlloyDBExtBuild2302: every PostgreSQL version AlloyDB supports has
+// an extensions image of Google's pg_hint_plan release for it, with
+// pg_textsearch on 17 and 18 only and pgcrypto's default set to 1.3 on
+// 18 alone; the tag changes with its inputs.
+func TestAlloyDBExtBuild2302(t *testing.T) {
+	tags := map[string]bool{}
+	for v, hint := range map[string]string{"POSTGRES_14": "REL14_1_4_2", "POSTGRES_15": "REL15_1_5_0", "POSTGRES_16": "REL16_1_6_0",
+		"POSTGRES_17": "REL17_1_7_0", "POSTGRES_18": "REL18_1_8_0"} {
+		tag, args, ok := AlloyDBExtBuild(v)
+		a := strings.Join(args, " ")
+		if !ok || !strings.HasPrefix(tag, "dev.local/cloudburrow-alloydb-postgres:"+strings.TrimPrefix(v, "POSTGRES_")+"-ext-") ||
+			!strings.Contains(a, "BASE="+CloudSQLVersionImages[v]) || !strings.Contains(a, "/"+hint+".tar.gz") ||
+			!strings.Contains(a, "pg_cron/archive/refs/tags/v1.6.7") || !strings.Contains(a, "REL2_4_8") || !strings.Contains(a, "v0.8.5") {
+			t.Errorf("%s: %s %v", v, tag, args)
+		}
+		text := v == "POSTGRES_17" || v == "POSTGRES_18"
+		if strings.Contains(a, "pg_textsearch") != text || strings.Contains(a, "PGCRYPTO_DEFAULT=1.3") != (v == "POSTGRES_18") {
+			t.Errorf("%s: %v", v, args)
+		}
+		if _, ok := AlloyDBExtVersions(v)["pg_textsearch"]; ok != text {
+			t.Errorf("%s: versions %v", v, AlloyDBExtVersions(v))
+		}
+		tags[tag] = true
+	}
+	if len(tags) != 5 {
+		t.Errorf("tags %v", tags)
+	}
+	for _, v := range []string{"POSTGRES_13", "MYSQL_8_0", ""} {
+		if _, _, ok := AlloyDBExtBuild(v); ok {
+			t.Errorf("%s has an extensions image", v)
+		}
+	}
+	if !strings.Contains(AlloyDBExtDockerfile, "sha256sum -c -") || !strings.Contains(AlloyDBExtDockerfile, "OPTFLAGS=") {
+		t.Error("the Dockerfile checks each release's hash and builds pgvector for any CPU")
+	}
+}
+
+// TestWithAlloyDBExtensions2302: the image's libraries are preloaded
+// after the server's, once each, with their flags on.
+func TestWithAlloyDBExtensions2302(t *testing.T) {
+	b := Backend{Args: []string{"postgres", "-c", "shared_preload_libraries=pg_stat_statements", "-c", "work_mem=4MB"}}
+	got := WithAlloyDBExtensions(b, "dev.local/x:1", "POSTGRES_17", []SQLInstanceFlag{{Name: "alloydb.enable_pg_cron", Value: "on"},
+		{Name: "alloydb.enable_pglogical", Value: "off"}, {Name: "alloydb.logical_decoding", Value: "ON"}})
+	if got.Image != "dev.local/x:1" || got.PullPolicy != "Never" ||
+		strings.Join(got.Args, " ") != "postgres -c work_mem=4MB -c shared_preload_libraries=pg_stat_statements,pg_cron,pg_textsearch -c cron.host=/var/run/postgresql -c wal_level=logical" {
+		t.Errorf("%s %v", got.Image, got.Args)
+	}
+	if got := WithAlloyDBExtensions(Backend{}, "dev.local/x:1", "POSTGRES_14", nil); len(got.Args) != 0 || got.Image != "dev.local/x:1" {
+		t.Errorf("no preloads on 14 with no flags: %v", got.Args)
+	}
+}

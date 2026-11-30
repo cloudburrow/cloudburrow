@@ -375,6 +375,13 @@ type alloyDBEngine struct {
 	mlFailed  map[string]bool
 	buildML   func(ctx context.Context, version, base string) (string, error)
 	mlGateway string
+	// ext are the extensions images built (#2302), by version, and
+	// extFailed the versions whose build failed; buildExt builds one
+	// (nil: alloyDBExtImage); extMu guards them.
+	ext       map[string]string
+	extFailed map[string]bool
+	extMu     sync.Mutex
+	buildExt  func(ctx context.Context, version string) (string, error)
 }
 
 func newAlloyDBEngine(cfg config.Config, logw io.Writer) *alloyDBEngine {
@@ -424,10 +431,14 @@ func (e *alloyDBEngine) backend(spec alloydb.ServerSpec) components.Backend {
 		// none of (POSTGRES_14) stays PostgreSQL, as the API decides too.
 		b, _ = components.AlloyDBOmniBackend(b, spec.Version, flags)
 	}
+	// AlloyDB's extensions (#2302): the PostgreSQL engine's server runs
+	// its version's extensions image, which pgAudit's and
+	// google_ml_integration's are built over.
+	b = e.withExt(b, spec, flags)
 	if components.AlloyDBPgAuditSet(flags) {
 		// pgAudit (#2278): Omni's image has it; PostgreSQL's server runs
 		// the image ensurePgAudit built with it.
-		if spec.Omni.Accepted() && b.Image != components.CloudSQLVersionImages[spec.Version] {
+		if spec.Omni.Accepted() && b.Image != components.CloudSQLVersionImages[spec.Version] && !strings.HasPrefix(b.Image, images.LocalPrefix) {
 			b = components.WithAlloyDBPgAudit(b, "")
 		} else if img := e.pgauditImage(spec.Version); img != "" {
 			b = components.WithAlloyDBPgAudit(b, img)
@@ -486,7 +497,7 @@ func (e *alloyDBEngine) ensurePgAudit(ctx context.Context, spec alloydb.ServerSp
 	build := e.buildPgAudit
 	if build == nil {
 		build = func(ctx context.Context, version string) (string, error) {
-			return alloyDBPgAuditImage(ctx, e.cfg, version)
+			return alloyDBPgAuditImage(ctx, e.cfg, version, e.baseImage(version))
 		}
 	}
 	img, err := build(ctx, spec.Version)
@@ -500,11 +511,12 @@ func (e *alloyDBEngine) ensurePgAudit(ctx context.Context, spec alloydb.ServerSp
 	return nil
 }
 
-// alloyDBPgAuditImage builds version's pgAudit image for the cluster's
-// nodes' architecture, labelled for the instance (whose stop or delete
+// alloyDBPgAuditImage builds version's pgAudit image over base (the
+// version's image or its extensions image) for the cluster's nodes'
+// architecture, labelled for the instance (whose stop or delete
 // removes it, #2152), unless it is built, and loads it into the cluster.
-func alloyDBPgAuditImage(ctx context.Context, cfg config.Config, version string) (string, error) {
-	tag, _, args, ok := components.AlloyDBPgAuditBuild(version)
+func alloyDBPgAuditImage(ctx context.Context, cfg config.Config, version, base string) (string, error) {
+	tag, _, args, ok := components.AlloyDBPgAuditBuildFrom(version, base)
 	if !ok {
 		return "", fmt.Errorf("no pgAudit release for %s", version)
 	}
@@ -616,6 +628,7 @@ func (e *alloyDBEngine) psql(ctx context.Context, server, script string) (string
 }
 
 func (e *alloyDBEngine) Start(ctx context.Context, spec alloydb.ServerSpec) error {
+	e.ensureExt(ctx, spec)
 	if err := e.ensurePgAudit(ctx, spec); err != nil {
 		return err
 	}

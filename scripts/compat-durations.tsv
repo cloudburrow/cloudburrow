@@ -58,6 +58,11 @@
 # 46316992350 (683 s in 46328158858 when its part built the module, which
 # the nightly now prebuilds); its 875 s in 46162008268 was the module's
 # build and the ALREADY_EXISTS failure #2254 fixed.
+# TestAlloyDBExtensions2302Postgres14To16 and
+# TestAlloyDBExtensions2302Postgres17And18 (alloydb, #2302) are estimates,
+# 210 and 160: 44 s and 42 s on an M-series Mac with the versions' extensions
+# images built, plus each version's image build (about 25 s on the Mac) and
+# CI's slower runners.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -75,6 +80,8 @@ alloydb	c	TestAlloyDBConnectionPoolingAndAddresses	37
 alloydb	c	TestAlloyDBConnectorsSendRealSQL	170
 alloydb	c	TestAlloyDBDefaultVersion2291	14
 alloydb	c	TestAlloyDBExportAndImport	19
+alloydb	c	TestAlloyDBExtensions2302Postgres14To16	210
+alloydb	c	TestAlloyDBExtensions2302Postgres17And18	160
 alloydb	c	TestAlloyDBInstanceOperations	51
 alloydb	c	TestAlloyDBInstancesConnectorAndBackups	73
 alloydb	c	TestAlloyDBOmniRefusedWithoutAcceptance	12

@@ -120,7 +120,7 @@ func (e *alloyDBEngine) ensureML(ctx context.Context, spec alloydb.ServerSpec) {
 		return
 	}
 	_, pgaudit := spec.Flags["alloydb.enable_pgaudit"]
-	base := components.CloudSQLVersionImages[spec.Version]
+	base := e.baseImage(spec.Version)
 	if pgaudit {
 		base = e.pgauditImage(spec.Version)
 	}

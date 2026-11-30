@@ -59,12 +59,18 @@ RUN set -eux; \
     apk del --no-network .pgaudit-build
 `
 
-// AlloyDBPgAuditBuild is what builds version's pgAudit image: its tag,
-// base image and build arguments; ok is false for a version with none.
+// AlloyDBPgAuditBuild is what builds version's pgAudit image from the
+// version's image: its tag, base image and build arguments; ok is false
+// for a version with none.
 func AlloyDBPgAuditBuild(version string) (tag, base string, args []string, ok bool) {
+	return AlloyDBPgAuditBuildFrom(version, CloudSQLVersionImages[version])
+}
+
+// AlloyDBPgAuditBuildFrom is AlloyDBPgAuditBuild's over base, the
+// version's image or its extensions image (AlloyDBExtBuild, #2302).
+func AlloyDBPgAuditBuildFrom(version, base string) (tag, _ string, args []string, ok bool) {
 	rel, ok := AlloyDBPgAuditReleases[version]
-	base = CloudSQLVersionImages[version]
-	if !ok || base == "" {
+	if !ok || base == "" || CloudSQLVersionImages[version] == "" {
 		return "", "", nil, false
 	}
 	args = []string{"BASE=" + base, "PGAUDIT_VERSION=" + rel.Version, "PGAUDIT_SHA256=" + rel.SHA256}
