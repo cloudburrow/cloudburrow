@@ -154,7 +154,9 @@ func TestMIGRetriesFailedCreations(t *testing.T) {
 	if len(listErrs()) != 2 {
 		t.Fatal("retried before its backoff")
 	}
+	s.mu.Lock() // create goroutines read the clock under s.mu (holdDueLocked, #2283)
 	*now = now.Add(6 * time.Second)
+	s.mu.Unlock()
 	retryPass(t, s)
 	if len(listErrs()) != 4 {
 		t.Fatalf("listErrors after the backoff = %d", len(listErrs()))
@@ -166,7 +168,9 @@ func TestMIGRetriesFailedCreations(t *testing.T) {
 	}
 
 	call("POST", "global/networks", nil, obj{"name": "nw", "autoCreateSubnetworks": true})
+	s.mu.Lock() // create goroutines read the clock under s.mu (holdDueLocked, #2283)
 	*now = now.Add(time.Minute)
+	s.mu.Unlock()
 	retryPass(t, s)
 	retryPass(t, s)
 	mis = list()
@@ -239,7 +243,9 @@ func TestMIGRetriesFailedStarts(t *testing.T) {
 		t.Fatalf("stable while a VM fails: %v", g)
 	}
 	fail.Store(false)
+	s.mu.Lock() // create goroutines read the clock under s.mu (holdDueLocked, #2283)
 	*now = now.Add(time.Minute)
+	s.mu.Unlock()
 	retryPass(t, s)
 	g = call("GET", "zones/us-central1-a/instanceGroupManagers/g", nil, nil)
 	if g["status"].(obj)["isStable"] != true || g["currentActions"].(obj)["none"] != 2.0 {
@@ -274,7 +280,9 @@ func TestMIGRecreateRetries(t *testing.T) {
 		t.Fatalf("recreating = %v", mis)
 	}
 	fail.Store(false)
+	s.mu.Lock() // create goroutines read the clock under s.mu (holdDueLocked, #2283)
 	*now = now.Add(time.Minute)
+	s.mu.Unlock()
 	retryPass(t, s)
 	mis = listOf(call("POST", "zones/us-central1-a/instanceGroupManagers/g/listManagedInstances", nil, obj{})["managedInstances"])
 	if len(mis) != 1 || mis[0].(obj)["currentAction"] != "NONE" || mis[0].(obj)["instanceStatus"] != "RUNNING" ||
