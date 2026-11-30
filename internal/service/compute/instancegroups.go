@@ -448,7 +448,7 @@ func (s *Server) instanceGroupManagers(c call, l igLoc) (obj, error) {
 		for _, vm := range s.managedLocked(rel) {
 			o := s.res[vm]
 			mi := obj{"instance": vm, "id": o["id"], "name": o["name"], "instanceStatus": str(o, "status"),
-				"currentAction": s.currentActionLocked(vm, o), "targetStatus": targetStatusOf(s.poolMemberLocked(m, vm)),
+				"currentAction": s.memberActionLocked(m, vm, o), "targetStatus": s.targetStatusLocked(m, vm, o),
 				"version": obj{"instanceTemplate": instanceTemplateOf(o)}}
 			if la := lastAttemptOf(pendingEntry(m, vm)); la != nil {
 				mi["lastAttempt"] = la
@@ -469,7 +469,7 @@ func (s *Server) instanceGroupManagers(c call, l igLoc) (obj, error) {
 		sort.Strings(pending)
 		for _, vm := range pending {
 			mi := pendingManagedInstance(vm, pendingEntry(m, vm))
-			mi["targetStatus"] = targetStatusOf(s.poolMemberLocked(m, vm))
+			mi["targetStatus"] = s.targetStatusLocked(m, vm, nil)
 			items = append(items, mi)
 		}
 		if items == nil {
@@ -1017,8 +1017,13 @@ func (s *Server) refreshManagerLocked(m obj) {
 	live := 0
 	for _, vm := range vms {
 		o := s.res[vm]
-		a := s.currentActionLocked(vm, o)
+		a := s.memberActionLocked(m, vm, o)
 		if a != "NONE" {
+			stable = false
+		}
+		// Not stable till each VM reaches its targetStatus (#2314): a
+		// pool VM not yet stopped or suspended.
+		if t := s.targetStatusLocked(m, vm, o); (t == "STOPPED" || t == "SUSPENDED") && !atTargetStatus(str(o, "status"), t) {
 			stable = false
 		}
 		if a != "DELETING" {
