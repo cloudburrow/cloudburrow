@@ -29,7 +29,6 @@ import (
 	"path"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"time"
 
@@ -37,6 +36,8 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
+
+	"github.com/cloudburrow/cloudburrow/internal/hostsnap"
 )
 
 const (
@@ -137,9 +138,7 @@ type Remote struct {
 	Base   string
 	Client *http.Client
 
-	mu      sync.Mutex
-	rules   Rules
-	fetched time.Time
+	cache hostsnap.Cache[Rules] // the rules, refreshed without holding calls up
 }
 
 var remoteClient = &http.Client{Timeout: 5 * time.Second}
@@ -157,17 +156,11 @@ func (c *Remote) client() *http.Client {
 }
 
 func (c *Remote) snapshot(ctx context.Context) Rules {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.fetched.IsZero() && time.Since(c.fetched) < CacheFor {
-		return c.rules
-	}
-	var rs Rules
-	if err := c.do(ctx, http.MethodGet, RulesPath, nil, &rs); err == nil {
-		c.rules = rs
-	}
-	c.fetched = time.Now()
-	return c.rules
+	return c.cache.Get(ctx, CacheFor, func(ctx context.Context) (Rules, error) {
+		var rs Rules
+		err := c.do(ctx, http.MethodGet, RulesPath, nil, &rs)
+		return rs, err
+	})
 }
 
 func (c *Remote) do(ctx context.Context, method, p string, in, out any) error {
