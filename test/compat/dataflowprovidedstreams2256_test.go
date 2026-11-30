@@ -226,10 +226,11 @@ func TestDataflowProvidedSpannerChangeStreamsToBigQuery(t *testing.T) {
 	p["deadLetterQueueDirectory"] = "gs://" + bucket + "/dlq/"
 	id := launchProvidedFlex(t, ctx, c, project, "Spanner_Change_Streams_to_BigQuery", "provided-spcs-bq-"+suffix, "gs://"+bucket+"/tmp", p)
 	// The job reads to endTimestamp, but its dead-letter queue's
-	// reconsumer (FileBasedDeadLetterQueueReconsumer) polls
-	// deadLetterQueueDirectory for as long as it runs, so it runs until
-	// it is drained or cancelled, as on Google. It is cancelled: its drain
-	// does not finish yet (#2282).
+	// reconsumer (FileBasedDeadLetterQueueReconsumer, an unbounded
+	// GenerateSequence) polls deadLetterQueueDirectory for as long as it
+	// runs, so it runs until it is drained or cancelled, as on Google. A
+	// drain ends it DRAINED (#2282): the sequence's restriction is
+	// truncated, the in-flight work finishes.
 	streamingRunning(t, ctx, c, project, "Spanner_Change_Streams_to_BigQuery", id)
 	sql := "SELECT Name, CONCAT(_metadata_spanner_mod_type, ' ', CAST(N AS STRING), ' ', _metadata_spanner_table_name) FROM `" +
 		project + "." + ds + ".Fruit_changelog` ORDER BY Name, _metadata_spanner_commit_timestamp"
@@ -244,7 +245,11 @@ func TestDataflowProvidedSpannerChangeStreamsToBigQuery(t *testing.T) {
 			t.Fatalf("the changelog table has %q; want %q:\n%s", got, want, jobMessages(t, ctx, c, project, id))
 		}
 	}
-	endJob(t, ctx, c, project, id, dataflowpb.JobState_JOB_STATE_CANCELLED)
+	endJob(t, ctx, c, project, id, dataflowpb.JobState_JOB_STATE_DRAINED)
+	// Still every change, once each, after the drain.
+	if got := providedRows(t, ctx, bq, sql); got != want {
+		t.Errorf("after the drain, the changelog table has %q; want %q", got, want)
+	}
 }
 
 // covers: google.dataflow.v1beta3.FlexTemplatesService/LaunchFlexTemplate
