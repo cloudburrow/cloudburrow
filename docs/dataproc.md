@@ -426,6 +426,13 @@ service must be on):
     is the nameservice `hdfs://CLUSTER` (`dfs.nameservices`,
     `ConfiguredFailoverProxyProvider`, `ha.zookeeper.quorum`), and when the
     active NameNode's master stops, the other NameNode becomes active.
+    A stopped master keeps its address and name, as a stopped Compute
+    Engine VM keeps "its IP addresses" ([Stop and start a compute
+    instance](https://docs.cloud.google.com/compute/docs/instances/stop-start-instance))
+    (#2296): each
+    master's node has a fixed address on the cluster's network, and every
+    node resolves the three masters' names, so the NameNode taking over
+    still reaches its JournalNodes by name.
   - YARN ResourceManager High Availability (#2189): "all masters run
     ResourceManager" (Google's High Availability page), `rm0`, `rm1` and
     `rm2` on `-m-0`, `-m-1` and `-m-2`, configured as Hadoop's
