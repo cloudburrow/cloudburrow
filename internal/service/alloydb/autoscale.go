@@ -32,14 +32,16 @@ package alloydb
 //     instance/postgres/autoscaler_total_connections is the connections it
 //     reads.
 //
-// UNVERIFIED (Google documents none of these): how often the autoscaler
-// evaluates (every autoscaleEvery here), a recommendation's arithmetic
-// (CPU: the nodes times the mean utilization over the target, rounded
-// up; connections: the instance's connections over the target, rounded
-// up), that a scale-out adds every node recommended at once, that the
-// cool-down holds further scaling after a scale-out, the bounds checked
-// and their messages, and that node_count is left as set while the
-// instance's nodes are what the autoscaler scaled to.
+// UNVERIFIED (re-read 2026-11-29:
+// docs.cloud.google.com/alloydb/docs/instance-read-pool-scale documents
+// none of these): how often the autoscaler evaluates (every
+// autoscaleEvery here), a recommendation's arithmetic (CPU: the nodes
+// times the mean utilization over the target, rounded up; connections:
+// the instance's connections over the target, rounded up), that a
+// scale-out adds every node recommended at once, that the cool-down holds
+// further scaling after a scale-out, the bounds checked and their
+// messages, and that node_count is left as set while the instance's nodes
+// are what the autoscaler scaled to.
 
 import (
 	"bytes"
@@ -118,7 +120,9 @@ const defaultCoolDown = 300 * time.Second
 // scaleInAfter is how long below target before the autoscaler scales in.
 const scaleInAfter = 10 * time.Minute
 
-// autoscaleEvery is how often the autoscaler evaluates (UNVERIFIED).
+// autoscaleEvery is how often the autoscaler evaluates. UNVERIFIED
+// (re-read 2026-11-29: docs.cloud.google.com/alloydb/docs/instance-read-pool-scale
+// gives no evaluation interval, only scale-in's 10 minutes below target).
 var autoscaleEvery = 15 * time.Second
 
 func (c *AutoScalingConfig) enabled() bool { return c != nil && c.Policy != nil && c.Policy.Enabled }

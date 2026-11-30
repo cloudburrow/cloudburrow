@@ -18,6 +18,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/hostguard"
 	"github.com/cloudburrow/cloudburrow/internal/images"
 	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
 )
@@ -65,7 +66,11 @@ func (s *alloyDBService) serveML(api *alloydb.Server) error {
 	_ = os.MkdirAll(s.cfg.InstanceDir(), 0o755)
 	_ = os.WriteFile(alloyDBMLPortFile(s.cfg), []byte(strconv.Itoa(port)+"\n"), 0o644)
 	token := alloyDBMLToken(s.cfg)
-	srv := &http.Server{Handler: api.MLHandler("/" + token), ReadHeaderTimeout: 10 * time.Second}
+	// Bound like every listener, so a rebound or cross-site page reaches
+	// it too (#676). The servers' libcurl sends the Host of the URL they
+	// are given, cloudburrow-host.<namespace>.svc.cluster.local, which
+	// Wrap accepts, and no Origin.
+	srv := &http.Server{Handler: hostguard.Wrap(api.MLHandler("/" + token)), ReadHeaderTimeout: 10 * time.Second}
 	go func() { _ = srv.Serve(lis) }()
 	s.mlServer, s.mlAddr = srv, lis.Addr().String()
 	s.engine.mlGateway = fmt.Sprintf("http://%s.%s.svc.cluster.local:%d/%s", ClusterHostService, s.cfg.Cluster.Namespace,

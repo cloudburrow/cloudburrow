@@ -40,10 +40,12 @@ type AuditEntry struct {
 }
 
 // AuditChunkBytes is the most of a statement and of its parameters one
-// entry carries. UNVERIFIED: Google documents chunking (chunkCount,
-// chunkIndex) and that "a single audit record can be at most 1 MB"
-// (pgaudit/about) but no chunk size; this one keeps an entry under Cloud
-// Logging's 256 KB entry limit.
+// entry carries. UNVERIFIED (re-read 2026-11-29:
+// docs.cloud.google.com/alloydb/docs/pgaudit/view-audit-log and
+// pgaudit/about): Google documents chunking of statement and parameter
+// (chunkCount, chunkIndex from 1) and that "the maximum size for a single
+// audit record is 1 MB" but no chunk size; this one keeps an entry under
+// Cloud Logging's 256 KB entry limit.
 const AuditChunkBytes = 100 * 1024
 
 // auditPrefix starts pgAudit's log lines (pgaudit.c: "AUDIT: ").

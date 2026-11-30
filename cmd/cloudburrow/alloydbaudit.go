@@ -33,10 +33,15 @@ const pgAuditEntryType = "type.googleapis.com/google.cloud.alloydb.audit.v1.PgAu
 // "Enable Data Access audit logs for the project", so an entry is written
 // only when the project's effective IAM policy (its folders' and
 // organization's too) enables Data Access logs for alloydb.googleapis.com
-// or allServices; they are off by default. UNVERIFIED: the log type a
-// record needs: DATA_READ for the READ class, DATA_WRITE for the others;
-// its serviceName and resourceName (the page shows neither): AlloyDB's
-// and the instance's.
+// or allServices; they are off by default.
+//
+// UNVERIFIED (re-read 2026-11-29:
+// docs.cloud.google.com/alloydb/docs/pgaudit/view-audit-log, pgaudit/about
+// and audit-logging): the log type a record needs: DATA_READ for the READ
+// class, DATA_WRITE for the others (the pages say only "Data Access audit
+// logs" and list the classes); its resourceName, the instance's (no page
+// shows one). Its serviceName, alloydb.googleapis.com, is audit-logging's
+// "Service name" query.
 func alloyDBAuditWriter(api func() *logging.Server, registry func() *resourcemanager.Registry) func(alloydb.AuditEntry) {
 	return func(a alloydb.AuditEntry) {
 		srv := api()
