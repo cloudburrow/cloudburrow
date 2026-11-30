@@ -205,8 +205,8 @@ func TestAlloyDBAgentPlatformModels2287(t *testing.T) {
 	temp := float32(0)
 	maxTokens := int32(16)
 	gc, err := pc.GenerateContent(ctx, &aiplatformpb.GenerateContentRequest{
-		Model: "projects/" + project + "/locations/global/publishers/google/models/" + localModel,
-		Contents: []*aiplatformpb.Content{{Role: "user", Parts: []*aiplatformpb.Part{{Data: &aiplatformpb.Part_Text{Text: prompt}}}}},
+		Model:            "projects/" + project + "/locations/global/publishers/google/models/" + localModel,
+		Contents:         []*aiplatformpb.Content{{Role: "user", Parts: []*aiplatformpb.Part{{Data: &aiplatformpb.Part_Text{Text: prompt}}}}},
 		GenerationConfig: &aiplatformpb.GenerationConfig{Temperature: &temp, TopK: &topK, MaxOutputTokens: &maxTokens}})
 	if err != nil {
 		t.Fatalf("the PredictionClient's GenerateContent: %v", err)
