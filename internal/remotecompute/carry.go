@@ -719,6 +719,14 @@ func (c *Carry) volumesAcross(ctx context.Context) error {
 		}
 	}
 	helper := c.o.From.Helper
+	// The volumes go compressed when both helpers can (gzipTar): a move
+	// between two VMs carries them through this machine twice over SSH,
+	// about 21 MB/s, and a kind node's 4 GiB of containerd data shrinks to
+	// a fraction (CI run 46314075305: 3m20s for one volume).
+	gz := false
+	if len(vols) > 0 && !allCopied(vols, c.copied) {
+		gz = c.gzipTar(ctx, c.o.From, helper) && c.gzipTar(ctx, c.o.To, c.o.To.Helper)
+	}
 	for _, v := range vols {
 		if c.copied[v] {
 			continue
@@ -759,9 +767,10 @@ func (c *Carry) volumesAcross(ctx context.Context) error {
 			return err
 		}
 		c.progress("volume", "Copying volume %s", short(v))
+		read, write := volumeTarArgs(gz)
 		if err := c.pipe(ctx, "volume "+short(v),
-			[]string{"run", "--rm", "--network", "none", "-v", v + ":/v:ro", "--entrypoint", "tar", helper, "-C", "/v", "-cf", "-", "."},
-			[]string{"run", "--rm", "-i", "--network", "none", "-v", v + ":/v", "--entrypoint", "tar", c.o.To.Helper, "-C", "/v", "-xpf", "-"}); err != nil {
+			append([]string{"run", "--rm", "--network", "none", "-v", v + ":/v:ro", "--entrypoint", "tar", helper}, read...),
+			append([]string{"run", "--rm", "-i", "--network", "none", "-v", v + ":/v", "--entrypoint", "tar", c.o.To.Helper}, write...)); err != nil {
 			return err
 		}
 		c.copied[v] = true
@@ -770,6 +779,41 @@ func (c *Carry) volumesAcross(ctx context.Context) error {
 		}
 	}
 	return nil
+}
+
+// gzipProbe makes an empty archive with gzip -1 and reads it back: the
+// helper's tar is GNU tar, which runs gzip itself and fails when gzip
+// does, so a compressed copy fails as a plain one does when a byte is
+// lost (gzip -d checks the stream's CRC-32 and length).
+const gzipProbe = `tar -C / -cf - --use-compress-program='gzip -1' -T /dev/null | tar -tzf - && tar --version | grep -q 'GNU tar'`
+
+// gzipTar is whether helper, on side, can write and read a volume's
+// archive compressed.
+func (c *Carry) gzipTar(ctx context.Context, side DockerEndpoint, helper string) bool {
+	if helper == "" {
+		return false
+	}
+	_, err := c.run(ctx, side, "run", "--rm", "--network", "none", "--entrypoint", "sh", helper, "-c", gzipProbe)
+	return err == nil
+}
+
+// volumeTarArgs are the arguments of the helpers' tar that read a volume
+// on the source and write it on the target, compressed with gzip -1 when
+// gz.
+func volumeTarArgs(gz bool) (read, write []string) {
+	if gz {
+		return []string{"-C", "/v", "--use-compress-program", "gzip -1", "-cf", "-", "."}, []string{"-C", "/v", "-xpzf", "-"}
+	}
+	return []string{"-C", "/v", "-cf", "-", "."}, []string{"-C", "/v", "-xpf", "-"}
+}
+
+func allCopied(vols []string, copied map[string]bool) bool {
+	for _, v := range vols {
+		if !copied[v] {
+			return false
+		}
+	}
+	return true
 }
 
 func contains(list []string, s string) bool {

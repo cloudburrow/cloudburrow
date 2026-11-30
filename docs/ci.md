@@ -246,7 +246,7 @@ top-level tests that keep every check it made, and each part's share is in
 
 | Was | Seconds | Now |
 |---|---|---|
-| `TestByocFirstRunWalkThrough` (remotehosts) | 975 | `TestByocFirstRunWalkThrough`, `TestByocWalkThroughMovesAcrossClouds`, `TestByocWalkThroughOnTheAzureVM` |
+| `TestByocFirstRunWalkThrough` (remotehosts) | 975 | `TestByocFirstRunWalkThrough`, `TestByocWalkThroughMovesAcrossClouds`, `TestByocWalkThroughCarriesAServiceAcrossClouds`, `TestByocWalkThroughOnTheAzureVM` |
 | `TestSpeechDiarization2131` (localaispeech) | 646 to 862 | the same, plus `...PerChannelAndBatch` and `...V1` |
 | `TestSpeechRecognitionFeatures1799` (localaispeech) | 621 to 813 | the same, plus `...Languages`, `...AMR` and `...Denoise` |
 | `TestGKERollbackSafeUpgrade` (gkeupgrade) | 546 to 563 | the same, plus `TestGKERollbackSafeUpgradeComplete` |

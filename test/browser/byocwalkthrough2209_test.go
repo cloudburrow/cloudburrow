@@ -503,17 +503,22 @@ func (w *walk) deleteVMs(vms ...string) {
 	w.phase("deleted the VMs")
 }
 
-// The walk-through is three tests, each on an instance of its own, so that
+// The walk-through is four tests, each on an instance of its own, so that
 // none runs past what a CI part may take (docs/ci.md, "No job over 15
-// minutes"; together they took 975 s as one test). Every step of the flow
+// minutes"; together they took 975 s as one test, and the move across
+// clouds with the service deployed first ran past a part's 11m55s in CI
+// run 46314075305). Every step of the flow
 // above is in one of them, with every check it made:
 //
 //   - TestByocFirstRunWalkThrough: connect both clouds, create a VM in
 //     each, move onto the AWS VM, deploy a Cloud Run service there, move
 //     back to this machine, and delete both VMs, nothing left in either
 //     cloud.
-//   - TestByocWalkThroughMovesAcrossClouds: the same start, then the move
-//     from the AWS VM to the Azure VM, the service with it.
+//   - TestByocWalkThroughMovesAcrossClouds: connect, create, move onto
+//     the AWS VM, then from it to the Azure VM.
+//   - TestByocWalkThroughCarriesAServiceAcrossClouds: the same, with a
+//     Cloud Run service deployed on the AWS VM first, which the move
+//     carries to the Azure VM.
 //   - TestByocWalkThroughOnTheAzureVM: the instance on the Azure VM, which
 //     is scaled, stopped and started, cannot be deleted from under it, and
 //     whose page is checked for WCAG and the keyboard; then back to this
@@ -536,36 +541,55 @@ func TestByocFirstRunWalkThrough(t *testing.T) {
 	w.deleteVMs(w.vmA, w.vmB)
 }
 
-// TestByocWalkThroughMovesAcrossClouds is step 5: from the AWS VM to the
-// Azure VM, across clouds, the Cloud Run service with it. The instance is
-// left on the Azure VM, which the job deletes with the instance's
-// stand-ins.
-func TestByocWalkThroughMovesAcrossClouds(t *testing.T) {
-	w := newWalk(t)
+// moveAcross is step 5: from the AWS VM to the Azure VM, across clouds;
+// the dialog says what stays on the AWS VM, and the Azure VM's stand-in
+// then runs the node alone.
+func (w *walk) moveAcross() {
+	w.t.Helper()
 	p := w.p
-	w.connectAndCreate()
-	w.moveFromHere(w.vmA, w.standA)
-	project, service := w.deployService()
-
 	p.navigate("/compute-capacity")
 	w.clickWhenEnabled("capacity-" + w.vmB + "-move")
 	var detail string
 	p.waitFor(`document.querySelector(".modal") !== null`)
 	p.eval(`document.querySelector(".modal").textContent`, &detail)
 	if !strings.Contains(detail, "stops on "+w.vmA) || !strings.Contains(detail, "Nothing is removed from "+w.vmA) {
-		t.Errorf("the VM-to-VM move's dialog reads %q", detail)
+		w.t.Errorf("the VM-to-VM move's dialog reads %q", detail)
 	}
 	w.confirm()
 	w.awaitMove(w.vmB, "capacity-"+w.vmB+"-move-steps")
 	if !w.nodeOn(w.standB) || w.nodeOn(w.standA) {
-		t.Fatal("after the move to the Azure VM the node is not on its stand-in alone")
+		w.t.Fatal("after the move to the Azure VM the node is not on its stand-in alone")
 	}
+	w.phase("moved to " + w.vmB)
+}
+
+// TestByocWalkThroughMovesAcrossClouds is step 5 alone: onto the AWS VM,
+// then from it to the Azure VM, across clouds. The instance is left on the
+// Azure VM, which the job deletes with the instance's stand-ins.
+func TestByocWalkThroughMovesAcrossClouds(t *testing.T) {
+	w := newWalk(t)
+	w.connectAndCreate()
+	w.moveFromHere(w.vmA, w.standA)
+	w.moveAcross()
+}
+
+// TestByocWalkThroughCarriesAServiceAcrossClouds is step 5 with step 4
+// before it: a Cloud Run service deployed on the AWS VM moves with the
+// instance to the Azure VM, where its revision runs again and the page
+// still lists it. The instance is left on the Azure VM, as above.
+func TestByocWalkThroughCarriesAServiceAcrossClouds(t *testing.T) {
+	w := newWalk(t)
+	p := w.p
+	w.connectAndCreate()
+	w.moveFromHere(w.vmA, w.standA)
+	project, service := w.deployService()
+	w.moveAcross()
 	if !w.revisionOn(w.standB) {
 		t.Fatal("the Cloud Run revision did not come back on the Azure VM's node")
 	}
 	p.navigate("/run?project=" + project)
 	p.waitForWithin(fmt.Sprintf(`[...document.querySelectorAll("#view tbody tr")].some((r) => r.textContent.includes(%q))`, service), time.Minute)
-	w.phase("moved to " + w.vmB)
+	w.phase("carried " + service + " to " + w.vmB)
 }
 
 // TestByocWalkThroughOnTheAzureVM is steps 6 to 8 on the Azure VM: the
