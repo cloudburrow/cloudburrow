@@ -22,6 +22,10 @@
 # 210 and 160: 44 s and 42 s on an M-series Mac with the versions' extensions
 # images built, plus each version's image build (about 25 s on the Mac) and
 # CI's slower runners.
+# TestAlloyDBExtensions2311Postgres14 to 18 (alloydb, #2311) are estimates,
+# 360 each: 223 s to 227 s on an M-series Mac, the five side by side, each
+# building its version's extensions image (the 22 more extensions, about
+# 3 minutes; 13 s to 20 s once built), plus CI's slower runners.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -40,6 +44,11 @@ alloydb	c	TestAlloyDBConnectorsSendRealSQL	170
 alloydb	c	TestAlloyDBExportAndImport	19
 alloydb	c	TestAlloyDBExtensions2302Postgres14To16	210
 alloydb	c	TestAlloyDBExtensions2302Postgres17And18	160
+alloydb	c	TestAlloyDBExtensions2311Postgres14	360
+alloydb	c	TestAlloyDBExtensions2311Postgres15	360
+alloydb	c	TestAlloyDBExtensions2311Postgres16	360
+alloydb	c	TestAlloyDBExtensions2311Postgres17	360
+alloydb	c	TestAlloyDBExtensions2311Postgres18	360
 alloydb	c	TestAlloyDBInstanceOperations	51
 alloydb	c	TestAlloyDBInstancesConnectorAndBackups	73
 alloydb	c	TestAlloyDBOmniRefusedWithoutAcceptance	12

@@ -43,7 +43,9 @@ var AlloyDBPgAuditReleases = map[string]PgAuditRelease{
 // checked against its hash before it is built; the build tools are
 // removed after, so the image adds pgaudit.so and its extension files.
 // LLVM bitcode is not built (with_llvm=no): JIT inlining of pgAudit's
-// functions is all that leaves out.
+// functions is all that leaves out. pgaudit is marked trusted, so that
+// alloydbsuperuser's members create it, as the extensions image's are
+// (#2311).
 const PgAuditDockerfile = `ARG BASE=postgres
 FROM ${BASE}
 ARG PGAUDIT_VERSION
@@ -55,6 +57,7 @@ RUN set -eux; \
     mkdir /tmp/pgaudit; \
     tar -xzf /tmp/pgaudit.tar.gz -C /tmp/pgaudit --strip-components=1; \
     make -C /tmp/pgaudit USE_PGXS=1 with_llvm=no install; \
+    ctl="$(pg_config --sharedir)/extension/pgaudit.control"; sed -i '/^ *trusted *=/d' "$ctl"; echo "trusted = true" >> "$ctl"; \
     rm -rf /tmp/pgaudit /tmp/pgaudit.tar.gz; \
     apk del --no-network .pgaudit-build
 `

@@ -256,11 +256,17 @@ func (s *Server) insightsConn(ctx context.Context, server, database string) (*pg
 	return s.pgConn(ctx, server, "", database)
 }
 
-// pgVersionNum is the server's server_version_num.
-func pgVersionNum(ctx context.Context, c *pgx.Conn) int {
-	var n int
-	_ = c.QueryRow(ctx, "SELECT /* "+insightsMarker+" */ current_setting('server_version_num')::int").Scan(&n)
-	return n
+// statementsSplitIO is whether the database's pg_stat_statements has
+// 1.11's IO timing columns (shared_, local_ and temp_blk_read_time ...),
+// which replaced blk_read_time and blk_write_time. It follows the
+// extension's version, not the server's: AlloyDB's page lists
+// pg_stat_statements 1.10, which PostgreSQL 17 and 18's servers make
+// (#2311), where their contrib's own is 1.11 and 1.12.
+func statementsSplitIO(ctx context.Context, c *pgx.Conn) bool {
+	var split bool
+	_ = c.QueryRow(ctx, `SELECT /* `+insightsMarker+` */ EXISTS (SELECT 1 FROM pg_attribute
+		WHERE attrelid = to_regclass('pg_stat_statements') AND attname = 'shared_blk_read_time' AND NOT attisdropped)`).Scan(&split)
+	return split
 }
 
 // ensureStatements makes pg_stat_statements on a primary; a standby has
@@ -272,11 +278,12 @@ func ensureStatements(ctx context.Context, c *pgx.Conn) {
 	}
 }
 
-// statementsCols are pg_stat_statements' columns of version num: total
-// time, IO read and write time.
-func statementsCols(num int) (exec, read, write string) {
+// statementsCols are pg_stat_statements' columns, split's (1.11 and
+// later's, statementsSplitIO) or 1.10's: total time, IO read and write
+// time.
+func statementsCols(split bool) (exec, read, write string) {
 	exec, read, write = "s.total_exec_time", "s.blk_read_time", "s.blk_write_time"
-	if num >= 170000 {
+	if split {
 		read, write = "s.shared_blk_read_time + s.local_blk_read_time + s.temp_blk_read_time",
 			"s.shared_blk_write_time + s.local_blk_write_time + s.temp_blk_write_time"
 	}
@@ -308,7 +315,7 @@ func (s *Server) QueryInsights(ctx context.Context, name string) ([]QueryStat, e
 	}
 	defer c.Close(context.Background())
 	ensureStatements(ctx, c)
-	exec, read, write := statementsCols(pgVersionNum(ctx, c))
+	exec, read, write := statementsCols(statementsSplitIO(ctx, c))
 	rows, err := c.Query(ctx, `SELECT /* `+insightsMarker+` */ COALESCE(s.queryid, 0), s.query, d.datname, r.rolname, s.calls, `+exec+`, s.mean_exec_time, `+
 		read+` + `+write+`, s.rows
 		FROM pg_stat_statements s JOIN pg_database d ON d.oid = s.dbid JOIN pg_roles r ON r.oid = s.userid
@@ -494,7 +501,7 @@ func ParseIOStatReadBytes(text string) (int64, bool) {
 func (s *Server) readLoad(ctx context.Context, c *pgx.Conn, st *InstanceStats) {
 	m := "/* " + insightsMarker + " */ "
 	ensureStatements(ctx, c)
-	exec, read, write := statementsCols(pgVersionNum(ctx, c))
+	exec, read, write := statementsCols(statementsSplitIO(ctx, c))
 	rows, err := c.Query(ctx, `SELECT `+m+`r.rolname, d.datname, sum(s.calls)::bigint, (sum(`+exec+`) * 1000)::bigint,
 		(sum(`+read+`) * 1000)::bigint, (sum(`+write+`) * 1000)::bigint, sum(s.rows)::bigint,
 		sum(s.shared_blks_hit)::bigint, sum(s.shared_blks_read)::bigint

@@ -152,6 +152,13 @@ var supportedFlags = []flag{
 	enumFlag("alloydb.enable_pg_cron", true, onOff...),
 	enumFlag("alloydb.enable_pg_hint_plan", true, onOff...),
 	enumFlag("alloydb.enable_auto_explain", true, onOff...),
+	// The extensions page's flags (#2311): anon, pg_bigm and
+	// pg_wait_sampling restart the instance, pg_squeeze does not
+	// (reference/database-flags, read 2026-11-30).
+	enumFlag("alloydb.enable_anon", true, onOff...),
+	enumFlag("alloydb.enable_pg_bigm", true, onOff...),
+	enumFlag("alloydb.enable_pg_wait_sampling", true, onOff...),
+	enumFlag("alloydb.enable_pg_squeeze", false, onOff...),
 	enumFlag("alloydb.iam_authentication", false, onOff...),
 	enumFlag("alloydb.logical_decoding", true, onOff...),
 	enumFlag("alloydb.enable_pglogical", true, onOff...),
