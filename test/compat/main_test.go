@@ -36,6 +36,14 @@ func TestMain(m *testing.M) {
 			fmt.Fprintf(os.Stderr, "compat: %v\n", err)
 			os.Exit(1)
 		}
+		// A run that requires the tools starts their container here, not
+		// in the first test to use one: building the image and starting
+		// the container took about 35 s of that test's 60 s context
+		// (TestCloudSQLReencrypt, first gcloud user of sql 1/14, CI run
+		// 46333822489). An error is each tool-using test's, as before.
+		if toolsRequired() {
+			startToolsOnce()
+		}
 	}
 	os.Exit(teardownTools(m.Run()))
 }

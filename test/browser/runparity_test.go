@@ -88,7 +88,19 @@ func TestCloudRunGooglePagesThroughTheBrowser(t *testing.T) {
 	p.run(chromedp.SendKeys(chromedp.CSS(`#view #f-name`), id))
 	p.clickText("#view .is-radio label", "Allow public access")
 	p.clickText(`#view button[type="submit"]`, "Create")
-	p.waitFor(`location.pathname === "/run"`)
+	// Create stays on the form until the revision is ready, for up to the
+	// run provider's budget (#2259). Since the run shard was split into
+	// parts (docs/ci.md, "No job over 15 minutes"), this is the first
+	// deploy on an instance the browser step has just brought up again,
+	// its Knative restarted, which took over the 30 s waitFor gives (run
+	// 1/20, CI run 46333822489, twice): wait as long as the walk-through's
+	// deploy does, and say why the page stayed if it did.
+	p.waitForWithin(`location.pathname === "/run" || [...document.querySelectorAll("#view .form-error")].some((e) => !e.hidden && e.textContent)`, 6*time.Minute)
+	var createErr string
+	p.eval(`location.pathname === "/run" ? "" : [...document.querySelectorAll("#view .form-error")].map((e) => e.textContent).join("; ")`, &createErr)
+	if createErr != "" {
+		t.Fatalf("Create service %s: %s", id, createErr)
+	}
 
 	name := "projects/" + project + "/locations/us-central1/services/" + id
 	pol, err := c.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: name})

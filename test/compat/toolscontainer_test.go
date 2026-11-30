@@ -182,12 +182,7 @@ func toolsContainer(t *testing.T) *toolsStack {
 	if toolsShimDir == "" {
 		t.Fatal("TestMain did not set up the tools shim")
 	}
-	toolsOnce.Do(func() {
-		toolsState, toolsErr = startTools(context.Background(), toolsMounts())
-		if toolsErr == nil {
-			toolsErr = toolsState.writeShimConfig()
-		}
-	})
+	startToolsOnce()
 	if toolsErr != nil {
 		if toolsRequired() || !errors.Is(toolsErr, errNoDocker) {
 			t.Fatalf("the tools container (gcloud and Terraform run only there, never on the host): %v", toolsErr)
@@ -195,6 +190,17 @@ func toolsContainer(t *testing.T) *toolsStack {
 		t.Skipf("gcloud and Terraform run only in the tools container, on an internal Docker network: %v", toolsErr)
 	}
 	return toolsState
+}
+
+// startToolsOnce starts the tools container the first time it is called;
+// toolsErr says how that went.
+func startToolsOnce() {
+	toolsOnce.Do(func() {
+		toolsState, toolsErr = startTools(context.Background(), toolsMounts())
+		if toolsErr == nil {
+			toolsErr = toolsState.writeShimConfig()
+		}
+	})
 }
 
 var errNoDocker = errors.New("docker is not available")
