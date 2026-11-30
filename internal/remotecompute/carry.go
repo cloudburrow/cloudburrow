@@ -78,6 +78,12 @@ type CarryOptions struct {
 	// owner-only, so an interrupted carry resumes (ResumeCarry) or is
 	// undone (OpenCarry, then Rollback).
 	Journal string
+
+	// Direct, when set, is a carry between two remote hosts that copies
+	// the images and volumes from one host to the other directly, with a
+	// key made for the move (direct.go), and through this machine only
+	// when the hosts cannot reach each other (#2297).
+	Direct *DirectOptions
 }
 
 // Carry is one carry, its record of what it did on each side.
@@ -105,6 +111,13 @@ type Carry struct {
 	resumed bool
 	// Bytes is how much was copied, for the progress.
 	bytes atomic.Int64
+	// dl is the direct link between the two hosts, once set up; relay is
+	// set once the carry copies through this machine instead.
+	dl    *direct
+	relay bool
+	// Path is how the carry copied: "direct", "relay" (with RelayReason)
+	// or "" before the first copy.
+	path, relayReason string
 }
 
 // carryJournal is what CarryOptions.Journal holds.
@@ -379,6 +392,79 @@ func humanBytes(n int64) string {
 // Bytes is how much the carry has copied.
 func (c *Carry) Bytes() int64 { return c.bytes.Load() }
 
+// Path is how the carry copied: "direct" (host to host), "relay" (through
+// this machine; RelayReason says why, for a carry between two remote
+// hosts) or "" when it copied nothing.
+func (c *Carry) Path() string { return c.path }
+
+// RelayReason is why a carry between two remote hosts copied through this
+// machine.
+func (c *Carry) RelayReason() string { return c.relayReason }
+
+// transfer copies one unit from From to To: host to host when the carry
+// has a direct link (send and recv give each host's commands, gz whether
+// both hosts have gzip), through this machine (pipe, from's docker
+// arguments into to's) otherwise. A direct copy whose link fails goes on
+// through this machine.
+func (c *Carry) transfer(ctx context.Context, what string, from, to []string, direct func(gz bool) (send, recv []string)) error {
+	if c.useDirect(ctx) {
+		send, recv := direct(c.dl.gzip)
+		err := c.dl.stream(ctx, what, send, recv)
+		if err == nil || !errors.Is(err, errLinkLost) {
+			return err
+		}
+		c.progress("copy", "The direct link from %s to %s failed (%v); the rest goes through this machine", c.o.Direct.From.Name, c.o.Direct.To.Name, err)
+		c.closeDirect(ctx)
+		c.relay, c.path, c.relayReason = true, "relay", "the direct link failed: "+err.Error()
+	} else if c.path == "" {
+		c.path = "relay"
+	}
+	return c.pipe(ctx, what, from, to)
+}
+
+// useDirect reports whether the carry copies host to host, setting the
+// link up on its first copy.
+func (c *Carry) useDirect(ctx context.Context) bool {
+	if c.o.Direct == nil || c.relay {
+		return false
+	}
+	if c.dl != nil {
+		return true
+	}
+	from, to := c.o.Direct.From.Name, c.o.Direct.To.Name
+	c.progress("copy", "Setting up a direct copy from %s to %s, with an SSH key for this move alone", from, to)
+	dl, err := c.setupDirect(ctx)
+	if err != nil {
+		c.relay, c.path, c.relayReason = true, "relay", err.Error()
+		c.progress("copy", "Copying through this machine, not directly from %s to %s: %v", from, to, err)
+		return false
+	}
+	c.dl, c.path = dl, "direct"
+	dir := "pushes to"
+	if !dl.push {
+		dir = "pulls from"
+	}
+	c.progress("copy", "Copying directly from %s to %s (%s %s %s at %s); this machine only follows the copy", from, to, dl.dialer.Name, dir, dl.dialed.Name, dl.addr)
+	return true
+}
+
+// closeDirect revokes the direct link's key and firewall rule.
+func (c *Carry) closeDirect(ctx context.Context) {
+	if c.dl != nil {
+		c.dl.teardown(context.WithoutCancel(ctx))
+		c.dl = nil
+	}
+}
+
+// dockerShell is a docker command as a host's shell runs it.
+func dockerShell(args ...string) string {
+	q := make([]string, len(args))
+	for i, a := range args {
+		q[i] = shellQuote(a)
+	}
+	return "docker " + strings.Join(q, " ")
+}
+
 // systemBind is a bind mount of the host's own, which stays the target's.
 func systemBind(src string) bool {
 	for _, p := range []string{"/lib/modules", "/dev", "/sys", "/proc", "/run", "/var/run/docker.sock", "/etc/localtime"} {
@@ -464,6 +550,7 @@ func (c *Carry) list(ctx context.Context) ([]string, error) {
 }
 
 func (c *Carry) carry(ctx context.Context) error {
+	defer c.closeDirect(ctx)
 	if !c.resumed {
 		ids, err := c.list(ctx)
 		if err != nil {
@@ -552,7 +639,12 @@ func (c *Carry) carry(ctx context.Context) error {
 			return err
 		}
 		c.progress("image", "Copying %s's image to the target", name)
-		if err := c.pipe(ctx, name+"'s image", []string{"save", ref}, []string{"load", "-q"}); err != nil {
+		if err := c.transfer(ctx, name+"'s image", []string{"save", ref}, []string{"load", "-q"}, func(gz bool) ([]string, []string) {
+			if gz {
+				return []string{dockerShell("save", ref), "gzip -1"}, []string{"gzip -dc", dockerShell("load", "-q")}
+			}
+			return []string{dockerShell("save", ref)}, []string{dockerShell("load", "-q")}
+		}); err != nil {
 			return err
 		}
 		id, err := c.run(ctx, c.o.To, "image", "inspect", "--format", "{{.Id}}", ref)
@@ -768,9 +860,11 @@ func (c *Carry) volumesAcross(ctx context.Context) error {
 		}
 		c.progress("volume", "Copying volume %s", short(v))
 		read, write := volumeTarArgs(gz)
-		if err := c.pipe(ctx, "volume "+short(v),
-			append([]string{"run", "--rm", "--network", "none", "-v", v + ":/v:ro", "--entrypoint", "tar", helper}, read...),
-			append([]string{"run", "--rm", "-i", "--network", "none", "-v", v + ":/v", "--entrypoint", "tar", c.o.To.Helper}, write...)); err != nil {
+		readArgs := append([]string{"run", "--rm", "--network", "none", "-v", v + ":/v:ro", "--entrypoint", "tar", helper}, read...)
+		writeArgs := append([]string{"run", "--rm", "-i", "--network", "none", "-v", v + ":/v", "--entrypoint", "tar", c.o.To.Helper}, write...)
+		if err := c.transfer(ctx, "volume "+short(v), readArgs, writeArgs, func(bool) ([]string, []string) {
+			return []string{dockerShell(readArgs...)}, []string{dockerShell(writeArgs...)}
+		}); err != nil {
 			return err
 		}
 		c.copied[v] = true
@@ -1199,9 +1293,14 @@ func (c *Carry) bindVolume(ctx context.Context, src string) (string, error) {
 		// The source is a remote host: the path is that host's, read there
 		// through a helper container.
 		c.progress("volume", "Copying %s of the source host into volume %s", src, v)
-		if err := c.pipe(ctx, src,
-			[]string{"run", "--rm", "--network", "none", "-v", src + ":/v:ro", "--entrypoint", "tar", c.o.From.Helper, "-C", "/v", "-cf", "-", "."},
-			[]string{"run", "--rm", "-i", "--network", "none", "-v", v + ":/v", "--entrypoint", "tar", c.o.To.Helper, "-C", "/v", "-xpf", "-"}); err != nil {
+		readArgs := []string{"run", "--rm", "--network", "none", "-v", src + ":/v:ro", "--entrypoint", "tar", c.o.From.Helper, "-C", "/v", "-cf", "-", "."}
+		writeArgs := []string{"run", "--rm", "-i", "--network", "none", "-v", v + ":/v", "--entrypoint", "tar", c.o.To.Helper, "-C", "/v", "-xpf", "-"}
+		if err := c.transfer(ctx, src, readArgs, writeArgs, func(gz bool) ([]string, []string) {
+			if gz {
+				return []string{dockerShell(readArgs...), "gzip -1"}, []string{"gzip -dc", dockerShell(writeArgs...)}
+			}
+			return []string{dockerShell(readArgs...)}, []string{dockerShell(writeArgs...)}
+		}); err != nil {
 			return "", err
 		}
 		c.copied[v] = true
@@ -1348,6 +1447,7 @@ func (c *Carry) Rollback(ctx context.Context) {
 	}
 	c.cleanMoveImages(ctx, c.o.To)
 	c.cleanMoveImages(ctx, c.o.From)
+	cleanupMoveCredentials(ctx, c.o.Instance, c.o.Direct)
 	c.RemoveJournal()
 	c.progress("rollback", "Rolled back: the instance's containers are on the source again")
 }
@@ -1410,6 +1510,7 @@ func (c *Carry) RemoveSource(ctx context.Context) error {
 	// And whatever else a move left on either end that nothing runs from.
 	c.cleanMoveImages(ctx, c.o.From)
 	c.cleanMoveImages(ctx, c.o.To)
+	cleanupMoveCredentials(ctx, c.o.Instance, c.o.Direct)
 	if len(errs) == 0 {
 		c.RemoveJournal()
 	}

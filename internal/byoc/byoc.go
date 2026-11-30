@@ -335,6 +335,20 @@ type Provider interface {
 	UpdateSourceAddress(ctx context.Context, m Machine, cidr string) (Machine, error)
 }
 
+// MoveAdmitter is a Provider whose firewall admits SSH from one more
+// address for a VM-to-VM move (#2297): the other VM's, so it copies to this
+// one directly. The rule is the move's alone, beside the user's own
+// address (UpdateSourceAddress leaves it), and goes when the move ends.
+type MoveAdmitter interface {
+	// AdmitMoveSource lets SSH in from cidr for a move.
+	AdmitMoveSource(ctx context.Context, m Machine, cidr string) error
+	// RevokeMoveSource removes every rule AdmitMoveSource made on m.
+	RevokeMoveSource(ctx context.Context, m Machine) error
+}
+
+// MoveRuleDescription names a firewall rule AdmitMoveSource made.
+const MoveRuleDescription = "CloudBurrow VM-to-VM move (removed when the move ends)"
+
 // The ways CloudBurrow reaches a VM.
 const (
 	// ConnectSSM is AWS Systems Manager Session Manager port forwarding to

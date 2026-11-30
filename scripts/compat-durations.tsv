@@ -14,6 +14,11 @@
 # the first when it ran past its part (run 46314075305), are estimates, 560
 # and 600: 274 s and 295 s on a Mac with the moves' volumes compressed,
 # about twice that on CI's runners, less the compressed volume's time.
+# With #2297's direct copy from VM to VM they are 575 and 635, scaled by the
+# Mac's before and after (315 s to 323 s, 329 s to 347 s): on one machine the
+# two stand-ins share a host, so there is no second link to save, and the
+# image's gzip -1 and the direct link's setup add about 6 s to the copy. The
+# standin step is 680 with #2297's three stand-in tests (about 12 s on a Mac).
 # TestDataformPipelineConfig (run) is an estimate, 420: a notebook runtime
 # image build alone took 4.4 minutes beside its part's other tests (run
 # 46314075305), where it failed at 240 s.
@@ -936,10 +941,10 @@ memorystore	c	TestValkeyRescheduleMaintenance	48
 remotehosts	b	TestRemoteComputeConsole	10
 remotehosts	c	TestRemoteComputeServesTheDefaultServices	9
 remotehosts	w	TestByocFirstRunWalkThrough	700
-remotehosts	w	TestByocWalkThroughCarriesAServiceAcrossClouds	600
-remotehosts	w	TestByocWalkThroughMovesAcrossClouds	560
+remotehosts	w	TestByocWalkThroughCarriesAServiceAcrossClouds	635
+remotehosts	w	TestByocWalkThroughMovesAcrossClouds	575
 remotehosts	w	TestByocWalkThroughOnTheAzureVM	517
-remotehosts	x	standin	654
+remotehosts	x	standin	680
 run	b	TestAgentPlatformMonitoringThroughThePages	21
 run	b	TestCloudRunAndCICDScreensMeetWCAG	132
 run	b	TestCloudRunArtifactRegistryCreateAndEditRepositoryThroughThePage	10

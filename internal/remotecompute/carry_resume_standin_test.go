@@ -184,10 +184,11 @@ func TestStandInInterruptedMoveResumes(t *testing.T) {
 	f.check(remote, "the stand-in host after the rollback")
 }
 
-// TestStandInMoveBetweenTwoHosts (#2209): from this machine to one VM, from
-// that VM to another (each a stand-in host; the carry streams between the
-// two remote Dockers through this machine), and back to this machine, the
-// data and the address kept at each leg.
+// TestStandInMoveBetweenTwoHosts (#2209, #2297): from this machine to one
+// VM, from that VM to another (each a stand-in host; the carry copies from
+// one host to the other directly, with a key of the move's own, which is
+// gone after), and back to this machine, the data and the address kept at
+// each leg.
 func TestStandInMoveBetweenTwoHosts(t *testing.T) {
 	tg, sshConfig := standIn(t)
 	raw2 := os.Getenv(envRemoteHost2)
@@ -217,10 +218,10 @@ func TestStandInMoveBetweenTwoHosts(t *testing.T) {
 	defer f.cleanup(a)
 	defer f.cleanup(b)
 	f.start(local)
-	leg := func(from, to DockerEndpoint, where string) {
+	leg := func(from, to DockerEndpoint, where string, direct *DirectOptions) *Carry {
 		t.Helper()
 		c, err := StartCarry(ctx, CarryOptions{Instance: f.instance, From: from, To: to, Journal: filepath.Join(t.TempDir(), "carry.json"),
-			Progress: func(step, msg string) { t.Logf("%s: %s", step, msg) }})
+			Direct: direct, Progress: func(step, msg string) { t.Logf("%s: %s", step, msg) }})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -236,12 +237,33 @@ func TestStandInMoveBetweenTwoHosts(t *testing.T) {
 		if _, err := (&Carry{}).run(ctx, from, "container", "inspect", f.ctr); err == nil {
 			t.Fatalf("the source still has %s after the move to %s", f.ctr, where)
 		}
+		return c
 	}
-	leg(local, a, "the first host")
+	leg(local, a, "the first host", nil)
 	f.must(a, "exec", f.ctr, "sh", "-c", "echo kept on a >> /data/state")
-	leg(a, b, "the second host")
+	direct := &DirectOptions{From: DirectHost{Name: "host a", Shell: sa, Addrs: []HostAddr{{Host: tg.Host, Port: tg.Port}}},
+		To: DirectHost{Name: "host b", Shell: sb, Addrs: []HostAddr{{Host: tg2.Host, Port: tg2.Port}}}}
+	if c := leg(a, b, "the second host", direct); c.Path() != "direct" {
+		t.Fatalf("the move from one host to the other copied %q (%s), not directly", c.Path(), c.RelayReason())
+	}
 	if out := f.must(b, "exec", f.ctr, "cat", "/data/state"); out != "kept\nkept on a" {
 		t.Fatalf("on the second host /data/state is %q", out)
 	}
-	leg(b, local, "this machine again")
+	noMoveCredentials(t, ctx, f.instance, sa, sb)
+	leg(b, local, "this machine again", nil)
+}
+
+// noMoveCredentials fails unless neither host keeps a move key of the
+// instance or its directory.
+func noMoveCredentials(t *testing.T, ctx context.Context, instance string, hosts ...*Session) {
+	t.Helper()
+	for _, h := range hosts {
+		out, err := h.Run(ctx, "grep -c "+shellQuote(moveTag(instance))+" ~/.ssh/authorized_keys; ls -d ~/.cloudburrow/"+moveTag(instance)+"* 2>/dev/null; true")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if strings.TrimSpace(out) != "0" {
+			t.Fatalf("%s keeps the move's key or directory after the move: %q", h.Target(), out)
+		}
+	}
 }

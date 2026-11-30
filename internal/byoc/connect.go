@@ -155,6 +155,61 @@ func (m *Manager) CloseTunnels() {
 	}
 }
 
+// AdmitMove opens dialed's firewall to dialer's public address for a
+// VM-to-VM move (#2297), with a rule of the move's own; revoke removes it.
+// Only the cloud connection the VM was made with is used. A machine that
+// connects through Session Manager admits nothing inbound, and is refused.
+func (m *Manager) AdmitMove(ctx context.Context, dialed, dialer string) (revoke func(context.Context) error, err error) {
+	dm, err := m.Machine(dialed)
+	if err != nil {
+		return nil, err
+	}
+	if dm.ConnectMode == ConnectSSM {
+		return nil, fmt.Errorf("%s connects through Session Manager: its firewall admits nothing inbound", dialed)
+	}
+	src, err := m.Machine(dialer)
+	if err != nil {
+		return nil, err
+	}
+	ip := net.ParseIP(src.PublicIP)
+	if ip == nil {
+		return nil, fmt.Errorf("%s has no public address to admit", dialer)
+	}
+	cidr := src.PublicIP + "/32"
+	if ip.To4() == nil {
+		cidr = src.PublicIP + "/128"
+	}
+	p, err := m.Provider(ctx, dm.Connection)
+	if err != nil {
+		return nil, err
+	}
+	ma, ok := p.(MoveAdmitter)
+	if !ok {
+		return nil, fmt.Errorf("CloudBurrow cannot open %s's firewall to another address", dm.Cloud.Title())
+	}
+	if err := ma.AdmitMoveSource(ctx, dm, cidr); err != nil {
+		return nil, err
+	}
+	return func(ctx context.Context) error { return ma.RevokeMoveSource(ctx, dm) }, nil
+}
+
+// RevokeMoves removes every firewall rule a move made on the machine (a
+// move that was killed before it removed its own).
+func (m *Manager) RevokeMoves(ctx context.Context, instance string) error {
+	mc, err := m.Machine(instance)
+	if err != nil || mc.ConnectMode == ConnectSSM {
+		return err
+	}
+	p, err := m.Provider(ctx, mc.Connection)
+	if err != nil {
+		return err
+	}
+	if ma, ok := p.(MoveAdmitter); ok {
+		return ma.RevokeMoveSource(ctx, mc)
+	}
+	return nil
+}
+
 // FollowAddress moves an SSH-mode machine's firewall to the user's current
 // public address, if it changed; changed reports whether it did. An SSM
 // machine has no inbound rule to move.
