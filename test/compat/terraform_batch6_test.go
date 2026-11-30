@@ -257,14 +257,16 @@ resource "google_storage_bucket_object" "o" {
 // instances, through TestTerraformBigQueryIAM's phases (member and binding,
 // none, policy, none), each read back by the official WorkerPoolsClient
 // and planned clean. Stored, never enforced (ADR-0006). Destroy removes
-// the pool with its policy.
+// the pool with its policy. Each client call takes its own h.Context(), as
+// in TestTerraformRunIAM (#1872): Terraform's phases take 48 to 70 s, so one
+// taken at the start expired before the read after destroy, which then
+// failed with DeadlineExceeded without reaching the server.
 // covers: google.cloud.run.v2.WorkerPools/GetIamPolicy, google.cloud.run.v2.WorkerPools/SetIamPolicy
 func TestTerraformRunWorkerPoolIAM(t *testing.T) {
 	h := New(t)
 	h.Endpoint(EnvRun)
 	m := newTFModule(t)
-	ctx := h.Context()
-	pools, err := run.NewWorkerPoolsClient(ctx, runClientOptions(h)...)
+	pools, err := run.NewWorkerPoolsClient(h.Context(), runClientOptions(h)...)
 	if err != nil {
 		t.Fatalf("run.NewWorkerPoolsClient: %v", err)
 	}
@@ -294,7 +296,7 @@ resource "google_cloud_run_v2_worker_pool" "p" {
 			"name": "google_cloud_run_v2_worker_pool.p.name"},
 		read: func() map[string][]string {
 			t.Helper()
-			pol, err := pools.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: name})
+			pol, err := pools.GetIamPolicy(h.Context(), &iampb.GetIamPolicyRequest{Resource: name})
 			if err != nil {
 				t.Fatalf("GetIamPolicy on %s: %v", name, err)
 			}
@@ -302,7 +304,7 @@ resource "google_cloud_run_v2_worker_pool" "p" {
 		},
 	}}
 	runTFIAMPhases(t, m, base, [2]string{"roles/run.invoker", "roles/run.developer"}, targets)
-	if _, err := pools.GetWorkerPool(ctx, &runpb.GetWorkerPoolRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := pools.GetWorkerPool(h.Context(), &runpb.GetWorkerPoolRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetWorkerPool after destroy: %v; want NotFound", err)
 	}
 }
