@@ -1,0 +1,107 @@
+# TEMPORARY (#2296): TestDataprocHDFSHighAvailability, each run on a fresh
+# instance, to measure its pass rate before and after the fix. Runs only on
+# pushes to fix/2296-hdfs-ha-failover; removed again before the branch lands.
+name: w2296 HDFS HA loop
+on:
+  push:
+    branches: [fix/2296-hdfs-ha-failover]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: w2296-${{ github.sha }}
+  cancel-in-progress: true
+
+env:
+  GOOGLE_APPLICATION_CREDENTIALS: ""
+  GOOGLE_CLOUD_PROJECT: ""
+
+jobs:
+  build:
+    if: ${{ !contains(github.event.head_commit.message, '[no-loop]') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          check-latest: false
+      - id: go
+        run: echo "version=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: internal/bigqueryimage/bin/bigquery-emulator-*
+          key: bigquery-emulator-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('tools/bqengine/*.go', 'third_party/bigquery-emulator/sources.json', 'third_party/bigquery-emulator/go.mod', 'third_party/bigquery-emulator/go.sum', 'third_party/bigquery-emulator/patches/**') }}
+      - run: make build
+      - run: |
+          mkdir -p "$RUNNER_TEMP/out"
+          cp bin/cloudburrow "$RUNNER_TEMP/out/"
+          go test -c -tags=compat -o "$RUNNER_TEMP/out/compat.test" ./test/compat
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: w2296-bin
+          path: ${{ runner.temp }}/out
+          retention-days: 1
+          if-no-files-found: error
+
+  ha:
+    name: HDFS HA (run ${{ matrix.run }})
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: w2296-bin
+          path: ${{ runner.temp }}/out
+      - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
+        with:
+          install_only: true
+          version: v0.33.0
+      - name: Pull the cluster's images
+        run: |
+          mkdir -p bin && cp "$RUNNER_TEMP/out/cloudburrow" bin/ && chmod +x bin/cloudburrow "$RUNNER_TEMP/out/compat.test"
+          sudo sysctl -w fs.inotify.max_user_instances=512 fs.inotify.max_user_watches=524288
+          { grep -oE 'apache/spark@sha256:[0-9a-f]{64}' cmd/cloudburrow/sparkrunner.go | sort -u
+            grep -oE '"(apache/hive|zookeeper)@sha256:[0-9a-f]{64}"' cmd/cloudburrow/dataprocecosystem.go | tr -d '"' | sort -u
+          } | xargs -P 6 -n 1 docker pull --quiet
+      - name: Start an instance and run the test
+        run: |
+          set -o pipefail
+          CB=(--name ci --state-dir "$RUNNER_TEMP/cb" --allow-unconfined-containers
+            --port-control 0 --port-storage 0 --port-pubsub 0 --port-run 0 --port-memorystore 0 --port-cloudsql-mysql 0 --port-cloudsql 0
+            --services bigquery,storage,logging,dataproc)
+          ./bin/cloudburrow up --detach --detach-timeout 10m "${CB[@]}"
+          ./bin/cloudburrow wait --timeout 1m "${CB[@]}"
+          ./bin/cloudburrow env "${CB[@]}" --format json > env.json
+          COMPAT_ENV=$(scripts/compat-env.sh --only CREDENTIALS,KUBECONFIG,CLUSTER,CONTROL,METADATA,CONSOLE,ADMIN_TOKEN,CLI,CLI_ARGS,BIGQUERY,BIGQUERY_STORAGE,BIGQUERY_PROJECT,BIGQUERY_RESOURCEMANAGER,RESOURCEMANAGER,STORAGE,LOGGING,DATAPROC \
+            --env-json env.json --cli "$PWD/bin/cloudburrow" -- "${CB[@]}" 2>/dev/null)
+          eval "$COMPAT_ENV"
+          export CLOUDBURROW_TEST_SPARK=1
+          mkdir -p hdfs-logs
+          # Every HDFS, ZooKeeper and node container's whole log, copied
+          # while the cluster runs (the test deletes it at the end).
+          while true; do
+            for c in $(docker ps -a --filter label=cloudburrow.dataproc.cluster --format '{{.Names}}'); do
+              docker logs "$c" > "hdfs-logs/$c.log" 2>&1 || true
+            done
+            sleep 3
+          done &
+          cd test/compat
+          "$RUNNER_TEMP/out/compat.test" -test.v -test.timeout 11m -test.run '^TestDataprocHDFSHighAvailability$' 2>&1 | tee ../../compat.log
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: w2296-run-${{ matrix.run }}
+          path: |
+            compat.log
+            hdfs-logs
+          retention-days: 7
+          if-no-files-found: ignore
