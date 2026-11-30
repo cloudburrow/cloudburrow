@@ -24,7 +24,7 @@ import (
 // with its type, source and destination profiles and connectivity, Create
 // and Create & start; a job's page with its status, phase and details, and
 // Verify, Start, Stop, Resume, Promote, Restart, Edit and Delete),
-// Conversion workspaces (not served: the page says why), Connection
+// Conversion workspaces (list and Create, #2257), Connection
 // profiles (sources and destinations; Create profile for a MySQL or
 // PostgreSQL source, a Cloud SQL or an AlloyDB destination; Edit and
 // Delete) and Private connectivity configurations (Create and Delete).

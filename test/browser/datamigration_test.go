@@ -200,8 +200,11 @@ func TestDataMigrationThroughThePage(t *testing.T) {
 		time.Sleep(3 * time.Second)
 	}
 
+	// Conversion workspaces are served since #2257: Google's list page,
+	// not the refusal it showed before.
 	p.navigate("/dbmigrate/conversion-workspaces?project=" + project)
-	p.waitFor(`document.querySelector("#view").textContent.includes("UNIMPLEMENTED")`)
+	p.waitFor(`(() => { const v = document.querySelector("#view").textContent;
+		return v.includes("Conversion workspace") && !v.includes("UNIMPLEMENTED"); })()`)
 
 	t.Run("WCAG", func(t *testing.T) {
 		auditScreens(t, []a11yPage{
