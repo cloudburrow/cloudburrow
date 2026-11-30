@@ -1,0 +1,149 @@
+CloudBurrow patch 112 to github.com/goccy/googlesqlite v0.3.1
+(cloudburrow/cloudburrow#2306). Applies after patches 0111 and 0074.
+
+Two reads that every statement, or every query of a change table, made
+cost the size of the database:
+
+- Catalog.Sync, before every statement, reads the catalog table's rows
+  saved since it last ran, `WHERE updatedAt >= @lastUpdatedAt`; with no
+  index on updatedAt that read every row, each table's whole spec. The
+  catalog table is now indexed by updatedAt, which orders the values as
+  the comparison does, so Sync reads the same rows from the index.
+- SettleChangesNamedIn (patch 0074), before a statement that names a
+  change table, listed the change tables from sqlite_master, whose every
+  page (each table's, index's and trigger's SQL) a scan reads. It now
+  reads pragma_table_list, the schema SQLite holds in memory.
+
+Measured natively through CloudBurrow's front, with a dataset of 1,001
+tables and as many kept copies: keeping the tables before a dataset's
+deletion took 30 s before and 18 s after. catalog_sync_index_test.go
+checks Sync's query plan searches the index ("SCAN googlesqlite_catalog"
+without the patch) and that a change table's records still settle.
+
+Licence: a modification of goccy/googlesqlite, which is under the MIT
+License, Copyright (c) 2026 Masaaki Goshima
+(third_party/bigquery-emulator/licenses/googlesqlite.LICENSE). This patch
+is offered under the same MIT License, Copyright (c) 2026 The CloudBurrow
+Authors.
+
+--- a/internal/catalog.go
++++ b/internal/catalog.go
+@@ -2382,6 +2382,12 @@
+ 	if !c.keysMigrated {
+ 		if _, err := conn.ExecContext(ctx, migrateCatalogKeysQuery); err != nil {
+ 			return fmt.Errorf("failed to migrate catalog keys: %w", err)
++		}
++		// CloudBurrow patch (cloudburrow/cloudburrow#2306): Sync reads the
++		// rows saved since it last ran, before every statement, and with
++		// no index on updatedAt it read the whole table, every spec.
++		if _, err := conn.ExecContext(ctx, createCatalogUpdatedAtIndexQuery); err != nil {
++			return fmt.Errorf("failed to index the catalog: %w", err)
+ 		}
+ 		c.keysMigrated = true
+ 	}
+--- a/internal/change_history_pending.go
++++ b/internal/change_history_pending.go
+@@ -116,7 +116,11 @@
+ 	if len(ids) == 0 {
+ 		return nil
+ 	}
+-	rows, err := conn.QueryContext(ctx, "SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE @suffix",
++	// CloudBurrow patch (cloudburrow/cloudburrow#2306): the schema's
++	// table list, which SQLite holds in memory, not sqlite_master, whose
++	// every page (each table's, index's and trigger's SQL) a scan read: a
++	// query of a change table cost the size of the database.
++	rows, err := conn.QueryContext(ctx, "SELECT name FROM pragma_table_list WHERE schema = 'main' AND type = 'table' AND name LIKE @suffix",
+ 		sql.Named("suffix", "%"+changeTableSuffix))
+ 	if err != nil {
+ 		return err
+--- /dev/null
++++ b/internal/catalog_sync_index.go
+@@ -0,0 +1,9 @@
++package internal
++
++// createCatalogUpdatedAtIndexQuery indexes the catalog table by the time
++// each row was saved, which Sync reads the rows since its last run by
++// before every statement (CloudBurrow patch, cloudburrow/cloudburrow#2306).
++// Without it Sync read the whole table, every table's spec, each time, so
++// each statement cost the size of the catalog. The index orders the
++// column's values as the comparison does, so Sync reads the same rows.
++const createCatalogUpdatedAtIndexQuery = "CREATE INDEX IF NOT EXISTS `googlesqlite_catalog$updatedAt` ON googlesqlite_catalog(updatedAt)"
+--- /dev/null
++++ b/catalog_sync_index_test.go
+@@ -0,0 +1,76 @@
++package googlesqlite_test
++
++import (
++	"context"
++	"database/sql"
++	"fmt"
++	"strings"
++	"testing"
++
++	"github.com/goccy/googlesqlite"
++)
++
++// TestCatalogSyncReadsByIndex is CloudBurrow's regression test of its patch
++// 0112 (cloudburrow/cloudburrow#2306): the catalog table is indexed by
++// updatedAt, so the read of the rows saved since the last Sync, which runs
++// before every statement, searches the index rather than reading every
++// spec; and a query of a change table, which first looks for the change
++// tables it names, still settles their pending records (the table list is
++// read from the schema, not from sqlite_master). Without the patch the
++// plan is "SCAN googlesqlite_catalog".
++func TestCatalogSyncReadsByIndex(t *testing.T) {
++	db, err := sql.Open("googlesqlite", ":memory:")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer db.Close()
++	db.SetMaxOpenConns(1)
++	ctx := context.Background()
++	conn, err := db.Conn(ctx)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer conn.Close()
++	for _, q := range []string{
++		"CREATE TABLE `p.d.t` (n INT64)",
++		"INSERT INTO `p.d.t` (n) VALUES (1), (2)",
++	} {
++		if _, err := conn.ExecContext(ctx, q); err != nil {
++			t.Fatalf("%s: %v", q, err)
++		}
++	}
++	var plan []string
++	if err := conn.Raw(func(c any) error {
++		rows, err := c.(*googlesqlite.Conn).QueryRawContext(ctx,
++			"EXPLAIN QUERY PLAN SELECT name, kind, spec FROM googlesqlite_catalog WHERE updatedAt >= '2000-01-01'")
++		if err != nil {
++			return err
++		}
++		defer rows.Close()
++		cols, _ := rows.Columns()
++		vals := make([]any, len(cols))
++		ptrs := make([]any, len(cols))
++		for i := range vals {
++			ptrs[i] = &vals[i]
++		}
++		for rows.Next() {
++			if err := rows.Scan(ptrs...); err != nil {
++				return err
++			}
++			plan = append(plan, fmt.Sprint(vals[len(vals)-1]))
++		}
++		return rows.Err()
++	}); err != nil {
++		t.Fatal(err)
++	}
++	if got := strings.Join(plan, "; "); !strings.Contains(got, "USING INDEX googlesqlite_catalog$updatedAt") {
++		t.Errorf("Sync's read of the catalog: plan %q, want it to search the index googlesqlite_catalog$updatedAt", got)
++	}
++	var n int64
++	if err := conn.QueryRowContext(ctx, "SELECT COUNT(*) FROM `p.d.t$changes` WHERE _CHANGE_TYPE = 'INSERT'").Scan(&n); err != nil {
++		t.Fatal(err)
++	}
++	if n != 2 {
++		t.Errorf("the change table's INSERT records: %d, want 2", n)
++	}
++}

@@ -63,6 +63,8 @@
 # 210 and 160: 44 s and 42 s on an M-series Mac with the versions' extensions
 # images built, plus each version's image build (about 25 s on the Mac) and
 # CI's slower runners.
+# TestBigQueryPartitionsTableCap (#2306) is an estimate, 100: about twice its
+# 43 to 58 s in a kind cluster on a Mac (1,001 tables made and deleted).
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -564,6 +566,7 @@ emulators	c	TestBigQueryPartitionDestinationsRest	2
 emulators	c	TestBigQueryPartitionLastWritesKept	19
 emulators	c	TestBigQueryPartitionTruncateKeepsStreamingBuffer	20
 emulators	c	TestBigQueryPartitionsBytesAndWriteTimes	11
+emulators	c	TestBigQueryPartitionsTableCap	100
 emulators	c	TestBigQueryPartitionsUnpartitionedTiers	14
 emulators	c	TestBigQueryPastIngestionTimeCopies	4
 emulators	c	TestBigQueryPerProjectIAM	11

@@ -1,0 +1,223 @@
+CloudBurrow patch 111 to github.com/goccy/googlesqlite v0.3.1
+(cloudburrow/cloudburrow#2306). Applies after patch 0062.
+
+A SimpleCatalog cannot take a table out, so each DROP TABLE rebuilds the
+whole catalog (resetCatalog): it collects the Go heap and registers every
+other table again. The BigQuery emulator's datasets.delete with
+deleteContents drops a dataset's tables one DROP at a time in one
+transaction, so dropping N tables cost N rebuilds of a catalog of all the
+others. Through CloudBurrow's front a dataset of 1,001 tables took over a
+minute natively to delete, of which the engine's DROPs were 76 s, and
+ten minutes in a cluster, where the request ended 502.
+
+Catalog.DeferRebuild (Conn.DeferCatalogRebuild on the public surface)
+holds the rebuild while the caller drops a run of tables: each DROP takes
+its specs out of the tables the catalog keeps (tables, tableMap), and the
+analyzer's SimpleCatalog, which still resolves them, is rebuilt once when
+the last deferral ends. Only DROPs may run while it is held. A statement
+analyzed beside the run (a read, which runs without the write lock) may
+resolve a table being dropped and then fail in SQLite, as it could fail
+on a table dropped while it ran before.
+catalog_deferred_test.go drops 300 of 600 tables with the rebuild
+deferred and checks the catalog answers as after DROPs one at a time; the
+same DROPs took 10 s natively one rebuild each, and 1.4 s with one.
+
+Licence: a modification of goccy/googlesqlite, which is under the MIT
+License, Copyright (c) 2026 Masaaki Goshima
+(third_party/bigquery-emulator/licenses/googlesqlite.LICENSE). This patch
+is offered under the same MIT License, Copyright (c) 2026 The CloudBurrow
+Authors.
+
+--- a/internal/catalog.go
++++ b/internal/catalog.go
+@@ -103,7 +103,12 @@
+ 	// records they let go of have kept tables (CloudBurrow patch,
+ 	// cloudburrow/cloudburrow#1458, change_history_kept.go).
+ 	keptMigrated bool
+-	mu           sync.Mutex
++	// deferRebuilds and rebuildPending: a DROP's rebuild held
++	// (CloudBurrow patch, cloudburrow/cloudburrow#2306,
++	// catalog_deferred.go).
++	deferRebuilds  int
++	rebuildPending bool
++	mu             sync.Mutex
+ 	// lookupCatalogs: the catalog a statement of one project (and default
+ 	// dataset) is analyzed in, by "project\x00dataset" (CloudBurrow patch,
+ 	// cloudburrow/cloudburrow#1784, lookupCatalog). Dropped whenever a
+@@ -2155,6 +2160,11 @@
+ 		}
+ 		gone[c.formatNamePath(spec.NamePath)] = true
+ 	}
++	// CloudBurrow patch (cloudburrow/cloudburrow#2306): one rebuild for a
++	// run of DROPs (catalog_deferred.go).
++	if c.deferTableRemoval(gone) {
++		return nil
++	}
+ 	tables := make([]*TableSpec, 0, len(c.tables))
+ 	for _, table := range c.tables {
+ 		if gone[c.formatNamePath(table.NamePath)] {
+--- /dev/null
++++ b/internal/catalog_deferred.go
+@@ -0,0 +1,56 @@
++package internal
++
++// One rebuild for many drops (CloudBurrow patch, cloudburrow/cloudburrow#2306).
++//
++// A SimpleCatalog cannot take a table out, so each DROP TABLE rebuilds the
++// whole catalog (resetCatalog), registering every other table again, and
++// collects the Go heap first: dropping N tables cost N rebuilds of a
++// catalog of all the others. The BigQuery emulator's datasets.delete with
++// deleteContents drops every table of the dataset one DROP at a time in
++// one transaction, and with 1,001 tables (and as many kept copies) it took
++// over a minute natively. DeferRebuild holds the rebuild while the caller
++// drops a run of tables: each DROP takes its specs out of the tables the
++// catalog keeps (tables, tableMap), and the analyzer's SimpleCatalog,
++// which still resolves them, is rebuilt once, when the last deferral ends.
++// Only DROPs may run while it is held: a table added then would be added
++// to the old SimpleCatalog, which the rebuild throws away (it adds it
++// again from tables, so nothing is lost, only redone).
++
++// DeferRebuild holds the catalog's rebuild after a DROP until the
++// function it returns is called, which rebuilds it once if a DROP asked
++// for it. Deferrals nest.
++func (c *Catalog) DeferRebuild() func() error {
++	c.mu.Lock()
++	c.deferRebuilds++
++	c.mu.Unlock()
++	return func() error {
++		c.mu.Lock()
++		defer c.mu.Unlock()
++		c.deferRebuilds--
++		if c.deferRebuilds > 0 || !c.rebuildPending {
++			return nil
++		}
++		c.rebuildPending = false
++		return c.resetCatalog(c.tables, c.functions, c.tvfs)
++	}
++}
++
++// deferTableRemoval takes the specs of gone (by formatNamePath) out of
++// tables and tableMap and marks the rebuild pending, when a deferral is
++// held; it reports whether it did. Called under c.mu.
++func (c *Catalog) deferTableRemoval(gone map[string]bool) bool {
++	if c.deferRebuilds == 0 {
++		return false
++	}
++	tables := make([]*TableSpec, 0, len(c.tables))
++	for _, table := range c.tables {
++		if gone[c.formatNamePath(table.NamePath)] {
++			delete(c.tableMap, table.TableName())
++			continue
++		}
++		tables = append(tables, table)
++	}
++	c.tables = tables
++	c.rebuildPending = true
++	return true
++}
+--- /dev/null
++++ b/catalog_deferred.go
+@@ -0,0 +1,10 @@
++package googlesqlite
++
++// DeferCatalogRebuild holds the rebuild of the catalog a DROP TABLE or
++// DROP VIEW does until the function it returns is called, which rebuilds
++// it once: a run of DROPs then costs one rebuild, not one each. Only DROPs
++// may run on the database while it is held. CloudBurrow patch
++// (cloudburrow/cloudburrow#2306, internal/catalog_deferred.go).
++func (c *Conn) DeferCatalogRebuild() func() error {
++	return c.catalog.DeferRebuild()
++}
+--- /dev/null
++++ b/catalog_deferred_test.go
+@@ -0,0 +1,90 @@
++package googlesqlite_test
++
++import (
++	"context"
++	"database/sql"
++	"fmt"
++	"testing"
++	"time"
++
++	"github.com/goccy/googlesqlite"
++)
++
++// TestDeferredCatalogRebuild is CloudBurrow's regression test of its patch
++// 0111 (cloudburrow/cloudburrow#2306): DROPs run while the catalog's
++// rebuild is deferred cost one rebuild in all, and the catalog then
++// answers as after DROPs one at a time: the dropped tables and their
++// change tables are gone, the others resolve, INFORMATION_SCHEMA lists
++// only them, and a table made again under a dropped name has its new
++// columns. Without the patch there is no DeferCatalogRebuild; with the
++// rebuild done at each DROP, dropping 300 of 600 tables took 10 s
++// natively, and 1.4 s with it.
++func TestDeferredCatalogRebuild(t *testing.T) {
++	db, err := sql.Open("googlesqlite", ":memory:")
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer db.Close()
++	db.SetMaxOpenConns(1)
++	ctx := context.Background()
++	conn, err := db.Conn(ctx)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer conn.Close()
++	exec := func(q string) {
++		t.Helper()
++		if _, err := conn.ExecContext(ctx, q); err != nil {
++			t.Fatalf("%s: %v", q, err)
++		}
++	}
++	scalar := func(q string) string {
++		t.Helper()
++		var s string
++		if err := conn.QueryRowContext(ctx, q).Scan(&s); err != nil {
++			t.Fatalf("%s: %v", q, err)
++		}
++		return s
++	}
++	const n = 600
++	for i := 0; i < n; i++ {
++		exec(fmt.Sprintf("CREATE TABLE `p.d.t%d` (n INT64)", i))
++	}
++	exec("INSERT INTO `p.d.t1` (n) VALUES (7)")
++	var done func() error
++	if err := conn.Raw(func(c any) error {
++		done = c.(*googlesqlite.Conn).DeferCatalogRebuild()
++		return nil
++	}); err != nil {
++		t.Fatal(err)
++	}
++	start := time.Now()
++	for i := 0; i < n; i += 2 {
++		exec(fmt.Sprintf("DROP TABLE `p.d.t%d`", i))
++	}
++	if err := done(); err != nil {
++		t.Fatal(err)
++	}
++	if took := time.Since(start); took > 5*time.Second {
++		t.Errorf("dropping %d tables with the rebuild deferred took %v", n/2, took)
++	}
++	if _, err := conn.ExecContext(ctx, "SELECT * FROM `p.d.t0`"); err == nil {
++		t.Error("a dropped table still resolves")
++	}
++	if got := scalar("SELECT CAST(n AS STRING) FROM `p.d.t1`"); got != "7" {
++		t.Errorf("a kept table's row: %q, want 7", got)
++	}
++	if got := scalar("SELECT CAST(COUNT(*) AS STRING) FROM `p.d.INFORMATION_SCHEMA.TABLES`"); got != fmt.Sprint(n/2) {
++		t.Errorf("INFORMATION_SCHEMA.TABLES lists %s tables, want %d", got, n/2)
++	}
++	// Nothing held: a DROP rebuilds at once, as before.
++	exec("DROP TABLE `p.d.t3`")
++	if _, err := conn.ExecContext(ctx, "SELECT * FROM `p.d.t3`"); err == nil {
++		t.Error("a table dropped after the deferral still resolves")
++	}
++	exec("CREATE TABLE `p.d.t0` (s STRING)")
++	exec("INSERT INTO `p.d.t0` (s) VALUES ('x')")
++	if got := scalar("SELECT s FROM `p.d.t0`"); got != "x" {
++		t.Errorf("a table made again under a dropped name: %q, want x", got)
++	}
++}

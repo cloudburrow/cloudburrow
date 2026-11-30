@@ -293,76 +293,183 @@ func (f front) timeTravelHours(r *http.Request, dataset string) (int64, json.Raw
 // returns what to keep, or false when the table is not one the front keeps
 // (or is not there). Nothing is kept in the store until commit.
 func (f front) keepTable(r *http.Request, dataset, table string, hours int64) (droppedTable, bool) {
+	kept := f.keepTables(r, dataset, []string{table}, hours)
+	if len(kept) == 0 {
+		return droppedTable{}, false
+	}
+	return kept[0], true
+}
+
+// keepBatch is how many tables keepTables reads the history starts of in
+// one query, and copies in one script (#2306): a query, and a CREATE TABLE
+// most of all, costs the engine a request and a job of its own, and a
+// dataset of 1,001 tables took 47 s to keep one table at a time.
+const keepBatch = 100
+
+// pendingCopy is a table keepTables copies, kept[at]: its copy holds the
+// table's changes (or, for a snapshot, its rows).
+type pendingCopy struct {
+	at       int
+	snapshot bool
+	list     string // the table's columns
+}
+
+// keepTables is keepTable of each of tables, in their order, leaving out
+// those not kept.
+func (f front) keepTables(r *http.Request, dataset string, tables []string, hours int64) []droppedTable {
 	project := projectOf(f.base)
-	st, got := f.get(r, tablePath(dataset, table))
-	if st != http.StatusOK {
-		return droppedTable{}, false
-	}
-	var meta struct {
-		Type         string `json:"type"`
-		CreationTime string `json:"creationTime"`
-		Schema       struct {
-			Fields []field `json:"fields"`
-		} `json:"schema"`
-		Snapshot json.RawMessage `json:"snapshotDefinition"`
-	}
-	if json.Unmarshal(got, &meta) != nil {
-		return droppedTable{}, false
-	}
-	created, _ := strconv.ParseInt(meta.CreationTime, 10, 64)
-	// The engine's clock, the front's (#1466): the emulator keeps
-	// creationTime by the system's, behind once clock:advance moved it.
-	if start, ok := f.historyStart(r, dataset, table); ok {
-		created = start / 1000
-	}
-	d := droppedTable{Project: project, Dataset: dataset, Table: table, Resource: got, Created: created, Hours: hours,
-		Extras: f.keepExtras(dataset, table, meta.CreationTime)}
-	snapshot := len(meta.Snapshot) > 0 && string(meta.Snapshot) != "null"
-	switch strings.ToUpper(meta.Type) {
-	case "VIEW":
-		// The client's text of the view's query, not the engine's
-		// (views.go), which names tables as the engine does.
-		var res map[string]any
-		if json.Unmarshal(got, &res) == nil {
-			if v, ok := res["view"].(map[string]any); ok {
-				if t, ok := f.views.get(viewKey(project, dataset, table)); ok && t.engine == v["query"] {
-					v["query"] = t.client
-					d.Resource, _ = json.Marshal(res)
-				}
-			}
-		}
-		return d, true
-	case "MATERIALIZED_VIEW":
-		d.Kind = "MATERIALIZED_VIEW"
-		return d, true
-	case "EXTERNAL":
-		// Its definition alone (#1522, droppedkeep.go).
-		d.Kind = "EXTERNAL"
-		return d, true
-	case "SNAPSHOT":
-		snapshot = true
-	case "", "TABLE":
-	default:
-		return droppedTable{}, false
-	}
-	if len(meta.Schema.Fields) == 0 {
-		return droppedTable{}, false
-	}
-	if snapshot {
-		d.Kind = "SNAPSHOT"
-	}
-	body, _ := json.Marshal(map[string]any{"datasetReference": map[string]string{"projectId": project, "datasetId": droppedDatasetID}})
-	f.send(r, http.MethodPost, "/datasets", body) // made once; 409 after
-	var cols []string
-	for _, fl := range meta.Schema.Fields {
-		if pseudoColumn(fl.Name) {
+	var kept []droppedTable
+	var copies []pendingCopy
+	var starts []int // kept[i] whose history start is read in a batch
+	made := false
+	for _, table := range tables {
+		st, got := f.get(r, tablePath(dataset, table))
+		if st != http.StatusOK {
 			continue
 		}
-		cols = append(cols, quotePath([]string{fl.Name}))
+		var meta struct {
+			Type         string `json:"type"`
+			CreationTime string `json:"creationTime"`
+			Schema       struct {
+				Fields []field `json:"fields"`
+			} `json:"schema"`
+			Snapshot json.RawMessage `json:"snapshotDefinition"`
+		}
+		if json.Unmarshal(got, &meta) != nil {
+			continue
+		}
+		created, _ := strconv.ParseInt(meta.CreationTime, 10, 64)
+		d := droppedTable{Project: project, Dataset: dataset, Table: table, Resource: got, Created: created, Hours: hours,
+			Extras: f.keepExtras(dataset, table, meta.CreationTime)}
+		snapshot := len(meta.Snapshot) > 0 && string(meta.Snapshot) != "null"
+		// The engine's clock, the front's (#1466): the emulator keeps
+		// creationTime by the system's, behind once clock:advance moved
+		// it. A table's is read with the others' (below).
+		start := func() {
+			if s, ok := f.historyStart(r, dataset, table); ok {
+				d.Created = s / 1000
+			}
+		}
+		switch strings.ToUpper(meta.Type) {
+		case "VIEW":
+			start()
+			// The client's text of the view's query, not the engine's
+			// (views.go), which names tables as the engine does.
+			var res map[string]any
+			if json.Unmarshal(got, &res) == nil {
+				if v, ok := res["view"].(map[string]any); ok {
+					if t, ok := f.views.get(viewKey(project, dataset, table)); ok && t.engine == v["query"] {
+						v["query"] = t.client
+						d.Resource, _ = json.Marshal(res)
+					}
+				}
+			}
+			kept = append(kept, d)
+			continue
+		case "MATERIALIZED_VIEW":
+			start()
+			d.Kind = "MATERIALIZED_VIEW"
+			kept = append(kept, d)
+			continue
+		case "EXTERNAL":
+			start()
+			// Its definition alone (#1522, droppedkeep.go).
+			d.Kind = "EXTERNAL"
+			kept = append(kept, d)
+			continue
+		case "SNAPSHOT":
+			snapshot = true
+		case "", "TABLE":
+		default:
+			continue
+		}
+		if len(meta.Schema.Fields) == 0 {
+			continue
+		}
+		if snapshot {
+			start()
+			d.Kind = "SNAPSHOT"
+		} else {
+			starts = append(starts, len(kept))
+		}
+		if !made {
+			body, _ := json.Marshal(map[string]any{"datasetReference": map[string]string{"projectId": project, "datasetId": droppedDatasetID}})
+			f.send(r, http.MethodPost, "/datasets", body) // made once; 409 after
+			made = true
+		}
+		var cols []string
+		for _, fl := range meta.Schema.Fields {
+			if pseudoColumn(fl.Name) {
+				continue
+			}
+			cols = append(cols, quotePath([]string{fl.Name}))
+		}
+		d.Copy = strings.Replace(scratchTable(), "_cloudburrow_replace_", "t_", 1)
+		copies = append(copies, pendingCopy{at: len(kept), snapshot: snapshot, list: strings.Join(cols, ", ")})
+		kept = append(kept, d)
 	}
-	list := strings.Join(cols, ", ")
-	d.Copy = strings.Replace(scratchTable(), "_cloudburrow_replace_", "t_", 1)
-	dest := quotePath([]string{project, droppedDatasetID, d.Copy})
+	for i := 0; i < len(starts); i += keepBatch {
+		f.historyStarts(r, dataset, kept, starts[i:min(i+keepBatch, len(starts))])
+	}
+	gone := map[int]bool{}
+	for i := 0; i < len(copies); i += keepBatch {
+		f.copyKept(r, kept, copies[i:min(i+keepBatch, len(copies))], gone)
+	}
+	out := kept[:0]
+	for i, d := range kept {
+		if !gone[i] {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// historyStarts sets the Created of each kept[i] of at to the start of its
+// table's history, as historyStart reads it, all in one query; when that
+// fails (a table with no change table, made before googlesqlite patch
+// 0036), one at a time.
+func (f front) historyStarts(r *http.Request, dataset string, kept []droppedTable, at []int) {
+	var parts []string
+	for n, i := range at {
+		parts = append(parts, fmt.Sprintf("SELECT %d AS i, googlesqlite_change_micros AS m FROM %s WHERE _CHANGE_TYPE = 'START'",
+			n, quotePath([]string{kept[i].Project, dataset, kept[i].Table + changeTableSuffix})))
+	}
+	legacy := false
+	body, err := json.Marshal(queryOptions{UseLegacySQL: &legacy, Query: "SELECT i, MIN(m) FROM (" + strings.Join(parts, " UNION ALL ") + ") GROUP BY i"})
+	var res struct {
+		Rows []struct {
+			F []struct {
+				V *string `json:"v"`
+			} `json:"f"`
+		} `json:"rows"`
+	}
+	if err == nil {
+		if status, got := f.send(r, http.MethodPost, "/queries", body); status == http.StatusOK && json.Unmarshal(got, &res) == nil {
+			for _, row := range res.Rows {
+				if len(row.F) != 2 || row.F[0].V == nil || row.F[1].V == nil {
+					continue
+				}
+				n, err1 := strconv.Atoi(*row.F[0].V)
+				s, err2 := strconv.ParseInt(*row.F[1].V, 10, 64)
+				if err1 == nil && err2 == nil && n >= 0 && n < len(at) {
+					kept[at[n]].Created = s / 1000
+				}
+			}
+			return
+		}
+	}
+	for _, i := range at {
+		if s, ok := f.historyStart(r, dataset, kept[i].Table); ok {
+			kept[i].Created = s / 1000
+		}
+	}
+}
+
+// copyKept makes the copies of copies, the changes of each table that is
+// not a snapshot in one script; when that fails, its copies go and each
+// table is copied on its own: its changes, or, when it has no change
+// table, its rows as they are (Final), or it is not kept (gone).
+func (f front) copyKept(r *http.Request, kept []droppedTable, copies []pendingCopy, gone map[int]bool) {
 	run := func(sql string) bool {
 		legacy := false
 		b, err := json.Marshal(queryOptions{UseLegacySQL: &legacy, Query: sql})
@@ -372,20 +479,59 @@ func (f front) keepTable(r *http.Request, dataset, table string, hours int64) (d
 		status, _ := f.send(r, http.MethodPost, "/queries", b)
 		return status == http.StatusOK
 	}
-	if !snapshot && run(fmt.Sprintf("CREATE TABLE %s AS SELECT %s, _CHANGE_TYPE AS _cloudburrow_change, googlesqlite_change_micros AS "+
-		"_cloudburrow_micros, googlesqlite_change_rowid AS _cloudburrow_rowid, rowid AS _cloudburrow_order, "+
-		"%s AS _cloudburrow_for_update FROM %s",
-		dest, list, changeForUpdateColumn, quotePath([]string{project, dataset, table + changeTableSuffix}))) {
-		d.ForUpdate = true
-		return d, true
+	dest := func(c pendingCopy) string {
+		return quotePath([]string{kept[c.at].Project, droppedDatasetID, kept[c.at].Copy})
 	}
-	d.Final = true
-	if run(fmt.Sprintf("CREATE TABLE %s AS SELECT %s, 'INSERT' AS _cloudburrow_change, 0 AS _cloudburrow_micros, "+
-		"ROW_NUMBER() OVER () AS _cloudburrow_rowid, 0 AS _cloudburrow_order FROM %s",
-		dest, list, quotePath([]string{project, dataset, table}))) {
-		return d, true
+	source := func(c pendingCopy, suffix string) string {
+		return quotePath([]string{kept[c.at].Project, kept[c.at].Dataset, kept[c.at].Table + suffix})
 	}
-	return droppedTable{}, false
+	changes := func(c pendingCopy) string {
+		return fmt.Sprintf("CREATE TABLE %s AS SELECT %s, _CHANGE_TYPE AS _cloudburrow_change, googlesqlite_change_micros AS "+
+			"_cloudburrow_micros, googlesqlite_change_rowid AS _cloudburrow_rowid, rowid AS _cloudburrow_order, "+
+			"%s AS _cloudburrow_for_update FROM %s",
+			dest(c), c.list, changeForUpdateColumn, source(c, changeTableSuffix))
+	}
+	rows := func(c pendingCopy) string {
+		return fmt.Sprintf("CREATE TABLE %s AS SELECT %s, 'INSERT' AS _cloudburrow_change, 0 AS _cloudburrow_micros, "+
+			"ROW_NUMBER() OVER () AS _cloudburrow_rowid, 0 AS _cloudburrow_order FROM %s",
+			dest(c), c.list, source(c, ""))
+	}
+	var tables []pendingCopy
+	for _, c := range copies {
+		if !c.snapshot {
+			tables = append(tables, c)
+		}
+	}
+	batched := false
+	if len(tables) > 1 {
+		stmts := make([]string, len(tables))
+		drops := make([]string, len(tables))
+		for i, c := range tables {
+			stmts[i] = changes(c)
+			drops[i] = "DROP TABLE IF EXISTS " + dest(c)
+		}
+		if batched = run(strings.Join(stmts, ";\n")); batched {
+			for _, c := range tables {
+				kept[c.at].ForUpdate = true
+			}
+		} else {
+			run(strings.Join(drops, ";\n")) // those the script made before it failed
+		}
+	}
+	for _, c := range copies {
+		switch {
+		case c.snapshot:
+		case batched:
+			continue
+		case run(changes(c)):
+			kept[c.at].ForUpdate = true
+			continue
+		}
+		kept[c.at].Final = true
+		if !run(rows(c)) {
+			gone[c.at] = true
+		}
+	}
 }
 
 // commitDropped keeps those of kept whose table is gone, and deletes the
@@ -454,11 +600,11 @@ func (f front) keepDataset(r *http.Request, dataset string) ([]droppedTable, *dr
 		if st != http.StatusOK || json.Unmarshal(got, &list) != nil {
 			break
 		}
-		for _, t := range list.Tables {
-			if k, ok := f.keepTable(r, dataset, t.TableReference.TableID, hours); ok {
-				kept = append(kept, k)
-			}
+		ids := make([]string, len(list.Tables))
+		for i, t := range list.Tables {
+			ids[i] = t.TableReference.TableID
 		}
+		kept = append(kept, f.keepTables(r, dataset, ids, hours)...) // #2306: in batches
 		if token = list.Next; token == "" {
 			break
 		}

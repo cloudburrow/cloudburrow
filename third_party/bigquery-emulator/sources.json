@@ -68,7 +68,9 @@
         "patches/bigquery-emulator/0101-exact-query-job-id.patch",
         "patches/bigquery-emulator/0102-reads-beside-a-running-statement.patch",
         "patches/bigquery-emulator/0103-keep-query-priority.patch",
-        "patches/bigquery-emulator/0110-change-table-reads-take-the-write-lock.patch"
+        "patches/bigquery-emulator/0110-change-table-reads-take-the-write-lock.patch",
+        "patches/bigquery-emulator/0113-dataset-delete-in-one-pass.patch",
+        "patches/bigquery-emulator/0114-temp-database-speed.patch"
       ]
     },
     {
@@ -145,7 +147,9 @@
         "patches/googlesqlite/0104-new-columns-in-the-catalog.patch",
         "patches/googlesqlite/0106-ten-thousand-columns.patch",
         "patches/googlesqlite/0107-spec-case-watchdog.patch",
-        "patches/googlesqlite/0109-table-function-table-parameters.patch"
+        "patches/googlesqlite/0109-table-function-table-parameters.patch",
+        "patches/googlesqlite/0111-one-rebuild-for-a-run-of-drops.patch",
+        "patches/googlesqlite/0112-catalog-sync-by-index.patch"
       ]
     },
     {

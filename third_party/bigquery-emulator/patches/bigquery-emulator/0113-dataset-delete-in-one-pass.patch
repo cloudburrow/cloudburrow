@@ -1,0 +1,287 @@
+CloudBurrow patch 113 to github.com/goccy/bigquery-emulator v0.8.1
+(cloudburrow/cloudburrow#2306). Applies after patch 0110; needs
+googlesqlite patch 0111.
+
+datasets.delete with deleteContents, and a CREATE TABLE AS SELECT,
+cost the square of a dataset's size:
+
+- the dataset's tables were dropped one DROP at a time, each a rebuild
+  of the SQL engine's catalog; DeleteTables now holds the rebuild for
+  the run (googlesqlite patch 0111, connection.Tx.DeferCatalogRebuild);
+- each table's metadata row was deleted on its own, a GoogleSQL DELETE
+  that visits every row of the tables table; the handler now deletes the
+  dataset's rows in one statement (Repository.DeleteDatasetTables);
+- a CREATE TABLE AS SELECT looked up its dataset with
+  FindProjectWithConn (dropTablesOfMissingDatasets), which read every
+  table's metadata of the project as GoogleSQL; it now reads the project
+  and its datasets as SQLite SQL in the same transaction
+  (Repository.FindProjectRaw, patch 0080's reads), the tables when asked
+  (patch 0084).
+
+Through CloudBurrow's front a dataset of 1,001 tables took 135 s
+natively to delete, and with this patch, googlesqlite's 0111 and 0112
+and the front's own batching (cloudburrow/cloudburrow#2306), 13 s.
+TestDatasetDeleteWithManyTables deletes a dataset of 300 tables: 6.0 s
+natively without the patch, 0.9 s with it; afterwards the dataset and its
+tables are gone, one made again under the same name starts empty and
+takes a table of a dropped name with new columns, and another dataset's
+table is as it was.
+
+Licence: a modification of goccy/bigquery-emulator, which is under the MIT
+License, Copyright (c) 2022 Masaaki Goshima
+(third_party/bigquery-emulator/licenses/bigquery-emulator.LICENSE). This
+patch is offered under the same MIT License, Copyright (c) 2026 The
+CloudBurrow Authors.
+
+--- a/internal/contentdata/repository.go
++++ b/internal/contentdata/repository.go
+@@ -1112,7 +1112,7 @@
+ 	IsView bool
+ }
+ 
+-func (r *Repository) DeleteTables(ctx context.Context, tx *connection.Tx, projectID, datasetID string, tables []TableDeletion) error {
++func (r *Repository) DeleteTables(ctx context.Context, tx *connection.Tx, projectID, datasetID string, tables []TableDeletion) (e error) {
+ 	tx.SetProjectAndDataset(projectID, datasetID)
+ 	if err := tx.ContentRepoMode(); err != nil {
+ 		return err
+@@ -1120,6 +1120,20 @@
+ 	defer func() {
+ 		_ = tx.MetadataRepoMode()
+ 	}()
++	// CloudBurrow patch (cloudburrow/cloudburrow#2306): one rebuild of the
++	// engine's catalog for all the DROPs, not one each, which made a
++	// dataset of 1,001 tables take over a minute to delete.
++	if len(tables) > 1 {
++		done, err := tx.DeferCatalogRebuild()
++		if err != nil {
++			return err
++		}
++		defer func() {
++			if err := done(); err != nil && e == nil {
++				e = fmt.Errorf("failed to rebuild the catalog: %w", err)
++			}
++		}()
++	}
+ 
+ 	for _, table := range tables {
+ 		tablePath, err := r.tablePath(projectID, datasetID, table.ID)
+--- a/internal/metadata/cloudburrow_project_raw.go
++++ b/internal/metadata/cloudburrow_project_raw.go
+@@ -164,3 +164,20 @@
+ 	}
+ 	return datasets, nil
+ }
++
++// FindProjectRaw is FindProjectWithConn, reading the rows as SQLite SQL on
++// conn, in its transaction, and without the datasets' tables, models and
++// routines, which each dataset reads when asked (#1661). CloudBurrow patch
++// (cloudburrow/cloudburrow#2306): a CREATE TABLE AS SELECT looked up its
++// dataset with FindProjectWithConn, which read every table's metadata of
++// the project as GoogleSQL, so each cost the size of the project.
++func (r *Repository) FindProjectRaw(ctx context.Context, conn *sql.Conn, id string) (*Project, error) {
++	projects, err := r.findProjectsRaw(ctx, conn, []string{id})
++	if err != nil {
++		return nil, err
++	}
++	if len(projects) != 1 || projects[0].ID != id {
++		return nil, nil
++	}
++	return projects[0], nil
++}
+--- a/server/handler.go
++++ b/server/handler.go
+@@ -821,10 +821,12 @@
+ 	if r.deleteContents {
+ 		tables := r.dataset.Tables()
+ 		deletions := make([]contentdata.TableDeletion, 0, len(tables))
++		// CloudBurrow patch (cloudburrow/cloudburrow#2306): every table's
++		// metadata in one statement, not one each.
++		if err := r.server.metaRepo.DeleteDatasetTables(ctx, tx.Tx(), r.project.ID, r.dataset.ID); err != nil {
++			return err
++		}
+ 		for _, table := range tables {
+-			if err := table.Delete(ctx, tx.Tx()); err != nil {
+-				return err
+-			}
+ 			deletions = append(deletions, contentdata.TableDeletion{
+ 				ID:     table.ID,
+ 				IsView: table.IsView(),
+@@ -2025,7 +2027,10 @@
+ 		if err := tx.MetadataRepoMode(); err != nil {
+ 			return err
+ 		}
+-		project, err := server.metaRepo.FindProjectWithConn(ctx, tx.Tx(), spec.NamePath[0])
++		// CloudBurrow patch (cloudburrow/cloudburrow#2306): without the
++		// project's every table, which FindProjectWithConn read for each
++		// CREATE TABLE AS SELECT.
++		project, err := server.metaRepo.FindProjectRaw(ctx, tx.Conn(), spec.NamePath[0])
+ 		if err != nil || project == nil || project.Dataset(spec.NamePath[1]) != nil {
+ 			kept = append(kept, spec)
+ 			continue
+--- /dev/null
++++ b/internal/connection/cloudburrow_deferred_rebuild.go
+@@ -0,0 +1,33 @@
++package connection
++
++import (
++	"database/sql"
++	"fmt"
++
++	"github.com/goccy/googlesqlite"
++)
++
++// DeferCatalogRebuild holds the rebuild of the SQL engine's catalog that
++// each DROP does until the function it returns is called, which rebuilds
++// it once (CloudBurrow patch, cloudburrow/cloudburrow#2306; googlesqlite
++// patch 0111): DeleteTables drops a dataset's every table with one
++// rebuild, not one each.
++func (t *Tx) DeferCatalogRebuild() (func() error, error) {
++	var done func() error
++	if err := t.conn.Conn.Raw(func(c interface{}) error {
++		gsqlConn, ok := c.(*googlesqlite.Conn)
++		if !ok {
++			return fmt.Errorf("failed to get *googlesqlite.Conn from %T", c)
++		}
++		done = gsqlConn.DeferCatalogRebuild()
++		return nil
++	}); err != nil {
++		return nil, err
++	}
++	return done, nil
++}
++
++// Conn is the connection the transaction runs on, for reading rows as
++// SQLite SQL in it (metadata's raw reads). CloudBurrow patch
++// (cloudburrow/cloudburrow#2306).
++func (t *Tx) Conn() *sql.Conn { return t.conn.Conn }
+--- /dev/null
++++ b/internal/metadata/cloudburrow_delete_dataset_tables.go
+@@ -0,0 +1,20 @@
++package metadata
++
++import (
++	"context"
++	"database/sql"
++)
++
++// DeleteDatasetTables deletes the metadata of every table of a dataset in
++// one statement (CloudBurrow patch, cloudburrow/cloudburrow#2306):
++// datasets.delete with deleteContents deleted each table's row on its
++// own, a GoogleSQL DELETE that visits every row of the tables table, so a
++// dataset's deletion cost the square of its size.
++func (r *Repository) DeleteDatasetTables(ctx context.Context, tx *sql.Tx, projectID, datasetID string) error {
++	_, err := tx.ExecContext(ctx,
++		"DELETE FROM tables WHERE projectID = @projectID AND datasetID = @datasetID",
++		sql.Named("projectID", projectID),
++		sql.Named("datasetID", datasetID),
++	)
++	return err
++}
+--- /dev/null
++++ b/server/cloudburrow_dataset_delete_test.go
+@@ -0,0 +1,105 @@
++package server_test
++
++import (
++	"bytes"
++	"context"
++	"fmt"
++	"io"
++	"net/http"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/goccy/bigquery-emulator/server"
++	"github.com/goccy/bigquery-emulator/types"
++)
++
++// TestDatasetDeleteWithManyTables is a CloudBurrow regression test
++// (cloudburrow/cloudburrow#2306): datasets.delete with deleteContents of a
++// dataset of 300 tables drops them with one rebuild of the engine's
++// catalog (googlesqlite patch 0111) and deletes their metadata in one
++// statement, and a CREATE TABLE AS SELECT beside them no longer reads the
++// project's every table. Afterwards the dataset and its tables are gone, a
++// dataset of the same name starts empty and takes a table of a dropped
++// name with new columns, and the other dataset's tables are as they were.
++// Without the patch the delete took 6.0 s natively, with it 0.9 s.
++func TestDatasetDeleteWithManyTables(t *testing.T) {
++	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
++	defer cancel()
++	bqServer, err := server.New(server.TempStorage)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := bqServer.Load(server.StructSource(types.NewProject("test"))); err != nil {
++		t.Fatal(err)
++	}
++	testServer := bqServer.TestServer()
++	defer func() {
++		testServer.Close()
++		bqServer.Stop(ctx)
++	}()
++	do := func(method, path, body string) (int, string) {
++		t.Helper()
++		var r io.Reader
++		if body != "" {
++			r = bytes.NewReader([]byte(body))
++		}
++		req, _ := http.NewRequestWithContext(ctx, method, testServer.URL+"/bigquery/v2/projects/test/"+path, r)
++		req.Header.Set("Content-Type", "application/json")
++		resp, err := http.DefaultClient.Do(req)
++		if err != nil {
++			t.Fatal(err)
++		}
++		defer resp.Body.Close()
++		b, _ := io.ReadAll(resp.Body)
++		return resp.StatusCode, string(b)
++	}
++	must := func(method, path, body string) string {
++		t.Helper()
++		st, b := do(method, path, body)
++		if st != http.StatusOK && st != http.StatusNoContent {
++			t.Fatalf("%s %s = %d %s", method, path, st, b)
++		}
++		return b
++	}
++	query := func(sql string) string {
++		t.Helper()
++		return must(http.MethodPost, "queries", fmt.Sprintf(`{"query":%q,"useLegacySql":false}`, sql))
++	}
++	for _, ds := range []string{"many", "other"} {
++		must(http.MethodPost, "datasets", fmt.Sprintf(`{"datasetReference":{"projectId":"test","datasetId":%q}}`, ds))
++	}
++	const n = 300
++	for i := 0; i < n; i++ {
++		must(http.MethodPost, "datasets/many/tables", fmt.Sprintf(
++			`{"tableReference":{"projectId":"test","datasetId":"many","tableId":"t%d"},"schema":{"fields":[{"name":"x","type":"INTEGER"}]}}`, i))
++	}
++	query("INSERT INTO `test.many.t1` (x) VALUES (1)")
++	query("CREATE TABLE `test.other.kept` AS SELECT x FROM `test.many.t1`")
++	start := time.Now()
++	must(http.MethodDelete, "datasets/many?deleteContents=true", "")
++	took := time.Since(start)
++	if took > 4*time.Second {
++		t.Errorf("deleting a dataset of %d tables took %v", n, took)
++	}
++	if st, b := do(http.MethodGet, "datasets/many", ""); st != http.StatusNotFound {
++		t.Fatalf("datasets.get of the deleted dataset = %d %s, want 404", st, b)
++	}
++	if b := query("SELECT x FROM `test.other.kept`"); !strings.Contains(b, `"v":"1"`) {
++		t.Fatalf("the other dataset's table = %s, want the row 1", b)
++	}
++	if st, b := do(http.MethodPost, "queries", "{\"query\":\"SELECT * FROM `test.many.t2`\",\"useLegacySql\":false}"); st == http.StatusOK {
++		t.Fatalf("a dropped table still answers: %s", b)
++	}
++	must(http.MethodPost, "datasets", `{"datasetReference":{"projectId":"test","datasetId":"many"}}`)
++	if b := must(http.MethodGet, "datasets/many/tables", ""); strings.Contains(b, `"tableId"`) {
++		t.Fatalf("the dataset made again lists tables: %s", b)
++	}
++	must(http.MethodPost, "datasets/many/tables",
++		`{"tableReference":{"projectId":"test","datasetId":"many","tableId":"t1"},"schema":{"fields":[{"name":"s","type":"STRING"}]}}`)
++	query("INSERT INTO `test.many.t1` (s) VALUES ('new')")
++	if b := query("SELECT s FROM `test.many.t1`"); !strings.Contains(b, `"v":"new"`) {
++		t.Fatalf("a table made again under a dropped name = %s, want the row new", b)
++	}
++	t.Logf("deleted a dataset of %d tables in %v", n, took)
++}
