@@ -56,6 +56,18 @@ const (
 	EngineMLX = "mlx"
 	// EngineONNX is ONNX Runtime, for ONNX-only repositories.
 	EngineONNX = "onnx"
+	// EngineTimesFM is Google's timesfm package on PyTorch's CPU build, for
+	// TimesFM 2.5 checkpoints (#2288), with Model Garden's TimesFM serving
+	// container's request and answer.
+	EngineTimesFM = "timesfm"
+)
+
+// TimesFMHorizon and TimesFMContext are a TimesFM deployment's most
+// forecast steps and input points, Model Garden's TimesFM notebook's
+// horizon and max_context.
+const (
+	TimesFMHorizon = 128
+	TimesFMContext = 512
 )
 
 // containerPort is the port both engines serve on inside their container,
@@ -98,6 +110,8 @@ var engines = map[string]Engine{
 	EngineMLX: {Name: EngineMLX, Title: "MLX (mlx-lm, CPU)", Image: PythonImage, HealthRoute: "/health",
 		PredictRoute: "/v1/completions", Python: true, OpenAI: true},
 	EngineONNX: {Name: EngineONNX, Title: "ONNX Runtime", Image: PythonImage, HealthRoute: "/health",
+		PredictRoute: "/predict", Python: true, Pipeline: true},
+	EngineTimesFM: {Name: EngineTimesFM, Title: "TimesFM", Image: PythonImage, HealthRoute: "/health",
 		PredictRoute: "/predict", Python: true, Pipeline: true},
 }
 
@@ -147,6 +161,13 @@ func EngineForModel(task, library string, tags []string) (Engine, error) {
 		has[t] = true
 	}
 	weights := has["safetensors"] || has["pytorch"]
+	if library == "timesfm" || task == "time-series-forecasting" {
+		if library == "timesfm" && has["safetensors"] {
+			return engines[EngineTimesFM], nil
+		}
+		return Engine{}, fmt.Errorf("time-series forecasting is served for TimesFM 2.5 checkpoints (the timesfm library's safetensors), not %s",
+			labelOf(library))
+	}
 	switch {
 	case library == "gguf" || (has["gguf"] && !weights):
 		switch task {
@@ -192,6 +213,13 @@ func EngineForModel(task, library string, tags []string) (Engine, error) {
 		return Engine{}, fmt.Errorf("the model declares no Hugging Face pipeline task, so no serving container can be chosen")
 	}
 	return Engine{}, fmt.Errorf("pipeline task %q has no serving runtime: the transformers pipeline does not serve it", task)
+}
+
+func labelOf(library string) string {
+	if library == "" {
+		return "a repository with no library"
+	}
+	return "the " + library + " library"
 }
 
 func sortedTrue(m map[string]bool) []string {
@@ -268,6 +296,14 @@ func (e Engine) Pod(p Plan) PodSpec {
 	case EngineONNX:
 		env["ONNX_FILE"] = p.File
 		env["MODEL_FILES"] = strings.Join(onnxPatterns(p.File), "\n")
+	case EngineTimesFM:
+		// Model Garden's TimesFM deployment's horizon and context
+		// (model_garden_timesfm_2_0_deployment_on_vertex), and only the
+		// checkpoint and its configuration.
+		env["TIMESFM_HORIZON"] = strconv.Itoa(TimesFMHorizon)
+		env["TIMESFM_CONTEXT"] = strconv.Itoa(TimesFMContext)
+		env["TIMESFM_BACKEND"] = "cpu"
+		env["MODEL_FILES"] = "config.json\nmodel.safetensors"
 	}
 	return PodSpec{Command: []string{"sh", "/etc/cloudburrow/start.sh"}, Env: env, Files: runtimeConfig(e.Name)}
 }

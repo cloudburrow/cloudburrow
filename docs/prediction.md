@@ -305,6 +305,25 @@ The endpoint answers, over gRPC and JSON:
 `DeleteModel` remove the rest. The downloaded files stay until Model Garden's **Delete files**.
 `cloudburrow stop` removes the containers and `up` starts them again.
 
+### TimesFM (#2288)
+
+`Deploy` of a TimesFM 2.5 checkpoint (`google/timesfm-2.5-200m-pytorch`, Google's, Apache-2.0,
+not gated; the `timesfm` library's safetensors) runs on the instance's cluster on the `timesfm`
+runtime: the pinned Python image, into which the pod installs Google's `timesfm` 3.0.2 and
+PyTorch's CPU build (`internal/modelgarden/runtime/constraints-timesfm.txt`) and downloads the
+checkpoint anonymously. It answers as Model Garden's TimesFM serving container does (Google's
+`model_garden_timesfm_2_0_deployment_on_vertex` notebook), at that notebook's deployment
+defaults, a horizon of 128 and a context of 512 points:
+
+- `:predict` takes `{"input": [...], "horizon": n, "timestamp": [...], "timestamp_format": "..."}`
+  instances (`horizon` 1 to 128, 128 when left out; only the last 512 points are read) and answers
+  one prediction each: `point_forecast` (the median), `mean` and `p10` to `p90` of every step, and,
+  with `timestamp`, the forecast's timestamps (the last plus the median interval, each step).
+- Covariates (`dynamic_*_covariates`, `static_*_covariates`, `xreg_kwargs`) are refused with 400,
+  and so are other TimesFM checkpoints (2.0, 1.0) and `publisher_model_name` deploys (#2292).
+
+AlloyDB's `ai.forecast` forecasts with such an endpoint ([alloydb.md](alloydb.md)).
+
 ## Accelerators
 
 | Host | What happens |
