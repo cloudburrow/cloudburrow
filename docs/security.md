@@ -189,10 +189,22 @@ now:
   `generateIdToken` URLs (`iam_endpoint.py`). So `env` exports `CLOUDSDK_AUTH_DISABLE_CREDENTIALS=true`,
   as `gcloud-setup` and the console terminal set it: no credential is loaded, so no lookup starts,
   and CloudBurrow serves the unauthenticated request.
-  **Open (#2303):** `gcloud compute start-iap-tunnel` needs its credentials on, so against
-  CloudBurrow it still makes that lookup. The compat tools container's network block stops it in
-  `TestGcloudStartIAPTunnel`, which expects exactly those lookups and connections to port 443, but
-  a user's tunnel sends it to Google.
+  **A command that needs credentials on** (`gcloud compute start-iap-tunnel`, `gcloud compute ssh
+  --tunnel-through-iap`, #2303) makes no lookup either: gcloud-setup's `auth/credential_file_override`
+  is not the fixture but an `authorized_user` credential of its own (`gcloud-credentials.json` in
+  the instance directory). gcloud 593.0.0's google-auth (2.62.0) reads no switch that turns the
+  lookup off: it skips it only for a credential outside the `googleapis.com` universe, a request to
+  a `*.rep.googleapis.com` host, or a boundary gcloud seeded from its token cache. A user
+  credential (`google.oauth2.credentials.Credentials`) never looks up
+  (`_is_regional_access_boundary_lookup_required` is `False`), as `gcloud auth login`'s does not.
+  gcloud refreshes it at `auth/token_host`, the instance, whose token endpoint answers its refresh
+  token, derived from the instance key, with a token for the instance's own account, the one the
+  fixture names. So the tunnel's caller is still `serviceAccount:cloudburrow-local@PROJECT.iam.gserviceaccount.com`.
+  A universe of its own would also skip the lookup, but would change gcloud's behaviour elsewhere
+  (a self-signed JWT instead of a refresh, commands refused outside the default universe).
+  `TestGcloudStartIAPTunnel` runs the tunnel and `compute ssh --tunnel-through-iap` in the compat
+  tools container on its internal network and fails on any escape: none is logged. Turning
+  credentials on with a `service_account` file of your own still starts the lookup.
 - **Node's `getAccessToken()` for the fixture** (`google-auth-library` 11.3.4, a program's own
   call): gtoken posts the signed JWT to its hard-coded `https://oauth2.googleapis.com/token`
   (`build/src/gtoken/getToken.js`; the assertion's `aud` is the same constant in `jwsSign.js`).
