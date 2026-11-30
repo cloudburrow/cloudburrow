@@ -174,6 +174,12 @@ not fit is split:
   The jobs run those binaries through `.github/scripts/test-bin.sh`, which runs one as `go test`
   runs its package: from its directory, with `-run`, `-timeout` and the rest as `-test.*` flags.
   `make -o build compat-node` and `compat-python` use the downloaded CLI without rebuilding it.
+  The compat parts install Go but restore its module and build cache only in the shards that
+  still compile Go: `acceptance` (test/e2e, test/k8s), `localai` (the aac-go conformance
+  fetch), `run` (`tools/osvmirror`) and `remotehosts` (internal/remotecompute's stand-in tests).
+  Restoring it took a median 21 to 34 s a part, and once 4m53s, which ran a `storage` part past
+  15 minutes (main run 46370230558); `TestCompatGoCacheOnlyWhereGoCompiles` keeps the list
+  matched to the steps that compile Go. `setup-node` already restores no npm cache.
   AlloyDB's server images are built in two jobs a PostgreSQL version (`go run
   ./tools/alloydbimages`, #2302, #2310, #2311). `alloydb-ext-images` builds each version's
   extensions image (`-stage ext`), and `alloydb-images` loads it and builds the PostGIS image over

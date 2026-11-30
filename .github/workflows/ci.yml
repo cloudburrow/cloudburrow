@@ -1129,9 +1129,20 @@ jobs:
           echo "::error title=alloydb-images::the alloydb-images job ($RESULT) built no AlloyDB server images, which the $SHARD parts load instead of building them; re-run alloydb-images (AlloyDB server images (PostgreSQL N)) and this part"
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Go itself, for the Makefile (make cloud-sql-proxy), but its module
+      # and build cache only for the shards that still compile Go: the
+      # parts run the test-binaries job's compat.test and browser.test
+      # (test_bin), and restoring the cache took a median 21 to 34 s a part
+      # and up to 4m53s (main run 46370230558's storage 1/11, which its 15
+      # minutes then stopped). acceptance runs go test on test/e2e and
+      # test/k8s, localai the aac-go conformance fetch, run go run
+      # ./tools/osvmirror, and remotehosts go test on
+      # internal/remotecompute (scripts/remote-compute-shard.sh
+      # standin-tests).
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: "1.27"
+          cache: ${{ contains(fromJSON('["acceptance", "localai", "run", "remotehosts"]'), matrix.shard) }}
 
       # The CLI the build job made (the onnx build's for localai and
       # localaispeech, #1985), and the compat and browser test binaries,
