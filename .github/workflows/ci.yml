@@ -648,7 +648,12 @@ jobs:
           FAMILY: ${{ matrix.family }}
         run: |
           mkdir -p "$RUNNER_TEMP/vm-images"
-          time go run ./tools/vmimages -families "$FAMILY" -save "$RUNNER_TEMP/vm-images/$FAMILY.tar"
+          # docker build's output streams here step by step; each attempt
+          # is stopped after internal/vmimages' AttemptTimeout and retried,
+          # and -timeout fails the build, saying where it was, before the
+          # job's 15 minutes (main run 46394824719: ubuntu-2404-lts printed
+          # nothing until the job was cancelled).
+          time go run ./tools/vmimages -timeout 12m -families "$FAMILY" -save "$RUNNER_TEMP/vm-images/$FAMILY.tar"
           ls -l "$RUNNER_TEMP/vm-images"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

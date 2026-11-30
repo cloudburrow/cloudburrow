@@ -17,6 +17,8 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
@@ -29,8 +31,29 @@ import (
 // and a later attempt reuses every layer already built.
 const Attempts = 3
 
+// AttemptTimeout bounds each docker build attempt: one that has not
+// finished by then is stopped and, while attempts remain, run again. In
+// main run 46394824719 the ubuntu-2404-lts build printed nothing for the
+// vm-images job's whole 15 minutes, fetching every package from a slow
+// snapshot.ubuntu.com, while debian-12 took 2m12s and rocky-linux-9 2m49s
+// from nothing cached (locally now, 31s, 5m4s with one attempt stopped,
+// and 1m2s). Three attempts with their waits fit in the job's 15 minutes
+// with its setup; apt's cache mounts (guest/Dockerfile.debian) keep what
+// a stopped attempt fetched.
+var AttemptTimeout = 4 * time.Minute
+
 // retryWait is how long Build waits before attempt n+1 (n from 1).
 var retryWait = func(n int) time.Duration { return time.Duration(n) * 15 * time.Second }
+
+// waitDelay is how long a stopped attempt's output may stay open after
+// docker exits: docker's buildx plugin can outlive the docker it ran
+// under, holding the output pipe.
+var waitDelay = 10 * time.Second
+
+// docker runs docker; tests replace it.
+var docker = func(ctx context.Context, args ...string) *exec.Cmd {
+	return exec.CommandContext(ctx, "docker", args...)
+}
 
 // DirEnv names a directory of images tools/vmimages saved, one
 // <family>.tar each (docker save of the family's ImageRef), which Load
@@ -68,6 +91,17 @@ func Built(ctx context.Context, img compute.PublicImage) bool {
 // besides, and returns the tag. log, when not nil, has each failed
 // attempt's output tail.
 func Build(ctx context.Context, img compute.PublicImage, labels []string, log io.Writer) (string, error) {
+	return build(ctx, img, labels, log, nil)
+}
+
+// BuildStreaming is Build with docker build's whole output, step by step
+// (--progress=plain), written to out as it runs, so a build that stalls
+// shows where (tools/vmimages, CI's vm-images job).
+func BuildStreaming(ctx context.Context, img compute.PublicImage, labels []string, out io.Writer) (string, error) {
+	return build(ctx, img, labels, out, out)
+}
+
+func build(ctx context.Context, img compute.PublicImage, labels []string, log, progress io.Writer) (string, error) {
 	ref := img.ImageRef()
 	dir, err := os.MkdirTemp("", "cloudburrow-vm-image-")
 	if err != nil {
@@ -87,20 +121,20 @@ func Build(ctx context.Context, img compute.PublicImage, labels []string, log io
 			return "", err
 		}
 	}
-	args := []string{"build", "--platform", "linux/" + runtime.GOARCH, "--build-arg", "BASE=" + img.Base,
+	args := []string{"build", "--progress=plain", "--platform", "linux/" + runtime.GOARCH, "--build-arg", "BASE=" + img.Base,
 		"--label", "cloudburrow.dev/owned=true", "--label", "cloudburrow.dev/vm-image=" + img.Family}
 	for _, l := range labels {
 		args = append(args, "--label", l)
 	}
 	args = append(args, "-t", ref, dir)
 	for n := 1; ; n++ {
-		out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
+		err := attempt(ctx, args, progress)
 		if err == nil {
 			return ref, nil
 		}
-		err = fmt.Errorf("build the %s image: docker build: %w: %s", img.Family, err, tail(string(out), 5))
+		err = fmt.Errorf("build the %s image: %w", img.Family, err)
 		if n >= Attempts || ctx.Err() != nil {
-			return "", err
+			return "", fmt.Errorf("%w (attempt %d of %d)", err, n, Attempts)
 		}
 		if log != nil {
 			fmt.Fprintf(log, "cloudburrow: Compute Engine: attempt %d of %d failed, retrying: %v\n", n, Attempts, err)
@@ -111,6 +145,83 @@ func Build(ctx context.Context, img compute.PublicImage, labels []string, log io
 			return "", err
 		}
 	}
+}
+
+// attempt runs docker build once, for at most AttemptTimeout, with its
+// output copied to progress when not nil.
+func attempt(ctx context.Context, args []string, progress io.Writer) error {
+	actx, cancel := context.WithTimeout(ctx, AttemptTimeout)
+	defer cancel()
+	cmd := docker(actx, args...)
+	// Stopped as Ctrl-C stops it, so docker cancels the build in BuildKit,
+	// and killed when it has not exited waitDelay later.
+	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	cmd.WaitDelay = waitDelay
+	var out tailBuffer
+	w := io.Writer(&out)
+	if progress != nil {
+		w = io.MultiWriter(&out, progress)
+	}
+	cmd.Stdout, cmd.Stderr = w, w
+	// What the build was doing when it was stopped, before docker's own
+	// cancellation messages.
+	var stopped atomic.Pointer[string]
+	defer context.AfterFunc(actx, func() { s := out.String(); stopped.Store(&s) })()
+	err := cmd.Run()
+	at := out.String()
+	if p := stopped.Load(); p != nil {
+		at = *p
+	}
+	if err == nil {
+		return nil
+	}
+	if ctx.Err() != nil {
+		return fmt.Errorf("docker build stopped (%v): %s", context.Cause(ctx), tail(at, 5))
+	}
+	if actx.Err() == context.DeadlineExceeded {
+		return fmt.Errorf("docker build did not finish in %s, stopped: %s", AttemptTimeout, tail(at, 5))
+	}
+	return fmt.Errorf("docker build: %w: %s", err, failure(out.String()))
+}
+
+// failure is what a failed build's output says went wrong: its last
+// error lines (a RUN's "E: " from apt, BuildKit's "ERROR"), which
+// --progress=plain follows with an excerpt of the Dockerfile, or else its
+// last lines.
+func failure(s string) string {
+	var errs []string
+	for _, l := range strings.Split(s, "\n") {
+		if strings.Contains(l, "E: ") || strings.Contains(l, "ERROR") || strings.Contains(l, "Error: ") {
+			errs = append(errs, strings.TrimSpace(l))
+		}
+	}
+	if len(errs) == 0 {
+		return tail(s, 5)
+	}
+	return tail(strings.Join(errs, "\n"), 4)
+}
+
+// tailBuffer keeps the last 64 KiB written to it, all of the output
+// tail reads.
+type tailBuffer struct {
+	mu sync.Mutex
+	b  []byte
+}
+
+func (t *tailBuffer) Write(p []byte) (int, error) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.b = append(t.b, p...)
+	if over := len(t.b) - 64<<10; over > 0 {
+		t.b = append(t.b[:0], t.b[over:]...)
+	}
+	return len(p), nil
+}
+
+func (t *tailBuffer) String() string {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	return string(t.b)
 }
 
 func tail(s string, n int) string {

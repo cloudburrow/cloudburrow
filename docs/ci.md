@@ -251,8 +251,20 @@ when the job reached 15 minutes, and `served` 11/13's build failed in `apt-get` 
 `internal/vmimages`), and those parts download the tars and set `CLOUDBURROW_VM_IMAGES` to them:
 the instance loads a family's tar when a VM first needs that image, and builds it only when no tar
 is there, as a developer's instance does. If `vm-images` fails, those parts fail at once, naming it,
-rather than each build the images. The build retries apt's and curl's fetches inside the
-Dockerfile, and runs `docker build` again, up to three times, when it still fails.
+rather than each build the images. The build retries apt's, dnf's and curl's fetches inside the
+Dockerfiles, and runs `docker build` again, up to three times, when it still fails. Each attempt
+is stopped after four minutes (`internal/vmimages`, `AttemptTimeout`) and run again, the whole
+build is stopped at 12 minutes (`-timeout 12m`) so it fails, saying where, inside the job's 15, and the job
+streams `docker build`'s output step by step (`--progress=plain`): in main run 46394824719 the
+`ubuntu-2404-lts` build printed nothing for the job's whole 15 minutes, while `debian-12` took
+2m12s and `rocky-linux-9` 2m49s. It had not hung: snapshot.ubuntu.com answers a file it has not
+served lately in seconds to minutes, often 5xx first, and apt fetched every Ubuntu index and
+package from it one at a time (locally the old build was still in its first `apt-get install`
+after 14 minutes). Now apt reads only the indexes from the snapshot and fetches the packages they
+name from the live archive first, the snapshot second (apt mirror lists, checked against the
+snapshot's signed indexes, so the same versions and bytes install), `guest/apt-install` runs a
+failed `apt-get update` again, and apt's lists and packages are BuildKit cache mounts, so a later
+attempt keeps what an earlier one fetched.
 
 **Tests split to fit.** Five single tests took longer than a part may. Each is now several
 top-level tests that keep every check it made, and each part's share is in
