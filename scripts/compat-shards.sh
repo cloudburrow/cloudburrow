@@ -299,10 +299,16 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # and the browser step's restart: 2.5 to 6.5 minutes, the most in the
 # browser-heavy run and crossservice shards (run 46208758112, the first run
 # in parts). Each count is the least that keeps the fullest part's tests
-# plus its shard's setup within about 11.5 minutes, or the shard's longest
+# plus its shard's setup within about 10 minutes, or the shard's longest
 # single test where that alone is more (gkeupgrade, scale, crossservice,
-# localaispeech, remotehosts); a shard whose parts outgrow that gets more.
-COMPAT_SHARD_PARTS="storage:11 served:13 gke:7 gkeupgrade:5 computevms:6 vpcvms:4 run:17 crossservice:18 scale:7 emulators:11 memorystore:11 sql:14 sqlreplicas:8 alloydb:4 acceptance:1 iam:2 localai:9 localaispeech:10 remotehosts:5"
+# emulators, run, localaispeech, remotehosts); a shard whose parts outgrow
+# that gets more. Run 46314075305 had eight jobs at 12.5 to 13.4 minutes,
+# too close to 15 for a slower runner: gke went from 7 parts to 9,
+# gkeupgrade from 5 to 6, sqlreplicas from 8 to 10, run from 17 to 20,
+# crossservice from 18 to 21 and emulators from 11 to 13 (their fullest
+# part is one long test, but their other parts had reached 12.5 to 13.1
+# minutes), with every test's weight refreshed from that run.
+COMPAT_SHARD_PARTS="storage:11 served:13 gke:9 gkeupgrade:6 computevms:6 vpcvms:4 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:4 acceptance:1 iam:2 localai:9 localaispeech:10 remotehosts:5"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
 # w a browser test on an instance of its own, x a step of the shard's), that
 # compat_part_items balances the parts by; scripts/compat-durations.sh

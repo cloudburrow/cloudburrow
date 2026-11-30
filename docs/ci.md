@@ -182,9 +182,10 @@ not fit is split:
   - `embedding` and `speech` are one WebAssembly package each.
   - `cli-1` and `cli-2` are `cmd/cloudburrow`, its tests split in two. The `unit-cli` job runs
     them from the binary `race-binaries` compiles; see below.
-  - `rest-1` to `rest-4` hold every other package. They are balanced by the seconds in
-    `RACE_WEIGHTS` (macos-latest), and a package with no weight goes to a part chosen by a hash of
-    its path.
+  - `rest-1` to `rest-6` hold every other package. They are balanced by the seconds in
+    `RACE_WEIGHTS` (macos-latest, run 46314075305), and a package with no weight goes to a part
+    chosen by a hash of its path. They were four until `rest-4` took 13.4 minutes on macOS in that
+    run, too close to the 15-minute limit.
 
   `build` runs `make build`, and `builtin-storage` runs the builtin Cloud Storage suite. On macOS,
   `build-macos` builds the CLI around the Linux build's storage server and logging agent (Linux
@@ -192,7 +193,7 @@ not fit is split:
   of `make build` still runs there. Every package is in exactly one part
   (`TestRaceShardsRunEveryPackageOnce`). Each `go test` has `-timeout 12m`.
 - **Each compat shard, in parts.** `COMPAT_SHARD_PARTS` in `scripts/compat-shards.sh` gives each
-  shard its number of parts, 163 in all. The `changes` job writes the matrix (`compat_matrix`), and
+  shard its number of parts, 176 in all. The `changes` job writes the matrix (`compat_matrix`), and
   each part is a job named `official SDK compatibility (<shard> <part>/<parts>)`.
   `compat_part_items` decides what a part runs. It takes the shard's compat tests (the
   `COMPAT_RUN`/`COMPAT_SKIP` selection), its browser tests (`compat_browser_select`), its browser

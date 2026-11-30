@@ -26,29 +26,42 @@
 # (go test -c -race, the race-binaries job) and both run it, named by
 # CLI_RACE_TEST, from cmd/cloudburrow. Without CLI_RACE_TEST they run go
 # test -race with the half's -run. The other packages are split over RACE_REST_PARTS parts by their measured seconds
-# (RACE_WEIGHTS, macos-latest, main runs 46104074032 and 45823073864),
+# (RACE_WEIGHTS, macos-latest, run 46314075305; seven parts' worth of
+# packages in four had rest-4 at 13.4 minutes there, so six since),
 # longest first to the lightest part, and those with no weight by a hash
 # of their path.
 set -eu
 
-RACE_REST_PARTS=4
+RACE_REST_PARTS=6
 RACE_CLI_PARTS=2
 VERTEXAI_WASM_TESTS='^(TestSpeechBatchRecognize|TestDocumentAIBatchShards|TestRecognize)$'
-RACE_WEIGHTS='./test/repo 243
-./internal/netfwd 121
-./internal/bigqueryfront 93
-./internal/ocr 71
-./tools/coverage 44
+RACE_WEIGHTS='./test/repo 302
+./internal/bigqueryfront 136
+./internal/netfwd 119
+./internal/ocr 93
+./tools/coverage 73
+./test/install 48
+./internal/service/storage 43
 ./third_party/aac-go 41
-./test/install 39
+./internal/archtest 41
 ./internal/modelgarden 36
-./internal/service/storage 30
-./internal/adapter/run 29
-./internal/service/resourcemanager 28
-./internal/archtest 27
-./internal/service/compute 26
-./internal/service/kms 22
-./internal/supervisor 18'
+./internal/service/compute 33
+./internal/adapter/run 32
+./internal/service/kms 25
+./internal/service/resourcemanager 24
+./internal/supervisor 19
+./internal/pubsubfront 14
+./internal/service/workflows 13
+./third_party/govpx/vp9hbd 11
+./internal/speaker 10
+./internal/firestoreadmin 10
+./internal/bigtablefront 10
+./internal/osvscan 9
+./third_party/zetasketch/hllplus 8
+./internal/service/networkservices 8
+./internal/service/logging 7
+./internal/service/datamigration 7
+./internal/cluster 7'
 
 list() {
   echo vertexai-wasm
