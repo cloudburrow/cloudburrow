@@ -372,6 +372,18 @@ var terraformEndpoints = []terraformEndpoint{
 	// google_document_ai_processor_default_version apply, plan clean and
 	// destroy in TestTerraformDocumentAIProcessorDefaultVersion.
 	{localAIEndpoint, "document_ai_custom_endpoint", "GOOGLE_DOCUMENT_AI_CUSTOM_ENDPOINT", "/v1/", true, ""},
+	// Colab Enterprise (#2105) and Vertex AI Workbench (#2173), on the local
+	// AI endpoint, refused locally until #1578's fifth round though the
+	// endpoint served them. Colab's base path is
+	// https://{{location}}-aiplatform.googleapis.com/v1/ and its URLs carry
+	// projects/{project}/locations/{location}, so the one port serves every
+	// region; Workbench's is https://notebooks.googleapis.com/v2/.
+	// google_colab_runtime_template, _runtime, _notebook_execution and
+	// _schedule apply, plan clean, import and destroy in
+	// TestTerraformColabEnterprise, google_workbench_instance in
+	// TestTerraformWorkbenchInstance.
+	{localAIEndpoint, "colab_custom_endpoint", "GOOGLE_COLAB_CUSTOM_ENDPOINT", "/v1/", true, ""},
+	{localAIEndpoint, "workbench_custom_endpoint", "GOOGLE_WORKBENCH_CUSTOM_ENDPOINT", "/v2/", true, ""},
 }
 
 // localAIEndpoint (gcloudsetup.go) keys the local AI endpoint's rows here

@@ -180,7 +180,8 @@ func TestColabEnterpriseNotebookExecutions(t *testing.T) {
 			}
 			continue
 		}
-		if j.GetJobState() != aiplatformpb.JobState_JOB_STATE_SUCCEEDED || j.GetExecutionTimeout().AsDuration() != 24*time.Hour {
+		// The 24-hour default applies but is not answered (#1578).
+		if j.GetJobState() != aiplatformpb.JobState_JOB_STATE_SUCCEEDED || j.GetExecutionTimeout() != nil {
 			t.Errorf("%s = %v", r.id, j)
 		}
 		if !strings.Contains(got, "42") {

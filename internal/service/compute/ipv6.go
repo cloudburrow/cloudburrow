@@ -448,7 +448,7 @@ func (s *Server) regionalIPv6Locked(project, region, typ string, b, o obj) error
 		return invalid("Invalid value for field 'resource.address': '%s'. The IP address is already reserved.", addr)
 	}
 	o["address"], o["ipVersion"], o["prefixLength"] = addr, "IPV6", 96.0
-	o["subnetwork"], o["network"], o["ipv6EndpointType"] = sub, str(so, "network"), "VM"
+	o["subnetwork"], o["_network"], o["ipv6EndpointType"] = sub, str(so, "network"), "VM" // addressNetwork
 	if typ == "INTERNAL" {
 		o["purpose"] = "GCE_ENDPOINT"
 	} else {

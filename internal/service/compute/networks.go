@@ -250,7 +250,7 @@ func (s *Server) networkUsersLocked(rel string) []string {
 				users = append(users, k)
 			}
 		case strings.Contains(k, "/global/firewalls/"), strings.Contains(k, "/addresses/"), strings.Contains(k, "/forwardingRules/"):
-			if str(r, "network") == rel {
+			if addressNetwork(r) == rel {
 				users = append(users, k)
 			}
 		case strings.Contains(k, "/routers/"):

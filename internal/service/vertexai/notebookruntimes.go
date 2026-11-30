@@ -500,10 +500,16 @@ func checkTemplate(t *aiplatformpb.NotebookRuntimeTemplate) error {
 	if err := checkSoftware(t.GetSoftwareConfig()); err != nil {
 		return err
 	}
-	// eucDisabled is input only; bypass_actas_check is output only.
-	if t.EucConfig != nil {
-		t.EucConfig.BypassActasCheck = false
+	// eucDisabled is input only; bypass_actas_check is output only, and
+	// true when the runtime owner uses end user credentials, EUC being
+	// enabled unless eucDisabled (NotebookEucConfig's reference). Google
+	// answers it whether or not the request had a eucConfig: Terraform's
+	// google_colab_runtime_template reads euc_config back from it, and its
+	// acceptance test's euc_disabled = false plans clean only so (#1578).
+	if t.EucConfig == nil {
+		t.EucConfig = &aiplatformpb.NotebookEucConfig{}
 	}
+	t.EucConfig.BypassActasCheck = !t.EucConfig.GetEucDisabled()
 	return nil
 }
 

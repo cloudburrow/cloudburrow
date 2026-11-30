@@ -1119,6 +1119,7 @@ run	c	TestTerraformCloudBuildTriggerAndWorkerPool	17
 run	c	TestTerraformCloudBuildTriggerApproval	56
 run	c	TestTerraformCloudBuildV2	21
 run	c	TestTerraformCloudTasksQueueIAM	33
+run	c	TestTerraformColabEnterprise	77
 run	c	TestTerraformContainerAnalysisNoteAndOccurrence	15
 run	c	TestTerraformDataSources	20
 run	c	TestTerraformDataSourcesBatch10	27
@@ -1138,6 +1139,7 @@ run	c	TestTerraformSecureSourceManager	26
 run	c	TestTerraformSecureSourceManagerBranchRuleAndHook	14
 run	c	TestTerraformSecureSourceManagerIAM	41
 run	c	TestTerraformTasksQueueHTTPTarget	14
+run	c	TestTerraformWorkbenchInstance	48
 run	c	TestTerraformWorkflowsWorkflow	14
 run	c	TestV1FunctionVersionsAndV2ListPaging	6
 run	c	TestWorkbenchInstances	240
@@ -1382,6 +1384,7 @@ served	c	TestTerraformMonitoringMetricDescriptor	50
 served	c	TestTerraformNetworkConnectivityServiceConnectionPolicy	12
 served	c	TestTerraformNetworkSecurity	12
 served	c	TestTerraformNetworkSecurityAuthorizationPolicy	17
+served	c	TestTerraformNetworkSecurityAuthzPolicy	42
 served	c	TestTerraformNetworkServices	13
 served	c	TestTerraformObservabilityParents2117	13
 served	c	TestTerraformPrivateCA	9

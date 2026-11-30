@@ -6716,21 +6716,21 @@
         "method": "aiplatform.projects.locations.notebookRuntimeTemplates.getIamPolicy",
         "status": "Verified",
         "tests": [
-          "test/compat/colabexecutions2105_test.go:410 TestColabEnterpriseRuntimeTemplateIAM"
+          "test/compat/colabexecutions2105_test.go:411 TestColabEnterpriseRuntimeTemplateIAM"
         ]
       },
       {
         "method": "aiplatform.projects.locations.notebookRuntimeTemplates.setIamPolicy",
         "status": "Verified",
         "tests": [
-          "test/compat/colabexecutions2105_test.go:410 TestColabEnterpriseRuntimeTemplateIAM"
+          "test/compat/colabexecutions2105_test.go:411 TestColabEnterpriseRuntimeTemplateIAM"
         ]
       },
       {
         "method": "aiplatform.projects.locations.notebookRuntimeTemplates.testIamPermissions",
         "status": "Verified",
         "tests": [
-          "test/compat/colabexecutions2105_test.go:410 TestColabEnterpriseRuntimeTemplateIAM"
+          "test/compat/colabexecutions2105_test.go:411 TestColabEnterpriseRuntimeTemplateIAM"
         ]
       },
       {
@@ -7648,6 +7648,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/colabenterprise2105_test.go:199 TestColabEnterpriseRuntimes",
+          "test/compat/terraform_colab1578_test.go:118 TestTerraformColabEnterprise",
           "test/compat/workbench2198b_test.go:276 TestColabEnterpriseRuntimeJupyterServer"
         ]
       },
@@ -7655,42 +7656,48 @@
         "method": "google.cloud.aiplatform.v1.NotebookService/CreateNotebookExecutionJob",
         "status": "Verified",
         "tests": [
-          "test/compat/colabexecutions2105_test.go:93 TestColabEnterpriseNotebookExecutions"
+          "test/compat/colabexecutions2105_test.go:93 TestColabEnterpriseNotebookExecutions",
+          "test/compat/terraform_colab1578_test.go:118 TestTerraformColabEnterprise"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1.NotebookService/CreateNotebookRuntimeTemplate",
         "status": "Verified",
         "tests": [
-          "test/compat/colabenterprise2105_test.go:71 TestColabEnterpriseRuntimeTemplates"
+          "test/compat/colabenterprise2105_test.go:71 TestColabEnterpriseRuntimeTemplates",
+          "test/compat/terraform_colab1578_test.go:118 TestTerraformColabEnterprise"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1.NotebookService/DeleteNotebookExecutionJob",
         "status": "Verified",
         "tests": [
-          "test/compat/colabexecutions2105_test.go:93 TestColabEnterpriseNotebookExecutions"
+          "test/compat/colabexecutions2105_test.go:93 TestColabEnterpriseNotebookExecutions",
+          "test/compat/terraform_colab1578_test.go:118 TestTerraformColabEnterprise"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1.NotebookService/DeleteNotebookRuntime",
         "status": "Verified",
         "tests": [
-          "test/compat/colabenterprise2105_test.go:199 TestColabEnterpriseRuntimes"
+          "test/compat/colabenterprise2105_test.go:199 TestColabEnterpriseRuntimes",
+          "test/compat/terraform_colab1578_test.go:118 TestTerraformColabEnterprise"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1.NotebookService/DeleteNotebookRuntimeTemplate",
         "status": "Verified",
         "tests": [
-          "test/compat/colabenterprise2105_test.go:71 TestColabEnterpriseRuntimeTemplates"
+          "test/compat/colabenterprise2105_test.go:71 TestColabEnterpriseRuntimeTemplates",
+          "test/compat/terraform_colab1578_test.go:118 TestTerraformColabEnterprise"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1.NotebookService/GetNotebookExecutionJob",
         "status": "Verified",
         "tests": [
-          "test/compat/colabexecutions2105_test.go:93 TestColabEnterpriseNotebookExecutions"
+          "test/compat/colabexecutions2105_test.go:93 TestColabEnterpriseNotebookExecutions",
+          "test/compat/terraform_colab1578_test.go:118 TestTerraformColabEnterprise"
         ]
       },
       {
@@ -7698,6 +7705,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/colabenterprise2105_test.go:199 TestColabEnterpriseRuntimes",
+          "test/compat/terraform_colab1578_test.go:118 TestTerraformColabEnterprise",
           "test/compat/workbench2198b_test.go:276 TestColabEnterpriseRuntimeJupyterServer"
         ]
       },
@@ -7705,7 +7713,8 @@
         "method": "google.cloud.aiplatform.v1.NotebookService/GetNotebookRuntimeTemplate",
         "status": "Verified",
         "tests": [
-          "test/compat/colabenterprise2105_test.go:71 TestColabEnterpriseRuntimeTemplates"
+          "test/compat/colabenterprise2105_test.go:71 TestColabEnterpriseRuntimeTemplates",
+          "test/compat/terraform_colab1578_test.go:118 TestTerraformColabEnterprise"
         ]
       },
       {
@@ -7733,7 +7742,8 @@
         "method": "google.cloud.aiplatform.v1.NotebookService/StartNotebookRuntime",
         "status": "Verified",
         "tests": [
-          "test/compat/colabenterprise2105_test.go:199 TestColabEnterpriseRuntimes"
+          "test/compat/colabenterprise2105_test.go:199 TestColabEnterpriseRuntimes",
+          "test/compat/terraform_colab1578_test.go:118 TestTerraformColabEnterprise"
         ]
       },
       {
@@ -7742,6 +7752,7 @@
         "tests": [
           "test/compat/colabenterprise2105_test.go:199 TestColabEnterpriseRuntimes",
           "test/compat/pipelines2173_test.go:356 TestIAMEnforcementVertexAIRunIdentity",
+          "test/compat/terraform_colab1578_test.go:118 TestTerraformColabEnterprise",
           "test/compat/workbench2198b_test.go:276 TestColabEnterpriseRuntimeJupyterServer"
         ]
       },
@@ -7749,7 +7760,8 @@
         "method": "google.cloud.aiplatform.v1.NotebookService/UpdateNotebookRuntimeTemplate",
         "status": "Verified",
         "tests": [
-          "test/compat/colabenterprise2105_test.go:71 TestColabEnterpriseRuntimeTemplates"
+          "test/compat/colabenterprise2105_test.go:71 TestColabEnterpriseRuntimeTemplates",
+          "test/compat/terraform_colab1578_test.go:118 TestTerraformColabEnterprise"
         ]
       },
       {
@@ -8009,50 +8021,55 @@
         "method": "google.cloud.aiplatform.v1.ScheduleService/CreateSchedule",
         "status": "Verified",
         "tests": [
-          "test/compat/colabexecutions2105_test.go:260 TestColabEnterpriseSchedules",
-          "test/compat/pipelines2173_test.go:277 TestVertexAIPipelineSchedules"
+          "test/compat/colabexecutions2105_test.go:261 TestColabEnterpriseSchedules",
+          "test/compat/pipelines2173_test.go:277 TestVertexAIPipelineSchedules",
+          "test/compat/terraform_colab1578_test.go:118 TestTerraformColabEnterprise"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1.ScheduleService/DeleteSchedule",
         "status": "Verified",
         "tests": [
-          "test/compat/colabexecutions2105_test.go:260 TestColabEnterpriseSchedules"
+          "test/compat/colabexecutions2105_test.go:261 TestColabEnterpriseSchedules",
+          "test/compat/terraform_colab1578_test.go:118 TestTerraformColabEnterprise"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1.ScheduleService/GetSchedule",
         "status": "Verified",
         "tests": [
-          "test/compat/colabexecutions2105_test.go:260 TestColabEnterpriseSchedules"
+          "test/compat/colabexecutions2105_test.go:261 TestColabEnterpriseSchedules",
+          "test/compat/terraform_colab1578_test.go:118 TestTerraformColabEnterprise"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1.ScheduleService/ListSchedules",
         "status": "Verified",
         "tests": [
-          "test/compat/colabexecutions2105_test.go:260 TestColabEnterpriseSchedules"
+          "test/compat/colabexecutions2105_test.go:261 TestColabEnterpriseSchedules"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1.ScheduleService/PauseSchedule",
         "status": "Verified",
         "tests": [
-          "test/compat/colabexecutions2105_test.go:260 TestColabEnterpriseSchedules"
+          "test/compat/colabexecutions2105_test.go:261 TestColabEnterpriseSchedules",
+          "test/compat/terraform_colab1578_test.go:118 TestTerraformColabEnterprise"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1.ScheduleService/ResumeSchedule",
         "status": "Verified",
         "tests": [
-          "test/compat/colabexecutions2105_test.go:260 TestColabEnterpriseSchedules"
+          "test/compat/colabexecutions2105_test.go:261 TestColabEnterpriseSchedules"
         ]
       },
       {
         "method": "google.cloud.aiplatform.v1.ScheduleService/UpdateSchedule",
         "status": "Verified",
         "tests": [
-          "test/compat/colabexecutions2105_test.go:260 TestColabEnterpriseSchedules"
+          "test/compat/colabexecutions2105_test.go:261 TestColabEnterpriseSchedules",
+          "test/compat/terraform_colab1578_test.go:118 TestTerraformColabEnterprise"
         ]
       },
       {
@@ -8429,6 +8446,7 @@
         "method": "google.cloud.notebooks.v2.NotebookService/CreateInstance",
         "status": "Verified",
         "tests": [
+          "test/compat/terraform_colab1578_test.go:304 TestTerraformWorkbenchInstance",
           "test/compat/workbench2173_test.go:58 TestWorkbenchInstances",
           "test/compat/workbench2198_test.go:180 TestWorkbenchJupyterLab",
           "test/compat/workbench2198b_test.go:373 TestIAMEnforcementWorkbenchProxyBearer",
@@ -8439,6 +8457,7 @@
         "method": "google.cloud.notebooks.v2.NotebookService/DeleteInstance",
         "status": "Verified",
         "tests": [
+          "test/compat/terraform_colab1578_test.go:304 TestTerraformWorkbenchInstance",
           "test/compat/workbench2173_test.go:58 TestWorkbenchInstances",
           "test/compat/workbench2198_test.go:180 TestWorkbenchJupyterLab",
           "test/compat/workbench2198b_test.go:94 TestWorkbenchJupyterLabBearerAndIdentity"
@@ -8453,6 +8472,7 @@
         "method": "google.cloud.notebooks.v2.NotebookService/GetInstance",
         "status": "Verified",
         "tests": [
+          "test/compat/terraform_colab1578_test.go:304 TestTerraformWorkbenchInstance",
           "test/compat/workbench2173_test.go:58 TestWorkbenchInstances",
           "test/compat/workbench2198_test.go:180 TestWorkbenchJupyterLab"
         ]
@@ -8488,6 +8508,7 @@
         "method": "google.cloud.notebooks.v2.NotebookService/StopInstance",
         "status": "Verified",
         "tests": [
+          "test/compat/terraform_colab1578_test.go:304 TestTerraformWorkbenchInstance",
           "test/compat/workbench2173_test.go:58 TestWorkbenchInstances",
           "test/compat/workbench2198_test.go:180 TestWorkbenchJupyterLab"
         ]
@@ -8496,6 +8517,7 @@
         "method": "google.cloud.notebooks.v2.NotebookService/UpdateInstance",
         "status": "Verified",
         "tests": [
+          "test/compat/terraform_colab1578_test.go:304 TestTerraformWorkbenchInstance",
           "test/compat/workbench2173_test.go:58 TestWorkbenchInstances"
         ]
       },
@@ -25070,14 +25092,16 @@
         "tests": [
           "test/compat/dataproc2156_test.go:85 TestDataprocServerlessBatches",
           "test/compat/dataproc2162_test.go:621 TestDataprocJupyterNotebookAndSparkR",
-          "test/compat/dataproc2162c_test.go:254 TestDataprocNotebookMagics"
+          "test/compat/dataproc2162c_test.go:254 TestDataprocNotebookMagics",
+          "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
         ]
       },
       {
         "method": "google.cloud.dataproc.v1.BatchController/DeleteBatch",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2156_test.go:85 TestDataprocServerlessBatches"
+          "test/compat/dataproc2156_test.go:85 TestDataprocServerlessBatches",
+          "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
         ]
       },
       {
@@ -25086,7 +25110,8 @@
         "tests": [
           "test/compat/dataproc2156_test.go:85 TestDataprocServerlessBatches",
           "test/compat/dataproc2162_test.go:621 TestDataprocJupyterNotebookAndSparkR",
-          "test/compat/dataproc2162c_test.go:254 TestDataprocNotebookMagics"
+          "test/compat/dataproc2162c_test.go:254 TestDataprocNotebookMagics",
+          "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
         ]
       },
       {
@@ -25115,7 +25140,8 @@
           "test/compat/dataproc2188_test.go:119 TestDataprocHDFSHighAvailability",
           "test/compat/dataproc2188_test.go:244 TestDataprocHDFSLocalSSDs",
           "test/compat/dataproc2188_test.go:306 TestDataprocHDFSRestartSetup",
-          "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability"
+          "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability",
+          "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
         ]
       },
       {
@@ -25124,7 +25150,8 @@
         "tests": [
           "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
           "test/compat/dataproc2186_test.go:33 TestDataprocHDFS",
-          "test/compat/dataproc2188_test.go:333 TestDataprocHDFSAcrossRestart"
+          "test/compat/dataproc2188_test.go:333 TestDataprocHDFSAcrossRestart",
+          "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
         ]
       },
       {
@@ -25144,7 +25171,8 @@
           "test/compat/dataproc2162c_test.go:343 TestDataprocZeppelin30",
           "test/compat/dataproc2188_test.go:119 TestDataprocHDFSHighAvailability",
           "test/compat/dataproc2188_test.go:333 TestDataprocHDFSAcrossRestart",
-          "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability"
+          "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability",
+          "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
         ]
       },
       {
@@ -25175,7 +25203,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
-          "test/compat/dataproc2186_test.go:33 TestDataprocHDFS"
+          "test/compat/dataproc2186_test.go:33 TestDataprocHDFS",
+          "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
         ]
       },
       {
@@ -25189,7 +25218,8 @@
         "method": "google.cloud.dataproc.v1.JobController/DeleteJob",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:169 TestDataprocClusters"
+          "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
+          "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
         ]
       },
       {
@@ -25199,7 +25229,8 @@
           "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
           "test/compat/dataproc2162b_test.go:74 TestDataprocHadoopHivePigJobs",
           "test/compat/dataproc2162d_test.go:46 TestDataprocSparkAndHiveOnYarn",
-          "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability"
+          "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability",
+          "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
         ]
       },
       {
@@ -25227,7 +25258,8 @@
           "test/compat/dataproc2188_test.go:244 TestDataprocHDFSLocalSSDs",
           "test/compat/dataproc2188_test.go:306 TestDataprocHDFSRestartSetup",
           "test/compat/dataproc2188_test.go:333 TestDataprocHDFSAcrossRestart",
-          "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability"
+          "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability",
+          "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
         ]
       },
       {
@@ -27155,6 +27187,7 @@
         "tests": [
           "test/compat/authzcustom2160_test.go:82 TestCustomAuthorizationThroughALoadBalancer",
           "test/compat/mtls2160_test.go:83 TestMutualTLSAndAuthorizationThroughALoadBalancer",
+          "test/compat/terraform_authz1578_test.go:27 TestTerraformNetworkSecurityAuthzPolicy",
           "test/compat/vmidentity2160_test.go:45 TestVMIdentityThroughALoadBalancerAndSecureWebProxy"
         ]
       },
@@ -27228,7 +27261,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/authzcustom2160_test.go:82 TestCustomAuthorizationThroughALoadBalancer",
-          "test/compat/mtls2160_test.go:83 TestMutualTLSAndAuthorizationThroughALoadBalancer"
+          "test/compat/mtls2160_test.go:83 TestMutualTLSAndAuthorizationThroughALoadBalancer",
+          "test/compat/terraform_authz1578_test.go:27 TestTerraformNetworkSecurityAuthzPolicy"
         ]
       },
       {
@@ -27299,7 +27333,8 @@
         "method": "google.cloud.networksecurity.v1.NetworkSecurity/GetAuthzPolicy",
         "status": "Verified",
         "tests": [
-          "test/compat/mtls2160_test.go:83 TestMutualTLSAndAuthorizationThroughALoadBalancer"
+          "test/compat/mtls2160_test.go:83 TestMutualTLSAndAuthorizationThroughALoadBalancer",
+          "test/compat/terraform_authz1578_test.go:27 TestTerraformNetworkSecurityAuthzPolicy"
         ]
       },
       {
@@ -27434,6 +27469,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/mtls2160_test.go:83 TestMutualTLSAndAuthorizationThroughALoadBalancer",
+          "test/compat/terraform_authz1578_test.go:27 TestTerraformNetworkSecurityAuthzPolicy",
           "test/compat/vmidentity2160_test.go:45 TestVMIdentityThroughALoadBalancerAndSecureWebProxy"
         ]
       },
