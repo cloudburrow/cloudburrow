@@ -33,6 +33,20 @@
  * @TruncateRestriction, or Beam's default) and its self-checkpointed
  * residuals end; Beam's ran them again forever, so flushData never returned
  * and the drain's savepoint never completed.
+ *
+ * And (#2281): a bundle of a stage whose root is a splittable DoFn's
+ * ProcessSizedElementsAndRestrictions is checkpointed by the runner if it
+ * still runs 10 seconds after it started (SdkHarnessDoFnRunner.finishBundle):
+ * the runner sends the SDK a ProcessBundleSplitRequest of fraction 0, as
+ * Dataflow checkpoints a running splittable DoFn (and Beam's Flink runner a
+ * non-portable pipeline's, after 10 seconds), and once the bundle is closed it hands
+ * the split's residual roots, and the elements after its channel split's
+ * first_residual_element (which the SDK will not process), to the stage's
+ * checkpoint handler, which resumes them as it resumes a self-checkpoint's.
+ * Beam's never split a bundle, so its close waited for the DoFn to stop by
+ * itself: a read that stops only when the runner splits it (Bigtable change
+ * streams' ReadChangeStreamPartitionDoFn) failed when its RPC's deadline
+ * ran out.
  */
 package org.apache.beam.runners.flink.translation.wrappers.streaming;
 
@@ -43,6 +57,7 @@ import static org.apache.flink.util.Preconditions.checkNotNull;
 
 import java.io.IOException;
 import java.util.ArrayDeque;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
@@ -55,13 +70,25 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import java.util.stream.Collectors;
+import org.apache.beam.model.fnexecution.v1.BeamFnApi.BundleApplication;
 import org.apache.beam.model.fnexecution.v1.BeamFnApi.DelayedBundleApplication;
+import org.apache.beam.model.fnexecution.v1.BeamFnApi.InstructionRequest;
+import org.apache.beam.model.fnexecution.v1.BeamFnApi.InstructionResponse;
+import org.apache.beam.model.fnexecution.v1.BeamFnApi.ProcessBundleSplitRequest;
+import org.apache.beam.model.fnexecution.v1.BeamFnApi.ProcessBundleSplitRequest.DesiredSplit;
+import org.apache.beam.model.fnexecution.v1.BeamFnApi.ProcessBundleSplitResponse;
 import org.apache.beam.model.fnexecution.v1.BeamFnApi.ProcessBundleProgressResponse;
 import org.apache.beam.model.fnexecution.v1.BeamFnApi.ProcessBundleResponse;
 import org.apache.beam.model.fnexecution.v1.BeamFnApi.StateKey.TypeCase;
@@ -93,11 +120,13 @@ import org.apache.beam.runners.fnexecution.control.BundleFinalizationHandlers;
 import org.apache.beam.runners.fnexecution.control.BundleFinalizationHandlers.InMemoryFinalizer;
 import org.apache.beam.runners.fnexecution.control.BundleProgressHandler;
 import org.apache.beam.runners.fnexecution.control.ExecutableStageContext;
+import org.apache.beam.runners.fnexecution.control.InstructionRequestHandler;
 import org.apache.beam.runners.fnexecution.control.OutputReceiverFactory;
 import org.apache.beam.runners.fnexecution.control.ProcessBundleDescriptors;
 import org.apache.beam.runners.fnexecution.control.RemoteBundle;
 import org.apache.beam.runners.fnexecution.control.StageBundleFactory;
 import org.apache.beam.runners.fnexecution.control.TimerReceiverFactory;
+import org.apache.beam.runners.fnexecution.data.RemoteInputDestination;
 import org.apache.beam.runners.fnexecution.provisioning.JobInfo;
 import org.apache.beam.runners.fnexecution.state.StateRequestHandler;
 import org.apache.beam.runners.fnexecution.state.StateRequestHandlers;
@@ -119,6 +148,7 @@ import org.apache.beam.sdk.transforms.join.RawUnionValue;
 import org.apache.beam.sdk.transforms.windowing.BoundedWindow;
 import org.apache.beam.sdk.transforms.windowing.GlobalWindow;
 import org.apache.beam.sdk.transforms.windowing.PaneInfo;
+import org.apache.beam.sdk.util.CoderUtils;
 import org.apache.beam.sdk.util.construction.PTransformTranslation;
 import org.apache.beam.sdk.util.construction.ParDoTranslation;
 import org.apache.beam.sdk.util.construction.Timer;
@@ -946,6 +976,7 @@ public class ExecutableStageDoFnOperator<InputT, OutputT>
             () -> FlinkKeyUtils.decodeKey(getCurrentKey().getSerializedKey(), keyCoder),
             keyedStateInternals);
     sdkHarnessRunner.windowExpirationTimers = windowExpirationTimers(executableStage);
+    sdkHarnessRunner.checkpointOnFinish = hasSdfProcessFn && splittableRoot(payload);
 
     return ensureStateDoFnRunner(sdkHarnessRunner, payload, stepContext);
   }
@@ -1063,8 +1094,69 @@ public class ExecutableStageDoFnOperator<InputT, OutputT>
     return out;
   }
 
+  /**
+   * Whether the stage's input is the main input of a splittable DoFn's
+   * ProcessSizedElementsAndRestrictions (CloudBurrow, #2281): the residuals of a split of its
+   * bundles are then elements of the stage's input, which its checkpoint handler keeps.
+   */
+  static boolean splittableRoot(RunnerApi.ExecutableStagePayload payload) {
+    for (String id : payload.getTransformsList()) {
+      RunnerApi.PTransform t = payload.getComponents().getTransformsOrThrow(id);
+      if (PTransformTranslation.SPLITTABLE_PROCESS_SIZED_ELEMENTS_AND_RESTRICTIONS_URN.equals(
+              t.getSpec().getUrn())
+          && payload.getInput().equals(t.getInputsOrThrow(mainInput(t)))) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static String mainInput(RunnerApi.PTransform t) {
+    try {
+      return ParDoTranslation.getMainInputName(t);
+    } catch (IOException e) {
+      throw new RuntimeException("Failed to read the ParDo payload of " + t.getUniqueName(), e);
+    }
+  }
+
+  /** The instruction ids of the runner's split requests (CloudBurrow, #2281). */
+  private static final AtomicLong SPLIT_IDS = new AtomicLong();
+
+  /** How long a bundle's checkpoint split is waited for (CloudBurrow, #2281). */
+  private static final long SPLIT_TIMEOUT_SECONDS = 60;
+
+  /**
+   * How long after a splittable DoFn's bundle starts the runner checkpoints it (CloudBurrow,
+   * #2281): Beam's Flink runner checkpoints a non-portable pipeline's splittable DoFn after 10
+   * seconds (SplittableDoFnOperator's OutputAndTimeBoundedSplittableProcessElementInvoker).
+   */
+  private static final long CHECKPOINT_AFTER_MILLIS = 10_000;
+
+  /** Sends the bundles' checkpoints (CloudBurrow, #2281). */
+  private static final ScheduledExecutorService CHECKPOINTS =
+      Executors.newSingleThreadScheduledExecutor(
+          r -> {
+            Thread t = new Thread(r, "cloudburrow-sdf-checkpoints");
+            t.setDaemon(true);
+            return t;
+          });
+
   private static class SdkHarnessDoFnRunner<InputT, OutputT>
       implements DoFnRunner<InputT, OutputT> {
+
+    /**
+     * Whether each bundle is checkpointed as it finishes (CloudBurrow, #2281): a split of fraction
+     * 0 before it is closed, whose residuals the checkpoint handler resumes.
+     */
+    boolean checkpointOnFinish;
+
+    /** The elements sent in the current bundle, in order, while checkpointOnFinish (#2281). */
+    private final List<WindowedValue<InputT>> bundleElements = new ArrayList<>();
+
+    /** When the current bundle started, and its scheduled checkpoint (#2281). */
+    private long bundleStartMillis;
+
+    private @Nullable ScheduledFuture<?> checkpoint;
 
     /** See {@link #windowExpirationTimers(ExecutableStage)} (CloudBurrow). */
     Set<KV<String, String>> windowExpirationTimers = Collections.emptySet();
@@ -1153,6 +1245,8 @@ public class ExecutableStageDoFnOperator<InputT, OutputT>
                 finalizationHandler,
                 checkpointHandler);
         mainInputReceiver = Iterables.getOnlyElement(remoteBundle.getInputReceivers().values());
+        bundleElements.clear();
+        bundleStartMillis = System.currentTimeMillis();
       } catch (Exception e) {
         throw new RuntimeException("Failed to start remote bundle", e);
       }
@@ -1163,6 +1257,9 @@ public class ExecutableStageDoFnOperator<InputT, OutputT>
       try {
         LOG.debug("Processing value: {}", element);
         mainInputReceiver.accept(element);
+        if (checkpointOnFinish) {
+          bundleElements.add(element);
+        }
       } catch (Exception e) {
         throw new RuntimeException("Failed to process element with SDK harness.", e);
       }
@@ -1236,17 +1333,37 @@ public class ExecutableStageDoFnOperator<InputT, OutputT>
     @Override
     public void finishBundle() {
       try {
+        // CloudBurrow (#2281): the splittable DoFn's bundle is checkpointed if it is still
+        // running CHECKPOINT_AFTER after it started.
+        String bundleId = remoteBundle.getId();
+        CompletableFuture<InstructionResponse> split = null;
+        if (checkpointOnFinish && !bundleElements.isEmpty()) {
+          split = new CompletableFuture<>();
+          checkpoint = scheduleCheckpoint(split);
+        }
         // TODO: it would be nice to emit results as they arrive, can thread wait non-blocking?
         // close blocks until all results are received
         remoteBundle.close();
         emitResults();
+        if (checkpoint != null && !checkpoint.cancel(false)) {
+          // The split was sent: its residuals are the runner's.
+          ProcessBundleSplitResponse response = splitOf(bundleId, split);
+          if (response != null) {
+            resume(response);
+          }
+        }
       } catch (Exception e) {
         if (e.getCause() instanceof StatusRuntimeException) {
           throw new RuntimeException("SDK Harness connection lost.", e);
         }
         throw new RuntimeException("Failed to finish remote bundle", e);
       } finally {
+        if (checkpoint != null) {
+          checkpoint.cancel(false);
+          checkpoint = null;
+        }
         remoteBundle = null;
+        bundleElements.clear();
       }
     }
 
@@ -1291,6 +1408,123 @@ public class ExecutableStageDoFnOperator<InputT, OutputT>
 
     boolean isBundleInProgress() {
       return remoteBundle != null;
+    }
+
+    /**
+     * Schedules the current bundle's checkpoint (CloudBurrow #2281): CHECKPOINT_AFTER after the
+     * bundle started, a ProcessBundleSplitRequest of fraction 0 for its input, as Dataflow
+     * checkpoints a running splittable DoFn (and Beam's own Flink runner a non-portable one,
+     * SplittableDoFnOperator, after 10 seconds): the SDK stops the element it is processing at its
+     * tracker's split (the DoFn's next tryClaim fails) and processes none of the elements after
+     * it. The SDK's answer completes split. A bundle that ends before then is not split.
+     */
+    private ScheduledFuture<?> scheduleCheckpoint(CompletableFuture<InstructionResponse> split) {
+      ProcessBundleSplitRequest.Builder request =
+          ProcessBundleSplitRequest.newBuilder().setInstructionId(remoteBundle.getId());
+      for (RemoteInputDestination input :
+          stageBundleFactory.getProcessBundleDescriptor().getRemoteInputDestinations()) {
+        request.putDesiredSplits(
+            input.getPTransformId(),
+            DesiredSplit.newBuilder()
+                .setFractionOfRemainder(0)
+                .setEstimatedInputElements(bundleElements.size())
+                .build());
+      }
+      InstructionRequest instruction =
+          InstructionRequest.newBuilder()
+              .setInstructionId("cb-split-" + SPLIT_IDS.incrementAndGet())
+              .setProcessBundleSplit(request)
+              .build();
+      InstructionRequestHandler control = stageBundleFactory.getInstructionRequestHandler();
+      long delay =
+          Math.max(0, bundleStartMillis + CHECKPOINT_AFTER_MILLIS - System.currentTimeMillis());
+      return CHECKPOINTS.schedule(
+          () -> {
+            try {
+              control
+                  .handle(instruction)
+                  .whenComplete(
+                      (response, failure) -> {
+                        if (failure != null) {
+                          split.completeExceptionally(failure);
+                        } else {
+                          split.complete(response);
+                        }
+                      });
+            } catch (RuntimeException e) {
+              split.completeExceptionally(e);
+            }
+          },
+          delay,
+          TimeUnit.MILLISECONDS);
+    }
+
+    /**
+     * The split the SDK made of a closed bundle (CloudBurrow #2281), or null if it made none (the
+     * bundle had finished, or its restriction cannot split). A split the SDK does not answer
+     * fails the bundle: it may have split, and its residuals would be lost.
+     */
+    private @Nullable ProcessBundleSplitResponse splitOf(
+        String bundleId, CompletableFuture<InstructionResponse> split) throws Exception {
+      InstructionResponse response;
+      try {
+        response = split.get(SPLIT_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+      } catch (java.util.concurrent.TimeoutException e) {
+        throw new IllegalStateException(
+            "The SDK harness did not answer the checkpoint of bundle " + bundleId, e);
+      }
+      if (!response.getError().isEmpty()) {
+        LOG.debug("The SDK did not split bundle {}: {}", bundleId, response.getError());
+        return null;
+      }
+      ProcessBundleSplitResponse out = response.getProcessBundleSplit();
+      if (out.getResidualRootsCount() == 0 && out.getChannelSplitsCount() == 0) {
+        return null;
+      }
+      return out;
+    }
+
+    /**
+     * Hands a closed bundle's checkpoint split to the checkpoint handler (CloudBurrow, #2281): its
+     * residual roots, and each element of the bundle from its channel split's
+     * first_residual_element on, which the SDK did not process. Each is resumed as a
+     * self-checkpoint's residual is (a processing-time timer of the element's key and window that
+     * delivers it to the stage again), and kept in the operator's state until then.
+     */
+    private void resume(ProcessBundleSplitResponse split) {
+      ProcessBundleResponse.Builder residuals =
+          ProcessBundleResponse.newBuilder().addAllResidualRoots(split.getResidualRootsList());
+      long first = bundleElements.size();
+      for (ProcessBundleSplitResponse.ChannelSplit channel : split.getChannelSplitsList()) {
+        first = Math.min(first, Math.max(0, channel.getFirstResidualElement()));
+      }
+      for (long i = first; i < bundleElements.size(); i++) {
+        WindowedValue<InputT> element = bundleElements.get((int) i);
+        try {
+          residuals.addResidualRoots(
+              DelayedBundleApplication.newBuilder()
+                  .setApplication(
+                      BundleApplication.newBuilder()
+                          .setElement(
+                              ByteString.copyFrom(
+                                  CoderUtils.encodeToByteArray(residualCoder, element)))
+                          // The element's timestamp holds the output watermark until it is
+                          // delivered again.
+                          .putOutputWatermarks(
+                              "",
+                              org.apache.beam.vendor.grpc.v1p69p0.com.google.protobuf.Timestamp
+                                  .newBuilder()
+                                  .setSeconds(
+                                      Math.floorDiv(element.getTimestamp().getMillis(), 1000L))
+                                  .build())));
+        } catch (Exception e) {
+          throw new RuntimeException("Failed to keep an element the SDK did not process", e);
+        }
+      }
+      bundleElements.clear();
+      if (residuals.getResidualRootsCount() > 0) {
+        checkpointHandler.onCheckpoint(residuals.build());
+      }
     }
 
     /**

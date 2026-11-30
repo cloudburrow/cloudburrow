@@ -45,19 +45,28 @@ for arg in sys.argv[1:]:
     else:
         ROUTES[listen_addr(listen)] = (socket.gethostbyname(host), int(port))
 
+# The TLS routes' context, made at the first TLS connection: the
+# certificate names the relay's address on the job's network, so it is
+# written once that is known, after the relay has started (beamrun.go).
 TLS = None
-if TLS_ROUTES:
-    TLS = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    TLS.load_cert_chain("/cb/tls/cert.pem", "/cb/tls/key.pem")
-    TLS.set_alpn_protocols(["h2"])
-    # The name each connection's client asked for, by its TLS object.
-    SNI = {}
+# The name each connection's client asked for, by its TLS object.
+SNI = {}
 
-    def sni_callback(obj, name, ctx):
-        SNI[id(obj)] = name
-        return None
 
-    TLS.sni_callback = sni_callback
+def sni_callback(obj, name, ctx):
+    SNI[id(obj)] = name
+    return None
+
+
+def tls_context():
+    global TLS
+    if TLS is None:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        ctx.load_cert_chain("/cb/tls/cert.pem", "/cb/tls/key.pem")
+        ctx.set_alpn_protocols(["h2"])
+        ctx.sni_callback = sni_callback
+        TLS = ctx
+    return TLS
 
 
 class HostRewriter:
@@ -162,7 +171,11 @@ async def tls_relay(first, reader, writer, targets):
     relays the plaintext to the target of the name it asked for (else to
     the route's own target; else it is closed)."""
     incoming, outgoing = ssl.MemoryBIO(), ssl.MemoryBIO()
-    tls = TLS.wrap_bio(incoming, outgoing, server_side=True)
+    try:
+        tls = tls_context().wrap_bio(incoming, outgoing, server_side=True)
+    except Exception:
+        writer.close()
+        return
     incoming.write(first)
 
     async def flush():

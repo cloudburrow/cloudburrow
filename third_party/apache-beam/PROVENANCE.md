@@ -45,6 +45,17 @@ restrictions (`@TruncateRestriction`; Beam's default drops an unbounded one and 
 one). The Spanner change streams to BigQuery template's dead-letter-queue reconsumer
 (`FileBasedDeadLetterQueueReconsumer`, a `GenerateSequence`) never drained (#2282).
 
+And Beam's portable Flink runner never checkpoints a running splittable DoFn: Dataflow splits a
+splittable DoFn's bundle every few seconds (a runner-initiated checkpoint, which the SDK harness
+answers through the Fn API's `ProcessBundleSplit`: the restriction's primary ends at the split, its
+residual is the runner's to resume), but the Flink operator never sends a split, so it closes a
+bundle only when the DoFn stops by itself. Beam's Bigtable change stream reader
+(`ReadChangeStreamPartitionDoFn`) does not: it reads a partition's `ReadChangeStream` until its
+tracker's `tryClaim` fails, which it does only after the runner's split
+(`ReadChangeStreamPartitionProgressTracker.trySplit(0)`), and the RPC has a 15 s deadline
+(`BigtableChangeStreamAccessor`), so every read failed with `DEADLINE_EXCEEDED` and the retried
+bundle then found its own metadata row and stopped for good (#2281).
+
 Changes (each marked "Modified by CloudBurrow" in the file's header, as the Apache License asks):
 
 - `GreedyPCollectionFusers.java`: the Flatten URN's fusibility checker is `canFuseFlatten`, which
@@ -73,7 +84,27 @@ Changes (each marked "Modified by CloudBurrow" in the file's header, as the Apac
   (`beam:transform:sdf_truncate_sized_restrictions:v1`, as `SplittableParDoExpander`'s drain
   expansion places it, with the same side inputs) before that transform (`drainingStage`), so what
   the operator still processes, its residuals, is truncated first, as a draining runner does.
+  And (#2281) a stage whose input is a splittable DoFn's `ProcessSizedElementsAndRestrictions`
+  main input (`splittableRoot`) checkpoints each bundle that still runs 10 seconds after it
+  started (`CHECKPOINT_AFTER_MILLIS`, the interval of Beam's own Flink runner's
+  `SplittableDoFnOperator` for a non-portable pipeline; checkpointing at once, before a DoFn's
+  first `tryClaim`, would leave it no work): as `SdkHarnessDoFnRunner.finishBundle` closes the
+  bundle, a timer (`scheduleCheckpoint`) sends the SDK harness, through the stage's
+  `InstructionRequestHandler` (the bundle's control client), a `ProcessBundleSplitRequest` for the
+  bundle with a `DesiredSplit` of fraction 0 for its input; once the bundle is closed, the task
+  thread waits for the answer (`splitOf`; one that never comes fails the bundle, as its residuals
+  would be lost) and hands the split's residual roots, and each
+  element the bundle was sent from the channel split's `first_residual_element` on (the SDK
+  processes none of them; the runner keeps the bundle's elements in order for this), to the stage's
+  `StateAndTimerBundleCheckpointHandler` (`resume`), which keeps each in the operator's state and
+  delivers it again on a processing-time timer, as it does a self-checkpoint's residuals. A bundle
+  the SDK does not split (it has finished, or its restriction cannot split) closes as before. Beam's
+  `SdkHarnessClient` gives a stage's bundles `BundleSplitHandler.unsupported()`, so its own
+  `RemoteBundle.split` would drop the residuals; the request is therefore made beside the bundle,
+  with Beam's own Fn API messages, and no other Beam class is patched.
 
 To update: copy the new Beam version's file, reapply the change, record the version here and run
 the Dataflow compat tests (`TestDataflowProvidedSpanner`, `TestDataflowProvided`, `TestDataflowProvidedFlexTemplates`,
-`TestDataflowProvidedSpannerChangeStreamsToBigQuery` for the drain).
+`TestDataflowProvidedSpannerChangeStreamsToBigQuery` for the drain, `TestDataflowProvidedBigtableChangeStreamsToBigQuery`,
+`TestDataflowProvidedBigtableChangeStreamsToGCS` and `TestGcloudDataflowProvidedBigtableChangeStreamsToPubSub` for the
+runner's checkpoints).
