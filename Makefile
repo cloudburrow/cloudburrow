@@ -228,8 +228,11 @@ compat-node: build
 # Downloaded once, checked before it is made executable, and kept under bin/.
 # TestCloudSQLAuthProxyBinary runs it when CLOUDBURROW_TEST_CLOUD_SQL_PROXY
 # names it: export CLOUDBURROW_TEST_CLOUD_SQL_PROXY=$$(make -s cloud-sql-proxy).
+# The linux/amd64 release on every host: the test runs it in the compat
+# tools container (linux/amd64), on an internal Docker network whose one
+# route is the relay to the instance, never on the host (#2280).
 CLOUD_SQL_PROXY_VERSION := v2.19.0
-CLOUD_SQL_PROXY_PLATFORM := $(shell go env GOOS).$(shell go env GOARCH)
+CLOUD_SQL_PROXY_PLATFORM := linux.amd64
 CLOUD_SQL_PROXY_SHA256_linux.amd64 := 218ae2a18ef8295c48809b73962f326caca1270aad4623f16c4ff5fa1e9f7d3e
 CLOUD_SQL_PROXY_SHA256_linux.arm64 := a58e9e0d4f10f368dbe2e24079597eb005dd9352b43fb18726f7983f913e6c1f
 CLOUD_SQL_PROXY_SHA256_darwin.arm64 := 0b8d095a3808a50253c31825b24e30c63d34a9122977de2244749b8da49ad7f7

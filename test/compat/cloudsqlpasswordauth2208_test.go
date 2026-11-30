@@ -38,9 +38,14 @@ func myRefusedPassword(err error, user string) bool {
 // pgDirect signs in to the PostgreSQL server at addr, not through any
 // connector.
 func pgDirect(ctx context.Context, addr, user, password, database string) (*pgx.Conn, error) {
+	return pgx.Connect(ctx, pgDirectURL(addr, user, password, database))
+}
+
+// pgDirectURL is pgDirect's connection URL.
+func pgDirectURL(addr, user, password, database string) string {
 	u := url.URL{Scheme: "postgres", User: url.UserPassword(user, password), Host: addr, Path: "/" + database,
 		RawQuery: "sslmode=disable&connect_timeout=10"}
-	return pgx.Connect(ctx, u.String())
+	return u.String()
 }
 
 // TestCloudSQLPasswordAuthentication (#2208): a built-in user's wrong
@@ -267,8 +272,9 @@ func passwordsThroughTheProxy(t *testing.T, h *Harness, proxy, version, conn str
 	addr := fmt.Sprintf("127.0.0.1:%d", port)
 	if strings.HasPrefix(version, "MYSQL_") {
 		open := func(password string) error {
+			registerProxyMySQL()
 			cfg := mysql.NewConfig()
-			cfg.User, cfg.Passwd, cfg.Net, cfg.Addr, cfg.DBName = "root", password, "tcp", addr, "mysql"
+			cfg.User, cfg.Passwd, cfg.Net, cfg.Addr, cfg.DBName = "root", password, proxyMySQLNet, addr, "mysql"
 			cfg.AllowNativePasswords, cfg.Timeout = true, 10*time.Second
 			conn, err := mysql.NewConnector(cfg)
 			if err != nil {
@@ -286,13 +292,13 @@ func passwordsThroughTheProxy(t *testing.T, h *Harness, proxy, version, conn str
 		}
 		return
 	}
-	c, err := pgDirect(ctx, addr, "postgres", "Root-pass1", "postgres")
+	c, err := proxyPGConnect(ctx, pgDirectURL(addr, "postgres", "Root-pass1", "postgres"))
 	if err != nil {
 		t.Errorf("%s through the proxy, the right password: %v", version, err)
 	} else {
 		_ = c.Close(ctx)
 	}
-	if _, err := pgDirect(ctx, addr, "postgres", "Wrong-pass1", "postgres"); !pgRefusedPassword(err, "postgres") {
+	if _, err := proxyPGConnect(ctx, pgDirectURL(addr, "postgres", "Wrong-pass1", "postgres")); !pgRefusedPassword(err, "postgres") {
 		t.Errorf("%s through the proxy, a wrong password: %v", version, err)
 	}
 }
