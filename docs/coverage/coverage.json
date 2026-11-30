@@ -7896,6 +7896,7 @@
         "method": "google.cloud.aiplatform.v1.PredictionService/GenerateContent",
         "status": "Verified",
         "tests": [
+          "test/compat/alloydbai2287_test.go:52 TestAlloyDBAgentPlatformModels2287",
           "test/compat/generationgrpc_test.go:29 TestStreamGenerateContentThroughThePredictionClient",
           "test/compat/generationmetal2159_test.go:27 TestGenerateContentOnTheAppleGPU"
         ]
@@ -7904,6 +7905,7 @@
         "method": "google.cloud.aiplatform.v1.PredictionService/Predict",
         "status": "Verified",
         "tests": [
+          "test/compat/alloydbai2287_test.go:52 TestAlloyDBAgentPlatformModels2287",
           "test/compat/embedmultimodalpredict_test.go:52 TestMultimodalEmbeddingPredictThroughThePredictionClient",
           "test/compat/modelgardencluster2148_test.go:33 TestModelGardenDeploysAHubModelOnTheCluster",
           "test/compat/modelgardenmetal2155_test.go:200 TestModelGardenDeploysAGGUFModelOnTheAppleGPU",
@@ -26135,6 +26137,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydb_test.go:129 TestAlloyDBClusterLifecycle",
+          "test/compat/alloydbai2287_test.go:52 TestAlloyDBAgentPlatformModels2287",
           "test/compat/alloydbinsights2261_test.go:43 TestAlloyDBInsightsExecutions2261"
         ]
       },
@@ -26143,6 +26146,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydbai2287_test.go:52 TestAlloyDBAgentPlatformModels2287",
           "test/compat/alloydbinsights2261_test.go:43 TestAlloyDBInsightsExecutions2261",
           "test/compat/alloydbmetrics2278_test.go:101 TestAlloyDBPgAudit2278",
           "test/compat/alloydbmetrics2278_test.go:310 TestAlloyDBReadPoolAutoscaling2278",
@@ -28964,6 +28968,7 @@
         "method": "google.monitoring.v3.MetricService/ListTimeSeries",
         "status": "Verified",
         "tests": [
+          "test/compat/alloydbai2287_test.go:52 TestAlloyDBAgentPlatformModels2287",
           "test/compat/alloydbinsights2261_test.go:43 TestAlloyDBInsightsExecutions2261",
           "test/compat/alloydbmetrics2278_test.go:101 TestAlloyDBPgAudit2278",
           "test/compat/alloydbmetrics2278_test.go:310 TestAlloyDBReadPoolAutoscaling2278",

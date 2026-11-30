@@ -995,7 +995,7 @@ jobs:
       # with the lists of their tests.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: ${{ (matrix.shard == 'localai' || matrix.shard == 'localaispeech') && 'cloudburrow-onnx' || 'cloudburrow-cli' }}
+          name: ${{ (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai') && 'cloudburrow-onnx' || 'cloudburrow-cli' }}
           path: bin
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
@@ -1003,7 +1003,7 @@ jobs:
           path: ${{ runner.temp }}/test-binaries
       - name: Put the binaries in place
         run: |
-          if [ "$SHARD" = localai ] || [ "$SHARD" = localaispeech ]; then mv bin/cloudburrow-onnx bin/cloudburrow; fi
+          if [ "$SHARD" = localai ] || [ "$SHARD" = localaispeech ] || [ "$SHARD" = alloydbai ]; then mv bin/cloudburrow-onnx bin/cloudburrow; fi
           chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test "$RUNNER_TEMP/test-binaries/byocfakes"
           ./bin/cloudburrow version
           {
@@ -1065,7 +1065,7 @@ jobs:
       # holds its instance's node image in a stand-in host's Docker, and the
       # walk-through's twice more, in the AWS and the Azure VM's stand-ins.
       - name: Free disk for the Kubernetes Engine API's clusters
-        if: matrix.shard == 'served' || matrix.shard == 'gke' || matrix.shard == 'gkeupgrade' || matrix.shard == 'computevms' || matrix.shard == 'vpcvms' || matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'remotehosts'
+        if: matrix.shard == 'served' || matrix.shard == 'gke' || matrix.shard == 'gkeupgrade' || matrix.shard == 'computevms' || matrix.shard == 'vpcvms' || matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai' || matrix.shard == 'remotehosts'
         run: |
           df -h /
           # Only when the image leaves too little: the removal takes 50 to
@@ -1201,7 +1201,7 @@ jobs:
           path: ${{ runner.temp }}/cb/cache/osv-scanner
           key: osv-scanner-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('internal/osvscan/pins.go') }}
 
-      # The local AI runtime for the localai and localaispeech shards (#1985).
+      # The local AI runtime for the localai and localaispeech shards (#1985), and alloydbai's (#2287).
       # The LiteRT-LM image is built as `make litert-lm` builds it, from
       # deploy/litert-lm (Google's source at the pinned commit, a Bazel
       # build), and cached as a saved image keyed by that directory, so it
@@ -1217,14 +1217,14 @@ jobs:
       # main).
       - name: Restore the LiteRT-LM image
         id: litert-cache
-        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech')
+        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai')
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/litert-lm.tar
           key: litert-lm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('deploy/litert-lm/**') }}
       - name: Load the LiteRT-LM image
         id: litert
-        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech')
+        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai')
         env:
           HIT: ${{ steps.litert-cache.outputs.cache-hit }}
           GH_TOKEN: ${{ github.token }}
@@ -1271,18 +1271,18 @@ jobs:
       # the suite whatever its result.
       - name: Key the local AI model caches
         id: localai-keys
-        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech')
+        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai')
         run: |
           echo "models=localai-models-$(jq -c '.components.localai | [.generationModel.repo, .generationModel.artifact, .generationModel.revision, .generationModel.sha256, .onnxRuntime.artifacts]' dependencies.json | sha256sum | cut -c1-16)" >> "$GITHUB_OUTPUT"
       - name: Restore the generation model
         id: localai-models
-        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech')
+        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai')
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/localai
           key: ${{ steps.localai-keys.outputs.models }}
       - name: Fetch and check the generation model and ONNX Runtime
-        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech')
+        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai')
         run: scripts/localai-models.sh "$RUNNER_TEMP/localai" | tee -a "$GITHUB_ENV"
       - name: Save the generation model
         if: matrix.shard == 'localai' && matrix.part == 1 && steps.localai-models.outputs.cache-hit != 'true'
@@ -1292,7 +1292,7 @@ jobs:
           key: ${{ steps.localai-models.outputs.cache-primary-key }}
       - name: Restore the instance's local AI models
         id: instance-models
-        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech')
+        if: (matrix.shard == 'localai' || matrix.shard == 'localaispeech' || matrix.shard == 'alloydbai')
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ runner.temp }}/cb/models
@@ -1966,7 +1966,7 @@ jobs:
           lists=$RUNNER_TEMP/test-binaries
           grep '^Test' "$lists/compat.list" | sort > all.txt
           missing=
-          for shard in storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics iam localai localaispeech remotehosts; do
+          for shard in storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics iam localai localaispeech alloydbai remotehosts; do
             parts=$(compat_parts "$shard")
             : > "ran-$shard.txt"
             : > "browser-$shard.txt"

@@ -1500,16 +1500,6 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	if alloyDBSvc != nil {
-		// AlloyDB AI's model gateway answers Vertex AI's models from the
-		// local Agent Platform endpoint (#2285), and reads secret_manager
-		// authentication's secrets from Secret Manager.
-		if localAISrv != nil {
-			la := localAISrv
-			alloyDBSvc.localAI = la.Addr
-		}
-		alloyDBSvc.secrets = secretsSvc
-	}
 
 	// The ingress gateway's host address, empty when it is not published.
 	// The runtime file records it with the rest, so `env` and `status` for an
@@ -1526,6 +1516,19 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// the custom prediction containers it runs (#1193), so it is started even
 	// with no model: the official aiplatform client reaches them through it.
 	localAISrv = withPredictionEndpoints(cfg, localAISrv, runSvc, ingressAddr)
+	if alloyDBSvc != nil {
+		// AlloyDB AI's model gateway answers Vertex AI's models from the
+		// local Agent Platform endpoint (#2285), and reads secret_manager
+		// authentication's secrets from Secret Manager. After
+		// withPredictionEndpoints (#2287): with Cloud Run and no local
+		// model, that is what starts the endpoint, whose deployed models
+		// (Endpoints, Model Garden) a google_ml model can name.
+		if localAISrv != nil {
+			la := localAISrv
+			alloyDBSvc.localAI = la.Addr
+		}
+		alloyDBSvc.secrets = secretsSvc
+	}
 	// Model Garden's Hugging Face downloads (#1840), shared by the console
 	// and ModelGardenService.Deploy, which serves them on that endpoint.
 	hfModels, garden := modelGardenFor(cfg, localAISrv, loggingSvc)

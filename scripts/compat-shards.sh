@@ -298,7 +298,7 @@ COMPAT_RANGER_TESTS='^(TestDataprocRangerComponent|TestDataprocRangerThroughTheP
 COMPAT_NIGHTLY_TESTS="$COMPAT_SPARK_TESTS|$COMPAT_DATAFLOW_TESTS"
 
 # The shards, in the order ci.yml's matrix lists them.
-COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics acceptance iam localai localaispeech remotehosts"
+COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics acceptance iam localai localaispeech alloydbai remotehosts"
 
 # The parts each shard's tests are split over in ci.yml, one job a part
 # (docs/ci.md, "No job over 15 minutes"): every job of the run is held to
@@ -322,7 +322,7 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # crossservice from 18 to 21 and emulators from 11 to 13 (their fullest
 # part is one long test, but their other parts had reached 12.5 to 13.1
 # minutes), with every test's weight refreshed from that run.
-COMPAT_SHARD_PARTS="storage:11 served:13 gke:9 gkeupgrade:6 computevms:6 vpcvms:4 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:4 alloydbmetrics:1 acceptance:1 iam:2 localai:9 localaispeech:10 remotehosts:5"
+COMPAT_SHARD_PARTS="storage:11 served:13 gke:9 gkeupgrade:6 computevms:6 vpcvms:4 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:4 alloydbmetrics:1 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:1 remotehosts:5"
 # The nightly shards (#2276), nightly-sql-ephemeral.yml's, held to the
 # same 15 minutes: its sql, sqlreplicas and alloydb jobs split each shard
 # as ci.yml does (COMPAT_SHARD_PARTS, on an ephemeral instance), and the
@@ -418,6 +418,13 @@ COMPAT_SQL_ALLOYDB_TESTS='^Test(AlloyDB|GcloudAlloyDB|TerraformAlloyDB|BackupDRA
 # model endpoints on the runner, with its node/mlintegration metrics:
 # the three about 420 s, the shard about 500 s on an M-series Mac.
 COMPAT_SQL_ALLOYDB_METRICS_TESTS='^TestAlloyDB((PgAudit|ReadPoolAutoscaling)2278|MLIntegration2285)$'
+# And alloydbai (#2287), an instance of the localai shard's build and
+# models with AlloyDB and Cloud Monitoring, for google_ml_integration's
+# calls of Agent Platform models, which CloudBurrow answers from that
+# instance's local endpoint (EmbeddingGemma and the generation model): a
+# cluster, its primary and a few generations, about 300 s, which the alloydb
+# shard skips (no local models there) and no other shard runs.
+COMPAT_ALLOYDB_AI_TESTS='^TestAlloyDBAgentPlatformModels2287$'
 
 # The console's headless-browser suite (#594) runs in the storage, run,
 # emulators, memorystore and sql shards: the Cloud KMS and Cloud Run
@@ -1063,6 +1070,17 @@ compat_shard() {
       # host (2026-11-20), generation and whisper.cpp on the CPU: the
       # runner's four vCPUs are slower, so twice the other shards' 60m.
       COMPAT_TIMEOUT=120m ;;
+    alloydbai)
+      # AlloyDB AI's Agent Platform models (#2287): AlloyDB, whose model
+      # gateway answers a Vertex AI URL from the local endpoint, the
+      # localai shard's local models on that endpoint (an onnx build, as
+      # in localai), and Cloud Monitoring as SQL_MONITORING for the
+      # node/mlintegration series.
+      SERVICES=alloydb,monitoring
+      TEST_VARS+=,LOCALAI,EMBEDDINGS,ALLOYDB,ALLOYDB_CONNECTOR,ALLOYDB_TLS,ALLOYDB_CA,SQL_MONITORING
+      UP_FLAGS=(--local-ai-model "${CLOUDBURROW_LOCALAI_MODEL-}" --local-ai-embeddings)
+      COMPAT_RUN=$COMPAT_ALLOYDB_AI_TESTS
+      COMPAT_TIMEOUT=30m ;;
     emulators)
       # pubsub for TestEmulatorsBehindAFrontRefuseOtherPods (#1114), which
       # dials both emulators from a pod; PUBSUB is not exported, so the
@@ -1181,7 +1199,7 @@ compat_shard() {
         COMPAT_RUN=$COMPAT_SQL_REPLICA_TESTS
       elif [ "$1" = alloydb ]; then
         COMPAT_RUN=$COMPAT_SQL_ALLOYDB_TESTS
-        COMPAT_SKIP=$COMPAT_SQL_ALLOYDB_METRICS_TESTS
+        COMPAT_SKIP="$COMPAT_SQL_ALLOYDB_METRICS_TESTS|$COMPAT_ALLOYDB_AI_TESTS"
       elif [ "$1" = alloydbmetrics ]; then
         COMPAT_RUN=$COMPAT_SQL_ALLOYDB_METRICS_TESTS
       else
