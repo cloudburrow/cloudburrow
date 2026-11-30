@@ -54,7 +54,7 @@ resource "google_artifact_registry_repository" "r" {
 	}
 	check := func(when, desc, label string) {
 		t.Helper()
-		r, err := ar.GetRepository(ctx, &arpb.GetRepositoryRequest{Name: name})
+		r, err := ar.GetRepository(h.Context(), &arpb.GetRepositoryRequest{Name: name})
 		if err != nil {
 			t.Fatalf("%s, GetRepository: %v", when, err)
 		}
@@ -79,7 +79,7 @@ resource "google_artifact_registry_repository" "r" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := ar.GetRepository(ctx, &arpb.GetRepositoryRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := ar.GetRepository(h.Context(), &arpb.GetRepositoryRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetRepository after destroy: %v; want NotFound", err)
 	}
 }
@@ -140,7 +140,7 @@ resource "google_cloudbuild_trigger" "t" {
 	check := func(when, desc, who, display string) {
 		t.Helper()
 		var tr *cbpb.BuildTrigger
-		for it := cb.ListBuildTriggers(ctx, &cbpb.ListBuildTriggersRequest{Parent: runParent(h), ProjectId: h.Project()}); ; {
+		for it := cb.ListBuildTriggers(h.Context(), &cbpb.ListBuildTriggersRequest{Parent: runParent(h), ProjectId: h.Project()}); ; {
 			x, err := it.Next()
 			if err != nil {
 				break
@@ -153,7 +153,7 @@ resource "google_cloudbuild_trigger" "t" {
 			tr.GetBuild().GetOptions().GetWorkerPool() != pool || tr.GetWebhookConfig().GetSecret() == "" {
 			t.Errorf("%s, the trigger = %v", when, tr)
 		}
-		p, err := cb.GetWorkerPool(ctx, &cbpb.GetWorkerPoolRequest{Name: pool})
+		p, err := cb.GetWorkerPool(h.Context(), &cbpb.GetWorkerPoolRequest{Name: pool})
 		if err != nil || p.GetDisplayName() != display {
 			t.Errorf("%s, the pool = %v, %v", when, p, err)
 		}
@@ -173,7 +173,7 @@ resource "google_cloudbuild_trigger" "t" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := cb.GetWorkerPool(ctx, &cbpb.GetWorkerPoolRequest{Name: pool}); status.Code(err) != codes.NotFound {
+	if _, err := cb.GetWorkerPool(h.Context(), &cbpb.GetWorkerPoolRequest{Name: pool}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetWorkerPool after destroy: %v; want NotFound", err)
 	}
 
@@ -220,7 +220,6 @@ func TestTerraformRunServiceCloudSQLVolume(t *testing.T) {
 	conn := runCloudSQLConn(t, h)
 	m := newTFModule(t)
 	svcs := runClient(t, h)
-	ctx := h.Context()
 	id := "tfsql-" + strings.TrimPrefix(h.Project(), "cb-test-")
 	name := runParent(h) + "/services/" + id
 
@@ -271,7 +270,7 @@ EOT
 	}
 	check := func(when, label, value string) *runpb.Service {
 		t.Helper()
-		s, err := svcs.GetService(ctx, &runpb.GetServiceRequest{Name: name})
+		s, err := svcs.GetService(h.Context(), &runpb.GetServiceRequest{Name: name})
 		if err != nil {
 			t.Fatalf("%s, GetService: %v", when, err)
 		}
@@ -306,7 +305,7 @@ EOT
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := svcs.GetService(ctx, &runpb.GetServiceRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := svcs.GetService(h.Context(), &runpb.GetServiceRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetService after destroy: %v; want NotFound", err)
 	}
 }

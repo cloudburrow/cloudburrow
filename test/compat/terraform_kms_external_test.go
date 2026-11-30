@@ -21,7 +21,6 @@ func TestTerraformKMSExternalKeys(t *testing.T) {
 	h := New(t)
 	m := newTFModule(t)
 	c := kmsClients(t, h)["grpc"] // skips without CLOUDBURROW_TEST_KMS
-	ctx := h.Context()
 	project := h.Project()
 	ringID := "tf-ext-" + project
 	der := base64.StdEncoding.EncodeToString(ekmCertificate(t))
@@ -79,15 +78,15 @@ resource "google_kms_crypto_key_version" "vpc" {
 	m.apply()
 
 	ring := "projects/" + project + "/locations/me-west1/keyRings/" + ringID
-	v, err := c.GetCryptoKeyVersion(ctx, &kmspb.GetCryptoKeyVersionRequest{Name: ring + "/cryptoKeys/ext/cryptoKeyVersions/1"})
+	v, err := c.GetCryptoKeyVersion(h.Context(), &kmspb.GetCryptoKeyVersionRequest{Name: ring + "/cryptoKeys/ext/cryptoKeyVersions/1"})
 	if err != nil || v.GetProtectionLevel() != kmspb.ProtectionLevel_EXTERNAL || v.GetExternalProtectionLevelOptions().GetExternalKeyUri() != "https://ekm.example.com/v0/keys/terraform" {
 		t.Errorf("the EXTERNAL version = %v, %v", v, err)
 	}
-	k, err := c.GetCryptoKey(ctx, &kmspb.GetCryptoKeyRequest{Name: ring + "/cryptoKeys/vpc"})
+	k, err := c.GetCryptoKey(h.Context(), &kmspb.GetCryptoKeyRequest{Name: ring + "/cryptoKeys/vpc"})
 	if err != nil || k.GetCryptoKeyBackend() != "projects/"+project+"/locations/me-west1/ekmConnections/tf-ext-ekm" {
 		t.Errorf("the EXTERNAL_VPC key = %v, %v", k, err)
 	}
-	v, err = c.GetCryptoKeyVersion(ctx, &kmspb.GetCryptoKeyVersionRequest{Name: ring + "/cryptoKeys/vpc/cryptoKeyVersions/1"})
+	v, err = c.GetCryptoKeyVersion(h.Context(), &kmspb.GetCryptoKeyVersionRequest{Name: ring + "/cryptoKeys/vpc/cryptoKeyVersions/1"})
 	if err != nil || v.GetProtectionLevel() != kmspb.ProtectionLevel_EXTERNAL_VPC || v.GetExternalProtectionLevelOptions().GetEkmConnectionKeyPath() != "v0/terraform/key" {
 		t.Errorf("the EXTERNAL_VPC version = %v, %v", v, err)
 	}

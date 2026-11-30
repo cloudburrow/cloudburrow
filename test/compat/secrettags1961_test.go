@@ -159,7 +159,6 @@ func TestTerraformSecretTags(t *testing.T) {
 	m := newTFModule(t)
 	sm := secretsClient(t, h)
 	c := newTagClients(t, h)
-	ctx := h.Context()
 	short := v1ID(h, "tfsk-")
 	id := "tf-tags-" + h.Project()
 	full := "//secretmanager.googleapis.com/projects/" + h.Project() + "/secrets/" + id
@@ -185,16 +184,16 @@ resource "google_secret_manager_secret" "s" {
 `, localOrg, short, h.Project(), id))
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
-	b, err := c.bindings.ListTagBindings(ctx, &rmpb.ListTagBindingsRequest{Parent: full}).Next()
+	b, err := c.bindings.ListTagBindings(h.Context(), &rmpb.ListTagBindingsRequest{Parent: full}).Next()
 	if err != nil || b.GetTagValueNamespacedName() != "100000000001/"+short+"/prod" {
 		t.Errorf("after apply the secret's binding is %v, %v; want 100000000001/%s/prod", b, err, short)
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := sm.GetSecret(ctx, &secretmanagerpb.GetSecretRequest{Name: "projects/" + h.Project() + "/secrets/" + id}); status.Code(err) != codes.NotFound {
+	if _, err := sm.GetSecret(h.Context(), &secretmanagerpb.GetSecretRequest{Name: "projects/" + h.Project() + "/secrets/" + id}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetSecret after destroy = %v; want NOT_FOUND", err)
 	}
-	if _, err := c.bindings.ListTagBindings(ctx, &rmpb.ListTagBindingsRequest{Parent: full}).Next(); err != iterator.Done {
+	if _, err := c.bindings.ListTagBindings(h.Context(), &rmpb.ListTagBindingsRequest{Parent: full}).Next(); err != iterator.Done {
 		t.Errorf("after destroy the secret still has a binding: %v", err)
 	}
 }

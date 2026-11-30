@@ -93,7 +93,6 @@ func TestGcloudParameterManager(t *testing.T) {
 func TestTerraformParameterManager(t *testing.T) {
 	h := New(t)
 	c := parameterManagerClients(t, h)["grpc"] // skips without CLOUDBURROW_TEST_PARAMETERMANAGER
-	ctx := h.Context()
 	m := newTFModule(t)
 	id := fmt.Sprintf("tf-pm-%d", time.Now().UnixNano()%1e6)
 	conf := func(team string) string {
@@ -129,28 +128,28 @@ resource "google_parameter_manager_regional_parameter_version" "rv" {
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
 	name := "projects/" + m.project + "/locations/global/parameters/" + id
-	p, err := c.GetParameter(ctx, &pmpb.GetParameterRequest{Name: name})
+	p, err := c.GetParameter(h.Context(), &pmpb.GetParameterRequest{Name: name})
 	if err != nil || p.GetFormat() != pmpb.ParameterFormat_YAML || p.GetLabels()["team"] != "one" {
 		t.Fatalf("the parameter Terraform made: %+v, %v", p, err)
 	}
-	v, err := c.GetParameterVersion(ctx, &pmpb.GetParameterVersionRequest{Name: name + "/versions/v1"})
+	v, err := c.GetParameterVersion(h.Context(), &pmpb.GetParameterVersionRequest{Name: name + "/versions/v1"})
 	if err != nil || string(v.GetPayload().GetData()) != "port: 8080\n" {
 		t.Fatalf("the version Terraform made: %+v, %v", v, err)
 	}
 	rname := "projects/" + m.project + "/locations/us-central1/parameters/" + id + "-r"
-	if rv, err := c.GetParameterVersion(ctx, &pmpb.GetParameterVersionRequest{Name: rname + "/versions/v1"}); err != nil || string(rv.GetPayload().GetData()) != `{"port":8080}` {
+	if rv, err := c.GetParameterVersion(h.Context(), &pmpb.GetParameterVersionRequest{Name: rname + "/versions/v1"}); err != nil || string(rv.GetPayload().GetData()) != `{"port":8080}` {
 		t.Fatalf("the regional version Terraform made: %+v, %v", rv, err)
 	}
 	m.planClean()
 	m.write(conf("two"))
 	m.apply()
-	if p, err := c.GetParameter(ctx, &pmpb.GetParameterRequest{Name: name}); err != nil || p.GetLabels()["team"] != "two" {
+	if p, err := c.GetParameter(h.Context(), &pmpb.GetParameterRequest{Name: name}); err != nil || p.GetLabels()["team"] != "two" {
 		t.Fatalf("after the update: %+v, %v", p, err)
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
 	for _, n := range []string{name, rname} {
-		if _, err := c.GetParameter(ctx, &pmpb.GetParameterRequest{Name: n}); status.Code(err) != codes.NotFound {
+		if _, err := c.GetParameter(h.Context(), &pmpb.GetParameterRequest{Name: n}); status.Code(err) != codes.NotFound {
 			t.Errorf("%s after destroy: %v; want NOT_FOUND", n, err)
 		}
 	}
@@ -242,7 +241,6 @@ func TestGcloudParameterManagerTemplates(t *testing.T) {
 func TestTerraformParameterManagerTemplate(t *testing.T) {
 	h := New(t)
 	c := parameterManagerClients(t, h)["grpc"] // skips without CLOUDBURROW_TEST_PARAMETERMANAGER
-	ctx := h.Context()
 	m := newTFModule(t)
 	id := fmt.Sprintf("tf-tpl-%d", time.Now().UnixNano()%1e6)
 	conf := func(team string) string {
@@ -273,19 +271,19 @@ resource "google_parameter_manager_template" "t" {
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
 	name := "projects/" + m.project + "/locations/global/templates/" + id
-	tpl, err := c.GetTemplate(ctx, &pmpb.GetTemplateRequest{Name: name})
+	tpl, err := c.GetTemplate(h.Context(), &pmpb.GetTemplateRequest{Name: name})
 	if err != nil || tpl.GetFormat() != pmpb.TemplateFormat_TEMPLATE_FORMAT_JSON || tpl.GetLabels()["team"] != "one" {
 		t.Fatalf("the template Terraform made: %+v, %v", tpl, err)
 	}
 	m.planClean()
 	write(conf("two"))
 	m.apply()
-	if tpl, err := c.GetTemplate(ctx, &pmpb.GetTemplateRequest{Name: name}); err != nil || tpl.GetLabels()["team"] != "two" {
+	if tpl, err := c.GetTemplate(h.Context(), &pmpb.GetTemplateRequest{Name: name}); err != nil || tpl.GetLabels()["team"] != "two" {
 		t.Fatalf("after the update: %+v, %v", tpl, err)
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := c.GetTemplate(ctx, &pmpb.GetTemplateRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := c.GetTemplate(h.Context(), &pmpb.GetTemplateRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("after destroy: %v; want NOT_FOUND", err)
 	}
 }

@@ -30,7 +30,6 @@ func TestTerraformBigtableAppProfileAndIAM(t *testing.T) {
 	h := New(t)
 	m := newTFModule(t)
 	iac := bigtableInstanceAdmin(t, h)
-	ctx := h.Context()
 	const id, cluster, profile = "tf-bt-rest", "tf-bt-rest-c1", "tf-profile"
 	t.Cleanup(func() { _ = iac.DeleteInstance(h.Context(), id) })
 	instance := fmt.Sprintf(`
@@ -63,7 +62,7 @@ resource "google_bigtable_app_profile" "ap" {
 	}
 	check := func(when, description string, transactional bool) {
 		t.Helper()
-		p, err := iac.GetAppProfile(ctx, id, profile)
+		p, err := iac.GetAppProfile(h.Context(), id, profile)
 		if err != nil {
 			t.Fatalf("%s, GetAppProfile: %v", when, err)
 		}
@@ -94,7 +93,7 @@ resource "google_bigtable_app_profile" "ap" {
 		ref: map[string]string{"project": "google_bigtable_instance.i.project", "instance": "google_bigtable_instance.i.name"},
 		read: func() map[string][]string {
 			t.Helper()
-			pol, err := iac.InstanceIAM(id).Policy(ctx)
+			pol, err := iac.InstanceIAM(id).Policy(h.Context())
 			if err != nil {
 				t.Fatalf("the instance's IAM policy: %v", err)
 			}
@@ -102,10 +101,10 @@ resource "google_bigtable_app_profile" "ap" {
 		},
 	}}
 	runTFIAMPhases(t, m, withProfile("updated by Terraform", false), [2]string{"roles/bigtable.user", "roles/bigtable.reader"}, targets)
-	if _, err := iac.GetAppProfile(ctx, id, profile); status.Code(err) != codes.NotFound {
+	if _, err := iac.GetAppProfile(h.Context(), id, profile); status.Code(err) != codes.NotFound {
 		t.Errorf("GetAppProfile after destroy: %v; want NotFound", err)
 	}
-	if _, err := iac.InstanceInfo(ctx, id); status.Code(err) != codes.NotFound {
+	if _, err := iac.InstanceInfo(h.Context(), id); status.Code(err) != codes.NotFound {
 		t.Errorf("InstanceInfo after destroy: %v; want NotFound", err)
 	}
 }

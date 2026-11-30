@@ -172,7 +172,6 @@ func TestTerraformSecretManagerSecretIAM(t *testing.T) {
 	h := New(t)
 	sm := secretsClient(t, h) // asks for the Secret Manager endpoint first
 	m := newTFModule(t)
-	ctx := h.Context()
 	id := "tf-secret-iam-" + strings.TrimPrefix(h.Project(), "cb-test-")
 	name := "projects/" + h.Project() + "/secrets/" + id
 	base := fmt.Sprintf(`
@@ -189,7 +188,7 @@ resource "google_secret_manager_secret" "s" {
 		ref: map[string]string{"project": "google_secret_manager_secret.s.project", "secret_id": "google_secret_manager_secret.s.secret_id"},
 		read: func() map[string][]string {
 			t.Helper()
-			pol, err := sm.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: name})
+			pol, err := sm.GetIamPolicy(h.Context(), &iampb.GetIamPolicyRequest{Resource: name})
 			if err != nil {
 				t.Fatalf("GetIamPolicy on %s: %v", name, err)
 			}
@@ -197,7 +196,7 @@ resource "google_secret_manager_secret" "s" {
 		},
 	}}
 	runTFIAMPhases(t, m, base, [2]string{"roles/secretmanager.secretAccessor", "roles/secretmanager.viewer"}, targets)
-	if _, err := sm.GetSecret(ctx, &secretmanagerpb.GetSecretRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := sm.GetSecret(h.Context(), &secretmanagerpb.GetSecretRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetSecret after destroy: %v; want NotFound", err)
 	}
 }

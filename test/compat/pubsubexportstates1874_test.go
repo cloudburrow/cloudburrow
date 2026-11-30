@@ -687,7 +687,7 @@ resource "google_pubsub_subscription" "gcs" {
 		return len(objectNames1874(h, b, "tf/")) == 1
 	})
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := ps.SubscriptionAdminClient.GetSubscription(ctx, &pubsubpb.GetSubscriptionRequest{Subscription: "projects/" + h.Project() + "/subscriptions/tf-exports-bq"}); status.Code(err) != codes.NotFound {
+	if _, err := ps.SubscriptionAdminClient.GetSubscription(h.Context(), &pubsubpb.GetSubscriptionRequest{Subscription: "projects/" + h.Project() + "/subscriptions/tf-exports-bq"}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetSubscription after destroy: %v; want NotFound", err)
 	}
 }

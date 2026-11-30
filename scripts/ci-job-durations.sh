@@ -28,8 +28,16 @@ case "$max" in '' | *[!0-9]*) echo "ci-job-durations.sh: the limit must be whole
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 
-# --paginate prints one JSON object a page; jq reads them in turn.
-gh api --paginate "repos/${repo}/actions/runs/${run}/attempts/${attempt}/jobs?per_page=100" >"$tmp/jobs.json"
+# --paginate prints one JSON object a page; jq reads them in turn. Pages of
+# 30: GitHub answers 502 for pages of 100 of this run's ~250 jobs (run
+# 46370230558's ci-green failed on attempts 2 and 3 that way). A failed
+# fetch is tried again, up to 5 times, before the check fails.
+n=0
+until gh api --paginate "repos/${repo}/actions/runs/${run}/attempts/${attempt}/jobs?per_page=30" >"$tmp/jobs.json"; do
+  n=$((n + 1))
+  [ "$n" -lt 5 ] || { echo "ci-job-durations.sh: could not list the run's jobs after $n tries" >&2; exit 1; }
+  sleep $((n * 10))
+done
 jq -r '.jobs[]
   | select(.status == "completed" and .started_at != null and .completed_at != null)
   | [(.steps // [])[] | select(.started_at != null and .completed_at != null)] as $steps

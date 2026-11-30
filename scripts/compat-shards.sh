@@ -255,7 +255,9 @@ COMPAT_COMPUTE_VM_TEST_NAMES="ComputeRegionalDisksThroughTheGoClient ComputeVMsT
   TerraformComputeInstance ComputeRegionalGroupsThroughTheGoClient GcloudComputeInstances
   ComputeOpsAgentWritesLogsAndMetrics ComputeAutoscalerScalesOnRealCPU
   ShieldedVMHTTPSMetadataServer2179 VMMetadataServerFromInsideTheVM2177
-  ComputeDiskEncryptionAndInstancePoliciesThroughTheGoClient ComputeHyperdiskBalancedHAThroughTheGoClient
+  ComputeDiskCMEKSealedAndKeyStateThroughTheGoClient ComputeDiskCSEKStartWithEncryptionKeyThroughTheGoClient
+  ComputeDiskAsyncReplicationThroughTheGoClient ComputePlacementPoliciesThroughTheGoClient
+  ComputeInstanceScheduleStartsTheVMThroughTheGoClient ComputeHyperdiskBalancedHAThroughTheGoClient
   ComputeDiskVolumeIsCiphertextWhileTheVMWrites ComputeRegionalDisksHAThroughTheGoClient
   ComputeConcurrentVMBootsAnswerSSH2250"
 COMPAT_COMPUTE_VM_TESTS="^Test($(echo "$COMPAT_COMPUTE_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
@@ -341,7 +343,7 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # (about 290 s by their estimates) took its parts from 500 s of tests to
 # 522, and #2321's TestBackupDRFilestoreCMEKVault (160) adds more; 14
 # parts planned up to 497 s, 15 plan at most 463 s.
-COMPAT_SHARD_PARTS="storage:11 served:15 gke:9 gkeupgrade:6 computevms:6 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:10 alloydbmetrics:3 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5"
+COMPAT_SHARD_PARTS="storage:11 served:15 gke:9 gkeupgrade:6 computevms:7 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:10 alloydbmetrics:3 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5"
 # The nightly shards (#2276), nightly-sql-ephemeral.yml's, held to the
 # same 15 minutes: its sql, sqlreplicas and alloydb jobs split each shard
 # as ci.yml does (COMPAT_SHARD_PARTS, on an ephemeral instance), and the

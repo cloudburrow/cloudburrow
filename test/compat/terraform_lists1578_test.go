@@ -36,7 +36,6 @@ func TestTerraformListDataSourcesIntercepted(t *testing.T) {
 	fc, _, _ := foldersClients(t, h)
 	v1 := rmV1(t, h)
 	sc := storageClient(t, h)
-	ctx := h.Context()
 
 	folder := folderLabel(h, "tflists-")
 	project := v1ID(h, "tflists-")
@@ -119,12 +118,12 @@ output "lists" {
 		t.Fatalf("output lists: %v", err)
 	}
 
-	f, err := fc.GetFolder(ctx, &rmpb.GetFolderRequest{Name: got.Parent})
+	f, err := fc.GetFolder(h.Context(), &rmpb.GetFolderRequest{Name: got.Parent})
 	if err != nil || f.GetDisplayName() != folder {
 		t.Fatalf("GetFolder(%s) = %v, %v; want %s", got.Parent, f, err, folder)
 	}
 	var wantFolders []string
-	it := fc.ListFolders(ctx, &rmpb.ListFoldersRequest{Parent: got.Parent})
+	it := fc.ListFolders(h.Context(), &rmpb.ListFoldersRequest{Parent: got.Parent})
 	for {
 		c, err := it.Next()
 		if err == iterator.Done {
@@ -140,7 +139,7 @@ output "lists" {
 		t.Errorf("google_folders = %v; the official client lists %v (want child-a and child-b)", got.Folders, wantFolders)
 	}
 
-	list, err := v1.Projects.List().Filter(got.Filter).Context(ctx).Do()
+	list, err := v1.Projects.List().Filter(got.Filter).Context(h.Context()).Do()
 	if err != nil {
 		t.Fatalf("v1 projects.list(%q): %v", got.Filter, err)
 	}
@@ -154,7 +153,7 @@ output "lists" {
 	}
 
 	var wantBuckets []string
-	bit := sc.Buckets(ctx, h.Project())
+	bit := sc.Buckets(h.Context(), h.Project())
 	bit.Prefix = prefix
 	for {
 		b, err := bit.Next()
@@ -195,7 +194,6 @@ func TestTerraformIAMTestablePermissions(t *testing.T) {
 	h := New(t)
 	h.Endpoint(EnvStorage) // in the storage shard alone, beside the other wrapper tests
 	ac := iamAdmin(t, h)
-	ctx := h.Context()
 	project := v1ID(h, "tftestable-")
 	resource := "//cloudresourcemanager.googleapis.com/projects/" + project
 
@@ -227,7 +225,7 @@ output "testing" { value = [for p in data.google_iam_testable_permissions.testin
 
 	var all []*adminpb.Permission
 	for token := ""; ; {
-		res, err := ac.QueryTestablePermissions(ctx, &adminpb.QueryTestablePermissionsRequest{FullResourceName: resource, PageSize: 500, PageToken: token})
+		res, err := ac.QueryTestablePermissions(h.Context(), &adminpb.QueryTestablePermissionsRequest{FullResourceName: resource, PageSize: 500, PageToken: token})
 		if err != nil {
 			t.Fatalf("QueryTestablePermissions(%s): %v", resource, err)
 		}

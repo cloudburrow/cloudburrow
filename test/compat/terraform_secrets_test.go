@@ -22,7 +22,6 @@ func TestTerraformSecretLabelChangeInPlace(t *testing.T) {
 	h := New(t)
 	m := newTFModule(t)
 	sm := secretsClient(t, h)
-	ctx := h.Context()
 	project := h.Project()
 	name := "projects/" + project + "/secrets/tf-labels"
 	module := func(labels string) string {
@@ -39,7 +38,7 @@ resource "google_secret_manager_secret" "s" {
 	}
 	read := func(when string, want map[string]string) *secretmanagerpb.Secret {
 		t.Helper()
-		s, err := sm.GetSecret(ctx, &secretmanagerpb.GetSecretRequest{Name: name})
+		s, err := sm.GetSecret(h.Context(), &secretmanagerpb.GetSecretRequest{Name: name})
 		if err != nil {
 			t.Fatalf("%s, GetSecret: %v", when, err)
 		}
@@ -76,7 +75,7 @@ resource "google_secret_manager_secret" "s" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := sm.GetSecret(ctx, &secretmanagerpb.GetSecretRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := sm.GetSecret(h.Context(), &secretmanagerpb.GetSecretRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetSecret after destroy: %v; want NotFound", err)
 	}
 }

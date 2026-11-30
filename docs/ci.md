@@ -278,7 +278,20 @@ then, run `gh workflow run spanner-emulator.yml --ref <branch>` and then `gh wor
 `TestCIEmbedsThePatchedSpannerEmulator` holds the three cache steps to one path and key. Releases
 never read the cache: what a release ships is built by its own run.
 
-**Tests split to fit.** Four single tests took longer than a part may. Each is now several
+**Compute Engine's VM images.** Every part whose instance serves Compute Engine (`--services`
+with `compute`) used to build the `debian-12` VM image on its first VM, disk or copy pod: from
+snapshot.debian.org and Google's package repository, minutes of the part's 12 on a runner and many
+more when those were slow. In main run 46370230558 `computevms` 1/6's first test was still running
+when the job reached 15 minutes, and `served` 11/13's build failed in `apt-get` (exit 100). The
+`vm-images` job now builds each public image's container image once a run, a job a family
+(`go run ./tools/vmimages -families <family> -save <family>.tar`, the same build as the CLI's,
+`internal/vmimages`), and those parts download the tars and set `CLOUDBURROW_VM_IMAGES` to them:
+the instance loads a family's tar when a VM first needs that image, and builds it only when no tar
+is there, as a developer's instance does. If `vm-images` fails, those parts fail at once, naming it,
+rather than each build the images. The build retries apt's and curl's fetches inside the
+Dockerfile, and runs `docker build` again, up to three times, when it still fails.
+
+**Tests split to fit.** Five single tests took longer than a part may. Each is now several
 top-level tests that keep every check it made, and each part's share is in
 `scripts/compat-durations.tsv`, from run 46208758112, the first in parts.
 
@@ -288,6 +301,7 @@ top-level tests that keep every check it made, and each part's share is in
 | `TestSpeechDiarization2131` (localaispeech) | 646 to 862 | the same, plus `...PerChannelAndBatch` and `...V1` |
 | `TestSpeechRecognitionFeatures1799` (localaispeech) | 621 to 813 | the same, plus `...Languages`, `...AMR` and `...Denoise` |
 | `TestGKERollbackSafeUpgrade` (gkeupgrade) | 546 to 563 | the same, plus `TestGKERollbackSafeUpgradeComplete` |
+| `TestComputeDiskEncryptionAndInstancePoliciesThroughTheGoClient` (computevms) | 412 to more than 527 | `TestComputeDiskCMEKSealedAndKeyStateThroughTheGoClient`, `TestComputeDiskCSEKStartWithEncryptionKeyThroughTheGoClient`, `TestComputeDiskAsyncReplicationThroughTheGoClient`, `TestComputePlacementPoliciesThroughTheGoClient`, `TestComputeInstanceScheduleStartsTheVMThroughTheGoClient`, a VM each |
 
 The walk-through's three tests each run on an instance of their own (`remote-compute-shard.sh
 walkthrough <dir> <cli> <log> <test>`), each with two moves of the instance between machines:

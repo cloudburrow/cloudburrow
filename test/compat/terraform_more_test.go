@@ -65,14 +65,14 @@ resource "google_pubsub_topic" "t" {
 	}
 	check := func(when string, enc pubsubpb.Encoding) {
 		t.Helper()
-		s, err := sch.GetSchema(ctx, &pubsubpb.GetSchemaRequest{Name: schemaName, View: pubsubpb.SchemaView_FULL})
+		s, err := sch.GetSchema(h.Context(), &pubsubpb.GetSchemaRequest{Name: schemaName, View: pubsubpb.SchemaView_FULL})
 		if err != nil {
 			t.Fatalf("%s, GetSchema: %v", when, err)
 		}
 		if s.GetType() != pubsubpb.Schema_AVRO || s.GetDefinition() != def {
 			t.Errorf("%s, the schema = %v %q", when, s.GetType(), s.GetDefinition())
 		}
-		tp, err := ps.TopicAdminClient.GetTopic(ctx, &pubsubpb.GetTopicRequest{Topic: topicName})
+		tp, err := ps.TopicAdminClient.GetTopic(h.Context(), &pubsubpb.GetTopicRequest{Topic: topicName})
 		if err != nil {
 			t.Fatalf("%s, GetTopic: %v", when, err)
 		}
@@ -93,10 +93,10 @@ resource "google_pubsub_topic" "t" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := ps.TopicAdminClient.GetTopic(ctx, &pubsubpb.GetTopicRequest{Topic: topicName}); status.Code(err) != codes.NotFound {
+	if _, err := ps.TopicAdminClient.GetTopic(h.Context(), &pubsubpb.GetTopicRequest{Topic: topicName}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetTopic after destroy: %v; want NotFound", err)
 	}
-	if _, err := sch.GetSchema(ctx, &pubsubpb.GetSchemaRequest{Name: schemaName}); status.Code(err) != codes.NotFound {
+	if _, err := sch.GetSchema(h.Context(), &pubsubpb.GetSchemaRequest{Name: schemaName}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetSchema after destroy: %v; want NotFound", err)
 	}
 }
@@ -110,7 +110,6 @@ func TestTerraformSecretVersion(t *testing.T) {
 	h := New(t)
 	sm := secretsClient(t, h) // skips without CLOUDBURROW_TEST_SECRETS
 	m := newTFModule(t)
-	ctx := h.Context()
 	project := h.Project()
 	secret := "projects/" + project + "/secrets/tf-version"
 	version := secret + "/versions/1"
@@ -132,7 +131,7 @@ resource "google_secret_manager_secret_version" "v" {
 	}
 	state := func(when string, want secretmanagerpb.SecretVersion_State) {
 		t.Helper()
-		v, err := sm.GetSecretVersion(ctx, &secretmanagerpb.GetSecretVersionRequest{Name: version})
+		v, err := sm.GetSecretVersion(h.Context(), &secretmanagerpb.GetSecretVersionRequest{Name: version})
 		if err != nil {
 			t.Fatalf("%s, GetSecretVersion: %v", when, err)
 		}
@@ -145,7 +144,7 @@ resource "google_secret_manager_secret_version" "v" {
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
 	state("after apply", secretmanagerpb.SecretVersion_ENABLED)
-	a, err := sm.AccessSecretVersion(ctx, &secretmanagerpb.AccessSecretVersionRequest{Name: secret + "/versions/latest"})
+	a, err := sm.AccessSecretVersion(h.Context(), &secretmanagerpb.AccessSecretVersionRequest{Name: secret + "/versions/latest"})
 	if err != nil || string(a.GetPayload().GetData()) != "s3cr3t-from-terraform" {
 		t.Errorf("AccessSecretVersion latest = %v; want the module's payload", err)
 	}
@@ -154,13 +153,13 @@ resource "google_secret_manager_secret_version" "v" {
 	m.write(module(false))
 	m.apply()
 	state("after enabled = false", secretmanagerpb.SecretVersion_DISABLED)
-	if _, err := sm.AccessSecretVersion(ctx, &secretmanagerpb.AccessSecretVersionRequest{Name: version}); status.Code(err) != codes.FailedPrecondition {
+	if _, err := sm.AccessSecretVersion(h.Context(), &secretmanagerpb.AccessSecretVersionRequest{Name: version}); status.Code(err) != codes.FailedPrecondition {
 		t.Errorf("AccessSecretVersion of the disabled version: %v; want FailedPrecondition", err)
 	}
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := sm.GetSecret(ctx, &secretmanagerpb.GetSecretRequest{Name: secret}); status.Code(err) != codes.NotFound {
+	if _, err := sm.GetSecret(h.Context(), &secretmanagerpb.GetSecretRequest{Name: secret}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetSecret after destroy: %v; want NotFound", err)
 	}
 }
@@ -179,7 +178,6 @@ func TestTerraformStorageACLsAndManagedFolder(t *testing.T) {
 	_ = storageClient(t, h) // skips without CLOUDBURROW_TEST_STORAGE
 	s := storageJSON(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	project := h.Project()
 	fine, uniform := project+"-tfacl", project+"-tfmf"
 	const entity = "user-ada@example.com"
@@ -236,19 +234,19 @@ resource "google_storage_managed_folder_iam_member" "f" {
 	}
 	check := func(when, role string) {
 		t.Helper()
-		if a, err := s.BucketAccessControls.Get(fine, entity).Context(ctx).Do(); err != nil || a.Role != role {
+		if a, err := s.BucketAccessControls.Get(fine, entity).Context(h.Context()).Do(); err != nil || a.Role != role {
 			t.Errorf("%s, the bucket access control = %v, %v; want %s", when, a, err, role)
 		}
-		if a, err := s.DefaultObjectAccessControls.Get(fine, entity).Context(ctx).Do(); err != nil || a.Role != role {
+		if a, err := s.DefaultObjectAccessControls.Get(fine, entity).Context(h.Context()).Do(); err != nil || a.Role != role {
 			t.Errorf("%s, the default object access control = %v, %v; want %s", when, a, err, role)
 		}
-		if a, err := s.ObjectAccessControls.Get(fine, "acl.txt", entity).Context(ctx).Do(); err != nil || a.Role != role {
+		if a, err := s.ObjectAccessControls.Get(fine, "acl.txt", entity).Context(h.Context()).Do(); err != nil || a.Role != role {
 			t.Errorf("%s, the object access control = %v, %v; want %s", when, a, err, role)
 		}
-		if f, err := s.ManagedFolders.Get(uniform, "team/reports/").Context(ctx).Do(); err != nil || f.Name != "team/reports/" {
+		if f, err := s.ManagedFolders.Get(uniform, "team/reports/").Context(h.Context()).Do(); err != nil || f.Name != "team/reports/" {
 			t.Errorf("%s, the managed folder = %v, %v", when, f, err)
 		}
-		p, err := s.ManagedFolders.GetIamPolicy(uniform, "team/reports/").Context(ctx).Do()
+		p, err := s.ManagedFolders.GetIamPolicy(uniform, "team/reports/").Context(h.Context()).Do()
 		if err != nil {
 			t.Fatalf("%s, managedFolders.getIamPolicy: %v", when, err)
 		}
@@ -276,7 +274,7 @@ resource "google_storage_managed_folder_iam_member" "f" {
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
 	for _, b := range []string{fine, uniform} {
-		_, err := s.Buckets.Get(b).Context(ctx).Do()
+		_, err := s.Buckets.Get(b).Context(h.Context()).Do()
 		if e, ok := err.(*googleapi.Error); !ok || e.Code != 404 {
 			t.Errorf("bucket %s after destroy: %v; want 404", b, err)
 		}
@@ -292,7 +290,6 @@ func TestTerraformSchedulerHTTPTarget(t *testing.T) {
 	h := New(t)
 	sched := schedulerClient(t, h) // skips without CLOUDBURROW_TEST_SCHEDULER
 	m := newTFModule(t)
-	ctx := h.Context()
 	project := h.Project()
 	job := "projects/" + project + "/locations/us-central1/jobs/tf-http"
 	sa := "tf-invoker@" + project + ".iam.gserviceaccount.com"
@@ -321,7 +318,7 @@ resource "google_cloud_scheduler_job" "j" {
 	}
 	check := func(when, uri, audience string) {
 		t.Helper()
-		j, err := sched.GetJob(ctx, &schedulerpb.GetJobRequest{Name: job})
+		j, err := sched.GetJob(h.Context(), &schedulerpb.GetJobRequest{Name: job})
 		if err != nil {
 			t.Fatalf("%s, GetJob: %v", when, err)
 		}
@@ -345,7 +342,7 @@ resource "google_cloud_scheduler_job" "j" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := sched.GetJob(ctx, &schedulerpb.GetJobRequest{Name: job}); status.Code(err) != codes.NotFound {
+	if _, err := sched.GetJob(h.Context(), &schedulerpb.GetJobRequest{Name: job}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetJob after destroy: %v; want NotFound", err)
 	}
 }

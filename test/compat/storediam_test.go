@@ -245,10 +245,9 @@ func TestTerraformBigtableTableIAM(t *testing.T) {
 	h := New(t)
 	iac := bigtableInstanceAdmin(t, h) // skips without CLOUDBURROW_TEST_BIGTABLE
 	m := newTFModule(t)
-	ctx := h.Context()
 	const id, cluster, table = "tf-bt-iam", "tf-bt-iam-c1", "tfiam"
 	t.Cleanup(func() { _ = iac.DeleteInstance(h.Context(), id) })
-	ac, err := bigtable.NewAdminClient(ctx, h.Project(), id)
+	ac, err := bigtable.NewAdminClient(h.Context(), h.Project(), id)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +277,7 @@ resource "google_bigtable_table" "t" {
 		ref: map[string]string{"project": "google_bigtable_table.t.project", "instance_name": "google_bigtable_table.t.instance_name", "table": "google_bigtable_table.t.name"},
 		read: func() map[string][]string {
 			t.Helper()
-			p, err := ac.TableIAM(table).Policy(ctx)
+			p, err := ac.TableIAM(table).Policy(h.Context())
 			if err != nil {
 				t.Fatalf("the table's IAM policy: %v", err)
 			}
@@ -429,7 +428,6 @@ func TestTerraformTagIAM(t *testing.T) {
 	h.Endpoint(EnvResourceManager)
 	c := newTagClients(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	short := v1ID(h, "tfik-")
 	base := fmt.Sprintf(`
 resource "google_tags_tag_key" "k" {
@@ -444,19 +442,19 @@ resource "google_tags_tag_value" "v" {
 	read := func(value bool) func() map[string][]string {
 		return func() map[string][]string {
 			t.Helper()
-			k, err := c.keys.GetNamespacedTagKey(ctx, &rmpb.GetNamespacedTagKeyRequest{Name: strings.TrimPrefix(localOrg, "organizations/") + "/" + short})
+			k, err := c.keys.GetNamespacedTagKey(h.Context(), &rmpb.GetNamespacedTagKeyRequest{Name: strings.TrimPrefix(localOrg, "organizations/") + "/" + short})
 			if err != nil {
 				t.Fatalf("the key: %v", err)
 			}
 			var p *iampb.Policy
 			if value {
-				vl, err := c.values.GetNamespacedTagValue(ctx, &rmpb.GetNamespacedTagValueRequest{Name: k.GetNamespacedName() + "/prod"})
+				vl, err := c.values.GetNamespacedTagValue(h.Context(), &rmpb.GetNamespacedTagValueRequest{Name: k.GetNamespacedName() + "/prod"})
 				if err != nil {
 					t.Fatalf("the value: %v", err)
 				}
-				p, err = c.values.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: vl.GetName()})
+				p, err = c.values.GetIamPolicy(h.Context(), &iampb.GetIamPolicyRequest{Resource: vl.GetName()})
 			} else {
-				p, err = c.keys.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: k.GetName()})
+				p, err = c.keys.GetIamPolicy(h.Context(), &iampb.GetIamPolicyRequest{Resource: k.GetName()})
 			}
 			if err != nil {
 				t.Fatalf("GetIamPolicy: %v", err)
@@ -563,7 +561,6 @@ func TestTerraformProjectIAMAuditConfig(t *testing.T) {
 	h := New(t)
 	c := rmProjects(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	id := iamProject(t, h, "tfaud-")
 	module := func(exempt string) string {
 		return fmt.Sprintf(`
@@ -582,7 +579,7 @@ resource "google_project_iam_audit_config" "a" {
 	}
 	check := func(when, exempt string) {
 		t.Helper()
-		p, err := c.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: "projects/" + id})
+		p, err := c.GetIamPolicy(h.Context(), &iampb.GetIamPolicyRequest{Resource: "projects/" + id})
 		if err != nil {
 			t.Fatalf("%s: GetIamPolicy: %v", when, err)
 		}

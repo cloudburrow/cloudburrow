@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"google.golang.org/genproto/googleapis/rpc/errdetails"
 	"google.golang.org/grpc/codes"
@@ -126,3 +127,30 @@ func TestRemoteCaches(t *testing.T) {
 type sourceFunc func() (Snapshot, error)
 
 func (f sourceFunc) DisabledSnapshot() (Snapshot, error) { return f() }
+
+// A host that does not answer does not hold a call up (internal/hostsnap):
+// the storage server's readiness probe waited out a 5 s refresh here,
+// three times, and its pod left its Service (main's run 46370230558).
+func TestRemoteDoesNotWaitOutAStalledHost(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+	defer close(release)
+	hc := srv.Client()
+	defer hc.CloseIdleConnections()
+	c := &Remote{Base: srv.URL, Client: hc}
+	start := time.Now()
+	for range 3 {
+		if _, off := c.Disabled(context.Background(), "p", "storage.googleapis.com"); off {
+			t.Fatal("disabled with no answer from the host; want every API enabled")
+		}
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Fatalf("3 calls took %s with the host stalled", took)
+	}
+}

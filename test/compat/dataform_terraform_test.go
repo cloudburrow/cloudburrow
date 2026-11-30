@@ -22,7 +22,6 @@ import (
 func TestTerraformDataformRepository(t *testing.T) {
 	h := New(t)
 	c := dataformClients(t, h)["grpc"] // skips without CLOUDBURROW_TEST_DATAFORM
-	ctx := h.Context()
 	m := newTFModule(t)
 	id := fmt.Sprintf("tf-df-%d", time.Now().UnixNano()%1e6)
 	conf := func(team string) string {
@@ -45,19 +44,19 @@ resource "google_dataform_repository" "r" {
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
 	name := "projects/" + m.project + "/locations/us-central1/repositories/" + id
-	r, err := c.GetRepository(ctx, &dfpb.GetRepositoryRequest{Name: name})
+	r, err := c.GetRepository(h.Context(), &dfpb.GetRepositoryRequest{Name: name})
 	if err != nil || r.GetLabels()["team"] != "one" || r.GetWorkspaceCompilationOverrides().GetSchemaSuffix() != "one" || r.GetDisplayName() != "Terraform repository" {
 		t.Fatalf("the repository Terraform made: %+v, %v", r, err)
 	}
 	m.planClean()
 	m.write(conf("two"))
 	m.apply()
-	if r, err := c.GetRepository(ctx, &dfpb.GetRepositoryRequest{Name: name}); err != nil || r.GetLabels()["team"] != "two" || r.GetWorkspaceCompilationOverrides().GetSchemaSuffix() != "two" {
+	if r, err := c.GetRepository(h.Context(), &dfpb.GetRepositoryRequest{Name: name}); err != nil || r.GetLabels()["team"] != "two" || r.GetWorkspaceCompilationOverrides().GetSchemaSuffix() != "two" {
 		t.Fatalf("after the update: %+v, %v", r, err)
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := c.GetRepository(ctx, &dfpb.GetRepositoryRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := c.GetRepository(h.Context(), &dfpb.GetRepositoryRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("after destroy: %v, want NotFound", err)
 	}
 }

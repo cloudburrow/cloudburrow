@@ -27,7 +27,6 @@ func TestTerraformKMSHSMEkmAndAutokey(t *testing.T) {
 	shardEndpoint(h, envLoggingResourceManager, EnvResourceManager)
 	m := newTFModule(t)
 	c := kmsClients(t, h)["grpc"] // skips without CLOUDBURROW_TEST_KMS
-	ctx := h.Context()
 	fc, _, _ := foldersClients(t, h)
 	project := h.Project()
 	ringID := "tf-hsm-" + project
@@ -88,7 +87,7 @@ resource "google_kms_key_handle" "kh" {
 	m.apply()
 
 	key := "projects/" + project + "/locations/us-central1/keyRings/" + ringID + "/cryptoKeys/hsm"
-	k, err := c.GetCryptoKey(ctx, &kmspb.GetCryptoKeyRequest{Name: key})
+	k, err := c.GetCryptoKey(h.Context(), &kmspb.GetCryptoKeyRequest{Name: key})
 	if err != nil || k.GetVersionTemplate().GetProtectionLevel() != kmspb.ProtectionLevel_HSM || k.GetPrimary().GetProtectionLevel() != kmspb.ProtectionLevel_HSM {
 		t.Errorf("the HSM key = %v, %v", k, err)
 	}
@@ -97,15 +96,15 @@ resource "google_kms_key_handle" "kh" {
 		t.Fatal(err)
 	}
 	defer ec.Close()
-	conn, err := ec.GetEkmConnection(ctx, &kmspb.GetEkmConnectionRequest{Name: "projects/" + project + "/locations/asia-east1/ekmConnections/tf-ekm"})
+	conn, err := ec.GetEkmConnection(h.Context(), &kmspb.GetEkmConnectionRequest{Name: "projects/" + project + "/locations/asia-east1/ekmConnections/tf-ekm"})
 	if err != nil || conn.GetServiceResolvers()[0].GetHostname() != "ekm.example.com" || !conn.GetServiceResolvers()[0].GetServerCertificates()[0].GetParsed() {
 		t.Errorf("the EKM connection = %v, %v", conn, err)
 	}
-	f, err := fc.SearchFolders(ctx, &rmpb.SearchFoldersRequest{Query: fmt.Sprintf("displayName=%q", folder)}).Next()
+	f, err := fc.SearchFolders(h.Context(), &rmpb.SearchFoldersRequest{Query: fmt.Sprintf("displayName=%q", folder)}).Next()
 	if err != nil {
 		t.Fatalf("SearchFolders: %v", err)
 	}
-	cfg, err := kmsAdminClient(t, h).GetAutokeyConfig(ctx, &kmspb.GetAutokeyConfigRequest{Name: f.GetName() + "/autokeyConfig"})
+	cfg, err := kmsAdminClient(t, h).GetAutokeyConfig(h.Context(), &kmspb.GetAutokeyConfigRequest{Name: f.GetName() + "/autokeyConfig"})
 	if err != nil || cfg.GetKeyProject() != "projects/"+project {
 		t.Errorf("the AutokeyConfig = %v, %v", cfg, err)
 	}
@@ -114,7 +113,7 @@ resource "google_kms_key_handle" "kh" {
 		t.Fatal(err)
 	}
 	defer ak.Close()
-	kh, err := ak.GetKeyHandle(ctx, &kmspb.GetKeyHandleRequest{Name: "projects/" + resourceProject + "/locations/us-central1/keyHandles/tf-bucket"})
+	kh, err := ak.GetKeyHandle(h.Context(), &kmspb.GetKeyHandleRequest{Name: "projects/" + resourceProject + "/locations/us-central1/keyHandles/tf-bucket"})
 	if err != nil || !strings.HasPrefix(kh.GetKmsKey(), "projects/"+project+"/locations/us-central1/keyRings/autokey/cryptoKeys/") {
 		t.Errorf("the key handle = %v, %v", kh, err)
 	}
@@ -131,7 +130,6 @@ func TestTerraformKMSEkmConnectionIam(t *testing.T) {
 	h := New(t)
 	h.Endpoint(EnvKMS) // skips without CLOUDBURROW_TEST_KMS
 	m := newTFModule(t)
-	ctx := h.Context()
 	project := h.Project()
 	der := base64.StdEncoding.EncodeToString(ekmCertificate(t))
 	m.write(fmt.Sprintf(`
@@ -203,7 +201,7 @@ resource "google_kms_ekm_connection_iam_policy" "b" {
 	defer ec.Close()
 	roles := func(conn string) map[string][]string {
 		t.Helper()
-		p, err := ec.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: "projects/" + project + "/locations/asia-east2/ekmConnections/" + conn})
+		p, err := ec.GetIamPolicy(h.Context(), &iampb.GetIamPolicyRequest{Resource: "projects/" + project + "/locations/asia-east2/ekmConnections/" + conn})
 		if err != nil {
 			t.Fatalf("GetIamPolicy(%s) = %v", conn, err)
 		}

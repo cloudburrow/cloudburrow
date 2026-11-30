@@ -43,7 +43,6 @@ func TestTerraformKMSProjectAutokeyConfig(t *testing.T) {
 	h.Endpoint(EnvKMS) // skips without CLOUDBURROW_TEST_KMS
 	ac := kmsAdminClient(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	id := iamProject(t, h, "tfpak-")
 	cfgName := "projects/" + id + "/autokeyConfig"
 	module := func(mode string) string {
@@ -56,7 +55,7 @@ resource "google_kms_project_autokey_config" "c" {
 	}
 	check := func(when string, want kmspb.AutokeyConfig_KeyProjectResolutionMode) {
 		t.Helper()
-		c, err := ac.GetAutokeyConfig(ctx, &kmspb.GetAutokeyConfigRequest{Name: cfgName})
+		c, err := ac.GetAutokeyConfig(h.Context(), &kmspb.GetAutokeyConfigRequest{Name: cfgName})
 		if err != nil {
 			t.Fatalf("%s: GetAutokeyConfig(%s): %v", when, cfgName, err)
 		}
@@ -94,7 +93,6 @@ func TestTerraformOrganizationIAMAuditConfig(t *testing.T) {
 	h := New(t)
 	_, oc, _ := foldersClients(t, h) // asks for the Resource Manager endpoint first
 	m := newTFModule(t)
-	ctx := h.Context()
 	const service = "cloudkms.googleapis.com"
 	org := strings.TrimPrefix(localOrg, "organizations/")
 	module := func(exempt string) string {
@@ -114,7 +112,7 @@ resource "google_organization_iam_audit_config" "a" {
 	}
 	check := func(when string, want []string) {
 		t.Helper()
-		p, err := oc.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: localOrg})
+		p, err := oc.GetIamPolicy(h.Context(), &iampb.GetIamPolicyRequest{Resource: localOrg})
 		if err != nil {
 			t.Fatalf("%s: GetIamPolicy on %s: %v", when, localOrg, err)
 		}
@@ -175,7 +173,6 @@ func TestTerraformDataSourcesBatch10(t *testing.T) {
 	kc := kmsClients(t, h)["grpc"]
 	ps := pubsubClient(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	p := h.Project()
 	ring := fmt.Sprintf("tfds10-%s-%d", strings.TrimPrefix(p, "cb-test-"), time.Now().Unix()%100000)
 	bucket := p + "-tfds10"
@@ -351,14 +348,14 @@ output "outputs" {
 		if err := json.Unmarshal([]byte(m.must("output", "-json", "outputs")), &got); err != nil {
 			t.Fatalf("%s, the outputs: %v", when, err)
 		}
-		sa, err := sc.ServiceAccount(ctx, p)
+		sa, err := sc.ServiceAccount(h.Context(), p)
 		if err != nil || got.GCSServiceAccount != sa {
 			t.Errorf("%s, google_storage_project_service_account = %q; the official client reads %q, %v", when, got.GCSServiceAccount, sa, err)
 		}
 		if got.BucketLabels["team"] != "burrow" {
 			t.Errorf("%s, google_storage_bucket's labels = %v; want team burrow", when, got.BucketLabels)
 		}
-		attrs, err := sc.Bucket(bucket).Object("logs/a.txt").Attrs(ctx)
+		attrs, err := sc.Bucket(bucket).Object("logs/a.txt").Attrs(h.Context())
 		if err != nil {
 			t.Fatalf("%s, Attrs(logs/a.txt): %v", when, err)
 		}
@@ -381,7 +378,7 @@ output "outputs" {
 			t.Errorf("%s, google_kms_crypto_keys = %v; want k and k2", when, got.Keys)
 		}
 		var versions []string
-		it := kc.ListCryptoKeyVersions(ctx, &kmspb.ListCryptoKeyVersionsRequest{Parent: keyName})
+		it := kc.ListCryptoKeyVersions(h.Context(), &kmspb.ListCryptoKeyVersionsRequest{Parent: keyName})
 		for {
 			v, err := it.Next()
 			if errors.Is(err, iterator.Done) {
@@ -404,7 +401,7 @@ output "outputs" {
 		if len(versions) > 0 && got.LatestVersion != versions[len(versions)-1] {
 			t.Errorf("%s, google_kms_crypto_key_latest_version = %q; want %q", when, got.LatestVersion, versions[len(versions)-1])
 		}
-		r, err := sm.AccessSecretVersion(ctx, &secretmanagerpb.AccessSecretVersionRequest{Name: got.SecretVersion})
+		r, err := sm.AccessSecretVersion(h.Context(), &secretmanagerpb.AccessSecretVersionRequest{Name: got.SecretVersion})
 		if err != nil || string(r.GetPayload().GetData()) != payload || got.SecretData != payload {
 			t.Errorf("%s, google_secret_manager_secret_version_access %s = %q; the official client reads %q, %v; want %q",
 				when, got.SecretVersion, got.SecretData, r.GetPayload().GetData(), err, payload)
@@ -412,11 +409,11 @@ output "outputs" {
 		if !slices.Equal(got.Secrets, []string{"tf-ds10"}) {
 			t.Errorf("%s, google_secret_manager_secrets = %v; want [tf-ds10]", when, got.Secrets)
 		}
-		topic, err := ps.TopicAdminClient.GetTopic(ctx, &pubsubpb.GetTopicRequest{Topic: "projects/" + p + "/topics/tf-ds10"})
+		topic, err := ps.TopicAdminClient.GetTopic(h.Context(), &pubsubpb.GetTopicRequest{Topic: "projects/" + p + "/topics/tf-ds10"})
 		if err != nil || got.TopicLabels["team"] != "burrow" || topic.GetLabels()["team"] != "burrow" {
 			t.Errorf("%s, google_pubsub_topic's labels = %v; the official client reads %v, %v", when, got.TopicLabels, topic.GetLabels(), err)
 		}
-		sub, err := ps.SubscriptionAdminClient.GetSubscription(ctx, &pubsubpb.GetSubscriptionRequest{Subscription: "projects/" + p + "/subscriptions/tf-ds10"})
+		sub, err := ps.SubscriptionAdminClient.GetSubscription(h.Context(), &pubsubpb.GetSubscriptionRequest{Subscription: "projects/" + p + "/subscriptions/tf-ds10"})
 		if err != nil || got.SubAckDeadline != 42 || sub.GetAckDeadlineSeconds() != 42 {
 			t.Errorf("%s, google_pubsub_subscription's ack deadline = %d; the official client reads %d, %v", when, got.SubAckDeadline, sub.GetAckDeadlineSeconds(), err)
 		}
@@ -434,13 +431,13 @@ output "outputs" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := sc.Bucket(bucket).Attrs(ctx); !errors.Is(err, storage.ErrBucketNotExist) {
+	if _, err := sc.Bucket(bucket).Attrs(h.Context()); !errors.Is(err, storage.ErrBucketNotExist) {
 		t.Errorf("the bucket after destroy: %v; want ErrBucketNotExist", err)
 	}
-	if _, err := sm.GetSecret(ctx, &secretmanagerpb.GetSecretRequest{Name: "projects/" + p + "/secrets/tf-ds10"}); status.Code(err) != codes.NotFound {
+	if _, err := sm.GetSecret(h.Context(), &secretmanagerpb.GetSecretRequest{Name: "projects/" + p + "/secrets/tf-ds10"}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetSecret after destroy: %v; want NotFound", err)
 	}
-	if _, err := ps.TopicAdminClient.GetTopic(ctx, &pubsubpb.GetTopicRequest{Topic: "projects/" + p + "/topics/tf-ds10"}); status.Code(err) != codes.NotFound {
+	if _, err := ps.TopicAdminClient.GetTopic(h.Context(), &pubsubpb.GetTopicRequest{Topic: "projects/" + p + "/topics/tf-ds10"}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetTopic after destroy: %v; want NotFound", err)
 	}
 }
@@ -461,7 +458,6 @@ func TestTerraformResourceManagerDataSources(t *testing.T) {
 	h := New(t)
 	fc, oc, pc := foldersClients(t, h) // asks for the Resource Manager endpoint first
 	m := newTFModule(t)
-	ctx := h.Context()
 	folder := folderLabel(h, "tfrmds-")
 	project := v1ID(h, "tfrmds-")
 	tag := strings.TrimPrefix(project, "tfrmds-")
@@ -526,7 +522,7 @@ output "outputs" {
 		if err := json.Unmarshal([]byte(m.must("output", "-json", "outputs")), &got); err != nil {
 			t.Fatalf("%s, the outputs: %v", when, err)
 		}
-		p, err := pc.GetProject(ctx, &rmpb.GetProjectRequest{Name: "projects/" + project})
+		p, err := pc.GetProject(h.Context(), &rmpb.GetProjectRequest{Name: "projects/" + project})
 		if err != nil {
 			t.Fatalf("%s: GetProject(%s): %v", when, project, err)
 		}
@@ -537,11 +533,11 @@ output "outputs" {
 		if got.Labels["stage"] != label || p.GetLabels()["stage"] != label {
 			t.Errorf("%s, google_project's labels = %v, the official client's %v; want stage %s", when, got.Labels, p.GetLabels(), label)
 		}
-		f, err := fc.GetFolder(ctx, &rmpb.GetFolderRequest{Name: "folders/" + folderID})
+		f, err := fc.GetFolder(h.Context(), &rmpb.GetFolderRequest{Name: "folders/" + folderID})
 		if err != nil || got.FolderName != folder || f.GetDisplayName() != folder || got.FolderOrg != localOrg {
 			t.Errorf("%s, google_folder = %q in %q; the official client reads %v, %v", when, got.FolderName, got.FolderOrg, f, err)
 		}
-		children, err := fc.ListFolders(ctx, &rmpb.ListFoldersRequest{Parent: "folders/" + folderID}).Next()
+		children, err := fc.ListFolders(h.Context(), &rmpb.ListFoldersRequest{Parent: "folders/" + folderID}).Next()
 		if err != nil || children.GetDisplayName() != child {
 			t.Errorf("%s, the folder's child = %v, %v; want %s", when, children, err, child)
 		}
@@ -550,7 +546,7 @@ output "outputs" {
 		if !slices.Equal(got.Ancestors, want) {
 			t.Errorf("%s, google_project_ancestry = %v; want %v", when, got.Ancestors, want)
 		}
-		o, err := oc.GetOrganization(ctx, &rmpb.GetOrganizationRequest{Name: localOrg})
+		o, err := oc.GetOrganization(h.Context(), &rmpb.GetOrganizationRequest{Name: localOrg})
 		if err != nil || got.OrgID != org || got.OrgName != o.GetName() {
 			t.Errorf("%s, google_organization = %q, %q; the official client reads %v, %v", when, got.OrgID, got.OrgName, o, err)
 		}
@@ -570,7 +566,7 @@ output "outputs" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if p, err := pc.GetProject(ctx, &rmpb.GetProjectRequest{Name: "projects/" + project}); err == nil && p.GetState() != rmpb.Project_DELETE_REQUESTED {
+	if p, err := pc.GetProject(h.Context(), &rmpb.GetProjectRequest{Name: "projects/" + project}); err == nil && p.GetState() != rmpb.Project_DELETE_REQUESTED {
 		t.Errorf("the project after destroy = %v; want it DELETE_REQUESTED or gone", p)
 	}
 }

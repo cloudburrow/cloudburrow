@@ -30,7 +30,6 @@ func TestTerraformBigQueryListsAndServiceAccount(t *testing.T) {
 	_, project := bigqueryClient(t, h) // skips without CLOUDBURROW_TEST_BIGQUERY
 	svc := bigqueryService(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	suffix := strings.ReplaceAll(strings.TrimPrefix(h.Project(), "cb-test-"), "-", "_")
 	ds1, ds2 := "tflist_a_"+suffix, "tflist_b_"+suffix
 	module := func(label string) string {
@@ -102,7 +101,7 @@ output "outputs" {
 		if err := json.Unmarshal([]byte(m.must("output", "-json", "outputs")), &got); err != nil {
 			t.Fatalf("%s, the outputs: %v", when, err)
 		}
-		list, err := svc.Datasets.List(project).All(true).Context(ctx).Do()
+		list, err := svc.Datasets.List(project).All(true).Context(h.Context()).Do()
 		if err != nil {
 			t.Fatalf("%s: datasets.list: %v", when, err)
 		}
@@ -117,7 +116,7 @@ output "outputs" {
 		if fmt.Sprint(mine) != fmt.Sprint(want) || !strings.Contains(want[ds1], `"env":"`+label+`"`) {
 			t.Errorf("%s: google_bigquery_datasets reads %v; datasets.list %v", when, mine, want)
 		}
-		tl, err := svc.Tables.List(project, ds1).Context(ctx).Do()
+		tl, err := svc.Tables.List(project, ds1).Context(h.Context()).Do()
 		if err != nil {
 			t.Fatalf("%s: tables.list: %v", when, err)
 		}
@@ -128,7 +127,7 @@ output "outputs" {
 		if fmt.Sprint(got.Tables) != fmt.Sprint(wantT) || len(wantT) != 2 || !strings.Contains(wantT["orders"], `"env":"`+label+`"`) {
 			t.Errorf("%s: google_bigquery_tables reads %v; tables.list %v", when, got.Tables, wantT)
 		}
-		sa, err := svc.Projects.GetServiceAccount(project).Context(ctx).Do()
+		sa, err := svc.Projects.GetServiceAccount(project).Context(h.Context()).Do()
 		if err != nil {
 			t.Fatalf("%s: projects.getServiceAccount: %v", when, err)
 		}
@@ -153,7 +152,7 @@ output "outputs" {
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
 	for _, ds := range []string{ds1, ds2} {
-		if _, err := svc.Datasets.Get(project, ds).Context(ctx).Do(); httpCode(err) != 404 {
+		if _, err := svc.Datasets.Get(project, ds).Context(h.Context()).Do(); httpCode(err) != 404 {
 			t.Errorf("dataset %s after destroy: %v; want 404", ds, err)
 		}
 	}
@@ -171,7 +170,6 @@ func TestTerraformRedisClusterACLPolicy(t *testing.T) {
 	h := New(t)
 	c, project := redisClusterAdminClient(t, h) // skips without CLOUDBURROW_TEST_MEMORYSTORE_ADMIN
 	m := newTFModule(t)
-	ctx := h.Context()
 	id := "tf-acl-" + strings.TrimPrefix(h.Project(), "cb-test-")
 	name := "projects/" + project + "/locations/us-central1/aclPolicies/" + id
 	module := func(readerRule string) string {
@@ -207,7 +205,7 @@ output "outputs" {
 	}
 	check := func(when, readerRule string) {
 		t.Helper()
-		pol, err := c.GetAclPolicy(ctx, &clusterpb.GetAclPolicyRequest{Name: name})
+		pol, err := c.GetAclPolicy(h.Context(), &clusterpb.GetAclPolicyRequest{Name: name})
 		if err != nil {
 			t.Fatalf("%s: GetAclPolicy: %v", when, err)
 		}
@@ -244,7 +242,7 @@ output "outputs" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := c.GetAclPolicy(ctx, &clusterpb.GetAclPolicyRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := c.GetAclPolicy(h.Context(), &clusterpb.GetAclPolicyRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetAclPolicy after destroy: %v; want NotFound", err)
 	}
 }

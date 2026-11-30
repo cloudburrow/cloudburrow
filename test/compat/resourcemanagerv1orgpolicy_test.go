@@ -311,11 +311,11 @@ resource "google_folder_organization_policy" "l" {
 	}
 	check := func(when string, enforced bool, location string) {
 		t.Helper()
-		b, err := c.Organizations.GetOrgPolicy(localOrg, &crmv1.GetOrgPolicyRequest{Constraint: boolC}).Context(ctx).Do()
+		b, err := c.Organizations.GetOrgPolicy(localOrg, &crmv1.GetOrgPolicyRequest{Constraint: boolC}).Context(h.Context()).Do()
 		if err != nil || b.BooleanPolicy == nil || b.BooleanPolicy.Enforced != enforced {
 			t.Errorf("%s: the organization's %s = %+v, %v; want enforced = %t", when, boolC, b, err, enforced)
 		}
-		l, err := c.Folders.GetOrgPolicy(folder.GetName(), &crmv1.GetOrgPolicyRequest{Constraint: listC}).Context(ctx).Do()
+		l, err := c.Folders.GetOrgPolicy(folder.GetName(), &crmv1.GetOrgPolicyRequest{Constraint: listC}).Context(h.Context()).Do()
 		if err != nil || l.ListPolicy == nil || !slices.Equal(l.ListPolicy.AllowedValues, []string{location}) {
 			t.Errorf("%s: the folder's %s = %+v, %v; want %s allowed", when, listC, l, err, location)
 		}
@@ -335,10 +335,10 @@ resource "google_folder_organization_policy" "l" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if p, err := c.Organizations.GetOrgPolicy(localOrg, &crmv1.GetOrgPolicyRequest{Constraint: boolC}).Context(ctx).Do(); err != nil || p.BooleanPolicy != nil {
+	if p, err := c.Organizations.GetOrgPolicy(localOrg, &crmv1.GetOrgPolicyRequest{Constraint: boolC}).Context(h.Context()).Do(); err != nil || p.BooleanPolicy != nil {
 		t.Errorf("after destroy, the organization's %s = %+v, %v; want it unset", boolC, p, err)
 	}
-	if p, err := c.Folders.GetOrgPolicy(folder.GetName(), &crmv1.GetOrgPolicyRequest{Constraint: listC}).Context(ctx).Do(); err != nil || p.ListPolicy != nil {
+	if p, err := c.Folders.GetOrgPolicy(folder.GetName(), &crmv1.GetOrgPolicyRequest{Constraint: listC}).Context(h.Context()).Do(); err != nil || p.ListPolicy != nil {
 		t.Errorf("after destroy, the folder's %s = %+v, %v; want it unset", listC, p, err)
 	}
 }
