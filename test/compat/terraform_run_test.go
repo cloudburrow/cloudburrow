@@ -43,7 +43,7 @@ resource "google_cloud_run_v2_service" "s" {
   labels              = { env = %[4]q }
   template {
     containers {
-      image = "ghcr.io/knative/helloworld-go:latest"
+      image = "`+sampleImage+`"
       env {
         name  = "TARGET"
         value = %[5]q

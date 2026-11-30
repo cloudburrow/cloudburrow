@@ -39,7 +39,7 @@ func TestRunTrafficSplitAndTags(t *testing.T) {
 			Image: image, Env: []*runpb.EnvVar{{Name: "TARGET", Values: &runpb.EnvVar_Value{Value: target}}}}}}}
 	}
 	op, err := c.CreateService(ctx, &runpb.CreateServiceRequest{Parent: runParent(h), ServiceId: id,
-		Service: service("ghcr.io/knative/helloworld-go:latest", "first")})
+		Service: service(sampleImage, "first")})
 	if err != nil {
 		t.Fatalf("CreateService: %v", err)
 	}

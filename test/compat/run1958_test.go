@@ -63,7 +63,7 @@ func TestRunUpdateInstance(t *testing.T) {
 		})
 	}
 	hello := func(target string) *runpb.Container {
-		return &runpb.Container{Image: "ghcr.io/knative/helloworld-go:latest",
+		return &runpb.Container{Image: sampleImage,
 			Env: []*runpb.EnvVar{{Name: "TARGET", Values: &runpb.EnvVar_Value{Value: target}}}}
 	}
 	op, err := c.CreateInstance(ctx, &runpb.CreateInstanceRequest{Parent: parent, InstanceId: id,

@@ -56,7 +56,7 @@ func deployAppHubResources(t *testing.T, h *Harness, project, id string) (servic
 	ctx := runWait(t)
 	rc := runClient(t, h)
 	op, err := rc.CreateService(ctx, &runpb.CreateServiceRequest{Parent: parent, ServiceId: id,
-		Service: &runpb.Service{Template: &runpb.RevisionTemplate{Containers: []*runpb.Container{{Image: "ghcr.io/knative/helloworld-go:latest"}}}}})
+		Service: &runpb.Service{Template: &runpb.RevisionTemplate{Containers: []*runpb.Container{{Image: sampleImage}}}}})
 	if err != nil {
 		t.Fatalf("CreateService: %v", err)
 	}

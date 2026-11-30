@@ -264,8 +264,16 @@ func (s *Server) UpdateService(ctx context.Context, req *runpb.UpdateServiceRequ
 // minGeneration, when set, is the spec generation that must have been
 // reconciled first: after an update, Ready=True can still describe the
 // previous revision until Knative observes the new spec.
+//
+// A failure to reach the image's registry while resolving its tag
+// (transientImageFetch) is not the revision's failure: Knative clears its
+// resolver and retries on its next reconcile, and the revision deploys
+// once the registry answers. The operation waits for that, as long as
+// the bound allows, and fails with the registry's error only when it is
+// still the reason at the bound.
 func (s *Server) awaitReady(ctx context.Context, opName, kname, parent string, minGeneration int64) {
 	deadline := time.Now().Add(s.readyTimeout)
+	var transient string // the last retried registry error
 	for time.Now().Before(deadline) {
 		k, err := s.kn.Get(ctx, kname)
 		// Only once the new spec is observed do the conditions describe it.
@@ -284,15 +292,16 @@ func (s *Server) awaitReady(ctx context.Context, opName, kname, parent string, m
 				_ = s.ops.Succeed(opName, FromKnative(k, parent))
 				return
 			}
-			if reason != "" {
-				_ = s.ops.Fail(opName, apierror.FailedPrecondition("revision failed: %s", reason))
-				return
+			msg := reason
+			if msg == "" && minGeneration > 0 {
+				msg = k.latestCreatedFailure()
 			}
-			if minGeneration > 0 {
-				if msg := k.latestCreatedFailure(); msg != "" {
-					_ = s.ops.Fail(opName, apierror.FailedPrecondition("revision failed: %s", msg))
-					return
-				}
+			transient = ""
+			if transientImageFetch(msg) {
+				transient = msg
+			} else if msg != "" {
+				_ = s.ops.Fail(opName, apierror.FailedPrecondition("revision failed: %s", msg))
+				return
 			}
 		}
 		select {
@@ -305,8 +314,39 @@ func (s *Server) awaitReady(ctx context.Context, opName, kname, parent string, m
 	if op, err := s.ops.Get(opName); err == nil && op.Target != "" {
 		target = op.Target
 	}
+	if transient != "" {
+		_ = s.ops.Fail(opName, apierror.FailedPrecondition("revision failed: %s", transient))
+		return
+	}
 	_ = s.ops.Fail(opName, apierror.FailedPrecondition(
 		"service %s did not become ready within %s", target, s.readyTimeout))
+}
+
+// transientImageFetch reports whether a revision's failure is Knative not
+// reaching the image's registry to resolve its tag to a digest: a timeout
+// (Knative's digest-resolution-timeout, 10s, bounds each attempt), a
+// dropped connection, a rate limit or a server error. Knative retries
+// those (pkg/reconciler/revision/revision.go, reconcileDigest: "Clear the
+// resolver so we can retry the digest resolution rather than being stuck
+// with this error"). The registry's answer that the image or tag does not
+// exist, or that the caller may not read it, is final, as Cloud Run's
+// deployment of a missing image is; so is a host that does not resolve.
+func transientImageFetch(msg string) bool {
+	if !strings.Contains(msg, "failed to resolve image to digest") {
+		return false
+	}
+	for _, marker := range []string{
+		"context deadline exceeded", "i/o timeout", "TLS handshake timeout",
+		"connection reset by peer", "connection refused", "unexpected EOF",
+		"Client.Timeout exceeded", "server misbehaving", "Temporary failure in name resolution",
+		"TOOMANYREQUESTS", "429 Too Many Requests", "UNAVAILABLE",
+		"500 Internal Server Error", "502 Bad Gateway", "503 Service Unavailable", "504 Gateway Timeout",
+	} {
+		if strings.Contains(msg, marker) {
+			return true
+		}
+	}
+	return false
 }
 
 // toProtoOperation renders a tracked operation.
