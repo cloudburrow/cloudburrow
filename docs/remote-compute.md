@@ -258,9 +258,14 @@ an SSH key made on the dialing host for the move alone, and through this machine
 both connections, only when the hosts cannot reach each other: `internal/remotecompute/direct.go`,
 [byoc.md](byoc.md#4-move-an-instance), #2297): it stops the instance's containers (its
 kind nodes, and every container labelled `io.cloudburrow.instance` or `cloudburrow.instance` for
-it), commits each, takes its image across with `docker save | docker load`, makes each network
+it; a kind node's kubelet is stopped first and its pods' containers all at once, each with the
+10 s `cloudburrow stop` gives a node, as systemd in the node would otherwise wait out
+`docker stop`'s 30 s for the Knative activator, kube-apiserver and the Pub/Sub emulator),
+commits each, takes its image across with `docker save | docker load`, makes each network
 with the same subnets, streams each volume (mounted, or labelled for the instance) between two
-helper containers, and creates each container again from its `docker inspect`, with its address
+helper containers (compressed with `gzip -1` when both helpers have GNU tar and gzip, and with
+`pigz`, gzip's parallel implementation, which a kind node image has, on each side whose helper
+has it), and creates each container again from its `docker inspect`, with its address
 (each published port once, and Docker Desktop's `desktop.docker.io/ports/` labels set from the
 bindings, as kind reads them first and a Mac's would be wrong on a Linux VM).
 A system bind mount (`/lib/modules`, `/dev`, the Docker socket) stays the target's own; any other

@@ -118,6 +118,9 @@ type Carry struct {
 	// Path is how the carry copied: "direct", "relay" (with RelayReason)
 	// or "" before the first copy.
 	path, relayReason string
+	// tools is what each helper has for a compressed copy, by endpoint and
+	// image (helperTools).
+	tools map[string]helperTools
 }
 
 // carryJournal is what CarryOptions.Journal holds.
@@ -610,6 +613,7 @@ func (c *Carry) carry(ctx context.Context) error {
 				continue
 			}
 		}
+		c.quiesce(ctx, id)
 		if _, err := c.run(ctx, c.o.From, "stop", "-t", "30", id); err != nil {
 			return err
 		}
@@ -641,7 +645,7 @@ func (c *Carry) carry(ctx context.Context) error {
 		c.progress("image", "Copying %s's image to the target", name)
 		if err := c.transfer(ctx, name+"'s image", []string{"save", ref}, []string{"load", "-q"}, func(gz bool) ([]string, []string) {
 			if gz {
-				return []string{dockerShell("save", ref), "gzip -1"}, []string{"gzip -dc", dockerShell("load", "-q")}
+				return []string{dockerShell("save", ref), c.imageCompressor(ctx)}, []string{"gzip -dc", dockerShell("load", "-q")}
 			}
 			return []string{dockerShell("save", ref)}, []string{dockerShell("load", "-q")}
 		}); err != nil {
@@ -815,9 +819,11 @@ func (c *Carry) volumesAcross(ctx context.Context) error {
 	// between two VMs carries them through this machine twice over SSH,
 	// about 21 MB/s, and a kind node's 4 GiB of containerd data shrinks to
 	// a fraction (CI run 46314075305: 3m20s for one volume).
-	gz := false
+	var codec tarCodec
 	if len(vols) > 0 && !allCopied(vols, c.copied) {
-		gz = c.gzipTar(ctx, c.o.From, helper) && c.gzipTar(ctx, c.o.To, c.o.To.Helper)
+		from, to := c.helperTools(ctx, c.o.From, helper), c.helperTools(ctx, c.o.To, c.o.To.Helper)
+		codec = tarCodec{gzip: from.gzip && to.gzip}
+		codec.pigzRead, codec.pigzWrite = codec.gzip && from.pigz, codec.gzip && to.pigz
 	}
 	for _, v := range vols {
 		if c.copied[v] {
@@ -859,7 +865,7 @@ func (c *Carry) volumesAcross(ctx context.Context) error {
 			return err
 		}
 		c.progress("volume", "Copying volume %s", short(v))
-		read, write := volumeTarArgs(gz)
+		read, write := volumeTarArgs(codec)
 		readArgs := append([]string{"run", "--rm", "--network", "none", "-v", v + ":/v:ro", "--entrypoint", "tar", helper}, read...)
 		writeArgs := append([]string{"run", "--rm", "-i", "--network", "none", "-v", v + ":/v", "--entrypoint", "tar", c.o.To.Helper}, write...)
 		if err := c.transfer(ctx, "volume "+short(v), readArgs, writeArgs, func(bool) ([]string, []string) {
@@ -881,25 +887,122 @@ func (c *Carry) volumesAcross(ctx context.Context) error {
 // lost (gzip -d checks the stream's CRC-32 and length).
 const gzipProbe = `tar -C / -cf - --use-compress-program='gzip -1' -T /dev/null | tar -tzf - && tar --version | grep -q 'GNU tar'`
 
-// gzipTar is whether helper, on side, can write and read a volume's
-// archive compressed.
-func (c *Carry) gzipTar(ctx context.Context, side DockerEndpoint, helper string) bool {
+// pigzProbe checks the helper's pigz, gzip's parallel implementation (a
+// kind node image has it): what it writes gzip reads, what gzip writes it
+// reads, and GNU tar runs it both ways. pigz -d checks the CRC-32 and the
+// length as gzip -d does, so a cut stream fails the copy all the same.
+const pigzProbe = `printf 'cloudburrow\n' | pigz -1 | gzip -dc | grep -qx cloudburrow && ` +
+	`printf 'cloudburrow\n' | gzip -1 | pigz -dc | grep -qx cloudburrow && ` +
+	`tar -C / -cf - --use-compress-program='pigz -1' -T /dev/null | tar --use-compress-program=pigz -tf -`
+
+// helperTools is what a helper image has for a compressed copy.
+type helperTools struct {
+	gzip bool // GNU tar and gzip (gzipProbe)
+	pigz bool // and pigz (pigzProbe)
+}
+
+// helperTools probes helper on side once, in one container, and keeps the
+// answer for the carry.
+func (c *Carry) helperTools(ctx context.Context, side DockerEndpoint, helper string) helperTools {
 	if helper == "" {
-		return false
+		return helperTools{}
 	}
-	_, err := c.run(ctx, side, "run", "--rm", "--network", "none", "--entrypoint", "sh", helper, "-c", gzipProbe)
-	return err == nil
+	key := side.Host + "\x00" + helper
+	c.mu.Lock()
+	t, ok := c.tools[key]
+	c.mu.Unlock()
+	if ok {
+		return t
+	}
+	out, err := c.run(ctx, side, "run", "--rm", "--network", "none", "--entrypoint", "sh", helper, "-c",
+		gzipProbe+" && echo cloudburrow-gzip && { ( "+pigzProbe+" ) >/dev/null 2>&1 && echo cloudburrow-pigz || true; }")
+	if err == nil {
+		t.gzip = strings.Contains(out, "cloudburrow-gzip")
+		t.pigz = t.gzip && strings.Contains(out, "cloudburrow-pigz")
+	}
+	if ctx.Err() == nil {
+		c.mu.Lock()
+		if c.tools == nil {
+			c.tools = map[string]helperTools{}
+		}
+		c.tools[key] = t
+		c.mu.Unlock()
+	}
+	return t
+}
+
+// tarCodec is how a volume's tar stream is compressed: not at all, with
+// gzip -1, or with pigz on the side whose helper has it. pigz writes and
+// reads gzip's format, so each side picks its own.
+type tarCodec struct {
+	gzip                bool
+	pigzRead, pigzWrite bool
 }
 
 // volumeTarArgs are the arguments of the helpers' tar that read a volume
 // on the source and write it on the target, compressed with gzip -1 when
-// gz.
-func volumeTarArgs(gz bool) (read, write []string) {
-	if gz {
-		return []string{"-C", "/v", "--use-compress-program", "gzip -1", "-cf", "-", "."}, []string{"-C", "/v", "-xpzf", "-"}
+// codec.gzip (pigz -1, which compresses on every CPU, when the source's
+// helper has it; pigz -d on the target when its helper has it).
+func volumeTarArgs(codec tarCodec) (read, write []string) {
+	if !codec.gzip {
+		return []string{"-C", "/v", "-cf", "-", "."}, []string{"-C", "/v", "-xpf", "-"}
 	}
-	return []string{"-C", "/v", "-cf", "-", "."}, []string{"-C", "/v", "-xpf", "-"}
+	compress := "gzip -1"
+	if codec.pigzRead {
+		compress = "pigz -1"
+	}
+	read = []string{"-C", "/v", "--use-compress-program", compress, "-cf", "-", "."}
+	write = []string{"-C", "/v", "-xpzf", "-"}
+	if codec.pigzWrite {
+		// GNU tar runs the program with -d to extract.
+		write = []string{"-C", "/v", "--use-compress-program", "pigz", "-xpf", "-"}
+	}
+	return read, write
 }
+
+// imageCompressor is the source host's command that compresses a direct
+// copy's docker save: pigz -1 in the source's helper container when it has
+// pigz (a kind node image does), so every CPU of the VM compresses, and
+// the host's gzip -1 otherwise. The target's gzip -dc reads either.
+func (c *Carry) imageCompressor(ctx context.Context) string {
+	if h := c.o.From.Helper; h != "" && c.helperTools(ctx, c.o.From, h).pigz {
+		return dockerShell("run", "--rm", "-i", "--network", "none", "--entrypoint", "pigz", h, "-1")
+	}
+	return "gzip -1"
+}
+
+// quiesce stops a running kind node's pods before the node itself stops:
+// systemd in the node otherwise waits up to 90 s for each pod's scope (the
+// Knative activator, kube-apiserver and the Pub/Sub emulator outlast a
+// SIGTERM), so `docker stop -t 30` always ran its 30 s and killed the
+// node. Here the kubelet stops, so nothing is restarted, then every
+// container is stopped at once with the 10 s `cloudburrow stop` gives a
+// node, killed after that, and their pods' sandboxes; the node then stops
+// in well under a second. A node without crictl, or any failure, leaves the
+// stop to docker stop as before.
+func (c *Carry) quiesce(ctx context.Context, id string) {
+	var node bool
+	for _, ct := range c.containers {
+		if ct.ID == id {
+			node = ct.kindNode()
+		}
+	}
+	if !node {
+		return
+	}
+	qctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	_, _ = c.run(qctx, c.o.From, "exec", id, "sh", "-c", quiesceScript)
+}
+
+// quiesceScript is quiesce's, run in the node.
+const quiesceScript = `command -v crictl >/dev/null 2>&1 || exit 0
+systemctl stop kubelet >/dev/null 2>&1 || true
+for i in $(crictl ps -q 2>/dev/null); do crictl stop --timeout 10 "$i" >/dev/null 2>&1 & done
+wait
+for p in $(crictl pods -q 2>/dev/null); do crictl stopp "$p" >/dev/null 2>&1 & done
+wait
+sync`
 
 func allCopied(vols []string, copied map[string]bool) bool {
 	for _, v := range vols {

@@ -186,8 +186,9 @@ own internet link twice, and you pay one cloud's egress, not two. How:
   itself (two VMs in one network reach each other on their private addresses). The first that
   signs in with the move's key and the pinned host key is used.
 - **The same streams and checks** as a copy through this machine: `docker save` and each
-  volume's tar between helper containers, compressed with `gzip -1`; every command's exit
-  status on both VMs is checked, gzip checks its CRC on the way in, and the image's ID is
+  volume's tar between helper containers, compressed with `gzip -1` (with `pigz -1` in a helper
+  container, on every CPU of the VM, when the node image has it, as kind's does); every
+  command's exit status on both VMs is checked, gzip checks its CRC on the way in, and the image's ID is
   checked on the target after the load. The journal, resume and rollback work as below.
 - **Nothing left.** When the copy ends, whatever the outcome, the key's line is removed from
   `authorized_keys`, both VMs' move directories are deleted and the firewall rule is revoked.
