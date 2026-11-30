@@ -30,6 +30,7 @@ acceptance	c	TestPersistentVolumeClaimBindsAndPersists	12
 acceptance	c	TestScaleToZeroHappensWithoutTraffic	63
 acceptance	c	TestSingleRevisionTakesAllTraffic	2
 acceptance	c	TestUnknownHostIsNotRoutedSomewhereElse	2
+alloydb	c	TestAlloyDBCMEK	88
 alloydb	c	TestAlloyDBConnectionPoolingAndAddresses	37
 alloydb	c	TestAlloyDBConnectorsSendRealSQL	170
 alloydb	c	TestAlloyDBExportAndImport	19
@@ -50,6 +51,7 @@ alloydb	c	TestDataMigrationPostgresToAlloyDB	29
 alloydb	c	TestDataMigrationPostgresToCloudSQL	76
 alloydb	c	TestDataMigrationPostgresVerifiedSSLForwardSSH	125
 alloydb	c	TestGcloudAlloyDB	99
+alloydb	c	TestGcloudAlloyDBCMEK	10
 alloydb	c	TestGcloudDatabaseMigration	88
 alloydb	c	TestTerraformAlloyDB	116
 computevms	c	TestComputeAutoscalerScalesOnRealCPU	140

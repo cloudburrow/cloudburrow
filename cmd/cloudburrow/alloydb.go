@@ -23,6 +23,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/cloudburrow/cloudburrow/internal/cmek"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/lifecycle"
@@ -59,6 +60,8 @@ type alloyDBService struct {
 	// logging is the instance's Cloud Logging, which the servers' log
 	// lines are written to (#2253); nil, or nil from it, writes none.
 	logging func() *logging.Server
+	// keys is Cloud KMS for customer-managed keys (#2313); nil without kms.
+	keys *cmek.Keys
 
 	server *grpctransport.Server
 	api    *alloydb.Server
@@ -173,6 +176,9 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 		// Backup and DR backups and data sources restored (#1524).
 		api.SetBackupDR(s.backupDR)
 	}
+	if s.keys != nil {
+		api.SetKeys(s.keys)
+	}
 	s.api = api
 	// Google's AlloyDB Omni terms (#2207), when the user accepted them for
 	// every new cluster; recorded for `status`.
@@ -256,6 +262,8 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 		api.SetLogSink(alloyDBLogWriter(s.logging))
 	}
 	go api.RunTelemetry(s.stop)
+	// The customer-managed keys, checked as Google checks them (#2313).
+	go api.RunKeyChecks(s.stop)
 	return nil
 }
 
@@ -479,7 +487,14 @@ func (e *alloyDBEngine) psql(ctx context.Context, server, script string) (string
 }
 
 func (e *alloyDBEngine) Start(ctx context.Context, spec alloydb.ServerSpec) error {
+	// A server of a cluster with a customer-managed key runs on its
+	// encrypted volume, opened on the node first (#2313).
+	mnt, err := e.openVolume(ctx, spec)
+	if err != nil {
+		return err
+	}
 	b := e.backend(spec)
+	b.HostDataPath = mnt
 	if err := e.inst.Apply(ctx, b.Manifest(e.inst.Namespace, e.inst.Instance)); err != nil {
 		return err
 	}
@@ -625,7 +640,8 @@ func (e *alloyDBEngine) Stop(ctx context.Context, server string) error {
 		"--timeout=120s"); err != nil && !strings.Contains(err.Error(), "no matching resources") {
 		return err
 	}
-	return nil
+	// An encrypted volume is closed once no pod has it (#2313).
+	return e.closeVolume(ctx, server)
 }
 
 func (e *alloyDBEngine) Restart(ctx context.Context, server string) error {
@@ -642,7 +658,16 @@ func (e *alloyDBEngine) Remove(ctx context.Context, server string) error {
 	e.stopTunnel(ctx, server)
 	_, err := e.inst.Kubectl(ctx, "-n", e.inst.Namespace, "delete", "deployment/"+server, "service/"+server,
 		"persistentvolumeclaim/"+server+"-data", "--ignore-not-found", "--wait=true")
-	return err
+	if err != nil {
+		return err
+	}
+	// The deployment's pods go first: then its encrypted volume, if it has
+	// one, is closed and its image deleted (#2313).
+	if _, err := e.inst.Kubectl(ctx, "-n", e.inst.Namespace, "wait", "--for=delete", "pod", "-l", "app="+server,
+		"--timeout=120s"); err != nil && !strings.Contains(err.Error(), "no matching resources") {
+		return err
+	}
+	return e.deleteVolume(ctx, server)
 }
 
 // Prune removes the AlloyDB servers that keep names none of.

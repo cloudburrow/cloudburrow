@@ -125,6 +125,17 @@ func (s *Server) createInstance(req *alloydbpb.CreateInstanceRequest) (*longrunn
 	if s.opts.Engine == nil {
 		return nil, apierror.FailedPrecondition("AlloyDB instances need the instance's cluster: start CloudBurrow with --services alloydb")
 	}
+	// The cluster's key must unwrap its data key, which the instance's
+	// volume is encrypted with, and a restored primary's data's (#2313).
+	if _, err := s.openNamed(c.GetName()); err != nil {
+		return nil, err
+	}
+	var restoreDEK []byte
+	if in.GetInstanceType() == alloydbpb.Instance_PRIMARY && s.restores[c.GetName()] != "" {
+		if restoreDEK, err = s.openNamed(restoreKeyName(c.GetName())); err != nil {
+			return nil, err
+		}
+	}
 	if req.GetValidateOnly() {
 		return s.validateOnly(locationOf(name), "create", name), nil
 	}
@@ -154,7 +165,7 @@ func (s *Server) createInstance(req *alloydbpb.CreateInstanceRequest) (*longrunn
 			return err
 		}
 		if restore != "" {
-			if err := e.Load(ctx, spec.Server, restore); err != nil {
+			if err := s.loadDump(ctx, spec.Server, restore, restoreDEK); err != nil {
 				return fmt.Errorf("load the restored data: %w", err)
 			}
 		}
@@ -178,6 +189,7 @@ func (s *Server) createInstance(req *alloydbpb.CreateInstanceRequest) (*longrunn
 		in.UpdateTime = timestamppb.New(s.now())
 		if isPrimary && restore != "" {
 			delete(s.restores, cluster)
+			delete(s.dataKeys, restoreKeyName(cluster))
 		}
 		return clone(in), nil
 	})
@@ -372,6 +384,9 @@ func (s *Server) specOf(in *alloydbpb.Instance) (ServerSpec, error) {
 		spec.PITR = s.pitrOn(c)
 	}
 	spec.Pooler = poolerOf(in)
+	if err := s.applyKey(&spec, m[1]); err != nil {
+		return spec, err
+	}
 	return spec, nil
 }
 
@@ -470,6 +485,9 @@ func (s *Server) UpdateInstance(ctx context.Context, req *alloydbpb.UpdateInstan
 	}
 	if src.GetEtag() != "" && src.GetEtag() != cur.GetEtag() {
 		return nil, apierror.Aborted("etag %q does not match the instance's", src.GetEtag())
+	}
+	if err := s.keyBlocks(m[1]); err != nil {
+		return nil, err
 	}
 	if cur.GetState() != alloydbpb.Instance_READY && cur.GetState() != alloydbpb.Instance_STOPPED {
 		return nil, apierror.FailedPrecondition("instance %s is %s; an update needs it READY", cur.GetName(), cur.GetState())

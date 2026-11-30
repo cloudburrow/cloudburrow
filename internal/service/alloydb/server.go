@@ -47,6 +47,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	alloydbpb "cloud.google.com/go/alloydb/apiv1/alloydbpb"
@@ -58,6 +59,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/aipfilter"
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
+	"github.com/cloudburrow/cloudburrow/internal/cmek"
 	"github.com/cloudburrow/cloudburrow/internal/locations"
 )
 
@@ -88,6 +90,13 @@ type ServerSpec struct {
 	// server on Google's AlloyDB Omni image of Version (#2207); nil runs
 	// PostgreSQL.
 	Omni *OmniAcceptance
+	// Encrypted is set for a server of a cluster with a customer-managed
+	// key (#2313): its volume is kept encrypted with DataKey, a 256-bit
+	// key derived from the cluster's data key, which Cloud KMS unwraps. An
+	// Engine refuses an encrypted server without its key, and never makes
+	// its volume in the clear.
+	Encrypted bool
+	DataKey   []byte
 }
 
 // Engine runs the instances' PostgreSQL servers. Every method may take
@@ -157,6 +166,9 @@ type Options struct {
 	Objects   Objects
 	// Logf logs background failures; nil discards them.
 	Logf func(format string, args ...any)
+	// KeyCheckEvery is how often RunKeyChecks checks the customer-managed
+	// keys (#2313); 0 is DefaultKeyCheckEvery.
+	KeyCheckEvery time.Duration
 }
 
 // Server serves google.cloud.alloydb.v1.AlloyDBAdmin.
@@ -208,6 +220,13 @@ type Server struct {
 	// the service that resolves its backups and data sources.
 	bdr    map[string]*bdrState
 	bdrAPI BackupDR
+	// keys is Cloud KMS (#2313), nil until SetKeys; dataKeys are the data
+	// keys sealed with customer-managed keys, by cluster or backup name
+	// (and continuousKeyName, restoreKeyName); down are the clusters
+	// stopped because their key cannot be used.
+	keys     atomic.Pointer[cmek.Keys]
+	dataKeys map[string]*dataKey
+	down     map[string]*keyDown
 
 	ca *authority
 	// conn is the listeners, once ServeConnector runs.
@@ -249,6 +268,8 @@ func (s *Server) clear() {
 	s.epochs = map[string]int64{}
 	s.omni = map[string]*OmniAcceptance{}
 	s.bdr = map[string]*bdrState{}
+	s.dataKeys = map[string]*dataKey{}
+	s.down = map[string]*keyDown{}
 }
 
 // Wait waits for the background operations started so far.
@@ -500,6 +521,8 @@ type diskState struct {
 	// Omni is read by `cloudburrow status` too (cmd/cloudburrow).
 	Omni     map[string]*OmniAcceptance `json:"omni,omitempty"`
 	BackupDR map[string]*bdrState       `json:"backupdr,omitempty"`
+	DataKeys map[string]*dataKey        `json:"dataKeys,omitempty"`
+	KeyDown  map[string]*keyDown        `json:"keyDown,omitempty"`
 }
 
 func marshalAll[T proto.Message](m map[string]T) ([]json.RawMessage, error) {
@@ -551,6 +574,7 @@ func (s *Server) save() error {
 	st.Epochs = s.epochs
 	st.Omni = s.omni
 	st.BackupDR = s.bdr
+	st.DataKeys, st.KeyDown = s.dataKeys, s.down
 	b, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
@@ -614,6 +638,12 @@ func (s *Server) load() error {
 	for k, v := range st.BackupDR {
 		s.bdr[k] = v
 	}
+	for k, v := range st.DataKeys {
+		s.dataKeys[k] = v
+	}
+	for k, v := range st.KeyDown {
+		s.down[k] = v
+	}
 	// An operation a restart interrupted ends in error, and its resource
 	// is left as it was recorded. UNVERIFIED: Google's operations survive
 	// its restarts.
@@ -650,14 +680,17 @@ func (s *Server) Resume(ctx context.Context) {
 	var primaries, secondaries, pools []job
 	for _, name := range sortedKeys(s.instances, "") {
 		in := s.instances[name]
-		if in.GetActivationPolicy() == alloydbpb.Instance_NEVER {
+		cluster := instanceRE.FindStringSubmatch(name)[1]
+		if in.GetActivationPolicy() == alloydbpb.Instance_NEVER || s.down[cluster] != nil {
+			// A cluster its key stopped starts when the key can be used
+			// (CheckKeys).
 			continue
 		}
 		spec, err := s.specOf(in)
 		if err != nil {
+			s.logf("alloydb: resuming instance %s: %v", name, err)
 			continue
 		}
-		cluster := instanceRE.FindStringSubmatch(name)[1]
 		switch in.GetInstanceType() {
 		case alloydbpb.Instance_READ_POOL:
 			pools = append(pools, job{name, cluster, spec})
@@ -710,6 +743,7 @@ func (s *Server) ResetProject(ctx context.Context, project string) error {
 				delete(s.lastAuto, k)
 				delete(s.bases, k)
 				delete(s.omni, k)
+				s.forgetKeys(k)
 			}
 		}
 	}
@@ -719,6 +753,7 @@ func (s *Server) ResetProject(ctx context.Context, project string) error {
 			dirs = append(dirs, s.backupDir(s.backups[k]))
 			delete(s.backups, k)
 			delete(s.passwords, k)
+			delete(s.dataKeys, k)
 		}
 	}
 	for k := range s.users {

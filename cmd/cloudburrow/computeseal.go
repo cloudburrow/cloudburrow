@@ -175,7 +175,13 @@ fi
 
 // header is the first line of a claim's image, "" when it has none.
 func (b *computeVMs) cryptHeaderAt(ctx context.Context, node, dir string) (string, bool, error) {
-	out, err := nodeSh(ctx, node, nil, `if [ -e "$1" ]; then head -c 200 "$1" | head -n 1; echo; echo yes; else echo no; fi`, dir+"/"+compute.CryptFile)
+	return cryptHeaderOn(ctx, node, dir+"/"+compute.CryptFile)
+}
+
+// cryptHeaderOn is the first line of the image img on node, and whether
+// there is one.
+func cryptHeaderOn(ctx context.Context, node, img string) (string, bool, error) {
+	out, err := nodeSh(ctx, node, nil, `if [ -e "$1" ]; then head -c 200 "$1" | head -n 1; echo; echo yes; else echo no; fi`, img)
 	if err != nil {
 		return "", false, err
 	}

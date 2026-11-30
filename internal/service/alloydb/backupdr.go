@@ -521,7 +521,7 @@ func (s *Server) BackupDRBackup(ctx context.Context, name, runID string) (int64,
 		_ = os.RemoveAll(dir)
 		return 0, "", err
 	}
-	if err := writeUsers(dir, users); err != nil {
+	if err := writeUsers(dir, users, nil); err != nil {
 		return fail(err)
 	}
 	if err := s.opts.Engine.Dump(ctx, server, dir); err != nil {
