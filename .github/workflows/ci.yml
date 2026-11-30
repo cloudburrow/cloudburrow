@@ -31,6 +31,11 @@ env:
   # they dial, unless this is "true"; internal/localclient also turns them off
   # in every Go client the repository makes.
   SPANNER_DISABLE_BUILTIN_METRICS: "true"
+  # "|" rather than Go's default ",": a module fetch falls back to its origin
+  # on any proxy error, not only a 404 or 410. Run 46411429005's race binary
+  # failed on one HTTP/2 stream error from proxy.golang.org. Checksums are
+  # still verified against sum.golang.org either way.
+  GOPROXY: "https://proxy.golang.org|direct"
 
 jobs:
   # Decides whether a pull request touches code the slow suites cover.
