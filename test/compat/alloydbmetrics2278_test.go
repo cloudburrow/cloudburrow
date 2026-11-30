@@ -127,9 +127,12 @@ func TestAlloyDBPgAudit2278(t *testing.T) {
 		}
 	})
 	ctx := alloyDBWait(t)
+	// POSTGRES_16, named (#2291): pgaudit's version is 16's below;
+	// TestAlloyDBPgAudit18Default2291 has 18's.
 	op, err := c.CreateCluster(ctx, &alloydbpb.CreateClusterRequest{Parent: loc, ClusterId: id, Cluster: &alloydbpb.Cluster{
-		PscConfig:   &alloydbpb.Cluster_PscConfig{PscEnabled: true},
-		InitialUser: &alloydbpb.UserPassword{User: "postgres", Password: "burrow-pw"}}})
+		DatabaseVersion: alloydbpb.DatabaseVersion_POSTGRES_16,
+		PscConfig:       &alloydbpb.Cluster_PscConfig{PscEnabled: true},
+		InitialUser:     &alloydbpb.UserPassword{User: "postgres", Password: "burrow-pw"}}})
 	if err != nil {
 		t.Fatal(err)
 	}

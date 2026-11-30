@@ -17,10 +17,17 @@ import (
 )
 
 // DefaultVersion is a new cluster's database version when the request
-// names none. UNVERIFIED: the API reference says only that "a default
-// database version will be used"; gcloud's reference names POSTGRES_16.
-// (re-read 2026-11-23: docs.cloud.google.com/alloydb/docs/reference/rest.)
-const DefaultVersion = alloydbpb.DatabaseVersion_POSTGRES_16
+// names none: PostgreSQL 18, which Google's version policy names the
+// default for new clusters ("PostgreSQL 18 (default)",
+// docs.cloud.google.com/alloydb/docs/db-version-policies, re-read
+// 2026-11-29, #2291). The API reference says only that "a default database
+// version will be used", and gcloud's --database-version names no default
+// (docs.cloud.google.com/sdk/gcloud/reference/alloydb/clusters/create,
+// re-read 2026-11-29), so gcloud, Terraform (database_version is optional
+// and computed) and the console all take this one. A request that asks
+// for the AlloyDB Omni engine and names no version takes OmniDefaultVersion
+// instead (omni.go).
+const DefaultVersion = alloydbpb.DatabaseVersion_POSTGRES_18
 
 // supportedVersions are the major versions a new cluster may have: those
 // Google lists for new clusters
@@ -59,6 +66,9 @@ func (s *Server) CreateCluster(ctx context.Context, req *alloydbpb.CreateCluster
 	c := clone(req.GetCluster())
 	if c == nil {
 		c = &alloydbpb.Cluster{}
+	}
+	if c.GetDatabaseVersion() == alloydbpb.DatabaseVersion_DATABASE_VERSION_UNSPECIFIED && explicitOmni(ctx) {
+		c.DatabaseVersion = OmniDefaultVersion
 	}
 	if err := s.prepareCluster(project, c); err != nil {
 		return nil, err
@@ -732,6 +742,21 @@ func (s *Server) UpgradeCluster(_ context.Context, req *alloydbpb.UpgradeCluster
 	if c.GetEtag() != "" && req.GetEtag() != "" && req.GetEtag() != c.GetEtag() {
 		return nil, apierror.Aborted("etag %q does not match the cluster's", req.GetEtag())
 	}
+	// In-place major version upgrades (#2291), as Google documents them
+	// (docs.cloud.google.com/alloydb/docs/upgrade-db-inplace-major-version,
+	// re-read 2026-11-29): from any supported version to any later one
+	// (14 to 15-18, 15 to 16-18, 16 to 17 or 18, 17 to 18), never on a
+	// secondary cluster ("You can't perform an in-place major version
+	// upgrade on a secondary cluster") nor on a primary with cross-region
+	// replicas ("you must drop or promote them first"). UNVERIFIED: the
+	// codes and wording of the two refusals, which Google does not show.
+	if c.GetClusterType() == alloydbpb.Cluster_SECONDARY {
+		return nil, apierror.FailedPrecondition("You can't perform an in-place major version upgrade on a secondary cluster: promote %s first", c.GetName())
+	}
+	if n := c.GetPrimaryConfig().GetSecondaryClusterNames(); len(n) > 0 {
+		return nil, apierror.FailedPrecondition("in-place major version upgrades don't support cross-region replicas: delete or promote the secondary clusters %s first",
+			strings.Join(n, ", "))
+	}
 	if !supportedVersions[req.GetVersion()] {
 		return nil, apierror.InvalidArgument("version %s is not a supported database version", req.GetVersion())
 	}
@@ -770,6 +795,9 @@ func (s *Server) UpgradeCluster(_ context.Context, req *alloydbpb.UpgradeCluster
 	if s.opts.BackupsDir != "" {
 		dir = filepath.Join(s.opts.BackupsDir, "upgrades", randomHex(8))
 	}
+	// precheck is whether the upgrade failed its pre-upgrade check, before
+	// any server was touched: the instances are then left running.
+	precheck := false
 	s.background(op.Name, func(ctx context.Context) error {
 		if primary == nil || s.opts.Engine == nil {
 			return nil
@@ -779,6 +807,13 @@ func (s *Server) UpgradeCluster(_ context.Context, req *alloydbpb.UpgradeCluster
 		}
 		defer os.RemoveAll(dir)
 		if err := os.MkdirAll(dir, 0o700); err != nil {
+			return err
+		}
+		// "AlloyDB doesn't support upgrading clusters that use
+		// pg_largeobject_metadata": the upgrade fails, the cluster left as
+		// it was (the in-place upgrade page's limitations).
+		if err := s.checkLargeObjects(ctx, primarySpec.Server); err != nil {
+			precheck = true
 			return err
 		}
 		// pg_upgrade's outcome, by a dump of the old server loaded into a
@@ -825,7 +860,7 @@ func (s *Server) UpgradeCluster(_ context.Context, req *alloydbpb.UpgradeCluster
 			c.DatabaseVersion = from
 		}
 		for _, k := range sortedKeys(s.instances, name+"/instances/") {
-			if err != nil {
+			if err != nil && !precheck {
 				s.instances[k].State = alloydbpb.Instance_FAILED
 			} else {
 				s.instances[k].State = alloydbpb.Instance_READY
@@ -839,6 +874,50 @@ func (s *Server) UpgradeCluster(_ context.Context, req *alloydbpb.UpgradeCluster
 			Message: "Cluster upgraded from " + from.String() + " to " + c.GetDatabaseVersion().String()}, nil
 	})
 	return op, nil
+}
+
+// checkLargeObjects refuses an upgrade of a server whose databases have
+// large objects (pg_largeobject_metadata is per database), as Google's
+// pre-upgrade check does. UNVERIFIED (re-read 2026-11-29): Google's
+// wording (docs.cloud.google.com/alloydb/docs/upgrade-db-inplace-major-version).
+func (s *Server) checkLargeObjects(ctx context.Context, server string) error {
+	conn, err := s.pgConn(ctx, server, "", "")
+	if err != nil {
+		return err
+	}
+	rows, err := conn.Query(ctx, "SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY datname")
+	if err != nil {
+		conn.Close(ctx)
+		return pgError(err)
+	}
+	var dbs []string
+	for rows.Next() {
+		var d string
+		if err := rows.Scan(&d); err != nil {
+			rows.Close()
+			conn.Close(ctx)
+			return pgError(err)
+		}
+		dbs = append(dbs, d)
+	}
+	rows.Close()
+	conn.Close(ctx)
+	for _, d := range dbs {
+		dc, err := s.pgConn(ctx, server, "", d)
+		if err != nil {
+			return err
+		}
+		var n int64
+		err = dc.QueryRow(ctx, "SELECT count(*) FROM pg_largeobject_metadata").Scan(&n)
+		dc.Close(ctx)
+		if err != nil {
+			return pgError(err)
+		}
+		if n > 0 {
+			return apierror.FailedPrecondition("AlloyDB doesn't support upgrading clusters that use pg_largeobject_metadata: database %q has %d large objects", d, n)
+		}
+	}
+	return nil
 }
 
 // checkMaintenance holds a maintenance update policy to the proto's

@@ -353,8 +353,10 @@ COMPAT_SQL_ALLOYDB_TESTS='^Test(AlloyDB|GcloudAlloyDB|TerraformAlloyDB|BackupDRA
 # a server for each node it adds), which the alloydb shard skips: it was
 # already past 15 minutes. And google_ml_integration's (#2285), against
 # model endpoints on the runner, with its node/mlintegration metrics:
-# the three about 420 s, the shard about 500 s on an M-series Mac.
-COMPAT_SQL_ALLOYDB_METRICS_TESTS='^TestAlloyDB((PgAudit|ReadPoolAutoscaling)2278|MLIntegration2285)$'
+# the three about 420 s, the shard about 500 s on an M-series Mac. And
+# pgAudit on the default version, PostgreSQL 18 (#2291), which builds
+# pgAudit 18.0's image.
+COMPAT_SQL_ALLOYDB_METRICS_TESTS='^TestAlloyDB((PgAudit|ReadPoolAutoscaling)2278|MLIntegration2285|PgAudit18Default2291)$'
 # And alloydbai (#2287), an instance of the localai shard's build and
 # models with AlloyDB and Cloud Monitoring, for google_ml_integration's
 # calls of Agent Platform models, which CloudBurrow answers from that

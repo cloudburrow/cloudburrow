@@ -43,10 +43,19 @@ func TestAlloyDBThroughThePage(t *testing.T) {
 	p.navigate("/alloydb/clusters?project=" + project)
 	p.clickText("#view button", "Create cluster")
 	p.waitFor(`["f-clusterId", "f-password", "f-instanceId", "f-cpu"].every((id) => document.getElementById(id) !== null)`)
+	// The Database version's default is PostgreSQL 18, as Google's (#2291).
+	var version struct {
+		Value string `json:"value"`
+		Label string `json:"label"`
+	}
+	p.eval(`(() => { const s = document.getElementById("f-version"); return { value: s.value, label: s.options[s.selectedIndex].textContent }; })()`, &version)
+	if version.Value != "POSTGRES_18" || !strings.Contains(version.Label, "PostgreSQL 18 (default)") {
+		t.Errorf("the Database version's default: %+v, want PostgreSQL 18 (default)", version)
+	}
 	p.submitForm(map[string]string{"clusterId": "browser-cl", "password": "burrow-pw", "instanceId": "primary"}, "clusterId")
 	cluster := "projects/" + project + "/locations/us-central1/clusters/browser-cl"
 	p.waitFor(listedRow("/alloydb/clusters", "browser-cl"))
-	if got := detail("alloydb", cluster); !strings.Contains(got, "PostgreSQL 16") || !strings.Contains(got, "us-central1") {
+	if got := detail("alloydb", cluster); !strings.Contains(got, "PostgreSQL 18") || !strings.Contains(got, "us-central1") {
 		t.Errorf("the cluster reads back as %s", got)
 	}
 	// The primary starts a PostgreSQL server: wait until it is Ready.

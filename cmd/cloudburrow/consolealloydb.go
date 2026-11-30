@@ -37,7 +37,7 @@ func alloyDBAPI(svc *alloyDBService) (*alloydb.Server, error) {
 
 var alloyDBVersions = []string{"POSTGRES_18", "POSTGRES_17", "POSTGRES_16", "POSTGRES_15", "POSTGRES_14"}
 
-var alloyDBVersionLabels = map[string]string{"POSTGRES_18": "PostgreSQL 18", "POSTGRES_17": "PostgreSQL 17", "POSTGRES_16": "PostgreSQL 16 (default)",
+var alloyDBVersionLabels = map[string]string{"POSTGRES_18": "PostgreSQL 18 (default)", "POSTGRES_17": "PostgreSQL 17", "POSTGRES_16": "PostgreSQL 16",
 	"POSTGRES_15": "PostgreSQL 15", "POSTGRES_14": "PostgreSQL 14"}
 
 var alloyDBCPUs = []string{"2", "4", "8", "16", "32", "64", "96", "128"}
@@ -154,11 +154,12 @@ func (p alloyDBProvider) CreateForm() (string, []console.Field) {
 			Help: "Lower-case letters, numbers and hyphens, starting with a letter; at most 63 characters."},
 		{Name: "password", Label: "Password", Type: "password", Required: true, Section: basics,
 			Help: "The password of the postgres user, the cluster's default user."},
-		{Name: "version", Label: "Database version", Type: "select", Section: basics, Options: alloyDBVersions, OptionLabels: alloyDBVersionLabels, Default: "POSTGRES_16"},
+		{Name: "version", Label: "Database version", Type: "select", Section: basics, Options: alloyDBVersions, OptionLabels: alloyDBVersionLabels, Default: alloydb.DefaultVersion.String()},
 		// CloudBurrow's own (#2207): Google's page has no such box, as
 		// Google holds AlloyDB's licence; as Cloud SQL's SQL Server box.
 		{Name: "omniTerms", Label: "I accept the AlloyDB Omni licence terms", Type: "checkbox", Section: basics,
-			Help: "Checked, this cluster's instances run Google's AlloyDB Omni image (POSTGRES_15, 16 or 17), with AlloyDB's columnar " +
+			Help: "Checked, this cluster's instances run Google's AlloyDB Omni image, published for PostgreSQL 15, 16 and 17 (choose one of " +
+				"those as the database version: the default, PostgreSQL 18, has no Omni image), with AlloyDB's columnar " +
 				"engine, google_ml_integration, alloydb_scann, query plan cache and index advisor; unchecked, they run PostgreSQL. " +
 				"Omni's use is governed by Google's terms, and CloudBurrow never accepts them for you: checking this accepts them, as you, " +
 				"for this cluster; who accepted and when is recorded with the cluster and shown by cloudburrow status. Not needed when " +
