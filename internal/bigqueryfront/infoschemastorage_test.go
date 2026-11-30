@@ -41,3 +41,29 @@ func TestPhysicalBytes(t *testing.T) {
 		t.Errorf("unknown: %v, want %v", got, want)
 	}
 }
+
+// TestPartitionsTableCap (#1458): PARTITIONS reads at most 1,000 tables
+// ("Querying the INFORMATION_SCHEMA.PARTITIONS view is limited to 1000
+// tables"); views and snapshots, which it has no rows of, do not count.
+func TestPartitionsTableCap(t *testing.T) {
+	tables := func(n int, extra ...string) []infoTable {
+		var out []infoTable
+		for i := 0; i < n; i++ {
+			out = append(out, infoTable{"type": "TABLE"})
+		}
+		for _, typ := range extra {
+			out = append(out, infoTable{"type": typ})
+		}
+		return out
+	}
+	if msg := partitionsTableCapRefusal(tables(1000, "VIEW", "SNAPSHOT", "MATERIALIZED_VIEW")); msg != "" {
+		t.Errorf("1,000 tables and 3 views: %q, want none", msg)
+	}
+	want := "INFORMATION_SCHEMA.PARTITIONS query attempted to read too many tables. Please add more restrictive filters."
+	if msg := partitionsTableCapRefusal(tables(1001)); msg != want {
+		t.Errorf("1,001 tables: %q, want %q", msg, want)
+	}
+	if msg := partitionsTableCapRefusal(append(tables(1000), infoTable{})); msg != want {
+		t.Errorf("1,000 tables and one of no type: %q, want %q", msg, want)
+	}
+}
