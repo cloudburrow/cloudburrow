@@ -158,6 +158,11 @@ type liveState struct {
 // buildStatusReport assembles the report. It does no I/O, so a golden file
 // can pin its output.
 func buildStatusReport(cfg config.Config, live *liveState, clusterState, kubernetes string) (statusReport, int) {
+	// A running instance's own services, as `up` recorded them, not this
+	// invocation's flags (#2333).
+	if live != nil {
+		cfg = servedConfig(cfg, live.info, true)
+	}
 	r := statusReport{
 		SchemaVersion:  statusSchemaVersion,
 		Instance:       cfg.Name,

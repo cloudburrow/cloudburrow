@@ -2402,6 +2402,16 @@ func runStatus(args []string, stdout, stderr io.Writer) error {
 	if format == "json" {
 		return runStatusJSON(cfg, stdout)
 	}
+	// A running instance's own services and bound addresses, as `up`
+	// recorded them, not this invocation's flags: `status --name x` without
+	// the --services `up` was given listed only the default services (#2333),
+	// as `env` once exported them (#652).
+	info, live := running(cfg)
+	cfg = servedConfig(cfg, info, live)
+	var recorded map[string]string
+	if live {
+		recorded = info.Endpoints
+	}
 
 	fmt.Fprintf(stdout, "instance:   %s\n", cfg.Name)
 	fmt.Fprintf(stdout, "project:    %s\n", projectLine(cfg))
@@ -2439,9 +2449,9 @@ func runStatus(args []string, stdout, stderr io.Writer) error {
 		} else if cfg.Mode == config.ModeEphemeral {
 			note = "not persisted in ephemeral mode"
 		}
-		fmt.Fprintf(stdout, "  %-8s %s\n", s, note)
+		fmt.Fprintf(stdout, "  %-16s %s\n", s, note)
 	}
-	printConfiguredEndpoints(stdout, cfg)
+	printStatusEndpoints(stdout, cfg, recorded)
 	printHookResults(stdout, cfg)
 	c, err := newCluster(cfg)
 	if err != nil {
@@ -2513,12 +2523,30 @@ func printStampedVersions(w io.Writer, cfg config.Config, s cluster.Stamp) {
 // separate process and cannot ask a running `up` for an OS-assigned port, so it
 // says that rather than guessing one.
 func printConfiguredEndpoints(w io.Writer, cfg config.Config) {
-	fmt.Fprintln(w, "\nendpoints (as configured):")
+	printStatusEndpoints(w, cfg, nil)
+}
+
+// printStatusEndpoints is printConfiguredEndpoints for an instance that may be
+// running: recorded, when not nil, holds the addresses its `up` bound, by
+// endpoint name (the runtime file's Endpoints), and those replace the
+// configured ones, so an OS-assigned port or a --port-base this invocation was
+// not given is reported as bound.
+func printStatusEndpoints(w io.Writer, cfg config.Config, recorded map[string]string) {
+	if recorded != nil {
+		fmt.Fprintln(w, "\nendpoints (as bound by the running `up`):")
+	} else {
+		fmt.Fprintln(w, "\nendpoints (as configured):")
+	}
 	for _, s := range cfg.EnabledServices() {
 		for _, e := range configuredEndpoints(cfg, s) {
 			addr := "OS-assigned; `up` prints it"
 			if e.port != 0 {
 				addr = net.JoinHostPort(cfg.BindAddress, strconv.Itoa(e.port))
+			}
+			if a := recorded[e.name]; a != "" {
+				addr = a
+			} else if recorded != nil {
+				addr += " (as configured; the running `up` recorded none)"
 			}
 			fmt.Fprintf(w, "  %-16s %s\n", e.name, addr)
 			if note := netfwd.ScopeNoteFor(e.name); note != "" {
