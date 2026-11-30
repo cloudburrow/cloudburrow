@@ -382,6 +382,12 @@ type alloyDBEngine struct {
 	extFailed map[string]bool
 	extMu     sync.Mutex
 	buildExt  func(ctx context.Context, version string) (string, error)
+	// buildPostGIS builds and loads a version's PostGIS image over its
+	// extensions image (#2310; nil: alloyDBPostGISImage), which ext then
+	// holds; loadImage loads the extensions image when that fails (nil:
+	// alloyDBLoad).
+	buildPostGIS func(ctx context.Context, version, base string) (string, error)
+	loadImage    func(ctx context.Context, tag string) error
 }
 
 func newAlloyDBEngine(cfg config.Config, logw io.Writer) *alloyDBEngine {

@@ -34,7 +34,7 @@ import (
 // Each is under a permissive licence (the PostgreSQL licence: pg_cron,
 // pglogical, pgvector, pg_textsearch; BSD: pg_hint_plan), downloaded and
 // built into the image, never vendored. PostGIS and pgRouting (GPL) are
-// not built yet (docs/gaps.md, #2302).
+// built into an image over this one (AlloyDBPostGISBuild, #2310).
 //
 // Which are loaded follows Google's flags: pg_cron, pg_hint_plan and
 // pglogical "you must first set the database flag alloydb.enable_pg_cron
