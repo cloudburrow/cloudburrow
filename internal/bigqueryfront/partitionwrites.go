@@ -50,13 +50,10 @@ import (
 // the job, reason duplicate, when P holds rows. The job jobs.get reports
 // names the client's destination (jobText). `$__NULL__` and
 // `$__UNPARTITIONED__` of a column- or range-partitioned table take the
-// rows of that partition only. 501: `$__UNPARTITIONED__` of an
+// rows of that partition only. `$__UNPARTITIONED__` of an
 // ingestion-time partitioned table (its streaming buffer,
-// streamingbuffer.go; BigQuery documents no write to it: re-read
-// 2026-11-29, managing-partitioned-tables says only that __NULL__ and
-// __UNPARTITIONED__ cannot be deleted, managing-partitioned-table-data
-// that they can be exported), a destination
-// that does not exist. A query that is not one
+// streamingbuffer.go) is refused 400 (unpartitionedWrite, #1458,
+// UNVERIFIED). 501: a destination that does not exist. A query that is not one
 // SELECT is refused, as BigQuery refuses a destination for a DML statement
 // ("You cannot specify a destination table for the query",
 // https://cloud.google.com/bigquery/docs/updating-data) or a script
@@ -245,7 +242,8 @@ func (f front) partitionQueryWrite(w http.ResponseWriter, r *http.Request, job j
 	}
 	switch {
 	case m.ingestion() && dec == "__UNPARTITIONED__":
-		return notImplemented("$__UNPARTITIONED__ of an ingestion-time partitioned table, which holds its streaming buffer")
+		writeError(w, http.StatusBadRequest, "invalid", unpartitionedWrite(name))
+		return true
 	case write != "" && write != "WRITE_EMPTY" && write != "WRITE_APPEND" && write != "WRITE_TRUNCATE":
 		return notImplemented("with writeDisposition " + write)
 	}
@@ -262,7 +260,7 @@ func (f front) partitionQueryWrite(w http.ResponseWriter, r *http.Request, job j
 		opts = nil // schemaUpdateOptions are for WRITE_APPEND and WRITE_TRUNCATE (above)
 	}
 	if result, status, _ := f.lone(r, lq, lq.Query); status == http.StatusOK && !sameSchema(result, m.Schema.Fields) {
-		if _, _, _, why := partitionSchema(m.Schema.Fields, result, opts, name, m.partitionField()); why != "" {
+		if _, _, _, why := partitionSchema(m.Schema.Fields, result, opts, name); why != "" {
 			return notImplemented(why)
 		}
 	}
@@ -314,17 +312,25 @@ func (f front) partitionQueryWrite(w http.ResponseWriter, r *http.Request, job j
 	changed := false
 	if e.Message == "" && !sameSchema(fields.Fields, m.Schema.Fields) {
 		var invalid, why string
-		target, changed, invalid, why = partitionSchema(m.Schema.Fields, fields.Fields, opts, name, m.partitionField())
+		target, changed, invalid, why = partitionSchema(m.Schema.Fields, fields.Fields, opts, name)
 		switch {
 		case why != "":
 			e.Reason, e.Message = "notImplemented", "Not implemented here: a query job whose destination is the partition "+
-				dest.DatasetID+"."+dest.TableID+", whose result's columns are not the table's. The table was not changed."
+				dest.DatasetID+"."+dest.TableID+", "+why+". The table was not changed."
 		case invalid != "":
 			e.Reason, e.Message = "invalid", invalid+". The table was not changed."
 		}
 	}
+	// The result's columns, by name, as the table's (#1458).
+	if target == nil {
+		target = m.Schema.Fields
+	}
+	list, exprs, convWhy := partitionColumns(fields.Fields, target)
+	if e.Message == "" && convWhy != "" {
+		e.Message = "CloudBurrow could not read the query's result as the table's columns: " + convWhy
+	}
 	if e.Message == "" && !m.ingestion() {
-		if n, why := f.scalar(r, "SELECT COUNT(*) FROM "+sp+" WHERE NOT COALESCE("+rowsIn+", FALSE)"); why != "" {
+		if n, why := f.scalar(r, "SELECT COUNT(*) FROM (SELECT "+exprs+" FROM "+sp+") WHERE NOT COALESCE("+rowsIn+", FALSE)"); why != "" {
 			e.Message = "CloudBurrow could not read the query's result: " + why
 		} else if n > 0 {
 			e.Reason, e.Message = "invalid", "Some rows belong to different partitions rather than destination partition "+
@@ -345,13 +351,8 @@ func (f front) partitionQueryWrite(w http.ResponseWriter, r *http.Request, job j
 		}
 	}
 	if e.Message == "" {
-		cols := make([]string, len(fields.Fields))
-		for i, fl := range fields.Fields {
-			cols[i] = quoteName(fl.Name)
-		}
-		list := strings.Join(cols, ", ")
 		pcols, pvals := ingestionColumns(m, dec) // the partition's time (#1277)
-		sql := "INSERT INTO " + bp + " (" + list + pcols + ") SELECT " + list + pvals + " FROM " + sp
+		sql := "INSERT INTO " + bp + " (" + list + pcols + ") SELECT " + exprs + pvals + " FROM " + sp
 		if write == "WRITE_TRUNCATE" {
 			sql = "DELETE FROM " + bp + " WHERE " + replaced + ";\n" + sql
 		}
@@ -367,6 +368,24 @@ func (f front) partitionQueryWrite(w http.ResponseWriter, r *http.Request, job j
 	}
 	f.clientJob(w, rec, client)
 	return true
+}
+
+// unpartitionedWrite is the refusal of a load, query or copy job into
+// $__UNPARTITIONED__ of an ingestion-time partitioned table, named name
+// (#1458). That partition is where "newly arriving data is temporarily
+// placed ... while in the streaming buffer", until BigQuery gives it its
+// partition (streaming-data-into-bigquery), and only then: a job's rows
+// are never in the streaming buffer, and each row a job writes into such
+// a table has a _PARTITIONTIME (load-data-partitioned-tables), so no job
+// writes rows there, and the job is refused before it runs, as a
+// decorator that names no partition is. UNVERIFIED (re-read 2026-11-30:
+// managing-partitioned-table-data says only that __NULL__ and
+// __UNPARTITIONED__ can be exported, managing-partitioned-tables that
+// they cannot be deleted; no page names a write to it): the status,
+// reason and wording are CloudBurrow's.
+func unpartitionedWrite(name string) string {
+	return "Cannot write to the __UNPARTITIONED__ partition of the ingestion-time partitioned table " + name +
+		": it holds only rows in the table's streaming buffer"
 }
 
 // decorated splits a table ID into its table and partition decorator.
@@ -509,7 +528,8 @@ func (f front) partitionCopy(w http.ResponseWriter, r *http.Request, c *copyConf
 		return true
 	}
 	if dest.meta.ingestion() && dest.dec == "__UNPARTITIONED__" {
-		return notImplemented("into $__UNPARTITIONED__ of an ingestion-time partitioned table, which holds its streaming buffer")
+		writeError(w, http.StatusBadRequest, "invalid", unpartitionedWrite(tableName(project, *c.DestinationTable)))
+		return true
 	}
 	for _, p := range sources {
 		if !sameSchema(p.meta.Schema.Fields, dest.meta.Schema.Fields) {
@@ -637,7 +657,8 @@ func (f front) partitionLoad(w http.ResponseWriter, r *http.Request, job *jobBod
 		writeError(w, code, reasonOf(code, "invalid"), msg)
 		return nil, false
 	case m.ingestion() && dec == "__UNPARTITIONED__":
-		return nil, notImplemented("$__UNPARTITIONED__ of an ingestion-time partitioned table, which holds its streaming buffer")
+		writeError(w, http.StatusBadRequest, "invalid", unpartitionedWrite(name))
+		return nil, false
 	case write != "" && write != "WRITE_EMPTY" && write != "WRITE_APPEND" && write != "WRITE_TRUNCATE" &&
 		write != "WRITE_TRUNCATE_DATA":
 		return nil, notImplemented("with writeDisposition " + write)
@@ -653,7 +674,7 @@ func (f front) partitionLoad(w http.ResponseWriter, r *http.Request, job *jobBod
 			opts = nil
 		}
 		var why string
-		target, changed, invalid, why = partitionSchema(m.Schema.Fields, l.Schema.Fields, opts, name, m.partitionField())
+		target, changed, invalid, why = partitionSchema(m.Schema.Fields, l.Schema.Fields, opts, name)
 		if why != "" {
 			return nil, notImplemented(why)
 		}
@@ -706,11 +727,19 @@ func (f front) partitionLoad(w http.ResponseWriter, r *http.Request, job *jobBod
 		e := rowError{Reason: "backendError"}
 		sp := quotePath([]string{project, scratch.DatasetID, scratch.TableID})
 		bp := quotePath([]string{project, dest.DatasetID, base})
+		// The loaded columns, by name, as the table's (#1458).
+		into := target
+		if into == nil {
+			into = m.Schema.Fields
+		}
+		list, exprs, convWhy := partitionColumns(next, into)
 		if invalid != "" {
 			e.Reason, e.Message = "invalid", invalid+". The table was not changed."
+		} else if convWhy != "" {
+			e.Message = "CloudBurrow could not read the loaded rows as the table's columns: " + convWhy
 		} else if m.ingestion() {
 			// The rows are written into the partition (#1277).
-		} else if n, why := f.scalar(r, "SELECT COUNT(*) FROM "+sp+" WHERE NOT COALESCE("+rowsIn+", FALSE)"); why != "" {
+		} else if n, why := f.scalar(r, "SELECT COUNT(*) FROM (SELECT "+exprs+" FROM "+sp+") WHERE NOT COALESCE("+rowsIn+", FALSE)"); why != "" {
 			e.Message = "CloudBurrow could not read the loaded rows: " + why
 		} else if n > 0 {
 			e.Reason, e.Message = "invalid", "Some rows belong to different partitions rather than destination partition "+
@@ -730,13 +759,8 @@ func (f front) partitionLoad(w http.ResponseWriter, r *http.Request, job *jobBod
 			}
 		}
 		if e.Message == "" {
-			cols := make([]string, len(next))
-			for i, fl := range next {
-				cols[i] = quoteName(fl.Name)
-			}
-			list := strings.Join(cols, ", ")
 			pcols, pvals := ingestionColumns(m, dec) // the partition's time (#1277)
-			sql := "INSERT INTO " + bp + " (" + list + pcols + ") SELECT " + list + pvals + " FROM " + sp
+			sql := "INSERT INTO " + bp + " (" + list + pcols + ") SELECT " + exprs + pvals + " FROM " + sp
 			if truncate {
 				sql = "DELETE FROM " + bp + " WHERE " + replaced + ";\n" + sql
 			}
@@ -763,51 +787,57 @@ func (f front) partitionLoad(w http.ResponseWriter, r *http.Request, job *jobBod
 // ALLOW_FIELD_ADDITION adds a column the rows have and the table does not,
 // NULLABLE, at the table's end, and ALLOW_FIELD_RELAXATION relaxes a
 // REQUIRED column the rows give as NULLABLE. Without the option, the job
-// fails, reason invalid, the table unchanged. The table's columns, in its
-// order, come first, but for a column left out (partitionSchema); columns
-// in another order and a RECORD's fields changed stay 501; a column
-// retyped fails, reason invalid, as "changing a column's data type" is not
-// a schema update BigQuery makes through a write. An ingestion-time
-// partitioned table's rows keep their _PARTITIONTIME through the table's
-// remaking (schemaupdate.go's addColumns).
+// fails, reason invalid, the table unchanged. A column retyped fails,
+// reason invalid, as "changing a column's data type" is not a schema
+// update BigQuery makes through a write. An ingestion-time partitioned
+// table's rows keep their _PARTITIONTIME through the table's remaking
+// (schemaupdate.go's addColumns).
+//
+// The rows' columns are the table's by name, at any depth (#1458), as a
+// query's result is written into a table it appends to (querywrite.go,
+// from BigQuery's samples in managing-table-schemas, "Add columns in a
+// query append job" and "Change a column's mode in a query append job"):
+// columns in another order are written each into its own; a NULLABLE or
+// REPEATED column, or a RECORD's NULLABLE or REPEATED field, the rows
+// leave out is NULL (a REPEATED one empty); the partitioning column so
+// left out is NULL too, so the rows are in __NULL__, and a write into any
+// other partition fails as rows of another partition do; and a RECORD is
+// rebuilt by name in the table's order of its fields (rowconvert.go).
+// UNVERIFIED (docs re-read 2026-11-30: managing-table-schemas,
+// managing-partitioned-table-data, load-data-partitioned-tables and the
+// Job reference describe no write, through a partition or not, whose
+// columns are in another order or leave out a NULLABLE column, nor any
+// nested field written through a job; "Modifying schema order after table
+// creation doesn't have an effect on column or nested field order"
+// speaks of a schema update only). Still 501, as for a whole table
+// (querywrite.go): a field added inside a RECORD with
+// ALLOW_FIELD_ADDITION, a RECORD's REQUIRED field relaxed with
+// ALLOW_FIELD_RELAXATION, and a column or field whose REPEATED mode is
+// not the table's.
 
 // partitionSchema compares the rows' columns, next, with the table's,
-// old; part is the table's partitioning column, or "". It returns the
-// table's schema after the write, whether it changes, and why the job
+// old (above). It returns the table's schema after the write (old's columns in old's
+// order, relaxed, then those added), whether it changes, and why the job
 // fails (invalid) or is not carried out (501), or "".
 //
-// The rows may leave out a column of the table with
+// The rows may leave out a REQUIRED column of the table with
 // ALLOW_FIELD_RELAXATION: BigQuery's example appends, with it, a query
 // whose "results will omit the second column", a REQUIRED one, and the
 // option relaxes "all required fields in the destination table"
 // (managing-table-schemas, Make all columns NULLABLE with an append
 // job): the column left out is relaxed and its rows are NULL. A REQUIRED
-// column left out without it fails, invalid; a NULLABLE or REPEATED one
-// left out without it, which BigQuery's documentation does not give, and
-// the partitioning column left out, stay 501, as do columns in another
-// order (BigQuery documents no write that reorders a table) and a
-// RECORD's fields changed (it documents nested fields added through
-// tables.patch only, and "schema updates can't drop nested fields").
-func partitionSchema(old, next []field, opts []string, name, part string) (target []field, changed bool, invalid, notBuilt string) {
+// column left out without it fails, invalid.
+func partitionSchema(old, next []field, opts []string, name string) (target []field, changed bool, invalid, notBuilt string) {
 	relax := hasOption(opts, "ALLOW_FIELD_RELAXATION")
-	target = make([]field, 0, len(next))
-	j := 0
+	target = make([]field, 0, len(old)+len(next))
 	for _, o := range old {
-		if j >= len(next) || !strings.EqualFold(o.Name, next[j].Name) {
-			// o is left out, or the columns are in another order.
-			for _, n := range next[j:] {
-				if strings.EqualFold(o.Name, n.Name) {
-					return nil, false, "", "whose columns are not in the table's order (" + n.Name + ")"
-				}
-			}
+		n, ok := fieldNamed(next, o.Name)
+		if !ok {
+			// o is left out: NULL in the rows written.
 			switch {
-			case part != "" && strings.EqualFold(o.Name, part):
-				return nil, false, "", "whose columns leave out the partitioning column " + o.Name
 			case !relax && modeOf(o) == "REQUIRED":
 				return nil, false, "Provided Schema does not match Table " + name + ". Field " + o.Name +
 					" is missing in new schema", "" // UNVERIFIED wording; docs re-read 2026-10-17: https://docs.cloud.google.com/bigquery/docs/managing-table-schemas
-			case !relax:
-				return nil, false, "", "whose columns leave out " + o.Name + " without ALLOW_FIELD_RELAXATION"
 			}
 			t := o
 			if modeOf(o) == "REQUIRED" {
@@ -816,16 +846,11 @@ func partitionSchema(old, next []field, opts []string, name, part string) (targe
 			target = append(target, t)
 			continue
 		}
-		n := next[j]
-		j++
 		if canonicalType(o.Type) != canonicalType(n.Type) {
 			// "Changing a column's data type" is not a schema update
 			// BigQuery makes through a write (managing-table-schemas).
 			return nil, false, "Provided Schema does not match Table " + name + ". Field " + o.Name +
 				" has changed type from " + canonicalType(o.Type) + " to " + canonicalType(n.Type), "" // UNVERIFIED wording; docs re-read 2026-10-17: https://docs.cloud.google.com/bigquery/docs/managing-table-schemas
-		}
-		if !sameSchema(o.Fields, n.Fields) {
-			return nil, false, "", "whose RECORD column " + n.Name + " has other fields than the table's"
 		}
 		t := o
 		switch om, nm := modeOf(o), modeOf(n); {
@@ -839,9 +864,17 @@ func partitionSchema(old, next []field, opts []string, name, part string) (targe
 		default:
 			return nil, false, "", "whose column " + n.Name + " has another mode than the table's"
 		}
+		if canonicalType(o.Type) == "RECORD" {
+			if invalid, notBuilt := recordFits(o.Fields, n.Fields, opts, name, o.Name+"."); invalid != "" || notBuilt != "" {
+				return nil, false, invalid, notBuilt
+			}
+		}
 		target = append(target, t)
 	}
-	for _, n := range next[j:] {
+	for _, n := range next {
+		if _, ok := fieldNamed(old, n.Name); ok {
+			continue
+		}
 		if !hasOption(opts, "ALLOW_FIELD_ADDITION") {
 			return nil, false, "Provided Schema does not match Table " + name + ". Cannot add fields (field: " + n.Name + ")", "" // UNVERIFIED wording; docs re-read 2026-10-17: https://docs.cloud.google.com/bigquery/docs/managing-table-schemas
 		}
@@ -856,6 +889,75 @@ func partitionSchema(old, next []field, opts []string, name, part string) (targe
 		target, changed = append(target, t), true
 	}
 	return target, changed, "", ""
+}
+
+// recordFits compares the fields the rows give a RECORD, next, with the
+// table's, old, at any depth (path names the RECORD, ending in "."), as
+// partitionSchema compares columns (above). It returns why the job fails
+// (invalid) or is not carried out (501), or "", "" when the rows' RECORD
+// is written as the table's, by name, unchanged.
+func recordFits(old, next []field, opts []string, name, path string) (invalid, notBuilt string) {
+	relax := hasOption(opts, "ALLOW_FIELD_RELAXATION")
+	for _, n := range next {
+		if _, ok := fieldNamed(old, n.Name); ok {
+			continue
+		}
+		if hasOption(opts, "ALLOW_FIELD_ADDITION") {
+			return "", "which adds the field " + path + n.Name + " inside a RECORD"
+		}
+		return "Provided Schema does not match Table " + name + ". Cannot add fields (field: " + path + n.Name + ")", "" // UNVERIFIED wording; docs re-read 2026-11-30: https://docs.cloud.google.com/bigquery/docs/managing-table-schemas
+	}
+	for _, o := range old {
+		n, ok := fieldNamed(next, o.Name)
+		if !ok {
+			if modeOf(o) != "REQUIRED" {
+				continue // NULL (an empty array) in the rows written
+			}
+			if relax {
+				return "", "which relaxes the REQUIRED field " + path + o.Name + " inside a RECORD"
+			}
+			return "Provided Schema does not match Table " + name + ". Field " + path + o.Name +
+				" is missing in new schema", "" // UNVERIFIED wording; docs re-read 2026-11-30: https://docs.cloud.google.com/bigquery/docs/managing-table-schemas
+		}
+		if canonicalType(o.Type) != canonicalType(n.Type) {
+			return "Provided Schema does not match Table " + name + ". Field " + path + o.Name +
+				" has changed type from " + canonicalType(o.Type) + " to " + canonicalType(n.Type), "" // UNVERIFIED wording; docs re-read 2026-11-30: https://docs.cloud.google.com/bigquery/docs/managing-table-schemas
+		}
+		switch om, nm := modeOf(o), modeOf(n); {
+		case om == nm, om == "NULLABLE" && nm == "REQUIRED":
+		case om == "REQUIRED" && nm == "NULLABLE":
+			if relax {
+				return "", "which relaxes the REQUIRED field " + path + o.Name + " inside a RECORD"
+			}
+			return "Provided Schema does not match Table " + name + ". Field " + path + o.Name +
+				" has changed mode from REQUIRED to NULLABLE", "" // UNVERIFIED wording; docs re-read 2026-11-30: https://docs.cloud.google.com/bigquery/docs/managing-table-schemas
+		default:
+			return "", "whose field " + path + n.Name + " has another mode than the table's"
+		}
+		if canonicalType(o.Type) == "RECORD" {
+			if invalid, notBuilt := recordFits(o.Fields, n.Fields, opts, name, path+o.Name+"."); invalid != "" || notBuilt != "" {
+				return invalid, notBuilt
+			}
+		}
+	}
+	return "", ""
+}
+
+// partitionColumns returns the INSERT column list of the table's columns
+// target and the SELECT list that reads them, each named as its column,
+// from a row of the columns next (a scratch table's), by name
+// (convertColumns, rowconvert.go), or why the front cannot.
+func partitionColumns(next, target []field) (cols, exprs string, why string) {
+	es, _, p := convertColumns(next, target, "")
+	if p != nil {
+		return "", "", p.msg
+	}
+	names := make([]string, len(target))
+	for i, t := range target {
+		names[i] = quoteName(t.Name)
+		es[i] += " AS " + names[i]
+	}
+	return strings.Join(names, ", "), strings.Join(es, ", "), ""
 }
 
 // partitionField is the partitioning column of m, or "" for an

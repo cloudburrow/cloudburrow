@@ -26,7 +26,7 @@ import (
 // keeps a row 20 seconds), and the rows read their partition's time. A
 // daily partitioned table takes a partition decorator, within 31 days in
 // the past and 16 in the future; an hourly one does not; a table
-// partitioned by a column is 501.
+// partitioned by a column refuses one 400 (#1458, UNVERIFIED, re-read 2026-11-30; was 501).
 // Measured first: a streamed row read its partition's time at once, and
 // tabledata.insertAll into `t$YYYYMMDD` failed.
 //
@@ -106,7 +106,7 @@ func TestBigQueryStreamingBuffer(t *testing.T) {
 		t.Fatal(err)
 	}
 	wantAPIError(t, "insertAll into a column partition", ds.Table("bufcol$20240101").Inserter().Put(ctx, []row{{1}}),
-		http.StatusNotImplemented, "")
+		http.StatusBadRequest, "is disallowed")
 
 	// The buffer flushes.
 	want := []string{"1 " + now.Format("2006-01-02"), "2 " + now.Format("2006-01-02"), "3 " + now.AddDate(0, 0, -1).Format("2006-01-02")}
@@ -138,8 +138,8 @@ func TestBigQueryStreamingBuffer(t *testing.T) {
 // column (ALLOW_FIELD_ADDITION) or relaxes one (ALLOW_FIELD_RELAXATION),
 // and without them it fails. An
 // ingestion-time table's `$__UNPARTITIONED__`, its streaming buffer, is
-// 501 as a destination. Measured first: each was 501, and a copy gave
-// every row the copy's time.
+// refused 400 as a destination (#1458, UNVERIFIED, re-read 2026-11-30; was 501). Measured
+// first: each was 501, and a copy gave every row the copy's time.
 //
 // covers: bigquery.jobs.insert, bigquery.jobs.get, bigquery.tables.get
 func TestBigQueryPartitionDestinationsRest(t *testing.T) {
@@ -248,7 +248,7 @@ func TestBigQueryPartitionDestinationsRest(t *testing.T) {
 
 	exec("CREATE TABLE " + p("pi") + " (n INT64) PARTITION BY _PARTITIONDATE")
 	wantAPIError(t, "query into pi$__UNPARTITIONED__", query("SELECT 1 AS n", "pi$__UNPARTITIONED__", bigquery.WriteAppend),
-		http.StatusNotImplemented, "")
+		http.StatusBadRequest, "__UNPARTITIONED__")
 
 	// A copy keeps _PARTITIONTIME.
 	exec("INSERT INTO " + p("pi") + " (_PARTITIONTIME, n) VALUES (TIMESTAMP '2024-03-01', 1), (TIMESTAMP '2024-03-02', 2)")
