@@ -1972,3 +1972,4 @@ dataflow	c	TestDataflowProvidedKafkaToBigQuery	91
 dataflow	c	TestDataflowProvidedKafkaToKafka	106
 dataflow	c	TestGcloudDataflowProvidedKafkaToGCS	67
 dataflow	c	TestGcloudDataflowProvidedPubSubToJmsAndMqtt	169
+dataflow	c	TestDataflowProvidedJmsToPubSub	70
