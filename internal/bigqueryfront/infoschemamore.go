@@ -179,6 +179,7 @@ func (f front) partitionsRows(r *http.Request, dataset string, m *datasetMeta) (
 	if msg := partitionsTableCapRefusal(tables); msg != "" {
 		return "", http.StatusBadRequest, msg
 	}
+	r = f.partitionsProbes(withFrozenNow(r, now), project, dataset, tables, hours) // #2306: in batches
 	var selects []string
 	for _, t := range tables {
 		if str(t, "type") != "TABLE" && str(t, "type") != "" {
@@ -250,7 +251,74 @@ func (f front) partitionsRows(r *http.Request, dataset string, m *datasetMeta) (
 	if len(selects) == 0 {
 		return rowsSubquery(partitionsColumns, nil), 0, ""
 	}
-	return "(SELECT * FROM (" + strings.Join(selects, " UNION ALL ") + "))", 0, ""
+	return unionAll(selects), 0, ""
+}
+
+// unionGroup is how many SELECTs unionAll joins in one compound SELECT.
+const unionGroup = 100
+
+// unionAll is the subquery of the rows of selects, each a SELECT of the
+// same columns (and, at most, a few more joined with UNION ALL), in
+// compound SELECTs of unionGroup each, joined by one more: SQLite takes at
+// most 500 terms in a compound SELECT, and a query of PARTITIONS over
+// more than 500 tables failed "too many terms in compound SELECT" (#2306).
+func unionAll(selects []string) string {
+	if len(selects) <= unionGroup {
+		return "(SELECT * FROM (" + strings.Join(selects, " UNION ALL ") + "))"
+	}
+	var groups []string
+	for i := 0; i < len(selects); i += unionGroup {
+		groups = append(groups, "SELECT * FROM "+unionAll(selects[i:min(i+unionGroup, len(selects))]))
+	}
+	return unionAll(groups)
+}
+
+// partitionsProbes reads, in batches (withScalars), the queries
+// partitionsRows makes of each table of tables it reads: whether its
+// logical bytes can be counted, whether it has a change table and a kept
+// table, and of a kept table the records keptCompact deletes.
+func (f front) partitionsProbes(r *http.Request, project, dataset string, tables []infoTable, hours int64) *http.Request {
+	type probed struct {
+		pm   partitionMeta
+		name string
+		pid  string
+		kept string
+	}
+	var all []probed
+	var sqls []string
+	for _, t := range tables {
+		if str(t, "type") != "TABLE" && str(t, "type") != "" {
+			continue
+		}
+		raw, err := json.Marshal(t)
+		var pm partitionMeta
+		if err != nil || json.Unmarshal(raw, &pm) != nil {
+			continue
+		}
+		name := str(t, "tableId")
+		id, ok := partitionIDExpr(pm)
+		if !ok {
+			continue
+		}
+		pid := id
+		if pid == "" {
+			pid = "CAST(NULL AS STRING)"
+		}
+		path := quotePath([]string{project, dataset, name})
+		kept := writesProbe(quotePath([]string{project, dataset, name + keptTableSuffix}), pm.ingestion())
+		sqls = append(sqls, tableBytesProbe(path, pm.Schema.Fields), kept,
+			writesProbe(quotePath([]string{project, dataset, name + changeTableSuffix}), pm.ingestion()))
+		all = append(all, probed{pm: pm, name: name, pid: pid, kept: kept})
+	}
+	r = f.withScalars(r, sqls)
+	sqls = sqls[:0]
+	for _, p := range all {
+		if res, ok := cachedScalar(r, p.kept); ok && res.ok {
+			_, _, count, _ := f.keptCompactQuery(r, project, dataset, p.name, p.pm, p.pid, hours)
+			sqls = append(sqls, count)
+		}
+	}
+	return f.withScalars(r, sqls)
 }
 
 // physicalBilling reports whether dataset's storageBillingModel is
@@ -274,14 +342,24 @@ func (f front) physicalBilling(r *http.Request, dataset string) bool {
 // made before that patch, which keeps none.
 func (f front) changeWrites(r *http.Request, project, dataset, table string, partitionTime bool) string {
 	path := quotePath([]string{project, dataset, table + changeTableSuffix})
-	cols := "*"
-	if partitionTime {
-		cols = "*, _PARTITIONTIME"
-	}
-	if _, msg := f.scalar(r, "SELECT COUNT(*) FROM (SELECT "+cols+" FROM "+path+" WHERE FALSE)"); msg != "" {
+	if _, msg := f.scalar(r, writesProbe(path, partitionTime)); msg != "" {
 		return ""
 	}
-	return "(SELECT " + cols + " FROM " + path + " WHERE _CHANGE_TYPE != 'START')"
+	return "(SELECT " + writesColumns(partitionTime) + " FROM " + path + " WHERE _CHANGE_TYPE != 'START')"
+}
+
+// writesColumns are the columns changeWrites and keptWrites read.
+func writesColumns(partitionTime bool) string {
+	if partitionTime {
+		return "*, _PARTITIONTIME"
+	}
+	return "*"
+}
+
+// writesProbe is the query changeWrites and keptWrites check that path,
+// a change table or a kept table, is there with.
+func writesProbe(path string, partitionTime bool) string {
+	return "SELECT COUNT(*) FROM (SELECT " + writesColumns(partitionTime) + " FROM " + path + " WHERE FALSE)"
 }
 
 const routineOptionsColumns = "STRUCT<specific_catalog STRING, specific_schema STRING, specific_name STRING, " +

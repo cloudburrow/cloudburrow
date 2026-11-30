@@ -46,14 +46,10 @@ const failSafeHours = 7 * 24
 // no change table, or an engine before googlesqlite patch 0090).
 func (f front) keptWrites(r *http.Request, project, dataset, table string, partitionTime bool) string {
 	path := quotePath([]string{project, dataset, table + keptTableSuffix})
-	cols := "*"
-	if partitionTime {
-		cols = "*, _PARTITIONTIME"
-	}
-	if _, msg := f.scalar(r, "SELECT COUNT(*) FROM (SELECT "+cols+" FROM "+path+" WHERE FALSE)"); msg != "" {
+	if _, msg := f.scalar(r, writesProbe(path, partitionTime)); msg != "" {
 		return ""
 	}
-	return "(SELECT " + cols + " FROM " + path + ")"
+	return "(SELECT " + writesColumns(partitionTime) + " FROM " + path + ")"
 }
 
 // allWrites is the subquery (pid, t, k) of every write record of table the
@@ -107,21 +103,30 @@ func (f front) keptCompact(r *http.Request, project, dataset, table string, pm p
 	if kept == "" {
 		return
 	}
-	path := quotePath([]string{project, dataset, table + keptTableSuffix})
-	before := f.now().Add(-time.Duration(hours+failSafeHours) * time.Hour).UnixMicro()
+	path, ranked, count, before := f.keptCompactQuery(r, project, dataset, table, pm, pid, hours)
+	if n, ok := f.scalarInt(r, count); !ok || n == 0 {
+		return
+	}
 	old := fmt.Sprintf("googlesqlite_change_micros < %d", before)
+	_ = f.runDML(r, "DELETE FROM "+path+" WHERE "+old+" AND rowid IN (SELECT cloudburrow_order FROM "+ranked+" WHERE cloudburrow_rank > 1)")
+}
+
+// keptCompactQuery is, of keptCompact, the kept table's path, its records
+// ranked, the query counting those it deletes, and the time before which
+// they are (microseconds), by the front's clock (nowOf).
+func (f front) keptCompactQuery(r *http.Request, project, dataset, table string, pm partitionMeta, pid string, hours int64) (path, ranked, count string, before int64) {
+	path = quotePath([]string{project, dataset, table + keptTableSuffix})
+	before = f.nowOf(r).Add(-time.Duration(hours+failSafeHours) * time.Hour).UnixMicro()
 	// __UNPARTITIONED__ keeps the latest record of each row it held
 	// (unpartitionedTiers, below).
 	by := pid
 	if key := rowKeyExpr(pm); key != "" {
 		by += ", IF(" + pid + " = '__UNPARTITIONED__', " + key + ", NULL)"
 	}
-	ranked := "(SELECT rowid AS cloudburrow_order, googlesqlite_change_micros AS cloudburrow_micros, ROW_NUMBER() OVER (PARTITION BY " + by +
+	ranked = "(SELECT rowid AS cloudburrow_order, googlesqlite_change_micros AS cloudburrow_micros, ROW_NUMBER() OVER (PARTITION BY " + by +
 		" ORDER BY googlesqlite_change_micros DESC, rowid DESC) AS cloudburrow_rank FROM " + path + ")"
-	if n, ok := f.scalarInt(r, "SELECT COUNT(*) FROM "+ranked+" WHERE cloudburrow_rank > 1 AND cloudburrow_micros < "+strconv.FormatInt(before, 10)); !ok || n == 0 {
-		return
-	}
-	_ = f.runDML(r, "DELETE FROM "+path+" WHERE "+old+" AND rowid IN (SELECT cloudburrow_order FROM "+ranked+" WHERE cloudburrow_rank > 1)")
+	count = "SELECT COUNT(*) FROM " + ranked + " WHERE cloudburrow_rank > 1 AND cloudburrow_micros < " + strconv.FormatInt(before, 10)
+	return path, ranked, count, before
 }
 
 // tierBytes are TABLE_STORAGE's active_logical_bytes and

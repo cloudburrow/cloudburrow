@@ -172,6 +172,12 @@ func (f front) scalar(r *http.Request, sql string) (int64, string) {
 // scalars runs sql, a query of one row of n INT64 columns, and returns
 // them, or the error's message.
 func (f front) scalars(r *http.Request, sql string, n int) ([]int64, string) {
+	if res, ok := cachedScalar(r, sql); ok && n == 1 { // #2306, scalarbatch.go
+		if !res.ok {
+			return nil, "the query failed"
+		}
+		return []int64{res.v}, ""
+	}
 	legacy := false
 	body, err := json.Marshal(queryOptions{Query: sql, UseLegacySQL: &legacy})
 	if err != nil {
