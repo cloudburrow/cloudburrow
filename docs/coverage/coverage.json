@@ -14319,6 +14319,7 @@
           "test/compat/bigquerypartitionsrest_test.go:32 TestBigQueryIngestionPartitionHistory",
           "test/compat/bigquerypartitionwrites_test.go:263 TestConsoleBigQueryPartitions",
           "test/compat/bigquerypastingestion1458_test.go:29 TestBigQueryPastIngestionTimeCopies",
+          "test/compat/bigqueryprivacybudget1589_test.go:35 TestBigQueryDifferentialPrivacyBudgetRemaining",
           "test/compat/bigqueryprivacyoptions_test.go:22 TestBigQueryPrivacyPolicyTableOptions",
           "test/compat/bigqueryprivacypolicy_test.go:190 TestBigQueryPrivacyPolicyJoinRestriction",
           "test/compat/bigqueryprivacypolicy_test.go:77 TestBigQueryPrivacyPolicyAggregationThreshold",
@@ -14806,6 +14807,7 @@
           "test/compat/bigquerypartitionwrites_test.go:263 TestConsoleBigQueryPartitions",
           "test/compat/bigquerypartitionwrites_test.go:35 TestBigQueryPartitionDestinations",
           "test/compat/bigquerypastingestion1458_test.go:29 TestBigQueryPastIngestionTimeCopies",
+          "test/compat/bigqueryprivacybudget1589_test.go:35 TestBigQueryDifferentialPrivacyBudgetRemaining",
           "test/compat/bigqueryprojectconfig_test.go:34 TestBigQueryProjectConfigurations",
           "test/compat/bigqueryprojectlimits_test.go:27 TestBigQueryProjectConfigurationEffects",
           "test/compat/bigqueryreferencefile_test.go:36 TestBigQueryLoadReferenceFileSchema",
@@ -14910,6 +14912,7 @@
           "test/compat/bigquerygovernancetags_test.go:30 TestBigQueryDataGovernanceTags",
           "test/compat/bigquerynestedrounding_test.go:40 TestBigQueryNestedNumericRounding",
           "test/compat/bigquerynumericrounding_test.go:34 TestBigQueryNumericRounding",
+          "test/compat/bigqueryprivacybudget1589_test.go:35 TestBigQueryDifferentialPrivacyBudgetRemaining",
           "test/compat/bigqueryprivacyoptions_test.go:22 TestBigQueryPrivacyPolicyTableOptions",
           "test/compat/bigqueryprivacypolicy_test.go:77 TestBigQueryPrivacyPolicyAggregationThreshold",
           "test/compat/bigquerysilent_test.go:594 TestBigQueryTableUpdateAddsColumns",
@@ -14944,6 +14947,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/bigquerycolumntypes_test.go:80 TestBigQueryRangeColumnsThroughTheAPI",
+          "test/compat/bigqueryprivacybudget1589_test.go:35 TestBigQueryDifferentialPrivacyBudgetRemaining",
           "test/compat/bigquerysilent_test.go:594 TestBigQueryTableUpdateAddsColumns"
         ]
       },
