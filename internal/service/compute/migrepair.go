@@ -255,7 +255,7 @@ func (s *Server) deletedOutsideLocked(vm string, o obj, opRel string) {
 	mgrAction(o, "DELETING")
 	s.queued[vm]++
 	go func() {
-		s.waitOp(context.Background(), opRel)
+		s.waitOpDone(context.Background(), opRel)
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		defer func() {

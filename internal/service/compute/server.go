@@ -100,6 +100,10 @@ type Options struct {
 	// second retry of a VM it failed to make (#2220, migretry.go),
 	// doubling to a minute; 5s when zero.
 	MIGRetryBase time.Duration
+	// OpWaitMax is how long zoneOperations.wait (and a call waiting on
+	// an earlier operation) waits for an operation; two minutes, as
+	// Google's, when zero.
+	OpWaitMax time.Duration
 	// LB reaches load balancers' backends (#2153, lbplane.go); nil
 	// reaches only those this package can itself.
 	LB LBBackends
