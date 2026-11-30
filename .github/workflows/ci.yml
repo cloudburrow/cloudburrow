@@ -620,6 +620,47 @@ jobs:
   # (.github/scripts/test-bin.sh), compiled once: each compat job compiled
   # the compat package itself for 3 to 6 minutes, and the browser package
   # for 2 to 4 (main run 46104074032).
+  # AlloyDB's server images (#2302, #2310), built once a run, a job a
+  # database version, for the AlloyDB shards' parts: each version's
+  # extensions image and the PostGIS image over it, as the CLI builds them
+  # the first time a server of that version starts
+  # (go run ./tools/alloydbimages). PostGIS and pgRouting compiled from
+  # source are about 5 minutes a version on a runner, which every part with
+  # a server of that version would otherwise spend of its 12. The job
+  # cannot fail the run: a part without its artifact builds what it needs
+  # as a developer's instance does.
+  alloydb-images:
+    name: AlloyDB server images (PostgreSQL ${{ matrix.major }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    continue-on-error: true
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration')
+    strategy:
+      fail-fast: false
+      matrix:
+        major: ["14", "15", "16", "17", "18"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          check-latest: false
+      - name: Build the extensions and PostGIS images
+        env:
+          MAJOR: ${{ matrix.major }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/alloydb-images"
+          time go run ./tools/alloydbimages -versions "POSTGRES_$MAJOR" -save "$RUNNER_TEMP/alloydb-images/alloydb-$MAJOR.tar"
+          ls -l "$RUNNER_TEMP/alloydb-images"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: alloydb-images-${{ matrix.major }}
+          path: ${{ runner.temp }}/alloydb-images
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
   test-binaries:
     name: build the test binaries
     runs-on: ubuntu-latest
@@ -966,9 +1007,10 @@ jobs:
     # the job's limit.
     timeout-minutes: 15
     # Same rule as integration: the suite that caught #268 only after it merged.
-    # The CLI (build), its onnx build (build-onnx) and the test binaries
-    # (test-binaries), each built once for every part.
-    needs: [changes, build, build-onnx, test-binaries]
+    # The CLI (build), its onnx build (build-onnx), the test binaries
+    # (test-binaries) and AlloyDB's server images (alloydb-images), each
+    # built once for every part.
+    needs: [changes, build, build-onnx, test-binaries, alloydb-images]
     if: github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration')
     strategy:
       fail-fast: false
@@ -1321,6 +1363,26 @@ jobs:
         run: |
           scripts/remote-compute-shard.sh instance-host "$RUNNER_TEMP/remotecompute" "$RUNNER_TEMP/cb" ci > "$RUNNER_TEMP/remote-hosts.env"
           sed -n "s/^export \([A-Z0-9_]*\)='\(.*\)'\$/\1=\2/p" "$RUNNER_TEMP/remote-hosts.env" >> "$GITHUB_ENV"
+
+      # AlloyDB's server images the alloydb-images job built, which the
+      # instance then loads into its cluster rather than building them. A
+      # version whose artifact is missing is built by the instance.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.part.outputs.instance == 'true' && startsWith(matrix.shard, 'alloydb')
+        continue-on-error: true
+        with:
+          pattern: alloydb-images-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/alloydb-images
+      - name: Load AlloyDB's server images
+        if: steps.part.outputs.instance == 'true' && startsWith(matrix.shard, 'alloydb')
+        run: |
+          shopt -s nullglob
+          for f in "$RUNNER_TEMP"/alloydb-images/*.tar; do
+            docker load -q -i "$f" && rm "$f"
+          done
+          docker image ls dev.local/cloudburrow-alloydb-postgres
+          df -h /
 
       - name: Start an instance and run the compatibility suite
         if: steps.part.outputs.instance == 'true'
@@ -2127,7 +2189,7 @@ jobs:
     name: ci-green
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, unit, race-warm, race-binaries, unit-cli, build, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, integration, compat, compat-coverage]
+    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, unit, race-warm, race-binaries, unit-cli, build, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, alloydb-images, cross, integration, compat, compat-coverage]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:

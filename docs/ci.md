@@ -174,6 +174,11 @@ not fit is split:
   The jobs run those binaries through `.github/scripts/test-bin.sh`, which runs one as `go test`
   runs its package: from its directory, with `-run`, `-timeout` and the rest as `-test.*` flags.
   `make -o build compat-node` and `compat-python` use the downloaded CLI without rebuilding it.
+  `alloydb-images` builds AlloyDB's server images, a job a PostgreSQL version: each version's
+  extensions image and the PostGIS image over it (`go run ./tools/alloydbimages`, #2302, #2310),
+  about 5 minutes a version from source. The `alloydb*` shards' parts load them before their
+  instance starts, which then loads them into its cluster instead of building them in the part's
+  12 minutes. The job has `continue-on-error`: a part without a version's artifact builds it.
 - **The check job, in four.** `check` keeps `fmt-check`, `vet`, `docs-check`, the coverage check
   and shellcheck. `unit` runs `make test-race` in parts (`make test-race-part RACE_PART=...`,
   `scripts/race-shards.sh`), on the same platforms:
@@ -193,7 +198,7 @@ not fit is split:
   of `make build` still runs there. Every package is in exactly one part
   (`TestRaceShardsRunEveryPackageOnce`). Each `go test` has `-timeout 12m`.
 - **Each compat shard, in parts.** `COMPAT_SHARD_PARTS` in `scripts/compat-shards.sh` gives each
-  shard its number of parts, 176 in all. The `changes` job writes the matrix (`compat_matrix`), and
+  shard its number of parts, 178 in all. The `changes` job writes the matrix (`compat_matrix`), and
   each part is a job named `official SDK compatibility (<shard> <part>/<parts>)`.
   `compat_part_items` decides what a part runs. It takes the shard's compat tests (the
   `COMPAT_RUN`/`COMPAT_SKIP` selection), its browser tests (`compat_browser_select`), its browser
