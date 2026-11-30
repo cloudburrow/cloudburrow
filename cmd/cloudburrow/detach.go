@@ -77,6 +77,40 @@ type runtimeInfo struct {
 	// Absent for an instance on this machine's Docker.
 	Compute    string `json:"compute,omitempty"`
 	DockerHost string `json:"dockerHost,omitempty"`
+	// Settings are the settings this up runs with that `status` and `env`
+	// would otherwise take from their own flags (#2335). Absent in runtime
+	// files written before it, which are read with the flags' values, apart
+	// from IAMEnforcement and AllowUnconfinedContainers above.
+	Settings *instanceSettings `json:"settings,omitempty"`
+}
+
+// instanceSettings are a running up's settings, as its runtime file records
+// them (#2335): `status --name x` without the --ephemeral, --bind-address,
+// --iam-enforcement or --allow-unconfined-containers up was given described
+// the instance its own flags would start, not the one running. The licence
+// and terms acceptances are recorded as whether they were given, nothing
+// else: who accepted them, when and how stay in their own files, and no
+// secret or token is ever written here. Every field is written, so false is
+// told apart from a runtime file that predates them.
+type instanceSettings struct {
+	Mode                      config.Mode `json:"mode"`
+	BindAddress               string      `json:"bindAddress"`
+	IAMEnforcement            string      `json:"iamEnforcement"`
+	AllowUnconfinedContainers bool        `json:"allowUnconfinedContainers"`
+	AcceptMSSQLEULA           bool        `json:"acceptMssqlEula"`
+	AcceptAlloyDBOmniTerms    bool        `json:"acceptAlloydbOmniTerms"`
+}
+
+// settingsOf is what a runtime file records of cfg's settings.
+func settingsOf(cfg config.Config) *instanceSettings {
+	return &instanceSettings{
+		Mode:                      cfg.Mode,
+		BindAddress:               cfg.BindAddress,
+		IAMEnforcement:            iamEnforcementMode(cfg),
+		AllowUnconfinedContainers: cfg.AllowUnconfinedContainers,
+		AcceptMSSQLEULA:           cfg.AcceptMSSQLEULA,
+		AcceptAlloyDBOmniTerms:    cfg.AlloyDB.AcceptOmniTerms,
+	}
 }
 
 func runtimePath(cfg config.Config) string { return filepath.Join(cfg.InstanceDir(), "up.json") }
@@ -161,7 +195,8 @@ func (r *runtimeFile) Name() string { return "runtime-file" }
 
 func (r *runtimeFile) Start(context.Context) error {
 	r.info = runtimeInfo{PID: os.Getpid(), Control: r.control.Addr(), Detached: r.detached, Started: time.Now().UTC(),
-		Services: r.cfg.EnabledServices(), IAMEnforcement: iamEnforcementMode(r.cfg), AllowUnconfinedContainers: r.cfg.AllowUnconfinedContainers, Args: r.args, Offline: r.offline}
+		Services: r.cfg.EnabledServices(), IAMEnforcement: iamEnforcementMode(r.cfg), AllowUnconfinedContainers: r.cfg.AllowUnconfinedContainers, Args: r.args, Offline: r.offline,
+		Settings: settingsOf(r.cfg)}
 	if c := currentCompute(); c != nil {
 		r.info.Compute, r.info.DockerHost = c.record.Target.String(), c.session.DockerHost()
 	}

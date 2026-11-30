@@ -112,7 +112,11 @@ func omniTermsLines(st omniTermsStatus) []string {
 // omniTermsReport is status --format json's alloydb_omni_terms: nil when
 // there is no acceptance to report.
 func omniTermsReport(cfg config.Config) *omniTermsStatus {
-	st := readOmniTermsStatus(cfg)
+	return omniTermsReportOf(readOmniTermsStatus(cfg))
+}
+
+// omniTermsReportOf is omniTermsReport for an acceptance status already read.
+func omniTermsReportOf(st omniTermsStatus) *omniTermsStatus {
 	if st.Up == nil && len(st.Clusters) == 0 {
 		return nil
 	}

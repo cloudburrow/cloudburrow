@@ -2402,10 +2402,11 @@ func runStatus(args []string, stdout, stderr io.Writer) error {
 	if format == "json" {
 		return runStatusJSON(cfg, stdout)
 	}
-	// A running instance's own services and bound addresses, as `up`
-	// recorded them, not this invocation's flags: `status --name x` without
-	// the --services `up` was given listed only the default services (#2333),
-	// as `env` once exported them (#652).
+	// A running instance's own services, settings and bound addresses, as
+	// `up` recorded them, not this invocation's flags: `status --name x`
+	// without the --services `up` was given listed only the default services
+	// (#2333), as `env` once exported them (#652), and without its
+	// --ephemeral described it as persistent (#2335).
 	info, live := running(cfg)
 	cfg = servedConfig(cfg, info, live)
 	var recorded map[string]string
@@ -2423,22 +2424,14 @@ func runStatus(args []string, stdout, stderr io.Writer) error {
 	fmt.Fprintf(stdout, "kubeconfig: %s\n", cfg.KubeconfigPath())
 	fmt.Fprintf(stdout, "mode:       %s\n", cfg.Mode)
 	fmt.Fprintf(stdout, "bind:       %s\n", cfg.BindAddress)
-	iam := iamEnforcementMode(cfg)
-	if info, err := readRuntime(cfg); err == nil && info.IAMEnforcement != "" {
-		iam = info.IAMEnforcement
-	}
-	fmt.Fprintf(stdout, "iam:        enforcement %s\n", iam)
-	unconfined := cfg.AllowUnconfinedContainers
-	if info, err := readRuntime(cfg); err == nil {
-		unconfined = info.AllowUnconfinedContainers
-	}
-	fmt.Fprintf(stdout, "containers: %s\n", unconfinedLine(unconfined))
+	fmt.Fprintf(stdout, "iam:        enforcement %s\n", iamEnforcementMode(cfg))
+	fmt.Fprintf(stdout, "containers: %s\n", unconfinedLine(cfg.AllowUnconfinedContainers))
 	// Microsoft's SQL Server licence (#1916): who accepted it, when, how.
-	for _, l := range mssqlEULALines(readMSSQLEULAStatus(cfg)) {
+	for _, l := range mssqlEULALines(runningMSSQLEULA(readMSSQLEULAStatus(cfg), info, live)) {
 		fmt.Fprintln(stdout, l)
 	}
 	// Google's AlloyDB Omni terms (#2207): who accepted them, when, how.
-	for _, l := range omniTermsLines(readOmniTermsStatus(cfg)) {
+	for _, l := range omniTermsLines(runningOmniTerms(readOmniTermsStatus(cfg), info, live)) {
 		fmt.Fprintln(stdout, l)
 	}
 	fmt.Fprintln(stdout, "\nservice persistence:")
@@ -2488,6 +2481,25 @@ func runStatus(args []string, stdout, stderr io.Writer) error {
 		fmt.Fprintf(stdout, "kubectl:       kubectl --kubeconfig %s get nodes\n", cfg.KubeconfigPath())
 	}
 	return nil
+}
+
+// runningMSSQLEULA is st as a running instance has it: the acceptance `up`
+// was started with is the file its up wrote, so one its recorded settings
+// say it was not given is an earlier up's, left behind, and is not reported
+// as this one's (#2335). The instances' own acceptances are kept.
+func runningMSSQLEULA(st mssqlEULAStatus, info runtimeInfo, live bool) mssqlEULAStatus {
+	if live && info.Settings != nil && !info.Settings.AcceptMSSQLEULA {
+		st.Up = nil
+	}
+	return st
+}
+
+// runningOmniTerms is runningMSSQLEULA for the AlloyDB Omni terms.
+func runningOmniTerms(st omniTermsStatus, info runtimeInfo, live bool) omniTermsStatus {
+	if live && info.Settings != nil && !info.Settings.AcceptAlloyDBOmniTerms {
+		st.Up = nil
+	}
+	return st
 }
 
 // printStampedVersions prints what the cluster is stamped with, and what
