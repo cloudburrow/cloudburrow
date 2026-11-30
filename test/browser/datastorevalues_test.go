@@ -233,3 +233,97 @@ func TestDatastoreStaleValueActionIsRefusedAndWholeArrayExcludedThroughTheBrowse
 		}
 	}
 }
+
+// TestDatastoreExcludedValueBeforeAnIndexedOneIsRefusedThroughTheBrowser
+// (#941). Google documents an array's order only while all its values have
+// the same excludeFromIndexes setting, and the emulator stores a mixed
+// array's excluded values after its indexed ones. An entity written with the
+// official client holds an indexed array of three strings. On the array's
+// page, Add value at index 0 with Exclude from indexes checked is refused in
+// the dialog, saying the array would be reordered, and the client reads the
+// array as it wrote it; Add value appended, excluded, is written, and the
+// client reads the four values in order.
+func TestDatastoreExcludedValueBeforeAnIndexedOneIsRefusedThroughTheBrowser(t *testing.T) {
+	needService(t, "datastore")
+	addr := strings.TrimPrefix(strings.TrimSpace(os.Getenv(envDatastore)), "http://")
+	if addr == "" {
+		t.Skipf("%s is not set: the entity is written and read back through the emulator itself", envDatastore)
+	}
+	p := open(t)
+	project := uniqueProject(t)
+	q := "?project=" + project
+	ctx := context.Background()
+
+	t.Setenv("DATASTORE_EMULATOR_HOST", addr)
+	client, err := datastore.NewClient(ctx, project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+
+	holder := datastore.NameKey("Holder941", "h", nil)
+	props := datastore.PropertyList{{Name: "items", Value: []any{"a", "b", "c"}}}
+	if _, err := client.Put(ctx, holder, &props); err != nil {
+		t.Fatalf("Put %v with the official client: %v", holder, err)
+	}
+	read := func() []any {
+		t.Helper()
+		var back datastore.PropertyList
+		if err := client.Get(ctx, holder, &back); err != nil {
+			t.Fatalf("Get %v with the official client: %v", holder, err)
+		}
+		for _, p := range back {
+			if p.Name == "items" {
+				vs, _ := p.Value.([]any)
+				return vs
+			}
+		}
+		return nil
+	}
+	openItems := func() {
+		p.navigate("/datastore/Holder941" + q)
+		p.clickText("#view tbody a", "name=h")
+		p.waitFor(`document.querySelectorAll("#view tbody tr").length === 1`)
+		p.clickText("#view tbody a", "items")
+		p.waitFor(`document.querySelector("#view h1") && document.querySelector("#view h1").textContent === "items"`)
+		p.waitFor(`[...document.querySelectorAll("#view .page-actions button")].some((b) => b.textContent.trim() === "Add value")`)
+		p.clickText("#view .page-actions button", "Add value")
+		p.waitFor(`document.querySelector(".modal.is-open #f-index") !== null && document.querySelector(".modal.is-open #f-excluded") !== null`)
+	}
+	excluded := func() {
+		var checked bool
+		p.eval(`document.querySelector(".modal.is-open #f-excluded").checked`, &checked)
+		if checked {
+			t.Fatal("Add value on an indexed array is prefilled excluded")
+		}
+		p.run(chromedp.Click(chromedp.CSS(`.modal.is-open #f-excluded`)))
+	}
+
+	// Excluded, before the indexed values: refused in the dialog.
+	openItems()
+	p.setField(".modal.is-open #f-index", "0")
+	p.setField(".modal.is-open #f-type", "string")
+	p.setField(".modal.is-open #f-value", "x")
+	excluded()
+	p.run(chromedp.Click(chromedp.CSS(`.modal.is-open button[type="submit"]`)))
+	p.waitFor(`[...document.querySelectorAll(".modal .form-error")].some((e) => !e.hidden && e.textContent.includes("reorder the array") &&
+		e.textContent.includes("same Exclude from indexes setting"))`)
+	// The refusal is the 400 the page logs.
+	p.forgive()
+	if vs := read(); len(vs) != 3 || vs[0] != "a" || vs[1] != "b" || vs[2] != "c" {
+		t.Fatalf("after the refused Add value, the official client reads items %#v, want a, b, c", vs)
+	}
+	p.clickText(".modal.is-open button", "Cancel")
+	p.waitFor(`document.querySelector(".modal") === null`)
+
+	// Excluded, after them: written in place.
+	openItems()
+	p.setField(".modal.is-open #f-type", "string")
+	p.setField(".modal.is-open #f-value", "x")
+	excluded()
+	p.run(chromedp.Click(chromedp.CSS(`.modal.is-open button[type="submit"]`)))
+	p.waitFor(`document.querySelector(".modal") === null`)
+	if vs := read(); len(vs) != 4 || vs[0] != "a" || vs[1] != "b" || vs[2] != "c" || vs[3] != "x" {
+		t.Errorf("after Add value appended excluded, the official client reads items %#v, want a, b, c, x", vs)
+	}
+}
