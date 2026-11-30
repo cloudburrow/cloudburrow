@@ -185,6 +185,8 @@ func TestDataformRemoteBranchesThroughThePage2299(t *testing.T) {
 	}
 	p.clickText(p.findAction("Pull from release"), "Pull from release")
 	p.waitFor(`document.querySelector(".modal") === null`)
+	p.navigate(wsPath)
+	p.clickText(`#view [role="tab"]`, "Files")
 	p.waitForWithin(`document.querySelector("#view").textContent.includes("definitions/release.sqlx")`, 30*time.Second)
 	if got := detail(ws...); !strings.Contains(got, "definitions/release.sqlx") {
 		t.Fatalf("after Pull from release the workspace reads %s", got)
@@ -194,7 +196,11 @@ func TestDataformRemoteBranchesThroughThePage2299(t *testing.T) {
 	p.pageAction("Commit", map[string]string{"message": "From the console"}, "")
 	p.clickText(p.findAction("Push to release"), "Push to release")
 	p.waitFor(`document.querySelector(".modal") === null`)
-	p.waitForWithin(`document.querySelector("#view").textContent.includes("0 ahead, 0 behind release")`, 30*time.Second)
+	// The page reloads after the push: its Git summary then reads it.
+	p.waitForWithin(`document.querySelector("#view").textContent.includes("0 ahead, 0 behind")`, 30*time.Second)
+	if got := detail(ws...); !strings.Contains(got, "0 ahead, 0 behind release") {
+		t.Errorf("after Push to release the workspace reads %s", got)
+	}
 
 	// The remote's release branch has the commit.
 	work := t.TempDir()
