@@ -14,7 +14,8 @@ import (
 // deploy waits until its revision is ready, which on a remote compute host
 // still pulling the image took longer than 70 s, and the page answered
 // "did not answer within 70s" while the server went on to finish it
-// (TestByocWalkThroughMovesAcrossClouds, run 46287396989). A service
+// (TestByocWalkThroughMovesAcrossClouds, run 46287396989; now
+// TestByocWalkThroughCarriesAServiceAcrossClouds). A service
 // without a budget of its own keeps the 70 s.
 func TestCloudRunDeployDeadlineIsTheServersBudget(t *testing.T) {
 	code, body := consoleDo(t, http.MethodGet, "/api/services", "")

@@ -12,6 +12,11 @@
 # (crossservice) is an estimate, 420: it had run 220 s, waiting for the
 # instance to be Active, when its part's deadline stopped it (run
 # 46287396989), and it had no time in the runs before.
+# TestByocWalkThroughMovesAcrossClouds and
+# TestByocWalkThroughCarriesAServiceAcrossClouds (remotehosts), split from
+# the first when it ran past its part (run 46314075305), are estimates, 560
+# and 600: 274 s and 295 s on a Mac with the moves' volumes compressed,
+# about twice that on CI's runners, less the compressed volume's time.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -868,7 +873,8 @@ memorystore	c	TestTerraformRedisStandardTier	64
 memorystore	c	TestValkeyClusterModeAutomaticFailover	33
 memorystore	c	TestValkeyRescheduleMaintenance	48
 remotehosts	w	TestByocFirstRunWalkThrough	700
-remotehosts	w	TestByocWalkThroughMovesAcrossClouds	700
+remotehosts	w	TestByocWalkThroughCarriesAServiceAcrossClouds	600
+remotehosts	w	TestByocWalkThroughMovesAcrossClouds	560
 remotehosts	w	TestByocWalkThroughOnTheAzureVM	517
 remotehosts	b	TestRemoteComputeConsole	10
 remotehosts	c	TestRemoteComputeServesTheDefaultServices	8
