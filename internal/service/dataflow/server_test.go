@@ -669,3 +669,56 @@ func TestFlexLaunchRetriedWhileStaging(t *testing.T) {
 		t.Errorf("the project has %d jobs; want the retry's one", n)
 	}
 }
+
+// TestStoppedJobHoldsItsName: Dataflow keeps a job's name unique among
+// the project's and region's active jobs, and a JOB_STATE_STOPPED job
+// "has not yet started to run" (JobState), so it holds its name as a
+// running one does: a second job of the name is the stopped one
+// (CreateJob, which the SDKs read as "There is already active job
+// named ...") and a Flex Template launch of it is ALREADY_EXISTS. A DONE
+// job, terminal, holds no name. ListJobs's TERMINATED filter still lists
+// the stopped job, which names JOB_STATE_STOPPED among its "example
+// terminated states".
+func TestStoppedJobHoldsItsName(t *testing.T) {
+	ctx := context.Background()
+	spec := `{"image": "us-central1-docker.pkg.dev/p/r/flex:1", "sdkInfo": {"language": "PYTHON"}, "metadata": {"name": "words"}}`
+	var s *Server
+	got := make(chan FlexLaunch, 2)
+	s = newTestServer(t, Options{Storage: memStorage{"gs://b/flex.json": spec}, Launcher: fakeLauncher{s: &s, got: got}})
+	// A streaming job, which runs until it is stopped, made STOPPED.
+	stopped, err := s.CreateJob(ctx, &dataflowpb.CreateJobRequest{ProjectId: "p", Job: job("held", true)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitState(t, s, stopped.Id, dataflowpb.JobState_JOB_STATE_RUNNING)
+	s.mu.Lock()
+	j := s.jobs[jobKey("p", DefaultLocation, stopped.Id)].job
+	j.CurrentState = dataflowpb.JobState_JOB_STATE_STOPPED
+	s.mu.Unlock()
+
+	again, err := s.CreateJob(ctx, &dataflowpb.CreateJobRequest{ProjectId: "p", Job: job("held", true)})
+	if err != nil || again.GetId() != stopped.Id {
+		t.Errorf("CreateJob of the stopped job's name = %v, %v; want the stopped job %s", again.GetId(), err, stopped.Id)
+	}
+	_, err = s.LaunchFlexTemplate(ctx, &dataflowpb.LaunchFlexTemplateRequest{ProjectId: "p", Location: DefaultLocation,
+		LaunchParameter: &dataflowpb.LaunchFlexTemplateParameter{JobName: "held",
+			Template: &dataflowpb.LaunchFlexTemplateParameter_ContainerSpecGcsPath{ContainerSpecGcsPath: "gs://b/flex.json"}}})
+	if status.Code(err) != codes.AlreadyExists || !strings.Contains(err.Error(), "There is already an active job named held") {
+		t.Errorf("a Flex Template launch of the stopped job's name = %v; want ALREADY_EXISTS", err)
+	}
+	if n := len(s.Jobs("p")); n != 1 {
+		t.Errorf("the project has %d jobs; want the stopped one", n)
+	}
+	term, err := s.ListJobs(ctx, &dataflowpb.ListJobsRequest{ProjectId: "p", Location: DefaultLocation, Filter: dataflowpb.ListJobsRequest_TERMINATED})
+	if err != nil || len(term.GetJobs()) != 1 || term.GetJobs()[0].GetId() != stopped.Id {
+		t.Errorf("ListJobs(TERMINATED) = %v, %v; want the stopped job", term.GetJobs(), err)
+	}
+
+	s.mu.Lock()
+	j.CurrentState = dataflowpb.JobState_JOB_STATE_DONE
+	s.mu.Unlock()
+	next, err := s.CreateJob(ctx, &dataflowpb.CreateJobRequest{ProjectId: "p", Job: job("held", false)})
+	if err != nil || next.GetId() == stopped.Id {
+		t.Errorf("CreateJob of a DONE job's name = %v, %v; want a new job", next.GetId(), err)
+	}
+}
