@@ -489,7 +489,7 @@ resource "google_cloudbuild_trigger" "t" {
 	check := func(when, included, ignored, filter string) {
 		t.Helper()
 		var tr *cbpb.BuildTrigger
-		for it := cb.ListBuildTriggers(ctx, &cbpb.ListBuildTriggersRequest{Parent: parent, ProjectId: h.Project()}); ; {
+		for it := cb.ListBuildTriggers(h.Context(), &cbpb.ListBuildTriggersRequest{Parent: parent, ProjectId: h.Project()}); ; {
 			x, err := it.Next()
 			if err != nil {
 				break
@@ -518,7 +518,7 @@ resource "google_cloudbuild_trigger" "t" {
 	check("after the change", "lib/**", "docs/**", `REPO_NAME.matches("^tfcb-")`)
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	for it := cb.ListBuildTriggers(ctx, &cbpb.ListBuildTriggersRequest{Parent: parent, ProjectId: h.Project()}); ; {
+	for it := cb.ListBuildTriggers(h.Context(), &cbpb.ListBuildTriggersRequest{Parent: parent, ProjectId: h.Project()}); ; {
 		x, err := it.Next()
 		if err != nil {
 			break

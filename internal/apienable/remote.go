@@ -8,8 +8,9 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/hostsnap"
 )
 
 // Path is the host's answer, on the Resource Manager port: every project
@@ -75,14 +76,14 @@ func (s Snapshot) Decide(project, service string) (Denial, bool) {
 
 // Remote asks the host at Base ("http://host:port"), keeping each answer
 // for CacheFor. When the host does not answer, the last answer stands
-// (none: every API enabled), so a host restart does not fail every call.
+// (none: every API enabled), so a host restart does not fail every call;
+// nor does a host that is slow to answer hold the calls up
+// (internal/hostsnap).
 type Remote struct {
 	Base   string
 	Client *http.Client
 
-	mu      sync.Mutex
-	snap    Snapshot
-	fetched time.Time
+	cache hostsnap.Cache[Snapshot]
 }
 
 var remoteClient = &http.Client{Timeout: 5 * time.Second}
@@ -93,21 +94,11 @@ func (c *Remote) Disabled(ctx context.Context, project, service string) (Denial,
 }
 
 func (c *Remote) snapshot(ctx context.Context) Snapshot {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	if !c.fetched.IsZero() && time.Since(c.fetched) < CacheFor {
-		return c.snap
-	}
-	if snap, err := c.fetch(ctx); err == nil {
-		c.snap = snap
-	}
-	c.fetched = time.Now()
-	return c.snap
+	return c.cache.Get(ctx, CacheFor, c.fetch)
 }
 
+// fetch asks the host; ctx bounds it (hostsnap.FetchTimeout).
 func (c *Remote) fetch(ctx context.Context) (Snapshot, error) {
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
-	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimSuffix(c.Base, "/")+Path, nil)
 	if err != nil {
 		return Snapshot{}, err

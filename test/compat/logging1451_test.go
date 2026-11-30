@@ -240,7 +240,6 @@ func TestTerraformLoggingBigQuerySinkExportErrors(t *testing.T) {
 	h := New(t)
 	bq, project, lc, _ := bqSinkClients(t, h) // skips without Logging or BigQuery
 	m := newTFModule(t)
-	ctx := h.Context()
 	suffix := fmt.Sprint(time.Now().UnixNano() % 1_000_000_000)
 	logID, ds := "tfxerrlog"+suffix, "tfxerrds"+suffix
 	m.write(fmt.Sprintf(`
@@ -267,7 +266,7 @@ resource "google_logging_project_sink" "bq" {
 
 	num, _ := structpb.NewStruct(map[string]any{"n": 1})
 	str, _ := structpb.NewStruct(map[string]any{"n": "one" + suffix})
-	if _, err := lc.WriteLogEntries(ctx, &loggingpb.WriteLogEntriesRequest{LogName: "projects/" + project + "/logs/" + logID,
+	if _, err := lc.WriteLogEntries(h.Context(), &loggingpb.WriteLogEntriesRequest{LogName: "projects/" + project + "/logs/" + logID,
 		Resource: &mrpb.MonitoredResource{Type: "global"}, Entries: []*loggingpb.LogEntry{
 			{Payload: &loggingpb.LogEntry_JsonPayload{JsonPayload: num}, InsertId: "a" + suffix},
 			{Payload: &loggingpb.LogEntry_JsonPayload{JsonPayload: str}, InsertId: "b" + suffix}}}); err != nil {

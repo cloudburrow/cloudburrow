@@ -93,7 +93,7 @@ resource "google_logging_project_exclusion" "e" {
 	parent := "projects/" + project
 	check := func(when, severity, description string) {
 		t.Helper()
-		mt, err := metrics.GetLogMetric(ctx, &loggingpb.GetLogMetricRequest{MetricName: parent + "/metrics/tf-latency"})
+		mt, err := metrics.GetLogMetric(h.Context(), &loggingpb.GetLogMetricRequest{MetricName: parent + "/metrics/tf-latency"})
 		if err != nil {
 			t.Fatalf("%s: GetLogMetric: %v", when, err)
 		}
@@ -105,7 +105,7 @@ resource "google_logging_project_exclusion" "e" {
 			mt.GetMetricDescriptor().GetUnit() != "ms" || len(mt.GetMetricDescriptor().GetLabels()) != 1 {
 			t.Errorf("%s: the metric is %v", when, mt)
 		}
-		sk, err := config.GetSink(ctx, &loggingpb.GetSinkRequest{SinkName: parent + "/sinks/tf-sink"})
+		sk, err := config.GetSink(h.Context(), &loggingpb.GetSinkRequest{SinkName: parent + "/sinks/tf-sink"})
 		if err != nil {
 			t.Fatalf("%s: GetSink: %v", when, err)
 		}
@@ -114,7 +114,7 @@ resource "google_logging_project_exclusion" "e" {
 			sk.GetExclusions()[0].GetName() != "no-gce-debug" {
 			t.Errorf("%s: the sink is %v", when, sk)
 		}
-		ex, err := config.GetExclusion(ctx, &loggingpb.GetExclusionRequest{Name: parent + "/exclusions/tf-exclusion"})
+		ex, err := config.GetExclusion(h.Context(), &loggingpb.GetExclusionRequest{Name: parent + "/exclusions/tf-exclusion"})
 		if err != nil {
 			t.Fatalf("%s: GetExclusion: %v", when, err)
 		}
@@ -137,13 +137,13 @@ resource "google_logging_project_exclusion" "e" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := metrics.GetLogMetric(ctx, &loggingpb.GetLogMetricRequest{MetricName: parent + "/metrics/tf-latency"}); status.Code(err) != codes.NotFound {
+	if _, err := metrics.GetLogMetric(h.Context(), &loggingpb.GetLogMetricRequest{MetricName: parent + "/metrics/tf-latency"}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetLogMetric after destroy: %v; want NotFound", err)
 	}
-	if _, err := config.GetSink(ctx, &loggingpb.GetSinkRequest{SinkName: parent + "/sinks/tf-sink"}); status.Code(err) != codes.NotFound {
+	if _, err := config.GetSink(h.Context(), &loggingpb.GetSinkRequest{SinkName: parent + "/sinks/tf-sink"}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetSink after destroy: %v; want NotFound", err)
 	}
-	if _, err := config.GetExclusion(ctx, &loggingpb.GetExclusionRequest{Name: parent + "/exclusions/tf-exclusion"}); status.Code(err) != codes.NotFound {
+	if _, err := config.GetExclusion(h.Context(), &loggingpb.GetExclusionRequest{Name: parent + "/exclusions/tf-exclusion"}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetExclusion after destroy: %v; want NotFound", err)
 	}
 }

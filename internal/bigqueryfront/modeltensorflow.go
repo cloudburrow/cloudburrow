@@ -159,7 +159,8 @@ func (f front) readSavedModel(ctx context.Context, path string) (string, []tfcon
 		}
 		st, err := f.storage.do(ctx, "/storage/v1/b/"+url.PathEscape(bucket)+"/o?"+q.Encode(), &list)
 		if err != nil {
-			return "", nil, 404, f.storage.unreachable(path, err).Error()
+			code, msg := storageFailure(f.storage.unreachable(path, err))
+			return "", nil, code, msg
 		}
 		if st != http.StatusOK {
 			return "", nil, 404, fmt.Sprintf("Not found: URI %s (Cloud Storage answered HTTP %d). Nothing was run.", path, st)
@@ -197,7 +198,8 @@ func (f front) readSavedModel(ctx context.Context, path string) (string, []tfcon
 	for _, it := range found {
 		rc, err := f.storage.open(ctx, gsObject{bucket, it.Name})
 		if err != nil {
-			return "", nil, 404, strings.Replace(err.Error(), "Nothing was loaded.", "Nothing was run.", 1)
+			code, msg := storageFailure(err)
+			return "", nil, code, msg
 		}
 		data, err := io.ReadAll(io.LimitReader(rc, tfconvert.MaxModelBytes+1))
 		rc.Close()

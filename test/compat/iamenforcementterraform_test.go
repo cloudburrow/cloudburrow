@@ -34,7 +34,6 @@ func TestIAMEnforcementTerraform(t *testing.T) {
 	h.Endpoint(EnvResourceManager)
 	h.Endpoint(EnvMetadata)
 	requireIAMEnforcement(t)
-	ctx := h.Context()
 	project := iamProject(t, h, "ietf-")
 	body := func(id string) string {
 		return fmt.Sprintf(`
@@ -48,7 +47,7 @@ resource "google_secret_manager_secret" "s" {
 `, project, id)
 	}
 	exists := func(id string) bool {
-		_, err := sm.GetSecret(ctx, &secretmanagerpb.GetSecretRequest{Name: "projects/" + project + "/secrets/" + id})
+		_, err := sm.GetSecret(h.Context(), &secretmanagerpb.GetSecretRequest{Name: "projects/" + project + "/secrets/" + id})
 		if err != nil && status.Code(err) != codes.NotFound {
 			t.Fatalf("GetSecret %s: %v", id, err)
 		}
@@ -67,7 +66,7 @@ resource "google_secret_manager_secret" "s" {
 
 	// A service account of the test's own, through its key file.
 	sa := newServiceAccount(t, h, project, "tf")
-	key, err := iamAdmin(t, h).CreateServiceAccountKey(ctx, &adminpb.CreateServiceAccountKeyRequest{Name: sa.GetName()})
+	key, err := iamAdmin(t, h).CreateServiceAccountKey(h.Context(), &adminpb.CreateServiceAccountKeyRequest{Name: sa.GetName()})
 	if err != nil {
 		t.Fatalf("CreateServiceAccountKey: %v", err)
 	}

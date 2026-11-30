@@ -31,7 +31,6 @@ func TestTerraformRunVolumesAndServiceAccount(t *testing.T) {
 	svcs := runClient(t, h) // skips without CLOUDBURROW_TEST_RUN
 	_ = secretsClient(t, h) // skips without CLOUDBURROW_TEST_SECRETS
 	jobs, _ := runJobClients(t, h)
-	ctx := h.Context()
 	suffix := strings.TrimPrefix(h.Project(), "cb-test-")
 	svcID, jobID, secretID := "tfvolsvc-"+suffix, "tfvoljob-"+suffix, "tf-run-volume-"+suffix
 	svc, job := runParent(h)+"/services/"+svcID, runParent(h)+"/jobs/"+jobID
@@ -151,7 +150,7 @@ resource "google_cloud_run_v2_job" "j" {
 	}
 	check := func(when, label, value string) {
 		t.Helper()
-		s, err := svcs.GetService(ctx, &runpb.GetServiceRequest{Name: svc})
+		s, err := svcs.GetService(h.Context(), &runpb.GetServiceRequest{Name: svc})
 		if err != nil {
 			t.Fatalf("%s, GetService: %v", when, err)
 		}
@@ -161,7 +160,7 @@ resource "google_cloud_run_v2_job" "j" {
 			c.GetEnv()[0].GetValue() != value || !volumesOK(st.GetVolumes(), c.GetVolumeMounts(), "32Mi") {
 			t.Errorf("%s, the service = labels %v, template %v", when, s.GetLabels(), st)
 		}
-		j, err := jobs.GetJob(ctx, &runpb.GetJobRequest{Name: job})
+		j, err := jobs.GetJob(h.Context(), &runpb.GetJobRequest{Name: job})
 		if err != nil {
 			t.Fatalf("%s, GetJob: %v", when, err)
 		}
@@ -185,10 +184,10 @@ resource "google_cloud_run_v2_job" "j" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := svcs.GetService(ctx, &runpb.GetServiceRequest{Name: svc}); status.Code(err) != codes.NotFound {
+	if _, err := svcs.GetService(h.Context(), &runpb.GetServiceRequest{Name: svc}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetService after destroy: %v; want NotFound", err)
 	}
-	if _, err := jobs.GetJob(ctx, &runpb.GetJobRequest{Name: job}); status.Code(err) != codes.NotFound {
+	if _, err := jobs.GetJob(h.Context(), &runpb.GetJobRequest{Name: job}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetJob after destroy: %v; want NotFound", err)
 	}
 }
@@ -245,10 +244,10 @@ resource "google_cloud_run_v2_worker_pool" "p" {
 		t.Helper()
 		// The provider does not wait for the pool's instances; the test does.
 		waitCondition(t, "the worker pool "+when, func() (*runpb.Condition, error) {
-			wp, err := pools.GetWorkerPool(ctx, &runpb.GetWorkerPoolRequest{Name: name})
+			wp, err := pools.GetWorkerPool(h.Context(), &runpb.GetWorkerPoolRequest{Name: name})
 			return wp.GetTerminalCondition(), err
 		})
-		wp, err := pools.GetWorkerPool(ctx, &runpb.GetWorkerPoolRequest{Name: name})
+		wp, err := pools.GetWorkerPool(h.Context(), &runpb.GetWorkerPoolRequest{Name: name})
 		if err != nil {
 			t.Fatalf("%s, GetWorkerPool: %v", when, err)
 		}
@@ -272,7 +271,7 @@ resource "google_cloud_run_v2_worker_pool" "p" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := pools.GetWorkerPool(ctx, &runpb.GetWorkerPoolRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := pools.GetWorkerPool(h.Context(), &runpb.GetWorkerPoolRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetWorkerPool after destroy: %v; want NotFound", err)
 	}
 }

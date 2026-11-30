@@ -411,7 +411,6 @@ func projectNumberOf(t *testing.T, v1 *crmv1.Service, id string) int64 {
 func TestTerraformTagsAndLien(t *testing.T) {
 	h := New(t)
 	m := newTFModule(t)
-	ctx := h.Context()
 	c := newTagClients(t, h)
 	short := v1ID(h, "tfk-")
 	id := v1ID(h, "tft-")
@@ -451,32 +450,32 @@ resource "google_resource_manager_lien" "l" {
 	m.write(module("env"))
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
-	key, err := c.keys.GetNamespacedTagKey(ctx, &rmpb.GetNamespacedTagKeyRequest{Name: "100000000001/" + short})
+	key, err := c.keys.GetNamespacedTagKey(h.Context(), &rmpb.GetNamespacedTagKeyRequest{Name: "100000000001/" + short})
 	if err != nil || key.GetDescription() != "env" {
 		t.Fatalf("after apply the key reads %v, %v", key, err)
 	}
 	num := projectNumberOf(t, rmV1(t, h), id)
-	b, err := c.bindings.ListTagBindings(ctx, &rmpb.ListTagBindingsRequest{Parent: fmt.Sprintf("%sprojects/%d", crm, num)}).Next()
+	b, err := c.bindings.ListTagBindings(h.Context(), &rmpb.ListTagBindingsRequest{Parent: fmt.Sprintf("%sprojects/%d", crm, num)}).Next()
 	if err != nil || b.GetTagValueNamespacedName() != key.GetNamespacedName()+"/prod" {
 		t.Errorf("after apply the project's binding is %v, %v", b, err)
 	}
-	if l, err := rmV1(t, h).Liens.List().Parent(fmt.Sprintf("projects/%d", num)).Context(ctx).Do(); err != nil || len(l.Liens) != 1 {
+	if l, err := rmV1(t, h).Liens.List().Parent(fmt.Sprintf("projects/%d", num)).Context(h.Context()).Do(); err != nil || len(l.Liens) != 1 {
 		t.Errorf("after apply the project's liens are %+v, %v", l, err)
 	}
 	m.planClean()
 
 	m.write(module("environment"))
 	m.apply()
-	if got, err := c.keys.GetTagKey(ctx, &rmpb.GetTagKeyRequest{Name: key.GetName()}); err != nil || got.GetDescription() != "environment" {
+	if got, err := c.keys.GetTagKey(h.Context(), &rmpb.GetTagKeyRequest{Name: key.GetName()}); err != nil || got.GetDescription() != "environment" {
 		t.Errorf("after the update the key reads %v, %v; want the same key, described anew", got, err)
 	}
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := c.keys.GetTagKey(ctx, &rmpb.GetTagKeyRequest{Name: key.GetName()}); status.Code(err) != codes.NotFound {
+	if _, err := c.keys.GetTagKey(h.Context(), &rmpb.GetTagKeyRequest{Name: key.GetName()}); status.Code(err) != codes.NotFound {
 		t.Errorf("after destroy the key reads %v; want NotFound", err)
 	}
-	if p, err := rmV1(t, h).Projects.Get(id).Context(ctx).Do(); err != nil || p.LifecycleState != "DELETE_REQUESTED" {
+	if p, err := rmV1(t, h).Projects.Get(id).Context(h.Context()).Do(); err != nil || p.LifecycleState != "DELETE_REQUESTED" {
 		t.Errorf("after destroy the project reads %+v, %v; want DELETE_REQUESTED", p, err)
 	}
 }

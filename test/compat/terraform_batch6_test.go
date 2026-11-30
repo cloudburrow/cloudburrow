@@ -45,7 +45,6 @@ func TestTerraformStorageAnywhereCache(t *testing.T) {
 	h.Endpoint(EnvStorage)
 	s := storageJSON(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	bucket := h.Project() + "-tfcache"
 	const zone = "us-central1-a"
 	module := func(ttl string) string {
@@ -66,7 +65,7 @@ resource "google_storage_anywhere_cache" "c" {
 	}
 	check := func(when, ttl string) {
 		t.Helper()
-		c, err := s.AnywhereCaches.Get(bucket, zone).Context(ctx).Do()
+		c, err := s.AnywhereCaches.Get(bucket, zone).Context(h.Context()).Do()
 		if err != nil {
 			t.Fatalf("%s, anywhereCaches.get: %v", when, err)
 		}
@@ -91,7 +90,7 @@ resource "google_storage_anywhere_cache" "c" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	_, err := s.Buckets.Get(bucket).Context(ctx).Do()
+	_, err := s.Buckets.Get(bucket).Context(h.Context()).Do()
 	if e, ok := err.(*googleapi.Error); !ok || e.Code != 404 {
 		t.Errorf("bucket %s after destroy: %v; want 404", bucket, err)
 	}
@@ -109,7 +108,6 @@ func TestTerraformStorageFolder(t *testing.T) {
 	h.Endpoint(EnvStorage)
 	s := storageJSON(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	bucket := h.Project() + "-tffolder"
 	module := func(force bool) string {
 		return fmt.Sprintf(`
@@ -138,7 +136,7 @@ resource "google_storage_folder" "child" {
 	check := func(when string) {
 		t.Helper()
 		for _, name := range []string{"docs/", "docs/old/"} {
-			f, err := s.Folders.Get(bucket, name).Context(ctx).Do()
+			f, err := s.Folders.Get(bucket, name).Context(h.Context()).Do()
 			if err != nil || f.Name != name || f.Bucket != bucket {
 				t.Errorf("%s, folders.get %s = %+v, %v", when, name, f, err)
 			}
@@ -160,7 +158,7 @@ resource "google_storage_folder" "child" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	_, err := s.Buckets.Get(bucket).Context(ctx).Do()
+	_, err := s.Buckets.Get(bucket).Context(h.Context()).Do()
 	if e, ok := err.(*googleapi.Error); !ok || e.Code != 404 {
 		t.Errorf("bucket %s after destroy: %v; want 404", bucket, err)
 	}
@@ -180,7 +178,6 @@ func TestTerraformStorageObjectRetention(t *testing.T) {
 	h.Endpoint(EnvStorage)
 	sc := storageClient(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	bucket := h.Project() + "-tfretain"
 	const object = "kept.txt"
 	first := time.Now().Add(48 * time.Hour).UTC().Truncate(time.Second)
@@ -212,7 +209,7 @@ resource "google_storage_bucket_object" "o" {
 	}
 	check := func(when string, until *time.Time) {
 		t.Helper()
-		a, err := sc.Bucket(bucket).Object(object).Attrs(ctx)
+		a, err := sc.Bucket(bucket).Object(object).Attrs(h.Context())
 		if err != nil {
 			t.Fatalf("%s, Attrs: %v", when, err)
 		}
@@ -247,7 +244,7 @@ resource "google_storage_bucket_object" "o" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := sc.Bucket(bucket).Attrs(ctx); !errors.Is(err, storage.ErrBucketNotExist) {
+	if _, err := sc.Bucket(bucket).Attrs(h.Context()); !errors.Is(err, storage.ErrBucketNotExist) {
 		t.Errorf("the bucket after destroy: %v; want ErrBucketNotExist", err)
 	}
 }
@@ -257,14 +254,16 @@ resource "google_storage_bucket_object" "o" {
 // instances, through TestTerraformBigQueryIAM's phases (member and binding,
 // none, policy, none), each read back by the official WorkerPoolsClient
 // and planned clean. Stored, never enforced (ADR-0006). Destroy removes
-// the pool with its policy.
+// the pool with its policy. Each client call takes its own h.Context(), as
+// in TestTerraformRunIAM (#1872): Terraform's phases take 48 to 70 s, so one
+// taken at the start expired before the read after destroy, which then
+// failed with DeadlineExceeded without reaching the server.
 // covers: google.cloud.run.v2.WorkerPools/GetIamPolicy, google.cloud.run.v2.WorkerPools/SetIamPolicy
 func TestTerraformRunWorkerPoolIAM(t *testing.T) {
 	h := New(t)
 	h.Endpoint(EnvRun)
 	m := newTFModule(t)
-	ctx := h.Context()
-	pools, err := run.NewWorkerPoolsClient(ctx, runClientOptions(h)...)
+	pools, err := run.NewWorkerPoolsClient(h.Context(), runClientOptions(h)...)
 	if err != nil {
 		t.Fatalf("run.NewWorkerPoolsClient: %v", err)
 	}
@@ -294,7 +293,7 @@ resource "google_cloud_run_v2_worker_pool" "p" {
 			"name": "google_cloud_run_v2_worker_pool.p.name"},
 		read: func() map[string][]string {
 			t.Helper()
-			pol, err := pools.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: name})
+			pol, err := pools.GetIamPolicy(h.Context(), &iampb.GetIamPolicyRequest{Resource: name})
 			if err != nil {
 				t.Fatalf("GetIamPolicy on %s: %v", name, err)
 			}
@@ -302,7 +301,7 @@ resource "google_cloud_run_v2_worker_pool" "p" {
 		},
 	}}
 	runTFIAMPhases(t, m, base, [2]string{"roles/run.invoker", "roles/run.developer"}, targets)
-	if _, err := pools.GetWorkerPool(ctx, &runpb.GetWorkerPoolRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := pools.GetWorkerPool(h.Context(), &runpb.GetWorkerPoolRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetWorkerPool after destroy: %v; want NotFound", err)
 	}
 }
@@ -319,7 +318,6 @@ func TestTerraformBigQueryDatasetCMEK(t *testing.T) {
 	h := New(t)
 	c, project := bigqueryClient(t, h) // skips without CLOUDBURROW_TEST_BIGQUERY
 	m := newTFModule(t)
-	ctx := h.Context()
 	ds := "tfcmek_" + strings.ReplaceAll(h.Project(), "-", "_")
 	keyOf := func(k string) string {
 		return "projects/" + project + "/locations/us/keyRings/tf/cryptoKeys/" + k
@@ -349,14 +347,14 @@ resource "google_bigquery_table" "t" {
 	}
 	check := func(when, datasetKey string) {
 		t.Helper()
-		md, err := c.Dataset(ds).Metadata(ctx)
+		md, err := c.Dataset(ds).Metadata(h.Context())
 		if err != nil {
 			t.Fatalf("%s, the dataset: %v", when, err)
 		}
 		if e := md.DefaultEncryptionConfig; e == nil || e.KMSKeyName != keyOf(datasetKey) {
 			t.Errorf("%s, the dataset's default key = %+v; want %s", when, e, keyOf(datasetKey))
 		}
-		tm, err := c.Dataset(ds).Table("orders").Metadata(ctx)
+		tm, err := c.Dataset(ds).Table("orders").Metadata(h.Context())
 		if err != nil {
 			t.Fatalf("%s, the table: %v", when, err)
 		}
@@ -381,7 +379,7 @@ resource "google_bigquery_table" "t" {
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
 	var gerr *googleapi.Error
-	if _, err := c.Dataset(ds).Metadata(ctx); !errors.As(err, &gerr) || gerr.Code != 404 {
+	if _, err := c.Dataset(ds).Metadata(h.Context()); !errors.As(err, &gerr) || gerr.Code != 404 {
 		t.Errorf("the dataset after destroy: %v; want 404", err)
 	}
 }
@@ -398,7 +396,6 @@ func TestTerraformPubSubSubscriptionDeadLetterAndRetry(t *testing.T) {
 	h.Endpoint(EnvPubSub)
 	ps := pubsubClient(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	p := h.Project()
 	sub := "projects/" + p + "/subscriptions/tf-dlq-sub"
 	module := func(attempts int, minBackoff string) string {
@@ -428,7 +425,7 @@ resource "google_pubsub_subscription" "s" {
 	}
 	check := func(when string, attempts int32, minBackoff time.Duration) {
 		t.Helper()
-		s, err := ps.SubscriptionAdminClient.GetSubscription(ctx, &pubsubpb.GetSubscriptionRequest{Subscription: sub})
+		s, err := ps.SubscriptionAdminClient.GetSubscription(h.Context(), &pubsubpb.GetSubscriptionRequest{Subscription: sub})
 		if err != nil {
 			t.Fatalf("%s, GetSubscription: %v", when, err)
 		}
@@ -455,10 +452,10 @@ resource "google_pubsub_subscription" "s" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := ps.SubscriptionAdminClient.GetSubscription(ctx, &pubsubpb.GetSubscriptionRequest{Subscription: sub}); status.Code(err) != codes.NotFound {
+	if _, err := ps.SubscriptionAdminClient.GetSubscription(h.Context(), &pubsubpb.GetSubscriptionRequest{Subscription: sub}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetSubscription after destroy: %v; want NotFound", err)
 	}
-	if _, err := ps.TopicAdminClient.GetTopic(ctx, &pubsubpb.GetTopicRequest{Topic: "projects/" + p + "/topics/tf-dlq-dead"}); status.Code(err) != codes.NotFound {
+	if _, err := ps.TopicAdminClient.GetTopic(h.Context(), &pubsubpb.GetTopicRequest{Topic: "projects/" + p + "/topics/tf-dlq-dead"}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetTopic of the dead-letter topic after destroy: %v; want NotFound", err)
 	}
 }
@@ -484,7 +481,6 @@ func TestTerraformDataSources(t *testing.T) {
 	sm := secretsClient(t, h)
 	sc := storageClient(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	p := h.Project()
 	ring := "tfdata-" + p
 	bucket := p + "-tfdata"
@@ -583,7 +579,7 @@ output "outputs" {
 		if got.KMSPlaintext != payload || got.KMSKey != key {
 			t.Errorf("%s, google_kms_secret = %q, google_kms_crypto_key = %q; want %q and %q", when, got.KMSPlaintext, got.KMSKey, payload, key)
 		}
-		r, err := sm.AccessSecretVersion(ctx, &secretmanagerpb.AccessSecretVersionRequest{Name: got.SecretVersion})
+		r, err := sm.AccessSecretVersion(h.Context(), &secretmanagerpb.AccessSecretVersionRequest{Name: got.SecretVersion})
 		if err != nil || string(r.GetPayload().GetData()) != payload || got.SecretData != payload {
 			t.Errorf("%s, google_secret_manager_secret_version %s = %q; the official client reads %q, %v; want %q",
 				when, got.SecretVersion, got.SecretData, r.GetPayload().GetData(), err, payload)
@@ -608,10 +604,10 @@ output "outputs" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := sc.Bucket(bucket).Attrs(ctx); !errors.Is(err, storage.ErrBucketNotExist) {
+	if _, err := sc.Bucket(bucket).Attrs(h.Context()); !errors.Is(err, storage.ErrBucketNotExist) {
 		t.Errorf("the bucket after destroy: %v; want ErrBucketNotExist", err)
 	}
-	if _, err := sm.GetSecret(ctx, &secretmanagerpb.GetSecretRequest{Name: "projects/" + p + "/secrets/tf-data"}); status.Code(err) != codes.NotFound {
+	if _, err := sm.GetSecret(h.Context(), &secretmanagerpb.GetSecretRequest{Name: "projects/" + p + "/secrets/tf-data"}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetSecret after destroy: %v; want NotFound", err)
 	}
 }

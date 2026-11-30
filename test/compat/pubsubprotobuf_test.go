@@ -340,7 +340,6 @@ func TestTerraformPubSubProtobufSchema(t *testing.T) {
 	c := pubsubClient(t, h)
 	sc := schemaClient(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	project := h.Project()
 	name := "projects/" + project + "/schemas/tf-proto"
 	tn := "projects/" + project + "/topics/tf-proto-topic"
@@ -366,11 +365,11 @@ resource "google_pubsub_topic" "t" {
 	m.write(config("JSON"))
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
-	s, err := sc.GetSchema(ctx, &pubsubpb.GetSchemaRequest{Name: name, View: pubsubpb.SchemaView_FULL})
+	s, err := sc.GetSchema(h.Context(), &pubsubpb.GetSchemaRequest{Name: name, View: pubsubpb.SchemaView_FULL})
 	if err != nil || s.GetType() != pubsubpb.Schema_PROTOCOL_BUFFER || s.GetDefinition() != protoSchemaV1 {
 		t.Errorf("after apply, GetSchema = %v, %v", s, err)
 	}
-	got, err := c.TopicAdminClient.GetTopic(ctx, &pubsubpb.GetTopicRequest{Topic: tn})
+	got, err := c.TopicAdminClient.GetTopic(h.Context(), &pubsubpb.GetTopicRequest{Topic: tn})
 	if err != nil || got.GetSchemaSettings().GetSchema() != name || got.GetSchemaSettings().GetEncoding() != pubsubpb.Encoding_JSON {
 		t.Errorf("after apply, GetTopic = %v, %v", got, err)
 	}
@@ -379,16 +378,16 @@ resource "google_pubsub_topic" "t" {
 	// schema_settings (#1446).
 	m.write(config("BINARY"))
 	m.apply()
-	got, err = c.TopicAdminClient.GetTopic(ctx, &pubsubpb.GetTopicRequest{Topic: tn})
+	got, err = c.TopicAdminClient.GetTopic(h.Context(), &pubsubpb.GetTopicRequest{Topic: tn})
 	if err != nil || got.GetSchemaSettings().GetSchema() != name || got.GetSchemaSettings().GetEncoding() != pubsubpb.Encoding_BINARY {
 		t.Errorf("after the encoding change, GetTopic = %v, %v", got, err)
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := sc.GetSchema(ctx, &pubsubpb.GetSchemaRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := sc.GetSchema(h.Context(), &pubsubpb.GetSchemaRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetSchema after destroy = %v, want NOT_FOUND", err)
 	}
-	if _, err := c.TopicAdminClient.GetTopic(ctx, &pubsubpb.GetTopicRequest{Topic: tn}); status.Code(err) != codes.NotFound {
+	if _, err := c.TopicAdminClient.GetTopic(h.Context(), &pubsubpb.GetTopicRequest{Topic: tn}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetTopic after destroy = %v, want NOT_FOUND", err)
 	}
 }

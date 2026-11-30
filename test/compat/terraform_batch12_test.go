@@ -41,7 +41,6 @@ func TestTerraformClientConfigAndTagLists(t *testing.T) {
 	h.Endpoint(EnvResourceManager)
 	c := newTagClients(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	short := v1ID(h, "tfl-")
 	module := func(desc string) string {
 		return fmt.Sprintf(`
@@ -94,7 +93,7 @@ output "outputs" {
 		if got.Project != m.project {
 			t.Errorf("%s: google_client_config's project = %q; want %q", when, got.Project, m.project)
 		}
-		orgs, err := rmV1(t, h).Organizations.Search(&crmv1.SearchOrganizationsRequest{}).Context(ctx).Do()
+		orgs, err := rmV1(t, h).Organizations.Search(&crmv1.SearchOrganizationsRequest{}).Context(h.Context()).Do()
 		if err != nil {
 			t.Fatalf("%s: organizations.search: %v", when, err)
 		}
@@ -110,14 +109,14 @@ output "outputs" {
 		if fmt.Sprint(got.Orgs) != fmt.Sprint(wantOrgs) || len(wantOrgs) == 0 {
 			t.Errorf("%s: google_organizations = %v; organizations.search %v", when, got.Orgs, wantOrgs)
 		}
-		key, err := c.keys.GetNamespacedTagKey(ctx, &rmpb.GetNamespacedTagKeyRequest{Name: strings.TrimPrefix(localOrg, "organizations/") + "/" + short})
+		key, err := c.keys.GetNamespacedTagKey(h.Context(), &rmpb.GetNamespacedTagKeyRequest{Name: strings.TrimPrefix(localOrg, "organizations/") + "/" + short})
 		if err != nil {
 			t.Fatalf("%s: GetNamespacedTagKey: %v", when, err)
 		}
 		// Other tests make keys under the organization too: every key the
 		// official client lists is compared, and ours must be among them.
 		keys := map[string]string{}
-		it := c.keys.ListTagKeys(ctx, &rmpb.ListTagKeysRequest{Parent: localOrg})
+		it := c.keys.ListTagKeys(h.Context(), &rmpb.ListTagKeysRequest{Parent: localOrg})
 		for {
 			k, err := it.Next()
 			if err == iterator.Done {
@@ -132,7 +131,7 @@ output "outputs" {
 			t.Errorf("%s: google_tags_tag_keys names %s as %q, the official client as %q; want %q", when, key.GetName(), got.Keys[key.GetName()], keys[key.GetName()], desc)
 		}
 		values := map[string]string{}
-		vit := c.values.ListTagValues(ctx, &rmpb.ListTagValuesRequest{Parent: key.GetName()})
+		vit := c.values.ListTagValues(h.Context(), &rmpb.ListTagValuesRequest{Parent: key.GetName()})
 		for {
 			v, err := vit.Next()
 			if err == iterator.Done {
@@ -172,7 +171,7 @@ output "outputs" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := c.keys.GetNamespacedTagKey(ctx, &rmpb.GetNamespacedTagKeyRequest{Name: strings.TrimPrefix(localOrg, "organizations/") + "/" + short}); err == nil {
+	if _, err := c.keys.GetNamespacedTagKey(h.Context(), &rmpb.GetNamespacedTagKeyRequest{Name: strings.TrimPrefix(localOrg, "organizations/") + "/" + short}); err == nil {
 		t.Error("the tag key survived destroy")
 	}
 }
@@ -223,7 +222,7 @@ output "outputs" {
 	}
 	check := func(when string) {
 		t.Helper()
-		s, err := svc.Projects.GetSettings("projects/" + p).Context(ctx).Do()
+		s, err := svc.Projects.GetSettings("projects/" + p).Context(h.Context()).Do()
 		if err != nil {
 			t.Fatalf("%s: GetSettings: %v", when, err)
 		}
@@ -256,7 +255,7 @@ output "outputs" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := config.GetSink(ctx, &loggingpb.GetSinkRequest{SinkName: "projects/" + p + "/sinks/tf-settings-sink"}); err == nil {
+	if _, err := config.GetSink(h.Context(), &loggingpb.GetSinkRequest{SinkName: "projects/" + p + "/sinks/tf-settings-sink"}); err == nil {
 		t.Error("the sink survived destroy")
 	}
 }

@@ -11,7 +11,10 @@
 # build failed in CI on a mirror download error, apt-get exit 100). The
 # snapshot's Release files are past their Valid-Until, so the snapshot
 # sources alone skip that check; their signatures are still verified
-# against the base's own archive keyring. Downloads are retried.
+# against the base's own archive keyring. Downloads are retried, apt's
+# and curl's (every error, not only transient ones), and a stalled fetch
+# times out rather than hang the build; a build that still fails is run
+# again (internal/vmimages, Attempts).
 # snapshot.ubuntu.com is HTTPS only and the base has no CA certificates,
 # so apt is given distroless's bundle (the image dependencies.json pins
 # for internal/storageimage) for that one host.
@@ -27,7 +30,7 @@ ENV container=docker DEBIAN_FRONTEND=noninteractive
 ARG APT_SNAPSHOT=20261120T000000Z
 COPY --from=ca /etc/ssl/certs/ca-certificates.crt /etc/apt/cloudburrow-snapshot-ca.crt
 RUN . /etc/os-release \
- && printf '%s\n' 'Acquire::Retries "5";' 'Acquire::https::snapshot.ubuntu.com::CaInfo "/etc/apt/cloudburrow-snapshot-ca.crt";' \
+ && printf '%s\n' 'Acquire::Retries "5";' 'Acquire::http::Timeout "60";' 'Acquire::https::Timeout "60";' 'Acquire::https::snapshot.ubuntu.com::CaInfo "/etc/apt/cloudburrow-snapshot-ca.crt";' \
       > /etc/apt/apt.conf.d/80cloudburrow-snapshot \
  && case "$ID" in \
       debian) printf '%s\n' \
@@ -59,7 +62,7 @@ RUN . /etc/os-release \
 # CloudBurrow's egress fence (usr/lib/cloudburrow/ops-agent).
 ARG OPS_AGENT_VERSION=2.73.0
 RUN . /etc/os-release \
- && curl -fsS --retry 3 https://packages.cloud.google.com/apt/doc/apt-key.gpg --create-dirs -o /etc/apt/keyrings/google-cloud-ops-agent.asc \
+ && curl -fsS --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 300 https://packages.cloud.google.com/apt/doc/apt-key.gpg --create-dirs -o /etc/apt/keyrings/google-cloud-ops-agent.asc \
  && echo "deb [signed-by=/etc/apt/keyrings/google-cloud-ops-agent.asc] https://packages.cloud.google.com/apt google-cloud-ops-agent-${VERSION_CODENAME}-all main" > /etc/apt/sources.list.d/google-cloud-ops-agent.list \
  && apt-get update \
  && apt-get install -y --no-install-recommends rsyslog perl-base "google-cloud-ops-agent=${OPS_AGENT_VERSION}~${ID}${VERSION_ID}" \
@@ -77,7 +80,7 @@ RUN . /etc/os-release \
  && apt-get update \
  && apt-get install -y --no-install-recommends swtpm \
  && if [ "$ID" = debian ]; then \
-      curl -fsS --retry 3 https://packages.cloud.google.com/apt/doc/apt-key.gpg -o /etc/apt/keyrings/google-compute-engine.asc \
+      curl -fsS --retry 5 --retry-all-errors --retry-delay 5 --connect-timeout 30 --max-time 300 https://packages.cloud.google.com/apt/doc/apt-key.gpg -o /etc/apt/keyrings/google-compute-engine.asc \
       && echo "deb [signed-by=/etc/apt/keyrings/google-compute-engine.asc] https://packages.cloud.google.com/apt google-compute-engine-${VERSION_CODENAME}-stable main" > /etc/apt/sources.list.d/google-compute-engine.list \
       && apt-get update && apt-get install -y --no-install-recommends "google-guest-agent=${GUEST_AGENT_VERSION}"; \
     else apt-get install -y --no-install-recommends google-guest-agent; fi \

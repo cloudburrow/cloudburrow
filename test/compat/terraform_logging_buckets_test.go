@@ -85,7 +85,7 @@ resource "google_logging_linked_dataset" "link" {
 	check := func(when string, retention int32, description string) {
 		t.Helper()
 		for _, id := range []string{"_Default", analyticsID} {
-			b, err := config.GetBucket(ctx, &loggingpb.GetBucketRequest{Name: parent + id})
+			b, err := config.GetBucket(h.Context(), &loggingpb.GetBucketRequest{Name: parent + id})
 			if err != nil {
 				t.Fatalf("%s: GetBucket %s: %v", when, id, err)
 			}
@@ -96,11 +96,11 @@ resource "google_logging_linked_dataset" "link" {
 				t.Errorf("%s: bucket %s has analytics off", when, id)
 			}
 		}
-		tb, err := config.GetBucket(ctx, &loggingpb.GetBucketRequest{Name: "projects/" + project + "/locations/us-central1/buckets/" + toggleID})
+		tb, err := config.GetBucket(h.Context(), &loggingpb.GetBucketRequest{Name: "projects/" + project + "/locations/us-central1/buckets/" + toggleID})
 		if err != nil || tb.GetRetentionDays() != retention || tb.GetAnalyticsEnabled() != (retention > 45) {
 			t.Errorf("%s: bucket tf-toggle = %v, %v; want retention %d and analytics %v", when, tb, err, retention, retention > 45)
 		}
-		l, err := config.GetLink(ctx, &loggingpb.GetLinkRequest{Name: parent + analyticsID + "/links/" + linkID})
+		l, err := config.GetLink(h.Context(), &loggingpb.GetLinkRequest{Name: parent + analyticsID + "/links/" + linkID})
 		if err != nil {
 			t.Fatalf("%s: GetLink: %v", when, err)
 		}
@@ -115,7 +115,7 @@ resource "google_logging_linked_dataset" "link" {
 	m.apply()
 	check("after apply", 45, "first")
 	// The link made its BigQuery dataset, with the _AllLogs view (#1423).
-	if md, err := bq.Dataset(linkID).Table("_AllLogs").Metadata(ctx); err != nil || md.Type != bigquery.ViewTable {
+	if md, err := bq.Dataset(linkID).Table("_AllLogs").Metadata(h.Context()); err != nil || md.Type != bigquery.ViewTable {
 		t.Errorf("_AllLogs of the Terraform link = %v, %v; want a view", md, err)
 	}
 	m.planClean()
@@ -126,18 +126,18 @@ resource "google_logging_linked_dataset" "link" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := config.GetLink(ctx, &loggingpb.GetLinkRequest{Name: parent + analyticsID + "/links/" + linkID}); status.Code(err) != codes.NotFound {
+	if _, err := config.GetLink(h.Context(), &loggingpb.GetLinkRequest{Name: parent + analyticsID + "/links/" + linkID}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetLink after destroy: %v; want NotFound", err)
 	}
 	var ge *googleapi.Error
-	if _, err := bq.Dataset(linkID).Metadata(ctx); !errors.As(err, &ge) || ge.Code != http.StatusNotFound {
+	if _, err := bq.Dataset(linkID).Metadata(h.Context()); !errors.As(err, &ge) || ge.Code != http.StatusNotFound {
 		t.Errorf("the link's dataset after destroy = %v; want 404", err)
 	}
-	if b, err := config.GetBucket(ctx, &loggingpb.GetBucketRequest{Name: parent + analyticsID}); err != nil ||
+	if b, err := config.GetBucket(h.Context(), &loggingpb.GetBucketRequest{Name: parent + analyticsID}); err != nil ||
 		b.GetLifecycleState() != loggingpb.LifecycleState_DELETE_REQUESTED {
 		t.Errorf("GetBucket tf-analytics after destroy = %v, %v; want DELETE_REQUESTED", b, err)
 	}
-	if _, err := config.GetBucket(ctx, &loggingpb.GetBucketRequest{Name: parent + "_Default"}); err != nil {
+	if _, err := config.GetBucket(h.Context(), &loggingpb.GetBucketRequest{Name: parent + "_Default"}); err != nil {
 		t.Errorf("GetBucket _Default after destroy: %v; want it kept", err)
 	}
 }
@@ -179,7 +179,7 @@ resource "google_logging_log_view" "v" {
 	name := "projects/" + project + "/locations/global/buckets/tf-views/views/tf-view"
 	check := func(when, description, filter string) {
 		t.Helper()
-		v, err := config.GetView(ctx, &loggingpb.GetViewRequest{Name: name})
+		v, err := config.GetView(h.Context(), &loggingpb.GetViewRequest{Name: name})
 		if err != nil {
 			t.Fatalf("%s: GetView: %v", when, err)
 		}
@@ -202,7 +202,7 @@ resource "google_logging_log_view" "v" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := config.GetView(ctx, &loggingpb.GetViewRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := config.GetView(h.Context(), &loggingpb.GetViewRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetView after destroy: %v; want NotFound", err)
 	}
 }

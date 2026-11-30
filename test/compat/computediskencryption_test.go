@@ -57,76 +57,180 @@ func diskStorage(t *testing.T, diskID uint64, marker string) (names string, foun
 	return strings.Join(strings.Fields(string(out)), " "), gout.Len() > 0, true
 }
 
-// TestComputeDiskEncryptionAndInstancePoliciesThroughTheGoClient (#2206),
-// the official compute/apiv1 REST clients, on one VM:
-//   - a disk with a Cloud KMS key, attached and written over SSH: while
-//     the VM runs and once it stops, its storage holds only the dm-crypt
-//     image, ciphertext, without the
-//     data; with the key version disabled the VM does not start, and with
-//     it enabled again it starts and reads the data back;
-//   - a disk with a customer-supplied key (rawKey): only its sha256 is
-//     answered; attach needs the key; start is refused, and
-//     startWithEncryptionKey with a wrong key too, and with the key the
-//     data is back;
-//   - placement policies: a spread policy gives the VM an availability
-//     domain; a compact one, added to the stopped VM, its physical host
-//     topology; an instance schedule starts the stopped VM when it falls
-//     due;
-//   - zonal Asynchronous Replication from us-central1-a to us-east1-b: the
-//     secondary's data, read back through a disk made from its snapshot.
-//
-// covers: compute.instances.addResourcePolicies, compute.instances.removeResourcePolicies, compute.instances.startWithEncryptionKey, compute.disks.startAsyncReplication, compute.disks.stopAsyncReplication, compute.disks.createSnapshot, compute.resourcePolicies.insert, compute.resourcePolicies.get, compute.resourcePolicies.delete, compute.instances.start, compute.instances.stop
-func TestComputeDiskEncryptionAndInstancePoliciesThroughTheGoClient(t *testing.T) {
-	h := New(t)
+// encVM is one running VM in us-central1-a (n2-standard-2, debian-12,
+// an SSH key), made through the official compute/apiv1 REST clients for
+// one of the #2206 disk encryption and instance policy tests below, each
+// a phase of what was one test on one VM, split so that no test takes a
+// CI part past its 15 minutes (docs/ci.md). What a test makes through it
+// is deleted when the test ends: the VM, then its disks, snapshots and
+// resource policies.
+type encVM struct {
+	t                *testing.T
+	ctx              context.Context
+	p, vm, sfx       string
+	insts            *computeapi.InstancesClient
+	disks            *computeapi.DisksClient
+	pols             *computeapi.ResourcePoliciesClient
+	snaps            *computeapi.SnapshotsClient
+	sh               vmShell
+	madeDisks        [][2]string
+	madeSnaps, madeP []string
+}
+
+const encRegion, encZone, encSecondaryZone = "us-central1", "us-central1-a", "us-east1-b"
+
+// newEncVM makes the test's VM, named enc-<tag>-<suffix>, and waits for it.
+func newEncVM(t *testing.T, h *Harness, tag string) *encVM {
+	t.Helper()
 	opts := computeOpts(t, h)
 	addr := h.Endpoint(EnvCompute)
-	if os.Getenv(EnvKMS) == "" {
-		t.Skip("needs --services compute,kms")
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 40*time.Minute)
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Minute)
 	t.Cleanup(cancel)
-	insts, err := computeapi.NewInstancesRESTClient(ctx, opts...)
-	if err != nil {
+	e := &encVM{t: t, ctx: ctx, p: h.Project(), sfx: fmt.Sprint(time.Now().UnixNano() % 1e6)}
+	e.vm = "enc-" + tag + "-" + e.sfx
+	var err error
+	if e.insts, err = computeapi.NewInstancesRESTClient(ctx, opts...); err != nil {
 		t.Fatal(err)
 	}
-	disks, _ := computeapi.NewDisksRESTClient(ctx, opts...)
-	pols, _ := computeapi.NewResourcePoliciesRESTClient(ctx, opts...)
-	snaps, _ := computeapi.NewSnapshotsRESTClient(ctx, opts...)
-	p := h.Project()
-	const region, za, zs = "us-central1", "us-central1-a", "us-east1-b"
-	sfx := fmt.Sprint(time.Now().UnixNano() % 1e6)
-	vm := "enc-vm-" + sfx
-	cmek, csek, prim, sec, check := "enc-cmek-"+sfx, "enc-csek-"+sfx, "enc-prim-"+sfx, "enc-sec-"+sfx, "enc-check-"+sfx
-	spread, compact, sched, snap := "enc-spread-"+sfx, "enc-compact-"+sfx, "enc-sched-"+sfx, "enc-snap-"+sfx
-	wait := func(op *computeapi.Operation, err error) {
-		t.Helper()
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := op.Wait(ctx); err != nil {
-			t.Fatal(err)
-		}
-	}
+	e.disks, _ = computeapi.NewDisksRESTClient(ctx, opts...)
+	e.pols, _ = computeapi.NewResourcePoliciesRESTClient(ctx, opts...)
+	e.snaps, _ = computeapi.NewSnapshotsRESTClient(ctx, opts...)
 	t.Cleanup(func() {
 		c := context.Background()
-		if op, err := insts.Delete(c, &computepb.DeleteInstanceRequest{Project: p, Zone: za, Instance: vm}); err == nil {
+		if op, err := e.insts.Delete(c, &computepb.DeleteInstanceRequest{Project: e.p, Zone: encZone, Instance: e.vm}); err == nil {
 			_ = op.Wait(c)
 		}
-		for _, d := range [][2]string{{za, cmek}, {za, csek}, {zs, sec}, {za, prim}, {za, check}} {
-			if op, err := disks.Delete(c, &computepb.DeleteDiskRequest{Project: p, Zone: d[0], Disk: d[1]}); err == nil {
+		for i := len(e.madeDisks) - 1; i >= 0; i-- {
+			d := e.madeDisks[i]
+			if op, err := e.disks.Delete(c, &computepb.DeleteDiskRequest{Project: e.p, Zone: d[0], Disk: d[1]}); err == nil {
 				_ = op.Wait(c)
 			}
 		}
-		if op, err := snaps.Delete(c, &computepb.DeleteSnapshotRequest{Project: p, Snapshot: snap}); err == nil {
-			_ = op.Wait(c)
+		for _, s := range e.madeSnaps {
+			if op, err := e.snaps.Delete(c, &computepb.DeleteSnapshotRequest{Project: e.p, Snapshot: s}); err == nil {
+				_ = op.Wait(c)
+			}
 		}
-		for _, n := range []string{spread, compact, sched} {
-			if op, err := pols.Delete(c, &computepb.DeleteResourcePolicyRequest{Project: p, Region: region, ResourcePolicy: n}); err == nil {
+		for _, n := range e.madeP {
+			if op, err := e.pols.Delete(c, &computepb.DeleteResourcePolicyRequest{Project: e.p, Region: encRegion, ResourcePolicy: n}); err == nil {
 				_ = op.Wait(c)
 			}
 		}
 	})
-	keys, _ := diskKeys(t, h, "enc-"+sfx, region)
+	e.sh = newVMShell(t, addr, e.p)
+	e.wait(e.insts.Insert(ctx, &computepb.InsertInstanceRequest{Project: e.p, Zone: encZone, InstanceResource: &computepb.Instance{
+		Name: proto.String(e.vm), MachineType: proto.String("zones/" + encZone + "/machineTypes/n2-standard-2"),
+		Disks: []*computepb.AttachedDisk{{Boot: proto.Bool(true), AutoDelete: proto.Bool(true),
+			InitializeParams: &computepb.AttachedDiskInitializeParams{SourceImage: proto.String("projects/debian-cloud/global/images/family/debian-12")}}},
+		NetworkInterfaces: []*computepb.NetworkInterface{{Network: proto.String("global/networks/default")}},
+		Metadata:          &computepb.Metadata{Items: []*computepb.Items{{Key: proto.String("ssh-keys"), Value: proto.String(e.sh.keyLine)}}},
+	}}))
+	return e
+}
+
+// name is a resource name of this test's: enc-<what>-<suffix>.
+func (e *encVM) name(what string) string { return "enc-" + what + "-" + e.sfx }
+
+func (e *encVM) wait(op *computeapi.Operation, err error) {
+	e.t.Helper()
+	if err != nil {
+		e.t.Fatal(err)
+	}
+	if err := op.Wait(e.ctx); err != nil {
+		e.t.Fatal(err)
+	}
+}
+
+// insertDisk makes d in zone, deleted when the test ends, and waits.
+func (e *encVM) insertDisk(zone string, d *computepb.Disk) {
+	e.t.Helper()
+	e.madeDisks = append(e.madeDisks, [2]string{zone, d.GetName()})
+	e.wait(e.disks.Insert(e.ctx, &computepb.InsertDiskRequest{Project: e.p, Zone: zone, DiskResource: d}))
+}
+
+// insertPolicy makes rp in us-central1, deleted when the test ends, and waits.
+func (e *encVM) insertPolicy(rp *computepb.ResourcePolicy) {
+	e.t.Helper()
+	e.madeP = append(e.madeP, rp.GetName())
+	e.wait(e.pols.Insert(e.ctx, &computepb.InsertResourcePolicyRequest{Project: e.p, Region: encRegion, ResourcePolicyResource: rp}))
+}
+
+func (e *encVM) stop() {
+	e.t.Helper()
+	e.wait(e.insts.Stop(e.ctx, &computepb.StopInstanceRequest{Project: e.p, Zone: encZone, Instance: e.vm}))
+}
+
+func (e *encVM) start() error {
+	op, err := e.insts.Start(e.ctx, &computepb.StartInstanceRequest{Project: e.p, Zone: encZone, Instance: e.vm})
+	if err == nil {
+		err = op.Wait(e.ctx)
+	}
+	return err
+}
+
+func (e *encVM) attach(disk, dev string, key *computepb.CustomerEncryptionKey) error {
+	op, err := e.insts.AttachDisk(e.ctx, &computepb.AttachDiskInstanceRequest{Project: e.p, Zone: encZone, Instance: e.vm,
+		AttachedDiskResource: &computepb.AttachedDisk{Source: proto.String("zones/" + encZone + "/disks/" + disk), DeviceName: proto.String(dev),
+			DiskEncryptionKey: key}})
+	if err == nil {
+		err = op.Wait(e.ctx)
+	}
+	return err
+}
+
+func (e *encVM) write(dev, text string) {
+	e.t.Helper()
+	if out, err := e.sh.run(encZone, e.vm, "echo "+text+" | sudo tee /mnt/disks/"+dev+"/f.txt && sync"); err != nil {
+		e.t.Fatalf("write to %s: %v %s", dev, err, out)
+	}
+}
+
+func (e *encVM) read(dev string) string {
+	e.t.Helper()
+	out, err := e.sh.run(encZone, e.vm, "cat /mnt/disks/"+dev+"/f.txt")
+	if err != nil {
+		e.t.Fatalf("read %s: %v %s", dev, err, out)
+	}
+	return strings.TrimSpace(out)
+}
+
+func (e *encVM) policy(name string) string {
+	return "projects/" + e.p + "/regions/" + encRegion + "/resourcePolicies/" + name
+}
+
+func (e *encVM) addPol(name string) error {
+	op, err := e.insts.AddResourcePolicies(e.ctx, &computepb.AddResourcePoliciesInstanceRequest{Project: e.p, Zone: encZone, Instance: e.vm,
+		InstancesAddResourcePoliciesRequestResource: &computepb.InstancesAddResourcePoliciesRequest{ResourcePolicies: []string{e.policy(name)}}})
+	if err == nil {
+		err = op.Wait(e.ctx)
+	}
+	return err
+}
+
+func (e *encVM) removePol(name string) {
+	e.t.Helper()
+	e.wait(e.insts.RemoveResourcePolicies(e.ctx, &computepb.RemoveResourcePoliciesInstanceRequest{Project: e.p, Zone: encZone, Instance: e.vm,
+		InstancesRemoveResourcePoliciesRequestResource: &computepb.InstancesRemoveResourcePoliciesRequest{ResourcePolicies: []string{e.policy(name)}}}))
+}
+
+// TestComputeDiskCMEKSealedAndKeyStateThroughTheGoClient (#2206), the
+// official compute/apiv1 REST clients: a disk with a Cloud KMS key,
+// attached and written over SSH: while the VM runs and once it stops, its
+// storage holds only the dm-crypt image, ciphertext, without the data;
+// with the key version disabled the VM does not start, and with it
+// enabled again it starts and reads the data back.
+//
+// covers: compute.instances.start, compute.instances.stop
+func TestComputeDiskCMEKSealedAndKeyStateThroughTheGoClient(t *testing.T) {
+	h := New(t)
+	_ = computeOpts(t, h)
+	if os.Getenv(EnvKMS) == "" {
+		t.Skip("needs --services compute,kms")
+	}
+	e := newEncVM(t, h, "cmekvm")
+	ctx, p := e.ctx, e.p
+	cmek := e.name("cmek")
+	keys, _ := diskKeys(t, h, "enc-"+e.sfx, encRegion)
 	kc := kmsClients(t, h)["grpc"]
 	setState := func(version string, st kmspb.CryptoKeyVersion_CryptoKeyVersionState) {
 		t.Helper()
@@ -136,111 +240,81 @@ func TestComputeDiskEncryptionAndInstancePoliciesThroughTheGoClient(t *testing.T
 			t.Fatalf("UpdateCryptoKeyVersion %s %v: %v", version, st, err)
 		}
 	}
-	sh := newVMShell(t, addr, p)
-	wait(insts.Insert(ctx, &computepb.InsertInstanceRequest{Project: p, Zone: za, InstanceResource: &computepb.Instance{
-		Name: proto.String(vm), MachineType: proto.String("zones/" + za + "/machineTypes/n2-standard-2"),
-		Disks: []*computepb.AttachedDisk{{Boot: proto.Bool(true), AutoDelete: proto.Bool(true),
-			InitializeParams: &computepb.AttachedDiskInitializeParams{SourceImage: proto.String("projects/debian-cloud/global/images/family/debian-12")}}},
-		NetworkInterfaces: []*computepb.NetworkInterface{{Network: proto.String("global/networks/default")}},
-		Metadata:          &computepb.Metadata{Items: []*computepb.Items{{Key: proto.String("ssh-keys"), Value: proto.String(sh.keyLine)}}},
-	}}))
-	stop := func() {
-		t.Helper()
-		wait(insts.Stop(ctx, &computepb.StopInstanceRequest{Project: p, Zone: za, Instance: vm}))
-	}
-	start := func() error {
-		op, err := insts.Start(ctx, &computepb.StartInstanceRequest{Project: p, Zone: za, Instance: vm})
-		if err == nil {
-			err = op.Wait(ctx)
-		}
-		return err
-	}
-	attach := func(disk, dev string, key *computepb.CustomerEncryptionKey) error {
-		op, err := insts.AttachDisk(ctx, &computepb.AttachDiskInstanceRequest{Project: p, Zone: za, Instance: vm,
-			AttachedDiskResource: &computepb.AttachedDisk{Source: proto.String("zones/" + za + "/disks/" + disk), DeviceName: proto.String(dev),
-				DiskEncryptionKey: key}})
-		if err == nil {
-			err = op.Wait(ctx)
-		}
-		return err
-	}
-	write := func(dev, text string) {
-		t.Helper()
-		if out, err := sh.run(za, vm, "echo "+text+" | sudo tee /mnt/disks/"+dev+"/f.txt && sync"); err != nil {
-			t.Fatalf("write to %s: %v %s", dev, err, out)
-		}
-	}
-	read := func(dev string) string {
-		t.Helper()
-		out, err := sh.run(za, vm, "cat /mnt/disks/"+dev+"/f.txt")
-		if err != nil {
-			t.Fatalf("read %s: %v %s", dev, err, out)
-		}
-		return strings.TrimSpace(out)
-	}
 
 	// A Cloud KMS key: sealed at rest, no start while its version is
 	// disabled, the data back once it is enabled.
-	wait(disks.Insert(ctx, &computepb.InsertDiskRequest{Project: p, Zone: za, DiskResource: &computepb.Disk{
-		Name: proto.String(cmek), SizeGb: proto.Int64(10), DiskEncryptionKey: &computepb.CustomerEncryptionKey{KmsKeyName: proto.String(keys[region])}}}))
-	if err := attach(cmek, "cmek", nil); err != nil {
+	e.insertDisk(encZone, &computepb.Disk{
+		Name: proto.String(cmek), SizeGb: proto.Int64(10), DiskEncryptionKey: &computepb.CustomerEncryptionKey{KmsKeyName: proto.String(keys[encRegion])}})
+	if err := e.attach(cmek, "cmek", nil); err != nil {
 		t.Fatal(err)
 	}
-	marker := "cmek-secret-" + sfx
-	write("cmek", marker)
+	marker := "cmek-secret-" + e.sfx
+	e.write("cmek", marker)
 	// While the VM runs, the disk's storage is the dm-crypt image alone,
 	// and the data written is nowhere in its bytes.
-	if d, err := disks.Get(ctx, &computepb.GetDiskRequest{Project: p, Zone: za, Disk: cmek}); err != nil {
+	if d, err := e.disks.Get(ctx, &computepb.GetDiskRequest{Project: p, Zone: encZone, Disk: cmek}); err != nil {
 		t.Fatal(err)
 	} else if names, found, ok := diskStorage(t, d.GetId(), marker); ok && (names != ".cloudburrow-crypt" || found) {
 		t.Errorf("the running VM's CMEK disk holds %q (the data in the clear: %v), want only the encrypted image", names, found)
 	}
-	stop()
-	cd, err := disks.Get(ctx, &computepb.GetDiskRequest{Project: p, Zone: za, Disk: cmek})
+	e.stop()
+	cd, err := e.disks.Get(ctx, &computepb.GetDiskRequest{Project: p, Zone: encZone, Disk: cmek})
 	if err != nil {
 		t.Fatal(err)
 	}
 	if names, found, ok := diskStorage(t, cd.GetId(), marker); ok && (names != ".cloudburrow-crypt" || found) {
 		t.Errorf("the stopped VM's CMEK disk holds %q (the data in the clear: %v), want only the encrypted image", names, found)
 	}
-	v1 := keys[region] + "/cryptoKeyVersions/1"
+	v1 := keys[encRegion] + "/cryptoKeyVersions/1"
 	setState(v1, kmspb.CryptoKeyVersion_DISABLED)
-	if err := start(); computeCode(err) != http.StatusBadRequest || !strings.Contains(err.Error(), "Cloud KMS error") {
+	if err := e.start(); computeCode(err) != http.StatusBadRequest || !strings.Contains(err.Error(), "Cloud KMS error") {
 		setState(v1, kmspb.CryptoKeyVersion_ENABLED)
 		t.Fatalf("start with the key version disabled: %v, want 400", err)
 	}
 	setState(v1, kmspb.CryptoKeyVersion_ENABLED)
-	if err := start(); err != nil {
+	if err := e.start(); err != nil {
 		t.Fatalf("start with the key version enabled again: %v", err)
 	}
-	if got := read("cmek"); got != marker {
+	if got := e.read("cmek"); got != marker {
 		t.Errorf("the CMEK disk after the restart: %q, want %q", got, marker)
 	}
+}
 
-	// A customer-supplied key.
+// TestComputeDiskCSEKStartWithEncryptionKeyThroughTheGoClient (#2206),
+// the official compute/apiv1 REST clients: a disk with a customer-supplied
+// key (rawKey): only its sha256 is answered; attach needs the key; start
+// is refused, and startWithEncryptionKey with a wrong key too, and with
+// the key the data is back.
+//
+// covers: compute.instances.startWithEncryptionKey, compute.instances.start, compute.instances.stop
+func TestComputeDiskCSEKStartWithEncryptionKeyThroughTheGoClient(t *testing.T) {
+	h := New(t)
+	e := newEncVM(t, h, "csekvm")
+	ctx, p := e.ctx, e.p
+	csek := e.name("csek")
 	raw := base64.StdEncoding.EncodeToString([]byte("0123456789abcdef0123456789abcdef"))
 	wrong := base64.StdEncoding.EncodeToString([]byte("fedcba9876543210fedcba9876543210"))
-	wait(disks.Insert(ctx, &computepb.InsertDiskRequest{Project: p, Zone: za, DiskResource: &computepb.Disk{
-		Name: proto.String(csek), SizeGb: proto.Int64(10), DiskEncryptionKey: &computepb.CustomerEncryptionKey{RawKey: proto.String(raw)}}}))
-	if d, err := disks.Get(ctx, &computepb.GetDiskRequest{Project: p, Zone: za, Disk: csek}); err != nil ||
+	e.insertDisk(encZone, &computepb.Disk{
+		Name: proto.String(csek), SizeGb: proto.Int64(10), DiskEncryptionKey: &computepb.CustomerEncryptionKey{RawKey: proto.String(raw)}})
+	if d, err := e.disks.Get(ctx, &computepb.GetDiskRequest{Project: p, Zone: encZone, Disk: csek}); err != nil ||
 		d.GetDiskEncryptionKey().GetSha256() == "" || d.GetDiskEncryptionKey().GetRawKey() != "" {
 		t.Errorf("the CSEK disk's key: %v %v", d.GetDiskEncryptionKey(), err)
 	}
-	if err := attach(csek, "csek", nil); computeCode(err) != http.StatusBadRequest {
+	if err := e.attach(csek, "csek", nil); computeCode(err) != http.StatusBadRequest {
 		t.Errorf("attach without the key: %v, want 400", err)
 	}
-	if err := attach(csek, "csek", &computepb.CustomerEncryptionKey{RawKey: proto.String(raw)}); err != nil {
+	if err := e.attach(csek, "csek", &computepb.CustomerEncryptionKey{RawKey: proto.String(raw)}); err != nil {
 		t.Fatal(err)
 	}
-	write("csek", "csek-secret-"+sfx)
-	stop()
-	if err := start(); computeCode(err) != http.StatusBadRequest {
+	e.write("csek", "csek-secret-"+e.sfx)
+	e.stop()
+	if err := e.start(); computeCode(err) != http.StatusBadRequest {
 		t.Errorf("start without the CSEK: %v, want 400", err)
 	}
 	startWith := func(k string) error {
-		op, err := insts.StartWithEncryptionKey(ctx, &computepb.StartWithEncryptionKeyInstanceRequest{Project: p, Zone: za, Instance: vm,
+		op, err := e.insts.StartWithEncryptionKey(ctx, &computepb.StartWithEncryptionKeyInstanceRequest{Project: p, Zone: encZone, Instance: e.vm,
 			InstancesStartWithEncryptionKeyRequestResource: &computepb.InstancesStartWithEncryptionKeyRequest{Disks: []*computepb.CustomerEncryptionKeyProtectedDisk{{
-				Source:            proto.String("projects/" + p + "/zones/" + za + "/disks/" + csek),
+				Source:            proto.String("projects/" + p + "/zones/" + encZone + "/disks/" + csek),
 				DiskEncryptionKey: &computepb.CustomerEncryptionKey{RawKey: proto.String(k)}}}}})
 		if err == nil {
 			err = op.Wait(ctx)
@@ -253,102 +327,121 @@ func TestComputeDiskEncryptionAndInstancePoliciesThroughTheGoClient(t *testing.T
 	if err := startWith(raw); err != nil {
 		t.Fatal(err)
 	}
-	if got := read("csek"); got != "csek-secret-"+sfx {
+	if got := e.read("csek"); got != "csek-secret-"+e.sfx {
 		t.Errorf("the CSEK disk after startWithEncryptionKey: %q", got)
 	}
-	wait(insts.DetachDisk(ctx, &computepb.DetachDiskInstanceRequest{Project: p, Zone: za, Instance: vm, DeviceName: "csek"}))
+	e.wait(e.insts.DetachDisk(ctx, &computepb.DetachDiskInstanceRequest{Project: p, Zone: encZone, Instance: e.vm, DeviceName: "csek"}))
+}
 
-	// Zonal Asynchronous Replication to us-east1-b.
-	wait(disks.Insert(ctx, &computepb.InsertDiskRequest{Project: p, Zone: za, DiskResource: &computepb.Disk{
-		Name: proto.String(prim), SizeGb: proto.Int64(10), Type: proto.String("zones/" + za + "/diskTypes/pd-balanced")}}))
-	if err := attach(prim, "prim", nil); err != nil {
+// TestComputeDiskAsyncReplicationThroughTheGoClient (#2206), the official
+// compute/apiv1 REST clients: zonal Asynchronous Replication from
+// us-central1-a to us-east1-b: the secondary's data, read back through a
+// disk made from its snapshot.
+//
+// covers: compute.disks.startAsyncReplication, compute.disks.stopAsyncReplication, compute.disks.createSnapshot
+func TestComputeDiskAsyncReplicationThroughTheGoClient(t *testing.T) {
+	h := New(t)
+	e := newEncVM(t, h, "arvm")
+	ctx, p, za, zs := e.ctx, e.p, encZone, encSecondaryZone
+	prim, sec, check, snap := e.name("prim"), e.name("sec"), e.name("check"), e.name("snap")
+	e.insertDisk(za, &computepb.Disk{
+		Name: proto.String(prim), SizeGb: proto.Int64(10), Type: proto.String("zones/" + za + "/diskTypes/pd-balanced")})
+	if err := e.attach(prim, "prim", nil); err != nil {
 		t.Fatal(err)
 	}
-	write("prim", "replicated-"+sfx)
-	wait(disks.Insert(ctx, &computepb.InsertDiskRequest{Project: p, Zone: zs, DiskResource: &computepb.Disk{
+	e.write("prim", "replicated-"+e.sfx)
+	e.insertDisk(zs, &computepb.Disk{
 		Name: proto.String(sec), SizeGb: proto.Int64(10), Type: proto.String("zones/" + zs + "/diskTypes/pd-balanced"),
-		AsyncPrimaryDisk: &computepb.DiskAsyncReplication{Disk: proto.String("projects/" + p + "/zones/" + za + "/disks/" + prim)}}}))
-	wait(disks.StartAsyncReplication(ctx, &computepb.StartAsyncReplicationDiskRequest{Project: p, Zone: za, Disk: prim,
+		AsyncPrimaryDisk: &computepb.DiskAsyncReplication{Disk: proto.String("projects/" + p + "/zones/" + za + "/disks/" + prim)}})
+	e.wait(e.disks.StartAsyncReplication(ctx, &computepb.StartAsyncReplicationDiskRequest{Project: p, Zone: za, Disk: prim,
 		DisksStartAsyncReplicationRequestResource: &computepb.DisksStartAsyncReplicationRequest{AsyncSecondaryDisk: proto.String("zones/" + zs + "/disks/" + sec)}}))
-	if s, err := disks.Get(ctx, &computepb.GetDiskRequest{Project: p, Zone: zs, Disk: sec}); err != nil || s.GetResourceStatus().GetAsyncPrimaryDisk().GetState() != "ACTIVE" {
+	if s, err := e.disks.Get(ctx, &computepb.GetDiskRequest{Project: p, Zone: zs, Disk: sec}); err != nil || s.GetResourceStatus().GetAsyncPrimaryDisk().GetState() != "ACTIVE" {
 		t.Errorf("the secondary while replicating: %v %v", s.GetResourceStatus(), err)
 	}
-	wait(disks.StopAsyncReplication(ctx, &computepb.StopAsyncReplicationDiskRequest{Project: p, Zone: za, Disk: prim}))
-	if s, err := disks.Get(ctx, &computepb.GetDiskRequest{Project: p, Zone: zs, Disk: sec}); err != nil || s.GetResourceStatus().GetAsyncPrimaryDisk().GetState() != "STOPPED" {
+	e.wait(e.disks.StopAsyncReplication(ctx, &computepb.StopAsyncReplicationDiskRequest{Project: p, Zone: za, Disk: prim}))
+	if s, err := e.disks.Get(ctx, &computepb.GetDiskRequest{Project: p, Zone: zs, Disk: sec}); err != nil || s.GetResourceStatus().GetAsyncPrimaryDisk().GetState() != "STOPPED" {
 		t.Errorf("the secondary after stopAsyncReplication: %v %v", s.GetResourceStatus(), err)
 	}
-	wait(disks.CreateSnapshot(ctx, &computepb.CreateSnapshotDiskRequest{Project: p, Zone: zs, Disk: sec,
+	e.madeSnaps = append(e.madeSnaps, snap)
+	e.wait(e.disks.CreateSnapshot(ctx, &computepb.CreateSnapshotDiskRequest{Project: p, Zone: zs, Disk: sec,
 		SnapshotResource: &computepb.Snapshot{Name: proto.String(snap)}}))
-	wait(disks.Insert(ctx, &computepb.InsertDiskRequest{Project: p, Zone: za, DiskResource: &computepb.Disk{
-		Name: proto.String(check), SourceSnapshot: proto.String("global/snapshots/" + snap)}}))
-	if err := attach(check, "check", nil); err != nil {
+	e.insertDisk(za, &computepb.Disk{Name: proto.String(check), SourceSnapshot: proto.String("global/snapshots/" + snap)})
+	if err := e.attach(check, "check", nil); err != nil {
 		t.Fatal(err)
 	}
-	if got := read("check"); got != "replicated-"+sfx {
+	if got := e.read("check"); got != "replicated-"+e.sfx {
 		t.Errorf("the secondary's data: %q", got)
 	}
+}
 
-	// Placement policies.
-	wait(pols.Insert(ctx, &computepb.InsertResourcePolicyRequest{Project: p, Region: region, ResourcePolicyResource: &computepb.ResourcePolicy{
-		Name: proto.String(spread), GroupPlacementPolicy: &computepb.ResourcePolicyGroupPlacementPolicy{AvailabilityDomainCount: proto.Int32(2)}}}))
-	wait(pols.Insert(ctx, &computepb.InsertResourcePolicyRequest{Project: p, Region: region, ResourcePolicyResource: &computepb.ResourcePolicy{
-		Name: proto.String(compact), GroupPlacementPolicy: &computepb.ResourcePolicyGroupPlacementPolicy{Collocation: proto.String("COLLOCATED")}}}))
-	if _, err := pols.Insert(ctx, &computepb.InsertResourcePolicyRequest{Project: p, Region: region, ResourcePolicyResource: &computepb.ResourcePolicy{
+// TestComputePlacementPoliciesThroughTheGoClient (#2206), the official
+// compute/apiv1 REST clients: placement policies: a spread policy gives
+// the VM an availability domain; a compact one, added to the stopped VM,
+// its physical host topology.
+//
+// covers: compute.instances.addResourcePolicies, compute.instances.removeResourcePolicies, compute.resourcePolicies.insert, compute.resourcePolicies.delete, compute.instances.stop
+func TestComputePlacementPoliciesThroughTheGoClient(t *testing.T) {
+	h := New(t)
+	e := newEncVM(t, h, "plvm")
+	ctx, p, region, za := e.ctx, e.p, encRegion, encZone
+	spread, compact := e.name("spread"), e.name("compact")
+	e.insertPolicy(&computepb.ResourcePolicy{
+		Name: proto.String(spread), GroupPlacementPolicy: &computepb.ResourcePolicyGroupPlacementPolicy{AvailabilityDomainCount: proto.Int32(2)}})
+	e.insertPolicy(&computepb.ResourcePolicy{
+		Name: proto.String(compact), GroupPlacementPolicy: &computepb.ResourcePolicyGroupPlacementPolicy{Collocation: proto.String("COLLOCATED")}})
+	if _, err := e.pols.Insert(ctx, &computepb.InsertResourcePolicyRequest{Project: p, Region: region, ResourcePolicyResource: &computepb.ResourcePolicy{
 		Name: proto.String(spread + "-x"), GroupPlacementPolicy: &computepb.ResourcePolicyGroupPlacementPolicy{AvailabilityDomainCount: proto.Int32(9)}}}); computeCode(err) != http.StatusBadRequest {
 		t.Errorf("availabilityDomainCount 9: %v, want 400", err)
 	}
-	policy := func(name string) string { return "projects/" + p + "/regions/" + region + "/resourcePolicies/" + name }
-	addPol := func(name string) error {
-		op, err := insts.AddResourcePolicies(ctx, &computepb.AddResourcePoliciesInstanceRequest{Project: p, Zone: za, Instance: vm,
-			InstancesAddResourcePoliciesRequestResource: &computepb.InstancesAddResourcePoliciesRequest{ResourcePolicies: []string{policy(name)}}})
-		if err == nil {
-			err = op.Wait(ctx)
-		}
-		return err
-	}
-	removePol := func(name string) {
-		t.Helper()
-		wait(insts.RemoveResourcePolicies(ctx, &computepb.RemoveResourcePoliciesInstanceRequest{Project: p, Zone: za, Instance: vm,
-			InstancesRemoveResourcePoliciesRequestResource: &computepb.InstancesRemoveResourcePoliciesRequest{ResourcePolicies: []string{policy(name)}}}))
-	}
-	if err := addPol(spread); err != nil {
+	if err := e.addPol(spread); err != nil {
 		t.Fatal(err)
 	}
-	if err := addPol(compact); computeCode(err) != http.StatusBadRequest {
+	if err := e.addPol(compact); computeCode(err) != http.StatusBadRequest {
 		t.Errorf("a second placement policy: %v, want 400", err)
 	}
-	if v, err := insts.Get(ctx, &computepb.GetInstanceRequest{Project: p, Zone: za, Instance: vm}); err != nil || v.GetScheduling().GetAvailabilityDomain() != 1 {
+	if v, err := e.insts.Get(ctx, &computepb.GetInstanceRequest{Project: p, Zone: za, Instance: e.vm}); err != nil || v.GetScheduling().GetAvailabilityDomain() != 1 {
 		t.Errorf("the spread VM's availability domain: %v %v", v.GetScheduling(), err)
 	}
-	removePol(spread)
-	if err := addPol(compact); computeCode(err) != http.StatusBadRequest {
+	e.removePol(spread)
+	if err := e.addPol(compact); computeCode(err) != http.StatusBadRequest {
 		t.Errorf("a compact policy on a running VM: %v, want 400", err)
 	}
-	stop()
-	if err := addPol(compact); err != nil {
+	e.stop()
+	if err := e.addPol(compact); err != nil {
 		t.Fatal(err)
 	}
-	if v, err := insts.Get(ctx, &computepb.GetInstanceRequest{Project: p, Zone: za, Instance: vm}); err != nil || v.GetResourceStatus().GetPhysicalHostTopology().GetCluster() == "" {
+	if v, err := e.insts.Get(ctx, &computepb.GetInstanceRequest{Project: p, Zone: za, Instance: e.vm}); err != nil || v.GetResourceStatus().GetPhysicalHostTopology().GetCluster() == "" {
 		t.Errorf("the compact VM's topology: %v %v", v.GetResourceStatus(), err)
 	}
-	if _, err := pols.Delete(ctx, &computepb.DeleteResourcePolicyRequest{Project: p, Region: region, ResourcePolicy: compact}); computeCode(err) != http.StatusBadRequest {
+	if _, err := e.pols.Delete(ctx, &computepb.DeleteResourcePolicyRequest{Project: p, Region: region, ResourcePolicy: compact}); computeCode(err) != http.StatusBadRequest {
 		t.Errorf("deleting a policy a VM has: %v, want 400", err)
 	}
-	removePol(compact)
+	e.removePol(compact)
+}
 
-	// An instance schedule starts the stopped VM when it falls due.
+// TestComputeInstanceScheduleStartsTheVMThroughTheGoClient (#2206), the
+// official compute/apiv1 REST clients: an instance schedule starts the
+// stopped VM when it falls due.
+//
+// covers: compute.instances.addResourcePolicies, compute.instances.removeResourcePolicies, compute.resourcePolicies.insert, compute.resourcePolicies.get, compute.instances.stop
+func TestComputeInstanceScheduleStartsTheVMThroughTheGoClient(t *testing.T) {
+	h := New(t)
+	e := newEncVM(t, h, "schvm")
+	ctx, p, region, za := e.ctx, e.p, encRegion, encZone
+	sched := e.name("sched")
+	e.stop()
 	due := time.Now().UTC().Add(2 * time.Minute)
-	wait(pols.Insert(ctx, &computepb.InsertResourcePolicyRequest{Project: p, Region: region, ResourcePolicyResource: &computepb.ResourcePolicy{
+	e.insertPolicy(&computepb.ResourcePolicy{
 		Name: proto.String(sched), InstanceSchedulePolicy: &computepb.ResourcePolicyInstanceSchedulePolicy{
 			VmStartSchedule: &computepb.ResourcePolicyInstanceSchedulePolicySchedule{Schedule: proto.String(fmt.Sprintf("%d %d * * *", due.Minute(), due.Hour()))},
 			VmStopSchedule:  &computepb.ResourcePolicyInstanceSchedulePolicySchedule{Schedule: proto.String(fmt.Sprintf("%d %d * * *", due.Minute(), (due.Hour()+12)%24))},
-			TimeZone:        proto.String("UTC")}}}))
-	if err := addPol(sched); err != nil {
+			TimeZone:        proto.String("UTC")}})
+	if err := e.addPol(sched); err != nil {
 		t.Fatal(err)
 	}
 	deadline := time.Now().Add(5 * time.Minute)
 	for {
-		v, err := insts.Get(ctx, &computepb.GetInstanceRequest{Project: p, Zone: za, Instance: vm})
+		v, err := e.insts.Get(ctx, &computepb.GetInstanceRequest{Project: p, Zone: za, Instance: e.vm})
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -360,11 +453,11 @@ func TestComputeDiskEncryptionAndInstancePoliciesThroughTheGoClient(t *testing.T
 		}
 		time.Sleep(10 * time.Second)
 	}
-	if po, err := pols.Get(ctx, &computepb.GetResourcePolicyRequest{Project: p, Region: region, ResourcePolicy: sched}); err != nil ||
+	if po, err := e.pols.Get(ctx, &computepb.GetResourcePolicyRequest{Project: p, Region: region, ResourcePolicy: sched}); err != nil ||
 		po.GetResourceStatus().GetInstanceSchedulePolicy().GetLastRunStartTime() == "" {
 		t.Errorf("the schedule's status: %v %v", po.GetResourceStatus(), err)
 	}
-	removePol(sched)
+	e.removePol(sched)
 }
 
 // TestGcloudComputeInstancePolicies (#2206): gcloud compute

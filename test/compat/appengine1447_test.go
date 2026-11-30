@@ -212,7 +212,6 @@ func TestTerraformAppEngineTargets(t *testing.T) {
 	tc := tasksClient(t, h)
 	sc := schedulerClient(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	project := h.Project()
 	queueID := fmt.Sprintf("tf-ae-%d", time.Now().UnixNano())
 	queue := "projects/" + project + "/locations/us-central1/queues/" + queueID
@@ -248,14 +247,14 @@ resource "google_cloud_scheduler_job" "j" {
 	}
 	check := func(when, service, uri string) {
 		t.Helper()
-		q, err := tc.GetQueue(ctx, &taskspb.GetQueueRequest{Name: queue})
+		q, err := tc.GetQueue(h.Context(), &taskspb.GetQueueRequest{Name: queue})
 		if err != nil {
 			t.Fatalf("%s, GetQueue: %v", when, err)
 		}
 		if o := q.GetAppEngineRoutingOverride(); o.GetService() != service || o.GetHost() != "v1."+service+"."+project+".appspot.com" {
 			t.Errorf("%s, the override = %v", when, o)
 		}
-		j, err := sc.GetJob(ctx, &schedulerpb.GetJobRequest{Name: job})
+		j, err := sc.GetJob(h.Context(), &schedulerpb.GetJobRequest{Name: job})
 		if err != nil {
 			t.Fatalf("%s, GetJob: %v", when, err)
 		}
@@ -273,10 +272,10 @@ resource "google_cloud_scheduler_job" "j" {
 	check("after the change", "other", "/cron2")
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := tc.GetQueue(ctx, &taskspb.GetQueueRequest{Name: queue}); status.Code(err) != codes.NotFound {
+	if _, err := tc.GetQueue(h.Context(), &taskspb.GetQueueRequest{Name: queue}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetQueue after destroy: %v; want NotFound", err)
 	}
-	if _, err := sc.GetJob(ctx, &schedulerpb.GetJobRequest{Name: job}); status.Code(err) != codes.NotFound {
+	if _, err := sc.GetJob(h.Context(), &schedulerpb.GetJobRequest{Name: job}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetJob after destroy: %v; want NotFound", err)
 	}
 }

@@ -52,7 +52,6 @@ func TestTerraformStorageManagedFolderIAM(t *testing.T) {
 	_ = storageClient(t, h) // skips without CLOUDBURROW_TEST_STORAGE
 	s := storageJSON(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	bucket := h.Project() + "-tfmfiam"
 	const folder = "team/shared/"
 	base := fmt.Sprintf(`
@@ -73,7 +72,7 @@ resource "google_storage_managed_folder" "f" {
 		ref: map[string]string{"bucket": "google_storage_managed_folder.f.bucket", "managed_folder": "google_storage_managed_folder.f.name"},
 		read: func() map[string][]string {
 			t.Helper()
-			p, err := s.ManagedFolders.GetIamPolicy(bucket, folder).Context(ctx).Do()
+			p, err := s.ManagedFolders.GetIamPolicy(bucket, folder).Context(h.Context()).Do()
 			if err != nil {
 				t.Fatalf("managedFolders.getIamPolicy: %v", err)
 			}
@@ -85,7 +84,7 @@ resource "google_storage_managed_folder" "f" {
 		},
 	}}
 	runTFIAMPhases(t, m, base, [2]string{"roles/storage.objectViewer", "roles/storage.objectAdmin"}, targets)
-	_, err := s.Buckets.Get(bucket).Context(ctx).Do()
+	_, err := s.Buckets.Get(bucket).Context(h.Context()).Do()
 	if e, ok := err.(*googleapi.Error); !ok || e.Code != 404 {
 		t.Errorf("bucket %s after destroy: %v; want 404", bucket, err)
 	}
@@ -104,7 +103,6 @@ func TestTerraformStorageObjectCustomerKey(t *testing.T) {
 	h := New(t)
 	sc := storageClient(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	bucket := h.Project() + "-tfcsek"
 	key := bytes.Repeat([]byte{0x5c}, 32)
 	sum := sha256.Sum256(key)
@@ -134,7 +132,7 @@ resource "google_storage_bucket_object" "o" {
 	check := func(when string, hold bool) {
 		t.Helper()
 		o := sc.Bucket(bucket).Object(object)
-		r, err := o.Key(key).NewReader(ctx)
+		r, err := o.Key(key).NewReader(h.Context())
 		if err != nil {
 			t.Fatalf("%s, reading with the key: %v", when, err)
 		}
@@ -143,11 +141,11 @@ resource "google_storage_bucket_object" "o" {
 		if err != nil || string(got) != content {
 			t.Errorf("%s, the content = %q, %v; want %q", when, got, err, content)
 		}
-		if r, err := o.NewReader(ctx); err == nil {
+		if r, err := o.NewReader(h.Context()); err == nil {
 			_ = r.Close()
 			t.Errorf("%s, reading without the key succeeded", when)
 		}
-		a, err := o.Attrs(ctx)
+		a, err := o.Attrs(h.Context())
 		if err != nil {
 			t.Fatalf("%s, Attrs: %v", when, err)
 		}
@@ -172,7 +170,7 @@ resource "google_storage_bucket_object" "o" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := sc.Bucket(bucket).Attrs(ctx); !errors.Is(err, storage.ErrBucketNotExist) {
+	if _, err := sc.Bucket(bucket).Attrs(h.Context()); !errors.Is(err, storage.ErrBucketNotExist) {
 		t.Errorf("the bucket after destroy: %v; want ErrBucketNotExist", err)
 	}
 }
@@ -190,7 +188,6 @@ func TestTerraformKMSSecretCiphertext(t *testing.T) {
 	h := New(t)
 	m := newTFModule(t)
 	kc := kmsClients(t, h)["grpc"]
-	ctx := h.Context()
 	p := h.Project()
 	ringID := "tfct-" + p
 	keyName := "projects/" + p + "/locations/us-central1/keyRings/" + ringID + "/cryptoKeys/k"
@@ -223,11 +220,11 @@ output "ciphertext" {
 		if err != nil {
 			t.Fatalf("%s, the ciphertext %q is not base64: %v", when, out, err)
 		}
-		r, err := kc.Decrypt(ctx, &kmspb.DecryptRequest{Name: keyName, Ciphertext: ct, AdditionalAuthenticatedData: []byte(aad)})
+		r, err := kc.Decrypt(h.Context(), &kmspb.DecryptRequest{Name: keyName, Ciphertext: ct, AdditionalAuthenticatedData: []byte(aad)})
 		if err != nil || string(r.GetPlaintext()) != plaintext {
 			t.Errorf("%s, Decrypt = %q, %v; want %q", when, r.GetPlaintext(), err, plaintext)
 		}
-		if _, err := kc.Decrypt(ctx, &kmspb.DecryptRequest{Name: keyName, Ciphertext: ct, AdditionalAuthenticatedData: []byte("other")}); err == nil {
+		if _, err := kc.Decrypt(h.Context(), &kmspb.DecryptRequest{Name: keyName, Ciphertext: ct, AdditionalAuthenticatedData: []byte("other")}); err == nil {
 			t.Errorf("%s, Decrypt with other authenticated data succeeded", when)
 		}
 	}
@@ -247,7 +244,7 @@ output "ciphertext" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := kc.GetCryptoKey(ctx, &kmspb.GetCryptoKeyRequest{Name: keyName}); err != nil {
+	if _, err := kc.GetCryptoKey(h.Context(), &kmspb.GetCryptoKeyRequest{Name: keyName}); err != nil {
 		t.Errorf("GetCryptoKey after destroy: %v; want the key kept, as on Google", err)
 	}
 }
@@ -310,7 +307,7 @@ resource "google_bigtable_gc_policy" "g" {
 	}
 	check := func(when string, age time.Duration) {
 		t.Helper()
-		info, err := admin.TableInfo(ctx, table)
+		info, err := admin.TableInfo(h.Context(), table)
 		if err != nil {
 			t.Fatalf("%s, TableInfo: %v", when, err)
 		}
@@ -346,7 +343,7 @@ resource "google_bigtable_gc_policy" "g" {
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := iac.InstanceInfo(ctx, id); status.Code(err) != codes.NotFound {
+	if _, err := iac.InstanceInfo(h.Context(), id); status.Code(err) != codes.NotFound {
 		t.Errorf("InstanceInfo after destroy: %v; want NotFound", err)
 	}
 }
@@ -363,8 +360,7 @@ func TestTerraformArtifactRegistryRepositoryIAM(t *testing.T) {
 	h := New(t)
 	m := newTFModule(t)
 	_ = runClient(t, h) // skips without CLOUDBURROW_TEST_RUN
-	ctx := h.Context()
-	ar, err := artifactregistry.NewClient(ctx, runClientOptions(h)...)
+	ar, err := artifactregistry.NewClient(h.Context(), runClientOptions(h)...)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -386,21 +382,21 @@ resource "google_artifact_registry_repository" "r" {
 			"repository": "google_artifact_registry_repository.r.name"},
 		read: func() map[string][]string {
 			t.Helper()
-			pol, err := ar.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: name})
+			pol, err := ar.GetIamPolicy(h.Context(), &iampb.GetIamPolicyRequest{Resource: name})
 			if err != nil {
 				t.Fatalf("GetIamPolicy on %s: %v", name, err)
 			}
-			if r, err := ar.GetRepository(ctx, &arpb.GetRepositoryRequest{Name: name}); err != nil || r.GetDescription() != "stored IAM" {
+			if r, err := ar.GetRepository(h.Context(), &arpb.GetRepositoryRequest{Name: name}); err != nil || r.GetDescription() != "stored IAM" {
 				t.Errorf("the repository beside its policy = %v, %v", r, err)
 			}
 			return policyMap(pol)
 		},
 	}}
 	runTFIAMPhases(t, m, base, [2]string{"roles/artifactregistry.reader", "roles/artifactregistry.writer"}, targets)
-	if _, err := ar.GetRepository(ctx, &arpb.GetRepositoryRequest{Name: name}); status.Code(err) != codes.NotFound {
+	if _, err := ar.GetRepository(h.Context(), &arpb.GetRepositoryRequest{Name: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetRepository after destroy: %v; want NotFound", err)
 	}
-	if _, err := ar.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: name}); status.Code(err) != codes.NotFound {
+	if _, err := ar.GetIamPolicy(h.Context(), &iampb.GetIamPolicyRequest{Resource: name}); status.Code(err) != codes.NotFound {
 		t.Errorf("GetIamPolicy after destroy: %v; want NotFound", err)
 	}
 }

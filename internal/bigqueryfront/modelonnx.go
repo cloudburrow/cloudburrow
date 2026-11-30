@@ -278,7 +278,8 @@ func (f front) readImportedModel(ctx context.Context, path, kind string, exts []
 		}
 		st, err := f.storage.do(ctx, "/storage/v1/b/"+url.PathEscape(bucket)+"/o/"+url.PathEscape(name), &obj)
 		if err != nil {
-			return gsObject{}, nil, 404, f.storage.unreachable(path, err).Error()
+			code, msg := storageFailure(f.storage.unreachable(path, err))
+			return gsObject{}, nil, code, msg
 		}
 		if st != http.StatusOK {
 			return gsObject{}, nil, 404, fmt.Sprintf("Not found: URI %s (Cloud Storage answered HTTP %d). Nothing was run.", path, st)
@@ -298,7 +299,8 @@ func (f front) readImportedModel(ctx context.Context, path, kind string, exts []
 			}
 			st, err := f.storage.do(ctx, "/storage/v1/b/"+url.PathEscape(bucket)+"/o?"+q.Encode(), &list)
 			if err != nil {
-				return gsObject{}, nil, 404, f.storage.unreachable(path, err).Error()
+				code, msg := storageFailure(f.storage.unreachable(path, err))
+				return gsObject{}, nil, code, msg
 			}
 			if st != http.StatusOK {
 				return gsObject{}, nil, 404, fmt.Sprintf("Not found: URI %s (Cloud Storage answered HTTP %d). Nothing was run.", path, st)
@@ -330,7 +332,8 @@ func (f front) readImportedModel(ctx context.Context, path, kind string, exts []
 	}
 	rc, err := f.storage.open(ctx, o)
 	if err != nil {
-		return gsObject{}, nil, 404, strings.Replace(err.Error(), "Nothing was loaded.", "Nothing was run.", 1)
+		code, msg := storageFailure(err)
+		return gsObject{}, nil, code, msg
 	}
 	defer rc.Close()
 	data, err := io.ReadAll(io.LimitReader(rc, limit+1))

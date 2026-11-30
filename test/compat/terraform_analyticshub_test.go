@@ -26,7 +26,6 @@ func TestTerraformBigQueryAnalyticsHub(t *testing.T) {
 	g, _ := analyticsHubClients(t, h) // skips without CLOUDBURROW_TEST_ANALYTICSHUB
 	_, project := bigqueryClient(t, h)
 	m := newTFModule(t)
-	ctx := h.Context()
 	suffix := strings.ReplaceAll(h.Project(), "-", "_")
 
 	module := func(description string) string {
@@ -80,11 +79,11 @@ output "subscription" { value = google_bigquery_analytics_hub_listing_subscripti
 	m.write(module("first"))
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
-	if l, err := g.GetListing(ctx, &analyticshubpb.GetListingRequest{Name: listing}); err != nil || l.GetDescription() != "first" || !l.GetRestrictedExportConfig().GetEnabled() {
+	if l, err := g.GetListing(h.Context(), &analyticshubpb.GetListingRequest{Name: listing}); err != nil || l.GetDescription() != "first" || !l.GetRestrictedExportConfig().GetEnabled() {
 		t.Fatalf("after apply: %v, %v", l, err)
 	}
 	sub := strings.TrimSpace(m.must("output", "-raw", "subscription"))
-	if s, err := g.GetSubscription(ctx, &analyticshubpb.GetSubscriptionRequest{Name: sub}); err != nil || s.GetState() != analyticshubpb.Subscription_STATE_ACTIVE {
+	if s, err := g.GetSubscription(h.Context(), &analyticshubpb.GetSubscriptionRequest{Name: sub}); err != nil || s.GetState() != analyticshubpb.Subscription_STATE_ACTIVE {
 		t.Fatalf("subscription %q: %v, %v", sub, s, err)
 	}
 	m.planClean()
@@ -93,16 +92,16 @@ output "subscription" { value = google_bigquery_analytics_hub_listing_subscripti
 	if out := m.must("apply", "-auto-approve", "-input=false", "-no-color"); !strings.Contains(out, "0 added, 1 changed, 0 destroyed") {
 		t.Errorf("the change was not one in-place update:\n%s", lastLines(out, 20))
 	}
-	if l, err := g.GetListing(ctx, &analyticshubpb.GetListingRequest{Name: listing}); err != nil || l.GetDescription() != "second" {
+	if l, err := g.GetListing(h.Context(), &analyticshubpb.GetListingRequest{Name: listing}); err != nil || l.GetDescription() != "second" {
 		t.Fatalf("after update: %v, %v", l, err)
 	}
 	m.planClean()
 
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := g.GetDataExchange(ctx, &analyticshubpb.GetDataExchangeRequest{Name: exchange}); status.Code(err) != codes.NotFound {
+	if _, err := g.GetDataExchange(h.Context(), &analyticshubpb.GetDataExchangeRequest{Name: exchange}); status.Code(err) != codes.NotFound {
 		t.Errorf("after destroy: %v, want NOT_FOUND", err)
 	}
-	if _, err := g.GetSubscription(ctx, &analyticshubpb.GetSubscriptionRequest{Name: sub}); status.Code(err) != codes.NotFound {
+	if _, err := g.GetSubscription(h.Context(), &analyticshubpb.GetSubscriptionRequest{Name: sub}); status.Code(err) != codes.NotFound {
 		t.Errorf("subscription after destroy: %v, want NOT_FOUND", err)
 	}
 }

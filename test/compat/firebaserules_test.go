@@ -245,7 +245,6 @@ func TestFirebaseRulesReleaseEnforcesOnClientCalls(t *testing.T) {
 func TestTerraformFirebaseRules(t *testing.T) {
 	h := New(t)
 	c := firebaseRulesClient(t, h) // skips without CLOUDBURROW_TEST_FIREBASERULES
-	ctx := h.Context()
 	m := newTFModule(t)
 	conf := func(allow string) string {
 		return fmt.Sprintf(`
@@ -273,11 +272,11 @@ resource "google_firebaserules_release" "rel" {
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
 	relName := "projects/" + m.project + "/releases/cloud.firestore"
-	rel, err := c.Projects.Releases.Get(relName).Context(ctx).Do()
+	rel, err := c.Projects.Releases.Get(relName).Context(h.Context()).Do()
 	if err != nil {
 		t.Fatalf("the release Terraform made: %v", err)
 	}
-	rs, err := c.Projects.Rulesets.Get(rel.RulesetName).Context(ctx).Do()
+	rs, err := c.Projects.Rulesets.Get(rel.RulesetName).Context(h.Context()).Do()
 	if err != nil || len(rs.Source.Files) != 1 || !strings.Contains(rs.Source.Files[0].Content, "if true") {
 		t.Fatalf("its ruleset: %+v %v", rs, err)
 	}
@@ -285,14 +284,14 @@ resource "google_firebaserules_release" "rel" {
 	// Still open, as the project's Firestore is shared with other tests.
 	m.write(conf("request.time != null"))
 	m.apply()
-	rel2, err := c.Projects.Releases.Get(relName).Context(ctx).Do()
+	rel2, err := c.Projects.Releases.Get(relName).Context(h.Context()).Do()
 	if err != nil || rel2.RulesetName == rel.RulesetName {
 		t.Fatalf("after the change, the release: %+v %v", rel2, err)
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
 	var ge *googleapi.Error
-	if _, err := c.Projects.Releases.Get(relName).Context(ctx).Do(); !errors.As(err, &ge) || ge.Code != http.StatusNotFound {
+	if _, err := c.Projects.Releases.Get(relName).Context(h.Context()).Do(); !errors.As(err, &ge) || ge.Code != http.StatusNotFound {
 		t.Errorf("after destroy, the release: %v; want 404", err)
 	}
 }

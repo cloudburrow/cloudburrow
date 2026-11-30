@@ -181,7 +181,7 @@ resource "google_pubsub_subscription" "bq" {
 	if !strings.Contains(out, "0 added, 1 changed, 0 destroyed") {
 		t.Errorf("the change was not applied in place:\n%s", lastLines(out, 20))
 	}
-	got, err := ps.TopicAdminClient.GetTopic(ctx, &pubsubpb.GetTopicRequest{Topic: topic})
+	got, err := ps.TopicAdminClient.GetTopic(h.Context(), &pubsubpb.GetTopicRequest{Topic: topic})
 	if want := []string{"us-east1", "us-central1"}; err != nil || !slices.Equal(got.GetMessageStoragePolicy().GetAllowedPersistenceRegions(), want) ||
 		!got.GetMessageStoragePolicy().GetEnforceInTransit() {
 		t.Errorf("GetTopic after the apply = %v, %v; want %v enforced", got.GetMessageStoragePolicy(), err, want)

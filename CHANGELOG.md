@@ -19,6 +19,11 @@ section and add its link at the bottom.
 
 ### Compute and networking
 
+- Compute Engine's VM images build more reliably: apt's and curl's fetches from the distribution
+  archives and Google's package repository time out and retry on every error, and a build that still
+  fails runs again, up to three times. `go run ./tools/vmimages` builds them ahead of an instance and
+  saves them (`-save`); an instance started with `CLOUDBURROW_VM_IMAGES` set to a directory of those
+  `<family>.tar` files loads one instead of building it.
 - Managed instance group standby pools (#2283): `targetStoppedSize` and `targetSuspendedSize` set
   directly fill a pool of stopped and suspended VMs after `standbyPolicy.initialDelaySec`, and
   `standbyPolicy.mode` SCALE_OUT_POOL resumes and starts them when the group (or its autoscaler)

@@ -639,7 +639,6 @@ func TestGcloudIAMWorkloadIdentityPools(t *testing.T) {
 func TestTerraformIAMWorkloadIdentityPool(t *testing.T) {
 	h := New(t)
 	h.Endpoint(EnvResourceManager)
-	ctx := h.Context()
 	project := iamProject(t, h, "wiftf-")
 	svc := iamREST(t, h)
 	m := newTFModule(t)
@@ -673,23 +672,23 @@ resource "google_iam_workload_identity_pool_provider" "o" {
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
 	poolName := "projects/" + project + "/locations/global/workloadIdentityPools/tf-pool"
-	pool, err := svc.Projects.Locations.WorkloadIdentityPools.Get(poolName).Context(ctx).Do()
+	pool, err := svc.Projects.Locations.WorkloadIdentityPools.Get(poolName).Context(h.Context()).Do()
 	if err != nil || pool.DisplayName != "tf pool" || pool.Description != "made by terraform" {
 		t.Fatalf("pool after apply = %+v, %v", pool, err)
 	}
-	prov, err := svc.Projects.Locations.WorkloadIdentityPools.Providers.Get(poolName + "/providers/tf-oidc").Context(ctx).Do()
+	prov, err := svc.Projects.Locations.WorkloadIdentityPools.Providers.Get(poolName + "/providers/tf-oidc").Context(h.Context()).Do()
 	if err != nil || prov.Oidc == nil || prov.AttributeMapping["attribute.repo"] != "assertion.repo" {
 		t.Fatalf("provider after apply = %+v, %v", prov, err)
 	}
 	m.planClean()
 	m.write(module("attribute.repo == 'org/app'"))
 	m.apply()
-	if prov, err := svc.Projects.Locations.WorkloadIdentityPools.Providers.Get(poolName + "/providers/tf-oidc").Context(ctx).Do(); err != nil || prov.AttributeCondition != "attribute.repo == 'org/app'" {
+	if prov, err := svc.Projects.Locations.WorkloadIdentityPools.Providers.Get(poolName + "/providers/tf-oidc").Context(h.Context()).Do(); err != nil || prov.AttributeCondition != "attribute.repo == 'org/app'" {
 		t.Errorf("provider after the change = %+v, %v", prov, err)
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if pool, err := svc.Projects.Locations.WorkloadIdentityPools.Get(poolName).Context(ctx).Do(); err != nil || pool.State != "DELETED" {
+	if pool, err := svc.Projects.Locations.WorkloadIdentityPools.Get(poolName).Context(h.Context()).Do(); err != nil || pool.State != "DELETED" {
 		t.Errorf("pool after destroy = %+v, %v; want DELETED", pool, err)
 	}
 }

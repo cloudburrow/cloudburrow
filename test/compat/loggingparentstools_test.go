@@ -128,7 +128,7 @@ resource "google_logging_organization_sink" "o" {
 	check := func(when, filter string) {
 		t.Helper()
 		for _, name := range []string{folder + "/sinks/tf-folder", localOrg + "/sinks/" + orgSink} {
-			s, err := config.GetSink(ctx, &loggingpb.GetSinkRequest{SinkName: name})
+			s, err := config.GetSink(h.Context(), &loggingpb.GetSinkRequest{SinkName: name})
 			if err != nil {
 				t.Fatalf("%s: GetSink %s: %v", when, name, err)
 			}
@@ -149,7 +149,7 @@ resource "google_logging_organization_sink" "o" {
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
 	for _, name := range []string{folder + "/sinks/tf-folder", localOrg + "/sinks/" + orgSink} {
-		if _, err := config.GetSink(ctx, &loggingpb.GetSinkRequest{SinkName: name}); status.Code(err) != codes.NotFound {
+		if _, err := config.GetSink(h.Context(), &loggingpb.GetSinkRequest{SinkName: name}); status.Code(err) != codes.NotFound {
 			t.Errorf("GetSink %s after destroy: %v; want NotFound", name, err)
 		}
 	}
