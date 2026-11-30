@@ -316,6 +316,7 @@ func streamingRunning(t *testing.T, ctx context.Context, c dataflowClients, proj
 		t.Fatalf("%s's job is %s %s:\n%s", name, j.CurrentState, j.Type, jobMessages(t, ctx, c, project, id))
 	}
 }
+
 // endJob cancels or drains a running job and waits for it to reach that
 // state.
 func endJob(t *testing.T, ctx context.Context, c dataflowClients, project, id string, state dataflowpb.JobState) {

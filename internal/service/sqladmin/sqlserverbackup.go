@@ -423,8 +423,8 @@ func (s *Server) exportBAK(base, project string, e Engine, raw []byte, databases
 	}
 	if spec.MasterInstanceName != "" && (bo.Differential || !bo.CopyOnly) {
 		// Exports of DIFF, and FULL with differentialBase, are refused on a
-		// read replica (import-export-bak, read 2026-11-28). UNVERIFIED: the
-		// wording.
+		// read replica (import-export-bak). UNVERIFIED: the wording.
+		// Docs re-read 2026-11-28, still unanswered: https://docs.cloud.google.com/sql/docs/sqlserver/import-export/import-export-bak
 		return nil, Errorf(http.StatusBadRequest, "Invalid request: a differential export, or a full export that is a differential "+
 			"base, can't be taken from a read replica.")
 	}
@@ -566,7 +566,8 @@ func (s *Server) importBAK(base, project string, e Engine, raw []byte, database,
 		// "Differential and transaction log BAK imports aren't supported on
 		// instances with point-in-time recovery enabled": they need
 		// noRecovery, which would leave a database outside the log chain
-		// (import-export-bak, read 2026-11-28). UNVERIFIED: the wording.
+		// (import-export-bak). UNVERIFIED: the wording.
+		// Docs re-read 2026-11-28, still unanswered: https://docs.cloud.google.com/sql/docs/sqlserver/import-export/import-export-bak
 		return nil, Errorf(http.StatusBadRequest, "Invalid request: differential and transaction log imports, and imports with "+
 			"noRecovery, aren't supported on an instance with point-in-time recovery enabled.")
 	}
@@ -587,9 +588,9 @@ func (s *Server) importBAK(base, project string, e Engine, raw []byte, database,
 			}
 			for _, d := range dbs {
 				if strings.EqualFold(d.Name, database) {
-					// UNVERIFIED (import-export-bak, read 2026-11-28): Google
-					// asks for a new database and does not say how the
-					// import fails over an existing one.
+					// UNVERIFIED: Google asks for a new database and does not
+					// say how the import fails over an existing one.
+					// Docs re-read 2026-11-28, still unanswered: https://docs.cloud.google.com/sql/docs/sqlserver/import-export/import-export-bak
 					return Errorf(http.StatusConflict, "Database %s already exists: a full BAK import creates a new database.", database)
 				}
 			}

@@ -591,8 +591,8 @@ func (s *Server) restoreBackup(r *http.Request, base, project string, e Engine) 
 			return nil, err
 		}
 		// "You can't restore ... a primary instance while it has read
-		// replicas" (SQL Server's replication, read 2026-11-28).
-		// UNVERIFIED: the wording.
+		// replicas" (SQL Server's replication). UNVERIFIED: the wording.
+		// Docs re-read 2026-11-28, still unanswered: https://docs.cloud.google.com/sql/docs/sqlserver/replication
 		s.emu.RLock()
 		rs := s.replicaNamesLocked(project, e.Instance())
 		s.emu.RUnlock()

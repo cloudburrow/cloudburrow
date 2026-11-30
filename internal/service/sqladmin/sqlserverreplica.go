@@ -201,6 +201,7 @@ var msEditionRank = map[string]int{"EXPRESS": 0, "WEB": 1, "STANDARD": 2, "ENTER
 // notes, 2022-04). UNVERIFIED (Google publishes no matrix): a target is a
 // later release of the same or a higher edition, or the same release of a
 // higher edition; no edition goes down.
+// Docs re-read 2026-11-28, still unanswered: https://docs.cloud.google.com/sql/docs/sqlserver/upgrade-major-db-version-inplace
 func msUpgradable(version string) []string {
 	year, ed := SQLServerYear(version), SQLServerEdition(version)
 	var out []string

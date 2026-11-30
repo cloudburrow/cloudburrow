@@ -1839,8 +1839,8 @@ is 501 saying why. Under emulation it runs unsupported by Microsoft, and slower.
     `.bak` or `.bak.gz` file with one backup set ("Cloud SQL only supports importing a full backup
     with a single backup set"; `RESTORE HEADERONLY` is checked, and its backup type must be the
     `bakType` asked for). A full import makes a new database ("don't create a database before
-    starting the import"); one over an existing database fails the operation (UNVERIFIED, re-read
-    2026-11-28: Google does not say how it fails). `bakType` `DIFF` and `TLOG`, `noRecovery`,
+    starting the import"); one over an existing database fails the operation (UNVERIFIED, docs re-read 2026-11-28:
+    <https://docs.cloud.google.com/sql/docs/sqlserver/import-export/import-export-bak>; Google does not say how it fails). `bakType` `DIFF` and `TLOG`, `noRecovery`,
     `recoveryOnly` (which reads no file), `stopAt` and `stopAtMark` are `RESTORE`'s `NORECOVERY`,
     `RECOVERY`, `STOPAT` and `STOPATMARK`. Each logical file is moved under `/var/opt/mssql/data`,
     as a backup from Windows names paths this server does not have. A file from a later SQL Server
@@ -1865,7 +1865,7 @@ is 501 saying why. Under emulation it runs unsupported by Microsoft, and slower.
     database's base and log backups `WITH NORECOVERY`, the last `WITH STOPAT` at the time in UTC,
     then recovers it, into a new instance (whose user accepts Microsoft's licence, as for any
     clone); the logins are the source's current ones (UNVERIFIED: Google does not say which
-    logins a point-in-time clone has). A time outside the window is 400, and an instance without
+    logins a point-in-time clone has; docs re-read 2026-11-28: <https://docs.cloud.google.com/sql/docs/sqlserver/backup-recovery/pitr>). A time outside the window is 400, and an instance without
     a log backup answers Google's "Successful backup required for carrying out the operation was
     not found." `getLatestRecoveryTime` answers the window.
   - A restore into the instance ("Restoring from a backup deletes the archived logs") starts the
@@ -1876,8 +1876,9 @@ is 501 saying why. Under emulation it runs unsupported by Microsoft, and slower.
     `exportLogStartTime` and `exportLogEndTime` (UTC; the start defaults to the retention's, the
     end to now), on an instance with point-in-time recovery (400 otherwise), write each log backup
     of the one database in the window into the folder `uri` names. A file already there is not
-    written again, as Google documents. UNVERIFIED: Google does not document the files' names;
-    here they are `<database>_log_<firstLSN>_<lastLSN>.trn`.
+    written again, as Google documents. UNVERIFIED: Google does not document the files' names
+    (docs re-read 2026-11-28: <https://docs.cloud.google.com/sql/docs/sqlserver/import-export/import-export-bak>); here they are
+    `<database>_log_<firstLSN>_<lastLSN>.trn`.
 - **Read replicas** ([Google's guide](https://docs.cloud.google.com/sql/docs/sqlserver/replication),
   read 2026-11-28), of SQL Server 2017, 2019 and 2022 Enterprise ("Read replicas are supported for
   SQL Server Enterprise edition"; another edition or 2025 is 400), up to 8 per primary, each a
@@ -1910,7 +1911,7 @@ is 501 saying why. Under emulation it runs unsupported by Microsoft, and slower.
   each database from its log. Every committed transaction is kept, as on a regional disk.
 - **Major version upgrades** ([Google's guide](https://docs.cloud.google.com/sql/docs/sqlserver/upgrade-major-db-version-inplace),
   read 2026-11-28): `patch` of `databaseVersion`, which "must be later than the current version".
-  UNVERIFIED: Google publishes no table of paths; `upgradableDatabaseVersions` lists, and a patch
+  UNVERIFIED (docs re-read 2026-11-28: <https://docs.cloud.google.com/sql/docs/sqlserver/upgrade-major-db-version-inplace>): Google publishes no table of paths; `upgradableDatabaseVersions` lists, and a patch
   takes, a later release of the same or a higher edition, or the same release of a higher edition
   (Express, Web, Standard, Enterprise, in that order); another is 400. The upgrade backs up each
   database and the logins, replaces the server with one of the new version and restores them, which

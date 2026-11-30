@@ -721,7 +721,7 @@ func (s *Server) SearchBackgroundJobs(_ context.Context, req *dmspb.SearchBackgr
 	seen := map[dmspb.BackgroundJobType]bool{}
 	out := &dmspb.SearchBackgroundJobsResponse{}
 	// The most recent first (UNVERIFIED: the reference gives no order).
-// Docs re-read 2026-11-28, still unanswered: https://docs.cloud.google.com/database-migration/docs/reference/rest/v1/projects.locations.conversionWorkspaces/searchBackgroundJobs
+	// Docs re-read 2026-11-28, still unanswered: https://docs.cloud.google.com/database-migration/docs/reference/rest/v1/projects.locations.conversionWorkspaces/searchBackgroundJobs
 	for i := len(r.Jobs) - 1; i >= 0 && len(out.Jobs) < max; i-- {
 		j := r.Jobs[i]
 		if until := req.GetCompletedUntilTime(); until != nil {

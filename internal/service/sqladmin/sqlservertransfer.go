@@ -211,8 +211,9 @@ func (s *Server) tlogExportOf(e Engine, o *bakExportJSON) (*msLogExport, error) 
 
 // msLogObject is the object a log backup is exported as, in folder: named
 // by the database and the log sequence numbers it covers, so the same log
-// backup is the same object each time. UNVERIFIED (import-export-bak,
-// read 2026-11-28): Google does not document its files' names.
+// backup is the same object each time. UNVERIFIED: Google does not
+// document its files' names.
+// Docs re-read 2026-11-28, still unanswered: https://docs.cloud.google.com/sql/docs/sqlserver/import-export/import-export-bak
 func msLogObject(folder, db string, f msChainFile) string {
 	name := fmt.Sprintf("%s_log_%s_%s.trn", msFileChars.ReplaceAllString(db, "_"), f.FirstLSN, f.LastLSN)
 	if f.FirstLSN == "" {

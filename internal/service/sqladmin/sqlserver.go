@@ -263,7 +263,7 @@ func sqlServerRefusal(spec Spec) error {
 	case spec.PITREnabled() && !spec.BackupEnabled:
 		// "PITR requires automated backups"
 		// (docs.cloud.google.com/sql/docs/sqlserver/backup-recovery/configure-pitr,
-		// read 2026-11-28). UNVERIFIED: the wording.
+		// docs re-read 2026-11-28, still unanswered). UNVERIFIED: the wording.
 		return Errorf(http.StatusBadRequest, "Invalid request: point-in-time recovery requires automated backups: "+
 			"set settings.backupConfiguration.enabled to true with pointInTimeRecoveryEnabled.")
 	case spec.PITREnabled() && spec.MasterInstanceName != "":
