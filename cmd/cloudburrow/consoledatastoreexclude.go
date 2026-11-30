@@ -2,8 +2,9 @@ package main
 
 // Exclude from indexes on a whole array or embedded entity (#924).
 //
-// Datastore stores an array's values that are excluded from indexes after
-// its indexed ones (measured against the emulator in #911), so Add value and
+// Datastore documents an array's order only while all its values share one
+// index setting, and the emulator stores an array's values that are excluded
+// from indexes after its indexed ones (measured in #911; #941), so Add value and
 // Edit value refuse an excluded value before an indexed one rather than let
 // it move. That left no way to exclude a whole array one value at a time
 // when Edit property's JSON cannot hold it (#894): the first value's flag
