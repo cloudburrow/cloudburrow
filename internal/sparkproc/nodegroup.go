@@ -22,7 +22,7 @@ func (c *Cluster) driverNodeNetwork(job Job, driver string) ([]string, string) {
 	node := c.groupNodes[job.DriverNode]
 	c.mu.Unlock()
 	if job.DriverNode == "" || node == "" {
-		return []string{"--hostname", driver, "--network", c.network}, driver
+		return append([]string{"--hostname", driver, "--network", c.network}, c.masterHosts()...), driver
 	}
 	return []string{"--network", "container:" + node}, job.DriverNode
 }
@@ -61,8 +61,8 @@ func (c *Cluster) SetNodeGroup(ctx context.Context, id string, instances []strin
 		}
 		name := c.master[:len(c.master)-2] + "-ng-" + strings.TrimPrefix(inst, c.spec.Name+"-")
 		args := []string{"run", "-d", "--name", name, "--hostname", inst, "--network-alias", inst, "--label", c.label,
-			"--label", "cloudburrow.dataproc.cluster=" + c.spec.ID, "--network", c.network,
-			"--entrypoint", "sleep", c.rt.Image, "infinity"}
+			"--label", "cloudburrow.dataproc.cluster=" + c.spec.ID, "--network", c.network}
+		args = append(append(args, c.masterHosts()...), "--entrypoint", "sleep", c.rt.Image, "infinity")
 		if out, err := c.d.docker(ctx, args...); err != nil {
 			return &Unavailable{Msg: "start the node group's node " + inst + ": " + out}
 		}
