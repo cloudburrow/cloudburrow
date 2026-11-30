@@ -178,7 +178,10 @@ not fit is split:
   extensions image and the PostGIS image over it (`go run ./tools/alloydbimages`, #2302, #2310),
   about 5 minutes a version from source. The `alloydb*` shards' parts load them before their
   instance starts, which then loads them into its cluster instead of building them in the part's
-  12 minutes. The job has `continue-on-error`: a part without a version's artifact builds it.
+  12 minutes. A failed `alloydb-images` fails the run: the `alloydb*` parts fail at once, naming
+  the job, when it failed or a version's artifact is missing, rather than build the images past
+  15 minutes; the other shards' parts still run, and `ci-green` needs the job. A developer's
+  instance still builds the images it does not find.
 - **The check job, in four.** `check` keeps `fmt-check`, `vet`, `docs-check`, the coverage check
   and shellcheck. `unit` runs `make test-race` in parts (`make test-race-part RACE_PART=...`,
   `scripts/race-shards.sh`), on the same platforms:

@@ -654,14 +654,15 @@ jobs:
   # the first time a server of that version starts
   # (go run ./tools/alloydbimages). PostGIS and pgRouting compiled from
   # source are about 5 minutes a version on a runner, which every part with
-  # a server of that version would otherwise spend of its 12. The job
-  # cannot fail the run: a part without its artifact builds what it needs
-  # as a developer's instance does.
+  # a server of that version would otherwise spend of its 12. A failed
+  # build fails the run: the AlloyDB parts fail at once without its images
+  # rather than build them, which would take a part past 15 minutes
+  # (docs/ci.md, "No job over 15 minutes"); a developer's instance still
+  # builds what it does not find.
   alloydb-images:
     name: AlloyDB server images (PostgreSQL ${{ matrix.major }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    continue-on-error: true
     needs: changes
     if: github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration')
     strategy:
@@ -1038,8 +1039,15 @@ jobs:
     # The CLI (build), its onnx build (build-onnx), the test binaries
     # (test-binaries) and AlloyDB's server images (alloydb-images), each
     # built once for every part.
+    # A failed alloydb-images job stops only the parts that load its
+    # images (the first step below), not every shard's: the other shards'
+    # parts run, and ci-green, which needs alloydb-images, fails.
     needs: [changes, build, build-onnx, test-binaries, alloydb-images]
-    if: github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration')
+    if: >-
+      !cancelled() && needs.changes.result == 'success' && needs.build.result == 'success' &&
+      needs.build-onnx.result == 'success' && needs.test-binaries.result == 'success' &&
+      (needs.alloydb-images.result == 'success' || needs.alloydb-images.result == 'failure') &&
+      (github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration'))
     strategy:
       fail-fast: false
       # Every part of every shard, {shard, part, parts}, from
@@ -1058,6 +1066,16 @@ jobs:
       # of it fails, naming spanner-emulator.yml, rather than skip (#2263).
       CLOUDBURROW_REQUIRE_PATCHED_SPANNER: "1"
     steps:
+      # The alloydb* parts run AlloyDB's servers on the images the
+      # alloydb-images job built; without them a part fails here, naming
+      # the job, rather than build them past its 15 minutes.
+      - name: Require AlloyDB's server images
+        if: startsWith(matrix.shard, 'alloydb') && needs.alloydb-images.result != 'success'
+        env:
+          RESULT: ${{ needs.alloydb-images.result }}
+        run: |
+          echo "::error title=alloydb-images::the alloydb-images job ($RESULT) built no AlloyDB server images, which the $SHARD parts load instead of building them; re-run alloydb-images (AlloyDB server images (PostgreSQL N)) and this part"
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -1397,11 +1415,10 @@ jobs:
           sed -n "s/^export \([A-Z0-9_]*\)='\(.*\)'\$/\1=\2/p" "$RUNNER_TEMP/remote-hosts.env" >> "$GITHUB_ENV"
 
       # AlloyDB's server images the alloydb-images job built, which the
-      # instance then loads into its cluster rather than building them. A
-      # version whose artifact is missing is built by the instance.
+      # instance then loads into its cluster rather than building them.
+      # Every version's must be there: a part does not build one itself.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         if: steps.part.outputs.instance == 'true' && startsWith(matrix.shard, 'alloydb')
-        continue-on-error: true
         with:
           pattern: alloydb-images-*
           merge-multiple: true
@@ -1409,6 +1426,13 @@ jobs:
       - name: Load AlloyDB's server images
         if: steps.part.outputs.instance == 'true' && startsWith(matrix.shard, 'alloydb')
         run: |
+          # The alloydb-images job's matrix.major, a tar each.
+          for major in 14 15 16 17 18; do
+            if [ ! -s "$RUNNER_TEMP/alloydb-images/alloydb-$major.tar" ]; then
+              echo "::error title=alloydb-images::no alloydb-images-$major artifact (alloydb-$major.tar) from the alloydb-images job (AlloyDB server images (PostgreSQL $major)); this part does not build the images itself"
+              exit 1
+            fi
+          done
           shopt -s nullglob
           for f in "$RUNNER_TEMP"/alloydb-images/*.tar; do
             docker load -q -i "$f" && rm "$f"
