@@ -3,8 +3,6 @@ package main
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -209,40 +207,8 @@ func newSparkRunner(cfg config.Config, out io.Writer, live func() map[string]str
 // fetchSparkConnector is rt's connector jar in dir, fetched from Maven
 // Central and checked against its pin on the first use.
 func fetchSparkConnector(ctx context.Context, dir string, rt sparkRuntime, out io.Writer) (string, error) {
-	p := filepath.Join(dir, rt.connectorFile)
-	if b, err := os.ReadFile(p); err == nil {
-		if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) == rt.connectorSHA {
-			return p, nil
-		}
-	}
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return "", err
-	}
-	fmt.Fprintf(out, "cloudburrow: fetching the BigQuery connector for Spark %s (%s)\n", rt.sparkVersion, rt.connectorURL)
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rt.connectorURL, nil)
-	if err != nil {
-		return "", err
-	}
-	resp, err := egress.Client(&http.Client{Timeout: 10 * time.Minute}).Do(req)
-	if err != nil {
-		return "", err
-	}
-	defer resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		return "", fmt.Errorf("%s answered %s", rt.connectorURL, resp.Status)
-	}
-	b, err := io.ReadAll(io.LimitReader(resp.Body, 256<<20))
-	if err != nil {
-		return "", err
-	}
-	if sum := sha256.Sum256(b); hex.EncodeToString(sum[:]) != rt.connectorSHA {
-		return "", fmt.Errorf("%s: SHA-256 %x, want the pinned %s", rt.connectorURL, sum, rt.connectorSHA)
-	}
-	tmp := p + ".tmp"
-	if err := os.WriteFile(tmp, b, 0o644); err != nil {
-		return "", err
-	}
-	return p, os.Rename(tmp, p)
+	return fetchPinned(ctx, filepath.Join(dir, rt.connectorFile), rt.connectorURL, rt.connectorSHA,
+		"the BigQuery connector for Spark "+rt.sparkVersion, out)
 }
 
 // sparkLogger writes each line of a Spark procedure's output to the

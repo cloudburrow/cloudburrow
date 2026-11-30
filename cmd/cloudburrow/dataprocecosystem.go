@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -244,14 +245,64 @@ func fileHas(p, sum string) (bool, string) {
 	return got == sum, got
 }
 
-func download(ctx context.Context, url, dst string) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
-	if err != nil {
-		return err
+// downloadRetries is how many times download asks again after a server
+// says it is busy, and downloadBackoff the wait before the nth ask when it
+// does not say how long (#2328: Maven Central answered 429 Too Many
+// Requests to a CI runner, and the batch failed on its first try).
+var (
+	downloadRetries = 5
+	downloadBackoff = func(n int) time.Duration { return min(5*time.Second<<n, time.Minute) }
+)
+
+// maxRetryAfter caps the wait a server's Retry-After asks for.
+const maxRetryAfter = 2 * time.Minute
+
+// busyWait is how long to wait before asking again after resp, and false
+// when resp is not a busy answer: 429 Too Many Requests, which RFC 6585
+// defines as "try later", or 503 Service Unavailable with a Retry-After
+// (RFC 9110 15.6.4). Retry-After is honoured, in seconds or as a date, up
+// to maxRetryAfter; without one the nth backoff is used.
+func busyWait(resp *http.Response, n int, now time.Time) (time.Duration, bool) {
+	ra := resp.Header.Get("Retry-After")
+	switch {
+	case resp.StatusCode == http.StatusTooManyRequests:
+	case resp.StatusCode == http.StatusServiceUnavailable && ra != "":
+	default:
+		return 0, false
 	}
-	resp, err := egress.Client(&http.Client{Timeout: 20 * time.Minute}).Do(req)
-	if err != nil {
-		return err
+	if secs, err := strconv.Atoi(strings.TrimSpace(ra)); err == nil && secs >= 0 {
+		return min(time.Duration(secs)*time.Second, maxRetryAfter), true
+	}
+	if t, err := http.ParseTime(ra); err == nil {
+		return min(max(t.Sub(now), 0), maxRetryAfter), true
+	}
+	return downloadBackoff(n), true
+}
+
+func download(ctx context.Context, url, dst string) error {
+	client := egress.Client(&http.Client{Timeout: 20 * time.Minute})
+	var resp *http.Response
+	for n := 0; ; n++ {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+		if err != nil {
+			return err
+		}
+		if resp, err = client.Do(req); err != nil {
+			return err
+		}
+		wait, busy := busyWait(resp, n, time.Now())
+		if !busy || n == downloadRetries {
+			break
+		}
+		_, _ = io.Copy(io.Discard, io.LimitReader(resp.Body, 64<<10))
+		resp.Body.Close()
+		t := time.NewTimer(wait)
+		select {
+		case <-ctx.Done():
+			t.Stop()
+			return ctx.Err()
+		case <-t.C:
+		}
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
