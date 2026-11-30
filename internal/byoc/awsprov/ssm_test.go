@@ -165,3 +165,46 @@ func TestUpdateSourceAddressMovesTheSSHRule(t *testing.T) {
 		t.Errorf("revokes %d", f.Count("ec2:RevokeSecurityGroupIngress"))
 	}
 }
+
+// TestMoveSourceRuleIsTheMovesOwn (#2297): a VM-to-VM move's rule admits
+// the other VM beside the user's address, survives the user's address
+// moving, and goes alone when the move ends.
+func TestMoveSourceRuleIsTheMovesOwn(t *testing.T) {
+	f, d := fake(t)
+	p := keyProvider(t, f, d)
+	m, err := p.Create(ctx(t), spec("target"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ingress := func() []string {
+		for _, r := range f.Live() {
+			if r.Kind == "security-group" {
+				return r.Ingress
+			}
+		}
+		return nil
+	}
+	ma, ok := p.(byoc.MoveAdmitter)
+	if !ok {
+		t.Fatal("the AWS provider cannot admit a move's source")
+	}
+	if err := ma.AdmitMoveSource(ctx(t), m, "192.0.2.50/32"); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(ingress(), ","); !strings.Contains(got, m.SourceCIDR) || !strings.Contains(got, "192.0.2.50/32") {
+		t.Fatalf("ingress %s, want the user's %s and the move's", got, m.SourceCIDR)
+	}
+	got, err := p.UpdateSourceAddress(ctx(t), m, "198.51.100.200/32")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if all := strings.Join(ingress(), ","); !strings.Contains(all, "192.0.2.50/32") || strings.Contains(all, m.SourceCIDR) {
+		t.Fatalf("after the user's address moved, ingress %s", all)
+	}
+	if err := ma.RevokeMoveSource(ctx(t), got); err != nil {
+		t.Fatal(err)
+	}
+	if all := strings.Join(ingress(), ","); strings.Contains(all, "192.0.2.50/32") || !strings.Contains(all, "198.51.100.200/32") {
+		t.Fatalf("after the move, ingress %s; want the user's address alone", all)
+	}
+}

@@ -252,8 +252,11 @@ console can show as it is.
 instance here** and **Move back to this machine** move an instance, with its state, from the
 Docker it runs on (this machine's, a VM's or a host's) to another: a VM in the same or another
 cloud, a host, or this machine ([byoc.md](byoc.md#4-move-an-instance)). `remotecompute.StartCarry`
-does the Docker side between any two Dockers (each a `DOCKER_HOST`; between two VMs the streams
-pass through this machine, which holds both connections): it stops the instance's containers (its
+does the Docker side between any two Dockers (each a `DOCKER_HOST`; between two remote hosts,
+with `CarryOptions.Direct`, the images and volumes go from one host to the other directly, with
+an SSH key made on the dialing host for the move alone, and through this machine, which holds
+both connections, only when the hosts cannot reach each other: `internal/remotecompute/direct.go`,
+[byoc.md](byoc.md#4-move-an-instance), #2297): it stops the instance's containers (its
 kind nodes, and every container labelled `io.cloudburrow.instance` or `cloudburrow.instance` for
 it), commits each, takes its image across with `docker save | docker load`, makes each network
 with the same subnets, streams each volume (mounted, or labelled for the instance) between two
