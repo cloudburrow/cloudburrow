@@ -121,6 +121,9 @@ type computeService struct {
 	// reach (#2141); nil without Cloud SQL.
 	sql    func() *sqladmin.Server
 	svcIPs *serviceIPs
+	// memorystore is the Memorystore API, whose instances' service
+	// attachments forwarding rules target (#1578); nil without it.
+	memorystore func() *redisadmin.Server
 	// nc is the Network Connectivity API (#2141), served on this port,
 	// and ncGRPC its gRPC server.
 	nc     *networkconnectivity.Server

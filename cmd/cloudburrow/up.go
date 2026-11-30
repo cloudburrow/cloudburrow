@@ -577,6 +577,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// Engine's when compute is served (#1936).
 		if computeSvc != nil {
 			memorystoreAdminSvc.networks = computeSvc.memorystoreNetworks
+			// Forwarding rules to its instances' service attachments
+			// (user-registered connections, #1578).
+			computeSvc.memorystore = memorystoreAdminSvc.published.Load
 		}
 		// A Redis before 6.0 with in-transit encryption is served TLS by
 		// a front from the storage image (#1768).
