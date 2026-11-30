@@ -333,7 +333,7 @@ func TestNightlyPrebuildsAreCachedAndShared(t *testing.T) {
 	ri := jobs["ranger-image"]
 	for _, want := range []string{
 		"key: dataproc-ranger-${{ hashFiles('internal/sparkproc/ranger/**') }}",
-		"tag=$(go run ./tools/prebuild ranger)",
+		"tag=$(go run ./tools/prebuild ranger -timeout 12m)",
 		`docker save -o "$RUNNER_TEMP/ranger-image.tar" "$tag"`,
 	} {
 		if !strings.Contains(ri, want) {

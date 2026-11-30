@@ -498,8 +498,13 @@ jobs:
           check-latest: false
       - name: Build the image
         if: steps.cache.outputs.cache-hit != 'true'
+        # docker build's output streams here step by step; each attempt is
+        # stopped after sparkproc.RangerAttemptTimeout and retried, and
+        # -timeout fails the build, saying where it was, before the job's
+        # 15 minutes (#2338; run 46316992350 built it in 12m19s, printing
+        # nothing until it ended).
         run: |
-          tag=$(go run ./tools/prebuild ranger)
+          tag=$(go run ./tools/prebuild ranger -timeout 12m)
           docker save -o "$RUNNER_TEMP/ranger-image.tar" "$tag"
           ls -la "$RUNNER_TEMP/ranger-image.tar"
       - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
