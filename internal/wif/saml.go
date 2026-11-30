@@ -99,7 +99,22 @@ func (a SAMLAssertion) Map() map[string]any {
 type SAMLMetadata struct {
 	EntityID string
 	Certs    []*x509.Certificate
+	// SSO are the IdP's SingleSignOnService endpoints, where a sign-in
+	// (IAP's, #2298) sends the browser with an AuthnRequest.
+	SSO []SAMLEndpoint
 }
+
+// SAMLEndpoint is a metadata endpoint: its binding and location.
+type SAMLEndpoint struct {
+	Binding  string
+	Location string
+}
+
+// SAML bindings.
+const (
+	SAMLRedirectBinding = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-Redirect"
+	SAMLPostBinding     = "urn:oasis:names:tc:SAML:2.0:bindings:HTTP-POST"
+)
 
 // ParseSAMLMetadata reads an IdP metadata document's entity ID and
 // signing certificates.
@@ -111,12 +126,19 @@ func ParseSAMLMetadata(doc string) (SAMLMetadata, error) {
 				Use   string   `xml:"use,attr"`
 				Certs []string `xml:"KeyInfo>X509Data>X509Certificate"`
 			} `xml:"KeyDescriptor"`
+			SSO []struct {
+				Binding  string `xml:"Binding,attr"`
+				Location string `xml:"Location,attr"`
+			} `xml:"SingleSignOnService"`
 		} `xml:"IDPSSODescriptor"`
 	}
 	if err := xml.Unmarshal([]byte(doc), &md); err != nil {
 		return SAMLMetadata{}, fmt.Errorf("The provider's IdP metadata is not valid: %v", err)
 	}
 	out := SAMLMetadata{EntityID: md.EntityID}
+	for _, e := range md.IDP.SSO {
+		out.SSO = append(out.SSO, SAMLEndpoint{Binding: e.Binding, Location: e.Location})
+	}
 	for _, k := range md.IDP.Keys {
 		if k.Use != "" && k.Use != "signing" {
 			continue

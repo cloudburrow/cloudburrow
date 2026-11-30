@@ -116,3 +116,21 @@ func TestVerifySAML(t *testing.T) {
 		t.Fatalf("encrypted, wrong key: %v", err)
 	}
 }
+
+// TestWorkforceMappingKeys (#2298): a workforce provider maps
+// google.email and google.profile_photo too
+// (iam/docs/workforce-identity-federation); a workload one does not.
+func TestWorkforceMappingKeys(t *testing.T) {
+	m := map[string]string{"google.subject": "assertion.subject", "google.email": "assertion.attributes['mail'][0]",
+		"google.profile_photo": "'https://example.test/p.png'"}
+	if err := wif.ValidateWorkforceMapping(m); err != nil {
+		t.Fatalf("workforce: %v", err)
+	}
+	if err := wif.ValidateMapping(map[string]string{"google.subject": "assertion.sub", "google.email": "assertion.email"}, true); err == nil {
+		t.Fatal("a workload provider took google.email")
+	}
+	a, err := wif.ApplyWorkforce(m, "", map[string]any{"subject": "erin", "attributes": map[string]any{"mail": []any{"erin@example.test"}}})
+	if err != nil || a.Google["email"] != "erin@example.test" {
+		t.Fatalf("ApplyWorkforce: %+v %v", a, err)
+	}
+}

@@ -33,7 +33,9 @@ const iapNote = "IAP is enforced by the load balancers' proxy on this machine: a
 	"(gcloud auth print-identity-token, the metadata server, or IAM Credentials' generateIdToken) in Authorization or Proxy-Authorization, of a principal with IAP-secured Web App User on the resource; " +
 	"the backend then gets Google's x-goog-iap-jwt-assertion and x-goog-authenticated-user-email headers. " +
 	"A browser without IAP's session is sent to this instance's sign-in page (Google's is accounts.google.com), never to Google. " +
-	"Settings' Attribute propagation is checked and kept, but the proxy does not pass attributes to the backend yet (#2298)."
+	"With Workforce Identity Federation in the resource's IAP settings (identitySources, set with gcloud iap settings set as on Google), a browser signs in through the workforce pool's SAML provider instead; an OIDC provider's browser sign-in is not implemented. " +
+	"Settings' Attribute propagation passes the attributes it selects (the SAML attributes of a workforce sign-in, and user_email and timestamp) to the backend as x-goog-iap-attr-* headers, in the signed header's additional_claims and in the RCToken (Ingress-Authorization, with csmSettings' audience); " +
+	"a Google account's sign-in on this machine carries no SAML attributes."
 
 // iapResource is a backend service's IAP resource name: projects/P/iap_web/
 // compute/services/S, or compute-REGION for a regional one.

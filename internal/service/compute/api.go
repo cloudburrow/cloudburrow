@@ -55,6 +55,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.ServeIAPRedirect(w, r)
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, IAPWorkforceCallbackPrefix) {
+		// A workforce provider's sign-in callback for IAP, as on
+		// auth.cloud.google (#2298).
+		s.ServeIAPWorkforceCallback(w, r)
+		return
+	}
 	if r.URL.Path == IAPKeysPath {
 		// The keys of IAP's signed headers (#2160).
 		s.serveIAPKeys(w, r)
