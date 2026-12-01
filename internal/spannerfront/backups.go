@@ -695,7 +695,7 @@ func (s *Instances) restore(ctx context.Context, instance, id string, snap *snap
 		if err := s.waitEmu(ctx, op); err != nil {
 			return s.undoRestore(ctx, name, err)
 		}
-		s.trackRoles(name, snap.ddl)
+		s.trackRoles(name, snap.ddl, snap.dialect == databasepb.DatabaseDialect_POSTGRESQL)
 	}
 	sess, err := s.data.CreateSession(ctx, &spannerpb.CreateSessionRequest{Database: name})
 	if err != nil {
