@@ -11,9 +11,11 @@ import (
 
 // integrationCLI returns the CLI binary the integration tests that run it as
 // a separate process use (TestStopLeavesNoInstanceImages,
-// TestTwoInstancesRunSideBySideWithAPortBase). CLOUDBURROW_TEST_CLI names a
+// TestTwoInstancesRunSideBySideWithAPortBase,
+// TestPrefetchThenUpOfflineWithNoEgress). CLOUDBURROW_TEST_CLI names a
 // CLI already built from this checkout, as cli-integration.yml's shard jobs
-// pass the one its cli job built (#2334): those jobs run a test binary
+// and offline.yml's offline job pass the one their cli job built (#2334):
+// those jobs run a test binary
 // compiled elsewhere and have no Go build cache, so a go build there would
 // take as long as the job's every test. Without it the CLI is built here,
 // from this package, with its embedded binaries as they are.

@@ -14,6 +14,16 @@
 #
 #   race-warm.sh parts          the number of groups
 #   race-warm.sh pkgs <i>       the packages of group i (1-based), one a line
+#   race-warm.sh vet-pkgs <i>   the same for make vet (ci.yml's vet-warm
+#                               jobs, macOS): the dependencies outside this
+#                               module of every package and its tests
+#                               (./...), compiled without -race, as go vet
+#                               compiles them. make vet took 5.6 to 14.8
+#                               minutes on macos-latest, 450 of its 670 CPU
+#                               seconds cold on an M-series Mac these
+#                               dependencies; once they are in the build
+#                               cache, go vet compiles only this module's
+#                               packages and a few of the standard library's.
 #
 # The units are the dependencies' modules. A package compiles its own
 # dependencies too, so a group's cost is the Go files of the union of its
@@ -35,9 +45,14 @@ parts)
 	;;
 pkgs)
 	i=${2:?race-warm.sh pkgs <i>}
+	root=./cmd/cloudburrow/
+	;;
+vet-pkgs)
+	i=${2:?race-warm.sh vet-pkgs <i>}
+	root=./...
 	;;
 *)
-	echo "usage: race-warm.sh parts | pkgs <i>" >&2
+	echo "usage: race-warm.sh parts | pkgs <i> | vet-pkgs <i>" >&2
 	exit 2
 	;;
 esac
@@ -46,7 +61,7 @@ cd "$(dirname "$0")/.."
 # ImportPath, module ("" for the standard library), Go and cgo files, and
 # its transitive dependencies; the test variants ("p [q.test]") are this
 # module's and left out with it.
-go list -deps -test -f '{{.ImportPath}}	{{if .Module}}{{.Module.Path}}{{end}}	{{len .GoFiles}} {{len .CgoFiles}}	{{join .Deps " "}}' ./cmd/cloudburrow/ |
+go list -deps -test -f '{{.ImportPath}}	{{if .Module}}{{.Module.Path}}{{end}}	{{len .GoFiles}} {{len .CgoFiles}}	{{join .Deps " "}}' "$root" |
 	awk -F'\t' -v n="$RACE_WARM_PARTS" -v want="$i" -v self="$MODULE" '
 	$1 ~ / \[/ || $2 == self || $1 ~ /\.test$/ { next }
 	{
