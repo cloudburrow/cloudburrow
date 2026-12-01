@@ -271,6 +271,8 @@ var gcloudOverrides = []struct {
 	{"compute", []string{"COMPUTE"}},
 	// Cloud DNS (#2350), on the Compute port under /dns/v1/.
 	{"dns", []string{"COMPUTE"}},
+	// Service Directory (#2357), on the Compute port under /servicedirectory/.
+	{"servicedirectory", []string{"COMPUTE"}},
 	{"workflows", []string{"WORKFLOWS"}},
 	{"workflowexecutions", []string{"WORKFLOWS"}},
 	{"parametermanager", []string{"PARAMETERMANAGER"}},

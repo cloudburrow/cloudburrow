@@ -268,6 +268,9 @@ const PSC_TABS = ["/net-services/psc/list/consumers", "/net-services/psc/publish
 // policies, the last two a later round. The tabs' paths are UNVERIFIED
 // (re-read 2026-11-30: https://docs.cloud.google.com/dns/docs/zones).
 const DNS_TABS = ["/net-services/dns/zones", "/net-services/dns/policies", "/net-services/dns/response-policies"];
+// Service Directory's tabs (#2357, service-directory/docs/configuring-service-directory):
+// Services and Namespaces, at Google's paths.
+const SD_TABS = ["/net-services/service-directory/services", "/net-services/service-directory/namespaces"];
 // Load balancing's tabs (#2153): Load balancers, Backends and Frontends.
 const LB_TABS = ["/net-services/loadbalancing/list/loadBalancers", "/net-services/loadbalancing/list/backends", "/net-services/loadbalancing/list/frontends"];
 // Certificate Manager's tabs (#2160): Certificates, Certificate Maps, DNS
@@ -837,6 +840,14 @@ const ROUTES = [
   { path: "/net-services/dns/response-policies", screen: "unavailable", icon: "vpc", title: "Cloud DNS", tabTitle: "Response policies",
     navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services",
     unavailable: "Response policies are a later round of Cloud DNS (#2350): their API answers 501 Not Implemented. Zones and record sets are served." },
+  // Service Directory (#2357): Network services' Service Directory page,
+  // its Services tab (Register Service) and Namespaces tab (Create
+  // namespace); a namespace's page lists its services, a service's its
+  // endpoints (Add endpoint).
+  { path: "/net-services/service-directory/services", service: "netservices-sd-services", icon: "vpc", title: "Service Directory", tabTitle: "Services", kind: "Service",
+    pageTabs: SD_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
+  { path: "/net-services/service-directory/namespaces", service: "netservices-sd-namespaces", icon: "vpc", title: "Service Directory", tabTitle: "Namespaces", kind: "Namespace",
+    navHidden: true, navAs: "/net-services/service-directory/services", pageTabs: SD_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
   // Private Service Connect (#2140).
   { path: "/net-services/psc/list/consumers", service: "netservices-psc-endpoints", icon: "vpc", title: "Private Service Connect", tabTitle: "Connected endpoints", kind: "Endpoint",
     pageTabs: PSC_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },

@@ -18,6 +18,7 @@ import (
 	computeapi "cloud.google.com/go/compute/apiv1"
 	"cloud.google.com/go/compute/apiv1/computepb"
 	"cloud.google.com/go/container/apiv1/containerpb"
+	sdpb "cloud.google.com/go/servicedirectory/apiv1/servicedirectorypb"
 	"golang.org/x/crypto/ssh"
 	dnsv1 "google.golang.org/api/dns/v1"
 	"google.golang.org/protobuf/proto"
@@ -205,7 +206,9 @@ func TestCloudDNSPrivateZonesFromVMs2350(t *testing.T) {
 // cluster's pod resolves (through its cluster's CoreDNS) a private zone
 // bound to the cluster's network and one bound to the cluster itself, but
 // not one bound to another network; once the network's zone is rebound
-// elsewhere the pod no longer resolves it.
+// elsewhere the pod no longer resolves it. A Service Directory zone
+// (#2357) on the network answers the namespace's service and endpoints,
+// and an endpoint added through the API.
 func TestGKEPodsResolveCloudDNSPrivateZones2350(t *testing.T) {
 	h := New(t)
 	g, _ := gkeClients(t, h)
@@ -293,6 +296,45 @@ func TestGKEPodsResolveCloudDNSPrivateZones2350(t *testing.T) {
 	}
 	if got := lookup("db." + otherDomain); strings.Contains(got, "10.70.0.3") {
 		t.Errorf("the pod resolves a zone of another network: %s", got)
+	}
+	// A Service Directory zone (#2357) on the cluster's network: the pod
+	// resolves the namespace's service and endpoint, and a new endpoint
+	// through the API.
+	sdReg := sdClients(t, h)["grpc"].reg
+	sdNS := "projects/" + p + "/locations/us-central1/namespaces/ct-gkesd-" + sfx
+	sdDomain := "sd" + sfx + ".internal."
+	t.Cleanup(func() {
+		dnsDeleteZone(svc, p, "ct-gkesd-"+sfx)
+		_ = sdReg.DeleteNamespace(context.Background(), &sdpb.DeleteNamespaceRequest{Name: sdNS})
+	})
+	if _, err := sdReg.CreateNamespace(ctx, &sdpb.CreateNamespaceRequest{Parent: "projects/" + p + "/locations/us-central1", NamespaceId: "ct-gkesd-" + sfx,
+		Namespace: &sdpb.Namespace{}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sdReg.CreateService(ctx, &sdpb.CreateServiceRequest{Parent: sdNS, ServiceId: "web", Service: &sdpb.Service{}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sdReg.CreateEndpoint(ctx, &sdpb.CreateEndpointRequest{Parent: sdNS + "/services/web", EndpointId: "a",
+		Endpoint: &sdpb.Endpoint{Address: "10.70.0.9", Port: 8080}}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.ManagedZones.Create(p, &dnsv1.ManagedZone{Name: "ct-gkesd-" + sfx, DnsName: sdDomain, Description: "", Visibility: "private",
+		PrivateVisibilityConfig: &dnsv1.ManagedZonePrivateVisibilityConfig{Networks: []*dnsv1.ManagedZonePrivateVisibilityConfigNetwork{{NetworkUrl: network}}},
+		ServiceDirectoryConfig: &dnsv1.ManagedZoneServiceDirectoryConfig{Namespace: &dnsv1.ManagedZoneServiceDirectoryConfigNamespace{
+			NamespaceUrl: "https://servicedirectory.googleapis.com/v1/" + sdNS}}}).Do(); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct{ host, want string }{{"web." + sdDomain, "10.70.0.9"}, {"a.web." + sdDomain, "10.70.0.9"}} {
+		if !dnsEventually(90*time.Second, func() bool { return lookup(c.host) == c.want }) {
+			t.Errorf("the pod resolves the Service Directory name %s to %q; want %s", c.host, lookup(c.host), c.want)
+		}
+	}
+	if _, err := sdReg.CreateEndpoint(ctx, &sdpb.CreateEndpointRequest{Parent: sdNS + "/services/web", EndpointId: "b",
+		Endpoint: &sdpb.Endpoint{Address: "10.70.0.10", Port: 8080}}); err != nil {
+		t.Fatal(err)
+	}
+	if !dnsEventually(60*time.Second, func() bool { return lookup("b.web."+sdDomain) == "10.70.0.10" }) {
+		t.Errorf("the pod resolves a new endpoint to %q", lookup("b.web."+sdDomain))
 	}
 	// The network's zone rebound to the other network: no longer the pod's.
 	if _, err := svc.ManagedZones.Patch(p, "ct-gkenet-"+sfx, &dnsv1.ManagedZone{PrivateVisibilityConfig: &dnsv1.ManagedZonePrivateVisibilityConfig{

@@ -364,6 +364,11 @@ var terraformEndpoints = []terraformEndpoint{
 	// google_dns_record_set apply, read back, plan clean, update and
 	// destroy in TestTerraformDNS.
 	{config.ServiceCompute, "dns_custom_endpoint", "GOOGLE_DNS_CUSTOM_ENDPOINT", "/dns/v1/", true, ""},
+	// Service Directory (#2357), on the Compute port under
+	// /servicedirectory/v1/: google_service_directory_namespace, _service,
+	// _endpoint and the namespace and service IAM resources, in
+	// TestTerraformServiceDirectory.
+	{config.ServiceCompute, "service_directory_custom_endpoint", "GOOGLE_SERVICE_DIRECTORY_CUSTOM_ENDPOINT", "/servicedirectory/v1/", true, ""},
 	// Dataproc (#2156, #2162), on its own port, JSON under /v1/ as gcloud's
 	// override is: google_dataproc_autoscaling_policy,
 	// _workflow_template and _session_template in

@@ -73,6 +73,7 @@ var serviceUsageAPIs = []struct {
 	{config.ServiceCompute, serviceusage.API{Name: "vpcaccess.googleapis.com", Title: "Serverless VPC Access API"}},
 	{config.ServiceCompute, serviceusage.API{Name: "certificatemanager.googleapis.com", Title: "Certificate Manager API"}},
 	{config.ServiceCompute, serviceusage.API{Name: "dns.googleapis.com", Title: "Cloud DNS API"}},
+	{config.ServiceCompute, serviceusage.API{Name: "servicedirectory.googleapis.com", Title: "Service Directory API"}},
 	{config.ServiceCompute, serviceusage.API{Name: "iap.googleapis.com", Title: "Cloud Identity-Aware Proxy API"}},
 	{config.ServiceCompute, serviceusage.API{Name: "networksecurity.googleapis.com", Title: "Network Security API"}},
 	{config.ServiceCompute, serviceusage.API{Name: "networkservices.googleapis.com", Title: "Network Services API"}},

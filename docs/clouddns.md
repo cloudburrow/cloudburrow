@@ -33,9 +33,13 @@ Google publishes no Cloud DNS emulator; CloudBurrow serves the API in the CLI pr
 - The API never changes the SOA serial. `gcloud dns record-sets transaction` bumps it in the same
   change, as on Google.
 
+- Service Directory zones (#2357): a private zone with `serviceDirectoryConfig` answers from its
+  Service Directory namespace's services and endpoints (A, AAAA and SRV), and takes no records of
+  its own. See [servicedirectory.md](servicedirectory.md#dns).
+
 What later rounds build is in [gaps.md](gaps.md#cloud-dns). Their APIs answer
-`501 notImplemented`: forwarding, peering, reverse lookup and Service Directory zones; server and
-response policies; DNSSEC; routing policies; logging; and IAM on zones.
+`501 notImplemented`: forwarding, peering and reverse lookup zones; server and response policies;
+DNSSEC; routing policies; logging; and IAM on zones.
 
 ## Resolution
 

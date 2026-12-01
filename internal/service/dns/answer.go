@@ -50,7 +50,9 @@ func (s *Server) views() []*zoneView {
 	defer s.mu.Unlock()
 	out := make([]*zoneView, 0, len(s.zones))
 	for _, z := range s.zones {
-		out = append(out, snapshotLocked(z))
+		v := snapshotLocked(z)
+		s.addServiceDirectoryRecords(v, z)
+		out = append(out, v)
 	}
 	// Of two zones of one DNS name, the older answers.
 	sort.Slice(out, func(i, j int) bool {

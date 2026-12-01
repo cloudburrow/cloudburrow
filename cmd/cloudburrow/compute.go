@@ -34,6 +34,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/networkservices"
 	"github.com/cloudburrow/cloudburrow/internal/service/redisadmin"
 	"github.com/cloudburrow/cloudburrow/internal/service/resourcemanager"
+	"github.com/cloudburrow/cloudburrow/internal/service/servicedirectory"
 	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
 	"github.com/cloudburrow/cloudburrow/internal/service/vpcaccess"
 	"github.com/cloudburrow/cloudburrow/internal/sysparams"
@@ -82,6 +83,13 @@ type computeService struct {
 	// cloudDNS is Cloud DNS (dns.googleapis.com, #2350), its API served on
 	// this port and its DNS server on endpoints.cloudDNS (clouddns.go).
 	cloudDNS *cloudDNS
+	// serviceDirectory is Service Directory (servicedirectory.googleapis.com,
+	// #2357), served on this port; its namespaces back Cloud DNS's Service
+	// Directory zones (servicedirectory.go). sdInterpose and sdWrapJSON are
+	// IAM enforcement's, set by up (useServiceDirectoryIAM).
+	serviceDirectory *servicedirectory.Server
+	sdInterpose      grpc.UnaryServerInterceptor
+	sdWrapJSON       func(http.Handler) http.Handler
 	// apisGRPC is the gRPC surface of the APIs on this port (computegrpc.go).
 	apisGRPC *computeGRPC
 	// iapEval and creds are the host's IAM evaluator and credentials, which
@@ -337,9 +345,17 @@ func (s *computeService) Start(ctx context.Context) error {
 	if cfg, err := api.XDSServerTLS([]string{s.cfg.BindAddress}); err == nil {
 		ln = newTLSSniffListener(ln, cfg)
 	}
+	// Service Directory (#2357), which Cloud DNS's Service Directory
+	// zones answer from.
+	sd, err := newServiceDirectory(dir("servicedirectory.json"), nil)
+	if err != nil {
+		_ = ln.Close()
+		return err
+	}
+	s.serviceDirectory = sd
 	// Cloud DNS (#2350): its zones' networks are this API's, its
 	// clusters Kubernetes Engine's.
-	cd, err := startCloudDNS(bg, s.cfg, dir("clouddns.json"), api, func() *gke.Server { return s.gke.API() }, func(loopback string) string {
+	cd, err := startCloudDNS(bg, s.cfg, dir("clouddns.json"), api, sd, func() *gke.Server { return s.gke.API() }, func(loopback string) string {
 		if s.guestReach == nil {
 			return ""
 		}
@@ -351,6 +367,7 @@ func (s *computeService) Start(ctx context.Context) error {
 	}
 	s.cloudDNS = cd
 	dnsrest := dns.NewRESTHandler(cd.api, nil)
+	sdrest := s.serviceDirectoryREST(sd)
 	vrest := vpcaccess.NewRESTHandler(va)
 	cmrest := certificatemanager.NewRESTHandler(cm)
 	iaprest := iap.NewRESTHandler(ia)
@@ -363,6 +380,10 @@ func (s *computeService) Start(ctx context.Context) error {
 		}
 		if dns.Handles(r) {
 			dnsrest.ServeHTTP(w, r)
+			return
+		}
+		if servicedirectory.Handles(r) {
+			sdrest.ServeHTTP(w, r)
 			return
 		}
 		if ns.Handles(r) {
@@ -411,6 +432,9 @@ func (s *computeService) Start(ctx context.Context) error {
 		computeGRPCAPI{pkg: "google.cloud.networkservices.v1", g: computeGRPCServer(nsv.Register), owns: nsv.HasOperation},
 		computeGRPCAPI{pkg: "google.cloud.certificatemanager.v1", g: computeGRPCServer(cm.Register), owns: cm.HasOperation},
 		computeGRPCAPI{pkg: "google.cloud.iap.v1", g: computeGRPCServer(ia.Register)},
+		// Service Directory (#2357), v1 and v1beta1, which has no
+		// operations.
+		computeGRPCAPI{pkg: servicedirectory.GRPCPackage, g: s.serviceDirectoryGRPC(sd)},
 		// The Network Connectivity API (#2141), whose operations it owns.
 		computeGRPCAPI{pkg: "google.cloud.networkconnectivity.v1", g: s.ncGRPC, owns: s.nc.HasOperation},
 		computeGRPCAPI{pkg: "google.cloud.vpcaccess.v1", g: computeGRPCServer(va.Register), owns: func(string) bool { return true }})
@@ -590,6 +614,12 @@ func (r *computeResetter) ResetProject(_ context.Context, project string) error 
 	// Cloud DNS's zones (#2350), which bind the networks.
 	if cd := r.svc.cloudDNS; cd != nil {
 		if err := cd.api.ResetProject(project); err != nil {
+			return err
+		}
+	}
+	// Service Directory's namespaces (#2357).
+	if sd := r.svc.serviceDirectory; sd != nil {
+		if err := sd.ResetProject(project); err != nil {
 			return err
 		}
 	}

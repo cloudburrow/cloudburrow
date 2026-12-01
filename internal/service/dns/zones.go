@@ -153,8 +153,6 @@ func unsupportedZoneConfig(field string, z *dnsv1.ManagedZone) error {
 		return unimplemented("peering zones (%s.peeringConfig) are not served yet", field)
 	case z.ReverseLookupConfig != nil:
 		return unimplemented("managed reverse lookup zones (%s.reverseLookupConfig) are not served yet", field)
-	case z.ServiceDirectoryConfig != nil:
-		return unimplemented("Service Directory zones (%s.serviceDirectoryConfig) are not served yet", field)
 	case z.NameServerSet != "":
 		return unimplemented("name server sets (%s.nameServerSet) are not served", field)
 	case z.DnssecConfig != nil && z.DnssecConfig.State != "" && z.DnssecConfig.State != "off":
@@ -323,6 +321,10 @@ func (s *Server) CreateZone(project string, mz *dnsv1.ManagedZone) (*dnsv1.Manag
 	if err := s.checkVisibility(field, project, mz); err != nil {
 		return nil, err
 	}
+	sdc, sdName, err := s.checkServiceDirectory(field, project, mz)
+	if err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	key := zoneKey(project, mz.Name)
 	if _, ok := s.zones[key]; ok {
@@ -343,10 +345,17 @@ func (s *Server) CreateZone(project string, mz *dnsv1.ManagedZone) (*dnsv1.Manag
 		s.mu.Unlock()
 		return nil, err
 	}
+	if sdName != "" {
+		if err := s.checkNamespaceFreeLocked(field, sdName); err != nil {
+			s.mu.Unlock()
+			return nil, err
+		}
+	}
 	out := &dnsv1.ManagedZone{
 		Kind: "dns#managedZone", Name: mz.Name, DnsName: mz.DnsName, Description: mz.Description, Labels: mz.Labels,
 		Visibility: mz.Visibility, PrivateVisibilityConfig: mz.PrivateVisibilityConfig, Id: newID(), CreationTime: s.stamp(),
-		CloudLoggingConfig: &dnsv1.ManagedZoneCloudLoggingConfig{Kind: "dns#managedZoneCloudLoggingConfig"},
+		CloudLoggingConfig:     &dnsv1.ManagedZoneCloudLoggingConfig{Kind: "dns#managedZoneCloudLoggingConfig"},
+		ServiceDirectoryConfig: sdc,
 	}
 	if mz.DnssecConfig != nil {
 		out.DnssecConfig = &dnsv1.ManagedZoneDnsSecConfig{Kind: "dns#managedZoneDnsSecConfig", State: "off",
@@ -366,8 +375,8 @@ func (s *Server) CreateZone(project string, mz *dnsv1.ManagedZone) (*dnsv1.Manag
 	z.Changes = []*dnsv1.Change{{Kind: "dns#change", Id: "0", StartTime: out.CreationTime, Status: "done",
 		Additions: []*dnsv1.ResourceRecordSet{copyRR(ns), copyRR(soa)}}}
 	s.zones[key] = z
-	err := s.saveLocked()
-	resp := copyZone(out)
+	err = s.saveLocked()
+	resp := s.decorate(copyZone(out))
 	s.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -384,7 +393,7 @@ func (s *Server) GetZone(project, ref string) (*dnsv1.ManagedZone, error) {
 	if err != nil {
 		return nil, err
 	}
-	return copyZone(z.Zone), nil
+	return s.decorate(copyZone(z.Zone)), nil
 }
 
 // ListZones is managedZones.list: the project's zones by name, those of
@@ -411,7 +420,7 @@ func (s *Server) ListZones(project, dnsName string, maxResults int, pageToken st
 	}
 	out := &dnsv1.ManagedZonesListResponse{Kind: "dns#managedZonesListResponse", NextPageToken: next, ManagedZones: []*dnsv1.ManagedZone{}}
 	for _, k := range page {
-		out.ManagedZones = append(out.ManagedZones, copyZone(byKey[k].Zone))
+		out.ManagedZones = append(out.ManagedZones, s.decorate(copyZone(byKey[k].Zone)))
 	}
 	return out, nil
 }
@@ -474,6 +483,11 @@ func (s *Server) UpdateZone(project, ref string, mz *dnsv1.ManagedZone, present 
 	}
 	if mz.Id != 0 && mz.Id != cur.Id {
 		return nil, invalidValue(field+".id", mz.Id)
+	}
+	// "You can associate a Service Directory zone with a namespace only
+	// when you create the zone" (configuring-service-directory-zone).
+	if !s.sameServiceDirectory(cur, mz) {
+		return nil, invalidValue(field+".serviceDirectoryConfig.namespace.namespaceUrl", mz.ServiceDirectoryConfig.Namespace.NamespaceUrl)
 	}
 	next := copyZone(cur)
 	if replace || present["description"] {
@@ -593,6 +607,14 @@ func copyZone(z *dnsv1.ManagedZone) *dnsv1.ManagedZone {
 			cp.GkeClusters = append(cp.GkeClusters, &gg)
 		}
 		c.PrivateVisibilityConfig = &cp
+	}
+	if sd := z.ServiceDirectoryConfig; sd != nil {
+		cs := *sd
+		if sd.Namespace != nil {
+			ns := *sd.Namespace
+			cs.Namespace = &ns
+		}
+		c.ServiceDirectoryConfig = &cs
 	}
 	c.ForceSendFields = []string{"Description"}
 	return &c

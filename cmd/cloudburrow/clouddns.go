@@ -16,6 +16,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/dns"
 	"github.com/cloudburrow/cloudburrow/internal/service/gke"
+	"github.com/cloudburrow/cloudburrow/internal/service/servicedirectory"
 )
 
 // cloudDNS is Cloud DNS (dns.googleapis.com, #2350), served with Compute
@@ -46,7 +47,7 @@ type cloudDNS struct {
 
 // startCloudDNS makes the API and starts the DNS server and the loop that
 // keeps the clusters' CoreDNS in step with the private zones.
-func startCloudDNS(ctx context.Context, cfg config.Config, state string, api *compute.Server, gkeAPI func() *gke.Server,
+func startCloudDNS(ctx context.Context, cfg config.Config, state string, api *compute.Server, sd *servicedirectory.Server, gkeAPI func() *gke.Server,
 	reach func(string) string, logw io.Writer) (*cloudDNS, error) {
 	c := &cloudDNS{cfg: cfg, compute: api, gke: gkeAPI, reach: reach, logw: logw,
 		gkeClusters: &cluster.GKE{Dir: gkeDir(cfg)}, kick: make(chan struct{}, 1), applied: map[string]string{}}
@@ -68,6 +69,8 @@ func startCloudDNS(ctx context.Context, cfg config.Config, state string, api *co
 		},
 		ProjectNumber: func(project string) string { return strconv.FormatInt(resource.ProjectNumber(project), 10) },
 		Changed:       c.wake,
+		// Service Directory zones (#2357).
+		ServiceDirectory: sdDirectory{s: sd},
 	})
 	if err != nil {
 		return nil, err

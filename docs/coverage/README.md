@@ -76,6 +76,8 @@ Do not edit these files by hand.
 | [Certificate Manager (v1)](certificatemanager.md) | 30 | 28 | 0 | 0 | 2 | 0 | 0 | 0 |
 | [Network Security (v1)](networksecurity.md) | 63 | 54 | 0 | 0 | 9 | 0 | 0 | 0 |
 | [Network Services (v1)](networkservices.md) | 83 | 15 | 0 | 68 | 0 | 0 | 0 | 0 |
+| [Service Directory (v1)](servicedirectory.md) | 19 | 19 | 0 | 0 | 0 | 0 | 0 | 0 |
+| [Service Directory (v1beta1)](servicedirectoryv1beta1.md) | 19 | 19 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Identity-Aware Proxy (v1)](iap.md) | 19 | 13 | 0 | 0 | 6 | 0 | 0 | 0 |
 | [Workflows and Workflow Executions (v1)](workflows.md) | 10 | 10 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Kubernetes Engine API (v1)](gke.md) | 37 | 37 | 0 | 0 | 0 | 0 | 0 | 0 |

@@ -148,6 +148,11 @@ var Services = map[string]*Service{
 	"google.cloud.parametermanager.v1.ParameterManager":         ParameterManager,
 	"google.cloud.apphub.v1.AppHub":                             AppHub,
 	"google.cloud.clouddms.v1.DataMigrationService":             DataMigration,
+	// Service Directory (#2357), on the Compute Engine port.
+	"google.cloud.servicedirectory.v1.RegistrationService":      ServiceDirectory,
+	"google.cloud.servicedirectory.v1.LookupService":            ServiceDirectory,
+	"google.cloud.servicedirectory.v1beta1.RegistrationService": ServiceDirectory,
+	"google.cloud.servicedirectory.v1beta1.LookupService":       ServiceDirectory,
 }
 
 // ForMethod is the service and method row of a gRPC full method on the

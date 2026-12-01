@@ -132,6 +132,8 @@ import (
 	_ "cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 	_ "cloud.google.com/go/securesourcemanager/apiv1/securesourcemanagerpb"
 	_ "cloud.google.com/go/security/privateca/apiv1/privatecapb"
+	_ "cloud.google.com/go/servicedirectory/apiv1/servicedirectorypb"
+	_ "cloud.google.com/go/servicedirectory/apiv1beta1/servicedirectorypb"
 	_ "cloud.google.com/go/spanner/admin/database/apiv1/databasepb"
 	_ "cloud.google.com/go/spanner/admin/instance/apiv1/instancepb"
 	_ "cloud.google.com/go/spanner/apiv1/spannerpb"
@@ -464,6 +466,13 @@ var areas = []area{
 	// other areas' rows.
 	{Key: "networkservices", Title: "Network Services (v1)", Own: true,
 		Services: []string{"google.cloud.networkservices.v1.NetworkServices", "google.cloud.networkservices.v1.DepService"}},
+	// Service Directory (#2357): CloudBurrow's own, gRPC and JSON on the
+	// Compute Engine port, v1 and v1beta1 over the same records; its
+	// Locations mixin is another area's row.
+	{Key: "servicedirectory", Title: "Service Directory (v1)", Own: true, Services: []string{
+		"google.cloud.servicedirectory.v1.RegistrationService", "google.cloud.servicedirectory.v1.LookupService"}},
+	{Key: "servicedirectoryv1beta1", Title: "Service Directory (v1beta1)", Own: true, Services: []string{
+		"google.cloud.servicedirectory.v1beta1.RegistrationService", "google.cloud.servicedirectory.v1beta1.LookupService"}},
 	{Key: "iap", Title: "Identity-Aware Proxy (v1)", Own: true,
 		Services: []string{"google.cloud.iap.v1.IdentityAwareProxyAdminService", "google.cloud.iap.v1.IdentityAwareProxyOAuthService"}},
 	{Key: "workflows", Title: "Workflows and Workflow Executions (v1)", Own: true,

@@ -71,6 +71,9 @@ var serviceAgents = map[string]string{
 	// (https://docs.cloud.google.com/iam/docs/service-agents, read 2026-11-30), #2350.
 	"dns.googleapis.com": "gcp-sa-dns.iam.gserviceaccount.com",
 	"iap.googleapis.com": "gcp-sa-iap.iam.gserviceaccount.com",
+	// Service Directory Service Agent, "Primary service agent for
+	// servicedirectory.googleapis.com" (same page, read 2026-12-01), #2357.
+	"servicedirectory.googleapis.com": "gcp-sa-servicedirectory.iam.gserviceaccount.com",
 	// The Network Security Service Account, its primary agent (#2160).
 	"networksecurity.googleapis.com": "gcp-sa-networksecurity.iam.gserviceaccount.com",
 	// AlloyDB Service Agent, the primary agent of alloydb.googleapis.com,

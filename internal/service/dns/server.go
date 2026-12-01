@@ -20,7 +20,10 @@
 // key terms (https://docs.cloud.google.com/dns/docs/key-terms), which say
 // the SOA serial is increased by gcloud's transactions, not by the API.
 //
-// Forwarding, peering, reverse lookup and Service Directory zones, DNS
+// Service Directory zones answer from the instance's Service Directory
+// (#2357, servicedirectory.go).
+//
+// Forwarding, peering and reverse lookup zones, DNS
 // server policies, response policies, DNSSEC and its keys, routing
 // policies, query logging, IAM on zones and the v1 locations and
 // operations APIs are later rounds: they answer 501 notImplemented.
@@ -66,6 +69,10 @@ type Options struct {
 	// Changed is called, outside the lock, after the zones' set or their
 	// bindings change, so the clusters' resolvers can be told.
 	Changed func()
+	// ServiceDirectory is the instance's Service Directory, which a
+	// Service Directory zone answers from (#2357); nil refuses such zones
+	// 501.
+	ServiceDirectory ServiceDirectory
 }
 
 // Server is the Cloud DNS API.

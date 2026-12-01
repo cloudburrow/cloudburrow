@@ -32,7 +32,8 @@ func (cloudDNSProvider) Title() string { return "Cloud DNS" }
 
 const cloudDNSNote = "Public zones are answered authoritatively on this instance's Cloud DNS port (dig @127.0.0.1 -p PORT); " +
 	"private zones are resolved by the VMs and Kubernetes Engine pods of the networks and clusters they are bound to. " +
-	"Forwarding, peering, reverse lookup and Service Directory zones, DNSSEC, routing policies and logging are not available locally (docs/gaps.md)."
+	"A Service Directory zone answers its namespace's services and endpoints (#2357). " +
+	"Forwarding, peering and reverse lookup zones, DNSSEC, routing policies and logging are not available locally (docs/gaps.md)."
 
 func (p cloudDNSProvider) dns() *dns.Server {
 	if p.svc == nil || p.svc.cloudDNS == nil {
@@ -108,14 +109,21 @@ func (cloudDNSProvider) CreateOnPage() bool  { return true }
 func (cloudDNSProvider) CreateTitle() string { return "Create a DNS zone" }
 
 func (p cloudDNSProvider) CreateForm() (string, []console.Field) {
-	return "Create a DNS zone", zoneFields(nil, nil)
+	return "Create a DNS zone", zoneFields(nil, nil, nil)
 }
 
 func (p cloudDNSProvider) CreateFormFor(ctx context.Context, project string) []console.Field {
 	if p.api() == nil || project == "" {
-		return zoneFields(nil, nil)
+		return zoneFields(nil, nil, nil)
 	}
-	return zoneFields(p.networkNames(ctx, project), p.clusterNames(project))
+	var namespaces []string
+	if p.svc.serviceDirectory != nil {
+		namespaces = []string{}
+		for _, n := range p.svc.serviceDirectory.AllNamespaces(project) {
+			namespaces = append(namespaces, n.Name)
+		}
+	}
+	return zoneFields(p.networkNames(ctx, project), p.clusterNames(project), namespaces)
 }
 
 // clusterNames are the project's Kubernetes Engine clusters, by full name.
@@ -144,8 +152,11 @@ func clusterLabels(names []string) map[string]string {
 	return out
 }
 
-// zoneFields are Google's Create a DNS zone's.
-func zoneFields(networks, clusters []string) []console.Field {
+// zoneFields are Google's Create a DNS zone's. A private zone's Options
+// are Default (private) and Use a Service Directory namespace (#2357), with
+// the project's namespaces; Google's forwarding, peering and reverse lookup
+// options are a later round of #2350.
+func zoneFields(networks, clusters, namespaces []string) []console.Field {
 	nets := console.Field{Name: "networks", Label: "Networks", Type: "multiselect", Options: networks, ShowWhen: "zoneType=private",
 		Help: "The VPC networks whose VMs and Kubernetes Engine pods resolve the zone."}
 	if networks == nil {
@@ -160,6 +171,9 @@ func zoneFields(networks, clusters []string) []console.Field {
 		{Name: "dnsName", Label: "DNS name", Type: "text", Required: true,
 			Help: "The zone's domain, such as example.com or corp.internal."},
 		{Name: "description", Label: "Description", Type: "text"},
+		{Name: "zoneOption", Label: "Options", Type: "radio", Options: []string{"default", "servicedirectory"}, Default: "default", ShowWhen: "zoneType=private",
+			OptionLabels: map[string]string{"default": "Default (private)", "servicedirectory": "Use a Service Directory namespace"}},
+		sdNamespaceField(namespaces),
 		nets,
 	}
 	if len(clusters) > 0 {
@@ -168,6 +182,23 @@ func zoneFields(networks, clusters []string) []console.Field {
 			Help: "Clusters whose pods resolve the zone, whatever their network."})
 	}
 	return fields
+}
+
+// sdNamespaceField is the Service Directory namespace a zone answers from:
+// one of the project's, or typed as REGION/NAMESPACE when they are not
+// known.
+func sdNamespaceField(namespaces []string) console.Field {
+	f := console.Field{Name: "namespace", Label: "Namespace", Type: "select", Options: namespaces, OptionLabels: map[string]string{},
+		ShowWhen: "zoneType=private&zoneOption=servicedirectory",
+		Help:     "The namespace whose services and endpoints the zone answers, in the zone's project. Create one on Service Directory's Namespaces tab."}
+	for _, n := range namespaces {
+		p := strings.Split(n, "/")
+		f.OptionLabels[n] = p[5] + " (" + p[3] + ")"
+	}
+	if namespaces == nil {
+		f.Type, f.Help = "text", "The namespace as REGION/NAMESPACE, such as us-central1/shop."
+	}
+	return f
 }
 
 func absoluteName(n string) string {
@@ -213,6 +244,17 @@ func (p cloudDNSProvider) Create(ctx context.Context, project string, values map
 	if values["zoneType"] != "public" {
 		mz.Visibility = "private"
 		mz.PrivateVisibilityConfig = privateConfig(project, values)
+		if values["zoneOption"] == "servicedirectory" {
+			ns := strings.TrimSpace(values["namespace"])
+			if parts := strings.Split(ns, "/"); len(parts) == 2 {
+				ns = "projects/" + project + "/locations/" + parts[0] + "/namespaces/" + parts[1]
+			}
+			if ns == "" {
+				return "", errors.New("choose the Service Directory namespace the zone answers from")
+			}
+			mz.ServiceDirectoryConfig = &dnsv1.ManagedZoneServiceDirectoryConfig{Namespace: &dnsv1.ManagedZoneServiceDirectoryConfigNamespace{
+				NamespaceUrl: dns.SDURLPrefix + ns}}
+		}
 	}
 	z, err := p.dns().CreateZone(project, mz)
 	if err != nil {
@@ -349,8 +391,20 @@ func (p cloudDNSProvider) Detail(ctx context.Context, project string, path []str
 	}
 	props = append(props, console.Property{Label: "Name servers", Value: strings.Join(z.NameServers, "\n")},
 		console.Property{Label: "Created", Value: z.CreationTime})
+	// A Service Directory zone (#2357): its namespace, and no records of
+	// one's own.
+	var recordActions []console.Action
+	if c := z.ServiceDirectoryConfig; c != nil && c.Namespace != nil {
+		v := strings.TrimPrefix(c.Namespace.NamespaceUrl, dns.SDURLPrefix)
+		if c.Namespace.DeletionTime != "" {
+			v += " (deleted " + c.Namespace.DeletionTime + ")"
+		}
+		props = append(props, console.Property{Label: "Service Directory namespace", Value: v})
+	} else {
+		recordActions = []console.Action{addRecordAction(z)}
+	}
 	return console.Detail{Title: z.Name, Heading: "Zone details", Sections: []console.Section{
-		{ID: "records", Label: "Record sets", Listing: records, Note: cloudDNSNote, Actions: []console.Action{addRecordAction(z)}},
+		{ID: "records", Label: "Record sets", Listing: records, Note: cloudDNSNote, Actions: recordActions},
 		{ID: "details", Label: "Details", Kind: console.KindProperties, Groups: []console.PropertyGroup{{Properties: props}}},
 	}}, nil
 }
@@ -374,6 +428,9 @@ func (p cloudDNSProvider) DetailActions(ctx context.Context, project string, pat
 	}
 	del := zoneDelete(z.Name)
 	del.Leaves = true
+	if z.ServiceDirectoryConfig != nil {
+		return []console.Action{zoneEdit(z, p.networkNames(ctx, project), p.clusterNames(project)), del}
+	}
 	return []console.Action{addRecordAction(z), zoneEdit(z, p.networkNames(ctx, project), p.clusterNames(project)), del}
 }
 

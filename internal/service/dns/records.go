@@ -260,6 +260,9 @@ func checkZoneLocked(z *zone, sets map[string]*dnsv1.ResourceRecordSet, adds []*
 // in the same change), and the zone must be valid afterwards; otherwise
 // nothing is applied. It records and returns the change.
 func (s *Server) applyLocked(z *zone, adds, dels []*dnsv1.ResourceRecordSet, path, dpath func(int) string) (*dnsv1.Change, error) {
+	if err := checkSDChange(z, adds, dels, path, dpath); err != nil {
+		return nil, err
+	}
 	if len(adds) > int(Quotas.RrsetAdditionsPerChange) {
 		return nil, quotaExceeded("rrsetAdditionsPerChange")
 	}
