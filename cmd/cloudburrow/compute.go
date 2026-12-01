@@ -350,6 +350,13 @@ func (s *computeService) Start(ctx context.Context) error {
 		return err
 	}
 	s.cloudDNS = cd
+	// Its query logs go to Cloud Logging as Cloud NAT's do (#2350).
+	cd.writeLog = func(ctx context.Context, req *loggingpb.WriteLogEntriesRequest) error {
+		if s.natLogs == nil {
+			return nil
+		}
+		return s.natLogs(ctx, req)
+	}
 	dnsrest := dns.NewRESTHandler(cd.api, nil)
 	vrest := vpcaccess.NewRESTHandler(va)
 	cmrest := certificatemanager.NewRESTHandler(cm)

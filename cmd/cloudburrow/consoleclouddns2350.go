@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,9 +31,9 @@ type cloudDNSProvider struct{ computeScreen }
 func (cloudDNSProvider) ID() string    { return "netservices-dns-zones" }
 func (cloudDNSProvider) Title() string { return "Cloud DNS" }
 
-const cloudDNSNote = "Public zones are answered authoritatively on this instance's Cloud DNS port (dig @127.0.0.1 -p PORT); " +
-	"private zones are resolved by the VMs and Kubernetes Engine pods of the networks and clusters they are bound to. " +
-	"Forwarding, peering, reverse lookup and Service Directory zones, DNSSEC, routing policies and logging are not available locally (docs/gaps.md)."
+const cloudDNSNote = "Public zones are answered authoritatively on this instance's Cloud DNS port (dig @127.0.0.1 -p PORT) and to VMs and pods; " +
+	"private, forwarding and peering zones are resolved by the VMs, Kubernetes Engine pods and Cloud Run services of the networks and clusters they are bound to. " +
+	"Reverse lookup and Service Directory zones, DNSSEC and routing policies are not available locally (docs/gaps.md)."
 
 func (p cloudDNSProvider) dns() *dns.Server {
 	if p.svc == nil || p.svc.cloudDNS == nil {
@@ -64,6 +65,37 @@ func zoneUsers(z *dnsv1.ManagedZone) []string {
 		}
 	}
 	return out
+}
+
+// zoneKind is a private zone's option: Google's Create a DNS zone offers
+// Default (private), Forward queries to another server and DNS peering.
+func zoneKind(z *dnsv1.ManagedZone) string {
+	switch {
+	case z.ForwardingConfig != nil:
+		return "Forwarding"
+	case z.PeeringConfig != nil:
+		return "Peering"
+	case z.Visibility == "private":
+		return "Default (private)"
+	}
+	return ""
+}
+
+// zoneTargets are a forwarding zone's targets, one a line, "(private)"
+// after one forwarded through the VPC network.
+func zoneTargets(z *dnsv1.ManagedZone) string {
+	if z.ForwardingConfig == nil {
+		return ""
+	}
+	var out []string
+	for _, t := range z.ForwardingConfig.TargetNameServers {
+		a := t.Ipv4Address + t.Ipv6Address + t.DomainName
+		if t.ForwardingPath == "private" {
+			a += " (private)"
+		}
+		out = append(out, a)
+	}
+	return strings.Join(out, "\n")
 }
 
 func zoneRow(z *dnsv1.ManagedZone) console.Resource {
@@ -160,7 +192,17 @@ func zoneFields(networks, clusters []string) []console.Field {
 		{Name: "dnsName", Label: "DNS name", Type: "text", Required: true,
 			Help: "The zone's domain, such as example.com or corp.internal."},
 		{Name: "description", Label: "Description", Type: "text"},
+		{Name: "privateKind", Label: "Options", Type: "radio", Options: []string{"default", "forwarding", "peering"}, Default: "default",
+			OptionLabels: map[string]string{"default": "Default (private)", "forwarding": "Forward queries to another server", "peering": "DNS peering"},
+			ShowWhen: "zoneType=private"},
+		{Name: "targets", Label: "Destination DNS servers", Type: "textarea", ShowWhen: "zoneType=private&privateKind=forwarding",
+			Help: "One per line: an IPv4 or IPv6 address, or a single domain name. Addresses in RFC 1918 ranges are reached through the VPC network."},
+		{Name: "privateForwarding", Label: "Private forwarding", Type: "checkbox", ShowWhen: "zoneType=private&privateKind=forwarding",
+			Help: "Always send the queries through the VPC network, whatever the address."},
+		peerField(networks),
 		nets,
+		{Name: "logging", Label: "Cloud Logging", Type: "checkbox", ShowWhen: "zoneType=public",
+			Help: "Log the queries the zone answers to Cloud Logging (dns.googleapis.com/dns_queries)."},
 	}
 	if len(clusters) > 0 {
 		fields = append(fields, console.Field{Name: "gkeClusters", Label: "Google Kubernetes Engine clusters", Type: "multiselect",
@@ -168,6 +210,45 @@ func zoneFields(networks, clusters []string) []console.Field {
 			Help: "Clusters whose pods resolve the zone, whatever their network."})
 	}
 	return fields
+}
+
+// peerField is DNS peering's network to resolve in.
+func peerField(networks []string) console.Field {
+	f := console.Field{Name: "peerNetwork", Label: "Peer network", Type: "select", Options: networks, ShowWhen: "zoneType=private&privateKind=peering",
+		Help: "The VPC network whose name resolution answers the zone's names."}
+	if networks == nil {
+		f.Type = "text"
+	}
+	return f
+}
+
+// forwardingConfig is a form's destination DNS servers.
+func forwardingConfig(values map[string]string) *dnsv1.ManagedZoneForwardingConfig {
+	fc := &dnsv1.ManagedZoneForwardingConfig{}
+	path := ""
+	if values["privateForwarding"] == "true" {
+		path = "private"
+	}
+	for _, t := range splitLines(values["targets"]) {
+		nt := &dnsv1.ManagedZoneForwardingConfigNameServerTarget{ForwardingPath: path}
+		switch ip := net.ParseIP(t); {
+		case ip == nil:
+			nt.DomainName = absoluteName(t)
+		case ip.To4() != nil:
+			nt.Ipv4Address = t
+		default:
+			nt.Ipv6Address = t
+		}
+		fc.TargetNameServers = append(fc.TargetNameServers, nt)
+	}
+	return fc
+}
+
+func peerURL(project, n string) string {
+	if !strings.Contains(n, "/") {
+		n = "projects/" + project + "/global/networks/" + n
+	}
+	return n
 }
 
 func absoluteName(n string) string {
@@ -213,6 +294,15 @@ func (p cloudDNSProvider) Create(ctx context.Context, project string, values map
 	if values["zoneType"] != "public" {
 		mz.Visibility = "private"
 		mz.PrivateVisibilityConfig = privateConfig(project, values)
+		switch values["privateKind"] {
+		case "forwarding":
+			mz.ForwardingConfig = forwardingConfig(values)
+		case "peering":
+			mz.PeeringConfig = &dnsv1.ManagedZonePeeringConfig{TargetNetwork: &dnsv1.ManagedZonePeeringConfigTargetNetwork{
+				NetworkUrl: peerURL(project, strings.TrimSpace(values["peerNetwork"]))}}
+		}
+	} else if values["logging"] == "true" {
+		mz.CloudLoggingConfig = &dnsv1.ManagedZoneCloudLoggingConfig{EnableLogging: true}
 	}
 	z, err := p.dns().CreateZone(project, mz)
 	if err != nil {
@@ -269,6 +359,15 @@ func recordFromForm(z *dnsv1.ManagedZone, values map[string]string) (*dnsv1.Reso
 	return &dnsv1.ResourceRecordSet{Name: name, Type: strings.ToUpper(strings.TrimSpace(values["type"])), Ttl: ttl, Rrdatas: data}, nil
 }
 
+// recordActions are Add standard, which a forwarding or peering zone,
+// having no records of its own, does not offer.
+func recordActions(z *dnsv1.ManagedZone) []console.Action {
+	if z.ForwardingConfig != nil || z.PeeringConfig != nil {
+		return nil
+	}
+	return []console.Action{addRecordAction(z)}
+}
+
 func addRecordAction(z *dnsv1.ManagedZone) console.Action {
 	return console.Action{ID: "addrecord", Label: "Add standard", Submit: "Create", Title: "Create record set", Fields: recordFields(z, nil)}
 }
@@ -292,6 +391,25 @@ func zoneEdit(z *dnsv1.ManagedZone, networks, clusters []string) console.Action 
 			fields = append(fields, console.Field{Name: "gkeClusters", Label: "Google Kubernetes Engine clusters", Type: "multiselect",
 				Options: clusters, OptionLabels: clusterLabels(clusters), Default: strings.Join(clus, "\n")})
 		}
+	}
+	if z.ForwardingConfig != nil {
+		private := "false"
+		for _, t := range z.ForwardingConfig.TargetNameServers {
+			if t.ForwardingPath == "private" {
+				private = "true"
+			}
+		}
+		fields = append(fields,
+			console.Field{Name: "targets", Label: "Destination DNS servers", Type: "textarea", Required: true,
+				Default: strings.ReplaceAll(zoneTargets(z), " (private)", "")},
+			console.Field{Name: "privateForwarding", Label: "Private forwarding", Type: "checkbox", Default: private})
+	}
+	if z.Visibility != "private" {
+		on := "false"
+		if z.CloudLoggingConfig != nil && z.CloudLoggingConfig.EnableLogging {
+			on = "true"
+		}
+		fields = append(fields, console.Field{Name: "logging", Label: "Cloud Logging", Type: "checkbox", Default: on})
 	}
 	return console.Action{ID: "edit", Label: "Edit", Submit: "Save", Title: "Edit zone " + z.Name, Fields: fields}
 }
@@ -347,10 +465,26 @@ func (p cloudDNSProvider) Detail(ctx context.Context, project string, path []str
 	for _, col := range cloudDNSColumns() {
 		props = append(props, console.Property{Label: col, Value: row.Fields[col]})
 	}
+	if k := zoneKind(z); k != "" {
+		props = append(props, console.Property{Label: "Options", Value: k})
+	}
+	if z.ForwardingConfig != nil {
+		props = append(props, console.Property{Label: "Destination DNS servers", Value: zoneTargets(z)})
+	}
+	if z.PeeringConfig != nil && z.PeeringConfig.TargetNetwork != nil {
+		props = append(props, console.Property{Label: "Peer network", Value: vpcLast(z.PeeringConfig.TargetNetwork.NetworkUrl)})
+	}
+	logging := "Off"
+	if z.CloudLoggingConfig != nil && z.CloudLoggingConfig.EnableLogging {
+		logging = "On"
+	}
+	if z.Visibility != "private" {
+		props = append(props, console.Property{Label: "Cloud Logging", Value: logging})
+	}
 	props = append(props, console.Property{Label: "Name servers", Value: strings.Join(z.NameServers, "\n")},
 		console.Property{Label: "Created", Value: z.CreationTime})
 	return console.Detail{Title: z.Name, Heading: "Zone details", Sections: []console.Section{
-		{ID: "records", Label: "Record sets", Listing: records, Note: cloudDNSNote, Actions: []console.Action{addRecordAction(z)}},
+		{ID: "records", Label: "Record sets", Listing: records, Note: cloudDNSNote, Actions: recordActions(z)},
 		{ID: "details", Label: "Details", Kind: console.KindProperties, Groups: []console.PropertyGroup{{Properties: props}}},
 	}}, nil
 }
@@ -374,7 +508,7 @@ func (p cloudDNSProvider) DetailActions(ctx context.Context, project string, pat
 	}
 	del := zoneDelete(z.Name)
 	del.Leaves = true
-	return []console.Action{addRecordAction(z), zoneEdit(z, p.networkNames(ctx, project), p.clusterNames(project)), del}
+	return append(recordActions(z), zoneEdit(z, p.networkNames(ctx, project), p.clusterNames(project)), del)
 }
 
 func (p cloudDNSProvider) ActAt(ctx context.Context, project string, path []string, action string, values map[string]string) error {
@@ -394,6 +528,13 @@ func (p cloudDNSProvider) ActAt(ctx context.Context, project string, path []stri
 		if z.Visibility == "private" {
 			mz.PrivateVisibilityConfig = privateConfig(project, values)
 			present["privateVisibilityConfig"] = true
+		} else {
+			mz.CloudLoggingConfig = &dnsv1.ManagedZoneCloudLoggingConfig{EnableLogging: values["logging"] == "true"}
+			present["cloudLoggingConfig"] = true
+		}
+		if z.ForwardingConfig != nil {
+			mz.ForwardingConfig = forwardingConfig(values)
+			present["forwardingConfig"] = true
 		}
 		_, err := p.dns().UpdateZone(project, z.Name, mz, present, false, "")
 		return err

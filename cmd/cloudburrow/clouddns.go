@@ -10,6 +10,13 @@ import (
 	"sync"
 	"time"
 
+	"cloud.google.com/go/logging/apiv2/loggingpb"
+	mdns "github.com/miekg/dns"
+	"google.golang.org/genproto/googleapis/api/monitoredres"
+	ltype "google.golang.org/genproto/googleapis/logging/type"
+	"google.golang.org/protobuf/types/known/structpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
 	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
@@ -42,6 +49,13 @@ type cloudDNS struct {
 	mu   sync.Mutex
 	// applied is each cluster's Corefile digest as last set, by kubeconfig.
 	applied map[string]string
+	// runPods are Cloud Run's pods with VPC egress, by pod IP: their
+	// network (computerunegress.go), whose private zones they resolve.
+	runPods map[string]string
+	// writeLog writes query logs to Cloud Logging; nil without it.
+	writeLog func(context.Context, *loggingpb.WriteLogEntriesRequest) error
+	// entryPoints are the inbound forwarding entry points as last set.
+	entryPoints []compute.DNSResolverAddress
 }
 
 // startCloudDNS makes the API and starts the DNS server and the loop that
@@ -75,8 +89,12 @@ func startCloudDNS(ctx context.Context, cfg config.Config, state string, api *co
 	c.api = srv
 	if cfg.Endpoints.CloudDNS >= 0 {
 		c.resolver = srv.NewResolver(dns.ResolverOptions{
-			Addr:       net.JoinHostPort(cfg.BindAddress, strconv.Itoa(cfg.Endpoints.CloudDNS)),
-			PodNetwork: api.PodNetwork,
+			Addr:            net.JoinHostPort(cfg.BindAddress, strconv.Itoa(cfg.Endpoints.CloudDNS)),
+			Pod:             c.pod,
+			CloseUnanswered: true,
+			Exchange:        c.exchange,
+			Log:             c.log,
+			InboundHost:     cfg.BindAddress,
 			Cluster: func(kind string) (string, string, bool) {
 				for _, cl := range c.clusters() {
 					if cl.Kind == kind {
@@ -92,6 +110,113 @@ func startCloudDNS(ctx context.Context, cfg config.Config, state string, api *co
 		go c.loop(ctx)
 	}
 	return c, nil
+}
+
+// pod is who a pod of the instance's cluster is: a VM, or a Cloud Run
+// service's or job's pod with VPC egress, on its network.
+func (c *cloudDNS) pod(ip net.IP) (dns.PodInfo, bool) {
+	if v, ok := c.compute.PodVM(ip); ok {
+		return dns.PodInfo{Network: v.Network, Instance: v.Name, Zone: v.Zone, Project: v.Project, ID: v.ID}, true
+	}
+	c.mu.Lock()
+	n, ok := c.runPods[ip.String()]
+	c.mu.Unlock()
+	if ok {
+		return dns.PodInfo{Network: n}, true
+	}
+	return dns.PodInfo{}, false
+}
+
+// setRunPods is Cloud Run's pods with VPC egress and their networks.
+func (c *cloudDNS) setRunPods(pods map[string]string) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.runPods = pods
+	c.mu.Unlock()
+}
+
+// exchange sends a forwarded query to a target: a private one (through
+// the VPC network) to port 53 of the network's VM that has its address,
+// over TCP; any other straight from this machine, over UDP and then TCP
+// when truncated.
+func (c *cloudDNS) exchange(ctx context.Context, m *mdns.Msg, t dns.Target) (*mdns.Msg, error) {
+	if !t.Private {
+		addr := net.JoinHostPort(t.Addr, "53")
+		resp, _, err := (&mdns.Client{}).ExchangeContext(ctx, m, addr)
+		if err == nil && resp != nil && resp.Truncated {
+			resp, _, err = (&mdns.Client{Net: "tcp"}).ExchangeContext(ctx, m, addr)
+		}
+		return resp, err
+	}
+	if t.Network == "" {
+		return nil, fmt.Errorf("%s is reached through a VPC network, and the query came from none", t.Addr)
+	}
+	conn, err := c.compute.DNSTargetDial(ctx, t.Network, t.Addr)
+	if err != nil {
+		return nil, err
+	}
+	defer conn.Close()
+	if d, ok := ctx.Deadline(); ok {
+		_ = conn.SetDeadline(d)
+	}
+	co := &mdns.Conn{Conn: conn}
+	if err := co.WriteMsg(m); err != nil {
+		return nil, err
+	}
+	return co.ReadMsg()
+}
+
+// log writes one query to Cloud Logging, as Cloud DNS's query logs are
+// written: the log dns.googleapis.com/dns_queries of the dns_query
+// resource (dns/docs/monitoring, read 2026-12-01). The resource's labels
+// are its metric labels there; location is the VM's region, else
+// "global", and the severity INFO (both UNVERIFIED: Google documents
+// neither).
+func (c *cloudDNS) log(e dns.QueryLog) {
+	if c.writeLog == nil {
+		return
+	}
+	payload := map[string]any{"queryName": e.QueryName, "queryType": e.QueryType, "responseCode": float64(e.ResponseCode),
+		"rdata": e.Rdata, "sourceIP": e.SourceIP, "authAnswer": e.AuthAnswer, "protocol": e.Protocol}
+	for k, v := range map[string]string{"sourceNetwork": e.SourceNetwork, "vmInstanceId": e.VMInstanceID, "vmInstanceName": e.VMInstanceName,
+		"vmProjectId": e.VMProjectID, "vmZoneName": e.VMZone, "destinationIP": e.DestinationIP, "egressError": e.EgressError} {
+		if v != "" {
+			payload[k] = v
+		}
+	}
+	st, err := structpb.NewStruct(payload)
+	if err != nil {
+		return
+	}
+	loc := "global"
+	if i := strings.LastIndex(e.VMZone, "-"); i > 0 {
+		loc = e.VMZone[:i]
+	}
+	sev := ltype.LogSeverity_INFO
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_ = c.writeLog(ctx, &loggingpb.WriteLogEntriesRequest{Entries: []*loggingpb.LogEntry{{
+		LogName: "projects/" + e.Project + "/logs/dns.googleapis.com%2Fdns_queries",
+		Resource: &monitoredres.MonitoredResource{Type: "dns_query", Labels: map[string]string{"project_id": e.Project, "location": loc,
+			"target_type": e.TargetType, "target_name": e.TargetName, "source_type": e.SourceType}},
+		Timestamp: timestamppb.New(e.Time),
+		Severity:  sev,
+		Payload:   &loggingpb.LogEntry_JsonPayload{JsonPayload: st},
+	}}})
+}
+
+// EntryPoints are the inbound forwarding entry points, with the listener
+// on this machine that answers for each one's network.
+func (c *cloudDNS) EntryPoints() ([]compute.DNSResolverAddress, map[string]string) {
+	if c == nil {
+		return nil, nil
+	}
+	c.mu.Lock()
+	eps := append([]compute.DNSResolverAddress(nil), c.entryPoints...)
+	c.mu.Unlock()
+	return eps, c.resolver.InboundAddrs()
 }
 
 func (c *cloudDNS) clusters() []gke.DNSCluster {
@@ -150,6 +275,17 @@ func (c *cloudDNS) loop(ctx context.Context) {
 // running Kubernetes Engine cluster (the zones of its network and its
 // own) where they differ from what was last set.
 func (c *cloudDNS) reconcile(ctx context.Context) {
+	// Inbound forwarding: an entry point address in each subnet of the
+	// networks, and a listener for each network.
+	var inbound []string
+	for _, n := range c.api.InboundNetworks() {
+		inbound = append(inbound, n.Network)
+	}
+	eps := c.compute.SetDNSResolverAddresses(inbound)
+	c.mu.Lock()
+	c.entryPoints = eps
+	c.mu.Unlock()
+	c.resolver.SetInbound(inbound)
 	if c.reach == nil {
 		return
 	}
@@ -162,7 +298,8 @@ func (c *cloudDNS) reconcile(ctx context.Context) {
 		fwd cluster.DNSForward
 		set func(context.Context, cluster.DNSForward) error
 	}
-	jobs := []job{{key: c.cfg.KubeconfigPath(), fwd: cluster.DNSForward{Zones: c.api.BoundPrivateZones(), Target: target},
+	names, root := c.api.ForwardPlan(nil, "")
+	jobs := []job{{key: c.cfg.KubeconfigPath(), fwd: cluster.DNSForward{Zones: names, Target: target, Root: root},
 		set: func(ctx context.Context, f cluster.DNSForward) error {
 			return cluster.SetDNSForwards(ctx, nil, c.cfg.KubeconfigPath(), f)
 		}}}
@@ -171,13 +308,14 @@ func (c *cloudDNS) reconcile(ctx context.Context) {
 			continue
 		}
 		kind := cl.Kind
-		jobs = append(jobs, job{key: "gke/" + kind, fwd: cluster.DNSForward{Zones: c.api.PrivateZones(cl.Network, cl.Name), Target: target, View: dns.GKEView + kind},
+		names, root := c.api.ForwardPlan(map[string]bool{cl.Network: true}, cl.Name)
+		jobs = append(jobs, job{key: "gke/" + kind, fwd: cluster.DNSForward{Zones: names, Target: target, View: dns.GKEView + kind, Root: root},
 			set: func(ctx context.Context, f cluster.DNSForward) error {
 				return c.gkeClusters.SetDNSForwards(ctx, kind, f)
 			}})
 	}
 	for _, j := range jobs {
-		digest := j.fwd.Target + "|" + j.fwd.View + "|" + strings.Join(j.fwd.Zones, ",")
+		digest := j.fwd.Target + "|" + j.fwd.View + "|" + strconv.FormatBool(j.fwd.Root) + "|" + strings.Join(j.fwd.Zones, ",")
 		c.mu.Lock()
 		same := c.applied[j.key] == digest
 		c.mu.Unlock()
