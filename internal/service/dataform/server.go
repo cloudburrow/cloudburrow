@@ -736,7 +736,7 @@ func (s *Server) CreateRepository(ctx context.Context, req *dfpb.CreateRepositor
 	r.InternalMetadata = nil
 	s.setTeamFolder(r)
 	if gr := r.GetGitRemoteSettings(); gr != nil {
-		gr.EffectiveDefaultBranch = gr.GetDefaultBranch()
+		gr.EffectiveDefaultBranch = effectiveDefaultBranch(gr)
 		gr.TokenStatus = dfpb.Repository_GitRemoteSettings_TOKEN_STATUS_UNSPECIFIED
 	}
 	if err := initBare(ctx, s.repoDir(name)); err != nil {
@@ -787,9 +787,7 @@ func (s *Server) checkRepository(ctx context.Context, r *dfpb.Repository) error 
 	if gr.GetUrl() == "" {
 		return apierror.InvalidArgument("git_remote_settings.url is required")
 	}
-	if gr.GetDefaultBranch() == "" {
-		return apierror.InvalidArgument("git_remote_settings.default_branch is required")
-	}
+	// default_branch is optional: "If not set, `main` will be used."
 	if err := s.checkRemoteURL(gr.GetUrl()); err != nil {
 		return err
 	}
@@ -797,6 +795,15 @@ func (s *Server) checkRepository(ctx context.Context, r *dfpb.Repository) error 
 		return apierror.InvalidArgument("git_remote_settings.authentication_token_secret_version %q must be projects/*/secrets/*/versions/*", v)
 	}
 	return nil
+}
+
+// effectiveDefaultBranch is "the default branch name of the Git remote if
+// it is set, otherwise it is `main`" (GitRemoteSettings).
+func effectiveDefaultBranch(gr *dfpb.Repository_GitRemoteSettings) string {
+	if b := gr.GetDefaultBranch(); b != "" {
+		return b
+	}
+	return internalBranch
 }
 
 // checkRemoteURL accepts an SSH remote on any host the user configures
@@ -966,7 +973,7 @@ func (s *Server) UpdateRepository(ctx context.Context, req *dfpb.UpdateRepositor
 		return nil, err
 	}
 	if gr := next.GetGitRemoteSettings(); gr != nil {
-		gr.EffectiveDefaultBranch = gr.GetDefaultBranch()
+		gr.EffectiveDefaultBranch = effectiveDefaultBranch(gr)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
