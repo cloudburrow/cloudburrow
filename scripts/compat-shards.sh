@@ -482,7 +482,13 @@ COMPAT_ALLOYDB_AI_TESTS='^TestAlloyDB(AgentPlatformModels2287|AIRemainder2286|AI
 # checkpoint), with the console's query editor and bq: about 90 s of
 # start and 10 s of queries on an M-series Mac. The emulators shard runs
 # the test too, without CLOUDBURROW_TEST_TIMESFM, and it skips there.
-COMPAT_BQ_FORECAST_TESTS='^TestBigQueryAIForecast2293$'
+# And TestBigQueryGatedModels2295 (#2295): TimesFM 3.0, multivariate
+# AI.FORECAST and AI.EVALUATE's TabFM form, whose models' non-commercial
+# licences only the end user may accept: never accepted here. The shard's
+# instance runs CLOUDBURROW_TEST_GATED_MODEL_FIXTURE's fake hub (bytes
+# that are not the checkpoints, which fail their pinned hashes) and stub
+# model; the emulators shard runs its refusals alone.
+COMPAT_BQ_FORECAST_TESTS='^TestBigQuery(AIForecast2293|GatedModels2295)$'
 # And mgtimesfm and mgtimesfm1 (#2292): Model Garden's TimesFM publisher
 # models deployed through the official ModelGardenClient, each pod
 # installing its timesfm runtime and downloading its checkpoint from
@@ -761,7 +767,7 @@ compat_shard() {
   # The localai shard's switches, unset for every other shard: verify-local.sh
   # runs the shards one after another in one shell.
   unset CLOUDBURROW_TEST_ONNX CLOUDBURROW_TEST_VISION_LABELS CLOUDBURROW_TEST_VISION_DETECT
-  unset CLOUDBURROW_TEST_SPARK CLOUDBURROW_TEST_TIMESFM
+  unset CLOUDBURROW_TEST_SPARK CLOUDBURROW_TEST_TIMESFM CLOUDBURROW_TEST_GATED_MODEL_FIXTURE
   # What every instance has, whatever its services: the ADC fixture
   # (#346), the instance's own kubeconfig and kind cluster (#346, never
   # the default kubeconfig), the admin API, the metadata server (#303),
@@ -1168,6 +1174,9 @@ compat_shard() {
       SERVICES=bigquery
       TEST_VARS+=,BIGQUERY,BIGQUERY_PROJECT
       export CLOUDBURROW_TEST_TIMESFM=1
+      # The gated models' fixture (#2295), for `up` and the tests: a fake
+      # hub and a stub model; it accepts no licence.
+      export CLOUDBURROW_TEST_GATED_MODEL_FIXTURE=1
       COMPAT_RUN=$COMPAT_BQ_FORECAST_TESTS
       COMPAT_TIMEOUT=15m ;;
     mgtimesfm|mgtimesfm1)

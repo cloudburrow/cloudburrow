@@ -168,6 +168,7 @@ alloydbmetrics	c	TestAlloyDBPgAudit18Default2291	120
 alloydbmetrics	c	TestAlloyDBPgAudit2278	225
 alloydbmetrics	c	TestAlloyDBReadPoolAutoscaling2278	375
 bqforecast	c	TestBigQueryAIForecast2293	180
+bqforecast	c	TestBigQueryGatedModels2295	90
 computevms	c	TestComputeAutoscalerScalesOnRealCPU	140
 computevms	c	TestComputeConcurrentVMBootsAnswerSSH2250	163
 computevms	c	TestComputeDiskAsyncReplicationThroughTheGoClient	142

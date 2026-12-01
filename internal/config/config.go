@@ -845,6 +845,28 @@ type Config struct {
 	// AlloyDB holds AlloyDB for PostgreSQL's settings (#2207).
 	AlloyDB AlloyDBSettings `json:"alloydb,omitempty"`
 
+	// AcceptTimesFMTerms and AcceptTabFMTerms are the user's acceptance of
+	// the TimesFM Non-Commercial License v1.0 (TimesFMTermsURL) and the
+	// TabFM Non-Commercial License v1.0 (TabFMTermsURL), under which
+	// Google publishes the checkpoints of BigQuery's TimesFM 3.0 and TabFM
+	// forms (#2295): only then does the instance download them, at their
+	// pinned revision and hashes, and serve AI.FORECAST and
+	// AI.DETECT_ANOMALIES with model => 'TimesFM 3.0', multivariate
+	// AI.FORECAST and AI.EVALUATE's TabFM form. Set only by `up
+	// --accept-timesfm-noncommercial-terms` /
+	// --accept-tabfm-noncommercial-terms or
+	// CLOUDBURROW_ACCEPT_TIMESFM_NONCOMMERCIAL_TERMS=Y /
+	// CLOUDBURROW_ACCEPT_TABFM_NONCOMMERCIAL_TERMS=Y, never by a
+	// configuration file, which a repository can ship and the developer
+	// has not necessarily read; the console's Query settings checkbox
+	// accepts too, in the running instance. Source.TimesFMTerms and
+	// Source.TabFMTerms say which.
+	AcceptTimesFMTerms bool `json:"-"`
+	AcceptTabFMTerms   bool `json:"-"`
+	// TabFMVersion is the TabFM checkpoint the instance serves, 1.0.0 or
+	// 1.1.0 (CLOUDBURROW_TABFM_VERSION); "" is 1.1.0.
+	TabFMVersion string `json:"-"`
+
 	// HooksDir holds ready.d and shutdown.d, scripts run on the host when
 	// the instance becomes ready and before it stops (#285). A missing
 	// directory runs nothing. Relative paths are taken from the working
@@ -942,6 +964,10 @@ type Source struct {
 	// OmniTerms is how AlloyDB.AcceptOmniTerms was set: "flag", "env" or
 	// "file", "" when it was not.
 	OmniTerms string
+	// TimesFMTerms and TabFMTerms are how AcceptTimesFMTerms and
+	// AcceptTabFMTerms were set: "flag" or "env", "" when they were not.
+	TimesFMTerms string
+	TabFMTerms   string
 }
 
 // AlloyDBSettings are AlloyDB for PostgreSQL's settings.
@@ -965,6 +991,15 @@ type AlloyDBSettings struct {
 	// --alloydb-volume-initial-mib`); tests set it smaller, to grow it.
 	VolumeInitialMiB int `json:"volumeInitialMiB,omitempty"`
 }
+
+// TimesFMTermsURL and TabFMTermsURL are the licences of
+// google/timesfm-3.0-pytorch and google/tabfm-1.1.0-pytorch at their
+// pinned revisions (internal/modelgarden's TimesFM3Model and TabFMModels,
+// which TestTermsURLsMatchThePins holds them to).
+const (
+	TimesFMTermsURL = "https://huggingface.co/google/timesfm-3.0-pytorch/blob/297aa8f81ab7e152fa70c00de64e2da596d50572/LICENSE"
+	TabFMTermsURL   = "https://huggingface.co/google/tabfm-1.1.0-pytorch/blob/d7cfd3b8d184d7c8fed4210aeba9e1c967d45f2a/LICENSE"
+)
 
 // OmniTermsURL is Google's AlloyDB Omni licence terms.
 const OmniTermsURL = "https://cloud.google.com/terms/alloydb-omni-marketplace-terms"
@@ -1356,6 +1391,9 @@ func (c *Config) Validate() error {
 	var problems []FieldError
 	add := func(field, value, msg string) {
 		problems = append(problems, FieldError{Field: field, Value: value, Message: msg})
+	}
+	if c.TabFMVersion != "" && c.TabFMVersion != "1.0.0" && c.TabFMVersion != "1.1.0" {
+		add("tabfm-version", c.TabFMVersion, "must be 1.0.0 or 1.1.0, the TabFM checkpoints published")
 	}
 	if c.AlloyDB.KeyCheckInterval < 0 {
 		add("alloydb.keyCheckInterval", time.Duration(c.AlloyDB.KeyCheckInterval).String(), "must not be negative")

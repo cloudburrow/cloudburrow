@@ -121,6 +121,15 @@ section and add its link at the bottom.
 - BigQuery `AI.FORECAST`, `AI.DETECT_ANOMALIES` and `AI.EVALUATE` run on the instance's own TimesFM
   2.5, started on the cluster at the first call, with no endpoint to deploy; from the client
   libraries, `bq` and BigQuery Studio's query editor (#2293).
+- BigQuery's `model => 'TimesFM 3.0'`, multivariate `AI.FORECAST` (`target_cols`,
+  `past_covariate_cols`, `future_covariate_cols`) and `AI.EVALUATE`'s TabFM form (`label_col`,
+  `n_ensembles`), as an end-user opt-in: their models' TimesFM and TabFM Non-Commercial Licenses
+  forbid production and commercial use, so the instance downloads `google/timesfm-3.0-pytorch` or
+  `google/tabfm-1.1.0-pytorch` (pinned by revision and hash) and serves these forms only after you
+  accept the licence with `cloudburrow up --accept-timesfm-noncommercial-terms` /
+  `--accept-tabfm-noncommercial-terms`, their `CLOUDBURROW_ACCEPT_*_NONCOMMERCIAL_TERMS=Y`, or the
+  checkbox in BigQuery Studio's Query settings; the acceptance is recorded with its time and shown by
+  `cloudburrow status`. Until then they answer 501 naming the licence and the opt-in (#2295).
 - Model Garden deploys TimesFM by its publisher model names (`publishers/google/models/timesfm`,
   `timesfm2`) from the API and the console's **Deploy on Agent Platform** pane, serving TimesFM 2.0
   and 1.0 from Google's PyTorch checkpoints, and every TimesFM endpoint takes the container's `freq`,

@@ -17,6 +17,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/hooks"
 	"github.com/cloudburrow/cloudburrow/internal/lifecycle"
+	"github.com/cloudburrow/cloudburrow/internal/modelgarden"
 	"github.com/cloudburrow/cloudburrow/internal/netfwd"
 )
 
@@ -75,6 +76,10 @@ type statusReport struct {
 	// OmniTerms is who accepted Google's AlloyDB Omni terms, when and how
 	// (#2207): for every new cluster at `up`, and per cluster that runs Omni.
 	OmniTerms *omniTermsStatus `json:"alloydb_omni_terms,omitempty"`
+	// GatedModelTerms is who accepted the non-commercial licences of the
+	// models BigQuery's TimesFM 3.0 and TabFM forms run on, when and how
+	// (#2295), by licence key (timesfm, tabfm).
+	GatedModelTerms map[string]*modelgarden.TermsAcceptance `json:"bigquery_model_terms,omitempty"`
 }
 
 type statusCluster struct {
@@ -166,14 +171,15 @@ func buildStatusReport(cfg config.Config, live *liveState, clusterState, kuberne
 		cfg = servedConfig(cfg, info, true)
 	}
 	r := statusReport{
-		SchemaVersion:  statusSchemaVersion,
-		Instance:       cfg.Name,
-		Project:        cfg.DefaultProject(),
-		Mode:           string(cfg.Mode),
-		IAMEnforcement: iamEnforcementMode(cfg),
-		MSSQLEULA:      mssqlEULAReportOf(runningMSSQLEULA(readMSSQLEULAStatus(cfg), info, live != nil)),
-		OmniTerms:      omniTermsReportOf(runningOmniTerms(readOmniTermsStatus(cfg), info, live != nil)),
-		Bind:           cfg.BindAddress,
+		SchemaVersion:   statusSchemaVersion,
+		Instance:        cfg.Name,
+		Project:         cfg.DefaultProject(),
+		Mode:            string(cfg.Mode),
+		IAMEnforcement:  iamEnforcementMode(cfg),
+		MSSQLEULA:       mssqlEULAReportOf(runningMSSQLEULA(readMSSQLEULAStatus(cfg), info, live != nil)),
+		OmniTerms:       omniTermsReportOf(runningOmniTerms(readOmniTermsStatus(cfg), info, live != nil)),
+		GatedModelTerms: readGatedTerms(cfg),
+		Bind:            cfg.BindAddress,
 		Cluster: statusCluster{Name: cfg.ClusterName(), State: clusterState, Kubernetes: kubernetes,
 			Pinned: statusPinned{NodeImage: cfg.Cluster.NodeImage, Knative: components.KnativeVersion}},
 	}

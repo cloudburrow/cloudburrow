@@ -235,7 +235,8 @@ func TestTimesFMHistory(t *testing.T) {
 }
 
 // TestTimesFMArguments: the model and context_window checks, the
-// multivariate and TabFM forms' 501, and the documented ranges.
+// gated forms' 501 on a front with no broker (#2295, aiforecast3_test.go
+// has the rest), and the documented ranges.
 func TestTimesFMArguments(t *testing.T) {
 	check := func(sql string, wantCode int, want string) {
 		t.Helper()
@@ -248,11 +249,11 @@ func TestTimesFMArguments(t *testing.T) {
 			t.Errorf("%s = %d %q, want %d %q", sql, code, msg, wantCode, want)
 		}
 	}
-	check("SELECT * FROM AI.FORECAST(TABLE t, data_col => 'v', timestamp_col => 't', model => 'TimesFM 3.0')", 501, "license:other")
+	check("SELECT * FROM AI.FORECAST(TABLE t, data_col => 'v', timestamp_col => 't', model => 'TimesFM 3.0')", 501, "has no --timesfm")
 	check("SELECT * FROM AI.FORECAST(TABLE t, data_col => 'v', timestamp_col => 't', model => 'TimesFM 9')", 400, "Invalid model")
 	check("SELECT * FROM AI.FORECAST(TABLE t, data_col => 'v', timestamp_col => 't', context_window => 100)", 400, "Invalid context_window 100")
-	check("SELECT * FROM AI.FORECAST(TABLE t, target_cols => ['a'], timestamp_col => 't', model => 'TimesFM 3.0')", 501, "multivariate")
-	check("SELECT * FROM AI.EVALUATE(TABLE a, TABLE b, label_col => 'y')", 501, "TabFM")
+	check("SELECT * FROM AI.FORECAST(TABLE t, target_cols => ['a'], timestamp_col => 't', model => 'TimesFM 3.0')", 501, "multivariate AI.FORECAST runs on a model")
+	check("SELECT * FROM AI.EVALUATE(TABLE a, TABLE b, label_col => 'y')", 501, "AI.EVALUATE with TabFM (label_col) runs on a model")
 	check("SELECT * FROM AI.FORECAST(TABLE t, timestamp_col => 't')", 400, "requires the data_col argument")
 	check("SELECT * FROM AI.FORECAST(TABLE t, data_col => v, timestamp_col => 't')", 400, "must be a STRING literal")
 	check("SELECT * FROM AI.FORECAST(TABLE t, TABLE u, data_col => 'v', timestamp_col => 't')", 400, "takes one input")
