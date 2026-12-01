@@ -92,6 +92,12 @@
 # their local times (a Mac, the VM image loaded, not built) times 1.5.
 # The storage rows are each test's larger time of these and Landing 173's
 # run 46522003107 (its storage parts' compat-log artifacts).
+# The four tests split from TestSpeechV1Channels2131 (localaispeech, 511 s, 454 s in
+# landing run 46522003107, past its part's deadline in main run 46564651587)
+# carry its time shared by their whisper.cpp transcriptions, about 57 s each on
+# CI's runners: Recognize three, LongRunning, Streaming and Diarization two each.
+# On a Mac (2026-12-01, no onnx build) they took 71.5 s, 60.9 s and 47.5 s, the
+# first three; LongRunning carries 2.5 times its Mac time, as the others do.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -945,7 +951,10 @@ localaispeech	c	TestSpeechRecognizers	107
 localaispeech	c	TestSpeechStreamingRecognize	100
 localaispeech	c	TestSpeechV1	185
 localaispeech	c	TestSpeechV1AdaptationResources	99
-localaispeech	c	TestSpeechV1Channels2131	511
+localaispeech	c	TestSpeechV1Channels2131Diarization	150
+localaispeech	c	TestSpeechV1Channels2131LongRunning	150
+localaispeech	c	TestSpeechV1Channels2131Recognize	180
+localaispeech	c	TestSpeechV1Channels2131Streaming	120
 memorystore	b	TestCreateImageFromCloudStorageFileMeetsWCAG	12
 memorystore	b	TestCreateImageFromCloudStorageFileThroughTheBrowser	19
 memorystore	b	TestMemorystoreClusterAndValkeyMaintenanceThroughThePage	83
