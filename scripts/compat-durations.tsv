@@ -21,6 +21,11 @@
 # (computevms, 412 s in main run 46352489254, past its part's 15 minutes in 46370230558) carry
 # their local times (a Mac, the VM image loaded, not built) times 1.5.
 # shard	kind	test	seconds
+# The Cloud DNS tests (#2350) are estimates from a Mac running other
+# instances beside them, about twice their time there: TestGcloudDNS 74 s,
+# TestTerraformDNS 35 s (217 s with its provider slow to start),
+# TestCloudDNSPrivateZonesFromVMs2350 244 s, TestGKEPodsResolveCloudDNSPrivateZones2350
+# 69 s, TestCloudDNSMeetsWCAG2350 8 s.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -633,6 +638,7 @@ gke	c	TestGKEMetricPackagesAndManagedPrometheus	232
 gke	c	TestGKENodeKubeletConfig	90
 gke	c	TestGKENodeLabelsAndTaints	142
 gke	c	TestGKENodeZones	167
+gke	c	TestGKEPodsResolveCloudDNSPrivateZones2350	140
 gke	c	TestGcloudContainerClusterLoggingAndMonitoring	117
 gke	c	TestGcloudContainerClusterSettings	227
 gke	c	TestGcloudContainerClusters	95
@@ -1229,6 +1235,7 @@ served	c	TestGcloudComputeMIGCreationRetries2220	121
 served	c	TestGcloudComputeNetworks	65
 served	c	TestGcloudComputeRegionalDisks	97
 served	c	TestGcloudComputeWorkloadPolicies	55
+served	c	TestGcloudDNS	150
 served	c	TestGcloudFilestore	41
 served	c	TestGcloudKMS	58
 served	c	TestGcloudKMSDeleteKeyRing	4
@@ -1323,6 +1330,7 @@ served	c	TestTerraformComputeNetworkAndSubnetwork	62
 served	c	TestTerraformComputeRegionDisk	73
 served	c	TestTerraformComputeRegionDiskHyperdiskHA	84
 served	c	TestTerraformComputeWorkloadPolicyGroup	27
+served	c	TestTerraformDNS	220
 served	c	TestTerraformFilestore	95
 served	c	TestTerraformIdentityAwareProxy	21
 served	c	TestTerraformKMS	32
@@ -1836,6 +1844,8 @@ vpcvms	b	TestCertificateManagerThroughTheBrowser2160	3
 vpcvms	b	TestCloudArmorRound3ThroughTheBrowser2160	4
 vpcvms	b	TestCloudArmorThroughTheBrowser2160	2
 vpcvms	b	TestCloudCDNThroughTheBrowser2160	3
+vpcvms	b	TestCloudDNSMeetsWCAG2350	16
+vpcvms	b	TestCloudDNSThroughTheBrowser2350	4
 vpcvms	b	TestCloudRouterAndNATMeetWCAG2140	13
 vpcvms	b	TestCloudRouterAndNATThroughTheBrowser	2
 vpcvms	b	TestComputeA1Screens	12
@@ -1869,6 +1879,7 @@ vpcvms	b	TestSharedVPCShareSubnetsMeetsWCAG2140	6
 vpcvms	b	TestShieldedVMConsole2181	64
 vpcvms	b	TestShieldedVMConsole2181MeetsWCAG	11
 vpcvms	b	TestTrustConfigsAndClientAuthenticationThroughTheBrowser2160	2
+vpcvms	c	TestCloudDNSPrivateZonesFromVMs2350	490
 vpcvms	c	TestCloudNATEndpointIndependentMappingAndDynamicPorts2140	223
 vpcvms	c	TestCloudNATGivesVMsWithoutExternalIPsEgress	59
 vpcvms	c	TestCloudNATTranslatesVMTraffic2140	143
