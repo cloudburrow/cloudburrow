@@ -24,7 +24,7 @@ import (
 //   - The placement's instance_partition must be one of the instance's
 //     partitions ("After you create your Spanner instance partitions and
 //     databases ..., create your placement"): a missing one is refused with
-//     GetInstancePartition's NOT_FOUND. UNVERIFIED (2026-11-30): Google
+//     GetInstancePartition's NOT_FOUND. UNVERIFIED (re-read 2026-11-30): Google
 //     documents the order, not the refusal's code or message.
 //   - default_leader: "You can set the default leader region of a placement
 //     if its location is in a multi-region", and "The new leader region must
@@ -32,7 +32,7 @@ import (
 //     location". A partition in a configuration the front describes (Google's
 //     managed and custom configurations) is checked against its leader
 //     options; the emulator's own emulator-config names no regions and is
-//     not checked. UNVERIFIED (2026-11-30): the refusals' code and message.
+//     not checked. UNVERIFIED (re-read 2026-11-30): the refusals' code and message.
 
 // checkPlacementDDL refuses a CREATE PLACEMENT of stmts that instance's
 // edition, partitions or their configurations don't allow.

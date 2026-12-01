@@ -165,8 +165,9 @@ func applyRoles(kept, stmts []string, pg bool) ([]string, error) {
 			// and its memberships go.
 			for fact := range liveFacts(kept, pg) {
 				if !strings.HasPrefix(fact, "member:") && strings.HasSuffix(fact, "|"+role) {
-					// UNVERIFIED (2026-11-30): Google documents the
-					// refusal, not its code or message.
+					// UNVERIFIED (re-read 2026-11-30,
+					// https://docs.cloud.google.com/spanner/docs/configure-fgac):
+					// Google documents the refusal, not its code or message.
 					return nil, status.Errorf(codes.FailedPrecondition,
 						"Role %s can't be dropped because it has privileges granted to it. Revoke them first.", role)
 				}
