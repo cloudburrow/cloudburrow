@@ -49,9 +49,12 @@ func dmsKey(t *testing.T, h *Harness, location, prefix string) string {
 // covers: google.cloud.clouddms.v1.DataMigrationService/CreateConnectionProfile, google.cloud.clouddms.v1.DataMigrationService/CreateMigrationJob, google.cloud.clouddms.v1.DataMigrationService/StartMigrationJob, google.cloud.clouddms.v1.DataMigrationService/PromoteMigrationJob, google.cloud.clouddms.v1.DataMigrationService/RestartMigrationJob, google.cloud.clouddms.v1.DataMigrationService/GetMigrationJob, google.cloud.clouddms.v1.DataMigrationService/DeleteMigrationJob
 func TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK(t *testing.T) {
 	h := New(t)
-	if os.Getenv(EnvAlloyDB) == "" || os.Getenv(EnvKMS) == "" {
+	if os.Getenv(EnvAlloyDB) == "" {
 		t.Skip("needs --services alloydb,kms")
 	}
+	// The sql shard's Cloud KMS, which it exports as CMEK_KMS only (main
+	// run 46636109120 found this test ran in no shard on KMS alone).
+	shardEndpoint(h, envCMEKKMS, EnvKMS)
 	c := dmsClient(t, h)
 	adb := alloyDBClients(t, h)["grpc"]
 	ctx := dmsCtx(t)
@@ -193,9 +196,12 @@ func TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK(t *testing.T) {
 // covers: google.cloud.clouddms.v1.DataMigrationService/CreateConnectionProfile, google.cloud.clouddms.v1.DataMigrationService/GetConnectionProfile, google.cloud.clouddms.v1.DataMigrationService/CreateMigrationJob, google.cloud.clouddms.v1.DataMigrationService/PromoteMigrationJob, google.cloud.clouddms.v1.DataMigrationService/RestartMigrationJob, google.cloud.clouddms.v1.DataMigrationService/DeleteMigrationJob, google.cloud.clouddms.v1.DataMigrationService/DeleteConnectionProfile
 func TestDataMigrationCloudSQLDestinationCMEK(t *testing.T) {
 	h := New(t)
-	if os.Getenv(EnvCloudSQL) == "" || os.Getenv(EnvKMS) == "" {
+	if os.Getenv(EnvCloudSQL) == "" {
 		t.Skip("needs --services cloudsql,kms")
 	}
+	// The sql shard's Cloud KMS, exported as CMEK_KMS only (main run
+	// 46636109120 found this test ran in no shard on KMS alone).
+	shardEndpoint(h, envCMEKKMS, EnvKMS)
 	c := dmsClient(t, h)
 	sql := sqlAdminService(t, h)
 	ctx := dmsCtx(t)
