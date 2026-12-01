@@ -188,7 +188,7 @@ func (s *Server) demoteInstance(r *http.Request, base, project, name, verb strin
 		opType = "DEMOTE_MASTER"
 	}
 	op := s.pending(base, project, name, opType)
-	go s.bringUp(name, op["name"].(string))
+	s.goOperation(op["name"].(string), func() { s.bringUp(name, op["name"].(string)) })
 	return op, nil
 }
 

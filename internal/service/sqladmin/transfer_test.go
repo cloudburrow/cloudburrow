@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"sort"
 	"strings"
 	"sync"
@@ -103,8 +102,7 @@ func transferServer(t *testing.T) (*sqladmin.Service, *fakeTransferer, *fakeObje
 	}
 	tr, obj := &fakeTransferer{}, &fakeObjects{objs: map[string][]byte{}}
 	srv.EnableTransfers(tr, obj)
-	ts := httptest.NewServer(srv)
-	t.Cleanup(ts.Close)
+	ts := serve(t, srv)
 	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
 	if err != nil {
 		t.Fatal(err)

@@ -3,7 +3,6 @@ package sqladmin
 import (
 	"context"
 	"net/http"
-	"net/http/httptest"
 	"regexp"
 	"strings"
 	"testing"
@@ -70,8 +69,7 @@ func TestEveryUnservedMethodIsNotImplemented(t *testing.T) {
 	}
 	srv.EnableTransfers(&fakeTransferer{}, &fakeObjects{objs: map[string][]byte{}})
 	srv.SetBackupDR(fakeBackupDR{})
-	ts := httptest.NewServer(srv)
-	defer ts.Close()
+	ts := serve(t, srv)
 	param := regexp.MustCompile(`\{[^}]+\}`)
 	for _, m := range Methods {
 		path := param.ReplaceAllStringFunc(m.Path, func(p string) string {
@@ -107,8 +105,7 @@ func TestEveryUnservedMethodIsNotImplemented(t *testing.T) {
 }
 
 func TestDatabasesAndUsersThroughTheGoClient(t *testing.T) {
-	ts := httptest.NewServer(NewServer("", newFake()))
-	defer ts.Close()
+	ts := serve(t, NewServer("", newFake()))
 	ctx := context.Background()
 	svc, err := sqladmin.NewService(ctx, option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
 	if err != nil {

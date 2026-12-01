@@ -3,7 +3,6 @@ package sqladmin
 import (
 	"context"
 	"encoding/json"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,8 +17,7 @@ func sqlServerClient(t *testing.T, prov Provisioner, state string) (*Server, *sq
 	t.Helper()
 	srv := NewServer("", newFake())
 	srv.EnableInstanceWrites(prov, state)
-	ts := httptest.NewServer(srv)
-	t.Cleanup(ts.Close)
+	ts := serve(t, srv)
 	svc, err := sqladminapi.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
 	if err != nil {
 		t.Fatal(err)

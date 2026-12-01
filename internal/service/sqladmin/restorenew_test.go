@@ -3,7 +3,6 @@ package sqladmin
 import (
 	"context"
 	"errors"
-	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -72,8 +71,7 @@ func TestRestoreBackupToANewInstance(t *testing.T) {
 	<-done
 	jobs := &jobsBackupDR{run: run}
 	srv.SetBackupDR(jobs)
-	ts := httptest.NewServer(srv)
-	defer ts.Close()
+	ts := serve(t, srv)
 	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
 	if err != nil {
 		t.Fatal(err)
