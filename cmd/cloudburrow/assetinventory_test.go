@@ -387,3 +387,31 @@ func TestFeedUpdateMaskSnakeCase(t *testing.T) {
 		t.Errorf("patched = %s", b)
 	}
 }
+
+// TestConsoleAssetInventoryCalls: the Asset Inventory page's calls reach
+// Cloud Asset through the IAM page's provider, as the page sends them.
+func TestConsoleAssetInventoryCalls(t *testing.T) {
+	f, h := newInventoryFixture(t)
+	p := projectIAMProvider{registry: f.reg, iam: h.e, assetOut: h.out}
+	ctx := context.Background()
+	out, err := p.StudioCall(ctx, "an-proj", "asset-search", json.RawMessage(`{"query":"name:robot*"}`))
+	if err != nil {
+		t.Fatalf("asset-search: %v", err)
+	}
+	b, _ := json.Marshal(out)
+	if !strings.Contains(string(b), "robot-one@") {
+		t.Errorf("asset-search = %s", b)
+	}
+	out, err = p.StudioCall(ctx, "an-proj", "asset-iam-search", json.RawMessage(`{"query":"policy:carol"}`))
+	if b, _ = json.Marshal(out); err != nil || !strings.Contains(string(b), "roles/secretmanager.admin") {
+		t.Errorf("asset-iam-search = %s, %v", b, err)
+	}
+	name := "//iam.googleapis.com/projects/an-proj/serviceAccounts/" + f.sa
+	out, err = p.StudioCall(ctx, "an-proj", "asset-history", json.RawMessage(`{"name":"`+name+`"}`))
+	if b, _ = json.Marshal(out); err != nil || !strings.Contains(string(b), `"window"`) {
+		t.Errorf("asset-history = %s, %v", b, err)
+	}
+	if _, err := p.StudioCall(ctx, "an-proj", "asset-search", json.RawMessage(`{"query":"name:a AND name:b OR name:c"}`)); err == nil {
+		t.Error("a malformed query was not refused")
+	}
+}
