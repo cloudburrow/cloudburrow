@@ -25091,7 +25091,8 @@
           "test/compat/dataproc2188_test.go:289 TestDataprocHDFSRestartSetup",
           "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability",
           "test/compat/dataproc2296_test.go:33 TestDataprocHDFSHAStoppedMasters",
-          "test/compat/dataproc2296b_test.go:32 TestDataprocStoppedNodeKeepsAddress"
+          "test/compat/dataproc2296b_test.go:33 TestDataprocStoppedNodeKeepsAddress",
+          "test/compat/dataproc2351_test.go:31 TestDataprocSecondaryWorkerNames"
         ]
       },
       {
@@ -25152,7 +25153,8 @@
         "tests": [
           "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
           "test/compat/dataproc2186_test.go:33 TestDataprocHDFS",
-          "test/compat/dataproc2296b_test.go:32 TestDataprocStoppedNodeKeepsAddress"
+          "test/compat/dataproc2296b_test.go:33 TestDataprocStoppedNodeKeepsAddress",
+          "test/compat/dataproc2351_test.go:31 TestDataprocSecondaryWorkerNames"
         ]
       },
       {
@@ -25239,7 +25241,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataproc2162b_test.go:402 TestDataprocDriverNodeGroups",
-          "test/compat/dataproc2296b_test.go:32 TestDataprocStoppedNodeKeepsAddress"
+          "test/compat/dataproc2296b_test.go:33 TestDataprocStoppedNodeKeepsAddress"
         ]
       },
       {
