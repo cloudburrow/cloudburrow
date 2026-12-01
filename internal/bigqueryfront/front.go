@@ -342,7 +342,8 @@ func Wrap(next http.Handler, opts ...Option) http.Handler {
 			open.reset()
 			async.reset()
 			tables.reset()
-			linked.reset()
+			// linked is kept: the Logging server's links outlive the
+			// emulator, and it makes their datasets again (loglinks.go).
 			hubs.reset()
 			models.reset()
 			buffers.syncEngine(next, o.logf) // #1487: a restarted engine's clock is the system's
