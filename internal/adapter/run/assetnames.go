@@ -4,6 +4,8 @@ import (
 	"context"
 	"sort"
 	"strings"
+
+	runpb "cloud.google.com/go/run/apiv2/runpb"
 )
 
 // Cloud Asset's IAM policy analysis (#2112) enumerates a project's
@@ -51,4 +53,42 @@ func RepositoryNames(project string) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// AssetObject is one Cloud Run resource for Cloud Asset Inventory
+// (#2361): its v2 name (projects/P/locations/L/services/S) and its
+// representation.
+type AssetObject struct {
+	Name string
+	Data any
+}
+
+// AssetObjects are the project's services and revisions in every
+// location, in Cloud Run Admin API v1's (Knative) representation, as
+// Cloud Asset Inventory's run.googleapis.com/Service and Revision data
+// are, and its jobs in v2's.
+func (s *Server) AssetObjects(ctx context.Context, project string) (services, revisions, jobs []AssetObject) {
+	sc := v1Scope{project: project}
+	if svcs, raw, err := s.v1Services(ctx, sc); err == nil {
+		for _, svc := range svcs {
+			services = append(services, AssetObject{Name: svc.GetName(), Data: toV1Service(svc, raw[svc.GetName()])})
+			items, err := s.kn.Revisions(ctx, raw[svc.GetName()].Metadata.Name)
+			if err != nil {
+				continue
+			}
+			for _, kr := range items {
+				rev := FromKnativeRevision(kr, svc.GetName())
+				revisions = append(revisions, AssetObject{Name: rev.GetName(), Data: toV1Revision(rev, kr)})
+			}
+		}
+	}
+	for _, n := range s.ProjectResourceNames(ctx, project) {
+		if !strings.Contains(n, "/jobs/") {
+			continue
+		}
+		if j, err := s.Jobs().GetJob(ctx, &runpb.GetJobRequest{Name: n}); err == nil {
+			jobs = append(jobs, AssetObject{Name: j.GetName(), Data: j})
+		}
+	}
+	return services, revisions, jobs
 }

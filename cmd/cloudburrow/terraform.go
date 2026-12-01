@@ -280,6 +280,12 @@ var terraformEndpoints = []terraformEndpoint{
 	// google_project's billing read cloud_billing's.
 	// TestTerraformBillingProjectInfoAndBudget applies both, plans clean,
 	// updates the budget in place and destroys them.
+	// Cloud Asset Inventory (#2361), on the Resource Manager port:
+	// google_cloud_asset_project_feed, _folder_feed and
+	// _organization_feed apply, plan clean, update and destroy, and the
+	// data source google_cloud_asset_resources_search_all reads, in
+	// TestTerraformCloudAsset2361.
+	{resourceManagerEndpoint, "cloud_asset_custom_endpoint", "GOOGLE_CLOUD_ASSET_CUSTOM_ENDPOINT", "/v1/", true, ""},
 	{resourceManagerEndpoint, "cloud_billing_custom_endpoint", "GOOGLE_CLOUD_BILLING_CUSTOM_ENDPOINT", "/v1/", true, ""},
 	{resourceManagerEndpoint, "core_billing_custom_endpoint", "GOOGLE_CORE_BILLING_CUSTOM_ENDPOINT", "/v1/", true, ""},
 	{resourceManagerEndpoint, "billing_custom_endpoint", "GOOGLE_BILLING_CUSTOM_ENDPOINT", "/v1/", true, ""},

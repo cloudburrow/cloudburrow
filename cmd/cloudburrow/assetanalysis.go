@@ -90,6 +90,8 @@ type assetOutputs struct {
 	forwarded func(name string) string
 	mu        sync.Mutex
 	conns     map[string]*grpc.ClientConn
+	// inv is Cloud Asset Inventory's inventory (#2361, assetinventory.go).
+	inv *assetInventory
 }
 
 // storageBuckets are a project's buckets, read through the instance's
@@ -172,7 +174,7 @@ func isAssetPath(r *http.Request) bool {
 		return false
 	}
 	return strings.HasSuffix(p, analyzeSuffix) || strings.HasSuffix(p, longrunningSuffix) ||
-		strings.Contains(p, assetOpMarker) || strings.Contains(p, savedQueriesPart)
+		strings.Contains(p, assetOpMarker) || strings.Contains(p, savedQueriesPart) || isInventoryPath(p)
 }
 
 func (a iamAnalysis) serveAsset(w http.ResponseWriter, r *http.Request) {
@@ -180,6 +182,8 @@ func (a iamAnalysis) serveAsset(w http.ResponseWriter, r *http.Request) {
 	var err error
 	var out any
 	switch {
+	case isInventoryPath(r.URL.Path) && !strings.Contains(p, savedQueriesPart):
+		out, err = a.serveInventory(r, p)
 	case strings.HasSuffix(p, analyzeSuffix) && r.Method == http.MethodGet:
 		out, err = a.analyzeHTTP(r, strings.TrimSuffix(p, analyzeSuffix))
 	case strings.HasSuffix(p, longrunningSuffix) && r.Method == http.MethodPost:
