@@ -14,12 +14,40 @@
  * time (IVFFlat's probes). ScaNN's quantization (SQ8, AH), its PCA and
  * its multi-level trees are not emulated: vectors are kept and compared at
  * full precision (docs/gaps.md).
+ *
+ * Automatic maintenance (ai/maintain-vector-indexes, ai/create-scann-index,
+ * reference/alloydb-flags, read 2026-12-01) runs in background workers:
+ * a launcher, started when scann.enable_index_maintenance is on, wakes
+ * every scann.maintenance_background_naptime_s and runs a worker in each
+ * database, at most scann.max_background_workers at a time. A worker
+ * rebuilds, with REINDEX INDEX CONCURRENTLY, each index whose
+ * auto_maintenance is on (AUTO mode's default) that is due
+ * (scann_internal.maintenance_due() in alloydb_scann--0.1.3.sql): a
+ * deferred index once its table has the rows a build needs, and a built
+ * one once a tenth of its rows have changed, with its centroids found
+ * again and, as the table grew, more partitions ("splits large outlier
+ * partitions").
  */
 #include "postgres.h"
 
 #include <math.h>
 
 #include "access/amapi.h"
+#include "access/heapam.h"
+#include "access/htup_details.h"
+#include "access/table.h"
+#include "access/xact.h"
+#include "catalog/pg_database.h"
+#include "pgstat.h"
+#include "postmaster/bgworker.h"
+#include "storage/ipc.h"
+#include "storage/latch.h"
+#include "storage/proc.h"
+#include "tcop/pquery.h"
+#include "tcop/tcopprot.h"
+#include "utils/memutils.h"
+#include "utils/portal.h"
+#include "utils/timestamp.h"
 #include "access/genam.h"
 #include "access/generic_xlog.h"
 #include "access/reloptions.h"
@@ -49,6 +77,8 @@
 PG_MODULE_MAGIC;
 
 void		_PG_init(void);
+PGDLLEXPORT void scann_maintenance_launcher(Datum arg);
+PGDLLEXPORT void scann_maintenance_worker(Datum arg);
 
 /* IVFFlat's on-disk metapage and list entries (pgvector 0.8.5's ivfflat.h). */
 #define IVF_MAGIC 0x14FF1A7
@@ -87,9 +117,8 @@ typedef struct ScannOptions
 	int			lists;
 	int			num_leaves;
 	int			max_num_levels;
-	bool		auto_maintenance;
-	bool		auto_maintenance_set;
-	int			mode;			/* offsets of the string options */
+	int			auto_maintenance;	/* offsets of the string options */
+	int			mode;
 	int			quantizer;
 	int			optimization;
 } ScannOptions;
@@ -106,10 +135,16 @@ static int	satisfy_limit = 0;
 static bool allow_blocked_operations = false;
 static bool enable_preview_features = false;
 static bool enable_index_with_insufficient_data = false;
-static bool enable_index_maintenance = false;
+static bool enable_index_maintenance = true;
 static int	maintenance_naptime = 60;
-static int	max_background_workers = 2;
+static int	max_background_workers = 1;
 static int	max_allowed_num_levels = 2;
+
+/*
+ * The partitions the next build makes, when maintenance sets them
+ * (scann_internal.set_build_leaves): 0, the index's own.
+ */
+static int	build_leaves = 0;
 
 static const struct config_enum_entry satisfy_limit_options[] = {
 	{"off", 0, false},
@@ -152,6 +187,17 @@ validate_quantizer(const char *v)
 }
 
 static void
+validate_auto_maintenance(const char *v)
+{
+	bool		b;
+
+	if (v && !parse_bool(v, &b))
+		ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
+						errmsg("invalid value for parameter \"auto_maintenance\": \"%s\"", v),
+						errdetail("Valid values are \"on\" and \"off\".")));
+}
+
+static void
 validate_optimization(const char *v)
 {
 	if (v && pg_strcasecmp(v, "SEARCH_OPTIMIZED") != 0 && pg_strcasecmp(v, "BALANCED") != 0)
@@ -171,13 +217,28 @@ is_auto(ScannOptions *o)
 	return o == NULL || o->num_leaves == 0;
 }
 
+/*
+ * Whether o's index is maintained automatically: its auto_maintenance, by
+ * default on in AUTO mode and off in MANUAL mode.
+ */
+static bool
+is_maintained(ScannOptions *o)
+{
+	const char *v = opt_string(o, o ? o->auto_maintenance : 0, NULL);
+	bool		b;
+
+	if (v && parse_bool(v, &b))
+		return b;
+	return is_auto(o);
+}
+
 static bytea *
 scann_options(Datum reloptions, bool validate)
 {
 	static const relopt_parse_elt tab[] = {
 		{"num_leaves", RELOPT_TYPE_INT, offsetof(ScannOptions, num_leaves)},
 		{"max_num_levels", RELOPT_TYPE_INT, offsetof(ScannOptions, max_num_levels)},
-		{"auto_maintenance", RELOPT_TYPE_BOOL, offsetof(ScannOptions, auto_maintenance)},
+		{"auto_maintenance", RELOPT_TYPE_STRING, offsetof(ScannOptions, auto_maintenance)},
 		{"mode", RELOPT_TYPE_STRING, offsetof(ScannOptions, mode)},
 		{"quantizer", RELOPT_TYPE_STRING, offsetof(ScannOptions, quantizer)},
 		{"optimization", RELOPT_TYPE_STRING, offsetof(ScannOptions, optimization)},
@@ -203,9 +264,6 @@ scann_options(Datum reloptions, bool validate)
 		if (o->max_num_levels > max_allowed_num_levels && o->max_num_levels == 3)
 			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
 							errmsg("max_num_levels 3 requires scann.max_allowed_num_levels to be 3")));
-		if (o->max_num_levels == 3 && o->auto_maintenance)
-			ereport(ERROR, (errcode(ERRCODE_INVALID_PARAMETER_VALUE),
-							errmsg("auto_maintenance is not supported with max_num_levels 3")));
 	}
 	return (bytea *) o;
 }
@@ -331,9 +389,12 @@ heap_rows(Relation heap)
 	return rows;
 }
 
-/* Records the index's row count at creation, as the bootstrap superuser. */
+/*
+ * Records the index's row count at creation, and whether its build is
+ * deferred, as the bootstrap superuser.
+ */
 static void
-record_creation(Relation heap, Relation index, int64 rows)
+record_creation(Relation heap, Relation index, int64 rows, bool deferred)
 {
 	Oid			save_user;
 	int			save_sec;
@@ -344,11 +405,13 @@ record_creation(Relation heap, Relation index, int64 rows)
 		return;
 	initStringInfo(&q);
 	appendStringInfo(&q,
-					 "INSERT INTO scann_internal.index_creation (indexrelid, rows, ins, upd, del) "
-					 "SELECT %u, " INT64_FORMAT ", coalesce(n_tup_ins, 0), coalesce(n_tup_upd - n_tup_hot_upd, 0), coalesce(n_tup_del, 0) "
+					 "INSERT INTO scann_internal.index_creation (indexrelid, rows, ins, upd, del, deferred) "
+					 "SELECT %u, " INT64_FORMAT ", coalesce(n_tup_ins, 0), coalesce(n_tup_upd - n_tup_hot_upd, 0), coalesce(n_tup_del, 0), %s "
 					 "FROM (SELECT 1) one LEFT JOIN pg_stat_all_tables ON relid = %u "
-					 "ON CONFLICT (indexrelid) DO UPDATE SET rows = excluded.rows, ins = excluded.ins, upd = excluded.upd, del = excluded.del",
-					 RelationGetRelid(index), rows, RelationGetRelid(heap));
+					 "ON CONFLICT (indexrelid) DO UPDATE SET rows = excluded.rows, ins = excluded.ins, upd = excluded.upd, del = excluded.del, "
+					 "deferred = excluded.deferred; "
+					 "DELETE FROM scann_internal.index_creation WHERE NOT EXISTS (SELECT 1 FROM pg_class WHERE oid = indexrelid)",
+					 RelationGetRelid(index), rows, deferred ? "true" : "false", RelationGetRelid(heap));
 	GetUserIdAndSecContext(&save_user, &save_sec);
 	SetUserIdAndSecContext(BOOTSTRAP_SUPERUSERID, save_sec | SECURITY_LOCAL_USERID_CHANGE | SECURITY_RESTRICTED_OPERATION);
 	SPI_connect();
@@ -361,34 +424,58 @@ static IndexBuildResult *
 scann_build(Relation heap, Relation index, IndexInfo *info)
 {
 	ScannOptions *o = (ScannOptions *) index->rd_options;
-	bool		bypass = allow_blocked_operations || enable_index_with_insufficient_data;
+	bool		bypass = allow_blocked_operations;
 	int64		rows = heap_rows(heap);
 	int			leaves;
+	bool		insufficient;
+	bool		deferred = false;
 	ScannOptions *built;
 
-	if (rows == 0 && !bypass)
-		build_error(heap, index, "FAILED_PRECONDITION",
-					"Cannot create ScaNN index \"%s\" with empty table \"%s\". Once the table is populated with data, create the index. See documentation to bypass this validation.",
-					RelationGetRelationName(index), RelationGetRelationName(heap));
 	if (is_auto(o))
 	{
-		if (rows < 10000 && !bypass)
-			build_error(heap, index, "FAILED_PRECONDITION", "Number of rows: " INT64_FORMAT " must be 10000 or more.", rows);
+		insufficient = rows < 10000;
 		/* tune-indexes: num_leaves = power(rows, 1/2) for a two-level tree. */
 		leaves = (int) Max(1, Min((int64) round(sqrt((double) rows)), IVF_MAX_LISTS));
 	}
 	else
 	{
 		leaves = o->num_leaves;
-		if (!bypass)
+		insufficient = rows <= leaves;
+	}
+	if (build_leaves > 0)
+		leaves = build_leaves;
+
+	/*
+	 * Deferred index creation (create-scann-index): with maintenance and
+	 * scann.enable_preview_features or enable_index_with_insufficient_data
+	 * on, and allow_blocked_operations off, an index whose table has too
+	 * few rows is made now, every row in one partition, and built by
+	 * maintenance once the table reaches the rows its build needs. A
+	 * manually-tuned index needs auto_maintenance on.
+	 */
+	if (insufficient && !bypass && enable_index_maintenance &&
+		(enable_preview_features || enable_index_with_insufficient_data) && is_maintained(o))
+	{
+		deferred = true;
+		leaves = 1;
+	}
+	else if (!bypass)
+	{
+		if (rows == 0)
+			build_error(heap, index, "FAILED_PRECONDITION",
+						"Cannot create ScaNN index \"%s\" with empty table \"%s\". Once the table is populated with data, create the index. See documentation to bypass this validation.",
+						RelationGetRelationName(index), RelationGetRelationName(heap));
+		if (is_auto(o) && rows < 10000)
+			build_error(heap, index, "FAILED_PRECONDITION", "Number of rows: " INT64_FORMAT " must be 10000 or more.", rows);
+		if (!is_auto(o))
 		{
 			if (rows == 1)
 				build_error(heap, index, "INVALID_ARGUMENT", "Number of samples \"" INT64_FORMAT "\" must be larger than 1 and the number of leaves \"%d\"", rows, leaves);
 			if (rows <= leaves)
 				build_error(heap, index, "INVALID_ARGUMENT", "Number of rows (" INT64_FORMAT ") must be larger than (%d).", rows, leaves);
 		}
-		leaves = Min(leaves, IVF_MAX_LISTS);
 	}
+	leaves = Max(1, Min(leaves, IVF_MAX_LISTS));
 	/* IVFFlat's build reads its lists from the index's options. */
 	built = (ScannOptions *) MemoryContextAllocZero(index->rd_indexcxt, o ? VARSIZE(o) : sizeof(ScannOptions));
 	if (o)
@@ -397,7 +484,7 @@ scann_build(Relation heap, Relation index, IndexInfo *info)
 		SET_VARSIZE(built, sizeof(ScannOptions));
 	built->lists = leaves;
 	index->rd_options = (bytea *) built;
-	record_creation(heap, index, rows);
+	record_creation(heap, index, rows, deferred);
 	if (rows < leaves)
 	{
 		/* A bypassed build: IVFFlat's "little data" notice is not AlloyDB's. */
@@ -523,6 +610,304 @@ scann_num_leaves(PG_FUNCTION_ARGS)
 	PG_RETURN_INT32(lists);
 }
 
+
+/*
+ * scann_internal.set_build_leaves(n) sets the partitions the next builds in
+ * this session make, 0 for each index's own (maintenance's split).
+ */
+PG_FUNCTION_INFO_V1(scann_set_build_leaves);
+Datum
+scann_set_build_leaves(PG_FUNCTION_ARGS)
+{
+	build_leaves = PG_ARGISNULL(0) ? 0 : Max(0, PG_GETARG_INT32(0));
+	PG_RETURN_VOID();
+}
+
+/* ---- Automatic maintenance's background workers ---- */
+
+#define MAINT_LAUNCHER "ScaNN index maintenance launcher"
+#define MAINT_WORKER "ScaNN index maintenance worker"
+
+static volatile sig_atomic_t maint_reload = false;
+
+static void
+maint_sighup(SIGNAL_ARGS)
+{
+	int			save = errno;
+
+	maint_reload = true;
+	SetLatch(MyLatch);
+	errno = save;
+}
+
+/* The databases a worker may connect to. */
+static Oid *
+maint_databases(int *n)
+{
+	Relation	rel;
+	TableScanDesc scan;
+	HeapTuple	tup;
+	int			cap = 16;
+	Oid		   *dbs = MemoryContextAlloc(TopMemoryContext, cap * sizeof(Oid));
+
+	*n = 0;
+	StartTransactionCommand();
+	(void) GetTransactionSnapshot();
+	rel = table_open(DatabaseRelationId, AccessShareLock);
+	scan = table_beginscan_catalog(rel, 0, NULL);
+	while (HeapTupleIsValid(tup = heap_getnext(scan, ForwardScanDirection)))
+	{
+		Form_pg_database db = (Form_pg_database) GETSTRUCT(tup);
+
+		if (!db->datallowconn || db->datistemplate)
+			continue;
+		if (*n == cap)
+		{
+			cap *= 2;
+			dbs = repalloc(dbs, cap * sizeof(Oid));
+		}
+		dbs[(*n)++] = db->oid;
+	}
+	table_endscan(scan);
+	table_close(rel, AccessShareLock);
+	CommitTransactionCommand();
+	return dbs;
+}
+
+/* One run: a worker a database, at most max_background_workers at once. */
+static void
+maint_run(void)
+{
+	int			n;
+	Oid		   *dbs = maint_databases(&n);
+	int			workers = Max(1, max_background_workers);
+	BackgroundWorkerHandle **running = palloc0(sizeof(BackgroundWorkerHandle *) * workers);
+
+	for (int i = 0; i < n; i++)
+	{
+		BackgroundWorker w;
+		BackgroundWorkerHandle *h;
+		int			slot = -1;
+		pid_t		pid;
+
+		/* A free slot, waiting for a running worker's end when none is. */
+		for (;;)
+		{
+			for (int k = 0; k < workers && slot < 0; k++)
+			{
+				if (running[k] == NULL)
+					slot = k;
+				else if (GetBackgroundWorkerPid(running[k], &pid) == BGWH_STOPPED)
+				{
+					pfree(running[k]);
+					running[k] = NULL;
+					slot = k;
+				}
+			}
+			if (slot >= 0)
+				break;
+			(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, 1000L, PG_WAIT_EXTENSION);
+			ResetLatch(MyLatch);
+			CHECK_FOR_INTERRUPTS();
+		}
+		memset(&w, 0, sizeof(w));
+		w.bgw_flags = BGWORKER_SHMEM_ACCESS | BGWORKER_BACKEND_DATABASE_CONNECTION;
+		w.bgw_start_time = BgWorkerStart_RecoveryFinished;
+		w.bgw_restart_time = BGW_NEVER_RESTART;
+		snprintf(w.bgw_library_name, sizeof(w.bgw_library_name), "alloydb_scann");
+		snprintf(w.bgw_function_name, sizeof(w.bgw_function_name), "scann_maintenance_worker");
+		snprintf(w.bgw_name, sizeof(w.bgw_name), MAINT_WORKER);
+		snprintf(w.bgw_type, sizeof(w.bgw_type), MAINT_WORKER);
+		w.bgw_main_arg = ObjectIdGetDatum(dbs[i]);
+		w.bgw_notify_pid = MyProcPid;
+		if (!RegisterDynamicBackgroundWorker(&w, &h))
+		{
+			ereport(LOG, (errmsg("alloydb_scann: no background worker slot for ScaNN index maintenance")));
+			break;
+		}
+		running[slot] = h;
+	}
+	for (int k = 0; k < workers; k++)
+		if (running[k] != NULL)
+		{
+			(void) WaitForBackgroundWorkerShutdown(running[k]);
+			pfree(running[k]);
+		}
+	pfree(running);
+	pfree(dbs);
+}
+
+void
+scann_maintenance_launcher(Datum arg)
+{
+	pqsignal(SIGHUP, maint_sighup);
+	pqsignal(SIGTERM, die);
+	BackgroundWorkerUnblockSignals();
+	/* No database: the launcher reads only pg_database. */
+	BackgroundWorkerInitializeConnection(NULL, NULL, 0);
+	pgstat_report_appname(MAINT_LAUNCHER);
+	for (;;)
+	{
+		TimestampTz next;
+
+		CHECK_FOR_INTERRUPTS();
+		if (maint_reload)
+		{
+			maint_reload = false;
+			ProcessConfigFile(PGC_SIGHUP);
+		}
+		next = TimestampTzPlusMilliseconds(GetCurrentTimestamp(), (int64) maintenance_naptime * 1000);
+		maint_run();
+		for (;;)
+		{
+			long		ms = TimestampDifferenceMilliseconds(GetCurrentTimestamp(), next);
+
+			if (ms <= 0)
+				break;
+			(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, ms, PG_WAIT_EXTENSION);
+			ResetLatch(MyLatch);
+			CHECK_FOR_INTERRUPTS();
+			if (maint_reload)
+			{
+				maint_reload = false;
+				ProcessConfigFile(PGC_SIGHUP);
+			}
+		}
+	}
+}
+
+/*
+ * Runs sql in a transaction of its own; the first two columns of its rows,
+ * copied into TopMemoryContext, when out is not NULL.
+ */
+static int
+maint_sql(const char *sql, char ***col1, char ***col2)
+{
+	int			n = 0;
+
+	SetCurrentStatementStartTimestamp();
+	StartTransactionCommand();
+	SPI_connect();
+	PushActiveSnapshot(GetTransactionSnapshot());
+	pgstat_report_activity(STATE_RUNNING, sql);
+	if (SPI_execute(sql, false, 0) == SPI_OK_SELECT && col1 != NULL)
+	{
+		n = (int) SPI_processed;
+		*col1 = MemoryContextAlloc(TopMemoryContext, (n + 1) * sizeof(char *));
+		if (col2)
+			*col2 = MemoryContextAlloc(TopMemoryContext, (n + 1) * sizeof(char *));
+		for (int i = 0; i < n; i++)
+		{
+			char	   *v = SPI_getvalue(SPI_tuptable->vals[i], SPI_tuptable->tupdesc, 1);
+
+			(*col1)[i] = v == NULL ? NULL : MemoryContextStrdup(TopMemoryContext, v);
+			if (col2)
+			{
+				v = SPI_getvalue(SPI_tuptable->vals[i], SPI_tuptable->tupdesc, 2);
+				(*col2)[i] = v == NULL ? NULL : MemoryContextStrdup(TopMemoryContext, v);
+			}
+		}
+	}
+	SPI_finish();
+	PopActiveSnapshot();
+	CommitTransactionCommand();
+	pgstat_report_activity(STATE_IDLE, NULL);
+	return n;
+}
+
+/*
+ * Runs sql, one statement, as a client's top-level statement in a
+ * transaction of its own: REINDEX INDEX CONCURRENTLY, which cannot run
+ * inside a function. That statement commits and starts transactions of its
+ * own as it goes, so its text, parse tree and plan live, as a client's do
+ * in MessageContext, in a context that outlasts them: kept in the first
+ * transaction's memory, they were freed under it at its first commit, and
+ * the worker crashed reading them.
+ */
+static void
+maint_toplevel(const char *sql)
+{
+	MemoryContext stmt = AllocSetContextCreate(TopMemoryContext, "ScaNN maintenance statement",
+											   ALLOCSET_DEFAULT_SIZES);
+	MemoryContext old;
+	List	   *parsed;
+	RawStmt    *raw;
+	List	   *queries;
+	List	   *plans;
+	Portal		portal;
+	QueryCompletion qc;
+
+	SetCurrentStatementStartTimestamp();
+	StartTransactionCommand();
+	old = MemoryContextSwitchTo(stmt);
+	sql = pstrdup(sql);
+	debug_query_string = sql;
+	pgstat_report_activity(STATE_RUNNING, sql);
+	parsed = pg_parse_query(sql);
+	raw = linitial_node(RawStmt, parsed);
+#if PG_VERSION_NUM >= 150000
+	queries = pg_analyze_and_rewrite_fixedparams(raw, sql, NULL, 0, NULL);
+#else
+	queries = pg_analyze_and_rewrite(raw, sql, NULL, 0, NULL);
+#endif
+	plans = pg_plan_queries(queries, sql, CURSOR_OPT_PARALLEL_OK, NULL);
+	MemoryContextSwitchTo(old);
+	portal = CreatePortal("", true, true);
+	portal->visible = false;
+	PortalDefineQuery(portal, NULL, sql, CreateCommandTag(raw->stmt), plans, NULL);
+	PortalStart(portal, NULL, 0, InvalidSnapshot);
+	InitializeQueryCompletion(&qc);
+#if PG_VERSION_NUM >= 180000
+	(void) PortalRun(portal, FETCH_ALL, true, None_Receiver, None_Receiver, &qc);
+#else
+	(void) PortalRun(portal, FETCH_ALL, true, true, None_Receiver, None_Receiver, &qc);
+#endif
+	PortalDrop(portal, false);
+	CommitTransactionCommand();
+	pgstat_report_activity(STATE_IDLE, NULL);
+	debug_query_string = NULL;
+	MemoryContextDelete(stmt);
+}
+
+/*
+ * A database's maintenance: each due index rebuilt concurrently, with the
+ * partitions scann_internal.maintenance_due() gives it. The worker runs as
+ * the bootstrap superuser, with the database's settings ("The automatic
+ * index creation background process uses database-level flag values").
+ */
+void
+scann_maintenance_worker(Datum arg)
+{
+	char	  **has = NULL;
+	char	  **names = NULL;
+	char	  **leaves = NULL;
+	int			n;
+
+	pqsignal(SIGTERM, die);
+	BackgroundWorkerUnblockSignals();
+	BackgroundWorkerInitializeConnectionByOid(DatumGetObjectId(arg), InvalidOid, 0);
+	pgstat_report_appname(MAINT_WORKER);
+	if (maint_sql("SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'alloydb_scann') "
+				  "AND to_regproc('scann_internal.maintenance_due') IS NOT NULL", &has, NULL) != 1 ||
+		has[0] == NULL || strcmp(has[0], "t") != 0)
+		proc_exit(0);
+	n = maint_sql("SELECT format('%s', index), leaves FROM scann_internal.maintenance_due()", &names, &leaves);
+	for (int i = 0; i < n; i++)
+	{
+		StringInfoData q;
+
+		if (names[i] == NULL)
+			continue;
+		build_leaves = leaves[i] ? atoi(leaves[i]) : 0;
+		initStringInfo(&q);
+		appendStringInfo(&q, "REINDEX INDEX CONCURRENTLY %s", names[i]);
+		ereport(LOG, (errmsg("alloydb_scann: automatic maintenance of ScaNN index %s", names[i])));
+		maint_toplevel(q.data);
+		build_leaves = 0;
+	}
+	proc_exit(0);
+}
+
 /*
  * A ScaNN index on a partitioned table's parent is refused, as AlloyDB
  * refuses it, unless scann.allow_blocked_operations is on.
@@ -592,7 +977,8 @@ _PG_init(void)
 	scann_relopt_kind = add_reloption_kind();
 	add_int_reloption(scann_relopt_kind, "num_leaves", "Number of partitions (leaves) of the index", 0, 1, max_leaves, AccessExclusiveLock);
 	add_int_reloption(scann_relopt_kind, "max_num_levels", "Number of levels of the index's tree, under its root", 1, 1, 3, AccessExclusiveLock);
-	add_bool_reloption(scann_relopt_kind, "auto_maintenance", "Whether the index is maintained automatically", false, AccessExclusiveLock);
+	add_string_reloption(scann_relopt_kind, "auto_maintenance", "Whether the index is maintained automatically (on in AUTO mode, off in MANUAL mode)",
+						 NULL, validate_auto_maintenance, AccessExclusiveLock);
 	add_string_reloption(scann_relopt_kind, "mode", "AUTO or MANUAL", NULL, validate_mode, AccessExclusiveLock);
 	add_string_reloption(scann_relopt_kind, "quantizer", "SQ8, AH or FLAT", "SQ8", validate_quantizer, AccessExclusiveLock);
 	add_string_reloption(scann_relopt_kind, "optimization", "SEARCH_OPTIMIZED or BALANCED", NULL, validate_optimization, AccessExclusiveLock);
@@ -612,15 +998,16 @@ _PG_init(void)
 	DefineCustomBoolVariable("scann.allow_blocked_operations", "Allows ScaNN index builds AlloyDB blocks", NULL,
 							 &allow_blocked_operations, false, PGC_USERSET, 0, check_blocked, NULL, NULL);
 	DefineCustomBoolVariable("scann.enable_preview_features", "Enables ScaNN's preview features", NULL,
-							 &enable_preview_features, false, PGC_SIGHUP, 0, NULL, NULL, NULL);
+							 &enable_preview_features, false, PGC_POSTMASTER, 0, NULL, NULL, NULL);
 	DefineCustomBoolVariable("scann.enable_index_with_insufficient_data", "Allows ScaNN indexes on tables with too few rows", NULL,
 							 &enable_index_with_insufficient_data, false, PGC_SUSET, 0, NULL, NULL, NULL);
+	/* reference/alloydb-flags: these three restart the instance. */
 	DefineCustomBoolVariable("scann.enable_index_maintenance", "Enables ScaNN index maintenance", NULL,
-							 &enable_index_maintenance, false, PGC_SUSET, 0, NULL, NULL, NULL);
+							 &enable_index_maintenance, true, PGC_POSTMASTER, 0, NULL, NULL, NULL);
 	DefineCustomIntVariable("scann.maintenance_background_naptime_s", "Seconds between ScaNN maintenance runs", NULL,
-							&maintenance_naptime, 60, 1, INT_MAX, PGC_SIGHUP, GUC_UNIT_S, NULL, NULL, NULL);
+							&maintenance_naptime, 60, 1, INT_MAX / 1000, PGC_POSTMASTER, GUC_UNIT_S, NULL, NULL, NULL);
 	DefineCustomIntVariable("scann.max_background_workers", "Most ScaNN maintenance workers", NULL,
-							&max_background_workers, 2, 0, 262143, PGC_SIGHUP, 0, NULL, NULL, NULL);
+							&max_background_workers, 1, 0, 262143, PGC_POSTMASTER, 0, NULL, NULL, NULL);
 	DefineCustomIntVariable("scann.max_allowed_num_levels", "Most levels a ScaNN index may have", NULL,
 							&max_allowed_num_levels, 2, 1, 3, PGC_SUSET, 0, NULL, NULL, NULL);
 #if PG_VERSION_NUM >= 150000
@@ -631,4 +1018,19 @@ _PG_init(void)
 
 	prev_utility = ProcessUtility_hook;
 	ProcessUtility_hook = scann_utility;
+
+	if (process_shared_preload_libraries_in_progress && enable_index_maintenance && max_background_workers > 0)
+	{
+		BackgroundWorker w;
+
+		memset(&w, 0, sizeof(w));
+		w.bgw_flags = BGWORKER_SHMEM_ACCESS | BGWORKER_BACKEND_DATABASE_CONNECTION;
+		w.bgw_start_time = BgWorkerStart_RecoveryFinished;
+		w.bgw_restart_time = 60;
+		snprintf(w.bgw_library_name, sizeof(w.bgw_library_name), "alloydb_scann");
+		snprintf(w.bgw_function_name, sizeof(w.bgw_function_name), "scann_maintenance_launcher");
+		snprintf(w.bgw_name, sizeof(w.bgw_name), MAINT_LAUNCHER);
+		snprintf(w.bgw_type, sizeof(w.bgw_type), MAINT_LAUNCHER);
+		RegisterBackgroundWorker(&w);
+	}
 }

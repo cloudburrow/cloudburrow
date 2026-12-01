@@ -8,7 +8,10 @@
 -- unknown), and for each sequential scan with a filter tries B-tree
 -- indexes on the filter's columns, at most max_index_width wide, as
 -- HypoPG's hypothetical indexes (hypopg's library, #2311), keeping each
--- statement's best one that makes its plan cheaper.
+-- statement's best one that makes its plan cheaper; a statement that
+-- orders a large table by a vector distance gets a ScaNN index
+-- (vector_index). The google_columnar_engine library's job scheduler runs
+-- the analysis every auto_advisor_schedule (enable_auto_advisor).
 \echo Use "CREATE EXTENSION google_db_advisor" to load this file. \quit
 
 CREATE SCHEMA google_db_advisor_internal;
@@ -148,6 +151,49 @@ CREATE FUNCTION google_db_advisor_internal.finish() RETURNS void
 		WHERE NOT EXISTS (SELECT 1 FROM google_db_advisor_internal.report r WHERE r.recommended_index = i.index)
 $$;
 
+-- vector_index is a ScaNN index for a statement's plan, when it orders a
+-- sequential scan of a table of at least 10,000 rows (ScaNN's automatic
+-- mode's least) by a vector distance (<-> L2, <=> cosine, <#> dot
+-- product) of a vector column no ScaNN index has, with its size in MB:
+-- enable_vector_index_advisor's "Recommends ScaNN vector indexes depending
+-- on the workload", which needs the alloydb_scann extension.
+CREATE FUNCTION google_db_advisor_internal.vector_index(plan jsonb, OUT ddl text, OUT size bigint)
+	LANGUAGE plpgsql STABLE AS $$
+DECLARE
+	node jsonb;
+	scan jsonb;
+	m text[];
+	rel oid;
+	att record;
+BEGIN
+	IF coalesce(current_setting('google_db_advisor.enable_vector_index_advisor', true), 'on') <> 'on'
+		OR NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'alloydb_scann') THEN
+		RETURN;
+	END IF;
+	FOR node IN SELECT x FROM jsonb_path_query(plan, 'strict $.** ? (@."Node Type" == "Sort" || @."Node Type" == "Incremental Sort")') x LOOP
+		m := regexp_match(node -> 'Sort Key' ->> 0, '^\(*(?:[^ .()]+\.)?"?([^ "().]+)"?\s*(<->|<=>|<#>)');
+		CONTINUE WHEN m IS NULL;
+		FOR scan IN SELECT x FROM jsonb_path_query(node, 'strict $.** ? (@."Node Type" == "Seq Scan")') x LOOP
+			rel := to_regclass(google_db_advisor_internal.quote(scan ->> 'Schema') || '.' || google_db_advisor_internal.quote(scan ->> 'Relation Name'));
+			CONTINUE WHEN rel IS NULL OR (SELECT reltuples FROM pg_class WHERE oid = rel) < 10000;
+			SELECT a.attnum, a.atttypmod INTO att FROM pg_attribute a
+				WHERE a.attrelid = rel AND a.attname = m[1] AND NOT a.attisdropped AND a.atttypid = (SELECT t.oid FROM pg_type t JOIN pg_extension e ON e.extnamespace = t.typnamespace
+					WHERE e.extname = 'vector' AND t.typname = 'vector');
+			CONTINUE WHEN att IS NULL OR att.attnum IS NULL;
+			CONTINUE WHEN EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_am am ON am.oid = c.relam
+				WHERE i.indrelid = rel AND am.amname = 'scann' AND att.attnum = ANY (i.indkey::int2[]));
+			ddl := 'CREATE INDEX ON ' || google_db_advisor_internal.quote(scan ->> 'Schema') || '.' ||
+				google_db_advisor_internal.quote(scan ->> 'Relation Name') || ' USING scann (' ||
+				google_db_advisor_internal.quote(m[1]) || ' ' ||
+				CASE m[2] WHEN '<->' THEN 'l2' WHEN '<=>' THEN 'cosine' ELSE 'dot_product' END || ')';
+			size := greatest(1, ceil((SELECT reltuples FROM pg_class WHERE oid = rel) *
+				(greatest(att.atttypmod, 1) * 4 + 24) / 1048576.0))::bigint;
+			RETURN;
+		END LOOP;
+	END LOOP;
+END
+$$;
+
 -- The analysis runs as the caller, so that it plans each statement as the
 -- caller may: a statement of another user's tables the caller cannot read
 -- is passed over.
@@ -212,6 +258,11 @@ BEGIN
 			END LOOP;
 		END LOOP;
 		PERFORM google_db_advisor_internal.hypo_reset();
+		IF best_ddl IS NULL THEN
+			SELECT * INTO h FROM google_db_advisor_internal.vector_index(base.plan);
+			best_ddl := h.ddl;
+			best_size := h.size;
+		END IF;
 		CONTINUE WHEN best_ddl IS NULL;
 		PERFORM google_db_advisor_internal.save(st.userid, st.queryid, best_ddl, best_size);
 	END LOOP;

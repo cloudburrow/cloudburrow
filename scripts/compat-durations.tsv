@@ -85,7 +85,12 @@
 # views, and on 17 and 18 external_search_fdw over a Solr container,
 # solr:9.8.1-slim, about 520 MB to pull on a runner) took 0.3 s (14 to 16)
 # and 4 to 7 s (17, 18) more on the Mac, its three C files about 10 s of
-# the image's build: 250, and 380 with the Solr image's pull.
+# the image's build: 250, and 380 with the Solr image's pull. Round 3 of
+# #2317 (ScaNN's background maintenance, the columnar engine's statement
+# statistics, virtual columns and schedules, the index advisor's ScaNN and
+# scheduled recommendations) took 3.3 to 6.4 s more on the Mac (4.3 s to
+# 13.2 s for the whole 2317 subtest), its C about 5 s of the image's build:
+# 270, and 400.
 # TestAlloyDBExtensions2311Postgres14 to 18 (alloydb, #2311) are estimates,
 # 360 each: 223 s to 227 s on an M-series Mac, the five side by side, each
 # building its version's extensions image (the 22 more extensions, about
@@ -134,11 +139,11 @@ alloydb	c	TestAlloyDBExtensions2311Postgres15	360
 alloydb	c	TestAlloyDBExtensions2311Postgres16	360
 alloydb	c	TestAlloyDBExtensions2311Postgres17	360
 alloydb	c	TestAlloyDBExtensions2311Postgres18	360
-alloydb	c	TestAlloyDBExtensionsPostgres14	250
-alloydb	c	TestAlloyDBExtensionsPostgres15	250
-alloydb	c	TestAlloyDBExtensionsPostgres16	250
-alloydb	c	TestAlloyDBExtensionsPostgres17	380
-alloydb	c	TestAlloyDBExtensionsPostgres18	380
+alloydb	c	TestAlloyDBExtensionsPostgres14	270
+alloydb	c	TestAlloyDBExtensionsPostgres15	270
+alloydb	c	TestAlloyDBExtensionsPostgres16	270
+alloydb	c	TestAlloyDBExtensionsPostgres17	400
+alloydb	c	TestAlloyDBExtensionsPostgres18	400
 alloydb	c	TestAlloyDBInstanceOperations	51
 alloydb	c	TestAlloyDBInstancesConnectorAndBackups	73
 alloydb	c	TestAlloyDBOmniRefusedWithoutAcceptance	12

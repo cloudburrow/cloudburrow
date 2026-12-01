@@ -134,7 +134,8 @@ func TestConsoleAlloyDBQueryInsightsEdit2251(t *testing.T) {
 	for _, f := range a.Fields[1:] {
 		labels = append(labels, f.Label)
 	}
-	if got := strings.Join(labels, "|"); got != "Query lengths|Query plan sampling|Maximum sampling rate|Store client IP addresses|Store application tags" {
+	if got := strings.Join(labels, "|"); got != "Query lengths|Query plan sampling|Maximum sampling rate|Store client IP addresses|Store application tags|"+
+		"Enable index advisor|Enable recommendations|Refresh frequency (hours)" {
 		t.Errorf("fields = %s", got)
 	}
 	if a.Fields[1].Default != "1024" || a.Fields[2].Default != "true" || a.Fields[3].Default != "5" {

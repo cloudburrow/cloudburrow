@@ -652,7 +652,7 @@ func alloyDBEditInsightsAction(in *alloydbpb.Instance) console.Action {
 	}
 	bstr := func(b bool) string { return strconv.FormatBool(b) }
 	id := lastSegment(in.GetName())
-	return console.Action{ID: "edit-query-insights-" + id, Label: "Edit", Title: "Edit Query insights: " + id, Submit: "Update instance",
+	return withIndexAdvisor(in, console.Action{ID: "edit-query-insights-" + id, Label: "Edit", Title: "Edit Query insights: " + id, Submit: "Update instance",
 		Fields: []console.Field{
 			{Name: "instance", Type: "hidden", Default: id},
 			{Name: "queryStringLength", Label: "Query lengths", Type: "number", Required: true, Default: strconv.Itoa(int(length)),
@@ -664,7 +664,7 @@ func alloyDBEditInsightsAction(in *alloydbpb.Instance) console.Action {
 				Pattern: `^([1-9]|1[0-9]|20)$`, Help: "1 to 20 queries a minute."},
 			{Name: "recordClientAddress", Label: "Store client IP addresses", Type: "checkbox", Default: bstr(q.GetRecordClientAddress())},
 			{Name: "recordApplicationTags", Label: "Store application tags", Type: "checkbox", Default: bstr(q.GetRecordApplicationTags())},
-		}}
+		}})
 }
 
 func (p alloyDBProvider) editQueryInsights(ctx context.Context, s *alloydb.Server, c *alloydbpb.Cluster, values map[string]string) error {
@@ -688,7 +688,10 @@ func (p alloyDBProvider) editQueryInsights(ctx context.Context, s *alloydb.Serve
 	if err != nil {
 		return err
 	}
-	return alloyDBWait(ctx, s, op, 30*time.Second)
+	if err := alloyDBWait(ctx, s, op, 30*time.Second); err != nil {
+		return err
+	}
+	return alloyDBUpdateAdvisorFlags(ctx, s, name, values)
 }
 
 func on(v string) bool { return v == "true" || v == "on" }

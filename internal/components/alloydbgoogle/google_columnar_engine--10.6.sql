@@ -52,7 +52,58 @@ CREATE TABLE google_columnar_engine_internal.refreshes (
 	started timestamptz NOT NULL,
 	at timestamptz NOT NULL
 );
+-- The virtual columns for expressions (add-frequent-expressions,
+-- PostgreSQL 16 and later), each for the server start it was added in:
+-- node is the expression's parse tree, which the columnar scan matches
+-- in queries; expression is its description.
+CREATE TABLE google_columnar_engine_internal.virtual_columns (
+	id serial PRIMARY KEY,
+	relid oid NOT NULL,
+	expression text NOT NULL,
+	node text NOT NULL,
+	data_type text NOT NULL,
+	started timestamptz NOT NULL,
+	UNIQUE (relid, expression)
+);
 GRANT SELECT ON ALL TABLES IN SCHEMA google_columnar_engine_internal TO PUBLIC;
+
+CREATE FUNCTION google_columnar_engine_internal.parse_expression(rel oid, expression text,
+	OUT node text, OUT data_type text, OUT description text)
+	AS 'MODULE_PATHNAME', 'ce_parse_expression' LANGUAGE C STRICT;
+-- The statements' columnar statistics, the virtual columns' accesses and
+-- the scheduled jobs, which the library keeps in shared memory.
+CREATE FUNCTION google_columnar_engine_internal.stat_statements(OUT user_id oid, OUT db_id oid, OUT query_id bigint,
+	OUT columnar_unit_read bigint, OUT page_read bigint, OUT rows_filtered bigint, OUT columnar_scan_time bigint,
+	OUT vectorized_join_time bigint, OUT vectorized_aggregation_time bigint, OUT vectorized_aggregation_vj_time bigint)
+	RETURNS SETOF record AS 'MODULE_PATHNAME', 'ce_stat_statements' LANGUAGE C;
+CREATE FUNCTION google_columnar_engine_internal.reset_stat_statements() RETURNS void
+	AS 'MODULE_PATHNAME', 'ce_reset_stat_statements' LANGUAGE C;
+REVOKE ALL ON FUNCTION google_columnar_engine_internal.reset_stat_statements() FROM PUBLIC;
+CREATE FUNCTION google_columnar_engine_internal.virtual_column_accesses(OUT id int, OUT num_times_accessed bigint,
+	OUT last_accessed_time timestamptz)
+	RETURNS SETOF record AS 'MODULE_PATHNAME', 'ce_virtual_column_accesses' LANGUAGE C;
+CREATE FUNCTION google_columnar_engine_internal.schedules(OUT schedule_name text, OUT schedule text,
+	OUT last_run_start_time timestamptz, OUT last_run_end_time timestamptz, OUT next_run_time timestamptz,
+	OUT run_count bigint, OUT last_run_status text, OUT run_requested boolean)
+	RETURNS SETOF record AS 'MODULE_PATHNAME', 'ce_schedules' LANGUAGE C;
+-- run_schedule runs a scheduled job of this database at the scheduler's
+-- next wakeup: superusers and alloydbsuperuser's members, which the
+-- function checks itself (the extension's objects are the bootstrap
+-- superuser's), as the jobs run as postgres.
+CREATE FUNCTION google_columnar_engine_internal.run_schedule(name text) RETURNS void
+	AS 'MODULE_PATHNAME', 'ce_run_schedule' LANGUAGE C STRICT;
+
+-- expressions splits a function's expressions argument: each in double
+-- quotes, comma-separated ('"col -> ''a''", "col ->> ''b''"'), or, with
+-- no double quotes, a comma-separated list.
+CREATE FUNCTION google_columnar_engine_internal.expressions(expressions text) RETURNS SETOF text
+	LANGUAGE sql IMMUTABLE AS $$
+	SELECT btrim(e) FROM (
+		SELECT m[1] AS e FROM regexp_matches(expressions, '"([^"]*)"', 'g') m WHERE position('"' IN expressions) > 0
+		UNION ALL
+		SELECT e FROM regexp_split_to_table(expressions, ',') e WHERE position('"' IN expressions) = 0
+	) x WHERE btrim(e) <> ''
+$$;
 
 -- supported is whether a column of type typ can be in the column store
 -- (columnar-engine/about: "array, bigint, boolean, bytea, char, date,
@@ -188,9 +239,20 @@ CREATE FUNCTION google_columnar_engine_add(relation text, columns text DEFAULT N
 DECLARE
 	rel oid := google_columnar_engine_internal.relation(relation);
 	att int2;
+	expr text;
+	p record;
 BEGIN
 	IF expressions IS NOT NULL THEN
-		RAISE EXCEPTION 'expressions are not supported by this columnar engine' USING ERRCODE = 'feature_not_supported';
+		FOR expr IN SELECT google_columnar_engine_internal.expressions(expressions) LOOP
+			p := google_columnar_engine_internal.parse_expression(rel, expr);
+			INSERT INTO google_columnar_engine_internal.virtual_columns (relid, expression, node, data_type, started)
+				VALUES (rel, p.description, p.node, p.data_type, pg_postmaster_start_time())
+				ON CONFLICT (relid, expression) DO UPDATE SET node = excluded.node, data_type = excluded.data_type, started = excluded.started;
+		END LOOP;
+		-- Only expressions: the columns are not all added.
+		IF columns IS NULL THEN
+			RETURN 0;
+		END IF;
 	END IF;
 	FOREACH att IN ARRAY google_columnar_engine_internal.attnums(rel, columns) LOOP
 		-- "The columnar engine ignores any attempts to manually add
@@ -209,9 +271,16 @@ CREATE FUNCTION google_columnar_engine_drop(relation text, columns text DEFAULT 
 DECLARE
 	rel oid := google_columnar_engine_internal.relation(relation);
 	att int2;
+	expr text;
 BEGIN
 	IF expressions IS NOT NULL THEN
-		RAISE EXCEPTION 'expressions are not supported by this columnar engine' USING ERRCODE = 'feature_not_supported';
+		FOR expr IN SELECT google_columnar_engine_internal.expressions(expressions) LOOP
+			DELETE FROM google_columnar_engine_internal.virtual_columns v
+			WHERE v.relid = rel AND v.expression = (google_columnar_engine_internal.parse_expression(rel, expr)).description;
+		END LOOP;
+		IF columns IS NULL THEN
+			RETURN 0;
+		END IF;
 	END IF;
 	FOREACH att IN ARRAY google_columnar_engine_internal.attnums(rel, columns) LOOP
 		DELETE FROM google_columnar_engine_internal.columns c WHERE c.relid = rel AND c.attnum = att AND c.kind IN ('manual', 'recommended');
@@ -398,4 +467,29 @@ JOIN pg_class c ON c.oid = i.indexrelid
 JOIN pg_namespace n ON n.oid = c.relnamespace
 WHERE i.started = pg_postmaster_start_time();
 
-GRANT SELECT ON g_columnar_columns, g_columnar_relations, g_columnar_recommended_columns, g_columnar_indexes TO PUBLIC;
+-- g_columnar_virtual_columns (add-frequent-expressions): a row an expression.
+CREATE VIEW g_columnar_virtual_columns AS
+SELECT 'expression'::text AS category, current_database()::name AS database_name,
+	ARRAY[n.nspname]::name[] AS schemas, ARRAY[c.relname]::name[] AS relations,
+	v.expression AS description, v.data_type AS column_data_type, 'Usable'::text AS status,
+	a.last_accessed_time, coalesce(a.num_times_accessed, 0)::bigint AS num_times_accessed
+FROM google_columnar_engine_internal.virtual_columns v
+JOIN pg_class c ON c.oid = v.relid
+JOIN pg_namespace n ON n.oid = c.relnamespace
+LEFT JOIN google_columnar_engine_internal.virtual_column_accesses() a ON a.id = v.id
+WHERE v.started = pg_postmaster_start_time();
+
+-- g_columnar_stat_statements (monitor-tune): "requires the
+-- pg_stat_statements extension".
+CREATE VIEW g_columnar_stat_statements AS
+SELECT s.* FROM google_columnar_engine_internal.stat_statements() s
+WHERE EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_stat_statements');
+
+-- g_columnar_schedules (manage-content-recommendations): the scheduled
+-- jobs of this database.
+CREATE VIEW g_columnar_schedules AS
+SELECT schedule_name, schedule, last_run_start_time, last_run_end_time, next_run_time, run_count, last_run_status
+FROM google_columnar_engine_internal.schedules();
+
+GRANT SELECT ON g_columnar_columns, g_columnar_relations, g_columnar_recommended_columns, g_columnar_indexes,
+	g_columnar_virtual_columns, g_columnar_stat_statements, g_columnar_schedules TO PUBLIC;

@@ -88,10 +88,16 @@ func alloyDBCheckGoogleExtensions(ctx context.Context, t *testing.T, h *Harness,
 	}
 
 	t.Run("alloydb_scann", func(t *testing.T) { alloyDBCheckScaNN(ctx, t, member) })
+	// Round 3 (alloydbgoogle2317c_test.go).
+	t.Run("alloydb_scann_maintenance", func(t *testing.T) { alloyDBCheckScaNNMaintenance(ctx, t, member) })
 	if want["google_columnar_engine"] != "none" {
 		t.Run("google_columnar_engine", func(t *testing.T) { alloyDBCheckColumnar(ctx, t, member) })
+		t.Run("google_columnar_engine_3", func(t *testing.T) { alloyDBCheckColumnar3(ctx, t, member, version) })
 	}
 	t.Run("google_db_advisor", func(t *testing.T) { alloyDBCheckIndexAdvisor(ctx, t, member) })
+	t.Run("google_db_advisor_3", func(t *testing.T) {
+		alloyDBCheckIndexAdvisor3(ctx, t, member, want["google_columnar_engine"] != "none")
+	})
 	t.Run("bigquery_fdw", func(t *testing.T) { alloyDBCheckBigQueryFDW(ctx, t, h.For(t), member, primary) })
 	// Round 2: query plan management and parameterized secure views,
 	// whose flags alloyDBExtensionsPrimary turns on, as postgres.

@@ -70,7 +70,8 @@ WHERE d.datname = pg_catalog.current_database();
 
 -- update_plan_status sets a tracked plan of this database approved or
 -- denied, or deletes a managed plan. UNVERIFIED: Google's return type and
--- the wording of its errors (query-plan-management shows neither).
+-- the wording of its errors (query-plan-management shows neither;
+-- re-read 2026-12-01).
 CREATE FUNCTION google_plan_management.update_plan_status(query_id numeric, plan_id numeric, status text)
 RETURNS void
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp

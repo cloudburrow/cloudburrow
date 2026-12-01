@@ -344,9 +344,19 @@ one row or no more rows than leaves (`INVALID_ARGUMENT`), and a partitioned pare
 `scann.num_search_threads` and `scann.satisfy_limit` set how many lists a search reads.
 `pg_stat_ann_indexes` (with `indexconfig` such as `{num_leaves=110,max_num_levels=1,quantizer=SQ8}`
 and the leaves' size distribution), `pg_stat_ann_index_creation` and
-`scann_index_maintenance('index')` (a rebuild) are there. Not built: quantization (vectors are
-stored whole, so recall is IVFFlat's and an index is larger than Google's), two- and three-level
-trees, `halfvec`, and the background maintenance workers.
+`scann_index_maintenance('index')` (a rebuild, a `MANUAL` index's leaves grown with its rows) are
+there. Automatic maintenance (`maintain-vector-indexes`, #2317 round 3) runs as Google's does: a
+"ScaNN index maintenance launcher" background worker wakes every
+`scann.maintenance_background_naptime_s` (60 seconds by default) and starts up to
+`scann.max_background_workers` workers, which rebuild (`REINDEX INDEX CONCURRENTLY`) each
+maintained index (`AUTO` mode, or `auto_maintenance = on`) whose table has changed by a tenth since
+its build; a `MANUAL` index gets leaves in proportion to its rows, so it splits as the table grows.
+With `scann.enable_preview_features` on (or `scann.enable_index_with_insufficient_data`), a
+maintained index on a table with too few rows is made anyway and built once the table has enough
+(10,000 rows in `AUTO` mode, more than `num_leaves` in `MANUAL`); `scann.enable_index_maintenance`
+off stops it all. Not built: quantization (vectors are stored whole, so recall is IVFFlat's and an
+index is larger than Google's) and two- and three-level trees, which an IVF index cannot be
+faithfully; `halfvec`, which Google does not document for ScaNN.
 
 **google_columnar_engine** needs the `google_columnar_engine.enabled` flag, as on Google
 (`CREATE EXTENSION` refuses it otherwise; PostgreSQL 14 has none). Its functions
@@ -361,14 +371,52 @@ in it is planned as Google's "Verify columnar engine usage" shows: an `Append` o
 column store, so it is no faster, and `google_columnar_engine.memory_size_in_mb` reserves nothing.
 `google_columnar_engine_recommend` recommends the needed columns of the most scanned tables.
 
+Round 3 (#2317) adds `monitor-tune`'s and `add-frequent-expressions`' surfaces. `EXPLAIN
+(COLUMNAR_ENGINE)` adds a `Columnar Check:` line under each scan the columnar scan was not chosen
+for, with the first cause: `table is too small`, `column "c" is not in the CE store` or `column
+"c" has a CE unsupported data type` (the last two worded from the page's prose; UNVERIFIED, re-read 2026-12-01), and
+with `ANALYZE` the columnar scan's `Bytes fetched from storage cache` (the needed columns' bytes it
+read). `g_columnar_stat_statements` (which, as Google's, needs the `pg_stat_statements` extension)
+has each statement's `columnar_unit_read` (a unit is 4,096 blocks, as Google's example's numbers
+give it), `page_read`, `rows_filtered` and `columnar_scan_time` (milliseconds; UNVERIFIED, re-read 2026-12-01), by user,
+database and query ID; the vectorized times are 0, as there is no vectorized execution. Virtual
+columns for expressions (PostgreSQL 16 and later): `google_columnar_engine_add(...,
+expressions => '"profile ->> ''email''"')` adds `->` and `->>` expressions on `json` and `jsonb`
+columns, in Google's quoted syntax, to `g_columnar_virtual_columns` (`category`, `database_name`,
+`schemas`, `relations`, `description` such as `profile->>'email'`, `column_data_type`, `status`,
+`last_accessed_time`, `num_times_accessed`); with `google_columnar_engine.enable_virtual_columns_scan`
+on, a filter on the expression is satisfied by the virtual column, so the scan is columnar without
+its base column in the store. `_drop` removes them. The job scheduler, a "google_job_scheduler"
+background worker, runs auto-columnarization (`google_columnar_engine_recommend()`) every
+`google_columnar_engine.auto_columnarization_schedule` (`EVERY N HOURS` or `EVERY N DAYS`, every
+hour by default) while `enable_auto_columnarization` is on, and the index advisor's analysis (below)
+in each database that has the extension; `g_columnar_schedules` shows them (`schedule_name`,
+`schedule`, `last_run_start_time`, `last_run_end_time`, `next_run_time`, `run_count`,
+`last_run_status`: Google documents the view but not its columns, so these are UNVERIFIED, re-read 2026-12-01), and
+`google_columnar_engine_internal.run_schedule('AUTO_COLUMNARIZATION' | 'INDEX_ADVISOR')`
+(CloudBurrow's, alloydbsuperuser's members) runs one now. The `google_columnar_engine.*`,
+`google_db_advisor.*`, `google_job_scheduler.*` and `scann.*` flags of `reference/database-flags`,
+`columnar-engine-flags`, `index-advisor-flags` and `alloydb-flags` are accepted, with their restarts
+and bounds; the schedules are checked to be `EVERY N HOURS` or `EVERY N DAYS`.
+
 **google_db_advisor** gives `google_db_advisor_recommend_indexes()`, `google_db_advisor_reset()`
 and the views `google_db_advisor_recommended_indexes`, `google_db_advisor_workload_report` and
 `google_db_advisor_workload_statements`. It reads the statements `pg_stat_statements` (preloaded on
 every server) recorded, plans each generically with hypothetical indexes (HypoPG's, in the image
 since #2311) on the columns its sequential scans filter, up to `google_db_advisor.max_index_width`,
 and recommends each index that lowers a statement's cost, in Google's form (`CREATE INDEX ON
-"School"."Students"("age")`) with its estimated size. Not built: the scheduled automatic advisor
-and ScaNN index recommendations.
+"School"."Students"("age")`) with its estimated size. With
+`google_db_advisor.enable_vector_index_advisor` on (the default) and `alloydb_scann` created, a
+statement that orders a sequential scan of a table of at least 10,000 rows by a vector distance
+(`<->`, `<=>`, `<#>`) of a column no ScaNN index has gets `CREATE INDEX ON "s"."t" USING scann
+("embedding" cosine)` (the form is CloudBurrow's; UNVERIFIED, re-read 2026-12-01). The analysis also runs on a schedule
+(`google_db_advisor.enable_auto_advisor`, every `google_db_advisor.auto_advisor_schedule`, 24 hours
+by default), as postgres, within `recommendation_max_time_in_seconds` a run and
+`auto_advisor_max_time_in_seconds_per_day` a day; it plans each statement with the extension's
+schema and `public` as its `search_path`, so a statement naming a table elsewhere unqualified is
+passed over. The
+console's Query insights Edit has Google's Enable index advisor, Enable recommendations and the
+refresh frequency, as those flags.
 
 **bigquery_fdw** reads the instance's own BigQuery, never Google's: `CREATE SERVER ... FOREIGN DATA
 WRAPPER bigquery_fdw OPTIONS (runtime_project ...)`, a user mapping, and foreign tables `OPTIONS

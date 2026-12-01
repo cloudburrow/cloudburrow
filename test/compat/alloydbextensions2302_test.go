@@ -49,7 +49,9 @@ func alloyDBExtensionsPrimary(ctx context.Context, t *testing.T, h *Harness, ver
 		"alloydb.enable_pglogical": "on", "alloydb.logical_decoding": "on",
 		// The columnar engine's, query plan management's and parameterized
 		// secure views' flags (#2317), which need a restart.
-		"google_columnar_engine.enabled": "on", "google_plan_management.enabled": "on", "parameterized_views.enabled": "on"})
+		"google_columnar_engine.enabled": "on", "google_plan_management.enabled": "on", "parameterized_views.enabled": "on",
+		// ScaNN's automatic maintenance (#2317 round 3), every 5 seconds.
+		"scann.enable_preview_features": "on", "scann.maintenance_background_naptime_s": "5"})
 	pg := alloyDBConn(ctx, t, alloyDBDialer(t, h), primary.GetName(), "postgres", "burrow-pw")
 	if v := alloyDBScalar(ctx, t, pg, "SHOW server_version_num"); !strings.HasPrefix(v, major) {
 		t.Fatalf("server_version_num %s, want %s", v, major)

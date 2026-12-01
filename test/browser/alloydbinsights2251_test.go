@@ -138,11 +138,28 @@ func TestAlloyDBInsightsThroughThePage2251(t *testing.T) {
 	p.waitFor(`[...document.querySelectorAll("#view .list-menus select, #view .list-menus button")].length >= 2`)
 
 	// Query insights' Edit, read back from the instance.
-	p.pageAction("Edit", map[string]string{"queryStringLength": "2048", "queryPlansPerMinute": "10", "recordApplicationTags": "false"}, "")
+	// Its index advisor settings (#2317 round 3): a refresh frequency of
+	// 12 hours is the server's google_db_advisor.auto_advisor_schedule.
+	p.pageAction("Edit", map[string]string{"queryStringLength": "2048", "queryPlansPerMinute": "10", "recordApplicationTags": "false",
+		"advisorRefreshHours": "12"}, "")
 	ready()
 	if d := detail(cluster); !strings.Contains(d, `"name":"queryStringLength","label":"Query lengths"`) ||
 		!strings.Contains(d, `"default":"2048"`) {
 		t.Errorf("Query lengths does not read back as 2048: %s", d)
+	}
+	if d := detail(cluster); !strings.Contains(d, `"label":"Enable index advisor"`) || !strings.Contains(d, `"default":"12"`) {
+		t.Errorf("the index advisor's refresh frequency does not read back as 12 hours: %s", d)
+	}
+	for deadline := time.Now().Add(5 * time.Minute); ; {
+		got := run("SHOW google_db_advisor.auto_advisor_schedule")
+		if strings.Contains(got, "EVERY 12 HOURS") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the server does not run with the advisor's schedule: %s", got)
+		}
+		time.Sleep(5 * time.Second)
+		ready()
 	}
 
 	// Maintenance: Edit beside the window, a day and an hour, Update.
