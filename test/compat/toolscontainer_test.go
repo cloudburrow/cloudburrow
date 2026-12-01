@@ -105,10 +105,8 @@ func setupToolShims() error {
 		return err
 	}
 	bin := filepath.Join(dir, "toolshim")
-	build := exec.Command("go", "build", "-o", bin, "./testdata/tools/shim")
-	build.Env = append(os.Environ(), "CGO_ENABLED=0")
-	if b, err := build.CombinedOutput(); err != nil {
-		return fmt.Errorf("build the tools shim: %v\n%s", err, b)
+	if err := toolBuild(context.Background(), "toolshim", "./testdata/tools/shim", bin, "CGO_ENABLED=0"); err != nil {
+		return fmt.Errorf("the tools shim: %v", err)
 	}
 	for _, n := range toolNames {
 		if err := os.Symlink("toolshim", filepath.Join(dir, n)); err != nil {
@@ -122,6 +120,31 @@ func setupToolShims() error {
 		}
 	}
 	return os.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+}
+
+// EnvToolsPrebuilt names a directory holding the shim (toolshim) and the
+// sink (sink, linux/amd64), built ahead of the run: ci.yml's test-binaries
+// job builds them once beside compat.test, so no compat part compiles them,
+// and the standard library under them with no build cache, before its first
+// test. Without it they are built here, as before.
+const EnvToolsPrebuilt = "CLOUDBURROW_TEST_TOOLS_PREBUILT"
+
+// toolBuild puts the binary of pkg at out: EnvToolsPrebuilt's file name
+// when that is set, else go build's, with env added to the environment.
+func toolBuild(ctx context.Context, name, pkg, out string, env ...string) error {
+	if dir := os.Getenv(EnvToolsPrebuilt); dir != "" {
+		b, err := os.ReadFile(filepath.Join(dir, name))
+		if err != nil {
+			return fmt.Errorf("%s: %v", EnvToolsPrebuilt, err)
+		}
+		return os.WriteFile(out, b, 0o755)
+	}
+	build := exec.CommandContext(ctx, "go", "build", "-o", out, pkg)
+	build.Env = append(os.Environ(), env...)
+	if b, err := build.CombinedOutput(); err != nil {
+		return fmt.Errorf("build %s: %v\n%s", pkg, err, b)
+	}
+	return nil
 }
 
 // teardownTools stops the container, and fails the run (returns 1) on any
@@ -296,10 +319,12 @@ func startTools(ctx context.Context, mounts []string) (*toolsStack, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Minute)
 	defer cancel()
 	removeStaleTools(ctx)
+	began := time.Now()
 	image, err := toolsImage(ctx)
 	if err != nil {
 		return nil, err
 	}
+	setupLogf("the tools image %s in %s", image, setupSince(began))
 	s := &toolsStack{image: image}
 	ok := false
 	defer func() {
@@ -315,10 +340,8 @@ func startTools(ctx context.Context, mounts []string) (*toolsStack, error) {
 		return nil, err
 	}
 	_ = os.Chmod(s.logDir, 0o777)
-	build := exec.CommandContext(ctx, "go", "build", "-o", filepath.Join(s.dir, "sink"), "./testdata/egress/sink")
-	build.Env = append(os.Environ(), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0")
-	if b, err := build.CombinedOutput(); err != nil {
-		return nil, fmt.Errorf("build the sink: %v\n%s", err, b)
+	if err := toolBuild(ctx, "sink", "./testdata/egress/sink", filepath.Join(s.dir, "sink"), "GOOS=linux", "GOARCH=amd64", "CGO_ENABLED=0"); err != nil {
+		return nil, fmt.Errorf("the sink: %v", err)
 	}
 	initSh, err := os.ReadFile(filepath.Join("testdata", "tools", "init.sh"))
 	if err != nil {
@@ -410,6 +433,7 @@ func startTools(ctx context.Context, mounts []string) (*toolsStack, error) {
 		}
 		time.Sleep(200 * time.Millisecond)
 	}
+	setupLogf("the tools container %s up in %s", container, setupSince(began))
 	ok = true
 	return s, nil
 }

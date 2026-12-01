@@ -27,6 +27,15 @@
 # TestDataformPipelineConfig (run) is an estimate, 420: a notebook runtime
 # image build alone took 4.4 minutes beside its part's other tests (run
 # 46314075305), where it failed at 240 s.
+# The gke rows were checked against ci.yml runs 46522003107, 46565219898,
+# 46579391478 and 46636109120: every test's time there is at most its row
+# but TestGKELogsRestartSetup's (66) and
+# TestGKEMetricPackagesAndManagedPrometheus's (234), which are those runs'
+# longest. TestGKEClustersNodePoolsAndOperations stays 106 (90 to 104 s in
+# the first three): 46636109120's gke 4/9 ran it past 288 s on a runner
+# that took 3.6 minutes to start the instance and 3.7 for compat.test's
+# setup (40 s and under a minute in every other part), which the job's 15
+# minutes then stopped; that is the runner's time, not the test's.
 # The nightly spark and dataflow shards' rows (#2276) are their longest
 # in nightly-sql-ephemeral.yml runs 46162008268, 46038209387 and
 # 45737772345, when each part built its own Dataflow templates and Ranger
@@ -799,8 +808,8 @@ gke	c	TestGKEFilestoreMountFromAPod	239
 gke	c	TestGKEFilestoreMultishareClass	171
 gke	c	TestGKELoggingAndMonitoring	279
 gke	c	TestGKELogsAcrossRestart	6
-gke	c	TestGKELogsRestartSetup	58
-gke	c	TestGKEMetricPackagesAndManagedPrometheus	232
+gke	c	TestGKELogsRestartSetup	66
+gke	c	TestGKEMetricPackagesAndManagedPrometheus	234
 gke	c	TestGKENodeKubeletConfig	90
 gke	c	TestGKENodeLabelsAndTaints	142
 gke	c	TestGKENodeZones	167

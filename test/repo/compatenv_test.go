@@ -98,6 +98,9 @@ var compatEnvExceptions = map[string]string{
 	// Whether the vulnerability scanner must be prefetched (#1917): CI's run
 	// shard sets it after prefetching; an instance does not say.
 	"CLOUDBURROW_TEST_OSV_REQUIRED": "opt-in switch: the scanning tests fail rather than skip without the prefetched scanner",
+	// The tools shim and sink, built once by ci.yml's test-binaries job
+	// rather than in every compat part; an instance has no binaries.
+	"CLOUDBURROW_TEST_TOOLS_PREBUILT": "host fixture: a directory with the prebuilt tools shim and sink",
 }
 
 var compatVarRE = regexp.MustCompile(`CLOUDBURROW_TEST_[A-Z0-9_]*[A-Z0-9]`)
