@@ -572,7 +572,8 @@ jobs:
   # maintainer adds; without them (a fork, or before they are added) the job
   # passes with a notice and the release ships the unsigned archives. A dry
   # run signs too, so signing can be checked without publishing anything.
-  # It runs nothing from the source tree: only the already-built artifacts.
+  # It runs nothing from the source tree: only the already-built artifacts,
+  # and it reads one file from it, the CLI's entitlements.
   sign-macos:
     name: sign and notarize darwin
     needs: build
@@ -627,6 +628,16 @@ jobs:
           path: dist
           merge-multiple: true
 
+      # The CLI's entitlements, data only: nothing from the tree runs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_REF }}
+          path: src
+          sparse-checkout: deploy/macos
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+        if: steps.secrets.outputs.present == 'true'
+
       # A throwaway keychain holding only the Developer ID certificate, with
       # a random password nobody knows; codesign is the only tool allowed to
       # use the key. The .p12 is deleted as soon as it is imported.
@@ -675,6 +686,12 @@ jobs:
 
       # Hardened runtime and a secure timestamp are both required for
       # notarization. --force replaces the ad-hoc signature Go's linker adds.
+      # The CLI is signed with deploy/macos/cloudburrow.entitlements: the
+      # hardened runtime kills a process that runs wazero's compiled code
+      # (Speech's whisper.cpp, rnnoise and AMR, OCR's Tesseract) without
+      # com.apple.security.cs.allow-unsigned-executable-memory, which is
+      # how v0.10.0 died on its first transcription. The runner and its
+      # dylibs need no entitlements.
       - name: Sign the darwin binaries
         if: steps.secrets.outputs.present == 'true'
         env:
@@ -682,6 +699,8 @@ jobs:
         run: |
           set -eu
           keychain="${RUNNER_TEMP}/cloudburrow-signing.keychain-db"
+          entitlements=src/deploy/macos/cloudburrow.entitlements
+          plutil -lint "${entitlements}"
           mkdir -p work
           set --
           for archive in dist/cloudburrow_*_darwin_*.tar.gz; do
@@ -696,8 +715,15 @@ jobs:
           runner=""
           for r in work/cloudburrow_*_darwin_arm64/litert-lm/cloudburrow_generate; do [ -x "${r}" ] && runner="${r}"; done
           [ -n "${runner}" ] || { echo "::error::the darwin/arm64 archive has no litert-lm/cloudburrow_generate"; exit 1; }
-          for bin in work/*/litert-lm/*.dylib work/*/litert-lm/cloudburrow_generate work/*/cloudburrow; do
+          for bin in work/*/litert-lm/*.dylib work/*/litert-lm/cloudburrow_generate; do
             codesign --force --options runtime --timestamp --keychain "${keychain}" --sign "${IDENTITY}" "${bin}"
+          done
+          for bin in work/*/cloudburrow; do
+            codesign --force --options runtime --timestamp --entitlements "${entitlements}" --keychain "${keychain}" --sign "${IDENTITY}" "${bin}"
+            codesign -d --entitlements - --xml "${bin}" 2>/dev/null | grep -q 'com.apple.security.cs.allow-unsigned-executable-memory' \
+              || { echo "::error::${bin} is signed without deploy/macos/cloudburrow.entitlements"; exit 1; }
+          done
+          for bin in work/*/litert-lm/*.dylib work/*/litert-lm/cloudburrow_generate work/*/cloudburrow; do
             codesign --verify --strict --verbose=2 "${bin}"
             details="$(codesign -dv --verbose=2 "${bin}" 2>&1)"
             echo "${details}"
@@ -708,6 +734,23 @@ jobs:
             echo "${details}" | grep -q 'flags=.*(runtime)' \
               || { echo "::error::${bin} is not signed with the hardened runtime"; exit 1; }
           done
+
+      # The signed CLIs run every embedded WebAssembly module through
+      # wazero's compiler, under the signature being shipped, before it is
+      # notarized: a signature the hardened runtime kills them under fails
+      # here (exit 137, SIGKILL "Code Signature Invalid") rather than on a
+      # user's first transcription. amd64 runs under Rosetta.
+      - name: Run the signed CLIs' WebAssembly self-test
+        if: steps.secrets.outputs.present == 'true'
+        timeout-minutes: 5
+        run: |
+          set -eu
+          for bin in work/*_darwin_arm64/cloudburrow; do "${bin}" selftest wasm; done
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then
+            for bin in work/*_darwin_amd64/cloudburrow; do arch -x86_64 "${bin}" selftest wasm; done
+          else
+            echo "::warning::Rosetta is not installed on this runner; the darwin/amd64 CLI's self-test did not run"
+          fi
 
       # notarytool takes a zip, not a tarball or a bare binary; one zip holds
       # both. A bare Mach-O cannot have its ticket stapled, so Gatekeeper
