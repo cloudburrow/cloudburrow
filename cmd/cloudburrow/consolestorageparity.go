@@ -39,6 +39,7 @@ import (
 var bucketListColumns = []string{
 	"Created", "Location type", "Location", "Default storage class", "Last modified",
 	"Public access", "Access control", "Protection", "Lifecycle", "Hierarchical namespace", "Labels",
+	bucketRequesterPaysColumn,
 }
 
 // locationTypeLabel is the API's locationType as Google's console words it.
@@ -144,20 +145,23 @@ func bucketListRow(b bucketMeta) console.Resource {
 	return console.Resource{
 		Name: b.Name,
 		Fields: map[string]string{
-			"Created":                shortTime(b.TimeCreated),
-			"Location type":          locationTypeLabel(b.LocationType),
-			"Location":               strings.ToLower(b.Location),
-			"Default storage class":  storageClassLabel(b.StorageClass),
-			"Last modified":          shortTime(b.Updated),
-			"Public access":          b.publicAccess(),
-			"Access control":         b.accessControl(),
-			"Protection":             b.protection(),
-			"Lifecycle":              b.lifecycleSummary(),
-			"Hierarchical namespace": hns,
-			"Labels":                 b.labelSummary(),
+			"Created":                 shortTime(b.TimeCreated),
+			"Location type":           locationTypeLabel(b.LocationType),
+			"Location":                strings.ToLower(b.Location),
+			"Default storage class":   storageClassLabel(b.StorageClass),
+			"Last modified":           shortTime(b.Updated),
+			"Public access":           b.publicAccess(),
+			"Access control":          b.accessControl(),
+			"Protection":              b.protection(),
+			"Lifecycle":               b.lifecycleSummary(),
+			"Hierarchical namespace":  hns,
+			"Labels":                  b.labelSummary(),
+			bucketRequesterPaysColumn: b.requesterPaysText(),
 		},
-		Target:  []string{b.Name},
-		Actions: []console.Action{bulkRestoreAction()},
+		Target: []string{b.Name},
+		// The bucket overflow menu's Create restore job and Edit website
+		// configuration, and the Requester pays column's link (#1868).
+		Actions: []console.Action{bulkRestoreAction(), websiteAction(b), requesterPaysAction(b)},
 	}
 }
 
