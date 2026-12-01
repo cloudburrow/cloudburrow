@@ -86,6 +86,8 @@
 # (computevms, 412 s in main run 46352489254, past its part's 15 minutes in 46370230558) carry
 # their local times (a Mac, the VM image loaded, not built) times 1.5.
 # shard	kind	test	seconds
+# TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient and its
+# PostgreSQL twin (emulators, #2304) are their times on a Mac, 8 and 7.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -503,6 +505,8 @@ emulators	b	TestSpannerConsoleParityPages	8
 emulators	b	TestSpannerCreateInstanceThroughTheListScreen	2
 emulators	b	TestSpannerEditInstanceAndDropProtectionThroughThePage	3
 emulators	b	TestSpannerEditionsThroughThePage	2
+emulators	b	TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient	8
+emulators	b	TestSpannerExplorerNamedSchemaPostgreSQLThroughTheAdminClient	7
 emulators	b	TestSpannerInfoPanelLabelsAndUpgradeThroughThePage	12
 emulators	b	TestSpannerProtoColumnsThroughTheDataTab	13
 emulators	b	TestSpannerQueryPlanView	2
