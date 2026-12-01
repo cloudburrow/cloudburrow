@@ -85,7 +85,9 @@ func TestModelGardenDeploysOnlyWhatRunsLocally(t *testing.T) {
 		t.Fatalf("%d cards", len(off.Models))
 	}
 	for _, m := range off.Models {
-		if m.Deployable || m.Unavailable == "" {
+		// The console's reason for a disabled action starts "Not
+		// available locally" everywhere (the browser test reads it).
+		if m.Deployable || !strings.HasPrefix(m.Unavailable, "Not available locally") {
 			t.Errorf("with local models off, %s is deployable=%v, reason %q", m.ID, m.Deployable, m.Unavailable)
 		}
 	}
@@ -118,8 +120,8 @@ func TestModelGardenDeploysOnlyWhatRunsLocally(t *testing.T) {
 		case "timesfm":
 			// Deployed on the instance's cluster, not as a local model
 			// (TestModelGardenTimesFMCard).
-			if m.Deployable {
-				t.Errorf("timesfm is deployable with no cluster")
+			if m.Deployable || !strings.HasPrefix(m.Unavailable, "Not available locally") {
+				t.Errorf("timesfm with no cluster is deployable=%v, reason %q", m.Deployable, m.Unavailable)
 			}
 		default:
 			if m.Deployable {
