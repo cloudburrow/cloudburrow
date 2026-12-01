@@ -605,6 +605,28 @@ jobs:
           make -o storage-binaries -o logging-agent-binaries build
       - name: Verify the binary runs
         run: ./bin/cloudburrow version
+      # The release signs the darwin CLI with the hardened runtime and
+      # deploy/macos/cloudburrow.entitlements (release.yml, sign-macos). An
+      # ad-hoc signature with the same options shows, without the Apple
+      # secrets, that the entitlements let wazero's compiled WebAssembly run
+      # (v0.10.0, signed without them, was killed on its first
+      # transcription), and that without them the self-test is killed, so it
+      # still detects the failure.
+      - name: WebAssembly self-test under the hardened runtime
+        timeout-minutes: 5
+        run: |
+          set -u
+          cp bin/cloudburrow "$RUNNER_TEMP/cb-entitled"
+          cp bin/cloudburrow "$RUNNER_TEMP/cb-bare"
+          codesign --force --options runtime --entitlements deploy/macos/cloudburrow.entitlements --sign - "$RUNNER_TEMP/cb-entitled"
+          codesign --force --options runtime --sign - "$RUNNER_TEMP/cb-bare"
+          "$RUNNER_TEMP/cb-entitled" selftest wasm || { echo "::error::the CLI signed with deploy/macos/cloudburrow.entitlements cannot run its WebAssembly (exit $?)"; exit 1; }
+          if "$RUNNER_TEMP/cb-bare" selftest wasm; then
+            echo "::error::the CLI signed with the hardened runtime and no entitlements ran its WebAssembly; the self-test no longer detects a missing entitlement"
+            exit 1
+          else
+            echo "without the entitlements the self-test failed as expected (exit $?)"
+          fi
 
   # make build's storage server and logging agent, built on macOS, which
   # the build job's macOS row takes from the Linux build instead.

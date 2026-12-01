@@ -135,6 +135,13 @@ section and add its link at the bottom.
 
 ### Fixed
 
+- The signed macOS binary no longer dies on its first Speech transcription, AMR decode, noise
+  suppression or OCR: v0.10.0 was signed with the hardened runtime and no entitlements, so the
+  kernel killed it (`SIGKILL (Code Signature Invalid)`) as soon as wazero ran the compiled
+  WebAssembly. The darwin CLI is now signed with
+  `com.apple.security.cs.allow-unsigned-executable-memory`
+  ([docs/release-signing.md](docs/release-signing.md#entitlements)), and the release runs every
+  embedded WebAssembly module on the signed binary before notarizing it.
 - The console's Cloud Run Create service no longer gives up with "did not answer within 70s" while
   the revision is still pulling its image (seen on a remote compute host, #2259): a deploy waits
   for its revision as long as the Cloud Run adapter does (`readyTimeout`, 5 minutes by default,

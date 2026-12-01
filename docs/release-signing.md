@@ -110,7 +110,7 @@ gh workflow run release.yml -R "$R" --ref main
 
 In the run, the **sign and notarize darwin** job prints `Signing as: Developer ID Application: …`,
 then `codesign -dv` output with `Authority=Developer ID Application`, a `Timestamp=` line and the
-`runtime` flag, then the notary service's `Accepted`. The job summary has a **macOS signing**
+`runtime` flag, the self-test's `selftest wasm: ok`, then the notary service's `Accepted`. The job summary has a **macOS signing**
 section. The signed archives are the run's `cloudburrow-darwin-*` artifacts.
 
 On the first tagged release, check a downloaded darwin binary as
@@ -130,6 +130,31 @@ xcrun notarytool store-credentials cloudburrow-notary \
 
 `xcrun notarytool history --keychain-profile cloudburrow-notary` then works without the key
 being printed or passed on the command line again.
+
+## Entitlements
+
+The CLI is signed with the hardened runtime and one entitlement,
+[`deploy/macos/cloudburrow.entitlements`](../deploy/macos/cloudburrow.entitlements):
+`com.apple.security.cs.allow-unsigned-executable-memory`. wazero, which runs Speech's whisper.cpp,
+rnnoise and AMR decoders and OCR's Tesseract as WebAssembly, compiles them to machine code in
+anonymous memory it maps read-write and then mprotects read-execute, without `MAP_JIT`; the
+hardened runtime kills a process that executes such a page (`SIGKILL (Code Signature Invalid)`,
+termination namespace `CODESIGNING`, "Invalid Page"), which is how v0.10.0 died on its first
+transcription. `com.apple.security.cs.allow-jit` covers only `MAP_JIT` regions, so it does not
+help. Notarization accepts the entitlement for Developer ID software. The LiteRT-LM runner and its
+dylibs are signed without entitlements, and library validation stays on.
+
+After signing, before notarizing, the job runs the CLI's `selftest wasm` command (a release check left out
+of the usage) on the signed arm64 CLI, and on the amd64 one under Rosetta; it runs every embedded
+module through wazero's compiler with no model or network, so a signature that cannot run them
+fails the job. CI's `build-macos` job does the same under an ad-hoc hardened-runtime signature,
+with and without the entitlements, on every push to main. To check by hand:
+
+```sh
+codesign --force --options runtime --entitlements deploy/macos/cloudburrow.entitlements --sign - bin/cloudburrow
+bin/cloudburrow selftest wasm     # ends "selftest wasm: ok"; killed (exit 137) without the entitlements
+codesign -d --entitlements - <released binary>   # lists allow-unsigned-executable-memory
+```
 
 ## Renewal
 
