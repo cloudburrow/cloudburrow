@@ -8724,7 +8724,9 @@ function buildCreateForm(spec) {
     const when = Object.entries(entry.field.visibleWhen || {});
     if (!when.length) continue;
     const show = () => {
-      const on = when.every(([n, v]) => byName.has(n) && valueText(byName.get(n)) === v);
+      // "a|b" holds for either value: a managed group's fields show for
+      // its stateless and stateful kinds alike (#2319).
+      const on = when.every(([n, v]) => byName.has(n) && v.split("|").includes(valueText(byName.get(n))));
       entry.node.hidden = !on;
       entry.inactive = !on;
       // Shown, a choice this instance cannot make stays disabled (#1860).

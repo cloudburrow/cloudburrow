@@ -819,6 +819,11 @@ func toAny(l []string) []any {
 func (s *Server) releaseAddressesLocked(instance string) {
 	for k, a := range s.res {
 		if strings.Contains(k, "/addresses/") && hasStr(strs(a, "users"), instance) {
+			if a["_mgrAutoDelete"] == true {
+				// A stateful IP deleted with its VM (#2319).
+				delete(s.res, k)
+				continue
+			}
 			a["status"] = "RESERVED"
 			delete(a, "users")
 		}

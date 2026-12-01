@@ -84,6 +84,7 @@
 # with the shard's key checks every 10 s and its encrypted volumes started
 # at 512 MiB (compat-shards.sh), until a run measures them.
 # TestComputeMIGAbandonInstances2319, TestGcloudComputeMIGAbandonInstances2319 and TestComputeEngineMIGRemoveFromGroupThroughTheBrowser2319 (served, #2319) are estimates, 130, 100 and 60: 39-63 s, 49 s and 25 s on a Mac, about twice that on CI's runners.
+# TestComputeMIGStateful2319, TestGcloudComputeMIGStateful2319 and TestComputeEngineStatefulMIGThroughTheBrowser2319 (served, #2319) are estimates, 140, 90 and 40: 69 s, 44 s and 16 s on a Mac, about twice that on CI's runners.
 # TestBackupDRFilestoreCMEKVault (served) and TestBackupDRComputeCMEKVaultRoundTrip
 # (sqlreplicas), #2321, are estimates, 160 and 200: 80 s and 100 s on a Mac,
 # where TestBackupDRComputeVMAndDiskRoundTrip took 137 s of its 265 on CI.
@@ -1348,6 +1349,7 @@ served	b	TestComputeEngineMIGRemoveFromGroupThroughTheBrowser2319	60
 served	b	TestComputeEngineParityScreens2139	8
 served	b	TestComputeEngineParityScreensMeetWCAG2139	36
 served	b	TestComputeEngineScreensMeetWCAG	20
+served	b	TestComputeEngineStatefulMIGThroughTheBrowser2319	40
 served	b	TestComputeEngineThroughTheBrowser	125
 served	b	TestComputeEngineUpdateVMsMeetsWCAG2139	6
 served	b	TestComputeEngineUpdateVMsThroughTheBrowser2139	147
@@ -1386,6 +1388,7 @@ served	c	TestComputeDiskLicensesAndSnapshotSchedulesThroughTheGoClient	3
 served	c	TestComputeMIGAbandonInstances2319	130
 served	c	TestComputeMIGAutohealing2225	130
 served	c	TestComputeMIGCreationRetries2220	110
+served	c	TestComputeMIGStateful2319	140
 served	c	TestComputeZonalDiskGroupReplicationThroughTheGoClient	146
 served	c	TestConsoleKMSCreateKeyOptions	2
 served	c	TestConsoleKMSEditKey	4
@@ -1411,6 +1414,7 @@ served	c	TestGcloudComputeInstancePolicies	103
 served	c	TestGcloudComputeMIGAbandonInstances2319	100
 served	c	TestGcloudComputeMIGAutohealing2225	44
 served	c	TestGcloudComputeMIGCreationRetries2220	121
+served	c	TestGcloudComputeMIGStateful2319	90
 served	c	TestGcloudComputeNetworks	65
 served	c	TestGcloudComputeRegionalDisks	97
 served	c	TestGcloudComputeWorkloadPolicies	55

@@ -172,6 +172,9 @@ func (p computeGroupsProvider) List(ctx context.Context, project string) (consol
 		status := ""
 		if mgr != nil {
 			typ, tpl = "Managed (stateless)", vpcLast(vpcStr(mgr, "instanceTemplate"))
+			if hasStatefulConfig(mgr) {
+				typ = "Managed (stateful)"
+			}
 			if vmMap(mgr, "status")["isStable"] == true {
 				status = "Ready"
 			} else {
@@ -223,7 +226,9 @@ func (p computeGroupsProvider) groupActions(project string, g, mgr map[string]an
 				p.updateVMsAction(project, mgr),
 				p.autoscalingAction(a),
 				p.autohealingAction(project, mgr),
-				standbyAction(mgr))
+				standbyAction(mgr),
+				statefulAction(mgr))
+			acts = append(acts, picActions()...)
 		}
 	} else {
 		zone := zoneOf(vpcStr(g, "zone"))
@@ -491,14 +496,18 @@ func (p computeGroupsProvider) CreateFormFor(ctx context.Context, project string
 var targetShapes = []string{"EVEN", "BALANCED", "ANY", "ANY_SINGLE_ZONE"}
 
 func (p computeGroupsProvider) groupFields(templates, networks, healthChecks []string) []console.Field {
-	managed := map[string]string{"kind": groupManaged}
+	// A managed group's fields show for its stateless and stateful kinds
+	// (#2319); autoscaling for the stateless only.
+	managed := map[string]string{"kind": groupManaged + "|" + groupStateful}
+	stateless := map[string]string{"kind": groupManaged}
+	stateful := map[string]string{"kind": groupStateful}
 	unmanaged := map[string]string{"kind": groupUnmanaged}
 	tpl := selectOrText(console.Field{Name: "template", Label: "Instance template", Required: true, VisibleWhen: managed,
 		Help: "LOCATION/NAME: global/web or us-central1/web."}, templates, "LOCATION/NAME of an instance template: create one on the Instance templates page.")
 	nw := selectOrText(console.Field{Name: "network", Label: "Network", Default: "default", VisibleWhen: unmanaged}, networks, "A VPC network's name.")
 	multi := "locationType=" + groupMultipleZones
 	fields := []console.Field{
-		{Name: "kind", Label: "Group type", Type: "radio", Default: groupManaged, Options: []string{groupManaged, groupUnmanaged}},
+		{Name: "kind", Label: "Group type", Type: "radio", Default: groupManaged, Options: []string{groupManaged, groupStateful, groupUnmanaged}},
 		{Name: "name", Label: "Name", Type: "text", Required: true, Pattern: computeNamePattern, Help: computeNameHelp},
 		{Name: "description", Label: "Description", Type: "text"},
 		tpl,
@@ -523,13 +532,16 @@ func (p computeGroupsProvider) groupFields(templates, networks, healthChecks []s
 		// updatePolicy.instanceRedistributionType NONE, which a group needs
 		// before it stops, suspends, starts or resumes specific VMs (#2275).
 		{Name: "redistribution", Label: "Allow instance redistribution", Type: "checkbox", Default: "true", Section: "Instance redistribution",
-			VisibleWhen: managed, ShowWhen: multi + "&targetShape=EVEN",
+			VisibleWhen: stateless, ShowWhen: multi + "&targetShape=EVEN",
 			Help: "The group moves VMs between zones to keep them even. Turn it off to stop, suspend, start or resume specific VMs."},
 	}
-	fields = append(fields, autoscalingFields(nil, "Autoscaling", managed)...)
+	fields = append(fields, autoscalingFields(nil, "Autoscaling", stateless)...)
 	fields = append(fields,
-		console.Field{Name: "size", Label: "Number of instances", Type: "text", Default: "1", Pattern: `^[0-9]{1,3}$`, VisibleWhen: managed,
-			ShowWhen: "autoscaling=" + autoscaleOff, Section: "Autoscaling"})
+		console.Field{Name: "size", Label: "Number of instances", Type: "text", Default: "1", Pattern: `^[0-9]{1,3}$`, VisibleWhen: stateless,
+			ShowWhen: "autoscaling=" + autoscaleOff, Section: "Autoscaling"},
+		// A stateful group is not autoscaled (#2319): its size is set.
+		console.Field{Name: "statefulSize", Label: "Number of instances", Type: "text", Default: "1", Pattern: `^[0-9]{1,3}$`, VisibleWhen: stateful})
+	fields = append(fields, statefulConfigFields(nil, "Stateful configuration", stateful)...)
 	// Autohealing (#2225).
 	fields = append(fields, autohealingFields(nil, healthChecks, "Autohealing", managed)...)
 	// Repairs (#2220, #2225).
@@ -579,7 +591,21 @@ func (p computeGroupsProvider) Create(ctx context.Context, project string, value
 	}
 	var pol map[string]any
 	size := 0
-	if autoscaleModes[vpcOr(values["autoscaling"], autoscaleOn)] == "OFF" {
+	isStateful := values["kind"] == groupStateful
+	if isStateful {
+		// A stateful group (#2319): its set size, its stateful policy, no
+		// autoscaler; a regional one without proactive redistribution.
+		if size, err = strconv.Atoi(strings.TrimSpace(vpcOr(values["statefulSize"], "1"))); err != nil {
+			return "", fmt.Errorf("number of instances: %q is not a number", values["statefulSize"])
+		}
+		sp, err := statefulPolicyOf(values, nil)
+		if err != nil {
+			return "", err
+		}
+		if sp != nil {
+			b["statefulPolicy"] = sp
+		}
+	} else if autoscaleModes[vpcOr(values["autoscaling"], autoscaleOn)] == "OFF" {
 		if size, err = strconv.Atoi(strings.TrimSpace(vpcOr(values["size"], "1"))); err != nil {
 			return "", fmt.Errorf("number of instances: %q is not a number", values["size"])
 		}
@@ -630,7 +656,7 @@ func (p computeGroupsProvider) Create(ctx context.Context, project string, value
 			dp["zones"] = zl
 		}
 		b["distributionPolicy"] = dp
-		if dp["targetShape"] == "EVEN" && values["redistribution"] == "false" {
+		if isStateful || dp["targetShape"] == "EVEN" && values["redistribution"] == "false" {
 			up, _ := b["updatePolicy"].(map[string]any)
 			if up == nil {
 				up = map[string]any{}
@@ -770,7 +796,11 @@ func (p computeGroupsProvider) Detail(ctx context.Context, project string, path 
 	props = append(props, console.Property{Label: "Network", Value: vpcDash(vpcLast(vpcStr(g, "network")))})
 	groups := []console.PropertyGroup{}
 	if mgr != nil {
-		props = append([]console.Property{{Label: "Group type", Value: "Managed (stateless)"}}, loc...)
+		kind := "Managed (stateless)"
+		if hasStatefulConfig(mgr) {
+			kind = "Managed (stateful)"
+		}
+		props = append([]console.Property{{Label: "Group type", Value: kind}}, loc...)
 		props = append(props,
 			console.Property{Label: "Instance template", Value: vpcLast(vpcStr(mgr, "instanceTemplate"))},
 			console.Property{Label: "Target size", Value: strconv.Itoa(int(vpcNum(mgr, "targetSize")))},
@@ -780,7 +810,8 @@ func (p computeGroupsProvider) Detail(ctx context.Context, project string, path 
 		groups = append(groups, console.PropertyGroup{Heading: "Autoscaling", Properties: p.autoscalingProps(p.autoscalerOf(project, mgr))},
 			console.PropertyGroup{Heading: "Autohealing", Properties: autohealingProps(mgr)},
 			console.PropertyGroup{Heading: "Instance lifecycle", Properties: lifecycleProps(mgr)},
-			console.PropertyGroup{Heading: "Standby pool", Properties: standbyProps(mgr)})
+			console.PropertyGroup{Heading: "Standby pool", Properties: standbyProps(mgr)},
+			console.PropertyGroup{Heading: "Stateful configuration", Properties: statefulProps(mgr)})
 	}
 	props = append(props, console.Property{Label: "Named ports", Value: vpcDash(strings.Join(ports, ", "))},
 		console.Property{Label: "Description", Value: vpcDash(vpcStr(g, "description"))},
@@ -789,6 +820,9 @@ func (p computeGroupsProvider) Detail(ctx context.Context, project string, path 
 	sections := []console.Section{
 		{ID: "overview", Label: "Overview", Listing: vms},
 		{ID: "details", Label: "Details", Kind: console.KindProperties, Groups: groups}}
+	if mgr != nil {
+		sections = append(sections, p.picsSection(project, scope+"/instanceGroupManagers/"+path[1]))
+	}
 	if errorsSection != nil {
 		sections = append(sections, *errorsSection)
 	}
@@ -910,6 +944,7 @@ func (p computeGroupsProvider) DetailActions(ctx context.Context, project string
 	acts := p.groupActions(project, g, mgr, true)
 	if mgr != nil {
 		acts = append(acts, groupVMSelectActions()...)
+		acts = append(acts, picSelectActions()...)
 	}
 	return acts
 }
@@ -942,6 +977,9 @@ func (p computeGroupsProvider) ActAt(ctx context.Context, project string, path [
 	scope := groupScope(path[0])
 	ig := scope + "/instanceGroups/" + path[1]
 	mg := scope + "/instanceGroupManagers/" + path[1]
+	if ok, err := p.actStateful(project, mg, action, values); ok {
+		return err
+	}
 	switch action {
 	case "delete":
 		if mgr, err := p.call("GET", project, mg, nil, nil); err == nil {

@@ -634,7 +634,8 @@ type Field struct {
 	// VisibleWhen shows the field only while each named field of the same
 	// form holds the given value ("true"/"false" for a checkbox); a hidden
 	// field is neither checked nor submitted. Cloud SQL's Database version
-	// lists the chosen engine's versions only (#1860).
+	// lists the chosen engine's versions only (#1860). "a|b" holds for
+	// either value (#2319).
 	VisibleWhen map[string]string `json:"visibleWhen,omitempty"`
 	// OptionsBy and OptionsFor, on a select, list only the options
 	// OptionsFor gives for the value the field OptionsBy names holds, the

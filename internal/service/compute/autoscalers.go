@@ -291,6 +291,9 @@ func (s *Server) insertAutoscaler(c call, l igLoc) (obj, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := s.checkStatefulAutoscaleLocked(t, pol); err != nil {
+		return nil, err
+	}
 	locKey, locVal := l.field()
 	a := obj{"kind": "compute#autoscaler", "id": newID(), "name": name, locKey: locVal, "selfLink": rel,
 		"creationTimestamp": s.stamp(), "target": t, "autoscalingPolicy": pol, "status": "ACTIVE", "statusDetails": []any{}}
@@ -343,6 +346,9 @@ func (s *Server) updateAutoscaler(c call, l igLoc, rel string, a obj, patch bool
 	}
 	pol, err := checkPolicy(in)
 	if err != nil {
+		return nil, err
+	}
+	if err := s.checkStatefulAutoscaleLocked(t, pol); err != nil {
 		return nil, err
 	}
 	a["target"], a["autoscalingPolicy"] = t, pol
