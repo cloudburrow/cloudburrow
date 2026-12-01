@@ -69,9 +69,13 @@ func dbStudioManageQueries(t *testing.T, p *tab, page, product, database, user, 
 	if !strings.HasPrefix(summary, "Queries (") {
 		t.Errorf("the Explorer's saved queries section is %q; want Google's Queries", summary)
 	}
+	// Its View actions, by its name: the project may hold another Studio
+	// test's.
+	openMenu := fmt.Sprintf(`(() => { document.querySelector(%s).click(); return true })()`,
+		jsString(`#dbs-explorer-saved [aria-label="View actions for `+name+`"]`))
 	// A click opens it in a new editor tab.
 	p.eval(`document.querySelector("#dbs-editor").value = ""; true`, nil)
-	p.run(chromedp.Click(chromedp.CSS(`#dbs-explorer-saved .bq-node-menu`)))
+	p.eval(openMenu, nil)
 	var items []string
 	p.eval(`[...document.querySelectorAll(".bq-menu:not([hidden]) [role=menuitem]")].map((b) => b.textContent.trim())`, &items)
 	if strings.Join(items, ",") != "Open query,Manage queries,Delete query" {
@@ -81,10 +85,10 @@ func dbStudioManageQueries(t *testing.T, p *tab, page, product, database, user, 
 	p.waitFor(`document.querySelector("#dbs-editor").value === ` + jsString(sql))
 
 	// Manage queries: the Saved queries page, which lists it as product's.
-	p.run(chromedp.Click(chromedp.CSS(`#dbs-explorer-saved .bq-node-menu`)))
+	p.eval(openMenu, nil)
 	p.clickText(".bq-menu:not([hidden]) button", "Manage queries")
-	p.waitFor(fmt.Sprintf(`location.pathname === "/saved-queries" && document.querySelector("#saved-queries-table tr[data-query=%s]") !== null`, jsString(name)))
-	if got := savedQueriesRows(p); strings.Join(got, "|") != name+"/"+product+"/Default" {
+	p.waitFor(fmt.Sprintf(`location.pathname === "/saved-queries" && [...document.querySelectorAll("#saved-queries-table tr")].some((r) => r.dataset.query === %s)`, jsString(name)))
+	if got := savedQueriesRows(p); !contains(got, name+"/"+product+"/Default") {
 		t.Errorf("the Saved queries page lists %v; want %s as %s's", got, name, product)
 	}
 
@@ -101,15 +105,15 @@ func dbStudioManageQueries(t *testing.T, p *tab, page, product, database, user, 
 		k.waitFor(`document.querySelector(".bq-menu:not([hidden])") !== null`)
 		k.tabTo(`a.getAttribute("role") === "menuitem" && a.textContent.trim() === "Manage queries"`)
 		k.run(chromedp.KeyEvent(kb.Enter))
-		k.waitFor(fmt.Sprintf(`location.pathname === "/saved-queries" && document.querySelector("#saved-queries-table tr[data-query=%s]") !== null`, jsString(name)))
+		k.waitFor(fmt.Sprintf(`location.pathname === "/saved-queries" && [...document.querySelectorAll("#saved-queries-table tr")].some((r) => r.dataset.query === %s)`, jsString(name)))
 	})
 
-	menu := `(() => { document.querySelector("#dbs-explorer-saved .bq-node-menu").click(); return true })()`
+	menu := openMenu
 	auditScreens(t, []a11yPage{
 		{product + " Studio with a saved query's View actions", page, `document.getElementById("dbs-signin-title") !== null`,
 			dbStudioSignInJS(database, user, password) + `;
 			await new Promise((r) => { const end = Date.now() + 20000; const look = () =>
-				(document.querySelector("#dbs-explorer-saved .bq-node-menu") || Date.now() > end) ? r() : setTimeout(look, 50); look(); });
+				(document.querySelector(` + jsString(`#dbs-explorer-saved [aria-label="View actions for `+name+`"]`) + `) || Date.now() > end) ? r() : setTimeout(look, 50); look(); });
 			` + menu},
 		{"The Saved queries page with " + product + "'s query", "/saved-queries?project=" + url.QueryEscape(project),
 			settled + ` && document.querySelector("#saved-queries-table") !== null`, ""},
@@ -117,13 +121,14 @@ func dbStudioManageQueries(t *testing.T, p *tab, page, product, database, user, 
 
 	// Delete query, in the Studio: gone from Queries and from the page.
 	d := open2(t, page, database, user, password, name)
-	d.run(chromedp.Click(chromedp.CSS(`#dbs-explorer-saved .bq-node-menu`)))
+	d.eval(openMenu, nil)
 	d.clickText(".bq-menu:not([hidden]) button", "Delete query")
 	d.waitFor(`document.querySelector(".modal.is-open #confirm-title")?.textContent === "Delete query"`)
 	d.run(chromedp.Click(chromedp.CSS(`.modal.is-open button[type="submit"]`)))
 	d.waitFor(fmt.Sprintf(`document.querySelector(".modal") === null && ![...document.querySelectorAll("#dbs-explorer-saved button")].some((b) => b.textContent === %q)`, name))
 	d.navigate("/saved-queries?project=" + url.QueryEscape(project))
-	d.waitFor(`document.querySelector("#saved-queries-empty") !== null`)
+	d.waitFor(fmt.Sprintf(`document.querySelector("#saved-queries-empty") !== null || (document.querySelector("#saved-queries-table") !== null &&
+		![...document.querySelectorAll("#saved-queries-table tr")].some((r) => r.dataset.query === %s))`, jsString(name)))
 }
 
 // open2 is a fresh tab signed in to the Studio at page, its saved query

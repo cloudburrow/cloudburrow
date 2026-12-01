@@ -91,6 +91,7 @@
 # TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient and its
 # PostgreSQL twin (emulators, #2304) are their times on a Mac, 8 and 7.
 # The three #2342 Explorer browser tests are their times on a Mac, rounded up.
+# The two #2347 Saved queries browser tests are their times on a Mac (6 and 5 s) times 1.5.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -472,6 +473,7 @@ emulators	b	TestBigtableInstanceIAMConditions	2
 emulators	b	TestBigtableInstancePickerThroughTheBrowser	3
 emulators	b	TestBigtableLogicalViewAndSnapshotThroughTheBrowser	2
 emulators	b	TestBigtableRowKeySchema1900	2
+emulators	b	TestBigtableStudioManageQueries2347	9
 emulators	b	TestBigtableStudioSavedQueries1858	21
 emulators	b	TestBigtableTableIAMConditions	2
 emulators	b	TestBigtableTablesAndExplorerActions2027	16
@@ -1620,6 +1622,7 @@ sql	b	TestCloudSQLMySQLCreateQueryAndDropThroughThePage	9
 sql	b	TestCloudSQLPSCEndpointThroughTheBrowser	19
 sql	b	TestCloudSQLPoolingMetricsThroughThePage	83
 sql	b	TestCloudSQLReadWriteEditorsThroughThePage	6
+sql	b	TestCloudSQLSavedQueriesPageWithoutSpanner	8
 sql	b	TestCloudSQLStorageShrinkThroughThePage	29
 sql	b	TestCloudSQLStudioIAMSignIn	26
 sql	b	TestCloudSQLStudioThroughThePage	37

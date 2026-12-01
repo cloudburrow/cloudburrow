@@ -23458,6 +23458,11 @@ function bqMenu(label, items) {
     button.setAttribute("aria-expanded", open ? "true" : "false");
     checks.forEach((sync) => sync());
     if (open) {
+      // The menu opens leftward from its button's right edge; a button
+      // near the page's left edge (an Explorer's saved query at 320px,
+      // #2347) would push it off the page, so it opens rightward there.
+      menu.style.left = ""; menu.style.right = "";
+      if (menu.getBoundingClientRect().left < 0) { menu.style.left = "0"; menu.style.right = "auto"; }
       const first = menu.querySelector("button:not([disabled])");
       if (first) first.focus();
     }
