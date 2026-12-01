@@ -8629,7 +8629,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/speechstream_test.go:230 TestSpeechV1",
-          "test/compat/speechv1channels2131_test.go:47 TestSpeechV1Channels2131"
+          "test/compat/speechv1channels2131_test.go:154 TestSpeechV1Channels2131LongRunning"
         ]
       },
       {
@@ -8641,7 +8641,8 @@
           "test/compat/speechfeatures_test.go:70 TestSpeechRecognitionFeatures1799",
           "test/compat/speechmatrix2127_test.go:46 TestSpeechFeatureMatrix2127",
           "test/compat/speechstream_test.go:230 TestSpeechV1",
-          "test/compat/speechv1channels2131_test.go:47 TestSpeechV1Channels2131"
+          "test/compat/speechv1channels2131_test.go:118 TestSpeechV1Channels2131Recognize",
+          "test/compat/speechv1channels2131_test.go:207 TestSpeechV1Channels2131Diarization"
         ]
       },
       {
@@ -8650,7 +8651,7 @@
         "tests": [
           "test/compat/speechdiarization2131_test.go:176 TestSpeechDiarization2131V1",
           "test/compat/speechstream_test.go:230 TestSpeechV1",
-          "test/compat/speechv1channels2131_test.go:47 TestSpeechV1Channels2131"
+          "test/compat/speechv1channels2131_test.go:168 TestSpeechV1Channels2131Streaming"
         ]
       }
     ]
