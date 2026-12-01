@@ -671,6 +671,11 @@ func (p dataformProvider) workspaceDetail(ctx context.Context, s *dataform.Serve
 			target = b
 		}
 		changes.Note = "Commits: " + ahead + " " + target + "."
+		if len(changes.Items) == 0 && ab.GetCommitsAhead() == 0 && ab.GetCommitsBehind() == 0 {
+			// Google's status for a workspace that is an exact copy of
+			// its branch (dataformGitSync).
+			ahead = dataformUpToDate + " (" + ahead + ")"
+		}
 	}
 
 	c := latestCompilation(ctx, s, repo.GetName(), ws)
@@ -914,8 +919,6 @@ func (p dataformProvider) DetailActions(ctx context.Context, project string, pth
 				{Name: "message", Label: "Commit message", Type: "textarea", Required: true},
 				{Name: "authorName", Label: "Author name", Type: "text", Required: true, Default: "CloudBurrow user"},
 				{Name: "authorEmail", Label: "Author email", Type: "text", Required: true, Default: "user@example.com"}}},
-			{ID: "push", Label: dataformPushLabel(ctx, s, repo, name), Unavailable: dataformPushUnavailable(ctx, s, name)},
-			{ID: "pull", Label: dataformPullLabel(ctx, s, repo, name), Unavailable: dataformPullUnavailable(ctx, s, name)},
 			{ID: "reset", Label: "Revert all changes", Destructive: true, ConfirmStyle: console.DeleteConfirmClick, Confirm: "Every uncommitted change in the workspace is discarded."},
 			p.createFileAction(),
 			{ID: "createdir", Label: "Create directory", Linked: true, Fields: []console.Field{{Name: "path", Label: "Directory path", Type: "text", Required: true}}},
@@ -925,6 +928,16 @@ func (p dataformProvider) DetailActions(ctx context.Context, project string, pth
 			{ID: "install", Label: "Install packages", Confirm: "npm installs the packages package.json names into the workspace's node_modules."},
 			{ID: "deleteworkspace", Label: "Delete", Destructive: true, Leaves: true, Confirm: "The workspace's uncommitted changes are lost."},
 		}
+		// Push and Pull are shown as Google shows them (dataformGitSync).
+		g := dataformGitState(ctx, s, name)
+		var git []console.Action
+		if g.showPush() {
+			git = append(git, console.Action{ID: "push", Label: dataformPushLabel(ctx, s, repo, name), Unavailable: g.pushUnavailable()})
+		}
+		if g.showPull() {
+			git = append(git, console.Action{ID: "pull", Label: dataformPullLabel(ctx, s, repo, name), Unavailable: g.pullUnavailable()})
+		}
+		acts = append(acts[:3], append(git, acts[3:]...)...)
 		return append(acts, dataformBranchActions(ctx, s, name)...)
 	case pth[1] == "workspaces" && len(pth) == 5 && pth[3] == "files":
 		resp, err := s.ReadFile(ctx, &dfpb.ReadFileRequest{Workspace: name, Path: pth[4]})
@@ -1231,13 +1244,13 @@ func (p dataformProvider) actOnWorkspace(ctx context.Context, s *dataform.Server
 			Author: &dfpb.CommitAuthor{Name: strings.TrimSpace(values["authorName"]), EmailAddress: strings.TrimSpace(values["authorEmail"])}})
 		return err
 	case "push":
-		if why := dataformPushUnavailable(ctx, s, ws); why != "" {
+		if why := dataformGitState(ctx, s, ws).pushRefused(); why != "" {
 			return errors.New(why)
 		}
 		_, err := s.PushGitCommits(ctx, &dfpb.PushGitCommitsRequest{Name: ws})
 		return err
 	case "pull":
-		if why := dataformPullUnavailable(ctx, s, ws); why != "" {
+		if why := dataformGitState(ctx, s, ws).pullRefused(); why != "" {
 			return errors.New(why)
 		}
 		_, err := s.PullGitCommits(ctx, &dfpb.PullGitCommitsRequest{Name: ws, Author: &dfpb.CommitAuthor{Name: "CloudBurrow user", EmailAddress: "user@example.com"}})
@@ -1351,33 +1364,76 @@ func dataformPullLabel(ctx context.Context, s *dataform.Server, repo *dfpb.Repos
 	return "Pull from default branch"
 }
 
-// Google's Push and Pull conditions (docs.cloud.google.com/dataform/docs/version-control,
-// read 2026-11-30): Push "is available ... if you have no uncommitted
-// changes in your workspace", Pull "if you have no uncommitted or unpushed
-// committed changes in your workspace" (#2299).
+// dataformGitSync is a workspace's state against its remote branch, which
+// decides Push and Pull as Google's console does
+// (docs.cloud.google.com/dataform/docs/version-control, read 2026-11-30,
+// #2299): "Dataform displays the Push option after you commit changes",
+// available "if you have no uncommitted changes in your workspace"; "If
+// your development workspace is out of sync with your repository,
+// Dataform displays the Pull option", available "if you have no
+// uncommitted or unpushed committed changes in your workspace"; and "When
+// the files in your workspace are an exact copy of your default or
+// tracking branch, Dataform displays the Workspace is up to date status".
+type dataformGitSync struct {
+	dirty         bool
+	known         bool // ahead and behind were read
+	ahead, behind int32
+}
+
 const (
 	dataformUncommitted = "Commit or revert the workspace's uncommitted changes first: Push and Pull are available when the workspace has none."
 	dataformUnpushed    = "Push the workspace's committed changes first: Pull is available when the workspace has no unpushed commits."
+	dataformNothingPush = "The workspace has no committed changes to push."
+	dataformUpToDate    = "Workspace is up to date"
 )
 
-func dataformUncommittedChanges(ctx context.Context, s *dataform.Server, ws string) bool {
-	resp, err := s.FetchFileGitStatuses(ctx, &dfpb.FetchFileGitStatusesRequest{Name: ws})
-	return err == nil && len(resp.GetUncommittedFileChanges()) > 0
+func dataformGitState(ctx context.Context, s *dataform.Server, ws string) dataformGitSync {
+	var g dataformGitSync
+	if resp, err := s.FetchFileGitStatuses(ctx, &dfpb.FetchFileGitStatusesRequest{Name: ws}); err == nil {
+		g.dirty = len(resp.GetUncommittedFileChanges()) > 0
+	}
+	if ab, err := s.FetchGitAheadBehind(ctx, &dfpb.FetchGitAheadBehindRequest{Name: ws}); err == nil {
+		g.known, g.ahead, g.behind = true, ab.GetCommitsAhead(), ab.GetCommitsBehind()
+	}
+	return g
 }
 
-func dataformPushUnavailable(ctx context.Context, s *dataform.Server, ws string) string {
-	if dataformUncommittedChanges(ctx, s, ws) {
+// showPush: after a commit, while there is one to push. When the remote
+// cannot be read, both are shown and the API answers.
+func (g dataformGitSync) showPush() bool { return !g.known || g.ahead > 0 }
+
+// showPull: while the remote branch has commits the workspace lacks.
+func (g dataformGitSync) showPull() bool { return !g.known || g.behind > 0 }
+
+func (g dataformGitSync) pushUnavailable() string {
+	if g.dirty {
 		return dataformUncommitted
 	}
 	return ""
 }
 
-func dataformPullUnavailable(ctx context.Context, s *dataform.Server, ws string) string {
-	if dataformUncommittedChanges(ctx, s, ws) {
+func (g dataformGitSync) pullUnavailable() string {
+	if g.dirty {
 		return dataformUncommitted
 	}
-	if ab, err := s.FetchGitAheadBehind(ctx, &dfpb.FetchGitAheadBehindRequest{Name: ws}); err == nil && ab.GetCommitsAhead() > 0 {
+	if g.ahead > 0 {
 		return dataformUnpushed
 	}
 	return ""
+}
+
+// pushRefused and pullRefused are why the provider refuses an action the
+// page would not offer.
+func (g dataformGitSync) pushRefused() string {
+	if !g.showPush() {
+		return dataformNothingPush
+	}
+	return g.pushUnavailable()
+}
+
+func (g dataformGitSync) pullRefused() string {
+	if !g.showPull() {
+		return "The workspace has nothing to pull: it is not behind its remote branch."
+	}
+	return g.pullUnavailable()
 }

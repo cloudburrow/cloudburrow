@@ -30,11 +30,12 @@ import (
 // Default remote branch name dev; Edit Git connection then offers the
 // remote's branches (dev, main) and Another branch, whose Branch name
 // appears when it is chosen; main is chosen and saved, then dev again;
-// the workspace's Git actions read Pull from dev and Push to dev, in
-// place of a Dataform repository's "default branch"; Pull from dev
-// brings the branch's files; with uncommitted changes both are disabled,
-// with an unpushed commit Pull is, as Google's are; and a commit's Push to
-// dev reaches dev and not main. Each screen meets WCAG 2.1 AA, and the branch is chosen by
+// a workspace of dev in sync with it reads "Workspace is up to date" and
+// offers neither Pull nor Push, as Google's console does; once another
+// user pushes to dev it offers Pull from dev (in place of a Dataform
+// repository's "default branch"), which brings the commit; a commit
+// offers Push to dev and not Pull, drawn disabled while there are
+// uncommitted changes; and Push to dev reaches dev and not main. Each screen meets WCAG 2.1 AA, and the branch is chosen by
 // keyboard.
 func TestDataformRemoteBranchesThroughThePage2299(t *testing.T) {
 	needService(t, "dataform")
@@ -219,49 +220,63 @@ func TestDataformRemoteBranchesThroughThePage2299(t *testing.T) {
 		p.waitFor(`document.querySelector(".modal.is-open") === null`)
 	}
 
-	// The workspace: Pull from dev and Push to dev.
+	// The workspace starts from dev and is in sync with it: Google's
+	// console shows "Workspace is up to date" and neither Pull nor Push.
 	p.navigate(repoPath)
 	p.pageAction("Create development workspace", map[string]string{"workspaceId": "w"}, "")
 	p.follow("w")
 	var wsPath string
 	p.eval(`location.pathname + location.search`, &wsPath)
-	p.findAction("Push to dev")
-	var labels string
-	p.eval(`[...document.querySelectorAll("#view button")].map((b) => b.textContent.trim()).filter((s) => /^(Pull|Push) /.test(s)).sort().join("|")`, &labels)
-	if labels != "Pull from dev|Push to dev" {
-		t.Errorf("the workspace's Git actions read %q; want Pull from dev and Push to dev", labels)
+	gitActions := func() string {
+		var labels string
+		p.eval(`[...document.querySelectorAll("#view button")].map((b) => b.textContent.trim()).filter((s) => /^(Pull|Push) /.test(s)).sort().join("|")`, &labels)
+		return labels
+	}
+	p.waitFor(`document.querySelector("#view").textContent.includes("Workspace is up to date")`)
+	if got := gitActions(); got != "" {
+		t.Errorf("an up-to-date workspace offers %q; want neither Pull nor Push", got)
+	}
+	if got := detail(repo, "workspaces", "w"); !strings.Contains(got, "dev.sqlx") || !strings.Contains(got, "0 ahead, 0 behind dev") {
+		t.Fatalf("a new workspace of dev reads %s", got)
+	}
+
+	// Another user pushes to dev: the workspace is behind, Pull from dev
+	// is shown (and Push is not), and it brings the commit.
+	upstream := t.TempDir()
+	git(upstream, "clone", "-q", "-b", "dev", bare, ".")
+	if err := os.WriteFile(filepath.Join(upstream, "upstream.sqlx"), []byte("select 4 as u\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	git(upstream, "add", "-A")
+	git(upstream, "commit", "-q", "-m", "upstream")
+	git(upstream, "push", "-q", "origin", "dev")
+	p.navigate(wsPath)
+	p.findAction("Pull from dev")
+	if got := gitActions(); got != "Pull from dev" {
+		t.Errorf("a workspace behind dev offers %q; want Pull from dev", got)
 	}
 	p.clickText(p.findAction("Pull from dev"), "Pull from dev")
 	p.waitFor(`document.querySelector(".modal") === null`)
-	if got := detail(repo, "workspaces", "w"); !strings.Contains(got, "dev.sqlx") || !strings.Contains(got, "main.sqlx") {
+	if got := detail(repo, "workspaces", "w"); !strings.Contains(got, "upstream.sqlx") {
 		t.Fatalf("after Pull from dev the workspace reads %s", got)
 	}
+
+	// A commit: Push to dev is shown and Pull is not.
 	p.navigate(wsPath)
 	p.pageAction("Create file", map[string]string{"path": "definitions/browser.sqlx", "contents": "select 3 as x\n"}, "")
-	// With uncommitted changes Pull and Push are drawn disabled, saying why.
-	disabled := func(label string) string {
-		return fmt.Sprintf(`[...document.querySelectorAll("#view button")].some((b) => b.textContent.trim() === %q && b.disabled && (b.title || "").includes("uncommitted"))`, label)
-	}
-	p.navigate(wsPath)
-	p.waitFor(disabled("Push to dev") + " && " + disabled("Pull from dev"))
 	p.pageAction("Commit", map[string]string{"message": "From the browser"}, "")
-	// With an unpushed commit, Push is enabled and Pull is not.
 	p.navigate(wsPath)
-	p.waitFor(`[...document.querySelectorAll("#view button")].some((b) => b.textContent.trim() === "Pull from dev" && b.disabled && (b.title || "").includes("unpushed")) &&
-		[...document.querySelectorAll("#view button")].some((b) => b.textContent.trim() === "Push to dev" && !b.disabled)`)
-	p.clickText(p.findAction("Push to dev"), "Push to dev")
-	p.waitFor(`document.querySelector(".modal") === null`)
-	for deadline := time.Now().Add(30 * time.Second); !strings.Contains(remoteFiles("dev"), "definitions/browser.sqlx"); time.Sleep(time.Second) {
-		if time.Now().After(deadline) {
-			t.Fatalf("Push to dev did not reach the remote's dev: %s", remoteFiles("dev"))
-		}
+	p.findAction("Push to dev")
+	if got := gitActions(); got != "Push to dev" {
+		t.Errorf("a workspace with an unpushed commit offers %q; want Push to dev", got)
 	}
-	if strings.Contains(remoteFiles("main"), "definitions/browser.sqlx") {
-		t.Error("Push to dev reached main")
-	}
-	if got := detail(repo, "workspaces", "w"); !strings.Contains(got, "0 ahead, 0 behind dev") {
-		t.Errorf("after Push to dev the workspace reads %s", got)
-	}
+	// With uncommitted changes as well, Push is drawn disabled, saying why.
+	p.pageAction("Create file", map[string]string{"path": "definitions/more.sqlx", "contents": "select 5 as y\n"}, "")
+	p.navigate(wsPath)
+	p.waitFor(`[...document.querySelectorAll("#view button")].some((b) => b.textContent.trim() === "Push to dev" && b.disabled && (b.title || "").includes("uncommitted"))`)
+	p.pageAction("Commit", map[string]string{"message": "More"}, "")
+	p.navigate(wsPath)
+	p.waitFor(`[...document.querySelectorAll("#view button")].some((b) => b.textContent.trim() === "Push to dev" && !b.disabled)`)
 
 	t.Run("WCAG", func(t *testing.T) {
 		auditScreens(t, []a11yPage{
@@ -274,4 +289,28 @@ func TestDataformRemoteBranchesThroughThePage2299(t *testing.T) {
 				`[...document.querySelectorAll("#view button")].some((b) => b.textContent.trim() === "Push to dev")`, ""},
 		})
 	})
+
+	p.navigate(wsPath)
+	p.clickText(p.findAction("Push to dev"), "Push to dev")
+	p.waitFor(`document.querySelector(".modal") === null`)
+	for deadline := time.Now().Add(30 * time.Second); !strings.Contains(remoteFiles("dev"), "definitions/more.sqlx"); time.Sleep(time.Second) {
+		if time.Now().After(deadline) {
+			t.Fatalf("Push to dev did not reach the remote's dev: %s", remoteFiles("dev"))
+		}
+	}
+	if !strings.Contains(remoteFiles("dev"), "definitions/browser.sqlx") {
+		t.Errorf("Push to dev left out the first commit: %s", remoteFiles("dev"))
+	}
+	if strings.Contains(remoteFiles("main"), "definitions/browser.sqlx") {
+		t.Error("Push to dev reached main")
+	}
+	// In sync again: up to date, neither shown.
+	p.navigate(wsPath)
+	p.waitFor(`document.querySelector("#view").textContent.includes("Workspace is up to date")`)
+	if got := gitActions(); got != "" {
+		t.Errorf("after Push to dev the workspace offers %q", got)
+	}
+	if got := detail(repo, "workspaces", "w"); !strings.Contains(got, "0 ahead, 0 behind dev") {
+		t.Errorf("after Push to dev the workspace reads %s", got)
+	}
 }

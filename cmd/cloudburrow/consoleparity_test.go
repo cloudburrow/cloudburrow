@@ -802,7 +802,7 @@ var parityRows = []parityRow{
 		Tests: []string{"TestConsoleDataform", "TestDataformThroughThePage"}},
 	{Resource: "Dataform workspace git", Service: "dataform",
 		Methods:  []string{"Dataform/FetchFileGitStatuses", "Dataform/FetchGitAheadBehind", "Dataform/CommitWorkspaceChanges", "Dataform/PushGitCommits", "Dataform/PullGitCommits", "Dataform/ResetWorkspaceChanges"},
-		Provider: "dataform", Offers: "a workspace's Uncommitted changes (each file's state, commits ahead and behind), Commit (message, author), Push to default branch and Pull from default branch (in a connected repository Push to and Pull from the workspace's branch, #2299) and Revert all changes",
+		Provider: "dataform", Offers: "a workspace's Uncommitted changes (each file's state, commits ahead and behind), Commit (message, author), Push to default branch and Pull from default branch (in a connected repository Push to and Pull from the workspace's branch, #2299; Pull shown only while behind, Push only while there are commits to push, else Workspace is up to date) and Revert all changes",
 		Tests: []string{"TestConsoleDataform", "TestDataformThroughThePage", "TestConsoleDataformRemoteBranches", "TestDataformRemoteBranchesThroughThePage2299"}},
 	{Resource: "Dataform compilation results", Service: "dataform",
 		Methods:  []string{"Dataform/CreateCompilationResult", "Dataform/GetCompilationResult", "Dataform/ListCompilationResults", "Dataform/QueryCompilationResultActions"},

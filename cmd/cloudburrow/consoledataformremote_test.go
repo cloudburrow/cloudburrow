@@ -107,13 +107,27 @@ func TestConsoleDataformRemoteBranches(t *testing.T) {
 	if f := field(acts, "connectgit", "branch"); f == nil || f.Type != "text" || f.Default != "main" || field(acts, "connectgit", "otherBranch") != nil {
 		t.Fatalf("Connect with Git's Default remote branch name before connecting: %+v", f)
 	}
+	unavailable := func(acts []console.Action, id string) string {
+		for _, a := range acts {
+			if a.ID == id {
+				return a.Unavailable
+			}
+		}
+		return ""
+	}
 	if err := p.ActAt(ctx, "cp", []string{repo}, "createworkspace", map[string]string{"workspaceId": "w"}); err != nil {
 		t.Fatal(err)
 	}
 	ws := []string{repo, "workspaces", "w"}
+	if err := p.ActAt(ctx, "cp", ws, "createfile", map[string]string{"path": "a.sqlx", "contents": "select 1\n"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.ActAt(ctx, "cp", ws, "commit", map[string]string{"message": "a", "authorName": "A", "authorEmail": "a@example.com"}); err != nil {
+		t.Fatal(err)
+	}
 	wacts := p.DetailActions(ctx, "cp", ws)
-	if label(wacts, "push") != "Push to default branch" || label(wacts, "pull") != "Pull from default branch" {
-		t.Errorf("a Dataform repository's workspace: %q, %q", label(wacts, "push"), label(wacts, "pull"))
+	if label(wacts, "push") != "Push to default branch" || label(wacts, "pull") != "" {
+		t.Errorf("a Dataform repository's workspace with a commit: Push %q, Pull %q; want Push to default branch only", label(wacts, "push"), label(wacts, "pull"))
 	}
 	if err := p.ActAt(ctx, "cp", ws, "deleteworkspace", nil); err != nil {
 		t.Fatal(err)
@@ -136,64 +150,113 @@ func TestConsoleDataformRemoteBranches(t *testing.T) {
 		t.Errorf("Another branch's Branch name: %+v", o)
 	}
 
+	// advance pushes a commit with file to the remote's dev, as another
+	// user would.
+	advance := func(file string) {
+		t.Helper()
+		d := t.TempDir()
+		run(d, "clone", "-q", "-b", "dev", bare, ".")
+		if err := os.WriteFile(filepath.Join(d, file), []byte("select 9\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		run(d, "add", "-A")
+		run(d, "commit", "-q", "-m", file)
+		run(d, "push", "-q", "origin", "dev")
+	}
+
+	// A new workspace starts from dev: in sync, it offers neither.
 	if err := p.ActAt(ctx, "cp", []string{repo}, "createworkspace", map[string]string{"workspaceId": "w"}); err != nil {
 		t.Fatal(err)
 	}
+	d, _ = p.Detail(ctx, "cp", ws)
+	if files := workflowsSection(d, "files"); files == nil || !strings.Contains(listingNames(files.Listing), "dev.sqlx") {
+		t.Fatalf("a new workspace of dev: %+v", files)
+	}
+	if ch := workflowsSection(d, "changes"); ch == nil || !strings.Contains(ch.Listing.Note, "0 ahead, 0 behind dev") {
+		t.Errorf("Uncommitted changes' note: %+v", ch)
+	}
+	if got := dataformSummary(d, "Git"); !strings.Contains(got, "Workspace is up to date") {
+		t.Errorf("an in-sync workspace's Git = %q", got)
+	}
 	wacts = p.DetailActions(ctx, "cp", ws)
-	if label(wacts, "push") != "Push to dev" || label(wacts, "pull") != "Pull from dev" {
-		t.Errorf("a connected repository's workspace: %q, %q", label(wacts, "push"), label(wacts, "pull"))
+	if label(wacts, "push") != "" || label(wacts, "pull") != "" {
+		t.Errorf("an in-sync workspace offers %q, %q", label(wacts, "push"), label(wacts, "pull"))
+	}
+	if err := p.ActAt(ctx, "cp", ws, "push", nil); err == nil {
+		t.Error("Push with nothing to push was performed")
+	}
+
+	// The remote moves on: Pull from dev, and it brings the commit.
+	advance("seed2.sqlx")
+	wacts = p.DetailActions(ctx, "cp", ws)
+	if label(wacts, "pull") != "Pull from dev" || unavailable(wacts, "pull") != "" || label(wacts, "push") != "" {
+		t.Errorf("a workspace behind dev: Pull %q (%q), Push %q; want Pull from dev only", label(wacts, "pull"), unavailable(wacts, "pull"), label(wacts, "push"))
 	}
 	if err := p.ActAt(ctx, "cp", ws, "pull", nil); err != nil {
 		t.Fatalf("Pull from dev: %v", err)
 	}
 	d, _ = p.Detail(ctx, "cp", ws)
-	if files := workflowsSection(d, "files"); files == nil || !strings.Contains(listingNames(files.Listing), "dev.sqlx") {
+	if files := workflowsSection(d, "files"); files == nil || !strings.Contains(listingNames(files.Listing), "seed2.sqlx") {
 		t.Fatalf("after Pull from dev: %+v", files)
 	}
-	if ch := workflowsSection(d, "changes"); ch == nil || !strings.Contains(ch.Listing.Note, "0 ahead, 0 behind dev") {
-		t.Errorf("Uncommitted changes' note: %+v", ch)
-	}
+
+	// A commit: Push to dev; with uncommitted changes beside it, Push is
+	// unavailable.
 	if err := p.ActAt(ctx, "cp", ws, "createfile", map[string]string{"path": "definitions/x.sqlx", "contents": "select 3 as x\n"}); err != nil {
 		t.Fatal(err)
-	}
-	// Google's conditions: with uncommitted changes neither Push nor Pull.
-	unavailable := func(acts []console.Action, id string) string {
-		for _, a := range acts {
-			if a.ID == id {
-				return a.Unavailable
-			}
-		}
-		return ""
-	}
-	wacts = p.DetailActions(ctx, "cp", ws)
-	if unavailable(wacts, "push") == "" || unavailable(wacts, "pull") == "" {
-		t.Errorf("with uncommitted changes: Push %q, Pull %q; want both unavailable", unavailable(wacts, "push"), unavailable(wacts, "pull"))
-	}
-	if err := p.ActAt(ctx, "cp", ws, "pull", nil); err == nil {
-		t.Error("Pull with uncommitted changes was performed")
 	}
 	if err := p.ActAt(ctx, "cp", ws, "commit", map[string]string{"message": "x", "authorName": "A", "authorEmail": "a@example.com"}); err != nil {
 		t.Fatal(err)
 	}
-	// With an unpushed commit, Push and not Pull.
 	wacts = p.DetailActions(ctx, "cp", ws)
-	if unavailable(wacts, "push") != "" || unavailable(wacts, "pull") == "" {
-		t.Errorf("with an unpushed commit: Push %q, Pull %q; want Push only", unavailable(wacts, "push"), unavailable(wacts, "pull"))
+	if label(wacts, "push") != "Push to dev" || unavailable(wacts, "push") != "" || label(wacts, "pull") != "" {
+		t.Errorf("with an unpushed commit: Push %q (%q), Pull %q; want Push to dev only", label(wacts, "push"), unavailable(wacts, "push"), label(wacts, "pull"))
 	}
-	if err := p.ActAt(ctx, "cp", ws, "pull", nil); err == nil {
-		t.Error("Pull with an unpushed commit was performed")
+	if err := p.ActAt(ctx, "cp", ws, "createfile", map[string]string{"path": "definitions/y.sqlx", "contents": "select 4 as y\n"}); err != nil {
+		t.Fatal(err)
+	}
+	if wacts = p.DetailActions(ctx, "cp", ws); unavailable(wacts, "push") == "" {
+		t.Error("with uncommitted changes Push is available")
+	}
+	if err := p.ActAt(ctx, "cp", ws, "push", nil); err == nil {
+		t.Error("Push with uncommitted changes was performed")
+	}
+	if err := p.ActAt(ctx, "cp", ws, "commit", map[string]string{"message": "y", "authorName": "A", "authorEmail": "a@example.com"}); err != nil {
+		t.Fatal(err)
 	}
 	if err := p.ActAt(ctx, "cp", ws, "push", nil); err != nil {
 		t.Fatalf("Push to dev: %v", err)
 	}
-	if out := run(bare, "ls-tree", "-r", "--name-only", "dev"); !strings.Contains(out, "definitions/x.sqlx") {
+	if out := run(bare, "ls-tree", "-r", "--name-only", "dev"); !strings.Contains(out, "definitions/x.sqlx") || !strings.Contains(out, "definitions/y.sqlx") {
 		t.Errorf("the remote's dev after Push: %s", out)
 	}
 	if out := run(bare, "ls-tree", "-r", "--name-only", "main"); strings.Contains(out, "definitions/x.sqlx") {
 		t.Errorf("Push to dev reached main: %s", out)
 	}
-	if wacts = p.DetailActions(ctx, "cp", ws); unavailable(wacts, "push") != "" || unavailable(wacts, "pull") != "" {
-		t.Errorf("after Push: Push %q, Pull %q; want both available", unavailable(wacts, "push"), unavailable(wacts, "pull"))
+	if wacts = p.DetailActions(ctx, "cp", ws); label(wacts, "push") != "" || label(wacts, "pull") != "" {
+		t.Errorf("after Push: %q, %q; want neither", label(wacts, "push"), label(wacts, "pull"))
+	}
+
+	// Behind with uncommitted changes, Pull is shown and unavailable;
+	// behind with an unpushed commit too.
+	advance("seed3.sqlx")
+	if err := p.ActAt(ctx, "cp", ws, "createfile", map[string]string{"path": "definitions/z.sqlx", "contents": "select 5 as z\n"}); err != nil {
+		t.Fatal(err)
+	}
+	if wacts = p.DetailActions(ctx, "cp", ws); label(wacts, "pull") != "Pull from dev" || !strings.Contains(unavailable(wacts, "pull"), "uncommitted") {
+		t.Errorf("behind with uncommitted changes: Pull %q (%q)", label(wacts, "pull"), unavailable(wacts, "pull"))
+	}
+	if err := p.ActAt(ctx, "cp", ws, "pull", nil); err == nil {
+		t.Error("Pull with uncommitted changes was performed")
+	}
+	if err := p.ActAt(ctx, "cp", ws, "commit", map[string]string{"message": "z", "authorName": "A", "authorEmail": "a@example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	if wacts = p.DetailActions(ctx, "cp", ws); !strings.Contains(unavailable(wacts, "pull"), "unpushed") || label(wacts, "push") != "Push to dev" {
+		t.Errorf("behind with an unpushed commit: Pull %q, Push %q", unavailable(wacts, "pull"), label(wacts, "push"))
+	}
+	if err := p.ActAt(ctx, "cp", ws, "pull", nil); err == nil {
+		t.Error("Pull with an unpushed commit was performed")
 	}
 
 	// Edit Git connection's Another branch: a branch the remote does not have.
