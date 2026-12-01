@@ -725,7 +725,11 @@ func unpointedResources(cfg config.Config) []unpointedPrefix {
 		unpointedPrefix{"google_cloud_run_locations", "the provider lists Cloud Run locations at run.googleapis.com, ignoring cloud_run_custom_endpoint"},
 		unpointedPrefix{"google_artifact_registry_locations", "the provider lists Artifact Registry locations at artifactregistry.googleapis.com, ignoring artifact_registry_custom_endpoint"},
 		unpointedPrefix{"google_iam_testable_permissions", "the provider posts to iam.googleapis.com through 8.10.0, ignoring iam_custom_endpoint; lock 8.11.0 or later"},
-		unpointedPrefix{"google_client_openid_userinfo", "the provider asks openidconnect.googleapis.com for the userinfo, which no endpoint argument moves"})
+		unpointedPrefix{"google_client_openid_userinfo", "the provider asks openidconnect.googleapis.com for the userinfo, which no endpoint argument moves"},
+		// #2361: google_cloud_asset_search_all_resources gets a literal
+		// https://cloudasset.googleapis.com/v1/{scope}:searchAllResources
+		// (8.12.0, read 2026-12-01).
+		unpointedPrefix{"google_cloud_asset_search_all_resources", "the provider searches at cloudasset.googleapis.com, ignoring cloud_asset_custom_endpoint"})
 	return out
 }
 

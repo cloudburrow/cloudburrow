@@ -19,6 +19,7 @@ import (
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/encoding/protojson"
 	"google.golang.org/protobuf/types/known/emptypb"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
@@ -187,6 +188,11 @@ func (a iamAnalysis) createFeed(r *http.Request, st store.Store, parent string) 
 	if err := (protojson.UnmarshalOptions{}).Unmarshal(b, req); err != nil {
 		return nil, apierror.InvalidArgument("Invalid JSON payload received. %v", err)
 	}
+	// The fields the body leaves out may be query parameters, as Google's
+	// transcoding takes them: hashicorp/google sends ?feedId=.
+	if req.FeedId == "" {
+		req.FeedId = r.URL.Query().Get("feedId")
+	}
 	if req.GetFeedId() == "" {
 		return nil, apierror.InvalidArgument("feed_id is required.")
 	}
@@ -248,9 +254,29 @@ func (a iamAnalysis) updateFeed(r *http.Request, st store.Store, name string) (a
 	if err != nil {
 		return nil, apierror.InvalidArgument("The request body could not be read: %v", err)
 	}
-	req := &assetpb.UpdateFeedRequest{}
-	if err := (protojson.UnmarshalOptions{}).Unmarshal(b, req); err != nil {
+	// The mask's paths may be snake_case, as gcloud sends them
+	// ("asset_types") and Google takes them, which protojson's FieldMask
+	// refuses: the mask is read apart from the rest.
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
 		return nil, apierror.InvalidArgument("Invalid JSON payload received. %v", err)
+	}
+	mask := r.URL.Query().Get("updateMask") // hashicorp/google's ?updateMask=a,b
+	for _, k := range []string{"updateMask", "update_mask"} {
+		if m, ok := raw[k]; ok {
+			if err := json.Unmarshal(m, &mask); err != nil {
+				return nil, apierror.InvalidArgument("Invalid value at 'update_mask' (type.googleapis.com/google.protobuf.FieldMask): %s", m)
+			}
+			delete(raw, k)
+		}
+	}
+	rest, _ := json.Marshal(raw)
+	req := &assetpb.UpdateFeedRequest{}
+	if err := (protojson.UnmarshalOptions{}).Unmarshal(rest, req); err != nil {
+		return nil, apierror.InvalidArgument("Invalid JSON payload received. %v", err)
+	}
+	if mask != "" {
+		req.UpdateMask = &fieldmaskpb.FieldMask{Paths: strings.Split(mask, ",")}
 	}
 	inv := a.out.inventory()
 	inv.feeds.mu.Lock()

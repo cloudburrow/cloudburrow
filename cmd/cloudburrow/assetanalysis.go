@@ -37,6 +37,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/aipfilter"
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
+	"github.com/cloudburrow/cloudburrow/internal/assetinv"
 	"github.com/cloudburrow/cloudburrow/internal/iamcond"
 	"github.com/cloudburrow/cloudburrow/internal/iameval"
 	"github.com/cloudburrow/cloudburrow/internal/iampolicy"
@@ -1401,6 +1402,16 @@ type consoleSaved struct {
 
 // consoleAssetRequest is the request for one of the console's Cloud Asset
 // calls.
+// consoleInventory is the Asset Inventory page's request.
+type consoleInventory struct {
+	Query       string   `json:"query"`
+	AssetTypes  []string `json:"assetTypes"`
+	OrderBy     string   `json:"orderBy"`
+	PageToken   string   `json:"pageToken"`
+	Name        string   `json:"name"`
+	ContentType string   `json:"contentType"`
+}
+
 func consoleAssetRequest(ctx context.Context, project, call string, body json.RawMessage) (*http.Request, error) {
 	var in consoleSaved
 	if len(body) > 0 {
@@ -1440,6 +1451,52 @@ func consoleAssetRequest(ctx context.Context, project, call string, body json.Ra
 		return mk(http.MethodPost, "/v1/"+scope+savedQueriesPart+"?savedQueryId="+url.QueryEscape(in.ID), b), nil
 	case "saved-delete":
 		return mk(http.MethodDelete, "/v1/"+in.Name, nil), nil
+	case "asset-search", "asset-iam-search", "asset-history":
+		// The Asset Inventory page (#2361).
+		var inv consoleInventory
+		if err := json.Unmarshal(body, &inv); err != nil {
+			return nil, fmt.Errorf("malformed request: %v", err)
+		}
+		q := url.Values{}
+		set := func(k, v string) {
+			if v != "" {
+				q.Set(k, v)
+			}
+		}
+		switch call {
+		case "asset-search":
+			set("query", inv.Query)
+			set("orderBy", inv.OrderBy)
+			set("pageToken", inv.PageToken)
+			set("pageSize", "100")
+			for _, t := range inv.AssetTypes {
+				q.Add("assetTypes", t)
+			}
+			return mk(http.MethodGet, "/v1/"+scope+searchSuffix+"?"+q.Encode(), nil), nil
+		case "asset-iam-search":
+			set("query", inv.Query)
+			set("pageToken", inv.PageToken)
+			set("pageSize", "100")
+			for _, t := range inv.AssetTypes {
+				q.Add("assetTypes", t)
+			}
+			return mk(http.MethodGet, "/v1/"+scope+searchIAMSuffix+"?"+q.Encode(), nil), nil
+		default:
+			// A project's or the organization's asset, over the history
+			// kept (35 days).
+			ct := inv.ContentType
+			if ct == "" {
+				ct = "RESOURCE"
+			}
+			q.Set("assetNames", inv.Name)
+			q.Set("contentType", ct)
+			q.Set("readTimeWindow.startTime", time.Now().Add(-assetinv.Retention+time.Minute).UTC().Format(time.RFC3339))
+			parent := scope
+			if strings.HasPrefix(parent, "folders/") {
+				parent = "projects/" + project
+			}
+			return mk(http.MethodGet, "/v1/"+parent+historySuffix+"?"+q.Encode(), nil), nil
+		}
 	}
 	return nil, fmt.Errorf("no such call %q", call)
 }

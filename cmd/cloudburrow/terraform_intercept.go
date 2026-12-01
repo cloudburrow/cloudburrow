@@ -72,6 +72,7 @@ type interceptedHost struct {
 	service config.Service // the terraformEndpoints row whose front serves it
 	attr    string         // that row's provider argument, for its host and port
 	prefix  string         // the paths under it are sent on ("" for none)
+	suffix  string         // and of those only the ones ending so ("" for all)
 	paths   []string       // and these exact paths; anything else is 403
 	under   string         // prepended to the path on the front ("" for none)
 	unlocks []string       // the data sources unpointedResources no longer refuses
@@ -109,6 +110,13 @@ var interceptedHosts = []interceptedHost{
 	// (testablePermissionsPointable). The Resource Manager port serves it.
 	{host: "iam.googleapis.com", service: resourceManagerEndpoint, attr: "iam_custom_endpoint",
 		paths: []string{"/v1/permissions:queryTestablePermissions"}, unlocks: []string{"google_iam_testable_permissions"}},
+	// google_cloud_asset_search_all_resources (#2361) gets a literal
+	// https://cloudasset.googleapis.com/v1/{scope}:searchAllResources
+	// (data_source_google_cloud_asset_search_all_resources.go, 8.12.0, read
+	// 2026-12-01), which cloud_asset_custom_endpoint does not move; the
+	// Resource Manager port serves it. Only that method is sent on.
+	{host: "cloudasset.googleapis.com", service: resourceManagerEndpoint, attr: "cloud_asset_custom_endpoint",
+		prefix: "/v1/", suffix: ":searchAllResources", unlocks: []string{"google_cloud_asset_search_all_resources"}},
 }
 
 // interceptRoutes are the intercepted hosts cfg's instance serves, each
@@ -172,9 +180,11 @@ func startIntercept(cfg config.Config, log io.Writer) (*terraformIntercept, erro
 	var hosts []string
 	for _, h := range interceptedHosts {
 		if routes[h.host] != nil {
-			prefix, paths := h.prefix, h.paths
+			prefix, suffix, paths := h.prefix, h.suffix, h.paths
 			served[h.host] = interceptRoute{to: routes[h.host], under: h.under,
-				allow: func(p string) bool { return prefix != "" && strings.HasPrefix(p, prefix) || slices.Contains(paths, p) }}
+				allow: func(p string) bool {
+					return prefix != "" && strings.HasPrefix(p, prefix) && strings.HasSuffix(p, suffix) || slices.Contains(paths, p)
+				}}
 			hosts = append(hosts, h.host)
 		}
 	}

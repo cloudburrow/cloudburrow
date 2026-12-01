@@ -354,3 +354,36 @@ func TestExportValidation(t *testing.T) {
 		t.Errorf("table = %s", got)
 	}
 }
+
+func TestInventorySnakeCaseQueryAndProviderFeedShape(t *testing.T) {
+	f, h := newInventoryFixture(t)
+	h.out.inventory().feeds.send = func(string, []byte) error { return nil }
+	code, b := f.call(t, http.MethodGet, "/v1/projects/an-proj:searchAllResources",
+		url.Values{"asset_types": {"iam.googleapis.com/ServiceAccount"}, "page_size": {"1"}}, "")
+	if r := decode[asset.SearchAllResourcesResponse](t, code, b); len(r.Results) != 1 || r.Results[0].AssetType != "iam.googleapis.com/ServiceAccount" {
+		t.Errorf("asset_types = %s", b)
+	}
+	// hashicorp/google's shape: ?feedId= and ?updateMask=, the feed alone in the body.
+	code, b = f.call(t, http.MethodPost, "/v1/projects/an-proj/feeds", url.Values{"feedId": {"tf"}},
+		`{"feed":{"assetTypes":["iam.googleapis.com/Role"],"feedOutputConfig":{"pubsubDestination":{"topic":"projects/an-proj/topics/t"}}}}`)
+	feed := decode[asset.Feed](t, code, b)
+	code, b = f.call(t, http.MethodPatch, "/v1/"+feed.Name, url.Values{"updateMask": {"contentType,assetTypes"}},
+		`{"feed":{"contentType":"IAM_POLICY","assetTypes":["iam.googleapis.com/ServiceAccount"]}}`)
+	if got := decode[asset.Feed](t, code, b); got.ContentType != "IAM_POLICY" || got.AssetTypes[0] != "iam.googleapis.com/ServiceAccount" {
+		t.Errorf("patched = %s", b)
+	}
+}
+
+func TestFeedUpdateMaskSnakeCase(t *testing.T) {
+	f, h := newInventoryFixture(t)
+	h.out.inventory().feeds.send = func(string, []byte) error { return nil }
+	code, b := f.call(t, http.MethodPost, "/v1/projects/an-proj/feeds", nil,
+		`{"feedId":"g","feed":{"assetTypes":["iam.googleapis.com/Role"],"feedOutputConfig":{"pubsubDestination":{"topic":"projects/an-proj/topics/t"}}}}`)
+	feed := decode[asset.Feed](t, code, b)
+	// gcloud's shape: the mask in the body, its paths snake_case.
+	code, b = f.call(t, http.MethodPatch, "/v1/"+feed.Name, nil,
+		`{"feed":{"assetTypes":["iam.googleapis.com/Role","iam.googleapis.com/ServiceAccount"]},"updateMask":"asset_types"}`)
+	if got := decode[asset.Feed](t, code, b); len(got.AssetTypes) != 2 {
+		t.Errorf("patched = %s", b)
+	}
+}

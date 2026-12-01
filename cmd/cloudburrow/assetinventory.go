@@ -125,6 +125,7 @@ func (a iamAnalysis) serveInventory(r *http.Request, p string) (any, error) {
 	if a.out == nil {
 		return nil, assetUnavailable("Cloud Asset Inventory has not started on this instance")
 	}
+	camelQuery(r)
 	get := r.Method == http.MethodGet || (r.Method == http.MethodPost && strings.EqualFold(r.Header.Get("X-HTTP-Method-Override"), "GET"))
 	switch {
 	case strings.HasSuffix(p, listAssetsSuffix) && get:
@@ -1174,4 +1175,37 @@ func canonicalAssetName(a iamAnalysis, n string) string {
 		}
 	}
 	return n
+}
+
+// camelQuery renames snake_case query parameters (asset_types,
+// read_time_window.start_time) to the camelCase ones the handlers read, as
+// Google's JSON transcoding accepts either: hashicorp/google's search data
+// source sends asset_types.
+func camelQuery(r *http.Request) {
+	q := r.URL.Query()
+	changed := false
+	for k, v := range q {
+		if !strings.Contains(k, "_") {
+			continue
+		}
+		segs := strings.Split(k, ".")
+		for i, s := range segs {
+			parts := strings.Split(s, "_")
+			for j := 1; j < len(parts); j++ {
+				if parts[j] != "" {
+					parts[j] = strings.ToUpper(parts[j][:1]) + parts[j][1:]
+				}
+			}
+			segs[i] = strings.Join(parts, "")
+		}
+		c := strings.Join(segs, ".")
+		if _, ok := q[c]; !ok {
+			q[c] = v
+		}
+		delete(q, k)
+		changed = true
+	}
+	if changed {
+		r.URL.RawQuery = q.Encode()
+	}
 }

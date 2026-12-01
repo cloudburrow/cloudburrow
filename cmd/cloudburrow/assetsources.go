@@ -540,8 +540,18 @@ func (d assetDeps) sqlAssets(_ context.Context, project string) []assetinv.Resou
 	for _, inst := range list.Items {
 		name := astr(inst["name"])
 		rel := "projects/" + project + "/instances/" + name
+		// An instance's labels are its settings.userLabels.
+		var labels map[string]string
+		if st, ok := inst["settings"].(map[string]any); ok {
+			if ul, ok := st["userLabels"].(map[string]any); ok {
+				labels = map[string]string{}
+				for k, v := range ul {
+					labels[k] = astr(v)
+				}
+			}
+		}
 		out = append(out, assetinv.Resource{Name: "//cloudsql.googleapis.com/" + rel, AssetType: "sqladmin.googleapis.com/Instance",
-			Location: astr(inst["region"]), Data: inst, Version: "v1beta4", DiscoveryName: "DatabaseInstance",
+			Location: astr(inst["region"]), Data: inst, Version: "v1beta4", DiscoveryName: "DatabaseInstance", Labels: labels,
 			DiscoveryURI: discoveryURI("sqladmin", "v1beta4"), ResourceURL: "https://sqladmin.googleapis.com/sql/v1beta4/" + rel})
 		var runs struct {
 			Items []map[string]any `json:"items"`
