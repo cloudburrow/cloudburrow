@@ -297,6 +297,20 @@ type frag struct {
 	// out is SQL for its output rows once it aggregated; "" while they are
 	// rowsSQL's.
 	out string
+	// using is the USING clause (" USING (c, ...)") of the join whose left
+	// side it is, when it is bound to that join's right side (#2340)
+	using string
+}
+
+// joined is the FROM of a bound fragment joined to the item its rows map
+// to: CROSS JOIN, with the join's conditions in the WHERE clause, or the
+// join's own INNER JOIN ... USING, so that an unqualified USING column in
+// those conditions names the merged column as in the query.
+func (f *frag) joined(item string) string {
+	if f.using != "" {
+		return f.from + " INNER JOIN " + item + f.using
+	}
+	return f.from + " CROSS JOIN " + item
 }
 
 func (f *frag) rowsSQL() string {
@@ -1270,7 +1284,13 @@ func (b *planBuilder) planFrom(f *sqlFrom, scope *planScope, conds *[]*cond, nee
 	if f.kind != fromJoin {
 		return b.planLeaf(f, scope, conds, needed, cc, bound)
 	}
-	l, err := b.planFrom(f.left, scope, conds, needed, cc, nil)
+	// a RIGHT or FULL join pads its left side with NULLs: a WHERE condition
+	// filters the joined rows, so it cannot go below the join on that side
+	lconds := conds
+	if f.jtype == "RIGHT" || f.jtype == "FULL" {
+		lconds = &[]*cond{}
+	}
+	l, err := b.planFrom(f.left, scope, lconds, needed, cc, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -1302,7 +1322,13 @@ func (b *planBuilder) planFrom(f *sqlFrom, scope *planScope, conds *[]*cond, nee
 	} else {
 		rconds = conds
 	}
-	r, err := b.planFrom(f.right, scope, rconds, needed, cc, l)
+	bl := l
+	if len(f.using) > 0 && f.right.kind != fromJoin {
+		c := *l
+		c.using = " USING (" + strings.Join(f.using, ", ") + ")"
+		bl = &c
+	}
+	r, err := b.planFrom(f.right, scope, rconds, needed, cc, bl)
 	if err != nil {
 		return nil, err
 	}
@@ -1310,7 +1336,7 @@ func (b *planBuilder) planFrom(f *sqlFrom, scope *planScope, conds *[]*cond, nee
 	switch {
 	case inner:
 		out.from = l.from + " CROSS JOIN " + r.from
-		if f.jtype == "INNER" && len(f.using) > 0 && f.on == nil {
+		if f.jtype == "INNER" && len(f.using) > 0 {
 			out.from = l.from + " INNER JOIN " + r.from + " USING (" + strings.Join(f.using, ", ") + ")"
 		}
 		out.conds = append(append([]string{}, l.conds...), r.conds...)
@@ -1353,13 +1379,14 @@ func (b *planBuilder) planFrom(f *sqlFrom, scope *planScope, conds *[]*cond, nee
 }
 
 func (b *planBuilder) onSQL(f *sqlFrom) string {
-	// a USING join's f.on is its equalities (usingOn), which name each
-	// side's column where USING's text would be ambiguous after a join
-	if f.on != nil {
-		return " ON " + b.text(f.on)
-	}
+	// a USING join keeps its own text: the engine merges its columns (an
+	// unqualified one names the merged column, COALESCE after a FULL join);
+	// f.on is its equalities (usingOn), which the plan applies
 	if len(f.using) > 0 {
 		return " USING (" + strings.Join(f.using, ", ") + ")"
+	}
+	if f.on != nil {
+		return " ON " + b.text(f.on)
 	}
 	return " ON TRUE"
 }
@@ -1507,7 +1534,7 @@ func (b *planBuilder) planLeaf(f *sqlFrom, scope *planScope, conds *[]*cond, nee
 		u := op("Array Unnest", nil, planLink{sc: b.scalar(f.arr, nil), typ: ""})
 		out := &frag{op: u, items: []*planItem{it}, from: b.itemSQL(f)}
 		if bound != nil {
-			out.from = bound.from + " CROSS JOIN " + b.itemSQL(f)
+			out.from = bound.joined(b.itemSQL(f))
 			out.conds = bound.conds
 			u.rows = cc.count(out.rowsSQL())
 			u.execs = cc.count(bound.rowsSQL())
@@ -1672,7 +1699,7 @@ func (b *planBuilder) access(it *planItem, scope *planScope, conds *[]*cond, nee
 		if bound == nil {
 			return cc.count("SELECT 1 FROM " + itemSQL + whereSQL(condSQL(cs)))
 		}
-		return cc.count("SELECT 1 FROM " + bound.from + " CROSS JOIN " + itemSQL + whereSQL(append(append([]string{}, bound.conds...), condSQL(cs)...)))
+		return cc.count("SELECT 1 FROM " + bound.joined(itemSQL) + whereSQL(append(append([]string{}, bound.conds...), condSQL(cs)...)))
 	}
 	execs := ""
 	if bound != nil {
@@ -1804,7 +1831,7 @@ func (b *planBuilder) sample(f *frag, it *planItem, cc *countCtx, bound *frag) {
 	if bound == nil {
 		o.rows = cc.count("SELECT 1 FROM " + sampled)
 	} else {
-		o.rows = cc.count("SELECT 1 FROM " + bound.from + " CROSS JOIN " + sampled + whereSQL(bound.conds))
+		o.rows = cc.count("SELECT 1 FROM " + bound.joined(sampled) + whereSQL(bound.conds))
 		o.execs = cc.count(bound.rowsSQL())
 	}
 	f.op, f.dist, f.root, f.split, f.keyOrder = o, false, "", nil, nil
@@ -2165,37 +2192,74 @@ func (b *planBuilder) recursiveUnion(f *sqlFrom, it *planItem, q *graphQuant, cc
 }
 
 // usingOn is the condition a join's USING (c, ...) stands for (#2340):
-// left.c = right.c AND ..., where left is the first item of the join's left
-// side that has c (the column USING merges) and right the right side's.
-// Spanner plans a USING join as the same join written ON those equalities:
-// the inner side seeks on the keys, a Hash or Merge Join has them as its
-// Condition. The expression is parsed from text appended to the
-// statement's source, so it has a text for the counts like any other. It
-// is nil when a column has no qualified item on either side, and the join
-// is then planned without its keys, as before.
+// key(left, c) = key(right, c) AND ..., parsed from text appended to the
+// statement's source so the expression has a text for the counts like any
+// other. Spanner plans a USING join as the same join written ON those
+// equalities: the inner side seeks on the keys, a Hash or Merge Join has
+// them as its Condition. It is nil when a column has no qualified item on
+// either side, and the join is then planned without its keys, as before.
 func (b *planBuilder) usingOn(f *sqlFrom, scope *planScope) *sqlExpr {
-	left, right := b.itemsOf(f.left, scope), b.itemsOf(f.right, scope)
-	pick := func(items []*planItem, c string) *planItem {
-		for _, it := range items {
-			if it.alias != "" && it.has(c) {
-				return it
-			}
-		}
-		return nil
-	}
 	var parts []string
 	for _, c := range f.using {
-		l, r := pick(left, c), pick(right, c)
-		if l == nil || r == nil {
+		l, r := b.usingKey(f.left, c, scope), b.usingKey(f.right, c, scope)
+		if l == "" || r == "" {
 			return nil
 		}
-		parts = append(parts, b.sqlName(l.alias)+"."+b.sqlName(l.canonical(c))+" = "+b.sqlName(r.alias)+"."+b.sqlName(r.canonical(c)))
+		parts = append(parts, l+" = "+r)
 	}
 	e, err := b.ps.appendExpr(strings.Join(parts, " AND "))
 	if err != nil {
 		return nil
 	}
 	return e
+}
+
+// usingKey is the text of column c of FROM item f, as a USING join on f
+// reads it. Google's query syntax page (USING clause, read 2026-11-30):
+// "If the join is an INNER JOIN or a LEFT OUTER JOIN, the output columns
+// are populated from the values in the first table. If the join is a RIGHT
+// OUTER JOIN, the output columns are populated from the values in the
+// second table. If the join is a FULL OUTER JOIN, the output columns are
+// populated by coalescing the values from the left and right tables in
+// that order." PostgreSQL merges a USING column the same way (its
+// parse_clause.c: the left column, the right one for RIGHT, COALESCE for
+// FULL), and the emulator returns the same rows in both dialects
+// (TestSpannerQueryPlansJoinUsing). So after a FULL JOIN ... USING (c), a
+// later USING (c) joins on COALESCE(left.c, right.c). A join that does not
+// merge c (ON, CROSS, a comma) has c on one side only; it is "" when no
+// item names it.
+func (b *planBuilder) usingKey(f *sqlFrom, c string, scope *planScope) string {
+	if f.kind != fromJoin {
+		for _, it := range b.itemsOf(f, scope) {
+			if it.from == f && it.alias != "" && it.has(c) {
+				return b.sqlName(it.alias) + "." + b.sqlName(it.canonical(c))
+			}
+		}
+		return ""
+	}
+	merged := false
+	for _, u := range f.using {
+		if strings.EqualFold(u, c) {
+			merged = true
+		}
+	}
+	if !merged {
+		if l := b.usingKey(f.left, c, scope); l != "" {
+			return l
+		}
+		return b.usingKey(f.right, c, scope)
+	}
+	l, r := b.usingKey(f.left, c, scope), b.usingKey(f.right, c, scope)
+	if l == "" || r == "" {
+		return ""
+	}
+	switch f.jtype {
+	case "RIGHT":
+		return r
+	case "FULL":
+		return "COALESCE(" + l + ", " + r + ")"
+	}
+	return l
 }
 
 // sqlName is a name as the statement's dialect writes it: bare when it can
