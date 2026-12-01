@@ -349,6 +349,9 @@ func TestTheRegistryMatchesTheServers(t *testing.T) {
 			strings.HasPrefix(m, "cloudidentity.") || strings.HasPrefix(m, "compute.") || strings.HasPrefix(m, "siteVerification.") ||
 			// The Observability API's (#2117) is logging.ObservabilityMethodStatuses.
 			strings.HasPrefix(m, "observability.") ||
+			// Cloud DNS's (#2350) is dns.MethodStatuses, its 501s checked
+			// through the official client by TestEveryUnservedMethodIs501.
+			strings.HasPrefix(m, "dns.") ||
 			strings.HasPrefix(m, "storagebatchoperations.") ||
 			strings.HasPrefix(m, "storageinsights.") || strings.HasPrefix(m, "storagetransfer.") ||
 			// Workload Identity Federation's (#1941) is

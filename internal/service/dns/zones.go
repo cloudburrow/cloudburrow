@@ -259,8 +259,8 @@ func bindings(mz *dnsv1.ManagedZone) (networks, clusters []string) {
 // checkOverlapLocked refuses a private zone whose DNS name another private
 // zone already has on one of its networks or clusters, and a sixth public
 // zone of one DNS name. The refusal's reason is the documented
-// managedZoneDnsNameNotAvailable; its message is UNVERIFIED (re-read
-// 2026-11-30: https://docs.cloud.google.com/dns/docs/error-messages).
+// managedZoneDnsNameNotAvailable; its message is
+// UNVERIFIED (re-read 2026-11-30: https://docs.cloud.google.com/dns/docs/error-messages).
 func (s *Server) checkOverlapLocked(project string, mz *dnsv1.ManagedZone, self string) error {
 	name := strings.ToLower(mz.DnsName)
 	nets, clus := bindings(mz)

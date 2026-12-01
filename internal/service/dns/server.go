@@ -93,8 +93,8 @@ type zone struct {
 
 // state is the persisted form.
 type state struct {
-	Zones   map[string]*zone                   `json:"zones"`
-	ZoneOps map[string][]*dnsv1.Operation      `json:"zoneOps,omitempty"`
+	Zones   map[string]*zone              `json:"zones"`
+	ZoneOps map[string][]*dnsv1.Operation `json:"zoneOps,omitempty"`
 }
 
 // New returns a Server with its records restored from opts.State.

@@ -118,6 +118,7 @@ func TestGenerateServiceIdentityEveryEntry(t *testing.T) {
 		"datamigration.googleapis.com":          "gcp-sa-datamigration.iam.gserviceaccount.com",
 		"vpcaccess.googleapis.com":              "gcp-sa-vpcaccess.iam.gserviceaccount.com",
 		"certificatemanager.googleapis.com":     "gcp-sa-certificatemanager.iam.gserviceaccount.com",
+		"dns.googleapis.com":                    "gcp-sa-dns.iam.gserviceaccount.com",
 		"networksecurity.googleapis.com":        "gcp-sa-networksecurity.iam.gserviceaccount.com",
 		"iap.googleapis.com":                    "gcp-sa-iap.iam.gserviceaccount.com",
 		"alloydb.googleapis.com":                "gcp-sa-alloydb.iam.gserviceaccount.com",

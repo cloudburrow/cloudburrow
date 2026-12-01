@@ -264,6 +264,10 @@ const VPC_ADDRESS_TABS = ["/networking/addresses/list", "/networking/addresses/i
 // Connection Policies (#2141) is its third; Connected endpoints is at
 // Google's path, /net-services/psc/list/consumers.
 const PSC_TABS = ["/net-services/psc/list/consumers", "/net-services/psc/published", "/net-services/psc/list/policies"];
+// Cloud DNS's tabs (#2350): Zones, DNS server policies and Response
+// policies, the last two a later round. The tabs' paths are UNVERIFIED
+// (re-read 2026-11-30: https://docs.cloud.google.com/dns/docs/zones).
+const DNS_TABS = ["/net-services/dns/zones", "/net-services/dns/policies", "/net-services/dns/response-policies"];
 // Load balancing's tabs (#2153): Load balancers, Backends and Frontends.
 const LB_TABS = ["/net-services/loadbalancing/list/loadBalancers", "/net-services/loadbalancing/list/backends", "/net-services/loadbalancing/list/frontends"];
 // Certificate Manager's tabs (#2160): Certificates, Certificate Maps, DNS
@@ -823,6 +827,16 @@ const ROUTES = [
   // Network services' Cloud NAT page.
   { path: "/net-services/nat/list", service: "netservices-nat", icon: "vpc", title: "Cloud NAT", kind: "Cloud NAT gateway",
     section: "Networking", product: "netservices", productTitle: "Network services" },
+  // Cloud DNS (#2350, dns/docs/zones): Network services' Cloud DNS page,
+  // its zones and a zone's record sets.
+  { path: "/net-services/dns/zones", service: "netservices-dns-zones", icon: "vpc", title: "Cloud DNS", tabTitle: "Zones", kind: "Zone",
+    pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
+  { path: "/net-services/dns/policies", screen: "unavailable", icon: "vpc", title: "Cloud DNS", tabTitle: "DNS server policies",
+    navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services",
+    unavailable: "DNS server policies (inbound forwarding, alternative name servers and query logging) are a later round of Cloud DNS (#2350): their API answers 501 Not Implemented. Zones and record sets are served." },
+  { path: "/net-services/dns/response-policies", screen: "unavailable", icon: "vpc", title: "Cloud DNS", tabTitle: "Response policies",
+    navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services",
+    unavailable: "Response policies are a later round of Cloud DNS (#2350): their API answers 501 Not Implemented. Zones and record sets are served." },
   // Private Service Connect (#2140).
   { path: "/net-services/psc/list/consumers", service: "netservices-psc-endpoints", icon: "vpc", title: "Private Service Connect", tabTitle: "Connected endpoints", kind: "Endpoint",
     pageTabs: PSC_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
@@ -12512,7 +12526,9 @@ const LOG_QUERY_LIBRARY = [
 ];
 
 function renderUnavailable(view, route) {
-  setChildren(view, pageHeader(route.title, "Not available locally"),
+  // A page drawn as one of its siblings' tabs (Cloud DNS's policies, #2350)
+  // keeps the strip, so the others stay reachable from it.
+  setChildren(view, pageHeader(route.title, "Not available locally"), route.pageTabs ? pageTabStrip(route) : null,
     el("div", { class: "state" },
       el("h2", { text: "Not available locally" }),
       el("p", { text: route.unavailable })));

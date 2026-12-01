@@ -80,6 +80,8 @@ var compatSections = map[string]string{
 	"billing": "## Cloud Billing — `google.cloud.billing.v1` and `google.cloud.billing.budgets.v1`",
 	// The Observability API (#2117), named by discovery ID.
 	"observability": "## Observability API — `observability` v1",
+	// Cloud DNS (#2350), named by whole discovery ID.
+	"dns": "## Cloud DNS — `dns.googleapis.com` v1",
 	// The Firebase Rules API (#2048), named by whole discovery ID.
 	"firebaserules": "## Firebase Rules — `firebaserules.googleapis.com` v1",
 	// The Cloud Storage companion APIs (#1957), named by whole discovery ID.

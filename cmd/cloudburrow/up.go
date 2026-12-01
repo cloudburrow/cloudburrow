@@ -1842,6 +1842,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if a := computeSvc.Addr(); a != "" {
 			live["compute"] = a
 		}
+		// Cloud DNS's DNS server (#2350).
+		if computeSvc != nil {
+			if a := computeSvc.cloudDNS.Addr(); a != "" {
+				live["clouddns"] = a
+			}
+		}
 		// The relay VMs reach load balancers and gateways through with
 		// their identity (#2160, internal/vmrelay).
 		if a := computeSvc.RelayAddr(); a != "" {

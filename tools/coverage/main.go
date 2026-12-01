@@ -56,6 +56,7 @@ import (
 	bqconnection "google.golang.org/api/bigqueryconnection/v1"
 	bqreservation "google.golang.org/api/bigqueryreservation/v1"
 	crmv1 "google.golang.org/api/cloudresourcemanager/v1"
+	dnsv1 "google.golang.org/api/dns/v1"
 	observabilityv1 "google.golang.org/api/observability/v1"
 	runv1 "google.golang.org/api/run/v1"
 	sitev1 "google.golang.org/api/siteverification/v1"
@@ -382,6 +383,10 @@ var areas = []area{
 	// only, on the Logging port. Its methods are the official generated
 	// client's (google.golang.org/api/observability/v1).
 	{Key: "observability", Title: "Observability API (v1)", Own: true, Methods: discoveryMethods("observability", reflect.TypeOf(observabilityv1.Service{}))},
+	// Cloud DNS (#2350): CloudBurrow's own, JSON only, on the Compute
+	// Engine port under /dns/v1/. Its methods are the official generated
+	// client's (google.golang.org/api/dns/v1).
+	{Key: "dns", Title: "Cloud DNS API (v1)", Own: true, Methods: discoveryMethods("dns", reflect.TypeOf(dnsv1.Service{}))},
 	// Workload Identity Federation (#1941): the IAM API's workload
 	// identity pools, JSON only, on Resource Manager's port, and the
 	// Security Token Service's token method on the metadata port. Its

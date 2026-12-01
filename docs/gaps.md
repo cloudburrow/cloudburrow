@@ -40,10 +40,11 @@ tracks it; a closed issue is named only where it says what was built.
 | Filestore | 6 | 1 | 4 | 1 | 0 |
 | Dataflow | 4 | 2 | 1 | 1 | 0 |
 | Dataform | 8 | 0 | 3 | 5 | 0 |
+| Cloud DNS | 11 | 8 | 2 | 1 | 0 |
 | Console | 11 | 5 | 5 | 1 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 2 | 1 | 0 | 0 | 1 |
-| **Total** | **119** | **21** | **39** | **52** | **7** |
+| **Total** | **130** | **29** | **41** | **53** | **7** |
 
 ## Cloud Storage
 
@@ -480,6 +481,24 @@ code assets over Dataform (#2094).
 | UNVERIFIED #2105 choices (re-read 2026-11-22): a repository snapshot's object (`DESTINATION/COMPILATION_ID.tar.gz`, gzipped tar without `.git` and `node_modules`); the executed notebook's object (`gs://BUCKET/JOB_ID/FILE.ipynb`) and job ID form; a single file asset's action name and schema; the unit test failure texts (Dataform CLI's); error rows not written to a data preparation's error table; an `end_user_auth_config` invocation runs with the instance's credentials (#2105) | not documented by Google | S |
 | v1beta1 `workspaces.createLongRunning` is in Google's REST reference but in neither googleapis' `dataform.proto` nor the official clients (v1.9.0), so there is no message to serve it with (#2105) | not documented by Google | S |
 | UNVERIFIED v1beta1 choices (re-read 2026-11-22): a table update trigger's first evaluation records the tables' times without running; the cron schedule runs beside a trigger; a remote branch is named `origin/<branch>` in `FetchWorkspaceBranches`; `depth` without branch management is `INVALID_ARGUMENT` (#2105) | not documented by Google | S |
+
+## Cloud DNS
+
+Built (#2350, round 1): the v1 API's managed zones (public, and private bound to VPC networks and Kubernetes Engine clusters), record sets of every standard type, atomic changes whose deletions must match exactly, managedZoneOperations and projects.get, with Google's documented errors and limits, on the Compute Engine port; a DNS server of its own answering public zones authoritatively on the Cloud DNS port and private zones to the VMs and pods of the networks and clusters they are bound to, through their clusters' CoreDNS; gcloud `dns` and Terraform `google_dns_managed_zone` and `google_dns_record_set` driven by tests; the console's Cloud DNS zones and record sets pages.
+
+| Gap | Why open | Size |
+|---|---|---|
+| Forwarding zones (`forwardingConfig`) and the v1 locations' outbound endpoints and operations: refused 501 at create; `dns.locations.*`, `dns.operations.*`, `dns.outboundEndpoints.*` answer 501 (#2350) | not built yet | M |
+| Peering zones (`peeringConfig`), managed reverse lookup zones (`reverseLookupConfig`) and Service Directory zones: refused 501 at create (#2350) | not built yet | M |
+| DNS server policies (`dns.policies.*`: inbound forwarding, alternative name servers, query logging) and a zone's `cloudLoggingConfig.enableLogging`: 501 (#2350) | not built yet | M |
+| Response policies and their rules (`dns.responsePolicies.*`, `dns.responsePolicyRules.*`): 501 (#2350) | not built yet | M |
+| DNSSEC: `dnssecConfig.state` `on` or `transfer` is refused 501 and `dns.dnsKeys.*` answer 501; zones are unsigned, so `signatureRrdatas`, DNSKEY records and RRSIGs are not served (#2350) | not built yet | L |
+| Routing policies (weighted round robin, geolocation, failover with health checks) and ALIAS records: refused 501 (#2350) | not built yet | M |
+| IAM on managed zones (`getIamPolicy`, `setIamPolicy`, `testIamPermissions`): 501, and `--iam-enforcement=on` checks no `dns.*` permission (#2350) | not built yet | S |
+| Cloud Run services and jobs (Direct VPC egress or a connector) do not resolve private zones; only VMs and Kubernetes Engine pods do, through their cluster's CoreDNS (#2350) | not built yet | S |
+| Public zones are answered on the host's Cloud DNS port only: VMs and pods resolve public names through the machine's own resolver, so a public zone is not seen from inside, unlike on Google where its delegation would make it so (#2350) | no emulator support | S |
+| A VM's own internal names (`INSTANCE.ZONE.c.PROJECT.internal`, written to `/etc/hosts`) win over a private zone of the same name, where on Google the zone's records would; a private zone over `internal.` names is rare (#2350) | no emulator support | S |
+| The messages of `managedZoneDnsNameNotAvailable`, `quotaExceeded` and an empty change's `required`, and the project quota defaults Google's quota page gives no number for, are UNVERIFIED (re-read 2026-11-30: https://docs.cloud.google.com/dns/docs/error-messages, https://docs.cloud.google.com/dns/quotas) (#2350) | not documented by Google | S |
 
 ## Console
 

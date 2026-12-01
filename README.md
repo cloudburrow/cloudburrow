@@ -159,7 +159,7 @@ Opt-in with `--services`:
 | **Cloud Logging** (`logging`) | CloudBurrow | Write, read, tail, sinks, exclusions, buckets, views and log-based metrics, in memory (20,000 entries); the Observability API |
 | **Cloud KMS** (`kms`) | CloudBurrow | Symmetric, asymmetric and MAC keys, import jobs, Autokey, EKM connections, KMS Inventory. **Not a security boundary**: key material is stored unencrypted |
 | **Kubernetes Engine** (`gke`) | CloudBurrow; each cluster is a kind cluster of its own | Clusters and node pools, `gcloud container` and Terraform ([docs/gke.md](docs/gke.md)) |
-| **Compute Engine** (`compute`) | CloudBurrow | VPC networks, subnets, firewall rules, routes and addresses; **VM instances** as systemd containers with disks, snapshots, SSH and startup scripts; the Network Connectivity API ([docs/compute.md](docs/compute.md)) |
+| **Compute Engine** (`compute`) | CloudBurrow | VPC networks, subnets, firewall rules, routes and addresses; **VM instances** as systemd containers with disks, snapshots, SSH and startup scripts; the Network Connectivity API ([docs/compute.md](docs/compute.md)); **Cloud DNS** zones and record sets, public zones answered on a local port and private zones resolved from the bound networks' VMs and pods ([docs/clouddns.md](docs/clouddns.md)) |
 | **Cloud Monitoring** (`monitoring`) | CloudBurrow | Metric descriptors, time series, alerting, uptime checks and dashboards ([docs/monitoring.md](docs/monitoring.md)) |
 | **Cloud Trace** (`trace`) | CloudBurrow | Trace v1 and v2, and OTLP trace ingestion ([docs/trace.md](docs/trace.md)) |
 | **Workflows** (`workflows`) | CloudBurrow's interpreter of Google's syntax | Workflows and executions, whose calls reach this instance only ([docs/workflows.md](docs/workflows.md)) |

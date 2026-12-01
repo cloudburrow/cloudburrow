@@ -25,6 +25,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/metadata"
 	"github.com/cloudburrow/cloudburrow/internal/service/certificatemanager"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
+	"github.com/cloudburrow/cloudburrow/internal/service/dns"
 	"github.com/cloudburrow/cloudburrow/internal/service/filestore"
 	"github.com/cloudburrow/cloudburrow/internal/service/gke"
 	"github.com/cloudburrow/cloudburrow/internal/service/iap"
@@ -78,6 +79,9 @@ type computeService struct {
 	// Secure Web Proxy's gateways, each a forward proxy here, and Service
 	// Extensions' authorization extensions (computenetsvc.go).
 	netSvc *networkservices.Server
+	// cloudDNS is Cloud DNS (dns.googleapis.com, #2350), its API served on
+	// this port and its DNS server on endpoints.cloudDNS (clouddns.go).
+	cloudDNS *cloudDNS
 	// apisGRPC is the gRPC surface of the APIs on this port (computegrpc.go).
 	apisGRPC *computeGRPC
 	// iapEval and creds are the host's IAM evaluator and credentials, which
@@ -333,6 +337,20 @@ func (s *computeService) Start(ctx context.Context) error {
 	if cfg, err := api.XDSServerTLS([]string{s.cfg.BindAddress}); err == nil {
 		ln = newTLSSniffListener(ln, cfg)
 	}
+	// Cloud DNS (#2350): its zones' networks are this API's, its
+	// clusters Kubernetes Engine's.
+	cd, err := startCloudDNS(bg, s.cfg, dir("clouddns.json"), api, func() *gke.Server { return s.gke.API() }, func(loopback string) string {
+		if s.guestReach == nil {
+			return ""
+		}
+		return s.guestReach(loopback)
+	}, s.logw)
+	if err != nil {
+		_ = ln.Close()
+		return err
+	}
+	s.cloudDNS = cd
+	dnsrest := dns.NewRESTHandler(cd.api, nil)
 	vrest := vpcaccess.NewRESTHandler(va)
 	cmrest := certificatemanager.NewRESTHandler(cm)
 	iaprest := iap.NewRESTHandler(ia)
@@ -341,6 +359,10 @@ func (s *computeService) Start(ctx context.Context) error {
 	var h http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if iap.Handles(r.URL.Path) {
 			iaprest.ServeHTTP(w, r)
+			return
+		}
+		if dns.Handles(r) {
+			dnsrest.ServeHTTP(w, r)
 			return
 		}
 		if ns.Handles(r) {
@@ -433,6 +455,7 @@ func (s *computeService) Stop(ctx context.Context) error {
 	if s.vms != nil {
 		s.vms.stopAll()
 	}
+	s.cloudDNS.stop(ctx)
 	if s.cancel != nil {
 		s.cancel()
 	}
@@ -561,6 +584,12 @@ func (r *computeResetter) ResetProject(_ context.Context, project string) error 
 	// they remove the endpoints they made.
 	if nc := r.svc.NetworkConnectivity(); nc != nil {
 		if err := nc.ResetProject(project); err != nil {
+			return err
+		}
+	}
+	// Cloud DNS's zones (#2350), which bind the networks.
+	if cd := r.svc.cloudDNS; cd != nil {
+		if err := cd.api.ResetProject(project); err != nil {
 			return err
 		}
 	}

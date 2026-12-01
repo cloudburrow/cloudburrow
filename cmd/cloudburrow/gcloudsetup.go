@@ -217,6 +217,10 @@ var gcloudVerified = []gcloudEndpoint{
 	// batches to /batch/compute/v1 beside it. TestGcloudComputeNetworks
 	// drives networks, subnets, firewall-rules and addresses.
 	{config.ServiceCompute, "compute", "/compute/v1/", false, false},
+	// Cloud DNS (#2350), on the Compute port: gcloud dns takes the
+	// override with its version. TestGcloudDNS drives managed-zones,
+	// record-sets and record-sets transaction.
+	{config.ServiceCompute, "dns", "/dns/v1/", false, false},
 	// Workflows (#1986): gcloud workflows calls both APIs on one port and
 	// appends v1/. TestGcloudWorkflows drives deploy, run, executions
 	// describe and list.
