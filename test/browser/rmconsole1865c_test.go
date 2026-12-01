@@ -271,8 +271,7 @@ func TestResourceManagerPagesOf1865MeetWCAG(t *testing.T) {
 	tagsPanel := fmt.Sprintf(`(() => { const b = document.querySelector('#mr-tree tr[data-resource="project:%s"] button[aria-label="Actions for %s"]');
 		b.click(); [...document.querySelectorAll('[role="menuitem"]')].find((n) => n.textContent.trim() === "Tags").click(); })()`, project, project)
 	auditScreens(t, []a11yPage{
-		{"resource selector", "/iam-admin/iam?project=" + project, settled,
-			`document.getElementById("project-button").click()`},
+		{"resource selector", "/iam-admin/iam?project=" + project, settled, openProjectPicker},
 		{"create tag key page", "/tags/create?project=" + project,
 			`document.querySelector("#view form.create-page #f-shortName") !== null`, ""},
 		{"manage resources tags panel", "/cloud-resource-manager?project=" + project,
