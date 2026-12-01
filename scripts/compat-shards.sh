@@ -343,7 +343,15 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # (about 290 s by their estimates) took its parts from 500 s of tests to
 # 522, and #2321's TestBackupDRFilestoreCMEKVault (160) adds more; 14
 # parts planned up to 497 s, 15 plan at most 463 s.
-COMPAT_SHARD_PARTS="storage:11 served:15 gke:9 gkeupgrade:6 computevms:7 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:10 alloydbmetrics:3 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5"
+# storage from 11 parts to 13: Landing 173's storage 5/11 (run
+# 46522003107) ran out of its 12 minutes in TestStorageObjectVersionsThroughTheBrowser
+# with no test hung: its instance took 4 minutes to start, its compat
+# tests 195 s, and its browser tests, planned at 188 s, took 251 s with
+# five not yet run (newer browser tests had no time, others ran 1.5 to 2.4
+# times theirs). With the storage rows refreshed from that run (each
+# test's larger time), 11 parts plan 434 s of tests each, 12 plan 397 and
+# 13 plan 367.
+COMPAT_SHARD_PARTS="storage:13 served:15 gke:9 gkeupgrade:6 computevms:7 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:10 alloydbmetrics:3 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5"
 # The nightly shards (#2276), nightly-sql-ephemeral.yml's, held to the
 # same 15 minutes: its sql, sqlreplicas and alloydb jobs split each shard
 # as ci.yml does (COMPAT_SHARD_PARTS, on an ephemeral instance), and the
