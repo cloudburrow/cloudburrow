@@ -401,7 +401,11 @@ one reached go test's 120-minute deadline. It builds the CLI and the test binari
     job restores them.
   - The RANGER component's Admin image: `ranger-image` builds it from Apache Ranger's source and
     caches it by its build context (`internal/sparkproc/ranger`). The spark parts that run a Ranger
-    test load it.
+    test load it. As the vm-images builds (#2327, #2338), its apt packages come from the live
+    Ubuntu archive with the pinned snapshot's indexes, apt and Maven fetch from BuildKit cache
+    mounts, and `tools/prebuild ranger -timeout 12m` streams `docker build --progress=plain`,
+    stopping each attempt after `sparkproc.RangerAttemptTimeout` and retrying, so a stalled build
+    fails, saying where, inside the job's 15 minutes.
 - Each part's `go test` gets what is left of 13 minutes from the moment its tests were chosen.
   A part spends about 3.5 minutes before its tests, so the part counts leave about 6 minutes of
   tests each. The runners' disk is not cleared: a part's images fit the 81 GB free.
