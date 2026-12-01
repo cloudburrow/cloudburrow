@@ -614,6 +614,8 @@ func (s *Server) collect(st *telemetryState) {
 		if ids := st.unnamedQueries(); len(ids) > 0 {
 			s.readQueryTexts(ctx, conn, st, ids...)
 		}
+		// A primary's read pool nodes, for query forwarding (#2354).
+		fail(s.syncForwarding(ctx, conn, mi))
 	}
 	if tick%planTuneEvery == 2 {
 		s.tunePlans(ctx, conn, st)

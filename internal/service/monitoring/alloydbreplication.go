@@ -20,8 +20,8 @@ package monitoring
 //   - node/postgres/written_tuples_count: a node's rows written, the
 //     instance's mirrored on its node (alloyDBNodeMetric).
 //
-// node/postgres/workload/distributed/tqf_query_count is not served:
-// transparent query forwarding is not built (docs/gaps.md).
+// node/postgres/workload/distributed/tqf_query_count is alloydbtqf.go's
+// (#2354).
 
 import (
 	"sort"

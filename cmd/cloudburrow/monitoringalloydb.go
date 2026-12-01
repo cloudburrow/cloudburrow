@@ -127,6 +127,8 @@ func (m monitoringAlloyDB) readNode(ctx context.Context, srv *alloydb.Server, mi
 		r.MaxConnections, r.ByState, r.ByApplication = st.MaxConnections, st.ByState, st.ByApplication
 		r.XIDUtilization, r.OldestAge, r.Replica, r.ReplayLagMs = st.XIDUtilization, st.OldestAge, st.Replica, st.ReplayLagMs
 		r.HasStorageReads, r.StorageReadBytes, r.BlockSize = st.HasStorageReads, st.StorageReadBytes, st.BlockSize
+		// Transparent query forwarding's counts (#2354).
+		r.HasTQF, r.TQF = st.HasTQF, st.TQF
 		for _, sb := range st.Standbys {
 			// Its instance is alloyDBStandbys'.
 			r.Standbys = append(r.Standbys, monitoring.AlloyDBStandby{ApplicationName: sb.ApplicationName, ClientAddr: sb.ClientAddr,

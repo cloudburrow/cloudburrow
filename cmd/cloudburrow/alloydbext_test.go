@@ -57,7 +57,7 @@ func TestAlloyDBBackendExtensions2302(t *testing.T) {
 	spec.Flags = map[string]string{"alloydb.enable_pg_cron": "on", "alloydb.enable_pg_hint_plan": "on", "alloydb.enable_pglogical": "on",
 		"alloydb.logical_decoding": "on"}
 	b = e.backend(spec)
-	if got := alloyDBPreloads(b.Args); got != "pg_stat_statements,pg_cron,pg_hint_plan,pglogical,pg_textsearch,alloydb_extensions,pg_squeeze,auto_explain" {
+	if got := alloyDBPreloads(b.Args); got != "pg_stat_statements,pg_cron,pg_hint_plan,pglogical,pg_textsearch,alloydb_extensions,pg_squeeze,alloydb_tqf,auto_explain" {
 		t.Errorf("flags on: preloads %s", got)
 	}
 	for _, want := range []string{"-c wal_level=logical", "-c cron.host=/var/run/postgresql"} {
@@ -73,7 +73,7 @@ func TestAlloyDBBackendExtensions2302(t *testing.T) {
 	b = e.backend(spec)
 	args = alloyDBPreloads(b.Args)
 	if bases["pgaudit"] != ext18 || !strings.Contains(bases["ml"], ":18-pgaudit18.0-") || !strings.Contains(b.Image, "-pgaudit-ml") ||
-		args != "pg_stat_statements,pg_textsearch,alloydb_extensions,pg_squeeze,pgaudit,google_ml_integration,auto_explain" {
+		args != "pg_stat_statements,pg_textsearch,alloydb_extensions,pg_squeeze,alloydb_tqf,pgaudit,google_ml_integration,auto_explain" {
 		t.Errorf("pgAudit over the extensions: %v %s %q", bases, b.Image, args)
 	}
 
@@ -164,7 +164,7 @@ func TestAlloyDBBackendPostGIS2310(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		e.ensureExt(context.Background(), spec)
 	}
-	if b := e.backend(spec); b.Image != gis17 || b.PullPolicy != "Never" || alloyDBPreloads(b.Args) != "pg_stat_statements,pg_textsearch,alloydb_extensions,pg_squeeze,auto_explain" {
+	if b := e.backend(spec); b.Image != gis17 || b.PullPolicy != "Never" || alloyDBPreloads(b.Args) != "pg_stat_statements,pg_textsearch,alloydb_extensions,pg_squeeze,alloydb_tqf,auto_explain" {
 		t.Errorf("POSTGRES_17: %s %v", b.Image, b.Args)
 	}
 	e.ensureML(context.Background(), spec)

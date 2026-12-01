@@ -122,7 +122,4 @@ func TestAlloyDBReplicationMetrics2261(t *testing.T) {
 		d.GetDescription() != "Number of rows written while processing the queries in the node since the last sample. Sampled every 60 seconds. After sampling, data is not visible for up to 60 seconds." {
 		t.Errorf("node written_tuples_count descriptor = %v", d)
 	}
-	if ds[AlloyDBPrefix+"node/postgres/workload/distributed/tqf_query_count"] != nil {
-		t.Error("tqf_query_count is served, but transparent query forwarding is not built")
-	}
 }

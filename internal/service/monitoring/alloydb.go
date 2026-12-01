@@ -191,6 +191,10 @@ type AlloyDBInstance struct {
 	// Autoscaled is whether a read pool's autoscaler is on (#2278): its
 	// connections are then instance/postgres/autoscaler_total_connections.
 	Autoscaled bool
+	// HasTQF is whether TQF has the server's transparent query
+	// forwarding counts by status, since it started (#2354).
+	HasTQF bool
+	TQF    map[string]int64
 	// DatabaseVersion is its cluster's database_version, such as
 	// POSTGRES_16 (#2261); "" publishes no instance/postgresql/version.
 	DatabaseVersion string
@@ -459,6 +463,10 @@ func (b *AlloyDBBuiltin) sampleOneLocked(in AlloyDBInstance, key string, primari
 		if in.HasML {
 			// AlloyDB AI's model calls (#2285).
 			b.mlLocked(in, prev, had, nr, at, span, !start.IsZero() && elapsed > 0)
+		}
+		if !start.IsZero() && elapsed > 0 {
+			// Transparent query forwarding (#2354).
+			b.tqfLocked(in, prev, had, nr, span)
 		}
 		if in.HasAudit {
 			// pgAudit's pipeline (#2278).

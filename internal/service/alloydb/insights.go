@@ -237,6 +237,11 @@ type InstanceStats struct {
 	// Standbys are the standbys streaming from the server now
 	// (pg_stat_replication, #2261).
 	Standbys []StandbyStat
+	// TQF are transparent query forwarding's counts since the server
+	// started, by tqf_query_count's status (completed, fallback,
+	// disqualified), read when HasTQF: a 17 or 18 server's (#2354).
+	TQF    map[string]int64
+	HasTQF bool
 }
 
 // StandbyStat is one WAL sender of a server: its standby's application
@@ -486,6 +491,7 @@ func (s *Server) NodeStats(ctx context.Context, name string, node int) (Instance
 	}
 	s.readStorageReads(ctx, c, &st)
 	s.readStandbys(ctx, c, &st)
+	readForwarding(ctx, c, &st)
 	s.readLoad(ctx, c, &st)
 	if len(st.Databases) < 50 {
 		for i := range st.Databases {

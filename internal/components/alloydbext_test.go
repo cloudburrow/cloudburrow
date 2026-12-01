@@ -49,7 +49,7 @@ func TestWithAlloyDBExtensions2302(t *testing.T) {
 	got := WithAlloyDBExtensions(b, "dev.local/x:1", "POSTGRES_17", []SQLInstanceFlag{{Name: "alloydb.enable_pg_cron", Value: "on"},
 		{Name: "alloydb.enable_pglogical", Value: "off"}, {Name: "alloydb.logical_decoding", Value: "ON"}})
 	if got.Image != "dev.local/x:1" || got.PullPolicy != "Never" ||
-		strings.Join(got.Args, " ") != "postgres -c work_mem=4MB -c shared_preload_libraries=pg_stat_statements,pg_cron,pg_textsearch,alloydb_extensions,pg_squeeze "+
+		strings.Join(got.Args, " ") != "postgres -c work_mem=4MB -c shared_preload_libraries=pg_stat_statements,pg_cron,pg_textsearch,alloydb_extensions,pg_squeeze,alloydb_tqf "+
 			"-c cron.host=/var/run/postgresql -c wal_level=logical -c "+alloyDBOutputPlugins {
 		t.Errorf("%s %v", got.Image, got.Args)
 	}
