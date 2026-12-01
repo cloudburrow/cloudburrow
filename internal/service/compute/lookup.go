@@ -162,3 +162,24 @@ func jsonString(v any) string {
 	b, _ := json.Marshal(v)
 	return string(b)
 }
+
+// ForwardingRule describes the regional forwarding rule ref
+// (projects/P/regions/R/forwardingRules/N, or its URL), for Memorystore's
+// user-registered Private Service Connect connections (#1578): its
+// network and target (relative names), its IP address and its
+// pscConnectionId; ok is false when there is no such rule.
+func (s *Server) ForwardingRule(ref string) (network, ip, target, pscConnectionID string, ok bool) {
+	rel := Rel(ref, "")
+	p := strings.Split(rel, "/")
+	if len(p) != 6 || p[0] != "projects" || p[2] != "regions" || p[4] != "forwardingRules" {
+		return "", "", "", "", false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_ = s.ensureProjectLocked(p[1])
+	o, found := s.res[rel]
+	if !found {
+		return "", "", "", "", false
+	}
+	return Rel(str(o, "network"), p[1]), str(o, "IPAddress"), Rel(str(o, "target"), p[1]), str(o, "pscConnectionId"), true
+}
