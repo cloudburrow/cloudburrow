@@ -665,10 +665,13 @@ var parityRows = []parityRow{
 			"Wait event, Database and User (top ten, or nine and Others, with CPU capacity) each with its Top dimensions table in Google's columns, " +
 			"and Active queries (Connections by connection state, by wait event type and Transaction durations; Longest running transactions, top 50, " +
 			"with each transaction's blocked processes three levels deep; Database, User and a read pool's Node ID filters; Auto-refresh every 60 seconds; " +
-			"a row's Terminate connection, confirmed)",
+			"a row's Terminate connection, confirmed); since #2354, transparent query forwarding, which Google's console sets nowhere of its own: " +
+			"AlloyDB Studio's SET alloydb.enable_query_forwarding and EXPLAIN show Query Forwarding: Eligible. (overhead=N) and the query is " +
+			"forwarded to a read pool node; Metrics explorer has TQF query count under the Instance node resource",
 		Tests: []string{"TestConsoleAlloyDBParity2251Round2", "TestAlloyDBInsightsThroughThePage2251", "TestConsoleAlloyDBInsights2253", "TestAlloyDBInsightsRound3ThroughThePage2253", "TestConsoleAlloyDBExecutions2261",
 			"TestConsoleAlloyDBReplicaCharts2261", "TestAlloyDBReplicationStatusThroughThePage2261", "TestConsoleAlloyDBAdvancedEdit2353",
-			"TestConsoleAlloyDBLoadChart2353", "TestConsoleAlloyDBTerminateAction2353", "TestAlloyDBAdvancedInsightsThroughThePage2353"}},
+			"TestConsoleAlloyDBLoadChart2353", "TestConsoleAlloyDBTerminateAction2353", "TestAlloyDBAdvancedInsightsThroughThePage2353",
+			"TestAlloyDBQueryForwardingThroughThePage2354"}},
 	{Resource: "AlloyDB connections and SQL", Service: "alloydb",
 		Methods:  []string{"AlloyDBAdmin/GetConnectionInfo", "AlloyDBAdmin/GenerateClientCertificate"},
 		Excluded: "the connectors' and clients' calls: a cluster's Overview shows the primary's connection details, and Edit instance takes database flags (#2191)"},

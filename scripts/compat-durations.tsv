@@ -28,6 +28,10 @@
 # TestAlloyDBReplicationStatusThroughThePage2261 (sql) are estimates, 340
 # and 330: 171 s and 165 s on an M-series Mac (2026-12-01), about twice
 # that on CI's runners.
+# #2354's tests are estimates, about twice their times on an M-series Mac
+# (2026-12-01) with the images built: TestAlloyDBQueryForwarding2354
+# (alloydbmetrics) 120 (36 s) and TestAlloyDBQueryForwardingThroughThePage2354
+# (sql) 160 (76 s).
 # #2353's tests are estimates, about twice their times on an M-series Mac
 # (2026-12-01): TestAlloyDBAdvancedQueryInsights2353 (alloydbmetrics) 400
 # (198 s), TestTerraformAlloyDBObservability2353 (alloydb) 120 (58 s),
@@ -168,6 +172,7 @@ alloydbai	c	TestAlloyDBAgentPlatformModels2287	450
 alloydbmetrics	c	TestAlloyDBAdvancedQueryInsights2353	400
 alloydbmetrics	c	TestAlloyDBMLIntegration2285	140
 alloydbmetrics	c	TestAlloyDBPgAudit18Default2291	120
+alloydbmetrics	c	TestAlloyDBQueryForwarding2354	120
 alloydbmetrics	c	TestAlloyDBPgAudit2278	225
 alloydbmetrics	c	TestAlloyDBReadPoolAutoscaling2278	375
 alloydbmetrics	c	TestAlloyDBReplicationMetrics2261	340
@@ -1608,6 +1613,7 @@ spark	c	TestWorkbenchJupyterLabBearerAndIdentity	172
 spark	x	dockeroff	90
 spark	x	hdfsrestart	230
 sql	b	TestAlloyDBAdvancedInsightsThroughThePage2353	90
+sql	b	TestAlloyDBQueryForwardingThroughThePage2354	160
 sql	b	TestAlloyDBCMEKThroughThePage	10
 sql	b	TestAlloyDBInsightsRound3ThroughThePage2253	182
 sql	b	TestAlloyDBInsightsThroughThePage2251	158

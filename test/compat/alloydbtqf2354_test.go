@@ -35,7 +35,7 @@ var tqfLine = regexp.MustCompile(`^Query Forwarding: Eligible\. \(overhead=[0-9]
 // forwards.
 func tqfSimpleConn(ctx context.Context, t *testing.T, d *alloydbconn.Dialer, instance, user, password string) *pgx.Conn {
 	t.Helper()
-	cfg, err := pgx.ParseConfig(fmt.Sprintf("user=%s password=%s dbname=postgres sslmode=disable", user, password))
+	cfg, err := pgx.ParseConfig(fmt.Sprintf("user='%s' password='%s' dbname=postgres sslmode=disable", user, password))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -81,9 +81,9 @@ func tqfEligible(ctx context.Context, t *testing.T, c *pgx.Conn, q string) bool 
 //     ... FOR SHARE, a temporary or unlogged table, a catalog, a volatile
 //     function, a SQL value function or a user-defined function, none; nor
 //     with the setting off;
-//   - an eligible query runs on the read pool's node (its pg_stat_activity
-//     has the forwarding connection) and sees the primary's write just
-//     made (read-your-writes); its results are the primary's;
+//   - an eligible query runs on the read pool's node (its database's
+//     rows returned grow by the table's) and sees the primary's write
+//     just made (read-your-writes); its results are the primary's;
 //   - the extended query protocol's queries, and a REPEATABLE READ
 //     transaction's, are not forwarded;
 //   - ExecuteSql (AlloyDB Studio's call) forwards in its session too;
@@ -160,7 +160,7 @@ func TestAlloyDBQueryForwarding2354(t *testing.T) {
 		"ANALYZE tqf_items", "ANALYZE tqf_scratch")
 
 	// No read pool: nothing to forward to.
-	const eligible = "SELECT count(*), max(a.v) FROM tqf_items a, (SELECT 1 FROM tqf_items LIMIT 3) b"
+	const eligible = "SELECT count(*), max(a.v) FROM tqf_items a, (SELECT 1 FROM tqf_items LIMIT 20) b"
 	alloyDBExec(ctx, t, pg, "SET alloydb.enable_query_forwarding = TRUE")
 	if tqfEligible(ctx, t, pg, eligible) {
 		t.Error("EXPLAIN shows the query eligible on a cluster with no read pool")
@@ -188,15 +188,15 @@ func TestAlloyDBQueryForwarding2354(t *testing.T) {
 	alloyDBExec(ctx, t, pg, "CREATE TEMP TABLE tqf_temp AS SELECT n FROM generate_series(1, 1000) AS n")
 	for why, q := range map[string]string{
 		"an index lookup":         "SELECT v FROM tqf_items WHERE id = 7",
-		"a row-level lock":        "SELECT a.id FROM tqf_items a, (SELECT 1 FROM tqf_items LIMIT 3) b FOR SHARE OF a",
+		"a row-level lock":        "SELECT a.id FROM tqf_items a, (SELECT 1 FROM tqf_items LIMIT 20) b FOR SHARE OF a",
 		"a temporary table":       "SELECT count(*) FROM tqf_items a, tqf_temp b",
 		"an unlogged table":       "SELECT count(*) FROM tqf_items a, tqf_scratch b",
 		"a catalog":               "SELECT count(*) FROM tqf_items a, pg_class b",
-		"a volatile function":     "SELECT count(*), random() FROM tqf_items a, (SELECT 1 FROM tqf_items LIMIT 3) b",
-		"a SQL value function":    "SELECT count(*), current_date FROM tqf_items a, (SELECT 1 FROM tqf_items LIMIT 3) b",
-		"current_user":            "SELECT count(*), current_user FROM tqf_items a, (SELECT 1 FROM tqf_items LIMIT 3) b",
-		"a user-defined function": "SELECT count(*), max(tqf_double(a.id)) FROM tqf_items a, (SELECT 1 FROM tqf_items LIMIT 3) b",
-		"nextval":                 "SELECT count(*), nextval('tqf_seq') FROM tqf_items a, (SELECT 1 FROM tqf_items LIMIT 3) b",
+		"a volatile function":     "SELECT count(*), random() FROM tqf_items a, (SELECT 1 FROM tqf_items LIMIT 20) b",
+		"a SQL value function":    "SELECT count(*), current_date FROM tqf_items a, (SELECT 1 FROM tqf_items LIMIT 20) b",
+		"current_user":            "SELECT count(*), current_user FROM tqf_items a, (SELECT 1 FROM tqf_items LIMIT 20) b",
+		"a user-defined function": "SELECT count(*), max(tqf_double(a.id)) FROM tqf_items a, (SELECT 1 FROM tqf_items LIMIT 20) b",
+		"nextval":                 "SELECT count(*), nextval('tqf_seq') FROM tqf_items a, (SELECT 1 FROM tqf_items LIMIT 20) b",
 	} {
 		if why == "nextval" {
 			alloyDBExec(ctx, t, pg, "CREATE SEQUENCE IF NOT EXISTS tqf_seq")
@@ -217,22 +217,34 @@ func TestAlloyDBQueryForwarding2354(t *testing.T) {
 		t.Fatal(err)
 	}
 	alloyDBExec(ctx, t, pg, "SET synchronous_commit = off", "INSERT INTO tqf_items SELECT n, 'ryw' FROM generate_series(200001, 200100) AS n")
-	if err := pg.QueryRow(ctx, "SELECT count(*) FILTER (WHERE a.v = 'ryw') FROM tqf_items a, (SELECT 1 FROM tqf_items LIMIT 3) b").Scan(&got); err != nil || got != 300 {
-		t.Errorf("read-your-writes: %d rows of the write just made (%v), want 300", got, err)
+	if err := pg.QueryRow(ctx, "SELECT count(*) FILTER (WHERE a.v = 'ryw') FROM tqf_items a, (SELECT 1 FROM tqf_items LIMIT 20) b").Scan(&got); err != nil || got != 2000 {
+		t.Errorf("read-your-writes: %d rows of the write just made (%v), want 2000", got, err)
 	}
-	var maxV string
-	if err := pg.QueryRow(ctx, eligible).Scan(&got, &maxV); err != nil || got != (want+100)*3 || maxV != "ryw" {
-		t.Errorf("forwarded: %d, %q, %v; want %d", got, maxV, err, (want+100)*3)
-	}
+	// The read pool's node scans the table: its rows returned grow by
+	// the table's (its statistics, which any user reads).
 	poolConn := alloyDBConn(ctx, t, d, pool.GetName(), "postgres", "burrow-pw")
-	var forwarders int
-	if err := poolConn.QueryRow(ctx, "SELECT count(*) FROM pg_stat_activity WHERE application_name = 'alloydb_query_forwarding' AND datname = 'postgres'").
-		Scan(&forwarders); err != nil || forwarders < 1 {
-		t.Errorf("the read pool's node has %d forwarding connections (%v), want the primary's", forwarders, err)
+	scanned := func() int64 {
+		var n int64
+		if err := poolConn.QueryRow(ctx, "SELECT pg_stat_get_db_tuples_returned(oid) FROM pg_database WHERE datname = 'postgres'").Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	before := scanned()
+	var maxV string
+	if err := pg.QueryRow(ctx, eligible).Scan(&got, &maxV); err != nil || got != (want+100)*20 || maxV != "ryw" {
+		t.Errorf("forwarded: %d, %q, %v; want %d", got, maxV, err, (want+100)*20)
+	}
+	for deadline := time.Now().Add(30 * time.Second); scanned()-before < want; {
+		if time.Now().After(deadline) {
+			t.Errorf("the read pool's node returned %d rows since the query, want at least the table's %d (the query forwarded there)", scanned()-before, want)
+			break
+		}
+		time.Sleep(time.Second)
 	}
 	// Not forwarded: the extended protocol's, a REPEATABLE READ
 	// transaction's.
-	if err := pg.QueryRow(ctx, eligible, pgx.QueryExecModeExec).Scan(&got, &maxV); err != nil || got != (want+100)*3 {
+	if err := pg.QueryRow(ctx, eligible, pgx.QueryExecModeExec).Scan(&got, &maxV); err != nil || got != (want+100)*20 {
 		t.Errorf("over the extended protocol: %d, %v", got, err)
 	}
 	tx, err := pg.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.RepeatableRead})
@@ -329,7 +341,7 @@ func TestAlloyDBQueryForwarding2354(t *testing.T) {
 		if tqfEligible(ctx, t, iam, eligible) {
 			t.Error("an IAM user's EXPLAIN shows the query eligible")
 		}
-		if err := iam.QueryRow(ctx, eligible).Scan(&got, &maxV); err != nil || got != (want+100)*3 {
+		if err := iam.QueryRow(ctx, eligible).Scan(&got, &maxV); err != nil || got != (want+100)*20 {
 			t.Errorf("an IAM user's query: %d, %v", got, err)
 		}
 	})

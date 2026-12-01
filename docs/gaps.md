@@ -36,7 +36,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Cloud SQL, Memorystore | 7 | 2 | 2 | 3 | 0 |
 | Functions, credentials, tooling | 1 | 0 | 1 | 0 | 0 |
 | App Hub | 6 | 1 | 2 | 3 | 0 |
-| AlloyDB for PostgreSQL | 20 | 9 | 6 | 5 | 0 |
+| AlloyDB for PostgreSQL | 21 | 8 | 7 | 6 | 0 |
 | Filestore | 6 | 1 | 4 | 1 | 0 |
 | Dataflow | 4 | 2 | 1 | 1 | 0 |
 | Database Migration Service | 8 | 2 | 3 | 3 | 0 |
@@ -44,7 +44,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Console | 13 | 2 | 9 | 2 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 1 | 0 | 0 | 0 | 1 |
-| **Total** | **142** | **25** | **46** | **64** | **7** |
+| **Total** | **143** | **24** | **47** | **65** | **7** |
 
 ## Cloud Storage
 
@@ -388,7 +388,9 @@ and replication status), a secondary's `maximum_secondary_lag` and `network_lag`
 have `instance/postgresql/version` and `average_connections`. Since #2353: advanced query insights
 (`observability_config`): Google's defaults and bounds, the restart on PostgreSQL 17 or earlier,
 the Database load dashboard by query, wait event type, wait event, database and user, and Active
-queries with blocked processes and Terminate connection. See [alloydb.md](alloydb.md).
+queries with blocked processes and Terminate connection. Since #2354: transparent query forwarding
+(`alloydb.enable_query_forwarding`) on PostgreSQL 17 and 18, from a primary to its read pools' nodes
+with read-your-writes, EXPLAIN's `Query Forwarding` line and `tqf_query_count`. See [alloydb.md](alloydb.md).
 
 | Gap | Why open | Size |
 |---|---|---|
@@ -410,7 +412,8 @@ queries with blocked processes and Terminate connection. See [alloydb.md](alloyd
 | AlloyDB's advanced query insights dashboard (#2353) keeps the last hour of load only: no longer time ranges | not built yet | S |
 | AlloyDB's advanced query insights on PostgreSQL 18 (#2353): Google applies a new query length without a restart; PostgreSQL reads `track_activity_query_size` only at start, so `pg_stat_activity` keeps the old length until the instance's next restart (the texts shown are cut to the new one) | no emulator support | S |
 | AlloyDB's advanced query insights' error codes and messages (bounds, a secondary cluster), whether an instance that never set `observability_config` returns one, and Active queries' Transaction durations buckets (`< 1 s` to `> 10 min`), which Google does not document (#2353) | not documented by Google | S |
-| AlloyDB's transparent query forwarding (`alloydb.enable_query_forwarding`, PostgreSQL 17 and 18) is not built, so `node/postgres/workload/distributed/tqf_query_count` is not published (#2354) | not built yet | M |
+| AlloyDB's transparent query forwarding (#2354): the overhead's formula (1250 plus two `cpu_tuple_cost` a row), the threshold (a tenth of the plan's cost), "underutilized" (fewer active client connections than vCPUs), the 500 ms read-your-writes wait and which transactions forward (READ COMMITTED with nothing written) are CloudBurrow's; Google publishes none of them (UNVERIFIED, docs re-read 2026-12-01: <https://docs.cloud.google.com/alloydb/docs/transparent-query-forwarding>) | not documented by Google | S |
+| AlloyDB's transparent query forwarding (#2354): PostgreSQL 17's EXPLAIN shows the `Query Forwarding` line in the text format only (PostgreSQL 17 has no hook for the JSON, YAML and XML formats; 18 shows it in every format); an IAM user's session through a managed connection pooler is not marked (PgBouncer refuses an unknown startup parameter), so its queries may be forwarded; Google's page names an internal CUMULATIVE `tqf_query_count`, while the DELTA metric of the public list is served | no emulator support | S |
 | AlloyDB's console has Labels on Create backup and a backup's Edit labels; Google's backup/create-on-demand page documents no labels field in its console (the API's `Backup.labels` is served; UNVERIFIED) (#2253) | not documented by Google | S |
 
 ## Filestore

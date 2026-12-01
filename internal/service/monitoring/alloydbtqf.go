@@ -36,16 +36,21 @@ func init() {
 	}
 }
 
-// tqfLocked records a node's forwarding counts since prev's: every status,
-// each sample, once there is an earlier reading of the same server (its
-// counts start at zero when it starts; a count lower than prev's is a
-// restart, all of it since). The caller holds mu.
+// tqfLocked records a node's forwarding counts since prev's, every status
+// each sample. The server's counts start at zero when it starts: with no
+// earlier reading of the same node's (a node just made, or its first
+// reading), the interval's are all of them, as pgAudit's are; a count
+// lower than prev's is a restart, all of it since. The caller holds mu.
 func (b *AlloyDBBuiltin) tqfLocked(in, prev AlloyDBInstance, had bool, nr *monitoredres.MonitoredResource, span *monitoringpb.TimeInterval) {
-	if !in.HasTQF || !had || !prev.HasTQF || prev.NodeID != in.NodeID {
+	if !in.HasTQF {
 		return
 	}
+	var base map[string]int64
+	if had && prev.HasTQF && prev.NodeID == in.NodeID {
+		base = prev.TQF
+	}
 	for _, st := range AlloyDBTQFStatuses {
-		d := in.TQF[st] - prev.TQF[st]
+		d := in.TQF[st] - base[st]
 		if d < 0 {
 			d = in.TQF[st]
 		}

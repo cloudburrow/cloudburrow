@@ -15,7 +15,6 @@ import (
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
@@ -35,8 +34,8 @@ import (
 //   - instance/postgres/average_connections, a DOUBLE gauge;
 //   - node/postgres/written_tuples_count on the primary's node after an
 //     INSERT;
-//   - the six descriptors as Google publishes them, and none for
-//     tqf_query_count (transparent query forwarding, #2354).
+//   - the six descriptors as Google publishes them (tqf_query_count's,
+//     transparent query forwarding's, is TestAlloyDBQueryForwarding2354's).
 //
 // Advanced query insights (#2353), which this test once saw refused, are
 // TestAlloyDBAdvancedQueryInsights2353's.
@@ -80,10 +79,6 @@ func TestAlloyDBReplicationMetrics2261(t *testing.T) {
 			strings.Join(md.GetMonitoredResourceTypes(), ",")); got != want {
 			t.Errorf("descriptor %s = %q, want %q", typ, got, want)
 		}
-	}
-	if _, err := mc.GetMetricDescriptor(ctx, &monitoringpb.GetMetricDescriptorRequest{
-		Name: "projects/" + project + "/metricDescriptors/alloydb.googleapis.com/node/postgres/workload/distributed/tqf_query_count"}); alloyDBCode(err) != codes.NotFound {
-		t.Errorf("tqf_query_count's descriptor: %v, want NOT_FOUND (transparent query forwarding is not built)", err)
 	}
 
 	pname, pinst := alloyDBCluster(ctx, t, h, c, "us-central1", "rm", nil)

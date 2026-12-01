@@ -810,7 +810,8 @@ labelled with the secondary's project, location, cluster and instance, its `appl
 (the secondary's server name) and `client_addr`. Every instance has `instance/postgresql/version`,
 a STRING gauge of its cluster's `database_version`, and `instance/postgres/average_connections`,
 its connections over its serving nodes; each node has `node/postgres/written_tuples_count`.
-Transparent query forwarding with its `tqf_query_count` is not built (#2354).
+Transparent query forwarding's `node/postgres/workload/distributed/tqf_query_count` is
+[its own section's](#transparent-query-forwarding-2354).
 
 ## Advanced query insights (#2353)
 
@@ -872,6 +873,57 @@ re-read 2026-12-01: <https://docs.cloud.google.com/alloydb/docs/using-advanced-q
 Not built: the Edit dialog's Enable index advisor (AlloyDB's index advisor, with
 `google_db_advisor`, #2317), v1beta's `track_client_address` and `assistive_experiences_enabled`
 (kept as given through v1beta, but acted on by nothing), and dashboard ranges longer than the last hour.
+
+## Transparent query forwarding (#2354)
+
+A PostgreSQL 17 or 18 cluster's primary forwards eligible read-only queries to its read pools, as
+Google documents transparent query forwarding (Preview; docs read 2026-12-01:
+<https://docs.cloud.google.com/alloydb/docs/transparent-query-forwarding>). CloudBurrow's
+`alloydb_tqf` library, built into the 17 and 18 extensions images and preloaded on their servers,
+does the forwarding inside PostgreSQL:
+
+- **Setting.** `alloydb.enable_query_forwarding`, a boolean, off by default, no restart: `SET
+  alloydb.enable_query_forwarding = TRUE;` for a session, `ALTER DATABASE app SET
+  alloydb.enable_query_forwarding = ON;` for a database's new connections. A value that is not a
+  boolean is PostgreSQL's `parameter "alloydb.enable_query_forwarding" requires a Boolean value`
+  (22023). It is no database flag (Google's flags reference does not list it). On 14 to 16 there is
+  no library: the name is a placeholder, as any `alloydb.*` name is, and nothing is forwarded.
+- **Where to.** Only the primary forwards, only to the serving nodes of its own cluster's read
+  pools (never a secondary cluster, never the standby); the telemetry collector keeps the list
+  every few seconds, so a read pool created, scaled, stopped or deleted counts within seconds. A
+  query goes to the node with the fewest active client connections among those with fewer than
+  their vCPUs ("underutilized"); with none, the primary runs it.
+- **Eligible.** A read-only `SELECT` with no row-level lock; no temporary, unlogged or catalog
+  tables; no volatile, user-defined or SQL-language function or procedure, no `nextval()` and no
+  SQL value function (`CURRENT_DATE`, `LOCALTIME`, `USER`, `CURRENT_SCHEMA`...); every result
+  column's type has binary send and receive functions; the forwarding overhead small beside the
+  query's cost, so index lookups stay on the primary. Inside a transaction block ("limited
+  support") only a `READ COMMITTED` transaction that has written nothing yet forwards. Only the
+  simple query protocol's queries are forwarded (a prepared or extended-protocol statement runs on
+  the primary), and only a built-in user's: an IAM user's sessions through the connectors are
+  marked and not forwarded ("IAM-based authentication isn't supported").
+- **EXPLAIN.** An eligible query's plan, with the setting on, ends with `Query Forwarding:
+  Eligible. (overhead=1250.02)`; an ineligible one's has no such line. The overhead is 1250 plus
+  two `cpu_tuple_cost` a row returned, and a query is eligible when it is at most a tenth of the
+  plan's total cost (UNVERIFIED, docs re-read 2026-12-01: Google publishes neither; its example's 1250.02 for one row is
+  what the formula gives). On PostgreSQL 18 the JSON, YAML and XML formats carry it as `Query
+  Forwarding`; PostgreSQL 17 has no hook for those formats, so only the text format shows it.
+- **Read-your-writes.** Before running a query on a node the primary flushes its WAL and waits up
+  to 500 ms for the node to have replayed it, so a session sees its own writes; a node behind
+  longer, gone or failing is a fallback to the primary. The node runs the statement in the
+  client's role and settings and returns its rows in binary.
+- **Metric.** `node/postgres/workload/distributed/tqf_query_count` (DELTA INT64, `status`
+  `completed`, `fallback` or `disqualified`) on the primary's node: each top-level `SELECT` run
+  with the setting on is one of them. Google's page names an internal CUMULATIVE metric
+  (`internal/database/postgresql/workload/distributed/tqf_query_count`); the public metrics list's
+  DELTA one is served.
+- **Console.** Google's console has no control of its own: AlloyDB Studio and `ExecuteSql` run
+  the statements in one session over the simple protocol, so `SET` and `EXPLAIN` show the line
+  and the query is forwarded; Metrics explorer has TQF query count under the Instance node
+  resource (`TestAlloyDBQueryForwardingThroughThePage2354`).
+
+`TestAlloyDBQueryForwarding2354` (alloydbmetrics shard) checks all of it through the official
+AlloyDB and Cloud Monitoring clients and the Go connector, on PostgreSQL 17.
 
 ## Customer-managed encryption keys (#2313)
 

@@ -26341,7 +26341,7 @@
         "tests": [
           "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
           "test/compat/alloydbreplication_test.go:304 TestAlloyDBSecondaryClusters",
-          "test/compat/alloydbreplmetrics2261_test.go:45 TestAlloyDBReplicationMetrics2261"
+          "test/compat/alloydbreplmetrics2261_test.go:44 TestAlloyDBReplicationMetrics2261"
         ]
       },
       {
@@ -26350,7 +26350,7 @@
         "tests": [
           "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
           "test/compat/alloydbreplication_test.go:304 TestAlloyDBSecondaryClusters",
-          "test/compat/alloydbreplmetrics2261_test.go:45 TestAlloyDBReplicationMetrics2261"
+          "test/compat/alloydbreplmetrics2261_test.go:44 TestAlloyDBReplicationMetrics2261"
         ]
       },
       {
@@ -26400,7 +26400,8 @@
         "tests": [
           "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbml2285_test.go:157 TestAlloyDBMLIntegration2285",
-          "test/compat/alloydbpasswordauth2208_test.go:64 TestAlloyDBPasswordAuthentication"
+          "test/compat/alloydbpasswordauth2208_test.go:64 TestAlloyDBPasswordAuthentication",
+          "test/compat/alloydbtqf2354_test.go:97 TestAlloyDBQueryForwarding2354"
         ]
       },
       {
@@ -29150,7 +29151,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydbinsights2261_test.go:43 TestAlloyDBInsightsExecutions2261",
-          "test/compat/alloydbreplmetrics2261_test.go:45 TestAlloyDBReplicationMetrics2261",
+          "test/compat/alloydbreplmetrics2261_test.go:44 TestAlloyDBReplicationMetrics2261",
+          "test/compat/alloydbtqf2354_test.go:97 TestAlloyDBQueryForwarding2354",
           "test/compat/logging2021_test.go:34 TestMonitoringSinkVolumeAndIngestion",
           "test/compat/monitoring_test.go:242 TestMonitoringLogBasedMetrics",
           "test/compat/monitoring_test.go:365 TestTerraformMonitoringMetricDescriptor",
@@ -29192,7 +29194,8 @@
           "test/compat/alloydbmetrics2278_test.go:313 TestAlloyDBReadPoolAutoscaling2278",
           "test/compat/alloydbml2285_test.go:157 TestAlloyDBMLIntegration2285",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
-          "test/compat/alloydbreplmetrics2261_test.go:45 TestAlloyDBReplicationMetrics2261",
+          "test/compat/alloydbreplmetrics2261_test.go:44 TestAlloyDBReplicationMetrics2261",
+          "test/compat/alloydbtqf2354_test.go:97 TestAlloyDBQueryForwarding2354",
           "test/compat/firestorerules2050_test.go:187 TestFirestoreStreamMetrics",
           "test/compat/firestoreusage_test.go:20 TestFirestoreDocumentMetrics",
           "test/compat/logging2021_test.go:34 TestMonitoringSinkVolumeAndIngestion",

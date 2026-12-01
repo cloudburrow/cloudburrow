@@ -24,7 +24,8 @@
  *     overhead is a fixed 1250 (connection setup and snapshot
  *     restoration) plus two cpu_tuple_costs a row returned, and the query
  *     is eligible when that is at most a tenth of the plan's total cost,
- *     so index lookups are not forwarded. UNVERIFIED: Google publishes
+ *     so index lookups are not forwarded.
+ *     UNVERIFIED (docs re-read 2026-12-01): Google publishes
  *     neither the overhead's formula nor the threshold; its page's
  *     example, a total cost of 25000.01 for one row, shows
  *     "overhead=1250.02", which the formula gives;
@@ -108,7 +109,7 @@ PG_MODULE_MAGIC;
 
 void		_PG_init(void);
 
-/* The overhead's parts and the threshold (UNVERIFIED, see above). */
+/* The overhead's parts and the threshold (UNVERIFIED, docs re-read 2026-12-01, see above). */
 #define TQF_SETUP_COST 1250.0
 #define TQF_MAX_SHARE 0.1
 /* How long the node has to replay the primary's WAL, in milliseconds. */
