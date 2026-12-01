@@ -384,6 +384,8 @@ dataflow	c	TestDataflowProvidedJdbcToBigQuery	300
 dataflow	c	TestDataflowProvidedJmsToPubSub	70
 dataflow	c	TestDataflowProvidedKafkaToBigQuery	91
 dataflow	c	TestDataflowProvidedKafkaToKafka	106
+dataflow	c	TestDataflowProvidedKafkaToKafkaFirewallDenies	134
+dataflow	c	TestDataflowProvidedKafkaToKafkaOnItsVPC	420
 dataflow	c	TestDataflowProvidedPubSubSubscriptionToBigQuery	150
 dataflow	c	TestDataflowProvidedPubSubToGCSText	170
 dataflow	c	TestDataflowProvidedPubSubToRedis	150
