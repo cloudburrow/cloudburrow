@@ -562,7 +562,9 @@ func (s *Server) casConnectSettings(out map[string]any, project string, e Engine
 	}
 	out["serverCaMode"] = mode
 	out["serverCaCert"] = chainJSON(project, e.Instance(), trustedChains(iss, f))
-	out["dnsNames"] = dnsNamesJSON(project, e.Instance())
+	// After a Private Service Connect instance's own (#2348).
+	names, _ := out["dnsNames"].([]any)
+	out["dnsNames"] = append(names, dnsNamesJSON(project, e.Instance())...)
 	return nil
 }
 
@@ -578,8 +580,13 @@ func (s *Server) casInstanceJSON(in map[string]any, spec Spec) {
 	if !isCASMode(s.serverCaMode(spec.Name)) {
 		return
 	}
-	in["dnsName"] = dnsName(spec.Project, spec.Name) + "."
-	in["dnsNames"] = dnsNamesJSON(spec.Project, spec.Name)
+	// A Private Service Connect instance's dnsName stays its PSC name,
+	// and its PSC names come first (#2348).
+	if _, ok := in["dnsName"]; !ok {
+		in["dnsName"] = dnsName(spec.Project, spec.Name) + "."
+	}
+	names, _ := in["dnsNames"].([]any)
+	in["dnsNames"] = append(names, dnsNamesJSON(spec.Project, spec.Name)...)
 }
 
 // resolveConnectSettings is connect.resolve: the connect settings of the

@@ -160,6 +160,9 @@ func (s *Server) assignNetworkingLocked(next *Spec) error {
 	if err := checkAutoConnections(*next); err != nil {
 		return err
 	}
+	if err := checkPSCAutoDNS(*next); err != nil {
+		return err
+	}
 	pn := next.privateNetwork()
 	if !next.publicIP() && pn == "" && !next.pscEnabled() {
 		// UNVERIFIED wording (re-read 2026-11-22:
@@ -302,6 +305,12 @@ type PrivateEndpoint struct {
 	// a Dataflow job's private services relay sends the private IP's
 	// connections to (#2215).
 	HostAddr, PoolerHostAddr string
+	// AutoDNSNames are the names Private Service Connect's DNS automation
+	// records for the instance's automatic endpoints (#2348): "a
+	// per-instance DNS record in all networks configured with Private
+	// Service Connect auto-connections". Only a service attachment's
+	// endpoint has them.
+	AutoDNSNames []string
 }
 
 // PrivateEndpoints are every created instance's private IPs, for Compute
@@ -405,6 +414,9 @@ func (s *Server) endpointSnapshot() endpoints {
 				// instance asked for.
 				allowed = append(allowed, sp.autoConsumerProjects()...)
 				ep.Network, ep.IP = "", ""
+				if _, auto := pscNames(sp); auto != "" {
+					ep.AutoDNSNames = []string{auto}
+				}
 				out.psc[pscServiceAttachment(sp)] = pscAttachment{ep: ep, allowed: allowed}
 				// A read pool's nodes each publish their own (#2345).
 				for i, nep := range nodes {

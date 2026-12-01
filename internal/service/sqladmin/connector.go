@@ -42,6 +42,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"syscall"
@@ -417,13 +418,17 @@ func parseDNSName(name string) (project, instance string, ok bool) {
 }
 
 // serverCert is the certificate presented for project's instance: signed by
-// the instance's CA, with the DNS name as its SAN and project:instance as
-// its CN, which is what the connectors check.
-func (c *connector) serverCert(project, instance string) (*tls.Certificate, error) {
+// the instance's CA, with the DNS names as its SANs (its own, and its
+// Private Service Connect names, #2348) and project:instance as its CN,
+// which is what the connectors check.
+func (c *connector) serverCert(project, instance string, names ...string) (*tls.Certificate, error) {
 	name := dnsName(project, instance)
+	if len(names) == 0 {
+		names = []string{name}
+	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if crt, ok := c.certs[name]; ok && time.Now().Before(crt.Leaf.NotAfter.Add(-time.Hour)) {
+	if crt, ok := c.certs[name]; ok && time.Now().Before(crt.Leaf.NotAfter.Add(-time.Hour)) && slices.Equal(crt.Leaf.DNSNames, names) {
 		return crt, nil
 	}
 	ca := c.ca(instance)
@@ -438,7 +443,7 @@ func (c *connector) serverCert(project, instance string) (*tls.Certificate, erro
 	tmpl := &x509.Certificate{
 		SerialNumber: serial(),
 		Subject:      pkix.Name{Organization: []string{"CloudBurrow"}, CommonName: project + ":" + instance},
-		DNSNames:     []string{name},
+		DNSNames:     names,
 		NotBefore:    now.Add(-time.Hour),
 		NotAfter:     now.AddDate(1, 0, 0),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
@@ -460,7 +465,7 @@ func (c *connector) serve(s *Server, raw net.Conn) {
 	cfg := &tls.Config{
 		MinVersion: tls.VersionTLS13,
 		GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
-			project, instance, ok := parseDNSName(hello.ServerName)
+			project, instance, ok := s.serverNameInstance(hello.ServerName)
 			if !ok {
 				return nil, fmt.Errorf("server name %q is not a CloudBurrow Cloud SQL instance", hello.ServerName)
 			}
@@ -477,7 +482,7 @@ func (c *connector) serve(s *Server, raw net.Conn) {
 					crt, err = c.casServerCert(iss, project, instance)
 				}
 			} else {
-				crt, err = c.serverCert(project, instance)
+				crt, err = c.serverCert(project, instance, s.instanceDNSNames(project, instance)...)
 			}
 			if err != nil {
 				return nil, err
@@ -521,7 +526,7 @@ func (c *connector) serve(s *Server, raw net.Conn) {
 	if addr == "" {
 		return
 	}
-	project, _, _ := parseDNSName(tc.ConnectionState().ServerName)
+	project, _, _ := s.serverNameInstance(tc.ConnectionState().ServerName)
 	// IAM database authentication (#1944): an IAM user's sign-in is
 	// checked here, and made to the server on the client's behalf.
 	client, up, err := s.iamSignIn(tc, project, target, certTokenHash(tc), addr)
@@ -601,6 +606,19 @@ func (s *Server) connectSettings(r *http.Request, project string, e Engine) (any
 		"pscEnabled":      false,
 		"dnsName":         dnsName(project, e.Instance()) + ".",
 		"serverCaMode":    internalCA,
+	}
+	// Private Service Connect (#2348): pscEnabled and the instance's PSC
+	// DNS names, which the connectors' PSC option dials at port 3307;
+	// its addresses as its resource answers them (no PRIMARY without
+	// ipv4Enabled, PRIVATE on a VPC network).
+	if spec, ok := s.specOfInstance(e.Instance()); ok && spec.Project == project {
+		out["ipAddresses"] = ipAddressesJSON(spec, host)
+		if spec.pscEnabled() {
+			legacy, _ := pscNames(spec)
+			out["pscEnabled"] = true
+			out["dnsName"] = legacy + "."
+			out["dnsNames"] = pscDNSNamesJSON(spec)
+		}
 	}
 	if err := s.casConnectSettings(out, project, e); err != nil {
 		return nil, err

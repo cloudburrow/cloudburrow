@@ -121,6 +121,11 @@ type computeService struct {
 	// reach (#2141); nil without Cloud SQL.
 	sql    func() *sqladmin.Server
 	svcIPs *serviceIPs
+	// sqlConnector is the address pods dial Cloud SQL's connector
+	// listener at, port 3307 (the cloudburrow-host Service's cluster IP),
+	// or "": where a Private Service Connect endpoint's port 3307 goes
+	// (#2348). Set by up.
+	sqlConnector func() string
 	// nc is the Network Connectivity API (#2141), served on this port,
 	// and ncGRPC its gRPC server.
 	nc     *networkconnectivity.Server

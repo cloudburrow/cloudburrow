@@ -343,6 +343,10 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 		}
 		eps = append(eps, s.pscEndpointsLocked(self.network, regionOfZone(self.zone))...)
 		table = withPrivateServices(table, eps)
+		// The DNS records Cloud SQL's automation makes for its automatic
+		// endpoints in the network (#2348), in the same /etc/hosts block
+		// as the internal DNS names.
+		b.WriteString(endpointHosts(eps))
 		b.WriteString(natConf)
 	}
 	b.WriteString("nft\n")
@@ -630,6 +634,13 @@ func withPrivateServices(fw string, eps []PrivateService) string {
 			}
 		}
 		targets[e.TargetIP] = true
+		for _, f := range e.Forwards {
+			if f.Port <= 0 || f.TargetPort <= 0 || net.ParseIP(f.TargetIP).To4() == nil {
+				continue
+			}
+			lines = append(lines, fmt.Sprintf("    ip daddr %s tcp dport %d dnat ip to %s:%d comment %q\n", e.IP, f.Port, f.TargetIP, f.TargetPort, e.Name))
+			targets[f.TargetIP] = true
+		}
 	}
 	if len(lines) == 0 {
 		return fw
@@ -650,6 +661,18 @@ func withPrivateServices(fw string, eps []PrivateService) string {
 		strings.Join(lines, "") + "  }\n" +
 		"  chain private-services-source {\n    type nat hook postrouting priority 100; policy accept;\n" +
 		"    ip daddr { " + strings.Join(ts, ", ") + " } ct status dnat masquerade\n  }\n" + fw[end:]
+}
+
+// endpointHosts are the guest's host lines for the endpoints' DNS names.
+func endpointHosts(eps []PrivateService) string {
+	var b strings.Builder
+	for _, e := range eps {
+		if net.ParseIP(e.IP) == nil || len(e.DNSNames) == 0 {
+			continue
+		}
+		fmt.Fprintf(&b, "host %s %s\n", e.IP, strings.Join(e.DNSNames, " "))
+	}
+	return b.String()
 }
 
 func writeEntries(b *strings.Builder, r fwRule, match string) {

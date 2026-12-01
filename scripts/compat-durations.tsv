@@ -1734,6 +1734,8 @@ sqlreplicas	c	TestCloudSQLMySQLRootDeletedReplica	47
 sqlreplicas	c	TestCloudSQLPSCAutoConnections	11
 sqlreplicas	c	TestCloudSQLPasswordAuthentication	241
 sqlreplicas	c	TestCloudSQLPrivateIPAndPSCReachableFromAVM	200
+sqlreplicas	c	TestCloudSQLReadPoolConnectorPSCMySQL	80
+sqlreplicas	c	TestCloudSQLReadPoolConnectorPSCPostgres	110
 sqlreplicas	c	TestCloudSQLReadPoolManagedConnectionPooling	40
 sqlreplicas	c	TestCloudSQLReadPoolPrivateServiceConnect	105
 sqlreplicas	c	TestCloudSQLReadPoolSwitchover	65

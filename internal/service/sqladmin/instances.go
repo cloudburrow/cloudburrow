@@ -1605,6 +1605,7 @@ func (s *Server) createdJSON(ctx context.Context, base string, c *created) (map[
 	st["backupConfiguration"] = bc
 	s.diskEncryptionJSON(in, spec)
 	s.replicationClusterJSON(in, spec)
+	pscInstanceJSON(in, spec)
 	s.casInstanceJSON(in, spec)
 	s.blueGreenInfoJSON(in, spec)
 	maintenanceJSON(in, spec, time.Now())
