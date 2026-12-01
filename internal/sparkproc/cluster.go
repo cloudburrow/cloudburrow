@@ -107,11 +107,14 @@ type Cluster struct {
 	workers []string // worker container names, in order
 	extras  []string // the components' containers, in start order
 	masters []string // a High Availability cluster's -m-1 and -m-2 nodes
-	// masterIPs are a High Availability cluster's masters' fixed
-	// addresses, by master (createNetwork).
-	masterIPs []string
-	stopped   bool
-	gone      bool
+	stopped bool
+	gone    bool
+
+	// addrs are the nodes' fixed addresses on the cluster's network
+	// (createNetwork, allocNode), guarded by addrMu: a node is added
+	// under mu, and its components look its hosts file up.
+	addrMu sync.Mutex
+	addrs  *nodeAddrs
 
 	// lakeMounts and lakeProps are the table formats' jars' mounts and
 	// Spark properties (setupLake).
@@ -379,14 +382,20 @@ func (c *Cluster) startNode(ctx context.Context, name, alias, role string) error
 		"-e", "PYSPARK_PYTHON=python3", "-e", "SPARK_LOCAL_HOSTNAME=" + alias,
 		"-e", fmt.Sprintf("CB_CORES=%d", cores), "-e", "CB_MEMORY=" + mem, "-e", "CB_MASTER=" + c.nodeAlias(-1),
 		"-e", "CB_HISTORY_BASE=" + c.spec.HistoryBase}
+	master := -1
 	if name == c.master {
-		args = append(args, c.masterAddr(0)...)
+		master = 0
 	}
-	args = append(args, c.masterHosts()...)
+	addr, err := c.allocNode(alias, master)
+	if err != nil {
+		return err
+	}
+	args = append(args, addr...)
 	args = append(args, c.lakeMounts...)
 	args = append(args, c.dockerClient(true)...)
 	args = append(args, "--entrypoint", "/bin/bash", c.rt.Image, "/cb/node.sh", role)
 	if out, err := c.d.docker(ctx, args...); err != nil {
+		c.releaseNode(alias)
 		return &Unavailable{Msg: "start the cluster's node " + alias + ": " + out}
 	}
 	return nil
@@ -484,6 +493,8 @@ func (c *Cluster) Scale(ctx context.Context, n int) error {
 			// The node's disk goes with it.
 			c.d.removeDir(c.disk(c.nodeAlias(len(c.workers) - 1)))
 		}
+		// And its address and name, as a deleted VM's.
+		c.releaseNode(c.nodeAlias(len(c.workers) - 1))
 		c.workers = c.workers[:len(c.workers)-1]
 	}
 	for _, w := range c.workers {

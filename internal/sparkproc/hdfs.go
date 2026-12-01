@@ -312,7 +312,11 @@ func (c *Cluster) startHAQuorum(ctx context.Context, gcs string) error {
 		alias := c.masterAlias(i)
 		args := append([]string{"run", "-d", "--name", c.masterNode(i), "--hostname", alias, "--network-alias", alias,
 			"--label", c.label, "--label", "cloudburrow.dataproc.cluster=" + c.spec.ID}, nodeLabel(alias)...)
-		args = append(append(append(args, "--network", c.network), c.masterAddr(i)...), c.masterHosts()...)
+		addr, err := c.allocNode(alias, i)
+		if err != nil {
+			return err
+		}
+		args = append(append(args, "--network", c.network), addr...)
 		args = append(args, "--entrypoint", "sleep", e.Hive, "infinity")
 		if out, err := c.d.docker(ctx, args...); err != nil {
 			return &Unavailable{Msg: "start the cluster's node " + alias + ": " + out}
@@ -418,7 +422,7 @@ func (c *Cluster) startDataNode(ctx context.Context, node, host string) error {
 	}
 	args := []string{"run", "-d", "--name", dataNode(node), "--label", c.label, "--label", "cloudburrow.dataproc.cluster=" + c.spec.ID,
 		"--network", "container:" + node, "--user", "0:0"}
-	args = append(append(append(args, nodeLabel(host)...), c.hdfsMounts(gcs, host)...), c.ssdMounts(host)...)
+	args = append(append(append(append(args, nodeLabel(host)...), c.hdfsMounts(gcs, host)...), c.ssdMounts(host)...), c.hostsMount()...)
 	args = append(args, "-e", "CB_HOSTNAME="+host)
 	props := c.confProps("hdfs")
 	if n := c.localSSDs(); n > 0 {

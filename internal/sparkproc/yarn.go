@@ -350,6 +350,7 @@ func (c *Cluster) startNodeManager(ctx context.Context, node, host string) error
 		"-v", c.jar + ":/cb-connector/spark-bigquery.jar:ro"}
 	args = append(args, c.yarnMounts(gcs)...)
 	args = append(args, c.ssdMounts(host)...)
+	args = append(args, c.hostsMount()...)
 	args = append(args, c.lakeMounts...)
 	args = append(args, c.dockerClient(true)...)
 	args = append(args, "-e", "HADOOP_CONF_DIR=/cb-conf", "-e", "HADOOP_CLASSPATH=/cb-gcs/gcs-connector.jar",
