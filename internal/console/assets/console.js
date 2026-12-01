@@ -42,6 +42,7 @@ const AP_DOCS = "https://docs.cloud.google.com/gemini-enterprise-agent-platform/
 // Colab Enterprise's pages, drawn as one page's tabs.
 const COLAB_TABS = ["notebooks", "runtimes", "runtime-templates", "executions", "schedules"].map((p) => `${AP}/colab/${p}`);
 // Agent Platform's Monitoring page's tabs (#2214).
+const VS_TABS = ["/agent-platform/matching-engine/indexes", "/agent-platform/matching-engine/index-endpoints"];
 const MONITOR_TABS = ["/agent-platform/model-monitoring/model-monitors", "/agent-platform/model-monitoring/schedules", "/agent-platform/model-monitoring/deployment-jobs"];
 
 function agentPlatformRoutes() {
@@ -217,8 +218,19 @@ function agentPlatformRoutes() {
     absent(`${AP}/ray`, "Ray on Agent Platform", "Model development", "projects.locations.persistentResources (Ray clusters)",
       "Ray clusters for distributed training and serving", AP_DOCS + "machine-learning"),
     // Deploy and use.
-    absent(`${AP}/matching-engine/indexes`, "Vector Search", "Deploy and use", "projects.locations.indexes and indexEndpoints",
-      "Vector indexes and the endpoints that serve them", AP_DOCS + "build"),
+    // Vector Search (#2360): "go to Vector Search", its Indexes and Index
+    // endpoints (https://docs.cloud.google.com/vertex-ai/docs/vector-search/create-manage-index,
+    // read 2026-12-01).
+    page(`${AP}/matching-engine/indexes`, "Vector Search", "Deploy and use", { service: "vertex-vector-search-indexes", listedWhenOff: true, tabTitle: "Indexes",
+      pageTabs: VS_TABS, kind: "Index",
+      api: "projects.locations.indexes", about: "Vector indexes: batch imports from Cloud Storage, streaming upserts, nearest-neighbour search",
+      docs: "https://docs.cloud.google.com/vertex-ai/docs/vector-search/overview",
+      instead: "Start CloudBurrow with --services including run (and storage, to build an index from Cloud Storage)." }),
+    page(`${AP}/matching-engine/index-endpoints`, "Vector Search", "Deploy and use", { service: "vertex-vector-search-endpoints", listedWhenOff: true, tabTitle: "Index endpoints",
+      navHidden: true, navAs: `${AP}/matching-engine/indexes`, pageTabs: VS_TABS, kind: "Index endpoint",
+      api: "projects.locations.indexEndpoints", about: "Index endpoints, their deployed indexes, and queries against them",
+      docs: "https://docs.cloud.google.com/vertex-ai/docs/vector-search/deploy-index-public",
+      instead: "Start CloudBurrow with --services including run." }),
     // Model Monitoring (#2214): "In the Google Cloud console, go to the
     // Monitoring page. Click Configure monitoring"
     // (https://docs.cloud.google.com/vertex-ai/docs/model-monitoring/set-up-model-monitoring,

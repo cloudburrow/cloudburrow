@@ -3049,6 +3049,30 @@ var parityRows = []parityRow{
 			"DatasetService/DeleteSavedQuery", "DatasetService/SearchDataItems", "DatasetService/GetAnnotationSpec"},
 		Excluded: "the dataset pages Google documents (image-data/classification/create-dataset, tabular-data/classification-regression/create-dataset, " +
 			"read 2026-11-24) do not describe editing a dataset, its versions, annotation sets, search or annotation specs; the API and the Vertex AI SDK do"},
+	// Agent Platform Vector Search (#2360).
+	{Resource: "Vector Search: v1beta1 MatchService", Service: "vertexaiv1beta1",
+		Methods: []string{"MatchService/FindNeighbors", "MatchService/ReadIndexDatapoints"},
+		Excluded: "the v1beta1 forms of v1's MatchService methods (Vector Search index endpoints, below), converted to them and answered by the " +
+			"same handlers; the Python SDK's choice of version, and the endpoint page's Query and Read datapoints send v1's (#2360)"},
+	{Resource: "Vector Search indexes", Service: "vertexai",
+		Methods: []string{"IndexService/CreateIndex", "IndexService/GetIndex", "IndexService/ListIndexes", "IndexService/UpdateIndex", "IndexService/DeleteIndex",
+			"IndexService/UpsertDatapoints", "IndexService/RemoveDatapoints", "IndexEndpointService/DeployIndex"},
+		Provider: "vertex-vector-search-indexes", Offers: "Vector Search's Indexes: a Region menu, Create new index (Display name, Description, Cloud Storage folder, " +
+			"Algorithm type, Dimensions, Approximate neighbors count, Update method, Shard size, Distance measure type, Feature norm type; Create), an index's page " +
+			"(its configuration and counts, Deployed indexes), Deploy to endpoint, a batch index's Update (Cloud Storage folder, Complete overwrite), " +
+			"a streaming index's Upsert datapoints and Remove datapoints, and Delete",
+		Tests: []string{"TestVectorSearchThroughThePages"}},
+	{Resource: "Vector Search index endpoints", Service: "vertexai",
+		Methods: []string{"IndexEndpointService/CreateIndexEndpoint", "IndexEndpointService/GetIndexEndpoint", "IndexEndpointService/ListIndexEndpoints",
+			"IndexEndpointService/DeleteIndexEndpoint", "IndexEndpointService/UndeployIndex", "MatchService/FindNeighbors", "MatchService/ReadIndexDatapoints"},
+		Provider: "vertex-vector-search-endpoints", Offers: "Vector Search's Index endpoints: Create new endpoint (Name, Description, Access: Standard, " +
+			"Private (VPC network peering), Private Service Connect), an endpoint's page (Deployed indexes, Details with the public endpoint domain), " +
+			"Query (a vector or datapoint ID, neighbor count, restricts, crowding), Read datapoints, Undeploy and Delete",
+		Tests: []string{"TestVectorSearchThroughThePages"}},
+	{Resource: "Vector Search: endpoint and deployment updates", Service: "vertexai",
+		Methods: []string{"IndexEndpointService/UpdateIndexEndpoint", "IndexEndpointService/MutateDeployedIndex"},
+		Excluded: "the Vector Search console pages Google documents (vector-search/create-manage-index, deploy-index-public, read 2026-12-01) " +
+			"describe neither editing an endpoint nor changing a deployed index's resources; gcloud, Terraform and the API do"},
 	// Vertex ML Metadata (#2205).
 	{Resource: "Vertex ML Metadata: artifacts", Service: "vertexai",
 		Methods:  []string{"MetadataService/ListArtifacts", "MetadataService/GetArtifact", "MetadataService/QueryArtifactLineageSubgraph", "MetadataService/DeleteArtifact"},

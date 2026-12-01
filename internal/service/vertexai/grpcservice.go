@@ -92,6 +92,11 @@ func (s *Server) RegisterGRPC(srv *grpc.Server) {
 	// Context caching (cachedcontent.go, #2107).
 	aiplatformpb.RegisterGenAiCacheServiceServer(srv, &cacheService{s: s})
 	betapb.RegisterGenAiCacheServiceServer(srv, &betaCacheService{s: s})
+	// Vector Search (vectorsearch.go, #2360): v1's IndexService,
+	// IndexEndpointService and MatchService, and v1beta1's MatchService,
+	// which the Python SDK queries.
+	s.registerVectorSearch(srv)
+	betapb.RegisterMatchServiceServer(srv, &betaMatch{s: s})
 }
 
 // grpcError renders err as a status: an *apierror.Error keeps its code, a

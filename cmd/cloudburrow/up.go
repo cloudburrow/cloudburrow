@@ -1660,6 +1660,14 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// Vertex AI pipeline jobs and their schedules (#2173): each task's
 		// container on Docker, its artifacts in Cloud Storage.
 		localAISrv.SetPipelineRunner(colabPipelines{colabExecutor: colabExec, instance: cfg.Name, live: boundAddrs})
+		// Agent Platform Vector Search's indexes and index endpoints
+		// (#2360), kept with the instance's state; an index's batch import
+		// reads this instance's Cloud Storage.
+		var vectorObjects vertexai.VectorObjects
+		if serviceEnabled(cfg, config.ServiceStorage) {
+			vectorObjects = colabPipelines{colabExecutor: colabExec, instance: cfg.Name, live: boundAddrs}
+		}
+		localAISrv.SetVectorSearch(vectorObjects, filepath.Join(cfg.StateDir, "vertexai", "vectorsearch.json"))
 		// Model Monitoring's alerts (#2214) go to Cloud Monitoring's
 		// notification channels, and its emails to the local mail sink.
 		localAISrv.SetAlertNotifier(monitoringAlertNotifier{srv: monitoringServerOf(monitoringSvc), mail: mailSink})
