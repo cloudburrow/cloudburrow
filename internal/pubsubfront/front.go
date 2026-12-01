@@ -215,6 +215,9 @@ type Front struct {
 	// (#2015): a front in a pod serves no API itself, so a push endpoint
 	// on any Google host is refused there.
 	pushClient *http.Client
+	// tokens mints push subscriptions' OIDC tokens through the host
+	// (pushauth.go, #2341), nil when it cannot; guarded by mu.
+	tokens *pushTokens
 
 	mu   sync.Mutex
 	subs map[string]*subState
@@ -1240,8 +1243,9 @@ func (o *observed) request(fr frame) (frame, error) {
 		if r.GetPushConfig().GetPushEndpoint() == "" {
 			return fr, nil
 		}
-		if ep := o.f.relayEndpoint(o.sub, r.GetPushConfig().GetPushEndpoint()); ep != r.GetPushConfig().GetPushEndpoint() {
-			r.PushConfig.PushEndpoint = ep
+		// The relay's endpoint, carrying the OIDC token and payload
+		// wrapper (#2341).
+		if o.f.toRelayPush(o.sub, r.PushConfig) {
 			return reencode(&r)
 		}
 		return fr, nil

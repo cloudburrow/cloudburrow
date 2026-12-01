@@ -17,6 +17,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/mailsink"
 	"github.com/cloudburrow/cloudburrow/internal/metrics"
 	"github.com/cloudburrow/cloudburrow/internal/orgpolicy"
+	"github.com/cloudburrow/cloudburrow/internal/pubsubfront"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
 	"github.com/cloudburrow/cloudburrow/internal/service/apikeys"
 	"github.com/cloudburrow/cloudburrow/internal/service/backupdr"
@@ -201,7 +202,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	comps.SetEarlierStorage(&earlierStorage{kubeconfig: cfg.KubeconfigPath(), namespace: cfg.Cluster.Namespace,
 		instance: cfg.InstanceDir(), project: cfg.DefaultProject(), out: stdout})
 	if serviceEnabled(cfg, config.ServiceBigQuery) || serviceEnabled(cfg, config.ServiceStorage) ||
-		(cfg.IAMEnforced() && (serviceEnabled(cfg, config.ServicePubSub) || serviceEnabled(cfg, config.ServiceRun))) {
+		serviceEnabled(cfg, config.ServicePubSub) || (cfg.IAMEnforced() && serviceEnabled(cfg, config.ServiceRun)) {
 		// BigQuery's front reads a project's folders and organization
 		// from Resource Manager, through cloudburrow-host (#1392,
 		// INFORMATION_SCHEMA.JOBS_BY_FOLDER and JOBS_BY_ORGANIZATION),
@@ -213,6 +214,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// front) ask the host's evaluator there (#1879), as Kourier does
 		// for run.routes.invoke, with or without storage and Pub/Sub.
 		comps.SetIAMCheck(cfg.IAMEnforced())
+		// Pub/Sub's front mints push subscriptions' OIDC tokens there
+		// (#2341), with a key derived from the instance's.
+		comps.SetPubSubPushTokenKey(pubsubPushTokenKey(creds))
 	}
 	if serviceEnabled(cfg, config.ServicePubSub) && serviceEnabled(cfg, config.ServiceKMS) && cfg.Endpoints.KMS > 0 {
 		// The Pub/Sub front checks CMEK topics' keys against Cloud KMS,
@@ -1260,6 +1264,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// internal/iamcheck), through cloudburrow-host, so every decision is
 	// this evaluator's.
 	rmSrv.HandleJSON(func(r *http.Request) bool { return r.URL.Path == iamcheck.Path }, http.HandlerFunc(iamEnforcer.ServeCheck))
+	// Pub/Sub's front asks for push subscriptions' OIDC tokens here
+	// (#2341), with the key `up` gave it.
+	rmSrv.HandleJSON(func(r *http.Request) bool { return r.URL.Path == pubsubfront.PushTokenPath },
+		pubsubPushTokens{creds: creds, key: pubsubPushTokenKey(creds)})
 	// Organization policies (#1890) are enforced whatever
 	// --iam-enforcement: the in-process services ask the registry, the
 	// in-cluster servers (Cloud Storage, Pub/Sub's and BigQuery's fronts)
@@ -1911,7 +1919,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// clusters' nodes (#2100).
 	gkeLogs := gkeSvc != nil && loggingSvc != nil
 	pubsubKMS := serviceEnabled(cfg, config.ServicePubSub) && serviceEnabled(cfg, config.ServiceKMS)
-	if runEnabled || serviceEnabled(cfg, config.ServiceBigQuery) || serviceEnabled(cfg, config.ServiceStorage) || pubsubKMS || firestoreKMS(cfg) || spannerKMS(cfg) || memorystoreCMEK(cfg) || computeEnabled(cfg) || gkeLogs {
+	// With Pub/Sub, Resource Manager is published too: its front mints
+	// push subscriptions' OIDC tokens there (#2341), and asks its
+	// organization policies and, with enforcement on, its IAM checks.
+	if runEnabled || serviceEnabled(cfg, config.ServiceBigQuery) || serviceEnabled(cfg, config.ServiceStorage) ||
+		serviceEnabled(cfg, config.ServicePubSub) || pubsubKMS || firestoreKMS(cfg) || spannerKMS(cfg) || memorystoreCMEK(cfg) || computeEnabled(cfg) || gkeLogs {
 		// The Cloud SQL Admin API and its connector are published for Cloud
 		// SQL volumes (#1346): the Auth Proxy a revision runs reaches both.
 		published := map[string]bool{"run": true, "tasks": true, "secretmanager": true, "kms": true,

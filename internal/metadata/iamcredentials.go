@@ -259,3 +259,22 @@ func (c *Credentials) accountName(account string) string {
 	}
 	return account
 }
+
+// PushIDToken is the OIDC token a Pub/Sub push subscription with
+// push_config.oidc_token sends (#2341): an ID token for the account, with
+// its email, for the audience, as generateIdToken with includeEmail mints
+// one, its subject an IAM service account's unique ID. It is signed by this
+// instance, so it verifies against this instance's /certs. A disabled IAM
+// service account gets none: Google cannot mint one for it either.
+func (c *Credentials) PushIDToken(account, audience string) (string, error) {
+	var target *DirectoryAccount
+	if d := c.directory(); d != nil && !strings.EqualFold(account, c.Email) {
+		if a, ok := d.Account(account); ok {
+			if a.Disabled {
+				return "", fmt.Errorf("service account %s is disabled", a.Email)
+			}
+			target, account = &a, a.Email
+		}
+	}
+	return c.mintIDTokenAs(account, audience, true, target, time.Now(), TokenTTL)
+}

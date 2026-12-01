@@ -9804,6 +9804,7 @@
           "test/compat/pubsubexportstates1874_test.go:403 TestPubSubCloudStorageSubscriptionBatchLimits",
           "test/compat/pubsubexportstates1874_test.go:510 TestPubSubCloudStorageSubscriptionAvroTopicSchema",
           "test/compat/pubsubprotobuf_test.go:141 TestPubSubProtobufSchemaTopic",
+          "test/compat/pubsubpushauth2341_test.go:125 TestPubSubPushOIDCAndPayloadUnwrapping",
           "test/compat/pubsubresetseed_test.go:85 TestPubSubSeedSchemaAndBoundTopic",
           "test/compat/pubsubrestore1608_test.go:97 TestPubSubDefinitionsSurviveAnEmulatorRestart"
         ]
@@ -9993,6 +9994,7 @@
           "test/compat/pubsubfrontstate_test.go:271 TestTerraformPubSubPushAndExpiration",
           "test/compat/pubsubiam_test.go:269 TestTerraformPubSubIAM",
           "test/compat/pubsublabels_test.go:144 TestPubSubLabelsAreHeldToGoogleRules",
+          "test/compat/pubsubpushauth2341_test.go:125 TestPubSubPushOIDCAndPayloadUnwrapping",
           "test/compat/pubsubrest_test.go:143 TestGcloudPubSubRefusesExactlyOnceWithPush",
           "test/compat/pubsubrest_test.go:191 TestPubSubRESTPushAndExactlyOnce",
           "test/compat/pubsubrest_test.go:72 TestGcloudPubSubPushSubscription",
@@ -10068,6 +10070,7 @@
           "test/compat/pubsubiam_test.go:269 TestTerraformPubSubIAM",
           "test/compat/pubsubpolicytools2001_test.go:120 TestTerraformPubSubTopicStoragePolicyInPlace",
           "test/compat/pubsubpolicytools2001_test.go:51 TestGcloudPubSubTopicStoragePolicyUpdate",
+          "test/compat/pubsubpushauth2341_test.go:125 TestPubSubPushOIDCAndPayloadUnwrapping",
           "test/compat/pubsubresetseed_test.go:179 TestPubSubExpirationCanBeUpdated",
           "test/compat/pubsubrest_test.go:191 TestPubSubRESTPushAndExactlyOnce",
           "test/compat/pubsubrest_test.go:293 TestGcloudPubSubStateSave",
@@ -10119,6 +10122,7 @@
           "test/compat/pubsubadmin_test.go:188 TestPubSubModifyPushConfig",
           "test/compat/pubsubdetached_test.go:33 TestPubSubDetachedSubscriptionCalls",
           "test/compat/pubsubfollowups_test.go:128 TestPubSubRefusesExactlyOnceWithPush",
+          "test/compat/pubsubpushauth2341_test.go:125 TestPubSubPushOIDCAndPayloadUnwrapping",
           "test/compat/pubsubrest_test.go:143 TestGcloudPubSubRefusesExactlyOnceWithPush",
           "test/compat/pubsubrest_test.go:191 TestPubSubRESTPushAndExactlyOnce",
           "test/compat/pubsubrest_test.go:72 TestGcloudPubSubPushSubscription"

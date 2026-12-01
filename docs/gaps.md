@@ -63,8 +63,10 @@ and object IAM on the JSON API are excluded (below).
 ## Pub/Sub
 
 Closed: `DetachSubscription`, `UpdateSnapshot` and Protocol Buffer schemas, served by CloudBurrow's
-Pub/Sub front (#1406), and IAM on topics, subscriptions, snapshots and schemas, stored and never
-enforced (#1367).
+Pub/Sub front (#1406), IAM on topics, subscriptions, snapshots and schemas, stored and never
+enforced (#1367), and a push subscription's `oidc_token` and `no_wrapper`, acted on by the front's
+push relay, with Enable authentication and Enable payload unwrapping on Create and Edit
+subscription (#2341).
 
 | Gap | Why open | Size |
 |---|---|---|

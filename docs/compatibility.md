@@ -509,6 +509,34 @@ answer; one Google counts as a success (102, 200, 201, 202 or 204, from
 endpoint the relay cannot reach is a 502 to the emulator, which retries it as it would any failed
 push.
 
+Since #2341 the relay also does what the emulator does not with a push config's `oidc_token` and
+`no_wrapper` ([push authentication](https://docs.cloud.google.com/pubsub/docs/authenticate-push-subscriptions),
+[payload unwrapping](https://docs.cloud.google.com/pubsub/docs/payload-unwrapping)). The emulator
+stores `oidc_token` but sends no token, and its own unwrapping writes the ordering key as
+`x-goog-ordering-key` and gives a push with no media type Java's
+`application/x-www-form-urlencoded` (measured). So the front carries both in a third segment of the
+relay's address and keeps them out of the emulator's copy (but Write metadata, which the emulator
+does itself), on every gRPC and REST path that sets a push config, and puts them back in every
+subscription a client reads. For each push of a subscription with `oidc_token` the relay sets
+`Authorization: Bearer` to an ID token for the service account (the Pub/Sub service agent,
+`service-PROJECT_NUMBER@gcp-sa-pubsub.iam.gserviceaccount.com`, when none is named) with `aud` the
+audience, or the endpoint URL when it is empty, and Google's claims: `iss`
+`https://accounts.google.com`, `azp` and `sub` the account's unique ID, `email`, `email_verified`,
+`iat` and an `exp` an hour on. The front asks the host for it (`/cloudburrow/v1/pubsub:pushToken`
+on the Resource Manager port, behind a key `up` derives from the instance key and gives only to
+the front); the host signs it with the instance key, so it verifies against the instance
+metadata server's `/certs`, never Google's. A token is reused for 30 minutes. A disabled account
+gets no token, and the push fails (502 to the emulator, which retries it). The service agent's own
+`iam.serviceAccounts.getOpenIdToken` on the account is not checked at delivery; `actAs` is checked
+when the config is set (see the IAM table). With `no_wrapper` the body is the message data with no
+media type; with `write_metadata` the `x-goog-pubsub-subscription-name`, `-message-id`,
+`-publish-time` and `-ordering-key` headers and each attribute as a header (a `Content-Type`
+attribute sets the media type). `TestPubSubPushOIDCAndPayloadUnwrapping` (compat, official Go
+client) verifies each token's signature with `idtoken` against the instance's keys and every claim,
+and each body and header set; unit `TestPushRelaySendsTheOIDCToken`,
+`TestPushRelayUnwrapsThePayload`, `TestPushOptionsTravelInTheRelayAddress` and
+`TestPubSubPushTokenEndpoint`.
+
 Since #891 the front also applies an `UpdateSubscription` of `expiration_policy`, which the
 emulator refuses ("Updating the expiration_policy field is currently unsupported in the Pub/Sub
 Emulator"). It takes the path out of the mask the emulator sees and forwards the rest; an update of
@@ -626,6 +654,7 @@ in it and the push subscription's real endpoint named (unit `TestRESTOversizedAn
 | `ModifyAckDeadline` | **Verified** | `TestPubSubRedeliveryAfterNack` |
 | Ack-deadline expiry and redelivery | **Verified** | `TestPubSubRedeliveryAfterNack`: returning the deadline redelivers the message. At-least-once, so duplicates remain possible by design. |
 | Push delivery to HTTP endpoint | **Verified** | The acceptance workflow pushes to a Cloud Run service at its cluster-local address. `TestPubSubPushSubscriptionExpiresWithoutSuccessfulPushes` (#880) pushes to the builtin storage server's upload endpoint by its Service name, which stores the push envelope the test reads back. Every push passes through the front's relay (see CloudBurrow's front). |
+| Push authentication (`push_config.oidc_token`) and payload unwrapping (`push_config.no_wrapper`, `write_metadata`) | **Verified**, *tokens signed with the instance key* | `TestPubSubPushOIDCAndPayloadUnwrapping` (#2341), official Go client: three push subscriptions to a host endpoint, an OIDC one with the default audience, one with an audience and unwrapping with Write metadata, one unwrapped without; each push's `Authorization` token verifies with `idtoken` against the instance's `/certs` with Google's claims (`iss`, `aud`, `azp`/`sub` the account's unique ID, `email`, `email_verified`), the bodies are the envelope or the raw data, and the headers are Google's (`x-goog-pubsub-*`, each attribute, no media type unless an attribute sets one); `ModifyPushConfig` adds a token to the unwrapped one. Done by the front's relay (see CloudBurrow's front). |
 | Ordering keys | **Verified** | `TestPubSubOrderingKeys`: order preserved within a single key. Ordering *across* keys is not claimed. |
 | Dead-letter topics | **Verified** | `TestDeadLetterPolicyIsRecorded`: the policy round-trips, topic and max attempts included. `TestPubSubDeadLetterDelivery`: with `max_delivery_attempts=5`, a message nacked on each delivery is delivered with `delivery_attempt` 1 to 5, then appears on the dead-letter topic's subscription with its data and `CloudPubSubDeadLetterSourceDeliveryCount=5`, in under a second. |
 | Subscription expiration | **Verified** | Enforced by CloudBurrow's front (above), not the emulator. `TestPubSubSubscriptionExpiresWhenIdle` (#873): with a 1-day ttl, a subscription nothing touches is gone from `ListSubscriptions` 25 hours after creation and `GetSubscription` answers `NOT_FOUND`; one pulled at 20 hours is kept at 25 and gone at 45; one with a streaming pull open throughout is kept at 45; one whose policy has no ttl, and one created with no policy (which reads back a 31-day ttl), are kept. Time passes through the front's clock. `TestPubSubRefusesAnExpirationGoogleRefuses`: a ttl of 12h, a 1-day ttl with the default 7-day retention, and a 2-day ttl with a 3-day retention are each refused `INVALID_ARGUMENT` and create nothing (error code UNVERIFIED (docs re-read 2026-10-17: <https://docs.cloud.google.com/pubsub/docs/subscription-properties>): Google documents the rule, not the code); a 1-day ttl with a 1-day retention is created. Unit tests in `internal/pubsubfront` also cover an `UpdateSubscription` that would raise the retention above the ttl (refused) and the 31-day default expiring. **Push subscriptions** (#880): the front relays the emulator's pushes (above), so a successful push is activity. `TestPubSubPushSubscriptionExpiresWithoutSuccessfulPushes`: of two push subscriptions with a 1-day ttl, the one whose endpoint (the builtin storage server's upload endpoint, in the cluster) stores its pushes, and so answers 200, is kept 25 hours after creation with a push at 20; the one whose endpoint refuses them (404) is gone. The same holds for push subscriptions gcloud makes over REST (`TestGcloudPubSubPushSubscription`, #908). The endpoint receives the emulator's push envelope unchanged, and `GetSubscription` and `ListSubscriptions` read the real endpoint, never the relay's (unit `TestPushRelayObservesPushes`, `TestPushRelayRefusesOtherAddresses`). **Gaps:** activity is any call naming the subscription except a read of its configuration (`GetSubscription` and its REST `GET`, which are not activity since #1039: Google names "open connections, active pulls, or successful pushes") (update, pull, streaming pull, acknowledge, modify ack deadline, modify push config, seek, create snapshot), which may count more as activity than Google does; a push subscription with no messages to push has no activity but calls, as on Google; the front's clock, its activity records and its kept policies survive a restart of the front's container alone (#898, `TestPubSubFrontRestartKeepsItsState`, above), a front killed outright losing at most the last second of activity, and are lost with the pod, as the emulator's state is. **An updated policy is enforced** (#891): in `TestPubSubExpirationCanBeUpdated` a subscription created with a 1-day ttl and updated to 3 days is kept 25 hours later and gone once idle for 73, and one updated to never expire is kept (unit `TestUpdatedExpirationIsEnforced`). |
