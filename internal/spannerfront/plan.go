@@ -737,7 +737,7 @@ func (b *planBuilder) planSelect(sel *sqlSelect, outer *planScope, cc *countCtx)
 	for _, o := range b.orderFor[sel] {
 		exprs = append(exprs, o.e)
 	}
-	b.joinConds(sel.from, &exprs)
+	b.joinConds(sel.from, scope, &exprs)
 	for _, e := range exprs {
 		b.resolve(e, scope)
 	}
@@ -1127,15 +1127,18 @@ func (b *planBuilder) queryCols(q *sqlQuery) []string {
 	return out
 }
 
-func (b *planBuilder) joinConds(f *sqlFrom, out *[]*sqlExpr) {
+func (b *planBuilder) joinConds(f *sqlFrom, scope *planScope, out *[]*sqlExpr) {
 	if f.kind != fromJoin {
 		if f.kind == fromUnnest {
 			*out = append(*out, f.arr)
 		}
 		return
 	}
-	b.joinConds(f.left, out)
-	b.joinConds(f.right, out)
+	b.joinConds(f.left, scope, out)
+	b.joinConds(f.right, scope, out)
+	if f.on == nil && len(f.using) > 0 {
+		f.on = b.usingOn(f, scope)
+	}
 	if f.on != nil {
 		*out = append(*out, f.on)
 	}
@@ -1307,7 +1310,7 @@ func (b *planBuilder) planFrom(f *sqlFrom, scope *planScope, conds *[]*cond, nee
 	switch {
 	case inner:
 		out.from = l.from + " CROSS JOIN " + r.from
-		if f.jtype == "INNER" && len(f.using) > 0 {
+		if f.jtype == "INNER" && len(f.using) > 0 && f.on == nil {
 			out.from = l.from + " INNER JOIN " + r.from + " USING (" + strings.Join(f.using, ", ") + ")"
 		}
 		out.conds = append(append([]string{}, l.conds...), r.conds...)
@@ -1350,6 +1353,8 @@ func (b *planBuilder) planFrom(f *sqlFrom, scope *planScope, conds *[]*cond, nee
 }
 
 func (b *planBuilder) onSQL(f *sqlFrom) string {
+	// a USING join's f.on is its equalities (usingOn), which name each
+	// side's column where USING's text would be ambiguous after a join
 	if f.on != nil {
 		return " ON " + b.text(f.on)
 	}
@@ -2157,4 +2162,54 @@ func (b *planBuilder) recursiveUnion(f *sqlFrom, it *planItem, q *graphQuant, cc
 		o.rows = count(q.min, q.max)
 	}
 	return &frag{op: o, items: []*planItem{it}, from: b.itemSQL(f)}
+}
+
+// usingOn is the condition a join's USING (c, ...) stands for (#2340):
+// left.c = right.c AND ..., where left is the first item of the join's left
+// side that has c (the column USING merges) and right the right side's.
+// Spanner plans a USING join as the same join written ON those equalities:
+// the inner side seeks on the keys, a Hash or Merge Join has them as its
+// Condition. The expression is parsed from text appended to the
+// statement's source, so it has a text for the counts like any other. It
+// is nil when a column has no qualified item on either side, and the join
+// is then planned without its keys, as before.
+func (b *planBuilder) usingOn(f *sqlFrom, scope *planScope) *sqlExpr {
+	left, right := b.itemsOf(f.left, scope), b.itemsOf(f.right, scope)
+	pick := func(items []*planItem, c string) *planItem {
+		for _, it := range items {
+			if it.alias != "" && it.has(c) {
+				return it
+			}
+		}
+		return nil
+	}
+	var parts []string
+	for _, c := range f.using {
+		l, r := pick(left, c), pick(right, c)
+		if l == nil || r == nil {
+			return nil
+		}
+		parts = append(parts, b.sqlName(l.alias)+"."+b.sqlName(l.canonical(c))+" = "+b.sqlName(r.alias)+"."+b.sqlName(r.canonical(c)))
+	}
+	e, err := b.ps.appendExpr(strings.Join(parts, " AND "))
+	if err != nil {
+		return nil
+	}
+	return e
+}
+
+// sqlName is a name as the statement's dialect writes it: bare when it can
+// be, quoted otherwise.
+func (b *planBuilder) sqlName(n string) string {
+	bare := n != ""
+	for i, c := range n {
+		if !(c == '_' || c >= 'a' && c <= 'z' || !b.schema.pg && c >= 'A' && c <= 'Z' || i > 0 && c >= '0' && c <= '9') {
+			bare = false
+		}
+	}
+	u := strings.ToUpper(n)
+	if bare && !reservedSQL[u] && (b.schema.pg || !reservedGoogleSQL[u]) {
+		return n
+	}
+	return quoteIdent(n, b.schema.pg)
 }
