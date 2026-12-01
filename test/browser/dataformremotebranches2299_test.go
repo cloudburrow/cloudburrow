@@ -257,8 +257,14 @@ func TestDataformRemoteBranchesThroughThePage2299(t *testing.T) {
 	}
 	p.clickText(p.findAction("Pull from dev"), "Pull from dev")
 	p.waitFor(`document.querySelector(".modal") === null`)
-	if got := detail(repo, "workspaces", "w"); !strings.Contains(got, "upstream.sqlx") {
-		t.Fatalf("after Pull from dev the workspace reads %s", got)
+	for deadline := time.Now().Add(30 * time.Second); ; time.Sleep(time.Second) {
+		got := detail(repo, "workspaces", "w")
+		if strings.Contains(got, "upstream.sqlx") && strings.Contains(got, "0 ahead, 0 behind") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("after Pull from dev the workspace reads %s", got)
+		}
 	}
 
 	// A commit: Push to dev is shown and Pull is not.
