@@ -101,6 +101,14 @@ func TestConsoleCloudDNS2350(t *testing.T) {
 	if www == nil || www.Fields["TTL (seconds)"] != "300" || www.Fields["Data"] != "192.0.2.1\n192.0.2.2" || vpcActionIDs(www.Actions) != "editrecord,deleterecord" {
 		t.Fatalf("www = %+v", www)
 	}
+	// The console offers a row's action only where DetailActions of its
+	// target lists it (Server.actAtPath).
+	if got := vpcActionIDs(p.DetailActions(ctx, project, www.Target)); got != "editrecord,deleterecord" {
+		t.Errorf("DetailActions(%v) = %q", www.Target, got)
+	}
+	if got := vpcActionIDs(p.DetailActions(ctx, project, []string{"pub", "example.com.", "SOA"})); got != "editrecord" {
+		t.Errorf("DetailActions of the apex SOA = %q; want Edit only", got)
+	}
 	if err := p.ActAt(ctx, project, www.Target, "editrecord", map[string]string{"ttl": "60", "ttlUnit": "seconds", "rrdatas": "192.0.2.3"}); err != nil {
 		t.Fatal(err)
 	}

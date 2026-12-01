@@ -356,12 +356,21 @@ func (p cloudDNSProvider) Detail(ctx context.Context, project string, path []str
 }
 
 func (p cloudDNSProvider) DetailActions(ctx context.Context, project string, path []string) []console.Action {
-	if p.dns() == nil || len(path) != 1 {
+	if p.dns() == nil || (len(path) != 1 && len(path) != 3) {
 		return nil
 	}
 	z, err := p.zone(project, path)
 	if err != nil {
 		return nil
+	}
+	if len(path) == 3 {
+		// A record set's row: what its menu offers (Edit, and Delete but
+		// for the apex NS and SOA).
+		r, err := p.dns().GetRecordSet(project, z.Name, path[1], path[2])
+		if err != nil {
+			return nil
+		}
+		return recordRow(z, r).Actions
 	}
 	del := zoneDelete(z.Name)
 	del.Leaves = true
