@@ -129,7 +129,7 @@ func jsonString(m map[string]any) string {
 
 // TestLinkedDatasetsOutliveAFrontRestart (#1435): the linked datasets are
 // kept in the state directory, so a front started again over it still
-// knows them; an emulator restart forgets them there too.
+// knows them.
 func TestLinkedDatasetsOutliveAFrontRestart(t *testing.T) {
 	path := linkedDatasetsStateFile(t.TempDir())
 	l := &linkedDatasets{}
@@ -142,10 +142,39 @@ func TestLinkedDatasetsOutliveAFrontRestart(t *testing.T) {
 	if !again.has("p", "logs") || again.has("p", "gone") {
 		t.Fatalf("after a restart: logs %v, gone %v; want logs alone", again.has("p", "logs"), again.has("p", "gone"))
 	}
-	again.reset()
-	third := &linkedDatasets{}
-	third.keep(path, t.Logf)
-	if third.has("p", "logs") {
-		t.Error("an emulator restart's reset left the dataset kept")
+}
+
+// TestLinkedDatasetStaysReadOnlyAcrossAnEmulatorRestart (#1435): the
+// emulator restarts, and the Logging server makes the linked dataset again
+// before the front's watch sees the emulator back (main run 46521318082);
+// the dataset is still read-only, then and after the front restarts too.
+func TestLinkedDatasetStaysReadOnlyAcrossAnEmulatorRestart(t *testing.T) {
+	dir := t.TempDir()
+	emu := &linkedEmulator{}
+	watch := &emulatorWatch{}
+	h := Wrap(emu, func(o *options) { o.restarts, o.stateDir = watch, dir })
+	insert := func(h http.Handler) {
+		t.Helper()
+		r := httptest.NewRequest("POST", base+"/datasets", strings.NewReader(`{"datasetReference":{"datasetId":"logs"},"labels":{"`+linkedLabel+`":"true"}}`))
+		r.Header.Set(linkedWriterHeader, "1")
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusOK {
+			t.Fatalf("the Logging server's datasets.insert = %d %s", w.Code, w.Body)
+		}
 	}
+	readOnly := func(h http.Handler, when string) {
+		t.Helper()
+		emu.sent = nil
+		if code, got := do(t, h, "POST", base+"/datasets/logs/tables", `{"tableReference":{"tableId":"mine"}}`); code != http.StatusForbidden || len(emu.sent) != 0 {
+			t.Errorf("%s: tables.insert in the linked dataset = %d %v, sent %v; want 403, nothing sent", when, code, got, emu.sent)
+		}
+	}
+	insert(h)
+	watch.fire() // the emulator's process ended
+	emu.made = false
+	insert(h)    // the Logging server makes it again on the new emulator
+	watch.fire() // and only then does the front see the emulator back
+	readOnly(h, "after an emulator restart")
+	readOnly(Wrap(emu, func(o *options) { o.restarts, o.stateDir = &emulatorWatch{}, dir }), "after the front restarted too")
 }
