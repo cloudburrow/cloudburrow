@@ -170,6 +170,11 @@ type Server struct {
 	stopAuto  chan struct{}
 	// stopMaint stops maintenanceLoop (#1524).
 	stopMaint chan struct{}
+	// bg is the server's background work (background.go), which Stop
+	// cancels and waits for.
+	bg background
+	// provClosed is set once Stop has closed the provisioner.
+	provClosed bool
 	// advances are the retention clock's Advances (#1330), oldest first.
 	clockMu  sync.Mutex
 	advances []clockAdvance
@@ -228,13 +233,15 @@ func (s *Server) Start(context.Context) error {
 		s.restore()
 	}
 	if s.backups != nil {
-		s.stopAuto = make(chan struct{})
-		go s.automate(s.stopAuto)
-		go s.msLogLoop(s.stopAuto)
+		stop := make(chan struct{})
+		s.stopAuto = stop
+		s.goBackground(func() { s.automate(stop) })
+		s.goBackground(func() { s.msLogLoop(stop) })
 	}
 	if s.writes != nil {
-		s.stopMaint = make(chan struct{})
-		go s.maintenanceLoop(s.stopMaint)
+		stop := make(chan struct{})
+		s.stopMaint = stop
+		s.goBackground(func() { s.maintenanceLoop(stop) })
 	}
 	// Loopback-only, but a rebound or cross-site page reaches
 	// loopback too (#676, #1586).
@@ -245,15 +252,23 @@ func (s *Server) Start(context.Context) error {
 	if s.Wrap != nil {
 		h = s.Wrap(h)
 	}
-	s.srv = &http.Server{Handler: hostguard.Wrap(sysparams.Wrap(h, sysparams.Options{})), ReadHeaderTimeout: 10 * time.Second}
-	go func() { _ = s.srv.Serve(ln) }()
+	srv := &http.Server{Handler: hostguard.Wrap(sysparams.Wrap(h, sysparams.Options{})), ReadHeaderTimeout: 10 * time.Second}
+	s.srv = srv
+	go func() { _ = srv.Serve(ln) }()
 	return nil
 }
 
-// Stop shuts the server down.
+// Stop shuts the server down: the API's listener, once its requests are
+// answered, the connector's, the background loops, and every operation
+// still running, which is cancelled and waited for, until ctx is done.
+// It stops what the Enable calls set up whether or not Start was called
+// (a test serves the server with httptest), and a second Stop does
+// nothing more. A stopped server writes nothing more to its directories.
 func (s *Server) Stop(ctx context.Context) error {
-	if s.srv == nil {
-		return nil
+	var err error
+	if s.srv != nil {
+		err = s.srv.Shutdown(ctx)
+		s.srv = nil
 	}
 	if s.conn != nil {
 		s.conn.stop()
@@ -266,12 +281,20 @@ func (s *Server) Stop(ctx context.Context) error {
 		close(s.stopMaint)
 		s.stopMaint = nil
 	}
-	if s.writes != nil {
-		if c, ok := s.writes.prov.(interface{ Close() }); ok {
+	if berr := s.stopBackground(ctx); err == nil {
+		err = berr
+	}
+	// The provisioner's tunnels go last: the operations above used them.
+	s.emu.RLock()
+	w := s.writes
+	s.emu.RUnlock()
+	if w != nil && !s.provClosed {
+		s.provClosed = true
+		if c, ok := w.prov.(interface{ Close() }); ok {
 			c.Close()
 		}
 	}
-	return s.srv.Shutdown(ctx)
+	return err
 }
 
 // Addr is the bound address, empty before Start.

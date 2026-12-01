@@ -2,7 +2,6 @@ package sqladmin
 
 import (
 	"context"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -34,8 +33,7 @@ func TestZonesAndPrivateIP(t *testing.T) {
 	srv := NewServer("", newFake())
 	srv.EnableInstanceWrites(prov, "")
 	srv.SetNetworks(func() Networks { return cs })
-	ts := httptest.NewServer(srv)
-	defer ts.Close()
+	ts := serve(t, srv)
 	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
 	if err != nil {
 		t.Fatal(err)
