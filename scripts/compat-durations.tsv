@@ -88,6 +88,8 @@
 # The storage rows are each test's larger time of these and Landing 173's
 # run 46522003107 (its storage parts' compat-log artifacts).
 # shard	kind	test	seconds
+# TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient and its
+# PostgreSQL twin (emulators, #2304) are their times on a Mac, 8 and 7.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -505,6 +507,8 @@ emulators	b	TestSpannerConsoleParityPages	8
 emulators	b	TestSpannerCreateInstanceThroughTheListScreen	2
 emulators	b	TestSpannerEditInstanceAndDropProtectionThroughThePage	3
 emulators	b	TestSpannerEditionsThroughThePage	2
+emulators	b	TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient	8
+emulators	b	TestSpannerExplorerNamedSchemaPostgreSQLThroughTheAdminClient	7
 emulators	b	TestSpannerInfoPanelLabelsAndUpgradeThroughThePage	12
 emulators	b	TestSpannerProtoColumnsThroughTheDataTab	13
 emulators	b	TestSpannerQueryPlanView	2

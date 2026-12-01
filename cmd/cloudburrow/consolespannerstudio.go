@@ -29,6 +29,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -57,9 +58,15 @@ type spannerCatalog struct {
 	Views         [][2]string `json:"views"`         // name, definition
 	ChangeStreams [][2]string `json:"changeStreams"` // name, all
 	Sequences     [][2]string `json:"sequences"`     // name, type
+	// Models are the database's ML models (GoogleSQL's only), the
+	// Explorer's Models node: name and whether the model is remote.
+	Models [][2]string `json:"models"`
+	// Roles are the database's roles, the Explorer's Roles node: those
+	// CREATE ROLE made, then the system roles.
+	Roles []string `json:"roles"`
 	// Schemas are the database's named schemas (#2304), the Explorer's
-	// Schemas node: a table, view, index or graph in one is named
-	// schema.name, as a query names it
+	// Schemas node: a table, view, index, sequence, change stream, model or
+	// graph in one is named schema.name, as a query names it
 	// (<https://docs.cloud.google.com/spanner/docs/named-schemas>).
 	Schemas []string `json:"schemas"`
 	// Graphs are the database's property graphs (GoogleSQL's only), the
@@ -150,8 +157,10 @@ var spannerCatalogSQL = map[string]map[string]string{
 			"WHERE TABLE_SCHEMA NOT IN " + spannerSystemSchemasSQL + " AND INDEX_TYPE = 'INDEX' ORDER BY TABLE_SCHEMA, TABLE_NAME, INDEX_NAME",
 		"views": "SELECT TABLE_SCHEMA, TABLE_NAME, IFNULL(VIEW_DEFINITION, '') FROM INFORMATION_SCHEMA.VIEWS " +
 			"WHERE TABLE_SCHEMA NOT IN " + spannerSystemSchemasSQL + " ORDER BY TABLE_SCHEMA, TABLE_NAME",
-		"changeStreams": "SELECT CHANGE_STREAM_NAME, `ALL` FROM INFORMATION_SCHEMA.CHANGE_STREAMS ORDER BY CHANGE_STREAM_NAME",
-		"sequences":     "SELECT NAME, DATA_TYPE FROM INFORMATION_SCHEMA.SEQUENCES ORDER BY NAME",
+		"changeStreams": "SELECT CHANGE_STREAM_SCHEMA, CHANGE_STREAM_NAME, `ALL` FROM INFORMATION_SCHEMA.CHANGE_STREAMS " +
+			"ORDER BY CHANGE_STREAM_SCHEMA, CHANGE_STREAM_NAME",
+		"sequences": "SELECT `SCHEMA`, NAME, DATA_TYPE FROM INFORMATION_SCHEMA.SEQUENCES ORDER BY `SCHEMA`, NAME",
+		"models":    "SELECT MODEL_SCHEMA, MODEL_NAME, IS_REMOTE FROM INFORMATION_SCHEMA.MODELS ORDER BY MODEL_SCHEMA, MODEL_NAME",
 		"schemas": "SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA " +
 			"WHERE SCHEMA_NAME != '' AND SCHEMA_NAME NOT IN " + spannerSystemSchemasSQL + " ORDER BY SCHEMA_NAME",
 		"graphs": "SELECT PROPERTY_GRAPH_SCHEMA, PROPERTY_GRAPH_NAME, TO_JSON_STRING(PROPERTY_GRAPH_METADATA_JSON) " +
@@ -166,8 +175,12 @@ var spannerCatalogSQL = map[string]map[string]string{
 			"WHERE table_schema NOT IN " + spannerSystemSchemasPG + " AND index_type = 'INDEX' ORDER BY table_schema, table_name, index_name",
 		"views": "SELECT table_schema, table_name, COALESCE(view_definition, '') FROM information_schema.views " +
 			"WHERE table_schema NOT IN " + spannerSystemSchemasPG + " ORDER BY table_schema, table_name",
-		"changeStreams": `SELECT change_stream_name, "all" FROM information_schema.change_streams ORDER BY change_stream_name`,
-		"sequences":     "SELECT name, data_type FROM information_schema.sequences ORDER BY name",
+		"changeStreams": `SELECT change_stream_schema, change_stream_name, "all" FROM information_schema.change_streams ` +
+			"ORDER BY change_stream_schema, change_stream_name",
+		// information_schema.sequences names its columns sequence_schema
+		// and sequence_name in PostgreSQL
+		// (<https://docs.cloud.google.com/spanner/docs/information-schema-pg>).
+		"sequences": "SELECT sequence_schema, sequence_name, data_type FROM information_schema.sequences ORDER BY sequence_schema, sequence_name",
 		"schemas": "SELECT schema_name FROM information_schema.schemata " +
 			"WHERE schema_name != 'public' AND schema_name NOT IN " + spannerSystemSchemasPG + " ORDER BY schema_name",
 	},
@@ -179,21 +192,33 @@ func readSpannerCatalog(ctx context.Context, c *spanner.Client, dialect string) 
 	if dialect != "POSTGRESQL" {
 		dialect = "GOOGLE_STANDARD_SQL"
 	}
-	cat := spannerCatalog{Dialect: dialect, Errors: map[string]string{}}
-	q := spannerCatalogSQL[dialect]
-	part := func(key string) [][]string {
-		rows, err := spannerRows(ctx, c, q[key])
+	rows, errs := map[string][][]string{}, map[string]string{}
+	for key, sql := range spannerCatalogSQL[dialect] {
+		r, err := spannerRows(ctx, c, sql)
 		if err != nil {
-			cat.Errors[key] = err.Error()
+			errs[key] = err.Error()
 		}
-		return rows
+		rows[key] = r
 	}
+	return spannerCatalogFromRows(dialect, rows, errs)
+}
+
+// spannerCatalogFromRows is the catalogue from each part's rows, as
+// spannerCatalogSQL reads them, and the parts that could not be read.
+// Every object a schema holds is named schema.name in a named schema, the
+// default schema's first.
+func spannerCatalogFromRows(dialect string, rows map[string][][]string, errs map[string]string) spannerCatalog {
+	cat := spannerCatalog{Dialect: dialect, Errors: map[string]string{}}
+	for k, v := range errs {
+		cat.Errors[k] = v
+	}
+	part := func(key string) [][]string { return rows[key] }
 	pg := dialect == "POSTGRESQL"
 	// part's rows with the default schema's first (PostgreSQL's public
 	// schema sorts among the named ones), the first column, the schema,
 	// folded into the second, the name, as schema.name.
 	qualified := func(key string) [][]string {
-		rows := part(key)
+		rows := slices.Clone(part(key))
 		sort.SliceStable(rows, func(i, j int) bool {
 			return spannerQualified(pg, rows[i][0], "") == "" && spannerQualified(pg, rows[j][0], "") != ""
 		})
@@ -232,10 +257,19 @@ func readSpannerCatalog(ctx context.Context, c *spanner.Client, dialect string) 
 		}
 		return out
 	}
-	cat.Views, cat.ChangeStreams, cat.Sequences = two(qualified("views")), two(part("changeStreams")), two(part("sequences"))
+	cat.Views, cat.ChangeStreams, cat.Sequences = two(qualified("views")), two(qualified("changeStreams")), two(qualified("sequences"))
 	for i := range cat.ChangeStreams {
 		cat.ChangeStreams[i][1] = spannerYes(cat.ChangeStreams[i][1])
 	}
+	cat.Models = [][2]string{}
+	if !pg {
+		// a model is remote (IS_REMOTE), the only kind Spanner has
+		cat.Models = two(qualified("models"))
+		for i := range cat.Models {
+			cat.Models[i][1] = spannerYes(cat.Models[i][1])
+		}
+	}
+	cat.Roles = []string{}
 	cat.Schemas = []string{}
 	for _, r := range part("schemas") {
 		cat.Schemas = append(cat.Schemas, r[0])
@@ -252,6 +286,46 @@ func readSpannerCatalog(ctx context.Context, c *spanner.Client, dialect string) 
 		cat.Errors = nil
 	}
 	return cat
+}
+
+// spannerRoleNames lists the database's roles for the Explorer's Roles
+// node, as ListDatabaseRoles names them: those CREATE ROLE made, by name,
+// then Spanner's system roles.
+func spannerRoleNames(ctx context.Context, dbAdmin *database.DatabaseAdminClient, dbName string) ([]string, error) {
+	var names []string
+	it := dbAdmin.ListDatabaseRoles(ctx, &databasepb.ListDatabaseRolesRequest{Parent: dbName})
+	for {
+		r, err := it.Next()
+		if errors.Is(err, iterator.Done) {
+			break
+		}
+		if err != nil {
+			return spannerSortRoles(names), fmt.Errorf("listing database roles: %w", err)
+		}
+		names = append(names, lastSegment(r.GetName()))
+	}
+	return spannerSortRoles(names), nil
+}
+
+// spannerSortRoles orders role names as the Explorer lists them: the
+// user-defined roles, then the system roles, each by name (public,
+// spanner_info_reader and spanner_sys_reader:
+// <https://docs.cloud.google.com/spanner/docs/fgac-system-roles>).
+func spannerSortRoles(names []string) []string {
+	out := slices.Clone(names)
+	if out == nil {
+		out = []string{}
+	}
+	system := func(n string) bool {
+		return n == "public" || n == "spanner_info_reader" || n == "spanner_sys_reader"
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if si, sj := system(out[i]), system(out[j]); si != sj {
+			return sj
+		}
+		return out[i] < out[j]
+	})
+	return out
 }
 
 // spannerGraphsFromRows reads INFORMATION_SCHEMA.PROPERTY_GRAPHS rows
@@ -503,7 +577,16 @@ func (p spannerProvider) StudioCall(ctx context.Context, project, call string, b
 	defer c.Close()
 	switch call {
 	case "explorer":
-		return readSpannerCatalog(ctx, c, db.GetDatabaseDialect().String()), nil
+		cat := readSpannerCatalog(ctx, c, db.GetDatabaseDialect().String())
+		roles, err := spannerRoleNames(ctx, dbAdmin, dbName)
+		if err != nil {
+			if cat.Errors == nil {
+				cat.Errors = map[string]string{}
+			}
+			cat.Errors["roles"] = err.Error()
+		}
+		cat.Roles = roles
+		return cat, nil
 	case "run":
 		return p.spannerStudioRun(ctx, dbAdmin, c, dbName, req)
 	case "explain":

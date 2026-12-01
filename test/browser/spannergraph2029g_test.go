@@ -90,7 +90,8 @@ func TestSpannerStudioGraphInNamedSchema(t *testing.T) {
 	if got := strings.Join(explorer.Graph, " | "); got != "sch2.FinGraph | Nodes (2): Account,Person | Edges (1): PersonOwnAccount" {
 		t.Errorf("sch2's Graphs read %q; want sch2.FinGraph with Nodes Account, Person and Edges PersonOwnAccount", got)
 	}
-	if want := "Tables (0), Views (0), Indexes (0), Change streams (0), Sequences (0), Graphs (0), Schemas (2)"; explorer.Top != want {
+	// Models and Roles too (#2304): the database's system roles.
+	if want := "Tables (0), Views (0), Indexes (0), Change streams (0), Sequences (0), Models (0), Graphs (0), Roles (3), Schemas (2)"; explorer.Top != want {
 		t.Errorf("the Explorer's top level is %q; want %q", explorer.Top, want)
 	}
 	setSQL := func(sql string) {
