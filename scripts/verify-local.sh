@@ -199,6 +199,28 @@ if [ -n "$build" ]; then
   esac
 fi
 [ -x "$CLI" ] || { echo "verify-local: no $CLI; run make build" >&2; exit 2; }
+# AlloyDB's server images (#2302, #2310, #2311), built once for the run as
+# ci.yml's alloydb-ext-images and alloydb-images jobs build them, before
+# the first shard whose instance serves AlloyDB (sql, sqlreplicas and the
+# alloydb* shards): each of those instances would otherwise build every
+# version's extensions and PostGIS images on its first server of that
+# version (several minutes a version), past its tests' waits, and its
+# delete removes what it built (#2152), so the next shard built them again.
+# tools/alloydbimages leaves them unlabelled, so no instance's stop or
+# delete removes them; the cleanup above does, unless --keep-images, as
+# they were not present when the run started. A version already built is
+# kept as it is.
+alloydb_shards=""
+for s in "${SHARD_LIST[@]}"; do
+  if (compat_shard "$s" >/dev/null 2>&1 && case ",$SERVICES," in *,alloydb,*) true ;; *) false ;; esac); then
+    alloydb_shards+=" $s"
+  fi
+done
+if [ -n "$alloydb_shards" ]; then
+  log "AlloyDB's server images, for$alloydb_shards (go run ./tools/alloydbimages)"
+  go run ./tools/alloydbimages > "$LOGS/alloydb-images.log" 2>&1 ||
+    { tail -n 20 "$LOGS/alloydb-images.log" >&2; echo "verify-local: AlloyDB's server images did not build; see $LOGS/alloydb-images.log" >&2; exit 1; }
+fi
 # shellcheck source=.github/scripts/retry-flaky.sh
 . .github/scripts/retry-flaky.sh
 

@@ -202,7 +202,15 @@ not fit is split:
   7.5 minutes on a runner). A failed build fails the run: `alloydb-images` fails at once, naming
   `alloydb-ext-images`, when that failed, and those parts fail at once, naming `alloydb-images`,
   when it failed or a version's artifact is missing, rather than build the images past 15 minutes; the other shards' parts still run, and
-  `ci-green` needs both jobs. A developer's instance still builds the images it does not find.
+  `ci-green` needs both jobs. The jobs' and the parts' steps are composite actions,
+  `.github/actions/alloydb-ext-images`, `alloydb-images` and `load-alloydb-images`, which
+  `nightly-sql-ephemeral.yml` runs too: its `sql`, `sqlreplicas` and `alloydb` parts serve AlloyDB
+  and built the images inline until Landing 175, which gave it the same two jobs, the same
+  "Require AlloyDB's server images" step and the same load. `TestEveryAlloyDBWorkflowLoadsTheImages`
+  fails when a workflow starts an instance serving AlloyDB without them.
+  `scripts/verify-local.sh` builds the images once (`go run ./tools/alloydbimages`) before its first
+  shard that serves AlloyDB, as each shard's instance deleted what it built and the next built them
+  again. A developer's instance still builds the images it does not find.
 - **The check job, in four.** `check` keeps `fmt-check`, `vet`, `docs-check`, the coverage check
   and shellcheck. `unit` runs `make test-race` in parts (`make test-race-part RACE_PART=...`,
   `scripts/race-shards.sh`), on the same platforms:

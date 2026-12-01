@@ -53,7 +53,9 @@ name: Cloud SQL ephemeral nightly
 # cached keyed by its pins, and given to the parts as artifacts: Google's
 # Dataflow templates (a Maven build of DataflowTemplates, one job per
 # module, dataflow-templates) and the Dataproc RANGER component's Admin
-# image (an Apache Ranger build, ranger-image). nightly-coverage checks
+# image (an Apache Ranger build, ranger-image), and AlloyDB's server images,
+# as ci.yml builds them (alloydb-ext-images, alloydb-images, with the steps
+# of .github/actions), which every sql-ephemeral part loads. nightly-coverage checks
 # that every part ran the split it was given and every test of each shard
 # ran in exactly one part, and job-durations that no job took longer than
 # 15 minutes.
@@ -516,6 +518,55 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # AlloyDB's server images (#2302, #2310, #2311), as ci.yml's
+  # alloydb-ext-images and alloydb-images jobs build them, with the same
+  # steps (.github/actions/alloydb-ext-images and alloydb-images): every
+  # sql-ephemeral part's instance serves AlloyDB (sql's and sqlreplicas'
+  # instance is alloydb's), and its first PostgreSQL-engine server of a
+  # version would otherwise build that version's extensions and PostGIS
+  # images, about 7.5 minutes on a runner, past its tests' waits and its
+  # 13 minutes (Landing 173's ci.yml run 46579391478). A failed build
+  # fails the run: alloydb-images fails at once, naming
+  # alloydb-ext-images, and the parts fail at once, naming alloydb-images.
+  alloydb-ext-images:
+    name: AlloyDB extensions images (PostgreSQL ${{ matrix.major }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        major: ["14", "15", "16", "17", "18"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/alloydb-ext-images
+        with:
+          major: ${{ matrix.major }}
+
+  alloydb-images:
+    name: AlloyDB server images (PostgreSQL ${{ matrix.major }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [alloydb-ext-images]
+    # It runs when alloydb-ext-images failed too, and fails at once, so
+    # that the sql-ephemeral parts fail naming it.
+    if: ${{ !cancelled() && needs.alloydb-ext-images.result != 'skipped' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        major: ["14", "15", "16", "17", "18"]
+    steps:
+      - name: Require the extensions images
+        if: needs.alloydb-ext-images.result != 'success'
+        env:
+          RESULT: ${{ needs.alloydb-ext-images.result }}
+        run: |
+          echo "::error title=alloydb-ext-images::the alloydb-ext-images job ($RESULT) built no extensions images, which this job builds the PostGIS images over; re-run alloydb-ext-images (AlloyDB extensions images (PostgreSQL N)) and this job"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/alloydb-images
+        with:
+          major: ${{ matrix.major }}
+
   sql-ephemeral:
     name: official SDK compatibility (${{ matrix.shard }} ${{ matrix.part }}/${{ matrix.parts }}, ephemeral)
     runs-on: ubuntu-latest
@@ -525,7 +576,14 @@ jobs:
     # 13 minutes after the part's tests are chosen, so a hung test fails
     # with its stack before the job's limit.
     timeout-minutes: 15
-    needs: [matrix, build, test-binaries]
+    # AlloyDB's server images (alloydb-images), as ci.yml's compat job: a
+    # failed alloydb-images job stops the parts whose instance serves
+    # AlloyDB at once ("Require AlloyDB's server images"), naming it.
+    needs: [matrix, build, test-binaries, alloydb-images]
+    if: >-
+      !cancelled() && needs.matrix.result == 'success' && needs.build.result == 'success' &&
+      needs.test-binaries.result == 'success' &&
+      (needs.alloydb-images.result == 'success' || needs.alloydb-images.result == 'failure')
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.matrix.outputs.sql) }}
@@ -534,6 +592,19 @@ jobs:
       PART: ${{ matrix.part }}
       PARTS: ${{ matrix.parts }}
     steps:
+      # The parts whose instance serves AlloyDB (every shard here: sql's
+      # and sqlreplicas' instance is alloydb's) run AlloyDB's servers on the
+      # images the alloydb-images job built; without them a part fails
+      # here, naming the job, rather than build them past its 15 minutes.
+      # TestAlloyDBImagesFailLoudly holds this list to
+      # scripts/compat-shards.sh's SERVICES.
+      - name: Require AlloyDB's server images
+        if: (startsWith(matrix.shard, 'alloydb') || matrix.shard == 'sql' || matrix.shard == 'sqlreplicas') && needs.alloydb-images.result != 'success'
+        env:
+          RESULT: ${{ needs.alloydb-images.result }}
+        run: |
+          echo "::error title=alloydb-images::the alloydb-images job ($RESULT) built no AlloyDB server images, which the $SHARD parts load instead of building them; re-run alloydb-images (AlloyDB server images (PostgreSQL N)) and this part"
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -556,6 +627,7 @@ jobs:
       # its compat tests (c). nightly-coverage checks the parts' logs
       # against the same split.
       - name: Choose this part's tests
+        id: part
         run: |
           # shellcheck source=scripts/compat-shards.sh
           . scripts/compat-shards.sh
@@ -566,10 +638,22 @@ jobs:
           echo "== part $PART of $PARTS of $SHARD (ephemeral): $(wc -l < "$d/c") compat tests"
           cat "$d/items"
           cp "$d/items" part-items.tsv
+          # Whether the part's instance serves AlloyDB, from the shard's
+          # SERVICES, as ci.yml's part step decides it.
+          alloydb=false
+          if compat_shard "$SHARD" >/dev/null && case ",$SERVICES," in *,alloydb,*) true ;; *) false ;; esac; then alloydb=true; fi
+          echo "alloydb=$alloydb" | tee -a "$GITHUB_OUTPUT"
           {
             echo "PART_DIR=$d"
             echo "PART_DEADLINE=$(( $(date +%s) + 13 * 60 ))"
           } >> "$GITHUB_ENV"
+
+      # AlloyDB's server images the alloydb-images job built, which the
+      # instance then loads into its cluster rather than building them
+      # (about 35 s; ci.yml's compat parts run the same action).
+      - name: Load AlloyDB's server images
+        if: steps.part.outputs.alloydb == 'true'
+        uses: ./.github/actions/load-alloydb-images
 
       - name: Install kubectl
         run: |
@@ -1259,7 +1343,7 @@ jobs:
     name: no job took longer than 15 minutes
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [matrix, bigquery-emulator, build, test-binaries, dataflow-libraries-1, dataflow-libraries-2, dataflow-libraries-3, dataflow-templates, ranger-image, sql-ephemeral, spark, dataflow, nightly-coverage]
+    needs: [matrix, bigquery-emulator, build, test-binaries, dataflow-libraries-1, dataflow-libraries-2, dataflow-libraries-3, dataflow-templates, ranger-image, alloydb-ext-images, alloydb-images, sql-ephemeral, spark, dataflow, nightly-coverage]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:

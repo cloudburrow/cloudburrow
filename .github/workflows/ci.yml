@@ -753,24 +753,10 @@ jobs:
         major: ["14", "15", "16", "17", "18"]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      # Shared with nightly-sql-ephemeral.yml's alloydb-ext-images job.
+      - uses: ./.github/actions/alloydb-ext-images
         with:
-          go-version: "1.27"
-          check-latest: false
-      - name: Build the extensions image
-        env:
-          MAJOR: ${{ matrix.major }}
-        run: |
-          mkdir -p "$RUNNER_TEMP/alloydb-ext-images"
-          time go run ./tools/alloydbimages -stage ext -versions "POSTGRES_$MAJOR" -save "$RUNNER_TEMP/alloydb-ext-images/alloydb-ext-$MAJOR.tar"
-          ls -l "$RUNNER_TEMP/alloydb-ext-images"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: alloydb-ext-images-${{ matrix.major }}
-          path: ${{ runner.temp }}/alloydb-ext-images
-          retention-days: 1
-          if-no-files-found: error
-          overwrite: true
+          major: ${{ matrix.major }}
 
   alloydb-images:
     name: AlloyDB server images (PostgreSQL ${{ matrix.major }})
@@ -796,29 +782,10 @@ jobs:
           echo "::error title=alloydb-ext-images::the alloydb-ext-images job ($RESULT) built no extensions images, which this job builds the PostGIS images over; re-run alloydb-ext-images (AlloyDB extensions images (PostgreSQL N)) and this job"
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      # Shared with nightly-sql-ephemeral.yml's alloydb-images job.
+      - uses: ./.github/actions/alloydb-images
         with:
-          go-version: "1.27"
-          check-latest: false
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        with:
-          name: alloydb-ext-images-${{ matrix.major }}
-          path: ${{ runner.temp }}/alloydb-ext-images
-      - name: Build the PostGIS image over the extensions image
-        env:
-          MAJOR: ${{ matrix.major }}
-        run: |
-          docker load -i "$RUNNER_TEMP/alloydb-ext-images/alloydb-ext-$MAJOR.tar"
-          mkdir -p "$RUNNER_TEMP/alloydb-images"
-          time go run ./tools/alloydbimages -stage postgis -versions "POSTGRES_$MAJOR" -save "$RUNNER_TEMP/alloydb-images/alloydb-$MAJOR.tar"
-          ls -l "$RUNNER_TEMP/alloydb-images"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: alloydb-images-${{ matrix.major }}
-          path: ${{ runner.temp }}/alloydb-images
-          retention-days: 1
-          if-no-files-found: error
-          overwrite: true
+          major: ${{ matrix.major }}
 
   test-binaries:
     name: build the test binaries
@@ -1668,28 +1635,11 @@ jobs:
       # instance then loads into its cluster rather than building them, in
       # every part whose instance serves AlloyDB (steps.part.outputs.alloydb).
       # Every version's must be there: a part does not build one itself.
-      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: steps.part.outputs.alloydb == 'true'
-        with:
-          pattern: alloydb-images-*
-          merge-multiple: true
-          path: ${{ runner.temp }}/alloydb-images
+      # The download and load are .github/actions/load-alloydb-images,
+      # which nightly-sql-ephemeral.yml's parts run too.
       - name: Load AlloyDB's server images
         if: steps.part.outputs.alloydb == 'true'
-        run: |
-          # The alloydb-images job's matrix.major, a tar each.
-          for major in 14 15 16 17 18; do
-            if [ ! -s "$RUNNER_TEMP/alloydb-images/alloydb-$major.tar" ]; then
-              echo "::error title=alloydb-images::no alloydb-images-$major artifact (alloydb-$major.tar) from the alloydb-images job (AlloyDB server images (PostgreSQL $major)); this part does not build the images itself"
-              exit 1
-            fi
-          done
-          shopt -s nullglob
-          for f in "$RUNNER_TEMP"/alloydb-images/*.tar; do
-            docker load -q -i "$f" && rm "$f"
-          done
-          docker image ls dev.local/cloudburrow-alloydb-postgres
-          df -h /
+        uses: ./.github/actions/load-alloydb-images
 
       - name: Start an instance and run the compatibility suite
         if: steps.part.outputs.instance == 'true'
