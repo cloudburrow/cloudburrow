@@ -202,7 +202,7 @@ not fit is split:
   7.5 minutes on a runner). A failed build fails the run: `alloydb-images` fails at once, naming
   `alloydb-ext-images`, when that failed, and those parts fail at once, naming `alloydb-images`,
   when it failed or a version's artifact is missing, rather than build the images past 15 minutes; the other shards' parts still run, and
-  `ci-green` needs both jobs. A developer's instance still builds the images it does not find.
+  `ci-green` needs both jobs.
   `alloydb-images` also builds each version's plv8 and rdkit image over its PostGIS image (#2315)
   with RDKit's libraries, which do not depend on the version and take longer to compile than a job
   may run (5.5 minutes on 4 cores of an M-series Mac, more on a runner): `alloydb-rdkit-1` to `3`
@@ -214,6 +214,18 @@ not fit is split:
   `alloydb-images` needs all three, loads it, and fails at once, naming them, when none built it.
   `ci-green` needs them too. The AlloyDB parts load only the server images: an instance that finds
   a version's plv8 and rdkit image does not look for the libraries.
+  The jobs' and the parts' steps are composite actions, `.github/actions/alloydb-ext-images`,
+  `alloydb-rdkit`, `alloydb-images` and `load-alloydb-images`, which `nightly-sql-ephemeral.yml`
+  runs too: its `sql`, `sqlreplicas` and `alloydb` parts serve AlloyDB and built the images inline
+  until Landing 175, which gave it the same jobs (`alloydb-ext-images`, `alloydb-rdkit-1` to `3`,
+  `alloydb-images`, which its `job-durations` needs), the same "Require AlloyDB's server images"
+  step and the same load. `TestEveryAlloyDBWorkflowLoadsTheImages` fails when a workflow starts an
+  instance serving AlloyDB without them, and `TestAlloyDBRDKitSteps2315` holds every such
+  workflow's RDKit steps to the same rules.
+  `scripts/verify-local.sh` builds the images once (`go run ./tools/alloydbimages -stage all`, RDKit's
+  libraries and every version's images) before its first shard that serves AlloyDB, as each
+  shard's instance deleted what it built and the next built them again. A developer's instance
+  still builds the images it does not find.
 - **The check job, in four.** `check` keeps `fmt-check`, `vet`, `docs-check`, the coverage check
   and shellcheck. `unit` runs `make test-race` in parts (`make test-race-part RACE_PART=...`,
   `scripts/race-shards.sh`), on the same platforms:
