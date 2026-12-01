@@ -395,7 +395,7 @@ func (s *Server) takeBackupRunIn(base, project string, e Engine, typ, descriptio
 	op := s.pending(base, project, e.Instance(), "BACKUP_VOLUME")
 	id := op["name"].(string)
 	t := s.target(e)
-	go func() {
+	started := s.goBackground(func() {
 		// "Backups fail if they are in a region the organization policy
 		// does not allow."
 		err := placeErr
@@ -422,7 +422,17 @@ func (s *Server) takeBackupRunIn(base, project string, e Engine, typ, descriptio
 			s.pruneAutomated(project, e.Instance())
 		}
 		s.finish(id, err)
-	}()
+	})
+	if !started {
+		// A stopped server takes no backup: the run fails, as one does
+		// that CloudBurrow stopped while it was being taken.
+		b.mu.Lock()
+		run.EndTime = time.Now().UTC().Format(time.RFC3339Nano)
+		run.Status, run.Error = "FAILED", errStopped.Error()
+		_ = b.saveLocked()
+		b.mu.Unlock()
+		s.finish(id, errStopped)
+	}
 	return op, run.ID, nil
 }
 
@@ -433,7 +443,7 @@ func (s *Server) dump(t DumpTarget, id string) error {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return err
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
+	ctx, cancel := context.WithTimeout(s.lifetime(), startTimeout)
 	defer cancel()
 	if err := s.dumpTo(ctx, t, dir, nil); err != nil {
 		_ = os.RemoveAll(dir)
@@ -611,8 +621,8 @@ func (s *Server) restoreBackup(r *http.Request, base, project string, e Engine) 
 	if body.BackupdrBackup != "" {
 		s.logRestore(id, "RESTORE", body.BackupdrBackup, project, e.Instance(), "")
 	}
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
+	s.goOperation(id, func() {
+		ctx, cancel := context.WithTimeout(s.lifetime(), startTimeout)
 		defer cancel()
 		err := s.loadFrom(ctx, t, b.runDir(cp.ID))
 		if err == nil && IsSQLServer(t.Version) {
@@ -628,7 +638,7 @@ func (s *Server) restoreBackup(r *http.Request, base, project string, e Engine) 
 			s.setState(e.Instance(), prev)
 		}
 		s.finish(id, err)
-	}()
+	})
 	return op, nil
 }
 
@@ -737,7 +747,7 @@ func (s *Server) cloneInstance(r *http.Request, base, project string, e Engine) 
 	}
 	op := s.pending(base, project, dest, "CLONE")
 	id := op["name"].(string)
-	go func() {
+	s.goOperation(id, func() {
 		s.bringUp(dest, "")
 		s.emu.RLock()
 		state, failure := c.state, c.failure
@@ -768,7 +778,7 @@ func (s *Server) cloneInstance(r *http.Request, base, project string, e Engine) 
 		}
 		s.emu.Unlock()
 		s.finish(id, err)
-	}()
+	})
 	return op, nil
 }
 
@@ -781,7 +791,7 @@ func (s *Server) copyData(src, dst DumpTarget, only []string) error {
 		return err
 	}
 	defer os.RemoveAll(dir)
-	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
+	ctx, cancel := context.WithTimeout(s.lifetime(), startTimeout)
 	defer cancel()
 	if err := s.dumpTo(ctx, src, dir, only); err != nil {
 		return fmt.Errorf("dump %s: %w", src.Instance, err)

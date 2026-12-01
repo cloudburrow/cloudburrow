@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -39,8 +38,7 @@ func TestRescheduleMaintenance(t *testing.T) {
 	prov := newFakeProv()
 	srv := NewServer("", newFake())
 	srv.EnableInstanceWrites(prov, "")
-	ts := httptest.NewServer(srv)
-	defer ts.Close()
+	ts := serve(t, srv)
 	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
 	if err != nil {
 		t.Fatal(err)
@@ -168,8 +166,7 @@ func TestMaintenanceSkipped(t *testing.T) {
 	prov := newFakeProv()
 	srv := NewServer("", newFake())
 	srv.EnableInstanceWrites(prov, "")
-	ts := httptest.NewServer(srv)
-	defer ts.Close()
+	ts := serve(t, srv)
 	svc, _ := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
 	today := time.Now().UTC()
 	op, err := svc.Instances.Insert("proj", &sqladmin.DatabaseInstance{Name: "pgd", DatabaseVersion: "POSTGRES_17",

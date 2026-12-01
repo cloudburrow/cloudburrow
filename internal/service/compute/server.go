@@ -223,6 +223,12 @@ type Server struct {
 	// restart a VM that was stopped nor set it RUNNING again.
 	queue  map[string]chan struct{}
 	queued map[string]int
+	// watching is how many managed VM creations' outcomes their group has
+	// yet to take in (createManagedLocked): an operation is done, and so no
+	// longer among waiters, a moment before its group, under mu, takes the
+	// VM for made, counts a standby pool VM's initial delay from then and
+	// drops it from its pending members. Until then the group is not idle.
+	watching int
 	// pods are the pod IPs the running VMs' guests last reported (#1968),
 	// by instance.
 	pods map[string]podSeen

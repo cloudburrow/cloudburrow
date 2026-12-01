@@ -270,13 +270,13 @@ func (s *Server) restore() {
 			}
 		}
 	}
-	go func() {
-		ctx := context.Background()
+	s.goBackground(func() {
+		ctx := s.lifetime()
 		_ = w.prov.Prune(ctx, keep)
 		for _, name := range keep {
-			go s.bringUp(name, "")
+			s.goBackground(func() { s.bringUp(name, "") })
 		}
-	}()
+	})
 }
 
 // save writes the records, for a persistent instance. Called with emu held.
@@ -325,7 +325,7 @@ func (s *Server) bringUp(name, opID string) {
 		// The XtraBackup image's pull, the backup and its restore (#1570).
 		timeout = physicalTimeout
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(s.lifetime(), timeout)
 	defer cancel()
 	// A server whose key cannot be used is not started (#1538).
 	err := s.keyUsable(spec)
@@ -852,7 +852,7 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 		}
 	}
 	op := s.pending(base, project, b.Name, "CREATE")
-	go s.bringUp(b.Name, op["name"].(string))
+	s.goOperation(op["name"].(string), func() { s.bringUp(b.Name, op["name"].(string)) })
 	return op, nil
 }
 
@@ -974,7 +974,7 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 			}
 			op := s.pending(base, project, name, "MAJOR_VERSION_UPGRADE")
 			opID, version, include := op["name"].(string), b.DatabaseVersion, b.IncludeReplicas
-			go func() {
+			s.goOperation(opID, func() {
 				if engineOf(version) == "POSTGRES" {
 					s.finish(opID, s.awaitPrimary(project, name, version, include))
 					return
@@ -984,7 +984,7 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 					err = s.upgradeReplicas(project, name, version)
 				}
 				s.finish(opID, err)
-			}()
+			})
 			return op, nil
 		}
 		from := c.spec
@@ -1002,7 +1002,7 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 			return nil, err
 		}
 		op := s.pending(base, project, name, "MAJOR_VERSION_UPGRADE")
-		go s.upgrade(name, from, to, op["name"].(string), b.IncludeReplicas)
+		s.goOperation(op["name"].(string), func() { s.upgrade(name, from, to, op["name"].(string), b.IncludeReplicas) })
 		return op, nil
 	}
 	next := c.spec
@@ -1137,7 +1137,7 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 	// The flags are the server's arguments: the server is started again
 	// with them, as Cloud SQL restarts an instance for most flags.
 	op := s.pending(base, project, name, opType)
-	go s.bringUp(name, op["name"].(string))
+	s.goOperation(op["name"].(string), func() { s.bringUp(name, op["name"].(string)) })
 	return op, nil
 }
 
@@ -1180,8 +1180,8 @@ func (s *Server) deleteInstance(r *http.Request, base, project, name string) (an
 	s.emu.Unlock()
 	op := s.pending(base, project, name, "DELETE")
 	id := op["name"].(string)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
+	s.goOperation(id, func() {
+		ctx, cancel := context.WithTimeout(s.lifetime(), startTimeout)
 		defer cancel()
 		var err error
 		if fb.enabled {
@@ -1227,7 +1227,7 @@ func (s *Server) deleteInstance(r *http.Request, base, project, name string) (an
 			s.mslog.mu.Unlock()
 		}
 		s.finish(id, err)
-	}()
+	})
 	return op, nil
 }
 
@@ -1258,8 +1258,8 @@ func (s *Server) restartInstance(base, project, name string) (any, error) {
 	s.emu.Unlock()
 	op := s.pending(base, project, name, "RESTART")
 	id := op["name"].(string)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
+	s.goOperation(id, func() {
+		ctx, cancel := context.WithTimeout(s.lifetime(), startTimeout)
 		defer cancel()
 		err := s.writes.prov.Restart(ctx, spec)
 		s.emu.Lock()
@@ -1271,7 +1271,7 @@ func (s *Server) restartInstance(base, project, name string) (any, error) {
 		}
 		s.emu.Unlock()
 		s.finish(id, err)
-	}()
+	})
 	return op, nil
 }
 

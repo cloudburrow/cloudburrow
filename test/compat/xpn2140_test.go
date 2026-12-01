@@ -154,7 +154,10 @@ func TestSharedVPCThroughTheGoClient2140(t *testing.T) {
 		t.Fatal(err)
 	}
 	a, err := addrs.Get(ctx, &computepb.GetAddressRequest{Project: svc, Region: "us-central1", Address: "shared-ip"})
-	if err != nil || !strings.HasSuffix(a.GetNetwork(), "projects/"+host+"/global/networks/default") || !strings.HasPrefix(a.GetAddress(), "10.128.0.") {
+	// A regional internal address names its subnetwork and no network, as
+	// Google's does (#1578: Terraform's google_compute_address read). The
+	// host project's subnet is what puts it on the host's network.
+	if err != nil || a.GetNetwork() != "" || !strings.HasSuffix(a.GetSubnetwork(), "projects/"+host+"/regions/us-central1/subnetworks/default") || !strings.HasPrefix(a.GetAddress(), "10.128.0.") {
 		t.Fatalf("shared address = %v, %v", a, err)
 	}
 	if err := reserve(other, "x"); computeCode(err) != 400 || !strings.Contains(err.Error(), "Cross project referencing") {

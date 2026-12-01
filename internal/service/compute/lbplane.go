@@ -65,6 +65,8 @@ type lbPlane struct {
 	rates     lbRates
 	cdn       lbCDN
 	iap       lbIAPKey
+	// backendTLS are the backend services' TLS transports (lbbackendtls.go).
+	backendTLS lbBackendTLS
 }
 
 // lbRuleListeners are one rule's listeners, and the kind they serve.
@@ -327,6 +329,7 @@ func (s *Server) lbStop() {
 		s.lb.cancel = nil
 	}
 	s.lb.health.stopAll()
+	s.lb.backendTLS.close()
 	p := s.lb
 	p.mu.Lock()
 	defer p.mu.Unlock()

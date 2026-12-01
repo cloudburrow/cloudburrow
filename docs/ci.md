@@ -174,9 +174,19 @@ not fit is split:
   The jobs run those binaries through `.github/scripts/test-bin.sh`, which runs one as `go test`
   runs its package: from its directory, with `-run`, `-timeout` and the rest as `-test.*` flags.
   `make -o build compat-node` and `compat-python` use the downloaded CLI without rebuilding it.
+  `remotehosts-binaries` compiles the remotehosts shard's stand-in tests' binaries (#2309):
+  `internal/remotecompute`'s and `cmd/cloudburrow`'s (`go test -c -ldflags='-s -w'`, stripped
+  for size, since `cmd/cloudburrow`'s is about 400 MB), in a job of its own so the other parts do
+  not download them. The part that runs `remote-compute-shard.sh standin-tests` passes them as
+  `REMOTECOMPUTE_TEST` and `CLOUDBURROW_CMD_TEST`, and the script runs them as `go test` runs
+  them (from the package's directory, the same `-run` patterns, and `all_passed` lists the tests
+  with `-test.list`); without them, as in `scripts/verify-local.sh`, it builds them with
+  `go test`. Building them in the part was most of that step's 11 minutes (main run
+  46411429005, `remotehosts` 3/5: 674 s, of which the tests ran 289 s). If the job fails, that part
+  fails at once, naming it (`TestRemotehostsBinariesFailLoudly`).
   The compat parts install Go but restore its module and build cache only in the shards that
   still compile Go: `acceptance` (test/e2e, test/k8s), `localai` (the aac-go conformance
-  fetch), `run` (`tools/osvmirror`) and `remotehosts` (internal/remotecompute's stand-in tests).
+  fetch) and `run` (`tools/osvmirror`).
   Restoring it took a median 21 to 34 s a part, and once 4m53s, which ran a `storage` part past
   15 minutes (main run 46370230558); `TestCompatGoCacheOnlyWhereGoCompiles` keeps the list
   matched to the steps that compile Go. `setup-node` already restores no npm cache.
@@ -184,12 +194,14 @@ not fit is split:
   ./tools/alloydbimages`, #2302, #2310, #2311). `alloydb-ext-images` builds each version's
   extensions image (`-stage ext`), and `alloydb-images` loads it and builds the PostGIS image over
   it (`-stage postgis`), each several minutes from source; one job did both until #2311's
-  extensions took it to about 13 minutes. The `alloydb*` shards' parts load `alloydb-images`'
-  artifacts, both images a version, before their instance starts, which then loads them into its
-  cluster instead of building them in the part's 12 minutes. A failed build fails the run:
-  `alloydb-images` fails at once, naming `alloydb-ext-images`, when that failed, and the
-  `alloydb*` parts fail at once, naming `alloydb-images`, when it failed or a version's artifact is
-  missing, rather than build the images past 15 minutes; the other shards' parts still run, and
+  extensions took it to about 13 minutes. Every part whose instance serves AlloyDB (the `alloydb*`
+  shards', and `sql`'s and `sqlreplicas'`, whose instance is `alloydb`'s) loads `alloydb-images`'
+  artifacts, both images a version, before its instance starts, which then loads them into its
+  cluster instead of building them in the part's 12 minutes (Landing 173's run 46579391478: four of
+  `sql`'s AlloyDB browser tests timed out while their instance built PostgreSQL 18's images, about
+  7.5 minutes on a runner). A failed build fails the run: `alloydb-images` fails at once, naming
+  `alloydb-ext-images`, when that failed, and those parts fail at once, naming `alloydb-images`,
+  when it failed or a version's artifact is missing, rather than build the images past 15 minutes; the other shards' parts still run, and
   `ci-green` needs both jobs. A developer's instance still builds the images it does not find.
 - **The check job, in four.** `check` keeps `fmt-check`, `vet`, `docs-check`, the coverage check
   and shellcheck. `unit` runs `make test-race` in parts (`make test-race-part RACE_PART=...`,
@@ -243,17 +255,6 @@ not fit is split:
   it is still under its timeout. Run it on any run with
   `sh scripts/ci-job-durations.sh cloudburrow/cloudburrow <run-id> <attempt>`.
 
-**The CLI integration workflow.** `cli-integration.yml` (push to main, outside `ci-green`) keeps the
-same limit (#2334). Its one job took 13 to 41 minutes: the storage server's builds, 6.7 minutes
-compiling `cmd/cloudburrow`'s integration-tagged tests, then the tests. Now `storage-server` and
-`bigquery-emulator` build the embedded binaries once. `test-binary` runs
-`go test -c -tags=integration` and `cli` builds the CLI that the tests start as a separate process
-(`CLOUDBURROW_TEST_CLI`), side by side. Each `shard` job runs its tests from those binaries, with no
-Go build of its own. Every integration test of `cmd/cloudburrow` is in exactly one shard's `tests:`
-list, or nightly in `offline.yml` (test/repo's `TestCLIIntegrationShardsRunEveryTestOnce`), so a
-new test fails that check until it is given a shard. Its `durations` job runs
-`scripts/ci-job-durations.sh` on the run, as `ci-green` does.
-
 **Refreshing the durations.** When a part comes close to 12 minutes, or a shard gains many tests,
 refresh `scripts/compat-durations.tsv` from a main push run. Run
 `scripts/compat-durations.sh <run-id>...`, which reads the runs' `compat-log-*` artifacts and keeps
@@ -271,23 +272,24 @@ past 15 minutes, because no merge or release waits on it.
 
 **The patched Spanner emulator.** Every CLI a release ships embeds CloudBurrow's build of Google's
 Spanner emulator (#2029, `third_party/spanner-emulator`), hours of Bazel per architecture, so no
-`ci.yml` job builds it either (#2263). `spanner-emulator.yml` builds the linux/amd64 archive with
-`scripts/spanner-emulator-binaries.sh`, as `release.yml` does, and saves it to the Actions cache
-under a key of the build's inputs (`sources.json`, `Dockerfile.tail`, the patches and the script).
-It runs when those change on main, can be run by hand, builds nothing when the key is cached, and
-nothing waits on it, so it too may run past 15 minutes. `release.yml`'s `spanner-emulator` job saves
-its own amd64 build under the same key, so each release refreshes it. The `build` job restores the
-archive into `internal/spannerimage/bin/`, checks it against its `SHA256SUMS-amd64` and runs
-`TestEmbeddedBuilds` with `CLOUDBURROW_REQUIRE_SPANNER_BUILDS=amd64`, before `make build` embeds it.
-So every compat part's instance runs the patched emulator, and
-`TestSpannerGraphOnThePatchedEmulator` runs with the rest of the Spanner suite. On a cache miss the
-CLI embeds none, the `build` job warns, and, because the compat job sets
-`CLOUDBURROW_REQUIRE_PATCHED_SPANNER`, that test fails, naming the workflow, instead of skipping. A
-pull request that changes the build's inputs misses until the change is on main. To test it before
-then, run `gh workflow run spanner-emulator.yml --ref <branch>` and then `gh workflow run ci.yml
---ref <branch>`: a cache saved from a branch is read only by that branch's runs. `test/repo`'s
-`TestCIEmbedsThePatchedSpannerEmulator` holds the three cache steps to one path and key. Releases
-never read the cache: what a release ships is built by its own run.
+`ci.yml` job builds it either (#2263). The `build` job fetches the same prebuilt, pinned linux/amd64
+archive the release embeds (#2336; see [The embedded Spanner emulator](#the-embedded-spanner-emulator)):
+`scripts/spanner-emulator-fetch.sh`, which `release.yml`'s `spanner-emulator` jobs run too,
+downloads it from the `spanner-emulator-<version>` release `third_party/spanner-emulator/prebuilt.json`
+names and checks it against the pinned SHA-256 and its contents, in seconds. The job then checks it
+against its `SHA256SUMS-amd64` again and runs `TestEmbeddedBuilds` with
+`CLOUDBURROW_REQUIRE_SPANNER_BUILDS=amd64`, holding it to the patches checked out, before
+`make build` embeds it. So every compat part's instance runs the patched emulator, and
+`TestSpannerGraphOnThePatchedEmulator` runs with the rest of the Spanner suite. A pinned archive
+that is missing from its release, or whose sum or contents differ from the pin, fails the `build`
+job. While no build is pinned for the patches checked out (the script's status 3: an empty sum, as
+before the first publish, or patches changed since the pin), the `build` job reports an error, the
+CLI embeds none, and, because the compat job sets `CLOUDBURROW_REQUIRE_PATCHED_SPANNER`, that test
+fails, naming the pin and `spanner-emulator-publish.yml`, instead of skipping; the rest of the run
+still reports. A pull request that changes the patches therefore needs the publish run and the new
+pin before its CI passes. There is no cache: `test/repo`'s `TestCIEmbedsThePatchedSpannerEmulator`
+holds `ci.yml` and `release.yml` to the script and to no Spanner emulator cache, and
+`TestSpannerEmulatorFetch` runs the script against a fake `gh` for each outcome.
 
 **Compute Engine's VM images.** Every part whose instance serves Compute Engine (`--services`
 with `compute`) used to build the `debian-12` VM image on its first VM, disk or copy pod: from
@@ -399,9 +401,9 @@ ephemeral sql parts' logs. It keeps the rows of shards that the runs it is given
 so a `ci.yml` run and a nightly run can each refresh their own shards.
 
 Outside `ci.yml`, `spanner-emulator-publish.yml`'s Spanner emulator build and `release.yml`'s
-LiteRT-LM build take hours, as do `spanner-emulator.yml` and `litert-lm-image.yml`, which build the
-same for CI's cache. So do the other nightly workflows (`upgrade.yml`, `offline.yml`, `arm64.yml`)
-and `functions.yml`. No merge waits on any of them.
+LiteRT-LM build take hours, as does `litert-lm-image.yml`, which builds the same image for CI's
+cache. So do the other nightly workflows (`upgrade.yml`, `offline.yml`, `arm64.yml`) and `functions.yml`. No merge
+waits on any of them.
 
 ### The upgrade test
 
@@ -512,7 +514,8 @@ does the work, for ci.yml and `scripts/verify-local.sh` alike:
   key, with the pinned busybox image (`dependencies.json`'s `realTools.busybox`), and fails unless
   every one passed; then it starts the stand-in the shard's instance runs on (`up --compute`), its
   own key already authorized. `standin-tests` and `instance-host` are its two halves, which
-  `ci.yml` runs in separate parts (the stand-in tests are a part of their own, about 11 minutes).
+  `ci.yml` runs in separate parts (the stand-in tests are a part of their own, from the
+  `remotehosts-binaries` job's compiled tests since #2309; the step prints each phase's seconds).
 - The compat suite runs `^TestRemoteCompute` against that instance, with the `DOCKER_HOST` and
   ingress `compat_remote_exports` reads from `cloudburrow env`; compat-coverage counts them, and
   no `never` entry hides them.
@@ -619,7 +622,9 @@ release no longer builds it (#2332):
   `CLOUDBURROW_REQUIRE_SPANNER_BUILDS=1`, holding each archive to the patches checked out.
 
 So a change to the patches needs the workflow run, on its branch or on `main`, and the new pin,
-before the next release: until then the release fails, naming the workflow.
+before the next release: until then the release fails, naming the workflow. `ci.yml`'s `build` job
+fetches the same pinned amd64 archive with the same script (#2336), so until then CI's test of the
+patched emulator fails too.
 
 ## Releasing
 

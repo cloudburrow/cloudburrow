@@ -2,7 +2,6 @@ package sqladmin
 
 import (
 	"context"
-	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -17,8 +16,7 @@ func TestSwitchoverRefusals(t *testing.T) {
 	prov := newFakeProv()
 	srv := NewServer("", newFake(), namedFake{fake: newFake(), name: "my", version: "MYSQL_8_4"})
 	srv.EnableInstanceWrites(prov, filepath.Join(t.TempDir(), "instances.json"))
-	ts := httptest.NewServer(srv)
-	defer ts.Close()
+	ts := serve(t, srv)
 	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
 	if err != nil {
 		t.Fatal(err)

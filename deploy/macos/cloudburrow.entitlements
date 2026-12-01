@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Entitlements of the Developer ID-signed darwin cloudburrow binary
+  (.github/workflows/release.yml, sign-macos; docs/release-signing.md).
+
+  com.apple.security.cs.allow-unsigned-executable-memory: wazero's compiler
+  (Speech's whisper.cpp, rnnoise and opencore-amr, Vision/Document AI's
+  Tesseract) maps anonymous memory read-write, writes machine code into it
+  and mprotects it read-execute, without MAP_JIT. Under the hardened runtime
+  the kernel kills the process (SIGKILL, Code Signature Invalid) on the
+  first instruction it runs there. com.apple.security.cs.allow-jit does not
+  help: it covers only MAP_JIT regions, which wazero does not create.
+
+  Nothing else: the binary loads no unsigned libraries and reads no DYLD_*
+  variables, so library validation and the other hardened-runtime
+  protections stay on.
+-->
+<plist version="1.0">
+<dict>
+	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+	<true/>
+</dict>
+</plist>

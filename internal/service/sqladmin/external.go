@@ -687,7 +687,7 @@ func (s *Server) startExternalSync(r *http.Request, base, project, name string) 
 		return nil, err
 	}
 	op := s.pending(base, project, name, "START_EXTERNAL_SYNC")
-	go s.bringUp(name, op["name"].(string))
+	s.goOperation(op["name"].(string), func() { s.bringUp(name, op["name"].(string)) })
 	return op, nil
 }
 

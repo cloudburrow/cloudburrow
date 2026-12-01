@@ -338,7 +338,7 @@ func (s *Server) rescheduleMaintenance(r *http.Request, base, project, name stri
 	}
 	op := s.done(base, project, namedEngine(name), "RESCHEDULE_MAINTENANCE", name)
 	if typ == "IMMEDIATE" {
-		go s.runMaintenance(name, now)
+		s.goBackground(func() { s.runMaintenance(name, now) })
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -370,7 +370,7 @@ func (s *Server) maintenanceTick(now time.Time) {
 	}
 	s.emu.RUnlock()
 	for _, name := range due {
-		go s.runMaintenance(name, now)
+		s.goBackground(func() { s.runMaintenance(name, now) })
 	}
 }
 
@@ -405,7 +405,7 @@ func (s *Server) runMaintenance(name string, now time.Time) {
 	// new one.
 	_, err := s.rotateDuringMaintenance(spec, now)
 	if err == nil {
-		ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
+		ctx, cancel := context.WithTimeout(s.lifetime(), startTimeout)
 		defer cancel()
 		err = s.writes.prov.Restart(ctx, spec)
 	}
@@ -482,7 +482,7 @@ func (s *Server) serveMaintenanceControl(r *http.Request) (any, error) {
 		return nil, err
 	}
 	if !m.Start.After(now) {
-		go s.maintenanceTick(now)
+		s.goBackground(func() { s.maintenanceTick(now) })
 	}
 	return map[string]any{"scheduledMaintenance": m.scheduledJSON(now)}, nil
 }

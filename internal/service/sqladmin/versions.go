@@ -261,7 +261,7 @@ func (s *Server) upgradeReplicas(project, primary, version string) error {
 }
 
 func (s *Server) upgradeReplica(name, version string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*startTimeout)
+	ctx, cancel := context.WithTimeout(s.lifetime(), 2*startTimeout)
 	defer cancel()
 	if IsSQLServer(version) {
 		// Rebuilt on the new version, and seeded from its upgraded primary
@@ -346,7 +346,7 @@ func (s *Server) failReplica(c *created, err error) {
 // upgrade runs a major version upgrade of name to spec's version, as the
 // operation opID.
 func (s *Server) upgrade(name string, from, to Spec, opID string, includeReplicas bool) {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*startTimeout)
+	ctx, cancel := context.WithTimeout(s.lifetime(), 2*startTimeout)
 	defer cancel()
 	var err error
 	if IsSQLServer(to.DatabaseVersion) {
@@ -416,7 +416,7 @@ func (s *Server) awaitPrimary(project, name, version string, include bool) error
 }
 
 func (s *Server) awaitPrimaryOne(name, version string) error {
-	ctx, cancel := context.WithTimeout(context.Background(), 2*startTimeout)
+	ctx, cancel := context.WithTimeout(s.lifetime(), 2*startTimeout)
 	defer cancel()
 	s.emu.Lock()
 	c := s.writes.byName[name]
