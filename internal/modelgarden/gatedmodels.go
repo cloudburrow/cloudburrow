@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -369,7 +370,20 @@ type GatedService struct {
 	mu     sync.Mutex
 	ports  map[string]int
 	hubLog []string
+	// pinFailed is each workload whose checkpoint failed its pinned hash,
+	// with the failure: it is not started again (and nothing downloaded
+	// again) until the broker restarts with `up`.
+	pinFailed map[string]string
 }
+
+// TermsPinFailedCode is the broker's error code for a checkpoint that
+// failed its pinned hash: a failure no retry mends.
+const TermsPinFailedCode = "checkpoint-pin-failed"
+
+// pinFailure is the error of a checkpoint that failed its pin.
+type pinFailure struct{ msg string }
+
+func (e pinFailure) Error() string { return e.msg }
 
 // GatedWorkload is model's workload: engine's pod (the timesfm3 or tabfm
 // runtime), the pinned download first, labelled BigQuery's.
@@ -536,6 +550,12 @@ func (s *GatedService) Ensure(ctx context.Context, key string, a *TermsAcceptanc
 	}
 	s.start.Lock()
 	defer s.start.Unlock()
+	s.mu.Lock()
+	failed := s.pinFailed[name]
+	s.mu.Unlock()
+	if failed != "" {
+		return 0, pinFailure{failed + " (not started again until `cloudburrow up` restarts the instance)"}
+	}
 	o, err := s.Cluster.Observe(ctx, name)
 	if err != nil {
 		return 0, fmt.Errorf("read the %s workload: %w", m.Title, err)
@@ -570,7 +590,17 @@ func (s *GatedService) Ensure(ctx context.Context, key string, a *TermsAcceptanc
 				// and again; the next query applies it afresh.
 				logs := s.Cluster.Logs(context.Background(), name, 12)
 				_ = s.Cluster.Remove(context.Background(), name)
-				return 0, fmt.Errorf("%s did not start: %s %s", m.Title, o.Message, logs)
+				msg := fmt.Sprintf("%s did not start: %s %s", m.Title, o.Message, logs)
+				if strings.Contains(o.Message+logs, "failed its pin") {
+					s.mu.Lock()
+					if s.pinFailed == nil {
+						s.pinFailed = map[string]string{}
+					}
+					s.pinFailed[name] = msg
+					s.mu.Unlock()
+					return 0, pinFailure{msg}
+				}
+				return 0, errors.New(msg)
 			case PhaseMissing:
 				return 0, fmt.Errorf("the %s workload was deleted while it started", m.Title)
 			case PhaseReady:
@@ -677,6 +707,13 @@ func (s *GatedService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	port, err := s.Ensure(r.Context(), key, a)
 	if err != nil {
+		var pf pinFailure
+		if errors.As(err, &pf) {
+			w.Header().Set("Content-Type", "application/json")
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": err.Error(), "code": TermsPinFailedCode})
+			return
+		}
 		writeJSONError(w, http.StatusServiceUnavailable, err.Error())
 		return
 	}

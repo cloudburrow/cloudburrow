@@ -192,10 +192,19 @@ func TestBigQueryGatedModels2295(t *testing.T) {
 
 	t.Run("fixture acceptance attempts the download", func(t *testing.T) {
 		h := h.For(t)
+		// The pod pulls the runtime's image and fails at its first file.
+		ctx, cancel := context.WithTimeout(context.Background(), 6*time.Minute)
+		defer cancel()
 		fc := bigqueryClientWith(t, h, project, map[string]string{gatedFixtureAcceptHeader: "timesfm"})
 		_, _, err := gatedQuery(ctx, fc, univariate)
-		if err == nil || !strings.Contains(err.Error(), "failed its pin") || !strings.Contains(err.Error(), "nothing is served") {
-			t.Errorf("the fixture's acceptance: %v, want the job to fail on the fake hub's bytes failing their pin", err)
+		var ge *googleapi.Error
+		if !errors.As(err, &ge) || ge.Code != http.StatusBadRequest || !strings.Contains(err.Error(), "failed its pin") ||
+			!strings.Contains(err.Error(), "nothing is served") {
+			t.Errorf("the fixture's acceptance: %v, want HTTP 400 (no retry) for the fake hub's bytes failing their pin", err)
+		}
+		// Asked again, the broker does not start it (nor download) again.
+		if _, _, err := gatedQuery(ctx, fc, univariate); err == nil || !strings.Contains(err.Error(), "not started again") {
+			t.Errorf("again: %v, want the kept pin failure", err)
 		}
 		// The fixture's acceptance holds for its own query only.
 		refused(t, c, univariate, "timesfm")
@@ -224,6 +233,8 @@ func TestBigQueryGatedModels2295(t *testing.T) {
 
 	t.Run("stub schemas", func(t *testing.T) {
 		h := h.For(t)
+		ctx, cancel := context.WithTimeout(context.Background(), 3*time.Minute)
+		defer cancel()
 		sc := bigqueryClientWith(t, h, project, map[string]string{gatedFixtureModelHeader: "stub"})
 		bounds := "<value FLOAT, prediction_interval_lower_bound FLOAT, prediction_interval_upper_bound FLOAT>"
 		schema, rows, err := gatedQuery(ctx, sc, multivariate)

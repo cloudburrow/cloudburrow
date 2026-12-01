@@ -195,6 +195,18 @@ func TestGatedFormsPassTheAcceptanceOn(t *testing.T) {
 	if _, code, msg := (front{timesfm: refuse.URL}).gatedPost(r, gatedTimesFM3Path, map[string]any{}); code != 501 || !strings.Contains(msg, "until you accept its licence") {
 		t.Errorf("broker refusal = %d %s", code, msg)
 	}
+	// A checkpoint that failed its pin is a failure no retry mends; any
+	// other start failure is retryable.
+	for code, want := range map[string]int{gatedPinFailedCode: tfFailJob, "": 503} {
+		pin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusServiceUnavailable)
+			_ = json.NewEncoder(w).Encode(map[string]string{"error": "config.json failed its pin", "code": code})
+		}))
+		if _, got, msg := (front{timesfm: pin.URL}).gatedPost(r, gatedTimesFM3Path, map[string]any{}); got != want || !strings.Contains(msg, "failed its pin") {
+			t.Errorf("start failure %q = %d %s, want %d", code, got, msg, want)
+		}
+		pin.Close()
+	}
 	r.Header.Set("Authorization", "Bearer secret")
 	r.Header.Set(gatedFixtureAccept, "timesfm")
 	got := gatedHeaders(r)
@@ -337,6 +349,7 @@ func TestGatedNamesMatchTheBroker(t *testing.T) {
 		gatedStatusPath: modelgarden.GatedTermsPath, gatedTimesFM3Path: modelgarden.TimesFM3ForecastPath,
 		gatedTabFMPath: modelgarden.TabFMPredictPath, gatedFixtureAccept: modelgarden.FixtureAcceptHeader,
 		gatedFixtureModel: modelgarden.FixtureModelHeader, gatedRefusedErrorCode: modelgarden.TermsRefusedErrorCode,
+		gatedPinFailedCode:             modelgarden.TermsPinFailedCode,
 		gatedTermsHeader(gatedTimesFM): modelgarden.TermsHeader(modelgarden.TermsTimesFM),
 		gatedTermsHeader(gatedTabFM):   modelgarden.TermsHeader(modelgarden.TermsTabFM),
 	} {

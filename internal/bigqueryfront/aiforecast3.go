@@ -76,12 +76,14 @@ const (
 	gatedFixtureAccept    = "X-CloudBurrow-Test-Fixture-Accept"
 	gatedFixtureModel     = "X-CloudBurrow-Test-Fixture-Model"
 	gatedRefusedErrorCode = "terms-not-accepted"
+	gatedPinFailedCode    = "checkpoint-pin-failed"
 )
 
-// tfFailJob is the code of a model that failed to start (a checkpoint
-// that failed its pinned hash, say): the query's job fails with
-// internalError, as a failure no retry mends, where a 5xx answer would have
-// the client libraries retry it, and the model download again.
+// tfFailJob is the code of a model whose checkpoint failed its pinned
+// hash: the query fails with 400 invalid, a failure no retry mends, where
+// a 5xx answer would have the client libraries retry it. (The broker does
+// not download it again either, until `up`.) A model that failed to start
+// otherwise is 503, retryable, as #2293's TimesFM 2.5.
 const tfFailJob = 599
 
 // gatedTermsHeader is the request header the console's checkbox sends to
@@ -206,8 +208,10 @@ func (f front) gatedPost(r *http.Request, path string, body any) ([]byte, int, s
 	switch {
 	case e.Code == gatedRefusedErrorCode:
 		return nil, 501, "Not implemented here until you accept its licence: " + e.Error
-	case resp.StatusCode == http.StatusServiceUnavailable:
+	case e.Code == gatedPinFailedCode:
 		return nil, tfFailJob, "cloudburrow: the instance's model failed to start: " + e.Error
+	case resp.StatusCode == http.StatusServiceUnavailable:
+		return nil, 503, "cloudburrow: the instance's model failed to start: " + e.Error
 	case resp.StatusCode == http.StatusBadRequest:
 		return nil, 400, "cloudburrow: the model refused the request: " + e.Error
 	}

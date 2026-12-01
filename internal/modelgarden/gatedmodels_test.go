@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -215,6 +216,40 @@ func TestGatedServiceRemovesAFailedWorkload(t *testing.T) {
 	}
 	if _, ok := c.servers[TabFMServiceName]; ok {
 		t.Error("the failed workload was kept")
+	}
+}
+
+// TestGatedServiceKeepsAPinFailure: a checkpoint that failed its pinned
+// hash is not started (nor downloaded) again until `up`, and the broker
+// says so with its own code, which the front makes a failure no client
+// retries.
+func TestGatedServiceKeepsAPinFailure(t *testing.T) {
+	c := &fakeCluster{engine: http.NotFoundHandler(), failWith: "The serving container exited: cloudburrow: config.json failed its pin"}
+	l := &TermsLedger{}
+	_ = l.Record(TermsTimesFM, fixtureAcceptance(TermsTimesFM))
+	s := &GatedService{Cluster: c, Terms: l, ReadyTimeout: time.Minute}
+	_, err := s.Ensure(context.Background(), TermsTimesFM, l.Get(TermsTimesFM))
+	var pf pinFailure
+	if !errors.As(err, &pf) {
+		t.Fatalf("Ensure = %v, want a pin failure", err)
+	}
+	c.mu.Lock()
+	c.applied = nil
+	c.mu.Unlock()
+	_, err = s.Ensure(context.Background(), TermsTimesFM, l.Get(TermsTimesFM))
+	if !errors.As(err, &pf) || !strings.Contains(err.Error(), "not started again") || len(c.applied) != 0 {
+		t.Errorf("again = %v, applied %v", err, c.applied)
+	}
+	h := httptest.NewServer(s)
+	defer h.Close()
+	resp, err := http.Post(h.URL+TimesFM3ForecastPath, "application/json", strings.NewReader(`{"instances":[]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusServiceUnavailable || !strings.Contains(string(b), TermsPinFailedCode) {
+		t.Errorf("served = %d %s", resp.StatusCode, b)
 	}
 }
 
