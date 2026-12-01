@@ -5,6 +5,8 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -31,14 +33,20 @@ func TestFunctionsWorkflowIsDispatchOnly(t *testing.T) {
 		t.Fatal("functions.yml has no jobs")
 	}
 	runsOn := regexp.MustCompile(`(?m)^    runs-on: (.+)$`)
-	timeout := regexp.MustCompile(`(?m)^    timeout-minutes: [1-9][0-9]*$`)
+	timeout := regexp.MustCompile(`(?m)^    timeout-minutes: (.*)$`)
 	for name, j := range jobs {
 		// amd64: the Google builder's only platform.
 		if m := runsOn.FindStringSubmatch(j); m == nil || m[1] != "ubuntu-latest" {
 			t.Errorf("job %s does not run on ubuntu-latest: %v", name, m)
 		}
-		if !timeout.MatchString(j) {
-			t.Errorf("job %s has no timeout-minutes", name)
+		// No job over 15 minutes (docs/ci.md): the tests run in parts.
+		m := timeout.FindAllStringSubmatch(j, -1)
+		if len(m) != 1 {
+			t.Errorf("job %s has %d timeout-minutes lines, want one", name, len(m))
+			continue
+		}
+		if n, err := strconv.Atoi(m[0][1]); err != nil || n < 1 || n > 15 {
+			t.Errorf("job %s's timeout-minutes is %q, want 1 to 15", name, m[0][1])
 		}
 	}
 }
@@ -87,15 +95,18 @@ func TestFunctionsWorkflowRunsTheGatedTests(t *testing.T) {
 		"https://github.com/buildpacks/pack/releases/download/v" + pack + "/pack-v" + pack + "-linux.tgz",
 		`| sha256sum -c -`,
 		"make build",
+		// The compat binary, built once, and the tools shim and sink with it.
+		`go test -c -tags=compat -o "$RUNNER_TEMP/test-binaries/compat.test" ./test/compat`,
+		`CLOUDBURROW_TEST_TOOLS_PREBUILT=$RUNNER_TEMP/test-binaries`,
 		`compat_shard run`,
 		"./bin/cloudburrow up --detach",
 		"./bin/cloudburrow wait",
 		`scripts/compat-env.sh --strict --only`,
 		"TESTS='" + functionsSelection + "'",
-		`CLOUDBURROW_TEST_FUNCTIONS=1 go test -tags compat`,
-		`-run "$TESTS"`,
-		// The skip guard: every selected test must have passed.
-		`go test -tags compat -list "$TESTS"`,
+		// Every selected test in exactly one part.
+		`grep -E "$TESTS" "$RUNNER_TEMP/test-binaries/compat.list"`,
+		`CLOUDBURROW_TEST_FUNCTIONS=1 test_bin "$COMPAT_TEST" test/compat`,
+		// The skip guard: every test of the part must have passed.
 		`grep -q -- "^--- PASS: $t ("`,
 		"cloudburrow diagnose",
 		"kind delete cluster",
@@ -152,6 +163,38 @@ func TestFunctionsWorkflowRunsTheGatedTests(t *testing.T) {
 		t.Errorf("-run %s selects %q; want the fourteen gated Functions tests, TestFunctionsAPI, TestFunctionsEventTriggers, "+
 			"TestFunctionsV1API, TestFunctionsFields, TestFunctionsV1Fields, TestGcloudFunctions, TestGcloudFunctionsEventTriggers, TestGcloudFunctionsV1, "+
 			"TestTerraformCloudFunctions2Function, TestConsoleFunctionsV1 and TestTerraformCloudFunctionsFunction", functionsSelection, got)
+	}
+
+	// The parts job's PARTS: each selected test in exactly one part, and
+	// no part naming a test the selection does not.
+	block := regexp.MustCompile(`(?s)\n\s*PARTS=\(\n(.*?)\n\s*\)\n`).FindStringSubmatch(all)
+	if block == nil {
+		t.Fatal("functions.yml's parts job has no PARTS=( ... )")
+	}
+	seen := map[string]int{}
+	parts := 0
+	for _, line := range strings.Split(block[1], "\n") {
+		line = strings.Trim(strings.TrimSpace(line), `"`)
+		if line == "" {
+			continue
+		}
+		parts++
+		for _, name := range strings.Fields(line) {
+			seen[name]++
+		}
+	}
+	for _, g := range got {
+		if seen[g] != 1 {
+			t.Errorf("%s is in %d of functions.yml's parts, want 1", g, seen[g])
+		}
+	}
+	for name := range seen {
+		if !slices.Contains(got, name) {
+			t.Errorf("functions.yml's parts name %s, which %s does not select", name, functionsSelection)
+		}
+	}
+	if parts < 2 {
+		t.Errorf("functions.yml has %d parts; its tests take about 52 minutes and no job may run over 15", parts)
 	}
 }
 

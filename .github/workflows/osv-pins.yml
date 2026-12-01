@@ -39,7 +39,7 @@ jobs:
     name: move the OSV database pins
     if: github.repository == 'cloudburrow/cloudburrow'
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 15
     permissions:
       # Push the auto/osv-pins-<date> branch.
       contents: write

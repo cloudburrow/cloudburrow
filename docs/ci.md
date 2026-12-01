@@ -406,10 +406,22 @@ one reached go test's 120-minute deadline. It builds the CLI and the test binari
 ephemeral sql parts' logs. It keeps the rows of shards that the runs it is given have no logs for,
 so a `ci.yml` run and a nightly run can each refresh their own shards.
 
-Outside `ci.yml`, `spanner-emulator-publish.yml`'s Spanner emulator build and `release.yml`'s
-LiteRT-LM build take hours, as does `litert-lm-image.yml`, which builds the same image for CI's
-cache. So do the other nightly workflows (`upgrade.yml`, `offline.yml`, `arm64.yml`) and `functions.yml`. No merge
-waits on any of them.
+Outside `ci.yml`, the same limit holds wherever a job can be split safely. `functions.yml` builds
+the CLI and `compat.test` once (with the tools shim and sink, `CLOUDBURROW_TEST_TOOLS_PREBUILT`)
+and runs the Functions tests in parts, each on an instance of its own; its `parts` job fails
+unless every selected test is in exactly one part (it was one job of 35 to 75 minutes).
+`upgrade.yml` builds the emulator and the CLI in jobs of their own before the test's job (it was
+one job of 12 to 21 minutes), and `onnx.yml` builds, vets and tests in three jobs (it was one of
+12 to 20). `nightly-sql-ephemeral.yml`'s parts also take the prebuilt tools shim and sink.
+
+What still runs longer, and why it is not split yet: `spanner-emulator-publish.yml`'s Spanner
+emulator build (1.5 to 2.5 hours, one Bazel build of Google's sources a platform) and
+`release.yml`'s LiteRT-LM build, runtime images and `verify` (`make check` whole) take far longer,
+as does `litert-lm-image.yml`, which builds the same image for CI's cache; `release.yml`'s
+`require-ci-green` only waits for `ci.yml`'s run, and `sign-macos` waits on Apple's notary
+service. `offline.yml`'s egress job (its test alone about 14 minutes), `footprint.yml` (one
+`make footprint`, 18 to 26 minutes) and `arm64.yml`'s cluster job (12 to 14 minutes, under a
+60-minute limit) need their tests split first. No merge waits on any of them.
 
 ### The upgrade test
 

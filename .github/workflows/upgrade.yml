@@ -8,7 +8,8 @@ name: Upgrade test
 # reads that back. Two instances of sixteen services, one after the other:
 # the first run (44094936759) took 11 minutes, 4.5 of them make build with a
 # cached emulator and 5.5 the test, and a run that has to build the emulator
-# takes about 8 more. That is a runner per landing on main, and runners are
+# takes about 8 more. The emulator, the CLI and the test are three jobs, so
+# none runs over 15 minutes (docs/ci.md). That is a runner per landing on main, and runners are
 # what landings wait on, so it runs nightly and by hand only: never on a pull
 # request (PR CI runs fast jobs only) and not on every push to main. A red scheduled run, or one dispatched on main, is reported by
 # report-red-runs.yml.
@@ -38,27 +39,112 @@ env:
   GOOGLE_CLOUD_PROJECT: ""
 
 jobs:
-  upgrade:
-    name: upgrade from the latest release
+  # The patched BigQuery emulator the CLI embeds (#1061), as ci.yml's
+  # bigquery-emulator job builds it, under ci.yml's cache key: a run whose
+  # emulator sources main has already built builds nothing.
+  bigquery-emulator:
+    name: build the BigQuery emulator
     runs-on: ubuntu-latest
-    # The test's own deadline is 80 minutes (go test -timeout 90m); this
-    # leaves the build its share above it.
-    timeout-minutes: 120
+    # 8.5 minutes cold, nothing on a cache hit.
+    timeout-minutes: 15
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: "1.27"
+          check-latest: false
+          cache: false
       - id: go
         run: echo "version=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
-
-      # The embedded BigQuery emulator, from ci.yml's cache, read only and
-      # under ci.yml's key, as arm64.yml restores it (#1130): a night whose
-      # emulator sources main has already built builds nothing.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: internal/bigqueryimage/bin/bigquery-emulator-*
           key: bigquery-emulator-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('tools/bqengine/*.go', 'third_party/bigquery-emulator/sources.json', 'third_party/bigquery-emulator/go.mod', 'third_party/bigquery-emulator/go.sum', 'third_party/bigquery-emulator/patches/**') }}
+      - name: Build the emulator (or keep the cached build)
+        run: make bigquery-binaries
+      - id: sums
+        name: Stage the binaries and their SHA-256 sums
+        run: |
+          mkdir -p "$RUNNER_TEMP/bigquery-emulator"
+          cp internal/bigqueryimage/bin/bigquery-emulator-* "$RUNNER_TEMP/bigquery-emulator/"
+          cd "$RUNNER_TEMP/bigquery-emulator"
+          sha256sum bigquery-emulator-* | tee SHA256SUMS
+          echo "sums=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bigquery-emulator
+          path: ${{ runner.temp }}/bigquery-emulator
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  # This commit's CLI: make build, not go build, since the CLI embeds the
+  # storage server and BigQuery emulator binaries `up` builds its images
+  # from (#514). A job of its own (docs/ci.md, "No job over 15 minutes"):
+  # with the build in the test's job, that job took 12 to 21 minutes, 17 of
+  # them make build when the emulator had to be built (run 46273279985).
+  build:
+    name: build the CLI
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: bigquery-emulator
+    env:
+      BQENGINE_FLAGS: -prebuilt
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          check-latest: false
+      # The emulator binaries the bigquery-emulator job built, each checked
+      # against the sums it reported, as in ci.yml's build job.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bigquery-emulator
+          path: ${{ runner.temp }}/bigquery-emulator
+      - name: Check the emulator binaries and put them in place
+        env:
+          SUMS: ${{ needs.bigquery-emulator.outputs.sums }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/bigquery-emulator"
+          echo "$SUMS  SHA256SUMS" | sha256sum -c -
+          sha256sum -c SHA256SUMS
+          cp bigquery-emulator-* "$GITHUB_WORKSPACE/internal/bigqueryimage/bin/"
+      - run: make build
+      - run: ./bin/cloudburrow version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cloudburrow-cli
+          path: bin/cloudburrow
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  upgrade:
+    name: upgrade from the latest release
+    runs-on: ubuntu-latest
+    # 15, as every job: the test took 3.6 to 5.5 minutes, and go test's
+    # -timeout 10m fires first, so a hung test ends with its stack, not a
+    # cancelled job. The test package is compiled in a step of its own
+    # first, so the timeout counts the test alone.
+    timeout-minutes: 15
+    needs: build
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cloudburrow-cli
+          path: bin
+      - name: Put the CLI in place
+        run: |
+          chmod +x bin/cloudburrow
+          ./bin/cloudburrow version
 
       - name: Install kubectl
         run: |
@@ -97,12 +183,8 @@ jobs:
           tar -xzf "$ARCHIVE"
           echo "CLOUDBURROW_UPGRADE_OLD_BIN=$RUNNER_TEMP/older/${ARCHIVE%.tar.gz}/cloudburrow" >> "$GITHUB_ENV"
 
-      - name: Build this commit's CLI
-        # make build, not go build: the CLI embeds the storage server and
-        # BigQuery emulator binaries `up` builds its images from (#514).
-        run: |
-          make build
-          ./bin/cloudburrow version
+      - name: Compile the upgrade test
+        run: go test -tags upgrade -count=1 -run '^$' ./test/upgrade/
 
       - name: Run the upgrade test
         env:
@@ -111,7 +193,7 @@ jobs:
           mkdir -p "$CLOUDBURROW_UPGRADE_LOGS"
           set -o pipefail
           CLOUDBURROW_UPGRADE_BIN="$PWD/bin/cloudburrow" \
-            go test -tags upgrade -count=1 -timeout 90m -v -run '^TestUpgradeFromOlderRelease$' ./test/upgrade/ | tee upgrade.log
+            go test -tags upgrade -count=1 -timeout 10m -v -run '^TestUpgradeFromOlderRelease$' ./test/upgrade/ | tee upgrade.log
           # go test exits 0 when the test skips, and it skips without its
           # binary, so it must have passed.
           grep -q -- '^--- PASS: TestUpgradeFromOlderRelease (' upgrade.log ||

@@ -323,8 +323,9 @@ jobs:
     name: build the BigQuery emulator
     needs: require-ci-green
     runs-on: ubuntu-latest
-    # Two ~200 MB Go builds, 8.5 minutes cold on ubuntu-latest.
-    timeout-minutes: 40
+    # Two ~200 MB Go builds, 8.5 minutes cold on ubuntu-latest (5.3 to 6.6
+    # in the last releases); 15, as no job may run longer (docs/ci.md).
+    timeout-minutes: 15
     outputs:
       sums: ${{ steps.sums.outputs.sums }}
     steps:
@@ -406,9 +407,10 @@ jobs:
       (needs.runtime-image-publish.result == 'success' ||
        (needs.runtime-image-publish.result == 'skipped' && !(startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.release_tag, 'v'))))
     runs-on: ubuntu-latest
-    # 20: the embedded BigQuery emulator is built once, and the Spanner
-    # emulator fetched once, by the jobs above (#1087, #2029, #2332).
-    timeout-minutes: 20
+    # The embedded BigQuery emulator is built once, and the Spanner emulator
+    # fetched once, by the jobs above (#1087, #2029, #2332): 3.8 to 12.4
+    # minutes in the last releases, the darwin builds the longest.
+    timeout-minutes: 15
     strategy:
       matrix:
         include:
@@ -884,7 +886,8 @@ jobs:
     # without shipping anything.
     if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.release_tag, 'v')
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Under a minute in the last releases.
+    timeout-minutes: 15
     # One of the two jobs with write access to the repository (promote is the
     # other), and it runs nothing from the source tree beyond the
     # already-built artifacts.
@@ -1023,7 +1026,8 @@ jobs:
           - { os: macos-latest, platform: darwin/arm64, brew: true }
           - { os: macos-15-intel, platform: darwin/amd64, brew: true }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # 0.8 to 3.7 minutes in the last releases.
+    timeout-minutes: 15
     permissions:
       contents: read
       # gh attestation verify reads the release's attestations.
@@ -1109,7 +1113,8 @@ jobs:
     needs: publish
     if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.release_tag, 'v')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # About a minute in the last release.
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
