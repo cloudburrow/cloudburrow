@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -22,10 +21,7 @@ import (
 // image whose tag is the embedded binary's content hash, and each stop must
 // leave no image or volume labelled for the instance behind.
 func TestStopLeavesNoInstanceImages(t *testing.T) {
-	bin := filepath.Join(t.TempDir(), "cloudburrow")
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
+	bin := integrationCLI(t)
 	docker := func(args ...string) []string {
 		t.Helper()
 		out, err := exec.Command("docker", args...).Output()

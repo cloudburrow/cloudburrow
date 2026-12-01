@@ -1,9 +1,10 @@
 # The Spanner emulator CloudBurrow patches
 
 CloudBurrow's Spanner runs **Google's Cloud Spanner emulator**. Since #2029 it is **the same
-release built from its source with patches**, shipped the way the patched BigQuery emulator is:
-each release builds it once per architecture (`.github/workflows/release.yml`, job
-`spanner-emulator`), every CLI embeds both builds (`internal/spannerimage`), and `up` builds the
+release built from its source with patches**:
+`.github/workflows/spanner-emulator-publish.yml` builds it once per version and architecture
+into this repository's release `spanner-emulator-<version>`, which each release downloads and
+checks against the SHA-256 sums `prebuilt.json` here pins (#2332), every CLI embeds both builds (`internal/spannerimage`), and `up` builds the
 image from the one for the cluster's nodes on a distroless base, pinned by digest, and loads it into kind. A CLI built without them (`go build`, or `make build`, which
 does not run the hours-long C++ build) runs Google's prebuilt image, pinned by digest
 (`internal/components.SpannerImage`, dependencies.json `spannerEmulator`), and `up` warns that
@@ -43,7 +44,7 @@ Each patch begins with a header naming the upstream files it changes and why. Th
 
 ## How it is built and checked
 
-`make spanner-binaries` (and the release job) runs
+`make spanner-binaries` (and spanner-emulator-publish.yml) runs
 [scripts/spanner-emulator-binaries.sh](../../scripts/spanner-emulator-binaries.sh), which:
 
 1. clones the emulator at the pinned tag and checks that the tag is the pinned commit;

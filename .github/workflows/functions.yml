@@ -87,7 +87,7 @@ jobs:
 
       # The CLI embeds the Linux storage server that `up` builds the storage
       # image from (#514): make build runs make storage-binaries first, the
-      # step cli-integration.yml runs on its own, then builds bin/cloudburrow.
+      # step cli-integration.yml's storage-server job runs on its own, then builds bin/cloudburrow.
       - name: Build the CLI
         run: make build
 
