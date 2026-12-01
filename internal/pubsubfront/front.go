@@ -218,6 +218,8 @@ type Front struct {
 	// tokens mints push subscriptions' OIDC tokens through the host
 	// (pushauth.go, #2341), nil when it cannot; guarded by mu.
 	tokens *pushTokens
+	// pushSigners caches checkPushSigner's answers (#2341).
+	pushSigners map[string]writerCheck
 
 	mu   sync.Mutex
 	subs map[string]*subState

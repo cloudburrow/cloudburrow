@@ -39,7 +39,9 @@ func pushAuthFields(show, section string) []console.Field {
 		{Name: "pushServiceAccount", Label: "Service account", Type: "text", Section: section, ShowWhen: and("pushAuth"),
 			Help: "Optional: the email of the service account the token is for; the Pub/Sub service agent, " +
 				"service-PROJECT_NUMBER@gcp-sa-pubsub.iam.gserviceaccount.com, when empty. Setting it needs " +
-				"iam.serviceAccounts.actAs on the account."},
+				"iam.serviceAccounts.actAs on the account, and each push needs the Pub/Sub service agent to hold " +
+				"iam.serviceAccounts.getOpenIdToken on it: it does on this project's accounts; on another project's, " +
+				"grant it Service Account Token Creator."},
 		{Name: "pushAudience", Label: "Audience", Type: "text", Section: section, ShowWhen: and("pushAuth"),
 			Help: "Optional: the token's aud claim, a single string the endpoint checks; the endpoint URL when empty."},
 		{Name: "pushNoWrapper", Label: "Enable payload unwrapping", Type: "checkbox", Default: "false", Section: section, ShowWhen: show,

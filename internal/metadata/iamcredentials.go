@@ -264,17 +264,37 @@ func (c *Credentials) accountName(account string) string {
 // push_config.oidc_token sends (#2341): an ID token for the account, with
 // its email, for the audience, as generateIdToken with includeEmail mints
 // one, its subject an IAM service account's unique ID. It is signed by this
-// instance, so it verifies against this instance's /certs. A disabled IAM
-// service account gets none: Google cannot mint one for it either.
+// instance, so it verifies against this instance's /certs. With the IAM
+// service accounts, a disabled account gets none, and neither does a
+// user-managed account (NAME@PROJECT.iam.gserviceaccount.com) that is not
+// live, deleted or never created: Google cannot mint one for them either
+// ("a disabled service account can't be used", "When you delete a service
+// account, applications will no longer have access to Google Cloud
+// resources through that service account",
+// https://docs.cloud.google.com/iam/docs/service-accounts-disable-enable
+// and .../service-accounts-delete-undelete, read 2026-11-30). Its token is
+// minted again once the account is enabled or undeleted.
 func (c *Credentials) PushIDToken(account, audience string) (string, error) {
 	var target *DirectoryAccount
 	if d := c.directory(); d != nil && !strings.EqualFold(account, c.Email) {
-		if a, ok := d.Account(account); ok {
-			if a.Disabled {
-				return "", fmt.Errorf("service account %s is disabled", a.Email)
-			}
+		a, ok := d.Account(account)
+		switch {
+		case ok && a.Disabled:
+			return "", fmt.Errorf("service account %s is disabled", a.Email)
+		case ok:
 			target, account = &a, a.Email
+		case userManagedAccount(account):
+			return "", fmt.Errorf("service account %s does not exist", account)
 		}
 	}
 	return c.mintIDTokenAs(account, audience, true, target, time.Now(), TokenTTL)
+}
+
+// userManagedAccount reports whether email is a user-managed service
+// account's, NAME@PROJECT.iam.gserviceaccount.com: not a service agent's
+// (gcp-sa-*), whose accounts the directory does not hold.
+func userManagedAccount(email string) bool {
+	_, domain, ok := strings.Cut(strings.ToLower(email), "@")
+	p, isIAM := strings.CutSuffix(domain, ".iam.gserviceaccount.com")
+	return ok && isIAM && p != "" && !strings.HasPrefix(p, "gcp-sa-")
 }

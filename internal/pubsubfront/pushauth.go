@@ -74,10 +74,12 @@ func AuthorizedPushTokenRequest(r *http.Request, key string) bool {
 }
 
 // pushTokenReuse is how long a minted token is sent again. Google's push
-// tokens are reused too ("the token can be up to one hour old" is how the
-// authentication page warns receivers); the host mints them for an hour, so
-// one is never sent within half an hour of its expiry.
-const pushTokenReuse = 30 * time.Minute
+// tokens are reused too ("The tokens attached to requests sent to push
+// endpoints may be up to an hour old"), for no documented time; here a
+// token is minted again after a few seconds, so an account disabled or
+// deleted after the subscription was set stops its pushes at once, the
+// host refusing the token (metadata.Credentials.PushIDToken).
+const pushTokenReuse = 10 * time.Second
 
 type mintedToken struct {
 	token string
@@ -252,6 +254,9 @@ func (f *Front) preparePush(ctx context.Context, sub, endpoint string, opts *pub
 		audience := o.GetAudience()
 		if audience == "" {
 			audience = endpoint
+		}
+		if err := f.checkPushSigner(ctx, sub, account); err != nil {
+			return nil, err
 		}
 		tok, err := p.token(ctx, account, audience)
 		if err != nil {
