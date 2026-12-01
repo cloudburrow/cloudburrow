@@ -302,6 +302,9 @@ func compatEnvFixture(t *testing.T, edit func(env map[string]string)) (dir, envF
 		"CLOUDBURROW_ALLOYDB_TLS_ENDPOINT":            "127.0.0.1:55463",
 		"CLOUDBURROW_ALLOYDB_CA_FILE":                 "/state/ct/alloydb-ca.pem",
 		"CLOUDBURROW_FILESTORE_ENDPOINT":              "127.0.0.1:9071",
+		"CLOUDBURROW_MANAGEDKAFKA_ENDPOINT":           "127.0.0.1:9078",
+		"CLOUDBURROW_MANAGEDKAFKA_BROKERS":            "127.0.0.1:9092",
+		"CLOUDBURROW_MANAGEDKAFKA_CA_FILE":            "/state/ct/managedkafka-ca.pem",
 		"CLOUDBURROW_TRACE_ENDPOINT":                  "127.0.0.1:9052",
 	}
 	if edit != nil {
@@ -439,6 +442,9 @@ func TestCompatEnvFromARecordedInstance(t *testing.T) {
 		"ALLOYDB_TLS":              "127.0.0.1:55463",
 		"ALLOYDB_CA":               "/state/ct/alloydb-ca.pem",
 		"FILESTORE":                "127.0.0.1:9071",
+		"MANAGEDKAFKA":             "127.0.0.1:9078",
+		"MANAGEDKAFKA_BROKERS":     "127.0.0.1:9092",
+		"MANAGEDKAFKA_CA":          "/state/ct/managedkafka-ca.pem",
 		"TRACE":                    "127.0.0.1:9052",
 		"COMPUTE":                  "127.0.0.1:9031",
 		"DATATRANSFER":             "127.0.0.1:9034",

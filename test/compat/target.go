@@ -111,6 +111,9 @@ var targetEndpoints = []targetEndpoint{
 	{"ALLOYDB_TLS", envKey("CLOUDBURROW_ALLOYDB_TLS_ENDPOINT")},
 	{"ALLOYDB_CA", envKey("CLOUDBURROW_ALLOYDB_CA_FILE")},
 	{"FILESTORE", envKey("CLOUDBURROW_FILESTORE_ENDPOINT")},
+	{"MANAGEDKAFKA", envKey("CLOUDBURROW_MANAGEDKAFKA_ENDPOINT")},
+	{"MANAGEDKAFKA_BROKERS", envKey("CLOUDBURROW_MANAGEDKAFKA_BROKERS")},
+	{"MANAGEDKAFKA_CA", envKey("CLOUDBURROW_MANAGEDKAFKA_CA_FILE")},
 	{"TRACE", envKey("CLOUDBURROW_TRACE_ENDPOINT")},
 }
 
@@ -278,6 +281,8 @@ var gcloudOverrides = []struct {
 	{"dataflow", []string{"DATAFLOW"}},
 	// Database Migration Service (#2252): gcloud database-migration's REST.
 	{"datamigration", []string{"DATAMIGRATION"}},
+	// Managed Service for Apache Kafka (#2358): gcloud managed-kafka's REST.
+	{"managedkafka", []string{"MANAGEDKAFKA"}},
 	{"alloydb", []string{"ALLOYDB"}},
 	{"file", []string{"FILESTORE"}},
 	// Bigtable's admin REST API, on the Bigtable front's port (#1440).

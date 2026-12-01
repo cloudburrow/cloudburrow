@@ -62,6 +62,10 @@ var serviceAgents = map[string]string{
 	// service-NUMBER@gcp-sa-datamigration (#2252; docs.cloud.google.com/
 	// iam/docs/service-agents, read 2026-11-25).
 	"datamigration.googleapis.com": "gcp-sa-datamigration.iam.gserviceaccount.com",
+	// service-NUMBER@gcp-sa-managedkafka, the Managed Kafka Service Agent
+	// (#2358; docs.cloud.google.com/iam/docs/service-agents and
+	// managed-service-for-apache-kafka/docs/encryption, read 2026-12-01).
+	"managedkafka.googleapis.com": "gcp-sa-managedkafka.iam.gserviceaccount.com",
 	// Serverless VPC Access Service Agent (#2140).
 	"vpcaccess.googleapis.com": "gcp-sa-vpcaccess.iam.gserviceaccount.com",
 	// Certificate Manager's and Identity-Aware Proxy's primary agents

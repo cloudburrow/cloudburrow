@@ -155,6 +155,11 @@ const (
 	// the CLI process on its own port; each instance is an NFS server in
 	// Docker on the network the instance's clusters share.
 	ServiceFilestore Service = "filestore"
+	// ServiceManagedKafka is Managed Service for Apache Kafka
+	// (managedkafka.googleapis.com, #2358), served in the CLI process on
+	// its own port; each cluster is Apache Kafka brokers in the cluster,
+	// reached through the SASL_SSL front on ManagedKafkaBroker.
+	ServiceManagedKafka Service = "managedkafka"
 	// ServiceDataflow is Dataflow (dataflow.googleapis.com v1b3, #2215),
 	// served in the CLI process on its own port; its jobs' Apache Beam
 	// pipelines run on Apache Flink's Beam job server in the host's Docker,
@@ -186,7 +191,7 @@ func AllServices() []Service {
 
 // OptionalServices lists the opt-in services, in a stable order.
 func OptionalServices() []Service {
-	return []Service{ServiceFirestore, ServiceDatastore, ServiceBigtable, ServiceSpanner, ServiceCloudSQL, ServiceBigQuery, ServiceMemorystore, ServiceCloudSQLMySQL, ServiceScheduler, ServiceLogging, ServiceKMS, ServiceBackupDR, ServicePrivateCA, ServiceGKE, ServiceMonitoring, ServiceCompute, ServiceWorkflows, ServiceParameterManager, ServiceDataform, ServiceAppHub, ServiceTrace, ServiceDataproc, ServiceAlloyDB, ServiceFilestore, ServiceDataflow, ServiceDataMigration}
+	return []Service{ServiceFirestore, ServiceDatastore, ServiceBigtable, ServiceSpanner, ServiceCloudSQL, ServiceBigQuery, ServiceMemorystore, ServiceCloudSQLMySQL, ServiceScheduler, ServiceLogging, ServiceKMS, ServiceBackupDR, ServicePrivateCA, ServiceGKE, ServiceMonitoring, ServiceCompute, ServiceWorkflows, ServiceParameterManager, ServiceDataform, ServiceAppHub, ServiceTrace, ServiceDataproc, ServiceAlloyDB, ServiceFilestore, ServiceDataflow, ServiceDataMigration, ServiceManagedKafka}
 }
 
 // KnownServices lists every selectable service.
@@ -247,7 +252,7 @@ func (s Service) Persistence() Persistence {
 		// Key material is in Kubernetes Secrets, like Secret Manager's
 		// payloads, which the cluster keeps.
 		return PersistenceVolume
-	case ServiceStorage, ServiceTasks, ServiceSecrets, ServiceScheduler, ServiceBackupDR, ServicePrivateCA, ServiceGKE, ServiceMonitoring, ServiceCompute, ServiceWorkflows, ServiceParameterManager, ServiceDataform, ServiceAppHub, ServiceTrace, ServiceDataproc, ServiceAlloyDB, ServiceFilestore, ServiceDataflow, ServiceDataMigration:
+	case ServiceStorage, ServiceTasks, ServiceSecrets, ServiceScheduler, ServiceBackupDR, ServicePrivateCA, ServiceGKE, ServiceMonitoring, ServiceCompute, ServiceWorkflows, ServiceParameterManager, ServiceDataform, ServiceAppHub, ServiceTrace, ServiceDataproc, ServiceAlloyDB, ServiceFilestore, ServiceDataflow, ServiceDataMigration, ServiceManagedKafka:
 		return PersistenceVolume
 	case ServiceRun:
 		// Workload definitions live in the Kubernetes API, which the cluster
@@ -466,6 +471,15 @@ type Endpoints struct {
 	// DataMigration is the host port of Database Migration Service
 	// (datamigration.googleapis.com v1, #2252): gRPC and JSON on one port.
 	DataMigration int `json:"dataMigration"`
+	// ManagedKafka is the host port of Managed Service for Apache Kafka's
+	// API (managedkafka.googleapis.com v1, #2358): gRPC and JSON on one
+	// port.
+	ManagedKafka int `json:"managedKafka"`
+	// ManagedKafkaBroker is the host port of its clusters' SASL_SSL
+	// listener (#2358): every cluster's bootstrap and broker names, told
+	// apart by TLS server name. 9092 is the port Google's bootstrap
+	// addresses name.
+	ManagedKafkaBroker int `json:"managedKafkaBroker"`
 	// ONNX is the host port of the ONNX runner (#1711), which runs BigQuery
 	// ML's imported ONNX models for the BigQuery front, published to the
 	// cluster through cloudburrow-host. CloudBurrow's own API, not a
@@ -563,6 +577,8 @@ func (e *Endpoints) fields() []endpointField {
 		{"trace", &e.Trace},
 		{"alloydb", &e.AlloyDB},
 		{"datamigration", &e.DataMigration},
+		{"managedkafka", &e.ManagedKafka},
+		{"managedkafka-broker", &e.ManagedKafkaBroker},
 		{"onnx", &e.ONNX},
 		{"tfconvert", &e.TFConvert},
 		{"spark", &e.Spark},
@@ -659,6 +675,8 @@ func (e Endpoints) OptionalPort(s Service) int {
 		return e.AlloyDB
 	case ServiceDataMigration:
 		return e.DataMigration
+	case ServiceManagedKafka:
+		return e.ManagedKafka
 	default:
 		return 0
 	}
@@ -1102,6 +1120,12 @@ func Default() Config {
 			// Database Migration Service (#2252): 9075 is left to open
 			// branches.
 			DataMigration: 9076,
+			// Managed Service for Apache Kafka (#2358): 9077 is Cloud
+			// DNS's on an open branch, so 9078 for the API; its brokers'
+			// listener is on 9092, the port of Google's bootstrap
+			// addresses.
+			ManagedKafka:       9078,
+			ManagedKafkaBroker: 9092,
 			// The Spark procedure runner (#2104): the next free port after
 			// App Hub's 9048.
 			Spark: 9049,
