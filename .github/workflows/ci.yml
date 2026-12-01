@@ -638,26 +638,43 @@ jobs:
       - name: Verify the binary runs
         run: ./bin/cloudburrow version
       # The release signs the darwin CLI with the hardened runtime and
-      # deploy/macos/cloudburrow.entitlements (release.yml, sign-macos). An
-      # ad-hoc signature with the same options shows, without the Apple
-      # secrets, that the entitlements let wazero's compiled WebAssembly run
-      # (v0.10.0, signed without them, was killed on its first
-      # transcription), and that without them the self-test is killed, so it
-      # still detects the failure.
+      # deploy/macos/cloudburrow.entitlements (release.yml, sign-macos);
+      # v0.10.0, signed without them, was killed by the kernel on its first
+      # transcription (wazero runs its compiled code from anonymous memory).
+      # GitHub's macOS runners are VMs with SIP disabled, which do not
+      # enforce the hardened runtime at all (probe run 46625383249: a
+      # hardened binary without entitlements gets MAP_JIT and runs code
+      # from an anonymous RX page), so whether this one is killed proves
+      # nothing there. What is checked, on any runner:
+      #   1. the signature carries the entitlement (codesign -d), which
+      #      fails if the plist or the codesign options lose it;
+      #   2. the signed CLI runs every WebAssembly module (selftest wasm);
+      #   3. whether this runner enforces the hardened runtime, by running a
+      #      copy signed without the entitlements: on one that does (SIP
+      #      enabled, as on a user's Mac) it is killed, which shows the
+      #      entitlement is what lets 2 pass; on one that does not, a notice
+      #      says so, and that 1 is what holds the entitlement.
       - name: WebAssembly self-test under the hardened runtime
         timeout-minutes: 5
         run: |
           set -u
+          key=com.apple.security.cs.allow-unsigned-executable-memory
           cp bin/cloudburrow "$RUNNER_TEMP/cb-entitled"
           cp bin/cloudburrow "$RUNNER_TEMP/cb-bare"
           codesign --force --options runtime --entitlements deploy/macos/cloudburrow.entitlements --sign - "$RUNNER_TEMP/cb-entitled"
           codesign --force --options runtime --sign - "$RUNNER_TEMP/cb-bare"
+          codesign -dv "$RUNNER_TEMP/cb-entitled" 2>&1 | grep -q 'flags=0x[0-9a-f]*([a-z,]*runtime' \
+            || { echo "::error::the CLI is not signed with the hardened runtime"; exit 1; }
+          codesign -d --entitlements - --xml "$RUNNER_TEMP/cb-entitled" 2>/dev/null > "$RUNNER_TEMP/cb-entitled.plist"
+          [ "$(/usr/libexec/PlistBuddy -c "Print :${key}" "$RUNNER_TEMP/cb-entitled.plist" 2>&1)" = true ] \
+            || { echo "::error::the CLI signed with deploy/macos/cloudburrow.entitlements does not carry ${key}"; exit 1; }
           "$RUNNER_TEMP/cb-entitled" selftest wasm || { echo "::error::the CLI signed with deploy/macos/cloudburrow.entitlements cannot run its WebAssembly (exit $?)"; exit 1; }
-          if "$RUNNER_TEMP/cb-bare" selftest wasm; then
-            echo "::error::the CLI signed with the hardened runtime and no entitlements ran its WebAssembly; the self-test no longer detects a missing entitlement"
-            exit 1
+          sip="$(csrutil status 2>&1)"
+          echo "${sip}; macOS $(sw_vers -productVersion); VM: $(sysctl -n kern.hv_vmm_present 2>/dev/null)"
+          if "$RUNNER_TEMP/cb-bare" selftest wasm > /dev/null; then
+            echo "::notice::this runner does not enforce the hardened runtime (${sip}): the self-test shows the CLI runs its WebAssembly, and the codesign -d check above is what holds the entitlement"
           else
-            echo "without the entitlements the self-test failed as expected (exit $?)"
+            echo "this runner enforces the hardened runtime: without the entitlements the self-test was killed (exit $?), with them it ran"
           fi
 
   # make build's storage server and logging agent, built on macOS, which
