@@ -454,9 +454,8 @@ func (p bigtableProvider) instancesNote(ctx context.Context, project string) str
 
 type spannerProvider struct {
 	endpoint string
-	// stateDir is the instance's state directory, where Spanner Studio's
-	// saved queries are kept (spannerSavedQueriesFile, #2342), and Bigtable,
-	// Cloud SQL and AlloyDB Studio's that the Saved queries page lists.
+	// stateDir is the instance's state directory, where the project's
+	// saved queries record is kept (databaseSavedQueriesFile, #2347).
 	stateDir string
 }
 

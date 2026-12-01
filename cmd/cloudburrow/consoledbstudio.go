@@ -137,7 +137,8 @@ var errDBStudioSignedOut = errors.New("signed out: sign in to the database again
 // dbStudioBackend is what a product's Studio runs through.
 type dbStudioBackend struct {
 	product string
-	// savedQueries is the saved queries record's path.
+	// savedQueries is the path of the project's saved queries record
+	// (databaseSavedQueriesFile), which holds every database Studio's.
 	savedQueries string
 	// options are the sign-in dialog's choices for instance.
 	options func(ctx context.Context, project, instance string) (map[string]any, error)
@@ -161,7 +162,10 @@ func (b dbStudioBackend) call(ctx context.Context, project, call string, body js
 	if req.Instance == "" {
 		return nil, errors.New("a Studio call names an instance")
 	}
-	store := bqSavedQueryStore{path: b.savedQueries, region: func(string) bool { return false }, product: b.product}
+	store, ok := savedStoreAt(b.savedQueries, b.product)
+	if !ok {
+		return nil, fmt.Errorf("%s Studio keeps no saved queries", b.product)
+	}
 	switch call {
 	case "savedqueries":
 		all, err := store.list(project)

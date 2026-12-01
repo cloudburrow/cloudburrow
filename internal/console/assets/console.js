@@ -516,11 +516,14 @@ const ROUTES = [
   { path: "/bigtable",  service: "bigtable",  title: "Tables", kind: "Table",  section: "Databases",
     product: "bigtable", productTitle: "Bigtable" },
   { path: "/spanner",   service: "spanner",   title: "Spanner", kind: "Instance",   section: "Databases" },
-  // The Saved queries page (#2342) that a saved query's Manage queries
-  // opens in Spanner Studio: the project's saved queries of every Studio.
-  // Not under /spanner/, where it would shadow an instance.
-  { path: "/spanner-saved-queries", service: null, requires: "spanner", screen: "saved-queries", icon: "spanner", title: "Saved queries",
-    section: "Databases", navHidden: true, product: "spanner", productTitle: "Spanner" },
+  // The Saved queries page (#2342, #2347) that a saved query's Manage
+  // queries opens in Spanner, Bigtable, Cloud SQL and AlloyDB Studio: the
+  // project's saved queries of every Studio. It is the project's, as a
+  // saved query is "a child of a project", so it is served on every
+  // instance (the saved-queries provider), whichever Studios it runs.
+  { path: "/saved-queries", service: null, provider: "saved-queries", requires: "saved-queries", screen: "saved-queries", icon: "spanner",
+    title: "Saved queries", section: "Databases", navHidden: true },
+  { path: "/spanner-saved-queries", redirect: "/saved-queries", title: "Saved queries" },
   // Cloud SQL's menu is Google's (#1860): Instances, the product's landing
   // page, every engine's instances in one list, then Backups, the
   // project's backups. Each instance's page has Google's own menu
@@ -29897,9 +29900,11 @@ async function openIAMEditPanel(data, row, rolesNow, onDone) {
 // They are CloudBurrow's own record (consolebigtablestudio.go) and say so.
 
 const BT_SAVED_NOTE = "CloudBurrow-only: Google keeps a saved query as a Studio asset of the project, which CloudBurrow does not serve. " +
-  "This one is kept in the instance's state directory, listed under Queries in the Explorer of every instance of the project, and reachable by no API.";
-const BT_UNAVAILABLE_MANAGE = "Not available locally: the Saved queries page lists the project's saved queries of every Google Cloud product, " +
-  "which CloudBurrow does not serve. The Queries section lists this project's Bigtable ones.";
+  "This one is kept in the instance's state directory, listed under Queries in the Explorer of every instance of the project and on the Saved queries page, and reachable by no API.";
+
+// savedQueriesPage is the address of the project's Saved queries page
+// (#2347), which every Studio's Manage queries opens.
+const savedQueriesPage = (project) => `/saved-queries?project=${encodeURIComponent(project)}`;
 
 // btSampleQuery is a table's View a sample query: GoogleSQL for Bigtable
 // over its first column family, else its row keys.
@@ -30245,7 +30250,7 @@ function renderBigtableStudio(panel, route, segments, project) {
     el("button", { class: "link-button", type: "button", text: sq.name, title: `Open query ${sq.name}`, onclick: () => openSaved(sq) }),
     bqMenu(`View actions for ${sq.name}`, [
       { label: "Open query", run: () => openSaved(sq) },
-      { label: "Manage queries", disabled: true, title: BT_UNAVAILABLE_MANAGE, run: () => {} },
+      { label: "Manage queries", run: () => navigate(savedQueriesPage(project)) },
       { label: "Delete query", danger: true, run: () => deleteSaved(sq) },
     ]))));
   const loadSaved = async () => {
@@ -30836,7 +30841,7 @@ function renderSpannerStudio(panel, route, segments, project) {
     el("button", { class: "link-button", type: "button", text: sq.name, title: `Open query ${sq.name}`, onclick: () => openSaved(sq) }),
     bqMenu(`View actions for ${sq.name}`, [
       { label: "Open query", run: () => openSaved(sq) },
-      { label: "Manage queries", run: () => navigate(`/spanner-saved-queries?project=${encodeURIComponent(project)}`) },
+      { label: "Manage queries", run: () => navigate(savedQueriesPage(project)) },
       { label: "Delete query", danger: true, run: () => deleteSaved(sq) },
     ]));
   const loadSaved = async () => {
@@ -30909,14 +30914,16 @@ function renderSpannerStudio(panel, route, segments, project) {
 // existing query on the Saved queries page"; a query's View actions has
 // Delete query, confirmed in the Delete query dialog. Here the products are
 // the Studios whose saved queries CloudBurrow keeps: Spanner, Bigtable,
-// Cloud SQL and AlloyDB. Its columns are not documented.
+// Cloud SQL and AlloyDB, each Studio's Manage queries opening it (#2347).
+// It is the project's, served by the saved-queries provider on any
+// instance (consolesavedqueries.go). Its columns are not documented.
 
 const SQ_PAGE_NOTE = "CloudBurrow-only: these saved queries are kept in the instance's state directory, reachable by no API. " +
   "BigQuery Studio's saved queries are BigQuery's own and are listed in its Explorer.";
 
 function renderSavedQueries(view) {
   const project = currentProject();
-  const call = (name, body = {}) => send(`/api/studio/spanner?project=${encodeURIComponent(project)}&call=${name}`, "POST", body);
+  const call = (name, body = {}) => send(`/api/studio/saved-queries?project=${encodeURIComponent(project)}&call=${name}`, "POST", body);
   const search = el("input", { type: "search", id: "saved-queries-search", class: "filter", placeholder: "Search saved queries",
     "aria-label": "Search saved queries by name", autocomplete: "off" });
   const product = el("select", { id: "saved-queries-product", "aria-label": "Filter by product" });
@@ -30945,7 +30952,7 @@ function renderSavedQueries(view) {
   const remove = async (q) => {
     await confirmDestructive({ title: "Delete query", detail: q.name, style: "confirm",
       consequence: "The saved query is deleted for everyone in the project.",
-      onConfirm: () => call("deleteprojectquery", { id: q.id, product: q.product }) });
+      onConfirm: () => call("deletequery", { id: q.id, product: q.product }) });
     await load();
   };
   const draw = () => {
@@ -31005,7 +31012,7 @@ function renderSavedQueries(view) {
 // sign-in is held there, and the page keeps only its session ID.
 
 const DBS_SAVED_NOTE = "CloudBurrow-only: Google keeps a saved query as a Studio asset of the project, which CloudBurrow does not serve. " +
-  "This one is kept in the instance's state directory, listed under Saved queries in the Explorer, and reachable by no API.";
+  "This one is kept in the instance's state directory, listed under Queries in the Explorer and on the Saved queries page, and reachable by no API.";
 
 function renderDBStudio(panel, route, segments, project, product) {
   const instance = segments[0];
@@ -31289,16 +31296,22 @@ function renderDBStudio(panel, route, segments, project, product) {
         saved = (await call("savedqueries")).queries || [];
         for (const t of store.tabs) if (t.savedId && !saved.some((x) => x.id === t.savedId)) delete t.savedId;
         savedNote.hidden = !state.savedId;
+        // The Explorer's Queries section, each query's View actions Open
+        // query, Manage queries (the project's Saved queries page, #2347)
+        // and Delete query, as Google's how-to has them
+        // (https://docs.cloud.google.com/sql/docs/postgres/create-manage-saved-queries,
+        // https://docs.cloud.google.com/alloydb/docs/create-manage-saved-queries).
         setChildren(savedGroup, el("details", { class: "spanner-explorer-group", open: true },
-          el("summary", { text: `Saved queries (${saved.length})` }),
+          el("summary", { text: `Queries (${saved.length})` }),
           saved.length ? el("ul", {}, ...saved.map((sq) => el("li", { class: "bigtable-saved-query" },
             el("button", { class: "link-button", type: "button", text: sq.name, title: `Open query ${sq.name}`, onclick: () => openSaved(sq) }),
             bqMenu(`View actions for ${sq.name}`, [
               { label: "Open query", run: () => openSaved(sq) },
+              { label: "Manage queries", run: () => navigate(savedQueriesPage(project)) },
               { label: "Delete query", danger: true, run: () => deleteSaved(sq) },
             ])))) : el("p", { class: "unavailable", text: "No saved queries" })));
       } catch (err) {
-        setChildren(savedGroup, el("p", { class: "unavailable", text: `Saved queries: ${err.message}` }));
+        setChildren(savedGroup, el("p", { class: "unavailable", text: `Queries: ${err.message}` }));
       }
     };
 

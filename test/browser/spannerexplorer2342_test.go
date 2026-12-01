@@ -219,7 +219,7 @@ func TestSpannerExplorerSearchKeysPlacementsAndSavedQueries(t *testing.T) {
 	// Manage queries: the Saved queries page.
 	p.run(chromedp.Click(chromedp.CSS(`#spanner-explorer-queries .bq-node-menu`)))
 	p.clickText(".bq-menu:not([hidden]) button", "Manage queries")
-	p.waitFor(`location.pathname === "/spanner-saved-queries" && document.querySelector("#saved-queries-table tr[data-query='Albums of singer 1']") !== null`)
+	p.waitFor(`location.pathname === "/saved-queries" && document.querySelector("#saved-queries-table tr[data-query='Albums of singer 1']") !== null`)
 	var row []string
 	p.eval(`[...document.querySelectorAll("#saved-queries-table tr[data-query='Albums of singer 1'] td")].slice(0, 3).map((c) => c.textContent)`, &row)
 	if strings.Join(row, ",") != "Albums of singer 1,Spanner,europe-west1" {
@@ -255,12 +255,12 @@ func TestSpannerExplorerSearchKeysPlacementsAndSavedQueries(t *testing.T) {
 	if err := f.db.DropDatabase(ctx, &databasepb.DropDatabaseRequest{Database: name}); err != nil {
 		t.Fatalf("DropDatabase: %v", err)
 	}
-	p.navigate("/spanner-saved-queries" + q)
+	p.navigate("/saved-queries" + q)
 	p.waitFor(`document.querySelector("#saved-queries-table tr[data-query='Albums of singer 1']") !== null`)
 
 	t.Run("keyboard", func(t *testing.T) {
 		k := open(t)
-		k.navigate("/spanner-saved-queries" + q)
+		k.navigate("/saved-queries" + q)
 		k.waitFor(`document.querySelector("#saved-queries-table tr[data-query='Albums of singer 1']") !== null`)
 		// View actions, then Delete query, then Delete, by the keyboard.
 		k.tabTo(`a.getAttribute("aria-label") === "View actions for Albums of singer 1"`)
@@ -326,7 +326,7 @@ func TestSpannerExplorerSearchByKeyboardAndAudits(t *testing.T) {
 			`(() => { document.querySelector("#spanner-editor").value = "SELECT 1";
 				document.querySelector("#spanner-editor").dispatchEvent(new Event("input"));
 				document.querySelector("#spanner-save").click(); return true; })()`},
-		{"The Saved queries page", "/spanner-saved-queries" + q, settled + ` && document.querySelector("#saved-queries-table") !== null`, ""},
+		{"The Saved queries page", "/saved-queries" + q, settled + ` && document.querySelector("#saved-queries-table") !== null`, ""},
 	})
 }
 

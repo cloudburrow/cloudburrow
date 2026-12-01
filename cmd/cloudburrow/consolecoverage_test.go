@@ -92,8 +92,8 @@ var consoleCoverages = map[config.Service]consoleCoverage{
 
 // clusterScreens are the registry's screens that belong to no selectable
 // service: Resource Manager, the AI catalogue, Document AI and
-// Speech-to-Text on the local AI endpoint (#1930), and CloudBurrow's own
-// cluster.
+// Speech-to-Text on the local AI endpoint (#1930), the Saved queries page
+// (#2347), and CloudBurrow's own cluster.
 var clusterScreens = []string{
 	"projects", "hierarchy", "tags", "iam", "iam-roles", "iam-groups", "iam-sso-profiles", "iam-sso-assignments", "iam-users", "iam-devices", "iam-user-invitations", "iam-identity-policies", "iam-allowlisted-domains", "iam-service-accounts", "iam-workload-identity", "iam-workforce-identity", "iam-principal-access-boundary", "iam-audit", "iam-orgpolicies", "iam-labels", "iam-settings", "serviceusage", "serviceusage-operations", "ai",
 	// Billing (#2109), always served on the Resource Manager port.
@@ -102,6 +102,9 @@ var clusterScreens = []string{
 	"speech-custom-classes", "speech-phrase-sets",
 	"workloads", "pods", "k8sservices", "jobs", "nodes", "k8sstorage", "events",
 	"gkeclusters", "k8sconfig", "k8sgateways", "k8singress", "k8sstorageclasses", "k8sobjects",
+	// The project's Saved queries page (#2347), whichever database
+	// Studios the instance runs.
+	"saved-queries",
 }
 
 // TestEveryServiceHasAParityRow enforces console parity §3 (#698): "The

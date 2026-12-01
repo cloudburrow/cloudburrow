@@ -131,7 +131,7 @@ func TestSpannerSavedQueries(t *testing.T) {
 	if v, _ := out.(bqSavedQuery); err != nil || v.Version != 2 || v.Query != "SELECT SingerId FROM Singers" || v.Region != "europe-west1" {
 		t.Errorf("Save of the open saved query = %+v, %v; want version 2 with the new text", out, err)
 	}
-	if _, err := os.Stat(filepath.Join(dir, spannerSavedQueriesFile)); err != nil {
+	if _, err := os.Stat(filepath.Join(dir, databaseSavedQueriesFile)); err != nil {
 		t.Errorf("the record is not in the instance directory: %v", err)
 	}
 	out, err = call("sq-proj", "savedqueries", map[string]any{})
@@ -146,25 +146,35 @@ func TestSpannerSavedQueries(t *testing.T) {
 		t.Errorf("another project's savedqueries = %+v, %v", out, err)
 	}
 
-	// Bigtable Studio's record, which the Saved queries page lists too.
-	bt := bqSavedQueryStore{path: filepath.Join(dir, bigtableSavedQueriesFile), region: bigtableRegion, product: "Bigtable"}
+	// Bigtable Studio's, in the project's record, which the Saved queries
+	// page (#2347) lists too.
+	page := savedQueriesProvider{dir: dir}
+	pageCall := func(name string, body map[string]any) (any, error) {
+		raw, _ := json.Marshal(body)
+		return page.StudioCall(ctx, "sq-proj", name, raw)
+	}
+	bt, _ := databaseSavedStore(dir, "Bigtable")
 	btq, err := bt.save("sq-proj", bqSavedQuery{Name: "Orders by key", Query: "SELECT _key FROM orders"}, time.Now())
 	if err != nil {
 		t.Fatal(err)
 	}
-	out, err = call("sq-proj", "projectqueries", map[string]any{})
-	rows, _ := out.(map[string]any)["queries"].([]projectSavedQuery)
+	out, err = pageCall("projectqueries", map[string]any{})
+	rows, _ := out.(map[string]any)["queries"].([]bqSavedQuery)
 	if err != nil || len(rows) != 2 || rows[0].Name != "Daily singers" || rows[0].Product != "Spanner" || rows[1].Product != "Bigtable" {
 		t.Fatalf("projectqueries = %+v, %v", out, err)
 	}
-	if _, err := call("sq-proj", "deleteprojectquery", map[string]any{"id": btq.ID, "product": "Bigtable"}); err != nil {
+	if _, err := pageCall("deletequery", map[string]any{"id": btq.ID, "product": "Bigtable"}); err != nil {
 		t.Fatalf("deleting the Bigtable query from the Saved queries page: %v", err)
 	}
 	if left, _ := bt.list("sq-proj"); len(left) != 0 {
 		t.Errorf("the Bigtable query is still saved: %+v", left)
 	}
-	if _, err := call("sq-proj", "deleteprojectquery", map[string]any{"id": sq.ID, "product": "Firestore"}); err == nil {
+	if _, err := pageCall("deletequery", map[string]any{"id": sq.ID, "product": "Firestore"}); err == nil {
 		t.Error("a saved query of an unknown Studio was deleted")
+	}
+	// A Studio deletes only its own: Bigtable's id names Spanner's query.
+	if _, err := pageCall("deletequery", map[string]any{"id": sq.ID, "product": "Bigtable"}); err == nil {
+		t.Error("the Saved queries page deleted Spanner's query as Bigtable's")
 	}
 	if _, err := call("sq-proj", "deletequery", map[string]any{"id": sq.ID}); err != nil {
 		t.Fatal(err)

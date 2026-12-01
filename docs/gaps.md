@@ -41,10 +41,10 @@ tracks it; a closed issue is named only where it says what was built.
 | Dataflow | 4 | 2 | 1 | 1 | 0 |
 | Database Migration Service | 8 | 2 | 3 | 3 | 0 |
 | Dataform | 8 | 1 | 2 | 5 | 0 |
-| Console | 14 | 3 | 9 | 2 | 0 |
+| Console | 13 | 2 | 9 | 2 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 1 | 0 | 0 | 0 | 1 |
-| **Total** | **139** | **22** | **47** | **63** | **7** |
+| **Total** | **138** | **21** | **47** | **63** | **7** |
 
 ## Cloud Storage
 
@@ -496,6 +496,8 @@ code assets over Dataform (#2094).
 Closed by the sweep: Test permissions on the Permissions tab (#1242), and the request-rate,
 latency and resource charts (#1267); the Artifact Registry repository Permissions tab (#1439);
 Cloud SQL's managed connection pooling metrics in Cloud Monitoring and on the instance's Overview (#2163).
+The Saved queries page (#2347): Spanner, Bigtable, Cloud SQL and AlloyDB Studio's Manage queries open it, it is served on
+every instance, and the four Studios keep one record of the project's saved queries.
 Compute Engine's instance templates, instance groups, machine images, custom images, snapshot and
 instance schedules, SSH keys, regional managed instance groups, autoscalers that scale on the VMs' real CPU, named ports, a managed group's Set instance template, per-VM actions and rolling updates (Update VMs: Automatic and Selective, canaries, maxSurge and maxUnavailable), image and machine image labels, a VM's provisioning model after create, regional disks, dual-stack IPv6, promoted and reserved external addresses, Cloud Router, Cloud NAT, Private Service Connect, Shared VPC, Serverless VPC Access (with Edit connector), VMs on a Shared VPC host's subnets from Create instance, and VPC network peering, subnets, effective routes and internal
 addresses (#2139, #2140).
@@ -515,7 +517,6 @@ addresses (#2139, #2140).
 | Certificate Manager (#2160): every Google-managed certificate, including those of a CA Service pool's issuance config, comes from the local load balancing CA (P-256, 90 days); no DNS zone is checked for a DNS authorization's CNAME record; on the Compute Engine port `/v1/projects/P/locations` lists Serverless VPC Access's regions, so Certificate Manager's `global` location is reachable by get only; the JSON APIs of Certificate Manager and IAP enforce no IAM | no emulator support (no public CA or DNS validation here) | M |
 | Secure Web Proxy (#2160): a gateway is an explicit forward proxy on this machine, reached from this machine at its host address (`cloudburrowAddress`) and from a VM of its network at its `addresses` IP (relayed with the VM's identity), and `NEXT_HOP_ROUTING_MODE` and Private Service Connect service attachments route nothing to it (no routes carry traffic here); `allPorts` listens on 80 and 443 only; TLS inspection decrypts a CONNECT whose first session match has `tlsInspectionEnabled`, with a leaf per host requested from the TLS inspection policy's CA pool in this instance's Certificate Authority Service (direct leaf provisioning, so it needs `privateca` in `--services`; without it such a tunnel is refused with 403), valid for 24 hours (Google documents no lifetime), and the local intermediate CA signing mode is not offered (this API version has no `certificateIssuanceMode`); the inspected server's certificate is checked against this machine's system roots, standing in for Google's Mozilla-based public CA set, and, as the reference says of each, the policy's `trustConfig`, `excludePublicCaSet`, `minTlsVersion`, `tlsFeatureProfile` and `customTlsFeatures` are kept but not honoured, so an origin with a private CA's certificate gets 502 (Google documents no status); an inspected tunnel speaks HTTP/1.1 to the client (no HTTP/2); a Cloud Run container reaches a gateway only at `host.docker.internal:PORT` (Docker Desktop), so its connection arrives from the host's address and `source.matchServiceAccount`, `source.matchTag` and `inIpRange(source.ip, ...)` never match it (a VM's do, through the relay); a gateway's `serverTlsPolicy` (frontend mutual TLS), authorization policies and rate limiting policies on a gateway, Agent Gateway, and Cloud Logging and Cloud Trace of its requests are not served; a denied request's 403 body (`Forbidden`) is ours (Google documents the status for authorization policies only); a request to a Google host is answered 502 Bad Gateway, as CloudBurrow never connects to Google (a plain HTTP request to a googleapis.com API served here goes to this instance) | no emulator support (routing modes; Google does not yet honour the TLS inspection policy's trust and TLS settings) | M |
 | Serverless VPC Access and Cloud Run VPC egress (#2140): traffic is carried through one gateway pod per connector or Direct VPC egress setting, not by connector VMs that scale between `minInstances` and `maxInstances` (the counts are recorded), and Direct VPC egress gives every instance of a revision the one gateway address rather than an address each; only IPv4 is carried; a connector's custom IP range makes no hidden `aet-` subnet in the network, so a subnet created later may overlap it; the nodes' routes are set for a kind cluster's nodes only (GKE clusters' pods have no VPC egress); the Monitoring charts are not served | no emulator support | M |
-| The shared Saved queries page (#2347): built for Spanner Studio's Manage queries (#2342), it lists, searches, filters by product, views and deletes Spanner, Bigtable, Cloud SQL and AlloyDB Studio's saved queries, as Google's lists "all saved queries in the project, including those for other Google Cloud products" (<https://docs.cloud.google.com/spanner/docs/create-manage-saved-queries>, read 2026-11-30); left: Bigtable Studio's Manage queries is still drawn unavailable, Cloud SQL and AlloyDB Studio's saved queries have no Manage queries action, and the page is served only on an instance with Spanner | not built yet | S |
 
 ## Remote compute
 
