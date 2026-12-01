@@ -446,6 +446,7 @@ func alloyDBSystemInsights(ctx context.Context, s *alloydb.Server, a monitoringA
 			psc := v.scope
 			psc.instance = primary
 			series = append(series, alloyDBCharts(ctx, a, psc, []alloyDBChart{lag})...)
+			series = append(series, alloyDBReplicaSeries(ctx, a, psc, v.scope.instance)...)
 		}
 		// The summary cards, the charts (one at a time, chosen from the
 		// Chart list) and the events timeline.

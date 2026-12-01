@@ -36,7 +36,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Cloud SQL, Memorystore | 7 | 2 | 2 | 3 | 0 |
 | Functions, credentials, tooling | 1 | 0 | 1 | 0 | 0 |
 | App Hub | 6 | 1 | 2 | 3 | 0 |
-| AlloyDB for PostgreSQL | 14 | 5 | 5 | 4 | 0 |
+| AlloyDB for PostgreSQL | 16 | 7 | 5 | 4 | 0 |
 | Filestore | 6 | 1 | 4 | 1 | 0 |
 | Dataflow | 4 | 2 | 1 | 1 | 0 |
 | Database Migration Service | 8 | 2 | 3 | 3 | 0 |
@@ -44,7 +44,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Console | 13 | 2 | 9 | 2 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 1 | 0 | 0 | 0 | 1 |
-| **Total** | **136** | **21** | **45** | **63** | **7** |
+| **Total** | **138** | **23** | **45** | **63** | **7** |
 
 ## Cloud Storage
 
@@ -383,7 +383,9 @@ events, `node/*`, Query insights' Tags, a query's latency and plan samples, and 
 #2261: every execution's plan backs the per-query and per-tag rows, IO and shared blocks with
 their `client_addr`, the Tags table's Avg rows fetched and the Queries table by client address;
 C4A local SSD machines have the Ultra Fast Cache hit rate, and clusters the storage quota
-metrics. See [alloydb.md](alloydb.md).
+metrics; each primary's `pg_stat_replication` backs `replication/replicas` (System insights' Nodes
+and replication status), a secondary's `maximum_secondary_lag` and `network_lag`, and instances
+have `instance/postgresql/version` and `average_connections`. See [alloydb.md](alloydb.md).
 
 | Gap | Why open | Size |
 |---|---|---|
@@ -399,7 +401,9 @@ metrics. See [alloydb.md](alloydb.md).
 | AlloyDB's other extensions on the PostgreSQL engine (#2311): the extensions image builds the page's 22 other extensions at Google's versions (`anon` 1.3.2 ... `tds_fdw` 2.0.5) and the `wal2json` and `decoderbufs` plugins; contrib modules past the page on 16 to 18 are lowered to its versions (`pg_stat_statements` 1.10 on 17 and 18, `citext` 1.6 on 18, ...); alloydbsuperuser's members create every listed extension and LOAD `auto_explain` and `pg_hint_plan`, other roles are refused; `anon`, `pg_bigm`, `pg_squeeze` and `pg_wait_sampling` need their flags ([alloydb.md](alloydb.md#the-pages-other-extensions-contrib-versions-and-alloydbsuperuser-2311)). Still differing: PostgreSQL 14 keeps its older `btree_gist` 1.6, `pageinspect` 1.9 and `pg_stat_statements` 1.9 (the page's need C 14 lacks); `hypopg` 1.3.2 and `pg_ivm` 1.11 are Google's SQL over 1.4.5's and 1.12's libraries, the releases that build on every version. Not built yet: `plv8` and `rdkit` (#2315), `oracle_fdw`, which needs Oracle's Instant Client under terms only the user may accept (#2316), and AlloyDB's own `alloydb_scann`, `google_columnar_engine`, `google_db_advisor`, `google_plan_management`, `parameterized_secure_views`, `bigquery_fdw` and `external_search_fdw`, unpublished (#2317): CREATE EXTENSION answers each is not available. A member creates `postgis_tiger_geocoder` in a database it does not own: `alloydb_extensions` runs that script's own `ALTER DATABASE … SET search_path` (current database, `tiger` appended) as the bootstrap superuser, and no other (#2320; UNVERIFIED, re-read 2026-11-30 at docs.cloud.google.com/alloydb/docs/reference/extensions: how AlloyDB allows it). UNVERIFIED (re-read 2026-11-30): that AlloyDB 16 to 18 make the page's contrib versions (the page gives one version for every database version); the wording of the not-a-member and flag-off refusals; that members' CREATE EXTENSION rests on alloydbsuperuser's `CREATE` on each database, which CloudBurrow grants; `pg_available_extension_versions.trusted` true for the page's extensions | not built yet; Google's own extensions are unpublished; Oracle's terms only the user may accept | M |
 | AlloyDB metrics read from one server where Google has a fleet: `cluster/storage/usage` is the databases' size and the primary's WAL, not AlloyDB's storage layer; lock time and wait events are sampled from `pg_stat_activity` every second, so shorter waits are missed; a client's address is the one the server sees, a loopback or Docker bridge address for a client on the host; the events timeline has the Admin API's operations and the user events, no maintenance events (#2277) | no emulator support | S |
 | AlloyDB's insights latency distributions' buckets (64 exponential, growth 1.4, scale 1 µs), the text of the servers' log lines in Cloud Logging (`alloydb.googleapis.com/postgres.log`), FATAL and PANIC lines as severity ALERT, and Log errors counting the last day are CloudBurrow's choices; Google documents none of them (UNVERIFIED) (#2253) | not documented by Google | S |
-| AlloyDB's storage quota metrics' `limit_name` (`StorageUsagePerCluster`) and the `alloydb.googleapis.com/Location` resource's display name and description; the Ultra Fast Cache hit rate read as the share of buffer-cache misses the server's storage did not serve (the page cache on its disk standing for the cache); the rows of a write without RETURNING taken from its plan (ON CONFLICT's and MERGE's tuples, else its subplan's rows): CloudBurrow's choices, as Google documents none of them (UNVERIFIED, re-read 2026-11-28) (#2261) | not documented by Google | S |
+| AlloyDB's storage quota metrics' `limit_name` (`StorageUsagePerCluster`) and the `alloydb.googleapis.com/Location` resource's display name and description; the Ultra Fast Cache hit rate read as the share of buffer-cache misses the server's storage did not serve (the page cache on its disk standing for the cache); the rows of a write without RETURNING taken from its plan (ON CONFLICT's and MERGE's tuples, else its subplan's rows); the secondary lag metrics' `application_name` (the standby's server name) and `client_addr` (the address the primary sees), and `replication/replicas` counting read pool nodes only, not secondaries: CloudBurrow's choices, as Google documents none of them (UNVERIFIED, re-read 2026-12-01) (#2261) | not documented by Google | S |
+| AlloyDB's advanced query insights (`observability_config`, the Active queries view) are not built: `observability_config.enabled = true` is refused with 501 (#2353) | not built yet | M |
+| AlloyDB's transparent query forwarding (`alloydb.enable_query_forwarding`, PostgreSQL 17 and 18) is not built, so `node/postgres/workload/distributed/tqf_query_count` is not published (#2354) | not built yet | M |
 | AlloyDB's console has Labels on Create backup and a backup's Edit labels; Google's backup/create-on-demand page documents no labels field in its console (the API's `Backup.labels` is served; UNVERIFIED) (#2253) | not documented by Google | S |
 
 ## Filestore

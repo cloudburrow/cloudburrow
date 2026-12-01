@@ -24,6 +24,10 @@
 # (its tests 289 s) and a Mac's run of the prebuilt binaries (the 11 tests
 # 295 s, the stand-ins 6 s), allowing a minute for the runner's stand-in
 # image build; re-time it from the first run.
+# TestAlloyDBReplicationMetrics2261 (alloydbmetrics) and
+# TestAlloyDBReplicationStatusThroughThePage2261 (sql) are estimates, 340
+# and 330: 171 s and 165 s on an M-series Mac (2026-12-01), about twice
+# that on CI's runners.
 # TestDataformPipelineConfig (run) is an estimate, 420: a notebook runtime
 # image build alone took 4.4 minutes beside its part's other tests (run
 # 46314075305), where it failed at 240 s.
@@ -158,6 +162,7 @@ alloydbmetrics	c	TestAlloyDBMLIntegration2285	140
 alloydbmetrics	c	TestAlloyDBPgAudit18Default2291	120
 alloydbmetrics	c	TestAlloyDBPgAudit2278	225
 alloydbmetrics	c	TestAlloyDBReadPoolAutoscaling2278	375
+alloydbmetrics	c	TestAlloyDBReplicationMetrics2261	340
 bqforecast	c	TestBigQueryAIForecast2293	180
 computevms	c	TestComputeAutoscalerScalesOnRealCPU	140
 computevms	c	TestComputeConcurrentVMBootsAnswerSSH2250	163
@@ -1600,6 +1605,7 @@ sql	b	TestAlloyDBInsightsThroughThePage2251	158
 sql	b	TestAlloyDBOmniTermsCheckboxThroughThePage	38
 sql	b	TestAlloyDBParityThroughThePage2251	86
 sql	b	TestAlloyDBReplicationAndTransfersThroughThePage	81
+sql	b	TestAlloyDBReplicationStatusThroughThePage2261	330
 sql	b	TestAlloyDBStudioThroughThePage	26
 sql	b	TestAlloyDBThroughThePage	59
 sql	b	TestBackupDRAlloyDBRestoresThroughThePages	69

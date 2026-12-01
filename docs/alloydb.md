@@ -798,6 +798,21 @@ summed, CPU utilization's mean and maximum, the least available memory, the most
 `postgres/instances` counting the nodes up and down one by one. System insights draws Node CPU
 usage and Node database availability once per node, named by its ID.
 
+Replication (#2261): every server runs with its own name as `cluster_name`, which a standby's WAL
+receiver streams as, and a node being built takes its base backup under that name too, so its
+primary's `pg_stat_replication` names each standby's server. The primary (or a secondary cluster's
+instance, for its own read pools) publishes `instance/postgres/replication/replicas`, its read
+pools' nodes by WAL sender state (`startup`, `catchup`, `streaming`, `backup`, `stopping`) and
+`replica_instance_id`, which a read pool's System insights view draws as Google's "Nodes and
+replication status", a chart a state; and, for each secondary cluster's instance streaming from
+it, `replication/maximum_secondary_lag` (its `replay_lag`) and `network_lag` (its `flush_lag`),
+labelled with the secondary's project, location, cluster and instance, its `application_name`
+(the secondary's server name) and `client_addr`. Every instance has `instance/postgresql/version`,
+a STRING gauge of its cluster's `database_version`, and `instance/postgres/average_connections`,
+its connections over its serving nodes; each node has `node/postgres/written_tuples_count`.
+Advanced query insights (`observability_config.enabled`) are refused with 501 (#2353), and
+transparent query forwarding with its `tqf_query_count` is not built (#2354).
+
 ## Customer-managed encryption keys (#2313)
 
 A cluster's `encryption_config.kms_key_name` is a key of this instance's Cloud KMS (`--services

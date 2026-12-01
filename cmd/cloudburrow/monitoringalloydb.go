@@ -47,12 +47,25 @@ func (m monitoringAlloyDB) AlloyDBSample() ([]monitoring.AlloyDBCluster, []monit
 	}
 	pods := monitoringSQL{kubeconfig: m.kubeconfig, namespace: m.namespace}.pods(ctx)
 	storage := map[string]int64{}
+	// Each server's instance, for the standbys a server's
+	// pg_stat_replication names (#2261): every project's, as a secondary
+	// cluster's instance may be another project's.
+	byServer := map[string]alloydb.MetricInstance{}
+	every := all
+	if m.project != "" {
+		every = srv.MetricInstances("")
+	}
+	for _, mi := range every {
+		for _, sv := range mi.Servers {
+			byServer[sv] = mi
+		}
+	}
 	var out []monitoring.AlloyDBInstance
 	for _, mi := range all {
 		r := monitoring.AlloyDBInstance{Project: mi.Project, Location: mi.Location, Cluster: mi.Cluster, Instance: mi.Instance,
 			ReadPool: mi.Type == alloydbpb.Instance_READ_POOL, VCPUs: int64(mi.CPUs), Nodes: int64(mi.Nodes),
 			MemoryMachine: int64(mi.CPUs) * alloyDBMachineBytes, UltraFastCache: alloydb.UltraFastCache(mi.MachineType),
-			Autoscaled: mi.Autoscaled}
+			Autoscaled: mi.Autoscaled, DatabaseVersion: mi.Version}
 		if len(mi.Servers) > 1 {
 			for i := range mi.Servers {
 				n := r
@@ -65,6 +78,7 @@ func (m monitoringAlloyDB) AlloyDBSample() ([]monitoring.AlloyDBCluster, []monit
 		if size, ok := m.readNode(ctx, srv, mi, 0, pods, &r); ok && !r.ReadPool {
 			storage[mi.Project+"/"+mi.Location+"/"+mi.Cluster] = size
 		}
+		r.Standbys = alloyDBStandbys(mi, r.Standbys, byServer)
 		out = append(out, r)
 	}
 	var cs []monitoring.AlloyDBCluster
@@ -113,6 +127,11 @@ func (m monitoringAlloyDB) readNode(ctx context.Context, srv *alloydb.Server, mi
 		r.MaxConnections, r.ByState, r.ByApplication = st.MaxConnections, st.ByState, st.ByApplication
 		r.XIDUtilization, r.OldestAge, r.Replica, r.ReplayLagMs = st.XIDUtilization, st.OldestAge, st.Replica, st.ReplayLagMs
 		r.HasStorageReads, r.StorageReadBytes, r.BlockSize = st.HasStorageReads, st.StorageReadBytes, st.BlockSize
+		for _, sb := range st.Standbys {
+			// Its instance is alloyDBStandbys'.
+			r.Standbys = append(r.Standbys, monitoring.AlloyDBStandby{ApplicationName: sb.ApplicationName, ClientAddr: sb.ClientAddr,
+				State: sb.State, FlushLagMs: sb.FlushLagMs, ReplayLagMs: sb.ReplayLagMs})
+		}
 		for _, d := range st.Databases {
 			size += d.SizeBytes
 			r.Databases = append(r.Databases, monitoring.AlloyDBDatabase{Name: d.Name, Backends: d.Backends, Commits: d.Commits,
@@ -148,6 +167,28 @@ func (m monitoringAlloyDB) readNode(ctx context.Context, srv *alloydb.Server, mi
 	// AlloyDB AI's model calls and registered models (#2285).
 	r.HasML, r.ML = alloyDBMLInto(srv.MLTelemetry(server))
 	return size, ok
+}
+
+// alloyDBStandbys are the standbys streaming from mi's server that are
+// AlloyDB servers (by application name, a server's cluster_name), each
+// with its instance: a node of a read pool of mi's cluster, or a
+// secondary cluster's instance. Other WAL senders (a client's own
+// pg_basebackup or pg_receivewal) are left out.
+func alloyDBStandbys(mi alloydb.MetricInstance, in []monitoring.AlloyDBStandby, byServer map[string]alloydb.MetricInstance) []monitoring.AlloyDBStandby {
+	var out []monitoring.AlloyDBStandby
+	for _, sb := range in {
+		o, ok := byServer[sb.ApplicationName]
+		if !ok || o.Name == mi.Name {
+			continue
+		}
+		sb.Project, sb.Location, sb.Cluster, sb.Instance = o.Project, o.Location, o.Cluster, o.Instance
+		sb.Secondary = o.Type == alloydbpb.Instance_SECONDARY
+		if !sb.Secondary && (o.Type != alloydbpb.Instance_READ_POOL || o.Project != mi.Project || o.Location != mi.Location || o.Cluster != mi.Cluster) {
+			continue
+		}
+		out = append(out, sb)
+	}
+	return out
 }
 
 // alloyDBMLInto is a server's model gateway counts as the sampler reads

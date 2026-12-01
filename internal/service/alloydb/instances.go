@@ -113,6 +113,9 @@ func (s *Server) createInstance(req *alloydbpb.CreateInstanceRequest) (*longrunn
 	if err := checkInsights(in.GetQueryInsightsConfig()); err != nil {
 		return nil, err
 	}
+	if err := checkObservability(in); err != nil {
+		return nil, err
+	}
 	if err := checkMachine(in); err != nil {
 		return nil, err
 	}
@@ -541,6 +544,9 @@ func (s *Server) UpdateInstance(ctx context.Context, req *alloydbpb.UpdateInstan
 	if err := checkInsights(next.GetQueryInsightsConfig()); err != nil {
 		return nil, err
 	}
+	if err := checkObservability(next); err != nil {
+		return nil, err
+	}
 	if err := checkMachine(next); err != nil {
 		return nil, err
 	}
@@ -926,6 +932,16 @@ func hostOnly(addr string) string {
 		return h
 	}
 	return addr
+}
+
+// checkObservability refuses advanced query insights
+// (observability_config.enabled), not built (#2353): an instance with it
+// would claim the Active queries view and its tracking without them.
+func checkObservability(in *alloydbpb.Instance) error {
+	if in.GetObservabilityConfig().GetEnabled() {
+		return apierror.Unimplemented("observability_config.enabled (advanced query insights) is not implemented by CloudBurrow yet (#2353)")
+	}
+	return nil
 }
 
 // checkInsights holds Query insights' configuration to Google's bounds:
