@@ -137,7 +137,11 @@ func mssqlEULALines(st mssqlEULAStatus) []string {
 // mssqlEULAReport is status --format json's mssql_eula: nil when there is
 // no acceptance to report.
 func mssqlEULAReport(cfg config.Config) *mssqlEULAStatus {
-	st := readMSSQLEULAStatus(cfg)
+	return mssqlEULAReportOf(readMSSQLEULAStatus(cfg))
+}
+
+// mssqlEULAReportOf is mssqlEULAReport for an acceptance status already read.
+func mssqlEULAReportOf(st mssqlEULAStatus) *mssqlEULAStatus {
 	if st.Up == nil && len(st.Instances) == 0 {
 		return nil
 	}
