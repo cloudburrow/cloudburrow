@@ -626,7 +626,7 @@ func (p *Provided) Stage(ctx context.Context, t ProvidedTemplate, project, templ
 	suffix = strings.Trim(suffix, "-")
 	network, relay, run := "cb-df-net-tpl-"+suffix, "cb-df-relay-tpl-"+suffix, "cb-df-tpl-"+suffix
 	label := InstanceLabel + "=" + d.Instance
-	relayIP, stop, err := d.jobNetwork(ctx, network, relay, tmp, PythonImages[LauncherImage], label, live)
+	relayIP, stop, err := d.jobNetwork(ctx, network, relay, tmp, PythonImages[LauncherImage], label, live, "")
 	defer stop()
 	if err != nil {
 		return err

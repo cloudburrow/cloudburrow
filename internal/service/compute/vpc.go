@@ -315,6 +315,11 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 			"networkInterfaces": []any{obj{"network": g.Network, "subnetwork": g.Subnetwork}}})
 		b.WriteString("forward\n")
 		table = gatewayNFT(self, peerPods, internet)
+		if g != nil && g.Worker {
+			// A Dataflow job's workers (workergateways.go): the network's
+			// egress rules that apply to them decide what they reach.
+			table = workerGatewayNFT(self, peerPods, s.firewallsOfLocked(self.network))
+		}
 		hook = "prerouting"
 	} else if self.speaker {
 		table = speakerNFT(peerPods)
@@ -497,8 +502,10 @@ func protoMatch(e map[string]any) string {
 // underlay from the network's peers (so a VM cannot be reached around its
 // firewall at its pod IP). Egress is filtered on vpc0 and on the pod
 // interface, except to the cluster's own ranges.
-func firewallNFT(self vmNet, members []vmNet, rules []obj, peerPods []string) string {
-	var in, eg []fwRule
+// fwRulesFor are the ingress and egress rules of rules that apply to
+// self, each in the order they are evaluated: by priority, a deny before
+// an allow of the same priority.
+func fwRulesFor(self vmNet, rules []obj) (in, eg []fwRule) {
 	for _, o := range rules {
 		if !appliesTo(o, self) {
 			continue
@@ -524,6 +531,11 @@ func firewallNFT(self vmNet, members []vmNet, rules []obj, peerPods []string) st
 	}
 	order(in)
 	order(eg)
+	return in, eg
+}
+
+func firewallNFT(self vmNet, members []vmNet, rules []obj, peerPods []string) string {
+	in, eg := fwRulesFor(self, rules)
 	var b strings.Builder
 	b.WriteString("table inet cloudburrow {\n")
 	b.WriteString("  chain ingress {\n    type filter hook input priority filter; policy accept;\n")
@@ -582,6 +594,14 @@ func firewallNFT(self vmNet, members []vmNet, rules []obj, peerPods []string) st
 		// are served) is reachable, whatever the egress rules allow.
 		b.WriteString("    oifname != \"vpc0\" ip daddr != " + nftSet(PrivateRanges) + " counter drop comment \"no external IP and no Cloud NAT\"\n")
 	}
+	writeEgressRules(&b, self, eg, "")
+	b.WriteString("    accept comment \"implied allow egress\"\n  }\n}\n")
+	return b.String()
+}
+
+// writeEgressRules writes the egress rules eg (fwRulesFor's) of self as
+// nftables rules, each match after prefix.
+func writeEgressRules(b *strings.Builder, self vmNet, eg []fwRule, prefix string) {
 	for _, r := range eg {
 		dst := strsAny(r.o["destinationRanges"])
 		src := strsAny(r.o["sourceRanges"])
@@ -601,15 +621,13 @@ func firewallNFT(self vmNet, members []vmNet, rules []obj, peerPods []string) st
 			}
 			// The original destination: an internal load balancer's or
 			// endpoint's address, before vpcservices.go's rewrite.
-			match := "ct original " + kw + " daddr " + nftSet(fdst)
+			match := prefix + "ct original " + kw + " daddr " + nftSet(fdst)
 			if len(fsrc) > 0 {
 				match += " " + kw + " saddr " + nftSet(fsrc)
 			}
-			writeEntries(&b, r, match)
+			writeEntries(b, r, match)
 		}
 	}
-	b.WriteString("    accept comment \"implied allow egress\"\n  }\n}\n")
-	return b.String()
 }
 
 // withPrivateServices adds the private services access endpoints to the

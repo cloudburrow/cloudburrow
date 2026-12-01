@@ -1395,6 +1395,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			redis = memorystoreAdminSvc.listInstances
 		}
 		dataflowSvc.private = dataflowPrivateServices(func() *sqladmin.Server { return sqlAdminRef }, redis, computeAPIOf(computeSvc))
+		// And the Compute Engine VMs on it (#2266), as workers on it.
+		dataflowSvc.vpc = dataflowVPC(computeSvc)
 	}
 	sqlAdminSrv := newSQLAdminServer(cfg, forwarders, mysqlCreds, stderr)
 	if sqlAdminSrv != nil {

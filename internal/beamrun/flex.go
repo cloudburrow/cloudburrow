@@ -58,6 +58,11 @@ type Flex struct {
 	// Network and Subnetwork are the workers' VPC network and
 	// subnetwork, given to the program as its runner's options.
 	Network, Subnetwork string
+	// ServiceAccount is the launch's worker service account
+	// (environment.serviceAccountEmail): given to the program as its
+	// runner's option, so its job runs as it, and the account the
+	// launcher runs as on the network.
+	ServiceAccount string
 	// Provided, when set, is the Google-provided Flex Template f.Image
 	// stands for (ProvidedFlexImage), and ProvidedDir its module's build:
 	// the launcher runs its main class on that build, in the Java SDK
@@ -103,6 +108,9 @@ func (f Flex) pythonOptions() []string {
 	if f.Subnetwork != "" {
 		o = append(o, "--subnetwork="+f.Subnetwork)
 	}
+	if f.ServiceAccount != "" {
+		o = append(o, "--service_account_email="+f.ServiceAccount)
+	}
 	return o
 }
 
@@ -129,6 +137,9 @@ func (f Flex) javaOptions() []string {
 	}
 	if f.Subnetwork != "" {
 		o = append(o, "--subnetwork="+f.Subnetwork)
+	}
+	if f.ServiceAccount != "" {
+		o = append(o, "--serviceAccount="+f.ServiceAccount)
 	}
 	return o
 }
@@ -323,13 +334,27 @@ func (d *Docker) LaunchFlex(ctx context.Context, f Flex) error {
 	for _, p := range private {
 		d.logf("dataflow: the launcher of %s reaches %s at %s:%d", f.JobName, p.Name, p.IP, p.Port)
 	}
-	relayIP, stop, err := d.jobNetwork(ctx, network, relay, dir, PythonImages["3.12"], label, live, private...)
+	// And the network's VMs, as the job's workers do (vpc.go), as the
+	// job's service account.
+	vpc := d.attachVPC(ctx, VPCRequest{Key: "launch-" + suffix, Project: f.Project, Network: f.Network, Subnetwork: f.Subnetwork,
+		Region: f.Location, ServiceAccount: f.ServiceAccount})
+	vpcTarget := ""
+	if vpc != nil {
+		defer vpc.Close()
+		confCtx, stopConf := context.WithCancel(context.Background())
+		defer stopConf()
+		if err := vpcConf(confCtx, dir, vpc); err != nil {
+			return err
+		}
+		vpcTarget = vpc.Target
+	}
+	relayIP, stop, err := d.jobNetwork(ctx, network, relay, dir, PythonImages["3.12"], label, live, vpcTarget, private...)
 	defer stop()
 	if err != nil {
 		return err
 	}
 	netArgs := append([]string{"--network", network}, googleHostArgs(live, relayIP)...)
-	if len(private) > 0 {
+	if len(private) > 0 || vpc != nil {
 		// The launcher joins the network namespace of a container that
 		// holds the private services addresses (privateServices), and its
 		// hosts file, which names the Google hosts.
@@ -344,8 +369,21 @@ func (d *Docker) LaunchFlex(ctx context.Context, f Flex) error {
 		if out, err := d.docker(ctx, hargs...); err != nil {
 			return errors.New("start the launcher's network namespace: " + out)
 		}
-		if err := d.privateServices(ctx, holder, psa, dir, PythonImages["3.12"], label, relayIP, private); err != nil {
-			return err
+		if len(private) > 0 {
+			if err := d.privateServices(ctx, holder, psa, dir, PythonImages["3.12"], label, relayIP, private); err != nil {
+				return err
+			}
+		}
+		if vpc != nil {
+			name := "cb-df-flexvpc-" + suffix
+			defer func() {
+				c, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+				defer cancel()
+				_, _ = d.docker(c, "rm", "-f", "-v", name)
+			}()
+			if err := d.startVPC(ctx, name, holder, dir, label, relayIP, vpc); err != nil {
+				return err
+			}
 		}
 		netArgs = []string{"--network", "container:" + holder}
 	}

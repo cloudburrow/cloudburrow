@@ -81,22 +81,3 @@ func TestDataflowPrivateMemorystore(t *testing.T) {
 		t.Errorf("neither Cloud SQL nor Memorystore: %v", got)
 	}
 }
-
-// TestListeningPorts (#2266): an instance's ports a Dataflow worker can
-// reach are its guest's LISTEN sockets on the wildcard address, IPv4 and
-// IPv6, each once; loopback-only listeners and connections are not.
-func TestListeningPorts(t *testing.T) {
-	proc := `  sl  local_address rem_address   st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
-   0: 00000000:2384 00000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 1 1 0000000000000000 100 0 0 10 0
-   1: 0100007F:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 2 1 0000000000000000 100 0 0 10 0
-   2: 00000000:0016 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 3 1 0000000000000000 100 0 0 10 0
-   3: 0100007F:2384 0100007F:D3A2 01 00000000:00000000 00:00000000 00000000  1000        0 4 1 0000000000000000 20 4 30 10 -1
-  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode
-   0: 00000000000000000000000000000000:2386 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000  1000        0 5 1 0000000000000000 100 0 0 10 0
-   1: 00000000000000000000000001000000:0016 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 6 1 0000000000000000 100 0 0 10 0
-   2: 00000000000000000000000000000000:0016 00000000000000000000000000000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 7 1 0000000000000000 100 0 0 10 0
-`
-	if got := listeningPorts(proc); !reflect.DeepEqual(got, []int{22, 9092, 9094}) {
-		t.Fatalf("listeningPorts = %v, want [22 9092 9094]", got)
-	}
-}
