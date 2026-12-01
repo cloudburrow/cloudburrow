@@ -305,4 +305,39 @@ func TestGKEPodsResolveCloudDNSPrivateZones2350(t *testing.T) {
 	if got := lookup("db." + cluDomain); got != "10.70.0.2" {
 		t.Errorf("the cluster's own zone after the rebinding: %s", got)
 	}
+
+	// Round 2: a public zone answered inside the pod, and a response
+	// policy bound to the cluster, which comes before the cluster's
+	// private zones (dns/docs/zones/manage-response-policies).
+	pubDomain := "pub" + sfx + ".example.com."
+	pub := "ct-gkepub-" + sfx
+	if _, err := svc.ManagedZones.Create(p, &dnsv1.ManagedZone{Name: pub, DnsName: pubDomain, Description: ""}).Do(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { dnsDeleteZone(svc, p, pub) })
+	if _, err := svc.ResourceRecordSets.Create(p, pub, &dnsv1.ResourceRecordSet{Name: "www." + pubDomain, Type: "A", Ttl: 5,
+		Rrdatas: []string{"192.0.2.20"}}).Do(); err != nil {
+		t.Fatal(err)
+	}
+	if !dnsEventually(90*time.Second, func() bool { return lookup("www."+pubDomain) == "192.0.2.20" }) {
+		t.Errorf("the pod resolves the public zone's www to %q", lookup("www."+pubDomain))
+	}
+	rp := "ct-gkerp-" + sfx
+	if _, err := svc.ResponsePolicies.Create(p, &dnsv1.ResponsePolicy{ResponsePolicyName: rp, Description: "",
+		GkeClusters: []*dnsv1.ResponsePolicyGKECluster{{GkeClusterName: name}}}).Do(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = svc.ResponsePolicyRules.Delete(p, rp, "db").Do()
+		_, _ = svc.ResponsePolicies.Patch(p, rp, &dnsv1.ResponsePolicy{GkeClusters: []*dnsv1.ResponsePolicyGKECluster{}, ForceSendFields: []string{"GkeClusters"}}).Do()
+		_ = svc.ResponsePolicies.Delete(p, rp).Do()
+	})
+	if _, err := svc.ResponsePolicyRules.Create(p, rp, &dnsv1.ResponsePolicyRule{RuleName: "db", DnsName: "db." + cluDomain,
+		LocalData: &dnsv1.ResponsePolicyRuleLocalData{LocalDatas: []*dnsv1.ResourceRecordSet{{Name: "db." + cluDomain, Type: "A", Ttl: 5,
+			Rrdatas: []string{"10.70.0.9"}}}}}).Do(); err != nil {
+		t.Fatal(err)
+	}
+	if !dnsEventually(90*time.Second, func() bool { return lookup("db."+cluDomain) == "10.70.0.9" }) {
+		t.Errorf("the cluster's response policy: db resolves to %q; want its local data 10.70.0.9", lookup("db."+cluDomain))
+	}
 }

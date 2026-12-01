@@ -172,8 +172,8 @@ func (c *cloudDNS) exchange(ctx context.Context, m *mdns.Msg, t dns.Target) (*md
 // written: the log dns.googleapis.com/dns_queries of the dns_query
 // resource (dns/docs/monitoring, read 2026-12-01). The resource's labels
 // are its metric labels there; location is the VM's region, else
-// "global", and the severity INFO (both UNVERIFIED: Google documents
-// neither).
+// "global", and the severity INFO (both UNVERIFIED, re-read 2026-12-01:
+// https://docs.cloud.google.com/dns/docs/monitoring documents neither).
 func (c *cloudDNS) log(e dns.QueryLog) {
 	if c.writeLog == nil {
 		return
