@@ -504,6 +504,13 @@ func (c *connector) serve(s *Server, raw net.Conn) {
 	if err := tc.Handshake(); err != nil {
 		return
 	}
+	// A read pool's connection is one node's (#1524), its server's or, with
+	// managed connection pooling, its pooler's (#2345).
+	if pe, ok := target.(*poolEngine); ok {
+		if n := pe.pick(); n != nil {
+			target = n
+		}
+	}
 	addr := target.Addr()
 	// With managed connection pooling, 3307 is the pooler's (#2141).
 	if pl, ok := target.(interface{ PoolerAddr() string }); ok {

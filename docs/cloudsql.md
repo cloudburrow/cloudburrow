@@ -1981,7 +1981,7 @@ Cloud SQL Enterprise Plus read pools (#1524), as Google documents them
 `read-pool-autoscaling`, for MySQL and PostgreSQL, read 2026-11-30):
 
 - `instances.insert` with `instanceType` `READ_POOL_INSTANCE`, `masterInstanceName` and `nodeCount`
-  (1 to 20) makes a pool; `gcloud sql instances create --instance-type=READ_POOL_INSTANCE
+  (1 to 20; SQL Server's 1 to 7) makes a pool; `gcloud sql instances create --instance-type=READ_POOL_INSTANCE
   --node-count=N` sends it. Each node is a read replica server of its own, as AlloyDB's read pool nodes
   are (#2277): `sqlinst-<pool>-node-NN`, each with the primary's data through the engine's own
   replication. `instances.get` answers `nodeCount` and `nodes[]`: each node's `name`
@@ -2014,18 +2014,56 @@ Cloud SQL Enterprise Plus read pools (#1524), as Google documents them
   mean asks for and in by one node at a time, each an `UPDATE` operation, no sooner than the cooldown
   after the last scale the same way on the retention clock (which `/cloudburrow/v1/clock:advance`
   moves, for tests).
-- Not served (501, open work): SQL Server read pools (Google's have no autoscaling), Private Service
-  Connect and managed connection pooling on a pool, and switchover of a primary that has a pool.
+- **Private Service Connect** on a pool (#2345; `settings.ipConfiguration.pscConfig` on its create or
+  patch: `pscEnabled`, `allowedConsumerProjects`, `pscAutoConnections`): the pool answers its own
+  `pscServiceAttachmentLink`, its read endpoint, and each node `nodes[].pscServiceAttachmentLink` and
+  `nodes[].pscAutoConnections`, an attachment and automatic endpoints of its own, as the Admin API's
+  `PoolNodeConfig` has them. A forwarding rule targeting a node's attachment reaches that node's server
+  (and its pooler on 6432); one targeting the pool's reaches the read endpoint, which spreads
+  connections over the nodes. Scaling in removes the node's endpoints. Google's guides say only that
+  read pools "support connections using public IP, private services access, and Private Service
+  Connect" (re-read 2026-11-30); that the pool itself also has an attachment is UNVERIFIED. The Cloud
+  SQL connectors' `WithPSC` path is not served for any Cloud SQL instance (gaps.md), so a pool's PSC
+  is reached from a VM.
+- **Managed connection pooling** on a pool (#2345; `settings.connectionPoolConfig`, PostgreSQL and
+  MySQL): every node runs the pooler beside its server, with the pool's flags, and the pool answers
+  `poolerCount`. The connectors and the Auth Proxy hand each connection to one node's pooler; the read
+  endpoint's Service and each node's private or PSC address serve 6432 too. Turning it on or off
+  restarts every node. SQL Server has no managed connection pooling, so a SQL Server pool with it is 400.
+- **Switchover** of a primary that has a pool (#2345; advanced disaster recovery): the pool stays the
+  old primary's (its `masterInstanceName` is unchanged), which becomes the DR replica, so the pool
+  replicates the new primary through it; PostgreSQL nodes are rebuilt from the old primary, MySQL's keep
+  replicating. The pool can still be scaled and patched, but a new pool of a DR replica is refused as a
+  cascading pool. Google's pages say nothing of a pool through a switchover (re-read 2026-11-30): what
+  happens to it is UNVERIFIED. A switchover while a pool operation runs is 409.
+- **SQL Server read pools** (#2345, <https://docs.cloud.google.com/sql/docs/sqlserver/about-read-pools>,
+  `create-read-pool`, `read-pool-autoscaling`, read 2026-11-30): a SQL Server 2017, 2019 or 2022
+  Enterprise primary on Enterprise Plus, 1 to 7 nodes, and the primary's replicas and pool nodes at most
+  7 in all; no cascadable replica of that primary beside a pool, and not with advanced disaster
+  recovery; autoscaling's `AVERAGE_DB_CONNECTIONS` 10 to 32767. Each node is a SQL Server read replica
+  as #1916 serves them: seeded from the primary's databases and logins and restoring its log chain
+  (`<pool>-node-NN` in the chain), not Google's Read Scale availability groups. The user accepts
+  Microsoft's licence for the nodes' servers as for any SQL Server instance (`up --accept-mssql-eula`
+  or the request's header; 412 without). Checked only against the stand-in server by unit tests: no
+  CloudBurrow test runs SQL Server's image, so it is untested end to end (gaps.md).
   Cloud Monitoring and Query insights see each node by its node name.
-- The console: **Create read pool** on an Enterprise Plus primary (Read pool instance ID, Node count,
-  Machine type, Read pool autoscaling), **Convert to read pool** on a zonal read replica, **Edit read
-  pool** and **Convert to read replica** on a pool, whose **Read pool nodes** page lists its nodes; a
+- The console: **Create read pool** on an Enterprise Plus primary, SQL Server's too (Read pool instance
+  ID, Node count, Machine type, Read pool autoscaling, Enable Private Service Connect with its allowed
+  projects and automatic endpoint network, Enable managed connection pooling but not on SQL Server, and
+  on SQL Server Microsoft's licence), **Convert to read pool** on a zonal read replica, **Edit read
+  pool** (managed connection pooling on or off too) and **Convert to read replica** on a pool, whose
+  **Read pool nodes** page lists its nodes, and with PSC each node's service attachment and automatic
+  endpoints; a
   pool's page does not offer what Google refuses on one (Restart, Stop, Clone, Import, Export, Upgrade,
   Failover).
 
-Tests: `TestReadPoolsThroughTheGoClient`, `TestReadPoolAutoscaling` (unit); `TestCloudSQLReadPools`
-(PostgreSQL 17 and MySQL 8.4), `TestCloudSQLReadPoolAutoscaling`, `TestGcloudSQLReadPools` (compat,
-the sqlreplicas shard); `TestCloudSQLConsoleReadPool` (browser).
+Tests: `TestReadPoolsThroughTheGoClient`, `TestReadPoolAutoscaling`, `TestReadPoolPrivateServiceConnect`,
+`TestReadPoolManagedConnectionPooling`, `TestReadPoolNodeEndpointsServeThePooler`,
+`TestReadPoolAfterSwitchover`, `TestSwitchoverNotRefusedForAPool`, `TestSQLServerReadPool` (unit);
+`TestCloudSQLReadPools` (PostgreSQL 17 and MySQL 8.4), `TestCloudSQLReadPoolAutoscaling`,
+`TestGcloudSQLReadPools`, `TestCloudSQLReadPoolPrivateServiceConnect`,
+`TestCloudSQLReadPoolManagedConnectionPooling`, `TestCloudSQLReadPoolSwitchover` (compat, the
+sqlreplicas shard); `TestCloudSQLConsoleReadPool`, `TestCloudSQLConsoleReadPoolConnections` (browser).
 
 ## Managed connection pooling
 

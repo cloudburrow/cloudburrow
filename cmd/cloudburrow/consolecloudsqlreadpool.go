@@ -10,6 +10,13 @@ package main
 // (docs.cloud.google.com/sql/docs/mysql/create-read-pool and
 // read-pool-autoscaling, read 2026-11-30); the form's fields are those
 // operations' fields, named as gcloud's help names them.
+//
+// #2345: Create read pool also offers Private Service Connect (the
+// pool's pscConfig, whose attachments, the pool's and each node's, take
+// endpoints) and managed connection pooling, and a SQL Server primary's
+// pool, with the licence checkbox; Edit read pool turns pooling on and
+// off; Read pool nodes lists each node's service attachment and automatic
+// endpoints.
 
 import (
 	"context"
@@ -18,6 +25,7 @@ import (
 	"strings"
 
 	"github.com/cloudburrow/cloudburrow/internal/console"
+	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
 	sqladminapi "google.golang.org/api/sqladmin/v1"
 )
 
@@ -102,41 +110,106 @@ func readPoolAutoscaleConfig(v map[string]string) (*sqladminapi.ReadPoolAutoScal
 
 // readPoolActions are Create read pool on an Enterprise Plus primary,
 // Convert to read pool on a zonal read replica, and Edit read pool and
-// Convert to read replica on a pool.
+// Convert to read replica on a pool. A SQL Server pool (#2345) has 1 to 7
+// nodes, its user accepts Microsoft's licence for its servers, and it has
+// no managed connection pooling, which SQL Server does not offer.
 func readPoolActions(in *sqladminapi.DatabaseInstance) []console.Action {
 	st := in.Settings
 	if st == nil {
 		st = &sqladminapi.Settings{}
 	}
+	ms := strings.HasPrefix(in.DatabaseVersion, "SQLSERVER_")
+	most := "20"
+	if ms {
+		most = "7"
+	}
 	nodes := func(def int64) console.Field {
 		return console.Field{Name: "nodeCount", Label: "Node count", Type: "number", Required: true, Default: strconv.FormatInt(def, 10),
-			Help: "1 to 20 nodes, each a read replica of the primary behind the pool's read endpoint."}
+			Help: "1 to " + most + " nodes, each a read replica of the primary behind the pool's read endpoint."}
+	}
+	autoscale := func(cfg *sqladminapi.ReadPoolAutoScaleConfig) []console.Field {
+		fs := readPoolAutoscaleFields(cfg)
+		if ms {
+			for i := range fs {
+				switch fs[i].Name {
+				case "autoScaleMin":
+					fs[i].Help = "1 to 7, with the primary's other replicas and pool nodes at most 7 in all."
+				case "autoScaleMax":
+					if cfg == nil || cfg.MaxNodeCount == 0 {
+						fs[i].Default = "7"
+					}
+				case "autoScaleTarget":
+					fs[i].Help = "CPU utilization 0.1 to 0.9; database connections 10 to 32767."
+				}
+			}
+		}
+		return fs
+	}
+	pooling := func(on bool) []console.Field {
+		if ms {
+			return nil
+		}
+		return []console.Field{{Name: "pooling", Label: "Enable managed connection pooling", Type: "checkbox", Section: "Connections",
+			Default: strconv.FormatBool(on),
+			Help: "Runs a connection pooler beside each node's server; the read endpoint hands each new connection to a node's pooler. " +
+				"Turning it on or off restarts every node."},
+			{Name: "poolingWas", Type: "hidden", Default: strconv.FormatBool(on)}}
 	}
 	switch {
 	case sqlIsReadPool(in):
-		edit := console.Action{ID: "edit-read-pool", Label: "Edit read pool", Submit: "Save",
-			Fields: append([]console.Field{nodes(in.NodeCount),
-				{Name: "tier", Label: "Machine type", Type: "text", Required: true, Default: st.Tier,
-					Help: "Every node's; recorded and reported, the servers are not sized by it."}},
-				readPoolAutoscaleFields(st.ReadPoolAutoScaleConfig)...)}
+		on := st.ConnectionPoolConfig != nil && st.ConnectionPoolConfig.ConnectionPoolingEnabled
+		fields := append([]console.Field{nodes(in.NodeCount),
+			{Name: "tier", Label: "Machine type", Type: "text", Required: true, Default: st.Tier,
+				Help: "Every node's; recorded and reported, the servers are not sized by it."}},
+			autoscale(st.ReadPoolAutoScaleConfig)...)
+		edit := console.Action{ID: "edit-read-pool", Label: "Edit read pool", Submit: "Save", Fields: append(fields, pooling(on)...)}
 		back := console.Action{ID: "convert-to-read-replica", Label: "Convert to read replica", Destructive: true,
 			Confirm: "The pool's nodes are replaced by one zonal read replica, which keeps the read endpoint's address."}
 		return []console.Action{edit, back}
-	case in.MasterInstanceName == "" && sqlEditionOf(in) == "ENTERPRISE_PLUS" && !strings.HasPrefix(in.DatabaseVersion, "SQLSERVER_") &&
-		in.InstanceType == "CLOUD_SQL_INSTANCE":
-		return []console.Action{{ID: "create-read-pool", Label: "Create read pool", Submit: "Create read pool",
-			Fields: append([]console.Field{
-				{Name: "pool", Label: "Read pool instance ID", Type: "text", Required: true, Pattern: "^[a-z][a-z0-9\\-]{0,53}[a-z0-9]$",
-					Help: "A pool of read replicas of this instance, reached through one read endpoint."},
-				nodes(2),
-				{Name: "tier", Label: "Machine type", Type: "text", Required: true, Default: st.Tier,
-					Help: "Every node's, such as db-perf-optimized-N-4."}},
-				readPoolAutoscaleFields(nil)...)}}
-	case in.MasterInstanceName != "" && st.AvailabilityType != "REGIONAL" && !strings.HasPrefix(in.DatabaseVersion, "SQLSERVER_"):
+	case in.MasterInstanceName == "" && sqlEditionOf(in) == "ENTERPRISE_PLUS" && in.InstanceType == "CLOUD_SQL_INSTANCE":
+		const conn = "Connections"
+		fields := append([]console.Field{
+			{Name: "pool", Label: "Read pool instance ID", Type: "text", Required: true, Pattern: "^[a-z][a-z0-9\\-]{0,53}[a-z0-9]$",
+				Help: "A pool of read replicas of this instance, reached through one read endpoint."},
+			nodes(2),
+			{Name: "tier", Label: "Machine type", Type: "text", Required: true, Default: st.Tier,
+				Help: "Every node's, such as db-perf-optimized-N-4."}},
+			autoscale(nil)...)
+		fields = append(fields,
+			console.Field{Name: "psc", Label: "Enable Private Service Connect", Type: "checkbox", Section: conn, Default: "false",
+				Help: "The pool's read endpoint and each node publish a service attachment of their own, for Private Service Connect endpoints."},
+			console.Field{Name: "pscAllowedProjects", Label: "Allowed consumer projects", Type: "text", Section: conn, ShowWhen: "psc",
+				Help: "Projects whose endpoints the attachments accept, separated by commas."},
+			console.Field{Name: "pscAutoNetwork", Label: "Automatic endpoint network", Type: "text", Section: conn, ShowWhen: "psc",
+				Help: "Optional: projects/PROJECT/global/networks/NETWORK, where an endpoint is made for the pool and for each node " +
+					"through the network's service connection policy."})
+		fields = append(fields, pooling(false)...)
+		if ms {
+			fields = append(fields, mssqlEULAField(nil))
+		}
+		return []console.Action{{ID: "create-read-pool", Label: "Create read pool", Submit: "Create read pool", Fields: fields}}
+	case in.MasterInstanceName != "" && st.AvailabilityType != "REGIONAL":
 		return []console.Action{{ID: "convert-to-read-pool", Label: "Convert to read pool", Fields: []console.Field{nodes(2)},
 			Confirm: "The replica's server is replaced by the pool's nodes; its address becomes the pool's read endpoint."}}
 	}
 	return nil
+}
+
+// readPoolPSC is the form's Private Service Connect, nil when it is off.
+func readPoolPSC(v map[string]string) *sqladminapi.IpConfiguration {
+	if v["psc"] != "true" {
+		return nil
+	}
+	pc := &sqladminapi.PscConfig{PscEnabled: true}
+	for _, p := range strings.Split(v["pscAllowedProjects"], ",") {
+		if p = strings.TrimSpace(p); p != "" {
+			pc.AllowedConsumerProjects = append(pc.AllowedConsumerProjects, p)
+		}
+	}
+	if n := strings.TrimSpace(v["pscAutoNetwork"]); n != "" {
+		pc.PscAutoConnections = []*sqladminapi.PscAutoConnectionConfig{{ConsumerNetwork: n}}
+	}
+	return &sqladminapi.IpConfiguration{PscConfig: pc}
 }
 
 // readPoolAct performs a read pool action, true when action is one.
@@ -161,9 +234,19 @@ func readPoolAct(ctx context.Context, svc *sqladminapi.Service, project, name, a
 		if !cfg.Enabled {
 			cfg = nil
 		}
-		_, err = svc.Instances.Insert(project, &sqladminapi.DatabaseInstance{Name: strings.TrimSpace(v["pool"]), MasterInstanceName: name,
-			InstanceType: readPoolInstanceType, NodeCount: n,
-			Settings: &sqladminapi.Settings{Tier: strings.TrimSpace(v["tier"]), Edition: "ENTERPRISE_PLUS", ReadPoolAutoScaleConfig: cfg}}).Context(ctx).Do()
+		st := &sqladminapi.Settings{Tier: strings.TrimSpace(v["tier"]), Edition: "ENTERPRISE_PLUS", ReadPoolAutoScaleConfig: cfg,
+			IpConfiguration: readPoolPSC(v)}
+		if v["pooling"] == "true" {
+			st.ConnectionPoolConfig = &sqladminapi.ConnectionPoolConfig{ConnectionPoolingEnabled: true}
+		}
+		call := svc.Instances.Insert(project, &sqladminapi.DatabaseInstance{Name: strings.TrimSpace(v["pool"]), MasterInstanceName: name,
+			InstanceType: readPoolInstanceType, NodeCount: n, Settings: st})
+		if v["mssqlEula"] == "true" {
+			// A SQL Server pool's servers (#2345): the user accepts
+			// Microsoft's licence for them, as for a replica.
+			call.Header().Set(sqladmin.EULAHeader, "Y")
+		}
+		_, err = call.Context(ctx).Do()
 		return true, sqlAPIError(err)
 	case "edit-read-pool":
 		n, err := count()
@@ -174,8 +257,13 @@ func readPoolAct(ctx context.Context, svc *sqladminapi.Service, project, name, a
 		if err != nil {
 			return true, err
 		}
-		_, err = svc.Instances.Patch(project, name, &sqladminapi.DatabaseInstance{NodeCount: n,
-			Settings: &sqladminapi.Settings{Tier: strings.TrimSpace(v["tier"]), ReadPoolAutoScaleConfig: cfg}}).Context(ctx).Do()
+		st := &sqladminapi.Settings{Tier: strings.TrimSpace(v["tier"]), ReadPoolAutoScaleConfig: cfg}
+		if on, ok := v["pooling"]; ok && on != v["poolingWas"] {
+			// Only a change is sent: the pool's pooler flags stay as set.
+			st.ConnectionPoolConfig = &sqladminapi.ConnectionPoolConfig{ConnectionPoolingEnabled: on == "true",
+				ForceSendFields: []string{"ConnectionPoolingEnabled"}}
+		}
+		_, err = svc.Instances.Patch(project, name, &sqladminapi.DatabaseInstance{NodeCount: n, Settings: st}).Context(ctx).Do()
 		return true, sqlAPIError(err)
 	case "convert-to-read-pool":
 		n, err := count()
@@ -199,7 +287,17 @@ func readPoolNodesSection(in *sqladminapi.DatabaseInstance) (console.Section, bo
 	if !sqlIsReadPool(in) {
 		return console.Section{}, false
 	}
-	l := console.Listing{Columns: []string{"Zone", "IP addresses", "DNS name"}, NameColumn: "Node", Noun: "read pool nodes", AlwaysStatus: true,
+	cols := []string{"Zone", "IP addresses", "DNS name"}
+	psc := false
+	for _, n := range in.Nodes {
+		psc = psc || n.PscServiceAttachmentLink != ""
+	}
+	if psc {
+		// Private Service Connect on the pool (#2345): each node's own
+		// service attachment, and its automatic endpoints.
+		cols = append(cols, "Service attachment", "Automatic endpoints")
+	}
+	l := console.Listing{Columns: cols, NameColumn: "Node", Noun: "read pool nodes", AlwaysStatus: true,
 		Note: fmt.Sprintf("%d nodes behind the read endpoint, which hands each new connection to a node that serves. "+
 			"A node's own address is for looking into that node alone.", in.NodeCount)}
 	for _, n := range in.Nodes {
@@ -207,8 +305,23 @@ func readPoolNodesSection(in *sqladminapi.DatabaseInstance) (console.Section, bo
 		for _, ip := range n.IpAddresses {
 			ips = append(ips, ip.IpAddress+" ("+strings.ToLower(ip.Type)+")")
 		}
-		l.Items = append(l.Items, console.Resource{Name: n.Name, Status: n.State,
-			Fields: map[string]string{"Zone": n.GceZone, "IP addresses": strings.Join(ips, ", "), "DNS name": n.DnsName}})
+		f := map[string]string{"Zone": n.GceZone, "IP addresses": strings.Join(ips, ", "), "DNS name": n.DnsName}
+		if psc {
+			f["Service attachment"] = n.PscServiceAttachmentLink
+			var eps []string
+			for _, a := range n.PscAutoConnections {
+				e := a.ConsumerNetwork
+				if a.IpAddress != "" {
+					e += " " + a.IpAddress
+				}
+				if a.Status != "" {
+					e += " (" + strings.ToLower(a.Status) + ")"
+				}
+				eps = append(eps, e)
+			}
+			f["Automatic endpoints"] = strings.Join(eps, ", ")
+		}
+		l.Items = append(l.Items, console.Resource{Name: n.Name, Status: n.State, Fields: f})
 	}
 	l.Total = len(l.Items)
 	return console.Section{ID: "read-pool-nodes", Label: "Read pool nodes", Kind: console.KindListing, Listing: l}, true

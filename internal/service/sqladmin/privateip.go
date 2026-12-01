@@ -370,15 +370,26 @@ func (s *Server) endpointSnapshot() endpoints {
 				out.private = append(out.private, ep)
 			}
 			// Each read pool node's own private IP reaches its server
-			// alone (#1524); the pool's, its read endpoint's Service.
+			// alone (#1524), and its pooler (#2345); the pool's, its read
+			// endpoint's Service.
+			var nodes []PrivateEndpoint
 			if pe, ok := c.engine.(*poolEngine); ok {
-				for i, ip := range sp.NodeIPs {
-					nep := PrivateEndpoint{Network: sp.PrivateNetwork, IP: ip, Instance: sp.Name,
-						Server: poolNodeServer(sp.ServerName(), i+1), DatabaseVersion: sp.DatabaseVersion}
-					if ne := pe.node(i + 1); ne != nil {
-						nep.HostAddr = ne.Addr()
+				for i := 1; i <= sp.NodeCount; i++ {
+					nep := PrivateEndpoint{Network: sp.PrivateNetwork, Instance: sp.Name,
+						Server: poolNodeServer(sp.ServerName(), i), DatabaseVersion: sp.DatabaseVersion, PoolerPort: ep.PoolerPort}
+					if i-1 < len(sp.NodeIPs) {
+						nep.IP = sp.NodeIPs[i-1]
 					}
-					out.private = append(out.private, nep)
+					if ne := pe.node(i); ne != nil {
+						nep.HostAddr = ne.Addr()
+						if p, ok := ne.(interface{ PoolerAddr() string }); ok && nep.PoolerPort != 0 {
+							nep.PoolerHostAddr = p.PoolerAddr()
+						}
+					}
+					nodes = append(nodes, nep)
+					if nep.IP != "" {
+						out.private = append(out.private, nep)
+					}
 				}
 			}
 			if sp.pscEnabled() {
@@ -395,6 +406,11 @@ func (s *Server) endpointSnapshot() endpoints {
 				allowed = append(allowed, sp.autoConsumerProjects()...)
 				ep.Network, ep.IP = "", ""
 				out.psc[pscServiceAttachment(sp)] = pscAttachment{ep: ep, allowed: allowed}
+				// A read pool's nodes each publish their own (#2345).
+				for i, nep := range nodes {
+					nep.Network, nep.IP = "", ""
+					out.psc[poolNodeAttachment(sp, i+1)] = pscAttachment{ep: nep, allowed: allowed}
+				}
 			}
 		}
 	}
@@ -410,6 +426,16 @@ func (s *Server) endpointSnapshot() endpoints {
 // attachment, projects/TENANT_PROJECT/regions/REGION/serviceAttachments/NAME
 // as the Admin API reference gives its form: the tenant project and the
 // name derived from the instance, stable across reads.
+// poolNodeAttachment is the service attachment of read pool spec's node
+// i (#2345): "The Private Service Connect (PSC) service attachment of the
+// read pool node" (PoolNodeConfig.pscServiceAttachmentLink), one per node
+// as each node is a server of its own, its name derived from the node's.
+func poolNodeAttachment(spec Spec, i int) string {
+	n := spec
+	n.Name = poolNodeName(spec.Name, i)
+	return pscServiceAttachment(n)
+}
+
 func pscServiceAttachment(spec Spec) string {
 	h := crc32.ChecksumIEEE([]byte(spec.Project + ":" + spec.Name))
 	return fmt.Sprintf("projects/%d/regions/%s/serviceAttachments/a-%08x-psc-service-attachment-%04x",

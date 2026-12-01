@@ -993,7 +993,19 @@ const SQLReadPoolLabel = "cloudburrow.dev/sql-read-pool"
 // every node's server, so the endpoint's connections are spread over the
 // nodes that serve, as Google's read endpoint "automatically redirects
 // connections to one of the read pool nodes" (about-read-pools).
-func SQLReadPoolService(server, namespace string, port int) string {
+func SQLReadPoolService(server, namespace string, port, poolerPort int) string {
+	ports := fmt.Sprintf(`    - name: api
+      port: %d
+      targetPort: %d
+`, port, port)
+	if poolerPort != 0 {
+		// Managed connection pooling on the pool (#2345): each node's
+		// pooler, at the read endpoint's address as at a node's.
+		ports += fmt.Sprintf(`    - name: pooler
+      port: %d
+      targetPort: %d
+`, poolerPort, poolerPort)
+	}
 	return fmt.Sprintf(`apiVersion: v1
 kind: Service
 metadata:
@@ -1005,8 +1017,5 @@ spec:
   selector:
     %s: %q
   ports:
-    - name: api
-      port: %d
-      targetPort: %d
-`, SQLInstancePrefix+server, namespace, SQLReadPoolLabel, server, port, port)
+%s`, SQLInstancePrefix+server, namespace, SQLReadPoolLabel, server, ports)
 }

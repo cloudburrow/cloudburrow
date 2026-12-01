@@ -3,8 +3,10 @@ package sqladmin
 import (
 	"context"
 	"fmt"
+	"net"
 	"net/http/httptest"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -37,6 +39,22 @@ type poolFake struct {
 	p             *poolProv
 	name, version string
 	server        string
+	// pooling is whether the server runs managed connection pooling,
+	// whose pooler is then at its address's port plus 1000 (#2345).
+	pooling bool
+}
+
+// PoolerAddr is the pooler's address when the server pools connections.
+func (e poolFake) PoolerAddr() string {
+	if !e.pooling {
+		return ""
+	}
+	host, port, err := net.SplitHostPort(e.Addr())
+	if err != nil {
+		return ""
+	}
+	n, _ := strconv.Atoi(port)
+	return net.JoinHostPort(host, strconv.Itoa(n+1000))
 }
 
 func (e poolFake) Instance() string        { return e.name }
@@ -58,7 +76,7 @@ func (e poolFake) SystemStats(context.Context) (SystemStats, error) {
 }
 
 func (p *poolProv) Engine(s Spec) Engine {
-	return poolFake{fake: newFake(), p: p, name: s.Name, version: s.DatabaseVersion, server: s.ServerName()}
+	return poolFake{fake: newFake(), p: p, name: s.Name, version: s.DatabaseVersion, server: s.ServerName(), pooling: s.PGPooling()}
 }
 func (p *poolProv) Start(_ context.Context, s Spec) error {
 	p.mu.Lock()

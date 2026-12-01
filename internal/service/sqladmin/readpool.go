@@ -19,6 +19,19 @@ package sqladmin
 // the pool, the added nodes started and the removed ones deleted while the
 // others serve; readPoolAutoScaleConfig scales it by its nodes' CPU
 // utilization and connections (autoscale, below).
+//
+// #2345: Private Service Connect on a pool publishes a service attachment
+// for its read endpoint and one for each node, answered as each node's
+// pscServiceAttachmentLink with its own pscAutoConnections (the Admin
+// API's PoolNodeConfig; Google's guides, re-read 2026-11-30, say only
+// that "read pools support connections using public IP, private services
+// access, and Private Service Connect", sqlserver/create-read-pool, so
+// the read endpoint's attachment is UNVERIFIED). Managed connection
+// pooling on a pool runs a pooler beside each node's server, the read
+// endpoint handing each connection to one node's pooler. A SQL Server
+// pool (sqlserver/about-read-pools) has 1 to 7 nodes, each seeded from
+// and restoring its primary's log chain as a SQL Server read replica does
+// (sqlserverlog.go), not by Read Scale Availability Groups as Google's.
 
 import (
 	"context"
@@ -38,6 +51,21 @@ import (
 // supports 1 to 20 nodes" (about-read-pools); create-read-pool's
 // NODE_COUNT "ranges from 1 to 20".
 const maxPoolNodes = 20
+
+// msMaxPoolNodes is the most nodes a SQL Server read pool has: "Each read
+// pool supports between 1 and 7 read pool nodes", and "The combined
+// number of read replicas and read pool nodes replicating from the same
+// primary instance can't exceed seven" (sqlserver/about-read-pools, read
+// 2026-11-30).
+const msMaxPoolNodes = 7
+
+// poolNodeLimit is the most nodes a read pool of version has.
+func poolNodeLimit(version string) int {
+	if IsSQLServer(version) {
+		return msMaxPoolNodes
+	}
+	return maxPoolNodes
+}
 
 const (
 	readPoolType    = "READ_POOL_INSTANCE"
@@ -145,6 +173,35 @@ func (p *poolEngine) next(addr func(Engine) string) string {
 
 // Addr is the read endpoint's: the next serving node's address.
 func (p *poolEngine) Addr() string { return p.next(func(e Engine) string { return e.Addr() }) }
+
+// pick is the node a new connection to the read endpoint goes to: the
+// next in turn whose server's tunnel is up, nil when none is. The
+// connectors' route takes the node's server, or its managed connection
+// pooler (#2345), from the one node, so a connection's address and its
+// pooler's are the same node's.
+func (p *poolEngine) pick() Engine {
+	if len(p.nodes) == 0 {
+		return nil
+	}
+	start := int(p.turn.Add(1)-1) % len(p.nodes)
+	for k := range p.nodes {
+		if n := p.nodes[(start+k)%len(p.nodes)]; n.Addr() != "" {
+			return n
+		}
+	}
+	return nil
+}
+
+// PoolerAddr is the read endpoint's managed connection pooler (#2345):
+// the next node's pooler in turn, "" when the nodes pool no connections.
+func (p *poolEngine) PoolerAddr() string {
+	return p.next(func(e Engine) string {
+		if pl, ok := e.(interface{ PoolerAddr() string }); ok {
+			return pl.PoolerAddr()
+		}
+		return ""
+	})
+}
 
 // serving is the first node whose tunnel is up, or the first node.
 func (p *poolEngine) serving() Engine {
@@ -325,17 +382,17 @@ func (s *Server) poolBusyLocked(project, primary, except string) bool {
 // against what Google requires of one: its primary a CloudBurrow
 // instance of the Enterprise Plus edition that is not itself a replica,
 // in its region; the pool Enterprise Plus, ZONAL, running, with 1 to 20
-// nodes; and what CloudBurrow does not serve on one refused with 501.
+// nodes (1 to 7 on SQL Server). existing is set for a patch of a pool
+// whose primary is unchanged: after a switchover its primary is the new
+// primary's DR replica (switchover.go), which it goes on replicating from.
 // Called with emu held.
-func (s *Server) checkReadPoolLocked(next Spec) error {
-	if next.NodeCount < 1 || next.NodeCount > maxPoolNodes {
-		return poolErr("nodeCount must be between 1 and %d for a read pool; it is %d.", maxPoolNodes, next.NodeCount)
+func (s *Server) checkReadPoolLocked(next Spec, existing bool) error {
+	limit := poolNodeLimit(next.DatabaseVersion)
+	if next.NodeCount < 1 || next.NodeCount > limit {
+		return poolErr("nodeCount must be between 1 and %d for a read pool; it is %d.", limit, next.NodeCount)
 	}
 	if next.MasterInstanceName == "" {
 		return poolErr("a read pool (instanceType %s) needs masterInstanceName, the primary instance it replicates from.", readPoolType)
-	}
-	if IsSQLServer(next.DatabaseVersion) {
-		return unimplemented("a SQL Server read pool", "SQL Server's read replicas wait on the user's acceptance of Microsoft's licence (#1916)")
 	}
 	if next.MasterUp {
 		return poolErr("the primary %s must be a Cloud SQL Enterprise Plus edition instance; a read pool's primary is an instance created with instances.insert.",
@@ -348,7 +405,9 @@ func (s *Server) checkReadPoolLocked(next Spec) error {
 	switch {
 	case pc.spec.ReadPool():
 		return poolErr("%s is a read pool; a read pool replicates directly from a primary instance, not from another read pool.", next.MasterInstanceName)
-	case pc.spec.MasterInstanceName != "" || pc.spec.External != nil:
+	case pc.spec.External != nil:
+		return poolErr("%s is a read replica; a read pool replicates directly from the primary instance and can't be a cascading replica.", next.MasterInstanceName)
+	case pc.spec.MasterInstanceName != "" && !(existing && s.isDRReplicaLocked(pc.spec)):
 		return poolErr("%s is a read replica; a read pool replicates directly from the primary instance and can't be a cascading replica.", next.MasterInstanceName)
 	case editionOf(pc.spec) != "ENTERPRISE_PLUS":
 		return poolErr("read pools require a Cloud SQL Enterprise Plus edition primary; %s is %s.", next.MasterInstanceName, editionOf(pc.spec))
@@ -362,12 +421,83 @@ func (s *Server) checkReadPoolLocked(next Spec) error {
 		return poolErr("read pool nodes can't be started or stopped: settings.activationPolicy NEVER is not supported on a read pool.")
 	case isCASMode(specCAMode(&next)):
 		return poolErr("read pools don't support SSL/TLS certificates using a shared CA or a customer-managed CA (serverCaMode %s).", specCAMode(&next))
-	case next.pscEnabled():
-		return unimplemented("Private Service Connect on a read pool", "its nodes' service attachments are not served; reach a read pool by public or private IP")
-	case next.PoolingEnabled():
-		return unimplemented("managed connection pooling on a read pool", "a pooler per read pool node is not served; pool connections on the primary")
 	case next.FailoverDR != "":
 		return poolErr("a read pool can't be a DR replica.")
+	}
+	if IsSQLServer(next.DatabaseVersion) {
+		return s.checkMSReadPoolLocked(next, pc.spec)
+	}
+	return nil
+}
+
+// checkMSReadPoolLocked checks what Google requires of a SQL Server read
+// pool beyond any other's (sqlserver/about-read-pools, create-read-pool,
+// read 2026-11-30): its nodes, with the primary's other read replicas
+// and other pools' nodes, at most seven ("The combined number of read
+// replicas and read pool nodes replicating from the same primary instance
+// can't exceed seven"); no cascadable replica of the same primary
+// ("Primary instances can't use both read pools and cascadable
+// replicas"); and no DR replica of it ("Advanced disaster recovery isn't
+// compatible with read pools"). Its version is checked as a read
+// replica's (prepareMSReplica). Called with emu held.
+func (s *Server) checkMSReadPoolLocked(next, primary Spec) error {
+	others := 0
+	for _, rn := range s.replicaNamesLocked(next.Project, primary.Name) {
+		rc := s.writes.byName[rn]
+		if rn == next.Name || rc == nil {
+			continue
+		}
+		if rc.spec.MSCascadable {
+			return poolErr("%s has the cascadable replica %s; a primary instance can't use both read pools and cascadable replicas.", primary.Name, rn)
+		}
+		if rc.spec.ReadPool() {
+			others += rc.spec.NodeCount
+		} else {
+			others++
+		}
+	}
+	// An autoscaled pool may grow to its maximum: "When autoscaling is
+	// enabled on a read pool, you must indicate a valid maximum node count
+	// for the read pool" (sqlserver/about-read-pools).
+	most := next.NodeCount
+	if cfg, _ := autoScaleOf(next); cfg != nil && cfg.Enabled {
+		most = max(most, cfg.MaxNodeCount)
+	}
+	if others+most > msMaxPoolNodes {
+		return poolErr("the read replicas and read pool nodes replicating from %s can't exceed %d; it has %d besides this pool's %d nodes.",
+			primary.Name, msMaxPoolNodes, others, most)
+	}
+	if primary.FailoverDR != "" {
+		return poolErr("advanced disaster recovery isn't compatible with read pools: %s has the DR replica %s.", primary.Name, primary.FailoverDR)
+	}
+	return nil
+}
+
+// msPoolReplicaLocked refuses a SQL Server read replica of primary, which
+// has a read pool, that Google's limits leave no room for: a cascadable
+// one, or one more than the seven replicas and pool nodes in all. Called
+// with emu held.
+func (s *Server) msPoolReplicaLocked(project, primary string, cascadable bool) error {
+	n, pooled := 0, false
+	for _, rn := range s.replicaNamesLocked(project, primary) {
+		rc := s.writes.byName[rn]
+		if rc == nil {
+			continue
+		}
+		if rc.spec.ReadPool() {
+			n += rc.spec.NodeCount
+			pooled = true
+		} else {
+			n++
+		}
+	}
+	switch {
+	case !pooled:
+		return nil
+	case cascadable:
+		return poolErr("%s has a read pool; a primary instance can't use both read pools and cascadable replicas.", primary)
+	case n+1 > msMaxPoolNodes:
+		return poolErr("the read replicas and read pool nodes replicating from %s can't exceed %d; it has %d.", primary, msMaxPoolNodes, n)
 	}
 	return nil
 }
@@ -479,9 +609,17 @@ func checkAutoScale(next Spec) error {
 	if c.MinNodeCount == 0 || c.MaxNodeCount == 0 {
 		return poolErr("readPoolAutoScaleConfig needs minNodeCount and maxNodeCount when autoscaling is enabled.")
 	}
-	if c.MinNodeCount < 1 || c.MaxNodeCount > maxPoolNodes || c.MinNodeCount > c.MaxNodeCount {
+	limit := poolNodeLimit(next.DatabaseVersion)
+	if c.MinNodeCount < 1 || c.MaxNodeCount > limit || c.MinNodeCount > c.MaxNodeCount {
 		return poolErr("readPoolAutoScaleConfig's minNodeCount (%d) and maxNodeCount (%d) must be between 1 and %d, the minimum not above the maximum.",
-			c.MinNodeCount, c.MaxNodeCount, maxPoolNodes)
+			c.MinNodeCount, c.MaxNodeCount, limit)
+	}
+	// SQL Server's connections target is "Between 10 and 32,767"
+	// (sqlserver/read-pool-autoscaling, read 2026-11-30); the others'
+	// 10 to 100,000.
+	maxConns := 100000.0
+	if IsSQLServer(next.DatabaseVersion) {
+		maxConns = 32767
 	}
 	if next.NodeCount < c.MinNodeCount || next.NodeCount > c.MaxNodeCount {
 		return poolErr("the read pool's nodeCount, %d, must be within readPoolAutoScaleConfig's minNodeCount (%d) and maxNodeCount (%d).",
@@ -502,8 +640,8 @@ func checkAutoScale(next Spec) error {
 				return poolErr("the target value of %s must be between 0.1 and 0.9; it is %v.", metricCPU, m.TargetValue)
 			}
 		case metricConns:
-			if m.TargetValue < 10 || m.TargetValue > 100000 {
-				return poolErr("the target value of %s must be between 10 and 100000; it is %v.", metricConns, m.TargetValue)
+			if m.TargetValue < 10 || m.TargetValue > maxConns {
+				return poolErr("the target value of %s must be between 10 and %v; it is %v.", metricConns, maxConns, m.TargetValue)
 			}
 		default:
 			return poolErr("invalid target metric %q: it must be %s or %s.", m.Metric, metricCPU, metricConns)
@@ -555,6 +693,15 @@ func (s *Server) poolNodesJSON(ctx context.Context, in map[string]any, c *create
 		}
 		node := map[string]any{"name": name, "gceZone": spec.nodeZone(i), "ipAddresses": ipAddressesJSON(ns, host),
 			"dnsName": dnsName(spec.Project, name) + ".", "state": st}
+		if spec.pscEnabled() {
+			// Private Service Connect on the pool (#2345): each node's
+			// service attachment, and its automatic endpoints.
+			att := poolNodeAttachment(spec, i)
+			node["pscServiceAttachmentLink"] = att
+			if list := s.autoConnectionsOf(spec, att); list != nil {
+				node["pscAutoConnections"] = list
+			}
+		}
 		nodes = append(nodes, node)
 	}
 	in["nodes"] = nodes
@@ -574,6 +721,12 @@ func (s *Server) reshapePool(name string, cur, next Spec, restart bool, opID str
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	err := s.reshapePoolServers(ctx, name, cur, next, restart)
+	if err == nil && IsSQLServer(next.DatabaseVersion) && (next.NodeCount > cur.NodeCount || next.ReadPool() != cur.ReadPool()) {
+		// The new servers, a SQL Server pool's added nodes or the
+		// replica a pool was made, are seeded from the primary's log
+		// chain before the change is done (#2345), as a new replica is.
+		err = s.msSeedReplica(ctx, name)
+	}
 	s.emu.Lock()
 	c := s.writes.byName[name]
 	if c != nil {
@@ -587,6 +740,15 @@ func (s *Server) reshapePool(name string, cur, next Spec, restart bool, opID str
 		c.engine = s.engineFor(c.spec)
 	}
 	s.emu.Unlock()
+	if err == nil {
+		// The automatic Private Service Connect endpoints of the nodes
+		// follow (#2345): those of added nodes are made, removed nodes'
+		// go, and a pool made a replica has none.
+		if cur.ReadPool() && !next.ReadPool() {
+			s.clearNodeAutoConnections(cur)
+		}
+		s.syncAutoConnections(next, false)
+	}
 	if opID != "" {
 		s.finish(opID, err)
 	}
@@ -878,15 +1040,4 @@ func (s *Server) autoscale(ctx context.Context, name string) {
 	}
 	op := s.pending("http://"+s.Addr()+"/v1/", spec.Project, name, "UPDATE")
 	s.reshapePool(name, spec, next, false, op["name"].(string))
-}
-
-// poolOfLocked is a read pool replicating from primary in project, "" for
-// none. Called with emu held.
-func (s *Server) poolOfLocked(project, primary string) string {
-	for _, rn := range s.replicaNamesLocked(project, primary) {
-		if rc := s.writes.byName[rn]; rc != nil && rc.spec.ReadPool() {
-			return rn
-		}
-	}
-	return ""
 }

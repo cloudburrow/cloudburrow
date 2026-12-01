@@ -267,7 +267,13 @@ func primaryHost(spec sqladmin.Spec) string {
 
 func (p *sqlProvisioner) backend(spec sqladmin.Spec) components.Backend {
 	if sqladmin.IsSQLServer(spec.DatabaseVersion) {
-		return sqlServerBackend(spec)
+		b := sqlServerBackend(spec)
+		if spec.PoolServer != "" {
+			// A SQL Server read pool node (#2345): its pool's read
+			// endpoint selects it, as any other node.
+			b.PodLabels = map[string]string{components.SQLReadPoolLabel: spec.PoolServer}
+		}
+		return b
 	}
 	var flags []components.SQLInstanceFlag
 	for _, f := range spec.Flags {
@@ -537,7 +543,13 @@ func (p *sqlProvisioner) Start(ctx context.Context, spec sqladmin.Spec) error {
 	if spec.PoolServer != "" {
 		// The read pool's read endpoint (#1524): its Service selects every
 		// node's server, this one's from now on.
-		if err := p.inst.Apply(ctx, components.SQLReadPoolService(spec.PoolServer, p.inst.Namespace, p.port(spec))); err != nil {
+		pooler := 0
+		if spec.PGPooling() {
+			// Each node's managed connection pooler, at the read endpoint
+			// too (#2345).
+			pooler = sqladmin.PoolerPort
+		}
+		if err := p.inst.Apply(ctx, components.SQLReadPoolService(spec.PoolServer, p.inst.Namespace, p.port(spec), pooler)); err != nil {
 			return fmt.Errorf("the read endpoint of read pool %s: %w", spec.Name, err)
 		}
 	}

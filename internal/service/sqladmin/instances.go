@@ -352,6 +352,11 @@ func (s *Server) bringUp(name, opID string) {
 	err := s.keyUsable(spec)
 	if err == nil && spec.ReadPool() {
 		err = s.startPoolNodes(ctx, spec, 1, spec.NodeCount)
+		if err == nil && fresh && IsSQLServer(spec.DatabaseVersion) {
+			// A new SQL Server read pool's nodes are each seeded from the
+			// primary's log chain (#2345), as a new replica is.
+			err = s.msSeedReplica(ctx, name)
+		}
 		s.settle(c, opID, err)
 		return
 	}
@@ -843,7 +848,7 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 			} else if s.engineLocked(probe.MasterInstanceName) != nil {
 				probe.MasterUp = true
 			}
-			err := s.checkReadPoolLocked(probe)
+			err := s.checkReadPoolLocked(probe, false)
 			if err == nil && s.poolBusyLocked(project, probe.MasterInstanceName, spec.Name) {
 				// Refused before the primary is touched (about-read-pools).
 				err = busyErr()
@@ -857,6 +862,11 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 			return nil, err
 		}
 		b.DatabaseVersion = spec.DatabaseVersion
+		// Its connectionPoolConfig again, now its engine is known (#2345):
+		// a SQL Server replica's, or read pool's, is refused.
+		if err := checkConnectionPool(spec); err != nil {
+			return nil, err
+		}
 		if IsSQLServer(spec.DatabaseVersion) {
 			// A replica is a new SQL Server server: its user accepts
 			// Microsoft's licence for it, as for any other (#1916).
@@ -928,7 +938,7 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 		return nil, err
 	}
 	if spec.ReadPool() {
-		if err := s.checkReadPoolLocked(spec); err != nil {
+		if err := s.checkReadPoolLocked(spec, false); err != nil {
 			s.emu.Unlock()
 			return nil, err
 		}
@@ -1154,7 +1164,7 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 		next.NodeCount = int(*b.NodeCount)
 	}
 	if next.ReadPool() {
-		if err := s.checkReadPoolLocked(next); err != nil {
+		if err := s.checkReadPoolLocked(next, wasPool); err != nil {
 			s.emu.Unlock()
 			return nil, err
 		}
