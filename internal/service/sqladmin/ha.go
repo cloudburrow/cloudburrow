@@ -78,8 +78,8 @@ func (s *Server) failover(r *http.Request, base, project, name string) (any, err
 	}
 	op := s.pending(base, project, name, "FAILOVER")
 	id := op["name"].(string)
-	go func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*startTimeout)
+	s.goOperation(id, func() {
+		ctx, cancel := context.WithTimeout(s.lifetime(), 2*startTimeout)
 		defer cancel()
 		err := s.writes.prov.Failover(ctx, from, to)
 		s.emu.Lock()
@@ -91,6 +91,6 @@ func (s *Server) failover(r *http.Request, base, project, name string) (any, err
 		}
 		s.emu.Unlock()
 		s.finish(id, err)
-	}()
+	})
 	return op, nil
 }

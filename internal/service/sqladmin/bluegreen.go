@@ -345,7 +345,7 @@ func (s *Server) createBlueGreen(r *http.Request, base, project, location string
 		return nil, err
 	}
 	op := s.pending(base, project, blue, "CREATE_BLUE_GREEN_DEPLOYMENT")
-	go func() {
+	s.goOperation(op["name"].(string), func() {
 		s.bringUp(green, "")
 		s.emu.Lock()
 		var err error
@@ -365,7 +365,7 @@ func (s *Server) createBlueGreen(r *http.Request, base, project, location string
 		_ = s.saveBlueGreensLocked()
 		s.emu.Unlock()
 		s.finish(op["name"].(string), err)
-	}()
+	})
 	return op, nil
 }
 
@@ -526,7 +526,7 @@ func (s *Server) switchoverBlueGreen(base, name string) (any, error) {
 	_ = s.saveBlueGreensLocked()
 	s.emu.Unlock()
 	op := s.pending(base, d.Project, d.Source, "SWITCHOVER_BLUE_GREEN_DEPLOYMENT")
-	go func() {
+	s.goOperation(op["name"].(string), func() {
 		err := s.runBlueGreenSwitchover(d, bc, gc)
 		s.emu.Lock()
 		if err != nil {
@@ -537,14 +537,14 @@ func (s *Server) switchoverBlueGreen(base, name string) (any, error) {
 		_ = s.saveBlueGreensLocked()
 		s.emu.Unlock()
 		s.finish(op["name"].(string), err)
-	}()
+	})
 	return op, nil
 }
 
 // runBlueGreenSwitchover makes the green instance the blue one's
 // successor: no transaction lost, the blue name moved to its server.
 func (s *Server) runBlueGreenSwitchover(d *blueGreen, bc, gc *created) (err error) {
-	ctx, cancel := context.WithTimeout(context.Background(), bgSwitchoverTimeout+time.Minute)
+	ctx, cancel := context.WithTimeout(s.lifetime(), bgSwitchoverTimeout+time.Minute)
 	defer cancel()
 	s.emu.RLock()
 	blue, ok1 := bc.engine.(*MySQL)
@@ -656,7 +656,7 @@ func (s *Server) deleteBlueGreen(r *http.Request, base, name string) (any, error
 	exists := doomed != "" && s.writes.byName[doomed] != nil
 	s.emu.Unlock()
 	op := s.pending(base, d.Project, d.Source, "DELETE_BLUE_GREEN_DEPLOYMENT")
-	go func() {
+	s.goOperation(op["name"].(string), func() {
 		var err error
 		if exists {
 			req, _ := http.NewRequest(http.MethodDelete, "/", nil)
@@ -676,7 +676,7 @@ func (s *Server) deleteBlueGreen(r *http.Request, base, name string) (any, error
 		_ = s.saveBlueGreensLocked()
 		s.emu.Unlock()
 		s.finish(op["name"].(string), err)
-	}()
+	})
 	return op, nil
 }
 

@@ -1,6 +1,7 @@
 package compute
 
 import (
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -8,6 +9,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"fmt"
+	"io"
 	"math/big"
 	"net"
 	"net/http"
@@ -224,6 +226,70 @@ func TestBackendAuthenticatedTLSAndMTLS(t *testing.T) {
 	}
 	if _, err := vmCall(t, s, "PATCH", "global/backendServices/app", jsonBody(obj{"tlsSettings": obj{"sni": "x"}})); ErrorStatus(err) != 400 {
 		t.Errorf("tlsSettings on an HTTP backend service: %v", err)
+	}
+}
+
+// TestBackendTLSTransportPerServer: two Servers in one process, each with a
+// backend service and authentication config of the same names and the same
+// config version, verify the backend with their own trust config and
+// present their own client certificate; the first's transport is not
+// reused by the second, and Stop drops a Server's transports.
+func TestBackendTLSTransportPerServer(t *testing.T) {
+	cfgName := "projects/p/locations/global/backendAuthenticationConfigs/bac"
+	set := lbBackendSet{rel: "projects/p/global/backendServices/tls",
+		bs: obj{"tlsSettings": obj{"sni": "backend.example", "authenticationConfig": nsPrefix + cfgName}}}
+	server := func(ca testCA) *Server {
+		roots := x509.NewCertPool()
+		roots.AddCert(ca.cert)
+		client := ca.client(t, x509.ExtKeyUsageClientAuth)
+		ns := &fakeGroupsNetSec{auth: map[string]BackendAuthConfig{cfgName: {TrustConfig: "projects/p/locations/global/trustConfigs/tc",
+			TrustFound: true, Roots: roots, ClientCert: &client, Version: "1"}}}
+		s, err := New(Options{NetSec: ns})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	fetch := func(s *Server, origin string) (string, error) {
+		t.Helper()
+		rt, ok := s.backendTLSTransport(set, false)
+		if !ok {
+			t.Fatal("no transport for a backend service with tlsSettings")
+		}
+		resp, err := (&http.Client{Transport: rt, Timeout: 5 * time.Second}).Get(origin)
+		if err != nil {
+			return "", err
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return string(b), nil
+	}
+	for i := range 2 {
+		ca := newTestCA(t, fmt.Sprintf("root-%d", i))
+		s := server(ca)
+		origin := tlsOrigin(t, ca, "backend.example")
+		if body, err := fetch(s, origin.URL); err != nil || body != "sni=backend.example client=client" {
+			t.Fatalf("server %d: %q %v", i, body, err)
+		}
+		if err := s.Stop(context.Background()); err != nil {
+			t.Fatal(err)
+		}
+		if s.lb.backendTLS.m != nil {
+			t.Fatalf("server %d: Stop kept %d transports", i, len(s.lb.backendTLS.m))
+		}
+	}
+	// Both alive at once: each still verifies with its own roots.
+	caA, caB := newTestCA(t, "root-a"), newTestCA(t, "root-b")
+	a, b := server(caA), server(caB)
+	originA, originB := tlsOrigin(t, caA, "backend.example"), tlsOrigin(t, caB, "backend.example")
+	if _, err := fetch(a, originA.URL); err != nil {
+		t.Fatalf("a to its own backend: %v", err)
+	}
+	if _, err := fetch(b, originB.URL); err != nil {
+		t.Fatalf("b to its own backend: %v", err)
+	}
+	if _, err := fetch(b, originA.URL); err == nil || !strings.Contains(err.Error(), errServerCertVerify.Error()) {
+		t.Fatalf("b to a backend its trust config does not anchor: %v", err)
 	}
 }
 

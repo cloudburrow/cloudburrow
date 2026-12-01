@@ -121,8 +121,7 @@ func fieldsServer(t *testing.T) (*httptest.Server, *fakeKMS) {
 	}
 	k := &fakeKMS{}
 	srv.UseKMS(k)
-	ts := httptest.NewServer(srv)
-	t.Cleanup(ts.Close)
+	ts := serve(t, srv)
 	return ts, k
 }
 

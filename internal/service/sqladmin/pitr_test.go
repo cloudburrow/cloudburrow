@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -75,8 +74,7 @@ func TestPITRRetentionAndFailedBase(t *testing.T) {
 	if err := srv.EnableBackups(d, filepath.Join(dir, "backups"), false); err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(srv)
-	defer ts.Close()
+	ts := serve(t, srv)
 	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
 	if err != nil {
 		t.Fatal(err)

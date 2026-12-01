@@ -492,14 +492,15 @@ func (s *Server) transfer(base, project string, e Engine, opType, ctxKey string,
 	s.ops[id][ctxKey] = ctxJSON
 	s.mu.Unlock()
 	op[ctxKey] = ctxJSON
-	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
+	ctx, cancel := context.WithTimeout(s.lifetime(), startTimeout)
 	tr := s.transfers
 	tr.mu.Lock()
 	tr.cancels[id] = cancel
 	tr.mu.Unlock()
-	go func() {
-		err := fn(ctx)
-		if err != nil && ctx.Err() == context.Canceled {
+	end := func(err error) {
+		if err != nil && s.lifetime().Err() != nil {
+			err = errStopped
+		} else if err != nil && ctx.Err() == context.Canceled {
 			err = errCancelled
 		}
 		tr.mu.Lock()
@@ -507,7 +508,10 @@ func (s *Server) transfer(base, project string, e Engine, opType, ctxKey string,
 		tr.mu.Unlock()
 		cancel()
 		s.finish(id, err)
-	}()
+	}
+	if !s.goBackground(func() { end(fn(ctx)) }) {
+		end(errStopped)
+	}
 	return op
 }
 

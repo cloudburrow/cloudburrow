@@ -267,7 +267,7 @@ func (s *Server) switchover(r *http.Request, base, project, name string) (any, e
 	}
 	s.emu.Unlock()
 	op := s.pending(base, project, name, "SWITCHOVER")
-	go func() {
+	s.goOperation(op["name"].(string), func() {
 		var err error
 		if spec.MySQL() {
 			err = s.runSwitchover(c, pc, timeout)
@@ -275,13 +275,13 @@ func (s *Server) switchover(r *http.Request, base, project, name string) (any, e
 			err = s.runPGSwitchover(c, pc, others, timeout)
 		}
 		s.finish(op["name"].(string), err)
-	}()
+	})
 	return op, nil
 }
 
 // runSwitchover reverses the roles of the primary pc and its DR replica c.
 func (s *Server) runSwitchover(c, pc *created, timeout time.Duration) (err error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(s.lifetime(), timeout)
 	defer cancel()
 	newPrimary, ok1 := c.engine.(*MySQL)
 	oldPrimary, ok2 := pc.engine.(*MySQL)
@@ -396,7 +396,7 @@ func waitForGTIDs(ctx context.Context, m *MySQL, gtids string, timeout time.Dura
 // replays all of its WAL and is promoted, and the old primary is rebuilt
 // from a base backup of the new one as its standby.
 func (s *Server) runPGSwitchover(c, pc *created, others []*created, timeout time.Duration) (err error) {
-	ctx, cancel := context.WithTimeout(context.Background(), timeout)
+	ctx, cancel := context.WithTimeout(s.lifetime(), timeout)
 	defer cancel()
 	s.emu.RLock()
 	newPrimary, ok1 := c.engine.(*Postgres)

@@ -218,7 +218,7 @@ func (s *Server) restoreToNewInstance(r *http.Request, base, project, dest strin
 		s.logRestore(id, "RESTORE", body.BackupdrBackup, project, dest, "")
 	}
 	b := s.backups
-	go func() {
+	s.goOperation(id, func() {
 		s.bringUp(dest, "")
 		s.emu.RLock()
 		state, failure := c.state, c.failure
@@ -228,7 +228,7 @@ func (s *Server) restoreToNewInstance(r *http.Request, base, project, dest strin
 			return
 		}
 		s.setState(dest, "PENDING_CREATE")
-		ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
+		ctx, cancel := context.WithTimeout(s.lifetime(), startTimeout)
 		err := s.loadFrom(ctx, DumpTarget{Instance: dest, MySQL: spec.MySQL(), Created: true, Version: spec.DatabaseVersion}, b.runDir(cp.ID))
 		cancel()
 		if err == nil {
@@ -243,6 +243,6 @@ func (s *Server) restoreToNewInstance(r *http.Request, base, project, dest strin
 		}
 		s.emu.Unlock()
 		s.finish(id, err)
-	}()
+	})
 	return op, nil
 }
