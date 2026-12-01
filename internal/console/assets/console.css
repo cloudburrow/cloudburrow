@@ -3060,6 +3060,8 @@ tr.log-entry.is-located { outline: 2px solid var(--accent); outline-offset: -2px
 @media (max-width: 960px) { .compute-create-layout { grid-template-columns: minmax(0, 1fr); } }
 .compute-price { position: sticky; top: calc(var(--page-header-h, 0px) + 16px); }
 .compute-price-monthly { font-size: 28px; margin: 0 0 4px; color: var(--text); }
+.compute-policy-json { max-height: 320px; overflow: auto; white-space: pre; background: var(--surface-alt); border: 1px solid var(--border); padding: 8px; border-radius: var(--radius-control); }
+#compute-policy-permissions td code { word-break: break-all; }
 .compute-size { display: flex; align-items: flex-start; gap: 8px; padding: 8px 0; }
 .compute-size-note { display: block; }
 .compute-events { list-style: none; padding: 0; margin: 0 0 12px; }

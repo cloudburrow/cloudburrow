@@ -478,7 +478,9 @@ for never), `--disk-gib`, `--connect ssm|ssh` (AWS defaults to Session Manager, 
 `ssh` opens TCP 22 to your address only, Azure's only mode), and `--yes` to skip the price
 confirmation. `cloud scale --size`, `cloud set --auto-stop 30m` (after create; a stopped VM gets
 it at its next start), `cloud allow-my-ip` (move the SSH rule to your current address),
-`cloud delete` and `cloud status --format json` work on the instance's VM.
+`cloud delete` and `cloud status --format json` work on the instance's VM. `cloud policy aws|azure
+[--connection ID] [--subscription ID] [--out FILE]` prints the least-privilege IAM policy or Azure
+custom role for an administrator to apply ([byoc.md](byoc.md#1-connect-a-cloud)).
 
 ## Console
 

@@ -350,6 +350,45 @@ func (s *Server) handleComputePermissions(w http.ResponseWriter, r *http.Request
 	writeJSON(w, http.StatusOK, map[string]any{"report": rep, "summary": rep.Summary(), "ok": rep.OK()})
 }
 
+// handleComputePolicy is the least-privilege grant a cloud needs (#2209),
+// for the user's administrator: ?cloud=aws|azure, or ?connection=ID for
+// that connection's account. ?download=1 answers the document alone, as a
+// file to save.
+func (s *Server) handleComputePolicy(w http.ResponseWriter, r *http.Request) {
+	if !s.computeReady(w, r) {
+		return
+	}
+	q := r.URL.Query()
+	var cloud byoc.Cloud
+	if c := q.Get("cloud"); c != "" {
+		var err error
+		if cloud, err = byoc.ParseCloud(c); err != nil {
+			badRequest(w, err.Error())
+			return
+		}
+	} else if q.Get("connection") == "" {
+		badRequest(w, "give cloud=aws|azure or connection=ID")
+		return
+	}
+	pol, err := s.cloud.Policy(cloud, q.Get("connection"), "")
+	if err != nil {
+		if errors.Is(err, byoc.ErrNotFound) {
+			computeError(w, err)
+			return
+		}
+		badRequest(w, err.Error())
+		return
+	}
+	if q.Get("download") == "1" {
+		w.Header().Set("Content-Type", "application/json")
+		w.Header().Set("Content-Disposition", `attachment; filename="`+pol.Filename+`"`)
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		_, _ = w.Write(pol.Document)
+		return
+	}
+	writeJSON(w, http.StatusOK, pol)
+}
+
 func (s *Server) handleComputeCreate(w http.ResponseWriter, r *http.Request) {
 	if !s.computeReady(w, r) {
 		return
@@ -557,6 +596,7 @@ func (s *Server) cloudRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/compute/connections/{id}/regions", s.handleComputeRegions)
 	mux.HandleFunc("GET /api/compute/connections/{id}/sizes", s.handleComputeSizes)
 	mux.HandleFunc("GET /api/compute/connections/{id}/permissions", s.handleComputePermissions)
+	mux.HandleFunc("GET /api/compute/policy", s.handleComputePolicy)
 	mux.HandleFunc("POST /api/compute/machines", s.handleComputeCreate)
 	mux.HandleFunc("GET /api/compute/machines/{instance}", s.handleComputeMachine)
 	mux.HandleFunc("DELETE /api/compute/machines/{instance}", s.handleComputeDelete)
