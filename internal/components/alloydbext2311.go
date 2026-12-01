@@ -47,9 +47,9 @@ import (
 // EXTENSION UPDATE cannot go past Google's "latest supported version"
 // either (AlloyDBContribCaps). PostgreSQL 14's contrib is older than the
 // page for btree_gist (1.6), pageinspect (1.9) and pg_stat_statements
-// (1.9), whose newer versions need C functions 14's libraries do not
-// have: those stay (docs/gaps.md). UNVERIFIED (re-read 2026-11-30): that
-// AlloyDB's 16 to 18 servers make the page's contrib versions; the page
+// (1.9), so 14's image builds those three from PostgreSQL 15's contrib
+// (alloydbcontrib14.go). UNVERIFIED (re-read 2026-12-01): that AlloyDB's
+// 14 and 16 to 18 servers make the page's contrib versions; the page
 // gives one version for every database version, and AlloyDB Omni's pages
 // give none.
 //
@@ -148,11 +148,6 @@ var AlloyDBContribVersions = map[string]string{
 	"tcn": "1.0", "tsm_system_rows": "1.0", "tsm_system_time": "1.0", "unaccent": "1.1", "uuid-ossp": "1.1",
 }
 
-// alloyDBContribBelow are the contrib modules PostgreSQL 14's contrib
-// has at an older version than the page's, which the server keeps: the
-// newer scripts call C functions 14's libraries do not have.
-var alloyDBContribBelow = map[string]string{"btree_gist": "1.6", "pageinspect": "1.9", "pg_stat_statements": "1.9"}
-
 // AlloyDBContribCaps are the contrib modules whose version of version's
 // contrib is past the page's, at the page's version, which the image
 // lowers them to: PostgreSQL 16's earthdistance, fuzzystrmatch,
@@ -179,14 +174,12 @@ func AlloyDBContribCaps(version string) map[string]string {
 }
 
 // AlloyDBContribWant are the page's contrib modules' versions on
-// version's server: the page's, but for 14's three older ones.
+// version's server: the page's on every version, 14's three older ones
+// built from 15's contrib (alloyDBContrib14Args).
 func AlloyDBContribWant(version string) map[string]string {
 	want := map[string]string{}
 	for n, v := range AlloyDBContribVersions {
 		want[n] = v
-		if b, ok := alloyDBContribBelow[n]; ok && version == "POSTGRES_14" {
-			want[n] = b
-		}
 	}
 	return want
 }
@@ -209,8 +202,8 @@ func alloyDBExtTrusted() string {
 
 // alloyDBMoreExtArgs are the build arguments of #2311's RUN: the
 // archives, the versions to lower extensions to (hypopg's and pg_ivm's,
-// and version's contrib caps), the extensions to mark trusted and the
-// hook's C source.
+// and version's contrib caps), the extensions to mark trusted, the
+// hook's C source and, on 14, 15's contrib (alloyDBContrib14Args).
 func alloyDBMoreExtArgs(version string) []string {
 	var src []string
 	for _, n := range sortedReleaseNames(alloyDBMoreExtReleases) {
@@ -226,8 +219,9 @@ func alloyDBMoreExtArgs(version string) []string {
 		cs = append(cs, n+"="+v)
 	}
 	sort.Strings(cs)
-	return []string{"ALLOYDB_EXT_SOURCES=" + strings.Join(src, " "), "ALLOYDB_EXT_CAPS=" + strings.Join(cs, " "),
+	args := []string{"ALLOYDB_EXT_SOURCES=" + strings.Join(src, " "), "ALLOYDB_EXT_CAPS=" + strings.Join(cs, " "),
 		"ALLOYDB_EXT_TRUSTED=" + alloyDBExtTrusted(), "ALLOYDB_EXT_HOOK=" + base64.StdEncoding.EncodeToString([]byte(alloyDBExtHook))}
+	return append(args, alloyDBContrib14Args(version)...)
 }
 
 func sortedReleaseNames(m map[string]ExtRelease) []string {
@@ -246,7 +240,9 @@ func sortedReleaseNames(m map[string]ExtRelease) []string {
 // auto_explain, which query insights has log every plan (#2261), can still
 // name a hypothetical index in an EXPLAIN's plan (upstream clears it first,
 // and auto_explain's lookup of the index then fails); anon's SQL and data are its own target's;
-// decoderbufs' control file is removed (a plugin, not an extension). A
+// decoderbufs' control file is removed (a plugin, not an extension); on
+// 14, 15's btree_gist, pageinspect and pg_stat_statements replace 14's
+// (alloyDBContrib14Run). A
 // cap sets the control file's default_version and removes each script
 // whose target version is past it; trusted sets "trusted = true". The
 // hook is compiled from ALLOYDB_EXT_HOOK. The build tools and sources are
@@ -255,6 +251,8 @@ const alloyDBMoreExtRun = `ARG ALLOYDB_EXT_SOURCES
 ARG ALLOYDB_EXT_CAPS
 ARG ALLOYDB_EXT_TRUSTED
 ARG ALLOYDB_EXT_HOOK
+ARG ALLOYDB_CONTRIB15=
+ARG ALLOYDB_CONTRIB14_H=
 RUN set -eux; \
     apk add --no-cache freetds protobuf-c; \
     apk add --no-cache --virtual .alloydb-ext2311-build build-base openssl-dev krb5-dev zlib-dev readline-dev lz4-dev zstd-dev libxml2-dev libxslt-dev icu-dev linux-headers flex bison perl freetds-dev protobuf-c-dev pkgconf; \
@@ -273,7 +271,7 @@ RUN set -eux; \
     make -C /tmp/anon extension; make -C /tmp/anon USE_PGXS=1 with_llvm=no install; \
     cp /tmp/hypopg_sql/hypopg--1.3.1--1.3.2.sql /tmp/hypopg_sql/hypopg--1.3.2.sql "$ext/"; \
     rm "$ext/decoderbufs.control"; \
-    newer() { awk -v a="$1" -v b="$2" 'BEGIN { n = split(a, x, "."); m = split(b, y, "."); k = n > m ? n : m; \
+` + alloyDBContrib14Run + `    newer() { awk -v a="$1" -v b="$2" 'BEGIN { n = split(a, x, "."); m = split(b, y, "."); k = n > m ? n : m; \
       for (i = 1; i <= k; i++) { if ((i <= n && x[i] !~ /^[0-9]+$/) || (i <= m && y[i] !~ /^[0-9]+$/)) exit 1; \
         if (x[i] + 0 != y[i] + 0) exit !(x[i] + 0 > y[i] + 0) } exit 1 }'; }; \
     for c in $ALLOYDB_EXT_CAPS; do \

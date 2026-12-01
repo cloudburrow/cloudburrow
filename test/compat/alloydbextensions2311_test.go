@@ -28,8 +28,8 @@ import (
 )
 
 // alloyDB2311Contrib are the contrib modules on the page, at its
-// versions. PostgreSQL 14's server keeps its own older btree_gist,
-// pageinspect and pg_stat_statements (docs/gaps.md).
+// versions, on every database version: 14's image builds btree_gist,
+// pageinspect and pg_stat_statements from PostgreSQL 15's contrib.
 var alloyDB2311Contrib = map[string]string{
 	"amcheck": "1.3", "autoinc": "1.0", "bloom": "1.0", "btree_gin": "1.3", "btree_gist": "1.7", "citext": "1.6",
 	"cube": "1.5", "dblink": "1.2", "dict_int": "1.0", "earthdistance": "1.1", "fuzzystrmatch": "1.1", "hstore": "1.8",
@@ -57,9 +57,6 @@ func alloyDB2311Want(version alloydbpb.DatabaseVersion) map[string]string {
 	want := map[string]string{}
 	for n, v := range alloyDB2311Contrib {
 		want[n] = v
-	}
-	if version == alloydbpb.DatabaseVersion_POSTGRES_14 {
-		want["btree_gist"], want["pageinspect"], want["pg_stat_statements"] = "1.6", "1.9", "1.9"
 	}
 	for n, v := range alloyDB2311Others {
 		want[n] = v
