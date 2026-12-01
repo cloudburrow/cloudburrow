@@ -372,6 +372,18 @@ var terraformEndpoints = []terraformEndpoint{
 	// google_document_ai_processor_default_version apply, plan clean and
 	// destroy in TestTerraformDocumentAIProcessorDefaultVersion.
 	{localAIEndpoint, "document_ai_custom_endpoint", "GOOGLE_DOCUMENT_AI_CUSTOM_ENDPOINT", "/v1/", true, ""},
+	// Colab Enterprise (#2105) and Vertex AI Workbench (#2173), on the local
+	// AI endpoint, refused locally until #1578's fifth round though the
+	// endpoint served them. Colab's base path is
+	// https://{{location}}-aiplatform.googleapis.com/v1/ and its URLs carry
+	// projects/{project}/locations/{location}, so the one port serves every
+	// region; Workbench's is https://notebooks.googleapis.com/v2/.
+	// google_colab_runtime_template, _runtime, _notebook_execution and
+	// _schedule apply, plan clean, import and destroy in
+	// TestTerraformColabEnterprise, google_workbench_instance in
+	// TestTerraformWorkbenchInstance.
+	{localAIEndpoint, "colab_custom_endpoint", "GOOGLE_COLAB_CUSTOM_ENDPOINT", "/v1/", true, ""},
+	{localAIEndpoint, "workbench_custom_endpoint", "GOOGLE_WORKBENCH_CUSTOM_ENDPOINT", "/v2/", true, ""},
 }
 
 // localAIEndpoint (gcloudsetup.go) keys the local AI endpoint's rows here
@@ -693,7 +705,10 @@ func unpointedResources(cfg config.Config) []unpointedPrefix {
 	// and google_iam_testable_permissions posts to
 	// https://iam.googleapis.com/v1/permissions:queryTestablePermissions.
 	// Before #1578 the wrapper let them through, to real Google, whenever the
-	// Run port or Resource Manager was served. And
+	// Run port or Resource Manager was served. From 8.11.0
+	// google_iam_testable_permissions honours iam_beta_custom_endpoint
+	// (terraform_lockversion.go), and --intercept-hardcoded serves all six
+	// (terraform_intercept.go). And
 	// google_client_openid_userinfo (#2279, 8.12.0, read 2026-11-28) asks
 	// https://openidconnect.googleapis.com/v1/userinfo (GetCurrentUserEmail),
 	// which no argument moves; until #2279 it went to Google.
@@ -703,7 +718,7 @@ func unpointedResources(cfg config.Config) []unpointedPrefix {
 		unpointedPrefix{"google_folders", "the provider lists folders at cloudresourcemanager.googleapis.com, ignoring resource_manager_v3_custom_endpoint"},
 		unpointedPrefix{"google_cloud_run_locations", "the provider lists Cloud Run locations at run.googleapis.com, ignoring cloud_run_custom_endpoint"},
 		unpointedPrefix{"google_artifact_registry_locations", "the provider lists Artifact Registry locations at artifactregistry.googleapis.com, ignoring artifact_registry_custom_endpoint"},
-		unpointedPrefix{"google_iam_testable_permissions", "the provider posts to iam.googleapis.com, ignoring iam_custom_endpoint"},
+		unpointedPrefix{"google_iam_testable_permissions", "the provider posts to iam.googleapis.com through 8.10.0, ignoring iam_custom_endpoint; lock 8.11.0 or later"},
 		unpointedPrefix{"google_client_openid_userinfo", "the provider asks openidconnect.googleapis.com for the userinfo, which no endpoint argument moves"})
 	return out
 }
@@ -892,7 +907,7 @@ func runTerraform(args []string, stdout, stderr io.Writer) error {
 	}
 
 	dir := moduleDir(theirs)
-	families := unpointedResources(cfg)
+	families := lockUnlocked(dir, unpointedResources(cfg))
 	if intercept {
 		// The locations data sources it serves locally (#1578).
 		families = interceptUnlocked(cfg, families)

@@ -69,13 +69,28 @@ const DefaultValkeyVersion = "VALKEY_9_1"
 // before engine versions were (#1557) keeps: Valkey 8.1.
 const redisClusterEngineVersion = "VALKEY_8_0"
 
-// valkeyNodeSizes are the GB a node of each node_type holds, as Memorystore
-// for Valkey documents (node specification).
+// valkeyNodeSizes are the GB a node of each node_type holds (its total
+// node capacity), as Memorystore for Valkey's node specification
+// (https://docs.cloud.google.com/memorystore/docs/valkey/instance-node-specification,
+// re-read 2026-11-29) gives them, every node type it lists (#1524).
 var valkeyNodeSizes = map[memorystorepb.Instance_NodeType]float64{
 	memorystorepb.Instance_SHARED_CORE_NANO: 1.4,
+	memorystorepb.Instance_CUSTOM_PICO:      1.25,
+	memorystorepb.Instance_CUSTOM_MICRO:     2.5,
+	memorystorepb.Instance_CUSTOM_MINI:      3.75,
 	memorystorepb.Instance_STANDARD_SMALL:   6.5,
 	memorystorepb.Instance_HIGHMEM_MEDIUM:   13,
+	memorystorepb.Instance_HIGHCPU_MEDIUM:   13,
+	memorystorepb.Instance_STANDARD_LARGE:   26,
 	memorystorepb.Instance_HIGHMEM_XLARGE:   58,
+	memorystorepb.Instance_HIGHMEM_2XLARGE:  110,
+}
+
+// clusterDisabledOnly are the node types the node specification says
+// "support Cluster Mode Disabled instances only": custom-pico,
+// custom-micro and custom-mini.
+var clusterDisabledOnly = map[memorystorepb.Instance_NodeType]bool{
+	memorystorepb.Instance_CUSTOM_PICO: true, memorystorepb.Instance_CUSTOM_MICRO: true, memorystorepb.Instance_CUSTOM_MINI: true,
 }
 
 // valkeyFields are what a Valkey instance has beyond a Redis cluster's
@@ -561,14 +576,18 @@ func checkEngineVersion(v string) error {
 	return apierror.InvalidArgument("engine_version %q is not a Memorystore for Valkey engine version", v)
 }
 
-func checkValkeyNodeType(nt memorystorepb.Instance_NodeType) error {
-	if _, ok := valkeyNodeSizes[nt]; ok {
-		return nil
+// checkValkeyNodeType checks node type nt for an instance in mode. The
+// text of the refusal of a custom node type in CLUSTER mode is
+// UNVERIFIED (re-read 2026-11-29: the node specification gives the limit,
+// not Google's error).
+func checkValkeyNodeType(mode memorystorepb.Instance_Mode, nt memorystorepb.Instance_NodeType) error {
+	if _, ok := valkeyNodeSizes[nt]; !ok {
+		return apierror.InvalidArgument("node_type %s is not a Memorystore for Valkey node type", nt)
 	}
-	if _, known := memorystorepb.Instance_NodeType_name[int32(nt)]; known && nt != memorystorepb.Instance_NODE_TYPE_UNSPECIFIED {
-		return apierror.Unimplemented("node_type %s is not served here: CloudBurrow sizes SHARED_CORE_NANO, STANDARD_SMALL, HIGHMEM_MEDIUM and HIGHMEM_XLARGE nodes", nt)
+	if clusterDisabledOnly[nt] && mode != memorystorepb.Instance_CLUSTER_DISABLED {
+		return apierror.InvalidArgument("node_type %s supports Cluster Mode Disabled instances only: set mode CLUSTER_DISABLED", nt)
 	}
-	return apierror.InvalidArgument("node_type %s is not a Memorystore for Valkey node type", nt)
+	return nil
 }
 
 // networks reads the PSC auto connections asked for, from endpoints (and
@@ -658,7 +677,7 @@ func (s *MemorystoreServer) CreateInstance(ctx context.Context, req *memorystore
 	if nt == memorystorepb.Instance_NODE_TYPE_UNSPECIFIED {
 		nt = memorystorepb.Instance_HIGHMEM_MEDIUM
 	}
-	if err := checkValkeyNodeType(nt); err != nil {
+	if err := checkValkeyNodeType(mode, nt); err != nil {
 		return nil, err
 	}
 	version := in.GetEngineVersion()
@@ -930,7 +949,7 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 		}
 	}
 	if set["node_type"] {
-		if err := checkValkeyNodeType(in.GetNodeType()); err != nil {
+		if err := checkValkeyNodeType(mode, in.GetNodeType()); err != nil {
 			return nil, err
 		}
 		vf.NodeType = in.GetNodeType().String()

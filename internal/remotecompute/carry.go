@@ -78,6 +78,12 @@ type CarryOptions struct {
 	// owner-only, so an interrupted carry resumes (ResumeCarry) or is
 	// undone (OpenCarry, then Rollback).
 	Journal string
+
+	// Direct, when set, is a carry between two remote hosts that copies
+	// the images and volumes from one host to the other directly, with a
+	// key made for the move (direct.go), and through this machine only
+	// when the hosts cannot reach each other (#2297).
+	Direct *DirectOptions
 }
 
 // Carry is one carry, its record of what it did on each side.
@@ -105,6 +111,16 @@ type Carry struct {
 	resumed bool
 	// Bytes is how much was copied, for the progress.
 	bytes atomic.Int64
+	// dl is the direct link between the two hosts, once set up; relay is
+	// set once the carry copies through this machine instead.
+	dl    *direct
+	relay bool
+	// Path is how the carry copied: "direct", "relay" (with RelayReason)
+	// or "" before the first copy.
+	path, relayReason string
+	// tools is what each helper has for a compressed copy, by endpoint and
+	// image (helperTools).
+	tools map[string]helperTools
 }
 
 // carryJournal is what CarryOptions.Journal holds.
@@ -379,6 +395,79 @@ func humanBytes(n int64) string {
 // Bytes is how much the carry has copied.
 func (c *Carry) Bytes() int64 { return c.bytes.Load() }
 
+// Path is how the carry copied: "direct" (host to host), "relay" (through
+// this machine; RelayReason says why, for a carry between two remote
+// hosts) or "" when it copied nothing.
+func (c *Carry) Path() string { return c.path }
+
+// RelayReason is why a carry between two remote hosts copied through this
+// machine.
+func (c *Carry) RelayReason() string { return c.relayReason }
+
+// transfer copies one unit from From to To: host to host when the carry
+// has a direct link (send and recv give each host's commands, gz whether
+// both hosts have gzip), through this machine (pipe, from's docker
+// arguments into to's) otherwise. A direct copy whose link fails goes on
+// through this machine.
+func (c *Carry) transfer(ctx context.Context, what string, from, to []string, direct func(gz bool) (send, recv []string)) error {
+	if c.useDirect(ctx) {
+		send, recv := direct(c.dl.gzip)
+		err := c.dl.stream(ctx, what, send, recv)
+		if err == nil || !errors.Is(err, errLinkLost) {
+			return err
+		}
+		c.progress("copy", "The direct link from %s to %s failed (%v); the rest goes through this machine", c.o.Direct.From.Name, c.o.Direct.To.Name, err)
+		c.closeDirect(ctx)
+		c.relay, c.path, c.relayReason = true, "relay", "the direct link failed: "+err.Error()
+	} else if c.path == "" {
+		c.path = "relay"
+	}
+	return c.pipe(ctx, what, from, to)
+}
+
+// useDirect reports whether the carry copies host to host, setting the
+// link up on its first copy.
+func (c *Carry) useDirect(ctx context.Context) bool {
+	if c.o.Direct == nil || c.relay {
+		return false
+	}
+	if c.dl != nil {
+		return true
+	}
+	from, to := c.o.Direct.From.Name, c.o.Direct.To.Name
+	c.progress("copy", "Setting up a direct copy from %s to %s, with an SSH key for this move alone", from, to)
+	dl, err := c.setupDirect(ctx)
+	if err != nil {
+		c.relay, c.path, c.relayReason = true, "relay", err.Error()
+		c.progress("copy", "Copying through this machine, not directly from %s to %s: %v", from, to, err)
+		return false
+	}
+	c.dl, c.path = dl, "direct"
+	dir := "pushes to"
+	if !dl.push {
+		dir = "pulls from"
+	}
+	c.progress("copy", "Copying directly from %s to %s (%s %s %s at %s); this machine only follows the copy", from, to, dl.dialer.Name, dir, dl.dialed.Name, dl.addr)
+	return true
+}
+
+// closeDirect revokes the direct link's key and firewall rule.
+func (c *Carry) closeDirect(ctx context.Context) {
+	if c.dl != nil {
+		c.dl.teardown(context.WithoutCancel(ctx))
+		c.dl = nil
+	}
+}
+
+// dockerShell is a docker command as a host's shell runs it.
+func dockerShell(args ...string) string {
+	q := make([]string, len(args))
+	for i, a := range args {
+		q[i] = shellQuote(a)
+	}
+	return "docker " + strings.Join(q, " ")
+}
+
 // systemBind is a bind mount of the host's own, which stays the target's.
 func systemBind(src string) bool {
 	for _, p := range []string{"/lib/modules", "/dev", "/sys", "/proc", "/run", "/var/run/docker.sock", "/etc/localtime"} {
@@ -464,6 +553,7 @@ func (c *Carry) list(ctx context.Context) ([]string, error) {
 }
 
 func (c *Carry) carry(ctx context.Context) error {
+	defer c.closeDirect(ctx)
 	if !c.resumed {
 		ids, err := c.list(ctx)
 		if err != nil {
@@ -523,6 +613,7 @@ func (c *Carry) carry(ctx context.Context) error {
 				continue
 			}
 		}
+		c.quiesce(ctx, id)
 		if _, err := c.run(ctx, c.o.From, "stop", "-t", "30", id); err != nil {
 			return err
 		}
@@ -552,7 +643,12 @@ func (c *Carry) carry(ctx context.Context) error {
 			return err
 		}
 		c.progress("image", "Copying %s's image to the target", name)
-		if err := c.pipe(ctx, name+"'s image", []string{"save", ref}, []string{"load", "-q"}); err != nil {
+		if err := c.transfer(ctx, name+"'s image", []string{"save", ref}, []string{"load", "-q"}, func(gz bool) ([]string, []string) {
+			if gz {
+				return []string{dockerShell("save", ref), c.imageCompressor(ctx)}, []string{"gzip -dc", dockerShell("load", "-q")}
+			}
+			return []string{dockerShell("save", ref)}, []string{dockerShell("load", "-q")}
+		}); err != nil {
 			return err
 		}
 		id, err := c.run(ctx, c.o.To, "image", "inspect", "--format", "{{.Id}}", ref)
@@ -723,9 +819,11 @@ func (c *Carry) volumesAcross(ctx context.Context) error {
 	// between two VMs carries them through this machine twice over SSH,
 	// about 21 MB/s, and a kind node's 4 GiB of containerd data shrinks to
 	// a fraction (CI run 46314075305: 3m20s for one volume).
-	gz := false
+	var codec tarCodec
 	if len(vols) > 0 && !allCopied(vols, c.copied) {
-		gz = c.gzipTar(ctx, c.o.From, helper) && c.gzipTar(ctx, c.o.To, c.o.To.Helper)
+		from, to := c.helperTools(ctx, c.o.From, helper), c.helperTools(ctx, c.o.To, c.o.To.Helper)
+		codec = tarCodec{gzip: from.gzip && to.gzip}
+		codec.pigzRead, codec.pigzWrite = codec.gzip && from.pigz, codec.gzip && to.pigz
 	}
 	for _, v := range vols {
 		if c.copied[v] {
@@ -767,10 +865,12 @@ func (c *Carry) volumesAcross(ctx context.Context) error {
 			return err
 		}
 		c.progress("volume", "Copying volume %s", short(v))
-		read, write := volumeTarArgs(gz)
-		if err := c.pipe(ctx, "volume "+short(v),
-			append([]string{"run", "--rm", "--network", "none", "-v", v + ":/v:ro", "--entrypoint", "tar", helper}, read...),
-			append([]string{"run", "--rm", "-i", "--network", "none", "-v", v + ":/v", "--entrypoint", "tar", c.o.To.Helper}, write...)); err != nil {
+		read, write := volumeTarArgs(codec)
+		readArgs := append([]string{"run", "--rm", "--network", "none", "-v", v + ":/v:ro", "--entrypoint", "tar", helper}, read...)
+		writeArgs := append([]string{"run", "--rm", "-i", "--network", "none", "-v", v + ":/v", "--entrypoint", "tar", c.o.To.Helper}, write...)
+		if err := c.transfer(ctx, "volume "+short(v), readArgs, writeArgs, func(bool) ([]string, []string) {
+			return []string{dockerShell(readArgs...)}, []string{dockerShell(writeArgs...)}
+		}); err != nil {
 			return err
 		}
 		c.copied[v] = true
@@ -787,25 +887,122 @@ func (c *Carry) volumesAcross(ctx context.Context) error {
 // lost (gzip -d checks the stream's CRC-32 and length).
 const gzipProbe = `tar -C / -cf - --use-compress-program='gzip -1' -T /dev/null | tar -tzf - && tar --version | grep -q 'GNU tar'`
 
-// gzipTar is whether helper, on side, can write and read a volume's
-// archive compressed.
-func (c *Carry) gzipTar(ctx context.Context, side DockerEndpoint, helper string) bool {
+// pigzProbe checks the helper's pigz, gzip's parallel implementation (a
+// kind node image has it): what it writes gzip reads, what gzip writes it
+// reads, and GNU tar runs it both ways. pigz -d checks the CRC-32 and the
+// length as gzip -d does, so a cut stream fails the copy all the same.
+const pigzProbe = `printf 'cloudburrow\n' | pigz -1 | gzip -dc | grep -qx cloudburrow && ` +
+	`printf 'cloudburrow\n' | gzip -1 | pigz -dc | grep -qx cloudburrow && ` +
+	`tar -C / -cf - --use-compress-program='pigz -1' -T /dev/null | tar --use-compress-program=pigz -tf -`
+
+// helperTools is what a helper image has for a compressed copy.
+type helperTools struct {
+	gzip bool // GNU tar and gzip (gzipProbe)
+	pigz bool // and pigz (pigzProbe)
+}
+
+// helperTools probes helper on side once, in one container, and keeps the
+// answer for the carry.
+func (c *Carry) helperTools(ctx context.Context, side DockerEndpoint, helper string) helperTools {
 	if helper == "" {
-		return false
+		return helperTools{}
 	}
-	_, err := c.run(ctx, side, "run", "--rm", "--network", "none", "--entrypoint", "sh", helper, "-c", gzipProbe)
-	return err == nil
+	key := side.Host + "\x00" + helper
+	c.mu.Lock()
+	t, ok := c.tools[key]
+	c.mu.Unlock()
+	if ok {
+		return t
+	}
+	out, err := c.run(ctx, side, "run", "--rm", "--network", "none", "--entrypoint", "sh", helper, "-c",
+		gzipProbe+" && echo cloudburrow-gzip && { ( "+pigzProbe+" ) >/dev/null 2>&1 && echo cloudburrow-pigz || true; }")
+	if err == nil {
+		t.gzip = strings.Contains(out, "cloudburrow-gzip")
+		t.pigz = t.gzip && strings.Contains(out, "cloudburrow-pigz")
+	}
+	if ctx.Err() == nil {
+		c.mu.Lock()
+		if c.tools == nil {
+			c.tools = map[string]helperTools{}
+		}
+		c.tools[key] = t
+		c.mu.Unlock()
+	}
+	return t
+}
+
+// tarCodec is how a volume's tar stream is compressed: not at all, with
+// gzip -1, or with pigz on the side whose helper has it. pigz writes and
+// reads gzip's format, so each side picks its own.
+type tarCodec struct {
+	gzip                bool
+	pigzRead, pigzWrite bool
 }
 
 // volumeTarArgs are the arguments of the helpers' tar that read a volume
 // on the source and write it on the target, compressed with gzip -1 when
-// gz.
-func volumeTarArgs(gz bool) (read, write []string) {
-	if gz {
-		return []string{"-C", "/v", "--use-compress-program", "gzip -1", "-cf", "-", "."}, []string{"-C", "/v", "-xpzf", "-"}
+// codec.gzip (pigz -1, which compresses on every CPU, when the source's
+// helper has it; pigz -d on the target when its helper has it).
+func volumeTarArgs(codec tarCodec) (read, write []string) {
+	if !codec.gzip {
+		return []string{"-C", "/v", "-cf", "-", "."}, []string{"-C", "/v", "-xpf", "-"}
 	}
-	return []string{"-C", "/v", "-cf", "-", "."}, []string{"-C", "/v", "-xpf", "-"}
+	compress := "gzip -1"
+	if codec.pigzRead {
+		compress = "pigz -1"
+	}
+	read = []string{"-C", "/v", "--use-compress-program", compress, "-cf", "-", "."}
+	write = []string{"-C", "/v", "-xpzf", "-"}
+	if codec.pigzWrite {
+		// GNU tar runs the program with -d to extract.
+		write = []string{"-C", "/v", "--use-compress-program", "pigz", "-xpf", "-"}
+	}
+	return read, write
 }
+
+// imageCompressor is the source host's command that compresses a direct
+// copy's docker save: pigz -1 in the source's helper container when it has
+// pigz (a kind node image does), so every CPU of the VM compresses, and
+// the host's gzip -1 otherwise. The target's gzip -dc reads either.
+func (c *Carry) imageCompressor(ctx context.Context) string {
+	if h := c.o.From.Helper; h != "" && c.helperTools(ctx, c.o.From, h).pigz {
+		return dockerShell("run", "--rm", "-i", "--network", "none", "--entrypoint", "pigz", h, "-1")
+	}
+	return "gzip -1"
+}
+
+// quiesce stops a running kind node's pods before the node itself stops:
+// systemd in the node otherwise waits up to 90 s for each pod's scope (the
+// Knative activator, kube-apiserver and the Pub/Sub emulator outlast a
+// SIGTERM), so `docker stop -t 30` always ran its 30 s and killed the
+// node. Here the kubelet stops, so nothing is restarted, then every
+// container is stopped at once with the 10 s `cloudburrow stop` gives a
+// node, killed after that, and their pods' sandboxes; the node then stops
+// in well under a second. A node without crictl, or any failure, leaves the
+// stop to docker stop as before.
+func (c *Carry) quiesce(ctx context.Context, id string) {
+	var node bool
+	for _, ct := range c.containers {
+		if ct.ID == id {
+			node = ct.kindNode()
+		}
+	}
+	if !node {
+		return
+	}
+	qctx, cancel := context.WithTimeout(ctx, 45*time.Second)
+	defer cancel()
+	_, _ = c.run(qctx, c.o.From, "exec", id, "sh", "-c", quiesceScript)
+}
+
+// quiesceScript is quiesce's, run in the node.
+const quiesceScript = `command -v crictl >/dev/null 2>&1 || exit 0
+systemctl stop kubelet >/dev/null 2>&1 || true
+for i in $(crictl ps -q 2>/dev/null); do crictl stop --timeout 10 "$i" >/dev/null 2>&1 & done
+wait
+for p in $(crictl pods -q 2>/dev/null); do crictl stopp "$p" >/dev/null 2>&1 & done
+wait
+sync`
 
 func allCopied(vols []string, copied map[string]bool) bool {
 	for _, v := range vols {
@@ -1199,9 +1396,14 @@ func (c *Carry) bindVolume(ctx context.Context, src string) (string, error) {
 		// The source is a remote host: the path is that host's, read there
 		// through a helper container.
 		c.progress("volume", "Copying %s of the source host into volume %s", src, v)
-		if err := c.pipe(ctx, src,
-			[]string{"run", "--rm", "--network", "none", "-v", src + ":/v:ro", "--entrypoint", "tar", c.o.From.Helper, "-C", "/v", "-cf", "-", "."},
-			[]string{"run", "--rm", "-i", "--network", "none", "-v", v + ":/v", "--entrypoint", "tar", c.o.To.Helper, "-C", "/v", "-xpf", "-"}); err != nil {
+		readArgs := []string{"run", "--rm", "--network", "none", "-v", src + ":/v:ro", "--entrypoint", "tar", c.o.From.Helper, "-C", "/v", "-cf", "-", "."}
+		writeArgs := []string{"run", "--rm", "-i", "--network", "none", "-v", v + ":/v", "--entrypoint", "tar", c.o.To.Helper, "-C", "/v", "-xpf", "-"}
+		if err := c.transfer(ctx, src, readArgs, writeArgs, func(gz bool) ([]string, []string) {
+			if gz {
+				return []string{dockerShell(readArgs...), "gzip -1"}, []string{"gzip -dc", dockerShell(writeArgs...)}
+			}
+			return []string{dockerShell(readArgs...)}, []string{dockerShell(writeArgs...)}
+		}); err != nil {
 			return "", err
 		}
 		c.copied[v] = true
@@ -1348,6 +1550,7 @@ func (c *Carry) Rollback(ctx context.Context) {
 	}
 	c.cleanMoveImages(ctx, c.o.To)
 	c.cleanMoveImages(ctx, c.o.From)
+	cleanupMoveCredentials(ctx, c.o.Instance, c.o.Direct)
 	c.RemoveJournal()
 	c.progress("rollback", "Rolled back: the instance's containers are on the source again")
 }
@@ -1410,6 +1613,7 @@ func (c *Carry) RemoveSource(ctx context.Context) error {
 	// And whatever else a move left on either end that nothing runs from.
 	c.cleanMoveImages(ctx, c.o.From)
 	c.cleanMoveImages(ctx, c.o.To)
+	cleanupMoveCredentials(ctx, c.o.Instance, c.o.Direct)
 	if len(errs) == 0 {
 		c.RemoveJournal()
 	}

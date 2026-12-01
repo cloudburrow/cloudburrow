@@ -49,6 +49,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/iampolicy"
+	"github.com/cloudburrow/cloudburrow/internal/iapattr"
 	"github.com/cloudburrow/cloudburrow/internal/locations"
 	"github.com/cloudburrow/cloudburrow/internal/paging"
 )
@@ -313,8 +314,25 @@ func checkSettings(st *iappb.IapSettings) error {
 		!strings.HasPrefix(u.GetValue(), "https://") {
 		return apierror.InvalidArgument("Invalid access_denied_page_uri '%s': it must be an https URL.", u.GetValue())
 	}
-	if ap := st.GetApplicationSettings().GetAttributePropagationSettings(); ap != nil && ap.GetEnable() && ap.GetExpression() == "" {
-		return apierror.InvalidArgument("Invalid attribute_propagation_settings: an expression is required when it is enabled.")
+	// Workforce Identity Federation (iap/docs/use-workforce-identity-federation):
+	// one workforce pool, as locations/global/workforcePools/POOL.
+	if pools := as.GetWorkforceIdentitySettings().GetWorkforcePools(); len(pools) > 0 || hasWorkforceSource(as) {
+		if len(pools) != 1 {
+			return apierror.InvalidArgument("Invalid workforce_identity_settings.workforce_pools: exactly one workforce pool is accepted.")
+		}
+		if !workforcePoolRE.MatchString(pools[0]) {
+			return apierror.InvalidArgument("Invalid workforce_identity_settings.workforce_pools entry '%s': it must be locations/global/workforcePools/POOL_ID.", pools[0])
+		}
+	}
+	if ap := st.GetApplicationSettings().GetAttributePropagationSettings(); ap != nil {
+		if ap.GetEnable() && ap.GetExpression() == "" {
+			return apierror.InvalidArgument("Invalid attribute_propagation_settings: an expression is required when it is enabled.")
+		}
+		if ap.GetExpression() != "" {
+			if err := checkAttributeExpression(ap.GetExpression()); err != nil {
+				return err
+			}
+		}
 	}
 	return nil
 }
@@ -408,12 +426,38 @@ func (s *Server) ValidateIapAttributeExpression(_ context.Context, req *iappb.Va
 	if _, err := checkResource(req.GetName()); err != nil {
 		return nil, err
 	}
-	e := strings.TrimSpace(req.GetExpression())
+	if err := checkAttributeExpression(req.GetExpression()); err != nil {
+		return nil, err
+	}
+	return &iappb.ValidateIapAttributeExpressionResponse{}, nil
+}
+
+// Attribute propagation's documented limits
+// (iap/docs/saml-attribute-propagation, read 2026-11-29): "An expression
+// can select a maximum of 45 attributes. An expression string cannot
+// exceed 1000 characters."
+const (
+	maxAttributeExpression = 1000
+	maxAttributesSelected  = 45
+)
+
+// attributeNameListRE is a list of names an expression selects by:
+// attribute.name in ["a", "b"].
+var attributeNameListRE = regexp.MustCompile(`\bin\s*\[([^\]]*)\]`)
+
+// checkAttributeExpression checks an attribute propagation expression:
+// it selects from attributes.saml_attributes or attributes.iap_attributes,
+// its brackets and quotes balance, and it keeps to the documented limits.
+func checkAttributeExpression(expr string) error {
+	e := strings.TrimSpace(expr)
 	if e == "" {
-		return nil, apierror.InvalidArgument("Invalid expression: it is empty.")
+		return apierror.InvalidArgument("Invalid expression: it is empty.")
+	}
+	if len(expr) > maxAttributeExpression {
+		return apierror.InvalidArgument("Invalid expression: it is %d characters; an expression string cannot exceed %d characters.", len(expr), maxAttributeExpression)
 	}
 	if !strings.Contains(e, "attributes.saml_attributes") && !strings.Contains(e, "attributes.iap_attributes") {
-		return nil, apierror.InvalidArgument("Invalid expression '%s': it must select from attributes.saml_attributes or attributes.iap_attributes.", e)
+		return apierror.InvalidArgument("Invalid expression '%s': it must select from attributes.saml_attributes or attributes.iap_attributes.", e)
 	}
 	depth, quote := 0, rune(0)
 	for _, r := range e {
@@ -429,14 +473,42 @@ func (s *Server) ValidateIapAttributeExpression(_ context.Context, req *iappb.Va
 		case r == ')' || r == ']':
 			depth--
 			if depth < 0 {
-				return nil, apierror.InvalidArgument("Invalid expression '%s': unbalanced brackets.", e)
+				return apierror.InvalidArgument("Invalid expression '%s': unbalanced brackets.", e)
 			}
 		}
 	}
 	if depth != 0 || quote != 0 {
-		return nil, apierror.InvalidArgument("Invalid expression '%s': unbalanced brackets or quotes.", e)
+		return apierror.InvalidArgument("Invalid expression '%s': unbalanced brackets or quotes.", e)
 	}
-	return &iappb.ValidateIapAttributeExpressionResponse{}, nil
+	names := 0
+	for _, m := range attributeNameListRE.FindAllStringSubmatch(e, -1) {
+		for _, n := range strings.Split(m[1], ",") {
+			if strings.TrimSpace(n) != "" {
+				names++
+			}
+		}
+	}
+	if names > maxAttributesSelected {
+		return apierror.InvalidArgument("Invalid expression: it selects %d attributes; an expression can select a maximum of %d attributes.", names, maxAttributesSelected)
+	}
+	// The CEL itself, with the documented functions (filter, in,
+	// selectByName, append, strict, emitAs), as the proxy evaluates it
+	// (#2298, internal/iapattr).
+	if _, err := iapattr.Compile(e); err != nil {
+		return apierror.InvalidArgument("Invalid expression '%s': %v", e, err)
+	}
+	return nil
+}
+
+var workforcePoolRE = regexp.MustCompile(`^locations/global/workforcePools/[a-z][a-z0-9-]{4,61}[a-z0-9]$`)
+
+func hasWorkforceSource(as *iappb.AccessSettings) bool {
+	for _, src := range as.GetIdentitySources() {
+		if src == iappb.AccessSettings_WORKFORCE_IDENTITY_FEDERATION {
+			return true
+		}
+	}
+	return false
 }
 
 // checkGroup checks a destination group's CIDRs and FQDNs.

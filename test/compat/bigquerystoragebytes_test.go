@@ -3,6 +3,7 @@
 package compat
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -49,6 +50,10 @@ func TestBigQueryPartitionsBytesAndWriteTimes(t *testing.T) {
 		t.Helper()
 		return advanceBigQueryClock(t, h, 0)
 	}
+	// JOBS is project-wide: other tests on the same instance run their
+	// own query jobs (a continuous query's continuous_query_info is not
+	// NULL), so the JOBS check reads only the jobs this test made.
+	start := engineNow()
 	within := func(what string, got, from, to time.Time) {
 		t.Helper()
 		if got.IsZero() || got.Before(from) || got.After(to) {
@@ -128,7 +133,8 @@ func TestBigQueryPartitionsBytesAndWriteTimes(t *testing.T) {
 	// JOBS' four RECORD columns, NULL for this query job.
 	for _, insert := range []bool{false, true} {
 		_, rows, err := infoSchemaRead(ctx, c, "SELECT bi_engine_statistics IS NULL, session_info IS NULL, continuous_query_info IS NULL, "+
-			"ml_statistics IS NULL, COUNT(*) FROM `region-us`.INFORMATION_SCHEMA.JOBS WHERE job_type = 'QUERY' GROUP BY 1, 2, 3, 4", insert)
+			"ml_statistics IS NULL, COUNT(*) FROM `region-us`.INFORMATION_SCHEMA.JOBS WHERE job_type = 'QUERY' "+
+			fmt.Sprintf("AND creation_time >= TIMESTAMP_MICROS(%d) GROUP BY 1, 2, 3, 4", start.UnixMicro()), insert)
 		if err != nil || len(rows) != 1 || rows[0][0] != true || rows[0][1] != true || rows[0][2] != true || rows[0][3] != true {
 			t.Errorf("insert=%v: JOBS' RECORD columns: %v, %v, want NULL", insert, rows, err)
 		}

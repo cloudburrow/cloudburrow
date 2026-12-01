@@ -8,13 +8,22 @@ package backupdr
 // each backup into the vault and each restore from it: while the key (its
 // primary version, or the version that wrapped the data key) is disabled
 // or destroyed, both fail with FAILED_PRECONDITION, as a vault whose key
-// is unusable cannot be written or read. The backups themselves are Cloud
-// SQL backup runs, dumps the Cloud SQL Admin API keeps; they are not
-// encrypted with the key (docs/backupdr.md).
+// is unusable cannot be written or read. What the key encrypts follows
+// Google's table of workloads
+// (<https://docs.cloud.google.com/backup-disaster-recovery/docs/concepts/cmek>,
+// re-read 2026-11-30): a Compute Engine VM's, an AlloyDB cluster's and a
+// Filestore instance's backups are sealed with a key derived from the
+// vault's data key (VaultKeyFor; #2313, #2321); a Cloud SQL instance's
+// backup runs keep "the source instance's encryption key", as the Cloud
+// SQL Admin API's backups do; a disk's backups keep "the source disk
+// encryption key" and so are kept in a vault without one (a disk plan in a
+// vault with a key is refused) (docs/backupdr.md).
 
 import (
 	"context"
+	"crypto/hkdf"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"regexp"
@@ -84,23 +93,50 @@ func keyError(key string, err error) error {
 // checkVaultKeyFor checks the key of the vault name is under (a data
 // source or a backup), if it has one: an error when it cannot be used.
 func (s *Server) checkVaultKeyFor(name string) error {
+	_, err := s.vaultDEKFor(name)
+	return err
+}
+
+// VaultKeyFor is the key a workload seals the backups of the vault name is
+// under with (a data source or a backup's name), derived from the vault's
+// data key, which its Cloud KMS key unwraps; nil for a vault with none.
+// "AlloyDB cluster backups use the Backup and DR backup vault key to
+// encrypt the backup, rather than the source cluster key" (#2313, docs
+// re-read 2026-11-30: <https://docs.cloud.google.com/backup-disaster-recovery/docs/cloud-console/alloydb/alloydb-backup>),
+// and a Filestore instance's and a Compute Engine instance's use "Backup
+// vault CMEK" (#2321, concepts/cmek below, re-read 2026-11-30).
+// An error when the key cannot be used: "If you temporarily disable or
+// permanently destroy the CMEK, the data protected by that key becomes
+// inaccessible" (<https://docs.cloud.google.com/backup-disaster-recovery/docs/concepts/cmek>).
+func (s *Server) VaultKeyFor(name string) ([]byte, error) {
+	dek, err := s.vaultDEKFor(name)
+	if err != nil || dek == nil {
+		return nil, err
+	}
+	return hkdf.Key(sha256.New, dek, nil, "cloudburrow backupdr workload backups", 32)
+}
+
+// vaultDEKFor is the data key of the vault name is under, unwrapped; nil
+// when the vault has no key.
+func (s *Server) vaultDEKFor(name string) ([]byte, error) {
 	i := strings.Index(name, "/dataSources/")
 	if i < 0 {
-		return nil
+		return nil, nil
 	}
 	s.mu.Lock()
 	v, k := s.st.Vaults[name[:i]], s.kms
 	s.mu.Unlock()
 	if v == nil || v.KMSKey == "" {
-		return nil
+		return nil, nil
 	}
 	if k == nil {
-		return precondition("Backup vault %s is encrypted with %s, and Cloud KMS is not enabled: run up with kms in --services.", v.Name, v.KMSKey)
+		return nil, precondition("Backup vault %s is encrypted with %s, and Cloud KMS is not enabled: run up with kms in --services.", v.Name, v.KMSKey)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	if _, err := k.Decrypt(ctx, v.KMSKey, v.WrappedKey); err != nil {
-		return keyError(v.KMSKey, fmt.Errorf("backup vault %s: %w", v.Name, err))
+	dek, err := k.Decrypt(ctx, v.KMSKey, v.WrappedKey)
+	if err != nil {
+		return nil, keyError(v.KMSKey, fmt.Errorf("backup vault %s: %w", v.Name, err))
 	}
-	return nil
+	return dek, nil
 }

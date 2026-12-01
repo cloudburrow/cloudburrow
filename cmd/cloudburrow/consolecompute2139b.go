@@ -151,6 +151,15 @@ func (p computeGroupsProvider) List(ctx context.Context, project string) (consol
 			mgrs[groupLocation(g)+"/"+vpcStr(g, "name")] = g
 		}
 	}
+	// Every zone's and region's autoscalers in one read
+	// (autoscalers.aggregatedList, whose items are zonal and regional
+	// both), by the link a manager's status names its own with.
+	scalers := map[string]map[string]any{}
+	if m, err := p.call("GET", project, "aggregated/autoscalers", nil, nil); err == nil {
+		for _, a := range aggregatedItems(m, "autoscalers") {
+			scalers[relInProject(vpcStr(a, "selfLink"))] = a
+		}
+	}
 	m, err := p.call("GET", project, "aggregated/instanceGroups", nil, nil)
 	if err != nil {
 		return listing, err
@@ -168,7 +177,7 @@ func (p computeGroupsProvider) List(ctx context.Context, project string) (consol
 			} else {
 				status = "Updating"
 			}
-			auto = autoscaleWords(p.autoscalerOf(project, mgr))
+			auto = autoscaleWords(scalers[relInProject(vpcStr(vmMap(mgr, "status"), "autoscaler"))])
 		}
 		size := "0"
 		if f, ok := g["size"].(float64); ok {
@@ -667,7 +676,8 @@ func (p computeGroupsProvider) group(project string, path []string) (map[string]
 
 // groupVMSelectActions are Google's buttons over the checked VMs of a
 // managed group (compute/docs/instance-groups/stopping-and-starting-
-// vms-in-mig, suspending-and-resuming-vms-in-mig, deleting-vms-in-mig).
+// vms-in-mig, suspending-and-resuming-vms-in-mig, deleting-vms-in-mig,
+// add-remove-vms-in-mig).
 func groupVMSelectActions() []console.Action {
 	sel := []console.Field{{Name: groupVMsField, Type: "hidden"}}
 	act := func(id, label, title, confirm string) console.Action {
@@ -680,6 +690,12 @@ func groupVMSelectActions() []console.Action {
 		act("suspendvms", "Suspend", "Suspend VMs?", "The checked VMs are suspended, their memory kept."),
 		act("resumevms", "Resume", "Resume VMs?", "The checked suspended VMs resume."),
 		act("deletevms", "Delete instance", "Delete instances?", "The checked VMs are deleted, and the group's target size goes down by as many."),
+		// Remove from group: abandonInstances (#2319). As Google's
+		// console has it (add-remove-vms-in-mig, read 2026-11-30): "In
+		// the confirmation dialog, type remove, then click Remove".
+		{ID: "removevms", Label: "Remove from group", SelectionField: groupVMsField, Fields: sel, ConfirmStyle: console.DeleteConfirmName,
+			ConfirmWord: "remove", Submit: "Remove", ConfirmTitle: "Remove instances from group?",
+			Confirm: "The checked VMs leave the group and keep running outside it; the group's target size goes down by as many. A removed VM can't be added back to the group."},
 		updateSelectedAction(),
 	}
 }
@@ -899,7 +915,7 @@ func (p computeGroupsProvider) DetailActions(ctx context.Context, project string
 }
 
 // managedVMs are a manager's VMs, ZONE-qualified (zones/Z/instances/N), by
-// name, skipping those it is deleting.
+// name, skipping those it is deleting or abandoning.
 func (p computeGroupsProvider) managedVMs(project, mg string) (map[string]string, []string, error) {
 	l, err := p.call("POST", project, mg+"/listManagedInstances", nil, map[string]any{})
 	if err != nil {
@@ -909,7 +925,7 @@ func (p computeGroupsProvider) managedVMs(project, mg string) (map[string]string
 	var all []string
 	for _, it := range vmMaps(l, "managedInstances") {
 		// A VM the group is deleting (a resize down) is not acted on.
-		if vpcStr(it, "currentAction") == "DELETING" {
+		if a := vpcStr(it, "currentAction"); a == "DELETING" || a == "ABANDONING" {
 			continue
 		}
 		rel := relInProject(vpcStr(it, "instance"))
@@ -959,7 +975,7 @@ func (p computeGroupsProvider) ActAt(ctx context.Context, project string, path [
 			}
 		}
 		return nil
-	case "startvms", "stopvms", "suspendvms", "resumevms", "deletevms":
+	case "startvms", "stopvms", "suspendvms", "resumevms", "deletevms", "removevms":
 		byName, _, err := p.managedVMs(project, mg)
 		if err != nil {
 			return err
@@ -976,6 +992,9 @@ func (p computeGroupsProvider) ActAt(ctx context.Context, project string, path [
 			return errors.New("check one or more VMs first")
 		}
 		verb := strings.TrimSuffix(action, "vms") + "Instances"
+		if action == "removevms" {
+			verb = "abandonInstances"
+		}
 		_, err = p.call("POST", project, mg+"/"+verb, nil, map[string]any{"instances": toAnyStrings(insts)})
 		return err
 	case "updatevms":

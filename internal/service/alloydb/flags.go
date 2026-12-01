@@ -24,6 +24,40 @@ type flag struct {
 	values   []string
 	restart  bool
 	multi    bool
+	// since is the first major version that has the flag, unset for
+	// every version (#2291).
+	since alloydbpb.DatabaseVersion
+}
+
+// from is f available from version on.
+func (f flag) from(version alloydbpb.DatabaseVersion) flag {
+	f.since = version
+	return f
+}
+
+// listFlag is a flag whose value is a comma-separated list of values.
+func listFlag(name string, restart bool, values ...string) flag {
+	return flag{name: name, typ: alloydbpb.SupportedDatabaseFlag_STRING, values: values, restart: restart, multi: true}
+}
+
+// allVersions are the major versions of AlloyDB's flags.
+var allVersions = []alloydbpb.DatabaseVersion{alloydbpb.DatabaseVersion_POSTGRES_14, alloydbpb.DatabaseVersion_POSTGRES_15,
+	alloydbpb.DatabaseVersion_POSTGRES_16, alloydbpb.DatabaseVersion_POSTGRES_17, alloydbpb.DatabaseVersion_POSTGRES_18}
+
+// versions are the major versions that have f.
+func (f flag) versions() []alloydbpb.DatabaseVersion {
+	var out []alloydbpb.DatabaseVersion
+	for _, v := range allVersions {
+		if v >= f.since {
+			out = append(out, v)
+		}
+	}
+	return out
+}
+
+// sinceLabel is "PostgreSQL 16 or later", as the flags page notes it.
+func sinceLabel(v alloydbpb.DatabaseVersion) string {
+	return "PostgreSQL " + strings.TrimPrefix(v.String(), "POSTGRES_") + " or later"
 }
 
 func intFlag(name string, min, max int64, restart bool) flag {
@@ -40,6 +74,72 @@ func strFlag(name string, restart, multi bool) flag {
 
 var onOff = []string{"on", "off"}
 
+// mlFloatFlags are google_ml_integration's decimal flags and their bounds
+// (reference/model-endpoint).
+var mlFloatFlags = map[string][2]float64{
+	"google_ml_integration.proxy_models_f1_score_threshold":  {0, 1},
+	"google_ml_integration.proxy_models_sampling_percentage": {0.1, 100},
+	// PostgreSQL 18's, its bounds (#2291).
+	"vacuum_max_eager_freeze_failure_rate": {0, 1},
+}
+
+// The flags page's versioned PostgreSQL settings (#2291): those it notes
+// "(PostgreSQL 16 or later)", "17 or later" and "18 or later"
+// (docs.cloud.google.com/alloydb/docs/reference/database-flags, re-read
+// 2026-11-29), with its Instance restarts column, and io_method's "Only
+// sync and worker are supported". The page gives no types or bounds:
+// they are PostgreSQL's own (guc_tables.c of each release), which the
+// server would refuse to start beyond. A flag is refused on a cluster of an
+// older version, whose server has no such setting.
+var (
+	pg16 = alloydbpb.DatabaseVersion_POSTGRES_16
+	pg17 = alloydbpb.DatabaseVersion_POSTGRES_17
+	pg18 = alloydbpb.DatabaseVersion_POSTGRES_18
+)
+
+var versionedFlags = []flag{
+	listFlag("createrole_self_grant", false, "set", "inherit").from(pg16),
+	listFlag("debug_io_direct", false, "data", "wal", "wal_init").from(pg16),
+	enumFlag("debug_logical_replication_streaming", false, "buffered", "immediate").from(pg16),
+	enumFlag("enable_presorted_aggregate", false, onOff...).from(pg16),
+	enumFlag("gss_accept_delegation", false, onOff...).from(pg16),
+	enumFlag("icu_validation_level", false, "disabled", "debug5", "debug4", "debug3", "debug2", "debug1", "log", "notice", "warning", "error").from(pg16),
+	intFlag("max_parallel_apply_workers_per_subscription", 0, 1024, false).from(pg16),
+	intFlag("reserved_connections", 0, 262143, true).from(pg16),
+	intFlag("scram_iterations", 1, 2147483647, false).from(pg16),
+	enumFlag("send_abort_for_crash", false, onOff...).from(pg16),
+	enumFlag("send_abort_for_kill", false, onOff...).from(pg16),
+	intFlag("vacuum_buffer_usage_limit", 0, 16777216, false).from(pg16),
+	enumFlag("allow_alter_system", false, onOff...).from(pg17),
+	intFlag("commit_timestamp_buffers", 0, 131072, true).from(pg17),
+	enumFlag("enable_group_by_reordering", false, onOff...).from(pg17),
+	enumFlag("event_triggers", false, onOff...).from(pg17),
+	intFlag("max_notify_queue_pages", 64, 2147483647, true).from(pg17),
+	intFlag("multixact_member_buffers", 16, 131072, true).from(pg17),
+	intFlag("notify_buffers", 16, 131072, true).from(pg17),
+	intFlag("serializable_buffers", 16, 131072, true).from(pg17),
+	intFlag("subtransaction_buffers", 0, 131072, true).from(pg17),
+	enumFlag("trace_connection_negotiation", true, onOff...).from(pg17),
+	intFlag("transaction_buffers", 0, 131072, true).from(pg17),
+	intFlag("transaction_timeout", 0, 2147483647, false).from(pg17),
+	intFlag("autovacuum_vacuum_max_threshold", -1, 2147483647, false).from(pg18),
+	intFlag("autovacuum_worker_slots", 1, 262143, true).from(pg18),
+	enumFlag("enable_distinct_reordering", false, onOff...).from(pg18),
+	enumFlag("enable_self_join_elimination", false, onOff...).from(pg18),
+	enumFlag("file_copy_method", false, "copy", "clone").from(pg18),
+	intFlag("io_max_combine_limit", 1, 128, true).from(pg18),
+	intFlag("io_max_concurrency", -1, 1024, true).from(pg18),
+	enumFlag("io_method", true, "sync", "worker").from(pg18),
+	intFlag("max_active_replication_origins", 0, 262143, true).from(pg18),
+	enumFlag("md5_password_warnings", false, onOff...).from(pg18),
+	strFlag("ssl_groups", false, false).from(pg18),
+	strFlag("ssl_tls13_ciphers", false, false).from(pg18),
+	strFlag("vacuum_max_eager_freeze_failure_rate", false, false).from(pg18),
+	enumFlag("vacuum_truncate", false, onOff...).from(pg18),
+}
+
+func init() { supportedFlags = append(supportedFlags, versionedFlags...) }
+
 // supportedFlags are the database flags of AlloyDB's supported-flags page
 // (docs.cloud.google.com/alloydb/docs/reference/database-flags, read
 // 2026-11-23) that this instance knows: the PostgreSQL settings the
@@ -52,6 +152,13 @@ var supportedFlags = []flag{
 	enumFlag("alloydb.enable_pg_cron", true, onOff...),
 	enumFlag("alloydb.enable_pg_hint_plan", true, onOff...),
 	enumFlag("alloydb.enable_auto_explain", true, onOff...),
+	// The extensions page's flags (#2311): anon, pg_bigm and
+	// pg_wait_sampling restart the instance, pg_squeeze does not
+	// (reference/database-flags, read 2026-11-30).
+	enumFlag("alloydb.enable_anon", true, onOff...),
+	enumFlag("alloydb.enable_pg_bigm", true, onOff...),
+	enumFlag("alloydb.enable_pg_wait_sampling", true, onOff...),
+	enumFlag("alloydb.enable_pg_squeeze", false, onOff...),
 	enumFlag("alloydb.iam_authentication", false, onOff...),
 	enumFlag("alloydb.logical_decoding", true, onOff...),
 	enumFlag("alloydb.enable_pglogical", true, onOff...),
@@ -60,7 +167,30 @@ var supportedFlags = []flag{
 	intFlag("google_columnar_engine.memory_size_in_mb", 128, 262144, true),
 	enumFlag("google_columnar_engine.enable_auto_columnarization", false, onOff...),
 	enumFlag("google_db_advisor.enabled", true, onOff...),
+	// google_ml_integration's (#2285; reference/alloydb-flags and
+	// reference/model-endpoint, read 2026-11-29), none restarting the
+	// server: enable_model_support, enable_ai_query_engine and
+	// enable_preview_ai_functions gate the extension's functions; the
+	// others are accepted and stored (docs/alloydb.md).
 	enumFlag("google_ml_integration.enable_model_support", false, onOff...),
+	enumFlag("google_ml_integration.enable_ai_query_engine", false, onOff...),
+	enumFlag("google_ml_integration.enable_faster_embedding_generation", false, onOff...),
+	enumFlag("google_ml_integration.enable_ai_function_acceleration", false, onOff...),
+	enumFlag("google_ml_integration.enable_cost_optimized_ai_functions", false, onOff...),
+	enumFlag("google_ml_integration.runtime_accuracy_check", false, onOff...),
+	enumFlag("google_ml_integration.enable_forecasting", false, onOff...),
+	enumFlag("google_ml_integration.enable_preview_ai_functions", false, onOff...),
+	intFlag("google_ml_integration.max_memory_usage_mb", 0, 2147483647, false),
+	enumFlag("google_ml_integration.optimized_ml_agent", false, onOff...),
+	enumFlag("google_ml_integration.proxy_models_enable_accuracy_check", false, onOff...),
+	enumFlag("google_ml_integration.proxy_models_enable_llm_fallback", false, onOff...),
+	enumFlag("google_ml_integration.proxy_models_enable_online_training", false, onOff...),
+	intFlag("google_ml_integration.proxy_models_training_wait_timeout", 0, 3600, false),
+	intFlag("google_ml_integration.proxy_models_retraining_interval_minutes", 0, 2147483647, false),
+	intFlag("google_ml_integration.proxy_models_retraining_batch_size", 1, 10000, false),
+	strFlag("google_ml_integration.proxy_models_f1_score_threshold", false, false),
+	strFlag("google_ml_integration.proxy_models_sampling_percentage", false, false),
+	intFlag("google_ml_integration.proxy_models_max_sampling_count", 10, 10000, false),
 	enumFlag("password.enforce_complexity", false, onOff...),
 	intFlag("password.min_pass_length", 0, 2147483647, false),
 	enumFlag("autovacuum", false, onOff...),
@@ -89,8 +219,16 @@ var supportedFlags = []flag{
 	intFlag("max_replication_slots", 0, 262143, true),
 	intFlag("max_wal_senders", 0, 262143, true),
 	intFlag("max_worker_processes", 0, 262143, true),
+	// pgAudit's settings (#2278): the eight the flags page lists, none
+	// restarting the server (re-read 2026-11-29).
 	strFlag("pgaudit.log", false, true),
+	enumFlag("pgaudit.log_catalog", false, onOff...),
+	enumFlag("pgaudit.log_client", false, onOff...),
+	enumFlag("pgaudit.log_level", false, "debug5", "debug4", "debug3", "debug2", "debug1", "info", "notice", "warning", "log"),
 	enumFlag("pgaudit.log_parameter", false, onOff...),
+	enumFlag("pgaudit.log_relation", false, onOff...),
+	enumFlag("pgaudit.log_statement_once", false, onOff...),
+	strFlag("pgaudit.role", false, false),
 	intFlag("random_page_cost", 0, 2147483647, false),
 	strFlag("search_path", false, false),
 	strFlag("shared_preload_libraries", true, true),
@@ -114,13 +252,30 @@ func flagByName(name string) (flag, bool) {
 
 // checkFlags refuses a flag this instance does not know, and a value its
 // type or bounds do not allow.
-func checkFlags(flags map[string]string, _ alloydbpb.DatabaseVersion) error {
+func checkFlags(flags map[string]string, version alloydbpb.DatabaseVersion) error {
 	for name, v := range flags {
 		f, ok := flagByName(name)
 		if !ok {
 			return apierror.InvalidArgument("database flag %q is not supported", name)
 		}
+		if f.since != 0 && version < f.since {
+			// UNVERIFIED: Google's wording; the flags page notes the
+			// version the flag needs (#2291; re-read 2026-11-29:
+			// docs.cloud.google.com/alloydb/docs/reference/database-flags).
+			return apierror.InvalidArgument("database flag %s is supported on %s, not %s", name, sinceLabel(f.since), version)
+		}
 		switch {
+		case f.multi && len(f.values) > 0:
+			for _, item := range strings.Split(v, ",") {
+				item = strings.TrimSpace(item)
+				okv := item == "" && !strings.Contains(v, ",")
+				for _, a := range f.values {
+					okv = okv || strings.EqualFold(a, item)
+				}
+				if !okv {
+					return apierror.InvalidArgument("database flag %s must be a list of %s, not %q", name, strings.Join(f.values, ", "), v)
+				}
+			}
 		case f.typ == alloydbpb.SupportedDatabaseFlag_INTEGER:
 			n, err := strconv.ParseInt(v, 10, 64)
 			if err != nil || n < f.min || n > f.max {
@@ -137,6 +292,32 @@ func checkFlags(flags map[string]string, _ alloydbpb.DatabaseVersion) error {
 				return apierror.InvalidArgument("database flag %s must be one of %s, not %q", name, strings.Join(f.values, ", "), v)
 			}
 		}
+		if name == "vacuum_buffer_usage_limit" {
+			// PostgreSQL's: 0 turns the ring off, else 128 kB to 16 GB.
+			if n, _ := strconv.ParseInt(v, 10, 64); n != 0 && n < 128 {
+				return apierror.InvalidArgument("database flag vacuum_buffer_usage_limit must be 0 or from 128 to 16777216, not %q", v)
+			}
+		}
+		if b, ok := mlFloatFlags[name]; ok {
+			lo, hi := b[0], b[1]
+			// google_ml_integration's two decimal flags (#2285).
+			f, err := strconv.ParseFloat(v, 64)
+			if err != nil || f < lo || f > hi {
+				return apierror.InvalidArgument("database flag %s must be a number from %g to %g, not %q", name, lo, hi, v)
+			}
+		}
+		if name == "pgaudit.log" {
+			// pgAudit's classes, each optionally excluded with "-" (its
+			// README); a server would not start with another.
+			for _, c := range strings.Split(v, ",") {
+				c = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(c), "-"))
+				switch c {
+				case "read", "write", "function", "role", "ddl", "misc", "misc_set", "all", "none":
+				default:
+					return apierror.InvalidArgument("database flag pgaudit.log must be a list of read, write, function, role, ddl, misc, misc_set, all and none, each optionally prefixed with -, not %q", v)
+				}
+			}
+		}
 	}
 	return nil
 }
@@ -146,8 +327,7 @@ func (s *Server) ListSupportedDatabaseFlags(_ context.Context, req *alloydbpb.Li
 		return nil, err
 	}
 	var all []*alloydbpb.SupportedDatabaseFlag
-	versions := []alloydbpb.DatabaseVersion{alloydbpb.DatabaseVersion_POSTGRES_14, alloydbpb.DatabaseVersion_POSTGRES_15,
-		alloydbpb.DatabaseVersion_POSTGRES_16, alloydbpb.DatabaseVersion_POSTGRES_17}
+	versions := allVersions
 	if req.GetScope() == alloydbpb.SupportedDatabaseFlag_CONNECTION_POOL {
 		// Managed connection pooling's flags (pooling.go), with Google's
 		// ranges. UNVERIFIED: whether Google marks them as needing a
@@ -182,7 +362,7 @@ func (s *Server) ListSupportedDatabaseFlags(_ context.Context, req *alloydbpb.Li
 	}
 	for _, f := range supportedFlags {
 		out := &alloydbpb.SupportedDatabaseFlag{Name: req.GetParent() + "/flags/" + f.name, FlagName: f.name, ValueType: f.typ,
-			AcceptsMultipleValues: f.multi, SupportedDbVersions: versions, RequiresDbRestart: f.restart,
+			AcceptsMultipleValues: f.multi, SupportedDbVersions: f.versions(), RequiresDbRestart: f.restart,
 			Scope: alloydbpb.SupportedDatabaseFlag_DATABASE}
 		switch {
 		case f.typ == alloydbpb.SupportedDatabaseFlag_INTEGER:

@@ -21,6 +21,7 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -76,6 +77,8 @@ type resource struct {
 type perm struct {
 	proto, from, to string
 	cidrs           []string
+	// descs is each range's Description, by its CIDR.
+	descs map[string]string
 }
 
 type device struct {
@@ -820,14 +823,23 @@ func (s *Server) ec2(w http.ResponseWriter, r *http.Request, action string, form
 				break
 			}
 			var cidrs []string
+			descs := map[string]string{}
 			for j := 1; ; j++ {
-				c, ok := form[p+".IpRanges."+strconv.Itoa(j)+".CidrIp"]
+				r := p + ".IpRanges." + strconv.Itoa(j)
+				c, ok := form[r+".CidrIp"]
 				if !ok {
 					break
 				}
+				for _, q := range g.ingress {
+					if q.proto == proto[0] && q.from == form.Get(p+".FromPort") && q.to == form.Get(p+".ToPort") && slices.Contains(q.cidrs, c[0]) {
+						queryError(w, "ec2", http.StatusBadRequest, "InvalidPermission.Duplicate", "the specified rule already exists")
+						return
+					}
+				}
 				cidrs = append(cidrs, c[0])
+				descs[c[0]] = form.Get(r + ".Description")
 			}
-			g.ingress = append(g.ingress, perm{proto[0], form.Get(p + ".FromPort"), form.Get(p + ".ToPort"), cidrs})
+			g.ingress = append(g.ingress, perm{proto[0], form.Get(p + ".FromPort"), form.Get(p + ".ToPort"), cidrs, descs})
 		}
 		ec2Reply(w, action, "<return>true</return>")
 	case "RevokeSecurityGroupIngress":
@@ -1117,7 +1129,11 @@ func (s *Server) sgXML(g *resource) string {
 	for _, p := range g.ingress {
 		fmt.Fprintf(&b, "<item><ipProtocol>%s</ipProtocol><fromPort>%s</fromPort><toPort>%s</toPort><groups/><ipRanges>", esc(p.proto), esc(p.from), esc(p.to))
 		for _, c := range p.cidrs {
-			b.WriteString("<item><cidrIp>" + esc(c) + "</cidrIp></item>")
+			b.WriteString("<item><cidrIp>" + esc(c) + "</cidrIp>")
+			if d := p.descs[c]; d != "" {
+				b.WriteString("<description>" + esc(d) + "</description>")
+			}
+			b.WriteString("</item>")
 		}
 		b.WriteString("</ipRanges><ipv6Ranges/><prefixListIds/></item>")
 	}

@@ -2,8 +2,10 @@ package console
 
 import (
 	"net/http"
+	"strings"
 
 	"github.com/cloudburrow/cloudburrow/internal/localai"
+	"github.com/cloudburrow/cloudburrow/internal/modelgarden"
 )
 
 // Model Garden and Agent Garden (#1839).
@@ -31,6 +33,19 @@ type GardenModel struct {
 	// Local is the localai catalogue ID that runs this model on this
 	// machine, or empty when CloudBurrow has no local runtime for it.
 	Local string `json:"local,omitempty"`
+	// Publisher is the publisher model ModelGardenService.Deploy takes for
+	// this card (#2292), whose Deploy on Agent Platform deploys one of its
+	// resource IDs to an endpoint on the instance's cluster.
+	Publisher string `json:"publisher,omitempty"`
+}
+
+// gardenVersion is one resource ID of a publisher model's Deploy pane.
+type gardenVersion struct {
+	ResourceID string `json:"resourceId"`
+	Name       string `json:"name"` // publisher_model_name
+	Title      string `json:"title"`
+	Checkpoint string `json:"checkpoint"`
+	DeployName string `json:"deployName"`
 }
 
 // GardenAgent is one Agent Garden card.
@@ -54,6 +69,8 @@ type gardenModelView struct {
 	Unavailable string `json:"unavailable,omitempty"`
 	// LocalState is the local model's state (see localai.ModelState).
 	LocalState *localai.ModelState `json:"localState,omitempty"`
+	// Versions are a publisher model's resource IDs, the default first.
+	Versions []gardenVersion `json:"versions,omitempty"`
 }
 
 // NotLocal is what a card with no local runtime says.
@@ -71,11 +88,25 @@ func (s *Server) handleModelGarden(w http.ResponseWriter, _ *http.Request) {
 	out := make([]gardenModelView, 0, len(gardenModels))
 	for _, m := range gardenModels {
 		v := gardenModelView{GardenModel: m}
+		if m.Publisher != "" {
+			for _, c := range modelgarden.PublisherVersions(m.Publisher) {
+				v.Versions = append(v.Versions, gardenVersion{ResourceID: c.ResourceID, Name: c.Name(), Title: c.Title,
+					Checkpoint: c.HFModelID, DeployName: strings.ReplaceAll(c.ResourceID, "/", "_") + "-one-click-deploy"})
+			}
+			if s.garden != nil && s.garden.Cluster != nil {
+				v.Deployable = true
+			} else {
+				v.Unavailable = "Not available locally: deploying " + m.Name + " needs the instance's cluster " +
+					"(start CloudBurrow with a local AI model or with --services including run)."
+			}
+			out = append(out, v)
+			continue
+		}
 		switch st, ok := states[m.Local]; {
 		case m.Local == "":
 			v.Unavailable = NotLocal
 		case states == nil:
-			v.Unavailable = "Not available on this instance: local model management is off " +
+			v.Unavailable = "Not available locally: local model management is off " +
 				"(start CloudBurrow with local AI to deploy it here)."
 		case !ok:
 			v.Unavailable = NotLocal

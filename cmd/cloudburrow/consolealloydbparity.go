@@ -77,6 +77,62 @@ func alloyDBEncryption(cfg *alloydbpb.EncryptionConfig) string {
 	return "Google-managed"
 }
 
+// The encryption choice of Create cluster, Create backup and Restore
+// (#2313), with the labels of Google's console (docs.cloud.google.com/
+// alloydb/docs/use-cmek and cluster-create, read 2026-11-30).
+const (
+	alloyDBEncryptionSection = "Advanced encryption options"
+	alloyDBEncryptionGoogle  = "GOOGLE"
+	alloyDBEncryptionCMEK    = "CMEK"
+)
+
+// alloyDBEncryptionFields are the encryption choice, Google-managed by
+// default, and the key, shown for CMEK; what is the key for names it.
+func alloyDBEncryptionFields(what string) []console.Field {
+	return []console.Field{
+		{Name: "encryption", Label: "Encryption", Type: "radio", Section: alloyDBEncryptionSection, Default: alloyDBEncryptionGoogle,
+			Options: []string{alloyDBEncryptionGoogle, alloyDBEncryptionCMEK},
+			OptionLabels: map[string]string{alloyDBEncryptionGoogle: "Google-managed encryption key",
+				alloyDBEncryptionCMEK: "Customer-managed encryption key (CMEK)"}},
+		{Name: "kmsKey", Label: "Select a customer-managed key", Type: "text", Section: alloyDBEncryptionSection,
+			ShowWhen: "encryption=" + alloyDBEncryptionCMEK, Required: true,
+			Help: "projects/PROJECT/locations/REGION/keyRings/RING/cryptoKeys/KEY, a key of this instance's Cloud KMS in the " + what +
+				"'s region. The AlloyDB service agent, service-PROJECT_NUMBER@gcp-sa-alloydb.iam.gserviceaccount.com, needs the " +
+				"Cloud KMS CryptoKey Encrypter/Decrypter role on it. The data is encrypted with a key that only it unwraps: while its " +
+				"version is disabled or destroyed the data cannot be read."},
+	}
+}
+
+// alloyDBEncryptionConfig is the encryption choice's config, nil for
+// Google-managed.
+func alloyDBEncryptionConfig(values map[string]string) (*alloydbpb.EncryptionConfig, error) {
+	if values["encryption"] != alloyDBEncryptionCMEK {
+		return nil, nil
+	}
+	key := strings.TrimSpace(values["kmsKey"])
+	if key == "" {
+		return nil, fmt.Errorf("select a customer-managed key")
+	}
+	return &alloydbpb.EncryptionConfig{KmsKeyName: key}, nil
+}
+
+// alloyDBInfoEncryption is an encryption_info's type, as the lists say it:
+// continuous backup without a key of its own takes the cluster's.
+func alloyDBInfoEncryption(info *alloydbpb.EncryptionInfo) string {
+	if info.GetEncryptionType() == alloydbpb.EncryptionInfo_CUSTOMER_MANAGED_ENCRYPTION {
+		return "Customer-managed"
+	}
+	return "Google-managed"
+}
+
+// alloyDBKeyVersions are the key versions an encryption_info names.
+func alloyDBKeyVersions(info *alloydbpb.EncryptionInfo) string {
+	if len(info.GetKmsKeyVersions()) == 0 {
+		return "-"
+	}
+	return strings.Join(info.GetKmsKeyVersions(), ", ")
+}
+
 func alloyDBInstanceResourceType(t alloydbpb.Instance_InstanceType) string {
 	return alloyDBInstanceType(t) + " instance"
 }
@@ -203,7 +259,8 @@ func alloyDBDataProtection(ctx context.Context, s *alloydb.Server, c *alloydbpb.
 				{Label: "Continuous backup and recovery", Value: cbState, Action: "edit-continuous-backup", ActionText: "Edit"},
 				{Label: "Recovery window (days)", Value: window},
 				{Label: "Earliest restore point", Value: earliest},
-				{Label: "Encryption", Value: alloyDBEncryption(cb.GetEncryptionConfig())}}},
+				{Label: "Encryption", Value: alloyDBInfoEncryption(c.GetContinuousBackupInfo().GetEncryptionInfo())},
+				{Label: "Key versions in use", Value: alloyDBKeyVersions(c.GetContinuousBackupInfo().GetEncryptionInfo())}}},
 			{Heading: "Automated backup policy", Properties: []console.Property{
 				{Label: "Automated backups", Value: autoState, Action: "edit-automated-backup", ActionText: "Edit"},
 				{Label: "Schedule", Value: schedule},

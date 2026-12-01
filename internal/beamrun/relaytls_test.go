@@ -74,4 +74,27 @@ func TestWriteRelayTLS(t *testing.T) {
 	if got := jobGoogleHosts(map[string]string{"storage": "127.0.0.1:3"}); strings.Join(got, ",") != "storage.googleapis.com" || !googleHTTPHosts[got[0]] {
 		t.Errorf("jobGoogleHosts(storage only) = %v; want storage.googleapis.com, its requests' Host rewritten", got)
 	}
+	// The relay's address, which a client given BIGTABLE_EMULATOR_HOST
+	// dials over TLS (#2281), is the certificate's IP address.
+	withIP := filepath.Join(t.TempDir(), "tls")
+	if err := writeRelayTLS(withIP, "172.18.0.2"); err != nil {
+		t.Fatal(err)
+	}
+	pair, err = tls.LoadX509KeyPair(filepath.Join(withIP, "cert.pem"), filepath.Join(withIP, "key.pem"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	caPEM, _ = os.ReadFile(filepath.Join(withIP, "ca.pem"))
+	roots = x509.NewCertPool()
+	roots.AppendCertsFromPEM(caPEM)
+	leaf, _ = x509.ParseCertificate(pair.Certificate[0])
+	if _, err := leaf.Verify(x509.VerifyOptions{DNSName: "172.18.0.2", Roots: roots}); err != nil {
+		t.Errorf("the certificate for the relay's address: %v", err)
+	}
+	if _, err := leaf.Verify(x509.VerifyOptions{DNSName: "172.18.0.3", Roots: roots}); err == nil {
+		t.Error("the certificate verifies for another address")
+	}
+	if len(leaf.DNSNames) != 1 || leaf.DNSNames[0] != relayName {
+		t.Errorf("the certificate's names are %v; want only %s", leaf.DNSNames, relayName)
+	}
 }

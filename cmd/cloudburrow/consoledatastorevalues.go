@@ -22,7 +22,8 @@ package main
 // what the form shows. An array inside an array and an indexed value over
 // 1,500 bytes are refused before the write, as Datastore would refuse them;
 // so is an excluded value before an indexed one in the same array, which
-// Datastore would move (datastoreArrayOrder).
+// the emulator moves and whose order Google does not document
+// (datastoreArrayOrder, #941).
 
 import (
 	"context"
@@ -198,18 +199,29 @@ func addDatastoreElement(prop *datastorepb.Value, name string, steps []any, valu
 }
 
 // datastoreArrayOrder refuses an array whose values would not read back in
-// the order written: Datastore stores an array's values that are excluded
-// from indexes after its indexed ones, keeping each group's order (measured
-// against the emulator, top level and inside an embedded entity), so an
-// excluded value before an indexed one would move to the end. label names
-// the value the change writes.
+// the order written. Google documents only that "the order of values in an
+// array is preserved as long as all values have identical settings for
+// 'excludeFromIndexes'" (ArrayValue.values in the Datastore v1 API
+// reference, re-read 2026-11-29, #941), so an array mixing the two has no
+// documented order. The emulator stores such an array's excluded values
+// after its indexed ones, keeping each group's order (measured in #911, top
+// level and inside an embedded entity; pinned by
+// TestDatastoreEmulatorOrdersAMixedArrayIndexedFirst), so an excluded value
+// before an indexed one would move to the end; an array whose indexed
+// values all come first reads back as written.
+// UNVERIFIED (#941; docs re-read 2026-11-29, still unanswered:
+// https://cloud.google.com/datastore/docs/reference/data/rest/Shared.Types/ArrayValue):
+// what order production Firestore in Datastore mode gives an array mixing
+// the two is not documented and has not been measured, since nothing here
+// calls live GCP; the refusal keeps the emulator's measured behaviour.
 func datastoreArrayOrder(values []*datastorepb.Value, label string) error {
 	excluded := false
 	for _, v := range values {
 		if v.GetExcludeFromIndexes() {
 			excluded = true
 		} else if excluded {
-			return fmt.Errorf("%s: Datastore stores an array's values excluded from indexes after its indexed ones, "+
+			return fmt.Errorf("%s: Datastore keeps an array's order only while all its values have the same Exclude from indexes setting, "+
+				"and stores the values excluded from indexes after the indexed ones, "+
 				"so this change would reorder the array; an excluded value goes after every indexed value of its array", label)
 		}
 	}

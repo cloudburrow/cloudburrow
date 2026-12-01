@@ -1,0 +1,559 @@
+CloudBurrow patch 4 of 4 to the Cloud Spanner emulator v1.5.58
+(GoogleCloudPlatform/cloud-spanner-emulator, commit
+a081a7e71aba5f4d05fc8c6b21ef1a269dcbac28, Apache-2.0).
+
+Upstream files: backend/query/BUILD, backend/query/catalog.cc,
+backend/query/queryable_named_schema.{h,cc},
+backend/query/queryable_property_graph.{h,cc},
+backend/schema/builders/named_schema_builder.h,
+backend/schema/catalog/named_schema.{h,cc},
+backend/schema/catalog/property_graph.cc,
+backend/schema/printer/print_ddl.cc,
+backend/schema/updater/schema_updater.cc,
+backend/schema/validators/named_schema_validator.cc, common/errors.{h,cc}.
+
+Why (cloudburrow/cloudburrow#2029): "Spanner Graph supports creating
+property graphs within a named schema" (Create and manage a Spanner Graph
+schema, "Create a property graph in a named schema", re-read 2026-11-29:
+CREATE OR REPLACE PROPERTY GRAPH sch2.FinGraph NODE TABLES (sch1.Person,
+sch2.Account) ...), and INFORMATION_SCHEMA.PROPERTY_GRAPHS has a
+PROPERTY_GRAPH_SCHEMA column ("An empty string if unnamed"). The emulator
+refused both: a graph in a named schema failed its DDL ("GetPropertyGraph is
+not implemented yet.": the named schema's catalog had no property graphs),
+and a graph over a named schema's table aborted the process (ABSL_LOG(FATAL)
+"PropertyGraph not supported in named schemas" when the next query built the
+catalog). Now:
+- a named schema's catalog holds its property graphs, so GRAPH sch.G and
+  GRAPH_TABLE(sch.G ...) resolve them; the graph's name path is [sch, G];
+- an element table keeps its table's schema (sch1.Person, not Person), and
+  the graph finds it by its catalog path;
+- a graph in a named schema is one of the schema's objects, so CREATE needs
+  the schema (Schema not found) and DROP SCHEMA is refused while the graph
+  exists ("Dependent property graphs:");
+- PROPERTY_GRAPH_METADATA_JSON names the graph's schema and each element
+  table's base schema (baseSchemaName sch1, baseTableName Person), and an
+  element table in a named schema is named by its alias, as the graph's
+  REFERENCES clauses name it (Person); GetDatabaseDdl prints sch1.Person
+  without AS Person.
+
+diff --git a/backend/query/BUILD b/backend/query/BUILD
+index 4c5122a..3e4a2a3 100644
+--- a/backend/query/BUILD
++++ b/backend/query/BUILD
+@@ -709,6 +709,7 @@ cc_library(
+     deps = [
+         ":function_catalog",
+         ":queryable_model",
++        ":queryable_property_graph",
+         ":queryable_sequence",
+         ":queryable_table",
+         ":queryable_view",
+diff --git a/backend/query/catalog.cc b/backend/query/catalog.cc
+index 0bd1266..f628077 100644
+--- a/backend/query/catalog.cc
++++ b/backend/query/catalog.cc
+@@ -314,29 +314,18 @@ Catalog::Catalog(
+     }
+   }
+ 
++  // A property graph's element tables may be in named schemas, and the graph
++  // itself in one (CREATE PROPERTY GRAPH schema.graph), as Spanner Graph
++  // documents. Its element tables are found by their catalog paths
++  // (QueryablePropertyGraph), so the graphs come after every table.
+   for (const auto* graph : schema->property_graphs()) {
+     std::string name = graph->Name();
+-    // Confirm that the property graph is not in a named schema as that is not
+-    // supported yet.
+     if (SDLObjectName::IsFullyQualifiedName(name)) {
+-      ABSL_LOG(FATAL) << "PropertyGraph not supported in named schemas. " << name;
++      absl::Status status = AddObjectToNamedSchema(
++          std::string(SDLObjectName::GetSchemaName(name)),
++          std::make_unique<QueryablePropertyGraph>(this, type_factory, graph));
++      LOG_IF(ERROR, !status.ok()) << status.message();
+     } else {
+-      for (const auto& node_table : graph->NodeTables()) {
+-        std::string node_table_name = node_table.name();
+-        if (SDLObjectName::IsFullyQualifiedName(node_table_name)) {
+-          ABSL_LOG(FATAL) << "PropertyGraph not supported in named schemas. "
+-                     << "Element table is within a named schema: "
+-                     << node_table_name;
+-        }
+-      }
+-      for (const auto& edge_table : graph->EdgeTables()) {
+-        std::string edge_table_name = edge_table.name();
+-        if (SDLObjectName::IsFullyQualifiedName(edge_table_name)) {
+-          ABSL_LOG(FATAL) << "PropertyGraph not supported in named schemas. "
+-                     << "Element table is within a named schema: "
+-                     << edge_table_name;
+-        }
+-      }
+       property_graphs_[graph->Name()] =
+           std::make_unique<QueryablePropertyGraph>(this, type_factory, graph);
+     }
+diff --git a/backend/query/queryable_named_schema.cc b/backend/query/queryable_named_schema.cc
+index 02e00a6..19d54b2 100644
+--- a/backend/query/queryable_named_schema.cc
++++ b/backend/query/queryable_named_schema.cc
+@@ -17,6 +17,7 @@
+ #include "backend/query/queryable_named_schema.h"
+ 
+ #include <string>
++#include <string_view>
+ 
+ #include "googlesql/public/catalog.h"
+ #include "googlesql/public/types/type.h"
+@@ -85,6 +86,17 @@ absl::Status QueryableNamedSchema::GetFunction(
+   return error::FunctionNotFound(name);
+ }
+ 
++absl::Status QueryableNamedSchema::GetPropertyGraph(
++    std::string_view name, const googlesql::PropertyGraph*& graph,
++    const FindOptions& options) {
++  if (auto it = property_graphs_.find(std::string(name));
++      it != property_graphs_.end()) {
++    graph = it->second.get();
++    return absl::OkStatus();
++  }
++  return error::PropertyGraphNotFound(name);
++}
++
+ // Should not be called but is required per the googlesql::Catalog interface.
+ absl::Status QueryableNamedSchema::GetType(const std::string& name,
+                                            const googlesql::Type** type,
+diff --git a/backend/query/queryable_named_schema.h b/backend/query/queryable_named_schema.h
+index 12472c9..0fb4303 100644
+--- a/backend/query/queryable_named_schema.h
++++ b/backend/query/queryable_named_schema.h
+@@ -19,6 +19,7 @@
+ 
+ #include <memory>
+ #include <string>
++#include <string_view>
+ #include <utility>
+ 
+ #include "googlesql/public/catalog.h"
+@@ -28,6 +29,7 @@
+ #include "backend/common/case.h"
+ #include "backend/query/function_catalog.h"
+ #include "backend/query/queryable_model.h"
++#include "backend/query/queryable_property_graph.h"
+ #include "backend/query/queryable_sequence.h"
+ #include "backend/query/queryable_table.h"
+ #include "backend/query/queryable_view.h"
+@@ -72,6 +74,10 @@ class QueryableNamedSchema : public googlesql::EnumerableCatalog {
+     models_[model->Name()] = std::move(model);
+   }
+ 
++  void AddObject(std::unique_ptr<const QueryablePropertyGraph> graph) {
++    property_graphs_[graph->Name()] = std::move(graph);
++  }
++
+   void AddObject(std::unique_ptr<const googlesql::Function> function) {
+     udfs_[function->Name()] = std::move(function);
+   }
+@@ -99,12 +105,20 @@ class QueryableNamedSchema : public googlesql::EnumerableCatalog {
+                            const googlesql::Function** function,
+                            const FindOptions& options) final;
+ 
++  // The property graphs created in this named schema (CREATE PROPERTY GRAPH
++  // schema.graph), found by their names in it.
++  absl::Status GetPropertyGraph(std::string_view name,
++                                const googlesql::PropertyGraph*& graph,
++                                const FindOptions& options) final;
++
+  private:
+   CaseInsensitiveStringMap<std::unique_ptr<const QueryableTable>> tables_;
+   CaseInsensitiveStringMap<std::unique_ptr<const QueryableSequence>> sequences_;
+   CaseInsensitiveStringMap<std::unique_ptr<const QueryableView>> views_;
+   CaseInsensitiveStringMap<std::unique_ptr<const QueryableModel>> models_;
+   CaseInsensitiveStringMap<std::unique_ptr<const googlesql::Function>> udfs_;
++  CaseInsensitiveStringMap<std::unique_ptr<const QueryablePropertyGraph>>
++      property_graphs_;
+ 
+   // Functions available in the default schema.
+   const FunctionCatalog* function_catalog_ = nullptr;
+diff --git a/backend/query/queryable_property_graph.cc b/backend/query/queryable_property_graph.cc
+index 294855e..9679b69 100644
+--- a/backend/query/queryable_property_graph.cc
++++ b/backend/query/queryable_property_graph.cc
+@@ -31,6 +31,7 @@
+ #include "absl/status/status.h"
+ #include "absl/strings/match.h"
+ #include "absl/strings/str_cat.h"
++#include "absl/strings/str_split.h"
+ #include "absl/strings/string_view.h"
+ #include "absl/types/span.h"
+ #include "backend/query/analyzer_options.h"
+@@ -44,6 +45,16 @@ namespace spanner {
+ namespace emulator {
+ namespace backend {
+ 
++namespace {
++
++// The catalog path of an element table: [schema, table] for a table in a
++// named schema (whose backend name is schema.table), else [table].
++std::vector<std::string> TablePath(absl::string_view name) {
++  return absl::StrSplit(name, '.');
++}
++
++}  // namespace
++
+ // Helper function to match up the column names in a GraphElementTable to the
+ // columns in the underlying Table.
+ absl::Status MatchGraphTableColumnHelper(
+@@ -178,7 +189,7 @@ QueryableGraphElementTableInternal::QueryableGraphElementTableInternal(
+   const googlesql::Table* data_source_table;
+   std::string data_source_table_name = wrapped_element_table_->name();
+   absl::Status find_status =
+-      catalog->FindTable({data_source_table_name}, &data_source_table);
++      catalog->FindTable(TablePath(data_source_table_name), &data_source_table);
+   if (!find_status.ok()) {
+     ABSL_LOG(FATAL) << "Data source table not found in catalog: "
+                << data_source_table_name;
+@@ -282,7 +293,7 @@ QueryableGraphDynamicLabel::QueryableGraphDynamicLabel(
+   const googlesql::Table* data_source_table;
+   const std::string& data_source_table_name = element_table->name();
+   absl::Status find_status =
+-      catalog->FindTable({data_source_table_name}, &data_source_table);
++      catalog->FindTable(TablePath(data_source_table_name), &data_source_table);
+   if (!find_status.ok()) {
+     ABSL_LOG(FATAL) << "Data source table not found in catalog: "
+                << data_source_table_name;
+@@ -325,7 +336,7 @@ QueryableGraphDynamicProperties::QueryableGraphDynamicProperties(
+   const googlesql::Table* data_source_table;
+   std::string data_source_table_name = element_table->name();
+   absl::Status find_status =
+-      catalog->FindTable({data_source_table_name}, &data_source_table);
++      catalog->FindTable(TablePath(data_source_table_name), &data_source_table);
+   if (!find_status.ok()) {
+     ABSL_LOG(FATAL) << "Data source table not found in catalog: "
+                << data_source_table_name;
+@@ -393,7 +404,7 @@ QueryableGraphNodeTableReference::QueryableGraphNodeTableReference(
+ 
+   const googlesql::Table* referencing_edge_table;
+   absl::Status find_status =
+-      catalog->FindTable({wrapped_edge_table->name()}, &referencing_edge_table);
++      catalog->FindTable(TablePath(wrapped_edge_table->name()), &referencing_edge_table);
+   if (!find_status.ok()) {
+     ABSL_LOG(FATAL) << "Data source edge table not found in catalog: "
+                << wrapped_edge_table->name();
+diff --git a/backend/query/queryable_property_graph.h b/backend/query/queryable_property_graph.h
+index 9b9367a..ad58640 100644
+--- a/backend/query/queryable_property_graph.h
++++ b/backend/query/queryable_property_graph.h
+@@ -30,6 +30,7 @@
+ #include "absl/status/status.h"
+ #include "absl/status/statusor.h"
+ #include "absl/strings/str_cat.h"
++#include "absl/strings/str_split.h"
+ #include "absl/strings/string_view.h"
+ #include "absl/types/span.h"
+ #include "backend/common/case.h"
+@@ -431,7 +432,10 @@ class QueryablePropertyGraph : public googlesql::PropertyGraph {
+       googlesql::Catalog* catalog, googlesql::TypeFactory* type_factory,
+       const google::spanner::emulator::backend::PropertyGraph*
+           wrapped_property_graph)
+-      : wrapped_property_graph_(wrapped_property_graph) {
++      : wrapped_property_graph_(wrapped_property_graph),
++        // A graph in a named schema (CREATE PROPERTY GRAPH schema.graph) is
++        // named schema.graph in the backend schema, as its tables are.
++        name_path_(NamePathOf(wrapped_property_graph->Name())) {
+     for (const auto& label : wrapped_property_graph->Labels()) {
+       labels_[label.name] =
+           std::make_unique<QueryableGraphElementLabel>(this, &label);
+@@ -461,14 +465,16 @@ class QueryablePropertyGraph : public googlesql::PropertyGraph {
+   }
+ 
+   googlesql::Catalog* catalog() const { return catalog_; }
+-  std::string Name() const override { return wrapped_property_graph_->Name(); }
++  // The graph's name in its schema: G of a graph created as sch.G.
++  std::string Name() const override { return name_path_.back(); }
+ 
+   absl::Span<const std::string> NamePath() const override {
+-    // TODO: Support full graph name path after spanner supports it
+-    return {&wrapped_property_graph_->Name(), 1};
++    return name_path_;
+   }
+ 
+-  std::string FullName() const override { return Name(); }
++  std::string FullName() const override {
++    return wrapped_property_graph_->Name();
++  }
+ 
+   absl::Status FindLabelByName(
+       absl::string_view name,
+@@ -554,10 +560,16 @@ class QueryablePropertyGraph : public googlesql::PropertyGraph {
+   }
+ 
+  private:
++  static std::vector<std::string> NamePathOf(absl::string_view name) {
++    return absl::StrSplit(name, '.');
++  }
++
+   // The catalog to which this property graph belongs. Not owned.
+   googlesql::Catalog* catalog_;
+   const google::spanner::emulator::backend::PropertyGraph* const
+       wrapped_property_graph_;
++  // [schema, graph] for a graph in a named schema, else [graph].
++  const std::vector<std::string> name_path_;
+ 
+   CaseInsensitiveStringMap<std::unique_ptr<const QueryableGraphElementLabel>>
+       labels_;
+diff --git a/backend/schema/builders/named_schema_builder.h b/backend/schema/builders/named_schema_builder.h
+index 0eed9a8..9341f2e 100644
+--- a/backend/schema/builders/named_schema_builder.h
++++ b/backend/schema/builders/named_schema_builder.h
+@@ -161,6 +161,12 @@ class NamedSchema::Editor {
+     return *this;
+   }
+ 
++  Editor& add_property_graph(const PropertyGraph* graph) {
++    instance_->property_graphs_.push_back(graph);
++    instance_->property_graphs_map_[graph->Name()] = graph;
++    return *this;
++  }
++
+  private:
+   // Not owned.
+   NamedSchema* instance_;
+diff --git a/backend/schema/catalog/named_schema.cc b/backend/schema/catalog/named_schema.cc
+index e50ad5f..c541a53 100644
+--- a/backend/schema/catalog/named_schema.cc
++++ b/backend/schema/catalog/named_schema.cc
+@@ -22,6 +22,7 @@
+ #include "absl/status/status.h"
+ #include "backend/common/case.h"
+ #include "backend/schema/catalog/index.h"
++#include "backend/schema/catalog/property_graph.h"
+ #include "backend/schema/catalog/sequence.h"
+ #include "backend/schema/catalog/table.h"
+ #include "backend/schema/catalog/udf.h"
+@@ -85,6 +86,8 @@ absl::Status NamedSchema::DeepClone(SchemaGraphEditor* editor,
+       CloneOrDeleteSchemaObjects(editor, sequences_, sequences_map_));
+   GOOGLESQL_RETURN_IF_ERROR(CloneOrDeleteSchemaObjects(editor, indexes_, indexes_map_));
+   GOOGLESQL_RETURN_IF_ERROR(CloneOrDeleteSchemaObjects(editor, udfs_, udfs_map_));
++  GOOGLESQL_RETURN_IF_ERROR(CloneOrDeleteSchemaObjects(editor, property_graphs_,
++                                             property_graphs_map_));
+ 
+   return absl::OkStatus();
+ }
+diff --git a/backend/schema/catalog/named_schema.h b/backend/schema/catalog/named_schema.h
+index 2d0e50c..a9fb769 100644
+--- a/backend/schema/catalog/named_schema.h
++++ b/backend/schema/catalog/named_schema.h
+@@ -30,6 +30,7 @@
+ #include "backend/common/case.h"
+ #include "backend/common/ids.h"
+ #include "backend/schema/catalog/index.h"
++#include "backend/schema/catalog/property_graph.h"
+ #include "backend/schema/catalog/sequence.h"
+ #include "backend/schema/catalog/table.h"
+ #include "backend/schema/catalog/udf.h"
+@@ -56,6 +57,9 @@ class NamedSchema : public SchemaNode {
+   absl::Span<const Index* const> indexes() const { return indexes_; }
+   absl::Span<const Sequence* const> sequences() const { return sequences_; }
+   absl::Span<const Udf* const> udfs() const { return udfs_; }
++  absl::Span<const PropertyGraph* const> property_graphs() const {
++    return property_graphs_;
++  }
+ 
+   // Finds a Table by name. Returns nullptr if the named schema doesn't contain
+   // a Table called "table_name."
+@@ -155,6 +159,8 @@ class NamedSchema : public SchemaNode {
+ 
+   std::vector<const Udf*> udfs_;
+   CaseInsensitiveStringMap<const Udf*> udfs_map_;
++  std::vector<const PropertyGraph*> property_graphs_;
++  CaseInsensitiveStringMap<const PropertyGraph*> property_graphs_map_;
+ };
+ 
+ }  // namespace backend
+diff --git a/backend/schema/catalog/property_graph.cc b/backend/schema/catalog/property_graph.cc
+index c4f641f..caad1b3 100644
+--- a/backend/schema/catalog/property_graph.cc
++++ b/backend/schema/catalog/property_graph.cc
+@@ -23,6 +23,7 @@
+ #include "absl/strings/str_join.h"
+ #include "absl/strings/string_view.h"
+ #include "backend/schema/catalog/property_graph.pb.h"
++#include "backend/schema/catalog/schema.h"
+ #include "backend/schema/graph/schema_graph_editor.h"
+ #include "backend/schema/graph/schema_node.h"
+ #include "backend/schema/updater/schema_validation_context.h"
+@@ -94,18 +95,40 @@ inline void SetNodeTableReferenceProto(
+   }
+ }
+ 
++namespace {
++
++// The name of an element table: the table's name for one in the default
++// schema, as before; for one in a named schema its alias, the name the
++// graph's REFERENCES clauses use (Person for sch.Person).
++std::string ElementName(const PropertyGraph::GraphElementTable& element) {
++  if (SDLObjectName::IsFullyQualifiedName(element.name()) &&
++      !element.alias().empty()) {
++    return element.alias();
++  }
++  return element.name();
++}
++
++}  // namespace
++
+ catalog::PropertyGraphProto PropertyGraph::ToProto() const {
+   catalog::PropertyGraphProto proto;
++  // A graph in a named schema (schema.graph) is reported as in that schema,
++  // as INFORMATION_SCHEMA.PROPERTY_GRAPHS reports it, and so is each element
++  // table's base table: Spanner Graph names an element table by its alias,
++  // which defaults to the table's name in its schema.
++  const auto [graph_schema, graph_name] = SDLObjectName::SplitSchemaName(name_);
+   proto.set_catalog("");
+-  proto.set_schema("");
+-  proto.set_name(name_);
++  proto.set_schema(std::string(graph_schema));
++  proto.set_name(std::string(graph_name));
+   for (const auto& node : node_tables_) {
+     auto& node_proto = *proto.add_node_tables();
+-    node_proto.set_name(node.name());
++    node_proto.set_name(ElementName(node));
+     node_proto.set_kind(catalog::GraphElementTableProto::NODE);
+-    node_proto.set_base_table_name(node.name());
++    node_proto.set_base_table_name(
++        std::string(SDLObjectName::GetInSchemaName(node.name())));
+     node_proto.set_base_catalog_name("");
+-    node_proto.set_base_schema_name("");
++    node_proto.set_base_schema_name(
++        std::string(SDLObjectName::GetSchemaName(node.name())));
+     for (const auto& key_clause_column : node.key_clause_columns()) {
+       node_proto.add_key_columns(key_clause_column);
+     }
+@@ -129,11 +152,13 @@ catalog::PropertyGraphProto PropertyGraph::ToProto() const {
+   }
+   for (const auto& edge : edge_tables_) {
+     auto& edge_proto = *proto.add_edge_tables();
+-    edge_proto.set_name(edge.name());
++    edge_proto.set_name(ElementName(edge));
+     edge_proto.set_kind(catalog::GraphElementTableProto::EDGE);
+-    edge_proto.set_base_table_name(edge.name());
++    edge_proto.set_base_table_name(
++        std::string(SDLObjectName::GetInSchemaName(edge.name())));
+     edge_proto.set_base_catalog_name("");
+-    edge_proto.set_base_schema_name("");
++    edge_proto.set_base_schema_name(
++        std::string(SDLObjectName::GetSchemaName(edge.name())));
+     for (const auto& key_clause_column : edge.key_clause_columns()) {
+       edge_proto.add_key_columns(key_clause_column);
+     }
+diff --git a/backend/schema/printer/print_ddl.cc b/backend/schema/printer/print_ddl.cc
+index 98096e4..ce131eb 100644
+--- a/backend/schema/printer/print_ddl.cc
++++ b/backend/schema/printer/print_ddl.cc
+@@ -534,8 +534,11 @@ std::string PrintGraphElementTable(
+     const PropertyGraph* property_graph,
+     const PropertyGraph::GraphElementTable& graph_element_table) {
+   std::string statement = absl::Substitute("$0", graph_element_table.name());
++  // An element table's default name is its table's name in its schema:
++  // Person for sch.Person.
+   if (!graph_element_table.alias().empty() &&
+-      graph_element_table.alias() != graph_element_table.name()) {
++      graph_element_table.alias() !=
++          SDLObjectName::GetInSchemaName(graph_element_table.name())) {
+     absl::StrAppend(&statement, " AS ", graph_element_table.alias());
+   }
+ 
+diff --git a/backend/schema/updater/schema_updater.cc b/backend/schema/updater/schema_updater.cc
+index 4ccdac4..e0a06ce 100644
+--- a/backend/schema/updater/schema_updater.cc
++++ b/backend/schema/updater/schema_updater.cc
+@@ -6533,9 +6533,19 @@ absl::Status SchemaUpdaterImpl::CreatePropertyGraph(
+           editor->copy_from(graph);
+           return absl::OkStatus();
+         });
+-  } else {
+-    return AddNode(property_graph_builder.build());
+   }
++  // A graph in a named schema (CREATE PROPERTY GRAPH schema.graph) is one of
++  // the schema's objects, as its tables and views are, so DROP SCHEMA is
++  // refused while it exists.
++  if (SDLObjectName::IsFullyQualifiedName(ddl_create_property_graph.name())) {
++    GOOGLESQL_RETURN_IF_ERROR(AlterInNamedSchema(
++        ddl_create_property_graph.name(),
++        [graph](NamedSchema::Editor* editor) -> absl::Status {
++          editor->add_property_graph(graph);
++          return absl::OkStatus();
++        }));
++  }
++  return AddNode(property_graph_builder.build());
+ }
+ 
+ absl::StatusOr<std::string> GetColumnNameFromExpr(
+@@ -6585,7 +6595,9 @@ absl::Status SchemaUpdaterImpl::AddGraphElementTable(
+   const googlesql::ResolvedTableScan* table_scan =
+       element->input_scan()->GetAs<googlesql::ResolvedTableScan>();
+   PropertyGraph::GraphElementTable new_element_table;
+-  new_element_table.set_name(table_scan->table()->Name());
++  // FullName: a table in a named schema is schema.table in the backend
++  // schema (Name() is the table's name in its schema).
++  new_element_table.set_name(table_scan->table()->FullName());
+   new_element_table.set_alias(element->alias());
+ 
+   for (const auto& key : element->key_list()) {
+diff --git a/backend/schema/validators/named_schema_validator.cc b/backend/schema/validators/named_schema_validator.cc
+index 5bc2a6f..0c8dc1e 100644
+--- a/backend/schema/validators/named_schema_validator.cc
++++ b/backend/schema/validators/named_schema_validator.cc
+@@ -67,12 +67,14 @@ absl::Status NamedSchemaValidator::ValidateUpdate(
+   if (named_schema->is_deleted()) {
+     if (!named_schema->tables().empty() || !named_schema->views().empty() ||
+         !named_schema->indexes().empty() ||
+-        !named_schema->sequences().empty()) {
++        !named_schema->sequences().empty() ||
++        !named_schema->property_graphs().empty()) {
+       return error::DropNamedSchemaHasDependencies(
+           named_schema->Name(), GetObjectNames(named_schema->tables()),
+           GetObjectNames(named_schema->views()),
+           GetObjectNames(named_schema->indexes()),
+-          GetObjectNames(named_schema->sequences()));
++          GetObjectNames(named_schema->sequences()),
++          GetObjectNames(named_schema->property_graphs()));
+     }
+     context->global_names()->RemoveName(named_schema->Name());
+     return absl::OkStatus();
+diff --git a/common/errors.cc b/common/errors.cc
+index 03d6a3e..a54b65f 100644
+--- a/common/errors.cc
++++ b/common/errors.cc
+@@ -4541,7 +4541,8 @@ absl::Status DropNamedSchemaHasDependencies(
+     absl::string_view named_schema_name, const std::vector<std::string>& tables,
+     const std::vector<std::string>& views,
+     const std::vector<std::string>& indexes,
+-    const std::vector<std::string>& sequences) {
++    const std::vector<std::string>& sequences,
++    const std::vector<std::string>& property_graphs) {
+   std::string dependencies;
+   if (!tables.empty()) {
+     dependencies +=
+@@ -4559,6 +4560,10 @@ absl::Status DropNamedSchemaHasDependencies(
+     dependencies +=
+         absl::StrCat("\nDependent sequences:", absl::StrJoin(sequences, ", "));
+   }
++  if (!property_graphs.empty()) {
++    dependencies += absl::StrCat("\nDependent property graphs:",
++                                 absl::StrJoin(property_graphs, ", "));
++  }
+   return absl::Status(
+       absl::StatusCode::kFailedPrecondition,
+       absl::StrCat(
+diff --git a/common/errors.h b/common/errors.h
+index 7f52d16..2c59a63 100644
+--- a/common/errors.h
++++ b/common/errors.h
+@@ -1093,7 +1093,8 @@ absl::Status DropNamedSchemaHasDependencies(
+     absl::string_view named_schema_name, const std::vector<std::string>& tables,
+     const std::vector<std::string>& views,
+     const std::vector<std::string>& indexes,
+-    const std::vector<std::string>& sequences);
++    const std::vector<std::string>& sequences,
++    const std::vector<std::string>& property_graphs = {});
+ 
+ absl::Status UnsupportedVersionRetentionPeriodOptionValues();
+ // Identity column-related errors

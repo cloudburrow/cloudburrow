@@ -559,7 +559,7 @@ func (s *Server) settledLocked(rel string) bool {
 	}
 	for _, vm := range s.managedLocked(rel) {
 		o := s.res[vm]
-		if o == nil || o["_deleting"] == true || o["_drain"] != nil || s.queued[vm] > 0 || str(o, "status") != stRunning || str(o, "_standby") != "" {
+		if o == nil || o["_deleting"] == true || abandoning(o) || o["_drain"] != nil || s.queued[vm] > 0 || str(o, "status") != stRunning || str(o, "_standby") != "" {
 			return false
 		}
 	}
@@ -796,6 +796,10 @@ func (s *Server) rollOnce() {
 	}
 	// Connection draining's ends (#2226).
 	if s.finishDrainsLocked() {
+		changed = true
+	}
+	// abandonInstances' VMs leave their groups (#2319).
+	if s.finishAbandonsLocked() {
 		changed = true
 	}
 	// Autohealing (#2225).

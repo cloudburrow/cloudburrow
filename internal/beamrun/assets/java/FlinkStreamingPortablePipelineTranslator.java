@@ -20,7 +20,9 @@
  * getSideInputIdToPCollectionViewMap gives each side input's view its elements' coder, which
  * SideInputHandler keeps their state with (IterableCoder.of(view coder)), rather than the windowed
  * iterable's, so that a stage with a side input can be checkpointed; @AutoService dropped (the
- * jar's META-INF/services entry stands).
+ * jar's META-INF/services entry stands). And (#2294) prepareForTranslation runs a Java SDK's
+ * unbounded read (the SDK's expansion of an UnboundedSource's Read) as the runner's native source
+ * (nativeUnboundedReads, translateRead's UnboundedSourceWrapper) rather than as its SDF wrapper.
  */
 package org.apache.beam.runners.flink;
 
@@ -33,6 +35,7 @@ import static org.apache.beam.sdk.util.construction.ExecutableStageTranslation.g
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
+import java.lang.reflect.Field;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -76,6 +79,7 @@ import org.apache.beam.sdk.io.FileSystems;
 import org.apache.beam.sdk.io.UnboundedSource;
 import org.apache.beam.sdk.options.PipelineOptions;
 import org.apache.beam.sdk.testing.TestStream;
+import org.apache.beam.sdk.transforms.DoFn;
 import org.apache.beam.sdk.transforms.SerializableFunction;
 import org.apache.beam.sdk.transforms.ViewFn;
 import org.apache.beam.sdk.transforms.join.RawUnionValue;
@@ -86,6 +90,7 @@ import org.apache.beam.sdk.util.CoderUtils;
 import org.apache.beam.sdk.util.construction.ModelCoders;
 import org.apache.beam.sdk.util.construction.NativeTransforms;
 import org.apache.beam.sdk.util.construction.PTransformTranslation;
+import org.apache.beam.sdk.util.construction.ParDoTranslation;
 import org.apache.beam.sdk.util.construction.ReadTranslation;
 import org.apache.beam.sdk.util.construction.RehydratedComponents;
 import org.apache.beam.sdk.util.construction.RunnerPCollectionView;
@@ -129,6 +134,8 @@ import org.apache.flink.streaming.api.environment.StreamExecutionEnvironment;
 import org.apache.flink.streaming.api.transformations.TwoInputTransformation;
 import org.apache.flink.util.Collector;
 import org.apache.flink.util.OutputTag;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 
 /** Translate an unbounded portable pipeline representation into a Flink pipeline representation. */
 @SuppressWarnings({
@@ -263,6 +270,107 @@ public final class FlinkStreamingPortablePipelineTranslator
     translatorMap.putAll(extraTranslations);
 
     this.urnToTransformTranslator = translatorMap.build();
+  }
+
+  /**
+   * CloudBurrow (#2294): a Java SDK's unbounded read (an UnboundedSource's {@code Read}, which the
+   * SDK expands to Impulse, {@code ParDo(OutputSingleSource)}, its UnboundedSourceAsSDFWrapper and
+   * {@code ParDo(StripIds)}) is run as this runner's native source, so that its reader lives as
+   * long as the operator: Beam's {@link UnboundedSourceWrapper} keeps its readers across bundles
+   * and finalizes each checkpoint mark once the Flink checkpoint holding it completes, as
+   * Dataflow's streaming worker keeps an unbounded source's reader across its work items and
+   * finalizes the mark once the work is committed. The SDF wrapper instead finds its reader again
+   * only in a cache keyed by the restriction's encoding, which the runner's round trip of a
+   * self-checkpoint's residual changes for a source whose Java serialization is not stable (JmsIO's,
+   * with ActiveMQ's connection factory and its Properties): each resumed restriction opened a new
+   * connection, whose consumer had not yet been dispatched a message, while the ones before it held
+   * the queue's prefetched messages unacknowledged until the cache dropped them, and the read
+   * emitted nothing.
+   */
+  @Override
+  public RunnerApi.Pipeline prepareForTranslation(RunnerApi.Pipeline pipeline) {
+    return FlinkPortablePipelineTranslator.super.prepareForTranslation(nativeUnboundedReads(pipeline));
+  }
+
+  private static final Logger LOG =
+      LoggerFactory.getLogger(FlinkStreamingPortablePipelineTranslator.class);
+
+  private static final String OUTPUT_SINGLE_SOURCE = "org.apache.beam.sdk.io.Read$OutputSingleSource";
+
+  /**
+   * The pipeline with each composite that is a Java SDK's expansion of an unbounded {@code Read}
+   * replaced by the primitive {@code Read} of its source (beam:transform:read:v1, which {@link
+   * #translateRead} translates), without its subtransforms or environment. The source is the one
+   * the expansion's {@code ParDo(OutputSingleSource)} outputs.
+   */
+  static RunnerApi.Pipeline nativeUnboundedReads(RunnerApi.Pipeline pipeline) {
+    Map<String, RunnerApi.PTransform> transforms = pipeline.getComponents().getTransformsMap();
+    Map<String, String> parents = new HashMap<>();
+    for (Map.Entry<String, RunnerApi.PTransform> e : transforms.entrySet()) {
+      for (String child : e.getValue().getSubtransformsList()) {
+        parents.put(child, e.getKey());
+      }
+    }
+    RunnerApi.Pipeline.Builder trimmed = pipeline.toBuilder();
+    for (Map.Entry<String, RunnerApi.PTransform> e : transforms.entrySet()) {
+      RunnerApi.PTransform t = e.getValue();
+      if (!PTransformTranslation.PAR_DO_TRANSFORM_URN.equals(t.getSpec().getUrn())
+          || !t.getUniqueName().endsWith("/ParDo(OutputSingleSource)/ParMultiDo(OutputSingleSource)")) {
+        continue;
+      }
+      String pardo = parents.get(e.getKey());
+      String read = pardo == null ? null : parents.get(pardo);
+      if (read == null || !trimmed.getComponents().containsTransforms(read)) {
+        continue;
+      }
+      RunnerApi.PTransform readTransform = trimmed.getComponents().getTransformsOrThrow(read);
+      Object source;
+      try {
+        DoFn<?, ?> fn = ParDoTranslation.getDoFn(RunnerApi.ParDoPayload.parseFrom(t.getSpec().getPayload()));
+        if (!OUTPUT_SINGLE_SOURCE.equals(fn.getClass().getName())) {
+          continue;
+        }
+        Field field = fn.getClass().getDeclaredField("source");
+        field.setAccessible(true);
+        source = field.get(fn);
+      } catch (Exception | LinkageError err) {
+        LOG.warn("Not running {} as a native source: {}", readTransform.getUniqueName(), err.toString());
+        continue;
+      }
+      if (!(source instanceof UnboundedSource)
+          || readTransform.getInputsCount() != 0
+          || readTransform.getOutputsCount() != 1) {
+        continue;
+      }
+      LOG.info("Running the unbounded read {} as a native source.", readTransform.getUniqueName());
+      removeDescendants(trimmed, read);
+      RunnerApi.ReadPayload payload =
+          RunnerApi.ReadPayload.newBuilder()
+              .setSource(ReadTranslation.toProto((UnboundedSource<?, ?>) source))
+              .setIsBounded(RunnerApi.IsBounded.Enum.UNBOUNDED)
+              .build();
+      trimmed
+          .getComponentsBuilder()
+          .putTransforms(
+              read,
+              readTransform.toBuilder()
+                  .clearSubtransforms()
+                  .clearEnvironmentId()
+                  .setSpec(
+                      RunnerApi.FunctionSpec.newBuilder()
+                          .setUrn(PTransformTranslation.READ_TRANSFORM_URN)
+                          .setPayload(payload.toByteString()))
+                  .build());
+    }
+    return trimmed.build();
+  }
+
+  private static void removeDescendants(RunnerApi.Pipeline.Builder pipeline, String parentId) {
+    for (String child :
+        pipeline.getComponents().getTransformsOrThrow(parentId).getSubtransformsList()) {
+      removeDescendants(pipeline, child);
+      pipeline.getComponentsBuilder().removeTransforms(child);
+    }
   }
 
   @Override

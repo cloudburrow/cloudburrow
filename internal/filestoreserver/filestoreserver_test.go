@@ -1,6 +1,7 @@
 package filestoreserver
 
 import (
+	"encoding/binary"
 	"errors"
 	"io"
 	"strings"
@@ -120,6 +121,28 @@ func TestEncryptedBackupsOpenOnlyWithTheirKeyAndWhole(t *testing.T) {
 	}
 	if _, err := read(sealed[:len(sealed)-chunkSize/2], dek); err == nil {
 		t.Fatal("a cut backup opened")
+	}
+	// Each backup has a salt of its own (#2321): one data key, a vault's,
+	// seals the same files differently, and never reuses a chunk key.
+	if !strings.HasPrefix(sealed, string(sealMagic)) {
+		t.Fatalf("the backup starts %q", sealed[:8])
+	}
+	var again strings.Builder
+	w2, _ := newSealingWriter(&again, dek)
+	_, _ = w2.Write([]byte(plain))
+	_ = w2.Close()
+	if again.String()[8:8+saltSize] == sealed[8:8+saltSize] || again.String()[8+saltSize:8+saltSize+64] == sealed[8+saltSize:8+saltSize+64] {
+		t.Fatal("two backups with one data key share a salt or a ciphertext")
+	}
+	if got, err := read(again.String(), dek); err != nil || got != plain {
+		t.Fatalf("the second backup: %v", err)
+	}
+	// A backup written before the salt still opens.
+	aead, _ := gcmOf(dek)
+	v1 := string(sealMagicV1) + string(binary.BigEndian.AppendUint32(nil, uint32(len(plain[:100])+aead.Overhead()))) +
+		string(aead.Seal(nil, nonce(0, true), []byte(plain[:100]), nil))
+	if got, err := read(v1, dek); err != nil || got != plain[:100] {
+		t.Fatalf("a CBFSENC1 backup: %q, %v", got, err)
 	}
 }
 

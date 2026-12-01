@@ -174,6 +174,35 @@ not fit is split:
   The jobs run those binaries through `.github/scripts/test-bin.sh`, which runs one as `go test`
   runs its package: from its directory, with `-run`, `-timeout` and the rest as `-test.*` flags.
   `make -o build compat-node` and `compat-python` use the downloaded CLI without rebuilding it.
+  `remotehosts-binaries` compiles the remotehosts shard's stand-in tests' binaries (#2309):
+  `internal/remotecompute`'s and `cmd/cloudburrow`'s (`go test -c -ldflags='-s -w'`, stripped
+  for size, since `cmd/cloudburrow`'s is about 400 MB), in a job of its own so the other parts do
+  not download them. The part that runs `remote-compute-shard.sh standin-tests` passes them as
+  `REMOTECOMPUTE_TEST` and `CLOUDBURROW_CMD_TEST`, and the script runs them as `go test` runs
+  them (from the package's directory, the same `-run` patterns, and `all_passed` lists the tests
+  with `-test.list`); without them, as in `scripts/verify-local.sh`, it builds them with
+  `go test`. Building them in the part was most of that step's 11 minutes (main run
+  46411429005, `remotehosts` 3/5: 674 s, of which the tests ran 289 s). If the job fails, that part
+  fails at once, naming it (`TestRemotehostsBinariesFailLoudly`).
+  The compat parts install Go but restore its module and build cache only in the shards that
+  still compile Go: `acceptance` (test/e2e, test/k8s), `localai` (the aac-go conformance
+  fetch) and `run` (`tools/osvmirror`).
+  Restoring it took a median 21 to 34 s a part, and once 4m53s, which ran a `storage` part past
+  15 minutes (main run 46370230558); `TestCompatGoCacheOnlyWhereGoCompiles` keeps the list
+  matched to the steps that compile Go. `setup-node` already restores no npm cache.
+  AlloyDB's server images are built in two jobs a PostgreSQL version (`go run
+  ./tools/alloydbimages`, #2302, #2310, #2311). `alloydb-ext-images` builds each version's
+  extensions image (`-stage ext`), and `alloydb-images` loads it and builds the PostGIS image over
+  it (`-stage postgis`), each several minutes from source; one job did both until #2311's
+  extensions took it to about 13 minutes. Every part whose instance serves AlloyDB (the `alloydb*`
+  shards', and `sql`'s and `sqlreplicas'`, whose instance is `alloydb`'s) loads `alloydb-images`'
+  artifacts, both images a version, before its instance starts, which then loads them into its
+  cluster instead of building them in the part's 12 minutes (Landing 173's run 46579391478: four of
+  `sql`'s AlloyDB browser tests timed out while their instance built PostgreSQL 18's images, about
+  7.5 minutes on a runner). A failed build fails the run: `alloydb-images` fails at once, naming
+  `alloydb-ext-images`, when that failed, and those parts fail at once, naming `alloydb-images`,
+  when it failed or a version's artifact is missing, rather than build the images past 15 minutes; the other shards' parts still run, and
+  `ci-green` needs both jobs. A developer's instance still builds the images it does not find.
 - **The check job, in four.** `check` keeps `fmt-check`, `vet`, `docs-check`, the coverage check
   and shellcheck. `unit` runs `make test-race` in parts (`make test-race-part RACE_PART=...`,
   `scripts/race-shards.sh`), on the same platforms:
@@ -193,7 +222,7 @@ not fit is split:
   of `make build` still runs there. Every package is in exactly one part
   (`TestRaceShardsRunEveryPackageOnce`). Each `go test` has `-timeout 12m`.
 - **Each compat shard, in parts.** `COMPAT_SHARD_PARTS` in `scripts/compat-shards.sh` gives each
-  shard its number of parts, 176 in all. The `changes` job writes the matrix (`compat_matrix`), and
+  shard its number of parts, 178 in all. The `changes` job writes the matrix (`compat_matrix`), and
   each part is a job named `official SDK compatibility (<shard> <part>/<parts>)`.
   `compat_part_items` decides what a part runs. It takes the shard's compat tests (the
   `COMPAT_RUN`/`COMPAT_SKIP` selection), its browser tests (`compat_browser_select`), its browser
@@ -226,17 +255,6 @@ not fit is split:
   it is still under its timeout. Run it on any run with
   `sh scripts/ci-job-durations.sh cloudburrow/cloudburrow <run-id> <attempt>`.
 
-**The CLI integration workflow.** `cli-integration.yml` (push to main, outside `ci-green`) keeps the
-same limit (#2334). Its one job took 13 to 41 minutes: the storage server's builds, 6.7 minutes
-compiling `cmd/cloudburrow`'s integration-tagged tests, then the tests. Now `storage-server` and
-`bigquery-emulator` build the embedded binaries once. `test-binary` runs
-`go test -c -tags=integration` and `cli` builds the CLI that the tests start as a separate process
-(`CLOUDBURROW_TEST_CLI`), side by side. Each `shard` job runs its tests from those binaries, with no
-Go build of its own. Every integration test of `cmd/cloudburrow` is in exactly one shard's `tests:`
-list, or nightly in `offline.yml` (test/repo's `TestCLIIntegrationShardsRunEveryTestOnce`), so a
-new test fails that check until it is given a shard. Its `durations` job runs
-`scripts/ci-job-durations.sh` on the run, as `ci-green` does.
-
 **Refreshing the durations.** When a part comes close to 12 minutes, or a shard gains many tests,
 refresh `scripts/compat-durations.tsv` from a main push run. Run
 `scripts/compat-durations.sh <run-id>...`, which reads the runs' `compat-log-*` artifacts and keeps
@@ -249,8 +267,29 @@ the latest release's runtime image (`ghcr.io/cloudburrow/litert-lm:<tag>`, built
 from the same `deploy/litert-lm`) if that directory is unchanged since the release, and the first
 `localai` part saves it to the cache. If the directory has changed, the parts fail and name
 `litert-lm-image.yml`. That workflow builds the image and saves the cache. It runs when
-`deploy/litert-lm` changes on main, can be run by hand, and nothing waits on it. It is the one job
-allowed past 15 minutes, because no merge or release waits on it.
+`deploy/litert-lm` changes on main, can be run by hand, and nothing waits on it. It may run
+past 15 minutes, because no merge or release waits on it.
+
+**The patched Spanner emulator.** Every CLI a release ships embeds CloudBurrow's build of Google's
+Spanner emulator (#2029, `third_party/spanner-emulator`), hours of Bazel per architecture, so no
+`ci.yml` job builds it either (#2263). The `build` job fetches the same prebuilt, pinned linux/amd64
+archive the release embeds (#2336; see [The embedded Spanner emulator](#the-embedded-spanner-emulator)):
+`scripts/spanner-emulator-fetch.sh`, which `release.yml`'s `spanner-emulator` jobs run too,
+downloads it from the `spanner-emulator-<version>` release `third_party/spanner-emulator/prebuilt.json`
+names and checks it against the pinned SHA-256 and its contents, in seconds. The job then checks it
+against its `SHA256SUMS-amd64` again and runs `TestEmbeddedBuilds` with
+`CLOUDBURROW_REQUIRE_SPANNER_BUILDS=amd64`, holding it to the patches checked out, before
+`make build` embeds it. So every compat part's instance runs the patched emulator, and
+`TestSpannerGraphOnThePatchedEmulator` runs with the rest of the Spanner suite. A pinned archive
+that is missing from its release, or whose sum or contents differ from the pin, fails the `build`
+job. While no build is pinned for the patches checked out (the script's status 3: an empty sum, as
+before the first publish, or patches changed since the pin), the `build` job reports an error, the
+CLI embeds none, and, because the compat job sets `CLOUDBURROW_REQUIRE_PATCHED_SPANNER`, that test
+fails, naming the pin and `spanner-emulator-publish.yml`, instead of skipping; the rest of the run
+still reports. A pull request that changes the patches therefore needs the publish run and the new
+pin before its CI passes. There is no cache: `test/repo`'s `TestCIEmbedsThePatchedSpannerEmulator`
+holds `ci.yml` and `release.yml` to the script and to no Spanner emulator cache, and
+`TestSpannerEmulatorFetch` runs the script against a fake `gh` for each outcome.
 
 **Compute Engine's VM images.** Every part whose instance serves Compute Engine (`--services`
 with `compute`) used to build the `debian-12` VM image on its first VM, disk or copy pod: from
@@ -319,10 +358,52 @@ the repository's 10 GB of caches is full, and a cache per group would evict the 
 `test/repo`'s `TestRaceWarmGroupsCoverEveryDependencyOnce` checks that every dependency package
 is in exactly one group, and that the workflow's part count matches the script's.
 
+**The Cloud SQL ephemeral nightly, in parts too** (#2276). `nightly-sql-ephemeral.yml` follows the
+same rule: its five shard jobs took 44 to 167 minutes (nightly run 46162008268), and the dataflow
+one reached go test's 120-minute deadline. It builds the CLI and the test binaries once (`build`,
+`test-binaries`), and its `matrix` job writes each part job's matrix with `compat_matrix`:
+
+- `sql`, `sqlreplicas` and `alloydb` are split as `ci.yml` splits them (`COMPAT_SHARD_PARTS`), each
+  part on an ephemeral instance. Their browser tests stay `ci.yml`'s.
+- `spark` and `dataflow` are split into the parts `COMPAT_NIGHTLY_SHARD_PARTS` gives, by their
+  rows in `scripts/compat-durations.tsv`. The spark shard's HDFS restart and its DOCKER refusal on
+  an instance without `--allow-unconfined-containers` are steps of their own (`SHARD_STEPS`), each
+  given a part as a test is; their tests (`STEP_TESTS`) are in no part's suite.
+- What the instance builds on a test's first use is built once, in jobs of its own, with
+  `tools/prebuild`, as that first use builds it. It is cached keyed by its pins and handed to the
+  parts as an artifact:
+  - Google's Dataflow templates: the `dataflow-templates` jobs build Google's DataflowTemplates with
+    Maven, one job per module (`beamrun.ProvidedModules`). They are cached by the pins and Maven
+    commands in `internal/beamrun/provided.go`, plus `yaml.go` for the python module. The dataflow
+    parts that launch one (`COMPAT_DATAFLOW_TEMPLATE_TESTS`) unpack them into the instance's state
+    directory. v1's cold build, and its downloads alone, ran past 15 minutes, so three
+    `dataflow-libraries` stages first fetch its Maven libraries (`tools/prebuild
+    dataflow-libraries`, building nothing), each going on from the last one's cache, the first two
+    stopping after 11 minutes (`-for 11m`). All of them are cached by the same pins, and v1's build
+    job restores them.
+  - The RANGER component's Admin image: `ranger-image` builds it from Apache Ranger's source and
+    caches it by its build context (`internal/sparkproc/ranger`). The spark parts that run a Ranger
+    test load it.
+- Each part's `go test` gets what is left of 13 minutes from the moment its tests were chosen.
+  A part spends about 3.5 minutes before its tests, so the part counts leave about 6 minutes of
+  tests each. The runners' disk is not cleared: a part's images fit the 81 GB free.
+- The CLI asks Maven Central again, after `Retry-After` or a doubling wait, while it answers
+  `429 Too Many Requests` (or 502, 503, 504), as it did to the parallel spark parts.
+  Every test of a spark or dataflow part must pass, not skip, as the single jobs required.
+- `nightly-coverage` checks the logs: every part left one, ran the split `compat_part_items` gives,
+  reached each of its tests and none beyond them, and no test ran in two parts of a shard. Every
+  `COMPAT_SPARK_TESTS` and `COMPAT_DATAFLOW_TESTS` test and every spark console test passed in some
+  part, as did the tests #1740 fixed. `job-durations` runs `scripts/ci-job-durations.sh` on the
+  run, as `ci-green` does.
+
+`scripts/compat-durations.sh` reads a nightly run's spark and dataflow logs too, and leaves out its
+ephemeral sql parts' logs. It keeps the rows of shards that the runs it is given have no logs for,
+so a `ci.yml` run and a nightly run can each refresh their own shards.
+
 Outside `ci.yml`, `spanner-emulator-publish.yml`'s Spanner emulator build and `release.yml`'s
-LiteRT-LM build take hours. So do the
-nightly workflows (`nightly-sql-ephemeral.yml`, `upgrade.yml`, `offline.yml`, `arm64.yml`) and
-`functions.yml`. No merge waits on any of them.
+LiteRT-LM build take hours, as does `litert-lm-image.yml`, which builds the same image for CI's
+cache. So do the other nightly workflows (`upgrade.yml`, `offline.yml`, `arm64.yml`) and `functions.yml`. No merge
+waits on any of them.
 
 ### The upgrade test
 
@@ -350,11 +431,13 @@ check in shape.
 
 `.github/workflows/nightly-sql-ephemeral.yml` ("Cloud SQL ephemeral nightly", #1752) runs the
 compat job's `sql`, `sqlreplicas` and `alloydb` shards, as `scripts/compat-shards.sh` defines them (services,
-`-run`/`-skip` patterns and `go test -timeout`), each on an instance brought up with
+`-run`/`-skip` patterns), in the compat job's parts, each part on an instance brought up with
 `--mode ephemeral`, nightly at 06:47 UTC and by hand (`gh workflow run nightly-sql-ephemeral.yml`).
+It runs the nightly `spark` and `dataflow` shards too, in parts of their own; no job runs over 15
+minutes (see "No job over 15 minutes").
 The compat job runs the shard on a persistent instance only, and a created Cloud SQL server keeps
 its data differently in ephemeral mode: on a volume of its own that goes with the instance's record
-(#1740). The run fails unless the whole suite passed and `TestCloudSQLInstanceWrites` (sql),
+(#1740). The run fails unless every part's suite passed and `TestCloudSQLInstanceWrites` (sql),
 `TestCloudSQLDemoteSkipReplicationSetup`, `TestCloudSQLDemotePostgres`,
 `TestCloudSQLExternalPostgresPrimary` and `TestCloudSQLExternalMySQLPhysical` (sqlreplicas), the
 tests that failed only in this mode, passed rather than skipped. Run as one shard, without sql's
@@ -431,7 +514,8 @@ does the work, for ci.yml and `scripts/verify-local.sh` alike:
   key, with the pinned busybox image (`dependencies.json`'s `realTools.busybox`), and fails unless
   every one passed; then it starts the stand-in the shard's instance runs on (`up --compute`), its
   own key already authorized. `standin-tests` and `instance-host` are its two halves, which
-  `ci.yml` runs in separate parts (the stand-in tests are a part of their own, about 11 minutes).
+  `ci.yml` runs in separate parts (the stand-in tests are a part of their own, from the
+  `remotehosts-binaries` job's compiled tests since #2309; the step prints each phase's seconds).
 - The compat suite runs `^TestRemoteCompute` against that instance, with the `DOCKER_HOST` and
   ingress `compat_remote_exports` reads from `cloudburrow env`; compat-coverage counts them, and
   no `never` entry hides them.
@@ -538,7 +622,9 @@ release no longer builds it (#2332):
   `CLOUDBURROW_REQUIRE_SPANNER_BUILDS=1`, holding each archive to the patches checked out.
 
 So a change to the patches needs the workflow run, on its branch or on `main`, and the new pin,
-before the next release: until then the release fails, naming the workflow.
+before the next release: until then the release fails, naming the workflow. `ci.yml`'s `build` job
+fetches the same pinned amd64 archive with the same script (#2336), so until then CI's test of the
+patched emulator fails too.
 
 ## Releasing
 

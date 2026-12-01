@@ -133,9 +133,16 @@ func TestAlloyDBOmniRefusedWithoutAcceptance(t *testing.T) {
 	c := clients["grpc"]
 	primary := alloyDBOmniCluster(ctx, t, c, loc, network, fmt.Sprintf("omni-pg-%d", suffix), alloydbpb.DatabaseVersion_POSTGRES_16,
 		map[string]string{"google_columnar_engine.enabled": "on"})
+	// Omni's own engine extensions are absent; google_ml_integration is
+	// there, as CloudBurrow's build of it on PostgreSQL since #2285
+	// (docs/alloydb.md), not Omni's.
 	if n := alloyDBSQL(ctx, t, c, primary, "burrow-pw", "SELECT count(*)::text FROM pg_available_extensions "+
-		"WHERE name IN ('google_columnar_engine', 'google_ml_integration', 'alloydb_scann')"); n != "0" {
+		"WHERE name IN ('google_columnar_engine', 'alloydb_scann')"); n != "0" {
 		t.Errorf("the PostgreSQL fallback has %s of Omni's extensions", n)
+	}
+	if v := alloyDBSQL(ctx, t, c, primary, "burrow-pw", "SELECT coalesce(max(default_version), '') FROM pg_available_extensions "+
+		"WHERE name = 'google_ml_integration'"); v != "1.6.5" {
+		t.Errorf("the PostgreSQL fallback's google_ml_integration is %q, want CloudBurrow's 1.6.5", v)
 	}
 }
 

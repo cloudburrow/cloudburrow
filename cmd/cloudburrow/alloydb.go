@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -23,13 +24,17 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
+	"github.com/cloudburrow/cloudburrow/internal/cmek"
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/dockergc"
+	"github.com/cloudburrow/cloudburrow/internal/images"
 	"github.com/cloudburrow/cloudburrow/internal/lifecycle"
 	"github.com/cloudburrow/cloudburrow/internal/metadata"
 	"github.com/cloudburrow/cloudburrow/internal/netfwd"
 	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
 	"github.com/cloudburrow/cloudburrow/internal/service/logging"
+	"github.com/cloudburrow/cloudburrow/internal/service/resourcemanager"
 	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
 	"github.com/cloudburrow/cloudburrow/internal/telemetry"
 	grpctransport "github.com/cloudburrow/cloudburrow/internal/transport/grpc"
@@ -59,6 +64,20 @@ type alloyDBService struct {
 	// logging is the instance's Cloud Logging, which the servers' log
 	// lines are written to (#2253); nil, or nil from it, writes none.
 	logging func() *logging.Server
+	// registry is the projects' IAM policies, whose audit configs enable
+	// the pgAudit records' Data Access entries (#2278); nil enables none.
+	registry func() *resourcemanager.Registry
+	// localAI is the local Agent Platform endpoint's address, which the
+	// model gateway answers Vertex AI's models from (#2285); nil, or ""
+	// from it, serves none. secrets is the instance's Secret Manager, for
+	// secret_manager authentication; nil refuses it.
+	localAI func() string
+	secrets *secretsService
+	// mlServer is the model gateway (#2285), at mlAddr.
+	mlServer *http.Server
+	mlAddr   string
+	// keys is Cloud KMS for customer-managed keys (#2313); nil without kms.
+	keys *cmek.Keys
 
 	server *grpctransport.Server
 	api    *alloydb.Server
@@ -139,7 +158,10 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 	s.engine = newAlloyDBEngine(s.cfg, s.logw)
 	opts := alloydb.Options{Engine: s.engine, BackupsDir: filepath.Join(s.cfg.InstanceDir(), "alloydb-backups"),
 		ConnectorHost: s.cfg.BindAddress, Logf: s.logf,
-		AdminUser: components.AlloyDBAdminUser, AdminPassword: postgresAdminPassword(s.cfg)}
+		AdminUser: components.AlloyDBAdminUser, AdminPassword: postgresAdminPassword(s.cfg),
+		// Google's interval unless the instance was started with a shorter
+		// one (--alloydb-key-check-interval, #2313).
+		KeyCheckEvery: time.Duration(s.cfg.AlloyDB.KeyCheckInterval)}
 	if net.ParseIP(s.cfg.BindAddress) == nil || net.ParseIP(s.cfg.BindAddress).IsUnspecified() {
 		opts.ConnectorHost = "127.0.0.1"
 	}
@@ -173,6 +195,9 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 		// Backup and DR backups and data sources restored (#1524).
 		api.SetBackupDR(s.backupDR)
 	}
+	if s.keys != nil {
+		api.SetKeys(s.keys)
+	}
 	s.api = api
 	// Google's AlloyDB Omni terms (#2207), when the user accepted them for
 	// every new cluster; recorded for `status`.
@@ -182,7 +207,10 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 		s.logf("AlloyDB: recording the AlloyDB Omni terms' acceptance: %v", err)
 	}
 	if terms != nil {
-		s.logf("AlloyDB: new clusters of POSTGRES_15, 16 and 17 run AlloyDB Omni, its terms (%s) accepted by %s via %s",
+		// AlloyDB's default version, POSTGRES_18, has no Omni image
+		// (#2291): a cluster that names no version runs PostgreSQL 18.
+		s.logf("AlloyDB: new clusters of POSTGRES_15, 16 and 17 run AlloyDB Omni, its terms (%s) accepted by %s via %s; "+
+			"clusters of POSTGRES_14 and 18, AlloyDB's default when a request names no version, run PostgreSQL",
 			alloydb.OmniTermsURL, terms.AcceptedBy, terms.Via)
 	}
 	s.server = grpctransport.New(net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.AlloyDB)))
@@ -228,6 +256,10 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 		s.tlsFront = front
 		s.logf("AlloyDB: the admin API over TLS is at %s (its CA: %s)", front.Addr(), alloyDBCAFile(s.cfg))
 	}
+	// AlloyDB AI's model gateway (#2285), before any server starts.
+	if err := s.serveML(api); err != nil {
+		s.logf("AlloyDB: the model gateway: %v; google_ml_integration is not available", err)
+	}
 	// The servers of the instances kept (a persistent instance's), and
 	// the removal of those that are not; then the automated backups.
 	s.stop = make(chan struct{})
@@ -254,8 +286,15 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 	// Cloud Logging (#2253).
 	if s.logging != nil {
 		api.SetLogSink(alloyDBLogWriter(s.logging))
+		// pgAudit's records as Data Access audit logs (#2278).
+		api.SetAuditSink(alloyDBAuditWriter(s.logging, s.registry))
 	}
 	go api.RunTelemetry(s.stop)
+	// Read pool autoscaling (#2278), on the pools' CPU and connections.
+	api.SetAutoscaleSignals((&alloyDBAutoscaleSignals{cfg: s.cfg, api: s.API}).read)
+	go api.RunAutoscaler(s.stop)
+	// The customer-managed keys, checked as Google checks them (#2313).
+	go api.RunKeyChecks(s.stop)
 	return nil
 }
 
@@ -303,6 +342,10 @@ func (s *alloyDBService) Stop(ctx context.Context) error {
 	}
 	_ = s.connector.Close()
 	s.tlsFront.Close()
+	if s.mlServer != nil {
+		_ = s.mlServer.Close()
+		s.mlServer, s.mlAddr = nil, ""
+	}
 	if s.engine != nil {
 		s.engine.Close()
 	}
@@ -330,12 +373,42 @@ type alloyDBEngine struct {
 	// pools are the managed connection poolers' tunnels, by server and
 	// then by port, while their server pools connections.
 	pools map[string]map[int]*netfwd.Forwarder
+	// pgaudit are the pgAudit images built (#2278), by database version;
+	// buildPgAudit builds one (nil: alloyDBPgAuditImage).
+	pgaudit      map[string]string
+	pgauditMu    sync.Mutex
+	buildPgAudit func(ctx context.Context, version string) (string, error)
+	// ml are the google_ml_integration images built (#2285), by version
+	// (alloyDBMLKey), and mlFailed the versions whose build failed;
+	// buildML builds one (nil: alloyDBMLImage); pgauditMu guards them.
+	// mlGateway is the model gateway's URL the servers are given.
+	ml        map[string]string
+	mlFailed  map[string]bool
+	buildML   func(ctx context.Context, version, base string) (string, error)
+	mlGateway string
+	// ext are the extensions images built (#2302), by version, and
+	// extFailed the versions whose build failed; buildExt builds one
+	// (nil: alloyDBExtImage); extMu guards them.
+	ext       map[string]string
+	extFailed map[string]bool
+	extMu     sync.Mutex
+	buildExt  func(ctx context.Context, version string) (string, error)
+	// buildPostGIS builds and loads a version's PostGIS image over its
+	// extensions image (#2310; nil: alloyDBPostGISImage), which ext then
+	// holds; loadImage loads the extensions image when that fails (nil:
+	// alloyDBLoad).
+	buildPostGIS func(ctx context.Context, version, base string) (string, error)
+	loadImage    func(ctx context.Context, tag string) error
+	// growers stop the watches that grow the open encrypted volumes, by
+	// server (#2313).
+	growers map[string]func()
 }
 
 func newAlloyDBEngine(cfg config.Config, logw io.Writer) *alloyDBEngine {
 	e := &alloyDBEngine{cfg: cfg, logw: logw,
 		inst: &components.Installer{Kubeconfig: cfg.KubeconfigPath(), Namespace: cfg.Cluster.Namespace, Instance: cfg.Name},
-		fwds: map[string]*netfwd.Forwarder{}, up: map[string]bool{}, pools: map[string]map[int]*netfwd.Forwarder{}}
+		fwds: map[string]*netfwd.Forwarder{}, up: map[string]bool{}, pools: map[string]map[int]*netfwd.Forwarder{},
+		growers: map[string]func(){}}
 	// sqlDumper names a created instance's server sqlinst-<name>; an
 	// AlloyDB server's Deployment is its name alone.
 	e.dump = &sqlDumper{cfg: cfg, exec: func(d string) func(context.Context, io.Reader, io.Writer, ...string) error {
@@ -364,6 +437,13 @@ func (e *alloyDBEngine) backend(spec alloydb.ServerSpec) components.Backend {
 	for _, k := range sortedFlagNames(spec.Flags) {
 		flags = append(flags, components.SQLInstanceFlag{Name: k, Value: spec.Flags[k]})
 	}
+	if _, ok := spec.Flags["max_wal_senders"]; !ok {
+		// Every read pool node streams from the primary (#2277): a
+		// cluster's 20 nodes, its secondaries and a node's base backup
+		// need more WAL senders than PostgreSQL's 10. A replica keeps at
+		// least its primary's (alloydb.floorFlags), so every server has it.
+		flags = append(flags, components.SQLInstanceFlag{Name: "max_wal_senders", Value: alloyDBWALSenders})
+	}
 	b := components.CloudSQLInstanceBackend(spec.Server, spec.Version, true, "", flags)
 	b.Name = spec.Server
 	if spec.Omni.Accepted() {
@@ -372,6 +452,21 @@ func (e *alloyDBEngine) backend(spec alloydb.ServerSpec) components.Backend {
 		// none of (POSTGRES_14) stays PostgreSQL, as the API decides too.
 		b, _ = components.AlloyDBOmniBackend(b, spec.Version, flags)
 	}
+	// AlloyDB's extensions (#2302): the PostgreSQL engine's server runs
+	// its version's extensions image, which pgAudit's and
+	// google_ml_integration's are built over.
+	b = e.withExt(b, spec, flags)
+	if components.AlloyDBPgAuditSet(flags) {
+		// pgAudit (#2278): Omni's image has it; PostgreSQL's server runs
+		// the image ensurePgAudit built with it.
+		if spec.Omni.Accepted() && b.Image != components.CloudSQLVersionImages[spec.Version] && !strings.HasPrefix(b.Image, images.LocalPrefix) {
+			b = components.WithAlloyDBPgAudit(b, "")
+		} else if img := e.pgauditImage(spec.Version); img != "" {
+			b = components.WithAlloyDBPgAudit(b, img)
+		}
+	}
+	// google_ml_integration (#2285), over pgAudit's image when it runs that.
+	b = e.withML(b, spec)
 	if spec.PITR {
 		if len(b.Args) == 0 {
 			b.Args = []string{"postgres"}
@@ -396,6 +491,81 @@ func (e *alloyDBEngine) backend(spec alloydb.ServerSpec) components.Backend {
 	// the API (setupPrimary).
 	return components.WithPostgresAuth(b, components.AlloyDBAdminUser, postgresAdminPassword(e.cfg), "", "")
 }
+
+// pgauditImage is the pgAudit image built for version, "" before one is.
+func (e *alloyDBEngine) pgauditImage(version string) string {
+	e.pgauditMu.Lock()
+	defer e.pgauditMu.Unlock()
+	return e.pgaudit[version]
+}
+
+// ensurePgAudit builds and loads the pgAudit image of spec's version
+// when it sets the alloydb.enable_pgaudit flag (components.AlloyDBPgAuditSet)
+// and runs PostgreSQL (#2278): built once per version, from the version's
+// pinned image and pgAudit release (components.AlloyDBPgAuditBuild).
+func (e *alloyDBEngine) ensurePgAudit(ctx context.Context, spec alloydb.ServerSpec) error {
+	if _, set := spec.Flags["alloydb.enable_pgaudit"]; !set {
+		return nil
+	}
+	if spec.Omni.Accepted() && components.AlloyDBOmniImage(spec.Version) != "" {
+		return nil
+	}
+	e.pgauditMu.Lock()
+	defer e.pgauditMu.Unlock()
+	if e.pgaudit[spec.Version] != "" {
+		return nil
+	}
+	build := e.buildPgAudit
+	if build == nil {
+		build = func(ctx context.Context, version string) (string, error) {
+			return alloyDBPgAuditImage(ctx, e.cfg, version, e.baseImage(version))
+		}
+	}
+	img, err := build(ctx, spec.Version)
+	if err != nil {
+		return fmt.Errorf("alloydb.enable_pgaudit: the pgAudit image of %s: %w", spec.Version, err)
+	}
+	if e.pgaudit == nil {
+		e.pgaudit = map[string]string{}
+	}
+	e.pgaudit[spec.Version] = img
+	return nil
+}
+
+// alloyDBPgAuditImage builds version's pgAudit image over base (the
+// version's image or its extensions image) for the cluster's nodes'
+// architecture, labelled for the instance (whose stop or delete
+// removes it, #2152), unless it is built, and loads it into the cluster.
+func alloyDBPgAuditImage(ctx context.Context, cfg config.Config, version, base string) (string, error) {
+	tag, _, args, ok := components.AlloyDBPgAuditBuildFrom(version, base)
+	if !ok {
+		return "", fmt.Errorf("no pgAudit release for %s", version)
+	}
+	loader := &images.Loader{ClusterName: cfg.ClusterName(), Runner: images.ExecRunner{}}
+	if err := exec.CommandContext(ctx, "docker", "image", "inspect", tag).Run(); err != nil {
+		arch, err := loader.NodeArchitecture(ctx, cfg.KubeconfigPath())
+		if err != nil {
+			return "", fmt.Errorf("the cluster's node architecture: %w", err)
+		}
+		build := append(append([]string{"build", "--platform", "linux/" + arch}, dockergc.LabelArgs(cfg.Name)...), "-t", tag)
+		for _, a := range args {
+			build = append(build, "--build-arg", a)
+		}
+		cmd := exec.CommandContext(ctx, "docker", append(build, "-")...)
+		cmd.Stdin = strings.NewReader(components.PgAuditDockerfile)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			return "", fmt.Errorf("docker build: %v\n%s", err, tailLines(string(out), 25))
+		}
+	}
+	if err := loader.Load(ctx, tag, cfg.KubeconfigPath()); err != nil {
+		return "", err
+	}
+	return tag, nil
+}
+
+// alloyDBWALSenders is every server's max_wal_senders unless its flags
+// set one.
+const alloyDBWALSenders = "32"
 
 func sortedFlagNames(m map[string]string) []string {
 	out := make([]string, 0, len(m))
@@ -479,7 +649,21 @@ func (e *alloyDBEngine) psql(ctx context.Context, server, script string) (string
 }
 
 func (e *alloyDBEngine) Start(ctx context.Context, spec alloydb.ServerSpec) error {
+	e.ensureExt(ctx, spec)
+	if err := e.ensurePgAudit(ctx, spec); err != nil {
+		return err
+	}
+	if e.mlGateway != "" {
+		e.ensureML(ctx, spec)
+	}
+	// A server of a cluster with a customer-managed key runs on its
+	// encrypted volume, opened on the node first (#2313).
+	mnt, err := e.openVolume(ctx, spec)
+	if err != nil {
+		return err
+	}
 	b := e.backend(spec)
+	b.HostDataPath = mnt
 	if err := e.inst.Apply(ctx, b.Manifest(e.inst.Namespace, e.inst.Instance)); err != nil {
 		return err
 	}
@@ -625,7 +809,8 @@ func (e *alloyDBEngine) Stop(ctx context.Context, server string) error {
 		"--timeout=120s"); err != nil && !strings.Contains(err.Error(), "no matching resources") {
 		return err
 	}
-	return nil
+	// An encrypted volume is closed once no pod has it (#2313).
+	return e.closeVolume(ctx, server)
 }
 
 func (e *alloyDBEngine) Restart(ctx context.Context, server string) error {
@@ -642,7 +827,16 @@ func (e *alloyDBEngine) Remove(ctx context.Context, server string) error {
 	e.stopTunnel(ctx, server)
 	_, err := e.inst.Kubectl(ctx, "-n", e.inst.Namespace, "delete", "deployment/"+server, "service/"+server,
 		"persistentvolumeclaim/"+server+"-data", "--ignore-not-found", "--wait=true")
-	return err
+	if err != nil {
+		return err
+	}
+	// The deployment's pods go first: then its encrypted volume, if it has
+	// one, is closed and its image deleted (#2313).
+	if _, err := e.inst.Kubectl(ctx, "-n", e.inst.Namespace, "wait", "--for=delete", "pod", "-l", "app="+server,
+		"--timeout=120s"); err != nil && !strings.Contains(err.Error(), "no matching resources") {
+		return err
+	}
+	return e.deleteVolume(ctx, server)
 }
 
 // Prune removes the AlloyDB servers that keep names none of.

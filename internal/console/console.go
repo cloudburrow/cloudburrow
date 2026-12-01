@@ -21,6 +21,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -382,6 +383,46 @@ type ServerFilter struct {
 	Help string `json:"help,omitempty"`
 	// Error is the backend's refusal of Value; the rows are then empty.
 	Error string `json:"error,omitempty"`
+	// Label names the box; empty is "Filter". A section's box (a
+	// listing in a Detail's Sections) is labelled as Google labels it:
+	// Dataform's Files pane searches with "Type to search" (#1868).
+	Label string `json:"label,omitempty"`
+}
+
+// sectionFilterPrefix starts the query parameter that carries one detail
+// section's server filter: sfilter.files=TEXT is the Files section's.
+const sectionFilterPrefix = "sfilter."
+
+type sectionFiltersKey struct{}
+
+// withSectionFilters keeps a detail request's section filters, one per
+// section ID, for the provider's Detail to read with SectionFilter.
+func withSectionFilters(ctx context.Context, q url.Values) context.Context {
+	m := map[string]string{}
+	for k, v := range q {
+		if id, ok := strings.CutPrefix(k, sectionFilterPrefix); ok && id != "" && len(v) > 0 {
+			m[id] = strings.TrimSpace(v[0])
+		}
+	}
+	if len(m) == 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, sectionFiltersKey{}, m)
+}
+
+// WithSectionFilter is ctx carrying value as section id's server filter,
+// as a detail request with sfilter.ID=value does.
+func WithSectionFilter(ctx context.Context, id, value string) context.Context {
+	return withSectionFilters(ctx, url.Values{sectionFilterPrefix + id: {value}})
+}
+
+// SectionFilter is the server filter the page sent for the detail
+// section id, empty for none (#1868). A section that reads it sets its
+// listing's ServerFilter, which draws the section's filter box; the
+// page sends the box's text back as sfilter.ID.
+func SectionFilter(ctx context.Context, id string) string {
+	m, _ := ctx.Value(sectionFiltersKey{}).(map[string]string)
+	return m[id]
 }
 
 // FilterLister is a provider whose list screen takes a filter the service
@@ -3839,6 +3880,7 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), readBudget)
 	defer cancel()
+	ctx = withSectionFilters(ctx, r.URL.Query())
 
 	detail, err := driller.Detail(ctx, r.URL.Query().Get("project"), path)
 	if err != nil {

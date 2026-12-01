@@ -470,6 +470,26 @@ func partitionFilter(m partitionMeta, dec, name string) (string, int, string) {
 	return "(" + filter + " AND NOT IFNULL(" + bufferedRows + ", FALSE))", 0, ""
 }
 
+// partitionWriteFilters returns, for a write into partition dec of a table
+// with m whose decorator partitionFilter took, the condition each row
+// written must hold (the partition's by its column, which a row not yet in
+// the table has no streaming buffer mark of) and the condition of the rows
+// a WRITE_TRUNCATE replaces: the partition's, but those of its streaming
+// buffer, as BigQuery documents that "the streaming buffer is retained
+// when you perform a load, query, or copy job that overwrites a partition
+// by setting the writeDisposition property to WRITE_TRUNCATE"
+// (https://docs.cloud.google.com/bigquery/docs/streaming-data-into-bigquery,
+// read 2026-11-29; #1458). An ingestion-time partitioned table's buffered
+// rows have _PARTITIONTIME NULL, in no partition but __UNPARTITIONED__,
+// whose writes are refused (partitionwrites.go).
+func partitionWriteFilters(m partitionMeta, dec, name string) (rows, replaced string) {
+	rows, _, _ = partitionRows(m, dec, name)
+	if !m.buffered {
+		return rows, rows
+	}
+	return rows, "(" + rows + " AND " + bufferedRows + " IS NULL)"
+}
+
 // partitionRows is partitionFilter without the streaming buffer.
 func partitionRows(m partitionMeta, dec, name string) (string, int, string) {
 	typeOf := func(field string) string {

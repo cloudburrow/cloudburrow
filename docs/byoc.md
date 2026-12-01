@@ -162,9 +162,46 @@ cloudburrow cloud move lab --rollback        # or undo it
 ```
 
 In the console: **Move instance here** on a VM's card (from this machine or another VM), and
-**Move back to this machine** in the instance's section. A move between two VMs streams through
-this machine, which holds both connections (the clouds need no route to each other); it costs
-the clouds' egress for the bytes carried.
+**Move back to this machine** in the instance's section.
+
+A move between two VMs (or two hosts of your own) **copies from one VM to the other directly**
+(#2297): this machine only orchestrates and follows the copy, so the bytes do not cross your
+own internet link twice, and you pay one cloud's egress, not two. How:
+
+- **A key for the move alone.** The VM that dials (the source; the target when the source
+  admits nothing inbound, as an AWS VM in Session Manager mode does) makes an ed25519 key with
+  `ssh-keygen` in an owner-only directory (`~/.cloudburrow/cloudburrow-move-<instance>-<id>`).
+  Its private half never leaves that VM and never comes to this machine. The other VM
+  authorizes its public half with `restrict` (no forwarding, no terminal, no agent), an
+  `expiry-time` four hours on, and a forced command that runs only the move's one pending copy:
+  before each image or volume, CloudBurrow writes that copy and a fresh one-time token on the
+  dialed VM over its own connection, and anything else the key asks for is refused. The
+  dialer pins the dialed VM's host keys, read over CloudBurrow's verified connection.
+- **The firewall, for the move.** For a VM in SSH mode, the move adds a rule of its own
+  (AWS: an SSH range described "CloudBurrow VM-to-VM move", Azure: the `cloudburrow-move`
+  rule) admitting the other VM's public address, beside your own. It uses only the cloud
+  connection the VM was made with, and the permissions it already has. A VM in Session Manager
+  mode is never opened: the other VM dials instead, or the copy goes through this machine.
+- **Which address.** The VM's public address first, then the addresses the VM reports for
+  itself (two VMs in one network reach each other on their private addresses). The first that
+  signs in with the move's key and the pinned host key is used.
+- **The same streams and checks** as a copy through this machine: `docker save` and each
+  volume's tar between helper containers, compressed with `gzip -1` (with `pigz -1` in a helper
+  container, on every CPU of the VM, when the node image has it, as kind's does); every
+  command's exit status on both VMs is checked, gzip checks its CRC on the way in, and the image's ID is
+  checked on the target after the load. The journal, resume and rollback work as below.
+- **Nothing left.** When the copy ends, whatever the outcome, the key's line is removed from
+  `authorized_keys`, both VMs' move directories are deleted and the firewall rule is revoked.
+  A move that was killed before that leaves a key that expires by itself; the resume, the
+  rollback or the next move of the instance removes it, and the firewall rule.
+- **Through this machine when it must.** When the VMs cannot reach each other (no route
+  between the clouds, a firewall, a VM without `ssh`), or the direct link fails part way, the
+  copy goes through this machine over its two connections, as before, and the move's steps
+  say why (for example *Copying through this machine, not directly from lab to lab-az: lab
+  could not reach lab-az at 203.0.113.7:22 (Connection timed out): no route between them, or
+  a firewall*). The last step says how the copy went.
+
+A move to or from this machine copies through this machine's own connection to the VM.
 
 The move, step by step (each step is a line in the console and the terminal):
 
@@ -302,6 +339,10 @@ If you ever need to clean up by hand: on AWS, search the EC2 and VPC consoles fo
   verified, not trusted on first use. The host key's private half is in the VM's user data,
   which anyone in your account allowed to read instance attributes can read; that is the
   cloud's normal boundary.
+- **VM-to-VM moves** use a key made on one VM for that move alone, scoped to a forced command
+  that runs the move's pending copy once, expiring by itself, and removed with the move's
+  firewall rule when the move ends (see [Move](#4-move-an-instance)). No long-lived trust is
+  left between the VMs, and no cloud credential or key of yours goes to either.
 - **No inbound access on AWS.** In Session Manager mode the VM's agent connects out to AWS, and
   CloudBurrow's tunnel is a listener on `127.0.0.1` of your machine: each connection to it is a
   stream over a Session Manager session (`StartSession` with `AWS-StartPortForwardingSession` to

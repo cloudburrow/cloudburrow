@@ -286,11 +286,12 @@ func (s *Server) managedLocked(mgr string) []string {
 	return out
 }
 
-// liveManagedLocked are a manager's VMs less those it is deleting.
+// liveManagedLocked are a manager's VMs less those it is deleting or
+// abandoning (#2319).
 func (s *Server) liveManagedLocked(mgr string) []string {
 	var out []string
 	for _, vm := range s.managedLocked(mgr) {
-		if s.res[vm]["_deleting"] != true {
+		if s.res[vm]["_deleting"] != true && !abandoning(s.res[vm]) {
 			out = append(out, vm)
 		}
 	}
@@ -391,6 +392,8 @@ func (s *Server) instanceGroupManagers(c call, l igLoc) (obj, error) {
 		return s.listErrorsLocked(c, m)
 	case post && verb == "applyUpdatesToInstances":
 		return s.applyUpdatesLocked(c, l, rel, m)
+	case post && verb == "abandonInstances":
+		return s.abandonInstancesLocked(c, l, rel, m)
 	case n == 4 && del:
 		for _, vm := range s.managedLocked(rel) {
 			if o := s.res[vm]; o["deletionProtection"] == true {
@@ -448,7 +451,7 @@ func (s *Server) instanceGroupManagers(c call, l igLoc) (obj, error) {
 		for _, vm := range s.managedLocked(rel) {
 			o := s.res[vm]
 			mi := obj{"instance": vm, "id": o["id"], "name": o["name"], "instanceStatus": str(o, "status"),
-				"currentAction": s.currentActionLocked(vm, o), "targetStatus": targetStatusOf(s.poolMemberLocked(m, vm)),
+				"currentAction": s.memberActionLocked(m, vm, o), "targetStatus": s.targetStatusLocked(m, vm, o),
 				"version": obj{"instanceTemplate": instanceTemplateOf(o)}}
 			if la := lastAttemptOf(pendingEntry(m, vm)); la != nil {
 				mi["lastAttempt"] = la
@@ -469,7 +472,7 @@ func (s *Server) instanceGroupManagers(c call, l igLoc) (obj, error) {
 		sort.Strings(pending)
 		for _, vm := range pending {
 			mi := pendingManagedInstance(vm, pendingEntry(m, vm))
-			mi["targetStatus"] = targetStatusOf(s.poolMemberLocked(m, vm))
+			mi["targetStatus"] = s.targetStatusLocked(m, vm, nil)
 			items = append(items, mi)
 		}
 		if items == nil {
@@ -598,8 +601,11 @@ func (s *Server) baseActionLocked(vm string, o obj) string {
 	}
 	switch {
 	case o["_drain"] != nil:
-		// Draining before its manager deletes or recreates it (#2226).
+		// Draining before its manager deletes, recreates or abandons
+		// it (#2226, #2319).
 		return str(drainOf(o), "action")
+	case abandoning(o):
+		return "ABANDONING"
 	case o["_deleting"] == true:
 		return "DELETING"
 	case str(o, "_mgrAction") != "":
@@ -618,7 +624,7 @@ var servedGroupVerbs = map[string]bool{"addInstances": true, "removeInstances": 
 
 var servedManagerVerbs = map[string]bool{"resize": true, "setInstanceTemplate": true, "listManagedInstances": true,
 	"recreateInstances": true, "deleteInstances": true, "startInstances": true, "stopInstances": true,
-	"suspendInstances": true, "resumeInstances": true, "applyUpdatesToInstances": true}
+	"suspendInstances": true, "resumeInstances": true, "applyUpdatesToInstances": true, "abandonInstances": true}
 
 func instanceTemplateOf(o obj) string {
 	for _, it := range listOf(vmMetadataItems(o)) {
@@ -1017,11 +1023,16 @@ func (s *Server) refreshManagerLocked(m obj) {
 	live := 0
 	for _, vm := range vms {
 		o := s.res[vm]
-		a := s.currentActionLocked(vm, o)
+		a := s.memberActionLocked(m, vm, o)
 		if a != "NONE" {
 			stable = false
 		}
-		if a != "DELETING" {
+		// Not stable till each VM reaches its targetStatus (#2314): a
+		// pool VM not yet stopped or suspended.
+		if t := s.targetStatusLocked(m, vm, o); (t == "STOPPED" || t == "SUSPENDED") && !atTargetStatus(str(o, "status"), t) {
+			stable = false
+		}
+		if a != "DELETING" && a != "ABANDONING" {
 			live++
 		}
 		if k := key[a]; k != "" {

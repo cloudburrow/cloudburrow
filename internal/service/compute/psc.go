@@ -248,7 +248,7 @@ func (s *Server) pscAddressLocked(project, scope, ref, network string) (obj, err
 		}
 		a = o
 	}
-	if str(a, "network") != network {
+	if addressNetwork(a) != network {
 		return nil, invalid("Invalid value for field 'resource.IPAddress': '%s'. The address is not in network '%s'.", ref, lastSeg(network))
 	}
 	if len(strs(a, "users")) > 0 {

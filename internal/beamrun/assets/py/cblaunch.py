@@ -17,6 +17,7 @@ import re
 import sys
 import threading
 import time
+import urllib.parse
 
 import grpc
 from apache_beam.io.filesystems import FileSystems
@@ -454,17 +455,45 @@ def savepoint(rest, snapshot_id, out):
 # MAX_WATERMARK is Flink's end-of-time watermark (Long.MAX_VALUE).
 MAX_WATERMARK = 2 ** 63 - 1
 
+# GLOBAL_WINDOW_END is the end of Beam's global window, in milliseconds
+# (GlobalWindow.INSTANCE.maxTimestamp(): BoundedWindow.TIMESTAMP_MAX_VALUE,
+# Long.MAX_VALUE microseconds, less a day). A watermark past it is past
+# every window's end, so a Beam stage emits nothing more: Beam's Flink
+# operators advance their output watermark only to just past it (one
+# millisecond past, the global window's garbage collection) until Flink's
+# own end of time reaches them as their input ends. SpannerIO's change
+# stream cleanup (Wait.OnSignal, ParDo(CleanUpReadChangeStream)) holds
+# its output there for as long as the job runs.
+GLOBAL_WINDOW_END = (2 ** 63 - 1) // 1000 - 86400000
+
 
 def _input_watermark(base, job):
-    """The lowest input watermark of the job's operators (Flink's
-    currentInputWatermark, the minimum over each vertex's subtasks), or
-    None if not known."""
+    """The lowest watermark of the job's operators, or None if not known:
+    the minimum, over each vertex's subtasks, of its input watermark
+    (Flink's currentInputWatermark) and of each of its operators' input and
+    output watermarks (OPERATOR.currentInputWatermark and
+    .currentOutputWatermark). The operators' output watermarks count
+    (#2266): a read fused with every transform after it (Pub/Sub to Redis's
+    read and write, one vertex) holds its operator's output watermark, while
+    every vertex's input watermark is the Impulse's end of time as soon as
+    the Impulse has run. A watermark past the end of the global window
+    (GLOBAL_WINDOW_END) is the end of time."""
     low = None
     for v in _rest(base, "GET", "/jobs/%s" % job).get("vertices", []):
-        ms = _rest(base, "GET", "/jobs/%s/vertices/%s/subtasks/metrics?get=currentInputWatermark&agg=min" % (job, v["id"]))
+        path = "/jobs/%s/vertices/%s/subtasks/metrics" % (job, v["id"])
+        names = [m.get("id", "") for m in _rest(base, "GET", path)]
+        names = [n for n in names if n == "currentInputWatermark" or n.endswith(".currentInputWatermark")
+                 or n.endswith(".currentOutputWatermark")]
+        if not names:
+            continue
+        ms = _rest(base, "GET", path + "?get=%s&agg=min" % urllib.parse.quote(",".join(names), safe=","))
         for m in ms:
-            if m.get("id") == "currentInputWatermark" and "min" in m:
+            if m.get("id") in names and "min" in m:
                 w = int(m["min"])
+                if w > GLOBAL_WINDOW_END:
+                    # Past the end of every window: the end of time, as
+                    # far as the job's output is concerned (#2256).
+                    w = MAX_WATERMARK
                 low = w if low is None else min(low, w)
     return low
 

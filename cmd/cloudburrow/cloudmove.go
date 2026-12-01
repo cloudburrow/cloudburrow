@@ -419,11 +419,16 @@ func rollbackMove(ctx context.Context, cfg config.Config, m *byoc.Manager, step 
 	if dstS != nil {
 		defer dstS.Close()
 	}
-	carry, err := remotecompute.OpenCarry(carryOptions(cfg, j, from, toEnd, step))
+	co := carryOptions(cfg, j, from, toEnd, step)
+	co.Direct = directOptions(cfg, m, src, dst, srcS, dstS)
+	carry, err := remotecompute.OpenCarry(co)
 	if err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err
 	}
 	undoMove(ctx, cfg, m, j, carry, step, out)
+	if co.Direct != nil {
+		revokeMoveRules(ctx, m, src, dst)
+	}
 	return nil
 }
 
@@ -446,6 +451,63 @@ func carryOptions(cfg config.Config, j moveJournal, from, to remotecompute.Docke
 	}
 	return remotecompute.CarryOptions{Instance: cfg.Name, Clusters: instanceClusters(context.Background(), cfg, from),
 		From: from, To: to, Progress: step, Journal: moveCarryPath(cfg)}
+}
+
+// directOptions is a VM-to-VM move's direct copy (#2297): with both ends
+// remote, the carry copies from one host to the other directly, with a key
+// of the move's own and, for a provisioned VM in SSH mode, its firewall
+// opened to the other VM's address for the move. nil for a move to or
+// from this machine, which the copy goes through anyway.
+func directOptions(cfg config.Config, m *byoc.Manager, src, dst moveEnd, srcS, dstS *remotecompute.Session) *remotecompute.DirectOptions {
+	if src.local || dst.local || srcS == nil || dstS == nil {
+		return nil
+	}
+	host := func(e moveEnd, s *remotecompute.Session) remotecompute.DirectHost {
+		h := remotecompute.DirectHost{Name: e.String(), Shell: s, User: s.Target().User}
+		h.Addrs = append(h.Addrs, remotecompute.HostAddr{Host: s.Target().Host, Port: s.Target().Port})
+		if e.machine != "" && m != nil {
+			if mc, err := m.Machine(e.machine); err == nil {
+				if mc.PublicIP != "" {
+					port := mc.SSHPort
+					if port == 0 {
+						port = 22
+					}
+					h.Addrs = append(h.Addrs, remotecompute.HostAddr{Host: mc.PublicIP, Port: port})
+				}
+				if mc.ConnectMode == byoc.ConnectSSM {
+					h.NoInbound = "it connects through Session Manager and admits nothing inbound"
+				}
+			}
+		}
+		return h
+	}
+	o := &remotecompute.DirectOptions{From: host(src, srcS), To: host(dst, dstS)}
+	if m != nil {
+		o.Admit = func(ctx context.Context, dialedIsTarget bool) (func(context.Context) error, error) {
+			dialed, dialer := dst, src
+			if !dialedIsTarget {
+				dialed, dialer = src, dst
+			}
+			if dialed.machine == "" || dialer.machine == "" {
+				return nil, nil // a host of the user's own: its firewall is the user's
+			}
+			return m.AdmitMove(ctx, dialed.machine, dialer.machine)
+		}
+	}
+	return o
+}
+
+// revokeMoveRules removes the firewall rules a move made on either VM.
+func revokeMoveRules(ctx context.Context, m *byoc.Manager, ends ...moveEnd) {
+	if m == nil {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	for _, e := range ends {
+		if e.machine != "" {
+			_ = m.RevokeMoves(ctx, e.machine)
+		}
+	}
 }
 
 // undoMove is a rollback: the up at the destination stops, the source's
@@ -517,6 +579,11 @@ func runMove(ctx context.Context, cfg config.Config, m *byoc.Manager, j moveJour
 		_ = saveMoveJournal(cfg, j)
 	}
 	co := carryOptions(cfg, j, from, toEnd, step)
+	co.Direct = directOptions(cfg, m, src, dst, srcS, dstS)
+	if co.Direct != nil {
+		// A move that was killed may have left its firewall rule.
+		defer revokeMoveRules(ctx, m, src, dst)
+	}
 	switch {
 	case j.Phase == phaseCarrying && resumed:
 		if _, statErr := os.Stat(co.Journal); statErr == nil {
@@ -621,7 +688,16 @@ func runMove(ctx context.Context, cfg config.Config, m *byoc.Manager, j moveJour
 	}
 	_ = os.Remove(moveCarryPath(cfg))
 	_ = os.Remove(moveJournalPath(cfg))
-	step("done", fmt.Sprintf("%s runs on %s; %s carried", cfg.Name, dst, humanSize(carry.Bytes())))
+	how := ""
+	switch carry.Path() {
+	case "direct":
+		how = fmt.Sprintf(", directly from %s to %s", src, dst)
+	case "relay":
+		if !src.local && !dst.local {
+			how = " through this machine (" + carry.RelayReason() + ")"
+		}
+	}
+	step("done", fmt.Sprintf("%s runs on %s; %s carried%s", cfg.Name, dst, humanSize(carry.Bytes()), how))
 	return nil
 }
 

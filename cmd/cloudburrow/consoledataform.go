@@ -5,9 +5,12 @@ import (
 	"errors"
 	"fmt"
 	"path"
+	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	dfpb "cloud.google.com/go/dataform/apiv1/dataformpb"
 	b1pb "cloud.google.com/go/dataform/apiv1beta1/dataformpb"
@@ -276,7 +279,7 @@ func (p dataformProvider) repositoryDetail(ctx context.Context, s *dataform.Serv
 	}
 	// The tab's actions carry their forms: a section action is run as it
 	// is drawn, so Connect with Git needs its fields here too.
-	connect := p.connectGitAction(repo)
+	connect := p.connectGitAction(ctx, s, repo)
 	gitActions := []console.Action{connect}
 	if git != nil {
 		connect.Label = "Edit Git connection"
@@ -526,6 +529,59 @@ func dataformInvocationConfig(values map[string]string) (*dfpb.InvocationConfig,
 	return ic, nil
 }
 
+// dataformFilesListing is a workspace's Files pane (dataform/docs/
+// workspaces, read 2026-11-29): its files and directories, depth first,
+// and its "Type to search" field, which searches them by path. The
+// search is SearchFiles with path:"TEXT" (contains); text that is
+// already a filter (path="*.sqlx", path:"defs") is sent as it is.
+func dataformFilesListing(ctx context.Context, s *dataform.Server, ws string, wsPath []string, search string) console.Listing {
+	files := console.Listing{Columns: []string{"Type"}, NameColumn: "Path", Noun: "files",
+		ServerFilter: &console.ServerFilter{Value: search, Label: "Type to search", Placeholder: "Type to search",
+			Help: `Searches the workspace's files and directories by path: text the path contains, or a filter such as path="*.sqlx".`}}
+	if search == "" {
+		if err := dataformFiles(ctx, s, ws, "", &files.Items, wsPath); err != nil {
+			files.Unavailable = consoleErr(err)
+		}
+		files.Total = len(files.Items)
+		return files
+	}
+	filter := search
+	if !dataformPathFilterRE.MatchString(search) {
+		filter = "path:" + strconv.Quote(search)
+	}
+	token := ""
+	for {
+		resp, err := s.SearchFiles(ctx, &dfpb.SearchFilesRequest{Workspace: ws, Filter: filter, PageSize: 1000, PageToken: token})
+		if err != nil {
+			files.ServerFilter.Error = consoleErr(err)
+			files.Items = nil
+			break
+		}
+		for _, r := range resp.GetSearchResults() {
+			if d := r.GetDirectory().GetPath(); d != "" {
+				files.Items = append(files.Items, console.Resource{Name: d + "/", Fields: map[string]string{"Type": "Folder"}})
+				continue
+			}
+			f := r.GetFile().GetPath()
+			files.Items = append(files.Items, console.Resource{Name: f, Opens: append(append([]string{}, wsPath...), "files", f),
+				Fields: map[string]string{"Type": "File"}})
+		}
+		if token = resp.GetNextPageToken(); token == "" {
+			break
+		}
+	}
+	if len(files.Items) == 0 && files.ServerFilter.Error == "" {
+		files.Note = "No files or directories of the workspace have a path matching " + filter + "."
+	}
+	files.Total = len(files.Items)
+	return files
+}
+
+// dataformPathFilterRE is a filter in the API's own syntax: a field, an
+// operator and a quoted value (path="*.sqlx"); SearchFiles answers which
+// it takes.
+var dataformPathFilterRE = regexp.MustCompile(`^\s*[A-Za-z_][A-Za-z0-9_.]*\s*(=|!=|:|<=|>=|<|>)\s*"`)
+
 // dataformFiles lists a workspace's files and directories, depth first.
 func dataformFiles(ctx context.Context, s *dataform.Server, ws, dir string, out *[]console.Resource, wsPath []string) error {
 	resp, err := s.QueryDirectoryContents(ctx, &dfpb.QueryDirectoryContentsRequest{Workspace: ws, Path: dir, PageSize: 1000})
@@ -645,11 +701,7 @@ func (p dataformProvider) workspaceDetail(ctx context.Context, s *dataform.Serve
 		return console.Detail{Unavailable: "cannot read the workspace: " + consoleErr(err)}
 	}
 	wsPath := []string{repo.GetName(), "workspaces", lastSegment(ws)}
-	files := console.Listing{Columns: []string{"Type"}, NameColumn: "Path", Noun: "files"}
-	if err := dataformFiles(ctx, s, ws, "", &files.Items, wsPath); err != nil {
-		files.Unavailable = consoleErr(err)
-	}
-	files.Total = len(files.Items)
+	files := dataformFilesListing(ctx, s, ws, wsPath, console.SectionFilter(ctx, "files"))
 
 	changes := console.Listing{Columns: []string{"State"}, NameColumn: "File", Noun: "uncommitted changes"}
 	if resp, err := s.FetchFileGitStatuses(ctx, &dfpb.FetchFileGitStatusesRequest{Name: ws}); err == nil {
@@ -665,6 +717,9 @@ func (p dataformProvider) workspaceDetail(ctx context.Context, s *dataform.Serve
 	if ab, err := s.FetchGitAheadBehind(ctx, &dfpb.FetchGitAheadBehindRequest{Name: ws}); err == nil {
 		ahead = fmt.Sprintf("%d ahead, %d behind", ab.GetCommitsAhead(), ab.GetCommitsBehind())
 		changes.Note = "Commits: " + ahead + " the default branch."
+		if repo.GetGitRemoteSettings() != nil {
+			changes.Note = "Commits: " + ahead + " " + dataformWorkspaceRemoteBranch(ctx, s, repo, ws) + "."
+		}
 	}
 
 	c := latestCompilation(ctx, s, repo.GetName(), ws)
@@ -884,7 +939,7 @@ func (p dataformProvider) DetailActions(ctx context.Context, project string, pth
 	if len(pth) == 1 {
 		acts := []console.Action{p.createWorkspaceAction(), p.releaseAction("createrelease", "Create release configuration", nil),
 			p.workflowAction(ctx, s, repo.GetName(), "createworkflow", "Create workflow configuration", nil),
-			p.settingsAction(repo), p.connectGitAction(repo)}
+			p.settingsAction(repo), p.connectGitAction(ctx, s, repo)}
 		if repo.GetGitRemoteSettings() != nil {
 			acts = append(acts, console.Action{ID: "disconnectgit", Label: "Disconnect", Destructive: true, ConfirmStyle: console.DeleteConfirmClick,
 				Confirm: "The repository goes back to Dataform's own Git repository; the remote keeps its commits."})
@@ -901,6 +956,14 @@ func (p dataformProvider) DetailActions(ctx context.Context, project string, pth
 	}
 	switch {
 	case pth[1] == "workspaces" && len(pth) == 3:
+		// Google's labels: a Dataform repository's workspace pushes to and
+		// pulls from its default branch; one whose repository is connected
+		// to a remote names the branch (dataform/docs/version-control).
+		push, pull := "Push to default branch", "Pull from default branch"
+		if repo.GetGitRemoteSettings() != nil {
+			b := dataformWorkspaceRemoteBranch(ctx, s, repo, name)
+			push, pull = "Push to "+b, "Pull from "+b
+		}
 		acts := []console.Action{
 			{ID: "compile", Label: "Compile"},
 			{ID: "execute", Label: "Start execution", Title: "Execute", Submit: "Start execution", Fields: dataformSelectionFields(nil)},
@@ -908,8 +971,8 @@ func (p dataformProvider) DetailActions(ctx context.Context, project string, pth
 				{Name: "message", Label: "Commit message", Type: "textarea", Required: true},
 				{Name: "authorName", Label: "Author name", Type: "text", Required: true, Default: "CloudBurrow user"},
 				{Name: "authorEmail", Label: "Author email", Type: "text", Required: true, Default: "user@example.com"}}},
-			{ID: "push", Label: "Push to default branch"},
-			{ID: "pull", Label: "Pull from default branch"},
+			{ID: "push", Label: push},
+			{ID: "pull", Label: pull},
 			{ID: "reset", Label: "Revert all changes", Destructive: true, ConfirmStyle: console.DeleteConfirmClick, Confirm: "Every uncommitted change in the workspace is discarded."},
 			p.createFileAction(),
 			{ID: "createdir", Label: "Create directory", Linked: true, Fields: []console.Field{{Name: "path", Label: "Directory path", Type: "text", Required: true}}},
@@ -975,7 +1038,7 @@ func (dataformProvider) settingsAction(repo *dfpb.Repository) console.Action {
 		{Name: "tablePrefix", Label: "Table prefix", Type: "text", Default: ov.GetTablePrefix()}}}
 }
 
-func (dataformProvider) connectGitAction(repo *dfpb.Repository) console.Action {
+func (dataformProvider) connectGitAction(ctx context.Context, s *dataform.Server, repo *dfpb.Repository) console.Action {
 	g := repo.GetGitRemoteSettings()
 	branch := g.GetDefaultBranch()
 	if branch == "" {
@@ -985,10 +1048,31 @@ func (dataformProvider) connectGitAction(repo *dfpb.Repository) console.Action {
 	if c := g.GetSshAuthenticationConfig(); c != nil {
 		auth, secret = "ssh", c.GetUserPrivateKeySecretVersion()
 	}
-	return console.Action{ID: "connectgit", Label: "Connect with Git", Submit: "Link", Fields: []console.Field{
+	act := console.Action{ID: "connectgit", Label: "Connect with Git", Title: "Link to remote repository", Submit: "Link"}
+	branchField := console.Field{Name: "branch", Label: "Default remote branch name", Type: "text", Required: true, Default: branch,
+		Help: "The main development branch of the remote Git repository."}
+	if g != nil {
+		// Edit Git connection: the branch is chosen from the remote's
+		// branches, as Google's "select your remote repository and the
+		// default branch" (dataform/docs/connect-repository).
+		act.Label, act.Submit = "Edit Git connection", "Update"
+		switch branches, err := dataformRemoteBranches(ctx, s, repo.GetName()); {
+		case err != nil:
+			branchField.Help = "The remote's branches cannot be listed (" + consoleErr(err) + "): type the branch's name."
+		case len(branches) == 0:
+			branchField.Help = "The remote has no branches yet: the first Push to it creates this one."
+		default:
+			if !slices.Contains(branches, branch) {
+				branches = append([]string{branch}, branches...)
+			}
+			branchField.Type, branchField.Options = "select", branches
+			branchField.Help = "The remote's branches. A workspace pulls from this branch and pushes to it."
+		}
+	}
+	act.Fields = []console.Field{
 		{Name: "url", Label: "Remote Git repository URL", Type: "text", Required: true, Default: g.GetUrl(),
 			Help: "HTTPS: a Secure Source Manager repository of this instance (its git_https URI). SSH: ssh://USER@HOST:PORT/PATH or USER@HOST:PATH, on any git host you can reach, with its public host key."},
-		{Name: "branch", Label: "Default remote branch name", Type: "text", Required: true, Default: branch},
+		branchField,
 		{Name: "auth", Label: "Authentication method", Type: "radio", Default: auth, Options: []string{"https", "ssh", "account"},
 			OptionLabels: map[string]string{"https": "HTTPS", "ssh": "SSH", "account": "Personal authentication (Developer Connect account connector)"}},
 		{Name: "secret", Label: "Secret", Type: "text", ShowWhen: "auth=https", Default: secret,
@@ -998,7 +1082,41 @@ func (dataformProvider) connectGitAction(repo *dfpb.Repository) console.Action {
 		{Name: "hostKey", Label: "SSH public host key value", Type: "textarea", ShowWhen: "auth=ssh", Default: g.GetSshAuthenticationConfig().GetHostPublicKey(),
 			Help: "The Git host's public key, as in known_hosts: TYPE BASE64 (for example ssh-ed25519 AAAA…)."},
 		{Name: "connector", Label: "Account connector", Type: "text", ShowWhen: "auth=account",
-			Help: "projects/PROJECT/locations/LOCATION/accountConnectors/CONNECTOR: each user connects their account in Developer Connect, and Git runs with their own token."}}}
+			Help: "projects/PROJECT/locations/LOCATION/accountConnectors/CONNECTOR: each user connects their account in Developer Connect, and Git runs with their own token."}}
+	return act
+}
+
+// dataformRemoteBranches are a connected repository's remote branches
+// (FetchRemoteBranches), read with a time limit so an unreachable remote
+// does not hold the page.
+func dataformRemoteBranches(ctx context.Context, s *dataform.Server, repo string) ([]string, error) {
+	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	defer cancel()
+	resp, err := s.FetchRemoteBranches(ctx, &dfpb.FetchRemoteBranchesRequest{Name: repo})
+	if err != nil {
+		return nil, err
+	}
+	return resp.GetBranches(), nil
+}
+
+// dataformWorkspaceRemoteBranch is the remote branch a workspace of a
+// connected repository pulls from and pushes to, as PullGitCommits and
+// PushGitCommits choose it: a branch-managed workspace's checked-out
+// branch, else the workspace's original branch, else the repository's
+// default branch.
+func dataformWorkspaceRemoteBranch(ctx context.Context, s *dataform.Server, repo *dfpb.Repository, ws string) string {
+	w := dataformBetaWorkspace(ctx, s, ws)
+	if w.GetEnableBranchManagement() {
+		if out, err := s.CallBeta(ctx, "FetchCurrentWorkspaceBranch", &b1pb.FetchCurrentWorkspaceBranchRequest{Name: ws}); err == nil {
+			if b := out.(*b1pb.FetchCurrentWorkspaceBranchResponse).GetBranchName(); b != "" {
+				return b
+			}
+		}
+	}
+	if b := w.GetOriginalBranch(); b != "" {
+		return b
+	}
+	return repo.GetGitRemoteSettings().GetDefaultBranch()
 }
 
 // dataformAccountConnector is a repository's v1beta1 account connector.

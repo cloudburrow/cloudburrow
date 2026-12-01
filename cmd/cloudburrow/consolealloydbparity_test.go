@@ -151,7 +151,7 @@ func TestConsoleAlloyDBParity2251(t *testing.T) {
 		up.Fields[0].Section != "Choose database version" || up.Fields[1].Section != "Upgrade cluster" || up.Fields[1].Label != "Cluster ID" {
 		t.Fatalf("Upgrade = %+v", up)
 	}
-	if got := strings.Join(up.Fields[0].Options, ","); got != "POSTGRES_16,POSTGRES_17" {
+	if got := strings.Join(up.Fields[0].Options, ","); got != "POSTGRES_16,POSTGRES_17,POSTGRES_18" {
 		t.Errorf("Upgrade's versions = %s", got)
 	}
 	if a := action("cancel-upgrade"); a.Unavailable == "" {
@@ -180,7 +180,7 @@ func TestConsoleAlloyDBParity2251(t *testing.T) {
 	if c, _ := api.GetCluster(ctx, &alloydbpb.GetClusterRequest{Name: name}); c.GetDatabaseVersion() != alloydbpb.DatabaseVersion_POSTGRES_16 {
 		t.Errorf("the cluster reads back as %v", c.GetDatabaseVersion())
 	}
-	if got := strings.Join(action("upgrade").Fields[0].Options, ","); got != "POSTGRES_17" {
+	if got := strings.Join(action("upgrade").Fields[0].Options, ","); got != "POSTGRES_17,POSTGRES_18" {
 		t.Errorf("after the upgrade, Upgrade's versions = %s", got)
 	}
 }

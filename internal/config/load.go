@@ -193,6 +193,8 @@ type rawFlags struct {
 	allowUnconfined  bool
 	acceptMSSQLEULA  bool
 	acceptOmniTerms  bool
+	adbKeyCheck      time.Duration
+	adbVolumeMiB     int
 	appEngineURL     string
 	emulatorHeapMiB  int
 	bigQueryHeapMiB  int
@@ -378,6 +380,8 @@ func newFlagSet(out io.Writer) (*flag.FlagSet, *rawFlags) {
 	fs.StringVar(&r.logLevel, "log-level", "", "log level: trace, debug, info, warn, error")
 	fs.StringVar(&r.iamEnforcement, "iam-enforcement", "", "IAM enforcement: off (policies are stored, never checked) or on (mapped API methods check the caller's permissions, as on Google) (default off)")
 	fs.BoolVar(&r.acceptMSSQLEULA, "accept-mssql-eula", false, "accept Microsoft's End-User Licensing Agreement for SQL Server ("+MSSQLEULAURL+") yourself, for the Cloud SQL for SQL Server instances this instance creates: their servers run Microsoft's SQL Server image, which starts only once it is accepted; who accepted and when is recorded on each instance (also CLOUDBURROW_ACCEPT_MSSQL_EULA=Y)")
+	fs.DurationVar(&r.adbKeyCheck, "alloydb-key-check-interval", 0, "how often AlloyDB clusters' customer-managed keys are checked (default 5m, about as often as Google's); shorter only for tests")
+	fs.IntVar(&r.adbVolumeMiB, "alloydb-volume-initial-mib", 0, "the first size, in MiB, of the encrypted volume of an AlloyDB server whose cluster has a customer-managed key; it grows on its own as it fills (default 10240); smaller only for tests")
 	fs.BoolVar(&r.acceptOmniTerms, "accept-alloydb-omni-terms", false, "accept Google's AlloyDB Omni licence terms ("+OmniTermsURL+") yourself, for the AlloyDB clusters this instance creates: their instances then run Google's AlloyDB Omni image instead of PostgreSQL; who accepted and when is recorded with each cluster (also CLOUDBURROW_ACCEPT_ALLOYDB_OMNI_TERMS=Y)")
 	fs.BoolVar(&r.cbHostSteps, "cloudbuild-host-steps", false, "let Cloud Build run steps other than docker build, docker push and pack, for builds submitted from this machine's loopback only; each runs as a container with the host's Docker socket, which gives it control of the host (unsafe)")
 	fs.BoolVar(&r.allowUnconfined, "allow-unconfined-containers", false, "let the Dataproc DOCKER optional component run each node's Docker daemon with seccomp, AppArmor and the /proc and /sys masks unconfined, which weakens the isolation between those containers and this machine (unsafe; also CLOUDBURROW_ALLOW_UNCONFINED_CONTAINERS=true)")
@@ -675,6 +679,20 @@ func applyEnv(cfg *Config, getenv func(string) string) error {
 		}
 		cfg.ArtifactRegistryCleanupInterval = Duration(d)
 	}
+	if v := getenv(EnvPrefix + "ALLOYDB_KEY_CHECK_INTERVAL"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < 0 {
+			return fmt.Errorf("%sALLOYDB_KEY_CHECK_INTERVAL: must be a duration such as 5m (got %q)", EnvPrefix, v)
+		}
+		cfg.AlloyDB.KeyCheckInterval = Duration(d)
+	}
+	if v := getenv(EnvPrefix + "ALLOYDB_VOLUME_INITIAL_MIB"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return fmt.Errorf("%sALLOYDB_VOLUME_INITIAL_MIB: must be a number of MiB such as 10240 (got %q)", EnvPrefix, v)
+		}
+		cfg.AlloyDB.VolumeInitialMiB = n
+	}
 	// Microsoft's licence (#1916): exactly Y, as the image's own
 	// ACCEPT_EULA=Y, so nothing vaguer reads as an acceptance.
 	if v := getenv(EnvPrefix + "ACCEPT_MSSQL_EULA"); v != "" {
@@ -863,6 +881,12 @@ func applyFlags(cfg *Config, raw *rawFlags, set map[string]bool) {
 	}
 	if set["allow-unconfined-containers"] {
 		cfg.AllowUnconfinedContainers = raw.allowUnconfined
+	}
+	if set["alloydb-key-check-interval"] {
+		cfg.AlloyDB.KeyCheckInterval = Duration(raw.adbKeyCheck)
+	}
+	if set["alloydb-volume-initial-mib"] {
+		cfg.AlloyDB.VolumeInitialMiB = raw.adbVolumeMiB
 	}
 	if set["accept-alloydb-omni-terms"] {
 		cfg.AlloyDB.AcceptOmniTerms = raw.acceptOmniTerms

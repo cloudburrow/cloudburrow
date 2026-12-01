@@ -87,6 +87,10 @@ type BackupDR interface {
 	// holds: an error when it is no such backup, is not ACTIVE, or its
 	// vault's key cannot be used.
 	FilestoreBackup(backup string) (runID string, err error)
+	// FilestoreVaultKey is the key of the vault a backup is in, which its
+	// data is sealed with (#2321): nil for a vault without a
+	// customer-managed key, an error while that key cannot be used.
+	FilestoreVaultKey(backup string) ([]byte, error)
 	// RestoreStarted and RestoreFinished log a restore job (#1924).
 	RestoreStarted(category, source, restoreProject, restoreResource, recoveryPoint string) string
 	RestoreFinished(jobID string, err error)
@@ -106,6 +110,9 @@ type bdrBackup struct {
 	CapacityGb         int64
 	Tier, Protocol     string
 	Time               time.Time
+	// VaultSealed is set when the data is sealed with the vault's key
+	// (#2321); a backup taken before then is read as it was written.
+	VaultSealed bool `json:",omitempty"`
 }
 
 // BackupDRInstance is what the Backup and DR Service records of an
@@ -149,8 +156,11 @@ func bdrKey(runID string) string {
 
 // BackupDRBackup copies instance name's share out as a vault's backup kept
 // as runID, and answers its size when it is taken. The instance is busy
-// meanwhile, as for a backup.
-func (s *Server) BackupDRBackup(ctx context.Context, name, runID string) (int64, error) {
+// meanwhile, as for a backup. The copy is sealed with vaultKey, the key
+// Backup and DR derives from a vault's customer-managed key, when it is
+// not nil: "Filestore instance | Backup vault CMEK" (#2321, docs re-read
+// 2026-11-30: <https://docs.cloud.google.com/backup-disaster-recovery/docs/concepts/cmek>).
+func (s *Server) BackupDRBackup(ctx context.Context, name, runID string, vaultKey []byte) (int64, error) {
 	if err := s.noBackend(); err != nil {
 		return 0, err
 	}
@@ -181,12 +191,12 @@ func (s *Server) BackupDRBackup(ctx context.Context, name, runID string) (int64,
 	}
 	fs := r.I.GetFileShares()[0]
 	rec := &bdrBackup{Key: bdrKey(runID), Source: name, Share: fs.GetName(), CapacityGb: fs.GetCapacityGb(),
-		Tier: tierName(r.I.GetTier()), Protocol: r.I.GetProtocol().String(), Time: s.now()}
+		Tier: tierName(r.I.GetTier()), Protocol: r.I.GetProtocol().String(), Time: s.now(), VaultSealed: vaultKey != nil}
 	s.busy[name] = "Backup and DR backup " + runID
 	key := r.Key
 	b := s.opts.Backend
 	s.mu.Unlock()
-	size, err := b.Backup(ctx, key, rec.Share, rec.Key, nil)
+	size, err := b.Backup(ctx, key, rec.Share, rec.Key, vaultKey)
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	delete(s.busy, name)
@@ -217,39 +227,52 @@ func (s *Server) DeleteBackupDRBackup(ctx context.Context, runID string) error {
 
 // bdrSourceLocked checks a new instance's sourceBackupdrBackup, and
 // answers the backup's data, nil when the share names none or the
-// instance has no share (a multishare instance's shares come later). The
-// caller holds mu.
-func (s *Server) bdrSourceLocked(in *filestorepb.Instance) (*bdrBackup, string, error) {
+// instance has no share (a multishare instance's shares come later), and
+// the vault's key its data is sealed with, nil when it is not. The caller
+// holds mu.
+func (s *Server) bdrSourceLocked(in *filestorepb.Instance) (*bdrBackup, string, []byte, error) {
 	if len(in.GetFileShares()) == 0 {
-		return nil, "", nil
+		return nil, "", nil, nil
 	}
 	fs := in.GetFileShares()[0]
 	src := SourceBackupDR(fs)
 	if src == "" {
-		return nil, "", nil
+		return nil, "", nil, nil
 	}
 	if fs.GetSourceBackup() != "" {
-		return nil, "", apierror.InvalidArgument("file_shares[0]: give source_backup or source_backupdr_backup, not both")
+		return nil, "", nil, apierror.InvalidArgument("file_shares[0]: give source_backup or source_backupdr_backup, not both")
 	}
 	if !strings.Contains(src, "/backupVaults/") || !strings.Contains(src, "/dataSources/") || !strings.Contains(src, "/backups/") {
-		return nil, "", apierror.InvalidArgument("source_backupdr_backup %q must be projects/{project_id}/locations/{location_id}/backupVaults/{backupvault_id}/dataSources/{datasource_id}/backups/{backup_id}", src)
+		return nil, "", nil, apierror.InvalidArgument("source_backupdr_backup %q must be projects/{project_id}/locations/{location_id}/backupVaults/{backupvault_id}/dataSources/{datasource_id}/backups/{backup_id}", src)
 	}
 	if s.bdrAPI == nil {
-		return nil, "", apierror.FailedPrecondition("the Backup and DR Service is not served by this instance: run up with backupdr in --services")
+		return nil, "", nil, apierror.FailedPrecondition("the Backup and DR Service is not served by this instance: run up with backupdr in --services")
 	}
 	if err := bdrTier(in); err != nil {
-		return nil, "", apierror.InvalidArgument("A Backup and DR backup can be restored only to a Zonal, Regional or Enterprise instance, not tier %s", tierName(in.GetTier()))
+		return nil, "", nil, apierror.InvalidArgument("A Backup and DR backup can be restored only to a Zonal, Regional or Enterprise instance, not tier %s", tierName(in.GetTier()))
 	}
 	runID, err := s.bdrAPI.FilestoreBackup(src)
 	if err != nil {
-		return nil, "", err
+		return nil, "", nil, err
 	}
 	rec := s.bdrBackups[runID]
 	if rec == nil {
-		return nil, "", apierror.FailedPrecondition("the data of Backup and DR backup %s is not on this instance", src)
+		return nil, "", nil, apierror.FailedPrecondition("the data of Backup and DR backup %s is not on this instance", src)
 	}
 	if fs.GetCapacityGb() < rec.CapacityGb {
-		return nil, "", apierror.InvalidArgument("The provisioned capacity of the new instance, %d GiB, must be equal to or exceed the provisioned capacity of the source instance, %d GiB", fs.GetCapacityGb(), rec.CapacityGb)
+		return nil, "", nil, apierror.InvalidArgument("The provisioned capacity of the new instance, %d GiB, must be equal to or exceed the provisioned capacity of the source instance, %d GiB", fs.GetCapacityGb(), rec.CapacityGb)
 	}
-	return rec, src, nil
+	// "If your backups are stored in a CMEK-enabled backup vault, you
+	// cannot restore a backup if the ... role is revoked ... on the backup
+	// vault's KMS key" (filestore-instance-restore, re-read 2026-11-30).
+	var vaultKey []byte
+	if rec.VaultSealed {
+		if vaultKey, err = s.bdrAPI.FilestoreVaultKey(src); err != nil {
+			return nil, "", nil, err
+		}
+		if vaultKey == nil {
+			return nil, "", nil, apierror.FailedPrecondition("Backup and DR backup %s is sealed with its vault's key, which the vault no longer answers", src)
+		}
+	}
+	return rec, src, vaultKey, nil
 }

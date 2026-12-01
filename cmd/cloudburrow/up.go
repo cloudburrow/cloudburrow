@@ -246,6 +246,19 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		comps.SetSparkRunner(fmt.Sprintf("%s.%s.svc.cluster.local:%d", ClusterHostService, cfg.Cluster.Namespace,
 			cfg.Endpoints.Spark))
 	}
+	// BigQuery's TimesFM (#2293), through cloudburrow-host, runs
+	// AI.FORECAST, AI.DETECT_ANOMALIES and AI.EVALUATE for the front: its
+	// broker's port is chosen now, since the front's arguments name it.
+	timesFMAddr := ""
+	if timesFMEnabled(cfg) {
+		a, err := pinTimesFMPort(cfg)
+		if err != nil {
+			return err
+		}
+		timesFMAddr = a
+		_, port, _ := net.SplitHostPort(a)
+		comps.SetTimesFM(fmt.Sprintf("%s.%s.svc.cluster.local:%s", ClusterHostService, cfg.Cluster.Namespace, port))
+	}
 	if serviceEnabled(cfg, config.ServiceBigQuery) && localAIServed(cfg) {
 		if err := pinLocalAIPort(&cfg); err != nil {
 			return err
@@ -1373,6 +1386,16 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// Cloud SQL for MySQL's managed connection pooling runs its thread
 	// pool from the storage image (#2141), built once an instance asks.
 	sqlThreadPoolImage = storageImg
+	// A Dataflow job's workers reach the Cloud SQL private IPs on their
+	// network (#2215) and the Memorystore for Redis instances authorized
+	// on it (#2266).
+	if dataflowSvc != nil {
+		var redis redisLister
+		if memorystoreAdminSvc != nil {
+			redis = memorystoreAdminSvc.listInstances
+		}
+		dataflowSvc.private = dataflowPrivateServices(func() *sqladmin.Server { return sqlAdminRef }, redis, computeAPIOf(computeSvc))
+	}
 	sqlAdminSrv := newSQLAdminServer(cfg, forwarders, mysqlCreds, stderr)
 	if sqlAdminSrv != nil {
 		sqlAdminRef = sqlAdminSrv
@@ -1389,11 +1412,6 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			// pscAutoConnections, through the Network Connectivity API's
 			// service connection policies (#2141).
 			sqlAdminSrv.SetAutoConnector(sqlAutoConnections{svc: computeSvc})
-		}
-		// A Dataflow job's workers reach the private IPs on their network
-		// (#2215).
-		if dataflowSvc != nil {
-			dataflowSvc.private = dataflowPrivateServices(func() *sqladmin.Server { return sqlAdminRef }, computeAPIOf(computeSvc))
 		}
 		// executeSql reads a user's password from Secret Manager (#1462).
 		if secretsSvc != nil {
@@ -1440,6 +1458,13 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if loggingSvc != nil {
 			ls := loggingSvc
 			alloyDBSvc.logging = func() *logging.Server { return ls.api }
+			alloyDBSvc.registry = func() *resourcemanager.Registry { return projectRegistry }
+		}
+		// Customer-managed encryption keys (#2313), this instance's Cloud
+		// KMS, used by the project's AlloyDB service agent.
+		if serviceEnabled(cfg, config.ServiceKMS) {
+			keys := cmekKeys(kmsSvc, iamEnforcer)
+			alloyDBSvc.keys = &keys
 		}
 		alloyDBSvc.register(coord)
 	}
@@ -1515,6 +1540,19 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// the custom prediction containers it runs (#1193), so it is started even
 	// with no model: the official aiplatform client reaches them through it.
 	localAISrv = withPredictionEndpoints(cfg, localAISrv, runSvc, ingressAddr)
+	if alloyDBSvc != nil {
+		// AlloyDB AI's model gateway answers Vertex AI's models from the
+		// local Agent Platform endpoint (#2285), and reads secret_manager
+		// authentication's secrets from Secret Manager. After
+		// withPredictionEndpoints (#2287): with Cloud Run and no local
+		// model, that is what starts the endpoint, whose deployed models
+		// (Endpoints, Model Garden) a google_ml model can name.
+		if localAISrv != nil {
+			la := localAISrv
+			alloyDBSvc.localAI = la.Addr
+		}
+		alloyDBSvc.secrets = secretsSvc
+	}
 	// Model Garden's Hugging Face downloads (#1840), shared by the console
 	// and ModelGardenService.Deploy, which serves them on that endpoint.
 	hfModels, garden := modelGardenFor(cfg, localAISrv, loggingSvc)
@@ -1752,6 +1790,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if tfConverter != nil {
 		coord.Register(tfConverter)
 	}
+	// BigQuery's TimesFM (#2293), for BigQuery's front.
+	timesFM := newTimesFMService(cfg, timesFMAddr, stdout)
+	if timesFM != nil {
+		coord.Register(timesFM)
+	}
 	// The Spark procedure runner (#2104), for BigQuery's front.
 	sparkRunner := newSparkRunner(cfg, stdout, boundAddrs, func(email string) (string, error) {
 		// An invoker's custom service account (#2104): one that exists
@@ -1821,6 +1864,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if a := alloyDBSvc.Addr(); a != "" {
 			live["alloydb"] = a
 		}
+		if a := alloyDBSvc.MLAddr(); a != "" {
+			// AlloyDB AI's model gateway, for the servers' pods (#2285).
+			live[alloyDBMLService] = a
+		}
 		if a := filestoreSvc.Addr(); a != "" {
 			live["filestore"] = a
 		}
@@ -1887,6 +1934,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if a := sparkRunner.Addr(); a != "" {
 			live["spark"] = a
 		}
+		if a := timesFM.Addr(); a != "" {
+			live["timesfm"] = a
+		}
 		if localAISrv != nil && localAISrv.Addr() != "" {
 			live["localai"] = localAISrv.Addr()
 		}
@@ -1911,15 +1961,15 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// clusters' nodes (#2100).
 	gkeLogs := gkeSvc != nil && loggingSvc != nil
 	pubsubKMS := serviceEnabled(cfg, config.ServicePubSub) && serviceEnabled(cfg, config.ServiceKMS)
-	if runEnabled || serviceEnabled(cfg, config.ServiceBigQuery) || serviceEnabled(cfg, config.ServiceStorage) || pubsubKMS || firestoreKMS(cfg) || spannerKMS(cfg) || memorystoreCMEK(cfg) || computeEnabled(cfg) || gkeLogs {
+	if runEnabled || serviceEnabled(cfg, config.ServiceBigQuery) || serviceEnabled(cfg, config.ServiceStorage) || pubsubKMS || firestoreKMS(cfg) || spannerKMS(cfg) || memorystoreCMEK(cfg) || computeEnabled(cfg) || gkeLogs || alloyDBSvc != nil {
 		// The Cloud SQL Admin API and its connector are published for Cloud
 		// SQL volumes (#1346): the Auth Proxy a revision runs reaches both.
 		published := map[string]bool{"run": true, "tasks": true, "secretmanager": true, "kms": true,
 			"scheduler": true, "logging": true, "resourcemanager": true, "serviceusage": true, "apikeys": true, "metadata": true,
 			"storagebatchoperations": true, "storageinsights": true, "storagetransfer": true,
-			"sqladmin": true, "cloudsql-connector": true, "onnx": true, "tfconvert": true, "spark": true, "localai": true, "workflows": true, "parametermanager": true, "dataform": true, "apphub": true, "trace": true, "filestore": true}
+			"sqladmin": true, "cloudsql-connector": true, "onnx": true, "tfconvert": true, "spark": true, "timesfm": true, "localai": true, "workflows": true, "parametermanager": true, "dataform": true, "apphub": true, "trace": true, "filestore": true}
 		if !runEnabled {
-			published = map[string]bool{"resourcemanager": true, "onnx": true, "tfconvert": true, "spark": true, "localai": true}
+			published = map[string]bool{"resourcemanager": true, "onnx": true, "tfconvert": true, "spark": true, "timesfm": true, "localai": true}
 			// The storage server reads IAM service accounts' certificates
 			// from the metadata server (#1787).
 			if serviceEnabled(cfg, config.ServiceStorage) {
@@ -1953,6 +2003,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		if gkeLogs {
 			published["logging"] = true
+		}
+		// AlloyDB's servers call AlloyDB AI's model gateway (#2285).
+		if alloyDBSvc != nil {
+			published[alloyDBMLService] = true
 		}
 		hostComp = newClusterHost(cfg, stdout, func() map[string]string {
 			out := map[string]string{}

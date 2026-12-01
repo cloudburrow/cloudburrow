@@ -1,8 +1,8 @@
 #!/bin/sh
 # compat-durations.sh: prints a new scripts/compat-durations.tsv, the seconds
 # per test that compat_part_items (scripts/compat-shards.sh) balances ci.yml's
-# compat parts by (docs/ci.md, "No job over 15 minutes"), from the
-# compat-log-* artifacts of the ci.yml runs given:
+# compat parts and nightly-sql-ephemeral.yml's by (docs/ci.md, "No job over
+# 15 minutes"), from the compat-log-* artifacts of the runs given:
 #
 #   scripts/compat-durations.sh <run-id>... > scripts/compat-durations.tsv
 #
@@ -12,9 +12,13 @@
 # instance of its own) as w. Runs from before the compat parts uploaded no
 # browser.log, so give runs since then.
 # The x rows, a shard's own steps, have no test line to time them, so they
-# are kept from the current file. Tests under 2 s are left out: they are
-# spread by a hash of their name. Needs gh, authenticated to read the
-# runs' artifacts.
+# are kept from the current file, as are the rows of a shard none of the
+# runs has logs of: give ci.yml runs, nightly-sql-ephemeral.yml runs (its
+# spark and dataflow shards, #2276) or both. A nightly part's sql,
+# sqlreplicas and alloydb logs (compat-log-<shard>-ephemeral-<part>) are
+# left out: those parts are split by ci.yml's times. Tests under 2 s are
+# left out: they are spread by a hash of their name. Needs gh,
+# authenticated to read the runs' artifacts.
 set -eu
 
 [ $# -ge 1 ] || { echo "usage: compat-durations.sh <run-id>..." >&2; exit 2; }
@@ -34,6 +38,7 @@ for run in "$@"; do
     [ -d "$d" ] || continue
     # compat-log-<shard>-<part>, or compat-log-<shard> before the parts.
     shard=$(basename "$d" | sed -e 's/^compat-log-//' -e 's/-[0-9][0-9]*$//')
+    case "$shard" in *-ephemeral) continue ;; esac
     walk=$( [ -f "$d/walk.log" ] && grep -oE -- '^--- (PASS|FAIL): Test[A-Za-z0-9_]+' "$d/walk.log" | awk '{print $3}' | paste -sd' ' - || true)
     for f in compat.log probe-setup.log restart.log e2e.log k8s.log browser.log; do
       [ -f "$d/$f" ] || continue
@@ -50,13 +55,16 @@ for run in "$@"; do
   done
 done
 [ -s "$tmp/rows" ] || { echo "compat-durations.sh: the runs have no compat-log artifacts with test times" >&2; exit 1; }
-[ ! -r "$current" ] || awk -F '\t' '!/^#/ && $2 == "x"' "$current" >>"$tmp/rows"
+if [ -r "$current" ]; then
+  cut -f1 "$tmp/rows" | sort -u >"$tmp/measured"
+  awk -F '\t' 'NR == FNR { m[$1] = 1; next } !/^#/ && ($2 == "x" || !($1 in m))' "$tmp/measured" "$current" >>"$tmp/rows"
+fi
 
 cat <<EOF
 # compat-durations.tsv: seconds per test, by shard and kind, that
 # scripts/compat-shards.sh's compat_part_items balances ci.yml's compat parts
 # by (c compat, b browser, w browser on an instance of its own, x a shard's
-# own step). Each test's longest time in main runs $*; tests under 2 s are
+# own step). Each test's longest time in runs $*; tests under 2 s are
 # left out and spread by name. Refresh with
 # scripts/compat-durations.sh <run-id>... > scripts/compat-durations.tsv.
 # shard	kind	test	seconds

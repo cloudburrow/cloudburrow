@@ -1,0 +1,121 @@
+CloudBurrow patch 114 to github.com/goccy/bigquery-emulator v0.8.1
+(cloudburrow/cloudburrow#2306). Applies after patch 0113.
+
+TempStorage's file, which the emulator deletes when it stops and never
+opens again, paid for durability it cannot use and for a page cache too
+small for its schema:
+
+- in WAL mode at synchronous=FULL each commit waited for the disk
+  (fsync); it is now NORMAL, where the log is synced at each checkpoint
+  and the database is never left corrupt;
+- each DDL statement reads the schema (sqlite_master: every table's,
+  index's and trigger's SQL, three tables and their triggers a BigQuery
+  table), and with 1,000 tables it no longer fit the default 2 MiB a
+  connection, so each read it again from the file; the cache is 32 MiB.
+
+Measured natively through CloudBurrow's front: 1,000 tables.insert took
+14.4 s before and 10.5 s after. TestTempStorageSpeedPragmas checks the
+connections' synchronous (2, FULL, without the patch) and cache_size
+(-2000).
+
+Licence: a modification of goccy/bigquery-emulator, which is under the MIT
+License, Copyright (c) 2022 Masaaki Goshima
+(third_party/bigquery-emulator/licenses/bigquery-emulator.LICENSE). This
+patch is offered under the same MIT License, Copyright (c) 2026 The
+CloudBurrow Authors.
+
+--- a/server/cloudburrow_concurrent_reads.go
++++ b/server/cloudburrow_concurrent_reads.go
+@@ -47,7 +47,8 @@
+ // once checkpointed (SQLite checkpoints it when it holds 1000 pages, 4 MB):
+ // without one it keeps the largest size it had, and the pages a DROP freed
+ // are given back to the filesystem only by the main file.
+-const cloudburrowFilePragmas = cloudburrowTempPragmas + "&_pragma=journal_mode(wal)&_pragma=journal_size_limit(" + cloudburrowWALSizeLimit + ")"
++const cloudburrowFilePragmas = cloudburrowTempPragmas + "&_pragma=journal_mode(wal)&_pragma=journal_size_limit(" + cloudburrowWALSizeLimit + ")" +
++	cloudburrowTempSpeedPragmas // CloudBurrow patch (cloudburrow/cloudburrow#2306), cloudburrow_temp_speed.go
+ 
+ // cloudburrowWALSizeLimit is the write-ahead log's size limit, in bytes.
+ const cloudburrowWALSizeLimit = "1048576"
+--- /dev/null
++++ b/server/cloudburrow_temp_speed.go
+@@ -0,0 +1,20 @@
++package server
++
++// cloudburrowTempSpeedPragmas are the PRAGMAs of TempStorage's file that
++// keep a statement from paying for what the file never needs (CloudBurrow
++// patch, cloudburrow/cloudburrow#2306):
++//
++//   - synchronous=NORMAL: in WAL mode a commit no longer waits for the
++//     disk (fsync); the log is synced at each checkpoint, so the database
++//     is never left corrupt, and a commit lost to a power cut is lost with
++//     the whole file anyway, which the emulator deletes when it stops and
++//     never opens again;
++//   - cache_size of 32 MiB a connection (the default is 2 MiB): each DDL
++//     statement reads the schema (sqlite_master, every table's, index's
++//     and trigger's SQL, three tables and their triggers a BigQuery
++//     table), and with 1,000 tables it no longer fit, so each read it
++//     again from the file.
++//
++// Measured through CloudBurrow's front: 1,000 tables.insert took 14.4 s
++// natively before and 10.5 s after; in a cluster, where a sync waits for the virtual disk, the patch matters more.
++const cloudburrowTempSpeedPragmas = "&_pragma=synchronous(normal)&_pragma=cache_size(-32768)"
+--- /dev/null
++++ b/server/cloudburrow_temp_speed_test.go
+@@ -0,0 +1,57 @@
++package server
++
++import (
++	"context"
++	"testing"
++
++	"github.com/goccy/googlesqlite"
++)
++
++// TestTempStorageSpeedPragmas (CloudBurrow patch,
++// cloudburrow/cloudburrow#2306): TempStorage's connections commit without
++// waiting for the disk (synchronous=NORMAL, 1) and keep 32 MiB of pages
++// (cache_size -32768). Without the patch they were FULL (2) and -2000.
++func TestTempStorageSpeedPragmas(t *testing.T) {
++	s, err := New(TempStorage)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer s.Close()
++	ctx := context.Background()
++	conn, err := s.db.Conn(ctx)
++	if err != nil {
++		t.Fatal(err)
++	}
++	defer conn.Close()
++	var sync, cache int
++	if err := conn.Raw(func(c interface{}) error {
++		g := c.(*googlesqlite.Conn)
++		rows, err := g.QueryRawContext(ctx, "PRAGMA synchronous")
++		if err != nil {
++			return err
++		}
++		for rows.Next() {
++			if err := rows.Scan(&sync); err != nil {
++				rows.Close()
++				return err
++			}
++		}
++		rows.Close()
++		rows, err = g.QueryRawContext(ctx, "PRAGMA cache_size")
++		if err != nil {
++			return err
++		}
++		defer rows.Close()
++		for rows.Next() {
++			if err := rows.Scan(&cache); err != nil {
++				return err
++			}
++		}
++		return rows.Err()
++	}); err != nil {
++		t.Fatal(err)
++	}
++	if sync != 1 || cache != -32768 {
++		t.Errorf("synchronous %d (want 1, NORMAL), cache_size %d (want -32768)", sync, cache)
++	}
++}

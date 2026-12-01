@@ -27,6 +27,15 @@ import (
 // its name) and the group replenishes its suspended pool with a new VM; a
 // patch of targetStoppedSize 0 deletes the stopped VM; an initial delay of
 // 3601 seconds and a canary in scale out pool mode are refused (400).
+// Through the whole lifecycle (#2314; suspended-and-stopped-vms-in-mig: "a
+// new VM is created with the intended target state of SUSPENDED or
+// TERMINATED", and the v1 ManagedInstance enums), every listing is
+// checked: a pool VM being made (PROVISIONING or STAGING, which the test
+// must see at least once) has targetStatus STOPPED or SUSPENDED, never
+// RUNNING, and currentAction CREATING; with targetSize 0 no VM has
+// targetStatus RUNNING; a VM RESUMING has targetStatus RUNNING; the
+// pool's replacement VM is SUSPENDED from its first listing; a VM
+// DELETING has targetStatus DELETED.
 // covers: compute.instanceGroupManagers.insert, compute.instanceGroupManagers.get, compute.instanceGroupManagers.patch, compute.instanceGroupManagers.resize, compute.instanceGroupManagers.listManagedInstances, compute.instanceGroupManagers.delete, compute.instanceGroups.get
 func TestComputeMIGStandbyPool2283(t *testing.T) {
 	h := New(t)
@@ -75,6 +84,31 @@ func TestComputeMIGStandbyPool2283(t *testing.T) {
 		g.GetTargetStoppedSize() != 1 || g.GetTargetSuspendedSize() != 1 {
 		t.Fatalf("read back: standbyPolicy %v, targetStoppedSize %d, targetSuspendedSize %d", g.GetStandbyPolicy(), g.GetTargetStoppedSize(), g.GetTargetSuspendedSize())
 	}
+	// Every listing's VMs are checked against Google's lifecycle (#2314):
+	// noRunning while targetSize is 0, fresh the names a new VM may not
+	// have (any other is the pool's replacement, SUSPENDED from the start).
+	noRunning, fresh, seenMaking := true, map[string]bool(nil), false
+	lifecycle := func(mi *computepb.ManagedInstance) {
+		t.Helper()
+		st, ts, act := mi.GetInstanceStatus(), mi.GetTargetStatus(), mi.GetCurrentAction()
+		making := st == "" || st == "PROVISIONING" || st == "STAGING"
+		switch {
+		case act == "DELETING" && ts != "DELETED":
+			t.Fatalf("%s DELETING: targetStatus %s, want DELETED", mi.GetName(), ts)
+		case act == "DELETING":
+		case act == "RESUMING" && ts != "RUNNING":
+			t.Fatalf("%s RESUMING: targetStatus %s, want RUNNING", mi.GetName(), ts)
+		case noRunning && ts == "RUNNING":
+			t.Fatalf("%s (%s, %s): targetStatus RUNNING in a group of targetSize 0", mi.GetName(), st, act)
+		case making && ts != "RUNNING" && act != "CREATING":
+			t.Fatalf("%s being made (%s): currentAction %s, want CREATING", mi.GetName(), st, act)
+		case fresh != nil && !fresh[mi.GetName()] && ts != "SUSPENDED":
+			t.Fatalf("the pool's new VM %s (%s, %s): targetStatus %s, want SUSPENDED", mi.GetName(), st, act, ts)
+		}
+		if making && (ts == "STOPPED" || ts == "SUSPENDED") {
+			seenMaking = true
+		}
+	}
 	managed := func() map[string]*computepb.ManagedInstance {
 		out := map[string]*computepb.ManagedInstance{}
 		it := igms.ListManagedInstances(ctx, &computepb.ListManagedInstancesInstanceGroupManagersRequest{Project: project, Zone: zone, InstanceGroupManager: name})
@@ -83,9 +117,13 @@ func TestComputeMIGStandbyPool2283(t *testing.T) {
 			if err != nil {
 				return out
 			}
+			lifecycle(mi)
 			out[mi.GetName()] = mi
 		}
 	}
+	// Being made: PROVISIONING or STAGING, targetStatus STOPPED or
+	// SUSPENDED, CREATING (it was listed targetStatus RUNNING, #2314).
+	waitFor(t, "the pool VMs listed being made", 2*time.Minute, func() bool { managed(); return seenMaking })
 	// Through the initial delay: running, to be stopped and suspended.
 	waitFor(t, "the pool VMs running through their initial delay", 10*time.Minute, func() bool {
 		ms := managed()
@@ -128,6 +166,7 @@ func TestComputeMIGStandbyPool2283(t *testing.T) {
 	suspended, stopped := pool["SUSPENDED"][0], pool["STOPPED"][0]
 
 	// Scale out: the suspended VM resumed, the pool replenished.
+	noRunning, fresh = false, map[string]bool{suspended: true, stopped: true}
 	op, err = igms.Resize(ctx, &computepb.ResizeInstanceGroupManagerRequest{Project: project, Zone: zone, InstanceGroupManager: name, Size: 1})
 	do("resize to 1", op, err)
 	waitFor(t, "scaled out from the pool", 10*time.Minute, func() bool {
@@ -139,6 +178,7 @@ func TestComputeMIGStandbyPool2283(t *testing.T) {
 	}
 
 	// The stopped pool emptied: its VM deleted.
+	fresh = nil
 	op, err = igms.Patch(ctx, &computepb.PatchInstanceGroupManagerRequest{Project: project, Zone: zone, InstanceGroupManager: name,
 		InstanceGroupManagerResource: &computepb.InstanceGroupManager{TargetStoppedSize: proto.Int32(0)}})
 	do("targetStoppedSize 0", op, err)

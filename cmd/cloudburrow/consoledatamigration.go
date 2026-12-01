@@ -377,9 +377,15 @@ func (p dmsJobsProvider) Detail(ctx context.Context, project string, path []stri
 			}
 		}
 	}
-	objects := console.Listing{Columns: []string{"Database", "Status", "Phase"}, NameColumn: "Object", Noun: "source objects (Fetch source objects reads them)"}
+	// Google's Databases tab (#2257): "select them using the checkboxes
+	// next to the database names and on the Databases tab, click Promote"
+	// (or Restart), https://docs.cloud.google.com/database-migration/docs/postgres/promote-migration
+	// and .../postgres/migration-job-actions, read 2026-11-30.
+	objects := console.Listing{Columns: []string{"Status", "Phase", "Object"}, NameColumn: "Database",
+		Noun: "source databases (Fetch source objects reads them)", SelectActions: dmsDatabaseSelectActions()}
 	for _, o := range s.Objects(j.GetName()) {
-		objects.Items = append(objects.Items, console.Resource{Name: o.Name, Fields: map[string]string{"Database": o.Database, "Status": o.State, "Phase": kmsOrDash(o.Phase)}})
+		objects.Items = append(objects.Items, console.Resource{Name: o.Database, Selectable: o.State != "NOT_SELECTED" && o.State != "COMPLETED",
+			Fields: map[string]string{"Database": o.Database, "Object": lastSegment(o.Name), "Status": o.State, "Phase": kmsOrDash(o.Phase)}})
 	}
 	objects.Total = len(objects.Items)
 	native := "No"
@@ -406,8 +412,39 @@ func (p dmsJobsProvider) Detail(ctx context.Context, project string, path []stri
 				{Label: "Database engine", Value: j.GetDestinationDatabase().GetProvider().String() + " " + j.GetDestinationDatabase().GetEngine().String()},
 				{Label: "Existing destination demoted", Value: demoted}}},
 			{Heading: "Connectivity", Properties: []console.Property{{Label: "Method", Value: conn}, {Label: "Outgoing IP addresses", Value: ips}}},
-		}}, {ID: "objects", Label: "Objects", Listing: objects}},
+		}}, {ID: "objects", Label: "Databases", Listing: objects}},
 	}, nil
+}
+
+// dmsChecked is a console checkbox's value checked.
+func dmsChecked(v string) bool { return v == "true" || v == "on" }
+
+// dmsEncryption is a destination's key as the profile page shows it.
+func dmsEncryption(key string) string {
+	if key == "" {
+		return "Google-managed encryption key"
+	}
+	return "Customer-managed encryption key: " + key
+}
+
+// dmsDatabasesField carries the Databases tab's checked databases.
+const dmsDatabasesField = "databases"
+
+// dmsDatabaseSelectActions are the Databases tab's Promote and Restart of
+// the checked databases (#2257): "The dialog with a number of databases
+// that you want to promote appears ... ensure that no errors are
+// displayed, and then click Promote" (postgres/promote-migration, read
+// 2026-11-30).
+func dmsDatabaseSelectActions() []console.Action {
+	sel := []console.Field{{Name: dmsDatabasesField, Type: "hidden"}}
+	return []console.Action{
+		{ID: "promotedbs", Label: "Promote", Destructive: true, SelectionField: dmsDatabasesField, Fields: sel, Submit: "Promote",
+			ConfirmStyle: console.DeleteConfirmClick, ConfirmTitle: "Promote the selected databases?",
+			Confirm: "Replication of the checked databases stops and they become standalone; the job's other databases go on replicating."},
+		{ID: "restartdbs", Label: "Restart", SelectionField: dmsDatabasesField, Fields: sel, Submit: "Restart",
+			ConfirmStyle: console.DeleteConfirmClick, ConfirmTitle: "Restart the selected databases?",
+			Confirm: "The checked databases are emptied in the destination and copied again from the source; the others go on replicating."},
+	}
 }
 
 // parentOfName drops the last n segments of a resource name.
@@ -458,6 +495,7 @@ func (p dmsJobsProvider) DetailActions(ctx context.Context, project string, path
 	}
 	if j.GetSourceDatabase().GetEngine() == dmspb.DatabaseEngine_POSTGRESQL {
 		out = append(out, console.Action{ID: "fetchObjects", Label: "Fetch source objects"})
+		out = append(out, dmsDatabaseSelectActions()...)
 	}
 	return append(out, []console.Action{
 		{ID: "verify", Label: "Test job"},
@@ -511,6 +549,29 @@ func (p dmsJobsProvider) ActAt(ctx context.Context, project string, path []strin
 		return dmsWait(s)(s.PromoteMigrationJob(ctx, &dmspb.PromoteMigrationJobRequest{Name: n}))
 	case "restart":
 		return dmsWait(s)(s.RestartMigrationJob(ctx, &dmspb.RestartMigrationJobRequest{Name: n}))
+	case "promotedbs", "restartdbs":
+		// One checked database per line (a name may hold spaces).
+		var dbs []string
+		for _, l := range strings.Split(v[dmsDatabasesField], "\n") {
+			if l = strings.TrimSpace(l); l != "" {
+				dbs = append(dbs, l)
+			}
+		}
+		if len(dbs) == 0 {
+			return fmt.Errorf("check the databases to %s", strings.TrimSuffix(action, "dbs"))
+		}
+		if action == "promotedbs" {
+			req := &dmspb.PromoteMigrationJobRequest{Name: n}
+			if err := datamigration.SetObjectsFilter(req, dbs); err != nil {
+				return err
+			}
+			return dmsWait(s)(s.PromoteMigrationJob(ctx, req))
+		}
+		req := &dmspb.RestartMigrationJobRequest{Name: n}
+		if err := datamigration.SetObjectsFilter(req, dbs); err != nil {
+			return err
+		}
+		return dmsWait(s)(s.RestartMigrationJob(ctx, req))
 	case "edit":
 		return dmsWait(s)(s.UpdateMigrationJob(ctx, &dmspb.UpdateMigrationJobRequest{MigrationJob: &dmspb.MigrationJob{Name: n, DisplayName: v["displayName"]},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"display_name"}}}))
@@ -622,6 +683,13 @@ func (p dmsProfilesProvider) profileFields(srcs []string) []console.Field {
 		{Name: "network", Label: "Network", Type: "text", Section: adb, ShowWhen: "kind=alloydb", Default: "default"},
 		{Name: "primaryId", Label: "Primary instance ID", Type: "text", Section: adb, ShowWhen: "kind=alloydb"},
 		{Name: "cpu", Label: "CPU count", Type: "number", Section: adb, ShowWhen: "kind=alloydb", Default: "2"},
+		// "By default, your data is encrypted with a key that's managed by
+		// Google Cloud ... Select the Use a customer-managed encryption key
+		// (CMEK) checkbox" (mysql/create-migration-job, read 2026-11-30;
+		// #2257).
+		{Name: "useCmek", Label: "Use a customer-managed encryption key (CMEK)", Type: "checkbox", Section: "Encryption", ShowWhen: "kind=cloudsql|alloydb"},
+		{Name: "cmekKey", Label: "Customer-managed encryption key", Type: "text", Section: "Encryption", ShowWhen: "useCmek",
+			Help: "projects/PROJECT/locations/REGION/keyRings/KEY_RING/cryptoKeys/KEY, a Cloud KMS key in the destination's region."},
 	}
 }
 
@@ -691,6 +759,9 @@ func (p dmsProfilesProvider) Create(ctx context.Context, project string, v map[s
 	case "cloudsql":
 		st := &dmspb.CloudSqlSettings{SourceId: v["sourceId"], Tier: strings.TrimSpace(v["tier"]), RootPassword: v["rootPassword"]}
 		datamigration.SetCloudSQLVersionName(st, strings.TrimSpace(v["version"]))
+		if dmsChecked(v["useCmek"]) {
+			st.CmekKeyName = strings.TrimSpace(v["cmekKey"])
+		}
 		pr.ConnectionProfile = &dmspb.ConnectionProfile_Cloudsql{Cloudsql: &dmspb.CloudSqlConnectionProfile{Settings: st}}
 	case "alloydb":
 		cluster := strings.TrimSpace(v["clusterId"])
@@ -706,6 +777,9 @@ func (p dmsProfilesProvider) Create(ctx context.Context, project string, v map[s
 			PrimaryInstanceSettings: &dmspb.AlloyDbSettings_PrimaryInstanceSettings{Id: strings.TrimSpace(v["primaryId"]),
 				MachineConfig: &dmspb.AlloyDbSettings_PrimaryInstanceSettings_MachineConfig{CpuCount: int32(cpu)}}}
 		datamigration.SetAlloyDBVersion(st, strings.TrimSpace(v["version"]))
+		if dmsChecked(v["useCmek"]) {
+			st.EncryptionConfig = &dmspb.AlloyDbSettings_EncryptionConfig{KmsKeyName: strings.TrimSpace(v["cmekKey"])}
+		}
 		pr.ConnectionProfile = &dmspb.ConnectionProfile_Alloydb{Alloydb: &dmspb.AlloyDbConnectionProfile{ClusterId: cluster, Settings: st}}
 	default:
 		return "", fmt.Errorf("choose a database engine")
@@ -777,11 +851,11 @@ func (p dmsProfilesProvider) Detail(ctx context.Context, project string, path []
 		c := pr.GetCloudsql()
 		conn = []console.Property{{Label: "Cloud SQL instance", Value: lastSegment(pr.GetName())}, {Label: "Source connection profile", Value: c.GetSettings().GetSourceId()},
 			{Label: "Machine type", Value: c.GetSettings().GetTier()}, {Label: "Public IP address", Value: kmsOrDash(c.GetPublicIp())},
-			{Label: "Private IP address", Value: kmsOrDash(c.GetPrivateIp())}}
+			{Label: "Private IP address", Value: kmsOrDash(c.GetPrivateIp())}, {Label: "Encryption", Value: dmsEncryption(c.GetSettings().GetCmekKeyName())}}
 	case pr.GetAlloydb() != nil:
 		a := pr.GetAlloydb()
 		conn = []console.Property{{Label: "Cluster ID", Value: a.GetClusterId()}, {Label: "Primary instance ID", Value: a.GetSettings().GetPrimaryInstanceSettings().GetId()},
-			{Label: "Network", Value: kmsOrDash(a.GetSettings().GetVpcNetwork())}}
+			{Label: "Network", Value: kmsOrDash(a.GetSettings().GetVpcNetwork())}, {Label: "Encryption", Value: dmsEncryption(a.GetSettings().GetEncryptionConfig().GetKmsKeyName())}}
 	}
 	return console.Detail{
 		Summary: []console.Property{{Label: "Database engine", Value: dmsEngine(pr)}, {Label: "Status", Value: pr.GetState().String()}},

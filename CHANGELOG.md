@@ -115,6 +115,16 @@ section and add its link at the bottom.
 - Agent Platform Model Monitoring (v1 and v2), Neural Architecture Search and data labeling, with a
   local mail sink for email notifications (the console's Mail page) and console clocks to advance
   scheduled runs (#2214).
+- Model Garden deploys Google's TimesFM 2.5 (`google/timesfm-2.5-200m-pytorch`) on a local
+  `timesfm` runtime that answers as Model Garden's TimesFM container does, and AlloyDB AI's
+  `ai.forecast` forecasts with it: point forecasts, prediction intervals and timestamps (#2288).
+- BigQuery `AI.FORECAST`, `AI.DETECT_ANOMALIES` and `AI.EVALUATE` run on the instance's own TimesFM
+  2.5, started on the cluster at the first call, with no endpoint to deploy; from the client
+  libraries, `bq` and BigQuery Studio's query editor (#2293).
+- Model Garden deploys TimesFM by its publisher model names (`publishers/google/models/timesfm`,
+  `timesfm2`) from the API and the console's **Deploy on Agent Platform** pane, serving TimesFM 2.0
+  and 1.0 from Google's PyTorch checkpoints, and every TimesFM endpoint takes the container's `freq`,
+  timestamps and covariates (#2292).
 
 ### Developer tools
 
@@ -132,9 +142,26 @@ section and add its link at the bottom.
   Connect userinfo endpoint, so a plan under `TF_LOG=DEBUG` and the `google_client_openid_userinfo`
   data source send nothing off the machine. Without the flag the wrapper refuses that data source
   and warns that `TF_LOG` at `DEBUG` or `TRACE` sends the call to Google (#2279).
+- `cloudburrow terraform --intercept-hardcoded` also serves the list data sources
+  `google_storage_buckets`, `google_projects` and `google_folders` locally, whose URLs
+  hashicorp/google hard-codes at `storage.googleapis.com` and `cloudresourcemanager.googleapis.com`;
+  only those list paths are sent on, from the Storage and Resource Manager ports. Without the flag
+  they stay refused (#1578).
+- `google_iam_testable_permissions` is no longer refused when the module's lock pins hashicorp/google
+  (and google-beta) 8.11.0 or later, which build its URL from `iam_beta_custom_endpoint`; through
+  8.10.0 it posts to a literal `iam.googleapis.com`, which the wrapper still refuses unless
+  `--intercept-hardcoded` serves it from the Resource Manager port. Its lists are empty for now:
+  the instance serves no permission's launch stage, which the provider filters on (#1578).
 
 ### Fixed
 
+- The signed macOS binary no longer dies on its first Speech transcription, AMR decode, noise
+  suppression or OCR: v0.10.0 was signed with the hardened runtime and no entitlements, so the
+  kernel killed it (`SIGKILL (Code Signature Invalid)`) as soon as wazero ran the compiled
+  WebAssembly. The darwin CLI is now signed with
+  `com.apple.security.cs.allow-unsigned-executable-memory`
+  ([docs/release-signing.md](docs/release-signing.md#entitlements)), and the release runs every
+  embedded WebAssembly module on the signed binary before notarizing it.
 - The console's Cloud Run Create service no longer gives up with "did not answer within 70s" while
   the revision is still pulling its image (seen on a remote compute host, #2259): a deploy waits
   for its revision as long as the Cloud Run adapter does (`readyTimeout`, 5 minutes by default,

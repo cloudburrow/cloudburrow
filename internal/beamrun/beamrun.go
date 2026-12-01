@@ -35,9 +35,11 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"embed"
+	"encoding/hex"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -51,21 +53,25 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/dockergc"
 	"github.com/cloudburrow/cloudburrow/internal/hostrelay"
 )
 
-//go:embed assets/relay.py assets/py/cblaunch.py assets/py/cbio.py assets/py/sitecustomize.py assets/py/cbfnproxy.py assets/py/cbnet.py assets/py/cbboot.sh assets/java/pool.sh assets/java/CbCredentialFactory.java assets/java/GreedyPCollectionFusers.java assets/java/FlinkBatchPortablePipelineTranslator.java assets/java/ExecutableStageDoFnOperator.java assets/java/FlinkStreamingPortablePipelineTranslator.java
+//go:embed assets/relay.py assets/py/cblaunch.py assets/py/cbio.py assets/py/sitecustomize.py assets/py/cbfnproxy.py assets/py/cbnet.py assets/py/cbboot.sh assets/java/pool.sh assets/java/CbCredentialFactory.java assets/java/GreedyPCollectionFusers.java assets/java/FlinkBatchPortablePipelineTranslator.java assets/java/ExecutableStageDoFnOperator.java assets/java/FlinkStreamingPortablePipelineTranslator.java assets/java/CbJobJars.java assets/yaml/cb_stage_names.py
 var assets embed.FS
 
 // The pinned images (dependencies.json components.dataflow).
 const (
 	// jobServerScript starts the job server (JobServerImage's
-	// flink-job-server.sh) with the patched classes before its jar, and
+	// flink-job-server.sh) with the patched classes before its jar, with
+	// the agent CbJobJars, which adds a Java job's jars to its class path,
+	// and
 	// with 70% of its container's memory as heap rather than the JVM's
 	// default quarter: Flink's local cluster clones the job graph as it
 	// submits it, and each fused stage of a large pipeline carries the
@@ -73,7 +79,8 @@ const (
 	// Spanner's 933 steps came to about 200 MB of them, and its job failed
 	// with "Java heap space" in about half its runs).
 	jobServerScript = `javac -nowarn -d /tmp/cb-patch -cp "jars/*" /cb-patch/*.java >/tmp/cb-patch.log 2>&1 || { cat /tmp/cb-patch.log; exit 1; }
-exec java -XX:MaxRAMPercentage=70 -cp "/tmp/cb-patch:jars/*" org.apache.beam.runners.flink.FlinkJobServerDriver "$@"`
+printf 'Premain-Class: CbJobJars\n' >/tmp/cb-agent.mf && jar cfm /tmp/cb-agent.jar /tmp/cb-agent.mf -C /tmp/cb-patch CbJobJars.class
+exec java -XX:MaxRAMPercentage=70 -javaagent:/tmp/cb-agent.jar -cp "/tmp/cb-patch:jars/*" org.apache.beam.runners.flink.FlinkJobServerDriver "$@"`
 	// JobServerImage is Beam 2.78.0's Flink 1.20 job server.
 	JobServerImage = "apache/beam_flink1.20_job_server@sha256:b1f7e43440a148151e9db001dfc0498eb4f87bdd4d6808904daf52ab0b532053"
 	// BeamVersion is the Beam release whose SDK harnesses are pinned.
@@ -139,10 +146,11 @@ const (
 	// repositories.
 	registryPort = 9006
 	// metadataPort is the instance's metadata server, routed for a
-	// provided Flex Template's launcher only (launcherMetadata): Google's
+	// provided Flex Template's launcher (launcherMetadata): Google's
 	// launcher VM reads its credentials from its metadata server, and so
 	// does a template's own client built with application default
-	// credentials (BigQuery to Parquet's Storage API client).
+	// credentials (BigQuery to Parquet's Storage API client); and for a
+	// job's JVMs, as a worker VM's (#2281).
 	metadataPort = 9007
 	// googleTLSPort answers the TLS of a Google API host a job's clients
 	// dial at its default endpoint (googleHosts), which the job's
@@ -427,6 +435,12 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 	for _, p := range private {
 		d.logf("dataflow: job %s reaches %s at %s:%d", job.JobID, p.Name, p.IP, p.Port)
 	}
+	// A Dataflow worker VM has its metadata server, which its clients'
+	// application default credentials come from (#2281: the Bigtable
+	// change stream reader's clients): the instance's, through the relay.
+	if a := live["metadata"]; a != "" {
+		live[launcherMetadata] = a
+	}
 	relayIP, stopNet, err := d.jobNetwork(ctx, network, relay, dir, image, label, live, private...)
 	cleanup = append(cleanup, stopNet)
 	if err != nil {
@@ -441,6 +455,12 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 		parallelism = MaxParallelism
 	}
 	env := d.clientEnv(job, dir, relayIP)
+	// The job's JVMs (the job server, where a Java source splits, and the
+	// Java worker pool) read their default credentials from it.
+	javaEnv := env
+	if live[launcherMetadata] != "" {
+		javaEnv = append(append([]string{}, env...), "-e", fmt.Sprintf("GCE_METADATA_HOST=%s:%d", relayIP, metadataPort))
+	}
 	// The job server's JVM gets the emulator variables too: Java I/O whose
 	// splitting runs there (a Google-provided template's SpannerIO read
 	// partitions its query when the job starts) reaches the instance's
@@ -448,7 +468,7 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 	// Its workers share its network namespace and hosts file, so they
 	// resolve the googleHosts to the relay too.
 	jsArgs := append(append([]string{"run", "-d", "--name", js, "--label", label, "--network", network, "--memory", "3g",
-		"-v", filepath.Join(dir, "flink") + ":/cb-flink:ro"}, googleHostArgs(live, relayIP)...), env...)
+		"-v", filepath.Join(dir, "flink") + ":/cb-flink:ro"}, googleHostArgs(live, relayIP)...), javaEnv...)
 	if d.Snapshots != "" {
 		if err := os.MkdirAll(d.Snapshots, 0o777); err != nil {
 			return failed(err.Error())
@@ -468,13 +488,50 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 	// file write's last files, were dropped at its window's end), and the
 	// streaming translator (FlinkStreamingPortablePipelineTranslator.java),
 	// whose side input views had a coder their state could not be
-	// checkpointed with (a Spanner change stream read's cleanup stage). They are
+	// checkpointed with (a Spanner change stream read's cleanup stage), and
+	// which ran a Java SDK's unbounded read as its SDF wrapper, whose reader
+	// a source with an unstable encoding never found again (JmsIO's: #2294;
+	// it runs as the runner's native source). They are
 	// compiled against the job server's jar and put before it on the
 	// classpath (as flink-job-server.sh runs it).
-	for _, f := range []string{"GreedyPCollectionFusers.java", "FlinkBatchPortablePipelineTranslator.java", "ExecutableStageDoFnOperator.java", "FlinkStreamingPortablePipelineTranslator.java"} {
+	for _, f := range []string{"GreedyPCollectionFusers.java", "FlinkBatchPortablePipelineTranslator.java", "ExecutableStageDoFnOperator.java", "FlinkStreamingPortablePipelineTranslator.java", "CbJobJars.java"} {
 		jsArgs = append(jsArgs, "-v", filepath.Join(dir, "java", f)+":/cb-patch/"+f+":ro")
 	}
-	jsArgs = append(jsArgs, "--entrypoint", "sh", JobServerImage, "-c", jobServerScript, "sh",
+	// A Java job's staged jars, which its launcher copies there
+	// (cblaunch.py stage_java), are the job server's too, for the coders
+	// that name the job's classes (CbJobJars).
+	userJava := filepath.Join(dir, "java")
+	if err := os.MkdirAll(userJava, 0o777); err != nil {
+		return failed(err.Error())
+	}
+	jsArgs = append(jsArgs, "-v", userJava+":/cb-userjava:ro")
+	jobServer := JobServerImage
+	if job.SDK == "Java" {
+		// Its classes may be Java 17's (Google's templates are built with
+		// release 17), which the job server image's Java 11 cannot load:
+		// a Java job's job server runs on the Java 17 SDK image's JDK,
+		// with the module openings Flink's own scripts give Java 17
+		// (env.java.opts.all). Docker Engine 28 and later mount the JDK
+		// from that image; an older engine runs the job server image with
+		// the JDK copied in as a layer of its own (jobServerJDK17).
+		if _, err := d.docker(ctx, "image", "inspect", "--format", "{{.Id}}", JavaImages["17"]); err != nil {
+			if out, err := d.docker(ctx, "pull", "-q", JavaImages["17"]); err != nil {
+				return failed("pull the Java 17 SDK image for the job server: " + out)
+			}
+		}
+		if d.imageMounts(ctx) {
+			jsArgs = append(jsArgs, "--mount", "type=image,source="+JavaImages["17"]+",target=/cb-jdk,image-subpath=opt/java/openjdk")
+		} else {
+			img, err := d.jobServerJDK17(ctx)
+			if err != nil {
+				return failed(err.Error())
+			}
+			jobServer = img
+		}
+		jsArgs = append(jsArgs, "-e", "JAVA_HOME=/cb-jdk", "-e", "PATH=/cb-jdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+			"-e", "JDK_JAVA_OPTIONS="+jdk17Opens)
+	}
+	jsArgs = append(jsArgs, "--entrypoint", "sh", jobServer, "-c", jobServerScript, "sh",
 		"--flink-master=[local]", "--job-host=0.0.0.0", "--flink-conf-dir=/cb-flink")
 	if out, err := d.docker(ctx, jsArgs...); err != nil {
 		return failed("start the Flink job server: " + out)
@@ -529,7 +586,7 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 			bg("rm", "-f", "-v", jpool, jpool+"-fn")
 		}
 	})
-	go d.javaPool(logCtx, dir, jpool, js, label, env, ev.Log)
+	go d.javaPool(logCtx, dir, jpool, js, label, javaEnv, ev.Log)
 	// A Go pipeline's: once the launcher finds a Go environment (go/ready).
 	gpool := "cb-df-go-" + suffix
 	cleanup = append(cleanup, func() {
@@ -616,6 +673,60 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 	}
 	return res
 }
+
+// imageMounts is whether the Docker engine mounts an image's files into
+// a container (--mount type=image, Docker Engine 28 and later).
+func (d *Docker) imageMounts(ctx context.Context) bool {
+	major, _, _ := strings.Cut(d.engineVersion(ctx), ".")
+	n, err := strconv.Atoi(major)
+	return err == nil && n >= 28
+}
+
+// engineVersion is the Docker Engine's version, "" when it does not answer.
+func (d *Docker) engineVersion(ctx context.Context) string {
+	out, err := d.docker(ctx, "version", "--format", "{{.Server.Version}}")
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(out)
+}
+
+// jobServerJDK17Dockerfile is the job server image with the Java 17 SDK
+// image's JDK at /cb-jdk, for an engine that cannot mount it.
+const jobServerJDK17Dockerfile = "FROM %s AS jdk\nFROM %s\nCOPY --from=jdk /opt/java/openjdk /cb-jdk\n"
+
+// jobServerJDK17 builds, once, the job server image with the Java 17
+// JDK (jobServerJDK17Dockerfile) and answers its tag, which names the two
+// images' digests.
+func (d *Docker) jobServerJDK17(ctx context.Context) (string, error) {
+	df := fmt.Sprintf(jobServerJDK17Dockerfile, JavaImages["17"], JobServerImage)
+	sum := sha256.Sum256([]byte(df))
+	tag := "cloudburrow.local/dataflow/flink-job-server-jdk17:" + hex.EncodeToString(sum[:])[:24]
+	if _, err := d.docker(ctx, "image", "inspect", "--format", "{{.Id}}", tag); err == nil {
+		return tag, nil
+	}
+	args := []string{"build", "--network", "none", "-q", "-t", tag}
+	if d.Instance != "" {
+		args = append(args, "--label", dockergc.InstanceLabel+"="+d.Instance)
+	}
+	d.logf("dataflow: Docker Engine %s cannot mount an image (28 and later can): building the Flink job server image with the Java 17 JDK", d.engineVersion(ctx))
+	cmd := exec.CommandContext(ctx, "docker", append(args, "-")...)
+	cmd.Stdin = strings.NewReader(df)
+	if b, err := cmd.CombinedOutput(); err != nil {
+		return "", fmt.Errorf("build the Flink job server image with the Java 17 JDK: %v: %s", err, lastLines(string(b), 5))
+	}
+	return tag, nil
+}
+
+// jdk17Opens are the module exports and openings Flink 1.20's default
+// configuration gives its JVMs on Java 17 (env.java.opts.all).
+const jdk17Opens = "--add-exports=java.base/sun.net.util=ALL-UNNAMED --add-exports=java.rmi/sun.rmi.registry=ALL-UNNAMED " +
+	"--add-exports=java.security.jgss/sun.security.krb5=ALL-UNNAMED --add-opens=java.base/java.lang=ALL-UNNAMED " +
+	"--add-opens=java.base/java.net=ALL-UNNAMED --add-opens=java.base/java.io=ALL-UNNAMED --add-opens=java.base/java.nio=ALL-UNNAMED " +
+	"--add-opens=java.base/sun.nio.ch=ALL-UNNAMED --add-opens=java.base/java.lang.reflect=ALL-UNNAMED " +
+	"--add-opens=java.base/java.text=ALL-UNNAMED --add-opens=java.base/java.time=ALL-UNNAMED --add-opens=java.base/java.util=ALL-UNNAMED " +
+	"--add-opens=java.base/java.util.concurrent=ALL-UNNAMED --add-opens=java.base/java.util.concurrent.atomic=ALL-UNNAMED " +
+	"--add-opens=java.base/java.util.concurrent.locks=ALL-UNNAMED"
 
 // setupFailure begins the line Beam's Python boot logs when a worker
 // cannot install the job's staged packages and requirements.
@@ -776,13 +887,16 @@ func (d *Docker) jobNetwork(ctx context.Context, network, relay, dir, image, lab
 	// and the Java client's SpannerOptions.Builder.setHost clears
 	// SPANNER_EMULATOR_HOST (java-spanner 6.113.0), so its channel is
 	// TLS; the Python and Go clients' plain connections still reach it.
+	//
+	// And Bigtable's (#2281): the Bigtable client for Java (as Beam's
+	// BigtableIO and its change stream reader build it) dials
+	// BIGTABLE_EMULATOR_HOST's address with Google's default transport,
+	// TLS, so the relay answers TLS there too, with a certificate that
+	// names the relay's address (the variable's host); the Python and Go
+	// clients' plain connections still reach it.
 	tlsPorts := map[int]bool{}
 	google := jobGoogleHosts(live)
-	if (live["bigquery"] != "" && live["bigquery-storage"] != "") || live["spanner"] != "" || len(google) > 0 {
-		if err := writeRelayTLS(filepath.Join(dir, "tls"), google...); err != nil {
-			return "", stop, err
-		}
-	}
+	withTLS := (live["bigquery"] != "" && live["bigquery-storage"] != "") || live["spanner"] != "" || live["bigtable"] != "" || len(google) > 0
 	if live["bigquery"] != "" && live["bigquery-storage"] != "" {
 		tlsPorts[len(targets)] = true
 		targets = append(targets, live["bigquery-storage"])
@@ -792,6 +906,11 @@ func (d *Docker) jobNetwork(ctx context.Context, network, relay, dir, image, lab
 		tlsPorts[len(targets)] = true
 		targets = append(targets, live["spanner"])
 		ports = append(ports, spannerPort)
+	}
+	if live["bigtable"] != "" {
+		tlsPorts[len(targets)] = true
+		targets = append(targets, live["bigtable"])
+		ports = append(ports, bigtablePort)
 	}
 	if a := live[launcherMetadata]; a != "" {
 		targets = append(targets, a)
@@ -854,6 +973,15 @@ func (d *Docker) jobNetwork(ctx context.Context, network, relay, dir, image, lab
 	ip = strings.TrimSpace(ip)
 	if err != nil || net.ParseIP(ip) == nil {
 		return "", stop, errors.New("find the job's relay's address: " + ip)
+	}
+	// The relay's certificate names its address too (a client given it,
+	// BIGTABLE_EMULATOR_HOST's, verifies it), so it is written now, before
+	// any client is started: the relay reads it at its first TLS
+	// connection (relay.py).
+	if withTLS {
+		if err := writeRelayTLS(filepath.Join(dir, "tls"), append([]string{ip}, google...)...); err != nil {
+			return "", stop, err
+		}
 	}
 	return ip, stop, nil
 }
@@ -1043,8 +1171,8 @@ func (d *Docker) waitLog(ctx context.Context, name, want string, wait time.Durat
 }
 
 // launcherMetadata is the live address jobNetwork routes for a provided
-// Flex Template's launcher only: the instance's metadata server
-// (metadataPort).
+// Flex Template's launcher and a job's JVMs: the instance's metadata
+// server (metadataPort).
 const launcherMetadata = "launcher-metadata"
 
 // googleHosts are the Google API hosts a job's containers (its launcher,
@@ -1067,12 +1195,17 @@ var googleHosts = map[string]string{
 	// job_builder_util_transforms (yaml.go), read by the launcher's
 	// stager and by each worker.
 	"storage.googleapis.com": "storage",
+	// The Bigtable change streams templates' launchers (#2281) check
+	// their BigQuery dataset (REST) and Pub/Sub topic (gRPC) through
+	// clients built at the default endpoints.
+	"bigquery.googleapis.com": "bigquery",
+	"pubsub.googleapis.com":   "pubsub",
 }
 
 // googleHTTPHosts are the googleHosts whose clients speak HTTP/1.1 to a
 // service that answers only its own names (internal/hostguard): the relay
 // sends their requests with the Host it dials.
-var googleHTTPHosts = map[string]bool{"storage.googleapis.com": true}
+var googleHTTPHosts = map[string]bool{"storage.googleapis.com": true, "bigquery.googleapis.com": true}
 
 // jobGoogleHosts are the googleHosts whose service the instance serves
 // (live), sorted.
@@ -1099,7 +1232,8 @@ func googleHostArgs(live map[string]string, relayIP string) []string {
 
 // writeRelayTLS writes a CA made for the job (ca.pem), and the relay's
 // certificate of relayName and of names signed by it (cert.pem,
-// key.pem), into dir.
+// key.pem), into dir. A name that is an IP address is the certificate's
+// IP address.
 func writeRelayTLS(dir string, names ...string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
@@ -1124,8 +1258,16 @@ func writeRelayTLS(dir string, names ...string) error {
 	if err != nil {
 		return err
 	}
+	dns, ips := []string{relayName}, []net.IP(nil)
+	for _, n := range names {
+		if ip := net.ParseIP(n); ip != nil {
+			ips = append(ips, ip)
+		} else {
+			dns = append(dns, n)
+		}
+	}
 	leaf := &x509.Certificate{SerialNumber: big.NewInt(now.UnixNano() + 1), Subject: pkix.Name{CommonName: relayName},
-		DNSNames: append([]string{relayName}, names...), NotBefore: now.Add(-time.Hour), NotAfter: now.Add(30 * 24 * time.Hour),
+		DNSNames: dns, IPAddresses: ips, NotBefore: now.Add(-time.Hour), NotAfter: now.Add(30 * 24 * time.Hour),
 		KeyUsage: x509.KeyUsageDigitalSignature, ExtKeyUsage: []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth}}
 	der, err := x509.CreateCertificate(rand.Reader, leaf, caCert, &key.PublicKey, caKey)
 	if err != nil {
@@ -1137,7 +1279,10 @@ func writeRelayTLS(dir string, names ...string) error {
 	}
 	for name, block := range map[string]*pem.Block{"ca.pem": {Type: "CERTIFICATE", Bytes: caDER},
 		"cert.pem": {Type: "CERTIFICATE", Bytes: der}, "key.pem": {Type: "PRIVATE KEY", Bytes: keyDER}} {
-		if err := os.WriteFile(filepath.Join(dir, name), pem.EncodeToMemory(block), 0o644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, name+".tmp"), pem.EncodeToMemory(block), 0o644); err != nil {
+			return err
+		}
+		if err := os.Rename(filepath.Join(dir, name+".tmp"), filepath.Join(dir, name)); err != nil {
 			return err
 		}
 	}
@@ -1145,7 +1290,7 @@ func writeRelayTLS(dir string, names ...string) error {
 }
 
 func writeAssets(dir string) error {
-	for _, name := range []string{"relay.py", "py/cblaunch.py", "py/cbio.py", "py/sitecustomize.py", "py/cbfnproxy.py", "py/cbnet.py", "py/cbboot.sh", "java/pool.sh", "java/CbCredentialFactory.java", "java/GreedyPCollectionFusers.java", "java/FlinkBatchPortablePipelineTranslator.java", "java/ExecutableStageDoFnOperator.java", "java/FlinkStreamingPortablePipelineTranslator.java"} {
+	for _, name := range []string{"relay.py", "py/cblaunch.py", "py/cbio.py", "py/sitecustomize.py", "py/cbfnproxy.py", "py/cbnet.py", "py/cbboot.sh", "java/pool.sh", "java/CbCredentialFactory.java", "java/GreedyPCollectionFusers.java", "java/FlinkBatchPortablePipelineTranslator.java", "java/ExecutableStageDoFnOperator.java", "java/FlinkStreamingPortablePipelineTranslator.java", "java/CbJobJars.java"} {
 		b, err := assets.ReadFile("assets/" + name)
 		if err != nil {
 			return err

@@ -847,7 +847,8 @@ func alloyDBInstanceEdit(ctx context.Context, s *alloydb.Server, c *alloydbpb.Cl
 	}
 	if in.GetInstanceType() == alloydbpb.Instance_READ_POOL {
 		fields = append(fields, console.Field{Name: "nodes", Label: "Node count", Type: "number", Default: strconv.Itoa(int(in.GetReadPoolConfig().GetNodeCount())),
-			Pattern: `^([1-9]|1[0-9]|20)$`, Help: "1 to 20 nodes."})
+			Pattern: `^([1-9]|1[0-9]|20)$`, Help: "1 to 20 nodes; with autoscaling, the fewest the autoscaler keeps."})
+		fields = append(fields, alloyDBAutoscalingFields(s.AutoScaling(in.GetName()))...)
 	}
 	fields = append(fields, console.Field{Name: "flags", Label: "Flags", Type: console.GroupFieldType, Section: advanced, AddLabel: "Add flag",
 		RemoveLabel: "Delete", Default: alloyDBFlagsDefault(in.GetDatabaseFlags()),
@@ -927,11 +928,55 @@ func (p alloyDBProvider) editInstanceRow(ctx context.Context, s *alloydb.Server,
 		}
 		paths = append(paths, "connection_pool_config")
 	}
+	pool := in.GetInstanceType() == alloydbpb.Instance_READ_POOL
+	if pool {
+		if err := alloyDBConsoleAutoscalingCheck(values, next.GetReadPoolConfig().GetNodeCount()); err != nil {
+			return err
+		}
+	}
 	op, err := s.UpdateInstance(ctx, &alloydbpb.UpdateInstanceRequest{Instance: next, UpdateMask: &fieldmaskpb.FieldMask{Paths: paths}})
 	if err != nil {
 		return err
 	}
-	return alloyDBWait(ctx, s, op, 5*time.Second)
+	if err := alloyDBWait(ctx, s, op, 5*time.Second); err != nil || !pool {
+		return err
+	}
+	return alloyDBConsoleAutoscaling(s, name, values)
+}
+
+// alloyDBAutoscalingFields are a read pool's Edit's Autoscaling (#2278),
+// filled from its configuration c.
+func alloyDBAutoscalingFields(c *alloydb.AutoScalingConfig) []console.Field {
+	on, maxN, cpu, conns, cool := "false", "", "", "", "300"
+	var scheds []string
+	if c != nil {
+		if p := c.Policy; p != nil {
+			on = strconv.FormatBool(p.Enabled)
+			maxN = strconv.FormatInt(int64(p.MaxNodeCount), 10)
+			if p.CPUUtilization != nil {
+				cpu = strconv.FormatFloat(p.CPUUtilization.UtilizationTarget*100, 'f', -1, 64)
+			}
+			if p.ConnectionsCount != nil {
+				conns = strconv.FormatInt(int64(p.ConnectionsCount.TargetCount), 10)
+			}
+			if p.CoolDownPeriodSec != nil {
+				cool = strconv.FormatInt(int64(*p.CoolDownPeriodSec), 10)
+			}
+		}
+		for _, sc := range c.Schedules {
+			scheds = append(scheds, fmt.Sprintf("%s|%s|%d|%d|%s", sc.Name, sc.CronExpression, int64(sc.DurationSec), int64(sc.MinNodeCount), sc.TimeZone))
+		}
+	}
+	return []console.Field{
+		{Name: "autoscale", Label: "Enable autoscaling", Type: "checkbox", Default: on,
+			Help: "The read pool's nodes follow its CPU utilization, its connections and its schedules, between the node count and the maximum."},
+		{Name: "maxNodes", Label: "Maximum nodes", Type: "number", ShowWhen: "autoscale", Default: maxN, Help: "At most 20 across the cluster's read pools."},
+		{Name: "cpuTarget", Label: "Target CPU utilization (%)", Type: "number", ShowWhen: "autoscale", Default: cpu},
+		{Name: "connTarget", Label: "Target connections per node", Type: "number", ShowWhen: "autoscale", Default: conns},
+		{Name: "coolDown", Label: "Cool-down period (seconds)", Type: "number", ShowWhen: "autoscale", Default: cool},
+		{Name: "schedules", Label: "Schedules", Type: "text", ShowWhen: "autoscale", Default: strings.Join(scheds, "; "),
+			Help: "name|cron expression|duration seconds|minimum nodes|time zone, separated by semicolons."},
+	}
 }
 
 // ---- Backups: description and labels ----

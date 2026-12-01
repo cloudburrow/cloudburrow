@@ -4668,8 +4668,13 @@ async function renderDetail(view, route, resourcePath) {
     setChildren(nav, ...nodes);
   };
 
+  // A section's server filter (#1868: Dataform's Files pane's "Type to
+  // search") is in the address as sfilter.SECTION and goes with the read.
+  const sectionFilters = [...new URLSearchParams(location.search)]
+    .filter(([k, v]) => k.startsWith("sfilter.") && v)
+    .map(([k, v]) => `&${encodeURIComponent(k)}=${encodeURIComponent(v)}`).join("");
   const path = `/api/detail/${route.service}?project=${encodeURIComponent(project)}` +
-               segments.map((sg) => `&name=${encodeURIComponent(sg)}`).join("");
+               segments.map((sg) => `&name=${encodeURIComponent(sg)}`).join("") + sectionFilters;
   const cancel = new AbortController();
   setChildren(view, ...header,
     loadingState(5, { what: name, onCancel: () => cancel.abort() }));
@@ -5083,6 +5088,16 @@ async function renderDetail(view, route, resourcePath) {
       note = note ? el("div", {}, note, bar) : bar;
       if (!(list.items || []).length && (section.listing.items || []).length) {
         return setChildren(into, note, emptyState(`No ${noun} match`, "Clear a menu's choice to see the others."));
+      }
+    }
+    // A section's filter box the service evaluates (#1868): Dataform's
+    // Files pane searches the workspace's paths with SearchFiles.
+    if (list.serverFilter) {
+      const box = sectionFilterBox(section.id, list.serverFilter, reload);
+      note = note ? el("div", {}, note, box) : box;
+      if (list.serverFilter.value && !(list.items || []).length) {
+        return setChildren(into, note, list.serverFilter.error ? null
+          : emptyState(`No ${noun} match`, list.note || "Clear the search to see them all."));
       }
     }
     // A tab's own summary cards over its rows: a key's Usage tracking
@@ -7304,6 +7319,36 @@ function serverFilterBox(spec, reload) {
                                   text: "Clear", onclick: () => apply("") }) : null),
     spec.help ? el("p", { class: "form-help", id: "server-filter-help", text: spec.help }) : null,
     spec.error ? el("p", { class: "form-error", id: "server-filter-error", role: "alert", text: spec.error }) : null);
+}
+
+// sectionFilterBox is a detail section's filter box (#1868), the list
+// screen's serverFilterBox for one tab: its text goes in the address as
+// sfilter.SECTION and the page reads again; a refusal is shown under it.
+function sectionFilterBox(id, spec, reload) {
+  const key = `sfilter.${id}`;
+  const base = `section-filter-${id}`;
+  const label = spec.label || "Filter";
+  const input = el("input", { type: "search", id: base, name: key,
+    value: spec.value || "", placeholder: spec.placeholder || label,
+    "aria-describedby": [spec.help ? `${base}-help` : "", spec.error ? `${base}-error` : ""].filter(Boolean).join(" ") || null,
+    "aria-invalid": spec.error ? "true" : "false" });
+  const apply = (value) => {
+    const params = new URLSearchParams(location.search);
+    if (value) params.set(key, value); else params.delete(key);
+    params.set("tab", id);
+    history.replaceState(history.state, "", location.pathname + `?${params.toString()}`);
+    reload();
+  };
+  return el("form", { class: "server-filter section-filter", role: "search", "aria-label": label,
+                      onsubmit: (e) => { e.preventDefault(); apply(input.value.trim()); } },
+    el("label", { for: base, class: "sr-only", text: label }),
+    el("div", { class: "server-filter-row" },
+      input,
+      el("button", { type: "submit", class: "secondary", id: `${base}-apply`, text: "Search" }),
+      spec.value ? el("button", { type: "button", class: "secondary", id: `${base}-clear`,
+                                  text: "Clear", onclick: () => apply("") }) : null),
+    spec.help ? el("p", { class: "form-help", id: `${base}-help`, text: spec.help }) : null,
+    spec.error ? el("p", { class: "form-error", id: `${base}-error`, role: "alert", text: spec.error }) : null);
 }
 
 // propertyValue is a property's <dd>: its value, as a link when the
@@ -20563,6 +20608,70 @@ function gardenStatusOf(m) {
   return null;
 }
 
+// Deploy on Agent Platform for one of Google's own models (#2292), as
+// Google's pane has it: the Resource ID (the model's versions, each a
+// publisher_model_name), the model and endpoint names Model Garden
+// generates (google_timesfm-2.0-one-click-deploy), the region and machine,
+// and Endpoint access. Deploy runs ModelGardenService.Deploy and opens the
+// endpoint, which shows the deployment through to Ready.
+function gardenPublisherPane(m, pane) {
+  const versions = m.versions || [];
+  const message = el("p", { class: "unavailable", id: "garden-deploy-message", role: "status" });
+  const resource = el("select", { id: "garden-resource-id" },
+    ...versions.map((v) => el("option", { value: v.name, text: v.resourceId })));
+  const checkpoint = el("dd", { class: "mono", id: "garden-checkpoint" });
+  const modelName = el("input", { type: "text", id: "garden-model-name", required: true, autocomplete: "off" });
+  const endpointName = el("input", { type: "text", id: "garden-endpoint-name", required: true, autocomplete: "off" });
+  const access = el("select", { id: "garden-endpoint-access" },
+    el("option", { value: "dedicated", text: "Public (Dedicated endpoint)" }),
+    el("option", { value: "shared", text: "Public (Shared endpoint)" }));
+  const onVersion = () => {
+    const v = versions.find((x) => x.name === resource.value) || versions[0];
+    if (!v) return;
+    modelName.value = v.deployName;
+    endpointName.value = v.deployName;
+    checkpoint.textContent = `${v.title}: ${v.checkpoint} (Apache 2.0, from Hugging Face)`;
+  };
+  resource.addEventListener("change", onVersion);
+  onVersion();
+  const submit = el("button", { class: "primary", type: "submit", text: "Deploy", "data-action": "garden-deploy-submit" });
+  const form = el("form", { id: "garden-deploy-form", "aria-label": `Deploy ${m.name} on Agent Platform` },
+    el("h2", { text: "Deploy on Agent Platform" }),
+    el("dl", {},
+      el("dt", {}, el("label", { for: "garden-resource-id", text: "Resource ID" })), el("dd", {}, resource),
+      el("dt", { text: "Checkpoint" }), checkpoint,
+      el("dt", {}, el("label", { for: "garden-model-name", text: "Model name" })), el("dd", {}, modelName),
+      el("dt", {}, el("label", { for: "garden-endpoint-name", text: "Endpoint name" })), el("dd", {}, endpointName),
+      el("dt", { text: "Region" }), el("dd", { class: "mono", text: "us-central1" }),
+      el("dt", { text: "Machine spec" }), el("dd", { class: "mono", text: "local-cpu (the instance's cluster)" }),
+      el("dt", {}, el("label", { for: "garden-endpoint-access", text: "Endpoint access" })), el("dd", {}, access)),
+    el("div", { class: "garden-actions" }, submit,
+      el("button", { class: "secondary", type: "button", text: "Cancel", onclick: () => { pane.hidden = true; } })),
+    message);
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    submit.disabled = true;
+    message.textContent = "Deploying…";
+    try {
+      const resp = await fetch("/api/ai/hf-deployments/deploy", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ publisher: resource.value, modelName: modelName.value.trim(),
+          endpointName: endpointName.value.trim(), shared: access.value === "shared" }),
+      });
+      const text = await resp.text();
+      if (!resp.ok) throw new Error(errorMessageOf(text) || `HTTP ${resp.status}`);
+      navigate(`${AP_PATHS.endpoints}?endpoint=${encodeURIComponent(JSON.parse(text).endpoint)}`);
+    } catch (err) {
+      message.textContent = `[error] ${err.message}`;
+      announce(err.message);
+      submit.disabled = false;
+    }
+  });
+  setChildren(pane, form);
+  pane.hidden = false;
+  resource.focus();
+}
+
 // The Hugging Face section of Model Garden (#1840): look up a model ID on
 // huggingface.co, see its licence, gated status and size against the free
 // disk, download it with a progress bar, and delete it. A gated model needs
@@ -20702,7 +20811,7 @@ const HF_STATE_LABEL = { DEPLOYING: "Deploying", READY: "Ready", FAILED: "Failed
 
 // The serving runtimes' names (#2148), and which are OpenAI-compatible.
 const HF_ENGINE_TITLE = { vllm: "vLLM", tei: "Text Embeddings Inference", "hf-pytorch": "Hugging Face PyTorch Inference",
-  "llama-cpp": "llama.cpp", mlx: "MLX (mlx-lm)", onnx: "ONNX Runtime" };
+  "llama-cpp": "llama.cpp", mlx: "MLX (mlx-lm)", onnx: "ONNX Runtime", timesfm: "TimesFM", "timesfm-v1": "TimesFM 1.0 and 2.0" };
 const HF_OPENAI = new Set(["vllm", "llama-cpp", "mlx"]);
 const METAL_LABEL = "Apple GPU (Metal), local";
 
@@ -20785,6 +20894,8 @@ async function renderHFEndpoints(view) {
     const facts = el("dl", { id: "hf-endpoint-facts" },
       el("dt", { text: "Endpoint" }), el("dd", { class: "mono", text: ep.name }),
       el("dt", { text: "State" }), el("dd", { id: "hf-endpoint-state", text: st === "UNDEPLOYED" ? "No deployed model" : HF_STATE_LABEL[st] || st }),
+      ep.model && ep.model.publisher ? el("dt", { text: "Model Garden model" }) : null,
+      ep.model && ep.model.publisher ? el("dd", { class: "mono", id: "hf-endpoint-publisher", text: ep.model.publisher }) : null,
       ep.model ? el("dt", { text: "Model" }) : null, ep.model ? el("dd", { class: "mono", text: `${ep.model.hfModelId} @ ${ep.model.revision.slice(0, 12)} (${ep.model.license})` }) : null,
       ep.model ? el("dt", { text: "Container" }) : null, ep.model ? el("dd", { class: "mono", text: ep.model.image }) : null,
       ep.deployed ? el("dt", { text: "Runs on" }) : null,
@@ -20810,15 +20921,19 @@ async function renderHFEndpoints(view) {
     let test = null;
     if (st === "READY") {
       const tei = ep.model.engine === "tei";
+      // A TimesFM endpoint (#2292) forecasts a series: the container's
+      // {"input", "horizon"} instance.
+      const tfm = /^timesfm/.test(ep.model.engine);
       const input = el("textarea", { id: "hf-test-input", rows: "3", "aria-label": "Test input",
-        placeholder: tei ? "Text to embed" : "Prompt" });
-      input.value = tei ? "What is deep learning?" : "What is the capital of France?";
+        placeholder: tei ? "Text to embed" : tfm ? "Time series: numbers separated by commas" : "Prompt" });
+      input.value = tei ? "What is deep learning?" : tfm ? "10, 12, 15, 11, 13, 16, 12, 14, 17, 13, 15, 18, 14, 16" : "What is the capital of France?";
       const out = el("pre", { id: "hf-test-output", class: "mono", "aria-live": "polite" });
       const run = (mode) => {
         const text = input.value;
         const body = mode === "chat"
           ? { messages: [{ role: "user", content: text }], max_tokens: 64 }
-          : { instances: [tei ? { inputs: text } : { prompt: text, max_tokens: 64, temperature: 0 }] };
+          : { instances: [tei ? { inputs: text } : tfm ? { input: text.split(/[\s,]+/).filter(Boolean).map(Number), horizon: 7 }
+            : { prompt: text, max_tokens: 64, temperature: 0 }] };
         out.textContent = "…";
         post("test", { endpoint: ep.name, mode, body }).then((t) => {
           const r = JSON.parse(t);
@@ -20826,6 +20941,10 @@ async function renderHFEndpoints(view) {
           else if (tei) {
             const v = r.predictions[0][0];
             out.textContent = `${v.length}-dimensional embedding: [${v.slice(0, 6).map((x) => x.toFixed(4)).join(", ")}, …]`;
+          } else if (tfm) {
+            const f = r.predictions[0];
+            out.textContent = `point_forecast (7 steps): [${f.point_forecast.map((x) => x.toFixed(2)).join(", ")}]` +
+              (f.p10 ? `\np10: [${f.p10.map((x) => x.toFixed(2)).join(", ")}]\np90: [${f.p90.map((x) => x.toFixed(2)).join(", ")}]` : "");
           } else out.textContent = r.predictions[0];
         }, (err) => { out.textContent = `[error] ${err.message}`; });
       };
@@ -20833,7 +20952,7 @@ async function renderHFEndpoints(view) {
         el("h2", { text: "Test your model" }), input,
         el("div", { class: "garden-actions" },
           el("button", { class: "primary", text: "Predict", "data-action": "test-predict", onclick: () => run("predict") }),
-          tei ? null : el("button", { class: "secondary", text: "Chat completion", "data-action": "test-chat", onclick: () => run("chat") })),
+          tei || tfm ? null : el("button", { class: "secondary", text: "Chat completion", "data-action": "test-chat", onclick: () => run("chat") })),
         out);
     }
     detail = el("section", { class: "card", id: "hf-endpoint", "aria-label": ep.displayName },
@@ -21280,8 +21399,10 @@ async function renderModelGarden(view) {
   const hfPanel = el("section", { class: "card", id: "hf-panel", "aria-label": "Deploy from Hugging Face" });
   const hfHub = el("section", { class: "card", id: "hf-hub", "aria-label": "Open models on Hugging Face" });
 
+  const publisherPane = el("section", { class: "card", id: "garden-deploy", hidden: true, "aria-label": "Deploy on Agent Platform" });
   const card = (m) => {
-    const deploy = gardenDeployAction(m, again, fail);
+    const deploy = m.publisher ? (m.deployable ? () => gardenPublisherPane(m, publisherPane) : null)
+      : gardenDeployAction(m, again, fail);
     const status = gardenStatusOf(m);
     const local = m.deployable && m.localState;
     const button = el("button", {
@@ -21342,7 +21463,7 @@ async function renderModelGarden(view) {
     message,
     el("div", { class: "garden" }, filters,
       el("div", { class: "garden-main" }, search, count, grid)),
-    hfHub, hfPanel);
+    publisherPane, hfHub, hfPanel);
   draw();
   drawHFHubSection(hfHub);
   drawHFPanel(hfPanel);
@@ -30541,6 +30662,10 @@ function renderSpannerStudio(panel, route, segments, project) {
   clear.addEventListener("click", () => { editor.value = ""; tabs[current].sql = ""; save(); editor.focus(); });
 
   const quote = (dialect, n) => (dialect === "POSTGRESQL" ? `"${n.replaceAll('"', '""')}"` : `\`${n.replaceAll("`", "\\`")}\``);
+  // A named schema's object is schema.name (#2304); a Spanner identifier has
+  // no dot, so each part is quoted on its own.
+  const quoteName = (dialect, n) => n.split(".").map((part) => quote(dialect, part)).join(".");
+  const schemaOf = (n) => (n.includes(".") ? n.slice(0, n.indexOf(".")) : "");
   const group = (title, items, row) => el("details", { class: "spanner-explorer-group", open: true },
     el("summary", { text: `${title} (${items.length})` }),
     items.length ? el("ul", {}, ...items.map(row)) : el("p", { class: "unavailable", text: `No ${title.toLowerCase()}` }));
@@ -30552,24 +30677,49 @@ function renderSpannerStudio(panel, route, segments, project) {
           el("summary", {}, el("span", { class: "mono", text: t.name }),
             bqMenu(`View actions for ${t.name}`, [
               { label: "Preview data", run: () => {
-                openTab(`SELECT * FROM ${quote(cat.dialect, t.name)} LIMIT 100;`, t.name);
+                openTab(`SELECT * FROM ${quoteName(cat.dialect, t.name)} LIMIT 100;`, t.name);
                 execute();
               } },
               { label: "Insert data", run: () => {
                 const cols = t.columns.map((c) => quote(cat.dialect, c[0]));
-                openTab(`INSERT INTO ${quote(cat.dialect, t.name)} (${cols.join(", ")})\nVALUES (${t.columns.map((c) => `/* ${c[1]} */`).join(", ")});`, `Insert into ${t.name}`);
+                openTab(`INSERT INTO ${quoteName(cat.dialect, t.name)} (${cols.join(", ")})\nVALUES (${t.columns.map((c) => `/* ${c[1]} */`).join(", ")});`, `Insert into ${t.name}`);
               } },
               { label: "Open table page", run: () => navigate(detailHref(route, [instance, database, t.name])) },
             ])),
           el("ul", { class: "spanner-columns" }, ...t.columns.map((c) =>
             el("li", {}, el("span", { class: "mono", text: c[0] }), el("span", { class: "unavailable", text: ` ${c[1]}` }))))));
+      // A property graph (#2304), as Google's Explorer lists Graphs: its
+      // Nodes and Edges, by element name.
+      const graphRow = (g) => el("li", { class: "spanner-explorer-graph" },
+        el("details", {},
+          el("summary", {}, el("span", { class: "mono", text: g.name })),
+          group("Nodes", g.nodes || [], (n) => el("li", { class: "mono", text: n })),
+          group("Edges", g.edges || [], (n) => el("li", { class: "mono", text: n }))));
+      const inSchema = (schema, items, nameOf) => items.filter((x) => schemaOf(nameOf(x)) === schema);
+      const graphs = cat.graphs || [];
+      // The default schema's objects at the top, as before; with named
+      // schemas, the Schemas node (Google's "In the Explorer pane, click the
+      // toggle node to expand the Schemas drop-down list",
+      // https://docs.cloud.google.com/spanner/docs/named-schemas) holds each
+      // one's Tables, Views, Indexes and Graphs, named schema.name.
+      const schemas = cat.schemas || [];
+      const schemaNode = (s) => el("details", { class: "spanner-explorer-schema", "data-schema": s },
+        el("summary", { class: "mono", text: s }),
+        group("Tables", inSchema(s, cat.tables || [], (t) => t.name), tableRow),
+        group("Views", inSchema(s, cat.views || [], (v) => v[0]), (v) => el("li", { class: "mono", text: v[0] })),
+        group("Indexes", inSchema(s, cat.indexes || [], (i) => i[1]), (i) => el("li", { class: "mono", text: `${i[1]} (${i[0]})` })),
+        cat.dialect === "POSTGRESQL" ? null : group("Graphs", inSchema(s, graphs, (g) => g.name), graphRow));
       setChildren(explorer, el("h3", { text: "Explorer" }),
         el("p", { class: "spanner-explorer-db mono", text: `${database} (${cat.dialect === "POSTGRESQL" ? "PostgreSQL" : "GoogleSQL"})` }),
-        group("Tables", cat.tables || [], tableRow),
-        group("Views", cat.views || [], (v) => el("li", { class: "mono", text: v[0] })),
-        group("Indexes", cat.indexes || [], (i) => el("li", { class: "mono", text: `${i[1]} (${i[0]})` })),
+        group("Tables", inSchema("", cat.tables || [], (t) => t.name), tableRow),
+        group("Views", inSchema("", cat.views || [], (v) => v[0]), (v) => el("li", { class: "mono", text: v[0] })),
+        group("Indexes", inSchema("", cat.indexes || [], (i) => i[1]), (i) => el("li", { class: "mono", text: `${i[1]} (${i[0]})` })),
         group("Change streams", cat.changeStreams || [], (c) => el("li", { class: "mono", text: c[0] })),
         group("Sequences", cat.sequences || [], (q) => el("li", { class: "mono", text: q[0] })),
+        cat.dialect === "POSTGRESQL" ? null : group("Graphs", inSchema("", graphs, (g) => g.name), graphRow),
+        schemas.length ? el("details", { class: "spanner-explorer-group spanner-explorer-schemas", open: true },
+          el("summary", { text: `Schemas (${schemas.length})` }),
+          el("div", {}, ...schemas.map(schemaNode))) : null,
         ...Object.entries(cat.errors || {}).map(([k, v]) => el("p", { class: "unavailable", text: `${k}: ${v}` })));
     } catch (err) {
       setChildren(explorer, el("h3", { text: "Explorer" }), el("p", { class: "form-error", role: "alert", text: err.message }));

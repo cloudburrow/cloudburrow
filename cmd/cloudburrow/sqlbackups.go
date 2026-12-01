@@ -272,7 +272,9 @@ acct() { mysql $MYSQL_LOCAL "$@"; }
 const mysqlAccountStatements = `case "$(acct -N -B -e 'SELECT VERSION()')" in 5.6*)
 ` + mysql56Accounts + `  exit 0 ;;
 esac
-for u in $(acct -N -B -e "SELECT CONCAT(QUOTE(user), '@', QUOTE(host)) FROM mysql.user WHERE ` + mysqlUserAccounts + `"); do
+# Roles first (#1524): a user's grants and DEFAULT ROLE name them.
+ord=; [ "$(acct -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'mysql' AND table_name = 'role_edges'")" != 1 ] || ord="ORDER BY CONCAT(user, '@', host) IN (SELECT CONCAT(FROM_USER, '@', FROM_HOST) FROM mysql.role_edges) DESC"
+for u in $(acct -N -B -e "SELECT CONCAT(QUOTE(user), '@', QUOTE(host)) FROM mysql.user WHERE ` + mysqlUserAccounts + ` $ord"); do
   { acct -N -B -r -e "SET SESSION print_identified_with_as_hex = ON; SHOW CREATE USER $u" 2>/dev/null ||
     acct -N -B -r -e "SHOW CREATE USER $u"; } | sed 's/^CREATE USER /CREATE USER IF NOT EXISTS /; s/$/;/'
   acct -N -B -r -e "SHOW GRANTS FOR $u" | grep -v '^GRANT PROXY ON ' | sed 's/$/;/'

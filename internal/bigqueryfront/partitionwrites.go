@@ -53,7 +53,7 @@ import (
 // rows of that partition only. 501: `$__UNPARTITIONED__` of an
 // ingestion-time partitioned table (its streaming buffer,
 // streamingbuffer.go; BigQuery documents no write to it: re-read
-// 2026-11-17, managing-partitioned-tables says only that __NULL__ and
+// 2026-11-29, managing-partitioned-tables says only that __NULL__ and
 // __UNPARTITIONED__ cannot be deleted, managing-partitioned-table-data
 // that they can be exported), a destination
 // that does not exist. A query that is not one
@@ -172,6 +172,12 @@ func (f front) scalar(r *http.Request, sql string) (int64, string) {
 // scalars runs sql, a query of one row of n INT64 columns, and returns
 // them, or the error's message.
 func (f front) scalars(r *http.Request, sql string, n int) ([]int64, string) {
+	if res, ok := cachedScalar(r, sql); ok && n == 1 { // #2306, scalarbatch.go
+		if !res.ok {
+			return nil, "the query failed"
+		}
+		return []int64{res.v}, ""
+	}
 	legacy := false
 	body, err := json.Marshal(queryOptions{Query: sql, UseLegacySQL: &legacy})
 	if err != nil {
@@ -233,6 +239,7 @@ func (f front) partitionQueryWrite(w http.ResponseWriter, r *http.Request, job j
 		writeError(w, code, reasonOf(code, "invalid"), msg)
 		return true
 	}
+	rowsIn, replaced := partitionWriteFilters(m, dec, name) // the streaming buffer is kept (#1458)
 	if write == "WRITE_TRUNCATE_DATA" {
 		write = "WRITE_TRUNCATE" // a partition's rows only; the table's schema is kept either way
 	}
@@ -317,7 +324,7 @@ func (f front) partitionQueryWrite(w http.ResponseWriter, r *http.Request, job j
 		}
 	}
 	if e.Message == "" && !m.ingestion() {
-		if n, why := f.scalar(r, "SELECT COUNT(*) FROM "+sp+" WHERE NOT COALESCE("+filter+", FALSE)"); why != "" {
+		if n, why := f.scalar(r, "SELECT COUNT(*) FROM "+sp+" WHERE NOT COALESCE("+rowsIn+", FALSE)"); why != "" {
 			e.Message = "CloudBurrow could not read the query's result: " + why
 		} else if n > 0 {
 			e.Reason, e.Message = "invalid", "Some rows belong to different partitions rather than destination partition "+
@@ -346,7 +353,7 @@ func (f front) partitionQueryWrite(w http.ResponseWriter, r *http.Request, job j
 		pcols, pvals := ingestionColumns(m, dec) // the partition's time (#1277)
 		sql := "INSERT INTO " + bp + " (" + list + pcols + ") SELECT " + list + pvals + " FROM " + sp
 		if write == "WRITE_TRUNCATE" {
-			sql = "DELETE FROM " + bp + " WHERE " + filter + ";\n" + sql
+			sql = "DELETE FROM " + bp + " WHERE " + replaced + ";\n" + sql
 		}
 		if why := f.runDML(r, sql); why != "" {
 			e.Message = "CloudBurrow could not write the query's result into " + name + ": " + why
@@ -421,6 +428,9 @@ func (f front) partitionCopy(w http.ResponseWriter, r *http.Request, c *copyConf
 		meta      partitionMeta
 		kind      string
 		where     string
+		// rowsIn and replaced are a destination partition's
+		// partitionWriteFilters.
+		rowsIn, replaced string
 	}
 	read := func(t tableRef) (part, bool) {
 		p := part{ref: t, base: t, where: "TRUE"}
@@ -444,6 +454,7 @@ func (f front) partitionCopy(w http.ResponseWriter, r *http.Request, c *copyConf
 				return p, false
 			}
 			p.where = filter
+			p.rowsIn, p.replaced = partitionWriteFilters(m, p.dec, tableName(project, t))
 		}
 		return p, true
 	}
@@ -558,7 +569,7 @@ func (f front) partitionCopy(w http.ResponseWriter, r *http.Request, c *copyConf
 		return fail("backendError", "CloudBurrow could not read the source: "+msg)
 	}
 	if dest.dec != "" && !dest.meta.ingestion() {
-		if bad, msg := f.scalar(r, "SELECT COUNT(*) FROM "+rows+" WHERE NOT COALESCE("+dest.where+", FALSE)"); msg != "" {
+		if bad, msg := f.scalar(r, "SELECT COUNT(*) FROM "+rows+" WHERE NOT COALESCE("+dest.rowsIn+", FALSE)"); msg != "" {
 			return fail("backendError", "CloudBurrow could not read the source: "+msg)
 		} else if bad > 0 {
 			return fail("invalid", "Some rows belong to different partitions rather than destination partition "+
@@ -576,7 +587,11 @@ func (f front) partitionCopy(w http.ResponseWriter, r *http.Request, c *copyConf
 	}
 	sql := "INSERT INTO " + bp + " (" + list + pcols + ") SELECT " + list + pvals + " FROM " + rows
 	if write == "WRITE_TRUNCATE" {
-		sql = "DELETE FROM " + bp + " WHERE " + dest.where + ";\n" + sql
+		replaced := dest.where // the whole table, without a decorator
+		if dest.dec != "" {
+			replaced = dest.replaced // the streaming buffer is kept (#1458)
+		}
+		sql = "DELETE FROM " + bp + " WHERE " + replaced + ";\n" + sql
 	}
 	if msg := f.runDML(r, sql); msg != "" {
 		return fail("backendError", "CloudBurrow could not copy the rows: "+msg)
@@ -616,6 +631,7 @@ func (f front) partitionLoad(w http.ResponseWriter, r *http.Request, job *jobBod
 		return nil, notImplemented("of a table that does not exist")
 	}
 	filter, code, msg := partitionFilter(m, dec, name)
+	rowsIn, replaced := partitionWriteFilters(m, dec, name) // the streaming buffer is kept (#1458)
 	switch {
 	case code != 0:
 		writeError(w, code, reasonOf(code, "invalid"), msg)
@@ -694,7 +710,7 @@ func (f front) partitionLoad(w http.ResponseWriter, r *http.Request, job *jobBod
 			e.Reason, e.Message = "invalid", invalid+". The table was not changed."
 		} else if m.ingestion() {
 			// The rows are written into the partition (#1277).
-		} else if n, why := f.scalar(r, "SELECT COUNT(*) FROM "+sp+" WHERE NOT COALESCE("+filter+", FALSE)"); why != "" {
+		} else if n, why := f.scalar(r, "SELECT COUNT(*) FROM "+sp+" WHERE NOT COALESCE("+rowsIn+", FALSE)"); why != "" {
 			e.Message = "CloudBurrow could not read the loaded rows: " + why
 		} else if n > 0 {
 			e.Reason, e.Message = "invalid", "Some rows belong to different partitions rather than destination partition "+
@@ -722,7 +738,7 @@ func (f front) partitionLoad(w http.ResponseWriter, r *http.Request, job *jobBod
 			pcols, pvals := ingestionColumns(m, dec) // the partition's time (#1277)
 			sql := "INSERT INTO " + bp + " (" + list + pcols + ") SELECT " + list + pvals + " FROM " + sp
 			if truncate {
-				sql = "DELETE FROM " + bp + " WHERE " + filter + ";\n" + sql
+				sql = "DELETE FROM " + bp + " WHERE " + replaced + ";\n" + sql
 			}
 			if why := f.runDML(r, sql); why != "" {
 				e.Message = "CloudBurrow could not write the loaded rows into " + name + ": " + why

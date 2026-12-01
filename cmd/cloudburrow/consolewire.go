@@ -221,6 +221,13 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 		enabled[s] = true
 	}
 
+	// The local Vertex AI endpoint, whose NotebookService runs Colab
+	// Enterprise's runtimes; its zero value when none runs.
+	var colabAPI vertexAPI
+	if d.localAI != nil {
+		colabAPI.addr = d.localAI.Addr
+	}
+
 	var providers []console.Provider
 	// Resource Manager first: it is where the projects every other screen is
 	// scoped to come from.
@@ -654,7 +661,7 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 				d.notebooks.BigQuery = func() string { return a }
 			}
 			return bigqueryProvider{endpoint: a, project: d.cfg.DefaultProject(), registry: d.projects,
-				savedQueries: filepath.Join(d.cfg.InstanceDir(), bqSavedQueriesFile), notebooks: d.notebooks}
+				savedQueries: filepath.Join(d.cfg.InstanceDir(), bqSavedQueriesFile), notebooks: d.notebooks, colab: colabAPI}
 		}},
 		// Job history, BigQuery's second screen (#993).
 		{config.ServiceBigQuery, func(a string) console.Provider {

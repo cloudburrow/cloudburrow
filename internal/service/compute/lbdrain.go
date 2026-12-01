@@ -304,6 +304,9 @@ func (s *Server) afterDrainLocked(vm string, o obj, then obj) {
 	m, ok := s.res[mgr]
 	var err error
 	switch {
+	case str(then, "do") == "abandon":
+		// Out of the group once drained, kept running (#2319).
+		s.abandonNowLocked(vm, o)
 	case str(then, "do") == "delete" || !ok:
 		err = s.deleteManagedNowLocked(project, vm)
 	case str(then, "do") == "recreate":

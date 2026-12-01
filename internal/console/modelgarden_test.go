@@ -53,6 +53,7 @@ type gardenView struct {
 		ID, Local, Unavailable string
 		Deployable             bool
 		LocalState             *localai.ModelState
+		Versions               []gardenVersion
 	}
 	Filters []struct {
 		Name   string
@@ -84,7 +85,9 @@ func TestModelGardenDeploysOnlyWhatRunsLocally(t *testing.T) {
 		t.Fatalf("%d cards", len(off.Models))
 	}
 	for _, m := range off.Models {
-		if m.Deployable || m.Unavailable == "" {
+		// The console's reason for a disabled action starts "Not
+		// available locally" everywhere (the browser test reads it).
+		if m.Deployable || !strings.HasPrefix(m.Unavailable, "Not available locally") {
 			t.Errorf("with local models off, %s is deployable=%v, reason %q", m.ID, m.Deployable, m.Unavailable)
 		}
 	}
@@ -113,6 +116,12 @@ func TestModelGardenDeploysOnlyWhatRunsLocally(t *testing.T) {
 		case "gemma-3n":
 			if m.Deployable || !strings.Contains(m.Unavailable, "gated") {
 				t.Errorf("gated gemma-3n reads deployable=%v %q", m.Deployable, m.Unavailable)
+			}
+		case "timesfm":
+			// Deployed on the instance's cluster, not as a local model
+			// (TestModelGardenTimesFMCard).
+			if m.Deployable || !strings.HasPrefix(m.Unavailable, "Not available locally") {
+				t.Errorf("timesfm with no cluster is deployable=%v, reason %q", m.Deployable, m.Unavailable)
 			}
 		default:
 			if m.Deployable {
@@ -144,4 +153,23 @@ func TestAgentGardenLinksEachSampleToItsSource(t *testing.T) {
 			t.Errorf("agent %+v has no public source", a)
 		}
 	}
+}
+
+// TestModelGardenTimesFMCard (#2292): TimesFM's card lists its resource
+// IDs, each a publisher_model_name, and deploys only where the instance
+// has a cluster to run it.
+func TestModelGardenTimesFMCard(t *testing.T) {
+	v := modelGarden(t, New("", func(context.Context) Status { return Status{} }))
+	for _, m := range v.Models {
+		if m.ID != "timesfm" {
+			continue
+		}
+		if m.Deployable || !strings.Contains(m.Unavailable, "cluster") || len(m.Versions) != 3 ||
+			m.Versions[0].ResourceID != "google/timesfm-2.0" || m.Versions[0].Name != "publishers/google/models/timesfm@timesfm-2.0-500m" ||
+			m.Versions[0].DeployName != "google_timesfm-2.0-one-click-deploy" {
+			t.Errorf("TimesFM's card = %+v", m)
+		}
+		return
+	}
+	t.Error("no TimesFM card")
 }

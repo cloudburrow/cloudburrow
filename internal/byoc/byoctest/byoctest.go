@@ -36,6 +36,9 @@ type Cloud struct {
 	// Sources is each instance's firewall source, as Create and
 	// UpdateSourceAddress set it ("address" in FailOn fails the update).
 	Sources map[string]string
+	// MoveSources is each instance's firewall rule for a VM-to-VM move
+	// (byoc.MoveAdmitter).
+	MoveSources map[string]string
 	// Tunnel, when set, makes the cloud offer Session Manager-style
 	// tunnels (byoc.Tunneler), so creates default to ConnectSSM.
 	Tunnel func(m byoc.Machine, port int) (byoc.Tunnel, error)
@@ -44,7 +47,7 @@ type Cloud struct {
 // New is an empty fake cloud of kind c.
 func New(c byoc.Cloud) *Cloud {
 	return &Cloud{Kind: c, FailOn: map[string]error{}, resources: map[string][]byoc.Resource{},
-		machines: map[string]byoc.Machine{}, approved: make(chan struct{}), Sources: map[string]string{}}
+		machines: map[string]byoc.Machine{}, approved: make(chan struct{}), Sources: map[string]string{}, MoveSources: map[string]string{}}
 }
 
 // Approve completes the pending browser sign-in.
@@ -123,6 +126,32 @@ func (c *Cloud) Source(instance string) string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	return c.Sources[instance]
+}
+
+// MoveSource is the instance's firewall rule for a move, "" for none.
+func (c *Cloud) MoveSource(instance string) string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.MoveSources[instance]
+}
+
+// AdmitMoveSource implements byoc.MoveAdmitter.
+func (p *provider) AdmitMoveSource(_ context.Context, m byoc.Machine, cidr string) error {
+	if err := p.fail("admit"); err != nil {
+		return err
+	}
+	p.c.mu.Lock()
+	defer p.c.mu.Unlock()
+	p.c.MoveSources[m.Instance] = cidr
+	return nil
+}
+
+// RevokeMoveSource implements byoc.MoveAdmitter.
+func (p *provider) RevokeMoveSource(_ context.Context, m byoc.Machine) error {
+	p.c.mu.Lock()
+	defer p.c.mu.Unlock()
+	delete(p.c.MoveSources, m.Instance)
+	return nil
 }
 
 func (p *provider) UpdateSourceAddress(_ context.Context, m byoc.Machine, cidr string) (byoc.Machine, error) {

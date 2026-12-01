@@ -44,7 +44,8 @@ one of two engines (#2207):
 
 - **PostgreSQL** (the default, and what every cluster ran before #2207): the PostgreSQL server
   Cloud SQL for PostgreSQL uses here, of the cluster's major version (`POSTGRES_14` to
-  `POSTGRES_17`; `POSTGRES_16` by default). The differences listed below follow.
+  `POSTGRES_18`; `POSTGRES_18` by default, [below](#database-versions-and-upgrades-2291)). The
+  differences listed below follow.
 - **AlloyDB Omni**, once you accept the terms: Google's image of the cluster's major version,
   pinned by digest in `dependencies.json` (15.18.0, 16.14.0 and 17.10.0, linux/amd64 and
   linux/arm64, arm64 in preview as Google marks it; Google publishes no Omni of PostgreSQL 14, and
@@ -91,13 +92,22 @@ explicit only its own request headers, on `CreateCluster` and `RestoreCluster`:
 
 | Header (gRPC metadata in lower case) | Without an acceptance | With `up`'s acceptance |
 |---|---|---|
-| none | PostgreSQL | Omni (PostgreSQL for `POSTGRES_14`) |
+| none | PostgreSQL | Omni (PostgreSQL for `POSTGRES_14` and `POSTGRES_18`, the default) |
 | `X-CloudBurrow-AlloyDB-Engine: OMNI` | `FAILED_PRECONDITION`, saying how to accept; no cluster is made | Omni |
 | `X-CloudBurrow-AlloyDB-Engine: POSTGRES` | PostgreSQL | PostgreSQL |
 | `X-CloudBurrow-Accept-AlloyDB-Omni-Terms: Y` | Omni, accepted by this request | Omni, accepted by this request |
 
 An explicit Omni request for `POSTGRES_14`, an engine other than `OMNI` or `POSTGRES`, an acceptance
-other than `Y`, or both `Y` and `POSTGRES`, is `INVALID_ARGUMENT`. AlloyDB's engine flags are not
+other than `Y`, or both `Y` and `POSTGRES`, is `INVALID_ARGUMENT`; so is one for `POSTGRES_18`.
+
+The version a cluster gets when its request names none (#2291): AlloyDB's default, `POSTGRES_18`,
+has no Omni image here, so an explicit Omni request (`OMNI` or `Y`) that names no version takes the
+Omni engine's own default, the image Google publishes untagged: `google/alloydbomni:latest` is
+16.14.0 (the same digest, Docker Hub's tag list read 2026-11-29; Omni's version policy names no
+default), so `POSTGRES_16`. Every other request takes `POSTGRES_18`, as Google's API answers it,
+even when `up` accepted the terms: that cluster runs PostgreSQL 18, which `up` says when it starts.
+The console's Create cluster preselects PostgreSQL 18; with the Omni box checked, choose 15, 16 or
+17. AlloyDB's engine flags are not
 taken as a request for Omni: clusters and Terraform configurations made before #2207 carry them, and
 on PostgreSQL they are still accepted and stored, as before. With the Go client, set a header with
 `callctx.SetHeaders(ctx, "x-cloudburrow-alloydb-engine", "OMNI")`
@@ -130,11 +140,222 @@ PostgreSQL. Without the opt-in, `TestAlloyDBOmniRefusedWithoutAcceptance` runs i
 
 ### Differences on the PostgreSQL engine
 
-- AlloyDB's own engine features are absent: the columnar engine, the `google_ml_integration`
-  extension and model endpoint management, `alloydb_scann`, adaptive autovacuum, the AlloyDB
-  query plan cache and index advisor. Their flags (`google_columnar_engine.*`, `alloydb.*`,
-  `google_db_advisor.enabled`, `google_ml_integration.*`) are accepted, validated and stored, and
-  PostgreSQL keeps them as placeholder settings with no effect.
+- `google_ml_integration` is CloudBurrow's own build of its SQL surface, calling model endpoints on
+  this machine ([AlloyDB AI](#alloydb-ai-google_ml_integration-2285)).
+- AlloyDB's other engine features are absent: the columnar engine, `alloydb_scann`, adaptive
+  autovacuum, the AlloyDB query plan cache and index advisor. Their flags
+  (`google_columnar_engine.*`, `alloydb.*`, `google_db_advisor.enabled`) are accepted, validated
+  and stored, and PostgreSQL keeps them as placeholder settings with no effect.
+
+## Database versions and upgrades (#2291)
+
+New clusters are `POSTGRES_14` to `POSTGRES_18`, and one whose request names no version is
+`POSTGRES_18`, which Google's version policy names the default ("PostgreSQL 18 (default)",
+re-read 2026-11-29: <https://docs.cloud.google.com/alloydb/docs/db-version-policies>). The API
+reference says only that "a default database version will be used" and `gcloud alloydb clusters
+create` names no default for `--database-version`, so the API's default is what gcloud without the
+flag, Terraform without `database_version` (optional and computed: it reads `POSTGRES_18` back and
+plans clean) and the console's Create cluster (PostgreSQL 18 preselected, labelled "(default)")
+get. A secondary cluster takes its primary's version.
+
+Database flags follow the version notes of Google's flags page (re-read 2026-11-29:
+<https://docs.cloud.google.com/alloydb/docs/reference/database-flags>): the PostgreSQL settings it
+marks "(PostgreSQL 16 or later)" (`createrole_self_grant`, `debug_io_direct`,
+`debug_logical_replication_streaming`, `enable_presorted_aggregate`, `gss_accept_delegation`,
+`icu_validation_level`, `max_parallel_apply_workers_per_subscription`, `reserved_connections`,
+`scram_iterations`, `send_abort_for_crash`, `send_abort_for_kill`, `vacuum_buffer_usage_limit`),
+"(PostgreSQL 17 or later)" (`allow_alter_system`, `commit_timestamp_buffers`,
+`enable_group_by_reordering`, `event_triggers`, `max_notify_queue_pages`,
+`multixact_member_buffers`, `notify_buffers`, `serializable_buffers`, `subtransaction_buffers`,
+`trace_connection_negotiation`, `transaction_buffers`, `transaction_timeout`) and "(PostgreSQL 18 or
+later)" (`autovacuum_vacuum_max_threshold`, `autovacuum_worker_slots`,
+`enable_distinct_reordering`, `enable_self_join_elimination`, `file_copy_method`,
+`io_max_combine_limit`, `io_max_concurrency`, `io_method` with only `sync` and `worker`, as Google
+supports, `max_active_replication_origins`, `md5_password_warnings`, `ssl_groups`,
+`ssl_tls13_ciphers`, `vacuum_max_eager_freeze_failure_rate`, `vacuum_truncate`) are accepted from
+that version, listed by `ListSupportedDatabaseFlags` with those `supported_db_versions` (and
+offered by the console's flags picker only on such a cluster), and refused with
+`INVALID_ARGUMENT` on an older one. The page gives no types or bounds for them: they are
+PostgreSQL's own (UNVERIFIED, re-read 2026-11-29: Google's wording of the refusal). On
+PostgreSQL 18 the extensions are pgAudit 18.0 ([pgAudit](#pgaudit-2278)),
+`google_ml_integration` with `ai.extract` and `ai.classify`, the [extensions image's](#extensions-by-version-2302)
+(`pgcrypto` at Google's 1.3 among them) and PostgreSQL's contrib modules (`hstore` 1.8, `pg_trgm`
+1.6 and `uuid-ossp` 1.1, the versions Google lists).
+
+## Extensions by version (#2302)
+
+Google's extensions page (re-read 2026-11-30, "Last updated 2026-11-17":
+<https://docs.cloud.google.com/alloydb/docs/reference/extensions>) says "All of these extensions
+are available on every AlloyDB instance". On the PostgreSQL engine every server runs its version's
+extensions image. CloudBurrow builds that image on the machine from the version's pinned
+PostgreSQL image (`components.AlloyDBExtBuild`), once per version, and loads it into the cluster;
+pgAudit's and `google_ml_integration`'s images are built over it. Each release in it is pinned by
+the hash of its GitHub archive:
+
+| Extension | 14 | 15 | 16 | 17 | 18 | Google lists |
+| --- | --- | --- | --- | --- | --- | --- |
+| `pg_hint_plan` | 1.4.2 | 1.5 | 1.6.0 | 1.7.0 | 1.8.0 | the same, by version |
+| `pg_cron` | 1.6 | 1.6 | 1.6 | 1.6 | 1.6 | 1.6.7 (the release; its control file's version is 1.6) |
+| `pglogical` | 2.4.8 | 2.4.8 | 2.4.8 | 2.4.8 | 2.4.8 | 2.4.8 |
+| `vector` | 0.8.5 | 0.8.5 | 0.8.5 | 0.8.5 | 0.8.5 | 0.8.5.google-1 ([gaps](gaps.md)) |
+| `pg_textsearch` | — | — | — | 1.3.0 | 1.3.0 | 1.3, "supported only on ... PostgreSQL 17 or higher" |
+| `pgcrypto` | 1.3 | 1.3 | 1.3 | 1.3 | 1.3 | 1.3 |
+
+Each version is the extension's `default_version` in `pg_available_extensions` and the
+`extversion` that `CREATE EXTENSION` makes. On PostgreSQL 18, `pgcrypto`'s control file has
+default 1.3, which the contrib's own `pgcrypto--1.3.sql` installs, and its update to 1.4 is removed
+(#2311). On 14 to 16, `pg_textsearch` is not listed and
+`CREATE EXTENSION pg_textsearch` fails with PostgreSQL's "not available" error. UNVERIFIED
+(re-read 2026-11-30): the wording of that error and of the flag-off refusals below, which Google
+does not show; and that Google's `pg_textsearch` is 1.3.0 and not a later 1.3.x.
+
+The page says to set a flag "before you can use CREATE EXTENSION" for `pg_cron`
+(`alloydb.enable_pg_cron`), `pg_hint_plan` (`alloydb.enable_pg_hint_plan`) and `pglogical`
+(`alloydb.enable_pglogical` and `alloydb.logical_decoding`). With its flag `on`, the server
+preloads the library, which restarts it as the flag's restart does. With the flag off it is not
+preloaded:
+
+- `CREATE EXTENSION pg_cron` and `pglogical` fail with the extensions' own errors.
+- `pg_hint_plan` can still be made, and `LOAD 'pg_hint_plan'` loads it for one session, as the
+  page allows.
+
+`alloydb.logical_decoding=on` sets `wal_level=logical`. `pg_cron` runs its jobs over the server's
+own socket (`cron.host`); the database is `cron.database_name` (default `postgres`). The
+`pg_textsearch` library must be preloaded and has no flag, so a 17 or 18 server always preloads
+it ("AlloyDB manages shared preload libraries automatically").
+
+### PostGIS and pgRouting (#2310)
+
+The page lists PostGIS 3.6.4 and the extensions it includes, and pgRouting "3.3.0 (PostgreSQL 14)
+3.6.2 (PostgreSQL 15 and later)", with no flag. Every PostgreSQL-engine server runs its version's
+PostGIS image, built over its extensions image (`components.AlloyDBPostGISBuild`), once per
+version per machine and reused by its tag's hash:
+
+| Extension | 14 | 15 | 16 | 17 | 18 | Google lists |
+| --- | --- | --- | --- | --- | --- | --- |
+| `postgis` | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 |
+| `postgis_raster` | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | included in PostGIS |
+| `postgis_sfcgal` | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | included in PostGIS |
+| `postgis_tiger_geocoder` | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | included in PostGIS |
+| `postgis_topology` | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | included in PostGIS |
+| `address_standardizer` | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | included in PostGIS |
+| `address_standardizer_data_us` | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | 3.6.4 | included in PostGIS |
+| `pgrouting` | 3.3.0 | 3.6.2 | 3.6.2 | 3.6.2 | 3.6.2 | the same, by version |
+
+PostGIS is OSGeo's 3.6.4 release tarball and pgRouting its GitHub release archive, each pinned by
+hash; alpine's own `postgis` package is 3.6.3 and built for alpine's PostgreSQL, not the images'.
+They are compiled against alpine's GEOS, PROJ, GDAL (raster), SFCGAL, JSON-C, protobuf-c and Boost
+packages. PostGIS and pgRouting are GPL: their source is downloaded and compiled into the local
+image on your machine, as alpine's packages are installed into it, and none of it is in this
+repository. The build takes about 1.5 minutes per version on an M-series Mac, the first time a
+server of that version starts; a build that fails leaves the server on its extensions image
+without PostGIS and pgRouting, and says why in the log. UNVERIFIED (re-read 2026-11-30): the
+GEOS, PROJ, GDAL and SFCGAL versions Google builds PostGIS with, and the GDAL drivers it enables
+(`postgis.gdal_enabled_drivers`, which here is PostGIS's default), which the page does not give.
+
+### The page's other extensions, contrib versions and alloydbsuperuser (#2311)
+
+The extensions image also builds the page's other extensions and its two logical decoding plugins
+(`components.AlloyDBMoreExtVersions`). Each comes from its source archive, pinned by hash, at the
+page's "Latest supported version" on every database version: `anon` 1.3.2, `hypopg` 1.3.2, `ip4r`
+2.4, `orafce` 4.13, `pg_background` 1.4, `pg_bigm` 1.2, `pg_ivm` 1.11, `pg_partman` 5.4.3,
+`pg_proctab` 0.0.10, `pg_repack` 1.5.3, `pg_similarity` 1.0, `pg_squeeze` 1.9, `pg_wait_sampling`
+1.1, `pgfincore` 1.4, `pgtap` 1.3.4, `pgtt` 4.6.0, `plproxy` 2.12.0, `hll` (postgresql-hll) 2.20,
+`prefix` 1.2.0, `rum` 1.3, `temporal_tables` 1.2.2 and `tds_fdw` 2.0.5. The plugins are `wal2json`
+and `decoderbufs`, beside PostgreSQL's `pgoutput` and `test_decoding`. Every server allows them
+and pglogical's `pglogical_output` as output plugins (`output_plugin_libraries`). They are
+plugins, not extensions, so `decoderbufs` is not in `pg_available_extensions`.
+
+Some releases of Google's version do not build on every PostgreSQL version. For those, the image
+uses a newer release's library with Google's version's SQL, which that library still serves:
+
+- `hypopg` 1.3.2 was never tagged. It is the last commit before 1.4.0, and its C does not build on
+  16 and later, so the library is 1.4.5's and the SQL is 1.3.2's. Its ExecutorEnd hook is patched to
+  clear its EXPLAIN flag after the hooks it chains to: query insights has `auto_explain` log every
+  plan, and upstream's order made `auto_explain` fail to name a hypothetical index in an EXPLAIN.
+- `pg_ivm` 1.11 does not build on 18, so the library is 1.12's with its 1.11 scripts.
+- `pg_background`'s v1.5 tag still makes 1.4. `pg_similarity` 1.0 is the last commit before the
+  page's date. `pg_proctab` 0.0.10 and `pgfincore` 1.4 are the last commits at those versions.
+
+Four extensions need their flag before `CREATE EXTENSION`: `anon` (`alloydb.enable_anon`),
+`pg_bigm` (`alloydb.enable_pg_bigm`), `pg_squeeze` (`alloydb.enable_pg_squeeze`) and
+`pg_wait_sampling` (`alloydb.enable_pg_wait_sampling`). With the flag off, `CREATE EXTENSION`
+fails with "extension "…" is not enabled on this instance", and its hint names the flag. The flags
+page says three of these flags restart the instance; with one of them on, the server preloads its
+library. `alloydb.enable_pg_squeeze` does not restart the instance, so `pg_squeeze` is always
+preloaded. `pg_squeeze` and the plugins decode WAL, which needs `alloydb.logical_decoding=on`.
+
+**Contrib versions.** The page gives one version for each contrib module. Those versions are
+PostgreSQL 15's contrib. On 16 to 18, each module the server's contrib has at a later version is
+lowered to the page's: its control file's default, with the update scripts past it removed, so
+`ALTER EXTENSION ... UPDATE` cannot go past the page either (`components.AlloyDBContribCaps`):
+
+| Server | Lowered to the page's version |
+| --- | --- |
+| 16 | `earthdistance` 1.1, `fuzzystrmatch` 1.1, `pageinspect` 1.11, `pg_buffercache` 1.3 |
+| 17 | those, and `amcheck` 1.3, `ltree` 1.2, `pg_stat_statements` 1.10 |
+| 18 | those, and `btree_gist` 1.7, `citext` 1.6, `isn` 1.2, `lo` 1.1, `pg_freespacemap` 1.2, `postgres_fdw` 1.1, `pgcrypto` 1.3 |
+
+PostgreSQL 14's contrib is older than the page for three modules, which stay at their own
+versions: `btree_gist` 1.6, `pageinspect` 1.9 and `pg_stat_statements` 1.9. Their newer scripts
+call C functions that 14's libraries do not have. Query insights reads `pg_stat_statements`'s IO
+times from whichever columns its version has: 1.10's `blk_read_time` and `blk_write_time`, or
+1.11's `shared_`, `local_` and `temp_` columns. UNVERIFIED (re-read 2026-11-30): that AlloyDB's 16
+to 18 servers make the page's contrib versions. The page gives one version for every database
+version, and AlloyDB Omni's extensions pages give none.
+
+**alloydbsuperuser.** "Only database users who are members of the alloydbsuperuser role can run
+the CREATE EXTENSION command." Every extension the page lists is marked trusted (pgAudit's and
+PostGIS's images too), so a member creates even the extensions PostgreSQL reserves to its superuser, and owns them.
+A trusted extension also needs `CREATE` on the database, so alloydbsuperuser is granted it on
+each database the primary has and on each one created later.
+CloudBurrow's `alloydb_extensions` library is preloaded on every server, and it refuses `CREATE
+EXTENSION` to any other role: "permission denied to create extension "…"", hinting that only
+alloydbsuperuser's members can. It also lets a member `LOAD 'auto_explain'` and `LOAD
+'pg_hint_plan'` "for one session", as the page says, where PostgreSQL allows that only to its
+superuser. UNVERIFIED (re-read 2026-11-30): the wording of these refusals, which Google does not
+show; that Google gives alloydbsuperuser `CREATE` on databases rather than another route; and `pg_available_extension_versions.trusted`, which is `true` here for the page's
+extensions. Objects that an extension's script keeps from PUBLIC, such as `pg_buffercache`'s view,
+stay that way: a member reads them once granted.
+`postgis_tiger_geocoder`'s control file says `superuser = false`, so its script runs as the
+member who creates it rather than as the bootstrap superuser that a trusted extension's script
+switches to. The script's `postgis_extension_AddToSearchPath` runs `ALTER DATABASE <database> SET
+search_path = …, tiger`, which PostgreSQL allows only the database's owner (#2320). While a
+member's `CREATE EXTENSION` or `ALTER EXTENSION` of `postgis_tiger_geocoder` runs its script,
+`alloydb_extensions` runs that one statement as the bootstrap superuser: only on the current
+database, and only setting `search_path` to the value the function computes (the database's own
+`search_path`, or the default, with `tiger` appended). Every other `ALTER DATABASE` a member runs
+keeps PostgreSQL's owner check, and a user without alloydbsuperuser is refused the extension. The
+tiger schema's objects are the member's, so the member loads TIGER data into them and geocodes.
+UNVERIFIED (re-read 2026-11-30, docs.cloud.google.com/alloydb/docs/reference/extensions and
+postgis.net/docs/manual-3.6/postgis_installation.html): how AlloyDB lets a member run this script. The extensions page lists
+`postgis_tiger_geocoder` among PostGIS's extensions and says only alloydbsuperuser's members run
+`CREATE EXTENSION`, but it says nothing about database ownership or the script's `ALTER
+DATABASE`, and PostGIS's install page does not give the privileges either. AlloyDB may instead
+make alloydbsuperuser the owner of its databases; CloudBurrow takes the narrower route.
+
+Not built: `plv8` 3.2.3 (it compiles V8), `rdkit` 4.8.0 (it compiles RDKit's C++ with Boost),
+`oracle_fdw` 1.2 (it links Oracle's Instant Client, under Oracle's licence, which only you may
+accept), and AlloyDB's own `alloydb_scann`, `google_columnar_engine`, `google_db_advisor`,
+`google_plan_management`, `parameterized_secure_views`, `bigquery_fdw` and `external_search_fdw`,
+whose source Google does not publish. `CREATE EXTENSION` of any of these answers that it is not
+available. [gaps](gaps.md) has the follow-up issues.
+
+The licences of the sources compiled into the local image are PostgreSQL, BSD, 0BSD, ISC,
+Apache-2.0, MIT and, for `pg_background`, GPL-3.0. As with PostGIS, none of their source or
+binaries is in this repository, only their addresses and hashes. `tds_fdw` links alpine's FreeTDS
+and `decoderbufs` alpine's protobuf-c.
+
+`UpgradeCluster` is an in-place major version upgrade as Google documents it (re-read 2026-11-29:
+<https://docs.cloud.google.com/alloydb/docs/upgrade-db-inplace-major-version>): from any version to
+any later one (14 to 15, 16, 17 or 18; 15 to 16, 17 or 18; 16 to 17 or 18; 17 to 18); the same or
+an earlier version is `INVALID_ARGUMENT`. A secondary cluster, and a primary with secondary
+clusters ("in-place major version upgrades don't support cross-region replicas"), are
+`FAILED_PRECONDITION`. A cluster whose databases have large objects (`pg_largeobject_metadata`)
+fails the upgrade's pre-upgrade check: the operation ends `FAILED_PRECONDITION`, and the cluster
+stays on its version with its instances `READY`. Otherwise the primary's data is dumped and loaded
+into a server of the new version, and the read pools are rebuilt from it. UNVERIFIED (re-read 2026-11-29): the
+codes and wording of the refusals, which Google does not show.
 
 ### On both engines
 
@@ -146,10 +367,225 @@ PostgreSQL. Without the opt-in, `TestAlloyDBOmniRefusedWithoutAcceptance` runs i
 
 A cluster's primary instance is one PostgreSQL server; `REGIONAL` availability is recorded (with
 a standby node in `nodes`), and failover swaps the nodes' names and restarts the server. A read
-pool is one streaming replica of the primary whatever its `node_count`, which is recorded; it
-takes the primary's `max_connections`, `max_worker_processes`, `max_wal_senders`,
-`max_prepared_transactions` and `max_locks_per_transaction` where those are higher than its own,
-as a hot standby must. `STOP`/`ALWAYS` activation stops and starts the server.
+pool runs a server per node, as Google runs a VM per node (#2277): each of its `node_count`
+nodes is a streaming replica of the primary, its ID in `nodes`. The instance's address (and the
+connectors' route to it) hands each new connection to the next serving node in turn, so a
+connection stays on its node, as Google advises new connections to spread load over added nodes.
+`UpdateInstance` of `read_pool_config.node_count` starts the added nodes' servers, one at a time,
+or removes the last nodes', while the others serve on (the instance stays `READY`, reconciling);
+`RestartInstance`'s `node_ids` restarts those nodes alone. A cluster's read pools have at most 20
+nodes between them (`instance-read-pool-scale`). Every server has `max_wal_senders` 32 unless its
+flags set it, for the nodes streaming from the primary. A read pool takes the primary's
+`max_connections`, `max_worker_processes`, `max_wal_senders`, `max_prepared_transactions` and
+`max_locks_per_transaction` where those are higher than its own, as a hot standby must.
+`STOP`/`ALWAYS` activation stops and starts every node's server.
+
+### Read pool autoscaling (#2278)
+
+Google's REST API has `read_pool_config.auto_scaling_config` in v1, v1beta and v1alpha (the
+discovery documents; the published gRPC protos and `cloud.google.com/go/alloydb` do not have it
+yet). CloudBurrow serves it on the JSON API, where `google.golang.org/api/alloydb/v1` and gcloud
+send it, and keeps it with the instance. It is set on a read pool's create or patch, read back on
+every answer that names the instance, and refused on any other instance type. It works as
+`instance-read-pool-scale` describes:
+
+- The policies are `cpu_utilization.utilization_target`, `connections_count.target_count`, and
+  `schedules`. A schedule has a cron expression, a time zone (UTC by default), a duration and a
+  minimum node count.
+- The autoscaler takes whichever policy recommends the most nodes. It keeps at least the pool's
+  `node_count` and at most `policy.max_node_count`, and a cluster's read pools have 20 nodes at
+  most between them.
+- After a scale-out, `cool_down_period_sec` (300 by default) passes before the next one.
+- It scales in once every policy has recommended fewer nodes for 10 minutes.
+- Turning the policy off, or removing the configuration, returns the pool to its `node_count`.
+- The nodes it scales to are the instance's `nodes` and servers, added and removed while the
+  others serve on, as an update of `node_count` does. `node_count` itself keeps the value that was
+  set.
+- The connections it reads are published as `instance/postgres/autoscaler_total_connections` on
+  `generic_node`.
+- The console's Edit of a read pool has the Autoscaling settings, and the Instances list shows
+  the nodes the pool runs on.
+
+UNVERIFIED (re-read 2026-11-29: <https://docs.cloud.google.com/alloydb/docs/instance-read-pool-scale>), because Google documents none of these:
+
+- the arithmetic:
+  - every 15 seconds, each policy's recommendation is computed;
+  - CPU: the nodes times their mean utilization, divided by the target, rounded up;
+  - connections: the connections across the pool's nodes, divided by the target, rounded up;
+- that a scale-out adds every recommended node at once;
+- the bounds' error messages;
+- `generic_node`'s label values: `project_id`, `location`, `namespace` as the cluster and
+  `node_id` as the instance.
+
+## pgAudit (#2278)
+
+Each PostgreSQL major has the pgAudit release Google lists: 1.6.1 for 14, 1.7 for 15, 16.0 for
+16, and 17.0 for 17. Each is built from its source tarball (PostgreSQL licence, checked by its
+SHA-256) into an image derived from the instance's PostgreSQL image, on this machine, the first
+time an instance sets `alloydb.enable_pgaudit`.
+
+With the flag present (on or off), the server preloads `pgaudit`. Turning it on or off restarts
+the instance, as on Google. With it on:
+
+- `CREATE EXTENSION pgaudit` works.
+- The `pgaudit.*` flags Google lists (`log`, `log_catalog`, `log_client`, `log_level`,
+  `log_parameter`, `log_relation`, `log_statement_once`, `role`) take effect. `pgaudit.log`'s
+  classes are checked.
+- Each audit record is written to Cloud Logging as Google writes it, when the project's IAM
+  policy enables Data Access audit logs for `alloydb.googleapis.com` (or `allServices`):
+  - log `projects/P/logs/cloudaudit.googleapis.com%2Fdata_access`;
+  - resource `alloydb.googleapis.com/Instance`;
+  - an `AuditLog` whose `methodName` is `alloydb.instances.query`;
+  - its `request` is a `google.cloud.alloydb.audit.v1.PgAuditEntry` with `auditClass`,
+    `auditType`, `chunkCount`, `chunkIndex`, `command`, `database`, `databaseSessionId`,
+    `parameter`, `statement`, `statementId`, `substatementId` and `user`.
+- The records go to the audit log, not to `postgres.log`.
+- Each node publishes `node/database/logging/audit/backlog_bytes_count`, `processed_bytes_count`
+  and `processed_entries_count`.
+
+With the flag off, nothing is audited, and the instance keeps its `pgaudit.*` settings.
+
+UNVERIFIED (re-read 2026-11-29: <https://docs.cloud.google.com/alloydb/docs/pgaudit/view-audit-log>), because Google does not show these:
+
+- the log type a record needs: `DATA_READ` for the READ class, `DATA_WRITE` for the others;
+- `serviceName` and `resourceName`;
+- the chunk size (100 KiB);
+- that the backlog is the bytes of the server's log not yet read.
+
+On the Omni engine, Omni's own pgAudit is used.
+
+## AlloyDB AI: google_ml_integration (#2285)
+
+On the PostgreSQL engine every server's image has CloudBurrow's `google_ml_integration` 1.6.5,
+built on this machine the first time a server of that version starts. It is PL/pgSQL over a small
+C function that posts with libcurl (curl licence), and the extension is trusted, so the `postgres`
+user can `CREATE EXTENSION google_ml_integration`. Its calls go to a model gateway in the
+CloudBurrow process, never to Google:
+
+- A Vertex AI model's URL (`*aiplatform.googleapis.com`, the pre-registered models' and
+  `google_ml.create_model`'s `google` provider) is sent to the instance's local Agent Platform
+  endpoint (`up --local-ai-model` / `--local-ai-embeddings`, or Cloud Run, which starts it for
+  deployed endpoints), under the same path. Only the models that endpoint serves answer
+  (EmbeddingGemma for embeddings, the local generation model for `ai.*`), the same answers the
+  official aiplatform client gets there (`TestAlloyDBAgentPlatformModels2287`, #2287); a model it
+  does not serve is its `NOT_FOUND`, and with no local endpoint the call is refused. Any other Google host, such as the
+  Discovery Engine ranking API the semantic rankers use, is refused.
+- Another provider's URL (`open_ai`, `anthropic`, `hugging_face`, `custom`) is called only when
+  its host is on this machine or a private network (loopback, RFC 1918, link-local); a host on
+  the internet is refused before anything is sent. HTTPS is required, as on Google; the
+  endpoint's certificate is not checked.
+- `secret_manager` authentication reads the version through the local Secret Manager and sends
+  it as `Authorization: Bearer` (`x-api-key` for `anthropic`), with `generate_headers_fn`'s
+  headers.
+
+The SQL surface (re-read 2026-11-29: <https://docs.cloud.google.com/alloydb/docs/reference/model-endpoint>):
+
+- `google_ml.create_model`, `alter_model`, `drop_model`, `list_model`, `model_info_view` (the
+  pre-registered models with the registered ones), `create_sm_secret`, `alter_sm_secret`,
+  `drop_sm_secret`, with Google's checks: an https URL, a known provider and type, transform
+  functions only on typed models, a pre-registered model or a secret in use is not dropped;
+- `google_ml.embedding` / `public.embedding` / `ai.embedding` (real[]), `ai.text_embedding`,
+  `ai.image_embedding`, `ai.video_embedding`, the Vertex AI text embedding transforms;
+- `google_ml.predict_row` / `public.ml_predict_row` (json);
+- `ai.if`, `ai.rank` (an LLM's score, or a reranking model's rows), `ai.generate`, in scalar and
+  array forms, `ai.analyze_sentiment`, and the Preview `ai.summarize` and `ai.agg_summarize`
+  behind `google_ml_integration.enable_preview_ai_functions`; each also as `google_ml.*`;
+- the flags: `enable_model_support` (off refuses model calls, as on Google, except
+  `embedding()`), `enable_ai_query_engine` (off refuses `ai.*`), `enable_preview_ai_functions`,
+  and the others Google lists, checked and stored.
+
+Each node publishes `node/mlintegration/model_call_count`, `model_error_count` (`ERROR_QUOTA`,
+`ERROR_TIMEOUT`, `ERROR_4XX`, `ERROR_5XX`, `ERROR_OTHERS`), `prediction_function_call_count`,
+`prediction_function_latencies` and `registered_models`, from the gateway's counts.
+
+A call the gateway refuses (no local endpoint, a host on the internet) reaches no provider, so it
+is counted by `prediction_function_call_count` and not by `model_call_count` or
+`model_error_count`.
+
+UNVERIFIED (re-read 2026-11-29: the model-endpoint reference and register-model-endpoint), because Google does not show them: `model_info_view`'s columns beyond the model's
+registration, and the `function_name` label's values (`text_embedding`, `mm_text_embedding`,
+`mm_image_embedding`, `mm_video_embedding`, `predict_row`, `llm_if`, `llm_rank`, `llm_generate`,
+`llm_sentiment`, `llm_summarize`, `llm_agg_summarize`, `sem_rank`).
+
+### Auto embeddings, cursor forms, extract and classify, optimized functions (#2286)
+
+`google_ml_integration` is preloaded (`shared_preload_libraries`, after Query insights' and
+pgAudit's), as Google's is, for the optimized `ai.if` and its training worker. PostgreSQL 18
+clusters (`POSTGRES_18`, which Google lists for new clusters, re-read 2026-11-29:
+<https://docs.cloud.google.com/alloydb/docs/db-version-policies>) are created, with pgAudit 18.0;
+since #2291 it is the default.
+
+- Auto embeddings (re-read 2026-11-29: <https://docs.cloud.google.com/alloydb/docs/ai/generate-manage-auto-embeddings-for-tables>):
+  `ai.initialize_embeddings` (behind `enable_faster_embedding_generation`) fills an embedding
+  column in batches, committing each, `incremental_refresh_mode` `manual` (an insert or an update
+  of the content marks the row stale; `ai.refresh_embeddings` embeds the stale rows) or
+  `transactional` (a trigger embeds each insert and update in its transaction; refresh is
+  refused); `ai.embedding_progress_view`, `ai.drop_embedding_config`,
+  `ai.embedding_prepare_partition` and partitioned tables; each also as `google_ml.*`. The batch
+  request is Google's `instances` format (and the model's batch transforms for a custom model).
+- The cursor forms of `ai.if`, `ai.rank`, `ai.generate`, `ai.analyze_sentiment`, `ai.summarize`,
+  `ai.extract` and `ai.classify`: a cursor of `(input, output)` rows, `batch_size` 10 by default.
+- `ai.extract` and `ai.classify` (Preview, PostgreSQL 18 only, behind
+  `enable_preview_ai_functions`): scalar, array and cursor forms; an older version is refused with
+  Google's "supported on PostgreSQL version 18 and later".
+- Optimized `ai.if(prompt, embedding, llm_model_id)` (re-read 2026-11-29: <https://docs.cloud.google.com/alloydb/docs/ai/accelerate-queries-optimized-functions>),
+  behind `enable_cost_optimized_ai_functions` and `enable_ai_function_acceleration`: a query's
+  `ai.if` whose arguments are one table's columns is rewritten at parse time to carry the table,
+  the content expression and the embedding column. Its first query registers a proxy model and a
+  background worker, "Cost Optimized AI Function Worker" (`google_ml.proxy_training_jobs`),
+  trains it: the LLM answers a sample of the table (`proxy_models_sampling_percentage`,
+  `proxy_models_max_sampling_count`) and the model gateway fits a logistic regression to the
+  rows' embeddings and answers. Once `READY` (`ai.optimized_functions_view`) the proxy model
+  answers each row with no model call; until then, or when the table has row-level security,
+  the LLM does, with Google's warning, or Google's error when
+  `proxy_models_enable_llm_fallback` is off. `proxy_models_enable_online_training` trains in the
+  query, at most `proxy_models_training_wait_timeout` seconds; `proxy_models_enable_accuracy_check`
+  has the LLM answer a sample once a statement and sends the statement to it when the F1 score is
+  below `proxy_models_f1_score_threshold`. `ai.retrain_optimized_model`, `retrain_optimized_models`,
+  `delete_optimized_model` and `delete_all_optimized_models`.
+- Periodic retraining of the proxy models (#2289), as Google's page documents it: on an instance
+  of 32 or more vCPUs (`machine_config.cpu_count`), every `proxy_models_retraining_interval_minutes`
+  (1440 by default; 0 never) a background job retrains `proxy_models_retraining_batch_size` models
+  (1 by default), the least recently trained first, across the instance's databases; below 32 vCPUs,
+  and on read pools, nothing is retrained in the background. Each model is `RETRAINING_IN_PROGRESS`
+  in `ai.optimized_functions_view` (and a "Cost Optimized AI Function Worker" in
+  `google_ml.proxy_training_jobs`) while it trains, as the user whose query trained it, then `READY`
+  with `times_trained` one more. Retrained on the table's current rows, a model whose rows changed
+  since it was trained answers as the LLM now does (`TestAlloyDBAIProxyRetraining2289`). A failed
+  retraining leaves `RETRAINING_FAILED` with the old weights, and the interval's 0 and default are
+  read as documented; no compat test exercises those.
+- `ai.forecast` (behind `enable_forecasting`, #2288) checks its arguments (one of `source_table`
+  and `source_query`, `horizon` 1 to 128, `conf_level` between 0 and 1, a `ts_forecasting` model, a
+  date or timestamp `timestamp_col`) and forecasts with TimesFM deployed as Google's page deploys it:
+  from Model Garden to a Vertex AI endpoint. `ModelGardenService.Deploy` of
+  `google/timesfm-2.5-200m-pytorch` (Google's public Apache-2.0 checkpoint) serves it on the local
+  Agent Platform endpoint with Google's `timesfm` package ([prediction.md](prediction.md#timesfm-2288-2292));
+  register the endpoint's `https://REGION-aiplatform.googleapis.com/v1/projects/P/locations/REGION/endpoints/ID:predict`
+  URL as a `ts_forecasting` model and `ai.forecast` (or `google_ml.forecast`) answers one row a step:
+  `forecast_timestamp` (the last timestamp plus the series' median interval, each step),
+  `forecast_value` (the point forecast), `confidence_level`, and `prediction_interval_lower_bound` and
+  `_upper_bound`, the `(1 - conf_level) / 2` and `(1 + conf_level) / 2` quantiles of TimesFM's
+  deciles (interpolated between them, and past p10 and p90 extended by the normal distribution's
+  quantiles).
+
+The nodes also publish `node/mlintegration/incremental_bulk_embedding_call_count`
+(`ai.initialize_embeddings`), `refresh_bulk_embedding_call_count` (`ai.refresh_embeddings`;
+`total` when it starts), `optimized_models` (a gauge per `function_type`),
+`proxy_model_rows_evaluated_count`, `proxy_model_estimated_token_savings_count` and
+`queries_redirected_to_llm_count`.
+
+UNVERIFIED (re-read 2026-11-29: the pages above and the model-endpoint reference), because Google
+does not show them: the manual mode's tracking column's name (`<embedding column>_ai_stale`);
+which call each bulk metric counts; the proxy model's kind (a logistic regression) and its model
+ID's form (`com_if_<table oid>_<hash>`); the retrain and delete functions' return type (void);
+the token savings estimate (four characters a token of the prompt the LLM would have read); and
+`ai.forecast`'s output columns (BigQuery's `AI.FORECAST`'s), its request (Model Garden's TimesFM
+container's `{"input", "horizon"}` instance), its interval from the deciles and its timestamps' step.
+
+Not built yet (docs/gaps.md): counting
+calls on the Omni engine (#2290), whose image has Google's own extension, which calls Google and
+not the gateway: Omni runs only under the end user's acceptance of Google's terms and never in
+tests, so nothing there could be verified, and nothing was built.
 
 ## Managed connection pooling
 
@@ -354,10 +790,73 @@ Each cluster's storage quota is published on the `alloydb.googleapis.com/Locatio
 `quota/storage_usage_per_cluster/usage` (its `cluster/storage/usage`), `limit` (Google's default,
 16 TiB) and `exceeded` (0), labelled `cluster` and `limit_name`.
 
-Where an instance's one node is its server (a primary, or a read pool of one node), its metrics
-are also published as Google's `node/*` and `node/database/*` series on the
-`alloydb.googleapis.com/InstanceNode` and `NodeDatabase` resources, the node ID being the pod's
-name. A read pool of several nodes is one server, so it has none.
+Each node's metrics are also published as Google's `node/*` and `node/database/*` series on the
+`alloydb.googleapis.com/InstanceNode` and `NodeDatabase` resources, `node_id` being the node's ID
+in the instance's `nodes` (a primary's `writable_node`). A read pool of several nodes has each
+node's from its own server (#2277), and its instance-wide series are theirs together: counters
+summed, CPU utilization's mean and maximum, the least available memory, the most lag, and
+`postgres/instances` counting the nodes up and down one by one. System insights draws Node CPU
+usage and Node database availability once per node, named by its ID.
+
+## Customer-managed encryption keys (#2313)
+
+A cluster's `encryption_config.kms_key_name` is a key of this instance's Cloud KMS (`--services
+kms`), as Google's CMEK pages describe (docs re-read 2026-11-30:
+<https://docs.cloud.google.com/alloydb/docs/cmek>, <https://docs.cloud.google.com/alloydb/docs/use-cmek>):
+
+- **At create** the key must be in the cluster's region (INVALID_ARGUMENT otherwise), exist, have
+  an enabled primary version (FAILED_PRECONDITION), and be usable by the project's AlloyDB service
+  agent, `service-PROJECT_NUMBER@gcp-sa-alloydb.iam.gserviceaccount.com`, which needs
+  `roles/cloudkms.cryptoKeyEncrypterDecrypter` on it (PERMISSION_DENIED under
+  `--iam-enforcement on`). Without Cloud KMS a key is FAILED_PRECONDITION. A secondary cluster
+  takes a key of its own region; the primary's is not copied.
+- **The data is encrypted.** The cluster gets a random 256-bit data key, which Cloud KMS wraps
+  with the key's primary version; only the wrapped key is stored (`alloydb.json`). Each instance's
+  server runs on a dm-crypt volume (aes-xts-plain64, the key derived from the data key with
+  HKDF-SHA256) on the cluster's node, as a Compute Engine disk with a key does: the node's kernel
+  opens it while the server runs and the image under `/var/lib/cloudburrow-alloydb` is ciphertext
+  alone (the WAL archive and continuous backup's bases included). `encryption_info` names the
+  version that wrapped it: AlloyDB does not re-encrypt a cluster when the key rotates.
+- **Storage grows on its own**, as AlloyDB's does: a volume starts at 10 GiB (sparse: only the
+  blocks written take disk) and, once less than 20% of it (or 256 MiB) is free, doubles while the
+  server runs (the image extended, the dm-crypt mapping reloaded, ext4 resized mounted), up to
+  Google's default storage quota of 16 TiB a cluster (docs re-read 2026-11-30:
+  <https://docs.cloud.google.com/alloydb/quotas>). `--alloydb-volume-initial-mib` starts it
+  smaller, for tests.
+- **Backups.** An on-demand backup with `encryption_config` is sealed with a data key of its own,
+  wrapped by that key's primary version at the time of the backup; one without it has Google's
+  default encryption, as Google's backup docs say. An automated backup takes
+  `automated_backup_policy.encryption_config`, else the cluster's key; continuous backup takes
+  `continuous_backup_config.encryption_config`, else the cluster's. A sealed dump is cut into
+  64 KiB chunks, each AES-256-GCM under a key of its own (derived from the data key, a random
+  salt and the file's name), so none of it reaches disk in the clear.
+  `encryption_info` on a backup and on `continuous_backup_info` names the version.
+- **The key disabled or destroyed.** Every five minutes, as Google checks ("about every five
+  minutes"; `--alloydb-key-check-interval` shortens it, for tests), the cluster's version is
+  checked. While it cannot
+  be used, the cluster's servers are stopped and their volumes closed, then the cluster and its
+  instances are `STOPPED`, and work on them (backups, updates, new instances) is
+  FAILED_PRECONDITION. Enabled again, the instances start (`BOOTSTRAPPING`, then `READY`) with
+  their data. A destroyed version never comes back: the data stays unreadable. A backup or
+  point-in-time restore is refused (FAILED_PRECONDITION naming the version) while the version that
+  sealed it is disabled. A restored cluster has Google's default encryption unless the request
+  gives a key, as Google documents.
+- **Backup and DR.** "AlloyDB cluster backups use the Backup and DR backup vault key to encrypt
+  the backup, rather than the source cluster key" (docs re-read 2026-11-30:
+  <https://docs.cloud.google.com/backup-disaster-recovery/docs/cloud-console/alloydb/alloydb-backup>):
+  a backup into a vault with `encryptionConfig.kmsKeyName` is sealed, dump and users, with a key
+  derived from the vault's data key, which the vault's key unwraps. While that key cannot be used
+  the backup fails and its restore (and a point-in-time restore from the vault's data source,
+  whose recovered data is sealed the same way) is FAILED_PRECONDITION. A vault without a key
+  holds Google-managed backups, as it does for a cluster without one.
+- **Console.** Create cluster, Create backup, Restore (a backup, or a point in time) have
+  Google's choice, Google-managed encryption key or Customer-managed encryption key (CMEK), with
+  "Select a customer-managed key"; a cluster's Overview has Encryption, Encryption key and the
+  key versions in use; Clusters and Backups have the Encryption column.
+
+UNVERIFIED (docs re-read 2026-11-30: <https://docs.cloud.google.com/alloydb/docs/cmek>): Google
+documents the downtime but not the states or error texts a cluster reports while its key is
+disabled; `STOPPED` and FAILED_PRECONDITION are CloudBurrow's.
 
 ## Not served
 

@@ -91,7 +91,7 @@ func (s *Server) create(project, loc string, job *dataflowpb.Job, replace string
 	var old, adopt *jobRec
 	for _, r := range s.jobs {
 		j := r.job
-		if j.ProjectId != project || j.Location != loc || j.Name != job.Name || !active(j.CurrentState) {
+		if j.ProjectId != project || j.Location != loc || j.Name != job.Name || !holdsName(j.CurrentState) {
 			continue
 		}
 		if r.flex && j.CurrentState == dataflowpb.JobState_JOB_STATE_QUEUED {

@@ -893,15 +893,34 @@ func (s *dpBudgetStore) charge(key string, p dpPolicy, eps, delta float64) bool 
 		return false
 	}
 	s.spent[key] = [2]float64{got[0] + eps, got[1] + delta}
-	if s.path != "" {
-		if b, err := json.Marshal(s.spent); err == nil {
-			tmp := s.path + ".tmp"
-			if os.WriteFile(tmp, b, 0o600) == nil {
-				_ = os.Rename(tmp, s.path)
-			}
+	s.saveLocked()
+	return true
+}
+
+// refund gives back eps and delta that charge spent of key's budget, for a
+// query that failed after it was charged (#1589).
+func (s *dpBudgetStore) refund(key string, eps, delta float64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	got, ok := s.spent[key]
+	if !ok {
+		return
+	}
+	s.spent[key] = [2]float64{math.Max(0, got[0]-eps), math.Max(0, got[1]-delta)}
+	s.saveLocked()
+}
+
+// saveLocked writes the store to its path, s.mu held.
+func (s *dpBudgetStore) saveLocked() {
+	if s.path == "" {
+		return
+	}
+	if b, err := json.Marshal(s.spent); err == nil {
+		tmp := s.path + ".tmp"
+		if os.WriteFile(tmp, b, 0o600) == nil {
+			_ = os.Rename(tmp, s.path)
 		}
 	}
-	return true
 }
 
 // dpMemoKey holds a *dpMemo: a script's (#1482), set when the front runs a
@@ -1150,6 +1169,11 @@ func (f front) dpCompute(r *http.Request, q queryOptions, s []token, at *privacy
 	// 3. The answer.
 	final, emsg := dq.resultSQL(schema, out)
 	if emsg != "" {
+		// "If the query fails or is cancelled then the budget is
+		// refunded" (DifferentialPrivacyPolicy.epsilonBudgetRemaining, #1589).
+		if budgetKey != "" {
+			f.dpBudgets().refund(budgetKey, o.eps, o.delta)
+		}
 		return "", &dpFailure{http.StatusNotImplemented, emsg}
 	}
 	return final, nil

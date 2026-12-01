@@ -190,6 +190,8 @@ func (p *Provider) UpdateSourceAddress(ctx context.Context, m byoc.Machine, cidr
 			for _, r := range perm.IpRanges {
 				if aws.ToString(r.CidrIp) == cidr {
 					have = true
+				} else if aws.ToString(r.Description) == byoc.MoveRuleDescription {
+					continue // a move's own rule (AdmitMoveSource) goes when the move ends
 				} else {
 					stale = append(stale, ec2types.IpRange{CidrIp: r.CidrIp})
 				}
@@ -211,6 +213,63 @@ func (p *Provider) UpdateSourceAddress(ctx context.Context, m byoc.Machine, cidr
 	}
 	m.SourceCIDR = cidr
 	return m, nil
+}
+
+var _ byoc.MoveAdmitter = (*Provider)(nil)
+
+// AdmitMoveSource implements byoc.MoveAdmitter: the security group's SSH
+// rule admits cidr too, described as the move's (SSH mode only; an SSM
+// machine's group admits nothing inbound and stays so).
+func (p *Provider) AdmitMoveSource(ctx context.Context, m byoc.Machine, cidr string) error {
+	sg := m.IDs["sg"]
+	if sg == "" || cidr == "" {
+		return errors.New("the machine has no security group, or no address was given")
+	}
+	if m.ConnectMode == byoc.ConnectSSM {
+		return errors.New("the VM connects through Session Manager: its security group admits nothing inbound")
+	}
+	_, err := p.ec2(m.Region).AuthorizeSecurityGroupIngress(ctx, &ec2.AuthorizeSecurityGroupIngressInput{GroupId: aws.String(sg),
+		IpPermissions: []ec2types.IpPermission{{IpProtocol: aws.String("tcp"), FromPort: aws.Int32(22), ToPort: aws.Int32(22),
+			IpRanges: []ec2types.IpRange{{CidrIp: aws.String(cidr), Description: aws.String(byoc.MoveRuleDescription)}}}}})
+	if err != nil && apiCode(err) != "InvalidPermission.Duplicate" {
+		return mapErr("ec2:AuthorizeSecurityGroupIngress", err)
+	}
+	return nil
+}
+
+// RevokeMoveSource implements byoc.MoveAdmitter: every SSH range described
+// as a move's goes; the user's own address stays.
+func (p *Provider) RevokeMoveSource(ctx context.Context, m byoc.Machine) error {
+	sg := m.IDs["sg"]
+	if sg == "" {
+		return nil
+	}
+	c := p.ec2(m.Region)
+	out, err := c.DescribeSecurityGroups(ctx, &ec2.DescribeSecurityGroupsInput{GroupIds: []string{sg}})
+	if err != nil {
+		return mapErr("ec2:DescribeSecurityGroups", err)
+	}
+	var moves []ec2types.IpRange
+	for _, g := range out.SecurityGroups {
+		for _, perm := range g.IpPermissions {
+			if aws.ToString(perm.IpProtocol) != "tcp" || aws.ToInt32(perm.FromPort) != 22 || aws.ToInt32(perm.ToPort) != 22 {
+				continue
+			}
+			for _, r := range perm.IpRanges {
+				if aws.ToString(r.Description) == byoc.MoveRuleDescription && aws.ToString(r.CidrIp) != m.SourceCIDR {
+					moves = append(moves, ec2types.IpRange{CidrIp: r.CidrIp})
+				}
+			}
+		}
+	}
+	if len(moves) == 0 {
+		return nil
+	}
+	if _, err := c.RevokeSecurityGroupIngress(ctx, &ec2.RevokeSecurityGroupIngressInput{GroupId: aws.String(sg),
+		IpPermissions: []ec2types.IpPermission{{IpProtocol: aws.String("tcp"), FromPort: aws.Int32(22), ToPort: aws.Int32(22), IpRanges: moves}}}); err != nil {
+		return mapErr("ec2:RevokeSecurityGroupIngress", err)
+	}
+	return nil
 }
 
 var _ byoc.Tunneler = (*Provider)(nil)

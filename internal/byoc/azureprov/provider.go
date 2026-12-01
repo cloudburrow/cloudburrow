@@ -906,6 +906,68 @@ func sshRule(cidr string) *armnetwork.SecurityRule {
 	}
 }
 
+// moveRuleName is the network security group rule a VM-to-VM move adds.
+const moveRuleName = "cloudburrow-move"
+
+var _ byoc.MoveAdmitter = (*Provider)(nil)
+
+// AdmitMoveSource implements byoc.MoveAdmitter: a rule of the move's own
+// admits SSH from cidr, beside cloudburrow-ssh (the user's address).
+func (p *Provider) AdmitMoveSource(ctx context.Context, m byoc.Machine, cidr string) error {
+	if cidr == "" {
+		return errors.New("an address is required")
+	}
+	rule := sshRule(cidr)
+	rule.Name = to.Ptr(moveRuleName)
+	rule.Properties.Priority = to.Ptr[int32](110)
+	rule.Properties.Description = to.Ptr(byoc.MoveRuleDescription)
+	return p.setMoveRule(ctx, m, rule)
+}
+
+// RevokeMoveSource implements byoc.MoveAdmitter: the move's rule goes.
+func (p *Provider) RevokeMoveSource(ctx context.Context, m byoc.Machine) error {
+	return p.setMoveRule(ctx, m, nil)
+}
+
+// setMoveRule puts rule in place of the move's rule, or removes it (nil).
+func (p *Provider) setMoveRule(ctx context.Context, m byoc.Machine, rule *armnetwork.SecurityRule) error {
+	rg := ResourceGroup(m.Instance)
+	got, err := p.nsgs.Get(ctx, rg, nsgName, nil)
+	if err != nil {
+		return mapError("reading network security group "+nsgName, err)
+	}
+	nsg := got.SecurityGroup
+	if nsg.Properties == nil {
+		nsg.Properties = &armnetwork.SecurityGroupPropertiesFormat{}
+	}
+	var rules []*armnetwork.SecurityRule
+	had := false
+	for _, r := range nsg.Properties.SecurityRules {
+		if r != nil && str(r.Name) == moveRuleName {
+			had = true
+			continue
+		}
+		if r != nil {
+			rules = append(rules, r)
+		}
+	}
+	if rule == nil && !had {
+		return nil
+	}
+	if rule != nil {
+		rules = append(rules, rule)
+	}
+	nsg.Properties.SecurityRules = rules
+	poller, err := p.nsgs.BeginCreateOrUpdate(ctx, rg, nsgName, nsg, nil)
+	if err == nil {
+		_, err = wait(ctx, p.opts, poller)
+	}
+	if err != nil {
+		return mapError("updating network security group "+nsgName, err)
+	}
+	return nil
+}
+
 // UpdateSourceAddress implements byoc.Provider: the network security
 // group's SSH rule now admits cidr, and nothing else.
 func (p *Provider) UpdateSourceAddress(ctx context.Context, m byoc.Machine, cidr string) (byoc.Machine, error) {

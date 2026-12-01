@@ -35,9 +35,9 @@ func alloyDBAPI(svc *alloyDBService) (*alloydb.Server, error) {
 	return s, nil
 }
 
-var alloyDBVersions = []string{"POSTGRES_17", "POSTGRES_16", "POSTGRES_15", "POSTGRES_14"}
+var alloyDBVersions = []string{"POSTGRES_18", "POSTGRES_17", "POSTGRES_16", "POSTGRES_15", "POSTGRES_14"}
 
-var alloyDBVersionLabels = map[string]string{"POSTGRES_17": "PostgreSQL 17", "POSTGRES_16": "PostgreSQL 16 (default)",
+var alloyDBVersionLabels = map[string]string{"POSTGRES_18": "PostgreSQL 18 (default)", "POSTGRES_17": "PostgreSQL 17", "POSTGRES_16": "PostgreSQL 16",
 	"POSTGRES_15": "PostgreSQL 15", "POSTGRES_14": "PostgreSQL 14"}
 
 var alloyDBCPUs = []string{"2", "4", "8", "16", "32", "64", "96", "128"}
@@ -154,11 +154,12 @@ func (p alloyDBProvider) CreateForm() (string, []console.Field) {
 			Help: "Lower-case letters, numbers and hyphens, starting with a letter; at most 63 characters."},
 		{Name: "password", Label: "Password", Type: "password", Required: true, Section: basics,
 			Help: "The password of the postgres user, the cluster's default user."},
-		{Name: "version", Label: "Database version", Type: "select", Section: basics, Options: alloyDBVersions, OptionLabels: alloyDBVersionLabels, Default: "POSTGRES_16"},
+		{Name: "version", Label: "Database version", Type: "select", Section: basics, Options: alloyDBVersions, OptionLabels: alloyDBVersionLabels, Default: alloydb.DefaultVersion.String()},
 		// CloudBurrow's own (#2207): Google's page has no such box, as
 		// Google holds AlloyDB's licence; as Cloud SQL's SQL Server box.
 		{Name: "omniTerms", Label: "I accept the AlloyDB Omni licence terms", Type: "checkbox", Section: basics,
-			Help: "Checked, this cluster's instances run Google's AlloyDB Omni image (POSTGRES_15, 16 or 17), with AlloyDB's columnar " +
+			Help: "Checked, this cluster's instances run Google's AlloyDB Omni image, published for PostgreSQL 15, 16 and 17 (choose one of " +
+				"those as the database version: the default, PostgreSQL 18, has no Omni image), with AlloyDB's columnar " +
 				"engine, google_ml_integration, alloydb_scann, query plan cache and index advisor; unchecked, they run PostgreSQL. " +
 				"Omni's use is governed by Google's terms, and CloudBurrow never accepts them for you: checking this accepts them, as you, " +
 				"for this cluster; who accepted and when is recorded with the cluster and shown by cloudburrow status. Not needed when " +
@@ -168,6 +169,7 @@ func (p alloyDBProvider) CreateForm() (string, []console.Field) {
 		{Name: "region", Label: "Region", Type: "select", Section: basics, Options: alloydb.Locations(), Default: "us-central1"},
 		{Name: "network", Label: "Network", Type: "text", Section: basics, Default: "default",
 			Help: "The VPC network the cluster's instances are reached on, by private services access."},
+		alloyDBEncryptionFields("cluster")[0], alloyDBEncryptionFields("cluster")[1],
 		{Name: "instanceId", Label: "Instance ID", Type: "text", Required: true, Section: primary, Pattern: `^[a-z]([a-z0-9\-]{0,61}[a-z0-9])?$`},
 		{Name: "availability", Label: "Zonal availability", Type: "radio", Section: primary, Options: []string{"REGIONAL", "ZONAL"}, Default: "REGIONAL",
 			OptionLabels: map[string]string{"REGIONAL": "Multiple zones (Highly available)", "ZONAL": "Single zone"}},
@@ -195,8 +197,12 @@ func (p alloyDBProvider) Create(ctx context.Context, project string, values map[
 		// this cluster, the checkbox they checked (#2207); never otherwise.
 		ctx = alloydb.WithOmniTermsAccepted(ctx)
 	}
+	enc, err := alloyDBEncryptionConfig(values)
+	if err != nil {
+		return "", err
+	}
 	op, err := s.CreateCluster(ctx, &alloydbpb.CreateClusterRequest{Parent: parent, ClusterId: id, Cluster: &alloydbpb.Cluster{
-		DatabaseVersion: version, NetworkConfig: &alloydbpb.Cluster_NetworkConfig{Network: network},
+		DatabaseVersion: version, NetworkConfig: &alloydbpb.Cluster_NetworkConfig{Network: network}, EncryptionConfig: enc,
 		InitialUser: &alloydbpb.UserPassword{User: "postgres", Password: values["password"]}}})
 	if err != nil {
 		return "", err
@@ -247,7 +253,12 @@ func alloyDBInstances(ctx context.Context, s *alloydb.Server, cluster string) ([
 			avail = "Regional (highly available)"
 		}
 		if in.GetInstanceType() == alloydbpb.Instance_READ_POOL {
-			nodes, avail = int(in.GetReadPoolConfig().GetNodeCount()), "-"
+			// The nodes it runs on: its autoscaler's, #2278, at least its
+			// node_count.
+			nodes, avail = max(int(in.GetReadPoolConfig().GetNodeCount()), len(in.GetNodes())), "-"
+			if s.Autoscaled(in.GetName()) {
+				avail = "Autoscaling"
+			}
 		}
 		pooling := "Disabled"
 		if in.GetConnectionPoolConfig().GetEnabled() {
@@ -317,9 +328,11 @@ func (p alloyDBProvider) Detail(ctx context.Context, project string, path []stri
 	if c.GetAutomatedBackupPolicy().GetEnabled() {
 		auto = "Enabled"
 	}
-	enc := "Google-managed"
+	// Google's detail page names the key ("Encryption key", use-cmek);
+	// the versions are encryption_info's (#2313).
+	enc, encKey := "Google-managed encryption key", "-"
 	if k := c.GetEncryptionConfig().GetKmsKeyName(); k != "" {
-		enc = "Customer-managed (" + k + ")"
+		enc, encKey = "Customer-managed encryption key (CMEK)", k
 	}
 	overview := []console.PropertyGroup{{Heading: "Cluster", Properties: []console.Property{
 		{Label: "Cluster ID", Value: lastSegment(c.GetName())}, {Label: "Status", Value: alloyDBState(c.GetState())},
@@ -327,6 +340,7 @@ func (p alloyDBProvider) Detail(ctx context.Context, project string, path []stri
 		{Label: "Database version", Value: alloyDBVersionLabel(c.GetDatabaseVersion()), Action: "upgrade", ActionText: "Upgrade"},
 		{Label: "Database engine", Value: omniEngineLabel(s.OmniOf(c.GetName()))},
 		{Label: "Network", Value: kmsOrDash(c.GetNetworkConfig().GetNetwork())}, {Label: "Encryption", Value: enc},
+		{Label: "Encryption key", Value: encKey}, {Label: "Key versions in use", Value: alloyDBKeyVersions(c.GetEncryptionInfo())},
 		{Label: "Continuous backup and recovery", Value: cb}, {Label: "Earliest restore point", Value: earliest},
 		{Label: "Automated backups", Value: auto}, {Label: "Labels", Value: alloyDBLabels(c.GetLabels())},
 		{Label: "Created", Value: kmsTime(c.GetCreateTime())}}}}
@@ -426,7 +440,8 @@ func alloyDBDatabases(ctx context.Context, s *alloydb.Server, cluster string) co
 }
 
 func alloyDBBackupListing(ctx context.Context, s *alloydb.Server, cluster, region string) console.Listing {
-	l := console.Listing{Columns: []string{"Backup", "Status", "Type", "Cluster", "Created", "Size", "Expires", "Labels"}, NameColumn: "Name", Noun: "backups"}
+	l := console.Listing{Columns: []string{"Backup", "Status", "Type", "Cluster", "Created", "Size", "Expires", "Labels", "Encryption",
+		"Encryption key", "Key versions in use"}, HiddenColumns: []string{"Encryption key", "Key versions in use"}, NameColumn: "Name", Noun: "backups"}
 	parent := strings.Join(strings.Split(cluster, "/")[:4], "/")
 	if region == "" {
 		parent = cluster
@@ -448,7 +463,10 @@ func alloyDBBackupListing(ctx context.Context, s *alloydb.Server, cluster, regio
 		}
 		l.Items = append(l.Items, console.Resource{Name: lastSegment(b.GetName()), Status: b.GetState().String(), Fields: map[string]string{
 			"Backup": lastSegment(b.GetName()), "Status": alloyDBState(b.GetState()), "Type": typ, "Cluster": lastSegment(b.GetClusterName()),
-			"Created": kmsTime(b.GetCreateTime()), "Size": consoleBytes(b.GetSizeBytes()), "Expires": exp, "Labels": alloyDBLabels(b.GetLabels())}})
+			"Created": kmsTime(b.GetCreateTime()), "Size": consoleBytes(b.GetSizeBytes()), "Expires": exp, "Labels": alloyDBLabels(b.GetLabels()),
+			// Google's Backups page has an Encryption column (use-cmek, #2313).
+			"Encryption": alloyDBEncryption(b.GetEncryptionConfig()), "Encryption key": kmsOrDash(b.GetEncryptionConfig().GetKmsKeyName()),
+			"Key versions in use": alloyDBKeyVersions(b.GetEncryptionInfo())}})
 	}
 	l.Total = len(l.Items)
 	return l
@@ -524,13 +542,14 @@ func (p alloyDBProvider) DetailActions(ctx context.Context, project string, path
 		// Google's optional Description (backup/create-on-demand), and
 		// the backup's labels (#2251).
 		{Name: "description", Label: "Description", Type: "text", Help: "Optional: to help you identify this backup."},
-		alloyDBLabelField("")}}
+		alloyDBLabelField(""), alloyDBEncryptionFields("cluster")[0], alloyDBEncryptionFields("cluster")[1]}}
 	if !hasPrimary {
 		backup.Unavailable = "A backup is taken of the cluster's primary instance, which it does not have."
 	}
 	restore := console.Action{ID: "restore-pitr", Label: "Restore to a point in time", Fields: []console.Field{
 		{Name: "clusterId", Label: "New cluster ID", Type: "text", Required: true, Pattern: idPattern},
-		{Name: "time", Label: "Restore point (RFC 3339, UTC)", Type: "text", Required: true, Default: time.Now().UTC().Format(time.RFC3339)}}}
+		{Name: "time", Label: "Restore point (RFC 3339, UTC)", Type: "text", Required: true, Default: time.Now().UTC().Format(time.RFC3339)},
+		alloyDBEncryptionFields("cluster")[0], alloyDBEncryptionFields("cluster")[1]}}
 	if c.GetContinuousBackupInfo().GetEarliestRestorableTime() == nil {
 		restore.Unavailable = "Continuous backup and recovery has no restore point yet."
 	}
@@ -590,7 +609,17 @@ func (p alloyDBProvider) DetailActions(ctx context.Context, project string, path
 		{ID: "edit-instance", Label: "Edit instance", Fields: []console.Field{
 			{Name: "instance", Label: "Instance", Type: "select", Required: true, Options: names},
 			{Name: "cpu", Label: "Machine", Type: "select", Options: alloyDBCPUs, OptionLabels: alloyDBCPULabels(), Default: "2"},
-			{Name: "nodes", Label: "Node count (read pool)", Type: "number", Default: "1"},
+			{Name: "nodes", Label: "Node count (read pool)", Type: "number", Default: "1",
+				Help: "With autoscaling, the fewest nodes the autoscaler keeps."},
+			// Read pool autoscaling (#2278), Google's Edit read pool's
+			// Autoscaling.
+			{Name: "autoscale", Label: "Enable autoscaling (read pool)", Type: "checkbox"},
+			{Name: "maxNodes", Label: "Maximum nodes", Type: "number", ShowWhen: "autoscale=true", Help: "At most 20 across the cluster's read pools."},
+			{Name: "cpuTarget", Label: "Target CPU utilization (%)", Type: "number", ShowWhen: "autoscale=true"},
+			{Name: "connTarget", Label: "Target connections per node", Type: "number", ShowWhen: "autoscale=true"},
+			{Name: "coolDown", Label: "Cool-down period (seconds)", Type: "number", ShowWhen: "autoscale=true", Default: "300"},
+			{Name: "schedules", Label: "Schedules", Type: "text", ShowWhen: "autoscale=true",
+				Help: "name|cron expression|duration seconds|minimum nodes|time zone, separated by semicolons."},
 			{Name: "flags", Label: "Database flags", Type: "text", Help: "name=value pairs, separated by commas."},
 			{Name: "pooling", Label: "Enable Managed Connection Pooling", Type: "checkbox",
 				Help: "A pooler beside the instance, on port 6432; the connectors and the Auth Proxy are pooled too."},
@@ -691,11 +720,23 @@ func (p alloyDBProvider) ActAt(ctx context.Context, project string, path []strin
 			}
 			paths = append(paths, "connection_pool_config")
 		}
+		if in.GetInstanceType() == alloydbpb.Instance_READ_POOL {
+			// The autoscaling is checked against the node count it sets.
+			if cfgErr := alloyDBConsoleAutoscalingCheck(values, int32(nodes)); cfgErr != nil {
+				return cfgErr
+			}
+		}
 		op, err = s.UpdateInstance(ctx, &alloydbpb.UpdateInstanceRequest{Instance: next, UpdateMask: &fieldmaskpb.FieldMask{Paths: paths}})
 		if err != nil {
 			return err
 		}
-		return alloyDBWait(ctx, s, op, 5*time.Second)
+		if err := alloyDBWait(ctx, s, op, 5*time.Second); err != nil {
+			return err
+		}
+		if in.GetInstanceType() == alloydbpb.Instance_READ_POOL {
+			return alloyDBConsoleAutoscaling(s, inst, values)
+		}
+		return nil
 	case "add-secondary":
 		op, err = s.CreateSecondaryInstance(ctx, &alloydbpb.CreateSecondaryInstanceRequest{Parent: c.GetName(), InstanceId: strings.TrimSpace(values["instanceId"]),
 			Instance: &alloydbpb.Instance{InstanceType: alloydbpb.Instance_SECONDARY, MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: int32(cpu)}}})
@@ -772,16 +813,25 @@ func (p alloyDBProvider) ActAt(ctx context.Context, project string, path []strin
 		if len(labels) == 0 {
 			labels = nil
 		}
+		enc, eerr := alloyDBEncryptionConfig(values)
+		if eerr != nil {
+			return eerr
+		}
 		op, err = s.CreateBackup(ctx, &alloydbpb.CreateBackupRequest{Parent: loc, BackupId: strings.TrimSpace(values["backupId"]),
-			Backup: &alloydbpb.Backup{ClusterName: c.GetName(), Description: strings.TrimSpace(values["description"]), Labels: labels}})
+			Backup: &alloydbpb.Backup{ClusterName: c.GetName(), Description: strings.TrimSpace(values["description"]), Labels: labels,
+				EncryptionConfig: enc}})
 	case "restore-pitr":
 		at, perr := time.Parse(time.RFC3339, strings.TrimSpace(values["time"]))
 		if perr != nil {
 			return fmt.Errorf("restore point: %v", perr)
 		}
 		loc := strings.Join(strings.Split(c.GetName(), "/")[:4], "/")
+		enc, eerr := alloyDBEncryptionConfig(values)
+		if eerr != nil {
+			return eerr
+		}
 		_, err = s.RestoreCluster(ctx, &alloydbpb.RestoreClusterRequest{Parent: loc, ClusterId: strings.TrimSpace(values["clusterId"]),
-			Cluster: &alloydbpb.Cluster{NetworkConfig: c.GetNetworkConfig()},
+			Cluster: &alloydbpb.Cluster{NetworkConfig: c.GetNetworkConfig(), EncryptionConfig: enc},
 			Source:  &alloydbpb.RestoreClusterRequest_ContinuousBackupSource{ContinuousBackupSource: &alloydbpb.ContinuousBackupSource{Cluster: c.GetName(), PointInTime: timestamppb.New(at)}}})
 		return err
 	case "add-user":
@@ -852,7 +902,10 @@ func (p alloyDBBackupsProvider) List(ctx context.Context, project string) (conso
 		l.Items[i].Actions = []console.Action{
 			{ID: "restore", Label: "Restore", Fields: []console.Field{
 				{Name: "clusterId", Label: "New cluster ID", Type: "text", Required: true, Pattern: `^[a-z]([a-z0-9\-]{0,61}[a-z0-9])?$`},
-				{Name: "network", Label: "Network", Type: "text", Default: "default"}}},
+				{Name: "network", Label: "Network", Type: "text", Default: "default"},
+				// "the Encryption key field appears in the detail panel
+				// after you click Restore" (use-cmek, #2313).
+				alloyDBEncryptionFields("backup")[0], alloyDBEncryptionFields("backup")[1]}},
 			alloyDBEditBackupLabels(backup),
 			{ID: "delete", Label: "Delete", Destructive: true, Confirm: "The backup is deleted."},
 		}
@@ -902,8 +955,12 @@ func (p alloyDBBackupsProvider) Act(ctx context.Context, project, name, action s
 			network = "projects/" + project + "/global/networks/" + network
 		}
 		loc := strings.Join(strings.Split(name, "/")[:4], "/")
+		enc, eerr := alloyDBEncryptionConfig(values)
+		if eerr != nil {
+			return eerr
+		}
 		_, err = s.RestoreCluster(ctx, &alloydbpb.RestoreClusterRequest{Parent: loc, ClusterId: strings.TrimSpace(values["clusterId"]),
-			Cluster: &alloydbpb.Cluster{NetworkConfig: &alloydbpb.Cluster_NetworkConfig{Network: network}},
+			Cluster: &alloydbpb.Cluster{NetworkConfig: &alloydbpb.Cluster_NetworkConfig{Network: network}, EncryptionConfig: enc},
 			Source:  &alloydbpb.RestoreClusterRequest_BackupSource{BackupSource: &alloydbpb.BackupSource{BackupName: name}}})
 		return err
 	case "edit-labels":
@@ -944,4 +1001,50 @@ func consoleList(v string) []string {
 		}
 	}
 	return out
+}
+
+// alloyDBConsoleAutoscaling sets read pool inst's autoscaling from the
+// Edit instance form (#2278): off removes it, the pool back to its node
+// count.
+func alloyDBConsoleAutoscaling(s *alloydb.Server, inst string, values map[string]string) error {
+	cfg := alloyDBConsoleAutoscalingConfig(values)
+	if cfg == nil && s.AutoScaling(inst) == nil {
+		return nil
+	}
+	return s.SetAutoScaling(inst, cfg)
+}
+
+// alloyDBConsoleAutoscalingCheck refuses the form's autoscaling for a pool
+// of nodes before anything changes.
+func alloyDBConsoleAutoscalingCheck(values map[string]string, nodes int32) error {
+	return alloyDBConsoleAutoscalingConfig(values).Check(nodes)
+}
+
+// alloyDBConsoleAutoscalingConfig is the form's autoscaling, nil when off.
+func alloyDBConsoleAutoscalingConfig(values map[string]string) *alloydb.AutoScalingConfig {
+	if values["autoscale"] != "true" && values["autoscale"] != "on" {
+		return nil
+	}
+	num := func(k string) int64 {
+		n, _ := strconv.ParseInt(strings.TrimSpace(values[k]), 10, 64)
+		return n
+	}
+	coolDown := int64(-1)
+	if strings.TrimSpace(values["coolDown"]) != "" {
+		coolDown = num("coolDown")
+	}
+	cfg := &alloydb.AutoScalingConfig{Policy: alloydb.NewAutoScalingPolicy(true, num("maxNodes"), float64(num("cpuTarget"))/100, num("connTarget"), coolDown)}
+	for _, sc := range strings.Split(values["schedules"], ";") {
+		if strings.TrimSpace(sc) == "" {
+			continue
+		}
+		f := strings.Split(sc, "|")
+		for len(f) < 5 {
+			f = append(f, "")
+		}
+		d, _ := strconv.ParseInt(strings.TrimSpace(f[2]), 10, 64)
+		m, _ := strconv.ParseInt(strings.TrimSpace(f[3]), 10, 64)
+		cfg.Schedules = append(cfg.Schedules, alloydb.NewAutoScalingSchedule(strings.TrimSpace(f[0]), strings.TrimSpace(f[1]), d, m, strings.TrimSpace(f[4])))
+	}
+	return cfg
 }
