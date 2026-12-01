@@ -107,8 +107,11 @@ type Cluster struct {
 	workers []string // worker container names, in order
 	extras  []string // the components' containers, in start order
 	masters []string // a High Availability cluster's -m-1 and -m-2 nodes
-	stopped bool
-	gone    bool
+	// masterIPs are a High Availability cluster's masters' fixed
+	// addresses, by master (createNetwork).
+	masterIPs []string
+	stopped   bool
+	gone      bool
 
 	// lakeMounts and lakeProps are the table formats' jars' mounts and
 	// Spark properties (setupLake).
@@ -253,8 +256,8 @@ func (d *Docker) StartCluster(ctx context.Context, spec ClusterSpec) (_ *Cluster
 	}
 	restTarget, storageTarget := targets[0], targets[1]
 	c.stopRelay = stop
-	if out, err := d.docker(ctx, "network", "create", "--internal", "--label", c.label, c.network); err != nil {
-		return nil, &Unavailable{Msg: "create the cluster's internal network: " + out}
+	if err := c.createNetwork(ctx); err != nil {
+		return nil, err
 	}
 	alias := c.nodeAlias(-1)
 	relayArgs := []string{"run", "-d", "--name", c.relay, "--label", c.label, "-v", c.dir + ":/cb:ro", "--entrypoint", "python3"}
@@ -376,6 +379,10 @@ func (c *Cluster) startNode(ctx context.Context, name, alias, role string) error
 		"-e", "PYSPARK_PYTHON=python3", "-e", "SPARK_LOCAL_HOSTNAME=" + alias,
 		"-e", fmt.Sprintf("CB_CORES=%d", cores), "-e", "CB_MEMORY=" + mem, "-e", "CB_MASTER=" + c.nodeAlias(-1),
 		"-e", "CB_HISTORY_BASE=" + c.spec.HistoryBase}
+	if name == c.master {
+		args = append(args, c.masterAddr(0)...)
+	}
+	args = append(args, c.masterHosts()...)
 	args = append(args, c.lakeMounts...)
 	args = append(args, c.dockerClient(true)...)
 	args = append(args, "--entrypoint", "/bin/bash", c.rt.Image, "/cb/node.sh", role)

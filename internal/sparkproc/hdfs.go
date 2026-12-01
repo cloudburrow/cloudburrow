@@ -312,7 +312,8 @@ func (c *Cluster) startHAQuorum(ctx context.Context, gcs string) error {
 		alias := c.masterAlias(i)
 		args := append([]string{"run", "-d", "--name", c.masterNode(i), "--hostname", alias, "--network-alias", alias,
 			"--label", c.label, "--label", "cloudburrow.dataproc.cluster=" + c.spec.ID}, nodeLabel(alias)...)
-		args = append(args, "--network", c.network, "--entrypoint", "sleep", e.Hive, "infinity")
+		args = append(append(append(args, "--network", c.network), c.masterAddr(i)...), c.masterHosts()...)
+		args = append(args, "--entrypoint", "sleep", e.Hive, "infinity")
 		if out, err := c.d.docker(ctx, args...); err != nil {
 			return &Unavailable{Msg: "start the cluster's node " + alias + ": " + out}
 		}

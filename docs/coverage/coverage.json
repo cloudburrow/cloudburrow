@@ -25089,7 +25089,8 @@
           "test/compat/dataproc2188_test.go:119 TestDataprocHDFSHighAvailability",
           "test/compat/dataproc2188_test.go:227 TestDataprocHDFSLocalSSDs",
           "test/compat/dataproc2188_test.go:289 TestDataprocHDFSRestartSetup",
-          "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability"
+          "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability",
+          "test/compat/dataproc2296_test.go:33 TestDataprocHDFSHAStoppedMasters"
         ]
       },
       {
@@ -25199,7 +25200,8 @@
           "test/compat/dataproc2188_test.go:227 TestDataprocHDFSLocalSSDs",
           "test/compat/dataproc2188_test.go:289 TestDataprocHDFSRestartSetup",
           "test/compat/dataproc2188_test.go:316 TestDataprocHDFSAcrossRestart",
-          "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability"
+          "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability",
+          "test/compat/dataproc2296_test.go:33 TestDataprocHDFSHAStoppedMasters"
         ]
       },
       {
