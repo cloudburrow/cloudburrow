@@ -224,6 +224,11 @@ func (s *Server) fwStagesLocked(v vmNet, dir string, members []vmNet) []fwStage 
 // secureTagsLocked are the tag values (tagValues/ID) the instance rel
 // carries, its effective tags.
 func (s *Server) secureTagsLocked(rel string) []string {
+	if n, ok := s.gkeNodes[rel]; ok {
+		// A Kubernetes Engine node's are its pool's resourceManagerTags
+		// (gkenodes.go).
+		return n.SecureTags
+	}
 	if s.opts.SourceTags == nil {
 		return nil
 	}
@@ -344,6 +349,12 @@ func (s *Server) networkMembersLocked(network string) []vmNet {
 			continue
 		}
 		if v, ok := vmNetAny(k, o); ok && v.network == network {
+			out = append(out, v)
+		}
+	}
+	// Kubernetes Engine's nodes (gkenodes.go).
+	for _, v := range s.gkeNodeVMNetsLocked() {
+		if v.network == network {
 			out = append(out, v)
 		}
 	}

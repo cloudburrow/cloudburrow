@@ -18062,6 +18062,7 @@
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
           "test/compat/computevmstools_test.go:178 TestTerraformComputeInstance",
+          "test/compat/gkefirewall2365_test.go:39 TestGKEFirewallPoliciesOnNodesAndPods2365",
           "test/compat/vpcipv6_2140_test.go:45 TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140"
         ]
       },
@@ -18069,7 +18070,8 @@
         "method": "compute.instances.getEffectiveFirewalls",
         "status": "Verified",
         "tests": [
-          "test/compat/fwpolicies2359_test.go:419 TestFirewallPoliciesEnforcedOnVMs2359"
+          "test/compat/fwpolicies2359_test.go:419 TestFirewallPoliciesEnforcedOnVMs2359",
+          "test/compat/gkefirewall2365_test.go:39 TestGKEFirewallPoliciesOnNodesAndPods2365"
         ]
       },
       {
@@ -28886,6 +28888,7 @@
         "tests": [
           "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gke_test.go:322 TestGcloudContainerClusters",
+          "test/compat/gkefirewall2365_test.go:39 TestGKEFirewallPoliciesOnNodesAndPods2365",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },

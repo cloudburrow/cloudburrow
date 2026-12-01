@@ -311,6 +311,10 @@ func (s *Server) instances(c call, zone string) (obj, error) {
 	rel := coll + "/" + p[3]
 	o, ok := s.res[rel]
 	if !ok {
+		if gn, isNode := s.gkeNodeLocked(rel); isNode {
+			// A Kubernetes Engine node's instance (gkenodes.go).
+			return s.gkeNodeInstance(c, rel, gn)
+		}
 		return nil, notFound(rel)
 	}
 	scope := "zones/" + zone

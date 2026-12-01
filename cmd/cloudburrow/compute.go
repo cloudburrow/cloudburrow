@@ -316,6 +316,9 @@ func (s *computeService) Start(ctx context.Context) error {
 	// Cloud Run's pods onto VPC networks through connectors and Direct
 	// VPC egress (#2140, computerunegress.go).
 	s.startRunEgress(bg)
+	// Kubernetes Engine's nodes onto their clusters' networks (#2365,
+	// computegkenodes.go).
+	s.startGKENodes(bg)
 	s.startNAT(bg)
 	// Cloud Router's BGP sessions with router appliances (#2140,
 	// computebgp.go).

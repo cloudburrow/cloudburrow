@@ -225,6 +225,9 @@ type Server struct {
 	// gateways are Cloud Run's ways onto VPC networks, by key
 	// (gateways.go).
 	gateways map[string]*runGateway
+	// gkeNodes are Kubernetes Engine's nodes on their networks, by
+	// instance (gkenodes.go).
+	gkeNodes map[string]*gkeNode
 	// bgpStates are what Cloud Router's speakers reported, by speaker key
 	// (bgpspeakers.go).
 	bgpStates map[string]BGPState
