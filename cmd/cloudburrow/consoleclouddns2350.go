@@ -194,7 +194,7 @@ func zoneFields(networks, clusters []string) []console.Field {
 		{Name: "description", Label: "Description", Type: "text"},
 		{Name: "privateKind", Label: "Options", Type: "radio", Options: []string{"default", "forwarding", "peering"}, Default: "default",
 			OptionLabels: map[string]string{"default": "Default (private)", "forwarding": "Forward queries to another server", "peering": "DNS peering"},
-			ShowWhen: "zoneType=private"},
+			ShowWhen:     "zoneType=private"},
 		{Name: "targets", Label: "Destination DNS servers", Type: "textarea", ShowWhen: "zoneType=private&privateKind=forwarding",
 			Help: "One per line: an IPv4 or IPv6 address, or a single domain name. Addresses in RFC 1918 ranges are reached through the VPC network."},
 		{Name: "privateForwarding", Label: "Private forwarding", Type: "checkbox", ShowWhen: "zoneType=private&privateKind=forwarding",
