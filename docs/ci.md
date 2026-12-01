@@ -243,17 +243,6 @@ not fit is split:
   it is still under its timeout. Run it on any run with
   `sh scripts/ci-job-durations.sh cloudburrow/cloudburrow <run-id> <attempt>`.
 
-**The CLI integration workflow.** `cli-integration.yml` (push to main, outside `ci-green`) keeps the
-same limit (#2334). Its one job took 13 to 41 minutes: the storage server's builds, 6.7 minutes
-compiling `cmd/cloudburrow`'s integration-tagged tests, then the tests. Now `storage-server` and
-`bigquery-emulator` build the embedded binaries once. `test-binary` runs
-`go test -c -tags=integration` and `cli` builds the CLI that the tests start as a separate process
-(`CLOUDBURROW_TEST_CLI`), side by side. Each `shard` job runs its tests from those binaries, with no
-Go build of its own. Every integration test of `cmd/cloudburrow` is in exactly one shard's `tests:`
-list, or nightly in `offline.yml` (test/repo's `TestCLIIntegrationShardsRunEveryTestOnce`), so a
-new test fails that check until it is given a shard. Its `durations` job runs
-`scripts/ci-job-durations.sh` on the run, as `ci-green` does.
-
 **Refreshing the durations.** When a part comes close to 12 minutes, or a shard gains many tests,
 refresh `scripts/compat-durations.tsv` from a main push run. Run
 `scripts/compat-durations.sh <run-id>...`, which reads the runs' `compat-log-*` artifacts and keeps
@@ -271,23 +260,24 @@ past 15 minutes, because no merge or release waits on it.
 
 **The patched Spanner emulator.** Every CLI a release ships embeds CloudBurrow's build of Google's
 Spanner emulator (#2029, `third_party/spanner-emulator`), hours of Bazel per architecture, so no
-`ci.yml` job builds it either (#2263). `spanner-emulator.yml` builds the linux/amd64 archive with
-`scripts/spanner-emulator-binaries.sh`, as `release.yml` does, and saves it to the Actions cache
-under a key of the build's inputs (`sources.json`, `Dockerfile.tail`, the patches and the script).
-It runs when those change on main, can be run by hand, builds nothing when the key is cached, and
-nothing waits on it, so it too may run past 15 minutes. `release.yml`'s `spanner-emulator` job saves
-its own amd64 build under the same key, so each release refreshes it. The `build` job restores the
-archive into `internal/spannerimage/bin/`, checks it against its `SHA256SUMS-amd64` and runs
-`TestEmbeddedBuilds` with `CLOUDBURROW_REQUIRE_SPANNER_BUILDS=amd64`, before `make build` embeds it.
-So every compat part's instance runs the patched emulator, and
-`TestSpannerGraphOnThePatchedEmulator` runs with the rest of the Spanner suite. On a cache miss the
-CLI embeds none, the `build` job warns, and, because the compat job sets
-`CLOUDBURROW_REQUIRE_PATCHED_SPANNER`, that test fails, naming the workflow, instead of skipping. A
-pull request that changes the build's inputs misses until the change is on main. To test it before
-then, run `gh workflow run spanner-emulator.yml --ref <branch>` and then `gh workflow run ci.yml
---ref <branch>`: a cache saved from a branch is read only by that branch's runs. `test/repo`'s
-`TestCIEmbedsThePatchedSpannerEmulator` holds the three cache steps to one path and key. Releases
-never read the cache: what a release ships is built by its own run.
+`ci.yml` job builds it either (#2263). The `build` job fetches the same prebuilt, pinned linux/amd64
+archive the release embeds (#2336; see [The embedded Spanner emulator](#the-embedded-spanner-emulator)):
+`scripts/spanner-emulator-fetch.sh`, which `release.yml`'s `spanner-emulator` jobs run too,
+downloads it from the `spanner-emulator-<version>` release `third_party/spanner-emulator/prebuilt.json`
+names and checks it against the pinned SHA-256 and its contents, in seconds. The job then checks it
+against its `SHA256SUMS-amd64` again and runs `TestEmbeddedBuilds` with
+`CLOUDBURROW_REQUIRE_SPANNER_BUILDS=amd64`, holding it to the patches checked out, before
+`make build` embeds it. So every compat part's instance runs the patched emulator, and
+`TestSpannerGraphOnThePatchedEmulator` runs with the rest of the Spanner suite. A pinned archive
+that is missing from its release, or whose sum or contents differ from the pin, fails the `build`
+job. While no build is pinned for the patches checked out (the script's status 3: an empty sum, as
+before the first publish, or patches changed since the pin), the `build` job reports an error, the
+CLI embeds none, and, because the compat job sets `CLOUDBURROW_REQUIRE_PATCHED_SPANNER`, that test
+fails, naming the pin and `spanner-emulator-publish.yml`, instead of skipping; the rest of the run
+still reports. A pull request that changes the patches therefore needs the publish run and the new
+pin before its CI passes. There is no cache: `test/repo`'s `TestCIEmbedsThePatchedSpannerEmulator`
+holds `ci.yml` and `release.yml` to the script and to no Spanner emulator cache, and
+`TestSpannerEmulatorFetch` runs the script against a fake `gh` for each outcome.
 
 **Compute Engine's VM images.** Every part whose instance serves Compute Engine (`--services`
 with `compute`) used to build the `debian-12` VM image on its first VM, disk or copy pod: from
@@ -399,9 +389,9 @@ ephemeral sql parts' logs. It keeps the rows of shards that the runs it is given
 so a `ci.yml` run and a nightly run can each refresh their own shards.
 
 Outside `ci.yml`, `spanner-emulator-publish.yml`'s Spanner emulator build and `release.yml`'s
-LiteRT-LM build take hours, as do `spanner-emulator.yml` and `litert-lm-image.yml`, which build the
-same for CI's cache. So do the other nightly workflows (`upgrade.yml`, `offline.yml`, `arm64.yml`)
-and `functions.yml`. No merge waits on any of them.
+LiteRT-LM build take hours, as does `litert-lm-image.yml`, which builds the same image for CI's
+cache. So do the other nightly workflows (`upgrade.yml`, `offline.yml`, `arm64.yml`) and `functions.yml`. No merge
+waits on any of them.
 
 ### The upgrade test
 
@@ -619,7 +609,9 @@ release no longer builds it (#2332):
   `CLOUDBURROW_REQUIRE_SPANNER_BUILDS=1`, holding each archive to the patches checked out.
 
 So a change to the patches needs the workflow run, on its branch or on `main`, and the new pin,
-before the next release: until then the release fails, naming the workflow.
+before the next release: until then the release fails, naming the workflow. `ci.yml`'s `build` job
+fetches the same pinned amd64 archive with the same script (#2336), so until then CI's test of the
+patched emulator fails too.
 
 ## Releasing
 
