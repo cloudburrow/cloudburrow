@@ -1407,7 +1407,7 @@ func (p cloudSQLInstancesProvider) actAt(ctx context.Context, project string, pa
 		if d := strings.TrimSpace(v["database"]); d != "" {
 			x.Databases = []string{d}
 		}
-		if x.FileType == "BAK" {
+		if x.FileType == "BAK" || x.FileType == "TDE" {
 			sqlServerExport(x, v)
 		} else if x.FileType == "CSV" {
 			x.CsvExportOptions = &sqladminapi.ExportContextCsvExportOptions{SelectQuery: strings.TrimSpace(v["selectQuery"])}
@@ -1428,7 +1428,7 @@ func (p cloudSQLInstancesProvider) actAt(ctx context.Context, project string, pa
 		_, err = svc.Instances.Export(project, name, &sqladminapi.InstancesExportRequest{ExportContext: x}).Context(ctx).Do()
 	case "import":
 		x := &sqladminapi.ImportContext{Uri: strings.TrimSpace(v["uri"]), FileType: v["fileType"], Database: strings.TrimSpace(v["database"])}
-		if x.FileType == "BAK" {
+		if x.FileType == "BAK" || x.FileType == "TDE" {
 			sqlServerImport(x, v)
 		} else if x.FileType == "CSV" {
 			x.CsvImportOptions = &sqladminapi.ImportContextCsvImportOptions{Table: strings.TrimSpace(v["table"])}

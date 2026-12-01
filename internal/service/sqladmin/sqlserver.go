@@ -534,7 +534,8 @@ func (m *SQLServer) DeleteUser(ctx context.Context, u User) error {
 
 // SetupStatements are what a SQL Server instance's server is given once it
 // serves, each time it starts: Cloud SQL's CustomerDbRootRole and its
-// sqlserver user with rootPassword, and the instance's database flags.
+// sqlserver user with rootPassword, msdb's TDE certificate procedure, and
+// the instance's database flags.
 func SetupStatements(rootPassword string, flags []Flag) ([]string, error) {
 	role := msIdent(SQLServerRootRole)
 	stmts := []string{
@@ -547,6 +548,8 @@ func SetupStatements(rootPassword string, flags []Flag) ([]string, error) {
 				msString(rootPassword)+" ELSE ALTER LOGIN [sqlserver] WITH PASSWORD = "+msString(rootPassword),
 			"IF IS_SRVROLEMEMBER("+msString(SQLServerRootRole)+", N'sqlserver') = 0 ALTER SERVER ROLE "+role+" ADD MEMBER [sqlserver]")
 	}
+	// msdb.dbo.gcloudsql_drop_tde_user_certificate (sqlservertde.go).
+	stmts = append(stmts, msTDEProcStatements()...)
 	fs, err := flagStatements(flags)
 	if err != nil {
 		return nil, err

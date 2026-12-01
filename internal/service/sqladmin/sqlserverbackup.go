@@ -80,6 +80,9 @@ type MSLogin struct {
 type BAKBackup struct {
 	Differential bool
 	CopyOnly     bool
+	// Stripes are the stripe set's other files, after the first: a
+	// striped export writes one backup across them all.
+	Stripes []string
 }
 
 // BAKRestore is how RESTORE is run: bakImportOptions.
@@ -98,6 +101,9 @@ type BAKRestore struct {
 	// KillSessions ends the other sessions using the database first: a
 	// read replica's readers, which RESTORE needs gone.
 	KillSessions bool
+	// Stripes are the stripe set's other files, after the first (a
+	// striped import).
+	Stripes []string
 }
 
 // BAKSet is one backup set of a .bak file, as RESTORE HEADERONLY lists it.
@@ -119,7 +125,13 @@ type msServer interface {
 	Engine
 	BackupDatabase(ctx context.Context, db, path string, o BAKBackup) error
 	RestoreDatabase(ctx context.Context, db, path string, o BAKRestore) error
-	BAKHeader(ctx context.Context, path string) ([]BAKSet, error)
+	BAKHeader(ctx context.Context, path string, stripes ...string) ([]BAKSet, error)
+	// The certificates of TDE and encrypted BAK files (sqlservertde.go).
+	ImportCertificate(ctx context.Context, name, cer, pvk, password string) error
+	BackupCertificate(ctx context.Context, name, cer, pvk, password string) error
+	DropCertificate(ctx context.Context, name string) error
+	Certificates(ctx context.Context) ([]string, error)
+	DecryptDatabase(ctx context.Context, db string) error
 	Logins(ctx context.Context) ([]MSLogin, error)
 	ReplaceLogins(ctx context.Context, logins []MSLogin) error
 	Setup(ctx context.Context, rootPassword string, flags []Flag) error
@@ -361,8 +373,10 @@ func bakBackupOf(o *bakExportJSON) (BAKBackup, error) {
 	if o == nil {
 		return BAKBackup{CopyOnly: true}, nil
 	}
-	if o.Striped || o.StripeCount > 0 {
-		return BAKBackup{}, unimplemented("striped BAK exports", "a BAK export here is one file")
+	if o.StripeCount < 0 || o.StripeCount > msMaxStripes {
+		// "The maximum number of stripes currently supported by Cloud SQL
+		// for SQL Server is 64" (import-export-bak). UNVERIFIED: the wording.
+		return BAKBackup{}, Errorf(http.StatusBadRequest, "Invalid request: bakExportOptions.stripeCount must be between 1 and %d.", msMaxStripes)
 	}
 	if (o.ExportLogStart != "" || o.ExportLogEnd != "") && o.BakType != "TLOG" {
 		return BAKBackup{}, Errorf(http.StatusBadRequest, "Invalid request: exportLogStartTime and exportLogEndTime apply only to "+
@@ -433,6 +447,15 @@ func (s *Server) exportBAK(base, project string, e Engine, raw []byte, databases
 	}
 	db := databases[0]
 	ctxJSON := transferContextJSON(raw, "exportContext", "sql#exportContext", "BAK")
+	if o != nil && (o.Striped || o.StripeCount > 0) {
+		n := int(o.StripeCount)
+		if n == 0 {
+			n = msOptimalStripes(spec.Tier)
+		}
+		return s.transfer(base, project, e, "EXPORT", "exportContext", ctxJSON, func(ctx context.Context) error {
+			return s.exportStriped(ctx, m, server, files, db, bucket, object, n, bo)
+		}), nil
+	}
 	return s.transfer(base, project, e, "EXPORT", "exportContext", ctxJSON, func(ctx context.Context) error {
 		// "If the file already exists, the request succeeds, but the
 		// operation fails." (instances.export)
@@ -492,13 +515,6 @@ func bakRestoreOf(o *bakImportJSON) (BAKRestore, error) {
 	if o == nil {
 		return r, nil
 	}
-	if len(o.EncryptionOptions) > 0 && string(o.EncryptionOptions) != "null" {
-		return r, unimplemented("encrypted BAK imports (bakImportOptions.encryptionOptions)",
-			"they need the TDE certificate imported first, and TDE certificates are not built for SQL Server")
-	}
-	if o.Striped {
-		return r, unimplemented("striped BAK imports", "a BAK import here reads one file")
-	}
 	switch o.BakType {
 	case "", "BAK_TYPE_UNSPECIFIED", "FULL":
 	case "DIFF", "TLOG":
@@ -552,7 +568,24 @@ func (s *Server) importBAK(base, project string, e Engine, raw []byte, database,
 	if err != nil {
 		return nil, err
 	}
-	if !ro.RecoveryOnly && !strings.HasSuffix(object, ".bak") && !strings.HasSuffix(object, ".bak.gz") {
+	striped := o != nil && o.Striped
+	enc, err := bakEncryptionOf(o)
+	if err != nil {
+		return nil, err
+	}
+	if enc != nil && ro.RecoveryOnly {
+		// A recovery-only import reads no file. UNVERIFIED: the wording.
+		return nil, Errorf(http.StatusBadRequest, "Invalid request: bakImportOptions.encryptionOptions applies to an import that reads a backup, not recoveryOnly.")
+	}
+	if enc != nil && !enc.KeepEncrypted && (ro.NoRecovery || ro.Standby != "") {
+		// Decrypting needs the database online, and a database left
+		// restoring needs its certificate for what is restored next.
+		// UNVERIFIED: how Google treats this case, which it does not
+		// document.
+		return nil, Errorf(http.StatusBadRequest, "Invalid request: an encrypted import that leaves the database restoring "+
+			"(noRecovery) needs encryptionOptions.keepEncrypted: the backup is decrypted only when the database comes online.")
+	}
+	if !ro.RecoveryOnly && !striped && !strings.HasSuffix(object, ".bak") && !strings.HasSuffix(object, ".bak.gz") {
 		return nil, Errorf(http.StatusBadRequest, "Invalid request: %s: the only supported BAK extensions are .bak and .bak.gz.", uri)
 	}
 	m, server, files, spec, err := s.msOf(e.Instance())
@@ -574,7 +607,7 @@ func (s *Server) importBAK(base, project string, e Engine, raw []byte, database,
 	if err := s.busy(e.Instance()); err != nil {
 		return nil, err
 	}
-	ctxJSON := transferContextJSON(raw, "importContext", "sql#importContext", "BAK")
+	ctxJSON := secretFree(transferContextJSON(raw, "importContext", "sql#importContext", "BAK"))
 	return s.transfer(base, project, e, "IMPORT", "importContext", ctxJSON, func(ctx context.Context) error {
 		if ro.RecoveryOnly {
 			// "will just bring database online without downloading Bak
@@ -595,24 +628,47 @@ func (s *Server) importBAK(base, project string, e Engine, raw []byte, database,
 				}
 			}
 		}
-		data, err := s.transfers.obj.Read(ctx, bucket, object)
-		if err != nil {
-			return err
-		}
-		var rd io.Reader = bytes.NewReader(data)
-		if strings.HasSuffix(object, ".gz") {
-			zr, err := gzip.NewReader(rd)
+		var p string
+		if striped {
+			paths, err := s.stripesIn(ctx, files, server, bucket, object, uri)
+			defer func() {
+				for _, q := range paths {
+					_ = files.RemoveServerFile(context.Background(), server, q)
+				}
+			}()
 			if err != nil {
-				return Errorf(http.StatusBadRequest, "%s ends in .gz but is not gzip: %v", uri, err)
+				return err
 			}
-			rd = zr
+			p, ro.Stripes = paths[0], paths[1:]
+		} else {
+			data, err := s.transfers.obj.Read(ctx, bucket, object)
+			if err != nil {
+				return err
+			}
+			var rd io.Reader = bytes.NewReader(data)
+			if strings.HasSuffix(object, ".gz") {
+				zr, err := gzip.NewReader(rd)
+				if err != nil {
+					return Errorf(http.StatusBadRequest, "%s ends in .gz but is not gzip: %v", uri, err)
+				}
+				rd = zr
+			}
+			p = msScratchFile("import", 0)
+			if err := files.WriteServerFile(ctx, server, p, rd); err != nil {
+				return err
+			}
+			defer files.RemoveServerFile(context.Background(), server, p)
 		}
-		p := msScratchFile("import", 0)
-		if err := files.WriteServerFile(ctx, server, p, rd); err != nil {
-			return err
+		// drop is the removal of an encrypted backup's certificate once
+		// no database uses it.
+		drop := func() {}
+		if enc != nil {
+			// The backup's certificate, in master before RESTORE reads it.
+			if drop, err = s.importBAKCertificate(ctx, m, server, files, enc); err != nil {
+				return err
+			}
 		}
-		defer files.RemoveServerFile(context.Background(), server, p)
-		sets, err := m.BAKHeader(ctx, p)
+		sets, err := m.BAKHeader(ctx, p, ro.Stripes...)
 		if err != nil {
 			return err
 		}
@@ -623,11 +679,21 @@ func (s *Server) importBAK(base, project string, e Engine, raw []byte, database,
 			return Errorf(http.StatusBadRequest, "%s is not a %s backup (its backup set's type is %d).", uri, ro.Kind, sets[0].Type)
 		}
 		if err := m.RestoreDatabase(ctx, database, p, ro); err != nil {
+			drop()
 			if ctx.Err() != nil {
 				return errCancelled
 			}
 			return err
 		}
+		if enc == nil || enc.KeepEncrypted {
+			return nil
+		}
+		// "the imported backup will be decrypted, and the TDE certificate
+		// won't be saved on the server" (use-tde).
+		if err := m.DecryptDatabase(ctx, database); err != nil {
+			return err
+		}
+		drop()
 		return nil
 	}), nil
 }
@@ -668,7 +734,7 @@ func BackupStatement(db, path string, o BAKBackup) string {
 	} else if o.CopyOnly {
 		with = append([]string{"COPY_ONLY"}, with...)
 	}
-	return "BACKUP DATABASE " + msIdent(db) + " TO DISK = " + msString(path) + " WITH " + strings.Join(with, ", ")
+	return "BACKUP DATABASE " + msIdent(db) + " TO " + msDisks(path, o.Stripes) + " WITH " + strings.Join(with, ", ")
 }
 
 func (m *SQLServer) BackupDatabase(ctx context.Context, db, path string, o BAKBackup) error {
@@ -737,7 +803,7 @@ func RestoreStatement(db, path string, o BAKRestore, files []msFile) string {
 	if o.StopAtMark != "" {
 		with = append(with, "STOPATMARK = "+msString(o.StopAtMark))
 	}
-	return "RESTORE " + kw + " " + msIdent(db) + " FROM DISK = " + msString(path) + " WITH " + strings.Join(with, ", ")
+	return "RESTORE " + kw + " " + msIdent(db) + " FROM " + msDisks(path, o.Stripes) + " WITH " + strings.Join(with, ", ")
 }
 
 // queryColumns runs q and returns each row's named columns as strings,
@@ -798,7 +864,7 @@ func (m *SQLServer) queryColumns(ctx context.Context, q string, names ...string)
 func (m *SQLServer) RestoreDatabase(ctx context.Context, db, path string, o BAKRestore) error {
 	var files []msFile
 	if o.Kind == "FULL" && !o.RecoveryOnly {
-		rows, err := m.queryColumns(ctx, "RESTORE FILELISTONLY FROM DISK = "+msString(path), "LogicalName", "Type")
+		rows, err := m.queryColumns(ctx, "RESTORE FILELISTONLY FROM "+msDisks(path, o.Stripes), "LogicalName", "Type")
 		if err != nil {
 			return err
 		}
@@ -813,8 +879,8 @@ func (m *SQLServer) RestoreDatabase(ctx context.Context, db, path string, o BAKR
 	return m.longExec(ctx, stmts...)
 }
 
-func (m *SQLServer) BAKHeader(ctx context.Context, path string) ([]BAKSet, error) {
-	rows, err := m.queryColumns(ctx, "RESTORE HEADERONLY FROM DISK = "+msString(path), "BackupType", "DatabaseName", "FirstLSN", "LastLSN")
+func (m *SQLServer) BAKHeader(ctx context.Context, path string, stripes ...string) ([]BAKSet, error) {
+	rows, err := m.queryColumns(ctx, "RESTORE HEADERONLY FROM "+msDisks(path, stripes), "BackupType", "DatabaseName", "FirstLSN", "LastLSN")
 	if err != nil {
 		return nil, err
 	}

@@ -110,7 +110,7 @@ _, err := svc.Databases.Insert(project, "postgres", &sqladmin.Database{Name: "or
 
 What answers 501, saying why: `pointInTimeRestore` and `restoreBackup` with `backupdrBackup` unless the instance runs `--services backupdr` ([backupdr.md](backupdr.md), #1433), SQL Server
 versions and `MYSQL_5_7` and `MYSQL_5_6` on a node that cannot run linux/amd64 images, SQL Server's
-customer-managed keys, striped and encrypted BAK files and TDE certificates (see [Cloud SQL for SQL Server](#cloud-sql-for-sql-server)), BAK and TDE imports and exports on a PostgreSQL or MySQL instance (SQL Server's files; a SQL Server instance imports and exports BAK files, #1916),
+customer-managed keys (see [Cloud SQL for SQL Server](#cloud-sql-for-sql-server)), BAK and TDE imports and exports on a PostgreSQL or MySQL instance (SQL Server's files; a SQL Server instance imports and exports BAK files, striped and encrypted ones too, and TDE certificates, #1916),
 and promoting or switching over to a PostgreSQL read replica upgraded on its own before its primary is upgraded (#1524); read
 replicas, high availability and point-in-time recovery on PostgreSQL 9.6 to 11 are served since #1524, with
 `recovery.conf` and `pg_ctl promote`. A legacy failover replica
@@ -1930,13 +1930,51 @@ is 501 saying why. Under emulation it runs unsupported by Microsoft, and slower.
   Cloud SQL for SQL Server"; bcp runs against the instance from a client, through the Auth Proxy)
   are 400. A differential export, or a full one that is a differential base, from a read replica
   is 400.
+- **Striped BAK files**
+  ([import-export-bak](https://docs.cloud.google.com/sql/docs/sqlserver/import-export/import-export-bak),
+  read 2026-12-01): a striped export (`bakExportOptions.striped`, or `stripeCount` from 1 to 64; 65
+  is 400) is one `BACKUP DATABASE ... TO DISK = ..., DISK = ...` across the stripes, written to the
+  folder the `uri` names, which must be empty (the operation fails otherwise). With no
+  `stripeCount`, "an optimal number of stripes is set automatically": here one per vCPU of the
+  tier, at least 2 (UNVERIFIED: Google does not say how it chooses). The files are named
+  `DATABASE_stripe_NN_of_MM.bak` (UNVERIFIED: Google does not document the names). A striped import
+  (`bakImportOptions.striped`) restores every file in the folder its `uri` names as one stripe set;
+  a folder with a stripe missing fails as SQL Server fails it ("The media set has N media
+  families...").
+- **TDE certificates** ([use-tde](https://docs.cloud.google.com/sql/docs/sqlserver/use-tde), read
+  2026-12-01): an import of `fileType` `TDE` (`tdeImportOptions`: `name`, `certificatePath`,
+  `privateKeyPath`, `privateKeyPassword`) is an `UPDATE` operation that creates the certificate in
+  `master` as `gcloud_tde_user_NAME_GUID`, with the database master key made first if there is none;
+  at most ten imported certificates; refused on a read replica ("You can't directly import external
+  TDE certificates to replica instances"). An export of `fileType` `TDE` (`tdeExportOptions`) needs
+  the certificate's full name, as `SELECT name FROM sys.certificates` lists it, and writes it with
+  `BACKUP CERTIFICATE ... WITH PRIVATE KEY`, the key encrypted by the password given, to the two
+  files, which must not exist. The password is never answered in the operation. Each server has
+  `msdb.dbo.gcloudsql_drop_tde_user_certificate @certificate_name`, which drops an imported
+  certificate no database uses, and refuses Cloud SQL's own and one in use (UNVERIFIED: the
+  procedure's parameter name and its messages, which Google does not publish).
+- **Encrypted BAK imports** (`bakImportOptions.encryptionOptions`: `certPath`, `pvkPath`,
+  `pvkPassword`, `keepEncrypted`): the backup's certificate is created in `master` before `RESTORE`
+  reads the file. With `keepEncrypted` the certificate stays as an imported one and the database
+  stays encrypted; without it "the imported backup will be decrypted, and the TDE certificate won't
+  be saved on the server": encryption is turned off, its scan awaited, the database encryption key
+  dropped, then the certificate. An import without `keepEncrypted` that leaves the database
+  restoring (`noRecovery`) is 400, as it cannot be decrypted until it is online (UNVERIFIED: Google
+  does not document this case).
 - The console: Create instance's point-in-time recovery and Zonal availability, Create read
   replica (with *Cascadable replica* and the licence checkbox), Promote, Stop and Start
-  replication, Failover, Upgrade, Export of a transaction log with its start and end, and Import of
-  a SQL file.
+  replication, Failover, Upgrade, Export of a transaction log with its start and end, a striped
+  export (Striped export, Number of stripes) and a TDE certificate (Format *TDE certificate*), and
+  Import of a SQL file, a striped or encrypted BAK file (The backup is encrypted, its certificate,
+  private key, password and Keep the database encrypted) and a TDE certificate.
 
-501, saying why: demotion, blue-green deployments, source representation instances, customer-managed
-keys, striped BAK files, encrypted BAK imports and exports, and TDE certificates (`fileType` `TDE`).
+Striped and encrypted BAK files and TDE certificates are checked against a stand-in server by unit
+tests (`TestSQLServerStripedBAK`, `TestSQLServerTDECertificates`, `TestSQLServerEncryptedBAKImport`,
+`TestSQLServerTDEStatements`); UNVERIFIED against SQL Server itself, which no CloudBurrow test runs
+without the user's acceptance of Microsoft's licence.
+
+501, saying why: demotion, blue-green deployments, source representation instances and
+customer-managed keys.
 
 ### Cloud SQL Studio for SQL Server (#1916)
 
