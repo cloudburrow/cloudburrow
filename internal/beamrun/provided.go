@@ -119,8 +119,33 @@ var ProvidedFlexNames = map[string]string{
 	"PubSub_to_BigQuery_Xlang":          "v2/googlecloud-to-googlecloud",
 	"PubSub_Proto_to_BigQuery_Xlang":    "v2/googlecloud-to-googlecloud",
 	"Stream_GCS_Text_to_BigQuery_Xlang": "v2/googlecloud-to-googlecloud",
+	// Firestore to Firestore, whose default path finds the source
+	// database's collection groups with a Datastore `__kind__` query
+	// (internal/queryfront's kinds.go).
+	"Cloud_Firestore_to_Firestore": "v2/googlecloud-to-googlecloud",
+	// Templates Google marks hidden ("hidden from the UI", their
+	// @Template's hidden), which Google's plugin still stages at their
+	// paths: launched by path, their metadata keeps "hidden": true, and
+	// the console's template list leaves them out, as Google's does.
+	"Firestore_to_BigQuery_Flex":  "v2/googlecloud-to-googlecloud",
+	"Firestore_to_BigQuery_Xlang": "v2/googlecloud-to-googlecloud",
+	"PubSub_to_BigQuery_Auto":     "v2/googlecloud-to-googlecloud",
+	// Not PubSub_CDC_to_BigQuery: its WriteSuccessfulRecords' streaming
+	// inserts give TagWithUniqueIds' TableRow a KvCoder, which the
+	// portable runner's SDK harness fails to encode when it samples the
+	// element's size (#2256; open in docs/gaps.md).
 	// Google's YAML template, a Python program (yaml.go).
 	YAMLTemplateName: "python",
+}
+
+// ProvidedHidden is the ProvidedFlexNames Google marks hidden (their
+// @Template's hidden, "hidden from the UI"): their metadata says so, and
+// the console's template menu leaves them out, as Google's does; they
+// launch by path.
+var ProvidedHidden = map[string]bool{
+	"Firestore_to_BigQuery_Flex":  true,
+	"Firestore_to_BigQuery_Xlang": true,
+	"PubSub_to_BigQuery_Auto":     true,
 }
 
 // providedModule is the DataflowTemplates module name is built in: v1 for

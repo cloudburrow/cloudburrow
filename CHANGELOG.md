@@ -105,6 +105,11 @@ section and add its link at the bottom.
 - Google's streaming Dataflow templates with Python UDFs: Pub/Sub to BigQuery, Pub/Sub Proto to
   BigQuery and Cloud Storage Text to BigQuery (Stream) (`PubSub_to_BigQuery_Xlang`,
   `PubSub_Proto_to_BigQuery_Xlang`, `Stream_GCS_Text_to_BigQuery_Xlang`) (part of #2256).
+- Google's Firestore to Firestore Dataflow template (`Cloud_Firestore_to_Firestore`), and the
+  templates Google stages but hides from its console: Firestore (Datastore mode) to BigQuery, with
+  a JavaScript or a Python UDF, and Pub/Sub to BigQuery Auto. The Datastore API now answers a
+  Native mode database's `__kind__` query with its collection IDs, as Google's does, and refuses
+  its other calls as before (part of #2256).
 - Real JupyterLab in Vertex AI Workbench instances, Colab Enterprise runtimes and Dataproc
   Component Gateway, with Google's JupyterLab plugins (#2198).
 

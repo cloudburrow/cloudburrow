@@ -397,6 +397,13 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			moved := make(chan struct{})
 			go dbs.MigrateDatabases(ctx, moved)
 			qd.HoldUntil(moved)
+			if len(icpts) > 0 {
+				if g, ok := icpts[0].(*datastoreGate); ok {
+					// A Native mode database's `__kind__` query
+					// (#2256).
+					qd.ServeNativeKinds(g)
+				}
+			}
 		}
 		icpts = append(icpts, qd)
 	case *queries == "firestore":

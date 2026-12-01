@@ -53,7 +53,8 @@
 # TestTerraformDataprocClusterJobAndBatch in spark, #1524's Memorystore
 # node types and Cloud SQL roles, #1868's IAP and Dataform tests, and
 # Landing 172's TestGcloudDataflowProvidedXlangTextToBigQuery, #2256's
-# streaming Xlang tests) are
+# streaming Xlang tests; Landing 175's #2256 Firestore to Firestore and
+# hidden-template tests) are
 # estimates until a run measures them: their branches' local times
 # (landing notes, 2026-11-29) times 1.5, or a like test's time.
 # TestBigQueryPartitionTruncateKeepsStreamingBuffer and
@@ -395,6 +396,8 @@ dataflow	c	TestDataflowProvidedBigQueryToTFRecord	71
 dataflow	c	TestDataflowProvidedBigtableChangeStreamsToBigQuery	210
 dataflow	c	TestDataflowProvidedBigtableChangeStreamsToGCS	210
 dataflow	c	TestDataflowProvidedBulkCompressAndDecompress	190
+dataflow	c	TestDataflowProvidedFirestoreToBigQuery	100
+dataflow	c	TestDataflowProvidedFirestoreToFirestore	120
 dataflow	c	TestDataflowProvidedFlexModules	420
 dataflow	c	TestDataflowProvidedFlexTemplates	281
 dataflow	c	TestDataflowProvidedFlexTemplatesMore	148
@@ -406,6 +409,7 @@ dataflow	c	TestDataflowProvidedJmsToPubSub	70
 dataflow	c	TestDataflowProvidedKafkaToBigQuery	91
 dataflow	c	TestDataflowProvidedKafkaToKafka	106
 dataflow	c	TestDataflowProvidedPubSubSubscriptionToBigQuery	150
+dataflow	c	TestDataflowProvidedPubSubToBigQueryAuto	150
 dataflow	c	TestDataflowProvidedPubSubToGCSText	170
 dataflow	c	TestDataflowProvidedPubSubToRedis	150
 dataflow	c	TestDataflowProvidedPubSubTopicToBigQuery	180
@@ -413,11 +417,13 @@ dataflow	c	TestDataflowProvidedSpanner	288
 dataflow	c	TestDataflowProvidedSpannerToGCSText	555
 dataflow	c	TestDataflowProvidedTemplateMetadata	60
 dataflow	c	TestDataflowProvidedWordCount	120
+dataflow	c	TestDataflowProvidedXlangFirestoreToBigQuery	120
 dataflow	c	TestDataflowProvidedXlangPubSubProtoToBigQuery	250
 dataflow	c	TestDataflowProvidedXlangPubSubToBigQuery	280
 dataflow	c	TestDataflowSnapshots	104
 dataflow	c	TestGcloudDataflow	77
 dataflow	c	TestGcloudDataflowProvidedBigtableChangeStreamsToPubSub	210
+dataflow	c	TestGcloudDataflowProvidedFirestoreToFirestore	90
 dataflow	c	TestGcloudDataflowProvidedKafkaToGCS	67
 dataflow	c	TestGcloudDataflowProvidedPubSubToJmsAndMqtt	169
 dataflow	c	TestGcloudDataflowProvidedPubSubToRedis	45
