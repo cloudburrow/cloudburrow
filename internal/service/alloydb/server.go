@@ -103,6 +103,11 @@ type ServerSpec struct {
 	// its volume in the clear.
 	Encrypted bool
 	DataKey   []byte
+	// ActivityQuerySize, when not 0, is the server's
+	// track_activity_query_size: advanced query insights' query length
+	// (#2353), how much of each connection's query pg_stat_activity
+	// keeps for the Active queries view.
+	ActivityQuerySize int
 }
 
 // Engine runs the instances' PostgreSQL servers. Every method may take

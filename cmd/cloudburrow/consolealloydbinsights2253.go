@@ -267,7 +267,7 @@ func alloyDBTagsTab(s *alloydb.Server, c *alloydbpb.Cluster, in *alloydbpb.Insta
 		tab.Listing = l
 		return tab
 	}
-	if !in.GetQueryInsightsConfig().GetRecordApplicationTags() {
+	if !alloydb.EffectiveInsights(in).GetRecordApplicationTags() {
 		l.Prompt = "Store application tags is off for this instance: turn it on with Query insights' Edit to record tags."
 		tab.Listing = l
 		return tab
@@ -390,14 +390,14 @@ func (p alloyDBProvider) alloyDBQueryDetail(ctx context.Context, s *alloydb.Serv
 }
 
 func alloyDBQueryLength(in *alloydbpb.Instance) int {
-	if n := int(in.GetQueryInsightsConfig().GetQueryStringLength()); n > 0 {
+	if n := int(alloydb.EffectiveInsights(in).GetQueryStringLength()); n > 0 {
 		return n
 	}
 	return 1024
 }
 
 func alloyDBPlanRate(in *alloydbpb.Instance) int {
-	q := in.GetQueryInsightsConfig()
+	q := alloydb.EffectiveInsights(in)
 	if q == nil || q.QueryPlansPerMinute == nil {
 		return 5
 	}

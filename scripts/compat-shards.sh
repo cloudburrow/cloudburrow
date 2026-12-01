@@ -358,7 +358,13 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # 460 s of tests; 4 plan at most 375 s, its autoscaling test alone), and
 # sql from 14 to 15 (TestAlloyDBReplicationStatusThroughThePage2261,
 # 330 s, took its parts from about 432 s to 458; 15 plan at most 427 s).
-COMPAT_SHARD_PARTS="storage:13 served:15 gke:9 gkeupgrade:6 computevms:7 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:15 sqlreplicas:10 alloydb:10 alloydbmetrics:4 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5"
+# #2353's advanced query insights: alloydb from 10 parts to 11
+# (TestTerraformAlloyDBObservability2353, 150 s, and TestGcloudAlloyDB's
+# observability flags took its parts from 493 s of tests to 518; 11 plan
+# at most 466 s); alloydbmetrics stays at 4 (TestAlloyDBAdvancedQueryInsights2353,
+# 300 s: at most 420 s a part) and sql at 15 (TestAlloyDBAdvancedInsightsThroughThePage2353,
+# 330 s: at most 451 s a part).
+COMPAT_SHARD_PARTS="storage:13 served:15 gke:9 gkeupgrade:6 computevms:7 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:15 sqlreplicas:10 alloydb:11 alloydbmetrics:4 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5"
 # The nightly shards (#2276), nightly-sql-ephemeral.yml's, held to the
 # same 15 minutes: its sql, sqlreplicas and alloydb jobs split each shard
 # as ci.yml does (COMPAT_SHARD_PARTS, on an ephemeral instance), and the
@@ -456,8 +462,10 @@ COMPAT_SQL_ALLOYDB_TESTS='^Test(AlloyDB|GcloudAlloyDB|TerraformAlloyDB|BackupDRA
 # the three about 420 s, the shard about 500 s on an M-series Mac. And
 # pgAudit on the default version, PostgreSQL 18 (#2291), which builds
 # pgAudit 18.0's image. And the replication metrics (#2261): a primary, a
-# read pool and a secondary cluster's instance, three servers.
-COMPAT_SQL_ALLOYDB_METRICS_TESTS='^TestAlloyDB((PgAudit|ReadPoolAutoscaling)2278|MLIntegration2285|PgAudit18Default2291|ReplicationMetrics2261)$'
+# read pool and a secondary cluster's instance, three servers. And
+# advanced query insights (#2353): a PostgreSQL 16 primary restarted twice
+# and a secondary cluster.
+COMPAT_SQL_ALLOYDB_METRICS_TESTS='^TestAlloyDB((PgAudit|ReadPoolAutoscaling)2278|MLIntegration2285|PgAudit18Default2291|ReplicationMetrics2261|AdvancedQueryInsights2353)$'
 # And alloydbai (#2287), an instance of the localai shard's build and
 # models with AlloyDB and Cloud Monitoring, for google_ml_integration's
 # calls of Agent Platform models, which CloudBurrow answers from that

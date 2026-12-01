@@ -810,8 +810,66 @@ labelled with the secondary's project, location, cluster and instance, its `appl
 (the secondary's server name) and `client_addr`. Every instance has `instance/postgresql/version`,
 a STRING gauge of its cluster's `database_version`, and `instance/postgres/average_connections`,
 its connections over its serving nodes; each node has `node/postgres/written_tuples_count`.
-Advanced query insights (`observability_config.enabled`) are refused with 501 (#2353), and
-transparent query forwarding with its `tqf_query_count` is not built (#2354).
+Transparent query forwarding with its `tqf_query_count` is not built (#2354).
+
+## Advanced query insights (#2353)
+
+An instance's `observability_config` is advanced query insights, as Google documents them (docs
+re-read 2026-12-01: <https://docs.cloud.google.com/alloydb/docs/using-advanced-query-insights>,
+<https://docs.cloud.google.com/alloydb/docs/monitor-active-queries>):
+
+- **Fields and defaults.** A config given is stamped with Google's defaults for what it leaves
+  unset: `enabled` false, `preserve_comments` (Store query comments) false, `track_wait_events`
+  (Wait event analysis) true, `track_wait_event_types` (output only) true,
+  `max_query_string_length` (Query lengths) 10240, `record_application_tags` false,
+  `query_plans_per_minute` (Query plan sampling) 20 (the docs' default; the proto comment says
+  200), `track_active_queries` (Active query analysis) false. An instance that never set one has
+  none (UNVERIFIED). A query length outside 1024 to 100000 bytes, or plans outside 0 to 200, is
+  INVALID_ARGUMENT; turning them on for a secondary cluster's instance is FAILED_PRECONDITION
+  (Google: "you can't enable advanced query insights on secondary clusters"; codes and messages
+  UNVERIFIED). An update mask may name the whole config or a field of it
+  (`observability_config.preserve_comments`).
+- **Restart.** Turning them on or off, or a new query length while on, restarts a PostgreSQL 17
+  or earlier instance (`MAINTENANCE`, then `READY`), as Google's does; PostgreSQL 18 and later do
+  not restart. Each server runs with `track_activity_query_size` at the query length while on
+  (PostgreSQL's 1024 while off), so `pg_stat_activity` keeps that much of each query. A
+  PostgreSQL 18 instance, which does not restart, takes a new length at its next restart:
+  PostgreSQL itself only reads it at start; until then the texts shown are cut to the length.
+- **What they change.** While on, they replace standard Query insights' query length, plan
+  sampling and application tags (`query_insights_config`'s are kept, and used again once off).
+  Query texts lose their comments unless Store query comments is on; constants are shown as
+  `$n`. Wait event analysis off leaves wait events out of the load. The standard Query insights
+  metrics are still published; Google documents no Cloud Monitoring metric of advanced query
+  insights' own, and none is published.
+- **Dashboard.** The telemetry collector's one-second `pg_stat_activity` samples (#2253) are
+  kept per minute for the last hour by database, user, query, wait event type and wait event (CPU
+  when a backend waits on nothing), each sample one second of load. Query insights' view of the
+  instance becomes Google's Database load chart by Query, Wait event type, Wait event, Database
+  or User (the top ten, or the top nine and Others when there are more, beside CPU capacity) and
+  its Top dimensions by database load table with Google's columns for each (Queries: Avg Exec
+  Time (ms), Total execution time (ms), Rows Returned, Times Called, %load by chart dimension;
+  Wait event types and Wait events: Avg and Total time spent in wait (ms) and their count;
+  Database and User: Avg and Total time spent in the database or user (ms)). Turning advanced
+  query insights on resets the dashboard, as Google's does.
+- **Active queries** (`track_active_queries`). Read from `pg_stat_activity` on each of the
+  instance's nodes when the page is drawn: the scorecards Connections by connection state,
+  Connections by wait event type (CPU for an active connection waiting on nothing) and
+  Transaction durations (buckets `< 1 s` to `> 10 min`, UNVERIFIED: Google names no buckets);
+  the Longest running transactions table, the top 50 `active` and `idle in transaction`
+  transactions longest first, in Google's columns (Query duration 0 when idle in transaction);
+  each transaction's blocked processes (`pg_blocking_pids`) under it, up to three levels deep,
+  marked waiting and blocking; Database and User filters, and Node ID for a read pool; Auto-refresh
+  every 60 seconds; and a row's Terminate connection, confirmed, which runs
+  `pg_terminate_backend` on that node and, as Google's, says nothing when it fails. CloudBurrow's
+  own connections (its admin user and its insights sampler) are not listed and cannot be
+  terminated.
+- **Tools.** gcloud's `alloydb instances update --[no-]observability-config-enabled` and its
+  `--observability-config-*` flags; Terraform's `observability_config` block, which only
+  `hashicorp/google-beta` has (`TestTerraformAlloyDBObservability2353`).
+
+Not built: the Edit dialog's Enable index advisor (AlloyDB's index advisor, with
+`google_db_advisor`, #2317), v1beta's `track_client_address` and `assistive_experiences_enabled`
+(CloudBurrow's Instance is v1's), and dashboard ranges longer than the last hour.
 
 ## Customer-managed encryption keys (#2313)
 

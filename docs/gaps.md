@@ -36,7 +36,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Cloud SQL, Memorystore | 7 | 2 | 2 | 3 | 0 |
 | Functions, credentials, tooling | 1 | 0 | 1 | 0 | 0 |
 | App Hub | 6 | 1 | 2 | 3 | 0 |
-| AlloyDB for PostgreSQL | 16 | 7 | 5 | 4 | 0 |
+| AlloyDB for PostgreSQL | 20 | 9 | 6 | 5 | 0 |
 | Filestore | 6 | 1 | 4 | 1 | 0 |
 | Dataflow | 4 | 2 | 1 | 1 | 0 |
 | Database Migration Service | 8 | 2 | 3 | 3 | 0 |
@@ -44,7 +44,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Console | 13 | 2 | 9 | 2 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 1 | 0 | 0 | 0 | 1 |
-| **Total** | **138** | **23** | **45** | **63** | **7** |
+| **Total** | **142** | **25** | **46** | **64** | **7** |
 
 ## Cloud Storage
 
@@ -385,7 +385,10 @@ their `client_addr`, the Tags table's Avg rows fetched and the Queries table by 
 C4A local SSD machines have the Ultra Fast Cache hit rate, and clusters the storage quota
 metrics; each primary's `pg_stat_replication` backs `replication/replicas` (System insights' Nodes
 and replication status), a secondary's `maximum_secondary_lag` and `network_lag`, and instances
-have `instance/postgresql/version` and `average_connections`. See [alloydb.md](alloydb.md).
+have `instance/postgresql/version` and `average_connections`. Since #2353: advanced query insights
+(`observability_config`): Google's defaults and bounds, the restart on PostgreSQL 17 or earlier,
+the Database load dashboard by query, wait event type, wait event, database and user, and Active
+queries with blocked processes and Terminate connection. See [alloydb.md](alloydb.md).
 
 | Gap | Why open | Size |
 |---|---|---|
@@ -402,7 +405,11 @@ have `instance/postgresql/version` and `average_connections`. See [alloydb.md](a
 | AlloyDB metrics read from one server where Google has a fleet: `cluster/storage/usage` is the databases' size and the primary's WAL, not AlloyDB's storage layer; lock time and wait events are sampled from `pg_stat_activity` every second, so shorter waits are missed; a client's address is the one the server sees, a loopback or Docker bridge address for a client on the host; the events timeline has the Admin API's operations and the user events, no maintenance events (#2277) | no emulator support | S |
 | AlloyDB's insights latency distributions' buckets (64 exponential, growth 1.4, scale 1 µs), the text of the servers' log lines in Cloud Logging (`alloydb.googleapis.com/postgres.log`), FATAL and PANIC lines as severity ALERT, and Log errors counting the last day are CloudBurrow's choices; Google documents none of them (UNVERIFIED) (#2253) | not documented by Google | S |
 | AlloyDB's storage quota metrics' `limit_name` (`StorageUsagePerCluster`) and the `alloydb.googleapis.com/Location` resource's display name and description; the Ultra Fast Cache hit rate read as the share of buffer-cache misses the server's storage did not serve (the page cache on its disk standing for the cache); the rows of a write without RETURNING taken from its plan (ON CONFLICT's and MERGE's tuples, else its subplan's rows); the secondary lag metrics' `application_name` (the standby's server name) and `client_addr` (the address the primary sees), and `replication/replicas` counting read pool nodes only, not secondaries: CloudBurrow's choices, as Google documents none of them (UNVERIFIED, re-read 2026-12-01) (#2261) | not documented by Google | S |
-| AlloyDB's advanced query insights (`observability_config`, the Active queries view) are not built: `observability_config.enabled = true` is refused with 501 (#2353) | not built yet | M |
+| AlloyDB's advanced query insights (#2353): the Edit dialog's Enable index advisor is not built (AlloyDB's index advisor, `google_db_advisor`, is #2317's) | not built yet | M |
+| AlloyDB's advanced query insights (#2353): v1beta's `observability_config.track_client_address` and `assistive_experiences_enabled` are not served (CloudBurrow's Instance is v1's) | not built yet | S |
+| AlloyDB's advanced query insights dashboard (#2353) keeps the last hour of load only: no longer time ranges | not built yet | S |
+| AlloyDB's advanced query insights on PostgreSQL 18 (#2353): Google applies a new query length without a restart; PostgreSQL reads `track_activity_query_size` only at start, so `pg_stat_activity` keeps the old length until the instance's next restart (the texts shown are cut to the new one) | no emulator support | S |
+| AlloyDB's advanced query insights' error codes and messages (bounds, a secondary cluster), whether an instance that never set `observability_config` returns one, and Active queries' Transaction durations buckets (`< 1 s` to `> 10 min`), which Google does not document (#2353) | not documented by Google | S |
 | AlloyDB's transparent query forwarding (`alloydb.enable_query_forwarding`, PostgreSQL 17 and 18) is not built, so `node/postgres/workload/distributed/tqf_query_count` is not published (#2354) | not built yet | M |
 | AlloyDB's console has Labels on Create backup and a backup's Edit labels; Google's backup/create-on-demand page documents no labels field in its console (the API's `Backup.labels` is served; UNVERIFIED) (#2253) | not documented by Google | S |
 

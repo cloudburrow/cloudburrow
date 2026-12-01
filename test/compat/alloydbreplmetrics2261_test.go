@@ -17,8 +17,6 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
-	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -38,11 +36,12 @@ import (
 //   - node/postgres/written_tuples_count on the primary's node after an
 //     INSERT;
 //   - the six descriptors as Google publishes them, and none for
-//     tqf_query_count (transparent query forwarding, #2354);
-//   - observability_config.enabled (advanced query insights, #2353) is
-//     refused with UNIMPLEMENTED on update and on create.
+//     tqf_query_count (transparent query forwarding, #2354).
 //
-// covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateSecondaryCluster, google.cloud.alloydb.v1.AlloyDBAdmin/CreateSecondaryInstance, google.cloud.alloydb.v1.AlloyDBAdmin/UpdateInstance, google.monitoring.v3.MetricService/ListTimeSeries, google.monitoring.v3.MetricService/GetMetricDescriptor
+// Advanced query insights (#2353), which this test once saw refused, are
+// TestAlloyDBAdvancedQueryInsights2353's.
+//
+// covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateSecondaryCluster, google.cloud.alloydb.v1.AlloyDBAdmin/CreateSecondaryInstance, google.monitoring.v3.MetricService/ListTimeSeries, google.monitoring.v3.MetricService/GetMetricDescriptor
 func TestAlloyDBReplicationMetrics2261(t *testing.T) {
 	h := New(t)
 	clients := alloyDBClients(t, h)
@@ -89,19 +88,6 @@ func TestAlloyDBReplicationMetrics2261(t *testing.T) {
 
 	pname, pinst := alloyDBCluster(ctx, t, h, c, "us-central1", "rm", nil)
 	pid := pname[strings.LastIndex(pname, "/")+1:]
-	// Advanced query insights are refused (#2353), on update and create.
-	_, err = c.UpdateInstance(ctx, &alloydbpb.UpdateInstanceRequest{Instance: &alloydbpb.Instance{Name: pinst.GetName(),
-		ObservabilityConfig: &alloydbpb.Instance_ObservabilityInstanceConfig{Enabled: proto.Bool(true)}},
-		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"observability_config.enabled"}}})
-	if alloyDBCode(err) != codes.Unimplemented {
-		t.Errorf("observability_config.enabled on update: %v, want UNIMPLEMENTED", err)
-	}
-	if _, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: pname, InstanceId: "obs", Instance: &alloydbpb.Instance{
-		InstanceType: alloydbpb.Instance_READ_POOL, ReadPoolConfig: &alloydbpb.Instance_ReadPoolConfig{NodeCount: 1},
-		ObservabilityConfig: &alloydbpb.Instance_ObservabilityInstanceConfig{Enabled: proto.Bool(true)}}}); alloyDBCode(err) != codes.Unimplemented {
-		t.Errorf("observability_config.enabled on create: %v, want UNIMPLEMENTED", err)
-	}
-
 	rop, err := c.CreateInstance(ctx, &alloydbpb.CreateInstanceRequest{Parent: pname, InstanceId: "pool", Instance: &alloydbpb.Instance{
 		InstanceType: alloydbpb.Instance_READ_POOL, ReadPoolConfig: &alloydbpb.Instance_ReadPoolConfig{NodeCount: 1},
 		MachineConfig: &alloydbpb.Instance_MachineConfig{CpuCount: 2}}})

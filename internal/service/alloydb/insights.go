@@ -59,7 +59,20 @@ type MetricInstance struct {
 	MachineType string
 	// Version is its cluster's database_version, such as POSTGRES_16.
 	Version string
+	// Observability is its advanced query insights' configuration
+	// (#2353).
+	Observability *alloydbpb.Instance_ObservabilityInstanceConfig
 }
+
+// effective is the Query insights configuration the collector follows:
+// Insights, or advanced query insights' settings in its place
+// (EffectiveInsights).
+func (mi MetricInstance) effective() *alloydbpb.Instance_QueryInsightsInstanceConfig {
+	return effectiveInsights(mi.Insights, mi.Observability)
+}
+
+// advanced is whether the instance has advanced query insights on.
+func (mi MetricInstance) advanced() bool { return mi.Observability.GetEnabled() }
 
 // UltraFastCache is whether an instance of machine type has AlloyDB's
 // ultra-fast cache: a C4A machine with local SSD, c4a-highmem-N-lssd
@@ -100,6 +113,7 @@ func (s *Server) MetricInstances(project string) []MetricInstance {
 			mi.Autoscaled = s.autoscale[k].GetConfig().enabled()
 		}
 		mi.Servers, mi.NodeIDs = serversOf(in), NodeIDs(in)
+		mi.Observability = clone(in.GetObservabilityConfig())
 		if c := s.clusters[m[1]]; c != nil && c.GetDatabaseVersion() != alloydbpb.DatabaseVersion_DATABASE_VERSION_UNSPECIFIED {
 			mi.Version = c.GetDatabaseVersion().String()
 		}
