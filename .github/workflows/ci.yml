@@ -535,30 +535,34 @@ jobs:
           echo "$SUMS  SHA256SUMS" | shasum -a 256 -c -
           shasum -a 256 -c SHA256SUMS
           cp bigquery-emulator-* "$GITHUB_WORKSPACE/internal/bigqueryimage/bin/"
-      # The patched Spanner emulator (#2029), built from these inputs by
-      # spanner-emulator.yml or release.yml (hours of Bazel, so never here),
-      # checked against its sum and held to the patches checked out, then
+      # The patched Spanner emulator (#2029): the linux/amd64 build
+      # spanner-emulator-publish.yml published and
+      # third_party/spanner-emulator/prebuilt.json pins (#2332), fetched and
+      # checked by scripts/spanner-emulator-fetch.sh as release.yml's
+      # spanner-emulator job fetches it (#2336; building it is hours of
+      # Bazel, so never here), held to the patches checked out, then
       # embedded by make build, so every compat part's instance runs it and
-      # TestSpannerGraphOnThePatchedEmulator runs on it (#2263). On a miss
-      # the CLI embeds none and that test fails, naming spanner-emulator.yml
-      # (CLOUDBURROW_REQUIRE_PATCHED_SPANNER in the compat job).
-      - name: Restore the patched Spanner emulator
-        id: spanner-cache
-        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/spanner-emulator-linux-amd64
-          key: spanner-emulator-linux-amd64-${{ hashFiles('third_party/spanner-emulator/sources.json', 'third_party/spanner-emulator/Dockerfile.tail', 'third_party/spanner-emulator/patches/**', 'scripts/spanner-emulator-binaries.sh') }}
-      - name: Check the Spanner emulator archive and put it in place
+      # TestSpannerGraphOnThePatchedEmulator runs on it (#2263). A missing
+      # release or archive, or one whose sum or contents differ from the pin,
+      # fails this job. While no build is pinned for these patches (status
+      # 3: an empty sum, or patches changed since the pin), this job says so
+      # in an error and the CLI embeds none, so that test fails, naming the
+      # pin (CLOUDBURROW_REQUIRE_PATCHED_SPANNER in the compat job): it never
+      # skips, and the rest of the run still reports.
+      - name: Fetch the pinned Spanner emulator and put it in place
         shell: bash
         env:
-          HIT: ${{ steps.spanner-cache.outputs.cache-hit }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          if [ "$HIT" != true ]; then
-            echo "::warning title=Spanner emulator not cached::no patched Spanner emulator is cached for third_party/spanner-emulator's inputs: this CLI embeds none, so TestSpannerGraphOnThePatchedEmulator fails. Run the Spanner emulator workflow (spanner-emulator.yml, hours), then re-run this workflow (docs/ci.md)"
+          status=0
+          sh scripts/spanner-emulator-fetch.sh -arch amd64 -out "$RUNNER_TEMP/spanner-emulator" || status=$?
+          if [ "$status" = 3 ]; then
+            echo "::error title=Spanner emulator not pinned::third_party/spanner-emulator/prebuilt.json pins no build of these patches, so this CLI embeds none and TestSpannerGraphOnThePatchedEmulator fails. Run spanner-emulator-publish.yml and commit its release's prebuilt.json (docs/ci.md)"
             exit 0
           fi
-          cd "$RUNNER_TEMP/spanner-emulator-linux-amd64"
+          [ "$status" = 0 ] || exit "$status"
+          cd "$RUNNER_TEMP/spanner-emulator"
           shasum -a 256 -c SHA256SUMS-amd64
           cp spanner-emulator-*-linux-amd64.tar.gz "$GITHUB_WORKSPACE/internal/spannerimage/bin/"
           cd "$GITHUB_WORKSPACE"
@@ -633,6 +637,45 @@ jobs:
           make -o storage-binaries -o logging-agent-binaries build
       - name: Verify the binary runs
         run: ./bin/cloudburrow version
+      # The release signs the darwin CLI with the hardened runtime and
+      # deploy/macos/cloudburrow.entitlements (release.yml, sign-macos);
+      # v0.10.0, signed without them, was killed by the kernel on its first
+      # transcription (wazero runs its compiled code from anonymous memory).
+      # GitHub's macOS runners are VMs with SIP disabled, which do not
+      # enforce the hardened runtime at all (probe run 46625383249: a
+      # hardened binary without entitlements gets MAP_JIT and runs code
+      # from an anonymous RX page), so whether this one is killed proves
+      # nothing there. What is checked, on any runner:
+      #   1. the signature carries the entitlement (codesign -d), which
+      #      fails if the plist or the codesign options lose it;
+      #   2. the signed CLI runs every WebAssembly module (selftest wasm);
+      #   3. whether this runner enforces the hardened runtime, by running a
+      #      copy signed without the entitlements: on one that does (SIP
+      #      enabled, as on a user's Mac) it is killed, which shows the
+      #      entitlement is what lets 2 pass; on one that does not, a notice
+      #      says so, and that 1 is what holds the entitlement.
+      - name: WebAssembly self-test under the hardened runtime
+        timeout-minutes: 5
+        run: |
+          set -u
+          key=com.apple.security.cs.allow-unsigned-executable-memory
+          cp bin/cloudburrow "$RUNNER_TEMP/cb-entitled"
+          cp bin/cloudburrow "$RUNNER_TEMP/cb-bare"
+          codesign --force --options runtime --entitlements deploy/macos/cloudburrow.entitlements --sign - "$RUNNER_TEMP/cb-entitled"
+          codesign --force --options runtime --sign - "$RUNNER_TEMP/cb-bare"
+          codesign -dv "$RUNNER_TEMP/cb-entitled" 2>&1 | grep -q 'flags=0x[0-9a-f]*([a-z,]*runtime' \
+            || { echo "::error::the CLI is not signed with the hardened runtime"; exit 1; }
+          codesign -d --entitlements - --xml "$RUNNER_TEMP/cb-entitled" 2>/dev/null > "$RUNNER_TEMP/cb-entitled.plist"
+          [ "$(/usr/libexec/PlistBuddy -c "Print :${key}" "$RUNNER_TEMP/cb-entitled.plist" 2>&1)" = true ] \
+            || { echo "::error::the CLI signed with deploy/macos/cloudburrow.entitlements does not carry ${key}"; exit 1; }
+          "$RUNNER_TEMP/cb-entitled" selftest wasm || { echo "::error::the CLI signed with deploy/macos/cloudburrow.entitlements cannot run its WebAssembly (exit $?)"; exit 1; }
+          sip="$(csrutil status 2>&1)"
+          echo "${sip}; macOS $(sw_vers -productVersion); VM: $(sysctl -n kern.hv_vmm_present 2>/dev/null)"
+          if "$RUNNER_TEMP/cb-bare" selftest wasm > /dev/null; then
+            echo "::notice::this runner does not enforce the hardened runtime (${sip}): the self-test shows the CLI runs its WebAssembly, and the codesign -d check above is what holds the entitlement"
+          else
+            echo "this runner enforces the hardened runtime: without the entitlements the self-test was killed (exit $?), with them it ran"
+          fi
 
   # make build's storage server and logging agent, built on macOS, which
   # the build job's macOS row takes from the Linux build instead.
@@ -817,10 +860,55 @@ jobs:
           # The local AWS and Azure fakes each remotehosts walk-through
           # phase starts (scripts/remote-compute-shard.sh, BYOCFAKES).
           go build -o "$RUNNER_TEMP/test-binaries/byocfakes" ./test/tools/byocfakes
+          # The tools container's shim and sink, which compat.test's
+          # TestMain otherwise compiles in every part, the standard library
+          # under them included, with no build cache, before the first test
+          # (CLOUDBURROW_TEST_TOOLS_PREBUILT, test/compat/toolscontainer_test.go).
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/test-binaries/toolshim" ./test/compat/testdata/tools/shim
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "$RUNNER_TEMP/test-binaries/sink" ./test/compat/testdata/egress/sink
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-binaries
           path: ${{ runner.temp }}/test-binaries
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  # The remotehosts shard's stand-in tests' binaries (#2309), compiled
+  # once a run: internal/remotecompute's and cmd/cloudburrow's (go test -c),
+  # which scripts/remote-compute-shard.sh standin-tests runs as go test
+  # runs them (REMOTECOMPUTE_TEST, CLOUDBURROW_CMD_TEST). Building them in
+  # the part was most of its step's 11 minutes (main run 46411429005,
+  # remotehosts 3/5: 674 s, the tests themselves 289 s). A job of its own, not
+  # test-binaries, so every other part does not download cmd/cloudburrow's
+  # 400 MB binary, and stripped (-s -w) for its size; a panic's stack keeps
+  # its functions, files and lines. A failed build fails the standin part
+  # at once, naming this job ("Require the stand-in tests' binaries").
+  remotehosts-binaries:
+    name: build the remotehosts stand-in test binaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration')
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          check-latest: false
+      - name: go test -c
+        run: |
+          mkdir -p "$RUNNER_TEMP/remotehosts-binaries"
+          time go test -c -ldflags='-s -w' -o "$RUNNER_TEMP/remotehosts-binaries/remotecompute.test" ./internal/remotecompute/
+          time go test -c -ldflags='-s -w' -o "$RUNNER_TEMP/remotehosts-binaries/cloudburrow-cmd.test" ./cmd/cloudburrow/
+          # The stand-in tests remote-compute-shard.sh's all_passed requires.
+          "$RUNNER_TEMP/remotehosts-binaries/remotecompute.test" -test.list 'StandIn|Provisioned|SessionManagerTunnel'
+          "$RUNNER_TEMP/remotehosts-binaries/cloudburrow-cmd.test" -test.list '^TestProvisionedCompute'
+          ls -l "$RUNNER_TEMP/remotehosts-binaries"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: remotehosts-binaries
+          path: ${{ runner.temp }}/remotehosts-binaries
           retention-days: 1
           if-no-files-found: error
           overwrite: true
@@ -1141,18 +1229,21 @@ jobs:
     timeout-minutes: 15
     # Same rule as integration: the suite that caught #268 only after it merged.
     # The CLI (build), its onnx build (build-onnx), the test binaries
-    # (test-binaries), Compute Engine's VM images (vm-images) and AlloyDB's
-    # server images (alloydb-images), each built once for every part.
-    # A failed vm-images or alloydb-images job stops only the parts that
-    # load its images ("Require Compute Engine's VM images" and "Require
-    # AlloyDB's server images" below), not every shard's: the other parts
-    # run, and ci-green, which needs both, fails.
-    needs: [changes, build, build-onnx, test-binaries, vm-images, alloydb-images]
+    # (test-binaries), Compute Engine's VM images (vm-images), AlloyDB's
+    # server images (alloydb-images) and the remotehosts stand-in tests'
+    # binaries (remotehosts-binaries), each built once for every part.
+    # A failed vm-images, alloydb-images or remotehosts-binaries job stops
+    # only the parts that use what it builds ("Require Compute Engine's VM
+    # images", "Require AlloyDB's server images" and "Require the stand-in
+    # tests' binaries" below), not every shard's: the other parts run, and
+    # ci-green, which needs all three, fails.
+    needs: [changes, build, build-onnx, test-binaries, vm-images, alloydb-images, remotehosts-binaries]
     if: >-
       !cancelled() && needs.changes.result == 'success' && needs.build.result == 'success' &&
       needs.build-onnx.result == 'success' && needs.test-binaries.result == 'success' &&
       (needs.vm-images.result == 'success' || needs.vm-images.result == 'failure') &&
       (needs.alloydb-images.result == 'success' || needs.alloydb-images.result == 'failure') &&
+      (needs.remotehosts-binaries.result == 'success' || needs.remotehosts-binaries.result == 'failure') &&
       (github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration'))
     strategy:
       fail-fast: false
@@ -1169,14 +1260,17 @@ jobs:
       PART: ${{ matrix.part }}
       PARTS: ${{ matrix.parts }}
       # The build job's CLI embeds the patched Spanner emulator, so the test
-      # of it fails, naming spanner-emulator.yml, rather than skip (#2263).
+      # of it fails, naming the pin, rather than skip (#2263, #2336).
       CLOUDBURROW_REQUIRE_PATCHED_SPANNER: "1"
     steps:
-      # The alloydb* parts run AlloyDB's servers on the images the
-      # alloydb-images job built; without them a part fails here, naming
-      # the job, rather than build them past its 15 minutes.
+      # The parts whose instance serves AlloyDB (the alloydb* shards, and
+      # sql and sqlreplicas, the same instance as alloydb) run AlloyDB's
+      # servers on the images the alloydb-images job built; without them a
+      # part fails here, naming the job, rather than build them past its 15
+      # minutes. TestAlloyDBImagesFailLoudly holds this list to
+      # scripts/compat-shards.sh's SERVICES.
       - name: Require AlloyDB's server images
-        if: startsWith(matrix.shard, 'alloydb') && needs.alloydb-images.result != 'success'
+        if: (startsWith(matrix.shard, 'alloydb') || matrix.shard == 'sql' || matrix.shard == 'sqlreplicas') && needs.alloydb-images.result != 'success'
         env:
           RESULT: ${{ needs.alloydb-images.result }}
         run: |
@@ -1189,14 +1283,14 @@ jobs:
       # (test_bin), and restoring the cache took a median 21 to 34 s a part
       # and up to 4m53s (main run 46370230558's storage 1/11, which its 15
       # minutes then stopped). acceptance runs go test on test/e2e and
-      # test/k8s, localai the aac-go conformance fetch, run go run
-      # ./tools/osvmirror, and remotehosts go test on
-      # internal/remotecompute (scripts/remote-compute-shard.sh
-      # standin-tests).
+      # test/k8s, localai the aac-go conformance fetch, and run go run
+      # ./tools/osvmirror. remotehosts runs the remotehosts-binaries job's
+      # stand-in test binaries (#2309) and test-binaries's browser.test and
+      # byocfakes, so it compiles no Go either.
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: "1.27"
-          cache: ${{ contains(fromJSON('["acceptance", "localai", "run", "remotehosts"]'), matrix.shard) }}
+          cache: ${{ contains(fromJSON('["acceptance", "localai", "run"]'), matrix.shard) }}
 
       # The CLI the build job made (the onnx build's for localai and
       # localaispeech, #1985), and the compat and browser test binaries,
@@ -1217,6 +1311,7 @@ jobs:
           {
             echo "COMPAT_TEST=$RUNNER_TEMP/test-binaries/compat.test"
             echo "BROWSER_TEST=$RUNNER_TEMP/test-binaries/browser.test"
+            echo "CLOUDBURROW_TEST_TOOLS_PREBUILT=$RUNNER_TEMP/test-binaries"
           } >> "$GITHUB_ENV"
 
       # This part's share of the shard (compat_part_items): its compat
@@ -1248,10 +1343,17 @@ jobs:
           # images from the vm-images job (CLOUDBURROW_VM_IMAGES).
           vm=false
           if [ "$instance" = true ] && (compat_shard "$SHARD" >/dev/null && case ",$SERVICES," in *,compute,*) true ;; *) false ;; esac); then vm=true; fi
+          # And those whose instance serves AlloyDB load its server images
+          # from the alloydb-images job: the sql shard's AlloyDB browser
+          # tests built PostgreSQL 18's (about 7.5 minutes on a runner) in
+          # Landing 173's run 46579391478 and timed out.
+          alloydb=false
+          if [ "$instance" = true ] && (compat_shard "$SHARD" >/dev/null && case ",$SERVICES," in *,alloydb,*) true ;; *) false ;; esac); then alloydb=true; fi
           {
             echo "first=$first"
             echo "instance=$instance"
             echo "vm=$vm"
+            echo "alloydb=$alloydb"
             echo "browser=$browser"
             echo "standin=$(grep -qx standin "$d/x" && echo true || echo false)"
           } | tee -a "$GITHUB_OUTPUT"
@@ -1554,11 +1656,29 @@ jobs:
       # whose target compat_shard reads from CLOUDBURROW_TEST_REMOTE_HOST.
       # Every host is on 127.0.0.1; nothing signs in to a cloud.
       # The two halves are separate steps (remote-compute-shard.sh
-      # standin-tests and instance-host), since the stand-in tests, about
-      # 11 minutes with their build, are a part of their own (SHARD_STEPS).
+      # standin-tests and instance-host), since the stand-in tests, about 5
+      # minutes with their stand-ins, are a part of their own (SHARD_STEPS).
+      # They run the remotehosts-binaries job's compiled tests (#2309):
+      # building them here was most of its 11 minutes. Without them the part
+      # fails at once, naming the job, rather than build them in its 15.
+      - name: Require the stand-in tests' binaries
+        if: matrix.shard == 'remotehosts' && steps.part.outputs.standin == 'true' && needs.remotehosts-binaries.result != 'success'
+        env:
+          RESULT: ${{ needs.remotehosts-binaries.result }}
+        run: |
+          echo "::error title=remotehosts-binaries::the remotehosts-binaries job ($RESULT) built no stand-in test binaries, which this part runs instead of building them; re-run remotehosts-binaries (build the remotehosts stand-in test binaries) and this part"
+          exit 1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: matrix.shard == 'remotehosts' && steps.part.outputs.standin == 'true'
+        with:
+          name: remotehosts-binaries
+          path: ${{ runner.temp }}/remotehosts-binaries
       - name: Run the stand-in remote hosts' tests
         if: matrix.shard == 'remotehosts' && steps.part.outputs.standin == 'true'
         run: |
+          chmod +x "$RUNNER_TEMP"/remotehosts-binaries/*.test
+          export REMOTECOMPUTE_TEST=$RUNNER_TEMP/remotehosts-binaries/remotecompute.test
+          export CLOUDBURROW_CMD_TEST=$RUNNER_TEMP/remotehosts-binaries/cloudburrow-cmd.test
           scripts/remote-compute-shard.sh standin-tests "$RUNNER_TEMP/remotecompute" standin.log ||
             { grep -E -- '^(--- FAIL|    .*_test.go)' standin.log | head -40; exit 1; }
           grep -E -- '^--- (PASS|FAIL|SKIP)' standin.log
@@ -1569,16 +1689,17 @@ jobs:
           sed -n "s/^export \([A-Z0-9_]*\)='\(.*\)'\$/\1=\2/p" "$RUNNER_TEMP/remote-hosts.env" >> "$GITHUB_ENV"
 
       # AlloyDB's server images the alloydb-images job built, which the
-      # instance then loads into its cluster rather than building them.
+      # instance then loads into its cluster rather than building them, in
+      # every part whose instance serves AlloyDB (steps.part.outputs.alloydb).
       # Every version's must be there: a part does not build one itself.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: steps.part.outputs.instance == 'true' && startsWith(matrix.shard, 'alloydb')
+        if: steps.part.outputs.alloydb == 'true'
         with:
           pattern: alloydb-images-*
           merge-multiple: true
           path: ${{ runner.temp }}/alloydb-images
       - name: Load AlloyDB's server images
-        if: steps.part.outputs.instance == 'true' && startsWith(matrix.shard, 'alloydb')
+        if: steps.part.outputs.alloydb == 'true'
         run: |
           # The alloydb-images job's matrix.major, a tar each.
           for major in 14 15 16 17 18; do
@@ -1649,6 +1770,7 @@ jobs:
           # Every SDK endpoint comes from `cloudburrow env`: what a developer
           # would export, including the OS-assigned ports, which env reads
           # from the running instance (#272, #278).
+          echo "== $(date -u +%T) the tests' environment, from cloudburrow env"
           ./bin/cloudburrow env "${CB[@]}" --format json > env.json
           # The CLOUDBURROW_TEST_* variables come from scripts/compat-env.sh,
           # the one a developer runs (#711), so the mapping from an instance
@@ -1759,6 +1881,11 @@ jobs:
             : > compat.log
             rc=0
             if [ -s "$PART_DIR/c" ]; then
+              # compat.test's TestMain then times its own setup (the tools
+              # shim, image and container) on stderr, "compat: ..." lines,
+              # before the first test: main run 46636109120's gke 4/9 spent
+              # 3.7 minutes there with nothing in its log.
+              echo "== $(date -u +%T) compat.test: $(wc -l < "$PART_DIR/c") tests, -timeout $(left)"
               test_bin "$COMPAT_TEST" test/compat -timeout "$(left)" -v -run "^($(paste -sd'|' "$PART_DIR/c"))\$" | tee compat.log
               rc=$?
             fi
@@ -2046,8 +2173,12 @@ jobs:
           # and DR Service and Secret Manager, which holds Run SQL's password,
           # and the Compute Engine API, whose VMs and disks Backup and DR backs
           # up and restores through the pages (#2084's round, TestBackupDRCompute*),
-          # and Cloud Storage, which AlloyDB's Export writes to (#2191).
-          if [ "$SHARD" = sql ]; then BROWSER_VARS+=,SQLADMIN,BACKUPDR,SECRETS,COMPUTE,STORAGE,ALLOYDB; fi
+          # and Cloud Storage, which AlloyDB's Export writes to (#2191),
+          # and Cloud KMS, whose key Database Migration Service's AlloyDB
+          # destination is encrypted with (#2257): without it
+          # TestDataMigrationSelectedDatabasesThroughThePage skipped in
+          # Landing 173's run 46579391478 (sql 10/14).
+          if [ "$SHARD" = sql ]; then BROWSER_VARS+=,SQLADMIN,BACKUPDR,SECRETS,COMPUTE,STORAGE,ALLOYDB,KMS; fi
           # The served shard's: the Kubernetes Engine API, whose cluster the
           # pages make is removed through it by name whatever the test
           # reached, and the kubeconfig the Deploy test cleans up with
@@ -2323,7 +2454,7 @@ jobs:
           # shard, on an instance whose compute is a stand-in remote host
           # (#2259), so none is here. TestSpannerGraphOnThePatchedEmulator
           # (#2029) runs on the patched Spanner emulator the build job's CLI
-          # embeds, from spanner-emulator.yml's cache (#2263), so it is not
+          # embeds, the pinned prebuilt build (#2263, #2336), so it is not
           # here either.
           never='^Test(FunctionsFrameworkBuiltWithBuildpacks|FunctionsRebuildReusesLayers|FunctionsBuildBrokenModulePathFails|StorageSignedURLV2RegisteredCert|StorageVersioningPersistentMode|FunctionsSubmitBuildBuildpacks|FunctionsNodejsBuiltWithBuildpacks|FunctionsPythonBuiltWithBuildpacks|FunctionsJavaBuiltWithBuildpacks|FunctionsRubyBuiltWithBuildpacks|FunctionsPHPBuiltWithBuildpacks|FunctionsDotnetBuiltWithBuildpacks|FunctionsAPIBuildsAndServes|GcloudFunctions|TerraformCloudFunctions2Function|FunctionsEventTriggerBuilds|GcloudFunctionsEventTriggers|CloudBuildHostStepsOff|FunctionsV1BuildsAndServes|GcloudFunctionsV1|ConsoleFunctionsV1|TerraformCloudFunctionsFunction|FunctionsSecretsBuildsAndMounts|ModelGardenDeploysHuggingFaceModels|ModelGardenDeploysOnHuggingFacePyTorchInference|ModelGardenDeploysAnONNXModel|ModelGardenDeploysAnMLXModel|ModelGardenDeploysAGGUFModelOnTheAppleGPU|ModelGardenDeploysAnMLXModelOnTheAppleGPU|GenerateContentOnTheAppleGPU|CloudSQLServerInstance|CloudSQLServerBackupsAndBAK|CloudSQLServerHAUpgradeAndSQLImport|CloudSQLServerPITR|CloudSQLServerReadReplica|AlloyDBOmniEngine)$'
           none=$(comm -23 all.txt ran.txt | grep -vE "$never" | grep -vE "$COMPAT_NIGHTLY_TESTS" || true)
@@ -2398,7 +2529,7 @@ jobs:
     name: ci-green
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, unit, race-warm, race-binaries, unit-cli, build, build-macos, build-embedded-macos, test-binaries, vm-images, build-onnx, builtin-storage, alloydb-ext-images, alloydb-images, cross, integration, compat, compat-coverage]
+    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, unit, race-warm, race-binaries, unit-cli, build, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-images, cross, integration, compat, compat-coverage]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:

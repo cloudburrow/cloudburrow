@@ -2,7 +2,6 @@ package sqladmin
 
 import (
 	"context"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -18,8 +17,7 @@ import (
 func TestBlueGreenRefusals(t *testing.T) {
 	srv := NewServer("", newFake())
 	srv.EnableInstanceWrites(newFakeProv(), "")
-	ts := httptest.NewServer(srv)
-	defer ts.Close()
+	ts := serve(t, srv)
 	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
 	if err != nil {
 		t.Fatal(err)

@@ -59,11 +59,19 @@ const (
 // linkedDatasets are the linked datasets the Logging server made through
 // this front, by project and dataset. The front learns of one from the
 // Logging server's own datasets.insert, which carries linkedWriterHeader,
-// and forgets it at the server's datasets.delete or an emulator restart
-// (when the Logging server makes it again); a write to another dataset
-// costs no read. With a state directory they are kept in it
-// (linkedDatasetsStateFile, #1435), so a front that restarts while the
-// emulator keeps running still refuses writes to them.
+// and forgets it only at the server's datasets.delete (DeleteLink); a write
+// to another dataset costs no read. With a state directory they are kept
+// in it (linkedDatasetsStateFile, #1435), so a front that restarts while
+// the emulator keeps running still refuses writes to them.
+//
+// An emulator restart does not forget them: the link outlives the emulator
+// in the Logging server, which makes its dataset again (EnsureLinkedDatasets)
+// as soon as the emulator answers. Forgetting them at the restart raced
+// that: the Logging server's datasets.insert could reach the new emulator
+// before the front's watch (restart.go) saw it back and dropped what it
+// kept, leaving the made-again dataset writable (main run 46521318082,
+// TestLoggingLinkedDatasetAcrossRestarts: the emulator answered the
+// Logging server 8 ms after it listened; the watch dials every 100 ms).
 type linkedDatasets struct {
 	mu   sync.Mutex
 	m    map[string]bool
@@ -143,15 +151,6 @@ func (l *linkedDatasets) has(project, dataset string) bool {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.m[project+"."+dataset]
-}
-
-func (l *linkedDatasets) reset() {
-	if l != nil {
-		l.mu.Lock()
-		l.m = nil
-		l.saveLocked()
-		l.mu.Unlock()
-	}
 }
 
 // serveLinkedWriter serves the Logging server's datasets.insert and

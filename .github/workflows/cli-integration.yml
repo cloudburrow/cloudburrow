@@ -9,6 +9,18 @@
 # CI, so ci-green never waits on it and it cannot block a merge. A failure is
 # a red run on the main commit that broke it. The offline test and the
 # every-service egress test (TestNoGoogleEgress) are nightly, in offline.yml.
+#
+# No job over 15 minutes (docs/ci.md, #2334). The single job this was took
+# 13 to 41 minutes (main run 46411428972: 18, of which 4.4 the storage
+# server's two Linux builds, 6.7 compiling the integration-tagged tests and
+# 6.3 the tests themselves). So, as ci.yml's race-binaries and unit-cli
+# jobs do: the embedded binaries are built once (storage-server,
+# bigquery-emulator), the integration test binary (test-binary) and the CLI
+# the tests run as a separate process (cli) are compiled once each from
+# them, and the shard jobs run their share of the tests from those
+# binaries, with no Go build of their own. Each test is in exactly one
+# shard (test/repo's TestCLIIntegrationShardsRunEveryTestOnce), and
+# durations fails the run when any job took longer than 15 minutes.
 name: CLI integration
 
 on:
@@ -31,26 +43,160 @@ env:
   GOOGLE_CLOUD_PROJECT: ""
 
 jobs:
-  cli-integration:
-    name: cmd/cloudburrow integration
+  # The Linux storage server the CLI embeds and `up` builds the storage
+  # image from (#514), both architectures, as make build embeds them:
+  # 4.4 minutes on ubuntu-latest.
+  storage-server:
+    name: cmd/cloudburrow integration (storage server)
     runs-on: ubuntu-latest
-    # go test's own deadline is 40m; this leaves the emulator build its
-    # share when ci.yml's cache has none for these sources yet.
-    timeout-minutes: 70
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: "1.27"
+      - run: make storage-binaries
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-integration-storage-server
+          path: internal/storageimage/bin/cloudburrow-storage-linux-*
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  # The embedded BigQuery emulator, whose Spark runner Dataproc's batches run
+  # on (TestCancelledBatchLeavesNoContainers, #2211), from ci.yml's cache,
+  # read only and under ci.yml's key, as offline.yml restores it. A hit
+  # takes seconds; bigquery-binaries builds from source otherwise, 8.5
+  # minutes cold (ci.yml's bigquery-emulator job).
+  bigquery-emulator:
+    name: cmd/cloudburrow integration (BigQuery emulator)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          cache: false
       - id: go
         run: echo "version=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
-
-      # The embedded BigQuery emulator, from ci.yml's cache, read only and
-      # under ci.yml's key, as offline.yml restores it.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: internal/bigqueryimage/bin/bigquery-emulator-*
           key: bigquery-emulator-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('tools/bqengine/*.go', 'third_party/bigquery-emulator/sources.json', 'third_party/bigquery-emulator/go.mod', 'third_party/bigquery-emulator/go.sum', 'third_party/bigquery-emulator/patches/**') }}
+      # bigquery-binaries keeps a restored build whose stamps match the
+      # sources, and builds from source otherwise.
+      - run: make bigquery-binaries
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-integration-bigquery-emulator
+          path: internal/bigqueryimage/bin/bigquery-emulator-*
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  # go test -c -tags=integration ./cmd/cloudburrow/, around the embedded
+  # binaries above: 6.7 minutes of the old job, before its first test.
+  test-binary:
+    name: cmd/cloudburrow integration (test binary)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [storage-server, bigquery-emulator]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-integration-storage-server
+          path: internal/storageimage/bin
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-integration-bigquery-emulator
+          path: internal/bigqueryimage/bin
+      - name: go test -c -tags=integration ./cmd/cloudburrow/
+        # Named cloudburrow.test, as go test names it: the tests find an
+        # up they fake by its process's name (detach.go's isOurUp).
+        run: |
+          ls -l internal/storageimage/bin internal/bigqueryimage/bin
+          mkdir -p "$RUNNER_TEMP/cli-integration"
+          go test -c -tags=integration -o "$RUNNER_TEMP/cli-integration/cloudburrow.test" ./cmd/cloudburrow/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-integration-test-binary
+          path: ${{ runner.temp }}/cli-integration/cloudburrow.test
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  # The CLI that TestStopLeavesNoInstanceImages and
+  # TestTwoInstancesRunSideBySideWithAPortBase run as a separate process
+  # (CLOUDBURROW_TEST_CLI), built as they would build it themselves: a job
+  # of its own, beside test-binary, so neither compiles both.
+  cli:
+    name: cmd/cloudburrow integration (CLI)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [storage-server, bigquery-emulator]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-integration-storage-server
+          path: internal/storageimage/bin
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-integration-bigquery-emulator
+          path: internal/bigqueryimage/bin
+      - name: go build ./cmd/cloudburrow
+        run: |
+          mkdir -p "$RUNNER_TEMP/cli-integration"
+          go build -o "$RUNNER_TEMP/cli-integration/cloudburrow" ./cmd/cloudburrow
+          "$RUNNER_TEMP/cli-integration/cloudburrow" version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cli-integration-cli
+          path: ${{ runner.temp }}/cli-integration/cloudburrow
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  # Every test in cmd/cloudburrow's integration-tagged files, except the
+  # offline and egress ones, which start every service (or download
+  # gigabytes) and are nightly, in offline.yml, is in exactly one shard
+  # below (test/repo's TestCLIIntegrationShardsRunEveryTestOnce), so a test
+  # added there fails that check until it is given one. Shards by measured
+  # seconds (main runs 46104074028 to 46411428972): the first 175 to 210,
+  # the second 185 to 205, each with about 2 minutes of setup.
+  shard:
+    name: cmd/cloudburrow integration (${{ matrix.shard }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [test-binary, cli]
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - shard: 1
+            tests: TestStopLeavesNoInstanceImages TestCancelledBatchLeavesNoContainers
+          - shard: 2
+            tests: TestTwoInstancesRunSideBySideWithAPortBase TestUpStartsBecomesReadyAndStopsCleanly TestUpDoesNotClaimServicesAreRunning
+    steps:
+      # The tests run from cmd/cloudburrow, as go test runs them.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-integration-test-binary
+          path: ${{ runner.temp }}/cli-integration
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cli-integration-cli
+          path: ${{ runner.temp }}/cli-integration
 
       - name: Install kubectl
         run: |
@@ -62,38 +208,26 @@ jobs:
           install_only: true
           version: v0.33.0
 
-      # The CLI embeds the Linux storage server that `up` builds the storage
-      # image from (#514), and the BigQuery emulator, whose Spark runner
-      # Dataproc's batches run on (TestCancelledBatchLeavesNoContainers,
-      # #2211); both the in-process runUp and the tests' own `go build`
-      # need them in place. bigquery-binaries keeps a restored build whose
-      # stamps match the sources, and builds from source otherwise.
-      - name: Build the embedded binaries
-        run: make storage-binaries bigquery-binaries
-
-      - name: Integration tests
+      - name: Integration tests (shard ${{ matrix.shard }})
+        env:
+          TESTS: ${{ matrix.tests }}
         run: |
-          # Every test in cmd/cloudburrow's integration-tagged files, except
-          # the offline and egress ones, which start every service (or
-          # download gigabytes) and are nightly, in offline.yml. Read from
-          # the files, so a test added there runs here without editing this
-          # list.
-          tests=$(grep -l '^//go:build integration' cmd/cloudburrow/*_test.go |
-            xargs grep -ho '^func Test[A-Za-z0-9_]*' | sed 's/^func //' |
-            grep -vx -e TestPrefetchThenUpOfflineWithNoEgress -e TestNoGoogleEgress | sort -u)
-          [ -n "$tests" ] || { echo "no integration tests found in cmd/cloudburrow"; exit 1; }
-          echo "$tests"
+          chmod +x "$RUNNER_TEMP/cli-integration/cloudburrow.test" "$RUNNER_TEMP/cli-integration/cloudburrow"
+          export CLOUDBURROW_TEST_CLI="$RUNNER_TEMP/cli-integration/cloudburrow"
+          log="$GITHUB_WORKSPACE/cli-integration.log"
+          cd cmd/cloudburrow
           set +e
-          go test -tags=integration -count=1 -timeout 40m -v \
-            -run "^($(echo "$tests" | paste -sd '|' -))\$" ./cmd/cloudburrow/ | tee cli-integration.log
+          # shellcheck disable=SC2086 # TESTS is a space-separated list
+          "$RUNNER_TEMP/cli-integration/cloudburrow.test" -test.count=1 -test.timeout 12m -test.v \
+            -test.run "^($(printf '%s\n' $TESTS | paste -sd '|' -))\$" | tee "$log"
           rc=${PIPESTATUS[0]}
           set -e
-          # go test exits 0 when a test skips, so each must have passed, as
-          # the acceptance shard requires of test/e2e and test/k8s.
+          # A test binary exits 0 when a test skips, so each must have
+          # passed, as the acceptance shard requires of test/e2e and test/k8s.
           bad=
-          for t in $tests; do
-            grep -q -- "^--- PASS: $t (" cli-integration.log ||
-              { echo "$t did not pass: $(grep -- "^--- [A-Z]*: $t (" cli-integration.log || echo 'no result')"; bad=1; }
+          for t in $TESTS; do
+            grep -q -- "^--- PASS: $t (" "$log" ||
+              { echo "$t did not pass: $(grep -- "^--- [A-Z]*: $t (" "$log" || echo 'no result')"; bad=1; }
           done
           if [ "$rc" -ne 0 ] || [ -n "$bad" ]; then
             echo "a cmd/cloudburrow integration test did not pass"; exit 1
@@ -115,7 +249,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: cli-integration-diagnostics
+          name: cli-integration-diagnostics-${{ matrix.shard }}
           path: diagnostics
           retention-days: 7
           if-no-files-found: ignore
@@ -124,3 +258,27 @@ jobs:
         if: always()
         run: |
           for c in $(kind get clusters 2>/dev/null); do kind delete cluster --name "$c" || true; done
+
+  # Fails the run when any job of it took longer than 15 minutes, as
+  # ci.yml's ci-green does for CI (docs/ci.md, "No job over 15 minutes"),
+  # so a shard that grows past the limit is a red run, reported by Report
+  # red runs, before it reaches its timeout-minutes.
+  durations:
+    name: cmd/cloudburrow integration (no job over 15 minutes)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [storage-server, bigquery-emulator, test-binary, cli, shard]
+    if: always()
+    # actions: read, for the run's jobs and their times.
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/ci-job-durations.sh
+          sparse-checkout-cone-mode: false
+      - name: No job took longer than 15 minutes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/ci-job-durations.sh "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" 15

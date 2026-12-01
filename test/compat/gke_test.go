@@ -42,10 +42,14 @@ func gkeClients(t *testing.T, h *Harness) (grpcClient, restClient *container.Clu
 	return g, r
 }
 
-// gkeWait polls an operation until it is DONE, failing on its error.
+// gkeWait polls an operation until it is DONE, failing on its error. It
+// logs how long each took, so a slow test shows which operation it was in
+// (main run 46636109120's gke 4/9 ran TestGKEClustersNodePoolsAndOperations
+// past 4.8 minutes, about 100 s elsewhere, with nothing in its log).
 func gkeWait(t *testing.T, c *container.ClusterManagerClient, project, location string, op *containerpb.Operation) *containerpb.Operation {
 	t.Helper()
-	deadline := time.Now().Add(6 * time.Minute)
+	began := time.Now()
+	deadline, noted := began.Add(6*time.Minute), began
 	name := "projects/" + project + "/locations/" + location + "/operations/" + op.GetName()
 	for time.Now().Before(deadline) {
 		got, err := c.GetOperation(context.Background(), &containerpb.GetOperationRequest{Name: name})
@@ -56,7 +60,13 @@ func gkeWait(t *testing.T, c *container.ClusterManagerClient, project, location 
 			if got.GetError() != nil {
 				t.Fatalf("operation %s (%s) failed: %v", got.GetName(), got.GetOperationType(), got.GetError())
 			}
+			t.Logf("%s %s: done in %s", got.GetOperationType(), got.GetTargetLink(), time.Since(began).Round(time.Second))
 			return got
+		}
+		if time.Since(noted) >= time.Minute {
+			noted = time.Now()
+			t.Logf("%s %s: still %s after %s (%s)", got.GetOperationType(), got.GetTargetLink(), got.GetStatus(),
+				time.Since(began).Round(time.Second), got.GetStatusMessage())
 		}
 		time.Sleep(2 * time.Second)
 	}

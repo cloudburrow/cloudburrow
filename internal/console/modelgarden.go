@@ -96,7 +96,7 @@ func (s *Server) handleModelGarden(w http.ResponseWriter, _ *http.Request) {
 			if s.garden != nil && s.garden.Cluster != nil {
 				v.Deployable = true
 			} else {
-				v.Unavailable = "Not available on this instance: deploying " + m.Name + " needs the instance's cluster " +
+				v.Unavailable = "Not available locally: deploying " + m.Name + " needs the instance's cluster " +
 					"(start CloudBurrow with a local AI model or with --services including run)."
 			}
 			out = append(out, v)
@@ -106,7 +106,7 @@ func (s *Server) handleModelGarden(w http.ResponseWriter, _ *http.Request) {
 		case m.Local == "":
 			v.Unavailable = NotLocal
 		case states == nil:
-			v.Unavailable = "Not available on this instance: local model management is off " +
+			v.Unavailable = "Not available locally: local model management is off " +
 				"(start CloudBurrow with local AI to deploy it here)."
 		case !ok:
 			v.Unavailable = NotLocal

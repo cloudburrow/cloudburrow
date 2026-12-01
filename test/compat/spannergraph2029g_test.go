@@ -110,7 +110,7 @@ func TestSpannerGraphsInNamedSchemas(t *testing.T) {
 		if strings.Contains(fmt.Sprint(err), "GetPropertyGraph is not implemented") {
 			if os.Getenv("CLOUDBURROW_REQUIRE_PATCHED_SPANNER") != "" {
 				t.Fatal("the instance runs an emulator without CloudBurrow's patch 0004 (graphs in named schemas): this CLI embeds no current build. " +
-					"In CI, run the Spanner emulator workflow (spanner-emulator.yml), which caches the build ci.yml's build job embeds (#2263, docs/ci.md)")
+					"In CI, third_party/spanner-emulator/prebuilt.json pins no build of these patches: run spanner-emulator-publish.yml and commit its release's prebuilt.json, which ci.yml's build job fetches and embeds (#2263, #2336, docs/ci.md)")
 			}
 			t.Skip("the instance runs an emulator without CloudBurrow's patch 0004, graphs in named schemas (make spanner-binaries, #2029): " + err.Error())
 		}

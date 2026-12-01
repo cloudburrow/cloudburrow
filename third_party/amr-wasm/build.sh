@@ -41,7 +41,17 @@ mkdir -p "$work"
 cd "$work"
 
 fetch() { # url file sha256
-	if [ ! -f "$2" ]; then curl -fsSL --retry 3 -o "$2.part" "$1" && mv "$2.part" "$2"; fi
+	# --retry-all-errors: GitHub's release download host has answered with
+	# non-standard codes (618, main CI run 46564651587) that plain --retry
+	# does not retry. The SHA-256 check below still decides what is used.
+	if [ ! -f "$2" ]; then
+		if ! curl -fsSL --retry 5 --retry-delay 5 --retry-all-errors -o "$2.part" "$1"; then
+			echo "build.sh: could not download $1" >&2
+			rm -f "$2.part"
+			exit 1
+		fi
+		mv "$2.part" "$2"
+	fi
 	got=$(sha256 "$2")
 	if [ "$got" != "$3" ]; then echo "build.sh: $2 has SHA-256 $got, want $3" >&2; exit 1; fi
 }

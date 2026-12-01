@@ -18,10 +18,24 @@
 # Mac's before and after (315 s to 323 s, 329 s to 347 s): on one machine the
 # two stand-ins share a host, so there is no second link to save, and the
 # image's gzip -1 and the direct link's setup add about 6 s to the copy. The
-# standin step is 680 with #2297's three stand-in tests (about 12 s on a Mac).
+# standin step was 680 with #2297's three stand-in tests (about 12 s on a Mac).
+# Since #2309 it runs the remotehosts-binaries job's compiled tests, not
+# building them: an estimate, 380, from main run 46411429005's 674 s step
+# (its tests 289 s) and a Mac's run of the prebuilt binaries (the 11 tests
+# 295 s, the stand-ins 6 s), allowing a minute for the runner's stand-in
+# image build; re-time it from the first run.
 # TestDataformPipelineConfig (run) is an estimate, 420: a notebook runtime
 # image build alone took 4.4 minutes beside its part's other tests (run
 # 46314075305), where it failed at 240 s.
+# The gke rows were checked against ci.yml runs 46522003107, 46565219898,
+# 46579391478 and 46636109120: every test's time there is at most its row
+# but TestGKELogsRestartSetup's (66) and
+# TestGKEMetricPackagesAndManagedPrometheus's (234), which are those runs'
+# longest. TestGKEClustersNodePoolsAndOperations stays 106 (90 to 104 s in
+# the first three): 46636109120's gke 4/9 ran it past 288 s on a runner
+# that took 3.6 minutes to start the instance and 3.7 for compat.test's
+# setup (40 s and under a minute in every other part), which the job's 15
+# minutes then stopped; that is the runner's time, not the test's.
 # The nightly spark and dataflow shards' rows (#2276) are their longest
 # in nightly-sql-ephemeral.yml runs 46162008268, 46038209387 and
 # 45737772345, when each part built its own Dataflow templates and Ranger
@@ -86,6 +100,14 @@
 # The five tests split from TestComputeDiskEncryptionAndInstancePoliciesThroughTheGoClient
 # (computevms, 412 s in main run 46352489254, past its part's 15 minutes in 46370230558) carry
 # their local times (a Mac, the VM image loaded, not built) times 1.5.
+# The storage rows are each test's larger time of these and Landing 173's
+# run 46522003107 (its storage parts' compat-log artifacts).
+# The four tests split from TestSpeechV1Channels2131 (localaispeech, 511 s, 454 s in
+# landing run 46522003107, past its part's deadline in main run 46564651587)
+# carry its time shared by their whisper.cpp transcriptions, about 57 s each on
+# CI's runners: Recognize three, LongRunning, Streaming and Diarization two each.
+# On a Mac (2026-12-01, no onnx build) they took 71.5 s, 60.9 s and 47.5 s, the
+# first three; LongRunning carries 2.5 times its Mac time, as the others do.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -790,8 +812,8 @@ gke	c	TestGKEFilestoreMountFromAPod	239
 gke	c	TestGKEFilestoreMultishareClass	171
 gke	c	TestGKELoggingAndMonitoring	279
 gke	c	TestGKELogsAcrossRestart	6
-gke	c	TestGKELogsRestartSetup	58
-gke	c	TestGKEMetricPackagesAndManagedPrometheus	232
+gke	c	TestGKELogsRestartSetup	66
+gke	c	TestGKEMetricPackagesAndManagedPrometheus	234
 gke	c	TestGKENodeKubeletConfig	90
 gke	c	TestGKENodeLabelsAndTaints	142
 gke	c	TestGKENodeZones	167
@@ -942,7 +964,10 @@ localaispeech	c	TestSpeechRecognizers	107
 localaispeech	c	TestSpeechStreamingRecognize	100
 localaispeech	c	TestSpeechV1	185
 localaispeech	c	TestSpeechV1AdaptationResources	99
-localaispeech	c	TestSpeechV1Channels2131	511
+localaispeech	c	TestSpeechV1Channels2131Diarization	150
+localaispeech	c	TestSpeechV1Channels2131LongRunning	150
+localaispeech	c	TestSpeechV1Channels2131Recognize	180
+localaispeech	c	TestSpeechV1Channels2131Streaming	120
 memorystore	b	TestCreateImageFromCloudStorageFileMeetsWCAG	12
 memorystore	b	TestCreateImageFromCloudStorageFileThroughTheBrowser	19
 memorystore	b	TestMemorystoreClusterAndValkeyMaintenanceThroughThePage	83
@@ -1067,7 +1092,7 @@ remotehosts	w	TestByocFirstRunWalkThrough	700
 remotehosts	w	TestByocWalkThroughCarriesAServiceAcrossClouds	635
 remotehosts	w	TestByocWalkThroughMovesAcrossClouds	575
 remotehosts	w	TestByocWalkThroughOnTheAzureVM	517
-remotehosts	x	standin	680
+remotehosts	x	standin	380
 run	b	TestAgentPlatformMonitoringThroughThePages	21
 run	b	TestCloudRunAndCICDScreensMeetWCAG	132
 run	b	TestCloudRunArtifactRegistryCreateAndEditRepositoryThroughThePage	10
@@ -1753,7 +1778,7 @@ sqlreplicas	c	TestTerraformSQLHighAvailability	130
 sqlreplicas	c	TestTerraformSQLSSLCertAndReplica	96
 storage	b	TestAPIKeysCreateACopyAndServiceAccount	8
 storage	b	TestAPIKeysThroughTheCredentialsPage	3
-storage	b	TestAPIsConsole2030ScreensMeetWCAG	37
+storage	b	TestAPIsConsole2030ScreensMeetWCAG	46
 storage	b	TestAPIsMetricsPerProjectOverATimeRange	11
 storage	b	TestAgentGardenOffersOnlyRealActions	12
 storage	b	TestAgentPlatformNavigationAndRedirects	8
@@ -1768,7 +1793,7 @@ storage	b	TestByocCreateFollowsTheNewestLoad	5
 storage	b	TestByocFailuresAreShownInPlainWords	11
 storage	b	TestByocMoveAnInstanceOntoTheVM	7
 storage	b	TestConnectPageShowsTheEnvironmentAndDownloadsTheBundle	3
-storage	b	TestConsoleCloudIdentity2103	18
+storage	b	TestConsoleCloudIdentity2103	35
 storage	b	TestContrastInBothThemes	17
 storage	b	TestCreateFlowsArePagesWhereGooglesAre	2
 storage	b	TestDeleteConfirmFollowsGooglePerKind	2
@@ -1777,65 +1802,75 @@ storage	b	TestEveryControlHasAnAccessibleName	15
 storage	b	TestFaultRuleAddedAndDeletedThroughTheForm	3
 storage	b	TestGoogleAuthPlatformThroughThePages	2
 storage	b	TestIAMAuditLogsOrganization	7
+storage	b	TestIAMConditionEditorRunLinter	2
 storage	b	TestIAMCustomRolePermissionPicker	2
 storage	b	TestIAMGroupPageButtons	2
 storage	b	TestIAMOrgPolicyCustomConstraintsThroughThePage	2
-storage	b	TestIAMOrgPolicyEditThroughThePage	2
-storage	b	TestIAMPrincipalAccessBoundaryPage	10
-storage	b	TestIAMRolesGroupsAndAccountScreensMeetWCAG	16
+storage	b	TestIAMOrgPolicyEditThroughThePage	3
+storage	b	TestIAMPrincipalAccessBoundaryPage	11
+storage	b	TestIAMRolesGroupsAndAccountScreensMeetWCAG	17
 storage	b	TestIAMRound4ScreensMeetWCAG	16
+storage	b	TestIAMSSOProfilesAndAssignments1959	2
 storage	b	TestIAMTroubleshooterExplainsPAB	6
 storage	b	TestIAMWorkforceIdentityFederationPage	11
 storage	b	TestIAMWorkforcePoolPermissionsAndScimPage	11
+storage	b	TestIAMWorkloadIdentityFederationPage	2
 storage	b	TestInstanceResetConfirmedByTypingTheScope	2
 storage	b	TestKeyboardAloneWalksAPageAndCreatesATopic	10
 storage	b	TestKubernetesEnginePagesObjectBrowserTreeThroughTheBrowser	9
 storage	b	TestKubernetesEnginePagesThroughTheBrowser	10
-storage	b	TestKubernetesEnginePagesWorkloadActionsThroughTheBrowser	50
-storage	b	TestKubernetesEnginePagesWorkloadsBulkDeleteThroughTheBrowser	17
+storage	b	TestKubernetesEnginePagesWorkloadActionsThroughTheBrowser	51
+storage	b	TestKubernetesEnginePagesWorkloadsBulkDeleteThroughTheBrowser	41
 storage	b	TestLoggingDefaultSinkAndDefaultSettingsThroughTheBrowser	11
 storage	b	TestLoggingExplorerRound3	15
 storage	b	TestLoggingLogScopesTabAndExplorer	10
-storage	b	TestLoggingRequiredBucketCustomIndexesAndTraceScopesThroughTheBrowser	13
+storage	b	TestLoggingRequiredBucketCustomIndexesAndTraceScopesThroughTheBrowser	25
 storage	b	TestLoggingViewIAMConditions	2
 storage	b	TestLoggingViewsThroughTheBrowser	2
-storage	b	TestLogsExplorerThroughViewAndParentPicker	4
+storage	b	TestLogsExplorerThroughViewAndParentPicker	5
 storage	b	TestMailPageAndTheAgentPlatformClock	9
 storage	b	TestManageResourcesTreeThroughThePage	2
 storage	b	TestModelGardenCataloguesAndDeploysOnlyLocalModels	7
+storage	b	TestModelGardenDeploysADownloadedHuggingFaceModel	10
 storage	b	TestModelGardenDeploysOnTheAppleGPU	3
-storage	b	TestModelGardenDownloadsAHuggingFaceModel	2
+storage	b	TestModelGardenDeploysTimesFM	7
+storage	b	TestModelGardenDownloadsAHuggingFaceModel	8
 storage	b	TestModelGardenPageDeploysAHubModelOnTheCluster	13
 storage	b	TestMonitoringAlertingThroughThePage	21
-storage	b	TestMonitoringAlertingUptimeAndDashboardsScreensMeetWCAG	30
+storage	b	TestMonitoringAlertingUptimeAndDashboardsScreensMeetWCAG	31
 storage	b	TestMonitoringGoogleRoundThroughThePage	15
 storage	b	TestMonitoringPromQLSLOAndRenotifyScreensMeetWCAG	11
 storage	b	TestMonitoringSummaryCriteriaLogsAndSnoozesThroughThePage	13
 storage	b	TestMonitoringUptimeAndDashboardsThroughThePage	16
-storage	b	TestParameterManagerConsoleParity2143	9
+storage	b	TestParameterManagerConsoleParity2143	16
 storage	b	TestParameterManagerSecretPickerAndRender2143	31
 storage	b	TestParameterManagerThroughThePage	12
 storage	b	TestParameterTemplatesThroughThePage	31
-storage	b	TestPrivateCAGoogleTabsThroughThePage	14
+storage	b	TestPlaygroundStreamsShowsProvenanceAndRecordsCancelled	2
+storage	b	TestPrivateCAGoogleTabsThroughThePage	18
 storage	b	TestPrivateCAThroughThePage	4
 storage	b	TestProjectPageShutDownAndRestore	2
 storage	b	TestPubSubAdvanceClockThroughTheForm	2
+storage	b	TestPubSubCreateOptionsThroughTheForms	2
 storage	b	TestPubSubDetachedSubscriptionEditThroughTheBrowser	2
-storage	b	TestPubSubEditSubscriptionChangesDeliveryType	7
+storage	b	TestPubSubEditSubscriptionChangesDeliveryType	20
 storage	b	TestPubSubEditSubscriptionExactlyOnceThroughTheForm	2
-storage	b	TestPubSubExpirationOfNoWholeDaysThroughThePages	8
+storage	b	TestPubSubEditSubscriptionExpirationThroughTheForm	2
+storage	b	TestPubSubExpirationOfNoWholeDaysThroughThePages	15
 storage	b	TestPubSubIdleTimeAndPushAttributesThroughTheForms	2
 storage	b	TestPubSubInfoPanelAndEditPages	16
 storage	b	TestPubSubSchemaCreateShowsTheValidationError	2
 storage	b	TestPubSubSnapshotSeekAndDeleteThroughTheForms	3
+storage	b	TestQuotasThroughThePage	8
 storage	b	TestReducedMotionStopsMotion	18
 storage	b	TestReflowAt320pxAnd200PercentZoom	16
-storage	b	TestRequestQuotasThroughThePage	5
+storage	b	TestRequestQuotasThroughThePage	7
 storage	b	TestResourceHierarchyAndTagsThroughTheDrawer	2
 storage	b	TestResourceHierarchyAppManagementAndOrgPoliciesThroughThePage	2
+storage	b	TestResourceHierarchyFolderIAMConditions	2
 storage	b	TestResourceHierarchyOrganizationPageAndPermissions	2
 storage	b	TestResourceManagerPagesOf1865MeetWCAG	11
-storage	b	TestResourceManagerPagesOf2023MeetWCAG	10
+storage	b	TestResourceManagerPagesOf2023MeetWCAG	11
 storage	b	TestResourceSelectorScopesIAMOrgPoliciesAndTags	2
 storage	b	TestSchedulerLogsAndEditStepsThroughThePage	11
 storage	b	TestSearchFindsPagesAcrossProductsAndOpensOnSlash	2
@@ -1847,13 +1882,14 @@ storage	b	TestStorageBucketSettingsThroughTheForm	2
 storage	b	TestStorageCompanionScreensMeetWCAG	18
 storage	b	TestStorageEditManagedFolderThroughTheBrowser	4
 storage	b	TestStorageGooglePagesThroughTheBrowser	2
-storage	b	TestStorageGoogleRound2ThroughTheBrowser	2
+storage	b	TestStorageGoogleRound2ThroughTheBrowser	3
 storage	b	TestStorageGoogleRound3ThroughTheBrowser	18
-storage	b	TestStorageGoogleRound4ThroughTheBrowser	10
+storage	b	TestStorageGoogleRound4ThroughTheBrowser	17
 storage	b	TestStorageHMACKeySecretShownOnce	10
-storage	b	TestStorageHierarchicalFoldersThroughTheBrowser	2
+storage	b	TestStorageHierarchicalFoldersThroughTheBrowser	3
 storage	b	TestStorageIPFilterThroughTheBrowser	2
-storage	b	TestStorageIntelligenceDialogThroughThePage	7
+storage	b	TestStorageInsightsDatasetsThroughThePage	2
+storage	b	TestStorageIntelligenceDialogThroughThePage	8
 storage	b	TestStorageInventoryReportsThroughThePage	2
 storage	b	TestStorageManagedFoldersThroughTheBrowser	2
 storage	b	TestStorageNotificationsThroughTheForm	2
@@ -1862,16 +1898,20 @@ storage	b	TestStorageObjectVersionsThroughTheBrowser	3
 storage	b	TestStorageRapidCachesThroughTheBrowser	11
 storage	b	TestStorageRelocateBucketThroughTheBrowser	5
 storage	b	TestStorageTransferThroughThePage	2
+storage	b	TestTagKeyPagesAsGooglesThroughTheBrowser	2
 storage	b	TestTasksAppEngineRoutingAndTaskThroughTheForms	11
 storage	b	TestTasksPermissionsThroughTheTab	2
-storage	b	TestTasksPromptsAndCheckedTasksAsGoogles	12
-storage	b	TestTasksTabMenuAndMetricsAsGoogles	8
+storage	b	TestTasksPromptsAndCheckedTasksAsGoogles	14
+storage	b	TestTasksTabMenuAndMetricsAsGoogles	9
 storage	b	TestTerminalRunsACommandAndKeepsTheSession	40
-storage	b	TestTerminalTabsKeepTheirOwnShellsAcrossAReload	36
+storage	b	TestTerminalTabsKeepTheirOwnShellsAcrossAReload	37
 storage	b	TestToolbarPanelsCloseOnEscapeAndGiveFocusBack	11
 storage	b	TestViewportsDrawerBadgeAndTableScroll	4
 storage	c	TestAContainerListsBucketsFromPlainEnvFile	7
 storage	c	TestBillingBudgetNotifications	4
+storage	c	TestCloudAssetAnalyzeIamPolicyOptions	2
+storage	c	TestCloudIdentityDynamicGroups2103	3
+storage	c	TestCloudIdentitySearch1812	2
 storage	c	TestCloudQuotasSetParameterManagerRequestQuotas	11
 storage	c	TestConsoleDiagnoseBundleHoldsNoCredentials	2
 storage	c	TestConsolePubSubSnapshotsAndSeek	6
@@ -1893,7 +1933,7 @@ storage	c	TestGcloudIAMServiceAccounts	11
 storage	c	TestGcloudIAMWorkforcePoolIAMPolicy	10
 storage	c	TestGcloudIAMWorkforcePools	12
 storage	c	TestGcloudIAMWorkloadIdentityPools	10
-storage	c	TestGcloudIdentityDynamicGroups2103	5
+storage	c	TestGcloudIdentityDynamicGroups2103	8
 storage	c	TestGcloudIdentityGroups	54
 storage	c	TestGcloudImpersonationThroughEnv	3
 storage	c	TestGcloudImpersonationUnderGcloudSetup	43
@@ -1901,7 +1941,7 @@ storage	c	TestGcloudOrgPolicies	5
 storage	c	TestGcloudOrgPoliciesCustomConstraints	5
 storage	c	TestGcloudParameterManager	11
 storage	c	TestGcloudParameterManagerTemplates	12
-storage	c	TestGcloudPolicyTroubleshoot	2
+storage	c	TestGcloudPolicyTroubleshoot	4
 storage	c	TestGcloudPrincipalAccessBoundaryPolicies	10
 storage	c	TestGcloudProjectIAM	3
 storage	c	TestGcloudProjectsThroughGcloudSetup	5
@@ -1936,7 +1976,7 @@ storage	c	TestGcloudStorageParallelCompositeUpload	17
 storage	c	TestGcloudStorageRapidBucket	4
 storage	c	TestGcloudStorageRapidCaches	15
 storage	c	TestGcloudTagIAM	2
-storage	c	TestGcloudTasks	10
+storage	c	TestGcloudTasks	11
 storage	c	TestGcloudTransferJobs	5
 storage	c	TestGsutilJSONAndHMACXML	10
 storage	c	TestHarnessGuards	4
@@ -1953,7 +1993,7 @@ storage	c	TestPubSubCloudStorageSubscriptionWritesObjects	4
 storage	c	TestPubSubDefinitionsSurviveAnEmulatorRestart	8
 storage	c	TestPubSubExactlyOnceCanBeChanged	20
 storage	c	TestPubSubExactlyOnceDelivery	25
-storage	c	TestPubSubFrontRestartKeepsItsState	4
+storage	c	TestPubSubFrontRestartKeepsItsState	5
 storage	c	TestPubSubPushSubscriptionExpiresWithoutSuccessfulPushes	2
 storage	c	TestPubSubRESTListOverFourMiB	45
 storage	c	TestPubSubStateSaveAndLoad	13
@@ -1986,7 +2026,7 @@ storage	c	TestTasksMaxDispatchesPerSecondSpacesDeliveries	2
 storage	c	TestTasksScheduleTimeIsHonoured	3
 storage	c	TestTasksUpdateQueue	4
 storage	c	TestTerraformAPIKeysKey	59
-storage	c	TestTerraformAppEngineTargets	12
+storage	c	TestTerraformAppEngineTargets	18
 storage	c	TestTerraformAppliesAndDestroysThroughTheWrapper	19
 storage	c	TestTerraformBillingProjectInfoAndBudget	57
 storage	c	TestTerraformClientConfigAndTagLists	14
@@ -1998,15 +2038,17 @@ storage	c	TestTerraformFolderAndOrganizationIAM	56
 storage	c	TestTerraformFolderAndOrganizationPolicy	12
 storage	c	TestTerraformFolderIAMAuditConfig	21
 storage	c	TestTerraformForceDestroyVersionedBucket	8
-storage	c	TestTerraformGoogleFolder	27
+storage	c	TestTerraformGoogleFolder	34
 storage	c	TestTerraformGoogleProject	21
 storage	c	TestTerraformIAMCustomRole	24
 storage	c	TestTerraformIAMDenyPolicy	28
 storage	c	TestTerraformIAMPrincipalAccessBoundary	32
 storage	c	TestTerraformIAMRoleDataSources	9
 storage	c	TestTerraformIAMServiceAccount	45
+storage	c	TestTerraformIAMTestablePermissions	24
 storage	c	TestTerraformIAMWorkforcePool	14
 storage	c	TestTerraformIAMWorkloadIdentityPool	12
+storage	c	TestTerraformListDataSourcesIntercepted	23
 storage	c	TestTerraformLoggingBillingAccount	12
 storage	c	TestTerraformOrgPolicyPolicyAndCustomConstraint	27
 storage	c	TestTerraformOrganizationIAMAuditConfig	21
@@ -2024,14 +2066,14 @@ storage	c	TestTerraformPubSubSchema	17
 storage	c	TestTerraformPubSubSubscriptionDeadLetterAndRetry	13
 storage	c	TestTerraformRefusesAnUnservedResourceLocally	6
 storage	c	TestTerraformRegionalSecretDataSources	21
-storage	c	TestTerraformRegionalSecretIAM	31
+storage	c	TestTerraformRegionalSecretIAM	37
 storage	c	TestTerraformResourceManagerCapability	13
 storage	c	TestTerraformResourceManagerDataSources	28
 storage	c	TestTerraformSchedulerAndSubscription	16
-storage	c	TestTerraformSchedulerHTTPTarget	12
+storage	c	TestTerraformSchedulerHTTPTarget	13
 storage	c	TestTerraformSecretLabelChangeInPlace	16
 storage	c	TestTerraformSecretManagerSecretIAM	32
-storage	c	TestTerraformSecretRotationAndTopics	13
+storage	c	TestTerraformSecretRotationAndTopics	21
 storage	c	TestTerraformSecretTags	9
 storage	c	TestTerraformSecretVersion	13
 storage	c	TestTerraformSecretVersionDeletionPolicy	15
@@ -2059,7 +2101,7 @@ storage	c	TestTerraformTagsAndLien	27
 storage	c	TestTerraformTagsLocationTagBinding	10
 storage	c	TestTerraformTasksQueueHTTPTarget	12
 storage	c	TestTofuAppliesAndDestroysThroughTheWrapper	19
-storage	c	TestTofuSchedulerAndSubscription	16
+storage	c	TestTofuSchedulerAndSubscription	18
 storage	c	TestToolsContainerBlocksGoogleAtTheNetworkLayer	70
 vpcvms	b	TestAddressGroupsThroughTheBrowser2160	2
 vpcvms	b	TestBackendAuthenticationThroughTheBrowser2160	2

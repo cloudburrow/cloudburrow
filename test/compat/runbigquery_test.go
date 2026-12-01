@@ -89,8 +89,10 @@ func TestAPodDialingTheBigQueryServiceGetsTheFrontWithoutCloudRun(t *testing.T) 
 	// emulators shard has both (main run 44560144998 skipped it there on
 	// "kms"). And the Spark runner, which the front runs Spark stored
 	// procedures on, published without Cloud Run as up.go publishes it
-	// (main run 45102950103 skipped this test there on "spark").
-	withoutRun := map[string]bool{"resourcemanager": true, "onnx": true, "tfconvert": true, "spark": true, "localai": true, "metadata": true, "kms": true}
+	// (main run 45102950103 skipped this test there on "spark"). And the
+	// TimesFM runner (#2292, #2293), which up.go publishes beside the ONNX
+	// runner (main run 46636109120 skipped this test there on "timesfm").
+	withoutRun := map[string]bool{"resourcemanager": true, "onnx": true, "tfconvert": true, "spark": true, "timesfm": true, "localai": true, "metadata": true, "kms": true}
 	if names, err := exec.Command("kubectl", "--kubeconfig", kubeconfig, "-n", ns, "get", "service", "cloudburrow-host",
 		"-o", "jsonpath={.spec.ports[*].name}").Output(); err == nil {
 		for _, name := range strings.Fields(string(names)) {

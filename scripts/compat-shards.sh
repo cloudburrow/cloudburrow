@@ -120,7 +120,9 @@ COMPAT_LOCALAI_TEST_NAMES="
   BigQueryMLProcessDocument BigQueryMLProcessDocumentLongPDF
   BigQueryMLTranscribeLongAndAMR
   DocumentAIFormParserAndExtractors DocumentAILayoutParserOffice
-  SpeechFeatureMatrix2127 SpeechV1Channels2131
+  SpeechFeatureMatrix2127 SpeechV1Channels2131Recognize
+  SpeechV1Channels2131LongRunning SpeechV1Channels2131Streaming
+  SpeechV1Channels2131Diarization
   BigQueryMLTensorFlowImportGenerated BigQueryMLTensorFlowKeras BigQueryMLTensorFlowRuntime
   BigQueryMLRemoteConnectionPermissions BigQueryMLRemoteDefaultConnection
   BigQueryMLRemoteGenerateEmbedding BigQueryMLRemoteGenerateText
@@ -343,7 +345,25 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # (about 290 s by their estimates) took its parts from 500 s of tests to
 # 522, and #2321's TestBackupDRFilestoreCMEKVault (160) adds more; 14
 # parts planned up to 497 s, 15 plan at most 463 s.
-COMPAT_SHARD_PARTS="storage:11 served:15 gke:9 gkeupgrade:6 computevms:7 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:10 alloydbmetrics:3 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5"
+# storage from 11 parts to 13: Landing 173's storage 5/11 (run
+# 46522003107) ran out of its 12 minutes in TestStorageObjectVersionsThroughTheBrowser
+# with no test hung: its instance took 4 minutes to start, its compat
+# tests 195 s, and its browser tests, planned at 188 s, took 251 s with
+# five not yet run (newer browser tests had no time, others ran 1.5 to 2.4
+# times theirs). With the storage rows refreshed from that run (each
+# test's larger time), 11 parts plan 434 s of tests each, 12 plan 397 and
+# 13 plan 367.
+# gke from 9 parts to 12: main run 46636109120's gke 4/9 reached the job's
+# 15 minutes on a slow runner (its instance took 3.6 minutes to start,
+# compat.test's setup 3.7 and its tests 1.7 to 2.8 times theirs; the other
+# gke parts, and gke 4/9 in four other runs, took 4 to 8 minutes, its two
+# tests 76 to 104 s each). Nine parts planned 316 to 401 s of tests, two or
+# three tests each; twelve plan at most 299 s, TestGKEClusterSettings alone,
+# and no more than two tests a part, so a part is about 7 minutes on an
+# ordinary runner (1.5 before its first test) and leaves about 8 for a
+# slower one. compat.test now times its setup and charges it to -timeout,
+# so a part that still runs long fails with its stacks before the 15.
+COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:10 alloydbmetrics:3 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5"
 # The nightly shards (#2276), nightly-sql-ephemeral.yml's, held to the
 # same 15 minutes: its sql, sqlreplicas and alloydb jobs split each shard
 # as ci.yml does (COMPAT_SHARD_PARTS, on an ephemeral instance), and the
@@ -983,8 +1003,9 @@ compat_shard() {
       COMPAT_RUN='^TestRemoteCompute'
       TEST_VARS+=,STORAGE,PUBSUB,TASKS,RUN,SECRETS
       # The stand-in tests of internal/remotecompute and cmd/cloudburrow
-      # (scripts/remote-compute-shard.sh standin-tests), about 11 minutes
-      # with their build, get a part of their own as a test would.
+      # (scripts/remote-compute-shard.sh standin-tests, from the
+      # remotehosts-binaries job's compiled tests since #2309) get a part
+      # of their own as a test would.
       SHARD_STEPS=standin ;;
     acceptance)
       # The acceptance workflow uploads, publishes and runs a Cloud Run

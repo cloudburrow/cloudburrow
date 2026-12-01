@@ -63,6 +63,54 @@ wholedisk() {
   if [ -f "$p/partition" ]; then cat "$(readlink -f "$p")/../dev"; else cat "$p/dev"; fi
 }
 
+# limit_io sets the instance's disk limits (IO_MAX) on the cgroup of the
+# server. cgroup v2 delegation: a container (its own cgroup namespace, run
+# with --cgroupns private) may not set its root cgroup's limits, only a
+# child's, and a cgroup that enables a controller for its children may hold
+# no process itself ("no internal processes"), or the write answers EBUSY.
+# Every process of the container moves into the child "server", which then
+# holds the server and its disk's limits. Processes keep arriving in the
+# root meanwhile: each docker exec (the CLI's readiness probe runs one a
+# second from the container's start) joins the container's cgroup, as does
+# a child a process forks before it moves, so the move repeats until the
+# enabling write finds the root empty. (Once io is enabled, runc puts a
+# docker exec in the cgroup of the container's first process instead.) The
+# cgroup files are written with coreutils' echo: dash's builtin reports
+# every failed write as "I/O error", whatever the kernel answered.
+limit_io() {
+  cg=/sys/fs/cgroup
+  if ! grep -qw io "$cg/cgroup.controllers" 2>/dev/null; then
+    log "cannot set the instance's disk limits ($IO_MAX): the host's cgroup v2 io controller is not delegated to the container (its cgroup's controllers: $(cat "$cg/cgroup.controllers" 2>/dev/null || echo none))"
+    exit 1
+  fi
+  if ! err=$(mkdir -p "$cg/server" 2>&1); then
+    log "cannot set the instance's disk limits ($IO_MAX): cannot make the server's cgroup: $err"
+    exit 1
+  fi
+  if ! grep -qw io "$cg/cgroup.subtree_control"; then
+    i=0
+    while :; do
+      for p in $(cat "$cg/cgroup.procs"); do echo "$p" > "$cg/server/cgroup.procs" 2>/dev/null || true; done
+      if err=$(/bin/echo +io 2>&1 > "$cg/cgroup.subtree_control"); then break; fi
+      i=$((i + 1))
+      if [ "$i" -ge 100 ]; then
+        left=$(for p in $(cat "$cg/cgroup.procs"); do printf ' %s(%s)' "$p" "$(cat "/proc/$p/comm" 2>/dev/null)"; done)
+        log "cannot set the instance's disk limits ($IO_MAX): cannot enable the io controller for the server's cgroup after $i tries: ${err:-unknown error}; processes still in the container's cgroup:${left:- none}"
+        exit 1
+      fi
+      sleep 0.05
+    done
+  fi
+  if ! disk=$(wholedisk /export/disks 2>&1); then
+    log "cannot set the instance's disk limits ($IO_MAX): cannot find the disk under /export/disks: $disk"
+    exit 1
+  fi
+  if ! err=$(/bin/echo "$disk $IO_MAX" 2>&1 > "$cg/server/io.max"); then
+    log "cannot set the instance's disk limits ($IO_MAX): cannot write io.max for disk $disk: $err"
+    exit 1
+  fi
+}
+
 if [ -n "$SHARES" ]; then
   # A mapping or loop device a killed server left behind.
   release
@@ -119,18 +167,7 @@ if [ -n "$SHARES" ]; then
   done
   rm -rf /run/filestore/keys/* /run/filestore/keys/.ready 2>/dev/null || true
   if [ -n "${IO_MAX:-}" ]; then
-    # cgroup v2 delegation: a container (its own cgroup namespace, run
-    # with --cgroupns private) may not set its root cgroup's limits, only
-    # a child's. Every process of the container moves into the child
-    # "server", which then holds the server and its disk's limits.
-    cg=/sys/fs/cgroup
-    if ! { mkdir -p "$cg/server" &&
-      for p in $(cat "$cg/cgroup.procs"); do echo "$p" > "$cg/server/cgroup.procs" 2>/dev/null || true; done &&
-      echo +io > "$cg/cgroup.subtree_control" &&
-      echo "$(wholedisk /export/disks) $IO_MAX" > "$cg/server/io.max"; }; then
-      log "cannot set the instance's disk limits ($IO_MAX): the host's cgroup v2 io controller is not delegated to the container"
-      exit 1
-    fi
+    limit_io
   fi
 fi
 if [ "${READ_BPS:-0}" -gt 0 ]; then

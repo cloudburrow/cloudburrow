@@ -2,6 +2,7 @@ package repo
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -41,12 +42,52 @@ func TestAlloyDBImagesFailLoudly(t *testing.T) {
 	if !strings.Contains(compat, "needs.alloydb-images.result == 'failure'") || !strings.Contains(compat, "!cancelled()") {
 		t.Error("the compat job does not run its other shards' parts when alloydb-images failed")
 	}
-	req := regexp.MustCompile(`(?s)- name: Require AlloyDB's server images\n\s+if: startsWith\(matrix\.shard, 'alloydb'\) && needs\.alloydb-images\.result != 'success'\n.*?exit 1`)
-	step := req.FindString(compat)
-	if step == "" {
-		t.Error("the compat job's alloydb* parts do not fail at once when alloydb-images did not succeed")
-	} else if !strings.Contains(step, "::error") || !strings.Contains(step, "alloydb-images") {
-		t.Errorf("the alloydb* parts' failure does not name the alloydb-images job:\n%s", step)
+	req := regexp.MustCompile(`(?s)- name: Require AlloyDB's server images\n\s+if: \(([^\n]*)\) && needs\.alloydb-images\.result != 'success'\n.*?exit 1`)
+	rm := req.FindStringSubmatch(compat)
+	if rm == nil {
+		t.Fatal("the compat job's AlloyDB parts do not fail at once when alloydb-images did not succeed")
+	}
+	if step := rm[0]; !strings.Contains(step, "::error") || !strings.Contains(step, "alloydb-images") {
+		t.Errorf("the AlloyDB parts' failure does not name the alloydb-images job:\n%s", step)
+	}
+	// Every shard whose instance serves AlloyDB loads the images, and
+	// fails at once without them: sql's and sqlreplicas' instance is
+	// alloydb's, and Landing 173's run 46579391478 timed out four of the
+	// sql shard's AlloyDB browser tests while their instance built
+	// PostgreSQL 18's images (about 7.5 minutes on a runner).
+	requires := func(shard string) bool {
+		for _, alt := range strings.Split(rm[1], "||") {
+			alt = strings.TrimSpace(alt)
+			if p, ok := strings.CutPrefix(alt, "startsWith(matrix.shard, '"); ok && strings.HasSuffix(p, "')") {
+				if strings.HasPrefix(shard, strings.TrimSuffix(p, "')")) {
+					return true
+				}
+			} else if p, ok := strings.CutPrefix(alt, "matrix.shard == '"); ok && strings.HasSuffix(p, "'") {
+				if shard == strings.TrimSuffix(p, "'") {
+					return true
+				}
+			} else {
+				t.Fatalf("Require AlloyDB's server images: an alternative this test does not read: %q", alt)
+			}
+		}
+		return false
+	}
+	for _, shard := range strings.Fields(compatShard(t, "")["COMPAT_SHARDS"]) {
+		serves := slices.Contains(strings.Split(compatShard(t, shard)["SERVICES"], ","), "alloydb")
+		if got := requires(shard); got != serves {
+			t.Errorf("shard %s: its instance serves AlloyDB: %v; Require AlloyDB's server images covers it: %v", shard, serves, got)
+		}
+	}
+	if !strings.Contains(compat, `case ",$SERVICES," in *,alloydb,*) true`) || !strings.Contains(compat, `echo "alloydb=$alloydb"`) {
+		t.Error("the compat job's part step does not set steps.part.outputs.alloydb from the shard's SERVICES")
+	}
+	for _, re := range []string{
+		`(?s)download-artifact@[^\n]*\n\s+if: steps\.part\.outputs\.alloydb == 'true'\n\s+with:\n\s+pattern: alloydb-images-\*`,
+		`- name: Load AlloyDB's server images\n\s+if: steps\.part\.outputs\.alloydb == 'true'\n`,
+	} {
+		if !regexp.MustCompile(re).MatchString(compat) {
+			t.Errorf("the AlloyDB images' download or load is not gated on steps.part.outputs.alloydb (every part whose instance serves AlloyDB): %s", re)
+		}
 	}
 	if strings.Index(compat, "Require AlloyDB's server images") > strings.Index(compat, "actions/checkout@") {
 		t.Error("the alloydb* parts check for alloydb-images after checking out, not at once")

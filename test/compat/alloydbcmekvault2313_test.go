@@ -283,10 +283,22 @@ func TestAlloyDBCMEKVolumeGrows(t *testing.T) {
 			t.Fatalf("%s: %v", q, err)
 		}
 	}
-	sctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	defer cancel()
+	// Each look inside the node has its own two minutes: one deadline
+	// for all of them also ran through the inserts below, so on a slow
+	// runner the later looks read nothing (Landing 173's alloydb 3/10:
+	// "the volume is 0 bytes", then an index out of range).
+	sh := func(script string) string {
+		t.Helper()
+		sctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+		defer cancel()
+		out, err := dockerSh(sctx, node, script)
+		if err != nil {
+			t.Fatalf("in the node: %s: %v: %q", script, err, out)
+		}
+		return out
+	}
 	// The volume holding the marker, and its size now.
-	out, _ := dockerSh(sctx, node, `for m in /var/lib/cloudburrow-crypt/*-adb-*; do grep -r -l -a -q -F `+marker+` "$m" 2>/dev/null && { echo "$m"; df -B1 --output=size "$m" | tail -n 1; }; done`)
+	out := sh(`for m in /var/lib/cloudburrow-crypt/*-adb-*; do grep -r -l -a -q -F ` + marker + ` "$m" 2>/dev/null && { echo "$m"; df -B1 --output=size "$m" | tail -n 1; }; done; true`)
 	f := strings.Fields(out)
 	if len(f) != 2 {
 		t.Fatalf("the cluster's open volume: %q", out)
@@ -315,13 +327,13 @@ func TestAlloyDBCMEKVolumeGrows(t *testing.T) {
 	if err := pg.QueryRow(ctx, "SELECT v FROM fill WHERE id = 1").Scan(&got); err != nil || got != marker {
 		t.Errorf("the first row: %q, %v", got, err)
 	}
-	out, _ = dockerSh(sctx, node, `df -B1 --output=size "`+mnt+`" | tail -n 1`)
+	out = sh(`df -B1 --output=size "` + mnt + `" | tail -n 1`)
 	size, _ := strconv.ParseInt(strings.TrimSpace(out), 10, 64)
 	if size <= first || size < total {
 		t.Errorf("the volume is %d bytes, %d at first, holding %d", size, first, total)
 	}
 	img := "/var/lib/cloudburrow-alloydb/" + filepath.Base(mnt) + "/.cloudburrow-crypt"
-	if out, _ := dockerSh(sctx, node, `stat -c %s `+img+`; grep -c -a -F `+marker+` `+img+` || true`); strings.Fields(out)[len(strings.Fields(out))-1] != "0" {
+	if out := sh(`stat -c %s ` + img + `; grep -c -a -F ` + marker + ` ` + img + ` || true`); len(strings.Fields(out)) != 2 || strings.Fields(out)[1] != "0" {
 		t.Errorf("the image %s: %q, want it larger and without the marker", img, out)
 	}
 }

@@ -356,55 +356,35 @@ jobs:
 
   # The patched Spanner emulator every CLI embeds (#2029): Google's emulator
   # and GoogleSQL, from the source third_party/spanner-emulator pins and
-  # checks, with CloudBurrow's patches, built once per architecture on that
-  # architecture's runner (a C++ build under emulation would not finish), by
-  # scripts/spanner-emulator-binaries.sh. Never from a cache: what a release
-  # ships is built by this run. The build jobs check each archive against
-  # the SHA-256 sums this job writes beside it.
+  # checks, with CloudBurrow's patches. Building it is hours of Bazel an
+  # architecture, so spanner-emulator-publish.yml builds it once per version
+  # and publishes it as this repository's release spanner-emulator-<version>
+  # (#2332); this job only downloads that release's archive, in seconds. It
+  # fails unless the archive is there, its SHA-256 is the one
+  # third_party/spanner-emulator/prebuilt.json pins, and its version is the
+  # one this checkout's sources.json and patches give: never a fallback to a
+  # build of its own, a cache, or an unpinned file. It hands the build jobs
+  # the same artifact, archive and SHA256SUMS-<arch>, the build job used to.
+  # ci.yml's build job fetches the same pinned amd64 archive (#2336).
   spanner-emulator:
-    name: build the Spanner emulator linux/${{ matrix.arch }}
+    name: fetch the Spanner emulator linux/${{ matrix.arch }}
     needs: require-ci-green
     strategy:
       matrix:
-        include:
-          - { arch: amd64, runner: ubuntu-24.04 }
-          - { arch: arm64, runner: ubuntu-24.04-arm }
-    runs-on: ${{ matrix.runner }}
-    # Bazel builds GoogleSQL and the emulator from nothing: hours on a
-    # standard runner's 4 CPUs (GoogleSQL alone took over an hour on 8).
-    timeout-minutes: 330
+        arch: [amd64, arm64]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.RELEASE_REF }}
-      - name: Make room for Bazel's output base
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift
-          df -h /
-      - name: Build the emulator
+      # scripts/spanner-emulator-fetch.sh, which ci.yml's build job runs too
+      # (#2336): any status but 0, including 3 (no build pinned for these
+      # patches), fails the release.
+      - name: Download the pinned archive and check it
         env:
-          SPANNER_EMULATOR_BUILD_DIR: ${{ runner.temp }}/spanner-emulator-build
-          BAZEL_JOBS: "4"
-        run: bash scripts/spanner-emulator-binaries.sh -arch "${{ matrix.arch }}" -out "$RUNNER_TEMP/spanner-emulator"
-      - name: Write the archive's SHA-256 sum
-        run: |
-          cd "$RUNNER_TEMP/spanner-emulator"
-          sha256sum spanner-emulator-*-linux-${{ matrix.arch }}.tar.gz | tee SHA256SUMS-${{ matrix.arch }}
-      # The amd64 build, under the key ci.yml's build job restores, so CI
-      # tests this build's inputs without building them (#2263; the same
-      # path and key as spanner-emulator.yml). A save under a key already
-      # cached does nothing; the release itself never reads the cache.
-      - name: Stage the amd64 archive for ci.yml
-        if: matrix.arch == 'amd64'
-        run: |
-          mkdir -p "$RUNNER_TEMP/spanner-emulator-linux-amd64"
-          cp "$RUNNER_TEMP"/spanner-emulator/spanner-emulator-*-linux-amd64.tar.gz "$RUNNER_TEMP"/spanner-emulator/SHA256SUMS-amd64 "$RUNNER_TEMP/spanner-emulator-linux-amd64/"
-      - name: Save the amd64 archive for ci.yml
-        if: matrix.arch == 'amd64'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/spanner-emulator-linux-amd64
-          key: spanner-emulator-linux-amd64-${{ hashFiles('third_party/spanner-emulator/sources.json', 'third_party/spanner-emulator/Dockerfile.tail', 'third_party/spanner-emulator/patches/**', 'scripts/spanner-emulator-binaries.sh') }}
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/spanner-emulator-fetch.sh -arch "${{ matrix.arch }}" -out "$RUNNER_TEMP/spanner-emulator"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: spanner-emulator-linux-${{ matrix.arch }}
@@ -426,8 +406,8 @@ jobs:
       (needs.runtime-image-publish.result == 'success' ||
        (needs.runtime-image-publish.result == 'skipped' && !(startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.release_tag, 'v'))))
     runs-on: ubuntu-latest
-    # 20: the embedded BigQuery and Spanner emulators are built once, by the
-    # jobs above (#1087, #2029).
+    # 20: the embedded BigQuery emulator is built once, and the Spanner
+    # emulator fetched once, by the jobs above (#1087, #2029, #2332).
     timeout-minutes: 20
     strategy:
       matrix:
@@ -463,8 +443,8 @@ jobs:
           sha256sum -c SHA256SUMS
           cp bigquery-emulator-* "$GITHUB_WORKSPACE/internal/bigqueryimage/bin/"
 
-      # The patched Spanner emulator the spanner-emulator jobs built (#2029),
-      # each archive checked against its sum, then held to the patches
+      # The patched Spanner emulator the spanner-emulator jobs fetched (#2029,
+      # #2332), each archive checked against its sum, then held to the patches
       # checked out here: an archive's name carries their hash, and the test
       # fails unless this CLI embeds a whole build for both architectures.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -494,7 +474,9 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
           LOCAL_AI_DIGEST: ${{ needs.runtime-image-publish.outputs.digest }}
         run: |
-          VERSION="$(git describe --tags --always --dirty)"
+          # Only vX.Y.Z tags name a version: spanner-emulator-* tags (#2332)
+          # mark build inputs, not releases.
+          VERSION="$(git describe --tags --match 'v*' --always --dirty)"
           # A release CLI defaults --local-ai-image to the runtime image this
           # run published, by digest; any other build keeps the unpublished
           # `make litert-lm` tag (#602).
@@ -590,7 +572,8 @@ jobs:
   # maintainer adds; without them (a fork, or before they are added) the job
   # passes with a notice and the release ships the unsigned archives. A dry
   # run signs too, so signing can be checked without publishing anything.
-  # It runs nothing from the source tree: only the already-built artifacts.
+  # It runs nothing from the source tree: only the already-built artifacts,
+  # and it reads one file from it, the CLI's entitlements.
   sign-macos:
     name: sign and notarize darwin
     needs: build
@@ -645,6 +628,16 @@ jobs:
           path: dist
           merge-multiple: true
 
+      # The CLI's entitlements, data only: nothing from the tree runs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_REF }}
+          path: src
+          sparse-checkout: deploy/macos
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+        if: steps.secrets.outputs.present == 'true'
+
       # A throwaway keychain holding only the Developer ID certificate, with
       # a random password nobody knows; codesign is the only tool allowed to
       # use the key. The .p12 is deleted as soon as it is imported.
@@ -693,6 +686,12 @@ jobs:
 
       # Hardened runtime and a secure timestamp are both required for
       # notarization. --force replaces the ad-hoc signature Go's linker adds.
+      # The CLI is signed with deploy/macos/cloudburrow.entitlements: the
+      # hardened runtime kills a process that runs wazero's compiled code
+      # (Speech's whisper.cpp, rnnoise and AMR, OCR's Tesseract) without
+      # com.apple.security.cs.allow-unsigned-executable-memory, which is
+      # how v0.10.0 died on its first transcription. The runner and its
+      # dylibs need no entitlements.
       - name: Sign the darwin binaries
         if: steps.secrets.outputs.present == 'true'
         env:
@@ -700,6 +699,8 @@ jobs:
         run: |
           set -eu
           keychain="${RUNNER_TEMP}/cloudburrow-signing.keychain-db"
+          entitlements=src/deploy/macos/cloudburrow.entitlements
+          plutil -lint "${entitlements}"
           mkdir -p work
           set --
           for archive in dist/cloudburrow_*_darwin_*.tar.gz; do
@@ -714,8 +715,16 @@ jobs:
           runner=""
           for r in work/cloudburrow_*_darwin_arm64/litert-lm/cloudburrow_generate; do [ -x "${r}" ] && runner="${r}"; done
           [ -n "${runner}" ] || { echo "::error::the darwin/arm64 archive has no litert-lm/cloudburrow_generate"; exit 1; }
-          for bin in work/*/litert-lm/*.dylib work/*/litert-lm/cloudburrow_generate work/*/cloudburrow; do
+          for bin in work/*/litert-lm/*.dylib work/*/litert-lm/cloudburrow_generate; do
             codesign --force --options runtime --timestamp --keychain "${keychain}" --sign "${IDENTITY}" "${bin}"
+          done
+          for bin in work/*/cloudburrow; do
+            codesign --force --options runtime --timestamp --entitlements "${entitlements}" --keychain "${keychain}" --sign "${IDENTITY}" "${bin}"
+            codesign -d --entitlements - --xml "${bin}" 2>/dev/null > "${RUNNER_TEMP}/entitlements.plist"
+            [ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.cs.allow-unsigned-executable-memory' "${RUNNER_TEMP}/entitlements.plist" 2>&1)" = true ] \
+              || { echo "::error::${bin} is signed without deploy/macos/cloudburrow.entitlements"; exit 1; }
+          done
+          for bin in work/*/litert-lm/*.dylib work/*/litert-lm/cloudburrow_generate work/*/cloudburrow; do
             codesign --verify --strict --verbose=2 "${bin}"
             details="$(codesign -dv --verbose=2 "${bin}" 2>&1)"
             echo "${details}"
@@ -726,6 +735,37 @@ jobs:
             echo "${details}" | grep -q 'flags=.*(runtime)' \
               || { echo "::error::${bin} is not signed with the hardened runtime"; exit 1; }
           done
+
+      # The signed CLIs run every embedded WebAssembly module through
+      # wazero's compiler, under the signature being shipped, before it is
+      # notarized. GitHub's macOS runners (VMs, SIP disabled) do not enforce
+      # the hardened runtime (probe run 46625383249), so there this shows the
+      # CLIs run their WebAssembly, not that the entitlement is present: the
+      # codesign -d checks in the signing step and after re-packaging hold
+      # that. A copy re-signed ad hoc without entitlements tells which kind
+      # of runner this is, and the step says so. amd64 runs under Rosetta.
+      - name: Run the signed CLIs' WebAssembly self-test
+        if: steps.secrets.outputs.present == 'true'
+        timeout-minutes: 5
+        run: |
+          set -eu
+          for bin in work/*_darwin_arm64/cloudburrow; do
+            "${bin}" selftest wasm
+            cp "${bin}" "${RUNNER_TEMP}/cb-bare"
+            codesign --force --options runtime --sign - "${RUNNER_TEMP}/cb-bare"
+            sip="$(csrutil status 2>&1)"
+            if "${RUNNER_TEMP}/cb-bare" selftest wasm > /dev/null; then
+              echo "::notice::this runner does not enforce the hardened runtime (${sip}): the self-test shows the signed CLI runs its WebAssembly; its entitlement is checked with codesign -d"
+            else
+              echo "this runner enforces the hardened runtime: an unentitled copy was killed (exit $?), the signed CLI ran"
+            fi
+            rm -f "${RUNNER_TEMP}/cb-bare"
+          done
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then
+            for bin in work/*_darwin_amd64/cloudburrow; do arch -x86_64 "${bin}" selftest wasm; done
+          else
+            echo "::warning::Rosetta is not installed on this runner; the darwin/amd64 CLI's self-test did not run"
+          fi
 
       # notarytool takes a zip, not a tarball or a bare binary; one zip holds
       # both. A bare Mach-O cannot have its ticket stapled, so Gatekeeper
@@ -782,6 +822,23 @@ jobs:
             COPYFILE_DISABLE=1 tar --no-mac-metadata -czf "dist/${name}.tar.gz" -C work "${name}"
             (cd dist && shasum -a 256 "${name}.tar.gz" > "${name}.tar.gz.sha256" && cat "${name}.tar.gz.sha256")
           done
+          # What ships, read back from the archives: each CLI is signed with
+          # the hardened runtime and carries the entitlement wazero needs.
+          check="${RUNNER_TEMP}/cloudburrow-shipped"
+          for archive in dist/cloudburrow_*_darwin_*.tar.gz; do
+            rm -rf "${check}" && mkdir -p "${check}"
+            tar -xzf "${archive}" -C "${check}"
+            for bin in "${check}"/*/cloudburrow; do
+              codesign --verify --strict "${bin}"
+              codesign -dv "${bin}" 2>&1 | grep -q 'flags=0x[0-9a-f]*([a-z,]*runtime' \
+                || { echo "::error::${archive}'s CLI is not signed with the hardened runtime"; exit 1; }
+              codesign -d --entitlements - --xml "${bin}" 2>/dev/null > "${check}.plist"
+              [ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.cs.allow-unsigned-executable-memory' "${check}.plist" 2>&1)" = true ] \
+                || { echo "::error::${archive}'s CLI does not carry com.apple.security.cs.allow-unsigned-executable-memory"; exit 1; }
+              echo "${archive}: hardened runtime, allow-unsigned-executable-memory"
+            done
+          done
+          rm -rf "${check}" "${check}.plist"
           {
             echo "## macOS signing"
             echo

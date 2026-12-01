@@ -724,7 +724,7 @@ func (s *Server) msLogTick(n, every int) {
 	s.emu.RUnlock()
 	sort.Strings(due)
 	for _, name := range due {
-		ctx, cancel := context.WithTimeout(context.Background(), engineTimeout*4)
+		ctx, cancel := context.WithTimeout(s.lifetime(), engineTimeout*4)
 		err := s.msLogCycle(ctx, name, false)
 		cancel()
 		s.mslog.mu.Lock()
