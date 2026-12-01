@@ -18,9 +18,9 @@ import (
 	runpb "cloud.google.com/go/run/apiv2/runpb"
 	mdns "github.com/miekg/dns"
 	"golang.org/x/crypto/ssh"
+	dnsv1 "google.golang.org/api/dns/v1"
 	"google.golang.org/api/iterator"
 	"google.golang.org/api/option"
-	dnsv1 "google.golang.org/api/dns/v1"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/protobuf/proto"
@@ -127,7 +127,7 @@ func TestCloudDNSRound2FromVMs2350(t *testing.T) {
 	fwd := "ct-r2fwd-" + sfx
 	if _, err := svc.ManagedZones.Create(p, &dnsv1.ManagedZone{Name: fwd, DnsName: fwdDomain, Description: "", Visibility: "private",
 		PrivateVisibilityConfig: &dnsv1.ManagedZonePrivateVisibilityConfig{Networks: []*dnsv1.ManagedZonePrivateVisibilityConfigNetwork{{NetworkUrl: def}}},
-		ForwardingConfig: &dnsv1.ManagedZoneForwardingConfig{TargetNameServers: []*dnsv1.ManagedZoneForwardingConfigNameServerTarget{{Ipv4Address: ips[srv]}}}}).Do(); err != nil {
+		ForwardingConfig:        &dnsv1.ManagedZoneForwardingConfig{TargetNameServers: []*dnsv1.ManagedZoneForwardingConfigNameServerTarget{{Ipv4Address: ips[srv]}}}}).Do(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { dnsDeleteZone(svc, p, fwd) })
