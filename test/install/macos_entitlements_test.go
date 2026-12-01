@@ -16,6 +16,17 @@ import (
 // checked-in entitlements, the release passing them to codesign for the
 // CLI, the signed CLIs running their WebAssembly before notarization, and
 // CI running the same check under an ad-hoc hardened-runtime signature.
+//
+// GitHub's macOS runners are VMs with SIP disabled and do not enforce the
+// hardened runtime (probe run 46625383249: an unentitled hardened binary
+// got MAP_JIT and ran code from an anonymous RX page), so running the CLI
+// there cannot show the entitlement is present. The signature itself is
+// read back (codesign -d --entitlements, PlistBuddy) wherever it is made
+// and from the archives that ship, and that is what fails without it.
+
+// entitlementCheck reads the entitlement back from a signature: it must be
+// present and true, not merely mentioned.
+var entitlementCheck = regexp.MustCompile(`codesign -d --entitlements - --xml [^\n]*> "[^"\n]+"\n\s+\[ "\$\(/usr/libexec/PlistBuddy -c ["']Print :(?:\$\{key\}|com\.apple\.security\.cs\.allow-unsigned-executable-memory)["'] [^\n]*\)" = true \]`)
 
 const entitlementsPath = "deploy/macos/cloudburrow.entitlements"
 
@@ -37,7 +48,17 @@ func TestMacOSEntitlementsAllowUnsignedExecutableMemoryOnly(t *testing.T) {
 
 func TestReleaseSignsTheCLIWithTheEntitlements(t *testing.T) {
 	sign := job(t, releaseJobs(t), "sign-macos")
+	// Read back after signing, and again from the re-packaged archives.
+	if n := len(entitlementCheck.FindAllString(sign, -1)); n < 2 {
+		t.Errorf("sign-macos reads the entitlement back from %d signatures, want the signed CLIs and the shipped archives' (2)", n)
+	}
+	repack := sign[strings.Index(sign, "name: Re-package the signed archives"):]
+	if !entitlementCheck.MatchString(repack) || !strings.Contains(repack, `tar -xzf "${archive}"`) {
+		t.Error("sign-macos does not check the entitlement in the archives it ships")
+	}
 	for _, want := range []string{
+		`codesign --force --options runtime --sign - "${RUNNER_TEMP}/cb-bare"`,
+		"::notice::this runner does not enforce the hardened runtime",
 		"sparse-checkout: deploy/macos",
 		"entitlements=src/" + entitlementsPath,
 		`plutil -lint "${entitlements}"`,
@@ -62,7 +83,10 @@ func TestReleaseSignsTheCLIWithTheEntitlements(t *testing.T) {
 
 	// The signed CLIs run their WebAssembly after signing and before
 	// notarization.
-	selftest := strings.Index(sign, `for bin in work/*_darwin_arm64/cloudburrow; do "${bin}" selftest wasm; done`)
+	selftest := -1
+	if m := regexp.MustCompile(`for bin in work/\*_darwin_arm64/cloudburrow; do\n\s+"\$\{bin\}" selftest wasm\n`).FindStringIndex(sign); m != nil {
+		selftest = m[0]
+	}
 	signed := strings.Index(sign, "name: Sign the darwin binaries")
 	notarize := strings.Index(sign, "name: Notarize")
 	if selftest < 0 || signed < 0 || notarize < 0 || !(signed < selftest && selftest < notarize) {
@@ -79,11 +103,21 @@ func TestCIRunsTheSelfTestUnderTheHardenedRuntime(t *testing.T) {
 		"codesign --force --options runtime --entitlements " + entitlementsPath + " --sign -",
 		"codesign --force --options runtime --sign -",
 		`"$RUNNER_TEMP/cb-entitled" selftest wasm`,
-		`if "$RUNNER_TEMP/cb-bare" selftest wasm; then`,
+		`if "$RUNNER_TEMP/cb-bare" selftest wasm > /dev/null; then`,
+		"::notice::this runner does not enforce the hardened runtime",
+		"key=com.apple.security.cs.allow-unsigned-executable-memory",
 	} {
 		if !strings.Contains(ci, want) {
 			t.Errorf("ci.yml's build-macos does not contain %q", want)
 		}
+	}
+	if !entitlementCheck.MatchString(ci) {
+		t.Error("ci.yml's build-macos does not read the entitlement back from the signed CLI")
+	}
+	// A runner that does not kill the unentitled copy is reported, never
+	// an error by itself: the signature check above is what must fail.
+	if strings.Contains(ci, "the self-test no longer detects a missing entitlement") {
+		t.Error("ci.yml's build-macos still fails when the runner does not enforce the hardened runtime")
 	}
 	if !regexp.MustCompile(`(?m)^    timeout-minutes: ([1-9]|1[0-5])$`).MatchString(ci) {
 		t.Error("ci.yml's build-macos runs longer than 15 minutes")

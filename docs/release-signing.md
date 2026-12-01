@@ -144,11 +144,21 @@ transcription. `com.apple.security.cs.allow-jit` covers only `MAP_JIT` regions, 
 help. Notarization accepts the entitlement for Developer ID software. The LiteRT-LM runner and its
 dylibs are signed without entitlements, and library validation stays on.
 
-After signing, before notarizing, the job runs the CLI's `selftest wasm` command (a release check left out
-of the usage) on the signed arm64 CLI, and on the amd64 one under Rosetta; it runs every embedded
-module through wazero's compiler with no model or network, so a signature that cannot run them
-fails the job. CI's `build-macos` job does the same under an ad-hoc hardened-runtime signature,
-with and without the entitlements, on every push to main. To check by hand:
+The job reads the entitlement back from each signed CLI (`codesign -d --entitlements`), and again
+from the re-packaged archives that ship, and fails if it is missing. It also runs the CLI's
+`selftest wasm` command (a release check left out of the usage) on the signed arm64 CLI, and on the
+amd64 one under Rosetta, before notarizing; it runs every embedded module through wazero's compiler
+with no model or network. CI's `build-macos` job does the same under an ad-hoc hardened-runtime
+signature on every push to main.
+
+The read-back is the check that holds the entitlement; running the CLI is not, on GitHub's runners.
+Their macOS runners are VMs with SIP disabled and do not enforce the hardened runtime at all: in
+probe run 46625383249 (macOS 26.7.2, `kern.hv_vmm_present: 1`, `csrutil status` disabled), a
+hardened binary with no entitlements got a `MAP_JIT` mapping and ran code from an anonymous
+read-execute page, both of which a Mac with SIP enabled refuses or kills. Both jobs therefore also
+run a copy re-signed without entitlements: where it is killed, the runner enforces the hardened
+runtime and the self-test is evidence too; where it is not, the job prints a notice saying so. On a
+Mac with SIP enabled, checked by hand:
 
 ```sh
 codesign --force --options runtime --entitlements deploy/macos/cloudburrow.entitlements --sign - bin/cloudburrow

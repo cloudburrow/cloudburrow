@@ -720,7 +720,8 @@ jobs:
           done
           for bin in work/*/cloudburrow; do
             codesign --force --options runtime --timestamp --entitlements "${entitlements}" --keychain "${keychain}" --sign "${IDENTITY}" "${bin}"
-            codesign -d --entitlements - --xml "${bin}" 2>/dev/null | grep -q 'com.apple.security.cs.allow-unsigned-executable-memory' \
+            codesign -d --entitlements - --xml "${bin}" 2>/dev/null > "${RUNNER_TEMP}/entitlements.plist"
+            [ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.cs.allow-unsigned-executable-memory' "${RUNNER_TEMP}/entitlements.plist" 2>&1)" = true ] \
               || { echo "::error::${bin} is signed without deploy/macos/cloudburrow.entitlements"; exit 1; }
           done
           for bin in work/*/litert-lm/*.dylib work/*/litert-lm/cloudburrow_generate work/*/cloudburrow; do
@@ -737,15 +738,29 @@ jobs:
 
       # The signed CLIs run every embedded WebAssembly module through
       # wazero's compiler, under the signature being shipped, before it is
-      # notarized: a signature the hardened runtime kills them under fails
-      # here (exit 137, SIGKILL "Code Signature Invalid") rather than on a
-      # user's first transcription. amd64 runs under Rosetta.
+      # notarized. GitHub's macOS runners (VMs, SIP disabled) do not enforce
+      # the hardened runtime (probe run 46625383249), so there this shows the
+      # CLIs run their WebAssembly, not that the entitlement is present: the
+      # codesign -d checks in the signing step and after re-packaging hold
+      # that. A copy re-signed ad hoc without entitlements tells which kind
+      # of runner this is, and the step says so. amd64 runs under Rosetta.
       - name: Run the signed CLIs' WebAssembly self-test
         if: steps.secrets.outputs.present == 'true'
         timeout-minutes: 5
         run: |
           set -eu
-          for bin in work/*_darwin_arm64/cloudburrow; do "${bin}" selftest wasm; done
+          for bin in work/*_darwin_arm64/cloudburrow; do
+            "${bin}" selftest wasm
+            cp "${bin}" "${RUNNER_TEMP}/cb-bare"
+            codesign --force --options runtime --sign - "${RUNNER_TEMP}/cb-bare"
+            sip="$(csrutil status 2>&1)"
+            if "${RUNNER_TEMP}/cb-bare" selftest wasm > /dev/null; then
+              echo "::notice::this runner does not enforce the hardened runtime (${sip}): the self-test shows the signed CLI runs its WebAssembly; its entitlement is checked with codesign -d"
+            else
+              echo "this runner enforces the hardened runtime: an unentitled copy was killed (exit $?), the signed CLI ran"
+            fi
+            rm -f "${RUNNER_TEMP}/cb-bare"
+          done
           if arch -x86_64 /usr/bin/true 2>/dev/null; then
             for bin in work/*_darwin_amd64/cloudburrow; do arch -x86_64 "${bin}" selftest wasm; done
           else
@@ -807,6 +822,23 @@ jobs:
             COPYFILE_DISABLE=1 tar --no-mac-metadata -czf "dist/${name}.tar.gz" -C work "${name}"
             (cd dist && shasum -a 256 "${name}.tar.gz" > "${name}.tar.gz.sha256" && cat "${name}.tar.gz.sha256")
           done
+          # What ships, read back from the archives: each CLI is signed with
+          # the hardened runtime and carries the entitlement wazero needs.
+          check="${RUNNER_TEMP}/cloudburrow-shipped"
+          for archive in dist/cloudburrow_*_darwin_*.tar.gz; do
+            rm -rf "${check}" && mkdir -p "${check}"
+            tar -xzf "${archive}" -C "${check}"
+            for bin in "${check}"/*/cloudburrow; do
+              codesign --verify --strict "${bin}"
+              codesign -dv "${bin}" 2>&1 | grep -q 'flags=0x[0-9a-f]*([a-z,]*runtime' \
+                || { echo "::error::${archive}'s CLI is not signed with the hardened runtime"; exit 1; }
+              codesign -d --entitlements - --xml "${bin}" 2>/dev/null > "${check}.plist"
+              [ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.cs.allow-unsigned-executable-memory' "${check}.plist" 2>&1)" = true ] \
+                || { echo "::error::${archive}'s CLI does not carry com.apple.security.cs.allow-unsigned-executable-memory"; exit 1; }
+              echo "${archive}: hardened runtime, allow-unsigned-executable-memory"
+            done
+          done
+          rm -rf "${check}" "${check}.plist"
           {
             echo "## macOS signing"
             echo
