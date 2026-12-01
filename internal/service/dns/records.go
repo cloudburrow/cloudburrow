@@ -260,6 +260,13 @@ func checkZoneLocked(z *zone, sets map[string]*dnsv1.ResourceRecordSet, adds []*
 // in the same change), and the zone must be valid afterwards; otherwise
 // nothing is applied. It records and returns the change.
 func (s *Server) applyLocked(z *zone, adds, dels []*dnsv1.ResourceRecordSet, path, dpath func(int) string) (*dnsv1.Change, error) {
+	if z.Zone.ForwardingConfig != nil || z.Zone.PeeringConfig != nil {
+		// "Instead of creating records within the zone, you specify a set
+		// of forwarding targets" (dns/docs/zones/zones-overview); a peering
+		// zone's records are its target network's. The refusal's text is
+		// UNVERIFIED (re-read 2026-12-01: https://docs.cloud.google.com/dns/docs/error-messages).
+		return nil, errf(http.StatusBadRequest, "invalid", "The managed zone '%s' is a forwarding or peering zone: it holds no record sets of its own.", z.Zone.Name)
+	}
 	if len(adds) > int(Quotas.RrsetAdditionsPerChange) {
 		return nil, quotaExceeded("rrsetAdditionsPerChange")
 	}

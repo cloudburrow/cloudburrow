@@ -147,10 +147,8 @@ func checkDNSName(field, name string) error {
 // later round builds.
 func unsupportedZoneConfig(field string, z *dnsv1.ManagedZone) error {
 	switch {
-	case z.ForwardingConfig != nil:
-		return unimplemented("forwarding zones (%s.forwardingConfig) are not served yet", field)
-	case z.PeeringConfig != nil:
-		return unimplemented("peering zones (%s.peeringConfig) are not served yet", field)
+	case z.ForwardingConfig != nil && len(z.ForwardingConfig.OutboundEndpoints) > 0:
+		return unimplemented("outbound endpoints (%s.forwardingConfig.outboundEndpoints) are not served yet", field)
 	case z.ReverseLookupConfig != nil:
 		return unimplemented("managed reverse lookup zones (%s.reverseLookupConfig) are not served yet", field)
 	case z.ServiceDirectoryConfig != nil:
@@ -159,9 +157,92 @@ func unsupportedZoneConfig(field string, z *dnsv1.ManagedZone) error {
 		return unimplemented("name server sets (%s.nameServerSet) are not served", field)
 	case z.DnssecConfig != nil && z.DnssecConfig.State != "" && z.DnssecConfig.State != "off":
 		return unimplemented("DNSSEC (%s.dnssecConfig.state %q) is not served yet", field, z.DnssecConfig.State)
-	case z.CloudLoggingConfig != nil && z.CloudLoggingConfig.EnableLogging:
-		return unimplemented("query logging (%s.cloudLoggingConfig.enableLogging) is not served yet", field)
 	}
+	return nil
+}
+
+// checkZoneKind checks and normalises a forwarding zone's targets and a
+// peering zone's target network (#2350, round 2), as
+// https://docs.cloud.google.com/dns/docs/zones/zones-overview describes
+// them (read 2026-12-01): both are private zones; a forwarding target is
+// an IPv4 or IPv6 address outside the prohibited ranges, or one fully
+// qualified domain name ("You can only have a single forwarding target"
+// then), at most 50; a peering zone's target network must exist.
+func (s *Server) checkZoneKind(field, project string, mz *dnsv1.ManagedZone) error {
+	fc, pc := mz.ForwardingConfig, mz.PeeringConfig
+	if fc == nil && pc == nil {
+		return nil
+	}
+	if fc != nil && pc != nil {
+		return invalidValue(field+".peeringConfig", "a zone forwards or peers, not both")
+	}
+	if mz.Visibility != "private" {
+		f := field + ".forwardingConfig"
+		if pc != nil {
+			f = field + ".peeringConfig"
+		}
+		return invalidValue(f, "only a private zone forwards or peers")
+	}
+	if fc != nil {
+		fc.Kind = "dns#managedZoneForwardingConfig"
+		if len(fc.TargetNameServers) == 0 {
+			return required(field + ".forwardingConfig.targetNameServers")
+		}
+		if len(fc.TargetNameServers) > int(Quotas.TargetNameServersPerManagedZone) {
+			return quotaExceeded("targetNameServersPerManagedZone")
+		}
+		for i, t := range fc.TargetNameServers {
+			f := fmt.Sprintf("%s.forwardingConfig.targetNameServers[%d]", field, i)
+			if t == nil {
+				return required(f)
+			}
+			set := 0
+			for _, v := range []string{t.Ipv4Address, t.Ipv6Address, t.DomainName} {
+				if v != "" {
+					set++
+				}
+			}
+			if set != 1 {
+				return invalidValue(f, "exactly one of ipv4Address, ipv6Address and domainName")
+			}
+			switch {
+			case t.Ipv4Address != "":
+				if err := checkTargetAddr(f+".ipv4Address", t.Ipv4Address, false); err != nil {
+					return err
+				}
+			case t.Ipv6Address != "":
+				if err := checkTargetAddr(f+".ipv6Address", t.Ipv6Address, true); err != nil {
+					return err
+				}
+			default:
+				if len(fc.TargetNameServers) > 1 {
+					return invalidValue(f+".domainName", "a forwarding zone with a domain name target has no other target")
+				}
+				d := t.DomainName
+				if !strings.HasSuffix(d, ".") {
+					d += "."
+				}
+				if _, ok := mdns.IsDomainName(d); !ok || strings.Contains(d, "*") || d == "." {
+					return invalidValue(f+".domainName", t.DomainName)
+				}
+			}
+			if err := checkForwardingPath(f+".forwardingPath", t.ForwardingPath); err != nil {
+				return err
+			}
+			t.Kind = "dns#managedZoneForwardingConfigNameServerTarget"
+		}
+		return nil
+	}
+	pc.Kind = "dns#managedZonePeeringConfig"
+	if pc.TargetNetwork == nil || pc.TargetNetwork.NetworkUrl == "" {
+		return required(field + ".peeringConfig.targetNetwork.networkUrl")
+	}
+	rel, ok := s.network(pc.TargetNetwork.NetworkUrl, project)
+	if !ok {
+		return invalidValue(field+".peeringConfig.targetNetwork.networkUrl", pc.TargetNetwork.NetworkUrl)
+	}
+	pc.TargetNetwork.NetworkUrl = computeURL + rel
+	pc.TargetNetwork.Kind = "dns#managedZonePeeringConfigTargetNetwork"
 	return nil
 }
 
@@ -323,6 +404,9 @@ func (s *Server) CreateZone(project string, mz *dnsv1.ManagedZone) (*dnsv1.Manag
 	if err := s.checkVisibility(field, project, mz); err != nil {
 		return nil, err
 	}
+	if err := s.checkZoneKind(field, project, mz); err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	key := zoneKey(project, mz.Name)
 	if _, ok := s.zones[key]; ok {
@@ -347,6 +431,10 @@ func (s *Server) CreateZone(project string, mz *dnsv1.ManagedZone) (*dnsv1.Manag
 		Kind: "dns#managedZone", Name: mz.Name, DnsName: mz.DnsName, Description: mz.Description, Labels: mz.Labels,
 		Visibility: mz.Visibility, PrivateVisibilityConfig: mz.PrivateVisibilityConfig, Id: newID(), CreationTime: s.stamp(),
 		CloudLoggingConfig: &dnsv1.ManagedZoneCloudLoggingConfig{Kind: "dns#managedZoneCloudLoggingConfig"},
+		ForwardingConfig:   mz.ForwardingConfig, PeeringConfig: mz.PeeringConfig,
+	}
+	if mz.CloudLoggingConfig != nil {
+		out.CloudLoggingConfig.EnableLogging = mz.CloudLoggingConfig.EnableLogging
 	}
 	if mz.DnssecConfig != nil {
 		out.DnssecConfig = &dnsv1.ManagedZoneDnsSecConfig{Kind: "dns#managedZoneDnsSecConfig", State: "off",
@@ -498,6 +586,33 @@ func (s *Server) UpdateZone(project, ref string, mz *dnsv1.ManagedZone, present 
 			return nil, err
 		}
 	}
+	if replace || present["forwardingConfig"] || present["peeringConfig"] {
+		// A zone keeps its kind: a forwarding zone's targets and a peering
+		// zone's network change, neither is added to nor taken from a zone.
+		probe := &dnsv1.ManagedZone{Visibility: cur.Visibility, ForwardingConfig: mz.ForwardingConfig, PeeringConfig: mz.PeeringConfig}
+		if !replace && !present["forwardingConfig"] {
+			probe.ForwardingConfig = cur.ForwardingConfig
+		}
+		if !replace && !present["peeringConfig"] {
+			probe.PeeringConfig = cur.PeeringConfig
+		}
+		if (probe.ForwardingConfig == nil) != (cur.ForwardingConfig == nil) {
+			return nil, invalidValue(field+".forwardingConfig", "a zone's kind cannot change")
+		}
+		if (probe.PeeringConfig == nil) != (cur.PeeringConfig == nil) {
+			return nil, invalidValue(field+".peeringConfig", "a zone's kind cannot change")
+		}
+		if err := s.checkZoneKind(field, project, probe); err != nil {
+			return nil, err
+		}
+		next.ForwardingConfig, next.PeeringConfig = probe.ForwardingConfig, probe.PeeringConfig
+	}
+	if replace || present["cloudLoggingConfig"] {
+		next.CloudLoggingConfig = &dnsv1.ManagedZoneCloudLoggingConfig{Kind: "dns#managedZoneCloudLoggingConfig"}
+		if mz.CloudLoggingConfig != nil {
+			next.CloudLoggingConfig.EnableLogging = mz.CloudLoggingConfig.EnableLogging
+		}
+	}
 	if (replace || present["dnssecConfig"]) && mz.DnssecConfig != nil {
 		next.DnssecConfig = &dnsv1.ManagedZoneDnsSecConfig{Kind: "dns#managedZoneDnsSecConfig", State: "off",
 			NonExistence: mz.DnssecConfig.NonExistence, DefaultKeySpecs: mz.DnssecConfig.DefaultKeySpecs}
@@ -593,6 +708,27 @@ func copyZone(z *dnsv1.ManagedZone) *dnsv1.ManagedZone {
 			cp.GkeClusters = append(cp.GkeClusters, &gg)
 		}
 		c.PrivateVisibilityConfig = &cp
+	}
+	if f := z.ForwardingConfig; f != nil {
+		fc := *f
+		fc.TargetNameServers = nil
+		for _, t := range f.TargetNameServers {
+			tt := *t
+			fc.TargetNameServers = append(fc.TargetNameServers, &tt)
+		}
+		c.ForwardingConfig = &fc
+	}
+	if p := z.PeeringConfig; p != nil {
+		pc := *p
+		if p.TargetNetwork != nil {
+			tn := *p.TargetNetwork
+			pc.TargetNetwork = &tn
+		}
+		c.PeeringConfig = &pc
+	}
+	if l := z.CloudLoggingConfig; l != nil {
+		lc := *l
+		c.CloudLoggingConfig = &lc
 	}
 	c.ForceSendFields = []string{"Description"}
 	return &c

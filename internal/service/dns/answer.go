@@ -1,7 +1,6 @@
 package dns
 
 import (
-	"sort"
 	"strings"
 
 	mdns "github.com/miekg/dns"
@@ -17,6 +16,11 @@ type zoneView struct {
 	created string
 	nets    []string
 	clus    []string
+	// fwd are a forwarding zone's targets; peer is a peering zone's
+	// target network (relative); logging is cloudLoggingConfig's.
+	fwd     []Target
+	peer    string
+	logging bool
 	// rrs are the zone's records, parsed, by lowercase owner name and type.
 	rrs map[string]map[uint16][]mdns.RR
 }
@@ -26,6 +30,15 @@ func snapshotLocked(z *zone) *zoneView {
 	v := &zoneView{name: z.Zone.Name, project: z.Project, apex: strings.ToLower(z.Zone.DnsName),
 		public: z.Zone.Visibility != "private", created: z.Zone.CreationTime, rrs: map[string]map[uint16][]mdns.RR{}}
 	v.nets, v.clus = bindings(z.Zone)
+	if f := z.Zone.ForwardingConfig; f != nil {
+		for _, t := range f.TargetNameServers {
+			v.fwd = append(v.fwd, targetOf(t.Ipv4Address+t.Ipv6Address, t.DomainName, t.ForwardingPath))
+		}
+	}
+	if p := z.Zone.PeeringConfig; p != nil && p.TargetNetwork != nil {
+		v.peer = strings.TrimPrefix(p.TargetNetwork.NetworkUrl, computeURL)
+	}
+	v.logging = z.Zone.CloudLoggingConfig != nil && z.Zone.CloudLoggingConfig.EnableLogging
 	for _, r := range z.Rrsets {
 		owner := strings.ToLower(r.Name)
 		t := mdns.StringToType[r.Type]
@@ -45,22 +58,7 @@ func snapshotLocked(z *zone) *zoneView {
 }
 
 // views are the zones' snapshots.
-func (s *Server) views() []*zoneView {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	out := make([]*zoneView, 0, len(s.zones))
-	for _, z := range s.zones {
-		out = append(out, snapshotLocked(z))
-	}
-	// Of two zones of one DNS name, the older answers.
-	sort.Slice(out, func(i, j int) bool {
-		if out[i].created != out[j].created {
-			return out[i].created < out[j].created
-		}
-		return out[i].project+"/"+out[i].name < out[j].project+"/"+out[j].name
-	})
-	return out
-}
+func (s *Server) views() []*zoneView { return s.snapshot().zones }
 
 // within is whether name is apex or below it.
 func within(name, apex string) bool {
