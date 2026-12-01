@@ -103,73 +103,79 @@ func TestPlanShapes(t *testing.T) {
 	sc := docsSchema(false)
 	for _, c := range []struct{ sql, want string }{
 		{"SELECT s.SongName FROM Songs AS s", `
-Distributed Union(Global)
+Distributed Union
   Distributed Union(Local)
     Serialize Result
-      Scan[TableScan Songs full]
+      Filter Scan
+        Scan[TableScan Songs full]
 `},
 		{"SELECT lastname FROM singers WHERE singerid = 1", `
-Distributed Union(Global)
+Distributed Union
   Distributed Union(Local)
     Serialize Result
       Filter Scan
         Scan[TableScan Singers]
-        Seek Condition: $SingerId = 1
+          Seek Condition: $SingerId = 1
 `},
 		{"SELECT s.lastname FROM singers@{FORCE_INDEX=SingersByFirstLastName} as s WHERE s.firstname = 'Catalina'", `
-Distributed Union(Global)
+Distributed Union
   Distributed Union(Local)
     Serialize Result
       Filter Scan
         Scan[IndexScan SingersByFirstLastName]
-        Seek Condition: $FirstName = 'Catalina'
+          Seek Condition: $FirstName = 'Catalina'
 `},
 		{"SELECT s.SingerId, COUNT(*) AS SongCount FROM Songs AS s WHERE s.SingerId < 100 GROUP BY s.SingerId", `
-Distributed Union(Global)
+Distributed Union
   Distributed Union(Local)
     Serialize Result
       Aggregate{Stream}
         Input: Filter Scan
           Scan[TableScan Songs]
-          Seek Condition: $SingerId < 100
+            Seek Condition: $SingerId < 100
 `},
 		{"SELECT COUNT(*) FROM Songs", `
 Serialize Result
   Aggregate(Global){Stream}
-    Input: Distributed Union(Global)
+    Input: Distributed Union
       Distributed Union(Local)
         Aggregate(Local){Stream}
-          Input: Scan[TableScan Songs full]
+          Input: Filter Scan
+            Scan[TableScan Songs full]
 `},
 		{"SELECT al.AlbumTitle, so.SongName FROM Albums AS al, Songs AS so WHERE al.SingerId = so.SingerId AND al.AlbumId = so.AlbumId", `
-Distributed Union(Global)
+Distributed Union
   Distributed Union(Local)
     Serialize Result
       Cross Apply
-        Input: Scan[TableScan Albums full]
+        Input: Filter Scan
+          Scan[TableScan Albums full]
         Map: Filter Scan
           Scan[TableScan Songs]
-          Seek Condition: ($SingerId = $SingerId) AND ($AlbumId = $AlbumId)
+            Seek Condition: ($SingerId = $SingerId) AND ($AlbumId = $AlbumId)
 `},
 		{"SELECT a.AlbumTitle, s.SongName FROM Albums AS a JOIN@{JOIN_METHOD=HASH_JOIN} Songs AS s ON a.SingerId = s.SingerId AND a.AlbumId = s.AlbumId", `
 Serialize Result
   Hash Join
-    Build: Distributed Union(Global)
+    Build: Distributed Union
       Distributed Union(Local)
-        Scan[TableScan Albums full]
-    Probe: Distributed Union(Global)
+        Filter Scan
+          Scan[TableScan Albums full]
+    Probe: Distributed Union
       Distributed Union(Local)
-        Scan[TableScan Songs full]
+        Filter Scan
+          Scan[TableScan Songs full]
     Condition: $SingerId = $SingerId
     Condition: $AlbumId = $AlbumId
 `},
 		{"SELECT s.SongGenre FROM Songs AS s ORDER BY SongGenre LIMIT 3", `
 Serialize Result
   Sort Limit(Global)
-    Distributed Union(Global)
+    Distributed Union
       Distributed Union(Local)
         Sort Limit(Local)
-          Scan[TableScan Songs full]
+          Filter Scan
+            Scan[TableScan Songs full]
 `},
 		{"SELECT 1 + 2 AS Result", `
 Serialize Result
@@ -179,16 +185,16 @@ Serialize Result
 Serialize Result
   Distributed Cross Apply
     Input: Create Batch
-      Input: Distributed Union(Global)
+      Input: Distributed Union
         Distributed Union(Local)
           Filter Scan
             Scan[IndexScan SongsBySongName]
-            Seek Condition: STARTS_WITH($SongName, "B")
+              Seek Condition: STARTS_WITH($SongName, "B")
     Map: Cross Apply
       Input: Scan[BatchScan $v1]
       Map: Filter Scan
         Scan[TableScan Songs]
-        Seek Condition: ($SingerId' = $batched_SingerId) AND ($AlbumId' = $batched_AlbumId) AND ($TrackId' = $batched_TrackId)
+          Seek Condition: ($SingerId' = $batched_SingerId) AND ($AlbumId' = $batched_AlbumId) AND ($TrackId' = $batched_TrackId)
 `},
 	} {
 		nodes, _ := planFor(t, sc, c.sql)
@@ -234,7 +240,7 @@ func TestPlanDML(t *testing.T) {
 	for _, c := range []struct{ sql, want string }{
 		{"DELETE FROM Singers WHERE BirthDate IS NULL", `
 Apply Mutations
-  Distributed Union(Global)
+  Distributed Union
     Distributed Union(Local)
       Filter Scan
         Scan[TableScan Singers full]
@@ -242,20 +248,20 @@ Apply Mutations
 `},
 		{"DELETE FROM Singers WHERE FirstName = 'Alice'", `
 Apply Mutations
-  Distributed Union(Global)
+  Distributed Union
     Distributed Union(Local)
       Filter Scan
         Scan[IndexScan SingersByFirstLastName]
-        Seek Condition: $FirstName = 'Alice'
+          Seek Condition: $FirstName = 'Alice'
 `},
 		{"UPDATE Albums SET MarketingBudget = MarketingBudget * 2 WHERE SingerId = 1 THEN RETURN AlbumId", `
 Serialize Result
   Apply Mutations
-    Distributed Union(Global)
+    Distributed Union
       Distributed Union(Local)
         Filter Scan
           Scan[TableScan Albums]
-          Seek Condition: $SingerId = 1
+            Seek Condition: $SingerId = 1
 `},
 		{"INSERT INTO Singers (SingerId, FirstName) VALUES (10, 'A'), (11, 'B')", `
 Apply Mutations
@@ -294,13 +300,15 @@ Serialize Result
     Aggregate(Global){Hash}
       Input: Union All
         Union Input
-          Distributed Union(Global)
+          Distributed Union
             Distributed Union(Local)
-              Scan[TableScan Albums full]
+              Filter Scan
+                Scan[TableScan Albums full]
         Union Input
-          Distributed Union(Global)
+          Distributed Union
             Distributed Union(Local)
-              Scan[TableScan Songs full]
+              Filter Scan
+                Scan[TableScan Songs full]
     Condition: ($left_count > 0) AND ($right_count > 0)
 `},
 		{"SELECT SingerId FROM Albums EXCEPT ALL SELECT SingerId FROM Songs", `
@@ -310,60 +318,67 @@ Serialize Result
       Aggregate(Global){Hash}
         Input: Union All
           Union Input
-            Distributed Union(Global)
+            Distributed Union
               Distributed Union(Local)
-                Scan[TableScan Albums full]
+                Filter Scan
+                  Scan[TableScan Albums full]
           Union Input
-            Distributed Union(Global)
+            Distributed Union
               Distributed Union(Local)
-                Scan[TableScan Songs full]
+                Filter Scan
+                  Scan[TableScan Songs full]
       Condition: ($left_count > $right_count)
     Map: Array Unnest
 `},
 		{"SELECT FirstName FROM SingerNames WHERE SingerId = 1", `
 Serialize Result
   Filter
-    Distributed Union(Global)
+    Distributed Union
       Distributed Union(Local)
-        Scan[TableScan Singers full]
+        Filter Scan
+          Scan[TableScan Singers full]
     Condition: $SingerId = 1
 `},
 		{"SELECT s.SongName FROM Songs AS s TABLESAMPLE RESERVOIR (2 ROWS)", `
 Serialize Result
   Sort Limit
     Random Id Assign
-      Distributed Union(Global)
+      Distributed Union
         Distributed Union(Local)
-          Scan[TableScan Songs full]
+          Filter Scan
+            Scan[TableScan Songs full]
 `},
 		{"SELECT s.SongName FROM Songs AS s TABLESAMPLE BERNOULLI (10 PERCENT) WHERE s.Duration > 200", `
 Serialize Result
   Filter
     Filter
       Random Id Assign
-        Distributed Union(Global)
+        Distributed Union
           Distributed Union(Local)
-            Scan[TableScan Songs full]
+            Filter Scan
+              Scan[TableScan Songs full]
       Condition: ($random_id < (10 / 100))
     Condition: $Duration > 200
 `},
 		{"SELECT LastName FROM Singers WHERE SingerId = 1 FOR UPDATE", `
-Distributed Union(Global)
+Distributed Union
   Distributed Union(Local)
     Serialize Result
       Filter Scan
         Scan[TableScan Singers]
-        Seek Condition: $SingerId = 1
+          Seek Condition: $SingerId = 1
 `},
 		{"SELECT a.AlbumTitle FROM Albums AS a LEFT OUTER HASH JOIN Songs AS s ON a.SingerId = s.SingerId", `
 Serialize Result
   Hash Join
-    Build: Distributed Union(Global)
+    Build: Distributed Union
       Distributed Union(Local)
-        Scan[TableScan Albums full]
-    Probe: Distributed Union(Global)
+        Filter Scan
+          Scan[TableScan Albums full]
+    Probe: Distributed Union
       Distributed Union(Local)
-        Scan[TableScan Songs full]
+        Filter Scan
+          Scan[TableScan Songs full]
     Condition: $SingerId = $SingerId
 `},
 	} {

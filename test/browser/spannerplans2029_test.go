@@ -18,14 +18,19 @@ import (
 // Google's query plan visualizer does
 // (https://docs.cloud.google.com/spanner/docs/tune-query-with-visualizer):
 // after Run (PROFILE mode), a card per operator, top-down from the
-// Distributed union through Serialize result to the Table scan "on
-// Singers" marked "Full scan" with its warning, the local distributed
-// union hidden; each card's Rows returned, Latency and CPU time; the
-// Highest row count chip; the Query summary (Total elapsed time, CPU time,
-// Rows returned, Rows scanned) and Prominent operators; Expanded and
+// Distributed union through Serialize result and the Filter scan to the
+// Table scan "on Singers" marked "Full scan" with its warning, the local
+// distributed union hidden (Google's Filter scan figure); each card's Rows
+// returned, and but for the Filter scan, coupled with its scan, Latency
+// and CPU time; the Highest row count chip; the Query summary (Total
+// elapsed time, CPU time, Rows returned, Rows scanned, Remote calls) and
+// Prominent operators; a card's Iterator information with the execution
+// statistics Google's operator pages list (Scanned rows, Latency,
+// Cumulative latency, CPU time, Cumulative CPU time, Rows returned, Number
+// of executions; a Distributed union's Remote calls); Expanded and
 // Compact; and Download JSON. Explain (PLAN mode) of a query through an
-// index draws its Index scan, and selecting a card shows its Iterator
-// information, with the Seek Condition. An INTERSECT and a TABLESAMPLE
+// index draws its Index scan, and selecting it shows its Iterator
+// information, with the Seek condition. An INTERSECT and a TABLESAMPLE
 // query draw their operators too, and so does a query of a named schema's
 // table (CREATE SCHEMA), its Table scan on schema.table.
 func TestSpannerQueryPlanView(t *testing.T) {
@@ -87,13 +92,16 @@ func TestSpannerQueryPlanView(t *testing.T) {
 	for _, c := range cards {
 		names = append(names, c.Name)
 	}
-	if strings.Join(names, ",") != "Distributed union,Serialize result,Table scan" {
-		t.Fatalf("the plan's cards are %v; want Distributed union, Serialize result, Table scan, top-down (the local distributed union hidden)", names)
+	if strings.Join(names, ",") != "Distributed union,Serialize result,Filter scan,Table scan" {
+		t.Fatalf("the plan's cards are %v; want Distributed union, Serialize result, Filter scan, Table scan, top-down (the local distributed union hidden)", names)
 	}
-	if !(cards[0].Depth < cards[1].Depth && cards[1].Depth < cards[2].Depth) {
+	if !(cards[0].Depth < cards[1].Depth && cards[1].Depth < cards[2].Depth && cards[2].Depth < cards[3].Depth) {
 		t.Errorf("the cards' depths are %+v; want each below the one before", cards)
 	}
-	scan := cards[2].Text
+	if f := cards[2].Text; !strings.Contains(f, "Rows returned: 3") || strings.Contains(f, "Latency:") {
+		t.Errorf("the Filter scan card reads %q; want its rows and no times", f)
+	}
+	scan := cards[3].Text
 	for _, w := range []string{"on Singers", "Full scan", "Rows returned: 3", "Latency:", "CPU time:", "Highest row count"} {
 		if !strings.Contains(scan, w) {
 			t.Errorf("the Table scan card reads %q; want %q", scan, w)
@@ -107,9 +115,32 @@ func TestSpannerQueryPlanView(t *testing.T) {
 			t.Errorf("the Query summary is %v; want %s", summary, k)
 		}
 	}
-	if summary["Rows returned"] != "3" || summary["Rows scanned"] != "3" {
-		t.Errorf("the Query summary is %v; want 3 rows returned and 3 scanned", summary)
+	if summary["Rows returned"] != "3" || summary["Rows scanned"] != "3" || summary["Remote calls"] != "0" {
+		t.Errorf("the Query summary is %v; want 3 rows returned, 3 scanned and 0 remote calls", summary)
 	}
+	// a card's Iterator information: the Table scan's, then the
+	// Distributed union's
+	iterStats := func(card string) map[string]string {
+		p.eval(fmt.Sprintf(`(() => { [...document.querySelectorAll(".spanner-plan-card")].find((c) => c.querySelector(".spanner-plan-name").textContent === %q).click(); return true })()`, card), nil)
+		p.waitFor(`document.querySelector("#spanner-iterator-info") !== null`)
+		var m map[string]string
+		p.eval(`Object.fromEntries([...document.querySelectorAll("#spanner-iterator-info dt")].map((d) => [d.textContent, d.nextElementSibling.textContent]))`, &m)
+		return m
+	}
+	ts := iterStats("Table scan")
+	for _, k := range []string{"Latency", "Cumulative latency", "CPU time", "Cumulative CPU time", "Execution method", "Scan method"} {
+		if ts[k] == "" {
+			t.Errorf("the Table scan's Iterator information is %v; want %s", ts, k)
+		}
+	}
+	if ts["Scanned rows"] != "3" || ts["Rows returned"] != "3" || ts["Number of executions"] != "1" {
+		t.Errorf("the Table scan's Iterator information is %v; want 3 scanned, 3 returned, 1 execution", ts)
+	}
+	if du := iterStats("Distributed union"); du["Remote calls"] != "0" || du["Cumulative latency"] == "" {
+		t.Errorf("the Distributed union's Iterator information is %v; want Remote calls 0 and its Cumulative latency", du)
+	}
+	p.run(chromedp.Click(chromedp.CSS(`#spanner-iterator-info .link-button`)))
+	p.waitFor(`document.querySelector("#spanner-query-summary") !== null`)
 	p.waitFor(`document.querySelector("#spanner-prominent") !== null && document.querySelector("#spanner-prominent").textContent.includes("Highest row count")`)
 	p.waitFor(`document.querySelector("#spanner-plan-download") !== null`)
 
@@ -124,8 +155,8 @@ func TestSpannerQueryPlanView(t *testing.T) {
 	p.run(chromedp.Click(chromedp.CSS(`#spanner-explain`)))
 	p.waitFor(`[...document.querySelectorAll(".spanner-plan-card")].some((c) => c.textContent.includes("Index scan") && c.textContent.includes("on SingersByLastName"))`)
 	p.waitFor(`![...document.querySelectorAll(".spanner-plan-card")].some((c) => c.textContent.includes("Full scan") || c.textContent.includes("Rows returned"))`)
-	p.eval(`(() => { [...document.querySelectorAll(".spanner-plan-card")].find((c) => c.textContent.includes("Filter scan")).click(); return true })()`, nil)
-	p.waitFor(`(document.querySelector("#spanner-iterator-info") || {}).textContent?.includes("Seek Condition")`)
+	p.eval(`(() => { [...document.querySelectorAll(".spanner-plan-card")].find((c) => c.textContent.includes("Index scan")).click(); return true })()`, nil)
+	p.waitFor(`(document.querySelector("#spanner-iterator-info") || {}).textContent?.includes("Seek condition")`)
 	p.waitFor(`document.querySelector("#spanner-iterator-info").textContent.includes("$LastName = 'Smith'")`)
 
 	// A set operation and a sample, which the first planner refused:

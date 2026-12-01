@@ -104,8 +104,7 @@ func TestSpannerQueryPlansOfNamedSchemas(t *testing.T) {
 					}},
 				{name: "seek", sql: q(`SELECT Name FROM mus.Artists WHERE ArtistId = 2`, `SELECT name FROM mus.artists WHERE artistid = 2`), rows: 1,
 					check: func(t *testing.T, p planView) {
-						fs := p.named("Filter Scan")
-						if len(fs) != 1 || !p.linkTypes(fs[0])["Seek Condition"] || len(p.scans("TableScan")) != 1 || target(p.scans("TableScan")[0]) != "mus.artists" {
+						if len(p.seeking()) != 1 || len(p.scans("TableScan")) != 1 || target(p.scans("TableScan")[0]) != "mus.artists" {
 							t.Errorf("want a seek on mus.Artists' key:\n%s", p)
 						}
 					}},
