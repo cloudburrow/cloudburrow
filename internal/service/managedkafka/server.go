@@ -309,8 +309,8 @@ func racks(region string) []string {
 }
 
 // checkCapacity applies Google's capacity rules.
-// UNVERIFIED wording: Google's errors are not published (docs re-read
-// 2026-12-01: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/create-cluster).
+// UNVERIFIED wording: Google's errors are not published (docs re-read 2026-12-01:
+// https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/create-cluster).
 func checkCapacity(c *mkpb.CapacityConfig) error {
 	if c == nil {
 		return apierror.InvalidArgument("capacity_config is required")
@@ -920,7 +920,7 @@ func (s *Server) startOpLocked(location, target, verb string, work func(ctx cont
 }
 
 // busyLocked refuses a change to a cluster another operation is changing.
-// UNVERIFIED wording.
+// UNVERIFIED wording. Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/create-cluster.
 func (s *Server) busyLocked(name string) error {
 	if op, ok := s.busy[name]; ok {
 		return apierror.FailedPrecondition("Operation %s is in progress on %s; retry when it completes.", op, name)

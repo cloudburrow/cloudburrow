@@ -71,11 +71,20 @@ func TestManagedKafkaThroughThePage(t *testing.T) {
 		t.Errorf("the topic reads back as %s", got)
 	}
 	p.navigate(clusterPath)
+	p.clickText("#view [role=tab]", "Topics")
 	p.waitForWithin(`document.querySelector("#view").textContent.includes("browser-topic")`, time.Minute)
+	tfind := `[...document.querySelectorAll("#view tbody a")].find((a) => a.textContent.includes("browser-topic") && a.getClientRects().length)`
+	p.waitFor(tfind + ` !== undefined`)
+	p.eval(tfind+`.getAttribute("href")`, &href)
+	p.navigate(href)
+	p.waitFor(`document.querySelector("#view").textContent.includes("Replication factor")`)
+	var topicPath string
+	p.eval(`location.pathname + location.search`, &topicPath)
 
 	auditScreens(t, []a11yPage{
 		screen("Managed Service for Apache Kafka clusters", "/managedkafka/clusters", project),
 		screen("create a Managed Service for Apache Kafka cluster", "/managedkafka/clusters/create", project),
 		{"Managed Service for Apache Kafka cluster", clusterPath, settled, ""},
+		{"Managed Service for Apache Kafka topic", topicPath, settled, ""},
 	})
 }

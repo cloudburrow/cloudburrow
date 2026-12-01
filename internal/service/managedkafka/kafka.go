@@ -70,6 +70,7 @@ var (
 
 // adminOf is the admin client of a cluster whose brokers serve.
 // UNVERIFIED wording for a cluster that is not ACTIVE.
+// Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/create-cluster.
 func (s *Server) adminOf(cluster string) (*admin, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -232,7 +233,8 @@ func (a *admin) topic(ctx context.Context, cluster, topic, name string) (*mkpb.T
 }
 
 // CreateTopic creates a topic on the brokers.
-// UNVERIFIED wording of the argument errors.
+// UNVERIFIED wording of the argument errors. Docs re-read 2026-12-01,
+// still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/create-topic.
 func (s *Server) CreateTopic(ctx context.Context, req *mkpb.CreateTopicRequest) (*mkpb.Topic, error) {
 	id := req.GetTopicId()
 	if !topicIDRE.MatchString(id) || id == "." || id == ".." {
@@ -284,6 +286,9 @@ func (s *Server) UpdateTopic(ctx context.Context, req *mkpb.UpdateTopicRequest) 
 		return nil, err
 	}
 	paths := req.GetUpdateMask().GetPaths()
+	if raw := queryMask(ctx); raw != nil {
+		paths = raw
+	}
 	if len(paths) == 0 {
 		return nil, apierror.InvalidArgument("update_mask is required")
 	}
@@ -501,6 +506,7 @@ func (s *Server) GetConsumerGroup(ctx context.Context, req *mkpb.GetConsumerGrou
 // "topics"), which Kafka takes only while the group has no members.
 // UNVERIFIED: whether Google also removes the offsets of partitions the
 // request leaves out; this commits the ones given and keeps the rest.
+// Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/update-consumer-group.
 func (s *Server) UpdateConsumerGroup(ctx context.Context, req *mkpb.UpdateConsumerGroupRequest) (*mkpb.ConsumerGroup, error) {
 	in := req.GetConsumerGroup()
 	if in == nil {

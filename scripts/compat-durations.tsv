@@ -48,6 +48,8 @@
 # estimate, 6: 5.1 s on a Mac against a compute-only instance.
 # TestDataformRemoteBranchesThroughThePage2299 (crossservice, #2299) is an
 # estimate, 30: 11.5 s on a Mac, about twice that on CI's runners.
+# The managedkafka rows (#2358) are estimates: twice their time on an
+# M-series Mac (47, 34, 40 and 64 s); re-time them from the first run.
 # Landing 173's new tests (alloydb, alloydbmetrics, alloydbai, bqforecast,
 # mgtimesfm, mgtimesfm1, the Bigtable change streams' dataflow tests,
 # TestTerraformDataprocClusterJobAndBatch in spark, #1524's Memorystore
@@ -964,6 +966,10 @@ localaispeech	c	TestSpeechV1Channels2131Diarization	150
 localaispeech	c	TestSpeechV1Channels2131LongRunning	150
 localaispeech	c	TestSpeechV1Channels2131Recognize	180
 localaispeech	c	TestSpeechV1Channels2131Streaming	120
+managedkafka	b	TestManagedKafkaThroughThePage	100
+managedkafka	c	TestGcloudManagedKafka	70
+managedkafka	c	TestManagedKafkaClusterTopicsAndGroups	80
+managedkafka	c	TestTerraformManagedKafka	130
 memorystore	b	TestCreateImageFromCloudStorageFileMeetsWCAG	12
 memorystore	b	TestCreateImageFromCloudStorageFileThroughTheBrowser	19
 memorystore	b	TestMemorystoreClusterAndValkeyMaintenanceThroughThePage	83

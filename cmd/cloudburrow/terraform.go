@@ -207,9 +207,8 @@ var terraformEndpoints = []terraformEndpoint{
 	// destroys (cancels, or drains with on_delete) in TestTerraformDataflow.
 	{config.ServiceDataflow, "dataflow_custom_endpoint", "GOOGLE_DATAFLOW_CUSTOM_ENDPOINT", "/", true, ""},
 	// Managed Service for Apache Kafka (#2358):
-	// google_managed_kafka_cluster, _topic and _consumer_group (none of
-	// it beta-only) apply, plan clean, update and destroy in
-	// TestTerraformManagedKafka.
+	// google_managed_kafka_cluster and _topic (neither beta-only)
+	// apply, plan clean, update and destroy in TestTerraformManagedKafka.
 	{config.ServiceManagedKafka, "managed_kafka_custom_endpoint", "GOOGLE_MANAGED_KAFKA_CUSTOM_ENDPOINT", "/v1/", true, ""},
 	// Cloud Monitoring (#1939): google_monitoring_metric_descriptor.
 	{config.ServiceMonitoring, "monitoring_custom_endpoint", "GOOGLE_MONITORING_CUSTOM_ENDPOINT", "/", true, ""},

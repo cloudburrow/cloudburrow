@@ -3,6 +3,7 @@
 package compat
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -58,7 +59,9 @@ func TestGcloudManagedKafka(t *testing.T) {
 	h := New(t)
 	run, project := gcloudManagedKafka(t, h)
 	g := mkClients(t, h)["grpc"]
-	ctx := h.Context()
+	// A cluster takes minutes to create: longer than h.Context.
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
+	defer cancel()
 	gc := func(args ...string) string {
 		t.Helper()
 		out, err := run(args...)
@@ -124,7 +127,7 @@ func TestGcloudManagedKafka(t *testing.T) {
 	if r, err := adm.CommitOffsets(ctx, "audit", offs); err != nil || r.Error() != nil {
 		t.Fatalf("CommitOffsets: %v, %v", err, r.Error())
 	}
-	if out := gc("managed-kafka", "consumer-groups", "list", cf, loc, "--format=value(name)"); !strings.Contains(out, "audit") {
+	if out := gc("managed-kafka", "consumer-groups", "list", id, loc, "--format=value(name)"); !strings.Contains(out, "audit") {
 		t.Errorf("consumer-groups list lacks audit:\n%s", out)
 	}
 	gc("managed-kafka", "consumer-groups", "describe", "audit", cf, loc)

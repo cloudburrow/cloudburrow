@@ -99,11 +99,16 @@ func mkCreate(t *testing.T, h *Harness, c *managedkafka.Client, project, id stri
 		t.Fatalf("CreateCluster: %v", err)
 	}
 	t.Cleanup(func() {
-		if op, err := c.DeleteCluster(context.Background(), &mkpb.DeleteClusterRequest{Name: parent + "/clusters/" + id}); err == nil {
-			_ = op.Wait(context.Background())
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
+		defer cancel()
+		_, _ = op.Wait(ctx) // a cluster being created cannot be deleted
+		if op, err := c.DeleteCluster(ctx, &mkpb.DeleteClusterRequest{Name: parent + "/clusters/" + id}); err == nil {
+			_ = op.Wait(ctx)
 		}
 	})
-	ctx, cancel := context.WithTimeout(h.Context(), 8*time.Minute)
+	// Brokers take a minute or two to start (Google's take 20 to 30), and
+	// the first cluster pulls the image.
+	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Minute)
 	defer cancel()
 	cl, err := op.Wait(ctx)
 	if err != nil {
@@ -133,7 +138,10 @@ func googleKafkaToken(email, access string, exp time.Time) string {
 func mkKafka(t *testing.T, h *Harness, cluster *mkpb.Cluster, mech sasl.Mechanism, opts ...kgo.Opt) *kgo.Client {
 	t.Helper()
 	front := h.Endpoint(EnvManagedKafkaBrokers)
-	caFile := h.Endpoint(EnvManagedKafkaCA)
+	caFile := os.Getenv(EnvManagedKafkaCA) // a file, not an endpoint
+	if caFile == "" {
+		t.Skipf("%s is not set", EnvManagedKafkaCA)
+	}
 	pem, err := os.ReadFile(caFile)
 	if err != nil {
 		t.Fatalf("the CA: %v", err)
@@ -208,8 +216,9 @@ func mkOAuth(t *testing.T) (sasl.Mechanism, string, oauth2.TokenSource) {
 // region; a cluster ID of 1 to 63 lowercase letters, digits and hyphens;
 // a request ID that is a UUID; and what is not built yet, 501.
 //
-// covers: google.cloud.managedkafka.v1.ManagedKafka/CreateCluster, google.cloud.managedkafka.v1.ManagedKafka/GetCluster, google.cloud.managedkafka.v1.ManagedKafka/ListClusters
+// covers: google.cloud.managedkafka.v1.ManagedKafka/CreateCluster, google.cloud.managedkafka.v1.ManagedKafka/GetCluster, google.cloud.managedkafka.v1.ManagedKafka/ListClusters, google.cloud.managedkafka.v1.ManagedKafka/ListAcls (unimplemented)
 // unverified: google.cloud.managedkafka.v1.ManagedKafka/CreateCluster INVALID_ARGUMENT: the limits' wording
+// Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/create-cluster.
 func TestManagedKafkaValidation(t *testing.T) {
 	h := New(t)
 	project := h.Project()
@@ -284,7 +293,9 @@ func TestManagedKafkaClusterTopicsAndGroups(t *testing.T) {
 	project := h.Project()
 	clients := mkClients(t, h)
 	g := clients["grpc"]
-	ctx := h.Context()
+	// A cluster takes minutes to create: longer than h.Context.
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
+	defer cancel()
 	id := fmt.Sprintf("mk-%d", time.Now().UnixNano()%1e6)
 	cl := mkCreate(t, h, g, project, id)
 	if cl.GetState() != mkpb.Cluster_ACTIVE || cl.GetRebalanceConfig().GetMode() != mkpb.RebalanceConfig_NO_REBALANCE ||

@@ -61,8 +61,56 @@ func NewRESTHandler(s *Server) http.Handler {
 			r = r.Clone(context.WithValue(r.Context(), viewKey{}, v))
 			r.URL.RawQuery = q.Encode()
 		}
+		if r.Method == http.MethodPatch && strings.Contains(r.URL.Query().Get("updateMask"), "[") {
+			// gcloud's mask of one topic configuration, configs["KEY"]:
+			// no FieldMask path, so the transcoder refuses it; the method
+			// reads it from the context, the mask given to it as configs.
+			q := r.URL.Query()
+			raw := splitMask(q.Get("updateMask"))
+			var clean []string
+			for _, p := range raw {
+				if configKeyRE.MatchString(p) {
+					p = "configs"
+				}
+				clean = append(clean, p)
+			}
+			q.Set("updateMask", strings.Join(clean, ","))
+			r = r.Clone(context.WithValue(r.Context(), maskKey{}, raw))
+			r.URL.RawQuery = q.Encode()
+		}
 		t.ServeHTTP(w, r)
 	})
+}
+
+type maskKey struct{}
+
+// queryMask is the update mask's paths as the JSON API's query gave them,
+// nil when the transcoder's mask is the request's.
+func queryMask(ctx context.Context) []string {
+	m, _ := ctx.Value(maskKey{}).([]string)
+	return m
+}
+
+// splitMask splits a mask's paths at the commas outside brackets and
+// quotes: configs["a,b"] is one path.
+func splitMask(m string) []string {
+	var out []string
+	depth, quoted, start := 0, false, 0
+	for i := 0; i < len(m); i++ {
+		switch c := m[i]; {
+		case c == '"':
+			quoted = !quoted
+		case quoted:
+		case c == '[':
+			depth++
+		case c == ']':
+			depth--
+		case c == ',' && depth == 0:
+			out = append(out, strings.TrimSpace(m[start:i]))
+			start = i + 1
+		}
+	}
+	return append(out, strings.TrimSpace(m[start:]))
 }
 
 // GetCluster's and ListConsumerGroups' view, which the discovery document
@@ -196,7 +244,7 @@ func (o *operationsServer) DeleteOperation(_ context.Context, req *longrunningpb
 
 // CancelOperation is refused: a cluster's brokers are started or removed
 // as one step, which cannot be stopped part way. UNVERIFIED what Google
-// answers.
+// answers. Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/create-cluster.
 func (o *operationsServer) CancelOperation(_ context.Context, req *longrunningpb.CancelOperationRequest) (*emptypb.Empty, error) {
 	o.s.mu.Lock()
 	defer o.s.mu.Unlock()

@@ -97,6 +97,16 @@ func TestConsoleManagedKafka(t *testing.T) {
 		c.GetRebalanceConfig().GetMode() != mkpb.RebalanceConfig_AUTO_REBALANCE_ON_SCALE_UP {
 		t.Fatalf("the edited cluster: %v", c)
 	}
+	gids := map[string]bool{}
+	for _, a := range p.DetailActions(ctx, project, []string{name, "consumerGroups", "g"}) {
+		gids[a.ID] = true
+	}
+	if !gids["offset"] || !gids["delete"] {
+		t.Errorf("a consumer group's actions: %v", gids)
+	}
+	if err := p.ActAt(ctx, project, []string{name, "consumerGroups", "g"}, "offset", map[string]string{"topic": "t", "partition": "x", "offset": "1"}); err == nil {
+		t.Error("Set offset took a partition that is not a number")
+	}
 	if err := p.ActAt(ctx, project, []string{name}, "delete", nil); err != nil {
 		t.Fatalf("Delete: %v", err)
 	}

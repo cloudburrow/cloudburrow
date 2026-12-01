@@ -125,6 +125,10 @@ Flags:
     	host port for the local generation endpoint (0 = OS-assigned; requires -local-ai-model)
   -port-logging int
     	Cloud Logging host port (0 = OS-assigned; default 9009)
+  -port-managedkafka int
+    	Managed Service for Apache Kafka API host port (0 = OS-assigned; default 9078)
+  -port-managedkafka-broker int
+    	Managed Service for Apache Kafka clusters' SASL_SSL listener host port (0 = OS-assigned; default 9092)
   -port-memorystore int
     	Memorystore (Valkey, RESP) host port (0 = OS-assigned; default 9016)
   -port-memorystore-admin int
@@ -182,7 +186,7 @@ Flags:
   -seed-file string
     	seed document (the /admin/seed body) applied when up starts
   -services string
-    	comma-separated services to start (default storage,pubsub,tasks,run,secretmanager; opt-in: firestore,datastore,bigtable,spanner,cloudsql,bigquery,memorystore,cloudsql-mysql,scheduler,logging,kms,backupdr,privateca,gke,monitoring,compute,workflows,parametermanager,dataform,apphub,trace,dataproc,alloydb,filestore,dataflow,datamigration)
+    	comma-separated services to start (default storage,pubsub,tasks,run,secretmanager; opt-in: firestore,datastore,bigtable,spanner,cloudsql,bigquery,memorystore,cloudsql-mysql,scheduler,logging,kms,backupdr,privateca,gke,monitoring,compute,workflows,parametermanager,dataform,apphub,trace,dataproc,alloydb,filestore,dataflow,datamigration,managedkafka)
   -shutdown-timeout duration
     	bounded time to drain on shutdown
   -state-dir string

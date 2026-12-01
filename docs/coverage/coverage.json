@@ -26033,6 +26033,254 @@
     ]
   },
   {
+    "Key": "managedkafka",
+    "Title": "Managed Service for Apache Kafka (v1)",
+    "counts": {
+      "Unimplemented": 21,
+      "Verified": 14
+    },
+    "rows": [
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/AddAclEntry",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Kafka ACLs are round 2 of #2358: not built yet (the brokers run no authorizer)"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/CreateAcl",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Kafka ACLs are round 2 of #2358: not built yet (the brokers run no authorizer)"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/CreateCluster",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:222 TestManagedKafkaValidation",
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ],
+        "unverified": [
+          {
+            "code": "INVALID_ARGUMENT",
+            "case": "the limits' wording",
+            "test": "test/compat/managedkafka2358_test.go:222 TestManagedKafkaValidation"
+          }
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/CreateTopic",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/DeleteAcl",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Kafka ACLs are round 2 of #2358: not built yet (the brokers run no authorizer)"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/DeleteCluster",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/DeleteConsumerGroup",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/DeleteTopic",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/GetAcl",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Kafka ACLs are round 2 of #2358: not built yet (the brokers run no authorizer)"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/GetCluster",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:222 TestManagedKafkaValidation",
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/GetConsumerGroup",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/GetTopic",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/ListAcls",
+        "status": "Unimplemented",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:222 TestManagedKafkaValidation"
+        ],
+        "note": "returns UNIMPLEMENTED (in-process check): Kafka ACLs are round 2 of #2358: not built yet (the brokers run no authorizer)"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/ListClusters",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:222 TestManagedKafkaValidation",
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/ListConsumerGroups",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/ListTopics",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/RemoveAclEntry",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Kafka ACLs are round 2 of #2358: not built yet (the brokers run no authorizer)"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/UpdateAcl",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Kafka ACLs are round 2 of #2358: not built yet (the brokers run no authorizer)"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/UpdateCluster",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/UpdateConsumerGroup",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/UpdateTopic",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/CreateConnectCluster",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/CreateConnector",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/DeleteConnectCluster",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/DeleteConnector",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/GetConnectCluster",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/GetConnector",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/ListConnectClusters",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/ListConnectors",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/PauseConnector",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/RestartConnector",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/ResumeConnector",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/StopConnector",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/UpdateConnectCluster",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/UpdateConnector",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      }
+    ]
+  },
+  {
     "Key": "apphub",
     "Title": "App Hub (v1)",
     "counts": {

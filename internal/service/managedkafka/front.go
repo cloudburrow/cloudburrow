@@ -400,7 +400,8 @@ func (f *Front) authenticate(conn net.Conn, in *bufio.Reader, up net.Conn, clust
 }
 
 // check authenticates one SASL exchange and answers the principal.
-// UNVERIFIED wording of the failures: Google publishes none.
+// UNVERIFIED wording of the failures: Google publishes none. Docs
+// re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/authentication-kafka.
 func (f *Front) check(mechanism string, auth []byte, cluster string) (string, error) {
 	var user, token string
 	switch mechanism {

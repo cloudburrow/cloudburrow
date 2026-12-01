@@ -40,11 +40,12 @@ tracks it; a closed issue is named only where it says what was built.
 | Filestore | 6 | 1 | 4 | 1 | 0 |
 | Dataflow | 4 | 2 | 1 | 1 | 0 |
 | Database Migration Service | 8 | 2 | 3 | 3 | 0 |
+| Managed Service for Apache Kafka | 8 | 6 | 1 | 1 | 0 |
 | Dataform | 8 | 1 | 2 | 5 | 0 |
 | Console | 13 | 2 | 9 | 2 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 1 | 0 | 0 | 0 | 1 |
-| **Total** | **136** | **21** | **45** | **63** | **7** |
+| **Total** | **144** | **27** | **46** | **64** | **7** |
 
 ## Cloud Storage
 
@@ -471,6 +472,30 @@ tab) into an AlloyDB destination, customer-managed keys on Cloud SQL and AlloyDB
 | IAM database authentication to a source (`enableIamAuthentication`) answers UNIMPLEMENTED: the destinations' servers sign in to a source with the profile's password. A `REGIONAL` Cloud SQL destination (Google's "Multiple zones (Highly available)") answers UNIMPLEMENTED: the destination is a read replica, and Cloud SQL here does not run a high-availability read replica (`availabilityType REGIONAL on a read replica` is 501 in the Admin API too). A job's own `cmekKeyName` is refused `INVALID_ARGUMENT` for these homogeneous migrations, as Google documents (the destination profile's key is used); customer-managed keys on Cloud SQL and AlloyDB destinations are served since #2257 (Cloud SQL checks the key with Cloud KMS; AlloyDB encrypts the cluster with it since #2313) | not built yet | M |
 | Cancelling a running operation other than a verification, a conversion workspace's seed or apply is refused `FAILED_PRECONDITION` (#2257: they change their destination's server); VPC peering private connections are recorded and route nothing (the instance's network already reaches the source) | no emulator support | S |
 | The source representation instance's name (`<id>-master`), a one-time job promoting itself to COMPLETED, an AlloyDB destination promoted when its job is deleted mid-migration, the error texts and the IAM refusal wording are CloudBurrow's choices (UNVERIFIED in compatibility.md's section). After promoting some databases (#2257) the job stays in its state and CDC phase until its last database is promoted, then is COMPLETED; a promoted database's object is COMPLETED, and a restart of it is refused `FAILED_PRECONDITION`; a restart of some databases during the job's FULL_DUMP phase is refused `FAILED_PRECONDITION` (Google documents none of these: postgres/promote-migration and postgres/migration-job-actions, re-read 2026-11-30) | not documented by Google | S |
+
+## Managed Service for Apache Kafka
+
+Built (#2358, round 1): the Managed Service for Apache Kafka v1 API over gRPC and JSON: clusters
+(Google's capacity rules: at least 3 vCPUs and 3 GiB, 1 to 8 GiB a vCPU; subnets in the cluster's
+region, checked against the Compute Engine API when it is served; rebalance mode; labels), each
+cluster three real Apache Kafka 4.1.1 brokers (KRaft) on the instance's cluster, racked across the
+region's zones; topics (partitions, replication factor, configurations, partitions only grown);
+consumer groups (offsets read, set and deleted); operations and locations; a SASL_SSL front on the
+host at the bootstrap address Google gives (`bootstrap.<cluster>.<region>.managedkafka.<project>.cloud.goog:9092`,
+routed by SNI) that takes Google's OAUTHBEARER token and PLAIN with an access token, authorized by
+`managedkafka.clusters.connect`; gcloud `managed-kafka`, Terraform's `google_managed_kafka_cluster`
+and `_topic`, and the console's Clusters pages.
+
+| Gap | Why open | Size |
+|---|---|---|
+| ACLs (`CreateAcl`, `GetAcl`, `ListAcls`, `UpdateAcl`, `DeleteAcl`, `AddAclEntry`, `RemoveAclEntry`) answer UNIMPLEMENTED: the brokers run no authorizer yet (#2358 round 2) | not built yet | M |
+| Managed Kafka Connect (`ManagedKafkaConnect`: Connect clusters and connectors) answers UNIMPLEMENTED (#2358 round 2) | not built yet | L |
+| Customer-managed encryption keys (`gcp_config.kms_key`) and mTLS (`tls_config`, trust config and SSL principal mapping) answer UNIMPLEMENTED (#2358 round 2) | not built yet | M |
+| SASL: PLAIN with a service account key's JSON as the password is refused (an access token as the password works), and a token expiring does not end a session already authenticated (Kafka's re-authentication is not asked for) (#2358 round 2) | not built yet | S |
+| The bootstrap and broker addresses reach the brokers from the host only (the SASL_SSL front, by SNI): pods on the instance's cluster and Cloud Run services cannot resolve `*.managedkafka.<project>.cloud.goog` yet (#2358 round 2) | not built yet | M |
+| Long-running operations are kept in memory: a restarted instance keeps its clusters, but forgets their finished operations (#2358 round 2) | not built yet | S |
+| Capacity is recorded and checked, not given to the brokers: every cluster is three brokers of 768 MiB whatever its vCPUs and memory, so a cluster's throughput and Google's broker count for larger clusters are not reproduced | no emulator support | M |
+| Error texts Google publishes nowhere (re-read 2026-12-01: the create-cluster, create-topic, update-consumer-group, authentication and access-control guides): the capacity, subnet and topic argument errors, a cluster that is not ACTIVE, an operation already running on a cluster, and the SASL failures; each is marked `UNVERIFIED` where it is made | not documented by Google | S |
 
 ## Dataform
 

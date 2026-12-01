@@ -26,6 +26,7 @@ import (
 	iamadminpb "cloud.google.com/go/iam/admin/apiv1/adminpb"
 	iamv2pb "cloud.google.com/go/iam/apiv2/iampb"
 	iamv3pb "cloud.google.com/go/iam/apiv3/iampb"
+	mkpb "cloud.google.com/go/managedkafka/apiv1/managedkafkapb"
 	"cloud.google.com/go/networksecurity/apiv1/networksecuritypb"
 	"cloud.google.com/go/networkservices/apiv1/networkservicespb"
 	"cloud.google.com/go/orgpolicy/apiv2/orgpolicypb"
@@ -67,6 +68,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/kms"
 	"github.com/cloudburrow/cloudburrow/internal/service/kmsinventory"
 	"github.com/cloudburrow/cloudburrow/internal/service/logging"
+	"github.com/cloudburrow/cloudburrow/internal/service/managedkafka"
 	"github.com/cloudburrow/cloudburrow/internal/service/monitoring"
 	"github.com/cloudburrow/cloudburrow/internal/service/networkconnectivity"
 	"github.com/cloudburrow/cloudburrow/internal/service/networksecurity"
@@ -162,6 +164,14 @@ func TestTheRegistryMatchesTheServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	dmspb.RegisterDataMigrationServiceServer(srv, dms)
+	// Managed Service for Apache Kafka alone (#2358), with no brokers: its
+	// mixins are other services' rows.
+	mk, err := managedkafka.NewServer(managedkafka.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	mkpb.RegisterManagedKafkaServer(srv, mk)
+	mkpb.RegisterManagedKafkaConnectServer(srv, mkpb.UnimplementedManagedKafkaConnectServer{})
 	// App Hub alone (#2110): its mixins are other services' rows.
 	ah, err := apphub.NewServer("", apphub.Options{})
 	if err != nil {

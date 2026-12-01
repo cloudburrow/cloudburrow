@@ -104,7 +104,9 @@ func TestCreateClusterValidation(t *testing.T) {
 				r.Cluster.GetGcpConfig().AccessConfig.NetworkConfigs = append(r.Cluster.GetGcpConfig().AccessConfig.NetworkConfigs, &mkpb.NetworkConfig{Subnet: "projects/p/regions/us-central1/subnetworks/s"})
 			}
 		}, codes.InvalidArgument},
-		{"a subnet's form", func(r *mkpb.CreateClusterRequest) { r.Cluster.GetGcpConfig().AccessConfig.NetworkConfigs[0].Subnet = "default" }, codes.InvalidArgument},
+		{"a subnet's form", func(r *mkpb.CreateClusterRequest) {
+			r.Cluster.GetGcpConfig().AccessConfig.NetworkConfigs[0].Subnet = "default"
+		}, codes.InvalidArgument},
 		{"another region's subnet", func(r *mkpb.CreateClusterRequest) {
 			r.Cluster.GetGcpConfig().AccessConfig.NetworkConfigs[0].Subnet = "projects/p/regions/europe-west1/subnetworks/default"
 		}, codes.InvalidArgument},
@@ -114,7 +116,9 @@ func TestCreateClusterValidation(t *testing.T) {
 		{"a request ID", func(r *mkpb.CreateClusterRequest) { r.RequestId = "x" }, codes.InvalidArgument},
 		{"the zero UUID", func(r *mkpb.CreateClusterRequest) { r.RequestId = "00000000-0000-0000-0000-000000000000" }, codes.InvalidArgument},
 		{"an unknown region", func(r *mkpb.CreateClusterRequest) { r.Parent = "projects/p/locations/mars-north1" }, codes.InvalidArgument},
-		{"CMEK", func(r *mkpb.CreateClusterRequest) { r.Cluster.GetGcpConfig().KmsKey = "projects/p/locations/us-central1/keyRings/r/cryptoKeys/k" }, codes.Unimplemented},
+		{"CMEK", func(r *mkpb.CreateClusterRequest) {
+			r.Cluster.GetGcpConfig().KmsKey = "projects/p/locations/us-central1/keyRings/r/cryptoKeys/k"
+		}, codes.Unimplemented},
 		{"mTLS", func(r *mkpb.CreateClusterRequest) {
 			r.Cluster.TlsConfig = &mkpb.TlsConfig{SslPrincipalMappingRules: "DEFAULT"}
 		}, codes.Unimplemented},
@@ -214,9 +218,9 @@ func TestCreateClusterFailureLeavesNothing(t *testing.T) {
 func TestDomain(t *testing.T) {
 	t.Parallel()
 	for name, want := range map[string]string{
-		"projects/p/locations/us-central1/clusters/c":             "c.us-central1.managedkafka.p.cloud.goog",
+		"projects/p/locations/us-central1/clusters/c":              "c.us-central1.managedkafka.p.cloud.goog",
 		"projects/example.com:p/locations/europe-west1/clusters/k": "k.europe-west1.managedkafka.p.example.com.cloud.goog",
-		"projects/p/clusters/c":                                   "",
+		"projects/p/clusters/c":                                    "",
 	} {
 		if got := Domain(name); got != want {
 			t.Errorf("Domain(%q) = %q, want %q", name, got, want)
@@ -544,5 +548,13 @@ func TestBearerAndGoogleToken(t *testing.T) {
 	enc := base64.RawURLEncoding.EncodeToString
 	if _, _, err := googleToken(enc([]byte(`{"alg":"RS256"}`)) + "." + enc([]byte(`{"sub":"a"}`)) + "." + enc([]byte("t"))); err == nil {
 		t.Error("an RS256 JWT was taken for Google's token")
+	}
+}
+
+func TestSplitMask(t *testing.T) {
+	t.Parallel()
+	got := strings.Join(splitMask(`partitionCount,configs["retention.ms"],configs["a,b"]`), "|")
+	if got != `partitionCount|configs["retention.ms"]|configs["a,b"]` {
+		t.Errorf("splitMask = %s", got)
 	}
 }

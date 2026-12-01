@@ -52,6 +52,12 @@ func KafkaBroker(s KafkaBrokerSettings) Backend {
 		roles = "broker,controller"
 		extra = append(extra, NamedPort{Name: "controller", Port: KafkaControllerPort})
 	}
+	// Broker 0 reaches its own controller on localhost: its Service has
+	// no endpoint until the broker is ready, which needs the controller.
+	voters := fmt.Sprintf("0@%s:%d", svc(s.Name0), KafkaControllerPort)
+	if s.NodeID == 0 {
+		voters = fmt.Sprintf("0@localhost:%d", KafkaControllerPort)
+	}
 	logDir := "/tmp/kafka-logs"
 	if s.Persistent {
 		logDir = "/var/lib/kafka/data/logs"
@@ -65,7 +71,7 @@ func KafkaBroker(s KafkaBrokerSettings) Backend {
 		"KAFKA_LISTENER_SECURITY_PROTOCOL_MAP": "CLIENT:PLAINTEXT,INTERNAL:PLAINTEXT,CONTROLLER:PLAINTEXT",
 		"KAFKA_INTER_BROKER_LISTENER_NAME":     "INTERNAL",
 		"KAFKA_CONTROLLER_LISTENER_NAMES":      "CONTROLLER",
-		"KAFKA_CONTROLLER_QUORUM_VOTERS":       fmt.Sprintf("0@%s:%d", svc(s.Name0), KafkaControllerPort),
+		"KAFKA_CONTROLLER_QUORUM_VOTERS":       voters,
 		"KAFKA_LOG_DIRS":                       logDir,
 		"KAFKA_BROKER_RACK":                    s.Rack,
 		// The internal topics are replicated over the three brokers, as

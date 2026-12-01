@@ -101,7 +101,7 @@ func managedKafkaRebalance(m mkpb.RebalanceConfig_Mode) string {
 // CreateForm is Google's Create Kafka cluster page, in its order.
 func (managedKafkaProvider) CreateForm() (string, []console.Field) {
 	return "Create cluster", []console.Field{
-		{Name: "clusterId", Label: "Cluster name", Type: "text", Required: true, Pattern: `^[a-z]([-a-z0-9]{0,61}[a-z0-9])?$`,
+		{Name: "clusterId", Label: "Cluster name", Type: "text", Required: true, Pattern: `^[a-z]([a-z0-9\-]{0,61}[a-z0-9])?$`,
 			Help: "1 to 63 lowercase letters, digits and hyphens, starting with a letter and ending with a letter or digit. It cannot be changed later."},
 		{Name: "region", Label: "Region", Type: "text", Required: true, Default: "us-central1", Section: "Location",
 			Help: "The brokers are spread over three zones of the region."},
@@ -368,7 +368,11 @@ func (p managedKafkaProvider) DetailActions(ctx context.Context, project string,
 					Help: "Kafka topic configurations, such as cleanup.policy or retention.ms; one left out returns to the cluster's default."}}}, del}
 		case "consumerGroups":
 			del.Confirm = "The consumer group's committed offsets are deleted. A group with active members cannot be deleted."
-			return []console.Action{del}
+			return []console.Action{{ID: "offset", Label: "Set offset", Title: "Set a partition's committed offset", Submit: "Save", Fields: []console.Field{
+				{Name: "topic", Label: "Topic", Type: "text", Required: true},
+				{Name: "partition", Label: "Partition", Type: "number", Required: true, Default: "0"},
+				{Name: "offset", Label: "Offset", Type: "number", Required: true, Default: "0",
+					Help: "The group's next read of the partition starts here. A group with active members cannot be changed."}}}, del}
 		}
 		return nil
 	}
@@ -393,7 +397,7 @@ func (p managedKafkaProvider) DetailActions(ctx context.Context, project string,
 				OptionLabels: map[string]string{"NO_REBALANCE": "No rebalance", "AUTO_REBALANCE_ON_SCALE_UP": "Auto rebalance on scale up"}},
 			{Name: "labels", Label: "Labels", Type: "map", Default: console.FormatMap(c.GetLabels())}}},
 		{ID: "topic", Label: "Create topic", Title: "Create a topic", Submit: "Create", Unavailable: busy, Fields: []console.Field{
-			{Name: "topicId", Label: "Topic name", Type: "text", Required: true, Pattern: `^[a-zA-Z0-9._-]{1,249}$`},
+			{Name: "topicId", Label: "Topic name", Type: "text", Required: true, Pattern: `^[a-zA-Z0-9._\-]{1,249}$`},
 			{Name: "partitions", Label: "Partition count", Type: "number", Required: true, Default: "3"},
 			{Name: "replication", Label: "Replication factor", Type: "number", Required: true, Default: "3",
 				Help: "At most the cluster's three brokers."},
@@ -431,6 +435,21 @@ func (p managedKafkaProvider) ActAt(ctx context.Context, project string, path []
 			return err
 		case "topics/delete":
 			_, err := s.DeleteTopic(ctx, &mkpb.DeleteTopicRequest{Name: cn + "/topics/" + path[2]})
+			return err
+		case "consumerGroups/offset":
+			part, err := strconv.ParseInt(strings.TrimSpace(values["partition"]), 10, 32)
+			if err != nil {
+				return fmt.Errorf("partition %q is not a number", values["partition"])
+			}
+			off, err := strconv.ParseInt(strings.TrimSpace(values["offset"]), 10, 64)
+			if err != nil {
+				return fmt.Errorf("offset %q is not a number", values["offset"])
+			}
+			topic := strings.TrimSpace(values["topic"])
+			_, err = s.UpdateConsumerGroup(ctx, &mkpb.UpdateConsumerGroupRequest{
+				ConsumerGroup: &mkpb.ConsumerGroup{Name: cn + "/consumerGroups/" + path[2], Topics: map[string]*mkpb.ConsumerTopicMetadata{
+					cn + "/topics/" + topic: {Partitions: map[int32]*mkpb.ConsumerPartitionMetadata{int32(part): {Offset: off}}}}},
+				UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"topics"}}})
 			return err
 		case "consumerGroups/delete":
 			_, err := s.DeleteConsumerGroup(ctx, &mkpb.DeleteConsumerGroupRequest{Name: cn + "/consumerGroups/" + path[2]})

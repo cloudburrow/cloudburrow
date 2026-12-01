@@ -164,6 +164,9 @@ Set by `scripts/compat-env.sh` from a running instance:
 | `CLOUDBURROW_TEST_ALLOYDB_CONNECTOR` | `CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT` | the AlloyDB connectors' listener, set only when it is not at port 5433 (another instance holds it); the connector's WithDialFunc redirects to it |
 | `CLOUDBURROW_TEST_ALLOYDB_TLS` | `CLOUDBURROW_ALLOYDB_TLS_ENDPOINT` | the AlloyDB Admin API over TLS, which the Java and Python connectors of `TestAlloyDBConnectorsSendRealSQL` need (they open only TLS channels) |
 | `CLOUDBURROW_TEST_ALLOYDB_CA` | `CLOUDBURROW_ALLOYDB_CA_FILE` | the certificate authority of that endpoint and of the clusters' servers, PEM: those connectors' trust store |
+| `CLOUDBURROW_TEST_MANAGEDKAFKA` | `CLOUDBURROW_MANAGEDKAFKA_ENDPOINT` | Managed Service for Apache Kafka (#2358), `--services managedkafka`; gRPC and JSON on one port; run in the managedkafka shard |
+| `CLOUDBURROW_TEST_MANAGEDKAFKA_BROKERS` | `CLOUDBURROW_MANAGEDKAFKA_BROKERS` | the brokers' SASL_SSL front on the host, which every cluster's bootstrap and broker names reach (by SNI); a Kafka client dials it with the cluster's bootstrap address as the TLS server name |
+| `CLOUDBURROW_TEST_MANAGEDKAFKA_CA` | `CLOUDBURROW_MANAGEDKAFKA_CA_FILE` | the certificate authority of the brokers' certificates, PEM: the Kafka clients' trust store |
 | `CLOUDBURROW_TEST_APPHUB` | `CLOUDBURROW_APPHUB_ENDPOINT` | App Hub (#2110), `--services apphub`; gRPC and JSON on one port; run in the run shard, which deploys the Cloud Run service and job it discovers |
 | `CLOUDBURROW_TEST_FILESTORE` | `CLOUDBURROW_FILESTORE_ENDPOINT` | Filestore (#2192), `--services filestore`; gRPC and JSON on one port; each instance an NFS server in Docker on the `kind` network; run in the gke shard, whose clusters' pods mount the shares |
 | `CLOUDBURROW_TEST_MONITORING` | `CLOUDBURROW_MONITORING_ENDPOINT` | Cloud Monitoring (#1939), `--services monitoring`; gRPC and JSON on one port |

@@ -635,7 +635,7 @@ var ParameterManager = &Service{
 // read 2026-12-01). The front checks it itself (Enforcer.Authorize); the
 // API's own methods are not enforced yet, so the table is not in Services.
 // The denial's wording is Secret Manager's (UNVERIFIED: Google's page
-// gives none).
+// gives none). Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/access-control.
 var ManagedKafka = &Service{
 	Name: "managedkafka.googleapis.com",
 	Types: map[string]string{"clusters": "managedkafka.googleapis.com/Cluster", "topics": "managedkafka.googleapis.com/Topic",

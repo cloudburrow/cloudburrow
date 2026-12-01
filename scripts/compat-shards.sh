@@ -305,7 +305,7 @@ COMPAT_RANGER_TESTS='^(TestDataprocRangerComponent(Admin|Hive|YARN|HDFS)|TestDat
 COMPAT_NIGHTLY_TESTS="$COMPAT_SPARK_TESTS|$COMPAT_DATAFLOW_TESTS"
 
 # The shards, in the order ci.yml's matrix lists them.
-COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics acceptance iam localai localaispeech alloydbai bqforecast mgtimesfm mgtimesfm1 remotehosts"
+COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics acceptance iam localai localaispeech alloydbai bqforecast mgtimesfm mgtimesfm1 managedkafka remotehosts"
 
 # The parts each shard's tests are split over in ci.yml, one job a part
 # (docs/ci.md, "No job over 15 minutes"): every job of the run is held to
@@ -363,7 +363,7 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # ordinary runner (1.5 before its first test) and leaves about 8 for a
 # slower one. compat.test now times its setup and charges it to -timeout,
 # so a part that still runs long fails with its stacks before the 15.
-COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:10 alloydbmetrics:3 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5"
+COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:10 alloydbmetrics:3 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 managedkafka:1 remotehosts:5"
 # The nightly shards (#2276), nightly-sql-ephemeral.yml's, held to the
 # same 15 minutes: its sql, sqlreplicas and alloydb jobs split each shard
 # as ci.yml does (COMPAT_SHARD_PARTS, on an ephemeral instance), and the
@@ -483,6 +483,12 @@ COMPAT_ALLOYDB_AI_TESTS='^TestAlloyDB(AgentPlatformModels2287|AIRemainder2286|AI
 # start and 10 s of queries on an M-series Mac. The emulators shard runs
 # the test too, without CLOUDBURROW_TEST_TIMESFM, and it skips there.
 COMPAT_BQ_FORECAST_TESTS='^TestBigQueryAIForecast2293$'
+# And managedkafka (#2358): Managed Service for Apache Kafka's clusters,
+# each three Apache Kafka brokers on the instance's cluster, through the
+# official Go client, franz-go over SASL_SSL, gcloud and Terraform: about
+# 40 s a cluster on an M-series Mac (the first pulls the 230 MB image),
+# four clusters, so one part.
+COMPAT_MANAGED_KAFKA_TESTS='^Test(ManagedKafka[A-Za-z]*|GcloudManagedKafka|TerraformManagedKafka)$'
 # And mgtimesfm and mgtimesfm1 (#2292): Model Garden's TimesFM publisher
 # models deployed through the official ModelGardenClient, each pod
 # installing its timesfm runtime and downloading its checkpoint from
@@ -580,7 +586,7 @@ COMPAT_MG_TIMESFM1_TESTS='^TestModelGardenTimesFM(1Publisher|25Covariates)2292$'
 # already takes 18 of its 20 minutes with the Kubernetes Engine pages, and
 # computevms's compat suite most of its job, so they run in vpcvms, the
 # served shard's instance again (COMPAT_BROWSER_VPCVMS_TEST_NAMES).
-COMPAT_BROWSER_SHARDS="storage served vpcvms run crossservice emulators memorystore sql localai remotehosts"
+COMPAT_BROWSER_SHARDS="storage served vpcvms run crossservice emulators memorystore sql localai managedkafka remotehosts"
 COMPAT_BROWSER_VPCVMS_TEST_NAMES="ComputeA1Screens ComputeA1ScreensMeetWCAG
   ComputeGroupWorkloadPolicyThroughTheBrowser
   ShieldedVMConsole2181 ShieldedVMConsole2181MeetsWCAG
@@ -675,6 +681,7 @@ COMPAT_BROWSER_SPARK_SHARD_TESTS='^Test(BigQueryStudioNotebookRuntimeThroughTheP
 # The walk-through is three tests (ByocFirstRunWalkThrough and the
 # ByocWalkThrough* phases), each on an instance of its own, so that none
 # runs past what a part may take (docs/ci.md, "No job over 15 minutes").
+COMPAT_BROWSER_MANAGEDKAFKA_SHARD_TESTS='^TestManagedKafkaThroughThePage$'
 COMPAT_BROWSER_REMOTEHOSTS_SHARD_TESTS='^Test(RemoteComputeConsole|ByocFirstRunWalkThrough|ByocWalkThrough[A-Za-z]+)$'
 COMPAT_BROWSER_REMOTEHOSTS_OWN_INSTANCE_TESTS='^Test(ByocFirstRunWalkThrough|ByocWalkThrough[A-Za-z]+)$'
 # Browser tests no shard runs: Functions' Edit, Download and Permissions
@@ -706,6 +713,8 @@ compat_browser_select() {
   # shard's pattern (TestSpeech*) names one, whose transcription needs that
   # shard's local models.
   [ "$1" = localai ] || BROWSER_SKIP="$COMPAT_BROWSER_LOCALAI_SHARD_TESTS|$BROWSER_SKIP"
+  # And the managedkafka shard's (#2358): only its instance serves Kafka.
+  [ "$1" = managedkafka ] || BROWSER_SKIP="$COMPAT_BROWSER_MANAGEDKAFKA_SHARD_TESTS|$BROWSER_SKIP"
   # And the nightly spark shard's: the emulators shard's pattern
   # (TestBigQuery*) names three, and the storage shard's (the rest) the others.
   [ "$1" = spark ] || BROWSER_SKIP="$COMPAT_BROWSER_SPARK_SHARD_TESTS|$BROWSER_SKIP"
@@ -719,6 +728,7 @@ compat_browser_select() {
     served) BROWSER_RUN=$COMPAT_BROWSER_SERVED_SHARD_TESTS ;;
     vpcvms) BROWSER_RUN=$COMPAT_BROWSER_VPCVMS_SHARD_TESTS ;;
     localai) BROWSER_RUN=$COMPAT_BROWSER_LOCALAI_SHARD_TESTS ;;
+    managedkafka) BROWSER_RUN=$COMPAT_BROWSER_MANAGEDKAFKA_SHARD_TESTS ;;
     remotehosts) BROWSER_RUN=$COMPAT_BROWSER_REMOTEHOSTS_SHARD_TESTS BROWSER_OWN_INSTANCE=$COMPAT_BROWSER_REMOTEHOSTS_OWN_INSTANCE_TESTS ;;
     # Nightly (COMPAT_BROWSER_NIGHTLY_SHARDS).
     spark) BROWSER_RUN=$COMPAT_BROWSER_SPARK_SHARD_TESTS ;;
@@ -1161,6 +1171,13 @@ compat_shard() {
       UP_FLAGS=(--local-ai-model "${CLOUDBURROW_LOCALAI_MODEL-}" --local-ai-embeddings)
       COMPAT_RUN=$COMPAT_ALLOYDB_AI_TESTS
       COMPAT_TIMEOUT=30m ;;
+    managedkafka)
+      # Managed Service for Apache Kafka (#2358, COMPAT_MANAGED_KAFKA_TESTS):
+      # its API, the brokers' SASL_SSL front and its CA, and Terraform.
+      SERVICES=managedkafka
+      TEST_VARS+=,MANAGEDKAFKA,MANAGEDKAFKA_BROKERS,MANAGEDKAFKA_CA,TOFU
+      COMPAT_RUN=$COMPAT_MANAGED_KAFKA_TESTS
+      COMPAT_TIMEOUT=14m ;;
     bqforecast)
       # BigQuery's TimesFM functions (#2293, COMPAT_BQ_FORECAST_TESTS): the
       # switch compat-env.sh has no source for lets the instance start
@@ -1322,7 +1339,7 @@ compat_shard() {
   # bq's (#696) run in the emulators shard, with BigQuery, and in
   # bqforecast (#2293), and gcloud sql's in the sql shard.
   case "$1" in
-    storage|served|gke|gkeupgrade|computevms|vpcvms|run|crossservice|scale|emulators|memorystore|sql|sqlreplicas|alloydb|alloydbmetrics|bqforecast) TEST_VARS+=,GCLOUD ;;
+    storage|served|gke|gkeupgrade|computevms|vpcvms|run|crossservice|scale|emulators|memorystore|sql|sqlreplicas|alloydb|alloydbmetrics|bqforecast|managedkafka) TEST_VARS+=,GCLOUD ;;
   esac
 }
 
