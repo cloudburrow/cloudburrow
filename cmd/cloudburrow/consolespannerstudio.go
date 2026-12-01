@@ -48,16 +48,12 @@ import (
 
 // spannerCatalog is what a database holds, from its INFORMATION_SCHEMA.
 type spannerCatalog struct {
-	Dialect string `json:"dialect"`
-	Tables  []struct {
-		Name    string      `json:"name"`
-		Parent  string      `json:"parent,omitempty"`
-		Columns [][2]string `json:"columns"`
-	} `json:"tables"`
-	Indexes       [][4]string `json:"indexes"`       // table, index, unique, state
-	Views         [][2]string `json:"views"`         // name, definition
-	ChangeStreams [][2]string `json:"changeStreams"` // name, all
-	Sequences     [][2]string `json:"sequences"`     // name, type
+	Dialect       string                `json:"dialect"`
+	Tables        []spannerCatalogTable `json:"tables"`
+	Indexes       [][4]string           `json:"indexes"`       // table, index, unique, state
+	Views         [][2]string           `json:"views"`         // name, definition
+	ChangeStreams [][2]string           `json:"changeStreams"` // name, all
+	Sequences     [][2]string           `json:"sequences"`     // name, type
 	// Models are the database's ML models (GoogleSQL's only), the
 	// Explorer's Models node: name and whether the model is remote.
 	Models [][2]string `json:"models"`
@@ -72,8 +68,50 @@ type spannerCatalog struct {
 	// Graphs are the database's property graphs (GoogleSQL's only), the
 	// Explorer's Graphs node with each graph's Nodes and Edges.
 	Graphs []spannerGraph `json:"graphs"`
+	// Placements are the database's geo-partitioning placements (#2342),
+	// the Explorer's Placements node, from INFORMATION_SCHEMA.PLACEMENTS and
+	// PLACEMENT_OPTIONS.
+	Placements []spannerPlacement `json:"placements"`
 	// Errors names the part that could not be read, by its key.
 	Errors map[string]string `json:"errors,omitempty"`
+}
+
+// spannerCatalogTable is a table as the Explorer lists it: its name
+// (schema.name in a named schema), its interleaving parent, its columns
+// (name, type) and its Indexes and keys (#2342).
+type spannerCatalogTable struct {
+	Name    string       `json:"name"`
+	Parent  string       `json:"parent,omitempty"`
+	Columns [][2]string  `json:"columns"`
+	Keys    []spannerKey `json:"keys"`
+}
+
+// spannerKey is one of a table's Indexes and keys: its primary key
+// (PRIMARY_KEY, Spanner's name for the primary key's index), each of its
+// secondary indexes, and each foreign key it declares, with its key columns
+// (DESC where descending, as DDL writes them) and, for a foreign key, the
+// table and columns it references and its ON DELETE action. Google's
+// console names the group "Indexes and keys"
+// (<https://docs.cloud.google.com/spanner/docs/manage-data-using-console>);
+// how it draws each entry is not documented.
+type spannerKey struct {
+	Name    string `json:"name"`
+	Kind    string `json:"kind"` // Primary key, Index, Unique index, Foreign key
+	Columns string `json:"columns"`
+	// References is a foreign key's referenced table and columns,
+	// "Singers (SingerId)".
+	References string `json:"references,omitempty"`
+	// Detail is a foreign key's ON DELETE CASCADE and NOT ENFORCED.
+	Detail string `json:"detail,omitempty"`
+}
+
+// spannerPlacement is a placement as the Explorer lists it: its name,
+// whether it is the database's default placement, and its options.
+type spannerPlacement struct {
+	Name              string `json:"name"`
+	Default           bool   `json:"default,omitempty"`
+	InstancePartition string `json:"instancePartition,omitempty"`
+	DefaultLeader     string `json:"defaultLeader,omitempty"`
 }
 
 // spannerGraph is a property graph as the Explorer lists it: its name
@@ -163,6 +201,22 @@ var spannerCatalogSQL = map[string]map[string]string{
 		"models":    "SELECT MODEL_SCHEMA, MODEL_NAME, IS_REMOTE FROM INFORMATION_SCHEMA.MODELS ORDER BY MODEL_SCHEMA, MODEL_NAME",
 		"schemas": "SELECT SCHEMA_NAME FROM INFORMATION_SCHEMA.SCHEMATA " +
 			"WHERE SCHEMA_NAME != '' AND SCHEMA_NAME NOT IN " + spannerSystemSchemasSQL + " ORDER BY SCHEMA_NAME",
+		// A table's Indexes and keys (#2342): every index's key columns
+		// (the primary key's index is PRIMARY_KEY), the foreign keys with
+		// the constraint they reference, and every constraint's columns.
+		"indexColumns": "SELECT TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, COLUMN_NAME, IFNULL(COLUMN_ORDERING, '') FROM INFORMATION_SCHEMA.INDEX_COLUMNS " +
+			"WHERE TABLE_SCHEMA NOT IN " + spannerSystemSchemasSQL + " AND ORDINAL_POSITION IS NOT NULL ORDER BY TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, ORDINAL_POSITION",
+		"foreignKeys": "SELECT tc.TABLE_SCHEMA, tc.TABLE_NAME, tc.CONSTRAINT_SCHEMA, tc.CONSTRAINT_NAME, rc.UNIQUE_CONSTRAINT_SCHEMA, rc.UNIQUE_CONSTRAINT_NAME, " +
+			"ref.TABLE_SCHEMA, ref.TABLE_NAME, IFNULL(rc.DELETE_RULE, ''), IFNULL(tc.ENFORCED, '') FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS AS tc " +
+			"JOIN INFORMATION_SCHEMA.REFERENTIAL_CONSTRAINTS AS rc ON tc.CONSTRAINT_SCHEMA = rc.CONSTRAINT_SCHEMA AND tc.CONSTRAINT_NAME = rc.CONSTRAINT_NAME " +
+			"JOIN INFORMATION_SCHEMA.TABLE_CONSTRAINTS AS ref ON rc.UNIQUE_CONSTRAINT_SCHEMA = ref.CONSTRAINT_SCHEMA AND rc.UNIQUE_CONSTRAINT_NAME = ref.CONSTRAINT_NAME " +
+			"WHERE tc.CONSTRAINT_TYPE = 'FOREIGN KEY' AND tc.TABLE_SCHEMA NOT IN " + spannerSystemSchemasSQL + " ORDER BY tc.TABLE_SCHEMA, tc.TABLE_NAME, tc.CONSTRAINT_NAME",
+		"keyColumns": "SELECT CONSTRAINT_SCHEMA, CONSTRAINT_NAME, COLUMN_NAME, IFNULL(POSITION_IN_UNIQUE_CONSTRAINT, 0) FROM INFORMATION_SCHEMA.KEY_COLUMN_USAGE " +
+			"WHERE CONSTRAINT_SCHEMA NOT IN " + spannerSystemSchemasSQL + " ORDER BY CONSTRAINT_SCHEMA, CONSTRAINT_NAME, ORDINAL_POSITION",
+		// The emulator has neither view: the Spanner front answers them
+		// from the database's CREATE PLACEMENT statements.
+		"placements": "SELECT p.PLACEMENT_NAME, p.IS_DEFAULT, IFNULL(o.OPTION_NAME, ''), IFNULL(o.OPTION_VALUE, '') FROM INFORMATION_SCHEMA.PLACEMENTS AS p " +
+			"LEFT JOIN INFORMATION_SCHEMA.PLACEMENT_OPTIONS AS o ON p.PLACEMENT_NAME = o.PLACEMENT_NAME ORDER BY p.PLACEMENT_NAME, o.OPTION_NAME",
 		"graphs": "SELECT PROPERTY_GRAPH_SCHEMA, PROPERTY_GRAPH_NAME, TO_JSON_STRING(PROPERTY_GRAPH_METADATA_JSON) " +
 			"FROM INFORMATION_SCHEMA.PROPERTY_GRAPHS ORDER BY PROPERTY_GRAPH_SCHEMA, PROPERTY_GRAPH_NAME",
 	},
@@ -183,6 +237,17 @@ var spannerCatalogSQL = map[string]map[string]string{
 		"sequences": "SELECT sequence_schema, sequence_name, data_type FROM information_schema.sequences ORDER BY sequence_schema, sequence_name",
 		"schemas": "SELECT schema_name FROM information_schema.schemata " +
 			"WHERE schema_name != 'public' AND schema_name NOT IN " + spannerSystemSchemasPG + " ORDER BY schema_name",
+		"indexColumns": "SELECT table_schema, table_name, index_name, column_name, COALESCE(column_ordering, '') FROM information_schema.index_columns " +
+			"WHERE table_schema NOT IN " + spannerSystemSchemasPG + " AND ordinal_position IS NOT NULL ORDER BY table_schema, table_name, index_name, ordinal_position",
+		"foreignKeys": "SELECT tc.table_schema, tc.table_name, tc.constraint_schema, tc.constraint_name, rc.unique_constraint_schema, rc.unique_constraint_name, " +
+			"ref.table_schema, ref.table_name, COALESCE(rc.delete_rule, ''), COALESCE(tc.enforced, '') FROM information_schema.table_constraints AS tc " +
+			"JOIN information_schema.referential_constraints AS rc ON tc.constraint_schema = rc.constraint_schema AND tc.constraint_name = rc.constraint_name " +
+			"JOIN information_schema.table_constraints AS ref ON rc.unique_constraint_schema = ref.constraint_schema AND rc.unique_constraint_name = ref.constraint_name " +
+			"WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema NOT IN " + spannerSystemSchemasPG + " ORDER BY tc.table_schema, tc.table_name, tc.constraint_name",
+		"keyColumns": "SELECT constraint_schema, constraint_name, column_name, COALESCE(position_in_unique_constraint, 0) FROM information_schema.key_column_usage " +
+			"WHERE constraint_schema NOT IN " + spannerSystemSchemasPG + " ORDER BY constraint_schema, constraint_name, ordinal_position",
+		"placements": "SELECT p.placement_name, p.is_default, COALESCE(o.option_name, ''), COALESCE(o.option_value, '') FROM information_schema.placements AS p " +
+			"LEFT JOIN information_schema.placement_options AS o ON p.placement_name = o.placement_name ORDER BY p.placement_name, o.option_name",
 	},
 }
 
@@ -230,11 +295,7 @@ func spannerCatalogFromRows(dialect string, rows map[string][][]string, errs map
 	}
 	index := map[string]int{}
 	for _, r := range qualified("tables") {
-		cat.Tables = append(cat.Tables, struct {
-			Name    string      `json:"name"`
-			Parent  string      `json:"parent,omitempty"`
-			Columns [][2]string `json:"columns"`
-		}{Name: r[0], Parent: r[1], Columns: [][2]string{}})
+		cat.Tables = append(cat.Tables, spannerCatalogTable{Name: r[0], Parent: r[1], Columns: [][2]string{}, Keys: []spannerKey{}})
 		index[r[0]] = len(cat.Tables) - 1
 	}
 	for _, r := range qualified("columns") {
@@ -282,10 +343,102 @@ func spannerCatalogFromRows(dialect string, rows map[string][][]string, errs map
 		}
 		cat.Graphs = gs
 	}
+	spannerTableKeys(&cat, pg, index, part("indexes"), part("indexColumns"), part("foreignKeys"), part("keyColumns"))
+	cat.Placements = spannerPlacementsFromRows(part("placements"))
 	if len(cat.Errors) == 0 {
 		cat.Errors = nil
 	}
 	return cat
+}
+
+// spannerTableKeys fills each table's Indexes and keys: its primary key,
+// then its secondary indexes (as the indexes part reads them, unique or
+// not), then the foreign keys it declares, each with its key columns.
+func spannerTableKeys(cat *spannerCatalog, pg bool, index map[string]int, indexes, indexColumns, foreignKeys, keyColumns [][]string) {
+	// an index's key columns, by schema.table and index name
+	cols := map[[2]string][]string{}
+	for _, r := range indexColumns {
+		k := [2]string{spannerQualified(pg, r[0], r[1]), r[2]}
+		c := r[3]
+		if strings.EqualFold(r[4], "DESC") {
+			c += " DESC"
+		}
+		cols[k] = append(cols[k], c)
+	}
+	add := func(table string, key spannerKey) {
+		if i, ok := index[table]; ok {
+			cat.Tables[i].Keys = append(cat.Tables[i].Keys, key)
+		}
+	}
+	for _, t := range cat.Tables {
+		if c, ok := cols[[2]string{t.Name, "PRIMARY_KEY"}]; ok {
+			add(t.Name, spannerKey{Name: "PRIMARY_KEY", Kind: "Primary key", Columns: strings.Join(c, ", ")})
+		}
+	}
+	for _, r := range indexes {
+		table := spannerQualified(pg, r[0], r[1])
+		kind := "Index"
+		if spannerYes(r[3]) == "Yes" {
+			kind = "Unique index"
+		}
+		add(table, spannerKey{Name: spannerQualified(pg, r[0], r[2]), Kind: kind, Columns: strings.Join(cols[[2]string{table, r[2]}], ", ")})
+	}
+	// a constraint's columns, in order, and each one's position in the
+	// constraint it references (a foreign key's)
+	type keyCol struct {
+		name string
+		ref  int
+	}
+	constraint := map[[2]string][]keyCol{}
+	for _, r := range keyColumns {
+		k := [2]string{r[0], r[1]}
+		ref, _ := strconv.Atoi(r[3])
+		constraint[k] = append(constraint[k], keyCol{r[2], ref})
+	}
+	for _, r := range foreignKeys {
+		own, refd := constraint[[2]string{r[2], r[3]}], constraint[[2]string{r[4], r[5]}]
+		var from, to []string
+		for _, c := range own {
+			from = append(from, c.name)
+			if c.ref >= 1 && c.ref <= len(refd) {
+				to = append(to, refd[c.ref-1].name)
+			}
+		}
+		var detail []string
+		if strings.EqualFold(r[8], "CASCADE") {
+			detail = append(detail, "ON DELETE CASCADE")
+		}
+		if strings.EqualFold(r[9], "NO") {
+			detail = append(detail, "NOT ENFORCED")
+		}
+		add(spannerQualified(pg, r[0], r[1]), spannerKey{Name: spannerQualified(pg, r[2], r[3]), Kind: "Foreign key",
+			Columns: strings.Join(from, ", "), References: spannerQualified(pg, r[6], r[7]) + " (" + strings.Join(to, ", ") + ")",
+			Detail: strings.Join(detail, ", ")})
+	}
+}
+
+// spannerPlacementsFromRows reads the placements part's rows (name, is
+// default, option name, option value; a row per option), the default
+// placement first.
+func spannerPlacementsFromRows(rows [][]string) []spannerPlacement {
+	out := []spannerPlacement{}
+	at := map[string]int{}
+	for _, r := range rows {
+		i, ok := at[r[0]]
+		if !ok {
+			out = append(out, spannerPlacement{Name: r[0], Default: spannerYes(r[1]) == "Yes"})
+			i = len(out) - 1
+			at[r[0]] = i
+		}
+		switch strings.ToLower(r[2]) {
+		case "instance_partition":
+			out[i].InstancePartition = r[3]
+		case "default_leader":
+			out[i].DefaultLeader = r[3]
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].Default && !out[j].Default })
+	return out
 }
 
 // spannerRoleNames lists the database's roles for the Explorer's Roles
@@ -439,6 +592,12 @@ type spannerStudioRequest struct {
 	// (the results and the explanation). Explanation only is the explain
 	// call.
 	Mode string `json:"mode,omitempty"`
+	// A saved query's id, name and region (savequery, deletequery), and
+	// the Studio a Saved queries page row is of (deleteprojectquery).
+	ID      string `json:"id,omitempty"`
+	Name    string `json:"name,omitempty"`
+	Region  string `json:"region,omitempty"`
+	Product string `json:"product,omitempty"`
 }
 
 type spannerStudioResult struct {
@@ -554,6 +713,11 @@ func (p spannerProvider) StudioCall(ctx context.Context, project, call string, b
 	var req spannerStudioRequest
 	if err := json.Unmarshal(body, &req); err != nil {
 		return nil, fmt.Errorf("malformed request: %w", err)
+	}
+	// Saved queries are the project's and outlive their database: their
+	// calls open none.
+	if out, handled, err := p.spannerSavedCall(project, call, req, time.Now()); handled {
+		return out, err
 	}
 	if !spannerIDRe.MatchString(req.Instance) || req.Database == "" || strings.ContainsAny(req.Database, "/ ") {
 		return nil, errors.New("a Spanner Studio call names an instance and a database")

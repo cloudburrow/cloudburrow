@@ -41,9 +41,19 @@ type spannerExplorerFixture struct {
 	project, inst string
 	opts          []option.ClientOption
 	db            *database.DatabaseAdminClient
+	ia            *instance.InstanceAdminClient
 }
 
 func newSpannerExplorerFixture(t *testing.T, prefix string) spannerExplorerFixture {
+	t.Helper()
+	// Spanner Graph requires the Enterprise edition or higher.
+	return newSpannerExplorerFixtureEdition(t, prefix, instancepb.Instance_ENTERPRISE)
+}
+
+// newSpannerExplorerFixtureEdition is newSpannerExplorerFixture with an
+// instance of edition (#2342: geo-partitioning placements need Enterprise
+// Plus).
+func newSpannerExplorerFixtureEdition(t *testing.T, prefix string, edition instancepb.Instance_Edition) spannerExplorerFixture {
 	t.Helper()
 	needService(t, "spanner")
 	addr := strings.TrimSpace(os.Getenv(envSpanner))
@@ -59,11 +69,10 @@ func newSpannerExplorerFixture(t *testing.T, prefix string) spannerExplorerFixtu
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = ia.Close() })
+	f.ia = ia
 	op, err := ia.CreateInstance(ctx, &instancepb.CreateInstanceRequest{Parent: "projects/" + f.project, InstanceId: f.inst,
 		Instance: &instancepb.Instance{Config: "projects/" + f.project + "/instanceConfigs/emulator-config",
-			DisplayName: "Explorer named schemas", NodeCount: 1,
-			// Spanner Graph requires the Enterprise edition or higher.
-			Edition: instancepb.Instance_ENTERPRISE}})
+			DisplayName: "Explorer named schemas", NodeCount: 1, Edition: edition}})
 	if err == nil {
 		_, err = op.Wait(ctx)
 	}
@@ -201,7 +210,9 @@ func TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient(t *testing.T) {
 		"Models (1): Embeddings",
 		"Graphs (1): MusicGraph",
 		"Roles (4): analyst,public,spanner_info_reader,spanner_sys_reader",
+		"Placements (0): ",
 		"Schemas (1): ",
+		"Queries (0): ",
 	})
 	checkGroups(t, "sch1", explorerGroups(p, sch1), []string{
 		"Tables (1): sch1.Singers",
@@ -291,7 +302,9 @@ func TestSpannerExplorerNamedSchemaPostgreSQLThroughTheAdminClient(t *testing.T)
 		"Change streams (1): everything",
 		"Sequences (1): seq0",
 		"Roles (3): public,spanner_info_reader,spanner_sys_reader",
+		"Placements (0): ",
 		"Schemas (1): ",
+		"Queries (0): ",
 	})
 	checkGroups(t, "sch1", explorerGroups(p, sch1), []string{
 		"Tables (1): sch1.singers",

@@ -516,6 +516,11 @@ const ROUTES = [
   { path: "/bigtable",  service: "bigtable",  title: "Tables", kind: "Table",  section: "Databases",
     product: "bigtable", productTitle: "Bigtable" },
   { path: "/spanner",   service: "spanner",   title: "Spanner", kind: "Instance",   section: "Databases" },
+  // The Saved queries page (#2342) that a saved query's Manage queries
+  // opens in Spanner Studio: the project's saved queries of every Studio.
+  // Not under /spanner/, where it would shadow an instance.
+  { path: "/spanner-saved-queries", service: null, requires: "spanner", screen: "saved-queries", icon: "spanner", title: "Saved queries",
+    section: "Databases", navHidden: true, product: "spanner", productTitle: "Spanner" },
   // Cloud SQL's menu is Google's (#1860): Instances, the product's landing
   // page, every engine's instances in one list, then Backups, the
   // project's backups. Each instance's page has Google's own menu
@@ -12686,6 +12691,7 @@ function dispatch(view) {
   if (match.screen === "bigquery-studio") return renderBigQueryStudio(view);
   if (match.screen === "bigquery-scheduling") return renderBigQueryScheduling(view);
   if (match.screen === "new-project") return renderNewProject(view);
+  if (match.screen === "saved-queries") return renderSavedQueries(view);
   if (!match.service) return renderDashboard(view);
   if (match.screen === "apis-dashboard" && !resourcePath.length) return renderAPIsDashboard(view);
   if (match.screen === "apis-dashboard" && resourcePath[0] === "api" && resourcePath[1]) return renderAPIPage(view, resourcePath[1], resourcePath[2] || "overview");
@@ -30507,6 +30513,10 @@ const STUDIO_SECTIONS = { spanner: renderSpannerStudio, "bigtable-instances": re
   "cloudsql-instances": (panel, route, segments, project) => renderDBStudio(panel, route, segments, project, "cloudsql"),
   alloydb: (panel, route, segments, project) => renderDBStudio(panel, route, segments, project, "alloydb") };
 
+// SP_SAVED_NOTE says where a Spanner saved query is kept (#2342).
+const SP_SAVED_NOTE = "CloudBurrow-only: Google keeps a saved query as a Studio asset of the project, which CloudBurrow does not serve. " +
+  "This one is kept in the instance's state directory, listed under Queries in the Explorer of every database of the project, and reachable by no API.";
+
 function renderSpannerStudio(panel, route, segments, project) {
   const [instance, database] = segments;
   const call = (name, body = {}) => send(
@@ -30550,6 +30560,18 @@ function renderSpannerStudio(panel, route, segments, project) {
   setRunMode(runMode);
   const explain = el("button", { class: "secondary", id: "spanner-explain", type: "button", text: "Explain" });
   const clear = el("button", { class: "secondary", id: "spanner-clear", type: "button", text: "Clear" });
+  // Save (#2342): Google's "Click Save. In the Save query dialog, enter a
+  // name", the Region under Show advanced options; a tab that holds a
+  // saved query saves a new version of it ("Modify the query. Click Save").
+  const saveButton = el("button", { class: "secondary", id: "spanner-save", type: "button", text: "Save" });
+  const savedNote = el("p", { class: "unavailable", id: "spanner-saved-note", text: SP_SAVED_NOTE, hidden: true });
+  // The Explorer's search field (#2342): "search for database objects by
+  // name ... The search finds resources that directly match, or contain
+  // matches, to your search query"
+  // (https://docs.cloud.google.com/spanner/docs/manage-data-using-console).
+  const search = el("input", { type: "search", id: "spanner-explorer-search", class: "spanner-explorer-search",
+    placeholder: "Search", "aria-label": "Search database objects by name", autocomplete: "off" });
+  const searchStatus = el("p", { class: "unavailable", id: "spanner-explorer-search-status", role: "status" });
   const resultTabs = el("div", { class: "tab-strip spanner-result-tabs", role: "tablist", "aria-label": "Query results" });
   const results = el("div", { class: "spanner-results", id: "spanner-results", role: "tabpanel" });
   const last = { results: null, explanation: null };
@@ -30587,11 +30609,12 @@ function renderSpannerStudio(panel, route, segments, project) {
         onclick: () => { current = i; editor.value = tabs[i].sql; drawTabs(); } }),
       tabs.length > 1 ? el("button", { class: "icon-button", type: "button", "aria-label": `Close ${t.title}`, text: "×",
         onclick: () => { tabs.splice(i, 1); current = Math.min(current, tabs.length - 1); editor.value = tabs[current].sql; save(); drawTabs(); } }) : null));
+    savedNote.hidden = !tabs[current].savedId;
     setChildren(strip, ...buttons, el("button", { class: "secondary", id: "spanner-new-tab", type: "button", text: "New tab",
       onclick: () => openTab("") }));
   };
-  const openTab = (sql, title = "Untitled query") => {
-    tabs.push({ title, sql });
+  const openTab = (sql, title = "Untitled query", savedId = "") => {
+    tabs.push(savedId ? { title, sql, savedId } : { title, sql });
     current = tabs.length - 1;
     editor.value = sql;
     save();
@@ -30654,14 +30677,62 @@ function renderSpannerStudio(panel, route, segments, project) {
   // no dot, so each part is quoted on its own.
   const quoteName = (dialect, n) => n.split(".").map((part) => quote(dialect, part)).join(".");
   const schemaOf = (n) => (n.includes(".") ? n.slice(0, n.indexOf(".")) : "");
-  const group = (title, items, row) => el("details", { class: "spanner-explorer-group", open: true },
+  const group = (title, items, row) => el("details", { class: "spanner-explorer-group", open: true, "data-open-default": "1" },
     el("summary", { text: `${title} (${items.length})` }),
     items.length ? el("ul", {}, ...items.map(row)) : el("p", { class: "unavailable", text: `No ${title.toLowerCase()}` }));
+  // applySearch shows the objects whose name holds the search field's text
+  // (case-insensitive), everything inside them, and the objects that
+  // contain one, opened to show it. Every object carries its name in
+  // data-object; a kind's group with nothing to show is hidden.
+  const applySearch = () => {
+    const term = search.value.trim().toLowerCase();
+    const objects = [...explorer.querySelectorAll("[data-object]")];
+    const parentOf = (o) => (o.parentElement && o.parentElement.closest("[data-object]")) || null;
+    const self = (o) => !term || o.dataset.object.toLowerCase().includes(term);
+    // hit: matches, or contains a match (children come after their parent)
+    const hit = new Set();
+    for (const o of [...objects].reverse()) {
+      if (!self(o) && !hit.has(o)) continue;
+      hit.add(o);
+      const p = parentOf(o);
+      if (p) hit.add(p);
+    }
+    // whole: matches, or is inside a match
+    const whole = new Set();
+    let shown = 0;
+    for (const o of objects) {
+      const p = parentOf(o);
+      const inMatch = p !== null && whole.has(p);
+      if (self(o) || inMatch) whole.add(o);
+      o.hidden = !(hit.has(o) || inMatch);
+      if (term && !o.hidden && self(o)) shown++;
+    }
+    for (const d of explorer.querySelectorAll("details[data-open-default]")) {
+      if (!term) {
+        d.open = d.dataset.openDefault === "1";
+        if (!d.hasAttribute("data-object")) d.hidden = false;
+        continue;
+      }
+      const revealing = [...d.querySelectorAll("[data-object]")].some((o) => !o.hidden && self(o));
+      d.open = revealing || d.dataset.openDefault === "1";
+      if (!d.hasAttribute("data-object")) {
+        const owner = parentOf(d);
+        d.hidden = !revealing && !(owner && whole.has(owner)) && ![...d.querySelectorAll("[data-object]")].some((o) => !o.hidden);
+      }
+    }
+    searchStatus.textContent = term ? (shown ? `${shown} matching ${shown === 1 ? "object" : "objects"}` : "No results") : "";
+  };
+  search.addEventListener("input", applySearch);
   const loadExplorer = async () => {
     try {
       const cat = await call("explorer");
-      const tableRow = (t) => el("li", { class: "spanner-explorer-table" },
-        el("details", {},
+      // A table's columns and its Indexes and keys (#2342): its primary
+      // key (PRIMARY_KEY), its indexes and its foreign keys, each with its
+      // key columns.
+      const keyRow = (k) => el("li", { "data-object": k.name }, el("span", { class: "mono", text: k.name }),
+        el("span", { class: "unavailable", text: ` ${k.kind} (${k.columns})${k.references ? ` references ${k.references}` : ""}${k.detail ? `, ${k.detail}` : ""}` }));
+      const tableRow = (t) => el("li", { class: "spanner-explorer-table", "data-object": t.name },
+        el("details", { "data-open-default": "0" },
           el("summary", {}, el("span", { class: "mono", text: t.name }),
             bqMenu(`View actions for ${t.name}`, [
               { label: "Preview data", run: () => {
@@ -30674,19 +30745,20 @@ function renderSpannerStudio(panel, route, segments, project) {
               } },
               { label: "Open table page", run: () => navigate(detailHref(route, [instance, database, t.name])) },
             ])),
-          el("ul", { class: "spanner-columns" }, ...t.columns.map((c) =>
-            el("li", {}, el("span", { class: "mono", text: c[0] }), el("span", { class: "unavailable", text: ` ${c[1]}` }))))));
+          group("Columns", t.columns, (c) =>
+            el("li", { "data-object": c[0] }, el("span", { class: "mono", text: c[0] }), el("span", { class: "unavailable", text: ` ${c[1]}` }))),
+          group("Indexes and keys", t.keys || [], keyRow)));
       // A property graph (#2304), as Google's Explorer lists Graphs: its
       // Nodes and Edges, by element name.
-      const graphRow = (g) => el("li", { class: "spanner-explorer-graph" },
-        el("details", {},
+      const graphRow = (g) => el("li", { class: "spanner-explorer-graph", "data-object": g.name },
+        el("details", { "data-open-default": "0" },
           el("summary", {}, el("span", { class: "mono", text: g.name })),
-          group("Nodes", g.nodes || [], (n) => el("li", { class: "mono", text: n })),
-          group("Edges", g.edges || [], (n) => el("li", { class: "mono", text: n }))));
+          group("Nodes", g.nodes || [], (n) => el("li", { class: "mono", text: n, "data-object": n })),
+          group("Edges", g.edges || [], (n) => el("li", { class: "mono", text: n, "data-object": n }))));
       const inSchema = (schema, items, nameOf) => items.filter((x) => schemaOf(nameOf(x)) === schema);
       const graphs = cat.graphs || [];
       const googleSQL = cat.dialect !== "POSTGRESQL";
-      const mono = (n) => el("li", { class: "mono", text: n });
+      const mono = (n) => el("li", { class: "mono", text: n, "data-object": n });
       // A schema's objects, by kind: Tables, Views, Indexes, Change streams,
       // Sequences, Models (GoogleSQL's) and Graphs (GoogleSQL's: "Spanner
       // Graph doesn't support the PostgreSQL interface",
@@ -30701,7 +30773,7 @@ function renderSpannerStudio(panel, route, segments, project) {
         return [
           group("Tables", inSchema(s, cat.tables || [], (t) => t.name), tableRow),
           group("Views", inSchema(s, cat.views || [], (v) => v[0]), (v) => mono(v[0])),
-          group("Indexes", inSchema(s, cat.indexes || [], (i) => i[1]), (i) => mono(`${i[1]} (${i[0]})`)),
+          group("Indexes", inSchema(s, cat.indexes || [], (i) => i[1]), (i) => el("li", { class: "mono", text: `${i[1]} (${i[0]})`, "data-object": i[1] })),
           s === "" || streams.length ? group("Change streams", streams, (c) => mono(c[0])) : null,
           group("Sequences", inSchema(s, cat.sequences || [], (q) => q[0]), (q) => mono(q[0])),
           googleSQL && (s === "" || models.length) ? group("Models", models, (m) => mono(m[0])) : null,
@@ -30715,20 +30787,102 @@ function renderSpannerStudio(panel, route, segments, project) {
       // one's objects, named schema.name. Roles are the database's, not a
       // schema's.
       const schemas = cat.schemas || [];
-      const schemaNode = (s) => el("details", { class: "spanner-explorer-schema", "data-schema": s },
+      const schemaNode = (s) => el("details", { class: "spanner-explorer-schema", "data-schema": s, "data-object": s, "data-open-default": "0" },
         el("summary", { class: "mono", text: s }), ...schemaGroups(s));
-      setChildren(explorer, el("h3", { text: "Explorer" }),
+      // Placements (#2342), Google's geo-partitioning placements
+      // (https://docs.cloud.google.com/spanner/docs/create-manage-data-placements),
+      // the database's, not a schema's: each one's instance partition and
+      // default leader, and the database's default placement.
+      const placementRow = (pl) => el("li", { "data-object": pl.name }, el("span", { class: "mono", text: pl.name }),
+        el("span", { class: "unavailable", text: pl.default ? " Default placement" :
+          ` ${[pl.instancePartition && `instance partition ${pl.instancePartition}`, pl.defaultLeader && `default leader ${pl.defaultLeader}`].filter(Boolean).join(", ")}` }));
+      setChildren(explorer, el("h3", { text: "Explorer" }), search, searchStatus,
         el("p", { class: "spanner-explorer-db mono", text: `${database} (${googleSQL ? "GoogleSQL" : "PostgreSQL"})` }),
         ...schemaGroups(""),
         group("Roles", cat.roles || [], mono),
-        schemas.length ? el("details", { class: "spanner-explorer-group spanner-explorer-schemas", open: true },
+        group("Placements", cat.placements || [], placementRow),
+        schemas.length ? el("details", { class: "spanner-explorer-group spanner-explorer-schemas", open: true, "data-open-default": "1" },
           el("summary", { text: `Schemas (${schemas.length})` }),
           el("div", {}, ...schemas.map(schemaNode))) : null,
+        queriesNode,
         ...Object.entries(cat.errors || {}).map(([k, v]) => el("p", { class: "unavailable", text: `${k}: ${v}` })));
+      applySearch();
     } catch (err) {
       setChildren(explorer, el("h3", { text: "Explorer" }), el("p", { class: "form-error", role: "alert", text: err.message }));
     }
+    await loadSaved();
   };
+
+  // The Explorer's Queries section (#2342): the project's saved queries
+  // ("In the Explorer pane, go to the Queries section. Click a saved query
+  // to open it in a new editor tab. Alternatively, click View actions next
+  // to it, then Open query"), with Manage queries and Delete query.
+  let saved = [];
+  let regions = [];
+  let queriesNode = group("Queries", [], () => null);
+  queriesNode.id = "spanner-explorer-queries";
+  const openSaved = (sq) => {
+    const at = tabs.findIndex((t) => t.savedId === sq.id);
+    if (at >= 0) { tabs[at].sql = sq.query; tabs[at].title = sq.name; current = at; editor.value = sq.query; save(); drawTabs(); editor.focus(); return; }
+    openTab(sq.query, sq.name, sq.id);
+  };
+  const deleteSaved = async (sq) => {
+    await confirmDestructive({ title: "Delete query", detail: sq.name, style: "confirm",
+      consequence: "The saved query is deleted. Editor tabs that hold it keep their text.",
+      onConfirm: () => call("deletequery", { id: sq.id }) });
+    await loadSaved();
+  };
+  const savedRow = (sq) => el("li", { class: "spanner-saved-query", "data-object": sq.name },
+    el("button", { class: "link-button", type: "button", text: sq.name, title: `Open query ${sq.name}`, onclick: () => openSaved(sq) }),
+    bqMenu(`View actions for ${sq.name}`, [
+      { label: "Open query", run: () => openSaved(sq) },
+      { label: "Manage queries", run: () => navigate(`/spanner-saved-queries?project=${encodeURIComponent(project)}`) },
+      { label: "Delete query", danger: true, run: () => deleteSaved(sq) },
+    ]));
+  const loadSaved = async () => {
+    let next;
+    try {
+      const res = await call("savedqueries");
+      saved = res.queries || [];
+      regions = res.regions || [];
+      // A deleted saved query's tabs are plain query tabs again.
+      for (const t of tabs) if (t.savedId && !saved.some((x) => x.id === t.savedId)) delete t.savedId;
+      save();
+      next = group("Queries", saved, savedRow);
+    } catch (err) {
+      next = el("details", { class: "spanner-explorer-group", open: true, "data-open-default": "1" },
+        el("summary", { text: "Queries" }), el("p", { class: "unavailable", text: err.message }));
+    }
+    next.id = "spanner-explorer-queries";
+    if (queriesNode.isConnected) queriesNode.replaceWith(next);
+    queriesNode = next;
+    savedNote.hidden = !tabs[current].savedId;
+    applySearch();
+  };
+  const saveQuery = async () => {
+    const tab = tabs[current];
+    if (!editor.value.trim()) { notify("The editor is empty: write a query to save.", "error"); editor.focus(); return; }
+    if (tab.savedId) {
+      try {
+        const sq = await call("savequery", { id: tab.savedId, name: tab.title, sql: editor.value });
+        notify(`Saved query ${sq.name}`);
+        await loadSaved();
+      } catch (err) {
+        notify(`Save query failed: ${err.message}`, "error");
+      }
+      return;
+    }
+    const sq = await btSaveDialog({ title: "Save query", label: "Name", value: "", regions,
+      submit: (name, region) => call("savequery", { name, region, sql: editor.value }) });
+    if (!sq) return;
+    tab.savedId = sq.id;
+    tab.title = sq.name;
+    save();
+    drawTabs();
+    notify(`Saved query ${sq.name}`);
+    await loadSaved();
+  };
+  saveButton.addEventListener("click", () => saveQuery());
 
   editor.value = tabs[current].sql;
   drawTabs();
@@ -30739,11 +30893,102 @@ function renderSpannerStudio(panel, route, segments, project) {
     el("div", { class: "spanner-workspace" },
       strip,
       editor,
-      el("div", { class: "action-bar spanner-editor-actions" }, el("span", { class: "spanner-run-split" }, run, runMenu), explain, clear),
+      el("div", { class: "action-bar spanner-editor-actions" }, el("span", { class: "spanner-run-split" }, run, runMenu), explain, saveButton, clear),
+      savedNote,
       resultTabs,
       results)));
   loadExplorer();
 }
+// --- Saved queries (#2342) ----------------------------------------------------
+//
+// The Saved queries page, as Google describes it
+// (https://docs.cloud.google.com/spanner/docs/create-manage-saved-queries,
+// read 2026-11-30): it lists "all saved queries in the project, including
+// those for other Google Cloud products"; "You can search, filter, view,
+// and delete queries on the Saved queries page"; "You can't edit an
+// existing query on the Saved queries page"; a query's View actions has
+// Delete query, confirmed in the Delete query dialog. Here the products are
+// the Studios whose saved queries CloudBurrow keeps: Spanner, Bigtable,
+// Cloud SQL and AlloyDB. Its columns are not documented.
+
+const SQ_PAGE_NOTE = "CloudBurrow-only: these saved queries are kept in the instance's state directory, reachable by no API. " +
+  "BigQuery Studio's saved queries are BigQuery's own and are listed in its Explorer.";
+
+function renderSavedQueries(view) {
+  const project = currentProject();
+  const call = (name, body = {}) => send(`/api/studio/spanner?project=${encodeURIComponent(project)}&call=${name}`, "POST", body);
+  const search = el("input", { type: "search", id: "saved-queries-search", class: "filter", placeholder: "Search saved queries",
+    "aria-label": "Search saved queries by name", autocomplete: "off" });
+  const product = el("select", { id: "saved-queries-product", "aria-label": "Filter by product" });
+  const body = el("div", { id: "saved-queries-body" }, loadingState(3, { what: "saved queries" }));
+  const panel = el("aside", { class: "card", id: "saved-query-view", "aria-label": "Saved query", hidden: true });
+  let rows = [];
+  let products = [];
+
+  const viewQuery = (q) => {
+    const close = el("button", { type: "button", class: "secondary", id: "saved-query-view-close", text: "Close",
+      onclick: () => { panel.hidden = true; } });
+    setChildren(panel,
+      el("h2", { id: "saved-query-view-title", text: q.name }),
+      el("dl", { class: "properties" },
+        el("dt", { text: "Product" }), el("dd", { text: q.product }),
+        el("dt", { text: "Region" }), el("dd", { text: q.region || "Default" }),
+        el("dt", { text: "Last modified" }), el("dd", { text: q.updated || "—" })),
+      el("label", { for: "saved-query-view-text", text: "Query" }),
+      el("textarea", { class: "mono", id: "saved-query-view-text", rows: "8", readonly: true, value: q.query }),
+      el("p", { class: "form-help", text: "A saved query is edited in its Studio, not on this page." }),
+      el("div", { class: "action-bar" }, close));
+    panel.querySelector("textarea").value = q.query;
+    panel.hidden = false;
+    close.focus();
+  };
+  const remove = async (q) => {
+    await confirmDestructive({ title: "Delete query", detail: q.name, style: "confirm",
+      consequence: "The saved query is deleted for everyone in the project.",
+      onConfirm: () => call("deleteprojectquery", { id: q.id, product: q.product }) });
+    await load();
+  };
+  const draw = () => {
+    const term = search.value.trim().toLowerCase();
+    const shown = rows.filter((q) => (!term || q.name.toLowerCase().includes(term)) && (!product.value || q.product === product.value));
+    if (!rows.length) return setChildren(body, el("p", { class: "unavailable", id: "saved-queries-empty", text: "No saved queries" }));
+    setChildren(body,
+      el("p", { class: "unavailable", role: "status", id: "saved-queries-count", text: `${shown.length} of ${rows.length} saved queries` }),
+      el("div", { class: "table-wrap" }, el("table", { id: "saved-queries-table" },
+        el("thead", {}, el("tr", {}, ...["Name", "Product", "Region", "Last modified"].map((h) => el("th", { scope: "col", text: h })),
+          el("th", { scope: "col" }, el("span", { class: "sr-only", text: "Actions" })))),
+        el("tbody", {}, ...shown.map((q) => el("tr", { "data-query": q.name },
+          el("td", {}, el("button", { class: "link-button", type: "button", text: q.name, title: `View query ${q.name}`, onclick: () => viewQuery(q) })),
+          el("td", { text: q.product }),
+          el("td", { text: q.region || "Default" }),
+          el("td", { text: q.updated || "—" }),
+          el("td", {}, bqMenu(`View actions for ${q.name}`, [
+            { label: "View query", run: () => viewQuery(q) },
+            { label: "Delete query", danger: true, run: () => remove(q) },
+          ]))))))));
+  };
+  const load = async () => {
+    try {
+      const res = await call("projectqueries");
+      rows = res.queries || [];
+      products = res.products || [];
+      const keep = product.value;
+      setChildren(product, el("option", { value: "", text: "All products" }), ...products.map((p) => el("option", { value: p, text: p })));
+      product.value = products.includes(keep) ? keep : "";
+      draw();
+    } catch (err) {
+      setChildren(body, el("p", { class: "form-error", role: "alert", text: err.message }));
+    }
+  };
+  search.addEventListener("input", draw);
+  product.addEventListener("change", draw);
+  setChildren(view, pageHeader("Saved queries", null),
+    el("p", { class: "unavailable", id: "saved-queries-note", text: SQ_PAGE_NOTE }),
+    el("div", { class: "action-bar", role: "search" }, search, product),
+    body, panel);
+  load();
+}
+
 // --- Cloud SQL Studio and AlloyDB Studio (#2208) ---------------------------
 //
 // An instance's Cloud SQL Studio and a cluster's AlloyDB Studio, as Google's

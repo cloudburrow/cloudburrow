@@ -642,7 +642,7 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 		{config.ServiceBigtable, func(a string) console.Provider {
 			return bigtableInstancesProvider{endpoint: a, savedQueries: filepath.Join(d.cfg.InstanceDir(), bigtableSavedQueriesFile)}
 		}},
-		{config.ServiceSpanner, func(a string) console.Provider { return spannerProvider{endpoint: a} }},
+		{config.ServiceSpanner, func(a string) console.Provider { return spannerProvider{endpoint: a, stateDir: d.cfg.InstanceDir()} }},
 		{config.ServiceCloudSQL, func(a string) console.Provider {
 			creds, _ := loadOrCreatePostgresCredentials(d.cfg)
 			return cloudSQLProvider{endpoint: a, password: creds.Password}

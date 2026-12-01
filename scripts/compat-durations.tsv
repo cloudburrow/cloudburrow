@@ -90,6 +90,7 @@
 # shard	kind	test	seconds
 # TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient and its
 # PostgreSQL twin (emulators, #2304) are their times on a Mac, 8 and 7.
+# The three #2342 Explorer browser tests are their times on a Mac, rounded up.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -509,6 +510,9 @@ emulators	b	TestSpannerEditInstanceAndDropProtectionThroughThePage	3
 emulators	b	TestSpannerEditionsThroughThePage	2
 emulators	b	TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient	8
 emulators	b	TestSpannerExplorerNamedSchemaPostgreSQLThroughTheAdminClient	7
+emulators	b	TestSpannerExplorerSearchKeysPlacementsAndSavedQueries	4
+emulators	b	TestSpannerExplorerSearchByKeyboardAndAudits	12
+emulators	b	TestSpannerExplorerKeysPostgreSQLThroughTheAdminClient	11
 emulators	b	TestSpannerInfoPanelLabelsAndUpgradeThroughThePage	12
 emulators	b	TestSpannerProtoColumnsThroughTheDataTab	13
 emulators	b	TestSpannerQueryPlanView	2
@@ -750,6 +754,7 @@ emulators	c	TestSpannerQueryPlans	3
 emulators	c	TestSpannerQueryPlansForEveryShape	5
 emulators	c	TestSpannerQueryPlansOfNamedSchemas	4
 emulators	c	TestSpannerStateDoesNotSurviveARestart	4
+emulators	c	TestSpannerPlacementsInformationSchema	1
 emulators	c	TestTerraformBigQueryAccess	13
 emulators	c	TestTerraformBigQueryAnalyticsHub	11
 emulators	c	TestTerraformBigQueryDataTransferConfig	13
