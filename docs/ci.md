@@ -194,12 +194,14 @@ not fit is split:
   ./tools/alloydbimages`, #2302, #2310, #2311). `alloydb-ext-images` builds each version's
   extensions image (`-stage ext`), and `alloydb-images` loads it and builds the PostGIS image over
   it (`-stage postgis`), each several minutes from source; one job did both until #2311's
-  extensions took it to about 13 minutes. The `alloydb*` shards' parts load `alloydb-images`'
-  artifacts, both images a version, before their instance starts, which then loads them into its
-  cluster instead of building them in the part's 12 minutes. A failed build fails the run:
-  `alloydb-images` fails at once, naming `alloydb-ext-images`, when that failed, and the
-  `alloydb*` parts fail at once, naming `alloydb-images`, when it failed or a version's artifact is
-  missing, rather than build the images past 15 minutes; the other shards' parts still run, and
+  extensions took it to about 13 minutes. Every part whose instance serves AlloyDB (the `alloydb*`
+  shards', and `sql`'s and `sqlreplicas'`, whose instance is `alloydb`'s) loads `alloydb-images`'
+  artifacts, both images a version, before its instance starts, which then loads them into its
+  cluster instead of building them in the part's 12 minutes (Landing 173's run 46579391478: four of
+  `sql`'s AlloyDB browser tests timed out while their instance built PostgreSQL 18's images, about
+  7.5 minutes on a runner). A failed build fails the run: `alloydb-images` fails at once, naming
+  `alloydb-ext-images`, when that failed, and those parts fail at once, naming `alloydb-images`,
+  when it failed or a version's artifact is missing, rather than build the images past 15 minutes; the other shards' parts still run, and
   `ci-green` needs both jobs. A developer's instance still builds the images it does not find.
 - **The check job, in four.** `check` keeps `fmt-check`, `vet`, `docs-check`, the coverage check
   and shellcheck. `unit` runs `make test-race` in parts (`make test-race-part RACE_PART=...`,

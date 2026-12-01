@@ -1240,11 +1240,14 @@ jobs:
       # of it fails, naming the pin, rather than skip (#2263, #2336).
       CLOUDBURROW_REQUIRE_PATCHED_SPANNER: "1"
     steps:
-      # The alloydb* parts run AlloyDB's servers on the images the
-      # alloydb-images job built; without them a part fails here, naming
-      # the job, rather than build them past its 15 minutes.
+      # The parts whose instance serves AlloyDB (the alloydb* shards, and
+      # sql and sqlreplicas, the same instance as alloydb) run AlloyDB's
+      # servers on the images the alloydb-images job built; without them a
+      # part fails here, naming the job, rather than build them past its 15
+      # minutes. TestAlloyDBImagesFailLoudly holds this list to
+      # scripts/compat-shards.sh's SERVICES.
       - name: Require AlloyDB's server images
-        if: startsWith(matrix.shard, 'alloydb') && needs.alloydb-images.result != 'success'
+        if: (startsWith(matrix.shard, 'alloydb') || matrix.shard == 'sql' || matrix.shard == 'sqlreplicas') && needs.alloydb-images.result != 'success'
         env:
           RESULT: ${{ needs.alloydb-images.result }}
         run: |
@@ -1316,10 +1319,17 @@ jobs:
           # images from the vm-images job (CLOUDBURROW_VM_IMAGES).
           vm=false
           if [ "$instance" = true ] && (compat_shard "$SHARD" >/dev/null && case ",$SERVICES," in *,compute,*) true ;; *) false ;; esac); then vm=true; fi
+          # And those whose instance serves AlloyDB load its server images
+          # from the alloydb-images job: the sql shard's AlloyDB browser
+          # tests built PostgreSQL 18's (about 7.5 minutes on a runner) in
+          # Landing 173's run 46579391478 and timed out.
+          alloydb=false
+          if [ "$instance" = true ] && (compat_shard "$SHARD" >/dev/null && case ",$SERVICES," in *,alloydb,*) true ;; *) false ;; esac); then alloydb=true; fi
           {
             echo "first=$first"
             echo "instance=$instance"
             echo "vm=$vm"
+            echo "alloydb=$alloydb"
             echo "browser=$browser"
             echo "standin=$(grep -qx standin "$d/x" && echo true || echo false)"
           } | tee -a "$GITHUB_OUTPUT"
@@ -1655,16 +1665,17 @@ jobs:
           sed -n "s/^export \([A-Z0-9_]*\)='\(.*\)'\$/\1=\2/p" "$RUNNER_TEMP/remote-hosts.env" >> "$GITHUB_ENV"
 
       # AlloyDB's server images the alloydb-images job built, which the
-      # instance then loads into its cluster rather than building them.
+      # instance then loads into its cluster rather than building them, in
+      # every part whose instance serves AlloyDB (steps.part.outputs.alloydb).
       # Every version's must be there: a part does not build one itself.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: steps.part.outputs.instance == 'true' && startsWith(matrix.shard, 'alloydb')
+        if: steps.part.outputs.alloydb == 'true'
         with:
           pattern: alloydb-images-*
           merge-multiple: true
           path: ${{ runner.temp }}/alloydb-images
       - name: Load AlloyDB's server images
-        if: steps.part.outputs.instance == 'true' && startsWith(matrix.shard, 'alloydb')
+        if: steps.part.outputs.alloydb == 'true'
         run: |
           # The alloydb-images job's matrix.major, a tar each.
           for major in 14 15 16 17 18; do
@@ -2132,8 +2143,12 @@ jobs:
           # and DR Service and Secret Manager, which holds Run SQL's password,
           # and the Compute Engine API, whose VMs and disks Backup and DR backs
           # up and restores through the pages (#2084's round, TestBackupDRCompute*),
-          # and Cloud Storage, which AlloyDB's Export writes to (#2191).
-          if [ "$SHARD" = sql ]; then BROWSER_VARS+=,SQLADMIN,BACKUPDR,SECRETS,COMPUTE,STORAGE,ALLOYDB; fi
+          # and Cloud Storage, which AlloyDB's Export writes to (#2191),
+          # and Cloud KMS, whose key Database Migration Service's AlloyDB
+          # destination is encrypted with (#2257): without it
+          # TestDataMigrationSelectedDatabasesThroughThePage skipped in
+          # Landing 173's run 46579391478 (sql 10/14).
+          if [ "$SHARD" = sql ]; then BROWSER_VARS+=,SQLADMIN,BACKUPDR,SECRETS,COMPUTE,STORAGE,ALLOYDB,KMS; fi
           # The served shard's: the Kubernetes Engine API, whose cluster the
           # pages make is removed through it by name whatever the test
           # reached, and the kubeconfig the Deploy test cleans up with
