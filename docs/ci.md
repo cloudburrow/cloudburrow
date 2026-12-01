@@ -297,6 +297,18 @@ pin before its CI passes. There is no cache: `test/repo`'s `TestCIEmbedsThePatch
 holds `ci.yml` and `release.yml` to the script and to no Spanner emulator cache, and
 `TestSpannerEmulatorFetch` runs the script against a fake `gh` for each outcome.
 
+**The sample images.** The compat, browser and test/k8s suites deploy two helloworld-go images,
+pinned by digest in `test/sampleimage`. A digest spares Knative's tag resolution, but a node's
+kubelet still pulled each image from ghcr.io at test time, and a slow pull failed main run
+46411429005's part 19 of 20. Every part whose instance serves Cloud Run (and `acceptance`'s) now
+restores the images' archives from an Actions cache keyed by that file, and once the instance is up
+runs `go run ./tools/sampleimage`, which imports them into the instance's nodes the way `up` imports
+a cached node image (`internal/prefetch`; never ctr's `--digests`, whose `import-<date>` name broke
+container creation) and checks each node's CRI has each digest. On a miss it pulls the image once
+in the node and archives it, and the part saves the cache for the others. The browser step runs it
+again with `-offline` after bringing the instance back up. It is a CI step, not `up`'s: the images
+are the suites', and a developer's instance pulls them on first use as a user's would.
+
 **Compute Engine's VM images.** Every part whose instance serves Compute Engine (`--services`
 with `compute`) used to build the `debian-12` VM image on its first VM, disk or copy pod: from
 snapshot.debian.org and Google's package repository, minutes of the part's 12 on a runner and many

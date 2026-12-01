@@ -311,6 +311,7 @@ row marked **Planned** names a package that does not exist yet.
 | `tools/docsmap/` | Fails `make docs-check` when this module map drifts from the tree, or a Console subject in compatibility.md is both Verified and Not supported (#588). |
 | `tools/doclinks/` | Fails `make docs-check` on a relative Markdown link to a path that does not exist (#520). |
 | `tools/osvmirror/` | Keeps vulnerability scanning prefetchable after OSV drops a pinned database generation (#1917): `stage` builds a release's mirror of the scanner and the pinned snapshots (release.yml), `fetch` prefetches them into a cache (CI's run shard), `bump` moves the pins to OSV's live generations (osv-pins.yml). |
+| `tools/sampleimage/` | Imports the suites' helloworld-go images (`test/sampleimage`) into an instance's nodes from archives cached per digest, with the offline cache's import (`internal/prefetch`, `images.Loader.ImportArchive`), pulling a missing one once in the node; CI runs it before the suites so no test pulls from ghcr.io (#2339). |
 | `test/compat/` | Official Go SDK compatibility tests against a running instance (tag `compat`). |
 | `test/compat-python/` | Official Python client suite (`make compat-python`). |
 | `test/compat-node/` | Official Node.js client suite (`make compat-node`), run in compat CI's `storage` and `emulators` shards (#589). |
@@ -322,6 +323,7 @@ row marked **Planned** names a package that does not exist yet.
 | `test/actionselftest/` | Runs after the setup-cloudburrow action, with only the environment it exported (#282). |
 | `test/localai/` | Local generation against the real runtime and a real model (tag `localai`). |
 | `test/repo/` | Checks over the repository's own files. |
+| `test/sampleimage/` | The helloworld-go images the compat, browser and test/k8s suites deploy, pinned by digest, which `tools/sampleimage` preloads (#2339). |
 | `test/tools/` | Test-only helpers (`pubsubfake`), never shipped. |
 
 Rules:

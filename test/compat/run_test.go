@@ -20,6 +20,8 @@ import (
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
+
+	"github.com/cloudburrow/cloudburrow/test/sampleimage"
 )
 
 // runClient returns the official Cloud Run client pointed at the local adapter.
@@ -212,10 +214,10 @@ func TestRunRevisions(t *testing.T) {
 	}
 }
 
-// helloDigest pins the same helloworld image by digest, so an update that
-// switches to it changes the image reference as a redeploy of a new build
-// does.
-const helloDigest = "ghcr.io/knative/helloworld-go@sha256:a97656c57f547d668318eb45c4c44c4cb0667892c055b40355b37859918c5c18"
+// helloDigest pins the same helloworld image by another digest, so an
+// update that switches to it changes the image reference as a redeploy of
+// a new build does. CI preloads it beside sampleImage (#2339).
+const helloDigest = sampleimage.UpdateRef
 
 // covers: google.cloud.run.v2.Services/UpdateService
 //
