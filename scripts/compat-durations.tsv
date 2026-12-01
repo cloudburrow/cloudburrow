@@ -107,6 +107,11 @@
 # CI's runners: Recognize three, LongRunning, Streaming and Diarization two each.
 # On a Mac (2026-12-01, no onnx build) they took 71.5 s, 60.9 s and 47.5 s, the
 # first three; LongRunning carries 2.5 times its Mac time, as the others do.
+# TestAppHubDiscoversLoadBalancers2363, TestGcloudAppHubLoadBalancers2363 and
+# TestTerraformAppHubLoadBalancer2363 (run, #2363) and TestAppHubRegistersALoadBalancer2363
+# (crossservice) are estimates, 4, 60, 70 and 30: under 1 s, 19 s, 18 s and 12 s on a
+# Mac with the tools image built, the gcloud and Terraform ones near TestGcloudAppHub's
+# and TestTerraformAppHubMultiRegionalIsTheProvidersLimit's times on CI's runners.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -189,6 +194,7 @@ computevms	c	TestShieldedVMHTTPSMetadataServer2179	113
 computevms	c	TestTerraformComputeInstance	110
 computevms	c	TestVMMetadataServerFromInsideTheVM2177	61
 crossservice	b	TestAppHubRegistersADataformRepository	40
+crossservice	b	TestAppHubRegistersALoadBalancer2363	30
 crossservice	b	TestAppHubThroughThePage	38
 crossservice	b	TestCloudBuildDependenciesAndPoolMachineTypesThroughThePages	24
 crossservice	b	TestCloudBuildPullRequestTriggerFormMeetsWCAG	16
@@ -1132,6 +1138,7 @@ run	c	TestAPodReachesTheCLIHostedServices	46
 run	c	TestAgentPlatformModelMonitoringInputsAndAlerts	2
 run	c	TestAppHubDiscoversDataform	4
 run	c	TestAppHubDiscoversGKEAndWorkerPools	38
+run	c	TestAppHubDiscoversLoadBalancers2363	4
 run	c	TestAppHubDiscoversOtherProducts	10
 run	c	TestAppHubLifecycle	20
 run	c	TestAppHubMultiRegional	14
@@ -1208,6 +1215,7 @@ run	c	TestFunctionsFields	2
 run	c	TestFunctionsV1API	3
 run	c	TestFunctionsV1Fields	2
 run	c	TestGcloudAppHub	86
+run	c	TestGcloudAppHubLoadBalancers2363	60
 run	c	TestGcloudArtifactsDockerImages	59
 run	c	TestGcloudArtifactsPackageFormats	56
 run	c	TestGcloudArtifactsRemoteRepository	51
@@ -1258,6 +1266,7 @@ run	c	TestTasksMaxDispatchesPerSecondSpacesDeliveries	2
 run	c	TestTasksScheduleTimeIsHonoured	3
 run	c	TestTasksUpdateQueue	4
 run	c	TestTerraformAppHub	77
+run	c	TestTerraformAppHubLoadBalancer2363	70
 run	c	TestTerraformAppHubMultiRegionalIsTheProvidersLimit	57
 run	c	TestTerraformArtifactRegistryFormatDataSources	18
 run	c	TestTerraformArtifactRegistryPackageDataSources	18

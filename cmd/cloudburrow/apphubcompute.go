@@ -14,11 +14,23 @@ import (
 // https://docs.cloud.google.com/app-hub/docs/supported-resources writes
 // them (read 2026-11-22), each by project ID: forwarding rules (global and
 // regional), backend services and service attachments as services, and
-// instance groups (zonal and regional, managed or not) as workloads. The
-// page writes only the global backend service URI; a regional backend
-// service is discovered at its regional path (UNVERIFIED, re-read 2026-11-22:
-// https://docs.cloud.google.com/app-hub/docs/supported-resources gives
-// no regional form).
+// instance groups (zonal and regional, managed or not) as workloads
+// (#2363). The page writes only the global backend service URI, but
+// Cloud Load Balancing's own pages say "global and regional backend
+// services" and "global and regional forwarding rules" can be designated
+// as services in App Hub applications, and that global, regional and
+// cross-region Application Load Balancers and proxy Network Load Balancers
+// are organized in them, so a regional backend service is discovered at
+// its regional path, in its region. Every forwarding rule is discovered,
+// whatever its load balancer (the pages name none it excludes). URL maps,
+// target proxies, health checks and network endpoint groups are no
+// supported type, so they are not discovered: a load balancer is its
+// forwarding rules and backend services, and the instance groups behind
+// it are its workloads.
+// Docs re-read 2026-12-01: https://docs.cloud.google.com/app-hub/docs/supported-resources,
+// https://docs.cloud.google.com/load-balancing/docs/backend-service,
+// https://docs.cloud.google.com/load-balancing/docs/forwarding-rules,
+// https://docs.cloud.google.com/load-balancing/docs/application-load-balancer.
 var hubComputeTypes = []struct {
 	coll     string
 	workload bool
