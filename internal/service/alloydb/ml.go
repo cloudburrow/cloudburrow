@@ -115,11 +115,13 @@ type mlState struct {
 }
 
 // MLBackends are what the gateway calls: the local Agent Platform
-// endpoint's address (host:port, "" when it is not served) and the
-// instance's Secret Manager.
+// endpoint's address (host:port, "" when it is not served), the
+// instance's Secret Manager, and its BigQuery's base URL (http://host:port,
+// "" when it is not served), which bigquery_fdw's scans query (#2317).
 type MLBackends struct {
-	LocalAI func() string
-	Secret  func(ctx context.Context, version string) ([]byte, error)
+	LocalAI  func() string
+	Secret   func(ctx context.Context, version string) ([]byte, error)
+	BigQuery func() string
 }
 
 type mlGateway struct {
@@ -189,6 +191,7 @@ func (s *Server) MLHandler(prefix string) http.Handler {
 		_, _ = w.Write([]byte("{}"))
 	})
 	s.proxyRoutes(mux, prefix, g)
+	mux.HandleFunc("POST "+prefix+"/bigquery", g.bigQueryFDW)
 	return mux
 }
 

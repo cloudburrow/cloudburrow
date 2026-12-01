@@ -1439,6 +1439,15 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if alloyDBSvc != nil {
 		// AUTO_IAM connections present a token this instance minted.
 		alloyDBSvc.creds = creds
+		// bigquery_fdw (#2317) reads the instance's own BigQuery.
+		if serviceEnabled(cfg, config.ServiceBigQuery) {
+			alloyDBSvc.bigquery = func() string {
+				if f := forwarderFor(forwarders, "bigquery"); f != nil && f.HostAddr() != "" {
+					return "http://" + f.HostAddr()
+				}
+				return ""
+			}
+		}
 		// Exports and imports (#2191) go to and from the instance's own
 		// Cloud Storage, through its tunnel's bound address.
 		if serviceEnabled(cfg, config.ServiceStorage) {

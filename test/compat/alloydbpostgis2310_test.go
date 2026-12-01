@@ -124,7 +124,7 @@ func alloyDBCheckPostGIS(ctx context.Context, t *testing.T, pg *pgx.Conn, versio
 	}
 }
 
-// alloyDBExtensionsOf (#2302, #2310, #2315) creates a cluster of version
+// alloyDBExtensionsOf (#2302, #2310, #2315, #2317) creates a cluster of version
 // with a primary whose extension flags are on, and through the official
 // AlloyDB Go client, its Go connector and pgx checks #2302's extensions,
 // then PostGIS's and pgRouting, then plv8 and rdkit on it. A test a version, as each version's
@@ -143,37 +143,41 @@ func alloyDBExtensionsOf(t *testing.T, version alloydbpb.DatabaseVersion) {
 		h := h.For(t)
 		alloyDBCheckPLV8RDKit(ctx, t, h, pg, primary, version)
 	})
+	t.Run("2317", func(t *testing.T) {
+		h := h.For(t)
+		alloyDBCheckGoogleExtensions(ctx, t, h, pg, primary, version)
+	})
 }
 
-// TestAlloyDBExtensionsPostgres14 (#2302, #2310, #2315): PostgreSQL 14's
+// TestAlloyDBExtensionsPostgres14 (#2302, #2310, #2315, #2317): PostgreSQL 14's
 // extensions, pgRouting 3.3.0 among them.
 // covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateCluster, google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance, google.cloud.alloydb.v1.AlloyDBAdmin/CreateUser
 func TestAlloyDBExtensionsPostgres14(t *testing.T) {
 	alloyDBExtensionsOf(t, alloydbpb.DatabaseVersion_POSTGRES_14)
 }
 
-// TestAlloyDBExtensionsPostgres15 (#2302, #2310, #2315): PostgreSQL 15's
+// TestAlloyDBExtensionsPostgres15 (#2302, #2310, #2315, #2317): PostgreSQL 15's
 // extensions.
 // covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateCluster, google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance, google.cloud.alloydb.v1.AlloyDBAdmin/CreateUser
 func TestAlloyDBExtensionsPostgres15(t *testing.T) {
 	alloyDBExtensionsOf(t, alloydbpb.DatabaseVersion_POSTGRES_15)
 }
 
-// TestAlloyDBExtensionsPostgres16 (#2302, #2310, #2315): PostgreSQL 16's
+// TestAlloyDBExtensionsPostgres16 (#2302, #2310, #2315, #2317): PostgreSQL 16's
 // extensions.
 // covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateCluster, google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance, google.cloud.alloydb.v1.AlloyDBAdmin/CreateUser
 func TestAlloyDBExtensionsPostgres16(t *testing.T) {
 	alloyDBExtensionsOf(t, alloydbpb.DatabaseVersion_POSTGRES_16)
 }
 
-// TestAlloyDBExtensionsPostgres17 (#2302, #2310, #2315): PostgreSQL 17's
+// TestAlloyDBExtensionsPostgres17 (#2302, #2310, #2315, #2317): PostgreSQL 17's
 // extensions, pg_textsearch among them.
 // covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateCluster, google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance, google.cloud.alloydb.v1.AlloyDBAdmin/CreateUser
 func TestAlloyDBExtensionsPostgres17(t *testing.T) {
 	alloyDBExtensionsOf(t, alloydbpb.DatabaseVersion_POSTGRES_17)
 }
 
-// TestAlloyDBExtensionsPostgres18 (#2302, #2310, #2315): PostgreSQL 18's
+// TestAlloyDBExtensionsPostgres18 (#2302, #2310, #2315, #2317): PostgreSQL 18's
 // extensions, pg_textsearch and pgcrypto 1.3 among them.
 // covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateCluster, google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance, google.cloud.alloydb.v1.AlloyDBAdmin/CreateUser
 func TestAlloyDBExtensionsPostgres18(t *testing.T) {

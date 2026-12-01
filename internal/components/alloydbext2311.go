@@ -56,10 +56,12 @@ import (
 // plv8 3.2.3 and rdkit 4.8.0 are built into an image over the PostGIS
 // image (AlloyDBPLV8RDKitBuild, #2315). Not built: oracle_fdw 1.2 (it
 // needs Oracle's Instant
-// Client, under Oracle's licence, which only the user may accept), and
-// AlloyDB's own (alloydb_scann, google_columnar_engine, google_db_advisor,
-// google_plan_management, parameterized_secure_views, bigquery_fdw,
-// external_search_fdw), whose source Google does not publish: CREATE
+// Client, under Oracle's licence, which only the user may accept).
+// AlloyDB's own, whose source Google does not publish, are CloudBurrow's:
+// alloydb_scann, google_columnar_engine, google_db_advisor and
+// bigquery_fdw are built into the google_ml_integration image
+// (alloydbgoogle/, #2317); google_plan_management,
+// parameterized_secure_views and external_search_fdw are not, and CREATE
 // EXTENSION answers that each is not available (docs/gaps.md).
 //
 // Every source is under a licence that lets it be downloaded and

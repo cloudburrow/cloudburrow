@@ -29,22 +29,35 @@ import (
 //go:embed alloydbml/Makefile alloydbml/*.c alloydbml/google_ml_integration.control alloydbml/*.sql
 var alloyDBMLFiles embed.FS
 
+// AlloyDB's own extensions that Google publishes no source of (#2317):
+// CloudBurrow's alloydb_scann, google_columnar_engine, google_db_advisor and
+// bigquery_fdw (alloydbgoogle/), built into the same image, so that every
+// PostgreSQL-engine server has them (alloydbgoogle.go).
+//
+//go:embed alloydbgoogle/Makefile alloydbgoogle/*.c alloydbgoogle/*.control alloydbgoogle/*.sql alloydbgoogle/versions.sh
+var alloyDBGoogleFiles embed.FS
+
 // AlloyDBMLVersion is the google_ml_integration version the image makes:
 // the extension's default_version (alloydbml/google_ml_integration.control).
 const AlloyDBMLVersion = "1.6.5"
 
 // AlloyDBMLDockerfile builds google_ml_integration into a PostgreSQL
-// image, BASE. The extension's sources are the build context's
-// google_ml/; the build tools are removed after, so the image adds
-// libcurl, google_ml_integration.so and the extension's files.
+// image, BASE, and AlloyDB's other own extensions (#2317). The
+// extensions' sources are the build context's google_ml/ and google/;
+// google/versions.sh sets each to its version on BASE's PostgreSQL (none
+// of google_columnar_engine on 14). The build tools are removed after, so
+// the image adds libcurl, the libraries and the extensions' files.
 const AlloyDBMLDockerfile = `ARG BASE=postgres
 FROM ${BASE}
 COPY google_ml/ /tmp/google_ml/
+COPY google/ /tmp/google/
 RUN set -eux; \
     apk add --no-cache libcurl; \
     apk add --no-cache --virtual .google-ml-build build-base curl-dev; \
     make -C /tmp/google_ml USE_PGXS=1 with_llvm=no install; \
-    rm -rf /tmp/google_ml; \
+    make -C /tmp/google USE_PGXS=1 with_llvm=no install; \
+    sh /tmp/google/versions.sh; \
+    rm -rf /tmp/google_ml /tmp/google; \
     apk del --no-network .google-ml-build
 `
 
@@ -76,10 +89,36 @@ func AlloyDBMLContext() ([]byte, error) {
 			return nil, err
 		}
 	}
+	google, err := alloyDBGoogleSources()
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range google {
+		b, err := alloyDBGoogleFiles.ReadFile("alloydbgoogle/" + n)
+		if err != nil {
+			return nil, err
+		}
+		if err := add("google/"+n, b); err != nil {
+			return nil, err
+		}
+	}
 	if err := tw.Close(); err != nil {
 		return nil, err
 	}
 	return buf.Bytes(), nil
+}
+
+func alloyDBGoogleSources() ([]string, error) {
+	ents, err := fs.ReadDir(alloyDBGoogleFiles, "alloydbgoogle")
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, e := range ents {
+		names = append(names, e.Name())
+	}
+	sort.Strings(names)
+	return names, nil
 }
 
 func alloyDBMLSources() ([]string, error) {
@@ -110,6 +149,14 @@ func AlloyDBMLBuild(version, base string) (tag string, args []string, ok bool) {
 		b, _ := alloyDBMLFiles.ReadFile("alloydbml/" + n)
 		h.Write([]byte{0})
 		h.Write([]byte(n))
+		h.Write([]byte{0})
+		h.Write(b)
+	}
+	google, _ := alloyDBGoogleSources()
+	for _, n := range google {
+		b, _ := alloyDBGoogleFiles.ReadFile("alloydbgoogle/" + n)
+		h.Write([]byte{0})
+		h.Write([]byte("google/" + n))
 		h.Write([]byte{0})
 		h.Write(b)
 	}
@@ -160,12 +207,18 @@ func WithAlloyDBML(b Backend, image, gateway, server, project, location string, 
 		}
 		args = append(args, b.Args[i])
 	}
-	have := false
+	have := map[string]bool{}
 	for _, l := range preload {
-		have = have || l == "google_ml_integration"
+		have[l] = true
 	}
-	if !have {
-		preload = append(preload, "google_ml_integration")
+	// alloydb_scann's settings and google_columnar_engine's flags and
+	// columnar scans (#2317) are its libraries', preloaded as AlloyDB
+	// preloads google_columnar_engine.
+	for _, l := range []string{"google_ml_integration", "alloydb_scann", "google_columnar_engine"} {
+		if !have[l] {
+			preload = append(preload, l)
+			have[l] = true
+		}
 	}
 	if len(args) == 0 {
 		args = []string{"postgres"}

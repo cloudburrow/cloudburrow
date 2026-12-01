@@ -73,7 +73,7 @@ func TestAlloyDBBackendExtensions2302(t *testing.T) {
 	b = e.backend(spec)
 	args = alloyDBPreloads(b.Args)
 	if bases["pgaudit"] != ext18 || !strings.Contains(bases["ml"], ":18-pgaudit18.0-") || !strings.Contains(b.Image, "-pgaudit-ml") ||
-		args != "pg_stat_statements,pg_textsearch,alloydb_extensions,pg_squeeze,pgaudit,google_ml_integration,auto_explain" {
+		args != "pg_stat_statements,pg_textsearch,alloydb_extensions,pg_squeeze,pgaudit,google_ml_integration,alloydb_scann,google_columnar_engine,auto_explain" {
 		t.Errorf("pgAudit over the extensions: %v %s %q", bases, b.Image, args)
 	}
 
@@ -83,7 +83,7 @@ func TestAlloyDBBackendExtensions2302(t *testing.T) {
 	ext16, _, _ := components.AlloyDBExtBuild("POSTGRES_16")
 	b = e.backend(spec16)
 	if bases["ml"] != ext16 || !strings.Contains(b.Image, ":16-ext-ml") ||
-		alloyDBPreloads(b.Args) != "pg_stat_statements,pg_hint_plan,alloydb_extensions,pg_squeeze,google_ml_integration,auto_explain" {
+		alloyDBPreloads(b.Args) != "pg_stat_statements,pg_hint_plan,alloydb_extensions,pg_squeeze,google_ml_integration,alloydb_scann,google_columnar_engine,auto_explain" {
 		t.Errorf("POSTGRES_16: %s %v %v", b.Image, b.Args, bases)
 	}
 

@@ -77,7 +77,11 @@
 # with two users made through the official client) took 0.25 s of
 # TestAlloyDBExtensionsPostgres18's 123 s on the Mac; the server's image,
 # about 90 MB larger with libnode, loads into the cluster a few seconds
-# longer, so each is 10 s more: 210 and 310.
+# longer, so each is 10 s more: 210 and 310. Their 2317 subtest (#2317,
+# AlloyDB's own extensions, which the google_ml_integration image now
+# compiles, and a BigQuery table) took 0.6 s of 97 s (16) to 150 s (17) on
+# the Mac; the image's build adds about 20 s, so each is 30 s more: 240
+# and 340.
 # TestAlloyDBExtensions2311Postgres14 to 18 (alloydb, #2311) are estimates,
 # 360 each: 223 s to 227 s on an M-series Mac, the five side by side, each
 # building its version's extensions image (the 22 more extensions, about
@@ -126,11 +130,11 @@ alloydb	c	TestAlloyDBExtensions2311Postgres15	360
 alloydb	c	TestAlloyDBExtensions2311Postgres16	360
 alloydb	c	TestAlloyDBExtensions2311Postgres17	360
 alloydb	c	TestAlloyDBExtensions2311Postgres18	360
-alloydb	c	TestAlloyDBExtensionsPostgres14	210
-alloydb	c	TestAlloyDBExtensionsPostgres15	210
-alloydb	c	TestAlloyDBExtensionsPostgres16	210
-alloydb	c	TestAlloyDBExtensionsPostgres17	310
-alloydb	c	TestAlloyDBExtensionsPostgres18	310
+alloydb	c	TestAlloyDBExtensionsPostgres14	240
+alloydb	c	TestAlloyDBExtensionsPostgres15	240
+alloydb	c	TestAlloyDBExtensionsPostgres16	240
+alloydb	c	TestAlloyDBExtensionsPostgres17	340
+alloydb	c	TestAlloyDBExtensionsPostgres18	340
 alloydb	c	TestAlloyDBInstanceOperations	51
 alloydb	c	TestAlloyDBInstancesConnectorAndBackups	73
 alloydb	c	TestAlloyDBOmniRefusedWithoutAcceptance	12

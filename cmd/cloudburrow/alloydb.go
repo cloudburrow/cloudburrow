@@ -73,6 +73,10 @@ type alloyDBService struct {
 	// secret_manager authentication; nil refuses it.
 	localAI func() string
 	secrets *secretsService
+	// bigquery is the instance's BigQuery's base URL (http://host:port),
+	// which bigquery_fdw's scans query through the model gateway (#2317);
+	// nil, or "" from it, when BigQuery is not served.
+	bigquery func() string
 	// mlServer is the model gateway (#2285), at mlAddr.
 	mlServer *http.Server
 	mlAddr   string

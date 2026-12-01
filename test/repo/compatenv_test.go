@@ -467,6 +467,7 @@ func TestCompatEnvFromARecordedInstance(t *testing.T) {
 		"NOPUBSUB_STORAGE":         "http://127.0.0.1:50003",
 		"SQL_LOGGING":              "127.0.0.1:9009",
 		"SQL_MONITORING":           "127.0.0.1:9033",
+		"ALLOYDB_BIGQUERY":         "http://127.0.0.1:9014",
 		"RUN_MONITORING":           "127.0.0.1:9033",
 		"APPENGINE_URL":            "http://127.0.0.1:18506",
 		"SCALE_RUN":                "127.0.0.1:50002",
