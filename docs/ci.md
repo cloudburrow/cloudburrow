@@ -392,6 +392,13 @@ one reached go test's 120-minute deadline. It builds the CLI and the test binari
   - The RANGER component's Admin image: `ranger-image` builds it from Apache Ranger's source and
     caches it by its build context (`internal/sparkproc/ranger`). The spark parts that run a Ranger
     test load it.
+  - The Spark runner's jars from Maven Central (Google's BigQuery connector for each Spark, the
+    Spark Connect server, Google's Cloud Storage connector, the Delta Lake, Iceberg and Hudi jars):
+    `spark-jars` fetches them once from `dependencies.json`'s pins, into the CLI's layout under
+    `<state-dir>/models/spark`, and caches them by those pins. Every spark part unpacks them there, so
+    no part asks Maven Central; when each part fetched its own, the parts starting together drew
+    `429 Too Many Requests` (#2254). A part whose instance fetched a jar from Maven Central anyway
+    names it in a warning.
 - Each part's `go test` gets what is left of 13 minutes from the moment its tests were chosen.
   A part spends about 3.5 minutes before its tests, so the part counts leave about 6 minutes of
   tests each. The runners' disk is not cleared: a part's images fit the 81 GB free.
