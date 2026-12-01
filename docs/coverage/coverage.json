@@ -28425,7 +28425,7 @@
         "method": "google.container.v1.ClusterManager/CancelOperation",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkerollback_test.go:128 TestGKERollbackNodePoolUpgrade"
         ]
       },
@@ -28465,8 +28465,8 @@
         "method": "google.container.v1.ClusterManager/CreateCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:312 TestGcloudContainerClusters",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:322 TestGcloudContainerClusters",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -28474,7 +28474,7 @@
         "method": "google.container.v1.ClusterManager/CreateNodePool",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkekubelet_test.go:64 TestGKENodeKubeletConfig",
           "test/compat/gkezones_test.go:205 TestGKENodeLabelsAndTaints",
           "test/compat/gkezones_test.go:59 TestGKENodeZones",
@@ -28485,8 +28485,8 @@
         "method": "google.container.v1.ClusterManager/DeleteCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:312 TestGcloudContainerClusters",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:322 TestGcloudContainerClusters",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -28494,7 +28494,7 @@
         "method": "google.container.v1.ClusterManager/DeleteNodePool",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -28518,8 +28518,8 @@
         "method": "google.container.v1.ClusterManager/GetCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:312 TestGcloudContainerClusters",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:322 TestGcloudContainerClusters",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -28534,7 +28534,7 @@
         "method": "google.container.v1.ClusterManager/GetNodePool",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -28542,8 +28542,8 @@
         "method": "google.container.v1.ClusterManager/GetOperation",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:312 TestGcloudContainerClusters",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:322 TestGcloudContainerClusters",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -28551,7 +28551,7 @@
         "method": "google.container.v1.ClusterManager/GetServerConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -28559,22 +28559,22 @@
         "method": "google.container.v1.ClusterManager/ListClusters",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:312 TestGcloudContainerClusters"
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:322 TestGcloudContainerClusters"
         ]
       },
       {
         "method": "google.container.v1.ClusterManager/ListNodePools",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations"
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations"
         ]
       },
       {
         "method": "google.container.v1.ClusterManager/ListOperations",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations"
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations"
         ]
       },
       {
@@ -28603,7 +28603,7 @@
         "method": "google.container.v1.ClusterManager/SetLabels",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -28682,7 +28682,7 @@
         "method": "google.container.v1.ClusterManager/SetNodePoolSize",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkezones_test.go:59 TestGKENodeZones",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
@@ -28699,7 +28699,7 @@
         "method": "google.container.v1.ClusterManager/UpdateCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkeprom_test.go:47 TestGKEMetricPackagesAndManagedPrometheus"
         ]
       },
@@ -28714,7 +28714,7 @@
         "method": "google.container.v1.ClusterManager/UpdateNodePool",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkebluegreen_test.go:87 TestGKEBlueGreenCompleteNodePoolUpgrade",
           "test/compat/gkekubelet_test.go:64 TestGKENodeKubeletConfig",
           "test/compat/gkezones_test.go:205 TestGKENodeLabelsAndTaints"

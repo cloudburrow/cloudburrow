@@ -860,6 +860,12 @@ jobs:
           # The local AWS and Azure fakes each remotehosts walk-through
           # phase starts (scripts/remote-compute-shard.sh, BYOCFAKES).
           go build -o "$RUNNER_TEMP/test-binaries/byocfakes" ./test/tools/byocfakes
+          # The tools container's shim and sink, which compat.test's
+          # TestMain otherwise compiles in every part, the standard library
+          # under them included, with no build cache, before the first test
+          # (CLOUDBURROW_TEST_TOOLS_PREBUILT, test/compat/toolscontainer_test.go).
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/test-binaries/toolshim" ./test/compat/testdata/tools/shim
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "$RUNNER_TEMP/test-binaries/sink" ./test/compat/testdata/egress/sink
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: test-binaries
@@ -1305,6 +1311,7 @@ jobs:
           {
             echo "COMPAT_TEST=$RUNNER_TEMP/test-binaries/compat.test"
             echo "BROWSER_TEST=$RUNNER_TEMP/test-binaries/browser.test"
+            echo "CLOUDBURROW_TEST_TOOLS_PREBUILT=$RUNNER_TEMP/test-binaries"
           } >> "$GITHUB_ENV"
 
       # This part's share of the shard (compat_part_items): its compat
@@ -1763,6 +1770,7 @@ jobs:
           # Every SDK endpoint comes from `cloudburrow env`: what a developer
           # would export, including the OS-assigned ports, which env reads
           # from the running instance (#272, #278).
+          echo "== $(date -u +%T) the tests' environment, from cloudburrow env"
           ./bin/cloudburrow env "${CB[@]}" --format json > env.json
           # The CLOUDBURROW_TEST_* variables come from scripts/compat-env.sh,
           # the one a developer runs (#711), so the mapping from an instance
@@ -1873,6 +1881,11 @@ jobs:
             : > compat.log
             rc=0
             if [ -s "$PART_DIR/c" ]; then
+              # compat.test's TestMain then times its own setup (the tools
+              # shim, image and container) on stderr, "compat: ..." lines,
+              # before the first test: main run 46636109120's gke 4/9 spent
+              # 3.7 minutes there with nothing in its log.
+              echo "== $(date -u +%T) compat.test: $(wc -l < "$PART_DIR/c") tests, -timeout $(left)"
               test_bin "$COMPAT_TEST" test/compat -timeout "$(left)" -v -run "^($(paste -sd'|' "$PART_DIR/c"))\$" | tee compat.log
               rc=$?
             fi

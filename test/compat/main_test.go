@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestMain checks, before any test runs, that CLOUDBURROW_TEST_CLI_ARGS
@@ -18,13 +19,18 @@ import (
 // run if not: a CLI- or gcloud-driving test would otherwise create
 // resources on whatever instance those flags resolve, such as a developer's
 // own on the default ports.
+//
+// What it does before the first test is timed on stderr ("compat: ..."), and
+// its time counts against -timeout: see chargeSetupToTimeout.
 func TestMain(m *testing.M) {
+	began := time.Now()
 	flag.Parse()
 	if f := flag.Lookup("test.list"); f == nil || f.Value.String() == "" {
 		if err := verifyCLITarget(); err != nil {
 			fmt.Fprintf(os.Stderr, "compat: %v\n", err)
 			os.Exit(1)
 		}
+		setupLogf("the CLI's target checked in %s", setupSince(began))
 	}
 	// An instance that enforces IAM: Cloud Run services are invoked as
 	// the instance's own account (ownerinvoke1879_test.go).
@@ -32,10 +38,12 @@ func TestMain(m *testing.M) {
 	// gcloud and Terraform run only in the tools container, on an internal
 	// network (toolscontainer_test.go, #2174): PATH names the shim first.
 	if f := flag.Lookup("test.list"); f == nil || f.Value.String() == "" {
+		shim := time.Now()
 		if err := setupToolShims(); err != nil {
 			fmt.Fprintf(os.Stderr, "compat: %v\n", err)
 			os.Exit(1)
 		}
+		setupLogf("the tools shim in %s", setupSince(shim))
 		// A run that requires the tools starts their container here, not
 		// in the first test to use one: building the image and starting
 		// the container took about 35 s of that test's 60 s context
@@ -44,9 +52,45 @@ func TestMain(m *testing.M) {
 		if toolsRequired() {
 			startToolsOnce()
 		}
+		setupLogf("set up in %s; the tests start", setupSince(began))
+		chargeSetupToTimeout(setupSince(began))
 	}
 	os.Exit(teardownTools(m.Run()))
 }
+
+// chargeSetupToTimeout takes TestMain's setup from -timeout. testing starts
+// the timeout's alarm in m.Run, after TestMain's setup, so without this the
+// binary's deadline moved out by however long the setup took: in main run
+// 46636109120's gke 4/9 the tools image took 3.7 of a slow runner's minutes,
+// the alarm that ci.yml's PART_DEADLINE set for 12:12:52 would have fired at
+// 12:16:36, and the job's 15 minutes cancelled it at 12:15:42 with no stack
+// of the test that was running. A setup that used it all leaves a second,
+// so the alarm fires at once with every goroutine's stack.
+func chargeSetupToTimeout(setup time.Duration) {
+	f := flag.Lookup("test.timeout")
+	if f == nil {
+		return
+	}
+	d, err := time.ParseDuration(f.Value.String())
+	if err != nil || d <= 0 {
+		return
+	}
+	left := max(d-setup, time.Second)
+	if err := f.Value.Set(left.String()); err != nil {
+		fmt.Fprintf(os.Stderr, "compat: -test.timeout %s: %v\n", left, err)
+		return
+	}
+	setupLogf("-timeout %s, less the setup: %s", d, left)
+}
+
+// setupLogf prints a line about the run's setup on stderr, with the time:
+// what happens before the first test is otherwise silent in the log.
+func setupLogf(format string, args ...any) {
+	fmt.Fprintf(os.Stderr, "compat: %s %s\n", time.Now().UTC().Format("15:04:05"), fmt.Sprintf(format, args...))
+}
+
+// setupSince is the time since t, to the tenth of a second.
+func setupSince(t time.Time) time.Duration { return time.Since(t).Round(100 * time.Millisecond) }
 
 // cliArgs are the flags naming the harness's instance, for every test that
 // runs the CLI. TestMain has checked them against the harness's endpoints.
