@@ -11,8 +11,10 @@ import (
 // build cache (up to 4m53s of a part's 15 minutes, main run 46370230558)
 // only for the shards whose steps still compile Go, and every step that
 // runs go run or go test (or scripts/remote-compute-shard.sh
-// standin-tests, which runs go test; its walkthrough runs the prebuilt
-// browser.test and byocfakes in CI) does so only in one of those shards.
+// standin-tests without the remotehosts-binaries job's REMOTECOMPUTE_TEST
+// and CLOUDBURROW_CMD_TEST, #2309, when it runs go test; its walkthrough
+// runs the prebuilt browser.test and byocfakes in CI) does so only in one
+// of those shards.
 func TestCompatGoCacheOnlyWhereGoCompiles(t *testing.T) {
 	_, jobs := workflowJobs(t, "ci.yml")
 	compat := jobs["compat"]
@@ -37,12 +39,13 @@ func TestCompatGoCacheOnlyWhereGoCompiles(t *testing.T) {
 				}
 			}
 		}
+		prebuilt := strings.Contains(step, "REMOTECOMPUTE_TEST=") && strings.Contains(step, "CLOUDBURROW_CMD_TEST=")
 		last := ""
 		for _, l := range lines {
 			if s := shardTest.FindStringSubmatch(l); s != nil {
 				last = s[1]
 			}
-			if !goCmd.MatchString(l) {
+			if !goCmd.MatchString(l) || (prebuilt && strings.Contains(l, "remote-compute-shard.sh standin-tests")) {
 				continue
 			}
 			shards := stepShards

@@ -174,9 +174,19 @@ not fit is split:
   The jobs run those binaries through `.github/scripts/test-bin.sh`, which runs one as `go test`
   runs its package: from its directory, with `-run`, `-timeout` and the rest as `-test.*` flags.
   `make -o build compat-node` and `compat-python` use the downloaded CLI without rebuilding it.
+  `remotehosts-binaries` compiles the remotehosts shard's stand-in tests' binaries (#2309):
+  `internal/remotecompute`'s and `cmd/cloudburrow`'s (`go test -c -ldflags='-s -w'`, stripped
+  for size, since `cmd/cloudburrow`'s is about 400 MB), in a job of its own so the other parts do
+  not download them. The part that runs `remote-compute-shard.sh standin-tests` passes them as
+  `REMOTECOMPUTE_TEST` and `CLOUDBURROW_CMD_TEST`, and the script runs them as `go test` runs
+  them (from the package's directory, the same `-run` patterns, and `all_passed` lists the tests
+  with `-test.list`); without them, as in `scripts/verify-local.sh`, it builds them with
+  `go test`. Building them in the part was most of that step's 11 minutes (main run
+  46411429005, `remotehosts` 3/5: 674 s, of which the tests ran 289 s). If the job fails, that part
+  fails at once, naming it (`TestRemotehostsBinariesFailLoudly`).
   The compat parts install Go but restore its module and build cache only in the shards that
   still compile Go: `acceptance` (test/e2e, test/k8s), `localai` (the aac-go conformance
-  fetch), `run` (`tools/osvmirror`) and `remotehosts` (internal/remotecompute's stand-in tests).
+  fetch) and `run` (`tools/osvmirror`).
   Restoring it took a median 21 to 34 s a part, and once 4m53s, which ran a `storage` part past
   15 minutes (main run 46370230558); `TestCompatGoCacheOnlyWhereGoCompiles` keeps the list
   matched to the steps that compile Go. `setup-node` already restores no npm cache.
@@ -502,7 +512,8 @@ does the work, for ci.yml and `scripts/verify-local.sh` alike:
   key, with the pinned busybox image (`dependencies.json`'s `realTools.busybox`), and fails unless
   every one passed; then it starts the stand-in the shard's instance runs on (`up --compute`), its
   own key already authorized. `standin-tests` and `instance-host` are its two halves, which
-  `ci.yml` runs in separate parts (the stand-in tests are a part of their own, about 11 minutes).
+  `ci.yml` runs in separate parts (the stand-in tests are a part of their own, from the
+  `remotehosts-binaries` job's compiled tests since #2309; the step prints each phase's seconds).
 - The compat suite runs `^TestRemoteCompute` against that instance, with the `DOCKER_HOST` and
   ingress `compat_remote_exports` reads from `cloudburrow env`; compat-coverage counts them, and
   no `never` entry hides them.

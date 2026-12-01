@@ -991,8 +991,9 @@ compat_shard() {
       COMPAT_RUN='^TestRemoteCompute'
       TEST_VARS+=,STORAGE,PUBSUB,TASKS,RUN,SECRETS
       # The stand-in tests of internal/remotecompute and cmd/cloudburrow
-      # (scripts/remote-compute-shard.sh standin-tests), about 11 minutes
-      # with their build, get a part of their own as a test would.
+      # (scripts/remote-compute-shard.sh standin-tests, from the
+      # remotehosts-binaries job's compiled tests since #2309) get a part
+      # of their own as a test would.
       SHARD_STEPS=standin ;;
     acceptance)
       # The acceptance workflow uploads, publishes and runs a Cloud Run
