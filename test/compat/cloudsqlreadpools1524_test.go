@@ -62,6 +62,26 @@ func readPoolDB(t *testing.T, h *Harness, e readPoolEngine, connName string) *sq
 	return db
 }
 
+// deleteReadPoolInstance deletes name, waiting out an operation still
+// running on it (an autoscaling one: a delete meanwhile is 409, as
+// Google's is), and nothing when it does not exist.
+func deleteReadPoolInstance(t *testing.T, svc *sqladmin.Service, project, name string) {
+	t.Helper()
+	for end := time.Now().Add(3 * time.Minute); ; time.Sleep(3 * time.Second) {
+		d, err := svc.Instances.Delete(project, name).Do()
+		if err == nil {
+			waitSQLOp(t, svc, project, d)
+			return
+		}
+		if strings.Contains(err.Error(), "404") || !strings.Contains(err.Error(), "409") || time.Now().After(end) {
+			if !strings.Contains(err.Error(), "404") {
+				t.Errorf("delete %s: %v", name, err)
+			}
+			return
+		}
+	}
+}
+
 // waitReadPool polls instances.get until ok holds of the pool.
 func waitReadPool(t *testing.T, svc *sqladmin.Service, project, name, what string, within time.Duration, ok func(*sqladmin.DatabaseInstance) bool) *sqladmin.DatabaseInstance {
 	t.Helper()
@@ -102,11 +122,7 @@ func TestCloudSQLReadPools(t *testing.T) {
 			h := h.For(t)
 			short := strings.ToLower(strings.SplitN(e.version, "_", 2)[0])
 			primary, pool, pool2 := short+"-rpp-"+suffix, short+"-rp-"+suffix, short+"-rp2-"+suffix
-			del := func(n string) {
-				if d, err := svc.Instances.Delete(project, n).Do(); err == nil {
-					waitSQLOp(t, svc, project, d)
-				}
-			}
+			del := func(n string) { deleteReadPoolInstance(t, svc, project, n) }
 			defer del(primary)
 			defer del(pool)
 			defer del(pool2)
@@ -295,11 +311,7 @@ func TestCloudSQLReadPoolAutoscaling(t *testing.T) {
 	e := readPoolEngines()[0]
 	suffix := fmt.Sprint(time.Now().UnixNano() % 1e6)
 	primary, pool := "pg-asp-"+suffix, "pg-as-"+suffix
-	del := func(n string) {
-		if d, err := svc.Instances.Delete(project, n).Do(); err == nil {
-			waitSQLOp(t, svc, project, d)
-		}
-	}
+	del := func(n string) { deleteReadPoolInstance(t, svc, project, n) }
 	defer del(primary)
 	defer del(pool)
 	op, err := svc.Instances.Insert(project, &sqladmin.DatabaseInstance{Name: primary, DatabaseVersion: "POSTGRES_17",
