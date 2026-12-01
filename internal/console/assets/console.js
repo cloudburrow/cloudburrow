@@ -30685,26 +30685,42 @@ function renderSpannerStudio(panel, route, segments, project) {
           group("Edges", g.edges || [], (n) => el("li", { class: "mono", text: n }))));
       const inSchema = (schema, items, nameOf) => items.filter((x) => schemaOf(nameOf(x)) === schema);
       const graphs = cat.graphs || [];
+      const googleSQL = cat.dialect !== "POSTGRESQL";
+      const mono = (n) => el("li", { class: "mono", text: n });
+      // A schema's objects, by kind: Tables, Views, Indexes, Change streams,
+      // Sequences, Models (GoogleSQL's) and Graphs (GoogleSQL's: "Spanner
+      // Graph doesn't support the PostgreSQL interface",
+      // https://docs.cloud.google.com/spanner/docs/graph/overview). In a
+      // named schema, Change streams and Models are drawn only when it
+      // holds one: Google's INFORMATION_SCHEMA keeps both in the default
+      // schema ("Always an empty string",
+      // https://docs.cloud.google.com/spanner/docs/information-schema).
+      const schemaGroups = (s) => {
+        const streams = inSchema(s, cat.changeStreams || [], (c) => c[0]);
+        const models = inSchema(s, cat.models || [], (m) => m[0]);
+        return [
+          group("Tables", inSchema(s, cat.tables || [], (t) => t.name), tableRow),
+          group("Views", inSchema(s, cat.views || [], (v) => v[0]), (v) => mono(v[0])),
+          group("Indexes", inSchema(s, cat.indexes || [], (i) => i[1]), (i) => mono(`${i[1]} (${i[0]})`)),
+          s === "" || streams.length ? group("Change streams", streams, (c) => mono(c[0])) : null,
+          group("Sequences", inSchema(s, cat.sequences || [], (q) => q[0]), (q) => mono(q[0])),
+          googleSQL && (s === "" || models.length) ? group("Models", models, (m) => mono(m[0])) : null,
+          googleSQL ? group("Graphs", inSchema(s, graphs, (g) => g.name), graphRow) : null,
+        ];
+      };
       // The default schema's objects at the top, as before; with named
       // schemas, the Schemas node (Google's "In the Explorer pane, click the
       // toggle node to expand the Schemas drop-down list",
       // https://docs.cloud.google.com/spanner/docs/named-schemas) holds each
-      // one's Tables, Views, Indexes and Graphs, named schema.name.
+      // one's objects, named schema.name. Roles are the database's, not a
+      // schema's.
       const schemas = cat.schemas || [];
       const schemaNode = (s) => el("details", { class: "spanner-explorer-schema", "data-schema": s },
-        el("summary", { class: "mono", text: s }),
-        group("Tables", inSchema(s, cat.tables || [], (t) => t.name), tableRow),
-        group("Views", inSchema(s, cat.views || [], (v) => v[0]), (v) => el("li", { class: "mono", text: v[0] })),
-        group("Indexes", inSchema(s, cat.indexes || [], (i) => i[1]), (i) => el("li", { class: "mono", text: `${i[1]} (${i[0]})` })),
-        cat.dialect === "POSTGRESQL" ? null : group("Graphs", inSchema(s, graphs, (g) => g.name), graphRow));
+        el("summary", { class: "mono", text: s }), ...schemaGroups(s));
       setChildren(explorer, el("h3", { text: "Explorer" }),
-        el("p", { class: "spanner-explorer-db mono", text: `${database} (${cat.dialect === "POSTGRESQL" ? "PostgreSQL" : "GoogleSQL"})` }),
-        group("Tables", inSchema("", cat.tables || [], (t) => t.name), tableRow),
-        group("Views", inSchema("", cat.views || [], (v) => v[0]), (v) => el("li", { class: "mono", text: v[0] })),
-        group("Indexes", inSchema("", cat.indexes || [], (i) => i[1]), (i) => el("li", { class: "mono", text: `${i[1]} (${i[0]})` })),
-        group("Change streams", cat.changeStreams || [], (c) => el("li", { class: "mono", text: c[0] })),
-        group("Sequences", cat.sequences || [], (q) => el("li", { class: "mono", text: q[0] })),
-        cat.dialect === "POSTGRESQL" ? null : group("Graphs", inSchema("", graphs, (g) => g.name), graphRow),
+        el("p", { class: "spanner-explorer-db mono", text: `${database} (${googleSQL ? "GoogleSQL" : "PostgreSQL"})` }),
+        ...schemaGroups(""),
+        group("Roles", cat.roles || [], mono),
         schemas.length ? el("details", { class: "spanner-explorer-group spanner-explorer-schemas", open: true },
           el("summary", { text: `Schemas (${schemas.length})` }),
           el("div", {}, ...schemas.map(schemaNode))) : null,
