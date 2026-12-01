@@ -6,9 +6,10 @@ package compat
 // CloudBurrow's alloydb_scann, google_columnar_engine, google_db_advisor
 // and bigquery_fdw, at the versions Google's extensions page lists
 // (docs.cloud.google.com/alloydb/docs/reference/extensions, re-read
-// 2026-12-01), each through the SQL its pages document; and the three not
-// built, google_plan_management, parameterized_secure_views and
-// external_search_fdw, which CREATE EXTENSION refuses. TestAlloyDBExtensionsPostgres14
+// 2026-12-01), each through the SQL its pages document; and round 2's
+// google_plan_management (alloydbqpm2317_test.go), parameterized_views
+// (alloydbpsv2317_test.go) and external_search_fdw
+// (alloydbsearch2317_test.go). TestAlloyDBExtensionsPostgres14
 // to 18 (alloydbpostgis2310_test.go) run alloyDBCheckGoogleExtensions on
 // each version's primary, whose google_columnar_engine.enabled flag is on,
 // as their 2317 subtest.
@@ -63,11 +64,6 @@ func alloyDBCheckGoogleExtensions(ctx context.Context, t *testing.T, h *Harness,
 			t.Errorf("%s: pg_available_extensions: %s %s, want %s", version, ext, got, v)
 		}
 	}
-	for _, ext := range []string{"google_plan_management", "parameterized_secure_views", "external_search_fdw"} {
-		if _, err := pg.Exec(ctx, "CREATE EXTENSION "+ext); err == nil || !strings.Contains(err.Error(), "not available") && !strings.Contains(err.Error(), "could not open extension control file") {
-			t.Errorf("CREATE EXTENSION %s: %v, want it not available", ext, err)
-		}
-	}
 
 	c := alloyDBClients(t, h)["grpc"]
 	cluster := primary[:strings.LastIndex(primary, "/instances/")]
@@ -97,6 +93,13 @@ func alloyDBCheckGoogleExtensions(ctx context.Context, t *testing.T, h *Harness,
 	}
 	t.Run("google_db_advisor", func(t *testing.T) { alloyDBCheckIndexAdvisor(ctx, t, member) })
 	t.Run("bigquery_fdw", func(t *testing.T) { alloyDBCheckBigQueryFDW(ctx, t, h.For(t), member, primary) })
+	// Round 2: query plan management and parameterized secure views,
+	// whose flags alloyDBExtensionsPrimary turns on, as postgres.
+	t.Run("google_plan_management", func(t *testing.T) { alloyDBCheckPlanManagement(ctx, t, pg, version) })
+	t.Run("parameterized_views", func(t *testing.T) { alloyDBCheckParameterizedViews(ctx, t, h.For(t), pg, primary, version) })
+	// And external_search_fdw (17 and 18) over a Solr on this machine, as
+	// alloydbsuperuser's member.
+	t.Run("external_search_fdw", func(t *testing.T) { alloyDBCheckExternalSearch(ctx, t, h.For(t), member, version) })
 }
 
 // alloyDBExecErr runs sql on pg and answers its error, "" when it ran.

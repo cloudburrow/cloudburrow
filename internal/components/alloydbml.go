@@ -213,8 +213,11 @@ func WithAlloyDBML(b Backend, image, gateway, server, project, location string, 
 	}
 	// alloydb_scann's settings and google_columnar_engine's flags and
 	// columnar scans (#2317) are its libraries', preloaded as AlloyDB
-	// preloads google_columnar_engine.
-	for _, l := range []string{"google_ml_integration", "alloydb_scann", "google_columnar_engine"} {
+	// preloads google_columnar_engine; so are google_plan_management's
+	// plan repository and steering and parameterized_views' hooks, each
+	// idle until its flag (google_plan_management.enabled,
+	// parameterized_views.enabled, both restarting the server) is on.
+	for _, l := range []string{"google_ml_integration", "alloydb_scann", "google_columnar_engine", "google_plan_management", "parameterized_views"} {
 		if !have[l] {
 			preload = append(preload, l)
 			have[l] = true

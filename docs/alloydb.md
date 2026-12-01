@@ -142,8 +142,9 @@ PostgreSQL. Without the opt-in, `TestAlloyDBOmniRefusedWithoutAcceptance` runs i
 
 - `google_ml_integration` is CloudBurrow's own build of its SQL surface, calling model endpoints on
   this machine ([AlloyDB AI](#alloydb-ai-google_ml_integration-2285)).
-- `alloydb_scann`, `google_columnar_engine`, `google_db_advisor` and `bigquery_fdw` are
-  CloudBurrow's own builds of their SQL surface ([AlloyDB's own
+- `alloydb_scann`, `google_columnar_engine`, `google_db_advisor`, `bigquery_fdw`,
+  `google_plan_management`, `parameterized_views` and `external_search_fdw` are CloudBurrow's own
+  builds of their SQL surface ([AlloyDB's own
   extensions](#alloydbs-own-extensions-2317)): the columnar engine plans and runs a columnar scan
   but keeps no column store in memory, and ScaNN indexes are IVF indexes without quantization.
 - AlloyDB's other engine features are absent: adaptive autovacuum and the AlloyDB query plan
@@ -309,13 +310,15 @@ says why in the log.
 
 ### AlloyDB's own extensions (#2317)
 
-Google publishes no source of the extensions only AlloyDB has. CloudBurrow builds four of them from
+Google publishes no source of the extensions only AlloyDB has. CloudBurrow builds them from
 their documented SQL surface (re-read 2026-12-01: the extensions page, `create-scann-index`,
 `tune-indexes`, `reference/ann-index-reference`, `columnar-engine/*`, `use-index-advisor`,
-`configure-access-real-time-data`), as C and SQL in `internal/components/alloydbgoogle/`, compiled
-into each version's `google_ml_integration` image when the instance builds it, with
-`alloydb_scann` and `google_columnar_engine` preloaded on every PostgreSQL-engine server. Each is
-trusted, so a member of alloydbsuperuser creates it.
+`configure-access-real-time-data`, `query-plan-management`, the parameterized secure views pages,
+`elastic-search`, `opensearch`, `solr-search`), as C and SQL in
+`internal/components/alloydbgoogle/`, compiled into each version's `google_ml_integration` image
+when the instance builds it, with `alloydb_scann`, `google_columnar_engine`,
+`google_plan_management` and `parameterized_views` preloaded on every PostgreSQL-engine server (the
+last two idle until their flag is on). Each is trusted, so a member of alloydbsuperuser creates it.
 
 | Extension | 14 | 15 | 16 | 17 | 18 |
 |---|---|---|---|---|---|
@@ -323,6 +326,9 @@ trusted, so a member of alloydbsuperuser creates it.
 | `google_columnar_engine` | none | 10.5 | 10.6 | 10.6 | 10.6 |
 | `google_db_advisor` | 1.1 | 1.1 | 1.1 | 1.1 | 1.1 |
 | `bigquery_fdw` | 1.1 | 1.1 | 1.1 | 1.1 | 1.1 |
+| `google_plan_management` | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
+| `parameterized_views` (and `parameterized_secure_views`) | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
+| `external_search_fdw` | none | none | none | 1.0 | 1.0 |
 
 **alloydb_scann** adds the `scann` index access method with the `l2`, `dot_product` and `cosine`
 operator classes over pgvector's `vector`, and its options: `mode` (`AUTO`, the default, or
@@ -376,10 +382,72 @@ foreign tables are read-only. An instance that does not serve BigQuery answers t
 reachable. Not built: aggregate, `LIMIT` and join pushdown, and the cluster service account's IAM
 permissions on the BigQuery side.
 
-Not built: `google_plan_management` (Preview), `parameterized_secure_views`, whose views take
-`$@name` parameters PostgreSQL's parser cannot read without Google's changes to it, and
-`external_search_fdw` (17 and later), which reads Elasticsearch, OpenSearch or Solr with secrets
-from Secret Manager. `CREATE EXTENSION` answers that each is not available.
+**google_plan_management** (Preview on Google) needs the `google_plan_management.enabled` flag,
+which restarts the instance, as on Google; `google_plan_management.enable_track_plans` and
+`google_plan_management.enable_steer_plans` (both on by default) need no restart. `CREATE
+EXTENSION google_plan_management` makes `google_plan_management_role` (granted to
+alloydbsuperuser with ADMIN OPTION), the views `tracked_plans_view` and `managed_plans_view` with
+Google's columns in Google's order, and `approve_plan`, `deny_plan` and `update_plan_status(...,
+'delete')`. The plan repository is the preloaded library's shared memory, up to 100,000 plans with
+no retention, kept across restarts as `pg_stat_statements` keeps its statistics. A query's
+`logical_query_id` is PostgreSQL's query identifier and its `plan_id` a hash of the plan's shape,
+so constants make neither another; the plan text is `EXPLAIN (VERBOSE, COSTS OFF)` with constants
+written `?`, as Google's example shows. A query with approved plans is steered: when its usual plan
+is not approved, it is planned again under the settings each approved plan was tracked under, then
+under a bounded set of `enable_*` combinations, and the cheapest approved plan found runs; when none
+can be reached, the usual plan runs. Partitioned tables, grouping sets and standbys are not tracked,
+as Google's limitations say. Differences: steering is a search over planner settings, not a stored
+plan, so an approved plan the settings cannot reproduce is not used; `plan_id` values are
+CloudBurrow's, not Google's.
+UNVERIFIED (re-read 2026-12-01, query-plan-management, which shows none of these): `total_execution_time` in seconds (Google's example
+`0.003937501` reads as seconds), the functions returning `void`, the wording of their errors, and
+`managed_plans_view` showing only the current database's plans.
+
+**parameterized_views** (parameterized secure views) needs the `parameterized_views.enabled` flag,
+which restarts the instance. The extensions page names it `parameterized_secure_views` and the
+how-to pages `CREATE EXTENSION parameterized_views`; both work, `parameterized_secure_views` making
+`parameterized_views` with it. A view is declared with Google's `$@NAME` parameters (`WHERE
+customer_id = $@app_end_userid`); PostgreSQL's parser has no hook for that syntax, so the instance
+rewrites it, outside quotes, comments and dollar quotes, into a call of
+`parameterized_views.view_parameter('NAME')` on every connection it serves (the AlloyDB connectors',
+direct and pooled ones, and ExecuteSql/AlloyDB Studio), only when the flag is on.
+`CREATE VIEW` gives each parameter the type PostgreSQL infers for it, so a value of the wrong type
+fails as Google's does (`invalid input syntax for type integer: "abc"`), and
+`parameterized_views.all_parameterized_views` lists each view with its definition in `$@` form.
+`execute_parameterized_query(query, param_names, param_values)` returns each row as `json`, and
+the form with `cursor_name` opens a forward-only cursor in the current transaction. `PREPARE name
+[(types)] AS RESTRICTED query` and `EXECUTE name [(args)] WITH VIEW PARAMETERS (NAME = value, ...)`
+work as Google's page shows. Inside the API, as Google documents: the query is read-only; only
+`SELECT` (without `FOR UPDATE`/`FOR SHARE` or data-modifying `WITH`), `SHOW`, `CALL`, `DO` and,
+with `parameterized_views.enable_explain` (settable only by alloydbsuperuser's members), `EXPLAIN`
+run; calls cannot nest; `dblink`, `pg_cron` and `pg_background` functions are refused; and the
+flags `parameterized_views.json_results_max_rows`, `json_results_max_size`,
+`max_parallel_workers_per_gather`, `statement_timeout`, `temp_file_limit` and `work_mem` limit
+each call. Outside the API, a parameterized view fails for its unset parameter. Differences:
+connections between pods inside the kind cluster do not pass through the instance's listeners, so
+`$@` is not rewritten on them; `pg_views` and `\d+` show the `view_parameter` form; the cursor
+API's limits apply while the cursor is opened, not at each `FETCH`.
+UNVERIFIED (re-read 2026-12-01, the parameterized secure views pages, which show none of them): the wording of the errors this extension raises.
+
+**external_search_fdw** (PostgreSQL 17 and 18, as Google's page lists it) reads Elasticsearch,
+OpenSearch and Solr as Google's `elastic-search`, `opensearch` and `solr-search` pages show: `CREATE
+SERVER ... FOREIGN DATA WRAPPER external_search_fdw OPTIONS (server, search_provider, auth_mode
+'secret_manager', auth_method, secret_path [, max_deadline_ms, pagination_num_results,
+pagination_context_timeout_ms])`, a user mapping, and foreign tables `OPTIONS (remote_table_name [,
+unique_key_sort_suffix])` with a `metadata external_search_fdw_schema.OpaqueMetadata` column and
+the index's fields. `ORDER BY metadata <@> 'QUERY'` is the search, in Lucene syntax or the backend's
+Query DSL as JSON. Each scan goes through the server's gateway, which reads the credentials from
+the instance's Secret Manager (Elasticsearch's API key as `ApiKey`; a `username:password`, or Solr's
+base64 of it, as Basic) and calls the backend's REST API: `_search` and the Scroll API for
+Elasticsearch and OpenSearch, the JSON Request API paged by `cursorMark` for Solr. The scan sends
+the needed fields, the filters comparing a field with a constant, the score sort and `LIMIT`, as
+Google's pushdown tables list, and `EXPLAIN VERBOSE` shows them (`Remote Query`, `Remote Filters`,
+`Remote Limit`). The foreign tables are read-only. The gateway calls only a server on this machine
+or a private network: one on the internet, or Google's, is refused. Not built: `ai.hybrid_search`,
+which joins these searches with a vector search. Differences: the error texts are CloudBurrow's.
+UNVERIFIED (re-read 2026-12-01, the three pages, which show none of them): the wording of the
+errors and of `EXPLAIN`'s lines.
+
 UNVERIFIED (re-read 2026-12-01): each function's return type where Google's pages give only examples, and the wording
 of the columnar engine's and bigquery_fdw's errors, which Google does not show.
 
@@ -465,9 +533,8 @@ DATABASE`, and PostGIS's install page does not give the privileges either. Alloy
 make alloydbsuperuser the owner of its databases; CloudBurrow takes the narrower route.
 
 Not built: `oracle_fdw` 1.2 (it links Oracle's Instant Client, under Oracle's licence, which only you may
-accept), and three of AlloyDB's own, `google_plan_management`, `parameterized_secure_views` and
-`external_search_fdw` ([AlloyDB's own extensions](#alloydbs-own-extensions-2317)). `CREATE
-EXTENSION` of any of these answers that it is not available. [gaps](gaps.md) has the follow-up
+accept). `CREATE EXTENSION oracle_fdw` answers that it is not available. AlloyDB's own extensions
+are in [AlloyDB's own extensions](#alloydbs-own-extensions-2317). [gaps](gaps.md) has the follow-up
 issues.
 
 The licences of the sources compiled into the local image are PostgreSQL, BSD, 0BSD, ISC,

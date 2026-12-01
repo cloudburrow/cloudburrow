@@ -47,8 +47,9 @@ func alloyDBExtensionsPrimary(ctx context.Context, t *testing.T, h *Harness, ver
 	cl := alloyDBNewCluster(ctx, t, h, c, fmt.Sprintf("ext%s-%d", major, suffix), version)
 	primary := alloyDBNewPrimary(ctx, t, c, cl.GetName(), map[string]string{"alloydb.enable_pg_cron": "on", "alloydb.enable_pg_hint_plan": "on",
 		"alloydb.enable_pglogical": "on", "alloydb.logical_decoding": "on",
-		// The columnar engine's flag (#2317), which needs a restart.
-		"google_columnar_engine.enabled": "on"})
+		// The columnar engine's, query plan management's and parameterized
+		// secure views' flags (#2317), which need a restart.
+		"google_columnar_engine.enabled": "on", "google_plan_management.enabled": "on", "parameterized_views.enabled": "on"})
 	pg := alloyDBConn(ctx, t, alloyDBDialer(t, h), primary.GetName(), "postgres", "burrow-pw")
 	if v := alloyDBScalar(ctx, t, pg, "SHOW server_version_num"); !strings.HasPrefix(v, major) {
 		t.Fatalf("server_version_num %s, want %s", v, major)

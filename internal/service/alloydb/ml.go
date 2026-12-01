@@ -192,6 +192,7 @@ func (s *Server) MLHandler(prefix string) http.Handler {
 	})
 	s.proxyRoutes(mux, prefix, g)
 	mux.HandleFunc("POST "+prefix+"/bigquery", g.bigQueryFDW)
+	mux.HandleFunc("POST "+prefix+"/external_search", g.externalSearch)
 	return mux
 }
 

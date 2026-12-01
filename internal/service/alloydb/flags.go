@@ -167,6 +167,20 @@ var supportedFlags = []flag{
 	intFlag("google_columnar_engine.memory_size_in_mb", 128, 262144, true),
 	enumFlag("google_columnar_engine.enable_auto_columnarization", false, onOff...),
 	enumFlag("google_db_advisor.enabled", true, onOff...),
+	// Query plan management's (#2317; reference/database-flags, read
+	// 2026-12-01): enabled restarts the instance, the others do not.
+	enumFlag("google_plan_management.enabled", true, onOff...),
+	enumFlag("google_plan_management.enable_track_plans", false, onOff...),
+	enumFlag("google_plan_management.enable_steer_plans", false, onOff...),
+	// Parameterized secure views' (#2317; reference/alloydb-flags, read
+	// 2026-12-01): enabled restarts the instance, the limits do not.
+	enumFlag("parameterized_views.enabled", true, onOff...),
+	intFlag("parameterized_views.json_results_max_rows", 0, 2147483647, false),
+	intFlag("parameterized_views.json_results_max_size", 0, 2147483647, false),
+	intFlag("parameterized_views.max_parallel_workers_per_gather", -1, 1024, false),
+	intFlag("parameterized_views.statement_timeout", 0, 2147483647, false),
+	intFlag("parameterized_views.temp_file_limit", -1, 2147483647, false),
+	intFlag("parameterized_views.work_mem", 0, 2147483647, false),
 	// google_ml_integration's (#2285; reference/alloydb-flags and
 	// reference/model-endpoint, read 2026-11-29), none restarting the
 	// server: enable_model_support, enable_ai_query_engine and

@@ -81,7 +81,11 @@
 # AlloyDB's own extensions, which the google_ml_integration image now
 # compiles, and a BigQuery table) took 0.6 s of 97 s (16) to 150 s (17) on
 # the Mac; the image's build adds about 20 s, so each is 30 s more: 240
-# and 340.
+# and 340. Round 2 of #2317 (query plan management, parameterized secure
+# views, and on 17 and 18 external_search_fdw over a Solr container,
+# solr:9.8.1-slim, about 520 MB to pull on a runner) took 0.3 s (14 to 16)
+# and 4 to 7 s (17, 18) more on the Mac, its three C files about 10 s of
+# the image's build: 250, and 380 with the Solr image's pull.
 # TestAlloyDBExtensions2311Postgres14 to 18 (alloydb, #2311) are estimates,
 # 360 each: 223 s to 227 s on an M-series Mac, the five side by side, each
 # building its version's extensions image (the 22 more extensions, about
@@ -130,11 +134,11 @@ alloydb	c	TestAlloyDBExtensions2311Postgres15	360
 alloydb	c	TestAlloyDBExtensions2311Postgres16	360
 alloydb	c	TestAlloyDBExtensions2311Postgres17	360
 alloydb	c	TestAlloyDBExtensions2311Postgres18	360
-alloydb	c	TestAlloyDBExtensionsPostgres14	240
-alloydb	c	TestAlloyDBExtensionsPostgres15	240
-alloydb	c	TestAlloyDBExtensionsPostgres16	240
-alloydb	c	TestAlloyDBExtensionsPostgres17	340
-alloydb	c	TestAlloyDBExtensionsPostgres18	340
+alloydb	c	TestAlloyDBExtensionsPostgres14	250
+alloydb	c	TestAlloyDBExtensionsPostgres15	250
+alloydb	c	TestAlloyDBExtensionsPostgres16	250
+alloydb	c	TestAlloyDBExtensionsPostgres17	380
+alloydb	c	TestAlloyDBExtensionsPostgres18	380
 alloydb	c	TestAlloyDBInstanceOperations	51
 alloydb	c	TestAlloyDBInstancesConnectorAndBackups	73
 alloydb	c	TestAlloyDBOmniRefusedWithoutAcceptance	12
