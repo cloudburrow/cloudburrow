@@ -81,6 +81,12 @@ func (c computeNetSec) AddressGroupItems(name string) ([]string, bool) {
 	return c.ns.AddressGroupItems(name)
 }
 
+// FirewallAddressGroupItems are an address group's items for firewall
+// policy rules (#2359, compute.FirewallAddressGroups).
+func (c computeNetSec) FirewallAddressGroupItems(name string) ([]string, bool) {
+	return c.ns.FirewallAddressGroupItems(name)
+}
+
 // BackendAuthConfig is a backend authentication config with its trust
 // config and client certificate resolved (compute.BackendAuthentication).
 func (c computeNetSec) BackendAuthConfig(name string) (compute.BackendAuthConfig, bool) {

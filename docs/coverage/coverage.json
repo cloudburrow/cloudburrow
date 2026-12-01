@@ -5523,6 +5523,7 @@
         "method": "google.cloud.resourcemanager.v3.TagBindings/CreateTagBinding",
         "status": "Verified",
         "tests": [
+          "test/compat/fwpolicies2359_test.go:419 TestFirewallPoliciesEnforcedOnVMs2359",
           "test/compat/iamenforcementround12_1879_test.go:133 TestIAMEnforcementTagBindingsOnOtherResources",
           "test/compat/resourcemanagerdynamictags_test.go:28 TestResourceManagerDynamicTagValues",
           "test/compat/resourcemanagerregionaltags_test.go:54 TestResourceManagerRegionalTagBindings",
@@ -16641,8 +16642,8 @@
     "Title": "Compute Engine API (v1): VPC networking",
     "counts": {
       "Implemented": 256,
-      "Unimplemented": 64,
-      "Verified": 266
+      "Unimplemented": 69,
+      "Verified": 318
     },
     "rows": [
       {
@@ -17090,6 +17091,135 @@
         "tests": [
           "test/compat/computediskcmek_test.go:77 TestComputeDiskCMEKThroughTheGoClient"
         ]
+      },
+      {
+        "method": "compute.firewallPolicies.addAssociation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.addRule",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.cloneRules",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.delete",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.getAssociation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.getIamPolicy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.firewallPolicies.getRule",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.insert",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.listAssociations",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.move",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.patch",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.patchRule",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.removeAssociation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.removeRule",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.setIamPolicy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.firewallPolicies.testIamPermissions",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
       },
       {
         "method": "compute.firewalls.delete",
@@ -17937,8 +18067,10 @@
       },
       {
         "method": "compute.instances.getEffectiveFirewalls",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:419 TestFirewallPoliciesEnforcedOnVMs2359"
+        ]
       },
       {
         "method": "compute.instances.getGuestAttributes",
@@ -18314,6 +18446,158 @@
         "note": "no official-SDK test proves it yet"
       },
       {
+        "method": "compute.networkFirewallPolicies.addAssociation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.addPacketMirroringRule",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.networkFirewallPolicies.addRule",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.aggregatedList",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.cloneRules",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.delete",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.getAssociation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.getIamPolicy",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.getPacketMirroringRule",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.networkFirewallPolicies.getRule",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.insert",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.patch",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.patchPacketMirroringRule",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.networkFirewallPolicies.patchRule",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.removeAssociation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.removePacketMirroringRule",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.networkFirewallPolicies.removeRule",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.setIamPolicy",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.testIamPermissions",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
         "method": "compute.networks.addPeering",
         "status": "Implemented",
         "note": "no official-SDK test proves it yet"
@@ -18343,8 +18627,11 @@
       },
       {
         "method": "compute.networks.getEffectiveFirewalls",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359"
+        ]
       },
       {
         "method": "compute.networks.insert",
@@ -18373,7 +18660,8 @@
         "method": "compute.networks.patch",
         "status": "Verified",
         "tests": [
-          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient"
+          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
         ]
       },
       {
@@ -19057,6 +19345,137 @@
         "method": "compute.regionNetworkEndpointGroups.listNetworkEndpoints",
         "status": "Implemented",
         "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.addAssociation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.addRule",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.cloneRules",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.delete",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.getAssociation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.getEffectiveFirewalls",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.getIamPolicy",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.getRule",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.insert",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.patch",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.patchAssociation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.patchRule",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.removeAssociation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.removeRule",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.setIamPolicy",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.testIamPermissions",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
       },
       {
         "method": "compute.regionOperations.delete",

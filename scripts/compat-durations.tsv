@@ -107,6 +107,11 @@
 # CI's runners: Recognize three, LongRunning, Streaming and Diarization two each.
 # On a Mac (2026-12-01, no onnx build) they took 71.5 s, 60.9 s and 47.5 s, the
 # first three; LongRunning carries 2.5 times its Mac time, as the others do.
+# The firewall policy tests (#2359, vpcvms) carry twice their times on a Mac
+# (2026-12-01, the VM image loaded): TestFirewallPoliciesEnforcedOnVMs2359 79 s,
+# TestGcloudFirewallPolicies2359 29 s, TestTerraformFirewallPolicies2359 27 s;
+# TestFirewallPoliciesThroughTheGoClient2359 took 0.2 s and is left out;
+# TestFirewallPoliciesThroughTheBrowser2359 7.5 s. Re-time them from the first run.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -2114,6 +2119,7 @@ vpcvms	b	TestComputeGroupWorkloadPolicyThroughTheBrowser	21
 vpcvms	b	TestCreateInstanceInServiceProjectMeetsWCAG2140	8
 vpcvms	b	TestCreateInstanceOnSharedSubnetThroughTheBrowser2140	7
 vpcvms	b	TestCustomAuthorizationPolicyThroughTheBrowser2160	28
+vpcvms	b	TestFirewallPoliciesThroughTheBrowser2359	15
 vpcvms	b	TestFirewallRuleLogsThroughTheBrowser	8
 vpcvms	b	TestIAPAttributePropagationThroughTheBrowser1868	30
 vpcvms	b	TestIAPBrowserSignIn2160	2
@@ -2146,6 +2152,8 @@ vpcvms	c	TestCloudNATTranslatesVMTraffic2140	143
 vpcvms	c	TestCloudRouterBGPWithARouterApplianceVM2140	240
 vpcvms	c	TestComputeIPv6ThroughTheGoClient	179
 vpcvms	c	TestComputeVMNetworkingThroughTheGoClient	169
+vpcvms	c	TestFirewallPoliciesEnforcedOnVMs2359	160
+vpcvms	c	TestGcloudFirewallPolicies2359	58
 vpcvms	c	TestGcloudStartIAPTunnel	82
 vpcvms	c	TestIAPAttributePropagationThroughTheGoClient	8
 vpcvms	c	TestIAPWorkforceOIDCSignInThroughTheGoClient	6
@@ -2153,4 +2161,5 @@ vpcvms	c	TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140	114
 vpcvms	c	TestInternalLBAndPSCEndpointCarryVMTraffic2140	164
 vpcvms	c	TestRegionalAndInternalIPv6ForwardingRules2140	75
 vpcvms	c	TestRelayedConnectionsFollowTheEgressFirewall	145
+vpcvms	c	TestTerraformFirewallPolicies2359	54
 vpcvms	c	TestVMIdentityThroughALoadBalancerAndSecureWebProxy	72

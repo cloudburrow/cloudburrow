@@ -334,7 +334,10 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 				}
 			}
 		}
-		table = firewallNFT(self, members, s.firewallsOfLocked(self.network), peerPods)
+		// The VPC firewall rules and the firewall policies (#2359,
+		// fwpolicyeval.go), in Google's evaluation order.
+		table = firewallStagesNFT(self, members, s.fwStagesLocked(self, "INGRESS", members),
+			s.fwStagesLocked(self, "EGRESS", members), peerPods)
 		// Private services access and Cloud SQL's Private Service Connect
 		// endpoints (#2141).
 		var eps []PrivateService
@@ -498,40 +501,127 @@ func protoMatch(e map[string]any) string {
 // firewall at its pod IP). Egress is filtered on vpc0 and on the pod
 // interface, except to the cluster's own ranges.
 func firewallNFT(self vmNet, members []vmNet, rules []obj, peerPods []string) string {
-	var in, eg []fwRule
+	in := []fwStage{{vpc: vpcRulesFor(self, rules, "INGRESS")}}
+	eg := []fwStage{{vpc: vpcRulesFor(self, rules, "EGRESS")}}
+	return firewallStagesNFT(self, members, in, eg, peerPods)
+}
+
+// vpcRulesFor are the VPC firewall rules of direction dir that apply to
+// self, in their evaluation order: priority, a deny before an allow of the
+// same priority, then name.
+func vpcRulesFor(self vmNet, rules []obj, dir string) []fwRule {
+	var out []fwRule
 	for _, o := range rules {
-		if !appliesTo(o, self) {
+		if (str(o, "direction") == "EGRESS") != (dir == "EGRESS") || !appliesTo(o, self) {
 			continue
 		}
 		p, _ := o["priority"].(float64)
-		r := fwRule{o: o, prio: int(p), deny: len(sliceOf(o["denied"])) > 0}
-		if str(o, "direction") == "EGRESS" {
-			eg = append(eg, r)
-		} else {
-			in = append(in, r)
+		out = append(out, fwRule{o: o, prio: int(p), deny: len(sliceOf(o["denied"])) > 0})
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].prio != out[j].prio {
+			return out[i].prio < out[j].prio
 		}
-	}
-	order := func(l []fwRule) {
-		sort.SliceStable(l, func(i, j int) bool {
-			if l[i].prio != l[j].prio {
-				return l[i].prio < l[j].prio
-			}
-			if l[i].deny != l[j].deny {
-				return l[i].deny
-			}
-			return str(l[i].o, "name") < str(l[j].o, "name")
-		})
-	}
-	order(in)
-	order(eg)
+		if out[i].deny != out[j].deny {
+			return out[i].deny
+		}
+		return str(out[i].o, "name") < str(out[j].o, "name")
+	})
+	return out
+}
+
+// firewallStagesNFT is the guest's firewall table: the ingress and egress
+// steps in their evaluation order (fwpolicyeval.go), the VPC firewall
+// rules inline and each firewall policy a chain of its own that the base
+// chain jumps to.
+func firewallStagesNFT(self vmNet, members []vmNet, inStages, egStages []fwStage, peerPods []string) string {
 	var b strings.Builder
 	b.WriteString("table inet cloudburrow {\n")
+	for i, st := range inStages {
+		if st.policy != nil {
+			b.WriteString(fpChainNFT(self, st, "INGRESS", fpChainName("INGRESS", i)))
+		}
+	}
+	for i, st := range egStages {
+		if st.policy != nil {
+			b.WriteString(fpChainNFT(self, st, "EGRESS", fpChainName("EGRESS", i)))
+		}
+	}
 	b.WriteString("  chain ingress {\n    type filter hook input priority filter; policy accept;\n")
 	b.WriteString("    iifname \"lo\" accept\n    ct state established,related accept\n    ct state invalid drop\n")
 	if len(peerPods) > 0 {
 		b.WriteString("    iifname != \"vpc0\" ip saddr " + nftSet(peerPods) + " udp dport 4789 accept\n")
 	}
 	b.WriteString("    iifname != \"vpc0\" drop\n")
+	for i, st := range inStages {
+		if st.policy != nil {
+			b.WriteString("    jump " + fpChainName("INGRESS", i) + "\n")
+			continue
+		}
+		vpcIngressNFT(&b, st.vpc, members)
+	}
+	b.WriteString("    counter drop comment \"implied deny ingress\"\n  }\n")
+	b.WriteString("  chain egress {\n    type filter hook output priority filter; policy accept;\n")
+	if len(self.relay6) > 0 {
+		// An IPv6 internal load balancer's address is on lo (relay6): the
+		// egress rules below apply to it as to any VPC destination.
+		// (An ip6 match never matches IPv4, which lo still accepts.)
+		b.WriteString("    oifname \"lo\" meta nfproto ipv4 accept\n")
+		b.WriteString("    oifname \"lo\" ip6 daddr != " + nftSet(self.relay6) + " accept\n")
+	} else {
+		b.WriteString("    oifname \"lo\" accept\n")
+	}
+	b.WriteString("    ct state established,related accept\n")
+	b.WriteString("    oifname != \"vpc0\" ip daddr " + nftSet(append([]string{"169.254.169.254"}, ClusterCIDRs...)) + " accept\n")
+	if self.noInternet {
+		// No external IP and no Cloud NAT (#2140): nothing but private
+		// addresses (this machine's own networks, where CloudBurrow's APIs
+		// are served) is reachable, whatever the egress rules allow.
+		b.WriteString("    oifname != \"vpc0\" ip daddr != " + nftSet(PrivateRanges) + " counter drop comment \"no external IP and no Cloud NAT\"\n")
+	}
+	for i, st := range egStages {
+		if st.policy != nil {
+			b.WriteString("    jump " + fpChainName("EGRESS", i) + "\n")
+			continue
+		}
+		vpcEgressNFT(&b, self, st.vpc)
+	}
+	b.WriteString("    accept comment \"implied allow egress\"\n  }\n}\n")
+	return b.String()
+}
+
+// vpcEgressNFT writes the egress VPC firewall rules' lines.
+func vpcEgressNFT(b *strings.Builder, self vmNet, eg []fwRule) {
+	for _, r := range eg {
+		dst := strsAny(r.o["destinationRanges"])
+		src := strsAny(r.o["sourceRanges"])
+		for _, fam := range []bool{false, true} {
+			fdst, fsrc := byFamily(dst, fam), byFamily(src, fam)
+			kw := map[bool]string{false: "ip", true: "ip6"}[fam]
+			switch {
+			case len(dst) == 0 && fam && self.ip6 == "":
+				continue // no IPv6 here to send from
+			case len(dst) == 0:
+				fdst = []string{map[bool]string{false: "0.0.0.0/0", true: "::/0"}[fam]}
+			case len(fdst) == 0:
+				continue
+			}
+			if len(src) > 0 && len(fsrc) == 0 {
+				continue
+			}
+			// The original destination: an internal load balancer's or
+			// endpoint's address, before vpcservices.go's rewrite.
+			match := "ct original " + kw + " daddr " + nftSet(fdst)
+			if len(fsrc) > 0 {
+				match += " " + kw + " saddr " + nftSet(fsrc)
+			}
+			writeEntries(b, r, match)
+		}
+	}
+}
+
+// vpcIngressNFT writes the ingress VPC firewall rules' lines.
+func vpcIngressNFT(b *strings.Builder, in []fwRule, members []vmNet) {
 	for _, r := range in {
 		src := strsAny(r.o["sourceRanges"])
 		tags, sas := strsAny(r.o["sourceTags"]), strsAny(r.o["sourceServiceAccounts"])
@@ -560,56 +650,9 @@ func firewallNFT(self vmNet, members []vmNet, rules []obj, peerPods []string) st
 			if len(fdst) > 0 {
 				match += " " + kw + " daddr " + nftSet(fdst)
 			}
-			writeEntries(&b, r, match)
+			writeEntries(b, r, match)
 		}
 	}
-	b.WriteString("    counter drop comment \"implied deny ingress\"\n  }\n")
-	b.WriteString("  chain egress {\n    type filter hook output priority filter; policy accept;\n")
-	if len(self.relay6) > 0 {
-		// An IPv6 internal load balancer's address is on lo (relay6): the
-		// egress rules below apply to it as to any VPC destination.
-		// (An ip6 match never matches IPv4, which lo still accepts.)
-		b.WriteString("    oifname \"lo\" meta nfproto ipv4 accept\n")
-		b.WriteString("    oifname \"lo\" ip6 daddr != " + nftSet(self.relay6) + " accept\n")
-	} else {
-		b.WriteString("    oifname \"lo\" accept\n")
-	}
-	b.WriteString("    ct state established,related accept\n")
-	b.WriteString("    oifname != \"vpc0\" ip daddr " + nftSet(append([]string{"169.254.169.254"}, ClusterCIDRs...)) + " accept\n")
-	if self.noInternet {
-		// No external IP and no Cloud NAT (#2140): nothing but private
-		// addresses (this machine's own networks, where CloudBurrow's APIs
-		// are served) is reachable, whatever the egress rules allow.
-		b.WriteString("    oifname != \"vpc0\" ip daddr != " + nftSet(PrivateRanges) + " counter drop comment \"no external IP and no Cloud NAT\"\n")
-	}
-	for _, r := range eg {
-		dst := strsAny(r.o["destinationRanges"])
-		src := strsAny(r.o["sourceRanges"])
-		for _, fam := range []bool{false, true} {
-			fdst, fsrc := byFamily(dst, fam), byFamily(src, fam)
-			kw := map[bool]string{false: "ip", true: "ip6"}[fam]
-			switch {
-			case len(dst) == 0 && fam && self.ip6 == "":
-				continue // no IPv6 here to send from
-			case len(dst) == 0:
-				fdst = []string{map[bool]string{false: "0.0.0.0/0", true: "::/0"}[fam]}
-			case len(fdst) == 0:
-				continue
-			}
-			if len(src) > 0 && len(fsrc) == 0 {
-				continue
-			}
-			// The original destination: an internal load balancer's or
-			// endpoint's address, before vpcservices.go's rewrite.
-			match := "ct original " + kw + " daddr " + nftSet(fdst)
-			if len(fsrc) > 0 {
-				match += " " + kw + " saddr " + nftSet(fsrc)
-			}
-			writeEntries(&b, r, match)
-		}
-	}
-	b.WriteString("    accept comment \"implied allow egress\"\n  }\n}\n")
-	return b.String()
 }
 
 // withPrivateServices adds the private services access endpoints to the
