@@ -2022,7 +2022,8 @@ Cloud SQL Enterprise Plus read pools (#1524), as Google documents them
   (and its pooler on 6432); one targeting the pool's reaches the read endpoint, which spreads
   connections over the nodes. Scaling in removes the node's endpoints. Google's guides say only that
   read pools "support connections using public IP, private services access, and Private Service
-  Connect" (re-read 2026-11-30); that the pool itself also has an attachment is UNVERIFIED. The Cloud
+  Connect"; that the pool itself also has an attachment is UNVERIFIED (docs re-read 2026-11-30,
+  still unanswered: <https://docs.cloud.google.com/sql/docs/postgres/about-read-pools>). The Cloud
   SQL connectors' `WithPSC` path is not served for any Cloud SQL instance (gaps.md), so a pool's PSC
   is reached from a VM.
 - **Managed connection pooling** on a pool (#2345; `settings.connectionPoolConfig`, PostgreSQL and
@@ -2034,8 +2035,10 @@ Cloud SQL Enterprise Plus read pools (#1524), as Google documents them
   old primary's (its `masterInstanceName` is unchanged), which becomes the DR replica, so the pool
   replicates the new primary through it; PostgreSQL nodes are rebuilt from the old primary, MySQL's keep
   replicating. The pool can still be scaled and patched, but a new pool of a DR replica is refused as a
-  cascading pool. Google's pages say nothing of a pool through a switchover (re-read 2026-11-30): what
-  happens to it is UNVERIFIED. A switchover while a pool operation runs is 409.
+  cascading pool. Google's pages say nothing of a pool through a switchover: what happens to it is
+  UNVERIFIED (docs re-read 2026-11-30, still unanswered:
+  <https://docs.cloud.google.com/sql/docs/postgres/about-read-pools>, which lists failover and promote
+  among a pool's unsupported operations but not switchover). A switchover while a pool operation runs is 409.
 - **SQL Server read pools** (#2345, <https://docs.cloud.google.com/sql/docs/sqlserver/about-read-pools>,
   `create-read-pool`, `read-pool-autoscaling`, read 2026-11-30): a SQL Server 2017, 2019 or 2022
   Enterprise primary on Enterprise Plus, 1 to 7 nodes, and the primary's replicas and pool nodes at most
