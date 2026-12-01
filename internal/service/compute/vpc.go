@@ -318,7 +318,7 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 		if g != nil && g.Worker {
 			// A Dataflow job's workers (workergateways.go): the network's
 			// egress rules that apply to them decide what they reach.
-			table = workerGatewayNFT(self, peerPods, s.firewallsOfLocked(self.network))
+			table = workerGatewayNFT(self, members, peerPods, s.firewallsOfLocked(self.network))
 		}
 		hook = "prerouting"
 	} else if self.speaker {
@@ -544,6 +544,37 @@ func firewallNFT(self vmNet, members []vmNet, rules []obj, peerPods []string) st
 		b.WriteString("    iifname != \"vpc0\" ip saddr " + nftSet(peerPods) + " udp dport 4789 accept\n")
 	}
 	b.WriteString("    iifname != \"vpc0\" drop\n")
+	writeIngressRules(&b, members, in, "", false)
+	b.WriteString("    counter drop comment \"implied deny ingress\"\n  }\n")
+	b.WriteString("  chain egress {\n    type filter hook output priority filter; policy accept;\n")
+	if len(self.relay6) > 0 {
+		// An IPv6 internal load balancer's address is on lo (relay6): the
+		// egress rules below apply to it as to any VPC destination.
+		// (An ip6 match never matches IPv4, which lo still accepts.)
+		b.WriteString("    oifname \"lo\" meta nfproto ipv4 accept\n")
+		b.WriteString("    oifname \"lo\" ip6 daddr != " + nftSet(self.relay6) + " accept\n")
+	} else {
+		b.WriteString("    oifname \"lo\" accept\n")
+	}
+	b.WriteString("    ct state established,related accept\n")
+	b.WriteString("    oifname != \"vpc0\" ip daddr " + nftSet(append([]string{"169.254.169.254"}, ClusterCIDRs...)) + " accept\n")
+	if self.noInternet {
+		// No external IP and no Cloud NAT (#2140): nothing but private
+		// addresses (this machine's own networks, where CloudBurrow's APIs
+		// are served) is reachable, whatever the egress rules allow.
+		b.WriteString("    oifname != \"vpc0\" ip daddr != " + nftSet(PrivateRanges) + " counter drop comment \"no external IP and no Cloud NAT\"\n")
+	}
+	writeEgressRules(&b, self, eg, "")
+	b.WriteString("    accept comment \"implied allow egress\"\n  }\n}\n")
+	return b.String()
+}
+
+// writeIngressRules writes the ingress rules in (fwRulesFor's) as
+// nftables rules, each match after prefix: their sourceRanges, and the
+// addresses of members with their sourceTags or sourceServiceAccounts;
+// with original, destinationRanges match the connection's destination
+// before a gateway's DNAT (workerGatewayNFT).
+func writeIngressRules(b *strings.Builder, members []vmNet, in []fwRule, prefix string, original bool) {
 	for _, r := range in {
 		src := strsAny(r.o["sourceRanges"])
 		tags, sas := strsAny(r.o["sourceTags"]), strsAny(r.o["sourceServiceAccounts"])
@@ -570,33 +601,15 @@ func firewallNFT(self vmNet, members []vmNet, rules []obj, peerPods []string) st
 			kw := map[bool]string{false: "ip", true: "ip6"}[fam]
 			match := kw + " saddr " + nftSet(fsrc)
 			if len(fdst) > 0 {
-				match += " " + kw + " daddr " + nftSet(fdst)
+				if original {
+					match += " ct original " + kw + " daddr " + nftSet(fdst)
+				} else {
+					match += " " + kw + " daddr " + nftSet(fdst)
+				}
 			}
-			writeEntries(&b, r, match)
+			writeEntries(b, r, prefix+match)
 		}
 	}
-	b.WriteString("    counter drop comment \"implied deny ingress\"\n  }\n")
-	b.WriteString("  chain egress {\n    type filter hook output priority filter; policy accept;\n")
-	if len(self.relay6) > 0 {
-		// An IPv6 internal load balancer's address is on lo (relay6): the
-		// egress rules below apply to it as to any VPC destination.
-		// (An ip6 match never matches IPv4, which lo still accepts.)
-		b.WriteString("    oifname \"lo\" meta nfproto ipv4 accept\n")
-		b.WriteString("    oifname \"lo\" ip6 daddr != " + nftSet(self.relay6) + " accept\n")
-	} else {
-		b.WriteString("    oifname \"lo\" accept\n")
-	}
-	b.WriteString("    ct state established,related accept\n")
-	b.WriteString("    oifname != \"vpc0\" ip daddr " + nftSet(append([]string{"169.254.169.254"}, ClusterCIDRs...)) + " accept\n")
-	if self.noInternet {
-		// No external IP and no Cloud NAT (#2140): nothing but private
-		// addresses (this machine's own networks, where CloudBurrow's APIs
-		// are served) is reachable, whatever the egress rules allow.
-		b.WriteString("    oifname != \"vpc0\" ip daddr != " + nftSet(PrivateRanges) + " counter drop comment \"no external IP and no Cloud NAT\"\n")
-	}
-	writeEgressRules(&b, self, eg, "")
-	b.WriteString("    accept comment \"implied allow egress\"\n  }\n}\n")
-	return b.String()
 }
 
 // writeEgressRules writes the egress rules eg (fwRulesFor's) of self as

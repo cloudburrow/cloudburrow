@@ -431,6 +431,7 @@ dataflow	c	TestPythonDataflowDatabases	149
 dataflow	c	TestPythonDataflowFlexTemplate	172
 dataflow	c	TestPythonDataflowFlexTemplatePackages	247
 dataflow	c	TestPythonDataflowStreamingDrain	59
+dataflow	c	TestPythonDataflowWorkersTakeConnections	130
 dataflow	c	TestPythonDataflowWordCount	140
 dataflow	c	TestTerraformDataflowFlexTemplateJob	78
 dataflow	c	TestTerraformDataflowJob	66

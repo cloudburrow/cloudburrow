@@ -149,8 +149,12 @@ func (b *kafkaBroker) topic(t *testing.T, ctx context.Context, name string) {
 // writing to a broker that auto-creates topics may have made it first.
 func (b *kafkaBroker) ensureTopic(t *testing.T, ctx context.Context, name string) {
 	t.Helper()
+	// kadm's CreateTopic answers the topic's own error as its error too.
 	resp, err := b.Admin.CreateTopic(ctx, 1, 1, nil, name)
-	if err != nil || (resp.Err != nil && !errors.Is(resp.Err, kerr.TopicAlreadyExists)) {
+	if errors.Is(err, kerr.TopicAlreadyExists) && errors.Is(resp.Err, kerr.TopicAlreadyExists) {
+		return
+	}
+	if err != nil || resp.Err != nil {
 		t.Fatalf("CreateTopic(%s): %v %v", name, err, resp.Err)
 	}
 }

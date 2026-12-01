@@ -5,6 +5,8 @@ package compat
 import (
 	"context"
 	"fmt"
+	"io"
+	"net"
 	"strings"
 	"testing"
 	"time"
@@ -212,5 +214,91 @@ func TestDataflowProvidedKafkaToKafkaFirewallDenies(t *testing.T) {
 	}
 	if got := k.consume(t, ctx, "src", 1, 10*time.Second); len(got) != 1 {
 		t.Errorf("the topic through the VM's loopback: %v", got)
+	}
+}
+
+// callerScript starts, on a VM, a caller on TCP 7000 (perl, as the
+// debian-12 image has it): for each connection, a line "ports P...", it
+// dials the address the connection came from on each port P (8 s) and
+// answers "from=ADDR P=WHAT...", WHAT the first line read, "refused" or
+// "timeout".
+const callerScript = `set -e
+cat > /tmp/cb-caller.pl <<'PL'
+use strict; use warnings; use IO::Socket::INET;
+my $l = IO::Socket::INET->new(LocalAddr => '0.0.0.0', LocalPort => 7000, Listen => 8, ReuseAddr => 1, Proto => 'tcp') or die "listen: $!";
+while (my $c = $l->accept) {
+  my $peer = $c->peerhost;
+  my $line = <$c>; next unless defined $line; chomp $line;
+  my ($kw, @ports) = split / /, $line;
+  my @res;
+  for my $p (@ports) {
+    my $s = IO::Socket::INET->new(PeerAddr => $peer, PeerPort => $p, Proto => 'tcp', Timeout => 8);
+    if (!$s) { push @res, "$p=" . ((($@ // '') . ($! // '')) =~ /refused/i ? 'refused' : 'timeout'); next }
+    my $r = <$s>; $r = 'eof' unless defined $r; chomp $r; push @res, "$p=$r"; close $s;
+  }
+  print $c "from=$peer @res\n"; close $c;
+}
+PL
+sudo systemd-run --unit cb-caller perl /tmp/cb-caller.pl
+for i in $(seq 1 30); do (echo > /dev/tcp/127.0.0.1/7000) 2>/dev/null && echo CALLER-UP && exit 0; sleep 1; done
+sudo journalctl -u cb-caller --no-pager | tail -20; exit 1`
+
+// covers: google.dataflow.v1beta3.JobsV1Beta3/CreateJob, compute.firewalls.insert
+//
+// TestPythonDataflowWorkersTakeConnections (#2266): Dataflow's workers
+// are VMs of the job's network, which "send and receive network traffic
+// on TCP port 12345 for streaming jobs" and "12346 for batch jobs" where
+// an ingress rule allows it, Dataflow tagging each worker dataflow for
+// the rules' targets (guides/routes-firewall, read 2026-12-01). A Python
+// SDK batch job, run with the DataflowRunner on a custom network's
+// subnetwork, listens on 12345 and 12346 in a step, and asks a caller on
+// a VM of the network to dial it back at the address its connection came
+// from. The network's rules admit TCP 7000 to the VM from sourceTags
+// dataflow, and TCP 12346-12347 to targetTags dataflow from the
+// subnetwork's range: the caller reaches the worker on 12346, is refused
+// on 12347 (nothing listens), and times out on 12345 (no rule allows it:
+// the implied deny ingress). The address is one of the subnetwork's.
+func TestPythonDataflowWorkersTakeConnections(t *testing.T) {
+	h, _, c := dataflowEnv(t)
+	storageAddr := h.Endpoint(EnvStorage)
+	pubsubAddr := h.Endpoint(EnvPubSub)
+	bqAddr := h.Endpoint(EnvBigQuery)
+	dfAddr := h.Endpoint(EnvDataflow)
+	_, project := bigqueryClient(t, h)
+	sc := storageClient(t, h)
+	ctx, cancel := context.WithTimeout(context.Background(), 14*time.Minute)
+	defer cancel()
+	suffix := fmt.Sprint(time.Now().UnixNano() % 1e6)
+	bucket := fmt.Sprintf("%s-dataflow-kin-%s", project, suffix)
+	dataflowBucket(t, ctx, sc, project, bucket)
+	vpc := newDFVPC(t, ctx, h, project, "dfin-"+suffix, "10.63.0.0/24",
+		&computepb.Firewall{Name: proto.String("dfin-" + suffix + "-caller"), SourceTags: []string{"dataflow"}, Allowed: tcpRule("7000")},
+		&computepb.Firewall{Name: proto.String("dfin-" + suffix + "-workers"), SourceRanges: []string{"10.63.0.0/24"},
+			TargetTags: []string{"dataflow"}, Allowed: tcpRule("12346-12347")})
+	v := newVMServerOn(t, ctx, h, project, "dfin-vm-"+suffix, vpc.Subnet)
+	v.script(t, callerScript, "CALLER-UP")
+
+	network := beamNetwork(t, ctx, map[int]string{9000: storageAddr, 9001: pubsubAddr, 9002: bqAddr, 80: dfAddr})
+	name := "workers-ingress-" + suffix
+	out := runBeamPython(t, ctx, network, project, append([]string{"/flow/vpcingress.py", "--vm=" + v.IP,
+		"--output=gs://" + bucket + "/out/callback.txt", "--subnetwork=regions/us-central1/subnetworks/" + vpc.Subnet},
+		dataflowRunnerArgs(project, bucket, name)...)...)
+	id := jobIDOf(t, out)
+	if j := waitDataflowJob(t, ctx, c, project, id, dataflowpb.JobState_JOB_STATE_DONE, dataflowpb.JobState_JOB_STATE_FAILED); j.CurrentState != dataflowpb.JobState_JOB_STATE_DONE {
+		t.Fatalf("job %s is %s:\n%s\n%s", id, j.CurrentState, out, jobMessages(t, ctx, c, project, id))
+	}
+	r, err := sc.Bucket(bucket).Object("out/callback.txt").NewReader(ctx)
+	if err != nil {
+		t.Fatalf("the job's output: %v", err)
+	}
+	b, _ := io.ReadAll(r)
+	r.Close()
+	got := strings.Fields(strings.TrimSpace(string(b)))
+	if len(got) != 4 || got[1] != "12345=timeout" || got[2] != "12346=worker-12346" || got[3] != "12347=refused" {
+		t.Fatalf("the caller's calls to the worker = %q; want from=ADDR 12345=timeout 12346=worker-12346 12347=refused", b)
+	}
+	from := net.ParseIP(strings.TrimPrefix(got[0], "from="))
+	if _, sub, _ := net.ParseCIDR("10.63.0.0/24"); from == nil || !sub.Contains(from) || from.String() == v.IP {
+		t.Errorf("the worker's address as the VM saw it = %q; want one of the subnetwork's", got[0])
 	}
 }

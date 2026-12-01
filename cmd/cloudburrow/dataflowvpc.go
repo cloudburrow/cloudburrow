@@ -16,8 +16,9 @@ package main
 // the job's packets onto the segment and translates their source to its
 // address. Its pod has two containers: the VM image's VPC agent, which
 // joins the segment and applies the gateway's ruleset (the network's
-// egress rules that apply to the workers), and dfTunnelScript, which
-// carries packets between a tunnel device and one TCP connection, the
+// ingress and egress rules that apply to the workers, and the DNAT that
+// sends a VM's connection to the gateway's address on to them), and
+// dfTunnelScript, which carries packets between a tunnel device and one TCP connection, the
 // job's. The job's containers reach it through beamrun's cbvpc.py, the
 // job's relay, a listener here and a port-forward to the pod. The gateway
 // is made when the job starts on a network that has an instance, or as

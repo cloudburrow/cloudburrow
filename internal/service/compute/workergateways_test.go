@@ -41,6 +41,16 @@ func TestDataflowWorkerGateway(t *testing.T) {
 		"targetServiceAccounts": []any{sa}, "destinationRanges": []any{"10.30.0.0/24"}, "denied": []any{obj{"IPProtocol": "tcp", "ports": []any{"9095"}}}})
 	call("POST", "global/firewalls", obj{"name": "deny-others-out", "network": "global/networks/dfnet", "direction": "EGRESS", "priority": 900.0,
 		"targetTags": []any{"not-dataflow"}, "denied": []any{obj{"IPProtocol": "tcp", "ports": []any{"9096"}}}})
+	// Ingress to the workers (guides/routes-firewall: TCP 12345 and 12346
+	// between workers, by their tag): one rule targeting them, from the
+	// subnetwork's range, one from VMs of the account, and one targeting
+	// other instances.
+	call("POST", "global/firewalls", obj{"name": "to-workers", "network": "global/networks/dfnet", "targetTags": []any{DataflowWorkerTag},
+		"sourceRanges": []any{"10.30.0.0/24"}, "allowed": []any{obj{"IPProtocol": "tcp", "ports": []any{"12345-12346"}}}})
+	call("POST", "global/firewalls", obj{"name": "to-workers-by-account", "network": "global/networks/dfnet", "targetServiceAccounts": []any{sa},
+		"sourceServiceAccounts": []any{sa}, "allowed": []any{obj{"IPProtocol": "tcp", "ports": []any{"7001"}}}})
+	call("POST", "global/firewalls", obj{"name": "to-others", "network": "global/networks/dfnet", "targetTags": []any{"not-dataflow"},
+		"sourceRanges": []any{"0.0.0.0/0"}, "allowed": []any{obj{"IPProtocol": "tcp", "ports": []any{"7002"}}}})
 
 	network := "projects/df/global/networks/dfnet"
 	sub := s.WorkerSubnetwork("df", network, "", "us-central1")
@@ -93,6 +103,21 @@ func TestDataflowWorkerGateway(t *testing.T) {
 	}
 	if !strings.Contains(body, `iifname "cbtun0" accept comment "implied allow egress"`) {
 		t.Errorf("no implied allow egress:\n%s", body)
+	}
+	// Ingress: a connection to the gateway's address from the network goes
+	// on to the workers, under the ingress rules that apply to them.
+	for _, want := range []string{
+		`iifname "vpc0" ip daddr ` + st.IP + ` dnat ip to ` + WorkerTunnelIP,
+		`iifname "vpc0" ip saddr { 10.30.0.0/24 } meta l4proto tcp th dport { 12345-12346 } accept comment "to-workers priority 1000"`,
+		`iifname "vpc0" ip saddr { ` + st.IP + ` } meta l4proto tcp th dport { 7001 } accept comment "to-workers-by-account priority 1000"`,
+		`counter drop comment "implied deny ingress"`,
+	} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the gateway's ruleset lacks %q:\n%s", want, body)
+		}
+	}
+	if strings.Contains(body, "7002") {
+		t.Errorf("an ingress rule of other targets applies to the workers:\n%s", body)
 	}
 	if g, _ := s.WorkerGateway("dataflow:df/job1"); g.Pod != "10.244.0.40" {
 		t.Errorf("the polled gateway's pod = %q", g.Pod)

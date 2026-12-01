@@ -164,14 +164,21 @@ func (s *Server) WorkerHosts(network string) []string {
 	return out
 }
 
-// workerGatewayNFT is a Dataflow job's gateway's table: like Cloud Run's
-// (gatewayNFT), it takes nothing new from the network and sends its
-// clients' packets (from its tunnel device, cbtun0) onto the network with
-// its own address as the source; and before it does, the network's
-// egress rules that apply to the workers (fwRulesFor of self, which has
-// their tag and account) decide, as a worker VM's own egress rules do.
-func workerGatewayNFT(self vmNet, peerPods []string, rules []obj) string {
-	_, eg := fwRulesFor(self, rules)
+// workerGatewayNFT is a Dataflow job's gateway's table. Like Cloud Run's
+// (gatewayNFT), it sends its clients' packets (from its tunnel device,
+// cbtun0) onto the network with its own address as the source; before it
+// does, the network's egress rules that apply to the workers (fwRulesFor
+// of self, which has their tag and account) decide, as a worker VM's own
+// egress rules do. And it is the workers' address on the network: a
+// connection to it from the network (vpc0) is sent on to the workers
+// (WorkerTunnelIP, through cbtun0) under the network's ingress rules that
+// apply to them, matched against members' addresses as a VM's guest
+// matches them (writeIngressRules), with the implied deny ingress after;
+// Dataflow's workers take connections on TCP 12345 and 12346 when a rule
+// allows them (dataflow/docs/guides/routes-firewall, read 2026-12-01).
+// The gateway itself takes none.
+func workerGatewayNFT(self vmNet, members []vmNet, peerPods []string, rules []obj) string {
+	in, eg := fwRulesFor(self, rules)
 	var b strings.Builder
 	b.WriteString("table inet cloudburrow {\n")
 	b.WriteString("  chain ingress {\n    type filter hook input priority filter; policy accept;\n")
@@ -180,12 +187,17 @@ func workerGatewayNFT(self vmNet, peerPods []string, rules []obj) string {
 		b.WriteString("    iifname != \"vpc0\" ip saddr " + nftSet(peerPods) + " udp dport 4789 accept\n")
 	}
 	b.WriteString("    counter drop comment \"a gateway takes no connection\"\n  }\n")
+	b.WriteString("  chain to-workers {\n    type nat hook prerouting priority -100; policy accept;\n")
+	fmt.Fprintf(&b, "    iifname \"vpc0\" ip daddr %s dnat ip to %s comment \"the workers' address\"\n", self.ip, WorkerTunnelIP)
+	b.WriteString("  }\n")
 	b.WriteString("  chain forward {\n    type filter hook forward priority filter; policy drop;\n")
-	b.WriteString("    ct state established,related accept\n")
+	b.WriteString("    ct state established,related accept\n    ct state invalid drop\n")
 	b.WriteString("    iifname \"cbtun0\" oifname != \"vpc0\" counter drop comment \"the workers reach only their network here\"\n")
 	writeEgressRules(&b, self, eg, "iifname \"cbtun0\" ")
 	b.WriteString("    iifname \"cbtun0\" accept comment \"implied allow egress\"\n")
-	b.WriteString("    counter drop\n  }\n")
+	b.WriteString("    iifname \"vpc0\" oifname != \"cbtun0\" counter drop comment \"nothing but the workers is reached through them\"\n")
+	writeIngressRules(&b, members, in, "iifname \"vpc0\" ", true)
+	b.WriteString("    counter drop comment \"implied deny ingress\"\n  }\n")
 	b.WriteString("  chain postrouting {\n    type nat hook postrouting priority 100; policy accept;\n")
 	fmt.Fprintf(&b, "    oifname \"vpc0\" snat ip to %s comment \"the workers' address\"\n", self.ip)
 	b.WriteString("  }\n}\n")
