@@ -15,10 +15,12 @@ import (
 
 // TestTerraformAlloyDBObservability2353 (#2353): google_alloydb_instance's
 // observability_config block, which only hashicorp/google-beta has, through
-// alloydb_custom_endpoint: a PostgreSQL 18 cluster's primary applied with
+// alloydb_custom_endpoint, which the wrapper gives google-beta's v1beta base
+// path: a PostgreSQL 18 cluster's primary applied with
 // advanced query insights on, read back by the official client with
-// Google's defaults for what the block leaves out; the plan is clean (the
-// block's attributes are computed); a new query length and Active query
+// Google's default plan rate and track_wait_event_types (the provider sends
+// false for a boolean the block leaves out, so the block sets Wait event
+// analysis); the plan is clean (the block's attributes are computed); a new query length and Active query
 // analysis off change it in place; destroy removes it.
 // covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance, google.cloud.alloydb.v1.AlloyDBAdmin/GetInstance, google.cloud.alloydb.v1.AlloyDBAdmin/UpdateInstance
 func TestTerraformAlloyDBObservability2353(t *testing.T) {
@@ -60,6 +62,7 @@ resource "google_alloydb_instance" "primary" {
   }
   observability_config {
     enabled                 = true
+    track_wait_events       = true
     track_active_queries    = %[4]t
     max_query_string_length = %[3]d
   }

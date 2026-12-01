@@ -28,11 +28,12 @@
 # TestAlloyDBReplicationStatusThroughThePage2261 (sql) are estimates, 340
 # and 330: 171 s and 165 s on an M-series Mac (2026-12-01), about twice
 # that on CI's runners.
-# #2353's tests are estimates: TestAlloyDBAdvancedQueryInsights2353
-# (alloydbmetrics) 300, TestTerraformAlloyDBObservability2353 (alloydb)
-# 150, TestAlloyDBAdvancedInsightsThroughThePage2353 (sql) 330, and
-# TestGcloudAlloyDB 130 with its observability flags: about twice their
-# times on an M-series Mac (2026-12-01).
+# #2353's tests are estimates, about twice their times on an M-series Mac
+# (2026-12-01): TestAlloyDBAdvancedQueryInsights2353 (alloydbmetrics) 400
+# (198 s), TestTerraformAlloyDBObservability2353 (alloydb) 120 (58 s),
+# TestAlloyDBAdvancedInsightsThroughThePage2353 (sql) 90 (35 s), and
+# TestGcloudAlloyDB 130 with its observability flags (99 on CI before;
+# 190 s on the Mac, whose gcloud runs emulated).
 # TestDataformPipelineConfig (run) is an estimate, 420: a notebook runtime
 # image build alone took 4.4 minutes beside its part's other tests (run
 # 46314075305), where it failed at 240 s.
@@ -159,12 +160,12 @@ alloydb	c	TestGcloudAlloyDB	130
 alloydb	c	TestGcloudAlloyDBCMEK	10
 alloydb	c	TestGcloudDatabaseMigration	88
 alloydb	c	TestTerraformAlloyDB	116
-alloydb	c	TestTerraformAlloyDBObservability2353	150
+alloydb	c	TestTerraformAlloyDBObservability2353	120
 alloydbai	c	TestAlloyDBAIForecast2288	165
 alloydbai	c	TestAlloyDBAIProxyRetraining2289	375
 alloydbai	c	TestAlloyDBAIRemainder2286	300
 alloydbai	c	TestAlloyDBAgentPlatformModels2287	450
-alloydbmetrics	c	TestAlloyDBAdvancedQueryInsights2353	300
+alloydbmetrics	c	TestAlloyDBAdvancedQueryInsights2353	400
 alloydbmetrics	c	TestAlloyDBMLIntegration2285	140
 alloydbmetrics	c	TestAlloyDBPgAudit18Default2291	120
 alloydbmetrics	c	TestAlloyDBPgAudit2278	225
@@ -1606,7 +1607,7 @@ spark	c	TestTerraformDataprocTemplatesAndPolicy	13
 spark	c	TestWorkbenchJupyterLabBearerAndIdentity	172
 spark	x	dockeroff	90
 spark	x	hdfsrestart	230
-sql	b	TestAlloyDBAdvancedInsightsThroughThePage2353	330
+sql	b	TestAlloyDBAdvancedInsightsThroughThePage2353	90
 sql	b	TestAlloyDBCMEKThroughThePage	10
 sql	b	TestAlloyDBInsightsRound3ThroughThePage2253	182
 sql	b	TestAlloyDBInsightsThroughThePage2251	158

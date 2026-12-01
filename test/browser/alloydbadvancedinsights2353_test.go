@@ -140,8 +140,10 @@ func TestAlloyDBAdvancedInsightsThroughThePage2353(t *testing.T) {
 	// advisory lock.
 	run("CREATE TABLE aqi_items (id int PRIMARY KEY, name text)")
 	run("INSERT INTO aqi_items SELECT n, 'item-' || n FROM generate_series(1, 200) AS n")
-	for i := 0; i < 5; i++ {
-		run(fmt.Sprintf("SELECT count(*) FROM aqi_items WHERE name LIKE 'item-%d%%'", i))
+	// Load is sampled from pg_stat_activity every second, so each runs
+	// for two.
+	for i := 0; i < 3; i++ {
+		run(fmt.Sprintf("SELECT count(*), pg_sleep(2) FROM aqi_items WHERE name LIKE 'item-%d%%'", i))
 	}
 	var wg sync.WaitGroup
 	var blockerFailed, waiterFailed bool
@@ -157,7 +159,7 @@ func TestAlloyDBAdvancedInsightsThroughThePage2353(t *testing.T) {
 	}()
 
 	// Active queries: the blocker, blocking 1, with the waiting statement
-	// under it.
+	// under it; their texts' constants shown as $n.
 	aqPath := clusterPath + "&tab=query-insights&subtab=aq-primary"
 	deadline = time.Now().Add(time.Minute)
 	for d := detail(cluster); !strings.Contains(d, "(blocking 1)") || !strings.Contains(d, "↳ "); d = detail(cluster) {
@@ -167,7 +169,7 @@ func TestAlloyDBAdvancedInsightsThroughThePage2353(t *testing.T) {
 		time.Sleep(2 * time.Second)
 	}
 	p.navigate(aqPath)
-	blocker := `[...document.querySelectorAll("#view tbody tr")].find((r) => r.textContent.includes("(blocking 1)") && r.textContent.includes("pg_sleep(240)"))`
+	blocker := `[...document.querySelectorAll("#view tbody tr")].find((r) => r.textContent.includes("(blocking 1)") && r.textContent.includes("pg_sleep($2)"))`
 	p.waitFor(blocker + ` !== undefined`)
 	var heads, cards []string
 	p.eval(`[...document.querySelectorAll("#view thead th")].map((h) => h.textContent.trim()).filter((h) => h)`, &heads)
@@ -222,13 +224,13 @@ func TestAlloyDBAdvancedInsightsThroughThePage2353(t *testing.T) {
 	if !blockerFailed || waiterFailed {
 		t.Errorf("after Terminate connection: the blocker failed %v (want true), the waiter failed %v (want false)", blockerFailed, waiterFailed)
 	}
-	if d := detail(cluster); strings.Contains(d, "pg_sleep(240)") {
+	if d := detail(cluster); strings.Contains(d, "pg_sleep($2)") {
 		t.Errorf("the terminated transaction is still listed")
 	}
 
 	// The dashboard: Database load by each dimension, with its table.
 	deadline = time.Now().Add(3 * time.Minute)
-	for d := detail(cluster); !strings.Contains(d, "aqi_items WHERE name LIKE"); d = detail(cluster) {
+	for d := detail(cluster); !strings.Contains(d, "FROM aqi_items WHERE name LIKE"); d = detail(cluster) {
 		if time.Now().After(deadline) {
 			t.Fatalf("the Queries dimension has no aqi_items query: %s", d)
 		}

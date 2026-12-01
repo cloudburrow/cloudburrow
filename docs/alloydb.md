@@ -824,10 +824,10 @@ re-read 2026-12-01: <https://docs.cloud.google.com/alloydb/docs/using-advanced-q
   `max_query_string_length` (Query lengths) 10240, `record_application_tags` false,
   `query_plans_per_minute` (Query plan sampling) 20 (the docs' default; the proto comment says
   200), `track_active_queries` (Active query analysis) false. An instance that never set one has
-  none (UNVERIFIED). A query length outside 1024 to 100000 bytes, or plans outside 0 to 200, is
+  none (UNVERIFIED, docs re-read 2026-12-01). A query length outside 1024 to 100000 bytes, or plans outside 0 to 200, is
   INVALID_ARGUMENT; turning them on for a secondary cluster's instance is FAILED_PRECONDITION
   (Google: "you can't enable advanced query insights on secondary clusters"; codes and messages
-  UNVERIFIED). An update mask may name the whole config or a field of it
+  UNVERIFIED, docs re-read 2026-12-01). An update mask may name the whole config or a field of it
   (`observability_config.preserve_comments`).
 - **Restart.** Turning them on or off, or a new query length while on, restarts a PostgreSQL 17
   or earlier instance (`MAINTENANCE`, then `READY`), as Google's does; PostgreSQL 18 and later do
@@ -854,7 +854,7 @@ re-read 2026-12-01: <https://docs.cloud.google.com/alloydb/docs/using-advanced-q
 - **Active queries** (`track_active_queries`). Read from `pg_stat_activity` on each of the
   instance's nodes when the page is drawn: the scorecards Connections by connection state,
   Connections by wait event type (CPU for an active connection waiting on nothing) and
-  Transaction durations (buckets `< 1 s` to `> 10 min`, UNVERIFIED: Google names no buckets);
+  Transaction durations (buckets `< 1 s` to `> 10 min`, UNVERIFIED, docs re-read 2026-12-01: Google names none);
   the Longest running transactions table, the top 50 `active` and `idle in transaction`
   transactions longest first, in Google's columns (Query duration 0 when idle in transaction);
   each transaction's blocked processes (`pg_blocking_pids`) under it, up to three levels deep,
@@ -865,11 +865,13 @@ re-read 2026-12-01: <https://docs.cloud.google.com/alloydb/docs/using-advanced-q
   terminated.
 - **Tools.** gcloud's `alloydb instances update --[no-]observability-config-enabled` and its
   `--observability-config-*` flags; Terraform's `observability_config` block, which only
-  `hashicorp/google-beta` has (`TestTerraformAlloyDBObservability2353`).
+  `hashicorp/google-beta` has, which `cloudburrow terraform` points at v1beta, google-beta's own base
+  path (v1's JSON refuses v1beta's fields), as it points google at v1
+  (`TestTerraformAlloyDBObservability2353`).
 
 Not built: the Edit dialog's Enable index advisor (AlloyDB's index advisor, with
 `google_db_advisor`, #2317), v1beta's `track_client_address` and `assistive_experiences_enabled`
-(CloudBurrow's Instance is v1's), and dashboard ranges longer than the last hour.
+(kept as given through v1beta, but acted on by nothing), and dashboard ranges longer than the last hour.
 
 ## Customer-managed encryption keys (#2313)
 

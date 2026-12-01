@@ -26332,7 +26332,7 @@
           "test/compat/alloydbpostgis2310_test.go:168 TestAlloyDBExtensionsPostgres17",
           "test/compat/alloydbpostgis2310_test.go:175 TestAlloyDBExtensionsPostgres18",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
-          "test/compat/terraform_alloydbobservability2353_test.go:24 TestTerraformAlloyDBObservability2353"
+          "test/compat/terraform_alloydbobservability2353_test.go:26 TestTerraformAlloyDBObservability2353"
         ]
       },
       {
@@ -26460,7 +26460,7 @@
           "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
           "test/compat/alloydbmetrics2278_test.go:313 TestAlloyDBReadPoolAutoscaling2278",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
-          "test/compat/terraform_alloydbobservability2353_test.go:24 TestTerraformAlloyDBObservability2353"
+          "test/compat/terraform_alloydbobservability2353_test.go:26 TestTerraformAlloyDBObservability2353"
         ]
       },
       {
@@ -26587,7 +26587,7 @@
           "test/compat/alloydbpg18default2291_test.go:193 TestAlloyDBUpgradePaths2291",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
           "test/compat/alloydbreplication_test.go:451 TestAlloyDBConnectionPoolingAndAddresses",
-          "test/compat/terraform_alloydbobservability2353_test.go:24 TestTerraformAlloyDBObservability2353"
+          "test/compat/terraform_alloydbobservability2353_test.go:26 TestTerraformAlloyDBObservability2353"
         ]
       },
       {

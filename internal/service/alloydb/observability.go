@@ -59,8 +59,9 @@ const (
 // checkObservability holds observability_config to Google's bounds: a
 // query length of 1024 to 100000 bytes and 0 to 200 query plans a minute,
 // and no advanced query insights on a secondary cluster ("you can't
-// enable advanced query insights on secondary clusters"). UNVERIFIED:
-// Google's messages and codes.
+// enable advanced query insights on secondary clusters").
+// UNVERIFIED (docs re-read 2026-12-01): Google's messages and codes.
+// https://docs.cloud.google.com/alloydb/docs/using-advanced-query-insights
 func checkObservability(in *alloydbpb.Instance, c *alloydbpb.Cluster) error {
 	o := in.GetObservabilityConfig()
 	if o == nil {
@@ -86,8 +87,8 @@ func checkObservability(in *alloydbpb.Instance, c *alloydbpb.Cluster) error {
 // stampObservability gives an instance's observability_config Google's
 // defaults for what it leaves unset, and its output-only
 // track_wait_event_types. An instance without one is left without one.
-// UNVERIFIED: whether Google returns the config for an instance that never
-// set it.
+// UNVERIFIED (docs re-read 2026-12-01): whether Google returns the config
+// for an instance that never set it.
 func stampObservability(in *alloydbpb.Instance) {
 	o := in.GetObservabilityConfig()
 	if o == nil {
@@ -468,8 +469,8 @@ type ActiveQueriesView struct {
 }
 
 // TransactionBuckets are the Transaction durations scorecard's buckets.
-// UNVERIFIED: Google publishes no bucket bounds for it (docs re-read
-// 2026-12-01: https://docs.cloud.google.com/alloydb/docs/monitor-active-queries).
+// UNVERIFIED (docs re-read 2026-12-01): Google publishes no bucket bounds
+// for it (https://docs.cloud.google.com/alloydb/docs/monitor-active-queries).
 var TransactionBuckets = []struct {
 	Label string
 	Below float64

@@ -359,12 +359,13 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # sql from 14 to 15 (TestAlloyDBReplicationStatusThroughThePage2261,
 # 330 s, took its parts from about 432 s to 458; 15 plan at most 427 s).
 # #2353's advanced query insights: alloydb from 10 parts to 11
-# (TestTerraformAlloyDBObservability2353, 150 s, and TestGcloudAlloyDB's
-# observability flags took its parts from 493 s of tests to 518; 11 plan
-# at most 466 s); alloydbmetrics stays at 4 (TestAlloyDBAdvancedQueryInsights2353,
-# 300 s: at most 420 s a part) and sql at 15 (TestAlloyDBAdvancedInsightsThroughThePage2353,
-# 330 s: at most 451 s a part).
-COMPAT_SHARD_PARTS="storage:13 served:15 gke:9 gkeupgrade:6 computevms:7 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:15 sqlreplicas:10 alloydb:11 alloydbmetrics:4 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5"
+# (TestTerraformAlloyDBObservability2353, 120 s, and TestGcloudAlloyDB's
+# observability flags took its parts from 493 s of tests to 516; 11 plan
+# at most 466 s); alloydbmetrics from 4 to 5
+# (TestAlloyDBAdvancedQueryInsights2353, 400 s, took its parts to 460 s;
+# 5 plan at most 400 s); sql stays at 15
+# (TestAlloyDBAdvancedInsightsThroughThePage2353, 90 s: at most 434 s).
+COMPAT_SHARD_PARTS="storage:13 served:15 gke:9 gkeupgrade:6 computevms:7 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:15 sqlreplicas:10 alloydb:11 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5"
 # The nightly shards (#2276), nightly-sql-ephemeral.yml's, held to the
 # same 15 minutes: its sql, sqlreplicas and alloydb jobs split each shard
 # as ci.yml does (COMPAT_SHARD_PARTS, on an ephemeral instance), and the
