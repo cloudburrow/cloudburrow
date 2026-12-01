@@ -515,7 +515,7 @@ func (s *Server) runAutoscalerLocked(rel string, a obj, now time.Time) bool {
 	}
 	cur := int(vpcFloat(m["targetSize"]))
 	// The standby pool's VMs serve no load (#2283).
-	vms := s.activeOf(s.liveManagedLocked(mrel))
+	vms := s.activeOf(m, s.liveManagedLocked(mrel))
 	var load float64
 	serving, running := 0, 0
 	for _, vm := range vms {
