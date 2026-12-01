@@ -1045,6 +1045,11 @@ func (f front) insertTableChecked(w http.ResponseWriter, r *http.Request, datase
 	}
 	raw = legacyTableTypes(r, raw, body.Schema) // #1034, typenames.go
 	raw = withoutBudgetRemaining(r, raw)        // #1589, privacybudget.go
+	// #1589, privacypolicy.go: one privacy method, never switched on a view.
+	if msg := f.restPolicyRefusal(r, dataset, table, raw, update); msg != "" {
+		writeError(w, http.StatusBadRequest, "invalid", msg)
+		return
+	}
 	if !update && body.View == nil && body.MaterializedView == nil {
 		raw = f.defaultTableKey(r, dataset, raw)       // #1417, projectdefaults.go
 		raw = f.defaultTableCollation(r, dataset, raw) // #1459, collation.go

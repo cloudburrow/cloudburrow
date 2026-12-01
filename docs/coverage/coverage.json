@@ -698,7 +698,7 @@
         "method": "google.cloud.run.v2.Revisions/DeleteRevision",
         "status": "Verified",
         "tests": [
-          "test/compat/run_test.go:149 TestRunRevisions",
+          "test/compat/run_test.go:151 TestRunRevisions",
           "test/compat/runworkerpoolsplits_test.go:33 TestRunWorkerPoolUpdateMaskAndInstanceSplits"
         ]
       },
@@ -707,7 +707,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/consolerun_test.go:78 TestConsoleRunEditAndDeployNewRevision",
-          "test/compat/run_test.go:149 TestRunRevisions",
+          "test/compat/run_test.go:151 TestRunRevisions",
           "test/compat/runnames_test.go:36 TestRunNamesPerProject",
           "test/compat/runsettings_test.go:37 TestRunServiceStoredSettingsAndSubPath",
           "test/compat/vpcaccess2140_test.go:244 TestRunVPCEgressThroughTheGoClient2140"
@@ -717,7 +717,7 @@
         "method": "google.cloud.run.v2.Revisions/ListRevisions",
         "status": "Verified",
         "tests": [
-          "test/compat/run_test.go:149 TestRunRevisions",
+          "test/compat/run_test.go:151 TestRunRevisions",
           "test/compat/runworkerpoolsplits_test.go:33 TestRunWorkerPoolUpdateMaskAndInstanceSplits"
         ]
       },
@@ -728,7 +728,7 @@
           "test/compat/artifactregistry_registry_test.go:99 TestArtifactRegistryDockerRegistry",
           "test/compat/artifactregistry_remote_test.go:45 TestArtifactRegistryRemoteDockerRepository",
           "test/compat/orgpolicycustom1891_test.go:523 TestOrgPolicyCustomConstraintsRun",
-          "test/compat/run_test.go:58 TestRunServiceLifecycle",
+          "test/compat/run_test.go:60 TestRunServiceLifecycle",
           "test/compat/runcloudsql_test.go:89 TestRunServiceCloudSQLVolume",
           "test/compat/runcloudsqlv1_test.go:53 TestRunServiceCloudSQLMySQLVolume",
           "test/compat/runcpuscaling_test.go:100 TestRunServiceCPUUtilizationScaling",
@@ -757,7 +757,7 @@
         "method": "google.cloud.run.v2.Services/DeleteService",
         "status": "Verified",
         "tests": [
-          "test/compat/run_test.go:58 TestRunServiceLifecycle",
+          "test/compat/run_test.go:60 TestRunServiceLifecycle",
           "test/compat/rungcsfuse_test.go:215 TestTerraformRunCloudStorageVolume",
           "test/compat/runnames_test.go:36 TestRunNamesPerProject",
           "test/compat/runnfstools_test.go:50 TestTerraformRunNFSVolume",
@@ -782,7 +782,7 @@
         "method": "google.cloud.run.v2.Services/GetService",
         "status": "Verified",
         "tests": [
-          "test/compat/run_test.go:58 TestRunServiceLifecycle",
+          "test/compat/run_test.go:60 TestRunServiceLifecycle",
           "test/compat/runcloudsql_test.go:89 TestRunServiceCloudSQLVolume",
           "test/compat/runcpuscaling_test.go:100 TestRunServiceCPUUtilizationScaling",
           "test/compat/rundisabled_test.go:51 TestRunServiceDisabledByManualZero",
@@ -810,7 +810,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/consolepredict_test.go:56 TestConsoleOnlinePredictionThroughTheConsoleAPI",
-          "test/compat/run_test.go:58 TestRunServiceLifecycle",
+          "test/compat/run_test.go:60 TestRunServiceLifecycle",
           "test/compat/runnames_test.go:36 TestRunNamesPerProject"
         ]
       },
@@ -835,8 +835,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/consolerun_test.go:78 TestConsoleRunEditAndDeployNewRevision",
-          "test/compat/run_test.go:227 TestRunUpdateService",
-          "test/compat/run_test.go:320 TestRunUpdateServiceWithAMask",
+          "test/compat/run_test.go:229 TestRunUpdateService",
+          "test/compat/run_test.go:322 TestRunUpdateServiceWithAMask",
           "test/compat/rundisabled_test.go:51 TestRunServiceDisabledByManualZero",
           "test/compat/runscalinggaps_test.go:119 TestRunServiceDisabledAnswersUnavailable",
           "test/compat/runscalinggaps_test.go:184 TestRunServiceManualSplitLeavesOneAtZero",
@@ -2156,7 +2156,8 @@
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/CreateAccountConnector",
         "status": "Verified",
         "tests": [
-          "test/compat/developerconnectaccounts_test.go:52 TestDeveloperConnectAccountConnectors"
+          "test/compat/developerconnectaccounts_test.go:52 TestDeveloperConnectAccountConnectors",
+          "test/compat/terraform_dcaccount1578_test.go:31 TestTerraformDeveloperConnectAccountConnector"
         ]
       },
       {
@@ -2179,7 +2180,8 @@
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/DeleteAccountConnector",
         "status": "Verified",
         "tests": [
-          "test/compat/developerconnectaccounts_test.go:52 TestDeveloperConnectAccountConnectors"
+          "test/compat/developerconnectaccounts_test.go:52 TestDeveloperConnectAccountConnectors",
+          "test/compat/terraform_dcaccount1578_test.go:31 TestTerraformDeveloperConnectAccountConnector"
         ]
       },
       {
@@ -2271,7 +2273,8 @@
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/GetAccountConnector",
         "status": "Verified",
         "tests": [
-          "test/compat/developerconnectaccounts_test.go:52 TestDeveloperConnectAccountConnectors"
+          "test/compat/developerconnectaccounts_test.go:52 TestDeveloperConnectAccountConnectors",
+          "test/compat/terraform_dcaccount1578_test.go:31 TestTerraformDeveloperConnectAccountConnector"
         ]
       },
       {
@@ -2331,7 +2334,8 @@
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/UpdateAccountConnector",
         "status": "Verified",
         "tests": [
-          "test/compat/developerconnectaccounts_test.go:52 TestDeveloperConnectAccountConnectors"
+          "test/compat/developerconnectaccounts_test.go:52 TestDeveloperConnectAccountConnectors",
+          "test/compat/terraform_dcaccount1578_test.go:31 TestTerraformDeveloperConnectAccountConnector"
         ]
       },
       {
@@ -9066,7 +9070,8 @@
           "test/compat/terraform_memorystore1563_test.go:21 TestTerraformMemorystore1563",
           "test/compat/terraform_memorystore_test.go:26 TestTerraformMemorystoreInstance",
           "test/compat/terraform_memorystorebackups_test.go:22 TestTerraformMemorystoreAutomatedBackups",
-          "test/compat/terraform_memorystoretls_test.go:23 TestTerraformMemorystoreInTransitEncryption"
+          "test/compat/terraform_memorystoretls_test.go:23 TestTerraformMemorystoreInTransitEncryption",
+          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints"
         ]
       },
       {
@@ -9101,7 +9106,8 @@
           "test/compat/memorystorevalkey_test.go:233 TestMemorystoreValkeyClusterDisabled",
           "test/compat/memorystorevalkey_test.go:85 TestMemorystoreValkeyInstance",
           "test/compat/terraform_memorystore1563_test.go:21 TestTerraformMemorystore1563",
-          "test/compat/terraform_memorystore_test.go:26 TestTerraformMemorystoreInstance"
+          "test/compat/terraform_memorystore_test.go:26 TestTerraformMemorystoreInstance",
+          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints"
         ]
       },
       {
@@ -9194,7 +9200,8 @@
           "test/compat/memorystorevalkeyca1918_test.go:47 TestMemorystoreValkeyServerCA",
           "test/compat/memorystorezones1908_test.go:90 TestMemorystoreZoneDistribution",
           "test/compat/terraform_memorystore1563_test.go:21 TestTerraformMemorystore1563",
-          "test/compat/terraform_memorystore_test.go:26 TestTerraformMemorystoreInstance"
+          "test/compat/terraform_memorystore_test.go:26 TestTerraformMemorystoreInstance",
+          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints"
         ]
       },
       {
@@ -9312,7 +9319,8 @@
           "test/compat/memorystorevalkeyca1918_test.go:47 TestMemorystoreValkeyServerCA",
           "test/compat/memorystorezones1908_test.go:90 TestMemorystoreZoneDistribution",
           "test/compat/terraform_memorystore1557_test.go:26 TestTerraformMemorystore1557",
-          "test/compat/terraform_memorystore_test.go:26 TestTerraformMemorystoreInstance"
+          "test/compat/terraform_memorystore_test.go:26 TestTerraformMemorystoreInstance",
+          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints"
         ]
       },
       {
@@ -9368,7 +9376,8 @@
           "test/compat/terraform_memorystore1557_test.go:26 TestTerraformMemorystore1557",
           "test/compat/terraform_memorystorebackups_test.go:22 TestTerraformMemorystoreAutomatedBackups",
           "test/compat/terraform_memorystoretls_test.go:23 TestTerraformMemorystoreInTransitEncryption",
-          "test/compat/terraform_rediscluster_test.go:25 TestTerraformRedisCluster"
+          "test/compat/terraform_rediscluster_test.go:25 TestTerraformRedisCluster",
+          "test/compat/terraform_userpsc1578_test.go:226 TestTerraformRedisClusterUserCreatedConnections"
         ]
       },
       {
@@ -9402,7 +9411,8 @@
           "test/compat/memorystore1577_test.go:241 TestRedisClusterCrossClusterReplication",
           "test/compat/memorystorecluster_test.go:136 TestMemorystoreRedisCluster",
           "test/compat/memorystoreclusteraddrs_test.go:35 TestMemorystoreRedisClusterHostAndPodClients",
-          "test/compat/terraform_rediscluster_test.go:25 TestTerraformRedisCluster"
+          "test/compat/terraform_rediscluster_test.go:25 TestTerraformRedisCluster",
+          "test/compat/terraform_userpsc1578_test.go:226 TestTerraformRedisClusterUserCreatedConnections"
         ]
       },
       {
@@ -9467,7 +9477,8 @@
           "test/compat/memorystoreclusterfailover1910_test.go:131 TestRedisClusterAutomaticFailover",
           "test/compat/memorystoreclustermaintenance_test.go:74 TestRedisClusterRescheduleMaintenance",
           "test/compat/memorystorerestart1557_test.go:74 TestMemorystoreClustersAcrossRestart",
-          "test/compat/terraform_rediscluster_test.go:25 TestTerraformRedisCluster"
+          "test/compat/terraform_rediscluster_test.go:25 TestTerraformRedisCluster",
+          "test/compat/terraform_userpsc1578_test.go:226 TestTerraformRedisClusterUserCreatedConnections"
         ]
       },
       {
@@ -9571,7 +9582,8 @@
           "test/compat/memorystoreiam1614_test.go:121 TestMemorystoreIAMAuthChecksTheToken",
           "test/compat/memorystorenodetypes1524_test.go:109 TestMemorystoreRedisClusterNodeTypes1524",
           "test/compat/memorystorezones1908_test.go:90 TestMemorystoreZoneDistribution",
-          "test/compat/terraform_rediscluster_test.go:25 TestTerraformRedisCluster"
+          "test/compat/terraform_rediscluster_test.go:25 TestTerraformRedisCluster",
+          "test/compat/terraform_userpsc1578_test.go:226 TestTerraformRedisClusterUserCreatedConnections"
         ]
       },
       {
@@ -14010,6 +14022,7 @@
           "test/compat/bigquerypartitionstiers1458_test.go:32 TestBigQueryPartitionsUnpartitionedTiers",
           "test/compat/bigquerypartitionwrites_test.go:35 TestBigQueryPartitionDestinations",
           "test/compat/bigquerypastingestion1458_test.go:29 TestBigQueryPastIngestionTimeCopies",
+          "test/compat/bigqueryprivacymulti1589_test.go:39 TestBigQueryDifferentialPrivacyTwoViews",
           "test/compat/bigqueryprivacypolicy_test.go:190 TestBigQueryPrivacyPolicyJoinRestriction",
           "test/compat/bigqueryprivacypolicy_test.go:77 TestBigQueryPrivacyPolicyAggregationThreshold",
           "test/compat/bigqueryprivacyreads_test.go:33 TestBigQueryPrivacyPolicyReads",
@@ -14327,6 +14340,8 @@
           "test/compat/bigquerypartitionwrites_test.go:263 TestConsoleBigQueryPartitions",
           "test/compat/bigquerypastingestion1458_test.go:29 TestBigQueryPastIngestionTimeCopies",
           "test/compat/bigqueryprivacybudget1589_test.go:35 TestBigQueryDifferentialPrivacyBudgetRemaining",
+          "test/compat/bigqueryprivacymulti1589_test.go:163 TestBigQueryPrivacyPolicyOneMethod",
+          "test/compat/bigqueryprivacymulti1589_test.go:39 TestBigQueryDifferentialPrivacyTwoViews",
           "test/compat/bigqueryprivacyoptions_test.go:22 TestBigQueryPrivacyPolicyTableOptions",
           "test/compat/bigqueryprivacypolicy_test.go:190 TestBigQueryPrivacyPolicyJoinRestriction",
           "test/compat/bigqueryprivacypolicy_test.go:77 TestBigQueryPrivacyPolicyAggregationThreshold",
@@ -14816,6 +14831,7 @@
           "test/compat/bigquerypartitionwrites_test.go:35 TestBigQueryPartitionDestinations",
           "test/compat/bigquerypastingestion1458_test.go:29 TestBigQueryPastIngestionTimeCopies",
           "test/compat/bigqueryprivacybudget1589_test.go:35 TestBigQueryDifferentialPrivacyBudgetRemaining",
+          "test/compat/bigqueryprivacymulti1589_test.go:39 TestBigQueryDifferentialPrivacyTwoViews",
           "test/compat/bigqueryprojectconfig_test.go:34 TestBigQueryProjectConfigurations",
           "test/compat/bigqueryprojectlimits_test.go:27 TestBigQueryProjectConfigurationEffects",
           "test/compat/bigqueryreferencefile_test.go:36 TestBigQueryLoadReferenceFileSchema",
@@ -14885,6 +14901,7 @@
           "test/compat/bigqueryobjecttables_test.go:48 TestBigQueryObjectTables",
           "test/compat/bigqueryoneclock_test.go:22 TestBigQueryWriteTimesByTheInstanceClock",
           "test/compat/bigquerypartitionscap2306_test.go:38 TestBigQueryPartitionsTableCap",
+          "test/compat/bigqueryprivacymulti1589_test.go:163 TestBigQueryPrivacyPolicyOneMethod",
           "test/compat/bigqueryprojectconfig_test.go:34 TestBigQueryProjectConfigurations",
           "test/compat/bigquerytimes_test.go:22 TestBigQueryResourceTimesInMilliseconds",
           "test/compat/bigquerytimezonecolumns_test.go:27 TestBigQueryDefaultTimeZoneOfColumns",
@@ -14923,6 +14940,7 @@
           "test/compat/bigquerynestedrounding_test.go:40 TestBigQueryNestedNumericRounding",
           "test/compat/bigquerynumericrounding_test.go:34 TestBigQueryNumericRounding",
           "test/compat/bigqueryprivacybudget1589_test.go:35 TestBigQueryDifferentialPrivacyBudgetRemaining",
+          "test/compat/bigqueryprivacymulti1589_test.go:163 TestBigQueryPrivacyPolicyOneMethod",
           "test/compat/bigqueryprivacyoptions_test.go:22 TestBigQueryPrivacyPolicyTableOptions",
           "test/compat/bigqueryprivacypolicy_test.go:77 TestBigQueryPrivacyPolicyAggregationThreshold",
           "test/compat/bigquerysilent_test.go:594 TestBigQueryTableUpdateAddsColumns",
@@ -16658,7 +16676,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
-          "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient"
+          "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
+          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints"
         ]
       },
       {
@@ -16677,7 +16696,8 @@
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
           "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
-          "test/compat/iamenforcementround13_1879_test.go:223 TestIAMEnforcementComputeRound13"
+          "test/compat/iamenforcementround13_1879_test.go:223 TestIAMEnforcementComputeRound13",
+          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints"
         ]
       },
       {
@@ -17162,6 +17182,7 @@
           "test/compat/cloudsqlprivate2141_test.go:28 TestCloudSQLZonesPrivateIPAndPSCEndpoints",
           "test/compat/lbipv6rules2140_test.go:33 TestRegionalAndInternalIPv6ForwardingRules2140",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
+          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
           "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
@@ -17172,6 +17193,7 @@
           "test/compat/cloudsqlprivate2141_test.go:28 TestCloudSQLZonesPrivateIPAndPSCEndpoints",
           "test/compat/lbipv6rules2140_test.go:33 TestRegionalAndInternalIPv6ForwardingRules2140",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
+          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
           "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
@@ -17182,6 +17204,7 @@
           "test/compat/cloudsqlprivate2141_test.go:28 TestCloudSQLZonesPrivateIPAndPSCEndpoints",
           "test/compat/lbipv6rules2140_test.go:33 TestRegionalAndInternalIPv6ForwardingRules2140",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
+          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
           "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
