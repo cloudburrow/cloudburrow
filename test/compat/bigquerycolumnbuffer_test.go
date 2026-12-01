@@ -214,8 +214,8 @@ func TestBigQueryColumnStreamingBuffer(t *testing.T) {
 // ALLOW_FIELD_RELAXATION, relaxes the column and writes it NULL, as
 // BigQuery's example appends a query whose "results will omit the second
 // column" with that option; without it the job fails and the table is
-// unchanged. Columns in another order stay 501. Measured first: each was
-// 501.
+// unchanged. Columns in another order are written by name (#1458,
+// UNVERIFIED, re-read 2026-11-30; they were 501). Measured first: each was 501.
 //
 // covers: bigquery.jobs.insert, bigquery.jobs.get, bigquery.tables.get
 func TestBigQueryPartitionColumnLeftOut(t *testing.T) {
@@ -250,8 +250,10 @@ func TestBigQueryPartitionColumnLeftOut(t *testing.T) {
 	if got := queryRows(t, ctx, c, "", "", "SELECT CONCAT(CAST(b AS STRING), ' ', IFNULL(a, 'null')) FROM "+p("lo")); !reflect.DeepEqual(got, []string{"2 null"}) {
 		t.Errorf("rows: %v, want [2 null]", got)
 	}
-	var apiErr error = query("SELECT DATE '2024-01-01' AS d, 3 AS b, 'x' AS a", "ALLOW_FIELD_RELAXATION")
-	if apiErr == nil || !strings.Contains(apiErr.Error(), "order") {
-		t.Errorf("columns in another order: %v, want 501", apiErr)
+	if err := query("SELECT DATE '2024-01-01' AS d, 3 AS b, 'x' AS a", "ALLOW_FIELD_RELAXATION"); err != nil {
+		t.Errorf("columns in another order: %v", err)
+	}
+	if got := queryRows(t, ctx, c, "", "", "SELECT CONCAT(CAST(b AS STRING), ' ', IFNULL(a, 'null')) FROM "+p("lo")+" ORDER BY b"); !reflect.DeepEqual(got, []string{"2 null", "3 x"}) {
+		t.Errorf("rows after columns in another order: %v, want [2 null 3 x]", got)
 	}
 }

@@ -1221,9 +1221,18 @@ func (f front) insertAll(w http.ResponseWriter, r *http.Request, dataset, table 
 			writeError(w, code, reasonOf(code, "invalid"), msg)
 			return
 		}
-		writeError(w, http.StatusNotImplemented, "notImplemented", "Not implemented here: tabledata.insertAll into the "+
-			"partition "+name+" of a table partitioned by a column. BigQuery documents streaming to a partition "+
-			"decorator for a daily ingestion-time partitioned table only (docs/compatibility.md). Nothing was inserted.")
+		// "Streaming using a partition decorator is only supported for
+		// daily partitioned tables", where it overrides the "date
+		// inference" of an ingestion-time partitioned table
+		// (streaming-data-into-bigquery); a row of a table partitioned by
+		// a column or an integer range is in the partition its column
+		// gives, and a decorator of one is refused (#1458). UNVERIFIED
+		// (docs re-read 2026-11-30: the page, the tabledata.insertAll
+		// reference and managing-partitioned-table-data say nothing of a
+		// decorator of such a table): the status, reason and message are
+		// those users report BigQuery answering, not documented ones.
+		writeError(w, http.StatusBadRequest, "invalid", "Streaming to metadata partition of column based partitioning table "+
+			name+" is disallowed.")
 		return
 	}
 
