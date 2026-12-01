@@ -35,9 +35,9 @@ import (
 // 1 and SCALE_OUT_POOL with initialDelaySec 20 must be seen, in turn:
 // being made (PROVISIONING or STAGING, targetStatus STOPPED / SUSPENDED,
 // CREATING, the group not stable, targetSize 0); through the initial delay
-// (RUNNING, STOPPING / SUSPENDING, not stable; UNVERIFIED, re-read
-// 2026-11-30: Google lists no VM in its delay, the emulator's behaviour
-// kept); at rest (TERMINATED / SUSPENDED, NONE, stable, instanceGroups.get
+// (RUNNING, STOPPING / SUSPENDING, not stable;
+// UNVERIFIED, re-read 2026-11-30 (suspended-and-stopped-vms-in-mig):
+// Google lists no VM in its delay, the emulator's behaviour kept); at rest (TERMINATED / SUSPENDED, NONE, stable, instanceGroups.get
 // size 2). A resize to 2 takes both into the running VMs (the suspended
 // VM resumed, the stopped one started: targetStatus RUNNING, by name) and
 // must be seen making the pool's two replacements, CREATING with

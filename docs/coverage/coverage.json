@@ -17605,6 +17605,7 @@
           "test/compat/computemigautoheal2225_test.go:318 TestTerraformComputeMIGAutohealing2225",
           "test/compat/computemigstandby2283_test.go:276 TestTerraformComputeMIGStandbyPool2283",
           "test/compat/computemigstandby2283_test.go:40 TestComputeMIGStandbyPool2283",
+          "test/compat/computemigstandbylifecycle2314_test.go:57 TestComputeMIGStandbyLifecycle2314",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
       },
@@ -17630,6 +17631,7 @@
           "test/compat/computemigrepair2220_test.go:34 TestComputeMIGRepairs2220",
           "test/compat/computemigstandby2283_test.go:276 TestTerraformComputeMIGStandbyPool2283",
           "test/compat/computemigstandby2283_test.go:40 TestComputeMIGStandbyPool2283",
+          "test/compat/computemigstandbylifecycle2314_test.go:57 TestComputeMIGStandbyLifecycle2314",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
       },
@@ -17644,6 +17646,7 @@
           "test/compat/computemigrepairzone2275_test.go:39 TestComputeMIGRepairZone2275",
           "test/compat/computemigstandby2283_test.go:276 TestTerraformComputeMIGStandbyPool2283",
           "test/compat/computemigstandby2283_test.go:40 TestComputeMIGStandbyPool2283",
+          "test/compat/computemigstandbylifecycle2314_test.go:57 TestComputeMIGStandbyLifecycle2314",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
       },
@@ -17669,6 +17672,7 @@
           "test/compat/computemigretry2220_test.go:77 TestComputeMIGCreationRetries2220",
           "test/compat/computemigstandby2283_test.go:276 TestTerraformComputeMIGStandbyPool2283",
           "test/compat/computemigstandby2283_test.go:40 TestComputeMIGStandbyPool2283",
+          "test/compat/computemigstandbylifecycle2314_test.go:57 TestComputeMIGStandbyLifecycle2314",
           "test/compat/computeupdates2139_test.go:28 TestComputeRollingUpdatesThroughTheGoClient2139",
           "test/compat/connectiondraining2226_test.go:61 TestComputeConnectionDraining2226"
         ]
@@ -17687,6 +17691,7 @@
           "test/compat/computemigrepair2220_test.go:34 TestComputeMIGRepairs2220",
           "test/compat/computemigstandby2283_test.go:276 TestTerraformComputeMIGStandbyPool2283",
           "test/compat/computemigstandby2283_test.go:40 TestComputeMIGStandbyPool2283",
+          "test/compat/computemigstandbylifecycle2314_test.go:57 TestComputeMIGStandbyLifecycle2314",
           "test/compat/computeupdates2139_test.go:28 TestComputeRollingUpdatesThroughTheGoClient2139",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
@@ -17705,7 +17710,8 @@
         "method": "compute.instanceGroupManagers.resize",
         "status": "Verified",
         "tests": [
-          "test/compat/computemigstandby2283_test.go:40 TestComputeMIGStandbyPool2283"
+          "test/compat/computemigstandby2283_test.go:40 TestComputeMIGStandbyPool2283",
+          "test/compat/computemigstandbylifecycle2314_test.go:57 TestComputeMIGStandbyLifecycle2314"
         ]
       },
       {
@@ -17771,7 +17777,8 @@
         "method": "compute.instanceGroups.get",
         "status": "Verified",
         "tests": [
-          "test/compat/computemigstandby2283_test.go:40 TestComputeMIGStandbyPool2283"
+          "test/compat/computemigstandby2283_test.go:40 TestComputeMIGStandbyPool2283",
+          "test/compat/computemigstandbylifecycle2314_test.go:57 TestComputeMIGStandbyLifecycle2314"
         ]
       },
       {
