@@ -108,10 +108,40 @@ func envOutputVars(format string, cfg config.Config, vars []envVar) []envVar {
 // the ones it serves, not the ones these flags select: `env --name x` with no
 // --services would otherwise export every default service, and those the
 // instance never started would name another instance's default ports (#652).
+//
+// The running instance's settings replace the flags' too (#2335): its mode,
+// bind address, IAM enforcement, --allow-unconfined-containers and whether
+// it accepted the SQL Server licence and the AlloyDB Omni terms. A runtime
+// file written before they were recorded keeps the flags' values, apart
+// from the IAM enforcement (#1879) and unconfined containers (#2162) it
+// recorded on their own; an up older than #2162 could not allow unconfined
+// containers, so the absent field's false is right for it too.
 func servedConfig(cfg config.Config, info runtimeInfo, live bool) config.Config {
-	if live && len(info.Services) > 0 {
+	if !live {
+		return cfg
+	}
+	if len(info.Services) > 0 {
 		cfg.Services = info.Services
 	}
+	if s := info.Settings; s != nil {
+		if s.Mode != "" {
+			cfg.Mode = s.Mode
+		}
+		if s.BindAddress != "" {
+			cfg.BindAddress = s.BindAddress
+		}
+		if s.IAMEnforcement != "" {
+			cfg.IAMEnforcement = s.IAMEnforcement
+		}
+		cfg.AllowUnconfinedContainers = s.AllowUnconfinedContainers
+		cfg.AcceptMSSQLEULA = s.AcceptMSSQLEULA
+		cfg.AlloyDB.AcceptOmniTerms = s.AcceptAlloyDBOmniTerms
+		return cfg
+	}
+	if info.IAMEnforcement != "" {
+		cfg.IAMEnforcement = info.IAMEnforcement
+	}
+	cfg.AllowUnconfinedContainers = info.AllowUnconfinedContainers
 	return cfg
 }
 

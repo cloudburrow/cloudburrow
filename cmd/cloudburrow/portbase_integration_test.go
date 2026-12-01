@@ -7,7 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"sync"
 	"testing"
@@ -29,10 +28,7 @@ import (
 // It runs the built binary rather than runUp twice in this process, because
 // two instances are two processes in real use.
 func TestTwoInstancesRunSideBySideWithAPortBase(t *testing.T) {
-	bin := filepath.Join(t.TempDir(), "cloudburrow")
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
+	bin := integrationCLI(t)
 
 	// Blocks well clear of the defaults and of each other, varied per run so
 	// a leftover from an interrupted run does not hold them, and below

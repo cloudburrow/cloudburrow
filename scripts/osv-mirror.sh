@@ -28,10 +28,11 @@ sha256_check() {
 }
 
 # earlier_bases TAG: the download bases of the newest published releases
-# other than TAG, comma-separated.
+# other than TAG, comma-separated: CloudBurrow's own (vX.Y.Z), not the
+# spanner-emulator-* build inputs (#2332), which hold no mirror.
 earlier_bases() {
   gh release list --repo "$repo" --exclude-drafts --limit 20 --json tagName --jq '.[].tagName' |
-    grep -vxF "$1" | head -n "${OSV_MIRROR_EARLIER:-5}" |
+    grep -E '^v[0-9]' | grep -vxF "$1" | head -n "${OSV_MIRROR_EARLIER:-5}" |
     sed "s|^|https://github.com/${repo}/releases/download/|" | paste -sd, -
 }
 

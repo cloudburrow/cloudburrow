@@ -356,40 +356,79 @@ jobs:
 
   # The patched Spanner emulator every CLI embeds (#2029): Google's emulator
   # and GoogleSQL, from the source third_party/spanner-emulator pins and
-  # checks, with CloudBurrow's patches, built once per architecture on that
-  # architecture's runner (a C++ build under emulation would not finish), by
-  # scripts/spanner-emulator-binaries.sh. Never from a cache: what a release
-  # ships is built by this run. The build jobs check each archive against
-  # the SHA-256 sums this job writes beside it.
+  # checks, with CloudBurrow's patches. Building it is hours of Bazel an
+  # architecture, so spanner-emulator-publish.yml builds it once per version
+  # and publishes it as this repository's release spanner-emulator-<version>
+  # (#2332); this job only downloads that release's archive, in seconds. It
+  # fails unless the archive is there, its SHA-256 is the one
+  # third_party/spanner-emulator/prebuilt.json pins, and its version is the
+  # one this checkout's sources.json and patches give: never a fallback to a
+  # build of its own, a cache, or an unpinned file. It hands the build jobs
+  # the same artifact, archive and SHA256SUMS-<arch>, the build job used to.
   spanner-emulator:
-    name: build the Spanner emulator linux/${{ matrix.arch }}
+    name: fetch the Spanner emulator linux/${{ matrix.arch }}
     needs: require-ci-green
     strategy:
       matrix:
-        include:
-          - { arch: amd64, runner: ubuntu-24.04 }
-          - { arch: arm64, runner: ubuntu-24.04-arm }
-    runs-on: ${{ matrix.runner }}
-    # Bazel builds GoogleSQL and the emulator from nothing: hours on a
-    # standard runner's 4 CPUs (GoogleSQL alone took over an hour on 8).
-    timeout-minutes: 330
+        arch: [amd64, arm64]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.RELEASE_REF }}
-      - name: Make room for Bazel's output base
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift
-          df -h /
-      - name: Build the emulator
+      - name: Download the pinned archive and check it
         env:
-          SPANNER_EMULATOR_BUILD_DIR: ${{ runner.temp }}/spanner-emulator-build
-          BAZEL_JOBS: "4"
-        run: bash scripts/spanner-emulator-binaries.sh -arch "${{ matrix.arch }}" -out "$RUNNER_TEMP/spanner-emulator"
-      - name: Write the archive's SHA-256 sum
+          GH_TOKEN: ${{ github.token }}
+          ARCH: ${{ matrix.arch }}
         run: |
+          set -euo pipefail
+          pin=third_party/spanner-emulator/prebuilt.json
+          version=$(bash scripts/spanner-emulator-binaries.sh -version)
+          pinned=$(jq -r .version "$pin")
+          tag=$(jq -r .release "$pin")
+          sum=$(jq -r --arg a "$ARCH" '.sha256[$a] // ""' "$pin")
+          if [ "$pinned" != "$version" ] || [ "$tag" != "spanner-emulator-$version" ]; then
+            echo "::error title=Spanner emulator not pinned::$pin pins $pinned ($tag), but this checkout's patches are $version: run spanner-emulator-publish.yml on this commit and copy its release's prebuilt.json over $pin"
+            exit 1
+          fi
+          if ! printf '%s' "$sum" | grep -Eqx '[0-9a-f]{64}'; then
+            echo "::error title=Spanner emulator not pinned::$pin pins no SHA-256 for linux/$ARCH: run spanner-emulator-publish.yml and copy its release's prebuilt.json over $pin"
+            exit 1
+          fi
+          archive="spanner-emulator-$version-linux-$ARCH.tar.gz"
+          mkdir -p "$RUNNER_TEMP/spanner-emulator"
           cd "$RUNNER_TEMP/spanner-emulator"
-          sha256sum spanner-emulator-*-linux-${{ matrix.arch }}.tar.gz | tee SHA256SUMS-${{ matrix.arch }}
+          if ! gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$archive"; then
+            echo "::error title=Spanner emulator missing::$archive is not in the release $tag"
+            exit 1
+          fi
+          echo "$sum  $archive" > "SHA256SUMS-$ARCH"
+          if ! sha256sum -c "SHA256SUMS-$ARCH"; then
+            echo "::error title=Spanner emulator sum mismatch::$archive in $tag is not the build $pin pins ($sum)"
+            exit 1
+          fi
+          got=$(tar -tzf "$archive" | sort | paste -sd' ' -)
+          if [ "$got" != "emulator_main gateway_main licenses.txt.gz" ]; then
+            echo "::error::$archive holds $got, want emulator_main gateway_main licenses.txt.gz"
+            exit 1
+          fi
+          ls -l
+      # The amd64 build, under the key ci.yml's build job restores, so CI
+      # tests this build's inputs without building them (#2263; the same
+      # path and key as spanner-emulator.yml). A save under a key already
+      # cached does nothing; the release itself never reads the cache.
+      - name: Stage the amd64 archive for ci.yml
+        if: matrix.arch == 'amd64'
+        run: |
+          mkdir -p "$RUNNER_TEMP/spanner-emulator-linux-amd64"
+          cp "$RUNNER_TEMP"/spanner-emulator/spanner-emulator-*-linux-amd64.tar.gz "$RUNNER_TEMP"/spanner-emulator/SHA256SUMS-amd64 "$RUNNER_TEMP/spanner-emulator-linux-amd64/"
+      - name: Save the amd64 archive for ci.yml
+        if: matrix.arch == 'amd64'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/spanner-emulator-linux-amd64
+          key: spanner-emulator-linux-amd64-${{ hashFiles('third_party/spanner-emulator/sources.json', 'third_party/spanner-emulator/Dockerfile.tail', 'third_party/spanner-emulator/patches/**', 'scripts/spanner-emulator-binaries.sh') }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: spanner-emulator-linux-${{ matrix.arch }}
@@ -411,8 +450,8 @@ jobs:
       (needs.runtime-image-publish.result == 'success' ||
        (needs.runtime-image-publish.result == 'skipped' && !(startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.release_tag, 'v'))))
     runs-on: ubuntu-latest
-    # 20: the embedded BigQuery and Spanner emulators are built once, by the
-    # jobs above (#1087, #2029).
+    # 20: the embedded BigQuery emulator is built once, and the Spanner
+    # emulator fetched once, by the jobs above (#1087, #2029, #2332).
     timeout-minutes: 20
     strategy:
       matrix:
@@ -448,8 +487,8 @@ jobs:
           sha256sum -c SHA256SUMS
           cp bigquery-emulator-* "$GITHUB_WORKSPACE/internal/bigqueryimage/bin/"
 
-      # The patched Spanner emulator the spanner-emulator jobs built (#2029),
-      # each archive checked against its sum, then held to the patches
+      # The patched Spanner emulator the spanner-emulator jobs fetched (#2029,
+      # #2332), each archive checked against its sum, then held to the patches
       # checked out here: an archive's name carries their hash, and the test
       # fails unless this CLI embeds a whole build for both architectures.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -479,7 +518,9 @@ jobs:
           GOARCH: ${{ matrix.goarch }}
           LOCAL_AI_DIGEST: ${{ needs.runtime-image-publish.outputs.digest }}
         run: |
-          VERSION="$(git describe --tags --always --dirty)"
+          # Only vX.Y.Z tags name a version: spanner-emulator-* tags (#2332)
+          # mark build inputs, not releases.
+          VERSION="$(git describe --tags --match 'v*' --always --dirty)"
           # A release CLI defaults --local-ai-image to the runtime image this
           # run published, by digest; any other build keeps the unpublished
           # `make litert-lm` tag (#602).

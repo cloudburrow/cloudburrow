@@ -14,9 +14,11 @@
 # release and a hash of the patches, so a CLI ignores a build of other patches.
 #
 # Usage: scripts/spanner-emulator-binaries.sh -arch amd64|arm64 [-out dir] [-test] [-check]
-#   -out    where the archive goes (default internal/spannerimage/bin)
-#   -test   also run the patches' C++ regression tests (the patch-tests stage)
-#   -check  only clone, verify and apply the patches; build nothing.
+#        scripts/spanner-emulator-binaries.sh -version
+#   -out      where the archive goes (default internal/spannerimage/bin)
+#   -test     also run the patches' C++ regression tests (the patch-tests stage)
+#   -check    only clone, verify and apply the patches; build nothing.
+#   -version  only print <version> for these sources and patches (#2332).
 # Env: SPANNER_EMULATOR_BUILD_DIR (default third_party/spanner-emulator/build),
 #      BAZEL_JOBS (default 4: each GoogleSQL compiler can take gigabytes).
 set -euo pipefail
@@ -29,18 +31,20 @@ out="$root/internal/spannerimage/bin"
 arch=""
 check=0
 test=0
+print_version=0
 while [ $# -gt 0 ]; do
   case "$1" in
     -arch) arch="$2"; shift 2 ;;
     -out) out="$2"; shift 2 ;;
     -test) test=1; shift ;;
     -check) check=1; shift ;;
+    -version) print_version=1; shift ;;
     *) echo "unknown argument: $1" >&2; exit 2 ;;
   esac
 done
 case "$arch" in
   amd64|arm64) ;;
-  *) [ "$check" = 1 ] || { echo "-arch amd64 or -arch arm64 is required" >&2; exit 2; } ;;
+  *) [ "$check" = 1 ] || [ "$print_version" = 1 ] || { echo "-arch amd64 or -arch arm64 is required" >&2; exit 2; } ;;
 esac
 
 repo=$(jq -r .emulator.repository "$src_json")
@@ -53,6 +57,10 @@ bazel_patch=$(jq -r .googlesql.bazelPatch "$src_json")
 hash=$( { jq -r '.emulator.patches[], .googlesql.patches[]' "$src_json" | while read -r p; do
   cat "$dir/$p"; done; } | shasum -a 256 | cut -c1-12)
 version="${tag#v}-cb.$hash"
+if [ "$print_version" = 1 ]; then
+  echo "$version"
+  exit 0
+fi
 
 src="$build/cloud-spanner-emulator"
 if [ -e "$src" ]; then

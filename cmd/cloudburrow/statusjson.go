@@ -158,14 +158,21 @@ type liveState struct {
 // buildStatusReport assembles the report. It does no I/O, so a golden file
 // can pin its output.
 func buildStatusReport(cfg config.Config, live *liveState, clusterState, kubernetes string) (statusReport, int) {
+	// A running instance's own services and settings, as `up` recorded
+	// them, not this invocation's flags (#2333, #2335).
+	var info runtimeInfo
+	if live != nil {
+		info = live.info
+		cfg = servedConfig(cfg, info, true)
+	}
 	r := statusReport{
 		SchemaVersion:  statusSchemaVersion,
 		Instance:       cfg.Name,
 		Project:        cfg.DefaultProject(),
 		Mode:           string(cfg.Mode),
 		IAMEnforcement: iamEnforcementMode(cfg),
-		MSSQLEULA:      mssqlEULAReport(cfg),
-		OmniTerms:      omniTermsReport(cfg),
+		MSSQLEULA:      mssqlEULAReportOf(runningMSSQLEULA(readMSSQLEULAStatus(cfg), info, live != nil)),
+		OmniTerms:      omniTermsReportOf(runningOmniTerms(readOmniTermsStatus(cfg), info, live != nil)),
 		Bind:           cfg.BindAddress,
 		Cluster: statusCluster{Name: cfg.ClusterName(), State: clusterState, Kubernetes: kubernetes,
 			Pinned: statusPinned{NodeImage: cfg.Cluster.NodeImage, Knative: components.KnativeVersion}},
@@ -184,13 +191,7 @@ func buildStatusReport(cfg config.Config, live *liveState, clusterState, kuberne
 	var ready map[string]bool
 	code := statusExitNotRunning
 	r.State = "not_running"
-	if live != nil && live.info.IAMEnforcement != "" {
-		r.IAMEnforcement = live.info.IAMEnforcement
-	}
 	r.AllowUnconfinedContainers = cfg.AllowUnconfinedContainers
-	if live != nil {
-		r.AllowUnconfinedContainers = live.info.AllowUnconfinedContainers
-	}
 	if live != nil {
 		if a := live.info.Endpoints["control"]; a != "" {
 			r.ControlURL = "http://" + a
