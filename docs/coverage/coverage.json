@@ -25680,9 +25680,8 @@
     "Key": "datamigration",
     "Title": "Database Migration Service (v1)",
     "counts": {
-      "Implemented": 1,
       "Unimplemented": 2,
-      "Verified": 38
+      "Verified": 39
     },
     "rows": [
       {
@@ -25721,7 +25720,8 @@
           "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
           "test/compat/datamigrationfilters2257_test.go:193 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:270 TestDataMigrationPostgresCloudSQLSelectedDatabases",
-          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
+          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
+          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
         ]
       },
       {
@@ -25753,7 +25753,8 @@
           "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
           "test/compat/datamigrationfilters2257_test.go:193 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:270 TestDataMigrationPostgresCloudSQLSelectedDatabases",
-          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
+          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
+          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
         ]
       },
       {
@@ -25872,7 +25873,8 @@
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigrationfilters2257_test.go:270 TestDataMigrationPostgresCloudSQLSelectedDatabases",
-          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
+          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
+          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
         ]
       },
       {
@@ -25938,7 +25940,8 @@
           "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
           "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
           "test/compat/datamigrationfilters2257_test.go:270 TestDataMigrationPostgresCloudSQLSelectedDatabases",
-          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
+          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
+          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
         ]
       },
       {
@@ -25992,7 +25995,8 @@
           "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
           "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
           "test/compat/datamigrationfilters2257_test.go:270 TestDataMigrationPostgresCloudSQLSelectedDatabases",
-          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
+          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
+          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
         ]
       },
       {
@@ -26019,8 +26023,10 @@
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/UpdateMigrationJob",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
+        ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/VerifyMigrationJob",
@@ -26031,7 +26037,8 @@
           "test/compat/datamigration2257_test.go:591 TestDataMigrationMySQLClientCertReverseSSH",
           "test/compat/datamigration2257_test.go:705 TestDataMigrationMySQLDumpPath",
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL"
+          "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
+          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
         ]
       }
     ]

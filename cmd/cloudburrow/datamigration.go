@@ -638,22 +638,19 @@ func (b *dmsBackend) Migrate(ctx context.Context, t datamigration.Target, src da
 		if b.sql == nil {
 			return apierror.FailedPrecondition("Cloud SQL is not served by this instance")
 		}
-		if err := b.sql.ConfigureExternal(t.Project, t.ID, func(e *sqladmin.ExternalSource) {
-			e.Host, e.Port, e.Instance, e.InstanceUp = src.Host, src.Port, "", false
-			e.User, e.Password = src.User, src.Password
-			e.CACert, e.ClientCert, e.ClientKey = src.CACert, src.ClientCert, src.ClientKey
-			if m.Databases != nil {
-				e.Databases = m.Databases
-			}
-			e.DumpFlags = m.DumpFlags
-			if m.DumpPath != "" {
-				e.DumpFile, e.LoadDumpAtSync = m.DumpPath, true
-			}
-		}); err != nil {
+		if err := b.configureExternal(t, src, m); err != nil {
 			return err
 		}
+		sync := map[string]any{"syncMode": mode, "skipVerification": true}
+		if m.Physical {
+			// A physical job (#2257): the replica restores the backup in
+			// the job's folder, then replicates from the source by GTID;
+			// Cloud SQL's physical sync is ONLINE only, and a one-time job
+			// is promoted once the restore is done.
+			sync["syncMode"], sync["migrationType"] = "ONLINE", "PHYSICAL"
+		}
 		// Database Migration Service verified the source itself.
-		return b.sqlOp(ctx, t, http.MethodPost, t.ID+"/startExternalSync", map[string]any{"syncMode": mode, "skipVerification": true})
+		return b.sqlOp(ctx, t, http.MethodPost, t.ID+"/startExternalSync", sync)
 	}
 	run, err := b.exec(ctx, t)
 	if err != nil {
@@ -694,6 +691,64 @@ func (b *dmsBackend) Migrate(ctx context.Context, t datamigration.Target, src da
 		return classify(err, false)
 	}
 	return nil
+}
+
+// configureExternal sets a Cloud SQL target's external source to the
+// job's source as the destination reaches it (a tunnel, a bastion), its
+// certificates, databases, dump file and dump flags (#2257), on the
+// destination replica before its sync; src is already reached.
+func (b *dmsBackend) configureExternal(t datamigration.Target, src datamigration.Source, m datamigration.Migration) error {
+	return b.sql.ConfigureExternal(t.Project, t.ID, func(e *sqladmin.ExternalSource) {
+		e.Host, e.Port, e.Instance, e.InstanceUp = src.Host, src.Port, "", false
+		e.User, e.Password = src.User, src.Password
+		e.CACert, e.ClientCert, e.ClientKey = src.CACert, src.ClientCert, src.ClientKey
+		if m.Databases != nil {
+			e.Databases = m.Databases
+		}
+		e.DumpFlags = m.DumpFlags
+		e.DumpFile, e.LoadDumpAtSync = "", false
+		switch {
+		case m.Physical:
+			// The backup's folder, which startExternalSync PHYSICAL
+			// restores (sqladmin physical.go).
+			e.DumpFile = m.DumpPath
+		case m.DumpPath != "":
+			e.DumpFile, e.LoadDumpAtSync = m.DumpPath, true
+		}
+	})
+}
+
+// VerifyPhysical is Cloud SQL's verifyExternalSyncSettings with
+// migrationType PHYSICAL on t's replica, its external source set to the
+// job's source and folder first.
+func (b *dmsBackend) VerifyPhysical(ctx context.Context, t datamigration.Target, src datamigration.Source, folder string) ([]datamigration.PhysicalIssue, error) {
+	if !t.CloudSQL || !t.MySQL() {
+		return nil, nil
+	}
+	if b.sql == nil {
+		return nil, apierror.FailedPrecondition("Cloud SQL is not served by this instance")
+	}
+	src, err := b.reach(ctx, src)
+	if err != nil {
+		return nil, err
+	}
+	if err := b.configureExternal(t, src, datamigration.Migration{DumpPath: folder, Physical: true}); err != nil {
+		return nil, err
+	}
+	out, err := b.sqlCall(ctx, http.MethodPost, "projects/"+t.Project+"/instances/"+t.ID+"/verifyExternalSyncSettings",
+		map[string]any{"syncMode": "ONLINE", "migrationType": "PHYSICAL"})
+	if err != nil {
+		return nil, err
+	}
+	var issues []datamigration.PhysicalIssue
+	list, _ := out["errors"].([]any)
+	for _, e := range list {
+		m, _ := e.(map[string]any)
+		typ, _ := m["type"].(string)
+		detail, _ := m["detail"].(string)
+		issues = append(issues, datamigration.PhysicalIssue{Type: typ, Detail: detail})
+	}
+	return issues, nil
 }
 
 func (b *dmsBackend) Pause(ctx context.Context, t datamigration.Target, pause bool) error {

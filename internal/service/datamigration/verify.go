@@ -261,7 +261,8 @@ func (s *Server) verifyMySQL(ctx context.Context, jc jobContext, fresh bool) []*
 		out = append(out, verificationError(errGTID, "The source's gtid_mode is OFF; CloudBurrow replicates it by binary log position only into MySQL 8.0 or later, not "+t.Version+".",
 			"Set gtid_mode=ON on the source, or migrate into a MySQL 8.0 or later destination (docs/gaps.md)."))
 	}
-	if continuous {
+	phys := physical(jc.job)
+	if continuous && !phys {
 		if r[3] != "1" {
 			out = append(out, verificationError(errRDBMS, "The source's binary log is off (log_bin).", "Enable binary logging on the source."))
 		}
@@ -270,9 +271,14 @@ func (s *Server) verifyMySQL(ctx context.Context, jc jobContext, fresh bool) []*
 		}
 	}
 	grants, err := b.QuerySource(ctx, t, src, "", "SHOW GRANTS")
-	if err != nil {
+	switch {
+	case phys:
+		// A physical job dumps nothing: Cloud SQL's verification of the
+		// sync checks the binary log and the replication user's grants
+		// (verifyPhysical).
+	case err != nil:
 		out = append(out, connFailure("read the migration user's grants", err))
-	} else {
+	default:
 		var all strings.Builder
 		for _, g := range grants {
 			all.WriteString(strings.ToUpper(strings.Join(g, " ")) + "\n")
@@ -304,6 +310,9 @@ func (s *Server) verifyMySQL(ctx context.Context, jc jobContext, fresh bool) []*
 		}
 		out = append(out, verificationError(errTableDef, "Tables of the source do not use InnoDB: "+strings.Join(names, ", "),
 			"All tables, except those in system databases, should use InnoDB."))
+	}
+	if phys {
+		out = append(out, s.verifyPhysical(ctx, jc)...)
 	}
 	if fresh {
 		schemas, err := b.QuerySource(ctx, t, src, "", `SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN `+mysqlSystem)

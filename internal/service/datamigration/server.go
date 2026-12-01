@@ -167,7 +167,10 @@ type Migration struct {
 	DumpPath string
 	// DumpFlags are extra mysqldump options (--name or --name=value).
 	DumpFlags []string
-	// Physical is dumpType PHYSICAL: a file-based copy.
+	// Physical is dumpType PHYSICAL (#2257): DumpPath is the folder of a
+	// Percona XtraBackup backup, which the target's Cloud SQL replica
+	// restores (startExternalSync migrationType PHYSICAL) and then
+	// replicates from the source by GTID.
 	Physical bool
 	// Partial is a restart of some of a PostgreSQL target's databases
 	// (restart's objectsFilter, #2257) while its others go on
@@ -229,6 +232,11 @@ type Backend interface {
 	// the databases are dropped, the others' kept, so Migrate with
 	// Partial can copy them again.
 	ResetDatabases(ctx context.Context, t Target, databases []string) error
+	// VerifyPhysical runs Cloud SQL's verification of a physical sync
+	// (#2257) on a MySQL target's replica: the Percona XtraBackup backup
+	// in folder (gs://BUCKET/FOLDER) and the source, as the replica's
+	// sync would restore and replicate them.
+	VerifyPhysical(ctx context.Context, t Target, src Source, folder string) ([]PhysicalIssue, error)
 }
 
 // Options are the server's collaborators.

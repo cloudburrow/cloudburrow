@@ -49,6 +49,10 @@ func (*unreachableDMSBackend) QueryTarget(context.Context, datamigration.Target,
 	return nil, nil
 }
 
+func (*unreachableDMSBackend) VerifyPhysical(context.Context, datamigration.Target, datamigration.Source, string) ([]datamigration.PhysicalIssue, error) {
+	return nil, &datamigration.ConnError{Msg: "connection refused"}
+}
+
 func (*unreachableDMSBackend) Migrate(context.Context, datamigration.Target, datamigration.Source, datamigration.Migration) error {
 	return nil
 }
@@ -197,6 +201,39 @@ func TestConsoleDataMigration(t *testing.T) {
 		t.Errorf("profiles after the job's delete: %+v", l.Items)
 	}
 	if err := profiles.ActAt(ctx, project, []string{src}, "delete", nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Full dump method (#2257): Physical based takes Provide your
+	// folder as the job's dumpPath, for a MySQL source only.
+	mySrc, err := profiles.Create(ctx, project, formDefaults(pf, map[string]string{"kind": "mysql", "profileId": "my-src",
+		"host": "10.1.2.4", "port": "3306", "username": "root", "password": "pw"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	myDst, err := profiles.Create(ctx, project, formDefaults(profiles.CreateFormFor(ctx, project), map[string]string{"kind": "cloudsql",
+		"profileId": "my-dst", "sourceId": mySrc, "version": "MYSQL_8_0", "rootPassword": "Root-pass1"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	jf = jobs.CreateFormFor(ctx, project)
+	method := false
+	for _, f := range jf {
+		method = method || f.Name == "dumpFolder" && f.ShowWhen == "dumpType=PHYSICAL" && f.Browse == "storage"
+	}
+	if !method {
+		t.Error("the job form has no Provide your folder for Physical based")
+	}
+	phys, err := jobs.Create(ctx, project, formDefaults(jf, map[string]string{"jobId": "phys", "source": mySrc, "destination": myDst,
+		"dumpType": "PHYSICAL", "dumpFolder": "gs://backups/xb", "dumpFlags": "add-locks="}))
+	if err != nil {
+		t.Fatalf("Create a Physical based job: %v", err)
+	}
+	if d, err := jobs.Detail(ctx, project, []string{phys}); err != nil || !strings.Contains(consoleDetailText(d), "Physical based") ||
+		!strings.Contains(consoleDetailText(d), "gs://backups/xb") {
+		t.Errorf("the Physical based job's page = %+v, %v", d, err)
+	}
+	if err := jobs.ActAt(ctx, project, []string{phys}, "delete", map[string]string{"force": "on"}); err != nil {
 		t.Fatal(err)
 	}
 

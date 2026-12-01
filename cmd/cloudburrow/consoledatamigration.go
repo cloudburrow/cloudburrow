@@ -260,9 +260,19 @@ func (p dmsJobsProvider) jobFields(srcs, dsts []string) []console.Field {
 			Help: "A Cloud SQL destination created for this source, or an AlloyDB destination. Create one on Connection profiles."},
 		{Name: "databases", Label: "Databases to migrate", Type: "text", Section: source,
 			Help: "Comma-separated database names; empty migrates all databases (Specific databases, #2257)."},
-		{Name: "dumpFlags", Label: "Dump flags", Type: "text", Section: source,
+		// Customize full dump configuration's Full dump method (#2257):
+		// "Set Full dump method to Physical based. Under Provide your
+		// folder, click Browse and select the backup folder",
+		// https://docs.cloud.google.com/database-migration/docs/mysql/migrate-with-physical-xtrabackup,
+		// read 2026-12-01.
+		{Name: "dumpType", Label: "Full dump method", Type: "radio", Section: source, Options: []string{"LOGICAL", "PHYSICAL"}, Default: "LOGICAL",
+			OptionLabels: map[string]string{"LOGICAL": "Logical based", "PHYSICAL": "Physical based"},
+			Help:         "For a MySQL source into Cloud SQL for MySQL: Physical based restores a full Percona XtraBackup backup of the source from a Cloud Storage folder, then replicates from the source."},
+		{Name: "dumpFolder", Label: "Provide your folder", Type: "text", Section: source, ShowWhen: "dumpType=PHYSICAL", Browse: "storage", Pattern: `^gs://[^\/]+/.+`,
+			Help: "The dedicated folder that holds the backup's files (gs://BUCKET/FOLDER), not the bucket itself."},
+		{Name: "dumpFlags", Label: "Dump flags", Type: "text", Section: source, ShowWhen: "dumpType=LOGICAL",
 			Help: "For a MySQL source: mysqldump flags as name=value, comma-separated (max-allowed-packet=64M,add-locks=)."},
-		{Name: "dumpPath", Label: "Manual dump file", Type: "text", Section: source,
+		{Name: "dumpPath", Label: "Manual dump file", Type: "text", Section: source, ShowWhen: "dumpType=LOGICAL",
 			Help: "For a MySQL source with GTIDs: gs://BUCKET/OBJECT, a dump loaded instead of Database Migration Service's own; excludes dump flags."},
 		{Name: "connectivity", Label: "Connectivity method", Type: "radio", Section: conn, Options: []string{"static", "peering", "reverse"}, Default: "static",
 			OptionLabels: map[string]string{"static": "IP allowlist", "peering": "VPC peering", "reverse": "Reverse-SSH tunnel via cloud-hosted VM"},
@@ -307,7 +317,12 @@ func (p dmsJobsProvider) Create(ctx context.Context, project string, v map[strin
 		}
 	}
 	j.DumpPath = strings.TrimSpace(v["dumpPath"])
-	for _, kv := range splitList(v["dumpFlags"]) {
+	dumpFlags := v["dumpFlags"]
+	if v["dumpType"] == "PHYSICAL" {
+		datamigration.SetDumpType(j, "PHYSICAL")
+		j.DumpPath, dumpFlags = strings.TrimSpace(v["dumpFolder"]), ""
+	}
+	for _, kv := range splitList(dumpFlags) {
 		name, value, _ := strings.Cut(kv, "=")
 		if j.DumpFlags == nil {
 			j.DumpFlags = &dmspb.MigrationJob_DumpFlags{}
@@ -368,6 +383,10 @@ func (p dmsJobsProvider) Detail(ctx context.Context, project string, path []stri
 	for _, f := range j.GetDumpFlags().GetDumpFlags() {
 		flags = append(flags, f.GetName()+"="+f.GetValue())
 	}
+	dumpMethod, dumpFileLabel := "Logical based", "Manual dump file"
+	if datamigration.DumpType(j) == "PHYSICAL" {
+		dumpMethod, dumpFileLabel = "Physical based", "Backup folder"
+	}
 	demoted := "-"
 	if dst, err := s.GetConnectionProfile(ctx, &dmspb.GetConnectionProfileRequest{Name: j.GetDestination()}); err == nil {
 		if _, ok := datamigration.ExistingDestination(dst); ok {
@@ -407,7 +426,7 @@ func (p dmsJobsProvider) Detail(ctx context.Context, project string, path []stri
 			{Heading: "Source", Properties: []console.Property{{Label: "Connection profile", Value: j.GetSource()},
 				{Label: "Database engine", Value: j.GetSourceDatabase().GetEngine().String()}, {Label: "Native logical replication", Value: native},
 				{Label: "Databases to migrate", Value: dbs}, {Label: "Dump flags", Value: kmsOrDash(strings.Join(flags, ", "))},
-				{Label: "Manual dump file", Value: kmsOrDash(j.GetDumpPath())}}},
+				{Label: "Full dump method", Value: dumpMethod}, {Label: dumpFileLabel, Value: kmsOrDash(j.GetDumpPath())}}},
 			{Heading: "Destination", Properties: []console.Property{{Label: "Connection profile", Value: j.GetDestination()},
 				{Label: "Database engine", Value: j.GetDestinationDatabase().GetProvider().String() + " " + j.GetDestinationDatabase().GetEngine().String()},
 				{Label: "Existing destination demoted", Value: demoted}}},

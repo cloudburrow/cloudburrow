@@ -39,12 +39,12 @@ tracks it; a closed issue is named only where it says what was built.
 | AlloyDB for PostgreSQL | 14 | 5 | 5 | 4 | 0 |
 | Filestore | 6 | 1 | 4 | 1 | 0 |
 | Dataflow | 4 | 2 | 1 | 1 | 0 |
-| Database Migration Service | 8 | 2 | 3 | 3 | 0 |
+| Database Migration Service | 9 | 2 | 3 | 4 | 0 |
 | Dataform | 8 | 1 | 2 | 5 | 0 |
 | Console | 13 | 2 | 9 | 2 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 1 | 0 | 0 | 0 | 1 |
-| **Total** | **136** | **21** | **45** | **63** | **7** |
+| **Total** | **137** | **21** | **45** | **64** | **7** |
 
 ## Cloud Storage
 
@@ -459,13 +459,17 @@ imported, commits, rollback, revisions, background jobs, a destination's catalog
 cancelling a verification, seed or apply, promoting and restarting some of a job's databases
 (promote's and restart's `objectsFilter`, gcloud `--databases-filter`, the console's Databases
 tab) into an AlloyDB or Cloud SQL destination, customer-managed keys on Cloud SQL and AlloyDB destinations
-(`cmekKeyName`, `encryptionConfig`), and an AlloyDB destination's primary `instanceNetworkConfig`.
+(`cmekKeyName`, `encryptionConfig`), an AlloyDB destination's primary `instanceNetworkConfig`, and
+`PHYSICAL` dumps: a MySQL job's `dumpType` `PHYSICAL` restores a prepared Percona XtraBackup backup
+from the Cloud Storage folder `dumpPath` names into its Cloud SQL destination (gcloud `--dump-type`,
+the console's Full dump method **Physical based** with Provide your folder), then replicates by GTID.
 
 | Gap | Why open | Size |
 |---|---|---|
 | Oracle and SQL Server sources answer UNIMPLEMENTED: each needs that server, which runs only under a licence or EULA someone must accept (Oracle Database Free's terms, Microsoft's SQL Server EULA), so a conversion workspace (served since #2257) cannot be seeded from a source, its SOURCE and DRAFT trees stay empty, and Convert and Apply work on them; Google's schema conversion engine (Oracle PL/SQL to PL/pgSQL, the Gemini-assisted conversion) is not published either. A workspace seeds its DESTINATION tree from a PostgreSQL destination profile (#2257, re-checked 2026-11-28) | no emulator support | L |
 | `generateSshScript` and `generateTcpProxyScript` answer UNIMPLEMENTED: Google publishes neither script's contents nor the TCP proxy's image (#2257 serves the forward-SSH and reverse-SSH connectivity those scripts set up). Private Service Connect connectivity answers UNIMPLEMENTED | not documented by Google | S |
-| `PHYSICAL` dumps (Percona XtraBackup files in Cloud Storage) answer UNIMPLEMENTED: Cloud SQL's `startExternalSync` restores such a backup (`migrationType` `PHYSICAL`, served since #1570), but a job does not hand its `dumpPath` folder to it yet (its test needs the Percona XtraBackup and MySQL images). Schema and table objects (in `objectsConfig` and in promote's and restart's `objectsFilter`) answer UNIMPLEMENTED: a homogeneous migration's objects are its databases, Google selecting schemas and tables only in conversion workspaces' migrations. (`objectsFilter` of databases on promote and restart is served for AlloyDB and Cloud SQL destinations since #2257, re-checked 2026-11-30) | not built yet | M |
+| Schema and table objects (in `objectsConfig` and in promote's and restart's `objectsFilter`) answer UNIMPLEMENTED: a homogeneous migration's objects are its databases, Google selecting schemas and tables only in conversion workspaces' migrations. (`objectsFilter` of databases on promote and restart is served for AlloyDB and Cloud SQL destinations since #2257, re-checked 2026-11-30) | not built yet | M |
+| `PHYSICAL` dumps (#2257): into a MySQL 8.4 destination they fail verification (`UNSUPPORTED_MIGRATION_TYPE`): Database Migration Service's XtraBackup guide supports 8.4 with XtraBackup 8.4, but Cloud SQL's own guide says "You can't migrate to or from a MySQL 8.4 database" (both read 2026-12-01), and CloudBurrow's Cloud SQL restores 5.7 and 8.0 backups only (XtraBackup 2.4 and 8.0). A one-time physical job runs Cloud SQL's physical sync, which is ONLINE only, and promotes the destination once the backup is restored, so its source needs the binary log and GTIDs on, as a continuous one does; Google's guide lists `ONE_TIME` without saying what a one-time physical job needs. A physical job with selected databases or `dumpFlags` is refused `INVALID_ARGUMENT` ("You can only migrate from a full backup"); which Cloud SQL findings map to which verification code (the backup folder's to `ERROR_CODE_UNSPECIFIED`) is CloudBurrow's choice (UNVERIFIED) | not documented by Google | S |
 | pglogical is not run (CloudBurrow's PostgreSQL images do not have it): a standard PostgreSQL migration is checked for it, as Google checks, and replicates with PostgreSQL's built-in logical replication; DDL is not replicated, as with Google's native migrations | no emulator support | M |
 | Promote with `failback` (gcloud `--failback`: "promotes the migration job from destination back to source during the FAILBACK phase") answers UNIMPLEMENTED: no guide documents a FAILBACK phase or how a reverse migration is set up, and the v1 REST reference's PromoteMigrationJobRequest names only `objectsFilter` (re-read 2026-11-30); resume's `skipValidation` and restart's `restartFailedObjects` are accepted, and resume runs no verification either way | not documented by Google | S |
 | IAM database authentication to a source (`enableIamAuthentication`) answers UNIMPLEMENTED: the destinations' servers sign in to a source with the profile's password. A `REGIONAL` Cloud SQL destination (Google's "Multiple zones (Highly available)") answers UNIMPLEMENTED: the destination is a read replica, and Cloud SQL here does not run a high-availability read replica (`availabilityType REGIONAL on a read replica` is 501 in the Admin API too). A job's own `cmekKeyName` is refused `INVALID_ARGUMENT` for these homogeneous migrations, as Google documents (the destination profile's key is used); customer-managed keys on Cloud SQL and AlloyDB destinations are served since #2257 (Cloud SQL checks the key with Cloud KMS; AlloyDB encrypts the cluster with it since #2313) | not built yet | M |

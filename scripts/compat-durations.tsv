@@ -85,6 +85,9 @@
 # The five tests split from TestComputeDiskEncryptionAndInstancePoliciesThroughTheGoClient
 # (computevms, 412 s in main run 46352489254, past its part's 15 minutes in 46370230558) carry
 # their local times (a Mac, the VM image loaded, not built) times 1.5.
+# TestDataMigrationMySQLPhysical (alloydb) and TestDataMigrationPhysicalThroughThePage
+# (sql browser), #2257, are estimates, 220 and 170: 113 s and 86 s on a Mac
+# with the XtraBackup image already pulled, about twice that on CI's runners.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -127,6 +130,7 @@ alloydb	c	TestDataMigrationCloudSQLDestinationCMEK	88
 alloydb	c	TestDataMigrationMySQLClientCertReverseSSH	74
 alloydb	c	TestDataMigrationMySQLDumpPath	81
 alloydb	c	TestDataMigrationMySQLExistingInstanceNoGTID	77
+alloydb	c	TestDataMigrationMySQLPhysical	220
 alloydb	c	TestDataMigrationMySQLToCloudSQL	110
 alloydb	c	TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK	33
 alloydb	c	TestDataMigrationPostgresExistingAlloyDBObjects	45
@@ -1615,6 +1619,7 @@ sql	b	TestCloudSQLStudioThroughThePage	37
 sql	b	TestCloudSQLZonesNetworkingBackupsAndCharts	59
 sql	b	TestConnectionPoliciesThroughTheBrowser	14
 sql	b	TestDataMigrationExistingDestinationThroughThePage	60
+sql	b	TestDataMigrationPhysicalThroughThePage	170
 sql	b	TestDataMigrationSelectedDatabasesThroughThePage	29
 sql	b	TestDataMigrationThroughThePage	52
 sql	b	TestPrivateCAKMSKeyCMEKBucketAndRulesThroughThePage	14

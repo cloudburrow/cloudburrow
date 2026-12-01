@@ -50,6 +50,17 @@ type fakeBackend struct {
 	// pgTables are the PostgreSQL destinations' databases that hold
 	// tables, beside postgres, by database: their count.
 	pgTables map[string]string
+	// physical are VerifyPhysical's answers; physicalFolders the folders
+	// it was asked about.
+	physical        []PhysicalIssue
+	physicalFolders []string
+}
+
+func (f *fakeBackend) VerifyPhysical(_ context.Context, t Target, _ Source, folder string) ([]PhysicalIssue, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.physicalFolders = append(f.physicalFolders, t.ID+":"+folder)
+	return f.physical, nil
 }
 
 func newFake() *fakeBackend {

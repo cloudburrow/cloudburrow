@@ -104,9 +104,8 @@ func (s *Server) checkJob(project, location string, j *dmspb.MigrationJob) error
 	if j.GetDumpPath() != "" && !s.opts.CloudSQL {
 		return failedPrecondition("a migration from a dump file needs Cloud SQL")
 	}
-	if dt := str(j, "dump_type"); dt == "PHYSICAL" {
-		return unimplemented("migration_job.dump_type PHYSICAL",
-			"a job's copy is logical: Cloud SQL's startExternalSync restores a Percona XtraBackup backup (migrationType PHYSICAL), but a job does not hand its dumpPath folder to it yet (docs/gaps.md)")
+	if err := checkDumpType(j, src, dst); err != nil {
+		return err
 	}
 	if err := checkObjects(j); err != nil {
 		return err
@@ -252,7 +251,7 @@ func (s *Server) UpdateMigrationJob(_ context.Context, req *dmspb.UpdateMigratio
 			next.PerformanceConfig = in.GetPerformanceConfig()
 		case "type", "source", "destination", "static_ip_connectivity", "staticIpConnectivity",
 			"vpc_peering_connectivity", "vpcPeeringConnectivity", "reverse_ssh_connectivity", "reverseSshConnectivity",
-			"dump_path", "dumpPath", "dump_flags", "dumpFlags", "objects_config", "objectsConfig":
+			"dump_path", "dumpPath", "dump_flags", "dumpFlags", "objects_config", "objectsConfig", "dump_type", "dumpType":
 			if !editable {
 				return nil, failedPrecondition("migration job %s is %s: %s can be changed before it starts", cur.GetName(), cur.State, p)
 			}
@@ -269,6 +268,8 @@ func (s *Server) UpdateMigrationJob(_ context.Context, req *dmspb.UpdateMigratio
 				next.DumpFlags = in.GetDumpFlags()
 			case "objects_config", "objectsConfig":
 				copyOverlay(next, in, "objects_config")
+			case "dump_type", "dumpType":
+				copyOverlay(next, in, "dump_type")
 			default:
 				next.Connectivity = in.GetConnectivity()
 			}
@@ -570,7 +571,8 @@ func (s *Server) copyJob(ctx context.Context, jc jobContext) error {
 	if err != nil {
 		return err
 	}
-	m := Migration{Databases: dbs, Continuous: continuous, DumpPath: jc.job.GetDumpPath(), DumpFlags: flags, Partial: jc.only != nil}
+	m := Migration{Databases: dbs, Continuous: continuous, DumpPath: jc.job.GetDumpPath(), DumpFlags: flags, Partial: jc.only != nil,
+		Physical: physical(jc.job)}
 	if err := s.opts.Backend.Migrate(ctx, jc.target, jc.src, m); err != nil {
 		return fmt.Errorf("the full dump: %w", err)
 	}
