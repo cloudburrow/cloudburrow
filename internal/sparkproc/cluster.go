@@ -35,15 +35,21 @@ import (
 // ClusterSpec is a cluster to start.
 type ClusterSpec struct {
 	// ID is the cluster's UUID; Name its name, its nodes' host names'
-	// prefix (NAME-m, NAME-w-0, ...), as Dataproc names its instances.
+	// prefix (NAME-m, NAME-w-0, ..., NAME-sw-0, ...), as Dataproc names
+	// its instances.
 	ID, Name string
 	// Project and Location are the cluster's.
 	Project, Location string
 	// ImageVersion is the cluster's image version, MAJOR.MINOR.
 	ImageVersion string
-	// Workers is the number of worker nodes; 0 is a single node
+	// Workers is the number of primary worker nodes; 0 is a single node
 	// cluster, whose master runs a worker too.
 	Workers int
+	// SecondaryWorkers is the number of secondary worker nodes
+	// (NAME-sw-N): processing only, as Dataproc's ("Secondary workers do
+	// not store data. They only function as processing nodes."), so a
+	// Spark worker and a YARN NodeManager, no HDFS DataNode.
+	SecondaryWorkers int
 	// WorkerCores and WorkerMemory are each worker's (0 and "": 2 and
 	// 2g).
 	WorkerCores  int
@@ -103,12 +109,13 @@ type Cluster struct {
 	history                     string // the event logs' host directory
 	stopRelay                   func()
 
-	mu      sync.Mutex
-	workers []string // worker container names, in order
-	extras  []string // the components' containers, in start order
-	masters []string // a High Availability cluster's -m-1 and -m-2 nodes
-	stopped bool
-	gone    bool
+	mu          sync.Mutex
+	workers     []string // primary worker container names (-w-N), in order
+	secondaries []string // secondary worker container names (-sw-N), in order
+	extras      []string // the components' containers, in start order
+	masters     []string // a High Availability cluster's -m-1 and -m-2 nodes
+	stopped     bool
+	gone        bool
 
 	// addrs are the nodes' fixed addresses on the cluster's network
 	// (createNetwork, allocNode), guarded by addrMu: a node is added
@@ -138,7 +145,27 @@ func (c *Cluster) nodeAlias(i int) string {
 	if i < 0 {
 		return c.masterAlias(0)
 	}
-	return fmt.Sprintf("%s-w-%d", c.spec.Name, i)
+	return c.groupAlias("w", i)
+}
+
+// groupAlias is the host name of node i of the worker group ("w" the
+// primary workers, "sw" the secondary ones): NAME-w-i or NAME-sw-i, the
+// instance's name in the API's workerConfig or secondaryWorkerConfig
+// instanceNames.
+func (c *Cluster) groupAlias(group string, i int) string {
+	return fmt.Sprintf("%s-%s-%d", c.spec.Name, group, i)
+}
+
+// workerAlias is the host name of a worker's container (base-w-i or
+// base-sw-i): NAME-w-i or NAME-sw-i.
+func (c *Cluster) workerAlias(container string) string {
+	return c.spec.Name + strings.TrimPrefix(container, strings.TrimSuffix(c.master, "-m"))
+}
+
+// allWorkersLocked are the primary workers' containers, then the
+// secondary workers'.
+func (c *Cluster) allWorkersLocked() []string {
+	return append(append([]string(nil), c.workers...), c.secondaries...)
 }
 
 // HistoryDir is the host directory of the cluster's event logs, which
@@ -151,11 +178,11 @@ func (c *Cluster) HistoryDir() string {
 	return filepath.Join(c.dir, "history")
 }
 
-// Workers is the number of worker containers.
+// Workers is the number of worker containers, primary and secondary.
 func (c *Cluster) Workers() int {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return len(c.workers)
+	return len(c.workers) + len(c.secondaries)
 }
 
 // clusterRuntime is the image version's runtime, with the image that
@@ -347,7 +374,7 @@ func (d *Docker) StartCluster(ctx context.Context, spec ClusterSpec) (_ *Cluster
 				return nil, err
 			}
 		}
-		if err := c.Scale(ctx, spec.Workers); err != nil {
+		if err := c.Scale(ctx, spec.Workers, spec.SecondaryWorkers); err != nil {
 			return nil, err
 		}
 		if c.yarnEnabled() {
@@ -362,7 +389,7 @@ func (d *Docker) StartCluster(ctx context.Context, spec ClusterSpec) (_ *Cluster
 			return nil, err
 		}
 	}
-	d.logf("spark: cluster %s (%s) started on image version %s in %s, %d workers", spec.Name, spec.ID, version, rt.Image, spec.Workers)
+	d.logf("spark: cluster %s (%s) started on image version %s in %s, %d primary and %d secondary workers", spec.Name, spec.ID, version, rt.Image, spec.Workers, spec.SecondaryWorkers)
 	return c, nil
 }
 
@@ -427,37 +454,53 @@ func lastLines(s string, n int) string {
 	return strings.Join(lines, "\n")
 }
 
-// Scale sets the number of worker nodes to n, adding or removing the
-// last ones. A single node cluster (0 workers) cannot be scaled.
-func (c *Cluster) Scale(ctx context.Context, n int) error {
+// Scale sets the number of primary workers (NAME-w-N) to primary and of
+// secondary workers (NAME-sw-N) to secondary, adding or removing each
+// group's last nodes: a group's resize touches its own nodes only, as
+// Dataproc's instance groups are each their own. A secondary worker is
+// processing only (a Spark worker and a NodeManager, no DataNode). A
+// single node cluster (0 workers) cannot be scaled.
+func (c *Cluster) Scale(ctx context.Context, primary, secondary int) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.gone {
 		return errors.New("the cluster was deleted")
 	}
 	yarn := c.yarnEnabled()
-	var added []string
-	for len(c.workers) < n {
-		i := len(c.workers)
-		name := fmt.Sprintf("%s-w-%d", c.master[:len(c.master)-2], i)
-		if err := c.startNode(ctx, name, c.nodeAlias(i), "worker"); err != nil {
-			return err
-		}
-		c.workers = append(c.workers, name)
-		if err := c.startDockerd(ctx, name); err != nil {
-			return err
-		}
-		if yarn {
-			if err := c.startDataNode(ctx, name, c.nodeAlias(i)); err != nil {
+	base := strings.TrimSuffix(c.master, "-m")
+	groups := []struct {
+		nodes *[]string
+		tag   string
+		n     int
+		hdfs  bool // the group's nodes run DataNodes
+	}{{&c.workers, "w", primary, true}, {&c.secondaries, "sw", secondary, false}}
+	var addedDN, addedNM []string
+	for _, g := range groups {
+		for len(*g.nodes) < g.n {
+			i := len(*g.nodes)
+			name, alias := fmt.Sprintf("%s-%s-%d", base, g.tag, i), c.groupAlias(g.tag, i)
+			if err := c.startNode(ctx, name, alias, "worker"); err != nil {
 				return err
 			}
-			if err := c.startNodeManager(ctx, name, c.nodeAlias(i)); err != nil {
+			*g.nodes = append(*g.nodes, name)
+			if err := c.startDockerd(ctx, name); err != nil {
 				return err
 			}
-			added = append(added, name)
+			if yarn {
+				if g.hdfs {
+					if err := c.startDataNode(ctx, name, alias); err != nil {
+						return err
+					}
+					addedDN = append(addedDN, name)
+				}
+				if err := c.startNodeManager(ctx, name, alias); err != nil {
+					return err
+				}
+				addedNM = append(addedNM, name)
+			}
 		}
 	}
-	if yarn && n == 0 && c.spec.Workers == 0 && !c.singleNM {
+	if yarn && primary == 0 && c.spec.Workers == 0 && !c.singleNM {
 		// A single node cluster's DataNode and NodeManager are the
 		// master's.
 		if err := c.startDataNode(ctx, c.master, c.nodeAlias(-1)); err != nil {
@@ -467,50 +510,58 @@ func (c *Cluster) Scale(ctx context.Context, n int) error {
 			return err
 		}
 		c.singleNM = true
-		added = append(added, c.master)
+		addedDN, addedNM = append(addedDN, c.master), append(addedNM, c.master)
 	}
-	if yarn && len(c.workers) > n {
-		// The removed nodes' DataNodes are decommissioned first.
+	if yarn && len(c.workers) > primary {
+		// The removed primary workers' DataNodes are decommissioned
+		// first.
 		var hosts []string
-		for i := n; i < len(c.workers); i++ {
-			hosts = append(hosts, c.nodeAlias(i))
+		for _, w := range c.workers[primary:] {
+			hosts = append(hosts, c.workerAlias(w))
 		}
 		if err := c.decommissionLocked(ctx, hosts, 3*time.Minute); err != nil {
 			return err
 		}
 		defer c.clearExcludedLocked(context.Background())
 	}
-	for len(c.workers) > n {
-		last := c.workers[len(c.workers)-1]
-		if yarn {
-			_, _ = c.d.docker(context.Background(), "rm", "-f", "-v", nodeManager(last), dataNode(last))
+	for _, g := range groups {
+		for len(*g.nodes) > g.n {
+			last := (*g.nodes)[len(*g.nodes)-1]
+			alias := c.workerAlias(last)
+			if yarn {
+				rm := []string{"rm", "-f", "-v", nodeManager(last)}
+				if g.hdfs {
+					rm = append(rm, dataNode(last))
+				}
+				_, _ = c.d.docker(context.Background(), rm...)
+			}
+			if c.dockerImage() != "" {
+				_, _ = c.d.docker(context.Background(), "rm", "-f", "-v", dockerd(last))
+			}
+			_, _ = c.d.docker(context.Background(), "rm", "-f", "-v", last)
+			if yarn {
+				// The node's disk goes with it.
+				c.d.removeDir(c.disk(alias))
+			}
+			// And its address and name, as a deleted VM's.
+			c.releaseNode(alias)
+			*g.nodes = (*g.nodes)[:len(*g.nodes)-1]
 		}
-		if c.dockerImage() != "" {
-			_, _ = c.d.docker(context.Background(), "rm", "-f", "-v", dockerd(last))
-		}
-		_, _ = c.d.docker(context.Background(), "rm", "-f", "-v", last)
-		if yarn {
-			// The node's disk goes with it.
-			c.d.removeDir(c.disk(c.nodeAlias(len(c.workers) - 1)))
-		}
-		// And its address and name, as a deleted VM's.
-		c.releaseNode(c.nodeAlias(len(c.workers) - 1))
-		c.workers = c.workers[:len(c.workers)-1]
 	}
-	for _, w := range c.workers {
+	for _, w := range c.allWorkersLocked() {
 		if err := c.waitLog(ctx, w, regexp.MustCompile(`Successfully registered with master`), 3*time.Minute); err != nil {
 			return err
 		}
 	}
-	if err := c.waitDataNodes(ctx, added); err != nil {
+	if err := c.waitDataNodes(ctx, addedDN); err != nil {
 		return err
 	}
-	return c.waitNodeManagers(ctx, added)
+	return c.waitNodeManagers(ctx, addedNM)
 }
 
 // nodes are every container of the cluster, the relay first.
 func (c *Cluster) nodesLocked() []string {
-	nodes := append(append(append(append([]string{c.relay, c.master}, c.masters...), c.workers...), c.extras...), c.groupContainersLocked()...)
+	nodes := append(append(append(append([]string{c.relay, c.master}, c.masters...), c.allWorkersLocked()...), c.extras...), c.groupContainersLocked()...)
 	return append(append(append(nodes, c.dataNodesLocked()...), c.nodeManagersLocked()...), c.dockerdsLocked()...)
 }
 
@@ -532,7 +583,7 @@ func (c *Cluster) Stop(ctx context.Context) error {
 func (c *Cluster) Start(ctx context.Context) error {
 	c.mu.Lock()
 	nodes := c.nodesLocked()
-	workers := append([]string(nil), c.workers...)
+	workers := c.allWorkersLocked()
 	var first []string
 	if c.hdfsEnabled() {
 		first = c.hdfsFirstLocked()
@@ -789,12 +840,21 @@ func (c *Cluster) Submit(ctx context.Context, job Job) (Result, error) {
 	return res, nil
 }
 
+// diagHost is the host name of Diagnose's node i, container n: the
+// master's first, then the workers'.
+func (c *Cluster) diagHost(i int, n string) string {
+	if i == 0 {
+		return c.nodeAlias(-1)
+	}
+	return c.workerAlias(n)
+}
+
 // Diagnose is the cluster's diagnostic tarball (.tar.gz), laid out as
 // Dataproc's: summary.txt at its root, each node's logs under logs/, and
 // the cluster's configuration under conf/.
 func (c *Cluster) Diagnose(ctx context.Context, summary string) ([]byte, error) {
 	c.mu.Lock()
-	nodes := append([]string{c.master}, c.workers...)
+	nodes := append([]string{c.master}, c.allWorkersLocked()...)
 	c.mu.Unlock()
 	var buf bytes.Buffer
 	gz := gzip.NewWriter(&buf)
@@ -811,14 +871,14 @@ func (c *Cluster) Diagnose(ctx context.Context, summary string) ([]byte, error) 
 	fmt.Fprintf(&sb, "\nImage version: %s (%s)\nNodes:\n", c.version, c.rt.Image)
 	for i, n := range nodes {
 		st, _ := c.d.docker(ctx, "inspect", "-f", "{{.State.Status}} since {{.State.StartedAt}}", n)
-		host := c.nodeAlias(i - 1)
+		host := c.diagHost(i, n)
 		fmt.Fprintf(&sb, "  %s: %s\n", host, st)
 	}
 	if err := add("summary.txt", []byte(sb.String())); err != nil {
 		return nil, err
 	}
 	for i, n := range nodes {
-		host := c.nodeAlias(i - 1)
+		host := c.diagHost(i, n)
 		logs, _ := c.d.docker(ctx, "logs", "--tail", "5000", n)
 		if err := add("logs/"+host+"/spark.log", []byte(logs)); err != nil {
 			return nil, err

@@ -20,7 +20,8 @@ import (
 // and its internal DNS name (its records go only when it is deleted), so
 // the other nodes still resolve a stopped worker's name, and it comes
 // back on the same address. Through the official Go client: a cluster of
-// two primary workers, a secondary worker and a driver node group; -w-1
+// two primary workers, a secondary worker (-sw-0, #2351) and a driver
+// node group; -w-1
 // stopped (its node's containers, as its VM stopping) still resolves
 // from the master and from -w-0, then starts on its address and its
 // DataNode reports again. UpdateCluster's resize adds a worker on an
@@ -109,7 +110,7 @@ func TestDataprocStoppedNodeKeepsAddress(t *testing.T) {
 
 	master := node(name + "-m")
 	nameNode := master + "-hdfs"
-	hosts := []string{name + "-m", name + "-w-0", name + "-w-1", name + "-w-2"}
+	hosts := []string{name + "-m", name + "-w-0", name + "-w-1", name + "-sw-0"}
 	insts := up.GetConfig().GetAuxiliaryNodeGroups()[0].GetNodeGroup().GetNodeGroupConfig().GetInstanceNames()
 	if len(insts) != 1 {
 		t.Fatalf("the node group's instances: %v", insts)
@@ -183,9 +184,10 @@ func TestDataprocStoppedNodeKeepsAddress(t *testing.T) {
 			t.Fatalf("UpdateCluster %s to %d: %v", path, n, err)
 		}
 	}
-	// A worker more: a node of its own, on an address of its own.
+	// A primary worker more (-w-2: the secondary worker is -sw-0, of its
+	// own group): a node of its own, on an address of its own.
 	resize(false, 3)
-	w3 := name + "-w-3"
+	w3 := name + "-w-2"
 	ip3 := ipOf(node(w3))
 	if got := resolve(master, w3); ip3 == "" || got != ip3 {
 		t.Errorf("the added %s from the master: %q; its address is %q", w3, got, ip3)
@@ -197,7 +199,7 @@ func TestDataprocStoppedNodeKeepsAddress(t *testing.T) {
 	// nodes' names no longer resolve, the others' keep their addresses.
 	resize(false, 2)
 	resize(true, 0)
-	for _, gone := range []string{name + "-w-2", w3} {
+	for _, gone := range []string{name + "-sw-0", w3} {
 		if got := resolve(master, gone); got != "" {
 			t.Errorf("the removed %s still resolves from the master, to %s", gone, got)
 		}

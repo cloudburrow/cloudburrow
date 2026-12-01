@@ -1,6 +1,7 @@
 package sparkproc
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"strings"
@@ -98,5 +99,47 @@ func TestNodeAddresses(t *testing.T) {
 			}
 			break
 		}
+	}
+}
+
+// TestSecondaryWorkerNodes (#2351): the secondary workers are nodes of
+// their own group, NAME-sw-N as the API's secondaryWorkerConfig names
+// them, beside the primary workers' NAME-w-N; they run NodeManagers but
+// no DataNodes ("Secondary workers do not store data").
+func TestSecondaryWorkerNodes(t *testing.T) {
+	c := &Cluster{d: &Docker{Ecosystem: &Ecosystem{Hive: "hive", GCS: func(context.Context) (string, error) { return "", nil }}},
+		spec: ClusterSpec{Name: "c", Workers: 2, SecondaryWorkers: 1}, master: "cb-dpc-x-m",
+		workers: []string{"cb-dpc-x-w-0", "cb-dpc-x-w-1"}, secondaries: []string{"cb-dpc-x-sw-0"}}
+	for ctr, want := range map[string]string{"cb-dpc-x-w-0": "c-w-0", "cb-dpc-x-w-1": "c-w-1", "cb-dpc-x-sw-0": "c-sw-0"} {
+		if got := c.workerAlias(ctr); got != want {
+			t.Errorf("workerAlias(%s) = %s; want %s", ctr, got, want)
+		}
+	}
+	if got := c.groupAlias("sw", 3); got != "c-sw-3" {
+		t.Errorf("groupAlias(sw, 3) = %s", got)
+	}
+	if got := c.nodeAlias(1); got != "c-w-1" {
+		t.Errorf("nodeAlias(1) = %s", got)
+	}
+	if got := strings.Join(c.yarnNodesLocked(), ","); got != "cb-dpc-x-w-0,cb-dpc-x-w-1,cb-dpc-x-sw-0" {
+		t.Errorf("the NodeManagers' nodes: %s", got)
+	}
+	if got := strings.Join(c.dataNodesLocked(), ","); got != "cb-dpc-x-w-0-dn,cb-dpc-x-w-1-dn" {
+		t.Errorf("the DataNodes: %s", got)
+	}
+	if c.Workers() != 3 {
+		t.Errorf("Workers() = %d", c.Workers())
+	}
+	if got := c.diagHost(3, "cb-dpc-x-sw-0"); got != "c-sw-0" {
+		t.Errorf("diagHost of the secondary worker: %s", got)
+	}
+	// dfs.replication counts the primary workers only.
+	if c.replication() != 2 {
+		t.Errorf("replication %d", c.replication())
+	}
+	c.spec.Workers = 0
+	c.workers, c.singleNM = nil, true
+	if got := strings.Join(c.dataNodesLocked(), ","); got != "cb-dpc-x-m-dn" {
+		t.Errorf("a single node cluster's DataNodes: %s", got)
 	}
 }

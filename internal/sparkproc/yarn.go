@@ -374,7 +374,7 @@ func (c *Cluster) waitNodeManagers(ctx context.Context, nodes []string) error {
 }
 
 // yarnNodesLocked are the containers whose NodeManagers run: the
-// workers, or a single node cluster's master.
+// primary and secondary workers, or a single node cluster's master.
 func (c *Cluster) yarnNodesLocked() []string {
 	if !c.yarnEnabled() {
 		return nil
@@ -382,7 +382,7 @@ func (c *Cluster) yarnNodesLocked() []string {
 	if c.singleNM {
 		return []string{c.master}
 	}
-	return append([]string(nil), c.workers...)
+	return c.allWorkersLocked()
 }
 
 // nodeManagersLocked are the NodeManager containers.

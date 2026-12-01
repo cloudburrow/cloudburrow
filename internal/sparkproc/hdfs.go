@@ -359,7 +359,8 @@ func (c *Cluster) startHAQuorum(ctx context.Context, gcs string) error {
 }
 
 // hdfsFirstLocked are the containers a stopped cluster's HDFS starts
-// from, in order: the nodes, the ZooKeeper servers and JournalNodes of a
+// from, in order: the nodes (the primary workers', whose DataNodes
+// start with HDFS), the ZooKeeper servers and JournalNodes of a
 // High Availability cluster, the NameNodes, and the DataNodes.
 func (c *Cluster) hdfsFirstLocked() []string {
 	out := append(append([]string{c.relay, c.master}, c.masters...), c.workers...)
@@ -523,13 +524,18 @@ func (c *Cluster) waitDataNodes(ctx context.Context, nodes []string) error {
 	return nil
 }
 
-// dataNodesLocked are the DataNode containers.
+// dataNodesLocked are the DataNode containers: the primary workers' (a
+// single node cluster's master's); a secondary worker stores no data.
 func (c *Cluster) dataNodesLocked() []string {
 	if !c.hdfsEnabled() {
 		return nil
 	}
+	nodes := c.workers
+	if c.singleNM {
+		nodes = []string{c.master}
+	}
 	var out []string
-	for _, n := range c.yarnNodesLocked() {
+	for _, n := range nodes {
 		out = append(out, dataNode(n))
 	}
 	return out

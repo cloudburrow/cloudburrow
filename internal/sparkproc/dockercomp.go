@@ -149,7 +149,7 @@ func (c *Cluster) dockerdsLocked() []string {
 		return nil
 	}
 	out := []string{dockerd(c.master)}
-	for _, w := range c.workers {
+	for _, w := range c.allWorkersLocked() {
 		out = append(out, dockerd(w))
 	}
 	return out
