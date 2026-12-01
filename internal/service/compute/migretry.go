@@ -116,10 +116,12 @@ func (s *Server) createManagedLocked(project, mgr string, m obj, zone, name, tpl
 	// pending again for another attempt (a recreate of the VM this one
 	// made), its outcome is no longer this member's.
 	e["op"] = opRel
+	s.watching++
 	go func() {
 		s.waitOpDone(context.Background(), opRel)
 		s.mu.Lock()
 		defer s.mu.Unlock()
+		defer func() { s.watching-- }()
 		cur, ok := s.res[mgr]
 		if !ok || str(pendingEntry(cur, vm), "op") != opRel {
 			return // the group or this member deleted, or re-made, meanwhile
