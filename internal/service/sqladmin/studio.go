@@ -10,6 +10,7 @@ import (
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/jackc/pgx/v5/pgconn"
+	mssql "github.com/microsoft/go-mssqldb"
 )
 
 // Cloud SQL Studio (#2208): the console's query editor signs in to an
@@ -24,7 +25,9 @@ import (
 // executeSql requests run at once on an instance, the 11th refused with
 // "At most 'x' concurrent queries may be run on this instance. Try again
 // later."; on MySQL the root user and users with empty passwords are not
-// supported, and a database is always required.
+// supported, and a database is always required. On SQL Server (#1916,
+// sqlserverstudio.go) the sign-in is built-in database authentication
+// only, and the limit is 5 on an instance with less than 10 GB of memory.
 
 // StudioMaxConcurrent is how many Studio statements run at once on one
 // instance, Google's executeSql limit.
@@ -86,6 +89,10 @@ func (s *Server) StudioSQL(ctx context.Context, l StudioLogin, stmt string, rowL
 		return nil, "", Errorf(http.StatusBadRequest, "Invalid request: database is required.")
 	}
 	user, password := l.User, l.Password
+	sqlServer := IsSQLServer(e.DatabaseVersion())
+	if l.IAMEmail != "" && sqlServer {
+		return nil, "", ErrStudioSignIn{errStudioSQLServerIAM}
+	}
 	if l.IAMEmail != "" {
 		typ := TypeIAMUser
 		if strings.HasSuffix(strings.ToLower(l.IAMEmail), saSuffix) {
@@ -116,11 +123,15 @@ func (s *Server) StudioSQL(ctx context.Context, l StudioLogin, stmt string, rowL
 		}
 	}
 
+	limit := StudioMaxConcurrent
+	if sqlServer {
+		limit = studioSQLServerLimit(s.tierOf(l.Project, l.Instance))
+	}
 	studioSlots.Lock()
 	key := l.Project + "/" + l.Instance
-	if studioSlots.running[key] >= StudioMaxConcurrent {
+	if studioSlots.running[key] >= limit {
 		studioSlots.Unlock()
-		return nil, user, Errorf(http.StatusTooManyRequests, "At most '%d' concurrent queries may be run on this instance. Try again later.", StudioMaxConcurrent)
+		return nil, user, Errorf(http.StatusTooManyRequests, "At most '%d' concurrent queries may be run on this instance. Try again later.", limit)
 	}
 	studioSlots.running[key]++
 	studioSlots.Unlock()
@@ -162,6 +173,11 @@ func studioServerError(err error) error {
 	if asMySQL(err, &me) {
 		return errors.New(me.Error())
 	}
+	var ms mssql.Error
+	if asMSSQL(err, &ms) {
+		// The driver puts "login error: " before a refused sign-in's.
+		return errors.New(strings.TrimPrefix(ms.Message, "login error: "))
+	}
 	return err
 }
 
@@ -173,4 +189,15 @@ func (s *Server) StudioEngine(project, instance string) string {
 		return ""
 	}
 	return engineOf(e.DatabaseVersion())
+}
+
+// tierOf is project's instance's tier, "" for a server `up` runs.
+func (s *Server) tierOf(project, instance string) string {
+	c := s.createdNamed(project, instance)
+	if c == nil {
+		return ""
+	}
+	s.emu.RLock()
+	defer s.emu.RUnlock()
+	return c.spec.Tier
 }

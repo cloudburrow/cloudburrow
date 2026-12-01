@@ -30754,6 +30754,9 @@ function renderSpannerStudio(panel, route, segments, project) {
 // results when a script returns several, and Export. Ctrl+Enter (Command+
 // Enter) runs. The calls are the provider's Studio (consoledbstudio.go): the
 // sign-in is held there, and the page keeps only its session ID.
+// A SQL Server instance's Studio (#1916, https://docs.cloud.google.com/sql/docs/sqlserver/manage-data-using-studio)
+// offers the built-in sign-in only, opens the dbo schema, and writes its
+// View actions in T-SQL (SELECT TOP (1000), [bracketed] names, EXEC).
 
 const DBS_SAVED_NOTE = "CloudBurrow-only: Google keeps a saved query as a Studio asset of the project, which CloudBurrow does not serve. " +
   "This one is kept in the instance's state directory, listed under Saved queries in the Explorer, and reachable by no API.";
@@ -30842,13 +30845,17 @@ function renderDBStudio(panel, route, segments, project, product) {
       }
     } },
     el("h2", { id: "dbs-signin-title", text: `Sign in to ${title}` }),
-    el("p", { class: "form-help", text: `Sign in to ${title} using the name of your database, username, and password, or IAM database authentication.` }),
+    el("p", { class: "form-help", text: options.builtInOnly
+      ? `Sign in to ${title} using the name of your database, username, and password.`
+      : `Sign in to ${title} using the name of your database, username, and password, or IAM database authentication.` }),
     error,
     el("label", { for: "dbs-database", text: "Database" }), database,
     el("fieldset", { class: "dbs-auth", id: "dbs-auth" },
       el("legend", { text: "Authentication" }),
       method("builtin", "Built-in database authentication", true),
-      method("iam", "IAM database authentication", false)),
+      // SQL Server's Studio has no IAM sign-in: "Cloud SQL Studio doesn't
+      // support Active Directory authentication" (#1916).
+      options.builtInOnly ? null : method("iam", "IAM database authentication", false)),
     builtInBox, iamBox,
     el("div", { class: "modal-actions" },
       el("button", { type: "button", class: "secondary", id: "dbs-cancel", text: "Cancel", onclick: () => close() }), submit));
@@ -30879,7 +30886,8 @@ function renderDBStudio(panel, route, segments, project, product) {
       el("h3", { text: "Explorer" }), loadingState(3, { what: "explorer" }));
     const strip = el("div", { class: "tab-strip spanner-editor-tabs", id: "dbs-editor-tabs", role: "tablist", "aria-label": "Editor tabs" });
     const editor = el("textarea", { class: "mono spanner-editor", id: "dbs-editor", rows: "10", spellcheck: "false",
-      "aria-label": "Query editor", placeholder: session.engine === "MYSQL" ? "SELECT * FROM my_table;" : "SELECT * FROM public.my_table;" });
+      "aria-label": "Query editor", placeholder: { MYSQL: "SELECT * FROM my_table;", SQLSERVER: "SELECT * FROM dbo.my_table;" }[session.engine] ||
+        "SELECT * FROM public.my_table;" });
     const run = el("button", { class: "primary", id: "dbs-run", type: "button", text: "Run", title: "Run all statements (Ctrl+Enter)" });
     const runSelected = el("button", { class: "secondary", id: "dbs-run-selected", type: "button", text: "Run selected",
       title: "Run the highlighted statements" });
@@ -31055,7 +31063,9 @@ function renderDBStudio(panel, route, segments, project, product) {
 
     // --- the Explorer ---
     const mysql = session.engine === "MYSQL";
-    const quote = (n) => (mysql ? `\`${n.replaceAll("`", "``")}\`` : `"${n.replaceAll('"', '""')}"`);
+    // SQL Server (#1916): [bracketed] names, TOP for LIMIT, EXEC for CALL.
+    const mssql = session.engine === "SQLSERVER";
+    const quote = (n) => (mysql ? `\`${n.replaceAll("`", "``")}\`` : mssql ? `[${n.replaceAll("]", "]]")}]` : `"${n.replaceAll('"', '""')}"`);
     const qualified = (schema, n) => (mysql ? quote(n) : `${quote(schema)}.${quote(n)}`);
     const group = (label, items, row) => el("details", { class: "spanner-explorer-group" },
       el("summary", { text: `${label} (${items.length})` }),
@@ -31063,7 +31073,9 @@ function renderDBStudio(panel, route, segments, project, product) {
     const tableRow = (schema, isView) => (t) => {
       const name = qualified(schema, t.name);
       const cols = (t.columns || []).map((c) => quote(c[0]));
-      const actions = [{ label: "SELECT", run: () => openTab(`SELECT\n  ${cols.join(",\n  ") || "*"}\nFROM\n  ${name}\nLIMIT\n  1000;`) }];
+      const actions = [{ label: "SELECT", run: () => openTab(mssql
+        ? `SELECT TOP (1000)\n  ${cols.join(",\n  ") || "*"}\nFROM\n  ${name};`
+        : `SELECT\n  ${cols.join(",\n  ") || "*"}\nFROM\n  ${name}\nLIMIT\n  1000;`) }];
       if (!isView) {
         actions.push(
           { label: "INSERT", run: () => openTab(`INSERT INTO ${name} (${cols.join(", ")})\nVALUES\n  (${(t.columns || []).map((c) => `/* ${c[1]} */`).join(", ")});`) },
@@ -31082,7 +31094,8 @@ function renderDBStudio(panel, route, segments, project, product) {
               ...t.indexes.map((i) => el("li", { class: "mono", text: i }))] : []))));
     };
     const routineRow = (schema, kind) => (n) => el("li", {}, el("button", { class: "link-button mono", type: "button", text: n,
-      title: `Call ${n}`, onclick: () => openTab(kind === "procedure" ? `CALL ${qualified(schema, n)}();` : `SELECT ${qualified(schema, n)}();`) }));
+      title: `Call ${n}`, onclick: () => openTab(kind === "procedure"
+        ? (mssql ? `EXEC ${qualified(schema, n)};` : `CALL ${qualified(schema, n)}();`) : `SELECT ${qualified(schema, n)}();`) }));
     const loadExplorer = async () => {
       try {
         catalog = await call("explorer", { session: session.session });
@@ -31092,13 +31105,13 @@ function renderDBStudio(panel, route, segments, project, product) {
         return;
       }
       const schemas = catalog.schemas || [];
-      const schemaNode = (g) => el("details", { class: "spanner-explorer-group dbs-schema", open: mysql || g.name === "public" || null },
+      const schemaNode = (g) => el("details", { class: "spanner-explorer-group dbs-schema", open: mysql || g.name === (mssql ? "dbo" : "public") || null },
         el("summary", {}, el("span", { class: "mono", text: g.name })),
         group("Tables", g.tables || [], tableRow(g.name, false)),
         group("Views", g.views || [], tableRow(g.name, true)),
         mysql ? null : group("Sequences", g.sequences || [], (n) => el("li", { class: "mono", text: n })),
         group("Functions", g.functions || [], routineRow(g.name, "function")),
-        group(mysql ? "Stored procedures" : "Procedures", g.procedures || [], routineRow(g.name, "procedure")));
+        group(mysql || mssql ? "Stored procedures" : "Procedures", g.procedures || [], routineRow(g.name, "procedure")));
       setChildren(explorer, el("h3", { text: "Explorer" }),
         el("div", { class: "dbs-signed-in", id: "dbs-signed-in" },
           el("p", { class: "mono", id: "dbs-current", text: `${catalog.database} · ${catalog.user}` }),

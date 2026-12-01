@@ -1560,7 +1560,8 @@ or copied. Google's documented limits hold: results over 10 MB are truncated wit
 results, a query runs at most 5 minutes, at most 10 at once on an instance, a script mixing
 statements shows only its queries' results, and MySQL's `root` and empty passwords are refused
 ([Cloud SQL Studio](https://cloud.google.com/sql/docs/mysql/manage-data-using-studio)). SQL
-Server instances are not served. Verified by `TestCloudSQLStudioThroughThePage` (browser, on
+Server instances' Studio is served since #1916: see [Cloud SQL Studio for SQL
+Server](#cloud-sql-studio-for-sql-server-1916). Verified by `TestCloudSQLStudioThroughThePage` (browser, on
 PostgreSQL and MySQL, each signed in as a user `users.insert` made; on PostgreSQL that user
 creates and owns its own database, as PostgreSQL 15 and later let only a database's owner create
 in its public schema), `TestCloudSQLStudioIAMSignIn` (browser: a `CLOUD_IAM_USER` is no built-in
@@ -1936,6 +1937,48 @@ is 501 saying why. Under emulation it runs unsupported by Microsoft, and slower.
 
 501, saying why: demotion, blue-green deployments, source representation instances, customer-managed
 keys, striped BAK files, encrypted BAK imports and exports, and TDE certificates (`fileType` `TDE`).
+
+### Cloud SQL Studio for SQL Server (#1916)
+
+[Google's page](https://docs.cloud.google.com/sql/docs/sqlserver/manage-data-using-studio), read
+2026-12-01. A SQL Server instance's **Cloud SQL Studio** tab is the same Studio as PostgreSQL's and
+MySQL's, with SQL Server's rules:
+
+- **Sign-in**: the database, then **Built-in database authentication** with a user (`sqlserver` or
+  one `users.insert` made) and its password, which SQL Server checks: a wrong one shows its own
+  "Login failed for user 'app'.". There is no IAM database authentication ("Cloud SQL Studio doesn't
+  support Active Directory authentication"): the dialog does not offer it, and a Studio or
+  `executeSql` request with an IAM sign-in (`autoIamAuthn`) is refused before it reaches the server.
+  The statements run as that user's SQL login, never as `sa`.
+- **Explorer**: the database's schemas (`dbo` open; `sys`, `INFORMATION_SCHEMA`, `guest` and the
+  fixed database roles' schemas left out), each with its tables (columns, indexes and keys), views,
+  sequences, functions and stored procedures, as the signed-in user can see them, read from
+  `sys.schemas`, `sys.objects`, `sys.indexes` and `INFORMATION_SCHEMA`. View actions write T-SQL:
+  `SELECT TOP (1000)` with `[bracketed]` names, `INSERT`, `UPDATE`, `DELETE`, `DROP`, and `EXEC` for a
+  stored procedure.
+- **Runs**: a script is one T-SQL batch, run on a new session, as SQL Server runs a batch: "The GO
+  command isn't supported" (it is `sqlcmd`'s separator, not T-SQL, so SQL Server answers it as it
+  answers any batch with `GO`); only the result sets are shown, PRINT and informational messages are
+  not; the first error is shown, statements before it having run. Binary columns (`binary`,
+  `varbinary`, `image`, `rowversion`) are not displayed, as Google documents, and the results say so
+  with Google's `CONVERT(NVARCHAR(4000), my_binary_column, 1)` advice (UNVERIFIED: how Google's page
+  draws such a column; here its cells are empty). At most 5 runs go at once on an instance with less
+  than 10 GB of memory and 10 at 10 GB or more ("At most 'x' concurrent queries may be run on this
+  instance. Try again later."), 10 MB and five minutes as on the other engines.
+- **`instances.executeSql`** (the Data API) runs on a SQL Server instance with `dataApiAccess`
+  `ALLOW_DATA_API` the same way, each statement without rows answered "(N rows affected)", values
+  as SQL Server writes them as text (binary as `0x` and its hex digits, times as style 121,
+  `uniqueidentifier` in its usual form, `bit` as 0 or 1). UNVERIFIED: the 400 wording for
+  `autoIamAuthn` on SQL Server, which Google does not document.
+
+Checked against a stand-in that speaks SQL Server's wire protocol (TDS 7.4 with the TLS handshake
+inside PRELOGIN, LOGIN7 with SQL authentication, result sets, errors and row counts) through
+Microsoft's go-mssqldb with the instance's real connection settings (`TestSQLServerRunSQL`,
+`TestStudioSQLServer`), the console backend against a fake server (`TestDBStudioSQLServer`), and the
+page in headless Chrome against a stand-in Studio (`TestCloudSQLStudioSQLServerThroughThePage`, in the
+sql shard, WCAG 2.1 AA). **UNVERIFIED end to end**: no test has run the Studio against Microsoft's
+SQL Server image, which runs only for a user who accepts its licence; the Explorer's catalogue
+queries in particular have run only against the stand-in.
 
 ### Running the SQL Server tests
 

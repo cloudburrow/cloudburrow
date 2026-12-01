@@ -547,13 +547,10 @@ func googleLayout(ctx context.Context, svc *sqladminapi.Service, project string,
 		return console.Section{ID: id, Label: label, Kind: console.KindProperties,
 			Groups: []console.PropertyGroup{{Heading: "Not available locally", Properties: []console.Property{{Label: label, Value: why}}}}}
 	}
-	// Cloud SQL Studio (#2208), second in Google's menu: its sign-in
-	// dialog, Explorer, editor and results (consoledbstudio.go).
+	// Cloud SQL Studio (#2208; SQL Server's since #1916), second in
+	// Google's menu: its sign-in dialog, Explorer, editor and results
+	// (consoledbstudio.go).
 	studio := console.Section{ID: "studio", Label: "Cloud SQL Studio", Kind: console.KindStudio}
-	if strings.HasPrefix(in.DatabaseVersion, "SQLSERVER_") {
-		studio = notLocal("studio", "Cloud SQL Studio", "Cloud SQL Studio for SQL Server is not served here yet (#2208): "+
-			"its server runs Studio's statements only on PostgreSQL and MySQL. Connect with sqlcmd through the Cloud SQL Auth Proxy.")
-	}
 	sections := []console.Section{overview, studio,
 		notLocal("system-insights", "System insights", "System insights charts Cloud Monitoring metrics, which CloudBurrow does not emulate. "+
 			"The instance's operations are on Operations and its log lines in Logs."),
