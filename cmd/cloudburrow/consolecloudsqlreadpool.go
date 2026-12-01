@@ -192,7 +192,7 @@ func readPoolAct(ctx context.Context, svc *sqladminapi.Service, project, name, a
 	return false, nil
 }
 
-// readPoolNodesSection is a read pool's nodes, on its Overview: each
+// readPoolNodesSection is a read pool's nodes, its Read pool nodes page: each
 // node's name, zone, addresses and state, as `gcloud sql instances
 // describe` lists them.
 func readPoolNodesSection(in *sqladminapi.DatabaseInstance) (console.Section, bool) {
@@ -226,4 +226,23 @@ func sqlEditionOf(in *sqladminapi.DatabaseInstance) string {
 		return "ENTERPRISE_PLUS"
 	}
 	return "ENTERPRISE"
+}
+
+// poolRefusedActions are what Google does not support on a read pool
+// (about-read-pools: restart, start and stop, import and export,
+// failover, reencrypt, clone, major version upgrade), which the pool's
+// page therefore does not offer.
+var poolRefusedActions = map[string]bool{"restart": true, "stop": true, "start": true, "clone": true, "export": true,
+	"import": true, "upgrade": true, "precheck-upgrade": true, "failover": true, "reencrypt": true, "binlog-clone": true,
+	"pitr-restore": true}
+
+// withoutPoolRefused is acts less poolRefusedActions.
+func withoutPoolRefused(acts []console.Action) []console.Action {
+	out := acts[:0:0]
+	for _, a := range acts {
+		if !poolRefusedActions[a.ID] {
+			out = append(out, a)
+		}
+	}
+	return out
 }

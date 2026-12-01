@@ -339,6 +339,9 @@ func (p cloudSQLInstancesProvider) detailAll(ctx context.Context, project string
 	if err == nil && in != nil && in.InstanceType != "ON_PREMISES_INSTANCE" {
 		d.Actions = append(instanceOps(in), d.Actions...)
 	}
+	if err == nil && in != nil && sqlIsReadPool(in) {
+		d.Actions = withoutPoolRefused(d.Actions)
+	}
 	return d, in, svc, err
 }
 

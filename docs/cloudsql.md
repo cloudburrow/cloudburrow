@@ -2019,7 +2019,9 @@ Cloud SQL Enterprise Plus read pools (#1524), as Google documents them
   Cloud Monitoring and Query insights see each node by its node name.
 - The console: **Create read pool** on an Enterprise Plus primary (Read pool instance ID, Node count,
   Machine type, Read pool autoscaling), **Convert to read pool** on a zonal read replica, **Edit read
-  pool** and **Convert to read replica** on a pool, whose Overview lists its **Read pool nodes**.
+  pool** and **Convert to read replica** on a pool, whose **Read pool nodes** page lists its nodes; a
+  pool's page does not offer what Google refuses on one (Restart, Stop, Clone, Import, Export, Upgrade,
+  Failover).
 
 Tests: `TestReadPoolsThroughTheGoClient`, `TestReadPoolAutoscaling` (unit); `TestCloudSQLReadPools`
 (PostgreSQL 17 and MySQL 8.4), `TestCloudSQLReadPoolAutoscaling`, `TestGcloudSQLReadPools` (compat,

@@ -28,7 +28,9 @@ func readPoolEngines() []readPoolEngine {
 	var out []readPoolEngine
 	if os.Getenv(EnvCloudSQL) != "" {
 		out = append(out, readPoolEngine{version: "POSTGRES_17", table: "t", create: "CREATE TABLE t (v text)",
-			whoami: "SELECT host(inet_server_addr())",
+			// Each node's own server: its start time (inet_server_addr is
+			// the tunnel's loopback, the same for every node).
+			whoami: "SELECT pg_postmaster_start_time()::text",
 			dsn: func(_, conn string) string {
 				return fmt.Sprintf("host=%s user=postgres password=%s dbname=postgres sslmode=disable", conn, pgRootPassword)
 			},
@@ -183,7 +185,11 @@ func TestCloudSQLReadPools(t *testing.T) {
 			if rp.Nodes[0].GceZone == rp.Nodes[1].GceZone {
 				t.Errorf("both nodes in %s", rp.Nodes[0].GceZone)
 			}
-			if len(ips) < 2 {
+			// Each node has an address of its own, except where every
+			// instance shares the host's one loopback address (macOS
+			// without aliases: docs/gaps.md), as the primary's then shows.
+			shared := len(p.IpAddresses) > 0 && ips[p.IpAddresses[0].IpAddress] && len(ips) == 1
+			if len(ips) < 2 && !shared {
 				t.Errorf("the nodes' addresses: %v, want one each", ips)
 			}
 			if p, err = svc.Instances.Get(project, primary).Do(); err != nil || len(p.ReplicaNames) != 1 || p.ReplicaNames[0] != pool {

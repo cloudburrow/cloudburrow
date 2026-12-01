@@ -4,7 +4,6 @@ package browser
 
 import (
 	"fmt"
-	"strings"
 	"testing"
 	"time"
 
@@ -15,7 +14,8 @@ import (
 // TestCloudSQLConsoleReadPool (#1524), in the sql shard: on an Enterprise
 // Plus PostgreSQL primary's page, Create read pool with one node makes a
 // READ_POOL_INSTANCE the API answers with its node; the pool's page lists
-// that node under Read pool nodes; and Edit read pool's Node count scales
+// that node on its Read pool nodes page and offers none of what Google
+// refuses on a pool (Restart, Clone, Export, Import, Upgrade); and Edit read pool's Node count scales
 // it to two, which the API answers with two nodes.
 func TestCloudSQLConsoleReadPool(t *testing.T) {
 	needService(t, "cloudsql-instances")
@@ -51,12 +51,24 @@ func TestCloudSQLConsoleReadPool(t *testing.T) {
 	})
 
 	page := "/cloudsql-instances/" + pool + "?project=" + project
+	nodesShown := func(node string) {
+		t.Helper()
+		p.navigate(page)
+		p.clickText("#view [role=tab]", "Read pool nodes")
+		p.waitFor(`document.querySelector("#view").innerText.includes(` + fmt.Sprintf("%q", node) + `)`)
+	}
+	nodesShown(pool + "-node-01")
+	// What Google does not support on a read pool is not offered.
 	p.navigate(page)
-	p.waitFor(`document.querySelector("#view").textContent.includes(` + fmt.Sprintf("%q", pool+"-node-01") + `)`)
-	var text string
-	p.eval(`document.querySelector("#view").textContent`, &text)
-	if !strings.Contains(text, "Read pool nodes") {
-		t.Error("the pool's page has no Read pool nodes")
+	p.waitFor(`[...document.querySelectorAll("#view .page-actions button")].some((b) => b.textContent.trim() === "Delete")`)
+	var offered []string
+	p.eval(`[...document.querySelectorAll("#view .page-actions button, #view .section-actions button")].map((b) => b.textContent.trim())`, &offered)
+	for _, refused := range []string{"Restart", "Clone", "Export", "Import", "Upgrade", "Promote replica"} {
+		for _, o := range offered {
+			if o == refused {
+				t.Errorf("the pool's page offers %s", refused)
+			}
+		}
 	}
 	where = p.findAction("Edit read pool")
 	p.clickText(where, "Edit read pool")
@@ -72,6 +84,5 @@ func TestCloudSQLConsoleReadPool(t *testing.T) {
 	waitSQLInstance(t, svc, project, pool, "two RUNNABLE nodes", func(in *sqladmin.DatabaseInstance) bool {
 		return in.NodeCount == 2 && len(in.Nodes) == 2 && in.Nodes[1].State == "RUNNABLE" && in.State == "RUNNABLE"
 	})
-	p.navigate(page)
-	p.waitFor(`document.querySelector("#view").textContent.includes(` + fmt.Sprintf("%q", pool+"-node-02") + `)`)
+	nodesShown(pool + "-node-02")
 }
