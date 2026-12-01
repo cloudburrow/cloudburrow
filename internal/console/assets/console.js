@@ -5752,6 +5752,20 @@ function openActionForm(route, segments, action, onDone, title = null, host = nu
     await perform(values);
   };
 
+  // leaveFor goes on from a done form to another page. A form that is a
+  // page of its own (host) gives its history entry back to the resource's
+  // page, as Back from the page gone on to returns there, but that page is
+  // not drawn on the way: close() navigating to it and then the page gone
+  // on to put two draws in flight, and whichever answered last was drawn.
+  // Main run 46542900439 (#2143) showed the template version's page at its
+  // render's address, as the version's page, listing the parameter
+  // versions a render can take, answered after the render's.
+  const leaveFor = (href) => {
+    if (host) history.replaceState(history.state, "", host.back);
+    else close();
+    navigate(href);
+  };
+
   // perform sends the action; it returns the error it failed with, having
   // shown it on the form, or null.
   const perform = async (values) => {
@@ -5773,8 +5787,7 @@ function openActionForm(route, segments, action, onDone, title = null, host = nu
       // (Action.Then): Write a function's Create lands on the function's
       // Source tab (#1853).
       if (action.then) {
-        close();
-        navigate(actionThen(action.then, values));
+        leaveFor(actionThen(action.then, values));
         return null;
       }
       // A page action that made a row goes on to it (Action.Opens, #1856):
@@ -5788,8 +5801,7 @@ function openActionForm(route, segments, action, onDone, title = null, host = nu
       // Transcription details. The page left is not redrawn, which would
       // race the one opened.
       if (res.result && res.result.open) {
-        close();
-        navigate(res.result.open);
+        leaveFor(res.result.open);
         return null;
       }
       onDone();
