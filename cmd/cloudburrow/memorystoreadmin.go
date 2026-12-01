@@ -20,6 +20,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	kmspb "cloud.google.com/go/kms/apiv1/kmspb"
@@ -70,8 +71,11 @@ type memorystoreAdminService struct {
 	networks func() redisadmin.Networks
 	server   *grpctransport.Server
 	api      *redisadmin.Server
-	db       store.Store
-	prov     *memorystoreProvisioner
+	// published is api once Start made it, for Compute Engine's service
+	// attachments (#1578).
+	published atomic.Pointer[redisadmin.Server]
+	db        store.Store
+	prov      *memorystoreProvisioner
 	// kms is Cloud KMS, for customer_managed_key (#1463); nil without it.
 	kms *kmsService
 	// kmsInCluster is Cloud KMS's address for pods, "" until published;
@@ -143,6 +147,7 @@ func memorystoreInstance(cfg config.Config, created time.Time, addr func() strin
 func (s *memorystoreAdminService) Start(ctx context.Context) error {
 	be := memorystoreBackend(s.tunnel)
 	s.api = redisadmin.NewServer(memorystoreInstance(s.cfg, time.Now(), be.Addr), be)
+	s.published.Store(s.api)
 	s.api.RecordEvents(s.events)
 	if s.networks != nil {
 		s.api.SetNetworks(s.networks)

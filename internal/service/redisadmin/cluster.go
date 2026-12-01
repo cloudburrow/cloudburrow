@@ -179,6 +179,9 @@ type clusterRecord struct {
 	AdminPassword string `json:"adminPassword,omitempty"`
 	// TokenUsers are the token auth users, by username.
 	TokenUsers map[string]*tokenUser `json:"tokenUsers,omitempty"`
+	// UserEndpoints are the user-registered Private Service Connect
+	// connections, by endpoint (userpsc.go, #1578).
+	UserEndpoints [][]userConn `json:"userEndpoints,omitempty"`
 	// AclPolicy is the attached ACL policy's name (aclpolicy.go), "" for none.
 	AclPolicy string `json:"aclPolicy,omitempty"`
 	// AutoBackup is the automated_backup_config, protojson; LastAutoBackup
@@ -300,6 +303,7 @@ func (c *clusters) prefix() string {
 
 // output is r as its API returns it. Call with mu held.
 func (c *clusters) output(r *clusterRecord) proto.Message {
+	c.api.publishAttachments(r.Name, attachmentsOf(r))
 	if c.valkey {
 		c.openEndpoints(r)
 		return c.renderValkey(r)
@@ -654,6 +658,11 @@ func (c *clusters) render(r *clusterRecord) *clusterpb.Cluster {
 		}
 		out.DiscoveryEndpoints = []*clusterpb.DiscoveryEndpoint{ep}
 	}
+	for _, a := range attachmentsOf(r) {
+		out.PscServiceAttachments = append(out.PscServiceAttachments, &clusterpb.PscServiceAttachment{ServiceAttachment: a.Link,
+			ConnectionType: clusterpb.ConnectionType(clusterpb.ConnectionType_value[a.Kind])})
+	}
+	out.ClusterEndpoints = c.clusterUserEndpoints(r)
 	return out
 }
 
@@ -1516,6 +1525,8 @@ func (s *ClusterServer) UpdateCluster(ctx context.Context, req *clusterpb.Update
 			set["deletion_protection_enabled"] = true
 		case "psc_configs", "pscConfigs":
 			set["psc_configs"] = true
+		case "cluster_endpoints", "clusterEndpoints":
+			set["cluster_endpoints"] = true
 		case "persistence_config", "persistenceConfig":
 			set["persistence_config"] = true
 		case "zone_distribution_config", "zoneDistributionConfig":
@@ -1610,6 +1621,21 @@ func (s *ClusterServer) UpdateCluster(ctx context.Context, req *clusterpb.Update
 		next.PscConfigs = nil
 		for _, p := range in.GetPscConfigs() {
 			next.PscConfigs = append(next.PscConfigs, p.GetNetwork())
+		}
+	}
+	if set["cluster_endpoints"] {
+		// User-registered connections (userpsc.go, #1578); automatically
+		// registered ones are psc_configs' here.
+		eps := clusterPSCIn(in.GetClusterEndpoints())
+		for _, ep := range eps {
+			for _, cn := range ep {
+				if cn.auto {
+					return nil, apierror.Unimplemented("cluster_endpoints.connections.psc_auto_connection is not served here: automatically registered connections are made from psc_configs")
+				}
+			}
+		}
+		if next.UserEndpoints, err = c.checkUserEndpoints(r, eps, len(next.PscConfigs), "cluster_endpoints"); err != nil {
+			return nil, err
 		}
 	}
 	if set["persistence_config"] {
@@ -2009,6 +2035,9 @@ func (s *ClusterServer) DeleteCluster(ctx context.Context, req *clusterpb.Delete
 	if r.DeletionProtect {
 		return nil, apierror.FailedPrecondition("cluster %s has deletion protection enabled: disable it first", r.Name)
 	}
+	if len(r.UserEndpoints) > 0 {
+		return nil, errUserConnections("cluster", r.Name)
+	}
 	if err := c.detachForDelete(r); err != nil {
 		return nil, err
 	}
@@ -2023,6 +2052,7 @@ func (s *ClusterServer) DeleteCluster(ctx context.Context, req *clusterpb.Delete
 		c.mu.Lock()
 		delete(c.busy, name)
 		delete(c.byName, name)
+		c.api.dropAttachments(name)
 		var err error
 		if c.db != nil {
 			if derr := c.db.Delete(c.prefix() + clusterKey(name)); derr != nil && !errors.Is(derr, store.ErrNotFound) {
