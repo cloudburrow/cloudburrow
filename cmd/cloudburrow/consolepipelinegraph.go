@@ -20,6 +20,8 @@ package main
 
 import (
 	"encoding/json"
+	"net/url"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -243,6 +245,14 @@ func pipelineGraph(j *aiplatformpb.PipelineJob, summary []console.PropertyGroup,
 		if attempts > 1 {
 			info = append(info, console.Property{Label: "Attempts", Value: strconv.Itoa(attempts)})
 		}
+		// A GCPC task's gcp_resources (#2362): the Dataflow job it launched
+		// or waits for, linked to its page.
+		if v := t.GetExecution().GetMetadata().GetFields()["output:gcp_resources"]; v != nil {
+			for _, j := range gcpDataflowJobs(v.GetStringValue()) {
+				info = append(info, console.Property{Label: "Dataflow job", Value: j[2],
+					Link: "/dataflow/jobs/" + url.PathEscape(j[1]+"/"+j[2]) + "?project=" + url.QueryEscape(j[0])})
+			}
+		}
 		if msg := t.GetError().GetMessage(); msg != "" {
 			info = append(info, console.Property{Label: "Error", Value: msg})
 		}
@@ -315,4 +325,27 @@ func pipelineGraph(j *aiplatformpb.PipelineJob, summary []console.PropertyGroup,
 		g.Nodes[i].Inputs = keep
 	}
 	return g
+}
+
+var gcpDataflowURIRE = regexp.MustCompile(`^https://dataflow\.googleapis\.com/v1b3/projects/([^/]+)/locations/([^/]+)/jobs/([^/?]+)$`)
+
+// gcpDataflowJobs are the Dataflow jobs (project, location, job ID) a
+// GCPC gcp_resources output names.
+func gcpDataflowJobs(gcpResources string) [][3]string {
+	var r struct {
+		Resources []struct {
+			ResourceType string `json:"resourceType"`
+			ResourceURI  string `json:"resourceUri"`
+		} `json:"resources"`
+	}
+	if json.Unmarshal([]byte(gcpResources), &r) != nil {
+		return nil
+	}
+	var out [][3]string
+	for _, x := range r.Resources {
+		if m := gcpDataflowURIRE.FindStringSubmatch(x.ResourceURI); m != nil && x.ResourceType == "DataflowJob" {
+			out = append(out, [3]string{m[1], m[2], m[3]})
+		}
+	}
+	return out
 }

@@ -437,6 +437,8 @@ dataflow	c	TestPythonDataflowCommittedAndTentative	51
 dataflow	c	TestPythonDataflowDatabases	149
 dataflow	c	TestPythonDataflowFlexTemplate	172
 dataflow	c	TestPythonDataflowFlexTemplatePackages	247
+dataflow	c	TestPythonDataflowPipelineComponents	180
+dataflow	c	TestPythonDataflowPipelineComponentsCancel	130
 dataflow	c	TestPythonDataflowStreamingDrain	59
 dataflow	c	TestPythonDataflowWordCount	140
 dataflow	c	TestTerraformDataflowFlexTemplateJob	78
@@ -1553,6 +1555,7 @@ spark	b	TestBigQuerySparkNotebookManageSessionsThroughThePage	19
 spark	b	TestBigQuerySparkNotebookThroughThePage	32
 spark	b	TestBigQueryStudioConnectToARuntimeThroughThePage	26
 spark	b	TestBigQueryStudioNotebookRuntimeThroughThePage	27
+spark	b	TestDataflowJobFromThePipelineRunGraphPage	35
 spark	b	TestDataflowSnapshotsPage	6
 spark	b	TestDataflowThroughThePage	86
 spark	b	TestDataprocBatchesThroughThePage	21

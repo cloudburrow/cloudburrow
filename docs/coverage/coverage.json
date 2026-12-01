@@ -7790,7 +7790,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/pipelines2173_test.go:158 TestVertexAIPipelineJobs",
-          "test/compat/pipelines2205_test.go:283 TestVertexAIPipelineResolverAndLimits"
+          "test/compat/pipelines2205_test.go:283 TestVertexAIPipelineResolverAndLimits",
+          "test/compat/pipelinesdataflow2362_test.go:262 TestPythonDataflowPipelineComponentsCancel"
         ]
       },
       {
@@ -7806,7 +7807,8 @@
           "test/compat/pipelines2173_test.go:158 TestVertexAIPipelineJobs",
           "test/compat/pipelines2205_test.go:283 TestVertexAIPipelineResolverAndLimits",
           "test/compat/pipelines2205_test.go:74 TestPythonKFPControlFlow",
-          "test/compat/pipelines2210_test.go:145 TestPythonGCPC"
+          "test/compat/pipelines2210_test.go:145 TestPythonGCPC",
+          "test/compat/pipelinesdataflow2362_test.go:164 TestPythonDataflowPipelineComponents"
         ]
       },
       {
@@ -25522,7 +25524,8 @@
           "test/compat/dataflowyaml2255_test.go:80 TestGcloudDataflowYAMLRun",
           "test/compat/dataflowyaml2256_test.go:116 TestGcloudDataflowYAMLRunUserPackages",
           "test/compat/dataflowyaml2256_test.go:209 TestGcloudDataflowYAMLRunJavaProvider",
-          "test/compat/dataflowyaml2266_test.go:31 TestGcloudDataflowYAMLRunPythonProviderPackages"
+          "test/compat/dataflowyaml2266_test.go:31 TestGcloudDataflowYAMLRunPythonProviderPackages",
+          "test/compat/pipelinesdataflow2362_test.go:164 TestPythonDataflowPipelineComponents"
         ]
       },
       {
@@ -25561,7 +25564,8 @@
         "tests": [
           "test/compat/dataflow2215_test.go:255 TestPythonDataflowWordCount",
           "test/compat/dataflowgo2215_test.go:97 TestGoDataflowWordCount",
-          "test/compat/dataflowjava2215_test.go:112 TestJavaDataflowWordCount"
+          "test/compat/dataflowjava2215_test.go:112 TestJavaDataflowWordCount",
+          "test/compat/pipelinesdataflow2362_test.go:164 TestPythonDataflowPipelineComponents"
         ]
       },
       {
@@ -25585,7 +25589,8 @@
           "test/compat/dataflow2215_test.go:255 TestPythonDataflowWordCount",
           "test/compat/dataflow2215_test.go:403 TestPythonDataflowStreamingDrain",
           "test/compat/dataflowgo2215_test.go:170 TestGoDataflowPubsub",
-          "test/compat/dataflowjavapubsub2215_test.go:30 TestJavaDataflowPubsub"
+          "test/compat/dataflowjavapubsub2215_test.go:30 TestJavaDataflowPubsub",
+          "test/compat/pipelinesdataflow2362_test.go:262 TestPythonDataflowPipelineComponentsCancel"
         ]
       },
       {
