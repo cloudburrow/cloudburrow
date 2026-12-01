@@ -123,7 +123,7 @@ var TabFMModels = map[string]GatedModel{
 // DefaultTabFMVersion is the TabFM checkpoint served unless
 // CLOUDBURROW_TABFM_VERSION names the other: 1.1.0, the newer and the
 // smaller (1.6 GB against 13 GB, which a CPU node of a laptop's cluster
-// can hold). Which one BigQuery runs is not documented (UNVERIFIED).
+// can hold). Which one BigQuery runs is not documented (UNVERIFIED, re-read 2026-12-01).
 const DefaultTabFMVersion = "1.1.0"
 
 // TabFMModel is the pinned checkpoint of version ("" for the default).

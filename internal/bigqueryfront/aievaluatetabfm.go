@@ -44,7 +44,7 @@ import (
 // 1.0.0: CLOUDBURROW_TABFM_VERSION); which one BigQuery runs is not
 // documented.
 //
-// UNVERIFIED (no Google project was run, and the real checkpoints never
+// UNVERIFIED (re-read 2026-12-01; no Google project was run, and the real checkpoints never
 // were): the metrics' values; which checkpoint BigQuery runs; training
 // rows with a NULL label being left out, and prediction rows with one
 // being predicted but left out of the metrics; how the 80,000 rows are

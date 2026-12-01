@@ -123,7 +123,7 @@ func schemaOf(s bigquery.Schema) string {
 //     TabFM form answers regression's six metrics for a numeric label and
 //     classification's four for a STRING one.
 //
-// The real models' values are UNVERIFIED (docs/gaps.md).
+// The real models' values are UNVERIFIED (docs/gaps.md; re-read 2026-12-01).
 //
 // covers: bigquery.jobs.query, bigquery.jobs.insert
 func TestBigQueryGatedModels2295(t *testing.T) {

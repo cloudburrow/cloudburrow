@@ -56,7 +56,7 @@ import (
 // prediction_interval_upper_bound> a target, named after it,
 // time_series_type, confidence_level and ai_forecast_status.
 //
-// UNVERIFIED (no Google project was run, and the real checkpoint never
+// UNVERIFIED (re-read 2026-12-01; no Google project was run, and the real checkpoint never
 // was): the values themselves; the horizon a future covariate's rows give
 // when horizon is named too; the refusals' words; a series whose targets
 // have fewer than 3 points answering "The time series data is too short."
