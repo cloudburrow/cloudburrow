@@ -22,8 +22,8 @@ import (
 // them in PostgreSQL; CloudBurrow's patched emulator keeps them. Spanner
 // Studio's Explorer lists the roles with the system roles and the
 // placements (the default placement and europeplacement), the database
-// page's Database roles lists the roles, and the Studio meets the WCAG
-// audit.
+// page's Database roles lists the roles, and the Studio with the table
+// singers open meets the WCAG audit.
 func TestSpannerExplorerPostgreSQLRolesAndPlacements(t *testing.T) {
 	f := newSpannerExplorerFixtureEdition(t, "browser-pgrp", instancepb.Instance_ENTERPRISE_PLUS)
 	ctx := context.Background()
@@ -49,7 +49,8 @@ func TestSpannerExplorerPostgreSQLRolesAndPlacements(t *testing.T) {
 	})
 
 	studio := "/spanner/" + f.inst + "/pgrolesplace" + q + "&tab=studio"
-	ready := `document.querySelector("#spanner-explorer li.spanner-explorer-table[data-object=singers]") !== null && ` +
+	singers := `#spanner-explorer li.spanner-explorer-table[data-object=singers] > details`
+	ready := `document.querySelector("` + singers + `") !== null && ` +
 		`document.querySelector("#spanner-explorer-queries") !== null`
 	p := open(t)
 	p.navigate(studio)
@@ -61,8 +62,7 @@ func TestSpannerExplorerPostgreSQLRolesAndPlacements(t *testing.T) {
 		"Change streams (0): ",
 		"Sequences (0): ",
 		"Roles (5): analyst,hr_manager,public,spanner_info_reader,spanner_sys_reader",
-		"Placements (2): default,europeplacement",
-		"Schemas (0): ",
+		"Placements (2): default Default placement,europeplacement instance partition europe-partition",
 		"Queries (0): ",
 	})
 	if got, want := strings.Join(explorerList(p, "#spanner-explorer", "Placements"), " | "),
@@ -78,6 +78,7 @@ func TestSpannerExplorerPostgreSQLRolesAndPlacements(t *testing.T) {
 	}
 
 	auditScreens(t, []a11yPage{
-		{"PostgreSQL Spanner Studio's Explorer with roles and placements", studio, settled + " && " + ready, ""},
+		{"PostgreSQL Spanner Studio's Explorer with roles, placements and a PLACEMENT KEY table", studio, settled + " && " + ready,
+			`document.querySelector("` + singers + `").open = true`},
 	})
 }
