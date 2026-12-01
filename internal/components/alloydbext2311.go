@@ -53,8 +53,9 @@ import (
 // gives one version for every database version, and AlloyDB Omni's pages
 // give none.
 //
-// Not built: plv8 3.2.3 (it compiles V8), rdkit 4.8.0 (it compiles
-// RDKit's C++ with Boost), oracle_fdw 1.2 (it needs Oracle's Instant
+// plv8 3.2.3 and rdkit 4.8.0 are built into an image over the PostGIS
+// image (AlloyDBPLV8RDKitBuild, #2315). Not built: oracle_fdw 1.2 (it
+// needs Oracle's Instant
 // Client, under Oracle's licence, which only the user may accept), and
 // AlloyDB's own (alloydb_scann, google_columnar_engine, google_db_advisor,
 // google_plan_management, parameterized_secure_views, bigquery_fdw,

@@ -203,6 +203,17 @@ not fit is split:
   `alloydb-ext-images`, when that failed, and those parts fail at once, naming `alloydb-images`,
   when it failed or a version's artifact is missing, rather than build the images past 15 minutes; the other shards' parts still run, and
   `ci-green` needs both jobs. A developer's instance still builds the images it does not find.
+  `alloydb-images` also builds each version's plv8 and rdkit image over its PostGIS image (#2315)
+  with RDKit's libraries, which do not depend on the version and take longer to compile than a job
+  may run (5.5 minutes on 4 cores of an M-series Mac, more on a runner): `alloydb-rdkit-1` to `3`
+  build them (`-stage rdkit`), the first two for an 11-minute `-budget` each and the third to the
+  end, each continuing the last one's step image, which it uploads as `alloydb-rdkit-step-N` when
+  its budget runs out. The libraries' image is cached by its tag (`-print-rdkit-tag`), which
+  changes only with RDKit's release and the Dockerfiles, so `alloydb-rdkit-1` usually restores it
+  and the others are skipped. The step that completes it uploads it as `alloydb-rdkit`;
+  `alloydb-images` needs all three, loads it, and fails at once, naming them, when none built it.
+  `ci-green` needs them too. The AlloyDB parts load only the server images: an instance that finds
+  a version's plv8 and rdkit image does not look for the libraries.
 - **The check job, in four.** `check` keeps `fmt-check`, `vet`, `docs-check`, the coverage check
   and shellcheck. `unit` runs `make test-race` in parts (`make test-race-part RACE_PART=...`,
   `scripts/race-shards.sh`), on the same platforms:

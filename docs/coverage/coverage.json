@@ -26298,11 +26298,11 @@
           "test/compat/alloydbinsights2261_test.go:43 TestAlloyDBInsightsExecutions2261",
           "test/compat/alloydbpg18default2291_test.go:316 TestAlloyDBPgAudit18Default2291",
           "test/compat/alloydbpg18default2291_test.go:89 TestAlloyDBDefaultVersion2291",
-          "test/compat/alloydbpostgis2310_test.go:147 TestAlloyDBExtensionsPostgres14",
-          "test/compat/alloydbpostgis2310_test.go:154 TestAlloyDBExtensionsPostgres15",
-          "test/compat/alloydbpostgis2310_test.go:161 TestAlloyDBExtensionsPostgres16",
-          "test/compat/alloydbpostgis2310_test.go:168 TestAlloyDBExtensionsPostgres17",
-          "test/compat/alloydbpostgis2310_test.go:175 TestAlloyDBExtensionsPostgres18"
+          "test/compat/alloydbpostgis2310_test.go:151 TestAlloyDBExtensionsPostgres14",
+          "test/compat/alloydbpostgis2310_test.go:158 TestAlloyDBExtensionsPostgres15",
+          "test/compat/alloydbpostgis2310_test.go:165 TestAlloyDBExtensionsPostgres16",
+          "test/compat/alloydbpostgis2310_test.go:172 TestAlloyDBExtensionsPostgres17",
+          "test/compat/alloydbpostgis2310_test.go:179 TestAlloyDBExtensionsPostgres18"
         ]
       },
       {
@@ -26325,11 +26325,11 @@
           "test/compat/alloydbml2285_test.go:157 TestAlloyDBMLIntegration2285",
           "test/compat/alloydbpg18default2291_test.go:316 TestAlloyDBPgAudit18Default2291",
           "test/compat/alloydbpg18default2291_test.go:89 TestAlloyDBDefaultVersion2291",
-          "test/compat/alloydbpostgis2310_test.go:147 TestAlloyDBExtensionsPostgres14",
-          "test/compat/alloydbpostgis2310_test.go:154 TestAlloyDBExtensionsPostgres15",
-          "test/compat/alloydbpostgis2310_test.go:161 TestAlloyDBExtensionsPostgres16",
-          "test/compat/alloydbpostgis2310_test.go:168 TestAlloyDBExtensionsPostgres17",
-          "test/compat/alloydbpostgis2310_test.go:175 TestAlloyDBExtensionsPostgres18",
+          "test/compat/alloydbpostgis2310_test.go:151 TestAlloyDBExtensionsPostgres14",
+          "test/compat/alloydbpostgis2310_test.go:158 TestAlloyDBExtensionsPostgres15",
+          "test/compat/alloydbpostgis2310_test.go:165 TestAlloyDBExtensionsPostgres16",
+          "test/compat/alloydbpostgis2310_test.go:172 TestAlloyDBExtensionsPostgres17",
+          "test/compat/alloydbpostgis2310_test.go:179 TestAlloyDBExtensionsPostgres18",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277"
         ]
       },
@@ -26357,7 +26357,12 @@
           "test/compat/alloydbextensions2311_test.go:409 TestAlloyDBExtensions2311Postgres16",
           "test/compat/alloydbextensions2311_test.go:415 TestAlloyDBExtensions2311Postgres17",
           "test/compat/alloydbextensions2311_test.go:421 TestAlloyDBExtensions2311Postgres18",
-          "test/compat/alloydbpasswordauth2208_test.go:64 TestAlloyDBPasswordAuthentication"
+          "test/compat/alloydbpasswordauth2208_test.go:64 TestAlloyDBPasswordAuthentication",
+          "test/compat/alloydbpostgis2310_test.go:151 TestAlloyDBExtensionsPostgres14",
+          "test/compat/alloydbpostgis2310_test.go:158 TestAlloyDBExtensionsPostgres15",
+          "test/compat/alloydbpostgis2310_test.go:165 TestAlloyDBExtensionsPostgres16",
+          "test/compat/alloydbpostgis2310_test.go:172 TestAlloyDBExtensionsPostgres17",
+          "test/compat/alloydbpostgis2310_test.go:179 TestAlloyDBExtensionsPostgres18"
         ]
       },
       {

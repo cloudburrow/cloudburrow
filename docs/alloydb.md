@@ -253,6 +253,57 @@ without PostGIS and pgRouting, and says why in the log. UNVERIFIED (re-read 2026
 GEOS, PROJ, GDAL and SFCGAL versions Google builds PostGIS with, and the GDAL drivers it enables
 (`postgis.gdal_enabled_drivers`, which here is PostGIS's default), which the page does not give.
 
+### plv8 and rdkit (#2315)
+
+The page lists `plv8` 3.2.3 ("Provides a procedural language for enabling JavaScript") and `rdkit`
+4.8.0 ("Provides functions for comparing, manipulating, and identifying molecular structures"),
+one version each, with no flag. Every PostgreSQL-engine server runs its version's plv8 and rdkit
+image, built over its PostGIS image (`components.AlloyDBPLV8RDKitBuild`), once per version per
+machine and reused by its tag's hash:
+
+| Extension | 14 | 15 | 16 | 17 | 18 | Google lists |
+| --- | --- | --- | --- | --- | --- | --- |
+| `plv8` | 3.2.3 | 3.2.3 | 3.2.3 | 3.2.3 | 3.2.3 | 3.2.3 |
+| `rdkit` | 4.8.0 | 4.8.0 | 4.8.0 | 4.8.0 | 4.8.0 | 4.8.0 |
+
+alloydbsuperuser's members create both, as they do the page's other extensions (both control files
+are marked trusted), and own them; a user without alloydbsuperuser is refused. plv8's language is a
+trusted one, so any role with `USAGE` writes functions in it.
+
+**plv8** is upstream's 3.2.3 release, pinned by hash. Its own build compiles V8 from source, which
+takes hours and does not build on musl (the images are alpine), so it is compiled against the V8
+that alpine's `nodejs-libs` package ships as `libnode` (V8 13.6, a few releases past the 11.x that
+3.2.3 vendors). That takes a few renames, made by `sed` in the Dockerfile and none of them a change
+of behaviour: `GetInternalField` returns `Local<Data>` since V8 12, `ScriptOrigin` no longer takes
+an isolate, `ArrayBuffer::Allocator::Reallocate` (which V8 never called) is gone, and PostgreSQL
+18's `TupleDesc` is read with `TupleDescAttr`, as plv8's own 3.2.4 does. On PostgreSQL 14 and 15,
+whose `DatumGetNumeric` macro casts to `Numeric`, the cast is ambiguous with V8's `v8::Numeric`
+after `using namespace v8`, so the macro is redefined in `plv8_type.cc` to cast to `::Numeric`
+(PostgreSQL 16 made it an inline function). `plv8_version()` answers
+3.2.3. UNVERIFIED (re-read 2026-12-01): the V8 release Google builds plv8 3.2.3 with, which the
+page does not give.
+
+**rdkit** is RDKit's cartridge from RDKit's `Release_2025_09_6`, the last release of the first
+series whose cartridge is 4.8.0, pinned by hash and statically linked, with InChI, the Avalon
+toolkit and CommonChem JSON as RDKit's own cartridge builds have them (`mol_inchi`, `avalon_fp`,
+`mol_to_json`). `CREATE EXTENSION` makes 4.8.0; `rdkit_toolkit_version()` answers 2025.09.6 and
+`rdkit_version()` the cartridge's own 0.77.0, as upstream's does. RDKit's libraries do not depend on the PostgreSQL
+version, and compiling them takes longer than anything else here (5.5 minutes on 4 cores of an
+M-series Mac), so they are an image of their own, `dev.local/cloudburrow-alloydb-rdkit`, built
+once per machine the first time any AlloyDB server starts; each version's image then compiles only
+the cartridge's sources against that version's headers, with the libraries mounted for the build
+and not copied into the server's image. UNVERIFIED (re-read 2026-12-01): which RDKit release Google
+builds the 4.8.0 cartridge from (`Release_2025_09_1` to `Release_2026_09_3` all make 4.8.0), and
+whether it has InChI and Avalon.
+
+Licences: plv8 PostgreSQL, V8 BSD-3-Clause, `libnode` MIT (with the ICU, OpenSSL, c-ares, nghttp2,
+brotli, zstd, simdjson, simdutf and ada libraries it links), RDKit and the Avalon toolkit
+BSD-3-Clause, InChI MIT, RingDecomposerLib BSD-3-Clause, better-enums BSD-2-Clause and Boost BSL-1.0:
+no GPL, LGPL or AGPL. Cairo and FreeType, which RDKit can draw with, are off. As with PostGIS, the
+sources are downloaded and compiled into a local image on your machine, and none of them is in this
+repository. A build that fails leaves the server on its PostGIS image without plv8 and rdkit, and
+says why in the log.
+
 ### The page's other extensions, contrib versions and alloydbsuperuser (#2311)
 
 The extensions image also builds the page's other extensions and its two logical decoding plugins
@@ -334,8 +385,7 @@ postgis.net/docs/manual-3.6/postgis_installation.html): how AlloyDB lets a membe
 DATABASE`, and PostGIS's install page does not give the privileges either. AlloyDB may instead
 make alloydbsuperuser the owner of its databases; CloudBurrow takes the narrower route.
 
-Not built: `plv8` 3.2.3 (it compiles V8), `rdkit` 4.8.0 (it compiles RDKit's C++ with Boost),
-`oracle_fdw` 1.2 (it links Oracle's Instant Client, under Oracle's licence, which only you may
+Not built: `oracle_fdw` 1.2 (it links Oracle's Instant Client, under Oracle's licence, which only you may
 accept), and AlloyDB's own `alloydb_scann`, `google_columnar_engine`, `google_db_advisor`,
 `google_plan_management`, `parameterized_secure_views`, `bigquery_fdw` and `external_search_fdw`,
 whose source Google does not publish. `CREATE EXTENSION` of any of these answers that it is not

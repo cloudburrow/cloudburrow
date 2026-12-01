@@ -772,14 +772,201 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
+  # RDKit's libraries (#2315), which rdkit's cartridge links, the same for
+  # every version: compiling them takes 5.5 minutes with 4 jobs on an
+  # M-series Mac and longer on a runner, which may not fit a job, so
+  # alloydb-rdkit-1 to 3 build them in steps that each continue the last
+  # one's image (go run ./tools/alloydbimages -stage rdkit -budget), the
+  # first two for 11 minutes and the third to the end, each a job under 15
+  # minutes. The libraries' image is cached by its tag, which changes only
+  # with RDKit's release and the Dockerfiles, so a run whose cache holds it
+  # restores it in step 1 and skips the others. The step that completes it
+  # uploads it as alloydb-rdkit, which alloydb-images builds each version's
+  # plv8 and rdkit image with.
+  alloydb-rdkit-1:
+    name: AlloyDB RDKit libraries (step 1)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration')
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          check-latest: false
+      - name: RDKit's libraries' image's tag
+        id: tag
+        run: echo "tag=$(go run ./tools/alloydbimages -print-rdkit-tag)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        id: cache
+        with:
+          path: ${{ runner.temp }}/alloydb-rdkit/alloydb-rdkit.tar
+          key: alloydb-rdkit-${{ steps.tag.outputs.tag }}
+      - name: Build RDKit's libraries for 11m
+        id: build
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/alloydb-rdkit"
+          if [ -s "$RUNNER_TEMP/alloydb-rdkit/alloydb-rdkit.tar" ]; then
+            echo "RDKit's libraries' image $TAG is cached"
+            echo "done=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          time go run ./tools/alloydbimages -stage rdkit -budget 11m -save "$RUNNER_TEMP/alloydb-rdkit/out.tar"
+          if docker image inspect "$TAG" >/dev/null 2>&1; then
+            mv "$RUNNER_TEMP/alloydb-rdkit/out.tar" "$RUNNER_TEMP/alloydb-rdkit/alloydb-rdkit.tar"
+            echo "done=true" >> "$GITHUB_OUTPUT"
+          else
+            mv "$RUNNER_TEMP/alloydb-rdkit/out.tar" "$RUNNER_TEMP/alloydb-rdkit/alloydb-rdkit-step.tar"
+          fi
+          ls -l "$RUNNER_TEMP/alloydb-rdkit"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.build.outputs.done == 'true' && steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/alloydb-rdkit/alloydb-rdkit.tar
+          key: alloydb-rdkit-${{ steps.tag.outputs.tag }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.build.outputs.done == 'true'
+        with:
+          name: alloydb-rdkit
+          path: ${{ runner.temp }}/alloydb-rdkit/alloydb-rdkit.tar
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.build.outputs.done != 'true'
+        with:
+          name: alloydb-rdkit-step-1
+          path: ${{ runner.temp }}/alloydb-rdkit/alloydb-rdkit-step.tar
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  alloydb-rdkit-2:
+    name: AlloyDB RDKit libraries (step 2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [changes, alloydb-rdkit-1]
+    if: >-
+      !cancelled() && needs.alloydb-rdkit-1.result == 'success' && needs.alloydb-rdkit-1.outputs.done != 'true'
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          check-latest: false
+      - name: RDKit's libraries' image's tag
+        id: tag
+        run: echo "tag=$(go run ./tools/alloydbimages -print-rdkit-tag)" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: alloydb-rdkit-step-1
+          path: ${{ runner.temp }}/alloydb-rdkit-prev
+      - name: Build RDKit's libraries for 11m, continuing step 1's image
+        id: build
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/alloydb-rdkit"
+          docker load -q -i "$RUNNER_TEMP/alloydb-rdkit-prev/alloydb-rdkit-step.tar"
+          rm -rf "$RUNNER_TEMP/alloydb-rdkit-prev"
+          time go run ./tools/alloydbimages -stage rdkit -budget 11m -save "$RUNNER_TEMP/alloydb-rdkit/out.tar"
+          if docker image inspect "$TAG" >/dev/null 2>&1; then
+            mv "$RUNNER_TEMP/alloydb-rdkit/out.tar" "$RUNNER_TEMP/alloydb-rdkit/alloydb-rdkit.tar"
+            echo "done=true" >> "$GITHUB_OUTPUT"
+          else
+            mv "$RUNNER_TEMP/alloydb-rdkit/out.tar" "$RUNNER_TEMP/alloydb-rdkit/alloydb-rdkit-step.tar"
+          fi
+          ls -l "$RUNNER_TEMP/alloydb-rdkit"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.build.outputs.done == 'true'
+        with:
+          path: ${{ runner.temp }}/alloydb-rdkit/alloydb-rdkit.tar
+          key: alloydb-rdkit-${{ steps.tag.outputs.tag }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.build.outputs.done == 'true'
+        with:
+          name: alloydb-rdkit
+          path: ${{ runner.temp }}/alloydb-rdkit/alloydb-rdkit.tar
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.build.outputs.done != 'true'
+        with:
+          name: alloydb-rdkit-step-2
+          path: ${{ runner.temp }}/alloydb-rdkit/alloydb-rdkit-step.tar
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  alloydb-rdkit-3:
+    name: AlloyDB RDKit libraries (step 3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [changes, alloydb-rdkit-1, alloydb-rdkit-2]
+    if: >-
+      !cancelled() && needs.alloydb-rdkit-2.result == 'success' && needs.alloydb-rdkit-2.outputs.done != 'true'
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          check-latest: false
+      - name: RDKit's libraries' image's tag
+        id: tag
+        run: echo "tag=$(go run ./tools/alloydbimages -print-rdkit-tag)" >> "$GITHUB_OUTPUT"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: alloydb-rdkit-step-2
+          path: ${{ runner.temp }}/alloydb-rdkit-prev
+      - name: Build RDKit's libraries to the end, continuing step 2's image
+        id: build
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/alloydb-rdkit"
+          docker load -q -i "$RUNNER_TEMP/alloydb-rdkit-prev/alloydb-rdkit-step.tar"
+          rm -rf "$RUNNER_TEMP/alloydb-rdkit-prev"
+          time go run ./tools/alloydbimages -stage rdkit -save "$RUNNER_TEMP/alloydb-rdkit/out.tar"
+          if docker image inspect "$TAG" >/dev/null 2>&1; then
+            mv "$RUNNER_TEMP/alloydb-rdkit/out.tar" "$RUNNER_TEMP/alloydb-rdkit/alloydb-rdkit.tar"
+            echo "done=true" >> "$GITHUB_OUTPUT"
+          else
+            mv "$RUNNER_TEMP/alloydb-rdkit/out.tar" "$RUNNER_TEMP/alloydb-rdkit/alloydb-rdkit-step.tar"
+          fi
+          ls -l "$RUNNER_TEMP/alloydb-rdkit"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.build.outputs.done == 'true'
+        with:
+          path: ${{ runner.temp }}/alloydb-rdkit/alloydb-rdkit.tar
+          key: alloydb-rdkit-${{ steps.tag.outputs.tag }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: steps.build.outputs.done == 'true'
+        with:
+          name: alloydb-rdkit
+          path: ${{ runner.temp }}/alloydb-rdkit/alloydb-rdkit.tar
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
   alloydb-images:
     name: AlloyDB server images (PostgreSQL ${{ matrix.major }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [changes, alloydb-ext-images]
-    # It runs when alloydb-ext-images failed too, and fails at once, so
-    # that the compat job (which runs on its success or failure) runs its
-    # other shards' parts and its AlloyDB parts fail naming it.
+    needs: [changes, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3]
+    # It runs when alloydb-ext-images or an alloydb-rdkit step failed too,
+    # and fails at once, so that the compat job (which runs on its success
+    # or failure) runs its other shards' parts and its AlloyDB parts fail
+    # naming it.
     if: >-
       !cancelled() && needs.changes.result == 'success' && needs.alloydb-ext-images.result != 'skipped' &&
       (github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration'))
@@ -795,6 +982,15 @@ jobs:
         run: |
           echo "::error title=alloydb-ext-images::the alloydb-ext-images job ($RESULT) built no extensions images, which this job builds the PostGIS images over; re-run alloydb-ext-images (AlloyDB extensions images (PostgreSQL N)) and this job"
           exit 1
+      - name: Require RDKit's libraries
+        if: >-
+          needs.alloydb-rdkit-1.outputs.done != 'true' && needs.alloydb-rdkit-2.outputs.done != 'true' &&
+          needs.alloydb-rdkit-3.outputs.done != 'true'
+        env:
+          RESULTS: ${{ needs.alloydb-rdkit-1.result }} ${{ needs.alloydb-rdkit-2.result }} ${{ needs.alloydb-rdkit-3.result }}
+        run: |
+          echo "::error title=alloydb-rdkit::no alloydb-rdkit step (results: $RESULTS) built RDKit's libraries, which this job builds the plv8 and rdkit images with; re-run the AlloyDB RDKit libraries steps and this job"
+          exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
@@ -804,11 +1000,17 @@ jobs:
         with:
           name: alloydb-ext-images-${{ matrix.major }}
           path: ${{ runner.temp }}/alloydb-ext-images
-      - name: Build the PostGIS image over the extensions image
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: alloydb-rdkit
+          path: ${{ runner.temp }}/alloydb-rdkit
+      - name: Build the PostGIS and plv8 and rdkit images over the extensions image
         env:
           MAJOR: ${{ matrix.major }}
         run: |
           docker load -i "$RUNNER_TEMP/alloydb-ext-images/alloydb-ext-$MAJOR.tar"
+          docker load -i "$RUNNER_TEMP/alloydb-rdkit/alloydb-rdkit.tar"
+          rm -rf "$RUNNER_TEMP/alloydb-rdkit"
           mkdir -p "$RUNNER_TEMP/alloydb-images"
           time go run ./tools/alloydbimages -stage postgis -versions "POSTGRES_$MAJOR" -save "$RUNNER_TEMP/alloydb-images/alloydb-$MAJOR.tar"
           ls -l "$RUNNER_TEMP/alloydb-images"
@@ -2499,7 +2701,7 @@ jobs:
     name: ci-green
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, unit, race-warm, race-binaries, unit-cli, build, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-images, cross, integration, compat, compat-coverage]
+    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, unit, race-warm, race-binaries, unit-cli, build, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, compat, compat-coverage]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:

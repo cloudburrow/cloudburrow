@@ -393,12 +393,14 @@ type alloyDBEngine struct {
 	extFailed map[string]bool
 	extMu     sync.Mutex
 	buildExt  func(ctx context.Context, version string) (string, error)
-	// buildPostGIS builds and loads a version's PostGIS image over its
-	// extensions image (#2310; nil: alloyDBPostGISImage), which ext then
-	// holds; loadImage loads the extensions image when that fails (nil:
-	// alloyDBLoad).
-	buildPostGIS func(ctx context.Context, version, base string) (string, error)
-	loadImage    func(ctx context.Context, tag string) error
+	// buildPostGIS builds a version's PostGIS image over its extensions
+	// image (#2310; nil: alloyDBPostGISImage) and buildPLV8RDKit its plv8
+	// and rdkit image over that (#2315; nil: alloyDBPLV8RDKitImage);
+	// loadImage loads the last of them built into the cluster, which ext
+	// then holds (nil: alloyDBLoad).
+	buildPostGIS   func(ctx context.Context, version, base string) (string, error)
+	buildPLV8RDKit func(ctx context.Context, version, base string) (string, error)
+	loadImage      func(ctx context.Context, tag string) error
 	// growers stop the watches that grow the open encrypted volumes, by
 	// server (#2313).
 	growers map[string]func()

@@ -39,8 +39,9 @@ func alloyDBExtWant(version alloydbpb.DatabaseVersion) map[string]string {
 
 // alloyDBExtensionsPrimary creates a cluster of version with a primary
 // whose pg_cron, pg_hint_plan, pglogical and logical decoding flags are
-// on, and connects to it through the official Go connector and pgx.
-func alloyDBExtensionsPrimary(ctx context.Context, t *testing.T, h *Harness, version alloydbpb.DatabaseVersion, suffix int64) *pgx.Conn {
+// on, and connects to it through the official Go connector and pgx as
+// postgres: the connection and the primary's name.
+func alloyDBExtensionsPrimary(ctx context.Context, t *testing.T, h *Harness, version alloydbpb.DatabaseVersion, suffix int64) (*pgx.Conn, string) {
 	c := alloyDBClients(t, h)["grpc"]
 	major := strings.TrimPrefix(version.String(), "POSTGRES_")
 	cl := alloyDBNewCluster(ctx, t, h, c, fmt.Sprintf("ext%s-%d", major, suffix), version)
@@ -50,7 +51,7 @@ func alloyDBExtensionsPrimary(ctx context.Context, t *testing.T, h *Harness, ver
 	if v := alloyDBScalar(ctx, t, pg, "SHOW server_version_num"); !strings.HasPrefix(v, major) {
 		t.Fatalf("server_version_num %s, want %s", v, major)
 	}
-	return pg
+	return pg, primary.GetName()
 }
 
 // alloyDBCheckExtensions checks, on pg, a primary of version from
