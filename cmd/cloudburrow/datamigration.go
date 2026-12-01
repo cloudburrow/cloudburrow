@@ -104,7 +104,8 @@ func (s *dataMigrationService) Start(ctx context.Context) error {
 		state = filepath.Join(s.cfg.InstanceDir(), "datamigration.json")
 	}
 	b := &dmsBackend{cfg: s.cfg, sql: s.sql, alloy: s.alloy}
-	opts := datamigration.Options{Backend: b, CloudSQL: s.sql != nil, AlloyDB: s.alloy != nil, StaticIPs: b.staticIPs}
+	opts := datamigration.Options{Backend: b, CloudSQL: s.sql != nil, AlloyDB: s.alloy != nil, StaticIPs: b.staticIPs,
+		ServiceAttachment: b.serviceAttachment, ScriptEnv: b.scriptEnv}
 	api, err := datamigration.NewServer(state, opts)
 	if err != nil {
 		return err
@@ -352,8 +353,20 @@ func (b *dmsBackend) CreateCloudSQL(ctx context.Context, t datamigration.Target,
 		}
 		settings["ipConfiguration"] = cfg
 	}
+	loc := map[string]any{}
 	if z := st.GetZone(); z != "" {
-		settings["locationPreference"] = map[string]any{"zone": z}
+		loc["zone"] = z
+	}
+	if st.GetAvailabilityType() == dmspb.CloudSqlSettings_REGIONAL {
+		// "Multiple zones (Highly available)" (#2257): the replica is a
+		// REGIONAL instance, its standby in the secondary zone.
+		settings["availabilityType"] = "REGIONAL"
+		if z := st.GetSecondaryZone(); z != "" {
+			loc["secondaryZone"] = z
+		}
+	}
+	if len(loc) > 0 {
+		settings["locationPreference"] = loc
 	}
 	replica := map[string]any{"name": t.ID, "databaseVersion": t.Version, "masterInstanceName": sourceRep(t), "region": t.Location,
 		"instanceType": "READ_REPLICA_INSTANCE", "settings": settings}
@@ -598,6 +611,9 @@ func pgConnValue(v string) string {
 }
 
 func (b *dmsBackend) QueryTarget(ctx context.Context, t datamigration.Target, database, query string) ([][]string, error) {
+	if t.IAMEmail != "" {
+		return b.queryTargetIAM(ctx, t, database, query)
+	}
 	run, err := b.exec(ctx, t)
 	if err != nil {
 		return nil, err
@@ -985,4 +1001,128 @@ func (b *dmsBackend) staticIPs() []string {
 		return nil
 	}
 	return strings.Fields(string(out))
+}
+
+// dmsIAMRowLimit bounds the rows an IAM-authenticated query answers.
+const dmsIAMRowLimit = 1 << 20
+
+// queryTargetIAM runs query in t's database signed in with IAM database
+// authentication as t.IAMEmail (#2257), Database Migration Service's
+// service agent: Cloud SQL checks the instance's IAM authentication
+// flag, the agent's IAM database user and its cloudsql.instances.login,
+// as Cloud SQL Studio's IAM sign-in does; AlloyDB checks the agent is one
+// of the cluster's IAM users.
+func (b *dmsBackend) queryTargetIAM(ctx context.Context, t datamigration.Target, database, query string) ([][]string, error) {
+	if database == "" {
+		database = "postgres"
+	}
+	if t.CloudSQL {
+		if b.sql == nil {
+			return nil, apierror.FailedPrecondition("Cloud SQL is not served by this instance")
+		}
+		res, _, err := b.sql.StudioSQL(ctx, sqladmin.StudioLogin{Project: t.Project, Instance: t.ID, Database: database, IAMEmail: t.IAMEmail}, query, dmsIAMRowLimit)
+		var signIn sqladmin.ErrStudioSignIn
+		if errors.As(err, &signIn) {
+			// The agent's IAM sign-in was refused: what Google's job
+			// reports is the database's refusal, which names the user.
+			return nil, apierror.FailedPrecondition("IAM database authentication to %s as %s failed: %v", t.ID, t.IAMEmail, signIn.Err)
+		}
+		if err != nil {
+			var ae *apierror.Error
+			if errors.As(err, &ae) {
+				return nil, err
+			}
+			return nil, apierror.FailedPrecondition("the destination %s: %v", t.ID, err)
+		}
+		var rows [][]string
+		for _, r := range res {
+			for _, row := range r.Rows {
+				out := make([]string, len(row))
+				for i, v := range row {
+					if v != nil {
+						out[i] = *v
+					}
+				}
+				rows = append(rows, out)
+			}
+		}
+		return rows, nil
+	}
+	api := b.alloy.API()
+	if api == nil {
+		return nil, apierror.FailedPrecondition("AlloyDB is not served by this instance")
+	}
+	list, err := api.ListInstances(ctx, &alloydbpb.ListInstancesRequest{Parent: "projects/" + t.Project + "/locations/" + t.Location + "/clusters/" + t.ID})
+	if err != nil {
+		return nil, err
+	}
+	primary := ""
+	for _, in := range list.GetInstances() {
+		if in.GetInstanceType() == alloydbpb.Instance_PRIMARY {
+			primary = in.GetName()
+		}
+	}
+	if primary == "" {
+		return nil, apierror.FailedPrecondition("the AlloyDB cluster %s has no primary instance", t.ID)
+	}
+	resp, err := api.StudioExecuteSql(ctx, &alloydbpb.ExecuteSqlRequest{Instance: primary, Database: database, SqlStatement: query}, t.IAMEmail)
+	if err != nil {
+		return nil, err
+	}
+	if md := resp.GetMetadata(); md.GetStatus() == alloydbpb.ExecuteSqlMetadata_ERROR {
+		return nil, errors.New(md.GetMessage())
+	}
+	var rows [][]string
+	for _, r := range resp.GetSqlResults() {
+		for _, row := range r.GetRows() {
+			out := make([]string, len(row.GetValues()))
+			for i, v := range row.GetValues() {
+				out[i] = v.GetValue()
+			}
+			rows = append(rows, out)
+		}
+	}
+	return rows, nil
+}
+
+// serviceAttachment resolves a Private Service Connect service attachment
+// to the Cloud SQL instance that publishes it (#2257).
+func (b *dmsBackend) serviceAttachment(link string) (datamigration.PSCInstance, bool) {
+	if b.sql == nil {
+		return datamigration.PSCInstance{}, false
+	}
+	in, ok := b.sql.PSCInstance(link)
+	if !ok {
+		return datamigration.PSCInstance{}, false
+	}
+	return datamigration.PSCInstance{Project: in.Project, Instance: in.Instance, DNSName: in.DNSName, DatabaseVersion: in.DatabaseVersion}, true
+}
+
+// dmsScriptVars are the settings generateSshScript's script exports
+// (#2257), as `cloudburrow env` exports them: gcloud's Compute Engine
+// calls and credential refreshes go to this instance, and gcloud never
+// asks Google's metadata server, usage reporting or update check.
+var dmsScriptVars = []string{"GCE_METADATA_ROOT", "CLOUDSDK_METRICS_ENVIRONMENT", "CLOUDSDK_CORE_CHECK_GCE_METADATA",
+	"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING", "CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK", "CLOUDSDK_AUTH_DISABLE_CREDENTIALS",
+	"GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED", "CLOUDSDK_API_ENDPOINT_OVERRIDES_IAMCREDENTIALS",
+	"CLOUDSDK_AUTH_TOKEN_HOST", "CLOUDSDK_AUTH_MTLS_TOKEN_HOST", "CLOUDSDK_API_ENDPOINT_OVERRIDES_COMPUTE"}
+
+// scriptEnv is dmsScriptVars' NAME='VALUE' lines.
+func (b *dmsBackend) scriptEnv() ([]string, error) {
+	if !computeEnabled(b.cfg) || b.cfg.Endpoints.Compute == 0 {
+		return nil, errors.New("this instance does not serve Compute Engine: start it with --services including compute")
+	}
+	have := map[string]string{}
+	for _, v := range envVars(b.cfg, "", "") {
+		have[v.Name] = v.Value
+	}
+	out := make([]string, 0, len(dmsScriptVars))
+	for _, n := range dmsScriptVars {
+		v, ok := have[n]
+		if !ok {
+			return nil, fmt.Errorf("no value for %s", n)
+		}
+		out = append(out, n+"="+shellQuote(v))
+	}
+	return out, nil
 }

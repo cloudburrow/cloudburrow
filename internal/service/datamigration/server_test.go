@@ -573,14 +573,15 @@ func TestREST(t *testing.T) {
 	}
 	// gcloud's bodies carry Google's v1 request fields: resume's
 	// skipValidation (refused here only for the job's state), restart's
-	// restartFailedObjects, and promote's failback, which is not run.
+	// restartFailedObjects, and promote's failback, valid only in the
+	// FAILBACK phase, which these jobs never enter (#2257).
 	if c, m := post("/v1/"+parent+"/migrationJobs/j:resume", `{"skipValidation":true}`); c != 400 || !strings.Contains(fmt.Sprint(m), "FAILED_PRECONDITION") {
 		t.Errorf("resume a job not started, with skipValidation: %d %v", c, m)
 	}
 	if c, m := post("/v1/"+parent+"/migrationJobs/j:restart", `{"restartFailedObjects":true,"skipValidation":true}`); c != 400 || !strings.Contains(fmt.Sprint(m), "FAILED_PRECONDITION") {
 		t.Errorf("restart a job not started: %d %v", c, m)
 	}
-	if c, m := post("/v1/"+parent+"/migrationJobs/j:promote", `{"failback":true}`); c != 501 {
+	if c, m := post("/v1/"+parent+"/migrationJobs/j:promote", `{"failback":true}`); c != 400 || !strings.Contains(fmt.Sprint(m), "FAILBACK phase") {
 		t.Errorf("promote with failback: %d %v", c, m)
 	}
 	// demoteDestination is served (#2257), for an existing destination.

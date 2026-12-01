@@ -134,6 +134,10 @@ type Target struct {
 	// rather than creates (#2257): it is demoted before its migration and
 	// never deleted by it.
 	Existing bool
+	// IAMEmail, when set, is the principal a destination profile with IAM
+	// database authentication signs in as (#2257): QueryTarget runs as its
+	// IAM database user rather than as the administrator.
+	IAMEmail string
 }
 
 // MySQL reports whether the target is a MySQL server.
@@ -260,6 +264,14 @@ type Options struct {
 	StaticIPs func() []string
 	// Poll is how often a running job's copy is checked; 0 is 2 seconds.
 	Poll time.Duration
+	// ServiceAttachment resolves a Private Service Connect service
+	// attachment to the Cloud SQL instance it publishes (#2257); nil
+	// resolves none.
+	ServiceAttachment func(link string) (PSCInstance, bool)
+	// ScriptEnv are the NAME=VALUE settings (shell-quoted values) that keep
+	// generateSshScript's gcloud on this instance (#2257); nil answers it
+	// FAILED_PRECONDITION.
+	ScriptEnv func() ([]string, error)
 }
 
 // Server serves google.cloud.clouddms.v1.DataMigrationService.
@@ -484,7 +496,14 @@ func (s *Server) done(location, verb, target, requestID string, resp proto.Messa
 // statusOf is err as a google.rpc.Status, its details kept.
 func statusOf(err error) *spb.Status {
 	e := apierror.From(err)
-	return &spb.Status{Code: int32(e.Code), Message: e.Message, Details: e.Details}
+	msg := e.Message
+	if e.Code == codes.Internal && e.Cause != nil {
+		// A job's or an operation's failure in its destination's server
+		// (a Cloud SQL sync, a dump) says what failed, as Google's job
+		// errors do, rather than "internal error" (#2257).
+		msg = e.Cause.Error()
+	}
+	return &spb.Status{Code: int32(e.Code), Message: msg, Details: e.Details}
 }
 
 // replay is the operation an earlier request with requestID returned, so

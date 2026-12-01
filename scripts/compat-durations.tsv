@@ -88,6 +88,11 @@
 # TestDataMigrationMySQLPhysical (alloydb) and TestDataMigrationPhysicalThroughThePage
 # (sql browser), #2257, are estimates, 220 and 170: 113 s and 86 s on a Mac
 # with the XtraBackup image already pulled, about twice that on CI's runners.
+# TestDataMigrationIAMAuthenticationPrivateServiceConnect, TestDataMigrationRegionalCloudSQLDestination
+# and TestDataMigrationGenerateSshScriptRuns (alloydb) and TestDataMigrationRegionalPSCAndScriptThroughThePage
+# (sql browser), #2257 round 4, are estimates, 60, 300, 130 and 100: 16-29 s, 147 s
+# (its MySQL REGIONAL destination's standby made twice), 63 s (one Compute
+# Engine VM booted) and 38 s on a Mac, about twice that on CI's runners.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -127,6 +132,8 @@ alloydb	c	TestAlloyDBUpgradePaths2291	70
 alloydb	c	TestBackupDRAlloyDBCMEKVault	35
 alloydb	c	TestBackupDRAlloyDBRoundTrip	47
 alloydb	c	TestDataMigrationCloudSQLDestinationCMEK	88
+alloydb	c	TestDataMigrationGenerateSshScriptRuns	130
+alloydb	c	TestDataMigrationIAMAuthenticationPrivateServiceConnect	60
 alloydb	c	TestDataMigrationMySQLClientCertReverseSSH	74
 alloydb	c	TestDataMigrationMySQLDumpPath	81
 alloydb	c	TestDataMigrationMySQLExistingInstanceNoGTID	77
@@ -137,6 +144,7 @@ alloydb	c	TestDataMigrationPostgresExistingAlloyDBObjects	45
 alloydb	c	TestDataMigrationPostgresToAlloyDB	29
 alloydb	c	TestDataMigrationPostgresToCloudSQL	76
 alloydb	c	TestDataMigrationPostgresVerifiedSSLForwardSSH	125
+alloydb	c	TestDataMigrationRegionalCloudSQLDestination	300
 alloydb	c	TestGcloudAlloyDB	99
 alloydb	c	TestGcloudAlloyDBCMEK	10
 alloydb	c	TestGcloudDatabaseMigration	88
@@ -1620,6 +1628,7 @@ sql	b	TestCloudSQLZonesNetworkingBackupsAndCharts	59
 sql	b	TestConnectionPoliciesThroughTheBrowser	14
 sql	b	TestDataMigrationExistingDestinationThroughThePage	60
 sql	b	TestDataMigrationPhysicalThroughThePage	170
+sql	b	TestDataMigrationRegionalPSCAndScriptThroughThePage	100
 sql	b	TestDataMigrationSelectedDatabasesThroughThePage	29
 sql	b	TestDataMigrationThroughThePage	52
 sql	b	TestPrivateCAKMSKeyCMEKBucketAndRulesThroughThePage	14

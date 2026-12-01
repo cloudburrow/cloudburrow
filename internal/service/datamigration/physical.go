@@ -73,8 +73,9 @@ type PhysicalIssue struct {
 }
 
 // physicalCodes are the Database Migration Service verification codes of
-// Cloud SQL's externalSyncSettingError types. UNVERIFIED: Google
-// documents this mapping; the backup folder's findings (INVALID_FILE_INFO,
+// Cloud SQL's externalSyncSettingError types.
+// UNVERIFIED (docs re-read 2026-12-01: https://docs.cloud.google.com/database-migration/docs/mysql/migrate-with-physical-xtrabackup):
+// Google does not document this mapping; the backup folder's findings (INVALID_FILE_INFO,
 // INSUFFICIENT_GCS_PERMISSIONS), which no MigrationJobVerificationError
 // code names, are ERROR_CODE_UNSPECIFIED.
 var physicalCodes = map[string]dmspb.MigrationJobVerificationError_ErrorCode{

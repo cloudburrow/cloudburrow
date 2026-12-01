@@ -25680,8 +25680,8 @@
     "Key": "datamigration",
     "Title": "Database Migration Service (v1)",
     "counts": {
-      "Unimplemented": 2,
-      "Verified": 39
+      "Unimplemented": 1,
+      "Verified": 40
     },
     "rows": [
       {
@@ -25709,15 +25709,17 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/CreateConnectionProfile",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration2257_test.go:233 TestDataMigrationMySQLExistingInstanceNoGTID",
-          "test/compat/datamigration2257_test.go:361 TestDataMigrationPostgresExistingAlloyDBObjects",
-          "test/compat/datamigration2257_test.go:488 TestDataMigrationPostgresVerifiedSSLForwardSSH",
-          "test/compat/datamigration2257_test.go:591 TestDataMigrationMySQLClientCertReverseSSH",
-          "test/compat/datamigration2257_test.go:705 TestDataMigrationMySQLDumpPath",
+          "test/compat/datamigration2257_test.go:251 TestDataMigrationMySQLExistingInstanceNoGTID",
+          "test/compat/datamigration2257_test.go:379 TestDataMigrationPostgresExistingAlloyDBObjects",
+          "test/compat/datamigration2257_test.go:506 TestDataMigrationPostgresVerifiedSSLForwardSSH",
+          "test/compat/datamigration2257_test.go:609 TestDataMigrationMySQLClientCertReverseSSH",
+          "test/compat/datamigration2257_test.go:723 TestDataMigrationMySQLDumpPath",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
-          "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigration_test.go:449 TestDataMigrationPostgresToAlloyDB",
+          "test/compat/datamigration_test.go:548 TestDataMigrationMySQLToCloudSQL",
+          "test/compat/datamigrationaccess2257_test.go:183 TestDataMigrationRegionalCloudSQLDestination",
+          "test/compat/datamigrationaccess2257_test.go:45 TestDataMigrationIAMAuthenticationPrivateServiceConnect",
           "test/compat/datamigrationfilters2257_test.go:193 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:270 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
@@ -25728,6 +25730,7 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/CreateConversionWorkspace",
         "status": "Verified",
         "tests": [
+          "test/compat/datamigrationaccess2257_test.go:45 TestDataMigrationIAMAuthenticationPrivateServiceConnect",
           "test/compat/datamigrationconversion2257_test.go:38 TestDataMigrationConversionWorkspaces"
         ]
       },
@@ -25742,15 +25745,16 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/CreateMigrationJob",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration2257_test.go:233 TestDataMigrationMySQLExistingInstanceNoGTID",
-          "test/compat/datamigration2257_test.go:361 TestDataMigrationPostgresExistingAlloyDBObjects",
-          "test/compat/datamigration2257_test.go:488 TestDataMigrationPostgresVerifiedSSLForwardSSH",
-          "test/compat/datamigration2257_test.go:591 TestDataMigrationMySQLClientCertReverseSSH",
-          "test/compat/datamigration2257_test.go:705 TestDataMigrationMySQLDumpPath",
+          "test/compat/datamigration2257_test.go:251 TestDataMigrationMySQLExistingInstanceNoGTID",
+          "test/compat/datamigration2257_test.go:379 TestDataMigrationPostgresExistingAlloyDBObjects",
+          "test/compat/datamigration2257_test.go:506 TestDataMigrationPostgresVerifiedSSLForwardSSH",
+          "test/compat/datamigration2257_test.go:609 TestDataMigrationMySQLClientCertReverseSSH",
+          "test/compat/datamigration2257_test.go:723 TestDataMigrationMySQLDumpPath",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
-          "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigration_test.go:449 TestDataMigrationPostgresToAlloyDB",
+          "test/compat/datamigration_test.go:548 TestDataMigrationMySQLToCloudSQL",
+          "test/compat/datamigrationaccess2257_test.go:183 TestDataMigrationRegionalCloudSQLDestination",
           "test/compat/datamigrationfilters2257_test.go:193 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:270 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
@@ -25761,16 +25765,16 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/CreatePrivateConnection",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:659 TestDataMigrationUnserved"
+          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved"
         ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/DeleteConnectionProfile",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration2257_test.go:488 TestDataMigrationPostgresVerifiedSSLForwardSSH",
+          "test/compat/datamigration2257_test.go:506 TestDataMigrationPostgresVerifiedSSLForwardSSH",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigrationfilters2257_test.go:193 TestDataMigrationCloudSQLDestinationCMEK"
         ]
       },
@@ -25792,14 +25796,15 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/DeleteMigrationJob",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration2257_test.go:233 TestDataMigrationMySQLExistingInstanceNoGTID",
-          "test/compat/datamigration2257_test.go:488 TestDataMigrationPostgresVerifiedSSLForwardSSH",
-          "test/compat/datamigration2257_test.go:591 TestDataMigrationMySQLClientCertReverseSSH",
-          "test/compat/datamigration2257_test.go:705 TestDataMigrationMySQLDumpPath",
+          "test/compat/datamigration2257_test.go:251 TestDataMigrationMySQLExistingInstanceNoGTID",
+          "test/compat/datamigration2257_test.go:506 TestDataMigrationPostgresVerifiedSSLForwardSSH",
+          "test/compat/datamigration2257_test.go:609 TestDataMigrationMySQLClientCertReverseSSH",
+          "test/compat/datamigration2257_test.go:723 TestDataMigrationMySQLDumpPath",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
-          "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigration_test.go:449 TestDataMigrationPostgresToAlloyDB",
+          "test/compat/datamigration_test.go:548 TestDataMigrationMySQLToCloudSQL",
+          "test/compat/datamigrationaccess2257_test.go:183 TestDataMigrationRegionalCloudSQLDestination",
           "test/compat/datamigrationfilters2257_test.go:193 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:270 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
@@ -25809,7 +25814,7 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/DeletePrivateConnection",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:659 TestDataMigrationUnserved"
+          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved"
         ]
       },
       {
@@ -25823,6 +25828,7 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/DescribeDatabaseEntities",
         "status": "Verified",
         "tests": [
+          "test/compat/datamigrationaccess2257_test.go:45 TestDataMigrationIAMAuthenticationPrivateServiceConnect",
           "test/compat/datamigrationconversion2257_test.go:38 TestDataMigrationConversionWorkspaces"
         ]
       },
@@ -25830,17 +25836,23 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/FetchStaticIps",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:659 TestDataMigrationUnserved"
+          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved"
         ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/GenerateSshScript",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/datamigrationaccess2257_test.go:183 TestDataMigrationRegionalCloudSQLDestination",
+          "test/compat/datamigrationaccess2257_test.go:352 TestDataMigrationGenerateSshScriptRuns"
+        ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/GenerateTcpProxyScript",
         "status": "Unimplemented",
+        "tests": [
+          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved"
+        ],
         "note": "returns UNIMPLEMENTED (in-process check)"
       },
       {
@@ -25848,7 +25860,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigrationaccess2257_test.go:45 TestDataMigrationIAMAuthenticationPrivateServiceConnect",
           "test/compat/datamigrationfilters2257_test.go:193 TestDataMigrationCloudSQLDestinationCMEK"
         ]
       },
@@ -25871,7 +25884,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigrationfilters2257_test.go:270 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
           "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
@@ -25881,7 +25894,7 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/GetPrivateConnection",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:659 TestDataMigrationUnserved"
+          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved"
         ]
       },
       {
@@ -25896,7 +25909,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL"
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL"
         ]
       },
       {
@@ -25918,27 +25931,28 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL"
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL"
         ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/ListPrivateConnections",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:659 TestDataMigrationUnserved"
+          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved"
         ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/PromoteMigrationJob",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration2257_test.go:233 TestDataMigrationMySQLExistingInstanceNoGTID",
-          "test/compat/datamigration2257_test.go:361 TestDataMigrationPostgresExistingAlloyDBObjects",
-          "test/compat/datamigration2257_test.go:591 TestDataMigrationMySQLClientCertReverseSSH",
+          "test/compat/datamigration2257_test.go:251 TestDataMigrationMySQLExistingInstanceNoGTID",
+          "test/compat/datamigration2257_test.go:379 TestDataMigrationPostgresExistingAlloyDBObjects",
+          "test/compat/datamigration2257_test.go:609 TestDataMigrationMySQLClientCertReverseSSH",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
-          "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigration_test.go:449 TestDataMigrationPostgresToAlloyDB",
+          "test/compat/datamigration_test.go:548 TestDataMigrationMySQLToCloudSQL",
+          "test/compat/datamigrationaccess2257_test.go:183 TestDataMigrationRegionalCloudSQLDestination",
           "test/compat/datamigrationfilters2257_test.go:270 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
           "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
@@ -25957,7 +25971,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL"
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL"
         ]
       },
       {
@@ -25978,6 +25992,7 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/SeedConversionWorkspace",
         "status": "Verified",
         "tests": [
+          "test/compat/datamigrationaccess2257_test.go:45 TestDataMigrationIAMAuthenticationPrivateServiceConnect",
           "test/compat/datamigrationconversion2257_test.go:38 TestDataMigrationConversionWorkspaces"
         ]
       },
@@ -25985,15 +26000,16 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/StartMigrationJob",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration2257_test.go:233 TestDataMigrationMySQLExistingInstanceNoGTID",
-          "test/compat/datamigration2257_test.go:361 TestDataMigrationPostgresExistingAlloyDBObjects",
-          "test/compat/datamigration2257_test.go:488 TestDataMigrationPostgresVerifiedSSLForwardSSH",
-          "test/compat/datamigration2257_test.go:591 TestDataMigrationMySQLClientCertReverseSSH",
-          "test/compat/datamigration2257_test.go:705 TestDataMigrationMySQLDumpPath",
+          "test/compat/datamigration2257_test.go:251 TestDataMigrationMySQLExistingInstanceNoGTID",
+          "test/compat/datamigration2257_test.go:379 TestDataMigrationPostgresExistingAlloyDBObjects",
+          "test/compat/datamigration2257_test.go:506 TestDataMigrationPostgresVerifiedSSLForwardSSH",
+          "test/compat/datamigration2257_test.go:609 TestDataMigrationMySQLClientCertReverseSSH",
+          "test/compat/datamigration2257_test.go:723 TestDataMigrationMySQLDumpPath",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
-          "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigration_test.go:449 TestDataMigrationPostgresToAlloyDB",
+          "test/compat/datamigration_test.go:548 TestDataMigrationMySQLToCloudSQL",
+          "test/compat/datamigrationaccess2257_test.go:183 TestDataMigrationRegionalCloudSQLDestination",
           "test/compat/datamigrationfilters2257_test.go:270 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
           "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
@@ -26004,14 +26020,14 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL"
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL"
         ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/UpdateConnectionProfile",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL"
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL"
         ]
       },
       {
@@ -26032,12 +26048,12 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/VerifyMigrationJob",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration2257_test.go:233 TestDataMigrationMySQLExistingInstanceNoGTID",
-          "test/compat/datamigration2257_test.go:488 TestDataMigrationPostgresVerifiedSSLForwardSSH",
-          "test/compat/datamigration2257_test.go:591 TestDataMigrationMySQLClientCertReverseSSH",
-          "test/compat/datamigration2257_test.go:705 TestDataMigrationMySQLDumpPath",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
+          "test/compat/datamigration2257_test.go:251 TestDataMigrationMySQLExistingInstanceNoGTID",
+          "test/compat/datamigration2257_test.go:506 TestDataMigrationPostgresVerifiedSSLForwardSSH",
+          "test/compat/datamigration2257_test.go:609 TestDataMigrationMySQLClientCertReverseSSH",
+          "test/compat/datamigration2257_test.go:723 TestDataMigrationMySQLDumpPath",
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigration_test.go:548 TestDataMigrationMySQLToCloudSQL",
           "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
         ]
       }

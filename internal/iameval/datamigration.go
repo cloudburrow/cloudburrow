@@ -62,6 +62,7 @@ var DataMigration = &Service{
 			// The JSON API's methods clouddmspb has none for (#2257),
 			// from their reference pages (read 2026-11-25).
 			"DemoteDestination":        {"datamigration.migrationjobs.demoteDestination", "name"},
+			"GenerateSshScript":        {"datamigration.migrationjobs.generateSshScript", "migration_job"},
 			"FetchSourceObjects":       {"datamigration.migrationjobs.fetchSourceObjects", "name"},
 			"GetMigrationJobObject":    {"datamigration.objects.get", "name"},
 			"ListMigrationJobObjects":  {"datamigration.objects.list", "parent"},

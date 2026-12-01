@@ -313,3 +313,75 @@ func TestConsoleDataMigration(t *testing.T) {
 		t.Errorf("Cloud SQL without Database Migration Service offers %+v", a)
 	}
 }
+
+// TestConsoleDataMigrationRound4 (#2257): Create connection profile's
+// Multiple zones (Highly available) makes a REGIONAL Cloud SQL
+// destination in its two zones, shown on its page; an existing instance's
+// profile takes Private IP (a service attachment) and IAM database
+// authentication, the latter refused for MySQL; a job's View script
+// answers generateSshScript's script as the result's text.
+func TestConsoleDataMigrationRound4(t *testing.T) {
+	ctx := context.Background()
+	const project = "dms-console4"
+	attachment := "projects/123/regions/us-central1/serviceAttachments/a-1"
+	api, err := datamigration.NewServer("", datamigration.Options{Backend: &unreachableDMSBackend{}, CloudSQL: true, AlloyDB: true,
+		ServiceAttachment: func(link string) (datamigration.PSCInstance, bool) {
+			return datamigration.PSCInstance{Project: project, Instance: "pg1", DNSName: "pg1.example.", DatabaseVersion: "POSTGRES_16"}, link == attachment
+		},
+		ScriptEnv: func() ([]string, error) { return []string{"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING='true'"}, nil }})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := &dataMigrationService{api: api}
+	profiles, jobs := dmsProfilesProvider{svc: svc}, dmsJobsProvider{svc: svc}
+	_, pf := profiles.CreateForm()
+	src, err := profiles.Create(ctx, project, formDefaults(pf, map[string]string{"kind": "mysql", "profileId": "my-src",
+		"host": "10.1.2.3", "port": "3306", "username": "root", "password": "pw"}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	dst, err := profiles.Create(ctx, project, formDefaults(pf, map[string]string{"kind": "cloudsql", "profileId": "ha-dst", "sourceId": src,
+		"version": "MYSQL_8_0", "rootPassword": "Root-pass1", "availability": "REGIONAL", "zone": "us-central1-a", "secondaryZone": "us-central1-c"}))
+	if err != nil {
+		t.Fatalf("a REGIONAL destination: %v", err)
+	}
+	d, err := profiles.Detail(ctx, project, []string{dst})
+	if err != nil || !strings.Contains(consoleDetailText(d), "Multiple zones (Highly available): primary us-central1-a, secondary us-central1-c") {
+		t.Errorf("the REGIONAL profile's page: %s %v", consoleDetailText(d), err)
+	}
+	if _, err := profiles.Create(ctx, project, formDefaults(pf, map[string]string{"kind": "cloudsql-existing", "profileId": "my-iam",
+		"existingId": "my1", "existingEngine": "mysql", "iamAuth": "true"})); err == nil || !strings.Contains(err.Error(), "only supported for PostgreSQL") {
+		t.Errorf("IAM authentication on a MySQL destination: %v", err)
+	}
+	psc, err := profiles.Create(ctx, project, formDefaults(pf, map[string]string{"kind": "cloudsql-existing", "profileId": "pg-psc",
+		"existingId": "pg1", "existingEngine": "postgresql", "dstConnectivity": "psc", "dstHost": "pg1.example.", "serviceAttachment": attachment, "iamAuth": "true"}))
+	if err != nil {
+		t.Fatalf("a Private IP, IAM destination: %v", err)
+	}
+	d, err = profiles.Detail(ctx, project, []string{psc})
+	text := consoleDetailText(d)
+	for _, w := range []string{"Private IP", attachment, "IAM database authentication", datamigration.ServiceAgent(project)} {
+		if err != nil || !strings.Contains(text, w) {
+			t.Errorf("the PSC profile's page lacks %q: %s %v", w, text, err)
+		}
+	}
+
+	jf := jobs.CreateFormFor(ctx, project)
+	job, err := jobs.Create(ctx, project, formDefaults(jf, map[string]string{"jobId": "ha", "source": src, "destination": dst}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var view *console.Action
+	for _, a := range jobs.DetailActions(ctx, project, []string{job}) {
+		if a.ID == dmsActSSHScript {
+			view = &a
+		}
+	}
+	if view == nil {
+		t.Fatal("the job's page has no View script")
+	}
+	res, err := jobs.ActAtResult(ctx, project, []string{job}, dmsActSSHScript, formDefaults(view.Fields, map[string]string{"vm": "bastion", "vmPort": "2222"}))
+	if err != nil || res == nil || !strings.Contains(res.Text, "gcloud compute instances create") || !strings.Contains(res.Text, "export VM_PORT=2222") {
+		t.Fatalf("View script: %+v %v", res, err)
+	}
+}
