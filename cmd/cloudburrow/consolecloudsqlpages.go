@@ -467,6 +467,9 @@ var sqlPlace = map[string]string{
 	"designate-dr-replica": "replicas", "clear-dr-replica": "replicas", "switchover": "replicas",
 	"blue-green-create": "replicas", "blue-green-switchover": "replicas", "blue-green-delete": "replicas",
 	"verify-external-sync": "replicas", "start-external-sync": "replicas", "demote": "replicas",
+	// Read pools (#1524).
+	"create-read-pool": "replicas", "convert-to-read-pool": "replicas", "convert-to-read-replica": "read-pool-nodes",
+	"edit-read-pool": "read-pool-nodes",
 }
 
 // sqlRowActions are the actions drawn on each row of a menu page rather
@@ -583,7 +586,7 @@ func googleLayout(ctx context.Context, svc *sqladminapi.Service, project string,
 	}
 	byID["replicas"] = sqlReplicasSection(in)
 	byID["operations"] = sqlOperationsSection(ctx, svc, project, in.Name)
-	order := []string{"connections", "users", "databases", "backups", "replicas", "operations"}
+	order := []string{"read-pool-nodes", "connections", "users", "databases", "backups", "replicas", "operations"}
 	for _, id := range order {
 		if s, ok := byID[id]; ok {
 			sections = append(sections, s)

@@ -182,6 +182,14 @@ type Server struct {
 	// servers are the instances whose server in the cluster has another
 	// name than theirs (Spec.Server, #1614), by instance name.
 	servers sync.Map
+	// poolTurns are the read pools' read endpoints' turns among their
+	// nodes, by instance (readpool.go, #1524).
+	poolTurns sync.Map
+	// asMu guards nodeCPU and cpuLast, the read pool autoscaler's CPU
+	// readings by node server.
+	asMu    sync.Mutex
+	nodeCPU NodeCPU
+	cpuLast map[string]cpuSample
 	// bgs are the blue-green deployments (#1614); emu guards them.
 	bgs map[string]*blueGreen
 	// Wrap, when set before Start, wraps the API's handler: the gate
@@ -238,6 +246,7 @@ func (s *Server) Start(context.Context) error {
 	if s.writes != nil {
 		s.stopMaint = make(chan struct{})
 		go s.maintenanceLoop(s.stopMaint)
+		go s.autoscaleLoop(s.stopMaint)
 	}
 	// Loopback-only, but a rebound or cross-site page reaches
 	// loopback too (#676, #1586).
@@ -488,6 +497,9 @@ func (s *Server) route(r *http.Request, base string, p []string) (string, any, e
 			"CloudBurrow's instances are %s.", s.instanceNames())
 	}
 	if err := s.stoppedRefusal(c, r.Method, rest, verb); err != nil {
+		return "sql.instances", nil, err
+	}
+	if err := s.poolRefusal(c, r.Method, rest, verb); err != nil {
 		return "sql.instances", nil, err
 	}
 	if verb == "generateEphemeralCert" {

@@ -120,7 +120,6 @@ func refusedValues(why string, ok ...string) fieldRule {
 const (
 	databaseCenterWhy = "Database Center is not served: no instance metadata is sent anywhere"
 	maintenanceWhy    = "no Google-managed maintenance is ever done here: an instance's server is the image's version, and it has no maintenance versions"
-	readPoolWhy       = "read pools (READ_POOL_INSTANCE, Enterprise Plus) are not served; create read replicas with masterInstanceName"
 )
 
 // instanceFields are DatabaseInstance's properties, as instances.insert,
@@ -158,7 +157,8 @@ var instanceFields = map[string]fieldRule{
 	"databaseCenterIntegration": refusedValues(databaseCenterWhy, "DATABASE_CENTER_INTEGRATION_UNSPECIFIED", "DISABLED"),
 	"geminiConfig":              refused501("Gemini in Databases is not served"),
 	"maintenanceVersion":        refused501(maintenanceWhy),
-	"nodeCount":                 refused501(readPoolWhy),
+	// A read pool's nodes (#1524): readpool.go.
+	"nodeCount": kept,
 	// A MySQL primary's DR replica (#1614): switchover.go.
 	"replicationCluster": kept,
 	"switchTransactionLogsToCloudStorageEnabled": refused501("point-in-time recovery logs are kept with the instance's backups, " +
@@ -204,7 +204,8 @@ var settingsFields = map[string]fieldRule{
 	"enableGoogleMlIntegration": refused501("the server has no Vertex AI integration (google_ml_integration)"),
 	// passwordValidationPolicy is checked by users.insert and update (#1876).
 	"passwordValidationPolicy": kept,
-	"readPoolAutoScaleConfig":  refused501(readPoolWhy),
+	// A read pool's autoscaling (#1524): readpool.go.
+	"readPoolAutoScaleConfig": kept,
 }
 
 // userFields are User's properties, as users.insert and update take them.

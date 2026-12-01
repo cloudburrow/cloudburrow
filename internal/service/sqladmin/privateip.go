@@ -170,12 +170,37 @@ func (s *Server) assignNetworkingLocked(next *Spec) error {
 		next.PrivateIP, next.PrivateNetwork = "", ""
 		return nil
 	}
+	ranges, names, err := s.privateRangesLocked(*next, pn)
+	if err != nil {
+		return err
+	}
+	if next.PrivateIP != "" && next.PrivateNetwork == pn {
+		if ip := net.ParseIP(next.PrivateIP); ip != nil {
+			for _, n := range names {
+				if ranges[n].Contains(ip) {
+					return nil
+				}
+			}
+		}
+	}
+	next.PrivateIP = ""
+	ip, err := s.freePrivateIPLocked(*next)
+	if err != nil {
+		return err
+	}
+	next.PrivateIP, next.PrivateNetwork = ip, pn
+	return nil
+}
+
+// privateRangesLocked are the allocated ranges spec's private IP on
+// network pn is taken from, by name, and their names in order.
+func (s *Server) privateRangesLocked(spec Spec, pn string) (map[string]*net.IPNet, []string, error) {
 	ranges := map[string]*net.IPNet{}
 	var nets Networks
 	if s.networks != nil {
 		nets = s.networks()
 	}
-	named, _ := next.ipConfig()["allocatedIpRange"].(string)
+	named, _ := spec.ipConfig()["allocatedIpRange"].(string)
 	switch {
 	case nets == nil:
 		ranges[""] = fallbackPrivateRange
@@ -191,28 +216,44 @@ func (s *Server) assignNetworkingLocked(next *Spec) error {
 		// failure is NETWORK_NOT_PEERED (configure-private-ip). The
 		// wording around it is UNVERIFIED (re-read 2026-11-22:
 		// https://docs.cloud.google.com/sql/docs/postgres/configure-private-ip).
-		return Errorf(http.StatusBadRequest, "Invalid request: Incorrect Service Networking config for instance: %s:%s:NETWORK_NOT_PEERED. "+
-			"Allocate an IP range for private services access on %s (a global address with purpose VPC_PEERING).", next.Project, next.Name, pn)
+		return nil, nil, Errorf(http.StatusBadRequest, "Invalid request: Incorrect Service Networking config for instance: %s:%s:NETWORK_NOT_PEERED. "+
+			"Allocate an IP range for private services access on %s (a global address with purpose VPC_PEERING).", spec.Project, spec.Name, pn)
 	}
 	names := make([]string, 0, len(ranges))
 	for n := range ranges {
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	if next.PrivateIP != "" && next.PrivateNetwork == pn {
-		if ip := net.ParseIP(next.PrivateIP); ip != nil {
-			for _, n := range names {
-				if ranges[n].Contains(ip) {
-					return nil
-				}
-			}
-		}
+	return ranges, names, nil
+}
+
+// freePrivateIPLocked is the first free address (from .3, as Cloud SQL's
+// first instance in a range has) of spec's private ranges: one no other
+// instance, nor a read pool node (#1524), nor spec itself already has.
+// The caller holds s.emu.
+func (s *Server) freePrivateIPLocked(spec Spec) (string, error) {
+	pn := spec.privateNetwork()
+	ranges, names, err := s.privateRangesLocked(spec, pn)
+	if err != nil {
+		return "", err
 	}
 	used := map[string]bool{}
+	if spec.PrivateNetwork == pn && spec.PrivateIP != "" {
+		used[spec.PrivateIP] = true
+	}
+	for _, ip := range spec.NodeIPs {
+		used[ip] = true
+	}
 	if s.writes != nil {
 		for name, c := range s.writes.byName {
-			if name != next.Name && c.spec.PrivateNetwork == pn && c.spec.PrivateIP != "" {
+			if name == spec.Name || c.spec.PrivateNetwork != pn {
+				continue
+			}
+			if c.spec.PrivateIP != "" {
 				used[c.spec.PrivateIP] = true
+			}
+			for _, ip := range c.spec.NodeIPs {
+				used[ip] = true
 			}
 		}
 	}
@@ -225,12 +266,11 @@ func (s *Server) assignNetworkingLocked(next *Spec) error {
 			b := make(net.IP, 4)
 			binary.BigEndian.PutUint32(b, base+off)
 			if !used[b.String()] {
-				next.PrivateIP, next.PrivateNetwork = b.String(), pn
-				return nil
+				return b.String(), nil
 			}
 		}
 	}
-	return Errorf(http.StatusBadRequest, "Invalid request: Couldn't find free blocks in allocated IP ranges on %s.", pn)
+	return "", Errorf(http.StatusBadRequest, "Invalid request: Couldn't find free blocks in allocated IP ranges on %s.", pn)
 }
 
 // ipAddressesJSON is the instance's ipAddresses: PRIMARY unless
@@ -328,6 +368,18 @@ func (s *Server) endpointSnapshot() endpoints {
 			}
 			if sp.PrivateIP != "" {
 				out.private = append(out.private, ep)
+			}
+			// Each read pool node's own private IP reaches its server
+			// alone (#1524); the pool's, its read endpoint's Service.
+			if pe, ok := c.engine.(*poolEngine); ok {
+				for i, ip := range sp.NodeIPs {
+					nep := PrivateEndpoint{Network: sp.PrivateNetwork, IP: ip, Instance: sp.Name,
+						Server: poolNodeServer(sp.ServerName(), i+1), DatabaseVersion: sp.DatabaseVersion}
+					if ne := pe.node(i + 1); ne != nil {
+						nep.HostAddr = ne.Addr()
+					}
+					out.private = append(out.private, nep)
+				}
 			}
 			if sp.pscEnabled() {
 				pc, _ := sp.ipConfig()["pscConfig"].(map[string]any)

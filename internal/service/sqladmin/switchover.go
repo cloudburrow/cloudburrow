@@ -120,6 +120,8 @@ func (s *Server) drDesignationLocked(b instanceBody, project string, next Spec) 
 	}
 	r := rc.spec
 	switch {
+	case r.ReadPool():
+		return "", poolErr("%s is a read pool, which can't be a DR replica.", dr)
 	case r.External != nil:
 		return "", Errorf(http.StatusBadRequest, "Invalid request: %s is an external replica, which cannot be a DR replica.", dr)
 	case editionOf(r) != "ENTERPRISE_PLUS":
@@ -239,6 +241,10 @@ func (s *Server) switchover(r *http.Request, base, project, name string) (any, e
 	case pc.spec.Regional():
 		return fail(unimplemented("a switchover from a high-availability (REGIONAL) primary",
 			"the primary becomes a read replica, and a read replica here is one server"))
+	case s.poolOfLocked(project, pc.spec.Name) != "":
+		return fail(unimplemented("a switchover of a primary with a read pool",
+			"its read pool's nodes would replicate from the new primary, and they are not moved to it; delete the read pool ("+
+				s.poolOfLocked(project, pc.spec.Name)+") first (#1524)"))
 	}
 	// A PostgreSQL primary's other read replicas, and their cascading
 	// replicas, upstream first, are rebuilt.

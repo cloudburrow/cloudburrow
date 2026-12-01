@@ -450,10 +450,11 @@ request), or **refused** with 400 or 501 naming it. A field the discovery docume
 | `settings.maintenanceWindow`, `denyMaintenancePeriods`, `autoUpgradeEnabled`, `insightsConfig`, `performanceCaptureConfig`, `dataCacheConfig`, `dataDiskType`, `dataDiskProvisionedIops`, `dataDiskProvisionedThroughput`, `storageAutoResize`, `storageAutoResizeLimit`, `locationPreference`, `pricingPlan`, `replicationType`, `replicationLagMaxSeconds`, `crashSafeReplicationEnabled`, `acceleratedReplicaMode`, `enableDataplexIntegration`, `authorizedGaeApplications` | Recorded and answered. They describe the machine, maintenance and monitoring Cloud SQL would give the instance; nothing here acts on them. |
 | `settings.connectorEnforcement` `REQUIRED` | 501: the server is reached through its host tunnel as well as the connectors, and direct connections are not refused. `NOT_REQUIRED` is taken. |
 | `settings.connectionPoolConfig` | Managed connection pooling (#2141): see [Managed connection pooling](#managed-connection-pooling). |
-| `settings.enableGoogleMlIntegration`, `readPoolAutoScaleConfig` | 501 when enabled: no Vertex AI integration or read pools. |
+| `settings.enableGoogleMlIntegration` | 501 when enabled: no Vertex AI integration. |
+| `settings.readPoolAutoScaleConfig`, `nodeCount`, `nodes` | Read pools (#1524): see [Read pools](#read-pools). |
 | `settings.activeDirectoryConfig`, `advancedMachineFeatures`, `collation`, `entraidConfig`, `sqlServerAuditConfig`, `timeZone` | 400: SQL Server settings. |
 | `replicationCluster.failoverDrReplicaName` | Applied on a MySQL or PostgreSQL primary: see DR replicas and switchover. `drReplica` is answered on the DR replica; `psaWriteEndpoint`, a private services access DNS name, is never answered, as no instance has a private IP. |
-| `databaseCenterIntegrationEnabled`, `geminiConfig`, `maintenanceVersion`, `nodeCount`, `switchTransactionLogsToCloudStorageEnabled` | 501 when set, each saying what is not served. |
+| `databaseCenterIntegrationEnabled`, `geminiConfig`, `maintenanceVersion`, `switchTransactionLogsToCloudStorageEnabled` | 501 when set, each saying what is not served. |
 | `tags` | Served (#1524), as `gcloud sql instances create --tags=tagKeys/1234=tagValues/5678` sends it ([manage-tags](https://docs.cloud.google.com/sql/docs/mysql/manage-tags), read 2026-11-30): `instances.insert` binds each value through Resource Manager on the instance's full resource name, `//sqladmin.googleapis.com/projects/PROJECT/instances/INSTANCE`, where `ListTagBindings` and `ListEffectiveTags` (and `gcloud resource-manager tags bindings list --parent=... --location=REGION`) read them, and tags are attached and detached there afterwards. A key is a namespaced name or `tagKeys/N`, a value a short name, a namespaced name or `tagValues/N`; one that does not exist, or a value of another key, refuses the insert with 400 and nothing is made. The field is input only, so `instances.get` returns none, and immutable, so a `patch` or `update` with tags is 400 (wording UNVERIFIED, re-read 2026-11-30: manage-tags gives none). Deleting the instance removes its bindings. Source representation instances take tags too. Without Resource Manager they are 501, never dropped. The console's Create instance has a Tags field in Labels. Tests: `TestCloudSQLInstanceTags1524`, `TestGcloudSQLInstanceTags1524`. |
 | `databaseCenterIntegration` `ENABLED` | 501, as `databaseCenterIntegrationEnabled` `true` is: Database Center is not served. `DISABLED` and `DATABASE_CENTER_INTEGRATION_UNSPECIFIED` are taken (#1700). |
 | `skipPrecheck` | Taken. A major version upgrade here has no separate precheck step to skip: what `preCheckMajorVersionUpgrade` reports is the validation `instances.patch` makes either way (#1700). |
@@ -1972,6 +1973,57 @@ and BAK files' API answers and statements against a stand-in server (`TestSQLSer
 `TestSQLServerSQLImport`, `TestSQLServerLogStatements`, `TestSQLServerNodeBackends`,
 `TestCloudSQLConsoleSQLServerActions`, `TestCloudSQLConsoleSQLServerReplicaActions`).
 No test that runs SQL Server itself has run in CloudBurrow's CI, which never accepts the licence.
+
+## Read pools
+
+Cloud SQL Enterprise Plus read pools (#1524), as Google documents them
+(<https://docs.cloud.google.com/sql/docs/postgres/about-read-pools>, `create-read-pool` and
+`read-pool-autoscaling`, for MySQL and PostgreSQL, read 2026-11-30):
+
+- `instances.insert` with `instanceType` `READ_POOL_INSTANCE`, `masterInstanceName` and `nodeCount`
+  (1 to 20) makes a pool; `gcloud sql instances create --instance-type=READ_POOL_INSTANCE
+  --node-count=N` sends it. Each node is a read replica server of its own, as AlloyDB's read pool nodes
+  are (#2277): `sqlinst-<pool>-node-NN`, each with the primary's data through the engine's own
+  replication. `instances.get` answers `nodeCount` and `nodes[]`: each node's `name`
+  (`<pool>-node-01`...), `gceZone` (alternating across the region's zones), `ipAddresses` (its own
+  private IP on a private network, else the host address its server is reached at), `dnsName` and
+  `state` (`RUNNABLE`; `PENDING_CREATE` while it starts; `REPAIRING` when its server does not answer;
+  `PENDING_DELETE` while it is removed).
+- The pool's connection name is its **read endpoint**: the connectors and the Auth Proxy hand each new
+  connection to the next node that answers; on a private network the pool's private IP is a Kubernetes
+  Service over every node's server, so a VM's connections are spread the same way.
+- `instances.patch` `nodeCount` scales it: new nodes start, removed ones go last first; `settings.tier`
+  applies to every node. `instanceType` `READ_POOL_INSTANCE` with `nodeCount` makes a zonal read
+  replica a pool (its address becomes the read endpoint's), and `READ_REPLICA_INSTANCE` with
+  `settings.availabilityType` `ZONAL` makes a pool a read replica again. Each is an `UPDATE` operation.
+- Refused as Google documents: a primary or pool that is not Enterprise Plus, a pool in another region,
+  a pool of a replica or a pool (no cascading), a replica of a pool, `REGIONAL`, more than 20 nodes,
+  `nodeCount` on anything but a pool, and on a pool `promoteReplica`, `stopReplica`, `startReplica`,
+  `restart`, `failover`, `import`, `export`, `reencrypt`, `clone`, a major version upgrade (of the pool,
+  or of its primary while it has one), stopping it (`activationPolicy` `NEVER`) and the shared-CA and
+  customer-managed CA modes. A second pool create or scale of the same primary while one runs is 409,
+  "Operation failed because another operation was already in progress." The other refusals are 400
+  "Invalid request: ..." (wording UNVERIFIED, re-read 2026-11-30: the pages give none).
+- **Autoscaling** (`settings.readPoolAutoScaleConfig`, gcloud's `--auto-scale-*`): `enabled`,
+  `minNodeCount` and `maxNodeCount` (1 to 20, the pool's `nodeCount` between them),
+  `targetMetrics` (`AVERAGE_CPU_UTILIZATION` 0.1 to 0.9, `AVERAGE_DB_CONNECTIONS` 10 to 100000; with
+  both, the one asking for more nodes wins), `disableScaleIn`, and `scaleInCooldownSeconds` and
+  `scaleOutCooldownSeconds` (at least 60, 600 by default). Every 15 s CloudBurrow reads each node's
+  connections (the server's own count, less its reading) and CPU time (its pod's, as Cloud
+  Monitoring's `cpu/utilization` is, over the tier's vCPUs), and scales out by as many nodes as the
+  mean asks for and in by one node at a time, each an `UPDATE` operation, no sooner than the cooldown
+  after the last scale the same way on the retention clock (which `/cloudburrow/v1/clock:advance`
+  moves, for tests).
+- Not served (501, open work): SQL Server read pools (Google's have no autoscaling), Private Service
+  Connect and managed connection pooling on a pool, and switchover of a primary that has a pool.
+  Cloud Monitoring and Query insights see each node by its node name.
+- The console: **Create read pool** on an Enterprise Plus primary (Read pool instance ID, Node count,
+  Machine type, Read pool autoscaling), **Convert to read pool** on a zonal read replica, **Edit read
+  pool** and **Convert to read replica** on a pool, whose Overview lists its **Read pool nodes**.
+
+Tests: `TestReadPoolsThroughTheGoClient`, `TestReadPoolAutoscaling` (unit); `TestCloudSQLReadPools`
+(PostgreSQL 17 and MySQL 8.4), `TestCloudSQLReadPoolAutoscaling`, `TestGcloudSQLReadPools` (compat,
+the sqlreplicas shard); `TestCloudSQLConsoleReadPool` (browser).
 
 ## Managed connection pooling
 

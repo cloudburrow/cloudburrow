@@ -135,6 +135,20 @@ type Spec struct {
 	// (projects/P/global/networks/N), from its allocated range (#2141).
 	PrivateIP      string `json:"privateIp,omitempty"`
 	PrivateNetwork string `json:"privateNetwork,omitempty"`
+	// NodeCount is a read pool's nodes (#1524, readpool.go), 0 on every
+	// other instance; NodeIPs are its nodes' private IPs, node 1's first,
+	// on a VPC network.
+	NodeCount int      `json:"nodeCount,omitempty"`
+	NodeIPs   []string `json:"nodeIps,omitempty"`
+	// ScaledOut and ScaledIn are when read pool autoscaling last added
+	// and removed nodes, on the server's clock (RFC 3339), for the
+	// cooldowns.
+	ScaledOut string `json:"scaledOut,omitempty"`
+	ScaledIn  string `json:"scaledIn,omitempty"`
+	// PoolServer is set on a read pool node's spec alone (Spec.nodeSpec),
+	// never recorded: the pool's server, whose read endpoint's Service
+	// selects the node's server.
+	PoolServer string `json:"-"`
 }
 
 // ownServer clears what a spec copied from another instance names of
@@ -215,6 +229,9 @@ type created struct {
 	state string
 	// failure is why the server did not start, for a FAILED instance.
 	failure string
+	// scaling is set while a read pool's nodes are added or removed
+	// (#1524): it stays RUNNABLE, its other nodes serving.
+	scaling bool
 }
 
 // instances are the created instances, guarded by Server.emu.
@@ -254,9 +271,9 @@ func (s *Server) restore() {
 		if served, _ := s.versionServed(sp.DatabaseVersion); s.engineLocked(sp.Name) != nil || !served {
 			continue
 		}
-		s.writes.byName[sp.Name] = &created{spec: sp, engine: w.prov.Engine(sp), state: "PENDING_CREATE"}
+		s.writes.byName[sp.Name] = &created{spec: sp, engine: s.engineFor(sp), state: "PENDING_CREATE"}
 		s.noteServer(sp)
-		keep = append(keep, sp.ServerName())
+		keep = append(keep, keptServers(sp)...)
 		names = append(names, sp.Name)
 	}
 	s.emu.Unlock()
@@ -273,7 +290,7 @@ func (s *Server) restore() {
 	go func() {
 		ctx := context.Background()
 		_ = w.prov.Prune(ctx, keep)
-		for _, name := range keep {
+		for _, name := range names {
 			go s.bringUp(name, "")
 		}
 	}()
@@ -325,10 +342,19 @@ func (s *Server) bringUp(name, opID string) {
 		// The XtraBackup image's pull, the backup and its restore (#1570).
 		timeout = physicalTimeout
 	}
+	if spec.ReadPool() {
+		// Each node in turn (#1524).
+		timeout = startTimeout * time.Duration(spec.NodeCount)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	// A server whose key cannot be used is not started (#1538).
 	err := s.keyUsable(spec)
+	if err == nil && spec.ReadPool() {
+		err = s.startPoolNodes(ctx, spec, 1, spec.NodeCount)
+		s.settle(c, opID, err)
+		return
+	}
 	if err == nil && spec.Stopped() {
 		// A stopped instance's server is shut down (#1875). One created
 		// stopped is started first, to initialise its data, as Cloud SQL
@@ -434,11 +460,13 @@ type instanceBody struct {
 	raw   map[string]any // settings, as sent
 	whole map[string]any // the whole body, as sent (custom constraints, #1895)
 
-	Name                 string           `json:"name"`
-	DatabaseVersion      string           `json:"databaseVersion"`
-	RootPassword         string           `json:"rootPassword"`
-	MasterInstanceName   string           `json:"masterInstanceName"`
-	InstanceType         string           `json:"instanceType"`
+	Name               string `json:"name"`
+	DatabaseVersion    string `json:"databaseVersion"`
+	RootPassword       string `json:"rootPassword"`
+	MasterInstanceName string `json:"masterInstanceName"`
+	InstanceType       string `json:"instanceType"`
+	// NodeCount is a read pool's nodeCount (#1524).
+	NodeCount            *int64           `json:"nodeCount"`
 	Region               string           `json:"region"`
 	ReplicaConfiguration *json.RawMessage `json:"replicaConfiguration"`
 	FailoverReplica      *json.RawMessage `json:"failoverReplica"`
@@ -689,6 +717,18 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 	if err := b.unsupported(); err != nil {
 		return nil, err
 	}
+	// A read pool (#1524, readpool.go): "--node-count ... This option is
+	// only available for read pools".
+	pool := b.InstanceType == readPoolType
+	if b.NodeCount != nil && !pool {
+		return nil, poolErr("nodeCount is only available for read pools (instanceType %s).", readPoolType)
+	}
+	if pool && !replica {
+		return nil, poolErr("a read pool (instanceType %s) needs masterInstanceName, the primary instance it replicates from.", readPoolType)
+	}
+	if pool && b.NodeCount == nil {
+		return nil, poolErr("a read pool needs nodeCount, its number of nodes, from 1 to %d.", maxPoolNodes)
+	}
 	if rc := b.ReplicationCluster; rc != nil && rc.FailoverDrReplicaName != nil && *rc.FailoverDrReplicaName != "" {
 		return nil, Errorf(http.StatusBadRequest, "Invalid request: a new instance has no read replicas to be its DR replica; "+
 			"create the replica, then set replicationCluster.failoverDrReplicaName with instances.patch.")
@@ -696,6 +736,12 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 	spec := Spec{Name: b.Name, Project: project, DatabaseVersion: b.DatabaseVersion, RootPassword: b.RootPassword,
 		CreateTime: time.Now().UTC().Format(time.RFC3339Nano), SettingsVersion: 1, AvailabilityType: "ZONAL"}
 	b.apply(&spec, false)
+	if pool {
+		spec.NodeCount = int(*b.NodeCount)
+		if spec.NodeCount < 1 || spec.NodeCount > maxPoolNodes {
+			return nil, poolErr("nodeCount must be between 1 and %d for a read pool; it is %d.", maxPoolNodes, spec.NodeCount)
+		}
+	}
 	if b.Region != "" {
 		if !regionRE.MatchString(b.Region) {
 			return nil, Errorf(http.StatusBadRequest, "Invalid request: Invalid value for region: %s.", b.Region)
@@ -749,6 +795,12 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 	if err := checkInstanceCustom(r.Context(), project, insertResource(b, project, spec.region()), orgpolicy.MethodCreate); err != nil {
 		return nil, err
 	}
+	if pool && spec.Regional() {
+		return nil, poolErr("a read pool has no availabilityType: its nodes are spread across the region's zones. Leave settings.availabilityType unset.")
+	}
+	if pool {
+		spec.AvailabilityType = ""
+	}
 	if replica && spec.Regional() && !s.sqlServerReplica(project, b.MasterInstanceName) {
 		return nil, unimplemented("availabilityType REGIONAL on a read replica",
 			"a read replica here is one server; make the primary REGIONAL, and its replicas follow it across a failover (docs/cloudsql.md)")
@@ -771,6 +823,34 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 			}
 			if pc.spec.DatabaseVersion == "MYSQL_5_6" && pc.spec.MasterInstanceName != "" {
 				return nil, mysql56CascadeErr(b.MasterInstanceName)
+			}
+		}
+		if pool {
+			// What a read pool needs of its primary, before the primary is
+			// prepared as a replication source.
+			probe := spec
+			if m, err := masterName(project, b.MasterInstanceName); err == nil {
+				probe.MasterInstanceName = m
+			}
+			s.emu.RLock()
+			if pc := s.writes.byName[probe.MasterInstanceName]; pc != nil {
+				if probe.DatabaseVersion == "" {
+					probe.DatabaseVersion = pc.spec.DatabaseVersion
+				}
+				if b.Region == "" {
+					probe.Region = pc.spec.Region
+				}
+			} else if s.engineLocked(probe.MasterInstanceName) != nil {
+				probe.MasterUp = true
+			}
+			err := s.checkReadPoolLocked(probe)
+			if err == nil && s.poolBusyLocked(project, probe.MasterInstanceName, spec.Name) {
+				// Refused before the primary is touched (about-read-pools).
+				err = busyErr()
+			}
+			s.emu.RUnlock()
+			if err != nil {
+				return nil, err
 			}
 		}
 		if err := s.prepareReplica(r.Context(), project, b, &spec); err != nil {
@@ -816,6 +896,9 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 	if err := checkReplicationSetting(b.raw, spec); err != nil {
 		return nil, err
 	}
+	if err := checkAutoScale(spec); err != nil {
+		return nil, err
+	}
 	// A customer's CA pool issues the server certificate now (#1834).
 	s.emu.RLock()
 	cas, exists := s.privateca, s.engineLocked(b.Name) != nil || s.writes.sources[b.Name] != nil
@@ -844,7 +927,21 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 		s.emu.Unlock()
 		return nil, err
 	}
-	c := &created{spec: spec, engine: s.writes.prov.Engine(spec), state: "PENDING_CREATE"}
+	if spec.ReadPool() {
+		if err := s.checkReadPoolLocked(spec); err != nil {
+			s.emu.Unlock()
+			return nil, err
+		}
+		if s.poolBusyLocked(project, spec.MasterInstanceName, b.Name) {
+			s.emu.Unlock()
+			return nil, busyErr()
+		}
+		if err := s.assignNodeIPsLocked(&spec); err != nil {
+			s.emu.Unlock()
+			return nil, err
+		}
+	}
+	c := &created{spec: spec, engine: s.engineFor(spec), state: "PENDING_CREATE"}
 	s.writes.byName[b.Name] = c
 	err = s.saveLocked()
 	s.emu.Unlock()
@@ -923,7 +1020,32 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 	upgrade := b.DatabaseVersion != "" && b.DatabaseVersion != c.spec.DatabaseVersion
 	s.emu.RLock()
 	wasStopped := c.spec.Stopped()
+	wasPool, wasReplica, wasRegional := c.spec.ReadPool(), c.spec.MasterInstanceName != "", c.spec.Regional()
 	s.emu.RUnlock()
+	// A read pool's changes (#1524, readpool.go): a read replica made one
+	// with instanceType READ_POOL_INSTANCE and nodeCount, one made a read
+	// replica again with READ_REPLICA_INSTANCE, and its nodeCount scaled.
+	toPool := b.InstanceType == readPoolType && !wasPool
+	toReplica := b.InstanceType == readReplicaType && wasPool
+	switch {
+	case b.NodeCount != nil && !wasPool && !toPool:
+		return nil, poolErr("nodeCount is only available for read pools (instanceType %s).", readPoolType)
+	case wasPool && upgrade:
+		return nil, poolErr("upgrading a read pool to a new major database version is not supported.")
+	case toPool && !wasReplica:
+		return nil, poolErr("only a read replica can be converted to a read pool; %s is not one.", name)
+	case toPool && wasRegional:
+		// "Conversion is only supported for zonal read replicas"
+		// (create-read-pool).
+		return nil, poolErr("only a zonal read replica can be converted to a read pool; convert %s to a zonal read replica first.", name)
+	case toPool && b.NodeCount == nil:
+		return nil, poolErr("converting a read replica to a read pool needs nodeCount, from 1 to %d.", maxPoolNodes)
+	case toReplica && (b.Settings == nil || b.Settings.AvailabilityType != "ZONAL"):
+		// create-read-pool converts one with --availability-type=ZONAL.
+		return nil, poolErr("converting a read pool to a read replica needs settings.availabilityType ZONAL.")
+	case toReplica && b.NodeCount != nil:
+		return nil, poolErr("nodeCount is only available for read pools (instanceType %s).", readPoolType)
+	}
 	if upgrade && wasStopped {
 		return nil, notRunningErr()
 	}
@@ -963,6 +1085,10 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 		st := c.state
 		s.emu.Unlock()
 		return nil, Errorf(http.StatusConflict, "Operation failed because another operation was already in progress (the instance is %s).", st)
+	}
+	if c.scaling {
+		s.emu.Unlock()
+		return nil, busyErr()
 	}
 	if upgrade {
 		if err := s.checkUpgrade(c, b.DatabaseVersion, b.IncludeReplicas); err != nil {
@@ -1021,6 +1147,28 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 	}
 	next := c.spec
 	b.apply(&next, replace)
+	switch {
+	case toReplica:
+		next.NodeCount, next.NodeIPs = 0, nil
+	case toPool || (wasPool && b.NodeCount != nil):
+		next.NodeCount = int(*b.NodeCount)
+	}
+	if next.ReadPool() {
+		if err := s.checkReadPoolLocked(next); err != nil {
+			s.emu.Unlock()
+			return nil, err
+		}
+		// Its nodes are in the region's zones (nodeZone).
+		next.AvailabilityType = ""
+		if (toPool || next.NodeCount != c.spec.NodeCount) && s.poolBusyLocked(project, next.MasterInstanceName, name) {
+			s.emu.Unlock()
+			return nil, busyErr()
+		}
+	}
+	if err := checkAutoScale(next); err != nil {
+		s.emu.Unlock()
+		return nil, err
+	}
 	if replace && (b.Settings == nil || b.Settings.Tier == "") {
 		s.emu.Unlock()
 		return nil, Errorf(http.StatusBadRequest, "Invalid request: Invalid request since instance settings are missing tier.")
@@ -1060,6 +1208,10 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 		return nil, Errorf(http.StatusBadRequest, "Invalid request: Private IP cannot be disabled once it is enabled: settings.ipConfiguration.privateNetwork must stay set.")
 	}
 	if err := s.assignNetworkingLocked(&next); err != nil {
+		s.emu.Unlock()
+		return nil, err
+	}
+	if err := s.assignNodeIPsLocked(&next); err != nil {
 		s.emu.Unlock()
 		return nil, err
 	}
@@ -1119,6 +1271,28 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 		if err := s.keyUsableWith(s.kms, next); err != nil {
 			s.emu.Unlock()
 			return nil, err
+		}
+	}
+	if next.ReadPool() || toReplica {
+		// A read pool's nodes are added, removed or started again, or a
+		// replica's server swapped for a pool's nodes, while the instance
+		// stays RUNNABLE (#1524).
+		cur := c.spec
+		if toPool || toReplica || next.NodeCount != cur.NodeCount || restart {
+			next.SettingsVersion++
+			c.spec, c.scaling = next, true
+			if cur.ReadPool() && next.ReadPool() {
+				// The removed nodes take no new connections from now on.
+				c.engine = s.engineFor(next)
+			}
+			err = s.saveLocked()
+			s.emu.Unlock()
+			if err != nil {
+				return nil, err
+			}
+			op := s.pending(base, project, name, "UPDATE")
+			go s.reshapePool(name, cur, next, restart, op["name"].(string))
+			return op, nil
 		}
 	}
 	next.SettingsVersion++
@@ -1181,7 +1355,7 @@ func (s *Server) deleteInstance(r *http.Request, base, project, name string) (an
 		return nil, Errorf(http.StatusBadRequest, "The instance is protected. Please disable the deletion protection and try again. "+
 			"To disable deletion protection, update the instance settings with deletionProtectionEnabled set to false.")
 	}
-	if c.state == "PENDING_DELETE" {
+	if c.state == "PENDING_DELETE" || c.scaling {
 		s.emu.Unlock()
 		return nil, Errorf(http.StatusConflict, "Operation failed because another operation was already in progress.")
 	}
@@ -1210,9 +1384,9 @@ func (s *Server) deleteInstance(r *http.Request, base, project, name string) (an
 			}
 		}
 		s.emu.RLock()
-		server := c.spec.ServerName()
+		spec := c.spec
 		s.emu.RUnlock()
-		err = s.writes.prov.Remove(ctx, server)
+		err = s.removeServers(ctx, spec)
 		s.emu.Lock()
 		if err == nil {
 			if s.writes.byName[name] == c {
@@ -1369,6 +1543,10 @@ func (s *Server) createdJSON(ctx context.Context, base string, c *created) (map[
 		in["replicaConfiguration"] = rc
 		st["replicationType"] = "ASYNCHRONOUS"
 		st["databaseReplicationEnabled"] = !spec.ReplicationStopped
+	}
+	if spec.ReadPool() {
+		// Its nodeCount and nodes (#1524, readpool.go).
+		s.poolNodesJSON(ctx, in, c)
 	}
 	for k, v := range spec.Settings {
 		switch k {

@@ -463,6 +463,9 @@ func (p cloudSQLInstancesProvider) detailAllOf(ctx context.Context, project stri
 	d.Sections = []console.Section{{ID: "backups", Label: "Backups", Kind: console.KindListing, Listing: runs},
 		{ID: "project-backups", Label: "Project backups", Kind: console.KindListing, Listing: projectBackupsListing(ctx, svc, project, name)},
 		{ID: "client-certificates", Label: "Client certificates", Kind: console.KindListing, Listing: certs}}
+	if nodes, ok := readPoolNodesSection(in); ok {
+		d.Sections = append(d.Sections, nodes)
+	}
 	var dbUserActs []console.Action
 	if in.State == "RUNNABLE" {
 		secs, dbNames, userRefs := instanceDatabasesAndUsers(ctx, svc, project, in)
@@ -470,7 +473,7 @@ func (p cloudSQLInstancesProvider) detailAllOf(ctx context.Context, project stri
 		dbUserActs = databaseUserActions(in, dbNames, userRefs)
 	}
 	backupActs, transferActs := p.backupActions(ids, sqlOtherInstances(ctx, svc, project, in)), transferActions()
-	replicaActs := replicaActions(in)
+	replicaActs := append(replicaActions(in), readPoolActions(in)...)
 	if sqladmin.IsSQLServer(in.DatabaseVersion) {
 		backupActs, transferActs = sqlServerBackupActions(backupActs), sqlServerTransferActions()
 		replicaActs = sqlServerReplicaActions(in, replicaActs)
@@ -767,6 +770,11 @@ func selectedObjects(v string) []*sqladminapi.SelectedObjects {
 // replicaActions are Create read replica on a primary, and Promote, Stop
 // replication and Start replication on a read replica (#1330).
 func replicaActions(in *sqladminapi.DatabaseInstance) []console.Action {
+	if sqlIsReadPool(in) {
+		// A read pool has no replicas and is not promoted, nor its
+		// replication stopped (about-read-pools, #1524).
+		return nil
+	}
 	create := console.Action{ID: "create-replica", Label: "Create read replica", Fields: []console.Field{{Name: "replica",
 		Label: "Replica instance ID", Type: "text", Required: true, Pattern: "^[a-z][a-z0-9\\-]{0,53}[a-z0-9]$",
 		Help: "A new instance replicating from this one by the engine's own replication; it takes no writes. " +
@@ -1238,6 +1246,10 @@ func (p cloudSQLInstancesProvider) actAt(ctx context.Context, project string, pa
 	name := path[0]
 	svc, err := p.api(ctx)
 	if err != nil {
+		return err
+	}
+	// Read pools (#1524, consolecloudsqlreadpool.go).
+	if ok, err := readPoolAct(ctx, svc, project, name, action, v); ok {
 		return err
 	}
 	var id int64

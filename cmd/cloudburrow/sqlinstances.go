@@ -329,6 +329,10 @@ func (p *sqlProvisioner) backend(spec sqladmin.Spec) components.Backend {
 			b.Args = append(append([]string{}, b.Args...), "--init-file=/var/lib/mysql/"+physicalInitFile)
 		}
 	}
+	if spec.PoolServer != "" {
+		// A read pool node (#1524): its pool's read endpoint selects it.
+		b.PodLabels = map[string]string{components.SQLReadPoolLabel: spec.PoolServer}
+	}
 	if !spec.MySQL() {
 		// Every TCP sign-in is checked by password (#2208): CloudBurrow's
 		// management role, and postgres's rootPassword at the first start.
@@ -529,6 +533,13 @@ func (p *sqlProvisioner) Start(ctx context.Context, spec sqladmin.Spec) error {
 	}
 	if err := p.rolloutDeployment(ctx, b.Name); err != nil {
 		return err
+	}
+	if spec.PoolServer != "" {
+		// The read pool's read endpoint (#1524): its Service selects every
+		// node's server, this one's from now on.
+		if err := p.inst.Apply(ctx, components.SQLReadPoolService(spec.PoolServer, p.inst.Namespace, p.port(spec))); err != nil {
+			return fmt.Errorf("the read endpoint of read pool %s: %w", spec.Name, err)
+		}
 	}
 	if spec.MySQL() {
 		if err := p.mysqlSystemAccounts(ctx, b.Name, spec); err != nil {

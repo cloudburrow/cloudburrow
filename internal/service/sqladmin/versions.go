@@ -170,6 +170,15 @@ func (s *Server) checkUpgrade(c *created, version string, includeReplicas bool) 
 		return Errorf(http.StatusBadRequest, "Invalid request: MySQL is upgraded one major version at a time, and %s cannot be upgraded "+
 			"directly to %s: upgrade it to %s first.", cur, version, mysqlUpgradeOrder[upgradeRank(cur)+1])
 	}
+	for _, rn := range s.replicaNamesLocked(c.spec.Project, c.spec.Name) {
+		// A read pool is not upgraded (#1524, about-read-pools'
+		// "Unsupported updates"), so neither is its primary, whose
+		// replicas run its version. UNVERIFIED (re-read 2026-11-30): the
+		// pages do not say how a primary with a read pool is refused.
+		if rc := s.writes.byName[rn]; rc != nil && rc.spec.ReadPool() {
+			return poolErr("%s has the read pool %s, which can't be upgraded to a new major database version; delete the read pool first.", c.spec.Name, rn)
+		}
+	}
 	if _, ok := s.writes.prov.(Upgrader); !ok {
 		return unimplemented("changing databaseVersion", "this instance's provisioner cannot replace a server")
 	}

@@ -407,7 +407,7 @@ func (s *Server) runMaintenance(name string, now time.Time) {
 	if err == nil {
 		ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
 		defer cancel()
-		err = s.writes.prov.Restart(ctx, spec)
+		err = s.restartServers(ctx, spec)
 	}
 	s.emu.Lock()
 	if s.writes.byName[name] == c && c.state == "MAINTENANCE" {
