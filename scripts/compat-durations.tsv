@@ -24,6 +24,8 @@
 # landing run 46522003107, past its part's deadline in main run 46564651587)
 # carry its time shared by their whisper.cpp transcriptions, about 57 s each on
 # CI's runners: Recognize three, LongRunning, Streaming and Diarization two each.
+# On a Mac (2026-12-01, no onnx build) they took 71.5 s, 60.9 s and 47.5 s, the
+# first three; LongRunning carries 2.5 times its Mac time, as the others do.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -785,7 +787,7 @@ localaispeech	c	TestSpeechStreamingRecognize	100
 localaispeech	c	TestSpeechV1	185
 localaispeech	c	TestSpeechV1AdaptationResources	99
 localaispeech	c	TestSpeechV1Channels2131Diarization	150
-localaispeech	c	TestSpeechV1Channels2131LongRunning	120
+localaispeech	c	TestSpeechV1Channels2131LongRunning	150
 localaispeech	c	TestSpeechV1Channels2131Recognize	180
 localaispeech	c	TestSpeechV1Channels2131Streaming	120
 memorystore	b	TestCreateImageFromCloudStorageFileMeetsWCAG	12
