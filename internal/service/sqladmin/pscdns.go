@@ -25,6 +25,26 @@ package sqladmin
 //     proxy answers on the endpoint ("TCP port 3307 for connections
 //     through Cloud SQL Auth Proxy").
 //
+//   - Each read pool node has names of its own (PoolNodeConfig and
+//     ConnectPoolNodeConfig dnsName and dnsNames, "The list of DNS names
+//     used by this read pool node"), as it has its own service attachment
+//     and automatic endpoints (#2345): the node's names are made as an
+//     instance's are, from the node's name, and its automated name's
+//     record points at the node's automatic endpoint.
+//   - With pscConfig.pscWriteEndpointDnsEnabled ("only supported for
+//     Enterprise Plus instances in which --enable-psc-auto-dns is also
+//     set", disabled on a new instance), a global name,
+//     UID.PROJECT_DNS_LABEL.global.sql-psc.goog. (dnsScope CLUSTER,
+//     recordManager CLOUD_SQL_AUTOMATION), whose record in every network
+//     with automatic endpoints "always points to the current primary
+//     instance of the replication cluster": it follows a switchover.
+//     Here the name is the instance's own (its UID, as configure-dns's
+//     describe example has it) and resolves to its cluster's primary:
+//     itself while it is one, the primary it replicates from otherwise.
+//     Whether a cluster whose two instances both enable it has one name
+//     or two is UNVERIFIED (docs re-read 2026-11-30, still unanswered:
+//     https://docs.cloud.google.com/sql/docs/postgres/configure-dns).
+//
 // Here the names are derived from the project and the instance, stable
 // across reads and restarts as the service attachment's are. A VM resolves
 // an automated name through its /etc/hosts block (Compute Engine's VPC
@@ -38,6 +58,7 @@ import (
 	"encoding/base32"
 	"encoding/hex"
 	"net/http"
+	"sort"
 	"strings"
 )
 
@@ -46,12 +67,21 @@ const (
 	pscLegacySuffix = ".sql.goog"
 	// pscAutoSuffix is the domain of the automated name.
 	pscAutoSuffix = ".sql-psc.goog"
+	// pscGlobalSuffix is the domain of the write endpoint's name.
+	pscGlobalSuffix = ".global.sql-psc.goog"
 )
 
 // pscAutoDNS is pscConfig.pscAutoDnsEnabled.
 func (s Spec) pscAutoDNS() bool {
 	pc, _ := s.ipConfig()["pscConfig"].(map[string]any)
 	v, _ := pc["pscAutoDnsEnabled"].(bool)
+	return v
+}
+
+// pscWriteEndpointDNS is pscConfig.pscWriteEndpointDnsEnabled.
+func (s Spec) pscWriteEndpointDNS() bool {
+	pc, _ := s.ipConfig()["pscConfig"].(map[string]any)
+	v, _ := pc["pscWriteEndpointDnsEnabled"].(bool)
 	return v
 }
 
@@ -62,6 +92,16 @@ func (s Spec) pscAutoDNS() bool {
 // (configure-dns). The wording is UNVERIFIED (re-read 2026-11-30: the
 // page quotes no error).
 func checkPSCAutoDNS(spec Spec) error {
+	if spec.pscWriteEndpointDNS() {
+		// "This feature is only supported for Enterprise Plus instances
+		// in which --enable-psc-auto-dns is also set."
+		if !spec.pscAutoDNS() {
+			return Errorf(http.StatusBadRequest, "Invalid request: settings.ipConfiguration.pscConfig.pscWriteEndpointDnsEnabled requires DNS automation: set pscConfig.pscAutoDnsEnabled.")
+		}
+		if editionOf(spec) != "ENTERPRISE_PLUS" {
+			return Errorf(http.StatusBadRequest, "Invalid request: settings.ipConfiguration.pscConfig.pscWriteEndpointDnsEnabled is only supported for the Cloud SQL Enterprise Plus edition (settings.edition ENTERPRISE_PLUS).")
+		}
+	}
 	if !spec.pscAutoDNS() {
 		return nil
 	}
@@ -103,9 +143,38 @@ func pscNames(spec Spec) (legacy, auto string) {
 	return legacy, auto
 }
 
+// pscWriteEndpointName is spec's global write endpoint name, without the
+// trailing dot, "" unless pscWriteEndpointDnsEnabled is on.
+func pscWriteEndpointName(spec Spec) string {
+	if !spec.pscEnabled() || !spec.pscAutoDNS() || !spec.pscWriteEndpointDNS() {
+		return ""
+	}
+	return pscInstanceUID(spec.Project, spec.Name) + "." + pscDNSLabel(spec.Project) + pscGlobalSuffix
+}
+
+// poolNodeSpec is read pool spec's node i as pscNames sees it: the pool's
+// settings, under the node's name.
+func poolNodeSpec(spec Spec, i int) Spec {
+	n := spec
+	n.Name = poolNodeName(spec.Name, i)
+	return n
+}
+
 // pscDNSNamesJSON are spec's dnsNames entries for Private Service Connect,
-// the automated one first, as the connectors try it first.
+// the automated one first, as the connectors try it first, then the write
+// endpoint's.
 func pscDNSNamesJSON(spec Spec) []any {
+	out := pscInstanceDNSNamesJSON(spec)
+	if w := pscWriteEndpointName(spec); w != "" {
+		out = append(out, map[string]any{"name": w + ".", "connectionType": "PRIVATE_SERVICE_CONNECT",
+			"dnsScope": "CLUSTER", "recordManager": "CLOUD_SQL_AUTOMATION"})
+	}
+	return out
+}
+
+// pscInstanceDNSNamesJSON are the dnsScope INSTANCE entries of
+// pscDNSNamesJSON: an instance's, or a read pool node's.
+func pscInstanceDNSNamesJSON(spec Spec) []any {
 	legacy, auto := pscNames(spec)
 	var out []any
 	if auto != "" {
@@ -148,44 +217,143 @@ func (s *Server) specOfInstance(instance string) (Spec, bool) {
 // carries, and its TLS server name may be: its own, and its Private
 // Service Connect names.
 func (s *Server) instanceDNSNames(project, instance string) []string {
-	out := []string{dnsName(project, instance)}
-	if spec, ok := s.specOfInstance(instance); ok && spec.Project == project {
-		legacy, auto := pscNames(spec)
+	spec, ok := s.specOfInstance(instance)
+	if !ok || spec.Project != project {
+		return []string{dnsName(project, instance)}
+	}
+	// The write endpoints whose cluster's primary it is.
+	return append(specDNSNames(spec), s.writeEndpointsOf(instance)...)
+}
+
+// specDNSNames are spec's own DNS name, its Private Service Connect names
+// and its read pool nodes'.
+func specDNSNames(spec Spec) []string {
+	out := []string{dnsName(spec.Project, spec.Name)}
+	add := func(sp Spec) {
+		legacy, auto := pscNames(sp)
 		for _, n := range []string{auto, legacy} {
 			if n != "" {
 				out = append(out, n)
 			}
 		}
 	}
+	add(spec)
+	// A read pool's nodes are reached through it (#2348).
+	for i := 1; i <= spec.NodeCount; i++ {
+		add(poolNodeSpec(spec, i))
+	}
 	return out
 }
 
+// clusterPrimaryLocked is the primary of spec's replication cluster:
+// spec itself, or the primary its replication chain starts at. The caller
+// holds s.emu.
+func (s *Server) clusterPrimaryLocked(spec Spec) Spec {
+	for range 8 {
+		m := s.writes.byName[spec.MasterInstanceName]
+		if spec.MasterInstanceName == "" || m == nil {
+			break
+		}
+		spec = m.spec
+	}
+	return spec
+}
+
+// writeEndpointsLocked maps each instance to the write endpoint names
+// that resolve to it: those of the instances whose cluster primary it is.
+// The caller holds s.emu.
+func (s *Server) writeEndpointsLocked() map[string][]string {
+	out := map[string][]string{}
+	for _, c := range s.writes.byName {
+		if w := pscWriteEndpointName(c.spec); w != "" {
+			p := s.clusterPrimaryLocked(c.spec).Name
+			out[p] = append(out[p], w)
+		}
+	}
+	for _, v := range out {
+		sort.Strings(v)
+	}
+	return out
+}
+
+// writeEndpointsOf are the write endpoint names resolving to instance.
+func (s *Server) writeEndpointsOf(instance string) []string {
+	s.emu.RLock()
+	defer s.emu.RUnlock()
+	if s.writes == nil {
+		return nil
+	}
+	return s.writeEndpointsLocked()[instance]
+}
+
 // pscInstanceByName is the instance a Private Service Connect DNS name
-// (with or without its trailing dot) is the name of.
-func (s *Server) pscInstanceByName(name string) (project, instance string, ok bool) {
+// (with or without its trailing dot) is the name of, and the read pool
+// node (from 1) a node's name names; a write endpoint's name names its
+// cluster's current primary.
+func (s *Server) pscInstanceByName(name string) (project, instance string, node int, ok bool) {
 	name = strings.TrimSuffix(strings.ToLower(name), ".")
 	if !strings.HasSuffix(name, pscLegacySuffix) && !strings.HasSuffix(name, pscAutoSuffix) {
-		return "", "", false
+		return "", "", 0, false
 	}
 	s.emu.RLock()
 	defer s.emu.RUnlock()
 	if s.writes == nil {
-		return "", "", false
+		return "", "", 0, false
+	}
+	is := func(sp Spec) bool {
+		legacy, auto := pscNames(sp)
+		return (legacy != "" && name == legacy) || (auto != "" && name == auto)
 	}
 	for _, c := range s.writes.byName {
-		legacy, auto := pscNames(c.spec)
-		if (legacy != "" && name == legacy) || (auto != "" && name == auto) {
-			return c.spec.Project, c.spec.Name, true
+		if is(c.spec) {
+			return c.spec.Project, c.spec.Name, 0, true
+		}
+		for i := 1; i <= c.spec.NodeCount; i++ {
+			if is(poolNodeSpec(c.spec, i)) {
+				return c.spec.Project, c.spec.Name, i, true
+			}
+		}
+		if w := pscWriteEndpointName(c.spec); w != "" && name == w {
+			p := s.clusterPrimaryLocked(c.spec)
+			return p.Project, p.Name, 0, true
 		}
 	}
-	return "", "", false
+	return "", "", 0, false
 }
 
-// serverNameInstance resolves a TLS server name to the instance it names: its
-// own DNS name, or one of its Private Service Connect names.
-func (s *Server) serverNameInstance(name string) (project, instance string, ok bool) {
+// serverNameInstance resolves a TLS server name to the instance it names
+// (its own DNS name, or one of its Private Service Connect names), and the
+// read pool node a node's name names (0 for the pool's read endpoint).
+func (s *Server) serverNameInstance(name string) (project, instance string, node int, ok bool) {
 	if project, instance, ok = parseDNSName(name); ok {
-		return project, instance, true
+		return project, instance, 0, true
 	}
 	return s.pscInstanceByName(name)
+}
+
+// poolNodeDNSJSON sets read pool spec's node i's Private Service Connect
+// names on its PoolNodeConfig or ConnectPoolNodeConfig (#2348): its
+// customer-managed name as its dnsName, and its dnsNames.
+func poolNodeDNSJSON(node map[string]any, spec Spec, i int) {
+	ns := poolNodeSpec(spec, i)
+	legacy, _ := pscNames(ns)
+	if legacy == "" {
+		return
+	}
+	node["dnsName"] = legacy + "."
+	node["dnsNames"] = pscInstanceDNSNamesJSON(ns)
+}
+
+// connectPoolNodesJSON are a read pool's connectSettings nodes: each
+// node's name, addresses and DNS names (ConnectPoolNodeConfig).
+func (s *Server) connectPoolNodesJSON(spec Spec, host string) []any {
+	var out []any
+	for i := 1; i <= spec.NodeCount; i++ {
+		name := poolNodeName(spec.Name, i)
+		node := map[string]any{"name": name, "ipAddresses": ipAddressesJSON(spec.nodeSpec(i), host),
+			"dnsName": dnsName(spec.Project, name) + "."}
+		poolNodeDNSJSON(node, spec, i)
+		out = append(out, node)
+	}
+	return out
 }

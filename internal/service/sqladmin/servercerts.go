@@ -83,16 +83,24 @@ type certIssuer struct {
 	id    string
 	chain *casChain
 	cas   CertificateAuthorityService
+	// names are the SANs of the certificates it issues: the instance's
+	// DNS name and its Private Service Connect names (#2348); nil for
+	// the DNS name alone.
+	names []string
 }
 
 // issue signs a new server certificate version.
 func (i *certIssuer) issue(project, instance string) (serverCertVersion, error) {
+	names := i.names
+	if len(names) == 0 {
+		names = []string{dnsName(project, instance)}
+	}
 	if i.id == "" {
-		return issueServerCert(i.chain, project, instance)
+		return issueServerCert(i.chain, project, instance, names)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	return issueFromPool(ctx, i.cas, i.id, project, instance)
+	return issueFromPool(ctx, i.cas, i.id, project, instance, names)
 }
 
 // caChain is the PEM chain of the CA that signed v, issuer first.
@@ -124,6 +132,10 @@ func (i *certIssuer) presented(v serverCertVersion) string {
 // serverIssuer is the issuer of a CAS or customer-managed instance's
 // server certificates.
 func (s *Server) serverIssuer(instance string) (*certIssuer, error) {
+	var names []string
+	if spec, ok := s.specOfInstance(instance); ok {
+		names = s.instanceDNSNames(spec.Project, instance)
+	}
 	mode, pool := s.serverCaSettings(instance)
 	if mode == customerCA {
 		s.emu.RLock()
@@ -132,13 +144,13 @@ func (s *Server) serverIssuer(instance string) (*certIssuer, error) {
 		if cas == nil {
 			return nil, errNoCAService(instance, pool)
 		}
-		return &certIssuer{id: pool, cas: cas}, nil
+		return &certIssuer{id: pool, cas: cas, names: names}, nil
 	}
 	chain, err := s.conn.casFor(s.regionOf(instance))
 	if err != nil {
 		return nil, err
 	}
-	return &certIssuer{chain: chain}, nil
+	return &certIssuer{chain: chain, names: names}, nil
 }
 
 // casChain is a region's Google-managed CA hierarchy: the subordinate CA
@@ -258,8 +270,9 @@ func certFingerprint(certPEM string) (string, *x509.Certificate) {
 }
 
 // issueServerCert signs a new server certificate for project's instance
-// with the region's subordinate CA, its DNS name as the SAN.
-func issueServerCert(chain *casChain, project, instance string) (serverCertVersion, error) {
+// with the region's subordinate CA, names as the SANs: its DNS name, and
+// its Private Service Connect names (#2348).
+func issueServerCert(chain *casChain, project, instance string, names []string) (serverCertVersion, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return serverCertVersion{}, err
@@ -268,7 +281,7 @@ func issueServerCert(chain *casChain, project, instance string) (serverCertVersi
 	tmpl := &x509.Certificate{
 		SerialNumber: serial(),
 		Subject:      pkix.Name{Organization: []string{"CloudBurrow"}, CommonName: project + ":" + instance},
-		DNSNames:     []string{dnsName(project, instance)},
+		DNSNames:     names,
 		NotBefore:    now.Add(-time.Minute),
 		NotAfter:     now.Add(serverCertLifetime),
 		KeyUsage:     x509.KeyUsageDigitalSignature,

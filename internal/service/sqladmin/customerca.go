@@ -221,7 +221,7 @@ func checkServerCA(ctx context.Context, cas CertificateAuthorityService, prev *S
 		return nil, &apiError{code: http.StatusBadRequest, status: "FAILED_PRECONDITION",
 			msg: fmt.Sprintf("There are no enabled CAs in the CaPool %s.", pool)}
 	}
-	v, err := issueFromPool(ctx, cas, pool, next.Project, next.Name)
+	v, err := issueFromPool(ctx, cas, pool, next.Project, next.Name, specDNSNames(next))
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +247,7 @@ func certificateID(instance string) string {
 
 // issueFromPool has pool issue a server certificate for project's
 // instance: a new EC P-384 key, the instance's DNS name in the SANs.
-func issueFromPool(ctx context.Context, cas CertificateAuthorityService, pool, project, instance string) (serverCertVersion, error) {
+func issueFromPool(ctx context.Context, cas CertificateAuthorityService, pool, project, instance string, names []string) (serverCertVersion, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		return serverCertVersion{}, err
@@ -258,7 +258,7 @@ func issueFromPool(ctx context.Context, cas CertificateAuthorityService, pool, p
 	}
 	dns := dnsName(project, instance)
 	got, err := cas.IssueCertificate(ctx, pool, CertificateRequest{
-		ID: certificateID(instance), CommonName: project + ":" + instance, DNSNames: []string{dns},
+		ID: certificateID(instance), CommonName: project + ":" + instance, DNSNames: names,
 		PublicKeyPEM: pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pub}), Lifetime: serverCertLifetime,
 	})
 	if err != nil {

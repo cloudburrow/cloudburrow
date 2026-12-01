@@ -1368,6 +1368,26 @@ and the same option of the Java, Python and Node.js connectors. As Google docume
   instance has an automatic endpoint in (`pscAutoConnections`), at that endpoint's address: a VM on
   the network resolves it through its `/etc/hosts` block. DNS automation without Private Service
   Connect, or without a `pscAutoConnections` entry, is 400.
+- Each read pool node has names of its own, made as an instance's are from the node's name: its
+  `dnsName` (the customer's name) and `dnsNames` in `instances.get` (`PoolNodeConfig`) and in
+  `connect.get`, which answers a pool's `nodeCount` and `nodes` (`ConnectPoolNodeConfig`: name,
+  addresses and names). With DNS automation on the pool, a node's automated name is recorded at
+  the node's own automatic endpoint, and reaches that node's server; at 3307 the listener routes a
+  node's name to that node, where the pool's names go to the read endpoint.
+- The write endpoint (`pscConfig.pscWriteEndpointDnsEnabled`, off on a new instance as Google's is):
+  a global name, `INSTANCE_UID.PROJECT_DNS_LABEL.global.sql-psc.goog.` (`dnsScope` `CLUSTER`,
+  `recordManager` `CLOUD_SQL_AUTOMATION`), last in `dnsNames`. Its record, in every network with
+  an automatic endpoint, is at the automatic endpoint of the current primary of the instance's
+  replication cluster: the instance while it is the primary, the primary it replicates from after a
+  switchover, so it follows the primary with no change on the client. It needs DNS automation and
+  Enterprise Plus (400 otherwise). The name is the instance's own (its UID, as configure-dns's
+  example has it); whether a cluster whose two instances both enable it has one name or two is
+  UNVERIFIED (docs re-read 2026-11-30, still unanswered:
+  <https://docs.cloud.google.com/sql/docs/postgres/configure-dns>).
+- A `GOOGLE_MANAGED_CAS_CA` or `CUSTOMER_MANAGED_CAS_CA` instance's server certificate carries its
+  Private Service Connect names as SANs beside its own DNS name, so a client checking the hostname
+  against the PSC name passes (the names it has when the certificate is issued; a rotation issues
+  one with the current names).
 - `connect.get` answers `pscEnabled` true, `dnsName` and `dnsNames` as above, and the instance's
   `ipAddresses` as its resource does (no `PRIMARY` address without `ipv4Enabled`).
 - The connector with its PSC option dials the automated name (else `dnsName`) at port 3307. Every
@@ -1382,15 +1402,24 @@ PSC names do not resolve, as they do not outside the network on Google.
 
 Not served: a record for the customer's name. Google has you make it in a Cloud DNS private zone,
 and CloudBurrow serves no Cloud DNS, so an endpoint you made is reached by its address, or through
-an instance with DNS automation and an automatic endpoint (gaps.md).
+an instance with DNS automation and an automatic endpoint. For the same reason a DNS name given to
+the connectors or the Auth Proxy in place of the connection name (configure-private-service-connect
+runs `./cloud-sql-proxy WRITE_ENDPOINT_NAME`), which the connectors look up as a DNS TXT record
+naming the instance, does not resolve: the VM's names are host records only (gaps.md).
 
 `TestCloudSQLReadPoolConnectorPSCPostgres` and `TestCloudSQLReadPoolConnectorPSCMySQL` (compat,
 sqlreplicas shard) run the official Go connector with `WithPSC` (pgx and the MySQL driver) on a VM
 of a network with a `google-cloud-sql` service connection policy. Each reaches an Enterprise Plus
-primary and a read pool of it, both with DNS automation and an automatic endpoint in the network,
-and reads the row written on the primary. `TestPSCConnectSettingsAndDNSNames` (unit) checks the
-names of a primary, a replica and a pool, the refusals, and the Go connector's dial of the automated
-name at 3307.
+primary (with the write endpoint) and a read pool of it, both with DNS automation and an automatic
+endpoint in the network, and reads the row written on the primary. On the same VM the write
+endpoint's name and the pool node's automated name resolve to their automatic endpoints and reach
+the servers at their own port, and Google's Cloud SQL Auth Proxy (the pinned v2.19.0 release, for
+the VM's architecture) runs `cloud-sql-proxy --psc CONNECTION_NAME` for the primary and the pool,
+the row read through its local port. `TestPSCConnectSettingsAndDNSNames` (unit) checks the names of
+a primary, a replica and a pool, the refusals, and the Go connector's dial of the automated name at
+3307; `TestPSCNodeNamesWriteEndpointAndCASCertificates` (unit) the nodes' names and routing, the
+write endpoint's refusals and its record following a switchover, and a CAS instance's certificate
+SANs.
 
 ### IAM database authentication (#1944)
 
@@ -2067,7 +2096,8 @@ Cloud SQL Enterprise Plus read pools (#1524), as Google documents them
   Connect"; that the pool itself also has an attachment is UNVERIFIED (docs re-read 2026-11-30,
   still unanswered: <https://docs.cloud.google.com/sql/docs/postgres/about-read-pools>). The Cloud
   SQL connectors' PSC option reaches the pool's read endpoint from a VM of the network (#2348,
-  [above](#the-connectors-over-private-service-connect-2348)); its nodes have no PSC DNS name.
+  [above](#the-connectors-over-private-service-connect-2348)), and each node has PSC DNS names of
+  its own.
 - **Managed connection pooling** on a pool (#2345; `settings.connectionPoolConfig`, PostgreSQL and
   MySQL): every node runs the pooler beside its server, with the pool's flags, and the pool answers
   `poolerCount`. The connectors and the Auth Proxy hand each connection to one node's pooler; the read

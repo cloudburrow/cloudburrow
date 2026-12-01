@@ -359,6 +359,9 @@ func (s *Server) endpointSnapshot() endpoints {
 	var out endpoints
 	if s.writes != nil {
 		out.psc = map[string]pscAttachment{}
+		// The write endpoint names (#2348), recorded at their cluster
+		// primary's automatic endpoints.
+		writeNames := s.writeEndpointsLocked()
 		for _, c := range s.writes.byName {
 			sp := c.spec
 			if sp.Stopped() {
@@ -417,10 +420,15 @@ func (s *Server) endpointSnapshot() endpoints {
 				if _, auto := pscNames(sp); auto != "" {
 					ep.AutoDNSNames = []string{auto}
 				}
+				ep.AutoDNSNames = append(ep.AutoDNSNames, writeNames[sp.Name]...)
 				out.psc[pscServiceAttachment(sp)] = pscAttachment{ep: ep, allowed: allowed}
-				// A read pool's nodes each publish their own (#2345).
+				// A read pool's nodes each publish their own (#2345), with
+				// their own automated names (#2348).
 				for i, nep := range nodes {
 					nep.Network, nep.IP = "", ""
+					if _, auto := pscNames(poolNodeSpec(sp, i+1)); auto != "" {
+						nep.AutoDNSNames = []string{auto}
+					}
 					out.psc[poolNodeAttachment(sp, i+1)] = pscAttachment{ep: nep, allowed: allowed}
 				}
 			}

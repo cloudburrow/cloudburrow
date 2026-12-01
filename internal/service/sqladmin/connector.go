@@ -462,10 +462,11 @@ func (c *connector) serverCert(project, instance string, names ...string) (*tls.
 func (c *connector) serve(s *Server, raw net.Conn) {
 	defer raw.Close()
 	var target Engine
+	var targetNode int
 	cfg := &tls.Config{
 		MinVersion: tls.VersionTLS13,
 		GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
-			project, instance, ok := s.serverNameInstance(hello.ServerName)
+			project, instance, node, ok := s.serverNameInstance(hello.ServerName)
 			if !ok {
 				return nil, fmt.Errorf("server name %q is not a CloudBurrow Cloud SQL instance", hello.ServerName)
 			}
@@ -487,7 +488,7 @@ func (c *connector) serve(s *Server, raw net.Conn) {
 			if err != nil {
 				return nil, err
 			}
-			target = e
+			target, targetNode = e, node
 			return &tls.Config{
 				MinVersion:   tls.VersionTLS13,
 				Certificates: []tls.Certificate{*crt},
@@ -510,9 +511,19 @@ func (c *connector) serve(s *Server, raw net.Conn) {
 		return
 	}
 	// A read pool's connection is one node's (#1524), its server's or, with
-	// managed connection pooling, its pooler's (#2345).
+	// managed connection pooling, its pooler's (#2345): the node a node's
+	// Private Service Connect name names (#2348), else one the read
+	// endpoint picks.
 	if pe, ok := target.(*poolEngine); ok {
-		if n := pe.pick(); n != nil {
+		var n Engine
+		if targetNode > 0 {
+			if n = pe.node(targetNode); n == nil {
+				return
+			}
+		} else {
+			n = pe.pick()
+		}
+		if n != nil {
 			target = n
 		}
 	}
@@ -526,7 +537,7 @@ func (c *connector) serve(s *Server, raw net.Conn) {
 	if addr == "" {
 		return
 	}
-	project, _, _ := s.serverNameInstance(tc.ConnectionState().ServerName)
+	project, _, _, _ := s.serverNameInstance(tc.ConnectionState().ServerName)
 	// IAM database authentication (#1944): an IAM user's sign-in is
 	// checked here, and made to the server on the client's behalf.
 	client, up, err := s.iamSignIn(tc, project, target, certTokenHash(tc), addr)
@@ -618,6 +629,12 @@ func (s *Server) connectSettings(r *http.Request, project string, e Engine) (any
 			out["pscEnabled"] = true
 			out["dnsName"] = legacy + "."
 			out["dnsNames"] = pscDNSNamesJSON(spec)
+		}
+		// A read pool's nodes (ConnectPoolNodeConfig, #2348), as its
+		// resource answers them.
+		if spec.ReadPool() {
+			out["nodeCount"] = spec.NodeCount
+			out["nodes"] = s.connectPoolNodesJSON(spec, host)
 		}
 	}
 	if err := s.casConnectSettings(out, project, e); err != nil {

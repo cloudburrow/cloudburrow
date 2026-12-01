@@ -693,6 +693,7 @@ func (s *Server) poolNodesJSON(ctx context.Context, in map[string]any, c *create
 		}
 		node := map[string]any{"name": name, "gceZone": spec.nodeZone(i), "ipAddresses": ipAddressesJSON(ns, host),
 			"dnsName": dnsName(spec.Project, name) + ".", "state": st}
+		poolNodeDNSJSON(node, spec, i)
 		if spec.pscEnabled() {
 			// Private Service Connect on the pool (#2345): each node's
 			// service attachment, and its automatic endpoints.

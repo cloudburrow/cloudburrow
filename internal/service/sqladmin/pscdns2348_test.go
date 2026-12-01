@@ -133,7 +133,7 @@ func TestPSCConnectSettingsAndDNSNames(t *testing.T) {
 			if n == "" {
 				continue
 			}
-			if p, i, ok := srv.serverNameInstance(n); !ok || p != "proj" || i != c.name {
+			if p, i, node, ok := srv.serverNameInstance(n); !ok || p != "proj" || i != c.name || node != 0 {
 				t.Errorf("server name %s resolves to %s %s %v, want proj %s", n, p, i, ok, c.name)
 			}
 		}
@@ -141,7 +141,7 @@ func TestPSCConnectSettingsAndDNSNames(t *testing.T) {
 	if cs, err := svc.Connect.Get("proj", "plain").Do(); err != nil || cs.PscEnabled || len(cs.IpAddresses) != 1 || cs.IpAddresses[0].Type != "PRIMARY" {
 		t.Errorf("an instance without Private Service Connect: %+v, %v", cs, err)
 	}
-	if _, _, ok := srv.serverNameInstance("000000000000.aaaaaaaaaaaaa.us-central1.sql-psc.goog"); ok {
+	if _, _, _, ok := srv.serverNameInstance("000000000000.aaaaaaaaaaaaa.us-central1.sql-psc.goog"); ok {
 		t.Error("an unknown PSC name resolves to an instance")
 	}
 

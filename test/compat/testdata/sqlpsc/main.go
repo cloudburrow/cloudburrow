@@ -9,6 +9,11 @@
 // runs the query and prints each row as ROW=VALUE, then OK, or FAIL with
 // the error.
 //
+// With -direct HOST:PORT it connects to that address with the driver
+// alone, no connector: the Auth Proxy's local port (--psc), a write
+// endpoint's or a read pool node's Private Service Connect name at the
+// server's port.
+//
 // It talks only to the Admin API at -admin (CloudBurrow's, in the
 // cluster) and the endpoint the name resolves to: never to Google.
 package main
@@ -25,6 +30,8 @@ import (
 	"cloud.google.com/go/cloudsqlconn"
 	"cloud.google.com/go/cloudsqlconn/mysql/mysql"
 	"cloud.google.com/go/cloudsqlconn/postgres/pgxv5"
+	_ "github.com/go-sql-driver/mysql"
+	_ "github.com/jackc/pgx/v5/stdlib"
 	"golang.org/x/oauth2"
 )
 
@@ -37,12 +44,19 @@ func main() {
 	db := flag.String("db", "", "the database")
 	query := flag.String("query", "", "a query of one text column")
 	resolve := flag.String("resolve", "", "a name to resolve first, printed as RESOLVED=NAME=ADDRS")
+	direct := flag.String("direct", "", "HOST:PORT to connect to with the driver alone, no connector")
 	flag.Parse()
 	if *resolve != "" {
 		addrs, err := net.LookupHost(*resolve)
 		fmt.Printf("RESOLVED=%s=%v err=%v\n", *resolve, addrs, err)
 	}
-	if err := run(*admin, *instance, *engine, *user, *password, *db, *query); err != nil {
+	var err error
+	if *direct != "" {
+		err = runDirect(*direct, *engine, *user, *password, *db, *query)
+	} else {
+		err = run(*admin, *instance, *engine, *user, *password, *db, *query)
+	}
+	if err != nil {
 		fmt.Println("FAIL", err)
 		os.Exit(1)
 	}
@@ -74,7 +88,28 @@ func run(admin, instance, engine, user, password, db, query string) error {
 	default:
 		return fmt.Errorf("unknown engine %q", engine)
 	}
-	d, err := sql.Open("cloudsql-psc", dsn)
+	return query1("cloudsql-psc", dsn, query)
+}
+
+// runDirect connects to addr with the engine's driver alone.
+func runDirect(addr, engine, user, password, db, query string) error {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return err
+	}
+	switch engine {
+	case "postgres":
+		return query1("pgx", fmt.Sprintf("host=%s port=%s user=%s password=%s dbname=%s sslmode=disable", host, port, user, password, db), query)
+	case "mysql":
+		return query1("mysql", fmt.Sprintf("%s:%s@tcp(%s)/%s", user, password, addr, db), query)
+	}
+	return fmt.Errorf("unknown engine %q", engine)
+}
+
+// query1 runs query through driver, retrying while the path comes up, and
+// prints each row.
+func query1(driver, dsn, query string) error {
+	d, err := sql.Open(driver, dsn)
 	if err != nil {
 		return err
 	}
