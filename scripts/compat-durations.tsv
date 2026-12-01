@@ -107,6 +107,9 @@
 # CI's runners: Recognize three, LongRunning, Streaming and Diarization two each.
 # On a Mac (2026-12-01, no onnx build) they took 71.5 s, 60.9 s and 47.5 s, the
 # first three; LongRunning carries 2.5 times its Mac time, as the others do.
+# TestAlloyDBOracleFDWRefusedWithoutAcceptance (alloydb, #2316) is an
+# estimate, 45: a POSTGRES_16 cluster and its primary on the shard's built
+# images, as TestAlloyDBOmniRefusedWithoutAcceptance's, plus a connection.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -139,6 +142,7 @@ alloydb	c	TestAlloyDBExtensionsPostgres18	300
 alloydb	c	TestAlloyDBInstanceOperations	51
 alloydb	c	TestAlloyDBInstancesConnectorAndBackups	73
 alloydb	c	TestAlloyDBOmniRefusedWithoutAcceptance	12
+alloydb	c	TestAlloyDBOracleFDWRefusedWithoutAcceptance	45
 alloydb	c	TestAlloyDBPasswordAuthentication	18
 alloydb	c	TestAlloyDBReadPoolNodes2277	70
 alloydb	c	TestAlloyDBSecondaryClusters	41

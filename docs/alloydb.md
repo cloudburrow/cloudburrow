@@ -335,8 +335,8 @@ DATABASE`, and PostGIS's install page does not give the privileges either. Alloy
 make alloydbsuperuser the owner of its databases; CloudBurrow takes the narrower route.
 
 Not built: `plv8` 3.2.3 (it compiles V8), `rdkit` 4.8.0 (it compiles RDKit's C++ with Boost),
-`oracle_fdw` 1.2 (it links Oracle's Instant Client, under Oracle's licence, which only you may
-accept), and AlloyDB's own `alloydb_scann`, `google_columnar_engine`, `google_db_advisor`,
+`oracle_fdw` 1.2 unless you accept Oracle Instant Client's terms
+([below](#oracle_fdw-on-your-acceptance-of-oracle-instant-clients-terms-2316)), and AlloyDB's own `alloydb_scann`, `google_columnar_engine`, `google_db_advisor`,
 `google_plan_management`, `parameterized_secure_views`, `bigquery_fdw` and `external_search_fdw`,
 whose source Google does not publish. `CREATE EXTENSION` of any of these answers that it is not
 available. [gaps](gaps.md) has the follow-up issues.
@@ -356,6 +356,73 @@ fails the upgrade's pre-upgrade check: the operation ends `FAILED_PRECONDITION`,
 stays on its version with its instances `READY`. Otherwise the primary's data is dumped and loaded
 into a server of the new version, and the read pools are rebuilt from it. UNVERIFIED (re-read 2026-11-29): the
 codes and wording of the refusals, which Google does not show.
+
+### oracle_fdw, on your acceptance of Oracle Instant Client's terms (#2316)
+
+Google's extensions page lists `oracle_fdw` 1.2, "a foreign data wrapper (FDW) for accessing Oracle
+databases", with no database flag, on every instance, and notes that "Clusters running on N2
+machine types use an Oracle 21c client" and the C4A series "a stable Oracle 19c client" (re-read
+2026-12-01: <https://docs.cloud.google.com/alloydb/docs/reference/extensions>). `oracle_fdw` links
+Oracle Instant Client, whose use is governed by Oracle's licence terms
+([Oracle Technology Network License Terms for Instant Client](https://www.oracle.com/downloads/licenses/instant-client-lic.html)).
+CloudBurrow never accepts them for you and never downloads Instant Client on its own: without your
+acceptance `CREATE EXTENSION oracle_fdw` answers, as before, `extension "oracle_fdw" is not
+available`.
+
+Accept them yourself in one of these ways; each is recorded with the cluster as who accepted (the
+user running CloudBurrow), when (UTC) and how, and `cloudburrow status` shows it (`status --format
+json` as `alloydb_oracle_instant_client_terms`):
+
+- for every new cluster: `cloudburrow up --accept-oracle-instant-client-terms`,
+  `CLOUDBURROW_ACCEPT_ORACLE_INSTANT_CLIENT_TERMS=Y` (exactly `Y`), or
+  `"alloydb": {"acceptOracleInstantClientTerms": true}` in a configuration file you name with
+  `--config` or `CLOUDBURROW_CONFIG` (a discovered `./cloudburrow.json` cannot: `up` refuses it);
+- for one cluster: the console's Create cluster checkbox, "I accept Oracle's licence terms for
+  Oracle Instant Client", which links Oracle's terms; or the request header
+  `X-CloudBurrow-Accept-Oracle-Instant-Client-Terms: Y` on `CreateCluster` or `RestoreCluster`
+  (gRPC metadata `x-cloudburrow-accept-oracle-instant-client-terms`), which the checkbox sends. Any
+  other value is `INVALID_ARGUMENT` and makes no cluster.
+
+The record is made when the cluster is created and kept: a cluster made before you accepted has no
+`oracle_fdw`, and one made under an acceptance keeps it after an `up` without one. A secondary
+cluster takes its primary's record. The console's cluster page shows `oracle_fdw` as available or
+not, with the acceptance. Unlike the Omni engine, the acceptance asks for nothing Google's API
+lacks, so a request without it is never refused.
+
+Only for a cluster with that record, its PostgreSQL servers run an image built over the one they
+would run otherwise (`components.AlloyDBOracleFDWBuild`). Its build, on your machine:
+
+- downloads Instant Client's Basic and SDK ZIPs from `download.oracle.com`, each pinned by version
+  and the SHA256 Oracle's download page lists: 21.24.0.0.0 on x86-64 servers and 19.33.0.0.0 on
+  Arm (Google's N2 and C4A clients; Oracle publishes no 21 for linux/arm64);
+- builds `oracle_fdw` 2.9.0 (PostgreSQL licence, its GitHub archive pinned by hash), whose control
+  file makes extension version 1.2, Google's; its control file is marked trusted, so
+  alloydbsuperuser's members create it, as the page's other extensions;
+- runs Instant Client, built for glibc, on the alpine (musl) server through alpine's `gcompat` and
+  `libc6-compat`, with `libaio` and `libnsl`, `oracle_fdw` linked against `libgcompat` ahead of
+  `libclntsh`, and Instant Client's directory on musl's library path; the build fails (and the
+  server keeps its image without `oracle_fdw`, and `up`'s log says why) when `ldd` finds a missing
+  library or an Instant Client symbol that does not resolve. The SDK is removed after the build.
+
+Nothing of Instant Client is in this repository, which has only the archives' addresses and hashes.
+No CloudBurrow test or CI job accepts the terms or builds this image (`test/repo`'s
+`TestNothingAcceptsOracleInstantClientTerms`): the tests check the refusal without an acceptance
+(`TestAlloyDBOracleFDWRefusedWithoutAcceptance`, the official client and connector) and that an
+acceptance is recorded and reaches the image's build arguments, where a fake stands in for the
+download (`TestOracleFDWAcceptancePlumbedToTheBuild`). So the extension itself, `CREATE EXTENSION
+oracle_fdw` on an accepted cluster and its queries against an Oracle database, is UNVERIFIED
+(re-read 2026-12-01: <https://docs.cloud.google.com/alloydb/docs/reference/extensions>; [gaps](gaps.md)). Google's caution about `BLOB` columns on its 21c client is not reproduced on
+purpose.
+
+To use it yourself, only if you accept Oracle's terms:
+
+```sh
+bin/cloudburrow up --detach --name ora --services alloydb --accept-oracle-instant-client-terms
+```
+
+then, on a new cluster's primary, as Google's codelab does: `CREATE EXTENSION oracle_fdw;`,
+`CREATE SERVER ora FOREIGN DATA WRAPPER oracle_fdw OPTIONS (dbserver '//host:1521/service');`,
+a `CREATE USER MAPPING`, and `IMPORT FOREIGN SCHEMA`.
 
 ### On both engines
 

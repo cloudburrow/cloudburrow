@@ -75,6 +75,10 @@ type statusReport struct {
 	// OmniTerms is who accepted Google's AlloyDB Omni terms, when and how
 	// (#2207): for every new cluster at `up`, and per cluster that runs Omni.
 	OmniTerms *omniTermsStatus `json:"alloydb_omni_terms,omitempty"`
+	// OracleTerms is who accepted Oracle Instant Client's terms, when and
+	// how (#2316): for every new cluster at `up`, and per cluster whose
+	// servers have oracle_fdw.
+	OracleTerms *oracleTermsStatus `json:"alloydb_oracle_instant_client_terms,omitempty"`
 }
 
 type statusCluster struct {
@@ -173,6 +177,7 @@ func buildStatusReport(cfg config.Config, live *liveState, clusterState, kuberne
 		IAMEnforcement: iamEnforcementMode(cfg),
 		MSSQLEULA:      mssqlEULAReportOf(runningMSSQLEULA(readMSSQLEULAStatus(cfg), info, live != nil)),
 		OmniTerms:      omniTermsReportOf(runningOmniTerms(readOmniTermsStatus(cfg), info, live != nil)),
+		OracleTerms:    oracleTermsReportOf(runningOracleTerms(readOracleTermsStatus(cfg), info, live != nil)),
 		Bind:           cfg.BindAddress,
 		Cluster: statusCluster{Name: cfg.ClusterName(), State: clusterState, Kubernetes: kubernetes,
 			Pinned: statusPinned{NodeImage: cfg.Cluster.NodeImage, Knative: components.KnativeVersion}},

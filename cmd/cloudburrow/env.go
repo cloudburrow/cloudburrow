@@ -111,7 +111,8 @@ func envOutputVars(format string, cfg config.Config, vars []envVar) []envVar {
 //
 // The running instance's settings replace the flags' too (#2335): its mode,
 // bind address, IAM enforcement, --allow-unconfined-containers and whether
-// it accepted the SQL Server licence and the AlloyDB Omni terms. A runtime
+// it accepted the SQL Server licence, the AlloyDB Omni terms and Oracle
+// Instant Client's (#2316). A runtime
 // file written before they were recorded keeps the flags' values, apart
 // from the IAM enforcement (#1879) and unconfined containers (#2162) it
 // recorded on their own; an up older than #2162 could not allow unconfined
@@ -136,6 +137,7 @@ func servedConfig(cfg config.Config, info runtimeInfo, live bool) config.Config 
 		cfg.AllowUnconfinedContainers = s.AllowUnconfinedContainers
 		cfg.AcceptMSSQLEULA = s.AcceptMSSQLEULA
 		cfg.AlloyDB.AcceptOmniTerms = s.AcceptAlloyDBOmniTerms
+		cfg.AlloyDB.AcceptOracleInstantClientTerms = s.AcceptOracleInstantClientTerms
 		return cfg
 	}
 	if info.IAMEnforcement != "" {
