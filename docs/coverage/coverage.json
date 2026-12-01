@@ -25177,7 +25177,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
-          "test/compat/dataproc2162b_test.go:289 TestDataprocOptionalComponents",
+          "test/compat/dataproc2162b_test.go:334 TestDataprocOptionalComponents",
           "test/compat/dataproc2162c_test.go:145 TestDataprocTableFormatsIceberg30",
           "test/compat/dataproc2162c_test.go:167 TestDataprocTableFormatsHudi",
           "test/compat/dataproc2162c_test.go:337 TestDataprocZeppelin",
@@ -25220,7 +25220,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
-          "test/compat/dataproc2162b_test.go:289 TestDataprocOptionalComponents",
+          "test/compat/dataproc2162b_test.go:334 TestDataprocOptionalComponents",
           "test/compat/dataproc2162c_test.go:337 TestDataprocZeppelin",
           "test/compat/dataproc2162c_test.go:343 TestDataprocZeppelin30",
           "test/compat/dataproc2188_test.go:119 TestDataprocHDFSHighAvailability",
@@ -25281,7 +25281,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
-          "test/compat/dataproc2162b_test.go:74 TestDataprocHadoopHivePigJobs",
+          "test/compat/dataproc2162b_test.go:119 TestDataprocHadoopHivePigJobs",
           "test/compat/dataproc2162d_test.go:46 TestDataprocSparkAndHiveOnYarn",
           "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability",
           "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
@@ -25299,7 +25299,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
-          "test/compat/dataproc2162b_test.go:74 TestDataprocHadoopHivePigJobs",
+          "test/compat/dataproc2162b_test.go:119 TestDataprocHadoopHivePigJobs",
           "test/compat/dataproc2162c_test.go:145 TestDataprocTableFormatsIceberg30",
           "test/compat/dataproc2162c_test.go:167 TestDataprocTableFormatsHudi",
           "test/compat/dataproc2162c_test.go:93 TestDataprocTableFormats",
@@ -25336,21 +25336,21 @@
         "method": "google.cloud.dataproc.v1.NodeGroupController/CreateNodeGroup",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162b_test.go:402 TestDataprocDriverNodeGroups"
+          "test/compat/dataproc2162b_test.go:447 TestDataprocDriverNodeGroups"
         ]
       },
       {
         "method": "google.cloud.dataproc.v1.NodeGroupController/GetNodeGroup",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162b_test.go:402 TestDataprocDriverNodeGroups"
+          "test/compat/dataproc2162b_test.go:447 TestDataprocDriverNodeGroups"
         ]
       },
       {
         "method": "google.cloud.dataproc.v1.NodeGroupController/ResizeNodeGroup",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162b_test.go:402 TestDataprocDriverNodeGroups"
+          "test/compat/dataproc2162b_test.go:447 TestDataprocDriverNodeGroups"
         ]
       },
       {

@@ -364,6 +364,16 @@ the repository's 10 GB of caches is full, and a cache per group would evict the 
 `test/repo`'s `TestRaceWarmGroupsCoverEveryDependencyOnce` checks that every dependency package
 is in exactly one group, and that the workflow's part count matches the script's.
 
+`build-macos`'s `make build` is warmed the same way. It compiled in 2.7 minutes when setup-go
+restored a build cache that held its dependencies (run 46636109120), 8 to 12 minutes when that
+cache held other jobs' builds, and past the job's 15 minutes when it held nothing (run
+46597544467). setup-go's cache is shared by every macOS job and saved by whichever ends first, so
+what it restores varies from run to run. `build-warm-macos` compiles the same three groups
+without `-race`, as `make build` compiles them (`go build -trimpath`), beside the Linux `build`
+that `build-macos` waits for. `build-macos` uses no setup-go cache: it merges their three caches
+and compiles only this module's packages and links (33 of the 83 seconds of a cold build on an
+M-series Mac).
+
 **The Cloud SQL ephemeral nightly, in parts too** (#2276). `nightly-sql-ephemeral.yml` follows the
 same rule: its five shard jobs took 44 to 167 minutes (nightly run 46162008268), and the dataflow
 one reached go test's 120-minute deadline. It builds the CLI and the test binaries once (`build`,
