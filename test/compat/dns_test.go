@@ -428,12 +428,32 @@ func TestGcloudDNS(t *testing.T) {
 	if soa, err := svc.ResourceRecordSets.Get(p, zone, domain, "SOA").Do(); err != nil || !strings.Contains(soa.Rrdatas[0], " 2 21600 ") {
 		t.Errorf("the SOA after the transaction: %+v %v", soa, err)
 	}
-	// A transaction whose removal does not match fails whole.
+	// A transaction whose removal does not match fails whole. gcloud's
+	// transaction remove looks the record set up first and refuses one
+	// that does not match; the file, edited after, carries the mismatch
+	// to the API, which refuses the whole change (412 conditionNotMet).
 	gc("dns", "record-sets", "transaction", "start", "--zone", zone, "--transaction-file", tx+".2")
 	gc("dns", "record-sets", "transaction", "add", "--zone", zone, "--transaction-file", tx+".2", "--name", "x."+domain, "--type", "A", "--ttl", "300", "192.0.2.9")
-	gc("dns", "record-sets", "transaction", "remove", "--zone", zone, "--transaction-file", tx+".2", "--name", "mail."+domain, "--type", "MX", "--ttl", "999", "10 mx1."+domain)
+	if out, err := run("dns", "record-sets", "transaction", "remove", "--zone", zone, "--transaction-file", tx+".2", "--name", "mail."+domain, "--type", "MX", "--ttl", "999", "10 mx1."+domain); err == nil ||
+		!strings.Contains(out, "Record to be removed does not exist") {
+		t.Errorf("transaction remove of a record set that does not match = %v:\n%s", err, out)
+	}
+	gc("dns", "record-sets", "transaction", "remove", "--zone", zone, "--transaction-file", tx+".2", "--name", "mail."+domain, "--type", "MX", "--ttl", "300", "10 mx1."+domain)
+	b, err := os.ReadFile(tx + ".2")
+	if err != nil {
+		t.Fatal(err)
+	}
+	head, deletions, ok := strings.Cut(string(b), "deletions:")
+	if !ok || !strings.Contains(deletions, "ttl: 300") {
+		t.Fatalf("the transaction file has no deletion of TTL 300:\n%s", b)
+	}
+	if err := os.WriteFile(tx+".2", []byte(head+"deletions:"+strings.Replace(deletions, "ttl: 300", "ttl: 999", 1)), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if out, err := run("dns", "record-sets", "transaction", "execute", "--zone", zone, "--transaction-file", tx+".2"); err == nil {
 		t.Errorf("a transaction with a mismatched removal succeeded:\n%s", out)
+	} else if !strings.Contains(out, "412") && !strings.Contains(out, "conditionNotMet") {
+		t.Errorf("a transaction with a mismatched removal failed otherwise than conditionNotMet:\n%s", out)
 	}
 	if _, err := svc.ResourceRecordSets.Get(p, zone, "x."+domain, "A").Do(); func() int { c, _ := dnsErr(err); return c }() != 404 {
 		t.Errorf("the failed transaction's addition was applied: %v", err)

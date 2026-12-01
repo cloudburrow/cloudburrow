@@ -1,12 +1,14 @@
 package dns
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -276,10 +278,18 @@ func decode(r *http.Request, schema string, v any) (map[string]bool, error) {
 		b = []byte("{}")
 	}
 	var m map[string]any
-	if err := json.Unmarshal(b, &m); err != nil {
+	dec := json.NewDecoder(bytes.NewReader(b))
+	dec.UseNumber()
+	if err := dec.Decode(&m); err != nil {
 		return nil, errf(http.StatusBadRequest, "parseError", "Invalid JSON payload received. %v", err)
 	}
 	if err := checkFields(schema, reflect.TypeOf(v).Elem(), m); err != nil {
+		return nil, err
+	}
+	// Google's JSON front end (proto3 JSON) takes an integer as a number
+	// or a string either way, where the Go structs take a 64-bit one as a
+	// string only: Terraform's provider sends a zone's id as a number.
+	if b, err = json.Marshal(protoInts(reflect.TypeOf(v).Elem(), m)); err != nil {
 		return nil, err
 	}
 	if err := json.Unmarshal(b, v); err != nil {
@@ -290,6 +300,54 @@ func decode(r *http.Request, schema string, v any) (map[string]bool, error) {
 		present[k] = true
 	}
 	return present, nil
+}
+
+// protoInts turns each integer of m into the form t's field takes: a
+// string for a field tagged ",string" (64-bit), a number otherwise.
+func protoInts(t reflect.Type, m map[string]any) map[string]any {
+	for i := 0; i < t.NumField(); i++ {
+		f := t.Field(i)
+		parts := strings.Split(f.Tag.Get("json"), ",")
+		v, ok := m[parts[0]]
+		if !ok || parts[0] == "" || parts[0] == "-" {
+			continue
+		}
+		m[parts[0]] = protoInt(f.Type, slices.Contains(parts[1:], "string"), v)
+	}
+	return m
+}
+
+func protoInt(t reflect.Type, quoted bool, v any) any {
+	for t.Kind() == reflect.Pointer {
+		t = t.Elem()
+	}
+	switch t.Kind() {
+	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64,
+		reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
+		switch x := v.(type) {
+		case json.Number:
+			if quoted {
+				return x.String()
+			}
+		case string:
+			if !quoted {
+				if _, err := strconv.ParseFloat(x, 64); err == nil {
+					return json.Number(x)
+				}
+			}
+		}
+	case reflect.Struct:
+		if mm, ok := v.(map[string]any); ok {
+			return protoInts(t, mm)
+		}
+	case reflect.Slice:
+		if xs, ok := v.([]any); ok && t.Elem().Kind() != reflect.Uint8 {
+			for i := range xs {
+				xs[i] = protoInt(t.Elem(), quoted, xs[i])
+			}
+		}
+	}
+	return v
 }
 
 // checkFields refuses a key of m that t has no JSON field for.

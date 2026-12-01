@@ -2,7 +2,9 @@ package dns
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -479,5 +481,48 @@ func TestPrivateZonesAnswerOnlyTheirNetworksAndClusters(t *testing.T) {
 	}
 	if m := query(t, addr, "db.corp.internal.", mdns.TypeA, vmOnA); len(m.Answer) != 0 {
 		t.Fatalf("rebound zone from net-a: %v", m)
+	}
+}
+
+// TestIntegersAreTakenAsNumbersOrStrings (#2350): Google's JSON front end
+// reads an integer from a number or a string alike. Terraform's provider
+// patches a zone with its id as a number, and a record set's ttl may come
+// as a string.
+func TestIntegersAreTakenAsNumbersOrStrings(t *testing.T) {
+	s, _ := newTestServer(t, "")
+	ts := httptest.NewServer(NewRESTHandler(s, nil))
+	defer ts.Close()
+	do := func(method, path, body string) (int, string) {
+		req, _ := http.NewRequest(method, ts.URL+"/dns/v1/projects/"+project+path, strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	code, body := do(http.MethodPost, "/managedZones", `{"name":"z","dnsName":"z.example.com.","description":"a"}`)
+	if code != http.StatusOK {
+		t.Fatalf("create = %d: %s", code, body)
+	}
+	var mz dnsv1.ManagedZone
+	if err := json.Unmarshal([]byte(body), &mz); err != nil || mz.Id == 0 {
+		t.Fatalf("created zone %s: %v", body, err)
+	}
+	if !strings.Contains(body, `"id":"`) {
+		t.Errorf("a zone's id is written as a string, as Google's are: %s", body)
+	}
+	for _, id := range []string{strconv.FormatUint(mz.Id, 10), strconv.Quote(strconv.FormatUint(mz.Id, 10))} {
+		if code, body := do(http.MethodPatch, "/managedZones/z", `{"id":`+id+`,"name":"z","dnsName":"z.example.com.","description":"b"}`); code != http.StatusOK {
+			t.Errorf("patch with id %s = %d: %s", id, code, body)
+		}
+	}
+	if code, body := do(http.MethodPost, "/managedZones/z/rrsets", `{"name":"a.z.example.com.","type":"A","ttl":"300","rrdatas":["192.0.2.1"]}`); code != http.StatusOK || !strings.Contains(body, `"ttl":300`) {
+		t.Errorf("create a record set with ttl as a string = %d: %s", code, body)
+	}
+	if code, body := do(http.MethodPost, "/managedZones/z/rrsets", `{"name":"b.z.example.com.","type":"A","ttl":"x","rrdatas":["192.0.2.1"]}`); code != http.StatusBadRequest {
+		t.Errorf("a ttl that is no number = %d: %s", code, body)
 	}
 }
