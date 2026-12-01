@@ -70,9 +70,10 @@ func checkForwardingPath(field, path string) error {
 	return invalidValue(field, path)
 }
 
-// policyNameRE is a policy's name: the zones' rule (UNVERIFIED, re-read
-// 2026-12-01: https://docs.cloud.google.com/dns/docs/reference/rest/v1/policies,
-// which states none).
+// policyNameRE is a policy's name: the zones' rule
+// (UNVERIFIED, re-read 2026-12-01:
+// https://docs.cloud.google.com/dns/docs/reference/rest/v1/policies, which
+// states none).
 var policyNameRE = zoneNameRE
 
 // checkPolicy checks and normalises p, at field.

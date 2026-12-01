@@ -241,6 +241,7 @@ row marked **Planned** names a package that does not exist yet.
 | `internal/rpmfixture/` | Builds small, installable `.rpm` packages in Go for tests (#1539): a signature header with the header and payload digests, an immutable-region header with files, dependencies and changelog, and a gzip cpio payload; rpm and dnf install them with `gpgcheck=0`. |
 | `internal/sched/` | Cancellable background work, due-time scheduling, retry and backoff over an injected clock. |
 | `internal/service/kms/` | Cloud KMS, built by us (#309). |
+| `internal/service/dns/` | Cloud DNS (#2350), built by us: the v1 API (zones, record sets, changes, server and response policies) served on the Compute Engine port, and the DNS server that answers public zones on the Cloud DNS port and VMs', pods' and Cloud Run services' queries in Google's VPC resolution order (docs/clouddns.md). |
 | `internal/service/kmsinventory/` | The Cloud KMS Inventory API (#2053): key usage from the products' CMEK resources. |
 | `internal/locations/` | The `google.cloud.location.Locations` mixin's gRPC registration, shared by Cloud Scheduler and Cloud KMS (#1237, #1291), and the regions and zones services share without importing Compute Engine (Cloud SQL). |
 | `internal/service/logging/` | Cloud Logging write and read (`LoggingServiceV2`), built by us (#304). |

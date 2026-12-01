@@ -726,6 +726,7 @@
         "tests": [
           "test/compat/artifactregistry_registry_test.go:99 TestArtifactRegistryDockerRegistry",
           "test/compat/artifactregistry_remote_test.go:45 TestArtifactRegistryRemoteDockerRepository",
+          "test/compat/dns2350c_test.go:310 TestCloudRunResolvesPrivateZones2350",
           "test/compat/orgpolicycustom1891_test.go:523 TestOrgPolicyCustomConstraintsRun",
           "test/compat/run_test.go:58 TestRunServiceLifecycle",
           "test/compat/runcloudsql_test.go:89 TestRunServiceCloudSQLVolume",
@@ -22793,8 +22794,8 @@
     "Key": "dns",
     "Title": "Cloud DNS API (v1)",
     "counts": {
-      "Unimplemented": 34,
-      "Verified": 17
+      "Unimplemented": 16,
+      "Verified": 35
     },
     "rows": [
       {
@@ -22831,12 +22832,12 @@
       {
         "method": "dns.locations.get",
         "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (Preview: outbound endpoints for forwarding, not built yet, #2350); answers 501"
       },
       {
         "method": "dns.locations.list",
         "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (Preview: outbound endpoints for forwarding, not built yet, #2350); answers 501"
       },
       {
         "method": "dns.managedZoneOperations.get",
@@ -22856,6 +22857,7 @@
         "method": "dns.managedZones.create",
         "status": "Verified",
         "tests": [
+          "test/compat/dns2350c_test.go:81 TestCloudDNSRound2FromVMs2350",
           "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
         ]
       },
@@ -22912,77 +22914,91 @@
       {
         "method": "dns.operations.cancel",
         "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (Preview: outbound endpoints for forwarding, not built yet, #2350); answers 501"
       },
       {
         "method": "dns.operations.delete",
         "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (Preview: outbound endpoints for forwarding, not built yet, #2350); answers 501"
       },
       {
         "method": "dns.operations.get",
         "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (Preview: outbound endpoints for forwarding, not built yet, #2350); answers 501"
       },
       {
         "method": "dns.operations.list",
         "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (Preview: outbound endpoints for forwarding, not built yet, #2350); answers 501"
       },
       {
         "method": "dns.outboundEndpoints.create",
         "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (Preview: outbound endpoints for forwarding, not built yet, #2350); answers 501"
       },
       {
         "method": "dns.outboundEndpoints.delete",
         "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (Preview: outbound endpoints for forwarding, not built yet, #2350); answers 501"
       },
       {
         "method": "dns.outboundEndpoints.get",
         "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (Preview: outbound endpoints for forwarding, not built yet, #2350); answers 501"
       },
       {
         "method": "dns.outboundEndpoints.list",
         "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (Preview: outbound endpoints for forwarding, not built yet, #2350); answers 501"
       },
       {
         "method": "dns.outboundEndpoints.patch",
         "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (Preview: outbound endpoints for forwarding, not built yet, #2350); answers 501"
       },
       {
         "method": "dns.policies.create",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): DNS server policies (#2350's later round: inbound forwarding, alternative name servers, logging); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350",
+          "test/compat/dns2350c_test.go:81 TestCloudDNSRound2FromVMs2350"
+        ]
       },
       {
         "method": "dns.policies.delete",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): DNS server policies (#2350's later round: inbound forwarding, alternative name servers, logging); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.policies.get",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): DNS server policies (#2350's later round: inbound forwarding, alternative name servers, logging); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.policies.list",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): DNS server policies (#2350's later round: inbound forwarding, alternative name servers, logging); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.policies.patch",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): DNS server policies (#2350's later round: inbound forwarding, alternative name servers, logging); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350",
+          "test/compat/dns2350c_test.go:81 TestCloudDNSRound2FromVMs2350"
+        ]
       },
       {
         "method": "dns.policies.update",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): DNS server policies (#2350's later round: inbound forwarding, alternative name servers, logging); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.projects.get",
@@ -23028,63 +23044,89 @@
       },
       {
         "method": "dns.responsePolicies.create",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350",
+          "test/compat/dns2350c_test.go:81 TestCloudDNSRound2FromVMs2350"
+        ]
       },
       {
         "method": "dns.responsePolicies.delete",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.responsePolicies.get",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.responsePolicies.list",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.responsePolicies.patch",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.responsePolicies.update",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.responsePolicyRules.create",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350",
+          "test/compat/dns2350c_test.go:81 TestCloudDNSRound2FromVMs2350"
+        ]
       },
       {
         "method": "dns.responsePolicyRules.delete",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.responsePolicyRules.get",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.responsePolicyRules.list",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.responsePolicyRules.patch",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.responsePolicyRules.update",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350"
+        ]
       }
     ]
   },

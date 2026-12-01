@@ -140,8 +140,8 @@ func (s *Server) clusterName(ref string) (string, bool) {
 }
 
 // checkResponsePolicyBindingsLocked refuses a network or cluster another
-// response policy is bound to. The refusal's text is UNVERIFIED (re-read
-// 2026-12-01: https://docs.cloud.google.com/dns/docs/error-messages).
+// response policy is bound to. The refusal's text is
+// UNVERIFIED (re-read 2026-12-01: https://docs.cloud.google.com/dns/docs/error-messages).
 func (s *Server) checkResponsePolicyBindingsLocked(field, self string, p *dnsv1.ResponsePolicy) error {
 	mine := map[string]string{}
 	for i, n := range rpNetworks(p) {
@@ -341,8 +341,9 @@ func (s *Server) UpdateResponsePolicy(project, ref string, p *dnsv1.ResponsePoli
 func ruleType(t string) bool { return recordTypes[t] && t != "SOA" && t != "NS" }
 
 // checkRule checks and normalises a rule at field. Each local data
-// record set must be of the rule's own DNS name (UNVERIFIED, re-read
-// 2026-12-01: https://docs.cloud.google.com/dns/docs/zones/manage-response-policies,
+// record set must be of the rule's own DNS name
+// (UNVERIFIED, re-read 2026-12-01:
+// https://docs.cloud.google.com/dns/docs/zones/manage-response-policies,
 // whose examples all are).
 func checkRule(field string, r *dnsv1.ResponsePolicyRule) error {
 	if r.DnsName == "" {
