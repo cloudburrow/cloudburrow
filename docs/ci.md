@@ -208,7 +208,15 @@ not fit is split:
   7.5 minutes on a runner). A failed build fails the run: `alloydb-images` fails at once, naming
   `alloydb-ext-images`, when that failed, and those parts fail at once, naming `alloydb-images`,
   when it failed or a version's artifact is missing, rather than build the images past 15 minutes; the other shards' parts still run, and
-  `ci-green` needs both jobs. A developer's instance still builds the images it does not find.
+  `ci-green` needs both jobs. The jobs' and the parts' steps are composite actions,
+  `.github/actions/alloydb-ext-images`, `alloydb-images` and `load-alloydb-images`, which
+  `nightly-sql-ephemeral.yml` runs too: its `sql`, `sqlreplicas` and `alloydb` parts serve AlloyDB
+  and built the images inline until Landing 175, which gave it the same two jobs, the same
+  "Require AlloyDB's server images" step and the same load. `TestEveryAlloyDBWorkflowLoadsTheImages`
+  fails when a workflow starts an instance serving AlloyDB without them.
+  `scripts/verify-local.sh` builds the images once (`go run ./tools/alloydbimages`) before its first
+  shard that serves AlloyDB, as each shard's instance deleted what it built and the next built them
+  again. A developer's instance still builds the images it does not find.
 - **The check job, in four.** `check` keeps `fmt-check`, `vet`, `docs-check`, the coverage check
   and shellcheck. `unit` runs `make test-race` in parts (`make test-race-part RACE_PART=...`,
   `scripts/race-shards.sh`), on the same platforms:
@@ -406,6 +414,13 @@ one reached go test's 120-minute deadline. It builds the CLI and the test binari
     mounts, and `tools/prebuild ranger -timeout 12m` streams `docker build --progress=plain`,
     stopping each attempt after `sparkproc.RangerAttemptTimeout` and retrying, so a stalled build
     fails, saying where, inside the job's 15 minutes.
+  - The Spark runner's jars from Maven Central (Google's BigQuery connector for each Spark, the
+    Spark Connect server, Google's Cloud Storage connector, the Delta Lake, Iceberg and Hudi jars):
+    `spark-jars` fetches them once from `dependencies.json`'s pins, into the CLI's layout under
+    `<state-dir>/models/spark`, and caches them by those pins. Every spark part unpacks them there, so
+    no part asks Maven Central; when each part fetched its own, the parts starting together drew
+    `429 Too Many Requests` (#2254). A part whose instance fetched a jar from Maven Central anyway
+    names it in a warning.
 - Each part's `go test` gets what is left of 13 minutes from the moment its tests were chosen.
   A part spends about 3.5 minutes before its tests, so the part counts leave about 6 minutes of
   tests each. The runners' disk is not cleared: a part's images fit the 81 GB free.

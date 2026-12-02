@@ -169,7 +169,7 @@ func TestDataflowProvidedJdbcToBigQuery(t *testing.T) {
 	}
 	params := func(out string) map[string]string {
 		return map[string]string{"driverJars": driver, "driverClassName": "org.postgresql.Driver", "connectionURL": src.url(),
-			"username": "postgres", "password": "x", "query": "SELECT name, age FROM people", "outputTable": out,
+			"username": "postgres", "password": pgRootPassword, "query": "SELECT name, age FROM people", "outputTable": out,
 			"bigQueryLoadingTemporaryDirectory": "gs://" + bucket + "/bqtmp"}
 	}
 	launch := func(t *testing.T, job string, p map[string]string, env *dataflowpb.RuntimeEnvironment) string {
@@ -260,7 +260,7 @@ func TestDataflowProvidedJdbcToBigQuery(t *testing.T) {
 		return topic, sub
 	}
 	conn := map[string]string{"driverJars": driver, "driverClassName": "org.postgresql.Driver", "connectionUrl": src.url(),
-		"username": "postgres", "password": "x"}
+		"username": "postgres", "password": pgRootPassword}
 
 	t.Run("Jdbc_to_PubSub", func(t *testing.T) {
 		topic, sub := topicSub(t, "jdbc-out")

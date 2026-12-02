@@ -1,57 +1,216 @@
 package repo
 
 import (
+	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
+	"sort"
 	"strings"
 	"testing"
 )
 
-// TestAlloyDBImagesFailLoudly (#2310): ci.yml's alloydb-images job builds
-// AlloyDB's server images, a job a PostgreSQL version, and the alloydb*
-// parts load them. A part that built them itself, as a developer's instance
-// does, would run past the 15 minutes a job may take (about 5 minutes a
-// version on a runner), so a failed build must fail the run, not fall back
-// quietly: the job has no continue-on-error, ci-green needs it, the compat
-// job's alloydb* parts fail at once, naming it, when it did not succeed,
-// and the load step requires an artifact for every version the job's
-// matrix builds. Since #2311, alloydb-ext-images builds the extensions
-// images and alloydb-images the PostGIS images over them.
+// alloyDBImagesWorkflows are the workflows whose instances serve AlloyDB,
+// each with the job whose parts start that instance. Each has its own
+// alloydb-ext-images and alloydb-images jobs, which run the shared
+// .github/actions/alloydb-ext-images and alloydb-images, and its parts load
+// the images with .github/actions/load-alloydb-images.
+// TestEveryAlloyDBWorkflowLoadsTheImages holds this list to the workflows'
+// shards.
+var alloyDBImagesWorkflows = map[string]string{
+	"ci.yml":                    "compat",
+	"nightly-sql-ephemeral.yml": "sql-ephemeral",
+}
+
+// alloyDBAction reads .github/actions/<name>/action.yml, comment lines
+// dropped.
+func alloyDBAction(t *testing.T, name string) string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join("..", "..", ".github", "actions", name, "action.yml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept []string
+	for _, line := range strings.Split(string(raw), "\n") {
+		if !strings.HasPrefix(strings.TrimSpace(line), "#") {
+			kept = append(kept, line)
+		}
+	}
+	return strings.Join(kept, "\n")
+}
+
+// TestAlloyDBImagesFailLoudly (#2310): the alloydb-images job builds
+// AlloyDB's server images, a job a PostgreSQL version, and every part whose
+// instance serves AlloyDB loads them. A part that built them itself, as a
+// developer's instance does, would run past the 15 minutes a job may take
+// (about 7.5 minutes a version on a runner), so a failed build must fail the
+// run, not fall back quietly: the job has no continue-on-error, ci-green
+// (or the nightly's job-durations) needs it, the parts whose instance serves
+// AlloyDB fail at once, naming it, when it did not succeed, and the load
+// requires an artifact for every version the job's matrix builds. Since
+// #2311, alloydb-ext-images builds the extensions images and alloydb-images
+// the PostGIS images over them. Every workflow in alloyDBImagesWorkflows
+// is held to this, with the steps shared in .github/actions.
 func TestAlloyDBImagesFailLoudly(t *testing.T) {
+	ext := alloyDBAction(t, "alloydb-ext-images")
+	images := alloyDBAction(t, "alloydb-images")
+	load := alloyDBAction(t, "load-alloydb-images")
+	for name, a := range map[string]string{"alloydb-ext-images": ext, "alloydb-images": images, "load-alloydb-images": load} {
+		if !strings.Contains(a, "\nruns:\n  using: composite\n") {
+			t.Errorf(".github/actions/%s is not a composite action", name)
+		}
+		if strings.Contains(a, "continue-on-error") {
+			t.Errorf(".github/actions/%s has continue-on-error: a failed build or load would let the AlloyDB parts build the images past 15 minutes", name)
+		}
+	}
+	for _, want := range []string{
+		`go run ./tools/alloydbimages -stage ext -versions "POSTGRES_$MAJOR" -save "$RUNNER_TEMP/alloydb-ext-images/alloydb-ext-$MAJOR.tar"`,
+		"MAJOR: ${{ inputs.major }}",
+		"name: alloydb-ext-images-${{ inputs.major }}",
+		"if-no-files-found: error",
+	} {
+		if !strings.Contains(ext, want) {
+			t.Errorf(".github/actions/alloydb-ext-images does not contain %q", want)
+		}
+	}
+	for _, want := range []string{
+		"name: alloydb-ext-images-${{ inputs.major }}",
+		`docker load -i "$RUNNER_TEMP/alloydb-ext-images/alloydb-ext-$MAJOR.tar"`,
+		`go run ./tools/alloydbimages -stage postgis -versions "POSTGRES_$MAJOR" -save "$RUNNER_TEMP/alloydb-images/alloydb-$MAJOR.tar"`,
+		"MAJOR: ${{ inputs.major }}",
+		"name: alloydb-images-${{ inputs.major }}",
+		"if-no-files-found: error",
+	} {
+		if !strings.Contains(images, want) {
+			t.Errorf(".github/actions/alloydb-images does not contain %q", want)
+		}
+	}
+	if !regexp.MustCompile(`(?s)download-artifact@[^\n]*\n\s+with:\n\s+pattern: alloydb-images-\*\n`).MatchString(load) {
+		t.Error(".github/actions/load-alloydb-images does not download every alloydb-images-* artifact")
+	}
+	lm := regexp.MustCompile(`for major in ([0-9 ]+); do`).FindStringSubmatch(load)
+	if lm == nil {
+		t.Fatal(".github/actions/load-alloydb-images does not require every version's artifact")
+	}
+	loadMajors := strings.Fields(lm[1])
+	if !regexp.MustCompile(`(?s)for major in [0-9 ]+; do\n\s+if \[ ! -s "\$RUNNER_TEMP/alloydb-images/alloydb-\$major\.tar" \]; then\n\s+echo "::error title=alloydb-images::[^\n]*"\n\s+exit 1`).MatchString(load) {
+		t.Error(".github/actions/load-alloydb-images does not fail, naming alloydb-images, when a version's artifact is missing")
+	}
+	if !strings.Contains(load, `docker load -q -i "$f"`) {
+		t.Error(".github/actions/load-alloydb-images does not load the images into Docker")
+	}
+
+	// The actions' own actions are pinned by SHA, at ci.yml's pins.
+	uses := regexp.MustCompile(`(?m)^\s+- uses: ([^@\s]+)@(\S+)`)
+	ci := map[string]string{}
+	for _, m := range uses.FindAllStringSubmatch(readWorkflow(t, "ci.yml"), -1) {
+		ci[m[1]] = m[2]
+	}
+	sha := regexp.MustCompile(`^[0-9a-f]{40}$`)
+	for name, a := range map[string]string{"alloydb-ext-images": ext, "alloydb-images": images, "load-alloydb-images": load} {
+		for _, m := range uses.FindAllStringSubmatch(a, -1) {
+			if !sha.MatchString(m[2]) {
+				t.Errorf(".github/actions/%s: %s is not pinned by SHA: %s", name, m[1], m[2])
+			}
+			if want, ok := ci[m[1]]; ok && want != m[2] {
+				t.Errorf(".github/actions/%s: %s is pinned at %s; ci.yml pins %s", name, m[1], m[2], want)
+			}
+		}
+	}
+
+	files := make([]string, 0, len(alloyDBImagesWorkflows))
+	for f := range alloyDBImagesWorkflows {
+		files = append(files, f)
+	}
+	sort.Strings(files)
+	for _, file := range files {
+		t.Run(file, func(t *testing.T) {
+			checkAlloyDBImagesWorkflow(t, file, alloyDBImagesWorkflows[file], loadMajors)
+		})
+	}
+
 	_, jobs := workflowJobs(t, "ci.yml")
+	for _, job := range []string{"alloydb-images", "alloydb-ext-images"} {
+		if !regexp.MustCompile(`needs: \[[^\]]*\b` + job + `\b`).MatchString(jobs["ci-green"]) {
+			t.Errorf("ci-green does not need %s", job)
+		}
+	}
+}
+
+// checkAlloyDBImagesWorkflow holds file's alloydb-ext-images and
+// alloydb-images jobs, and its consumer job's parts, to
+// TestAlloyDBImagesFailLoudly's rules.
+func checkAlloyDBImagesWorkflow(t *testing.T, file, consumer string, loadMajors []string) {
+	_, jobs := workflowJobs(t, file)
 	images, ok := jobs["alloydb-images"]
 	if !ok {
-		t.Fatal("ci.yml has no alloydb-images job")
+		t.Fatalf("%s has no alloydb-images job", file)
 	}
 	if strings.Contains(images, "continue-on-error") {
-		t.Error("alloydb-images has continue-on-error: a failed build would let the AlloyDB parts build the images past 15 minutes")
+		t.Errorf("%s's alloydb-images has continue-on-error: a failed build would let the AlloyDB parts build the images past 15 minutes", file)
 	}
 	m := regexp.MustCompile(`major: \[([^\]]*)\]`).FindStringSubmatch(images)
 	if m == nil {
-		t.Fatal("alloydb-images has no matrix.major list")
+		t.Fatalf("%s's alloydb-images has no matrix.major list", file)
 	}
 	var majors []string
 	for _, v := range strings.Split(m[1], ",") {
 		majors = append(majors, strings.Trim(strings.TrimSpace(v), `"`))
 	}
+	if !slices.Equal(loadMajors, majors) {
+		t.Errorf("the load action requires versions %v; %s's alloydb-images builds %v", loadMajors, file, majors)
+	}
+	if !regexp.MustCompile(`- uses: \./\.github/actions/alloydb-images\n\s+with:\n\s+major: \$\{\{ matrix\.major \}\}\n`).MatchString(images) {
+		t.Errorf("%s's alloydb-images does not run .github/actions/alloydb-images for its matrix.major", file)
+	}
 
-	compat := jobs["compat"]
+	// #2311: the extensions images are built in a job of their own, which
+	// alloydb-images needs, loads and fails at once without, so each stays
+	// well under 15 minutes.
+	ext, ok := jobs["alloydb-ext-images"]
+	if !ok {
+		t.Fatalf("%s has no alloydb-ext-images job", file)
+	}
+	if strings.Contains(ext, "continue-on-error") {
+		t.Errorf("%s's alloydb-ext-images has continue-on-error", file)
+	}
+	if em := regexp.MustCompile(`major: \[([^\]]*)\]`).FindStringSubmatch(ext); em == nil || em[1] != m[1] {
+		t.Errorf("%s's alloydb-ext-images's matrix.major is not alloydb-images's %s", file, m[1])
+	}
+	if !regexp.MustCompile(`- uses: \./\.github/actions/alloydb-ext-images\n\s+with:\n\s+major: \$\{\{ matrix\.major \}\}\n`).MatchString(ext) {
+		t.Errorf("%s's alloydb-ext-images does not run .github/actions/alloydb-ext-images for its matrix.major", file)
+	}
+	if !regexp.MustCompile(`needs: \[[^\]]*\balloydb-ext-images\b`).MatchString(images) || !strings.Contains(images, "!cancelled()") {
+		t.Errorf("%s's alloydb-images does not need alloydb-ext-images, or does not run (to fail) when it failed", file)
+	}
+	if !regexp.MustCompile(`(?s)- name: Require the extensions images\n\s+if: needs\.alloydb-ext-images\.result != 'success'\n.*?::error.*?exit 1`).MatchString(images) ||
+		strings.Index(images, "Require the extensions images") > strings.Index(images, "actions/checkout@") {
+		t.Errorf("%s's alloydb-images does not fail at once, naming alloydb-ext-images, when that did not succeed", file)
+	}
+
+	compat := jobs[consumer]
+	if compat == "" {
+		t.Fatalf("%s has no %s job", file, consumer)
+	}
 	if !regexp.MustCompile(`needs: \[[^\]]*\balloydb-images\b`).MatchString(compat) {
-		t.Error("the compat job does not need alloydb-images")
+		t.Errorf("%s's %s job does not need alloydb-images", file, consumer)
 	}
 	if !strings.Contains(compat, "needs.alloydb-images.result == 'failure'") || !strings.Contains(compat, "!cancelled()") {
-		t.Error("the compat job does not run its other shards' parts when alloydb-images failed")
+		t.Errorf("%s's %s job does not run (to fail naming it) when alloydb-images failed", file, consumer)
 	}
 	req := regexp.MustCompile(`(?s)- name: Require AlloyDB's server images\n\s+if: \(([^\n]*)\) && needs\.alloydb-images\.result != 'success'\n.*?exit 1`)
 	rm := req.FindStringSubmatch(compat)
 	if rm == nil {
-		t.Fatal("the compat job's AlloyDB parts do not fail at once when alloydb-images did not succeed")
+		t.Fatalf("%s's %s parts do not fail at once when alloydb-images did not succeed", file, consumer)
 	}
 	if step := rm[0]; !strings.Contains(step, "::error") || !strings.Contains(step, "alloydb-images") {
-		t.Errorf("the AlloyDB parts' failure does not name the alloydb-images job:\n%s", step)
+		t.Errorf("%s: the AlloyDB parts' failure does not name the alloydb-images job:\n%s", file, step)
 	}
-	// Every shard whose instance serves AlloyDB loads the images, and
-	// fails at once without them: sql's and sqlreplicas' instance is
+	if strings.Index(compat, "Require AlloyDB's server images") > strings.Index(compat, "actions/checkout@") {
+		t.Errorf("%s: the AlloyDB parts check for alloydb-images after checking out, not at once", file)
+	}
+	// Every shard of the job whose instance serves AlloyDB loads the images,
+	// and fails at once without them: sql's and sqlreplicas' instance is
 	// alloydb's, and Landing 173's run 46579391478 timed out four of the
 	// sql shard's AlloyDB browser tests while their instance built
 	// PostgreSQL 18's images (about 7.5 minutes on a runner).
@@ -67,71 +226,153 @@ func TestAlloyDBImagesFailLoudly(t *testing.T) {
 					return true
 				}
 			} else {
-				t.Fatalf("Require AlloyDB's server images: an alternative this test does not read: %q", alt)
+				t.Fatalf("%s: Require AlloyDB's server images: an alternative this test does not read: %q", file, alt)
 			}
 		}
 		return false
 	}
-	for _, shard := range strings.Fields(compatShard(t, "")["COMPAT_SHARDS"]) {
-		serves := slices.Contains(strings.Split(compatShard(t, shard)["SERVICES"], ","), "alloydb")
-		if got := requires(shard); got != serves {
-			t.Errorf("shard %s: its instance serves AlloyDB: %v; Require AlloyDB's server images covers it: %v", shard, serves, got)
+	for _, shard := range consumerShards(t, file, jobs, consumer) {
+		if got, serves := requires(shard), servesAlloyDB(t, shard); got != serves {
+			t.Errorf("%s: shard %s: its instance serves AlloyDB: %v; Require AlloyDB's server images covers it: %v", file, shard, serves, got)
 		}
 	}
 	if !strings.Contains(compat, `case ",$SERVICES," in *,alloydb,*) true`) || !strings.Contains(compat, `echo "alloydb=$alloydb"`) {
-		t.Error("the compat job's part step does not set steps.part.outputs.alloydb from the shard's SERVICES")
+		t.Errorf("%s's %s part step does not set steps.part.outputs.alloydb from the shard's SERVICES", file, consumer)
 	}
-	for _, re := range []string{
-		`(?s)download-artifact@[^\n]*\n\s+if: steps\.part\.outputs\.alloydb == 'true'\n\s+with:\n\s+pattern: alloydb-images-\*`,
-		`- name: Load AlloyDB's server images\n\s+if: steps\.part\.outputs\.alloydb == 'true'\n`,
-	} {
-		if !regexp.MustCompile(re).MatchString(compat) {
-			t.Errorf("the AlloyDB images' download or load is not gated on steps.part.outputs.alloydb (every part whose instance serves AlloyDB): %s", re)
+	if !regexp.MustCompile(`- name: Load AlloyDB's server images\n\s+if: steps\.part\.outputs\.alloydb == 'true'\n\s+uses: \./\.github/actions/load-alloydb-images\n`).MatchString(compat) {
+		t.Errorf("%s's %s parts do not load the AlloyDB images (.github/actions/load-alloydb-images) gated on steps.part.outputs.alloydb (every part whose instance serves AlloyDB)", file, consumer)
+	}
+	if regexp.MustCompile(`(?s)- name: Load AlloyDB's server images\n(?:\s+[a-z-]+: [^\n]*\n)*?\s+continue-on-error`).MatchString(compat) {
+		t.Errorf("%s: the AlloyDB images' load has continue-on-error", file)
+	}
+	if up := strings.Index(compat, "cloudburrow up "); up < 0 || strings.Index(compat, "Load AlloyDB's server images") > up {
+		t.Errorf("%s: the %s parts load the AlloyDB images after their instance starts", file, consumer)
+	}
+}
+
+// servesAlloyDB reports whether shard's instance serves AlloyDB.
+func servesAlloyDB(t *testing.T, shard string) bool {
+	t.Helper()
+	return slices.Contains(strings.Split(compatShard(t, shard)["SERVICES"], ","), "alloydb")
+}
+
+// consumerShards returns the shards of job's matrix: the producing job's
+// compat_matrix call (every shard when it names none).
+func consumerShards(t *testing.T, file string, jobs map[string]string, job string) []string {
+	t.Helper()
+	m := regexp.MustCompile(`matrix: \$\{\{ fromJSON\(needs\.([a-z0-9-]+)\.outputs\.([a-z0-9_-]+)\) \}\}`).FindStringSubmatch(jobs[job])
+	if m == nil {
+		t.Fatalf("%s's %s job's matrix is not a job's output", file, job)
+	}
+	producer := jobs[m[1]]
+	o := regexp.MustCompile(`\b` + regexp.QuoteMeta(m[2]) + `: \$\{\{ steps\.[a-z0-9_-]+\.outputs\.([a-z0-9_-]+) \}\}`).FindStringSubmatch(producer)
+	if o == nil {
+		t.Fatalf("%s's %s job has no output %s", file, m[1], m[2])
+	}
+	c := regexp.MustCompile(`\b` + regexp.QuoteMeta(o[1]) + `=\$\(compat_matrix([a-z0-9 ]*)\)`).FindStringSubmatch(producer)
+	if c == nil {
+		t.Fatalf("%s's %s job's %s output is not a compat_matrix", file, m[1], m[2])
+	}
+	if shards := strings.Fields(c[1]); len(shards) > 0 {
+		return shards
+	}
+	return strings.Fields(compatShard(t, "")["COMPAT_SHARDS"])
+}
+
+// TestEveryAlloyDBWorkflowLoadsTheImages: every workflow that starts an
+// instance serving AlloyDB (a compat_matrix or compat_shard of a shard
+// whose SERVICES include alloydb, or --services naming it) is one
+// TestAlloyDBImagesFailLoudly checks, so none of its parts builds the
+// images itself (nightly-sql-ephemeral.yml's sql, sqlreplicas and alloydb
+// parts did until Landing 175). scripts/verify-local.sh, which runs the
+// same shards on a developer's machine, builds them once before the
+// first such shard rather than in every shard's instance.
+func TestEveryAlloyDBWorkflowLoadsTheImages(t *testing.T) {
+	entries, err := os.ReadDir(workflowsDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := strings.Fields(compatShard(t, "")["COMPAT_SHARDS"])
+	matrix := regexp.MustCompile(`compat_matrix([a-z0-9 ]*)\)`)
+	shard := regexp.MustCompile(`compat_shard ([a-z0-9]+)\b`)
+	services := regexp.MustCompile(`--services[ =]"?([a-z0-9,-]+)`)
+	served := map[string]bool{}
+	serves := func(s string) bool {
+		v, ok := served[s]
+		if !ok {
+			v = servesAlloyDB(t, s)
+			served[s] = v
+		}
+		return v
+	}
+	seen := map[string]bool{}
+	for _, e := range entries {
+		file := e.Name()
+		if e.IsDir() || !(strings.HasSuffix(file, ".yml") || strings.HasSuffix(file, ".yaml")) {
+			continue
+		}
+		_, jobs := workflowJobs(t, file)
+		body := ""
+		for _, j := range jobs {
+			body += j
+		}
+		var why []string
+		for _, m := range matrix.FindAllStringSubmatch(body, -1) {
+			shards := strings.Fields(m[1])
+			if len(shards) == 0 {
+				shards = all
+			}
+			for _, s := range shards {
+				if serves(s) {
+					why = append(why, "compat_matrix's "+s)
+				}
+			}
+		}
+		for _, m := range shard.FindAllStringSubmatch(body, -1) {
+			if serves(m[1]) {
+				why = append(why, "compat_shard "+m[1])
+			}
+		}
+		for _, m := range services.FindAllStringSubmatch(body, -1) {
+			if slices.Contains(strings.Split(m[1], ","), "alloydb") {
+				why = append(why, "--services "+m[1])
+			}
+		}
+		if len(why) == 0 {
+			continue
+		}
+		seen[file] = true
+		if _, ok := alloyDBImagesWorkflows[file]; !ok {
+			t.Errorf("%s starts instances serving AlloyDB (%s) but does not load alloydb-images' images: add its alloydb-ext-images and alloydb-images jobs and .github/actions/load-alloydb-images, and list it in alloyDBImagesWorkflows", file, strings.Join(slices.Compact(why), ", "))
 		}
 	}
-	if strings.Index(compat, "Require AlloyDB's server images") > strings.Index(compat, "actions/checkout@") {
-		t.Error("the alloydb* parts check for alloydb-images after checking out, not at once")
-	}
-	load := regexp.MustCompile(`for major in ([0-9 ]+); do`).FindStringSubmatch(compat)
-	if load == nil {
-		t.Fatal("the compat job's load step does not require every version's artifact")
-	}
-	if got := strings.Fields(load[1]); strings.Join(got, ",") != strings.Join(majors, ",") {
-		t.Errorf("the load step requires versions %v; alloydb-images builds %v", got, majors)
-	}
-	if regexp.MustCompile(`(?s)download-artifact@[^\n]*\n\s+if: [^\n]*alloydb[^\n]*\n\s+continue-on-error`).MatchString(compat) {
-		t.Error("the AlloyDB images' download has continue-on-error")
+	for file := range alloyDBImagesWorkflows {
+		if !seen[file] {
+			t.Errorf("alloyDBImagesWorkflows lists %s, which starts no instance serving AlloyDB", file)
+		}
 	}
 
-	green := jobs["ci-green"]
-	if !regexp.MustCompile(`needs: \[[^\]]*\balloydb-images\b`).MatchString(green) {
-		t.Error("ci-green does not need alloydb-images")
+	raw, err := os.ReadFile(filepath.Join("..", "..", "scripts", "verify-local.sh"))
+	if err != nil {
+		t.Fatal(err)
 	}
-
-	// #2311: the extensions images are built in a job of their own, which
-	// alloydb-images needs, loads and fails at once without, so each stays
-	// well under 15 minutes.
-	ext, ok := jobs["alloydb-ext-images"]
-	if !ok {
-		t.Fatal("ci.yml has no alloydb-ext-images job")
+	v := string(raw)
+	build := strings.Index(v, "\n  go run ./tools/alloydbimages ")
+	if build < 0 {
+		t.Fatal("scripts/verify-local.sh does not build AlloyDB's server images with tools/alloydbimages")
 	}
-	if strings.Contains(ext, "continue-on-error") {
-		t.Error("alloydb-ext-images has continue-on-error")
+	if loop := strings.Index(v, "\n  run_shard \"$s\"\n"); loop < 0 || loop < build {
+		t.Error("scripts/verify-local.sh builds AlloyDB's server images after running the shards, not before")
 	}
-	if em := regexp.MustCompile(`major: \[([^\]]*)\]`).FindStringSubmatch(ext); em == nil || em[1] != m[1] {
-		t.Errorf("alloydb-ext-images's matrix.major is not alloydb-images's %s", m[1])
+	for _, want := range []string{
+		`(compat_shard "$s" >/dev/null 2>&1 && case ",$SERVICES," in *,alloydb,*) true ;; *) false ;; esac)`,
+		`go run ./tools/alloydbimages > "$LOGS/alloydb-images.log" 2>&1 ||`,
+	} {
+		if !strings.Contains(v, want) {
+			t.Errorf("scripts/verify-local.sh does not contain %q", want)
+		}
 	}
-	if !strings.Contains(ext, "-stage ext ") || !strings.Contains(images, "-stage postgis ") || !strings.Contains(images, "docker load") {
-		t.Error("alloydb-ext-images does not build the extensions images (-stage ext), or alloydb-images does not load them and build PostGIS over them (-stage postgis)")
-	}
-	if !regexp.MustCompile(`needs: \[[^\]]*\balloydb-ext-images\b`).MatchString(images) || !strings.Contains(images, "!cancelled()") {
-		t.Error("alloydb-images does not need alloydb-ext-images, or does not run (to fail) when it failed")
-	}
-	if !regexp.MustCompile(`(?s)- name: Require the extensions images\n\s+if: needs\.alloydb-ext-images\.result != 'success'\n.*?::error.*?exit 1`).MatchString(images) ||
-		strings.Index(images, "Require the extensions images") > strings.Index(images, "actions/checkout@") {
-		t.Error("alloydb-images does not fail at once, naming alloydb-ext-images, when that did not succeed")
-	}
-	if !regexp.MustCompile(`needs: \[[^\]]*\balloydb-ext-images\b`).MatchString(green) {
-		t.Error("ci-green does not need alloydb-ext-images")
+	if !regexp.MustCompile(`go run \./tools/alloydbimages > "\$LOGS/alloydb-images\.log" 2>&1 \|\|\n\s+\{[^\n]*exit 1; \}`).MatchString(v) {
+		t.Error("scripts/verify-local.sh does not stop when AlloyDB's server images fail to build")
 	}
 }
