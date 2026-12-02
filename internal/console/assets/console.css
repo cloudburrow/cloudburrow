@@ -2515,7 +2515,7 @@ svg.bq-chart { display: block; border: 1px solid var(--border); border-radius: v
 /* The query plan visualizer (#2029). */
 /* the panel sits beside the plan when there is room for both, else below it */
 .spanner-plan-layout { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
-.spanner-plan-main { flex: 1 1 480px; min-width: 0; background: var(--surface-alt); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; overflow: auto; }
+.spanner-plan-main { flex: 1 1 480px; min-width: 0; background: var(--surface-alt); border: 1px solid var(--border); border-radius: var(--radius); padding: 12px; }
 .spanner-plan-side { flex: 0 1 320px; min-width: 260px; max-width: 100%; display: flex; flex-direction: column; gap: 12px; align-items: stretch; }
 .spanner-plan-side > button { align-self: flex-start; }
 .spanner-plan-bar-top { display: flex; justify-content: flex-end; margin: 14px 0 8px; color: var(--text-muted); font-size: var(--text-caption-size); }
@@ -2525,7 +2525,21 @@ svg.bq-chart { display: block; border: 1px solid var(--border); border-radius: v
 .spanner-plan-tree, .spanner-plan-tree ul { list-style: none; margin: 0; padding: 0; display: flex; justify-content: center; gap: 24px; }
 .spanner-plan-tree ul { padding-top: 28px; position: relative; }
 .spanner-plan-node { display: flex; flex-direction: column; align-items: center; position: relative; }
-.spanner-plan-tree ul > .spanner-plan-node::before { content: ""; position: absolute; top: -28px; left: 50%; width: 6px; height: 28px; margin-left: -3px; background: color-mix(in srgb, #e52592 35%, transparent); }
+.spanner-plan-edge { position: absolute; top: -28px; left: 50%; height: 28px; background: color-mix(in srgb, #e52592 35%, transparent); }
+.spanner-plan-edge:hover { background: color-mix(in srgb, #e52592 70%, transparent); }
+.spanner-plan-graph { overflow: auto; max-height: 70vh; padding-bottom: 4px; }
+.spanner-plan-controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; margin-bottom: 8px; }
+.spanner-plan-controls .spanner-plan-mode { margin-bottom: 0; }
+.spanner-plan-zoom { display: inline-flex; gap: 4px; align-items: center; }
+.spanner-plan-zoom-level { min-width: 3.5em; text-align: center; font-size: var(--text-caption-size); }
+.spanner-plan-map { position: relative; width: 180px; min-height: 40px; overflow: hidden; margin-left: auto; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-control); cursor: crosshair; touch-action: none; }
+.spanner-plan-map:focus-visible { outline: 2px solid var(--accent); }
+.spanner-plan-map-plan { position: absolute; inset: 0; pointer-events: none; }
+.spanner-plan-map-box { position: absolute; background: var(--surface-alt); border: 1px solid var(--text-muted); border-radius: 2px; box-sizing: border-box; }
+.spanner-plan-map-box.is-full-scan { border-color: var(--warn); }
+.spanner-plan-map-view { position: absolute; border: 2px solid var(--accent); background: color-mix(in srgb, var(--accent) 12%, transparent); pointer-events: none; box-sizing: border-box; }
+.spanner-plan-card.is-in-group { box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent); }
+.spanner-timeline-row.is-selected .spanner-timeline-name { font-weight: 600; }
 .spanner-plan-link { font-size: var(--text-caption-size); color: var(--text-muted); margin-bottom: 2px; }
 .spanner-plan-card { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; min-width: 220px; max-width: 300px; text-align: left; font: inherit; color: var(--text);
   background: var(--surface); border: 1px solid var(--field-border); border-bottom: 6px solid #e52592; border-radius: var(--radius); padding: 10px 12px; cursor: pointer; }
