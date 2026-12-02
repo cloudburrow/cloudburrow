@@ -691,6 +691,7 @@ emulators	b	TestSpannerStudioGraphQueryPlans	2
 emulators	b	TestSpannerStudioNamedSchemaObjects	3
 emulators	b	TestSpannerStudioOptimizerOptions2369	5
 emulators	b	TestSpannerStudioRunOptionsAndQueryStatistics	2
+emulators	b	TestSpannerInstancePartitionsPlacementRows2346	6
 emulators	c	TestAPodDialingTheBigQueryServiceGetsTheFrontWithoutCloudRun	83
 emulators	c	TestAPodsFirestoreCallsReachMetricsAndTheRequestLog	81
 emulators	c	TestAProjectResetDropsItsBigQueryDatasets	11
@@ -963,6 +964,8 @@ emulators	c	TestTerraformSpannerIAM	37
 emulators	c	TestTerraformSpannerInstanceAndDatabase	25
 emulators	c	TestTerraformSpannerInstanceEdition	18
 emulators	c	TestTerraformSpannerInstancePartition	25
+emulators	c	TestGcloudSpannerPlacements2346	14
+emulators	c	TestTerraformSpannerPlacements2346	28
 gke	c	TestGKEClusterSettings	299
 gke	c	TestGKEClustersNodePoolsAndOperations	106
 gke	c	TestGKEFilestoreBackupDRRoundTrip	119
