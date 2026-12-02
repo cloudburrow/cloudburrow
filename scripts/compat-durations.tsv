@@ -208,53 +208,53 @@
 # TestCloudDNSRound2FromVMs2350 73 s, TestCloudRunResolvesPrivateZones2350 74 s
 # (crossservice), TestCloudDNSMeetsWCAG2350 21 s with the policy tabs;
 # TestCloudDNSPoliciesThroughTheBrowser2350 (1 s) and
+# TestCloudDNSPoliciesThroughTheGoClient2350 are under 2 s.
+# Round 3 (#2350): measured on a local instance 2026-12-02, rounded up, until CI measures them:
+# TestCloudDNSRound3ThroughTheGoClient2350 4 s, TestGcloudDNSRound3 11 s, TestTerraformDNSRound3 41 s,
+# TestCloudDNSRound3FromVMs2350 81 s, TestCloudRunJobResolvesPrivateZones2350 165 s (crossservice),
+# TestGKEPodsRoutingPolicies2350 64 s, TestCloudDNSRound3ThroughTheBrowser2350 1 s and
+# TestCloudDNSRound3MeetsWCAG2350 9 s, TestIAMEnforcementDNS2350 1 s (iam).
+# Round 4 (#2350), measured locally 2026-12-02: TestCloudDNSRound4FromVMs2350 70 s
 # (given 150, as round 2's VM test took on CI), TestCertificateManagerDNSAuthorizationCNAME2350
 # 18 s (given 25), TestTerraformCertificateManager 34 s with its zone and CNAME (given 40),
-# 78 s in all; both given 10 more).
-# Round 3 (#2350): measured on a local instance 2026-12-02, rounded up, until CI measures them:
-# Round 4 (#2350), measured locally 2026-12-02: TestCloudDNSRound4FromVMs2350 70 s
-# TestCloudDNSPoliciesThroughTheGoClient2350 are under 2 s.
-# TestCloudDNSPoliciesThroughTheGoClient2350 are under 2 s. The Service Directory tests (#2357)
-# TestCloudDNSRound3FromVMs2350 81 s, TestCloudRunJobResolvesPrivateZones2350 165 s (crossservice),
-# TestCloudDNSRound3MeetsWCAG2350 9 s, TestIAMEnforcementDNS2350 1 s (iam).
-# TestCloudDNSRound3ThroughTheGoClient2350 4 s, TestGcloudDNSRound3 11 s, TestTerraformDNSRound3 41 s,
-# TestGKEPodsRoutingPolicies2350 64 s, TestCloudDNSRound3ThroughTheBrowser2350 1 s and
-# The Service Directory tests (#2357)
 # and the connector tests' DNSName subtest 4 s (TestCloudSQLReadPoolConnectorPSCPostgres
+# 78 s in all; both given 10 more).
+# The Service Directory tests (#2357)
 # likewise: TestGcloudServiceDirectory 15 s, TestTerraformServiceDirectory
 # 46 s (given TestTerraformDNS's 220 for its provider's start),
 # TestGKEPodsResolveCloudDNSPrivateZones2350 60 s with its Service Directory
 # zone, TestServiceDirectoryMeetsWCAG2357 9 s,
 # TestServiceDirectoryThroughTheBrowser2357 1.4 s (its Go client tests are
-# (#2368): 20 s and 25 s on a Mac, scaled as the other bq and Terraform BigQuery tests' rows.
-# 21/26 of 46804332705 planned 347 and 369 s and reached their 13-minute deadline in the
-# 26 for 139 s, TestBigQueryStudioNotebookRuntimeThroughThePage 27 for 140), so spark 11/26 and
-# 46295556857, 46316992350 and 46804332705 (the shard in 26 parts) where that is over
-# Service Directory round 3 (#2357), on a Mac beside two other instances:
-# TestBqSchemalessTable2368 (45) and TestTerraformBigQuerySchemalessTable2368 (35) are estimates
-# TestIAMEnforcementGcloudForwardingRuleServiceDirectory2357 5 s (given 15,
-# TestIAMEnforcementServiceDirectoryRegistrations2357 and
-# TestInternalLBRegisteredInServiceDirectoryFromAVM2357 22 s (given 180,
-# TestTerraformDNS's 220 for its provider's start),
-# TestTerraformForwardingRuleServiceDirectory2357 18 s (given
-# as its VM boots and resolves on CI's runners as
-# other instances: TestGcloudForwardingRuleServiceDirectory2357 14 s,
 # under 2 s). Service Directory round 2 (#2357), on a Mac beside three
+# other instances: TestGcloudForwardingRuleServiceDirectory2357 14 s,
+# TestTerraformForwardingRuleServiceDirectory2357 18 s (given
+# TestTerraformDNS's 220 for its provider's start),
+# TestInternalLBRegisteredInServiceDirectoryFromAVM2357 22 s (given 180,
+# as its VM boots and resolves on CI's runners as
 # TestInternalLBAndPSCEndpointCarryVMTraffic2140's do),
-# TestInternalLBRegisteredInServiceDirectoryFromAVM2357 22 s (given 180,
-# TestPSCEndpointsRegisteredInServiceDirectory2357 is under 2 s.
-# TestServiceDirectoryLocationsOverGRPC2357 are under 2 s.
 # TestServiceDirectoryRegistrationsThroughTheBrowser2357 (given 10);
-# TestTerraformDNS's 220 for its provider's start),
-# TestTerraformForwardingRuleServiceDirectory2357 18 s (given
-# The spark rows (2026-12-02) are each test's longest passing time in nightly runs
+# TestPSCEndpointsRegisteredInServiceDirectory2357 is under 2 s.
+# Service Directory round 3 (#2357), on a Mac beside two other instances:
+# TestIAMEnforcementGcloudForwardingRuleServiceDirectory2357 5 s (given 15,
 # about three times, for gcloud's start in the tools container on CI);
-# as its VM boots and resolves on CI's runners as
-# browser step. Rows over their runs' times are kept.
-# other instances: TestGcloudForwardingRuleServiceDirectory2357 14 s,
+# TestIAMEnforcementServiceDirectoryRegistrations2357 and
+# TestServiceDirectoryLocationsOverGRPC2357 are under 2 s.
+# TestBqSchemalessTable2368 (45) and TestTerraformBigQuerySchemalessTable2368 (35) are estimates
+# (#2368): 20 s and 25 s on a Mac, scaled as the other bq and Terraform BigQuery tests' rows.
+# The spark rows (2026-12-02) are each test's longest passing time in nightly runs
+# 46295556857, 46316992350 and 46804332705 (the shard in 26 parts) where that is over
 # the row: 32 rows were low, the browser tests' most (TestBigQueryStudioConnectToARuntimeThroughThePage
-# under 2 s).
-# under 2 s). Service Directory round 2 (#2357), on a Mac beside three
+# 26 for 139 s, TestBigQueryStudioNotebookRuntimeThroughThePage 27 for 140), so spark 11/26 and
+# 21/26 of 46804332705 planned 347 and 369 s and reached their 13-minute deadline in the
+# browser step. Rows over their runs' times are kept.
+# TestDataprocClusters (255 to 601 s in those runs, one test) is split in five
+# for the 15-minute rule (#2276), each cluster test on a cluster of its own;
+# the rows are estimates, about twice each test's longest of two or three
+# runs on an M-series Mac (2026-12-02, where the one test took 194 s):
+# TestDataprocClusters 185 (55 and 92 s; create, get, list, resize,
+# diagnose, delete), TestDataprocClusterStopStart 260 (115 to 130 s),
+# TestDataprocClusterJobs 240 (82 to 119 s) and TestDataprocClusterJobsCancel
+# 170 (71 to 85 s); TestDataprocAutoscalingPolicies, under 2 s, has no row.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -1717,7 +1717,6 @@ served	c	TestGcloudDNS	150
 served	c	TestGcloudDNSPolicies2350	52
 served	c	TestGcloudDNSRound3	15
 served	c	TestGcloudServiceDirectory	60
-served	c	TestGcloudDNSPolicies2350	52
 served	c	TestGcloudForwardingRuleServiceDirectory2357	40
 served	c	TestGcloudFilestore	41
 served	c	TestGcloudKMS	58
@@ -1817,7 +1816,6 @@ served	c	TestTerraformDNS	220
 served	c	TestTerraformDNSPolicies2350	120
 served	c	TestTerraformDNSRound3	50
 served	c	TestTerraformServiceDirectory	220
-served	c	TestTerraformDNSPolicies2350	120
 served	c	TestTerraformForwardingRuleServiceDirectory2357	220
 served	c	TestTerraformFilestore	95
 served	c	TestTerraformIdentityAwareProxy	21
@@ -1875,7 +1873,10 @@ spark	c	TestBigQuerySparkProcedureStagingAndCMEK	20
 spark	c	TestBigQuerySparkStoredProcedures	37
 spark	c	TestBqSparkStoredProcedure	66
 spark	c	TestDataprocAssetInventory	45
-spark	c	TestDataprocClusters	601
+spark	c	TestDataprocClusterJobs	240
+spark	c	TestDataprocClusterJobsCancel	170
+spark	c	TestDataprocClusterStopStart	260
+spark	c	TestDataprocClusters	185
 spark	c	TestDataprocDockerComponent	168
 spark	c	TestDataprocDriverNodeGroups	213
 spark	c	TestDataprocHDFS	551

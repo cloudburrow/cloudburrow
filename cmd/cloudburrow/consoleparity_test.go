@@ -647,7 +647,7 @@ var parityRows = []parityRow{
 	{Resource: "Dataproc asynchronous job submission, job labels, inline and updated workflow templates", Service: "dataproc",
 		Methods: []string{"JobController/SubmitJobAsOperation", "JobController/UpdateJob",
 			"WorkflowTemplateService/InstantiateInlineWorkflowTemplate", "WorkflowTemplateService/UpdateWorkflowTemplate"},
-		Excluded: "the API's and gcloud's forms of what the pages do: Submit job submits with SubmitJob and the job's page follows it; a job's labels are set when it is submitted and shown on the Jobs list; an inline template is gcloud's workflow-templates instantiate-from-file, and a template's update its import, each verified there (TestDataprocClusters, TestDataprocWorkflowTemplates, #2162)"},
+		Excluded: "the API's and gcloud's forms of what the pages do: Submit job submits with SubmitJob and the job's page follows it; a job's labels are set when it is submitted and shown on the Jobs list; an inline template is gcloud's workflow-templates instantiate-from-file, and a template's update its import, each verified there (TestDataprocClusterJobs, TestDataprocClusterJobsCancel, TestDataprocWorkflowTemplates, #2162)"},
 	{Resource: "Dataproc autoscaling policies", Service: "dataproc",
 		Methods: []string{"AutoscalingPolicyService/CreateAutoscalingPolicy", "AutoscalingPolicyService/GetAutoscalingPolicy", "AutoscalingPolicyService/ListAutoscalingPolicies",
 			"AutoscalingPolicyService/UpdateAutoscalingPolicy", "AutoscalingPolicyService/DeleteAutoscalingPolicy"},
