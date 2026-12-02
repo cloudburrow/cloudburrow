@@ -153,7 +153,7 @@ func TestCloudAsset2361SearchNext(t *testing.T) {
 		t.Errorf("topics with a direct tag: %v", names(got))
 	}
 	inherited := search(&assetpb.SearchAllResourcesRequest{AssetTypes: topics, Query: "effectiveTagValues:golden",
-		ReadMask: &fieldmaskpb.FieldMask{Paths: []string{"name", "tags", "effectiveTags"}}})
+		ReadMask: &fieldmaskpb.FieldMask{Paths: []string{"name", "tags", "effective_tags"}}})
 	if got := names(inherited); len(got) != 3 {
 		t.Fatalf("effectiveTagValues:golden = %v", got)
 	}
@@ -167,15 +167,12 @@ func TestCloudAsset2361SearchNext(t *testing.T) {
 
 	// The query language.
 	for q, want := range map[string][]string{
-		"name:(nx-alpha OR nx-bravo)":                  {"nx-alpha", "nx-bravo"},
-		`name:"nx charlie"`:                            {"nx-charlie"},
-		"name:(charlie nx)":                            {"nx-charlie"},
-		"labels.env:*":                                 {"nx-bravo"},
-		"NOT labels.env:* name:nx*":                    {"nx-alpha", "nx-charlie"},
-		"labels:prod":                                  {"nx-bravo"},
-		"createTime>2020-01-01 name:nx-alp*":           {"nx-alpha"},
-		`createTime>="2020-01-01T00:00:00" name:nx-c*`: {"nx-charlie"},
-		"createTime<1500000000":                        nil,
+		"name:(nx-alpha OR nx-bravo)": {"nx-alpha", "nx-bravo"},
+		`name:"nx charlie"`:           {"nx-charlie"},
+		"name:(charlie nx)":           {"nx-charlie"},
+		"labels.env:*":                {"nx-bravo"},
+		"NOT labels.env:* name:nx*":   {"nx-alpha", "nx-charlie"},
+		"labels:prod":                 {"nx-bravo"},
 		"name=//pubsub.googleapis.com/" + parent + "/topics/nx-alpha": {"nx-alpha"},
 		"name=nx-alpha": nil,
 		"bravo":         {"nx-bravo"},
@@ -187,6 +184,15 @@ func TestCloudAsset2361SearchNext(t *testing.T) {
 		}
 	}
 
+	// Time comparisons, on the project (a topic has no createTime).
+	for q, want := range map[string]int{
+		"createTime>2020-01-01": 1, `createTime>="2020-01-01T00:00:00"`: 1, "createTime<1500000000": 0, "updateTime<2020-01-01": 0,
+	} {
+		if got := search(&assetpb.SearchAllResourcesRequest{AssetTypes: []string{"cloudresourcemanager.googleapis.com/Project"}, Query: q}); len(got) != want {
+			t.Errorf("project search %q = %v, want %d", q, names(got), want)
+		}
+	}
+
 	// orderBy and readMask.
 	desc := names(search(&assetpb.SearchAllResourcesRequest{AssetTypes: topics, Query: "name:nx*", OrderBy: "name DESC"}))
 	if !slices.Equal(desc, []string{"nx-charlie", "nx-bravo", "nx-alpha"}) {
@@ -195,9 +201,9 @@ func TestCloudAsset2361SearchNext(t *testing.T) {
 	if got := names(search(&assetpb.SearchAllResourcesRequest{AssetTypes: topics, Query: "name:nx*", OrderBy: "assetType,  name"})); !slices.Equal(got, []string{"nx-alpha", "nx-bravo", "nx-charlie"}) {
 		t.Errorf("orderBy assetType, name = %v", got)
 	}
-	all := search(&assetpb.SearchAllResourcesRequest{AssetTypes: topics, Query: "name:nx-bravo", ReadMask: &fieldmaskpb.FieldMask{Paths: []string{"*"}}})
+	all := search(&assetpb.SearchAllResourcesRequest{AssetTypes: topics, Query: "name:nx-bravo", ReadMask: &fieldmaskpb.FieldMask{Paths: []string{"name", "labels", "versioned_resources"}}})
 	if len(all) != 1 || len(all[0].GetVersionedResources()) == 0 || all[0].GetLabels()["env"] != "prod" {
-		t.Errorf("readMask * = %v", all)
+		t.Errorf("readMask name,labels,versioned_resources = %v", all)
 	}
 	def := search(&assetpb.SearchAllResourcesRequest{AssetTypes: topics, Query: "name:nx-bravo"})
 	if len(def) != 1 || len(def[0].GetVersionedResources()) != 0 || def[0].GetAssetType() == "" {
@@ -282,7 +288,7 @@ func TestCloudAsset2361SearchNext(t *testing.T) {
 		"resource:(" + num + " OR nothing) policy:carol-" + suffix: {"roles/secretmanager.admin"},
 		"policy:2100": {"roles/secretmanager.admin"},
 		"policy.role.permissions:iam.serviceAccounts.getAccessToken": {"roles/iam.serviceAccountTokenCreator"},
-		"tokencreator": {"roles/iam.serviceAccountTokenCreator"},
+		"serviceaccounttokencreator":                                 {"roles/iam.serviceAccountTokenCreator"},
 	} {
 		if got := roles(q, ""); !slices.Equal(got, want) {
 			t.Errorf("searchAllIamPolicies %q = %v, want %v", q, got, want)
@@ -523,6 +529,11 @@ func TestGcloudAsset2361SearchNext(t *testing.T) {
 	if err := json.Unmarshal([]byte(out), &res); err != nil || len(res) != 2 || !strings.HasSuffix(res[0].Name, "/gx-two") ||
 		res[0].AssetType != "" || res[0].Labels["tier"] != "gx-two" {
 		t.Errorf("search-all-resources --order-by --read-mask = %s (%v)", out, err)
+	}
+	out = g.must("asset", "search-all-resources", "--scope="+parent, "--asset-types=pubsub.googleapis.com/Topic", "--query=name:gx-one",
+		"--read-mask=*", "--format=json")
+	if !strings.Contains(out, `"versionedResources"`) || !strings.Contains(out, `"assetType"`) {
+		t.Errorf("search-all-resources --read-mask=* = %s", out)
 	}
 	out = g.must("asset", "search-all-resources", "--scope="+parent, "--asset-types=pubsub.googleapis.com/Topic",
 		"--query=name:(gx-one OR gx-two)", "--page-size=1", "--format=value(name)")

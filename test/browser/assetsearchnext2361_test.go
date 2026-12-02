@@ -100,6 +100,7 @@ func TestAssetSearchNextThroughThePage(t *testing.T) {
 
 	// Sort: Name orders the two accounts a before b.
 	p.eval(`(() => { document.querySelector("#asset-query").value = "name:sortbot*";
+		document.querySelector("#asset-type-filter").value = "iam.googleapis.com/ServiceAccount";
 		const o = document.querySelector("#asset-order"); o.value = "name"; return true; })()`, nil)
 	p.clickText("#asset-search-form button", "Search")
 	p.waitFor(`document.querySelectorAll("#asset-table tbody tr").length === 2`)
@@ -123,7 +124,7 @@ func TestAssetSearchNextThroughThePage(t *testing.T) {
 		t.Errorf("details = %q", detail)
 	}
 	// The project carries it directly.
-	p.eval(`(() => { document.querySelector("#asset-query").value = "tagKeys:stage"; return true; })()`, nil)
+	p.eval(`(() => { document.querySelector("#asset-query").value = "tagKeys:stage"; document.querySelector("#asset-type-filter").value = ""; return true; })()`, nil)
 	p.clickText("#asset-search-form button", "Search")
 	p.waitFor(`document.querySelectorAll("#asset-table tbody tr").length === 1`)
 	var row string
