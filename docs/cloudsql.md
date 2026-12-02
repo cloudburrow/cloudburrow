@@ -1385,7 +1385,8 @@ and the same option of the Java, Python and Node.js connectors. As Google docume
   `INSTANCE_UID.PROJECT_DNS_LABEL.REGION.sql.goog.`: its `dnsName`, and a `dnsNames` entry
   (`connectionType` `PRIVATE_SERVICE_CONNECT`, `dnsScope` `INSTANCE`, `recordManager` `CUSTOMER`).
   The UID and label are derived from the project and instance, stable across reads and restarts.
-- With DNS automation (`pscConfig.pscAutoDnsEnabled`, off by default, as Google's is), a second
+- With DNS automation (`pscConfig.pscAutoDnsEnabled`, off by default, as configure-dns has it; the
+  Admin API reference says it defaults to true, which is UNVERIFIED, re-read 2026-12-02), a second
   name, `INSTANCE_UID.PROJECT_DNS_LABEL.REGION.sql-psc.goog.` (`recordManager`
   `CLOUD_SQL_AUTOMATION`), comes first in `dnsNames`. Its record is made in every network the
   instance has an automatic endpoint in (`pscAutoConnections`), at that endpoint's address: Cloud
@@ -1415,9 +1416,43 @@ and the same option of the Java, Python and Node.js connectors. As Google docume
 - `connect.get` answers `pscEnabled` true, `dnsName` and `dnsNames` as above, and the instance's
   `ipAddresses` as its resource does (no `PRIMARY` address without `ipv4Enabled`).
 - The connector with its PSC option dials the automated name (else `dnsName`) at port 3307. Every
-  PSC endpoint, automatic or one you made, sends 3307 on to the connector listener pods reach (the
-  `cloudburrow-host` Service's 3307), which picks the instance by the TLS server name: the instance's
-  own DNS name or either PSC name, all of them in its server certificate.
+  PSC endpoint, automatic or one you made, sends 3307 on to the connector listener, which picks the
+  instance by the TLS server name: the instance's own DNS name or either PSC name, all of them in its
+  server certificate. A VM's connection to an endpoint's 3307 goes through the VM relay, so the
+  listener also knows which endpoint was dialled and serves that endpoint's instance (or pool node)
+  to a client that sends no server name, as Google's server-side proxy does: Google's Node.js
+  connector sends none (#2348). Pods reach 3307 through the `cloudburrow-host` Service.
+- The connector's TLS is the connection's encryption, as on Google: the listener answers a
+  PostgreSQL client's `SSLRequest` with `N`, and forwards a MySQL server's greeting without
+  `CLIENT_SSL`, so a driver that prefers TLS (pgJDBC's default `sslmode=prefer`, Connector/J's
+  `sslMode=PREFERRED`, which the Java connector's documented URLs leave) signs in unencrypted inside
+  it. This holds for every connector connection, not only Private Service Connect.
+- DNS automation's state: with `pscAutoDnsEnabled`, each `pscAutoConnections` entry answers
+  `instanceAutoDnsStatus` (and, with the write endpoint, `writeEndpointAutoDnsStatus`): `AUTO_DNS_OK`
+  while the endpoint is `ACTIVE` and the consumer project has the Cloud DNS API enabled, else
+  `AUTO_DNS_FAILED`, and the records are not served in a project whose Cloud DNS API is disabled
+  ("If the Cloud DNS API isn't enabled, or the PSC service connection policy is missing, DNS
+  automation can fail", configure-dns, read 2026-12-02). `instances.patch` takes Google's
+  `reconcilePscNetworking` (and `reconcilePscNetworkingForce`) query parameters; every patch
+  reconciles the automatic endpoints and their records, so the documented fix (enable the API, then
+  patch with `reconcilePscNetworking=true`) brings the status back to `AUTO_DNS_OK`. A value other
+  than `true` or `false` is 400.
+- An automatic endpoint that is not made answers its network's status in
+  `consumerNetworkStatus`: `CONNECTION_POLICY_MISSING`, `POLICY_LIMIT_REACHED` (the policy's
+  connection limit) or `CONSUMER_INSTANCE_PROJECT_NOT_ALLOWLISTED` (the policy's custom service
+  instance scope leaves out the instance's project), the statuses configure-private-service-connect
+  names; raising the limit or adding the project makes the endpoint.
+- `pscConfig.pscAutoConnectionPolicyEnabled` ("Whether to set up the PSC service connection policy
+  automatically"): a consumer network with no `google-cloud-sql` policy in the instance's region is
+  given one, `NETWORK-RANDOM` (eight hex digits, the reference's `$NETWORK-$RANDOM`), in the network's
+  project, over the network's regular subnetworks in the region, with no connection limit and the
+  default scope; each entry answers it in `serviceConnectionPolicy` and
+  `serviceConnectionPolicyCreationResult`. A network that already has a policy keeps it, and no
+  entry names it. Which subnetworks Google's policy takes, and the creation result's values (here
+  `SUCCEEDED`, or `FAILED: ` and the reason when the network has no subnetwork in the region), are
+  UNVERIFIED (re-read 2026-12-02: the reference and configure-private-service-connect do not say).
+  The roles Google asks for on the Cloud SQL service agent (Service Automation Consumer Network
+  Admin, Compute Network Viewer) are not checked, as no service agent acts here.
 
 So the PSC option works where Google's does: on the instance's VPC network, from a VM. The connector
 there needs the Admin API too: a VM reaches it at the `sqladmin` address `cloudburrow status`
@@ -1449,6 +1484,24 @@ a primary, a replica and a pool, the refusals, and the Go connector's dial of th
 3307; `TestPSCNodeNamesWriteEndpointAndCASCertificates` (unit) the nodes' names and routing, the
 write endpoint's refusals and its record following a switchover, and a CAS instance's certificate
 SANs.
+
+`TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348` and `...MySQL2348` (compat, sqlreplicas
+shard) run Google's Java (`postgres-socket-factory`, `mysql-socket-factory-connector-j-8` 1.31.1
+with pgJDBC and Connector/J), Python (`cloud-sql-python-connector` 1.24.1 with pg8000 and PyMySQL)
+and Node.js (`@google-cloud/cloud-sql-connector` 1.13.1 with pg and mysql2) connectors with their
+PSC IP type on a VM of the network, each through the documented connection URL or call, given only
+the Admin API's in-cluster address and a static token: the three read the primary's row through
+the automatic endpoint, and again in DNS-name mode with a domain whose TXT record in a Cloud DNS
+private zone names the instance. The connectors run from an image the test builds and unpacks into
+a chroot on the VM, so no Google client runs on the test's host. The PostgreSQL test's
+`AutoDNSStatus` subtest disables the Cloud DNS API with the official Service Usage client, reads
+`AUTO_DNS_FAILED` and the name no longer resolving on the VM, enables it again and patches with
+`reconcilePscNetworking`, and reads `AUTO_DNS_OK` and the name resolving.
+`TestCloudSQLPSCAutoConnectionStatuses2348` (compat) checks the three consumer network statuses
+through the official `networkconnectivity/apiv1` client, and its `AutoConnectionPolicy` subtest the
+policy made by `pscAutoConnectionPolicyEnabled`. `TestMyGreetingWithoutSSL` and
+`TestConnectorDialsThroughTheListener` (unit) check the listener's answer to TLS inside its own;
+`TestProducerMakesItsPolicy` (unit) the automatic policy.
 
 ### IAM database authentication (#1944)
 

@@ -222,6 +222,12 @@
 # 18 s (given 25), TestTerraformCertificateManager 34 s with its zone and CNAME (given 40),
 # and the connector tests' DNSName subtest 4 s (TestCloudSQLReadPoolConnectorPSCPostgres
 # 78 s in all; both given 10 more).
+# #2348's PSC tests, measured on an M-series Mac beside other instances 2026-12-02:
+# TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348 50 s and ...MySQL2348 54 s with
+# the connectors' image built (155 s with its probe layers rebuilt; its build from
+# nothing, Maven, npm and pip installs and jlink, is not measured, and each part
+# that runs one builds it), given 330 each for CI's runners; TestCloudSQLPSCAutoConnectionStatuses2348 28 s (given 60)
+# and TestCloudSQLPSCDNSAutomationFields2348 (sql, browser) 17 s (given 40).
 # The Service Directory tests (#2357)
 # likewise: TestGcloudServiceDirectory 15 s, TestTerraformServiceDirectory
 # 46 s (given TestTerraformDNS's 220 for its provider's start),
@@ -1967,6 +1973,7 @@ sql	b	TestCloudSQLStudioIAMSignIn	26
 sql	b	TestCloudSQLStudioSQLServerThroughThePage	12
 sql	b	TestCloudSQLStudioThroughThePage	37
 sql	b	TestCloudSQLZonesNetworkingBackupsAndCharts	59
+sql	b	TestCloudSQLPSCDNSAutomationFields2348	40
 sql	b	TestConnectionPoliciesThroughTheBrowser	14
 sql	b	TestDataMigrationExistingDestinationThroughThePage	60
 sql	b	TestDataMigrationPhysicalThroughThePage	170
@@ -2095,6 +2102,9 @@ sqlreplicas	c	TestCloudSQLMySQLManagedConnectionPooling	29
 sqlreplicas	c	TestCloudSQLMySQLReplicaUpgradedOnItsOwn	127
 sqlreplicas	c	TestCloudSQLMySQLRootDeletedReplica	47
 sqlreplicas	c	TestCloudSQLPSCAutoConnections	11
+sqlreplicas	c	TestCloudSQLPSCAutoConnectionStatuses2348	60
+sqlreplicas	c	TestCloudSQLConnectorsPSCJavaPythonNodePostgres2348	330
+sqlreplicas	c	TestCloudSQLConnectorsPSCJavaPythonNodeMySQL2348	330
 sqlreplicas	c	TestCloudSQLPasswordAuthentication	241
 sqlreplicas	c	TestCloudSQLPrivateIPAndPSCReachableFromAVM	200
 sqlreplicas	c	TestCloudSQLReadPoolAutoscaling	120

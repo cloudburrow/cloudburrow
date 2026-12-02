@@ -64,6 +64,9 @@ type Compute interface {
 	CreateAutoEndpoint(e Endpoint) (EndpointResult, error)
 	// DeleteAutoEndpoint removes one CreateAutoEndpoint made.
 	DeleteAutoEndpoint(forwardingRule string) error
+	// Subnetworks are the regular subnetworks (projects/P/regions/R/
+	// subnetworks/S) of network in region, by name.
+	Subnetworks(network, region string) []string
 }
 
 // Endpoint is an endpoint automation asks Compute Engine for.
@@ -99,6 +102,9 @@ type Server struct {
 	classes  map[string]*ncpb.ServiceClass
 	tokens   map[string]*ncpb.ServiceConnectionToken
 	ops      map[string]*longrunningpb.Operation
+	// autoPolicies are the policies a producer's automation made for its
+	// consumers (#2348, autopolicy.go), by map and network.
+	autoPolicies map[string]AutoPolicy
 }
 
 // Options configure a Server.
@@ -131,6 +137,7 @@ func (s *Server) clear() {
 	s.maps = map[string]*ncpb.ServiceConnectionMap{}
 	s.classes = map[string]*ncpb.ServiceClass{}
 	s.tokens = map[string]*ncpb.ServiceConnectionToken{}
+	s.autoPolicies = map[string]AutoPolicy{}
 	s.ops = map[string]*longrunningpb.Operation{}
 }
 
@@ -149,6 +156,8 @@ type disk struct {
 	Classes  map[string]json.RawMessage `json:"classes,omitempty"`
 	Tokens   map[string]json.RawMessage `json:"tokens,omitempty"`
 	Ops      map[string]json.RawMessage `json:"operations,omitempty"`
+	// AutoPolicies are Server.autoPolicies.
+	AutoPolicies map[string]AutoPolicy `json:"autoPolicies,omitempty"`
 }
 
 func encodeAll[T proto.Message](m map[string]T) (map[string]json.RawMessage, error) {
@@ -200,6 +209,9 @@ func (s *Server) restore() error {
 			return fmt.Errorf("networkconnectivity: %s: %w", s.state, step)
 		}
 	}
+	for k, v := range d.AutoPolicies {
+		s.autoPolicies[k] = v
+	}
 	return nil
 }
 
@@ -224,6 +236,7 @@ func (s *Server) saveLocked() error {
 	if d.Ops, err = encodeAll(s.ops); err != nil {
 		return err
 	}
+	d.AutoPolicies = s.autoPolicies
 	b, err := json.Marshal(d)
 	if err != nil {
 		return err
@@ -254,6 +267,7 @@ func (s *Server) ResetProject(project string) error {
 				}
 			}
 			delete(s.maps, k)
+			s.dropAutoPoliciesLocked(k)
 		}
 	}
 	for k := range s.policies {

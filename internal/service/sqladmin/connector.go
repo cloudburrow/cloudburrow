@@ -477,16 +477,44 @@ func (c *connector) serverCert(project, instance string, names ...string) (*tls.
 	return crt, nil
 }
 
-func (c *connector) serve(s *Server, raw net.Conn) {
+func (c *connector) serve(s *Server, raw net.Conn) { c.serveAs(s, raw, "") }
+
+// ServePSCConnector serves conn, a VM's connection to port 3307 of a
+// Private Service Connect endpoint of service attachment link, which the
+// VM relay hands on (#2348): the endpoint names the instance, so a
+// connector that sends no TLS server name is served it, as Google's
+// server-side proxy serves the instance whose endpoint was dialled
+// (Google's Node.js connector dials the endpoint's address without SNI).
+// It reports whether it took conn.
+func (s *Server) ServePSCConnector(link string, conn net.Conn) bool {
+	a, ok := s.endpointSnapshot().psc[link]
+	if !ok || s.conn == nil || s.conn.unavailable != "" || a.dnsName == "" {
+		return false
+	}
+	go s.conn.serveAs(s, conn, strings.TrimSuffix(a.dnsName, "."))
+	return true
+}
+
+// serveAs serves raw; endpoint, when set, is the name of the instance (or
+// read pool node) whose Private Service Connect endpoint raw came through,
+// which a ClientHello without a server name is served.
+func (c *connector) serveAs(s *Server, raw net.Conn, endpoint string) {
 	defer raw.Close()
 	var target Engine
 	var targetNode int
+	// targetProject is the instance's project, from the server name or the
+	// endpoint, for IAM database authentication's sign-in.
+	var targetProject string
 	cfg := &tls.Config{
 		MinVersion: tls.VersionTLS13,
 		GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
-			project, instance, node, ok := s.serverNameInstance(hello.ServerName)
+			name := hello.ServerName
+			if name == "" {
+				name = endpoint
+			}
+			project, instance, node, ok := s.serverNameInstance(name)
 			if !ok {
-				project, instance, node, ok = s.domainInstance(hello.ServerName)
+				project, instance, node, ok = s.domainInstance(name)
 			}
 			if !ok {
 				return nil, fmt.Errorf("server name %q is not a CloudBurrow Cloud SQL instance", hello.ServerName)
@@ -509,7 +537,7 @@ func (c *connector) serve(s *Server, raw net.Conn) {
 			if err != nil {
 				return nil, err
 			}
-			target, targetNode = e, node
+			target, targetNode, targetProject = e, node, project
 			return &tls.Config{
 				MinVersion:   tls.VersionTLS13,
 				Certificates: []tls.Certificate{*crt},
@@ -558,7 +586,7 @@ func (c *connector) serve(s *Server, raw net.Conn) {
 	if addr == "" {
 		return
 	}
-	project, _, _, _ := s.serverNameInstance(tc.ConnectionState().ServerName)
+	project := targetProject
 	// IAM database authentication (#1944): an IAM user's sign-in is
 	// checked here, and made to the server on the client's behalf.
 	client, up, err := s.iamSignIn(tc, project, target, certTokenHash(tc), addr)

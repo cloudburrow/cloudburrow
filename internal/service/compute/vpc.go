@@ -319,7 +319,7 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 			eps = s.opts.PrivateServices(self.network)
 		}
 		eps = append(eps, s.pscEndpointsLocked(self.network, regionOfZone(self.zone))...)
-		table = withPrivateServices(table, eps)
+		table = withPrivateServices(table, eps, relayText != "")
 		// The DNS records Cloud SQL's automation makes for its automatic
 		// endpoints in the network (#2348), in the same /etc/hosts block
 		// as the internal DNS names.
@@ -756,7 +756,10 @@ func writeEgressRules(b *strings.Builder, self vmNet, eg []fwRule, prefix string
 // guest's ruleset (#2141): a connection to an endpoint's address and port
 // is sent on to its target, over the VM's pod interface, before the
 // firewall's egress chain sees it.
-func withPrivateServices(fw string, eps []PrivateService) string {
+//
+// With relayed set (the guest has the VM relay), a forward with a Relay is
+// left to the relay's chain (relayVIPsLocked) and not translated here.
+func withPrivateServices(fw string, eps []PrivateService, relayed bool) string {
 	var lines []string
 	targets := map[string]bool{}
 	for _, e := range eps {
@@ -771,7 +774,7 @@ func withPrivateServices(fw string, eps []PrivateService) string {
 		}
 		targets[e.TargetIP] = true
 		for _, f := range e.Forwards {
-			if f.Port <= 0 || f.TargetPort <= 0 || net.ParseIP(f.TargetIP).To4() == nil {
+			if f.Port <= 0 || f.TargetPort <= 0 || net.ParseIP(f.TargetIP).To4() == nil || (relayed && f.Relay != nil) {
 				continue
 			}
 			lines = append(lines, fmt.Sprintf("    ip daddr %s tcp dport %d dnat ip to %s:%d comment %q\n", e.IP, f.Port, f.TargetIP, f.TargetPort, e.Name))

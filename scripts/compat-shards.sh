@@ -485,7 +485,11 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # at 210 s), and alloydb keeps #2385's 16 parts, which plan 418 to 447 s
 # each (17 would only lower the largest to 440). The other shards' counts
 # above are unchanged.
-COMPAT_SHARD_PARTS="storage:13 served:18 gke:12 gkeupgrade:6 computevms:7 vpcvms:8 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:17 sqlreplicas:13 alloydb:16 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:7"
+# sqlreplicas from 13 parts to 15 (#2348, 2026-12-02): the Java, Python and
+# Node.js connectors' PSC tests (330 s each, with the connectors' image
+# built in their part) and the auto-connection statuses (60) add 720 s;
+# 13 parts plan up to 522 s, 14 up to 490, 15 plan 440 to 456 s each.
+COMPAT_SHARD_PARTS="storage:13 served:18 gke:12 gkeupgrade:6 computevms:7 vpcvms:8 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:17 sqlreplicas:15 alloydb:16 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:7"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:40"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
@@ -573,7 +577,7 @@ COMPAT_CROSSSERVICE_TESTS="^Test((Gcloud|Terraform|GcloudAndTerraform)?Eventarc[
 # API's service connection policies and the automatic endpoints made
 # through them, and managed connection pooling, which the sql shard (near
 # its COMPAT_TIMEOUT) had no time left for.
-COMPAT_SQL_NETWORK_TESTS='^Test(CloudSQLZonesPrivateIPAndPSCEndpoints|CloudSQLPrivateIPAndPSCReachableFromAVM|CloudSQLPSCAutoConnections|CloudSQLManagedConnectionPooling|CloudSQLMySQLManagedConnectionPooling|CloudSQLConnectionPoolingMetrics|NetworkConnectivity[A-Za-z]*)$'
+COMPAT_SQL_NETWORK_TESTS='^Test(CloudSQLZonesPrivateIPAndPSCEndpoints|CloudSQLPrivateIPAndPSCReachableFromAVM|CloudSQLPSCAutoConnections|CloudSQLPSCAutoConnectionStatuses2348|CloudSQLConnectorsPSCJavaPythonNode(Postgres|MySQL)2348|CloudSQLManagedConnectionPooling|CloudSQLMySQLManagedConnectionPooling|CloudSQLConnectionPoolingMetrics|NetworkConnectivity[A-Za-z]*)$'
 # And, for the same reason (the sql shard's suite reached its 60m in the
 # nightly ephemeral run of Landing 169, at 3,504 s of tests): the
 # password authentication test, an instance of every Cloud SQL version

@@ -30,6 +30,13 @@ func (f *fakeCompute) Subnetwork(ref, _, _ string) (string, bool) {
 	return "", false
 }
 
+func (f *fakeCompute) Subnetworks(network, region string) []string {
+	if network == "projects/p/global/networks/net1" && region == "us-central1" {
+		return []string{"projects/p/regions/us-central1/subnetworks/s1"}
+	}
+	return nil
+}
+
 func (f *fakeCompute) CreateAutoEndpoint(e Endpoint) (EndpointResult, error) {
 	rel := "projects/" + e.Project + "/regions/" + e.Region + "/forwardingRules/" + e.Name
 	if ip, ok := f.made[rel]; ok {

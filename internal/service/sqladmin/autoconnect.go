@@ -2,6 +2,7 @@ package sqladmin
 
 import (
 	"net/http"
+	"strconv"
 	"strings"
 )
 
@@ -22,11 +23,19 @@ import (
 // re-read 2026-11-22.)
 
 // AutoConsumer is one pscAutoConnections entry.
-type AutoConsumer struct{ Network, Project string }
+// CreatePolicy is pscConfig.pscAutoConnectionPolicyEnabled (#2348): the
+// network is given a service connection policy when it has none.
+type AutoConsumer struct {
+	Network, Project string
+	CreatePolicy     bool
+}
 
 // AutoConnection is one automatic endpoint's state.
+// Policy and PolicyResult are the policy made for the network by
+// pscAutoConnectionPolicyEnabled and the creation's result (#2348).
 type AutoConnection struct {
 	Network, Project, IP, Status, NetworkStatus, ForwardingRule string
+	Policy, PolicyResult                                        string
 }
 
 // AutoConnector makes the automatic endpoints: the Network Connectivity
@@ -48,16 +57,61 @@ func (s *Server) SetAutoConnector(a AutoConnector) {
 	s.emu.Unlock()
 }
 
+// SetAPIEnabled has DNS automation's status read whether the Cloud DNS
+// API is enabled in a consumer project through f (#2348); nil takes every
+// API as enabled.
+func (s *Server) SetAPIEnabled(f func(project, api string) bool) {
+	s.emu.Lock()
+	s.apiEnabled = f
+	s.emu.Unlock()
+}
+
+// The status of DNS automation's records in a consumer network (#2348),
+// pscAutoConnections[].instanceAutoDnsStatus and, for the write endpoint,
+// writeEndpointAutoDnsStatus: "If the Cloud DNS API isn't enabled, or the
+// Private Service Connect service connection policy is missing, DNS
+// automation can fail to create a per-instance DNS record or a global
+// write endpoint DNS name" (configure-dns, read 2026-12-02), and both
+// fields answer AUTO_DNS_OK or AUTO_DNS_FAILED (the Admin API reference's
+// AutoDnsStatus). A network's records are made while its automatic
+// endpoint is ACTIVE and the Cloud DNS API is enabled in the endpoint's
+// project, which is what Cloud DNS serves (cmd/cloudburrow's
+// refreshAutomated); they come back by themselves once the cause is
+// fixed, where Google has you reconcile the networking
+// (reconcilePscNetworking, accepted on patch; whether Google's come back
+// without it is UNVERIFIED, re-read 2026-12-02).
+const (
+	autoDNSOK     = "AUTO_DNS_OK"
+	autoDNSFailed = "AUTO_DNS_FAILED"
+	dnsAPI        = "dns.googleapis.com"
+)
+
+// autoDNSStatus is the status of DNS automation's records at g, an
+// automatic endpoint (nil when none is made) of consumer project.
+func (s *Server) autoDNSStatus(project string, g *AutoConnection) string {
+	if g == nil || g.IP == "" || g.Status != "ACTIVE" {
+		return autoDNSFailed
+	}
+	s.emu.RLock()
+	f := s.apiEnabled
+	s.emu.RUnlock()
+	if f != nil && !f(project, dnsAPI) {
+		return autoDNSFailed
+	}
+	return autoDNSOK
+}
+
 // autoConsumers are spec's pscAutoConnections.
 func (s Spec) autoConsumers() []AutoConsumer {
 	pc, _ := s.ipConfig()["pscConfig"].(map[string]any)
 	list, _ := pc["pscAutoConnections"].([]any)
+	policy, _ := pc["pscAutoConnectionPolicyEnabled"].(bool)
 	var out []AutoConsumer
 	for _, e := range list {
 		m, _ := e.(map[string]any)
 		n, _ := m["consumerNetwork"].(string)
 		p, _ := m["consumerProject"].(string)
-		out = append(out, AutoConsumer{Network: strings.TrimSpace(n), Project: strings.TrimSpace(p)})
+		out = append(out, AutoConsumer{Network: strings.TrimSpace(n), Project: strings.TrimSpace(p), CreatePolicy: policy})
 	}
 	return out
 }
@@ -179,10 +233,12 @@ func (s *Server) autoConnectionsOf(spec Spec, attachment string) []any {
 		if c.Project != "" {
 			e["consumerProject"] = c.Project
 		}
-		for _, g := range got {
+		var made *AutoConnection
+		for i, g := range got {
 			if g.Network != c.Network || (c.Project != "" && g.Project != c.Project) {
 				continue
 			}
+			made = &got[i]
 			if g.NetworkStatus != "" && g.NetworkStatus != "STATE_UNSPECIFIED" {
 				e["consumerNetworkStatus"] = g.NetworkStatus
 			}
@@ -191,6 +247,25 @@ func (s *Server) autoConnectionsOf(spec Spec, attachment string) []any {
 			}
 			if g.IP != "" {
 				e["ipAddress"] = g.IP
+			}
+			if g.Policy != "" {
+				e["serviceConnectionPolicy"] = g.Policy
+			}
+			if g.PolicyResult != "" {
+				e["serviceConnectionPolicyCreationResult"] = g.PolicyResult
+			}
+		}
+		if spec.pscEnabled() && spec.pscAutoDNS() {
+			project := c.Project
+			if made != nil && made.Project != "" {
+				project = made.Project
+			} else if project == "" {
+				project = strings.Split(c.Network, "/")[1]
+			}
+			st := s.autoDNSStatus(project, made)
+			e["instanceAutoDnsStatus"] = st
+			if spec.pscWriteEndpointDNS() && attachment == pscServiceAttachment(spec) {
+				e["writeEndpointAutoDnsStatus"] = st
 			}
 		}
 		out = append(out, e)
@@ -221,4 +296,25 @@ func (s *Server) withAutoConnections(st map[string]any, spec Spec) {
 	npc["pscAutoConnections"] = list
 	nic["pscConfig"] = npc
 	st["ipConfiguration"] = nic
+}
+
+// checkReconcilePSC checks instances.patch's reconcilePscNetworking and
+// reconcilePscNetworkingForce ("Set PSC config to the same value as the
+// existing config to reconcile the PSC networking", the Admin API
+// reference; configure-dns has a failed DNS automation fixed by
+// reconciling, read 2026-12-02): booleans, as the API's query decoding
+// answers another value. Every patch makes the instance's automatic
+// endpoints and their records what its pscConfig asks for
+// (syncAutoConnections), so a reconcile, forced or not, is that patch.
+func checkReconcilePSC(r *http.Request) error {
+	for _, q := range []string{"reconcilePscNetworking", "reconcilePscNetworkingForce"} {
+		v := r.URL.Query().Get(q)
+		if v == "" {
+			continue
+		}
+		if _, err := strconv.ParseBool(v); err != nil || (v != "true" && v != "false") {
+			return Errorf(http.StatusBadRequest, "Invalid value at '%s' (TYPE_BOOL), %q", q, v)
+		}
+	}
+	return nil
 }

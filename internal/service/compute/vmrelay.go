@@ -134,6 +134,19 @@ func (s *Server) relayVIPsLocked(self vmNet, reach map[string]bool) []relayVIP {
 			}
 		}
 	}
+	// The relayed ports of Private Service Connect endpoints of its own
+	// network: a Cloud SQL instance's 3307 (#2348).
+	for _, ps := range s.pscEndpointsLocked(self.network, regionOfZone(self.zone)) {
+		ip, err := netip.ParseAddr(ps.IP)
+		if err != nil {
+			continue
+		}
+		for _, f := range ps.Forwards {
+			if f.Relay != nil && f.Port > 0 {
+				add(netip.AddrPortFrom(ip, uint16(f.Port)), false)
+			}
+		}
+	}
 	// Cloud DNS's inbound entry points of its own network (#2350, round
 	// 5), over UDP and TCP.
 	for _, a := range s.dnsEntryPointsLocked(self.network) {
@@ -335,6 +348,22 @@ func (s *Server) relayResolve(h vmrelay.Header) (netip.AddrPort, func(net.Conn) 
 			}
 		}
 	}
+	// A relayed port of a Private Service Connect endpoint of the
+	// instance's own network (#2348): handed to its receiver once the
+	// egress firewall allows it.
+	var pscRelay func(net.Conn) bool
+	if rule == "" && !h.UDP {
+		for _, ps := range s.pscEndpointsLocked(self.network, regionOfZone(self.zone)) {
+			if ps.IP != h.Dst.Addr().String() {
+				continue
+			}
+			for _, f := range ps.Forwards {
+				if f.Relay != nil && f.Port == int(h.Dst.Port()) {
+					pscRelay, rule = f.Relay, ps.Name
+				}
+			}
+		}
+	}
 	var gwNet string
 	if rule == "" && !h.UDP {
 		if g := s.opts.Gateways; g != nil {
@@ -376,6 +405,9 @@ func (s *Server) relayResolve(h vmrelay.Header) (netip.AddrPort, func(net.Conn) 
 	if !fw.allow {
 		return netip.AddrPort{}, nil, fmt.Errorf("the egress firewall rule %s (priority %v) denies %s %s to %s",
 			str(fw.rule, "name"), fw.rule["priority"], self.name, h.Proto(), h.Dst)
+	}
+	if pscRelay != nil {
+		return src, pscRelay, nil
 	}
 	if gwNet != "" {
 		g := s.opts.Gateways

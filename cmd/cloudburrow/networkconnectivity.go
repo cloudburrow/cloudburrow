@@ -11,6 +11,7 @@ import (
 	"errors"
 	"net/http"
 	"path/filepath"
+	"sort"
 	"strings"
 
 	"github.com/cloudburrow/cloudburrow/internal/config"
@@ -40,6 +41,23 @@ func (c ncCompute) CreateAutoEndpoint(e networkconnectivity.Endpoint) (networkco
 }
 
 func (c ncCompute) DeleteAutoEndpoint(fr string) error { return c.api.DeleteAutoEndpoint(fr) }
+
+// Subnetworks are network's regular subnetworks in region, by name, for
+// a policy Cloud SQL makes (#2348).
+func (c ncCompute) Subnetworks(network, region string) []string {
+	p := strings.Split(network, "/")
+	if len(p) != 5 {
+		return nil
+	}
+	var out []string
+	for _, si := range c.api.ListSubnetworks(p[1]) {
+		if si.Network == network && strings.Split(si.Name, "/")[3] == region && (si.Purpose == "" || si.Purpose == "PRIVATE") {
+			out = append(out, si.Name)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
 
 // startNetworkConnectivity makes the API's server over api, and the
 // handler serving it beside Compute Engine's (computeAPI) on one port:
@@ -100,7 +118,7 @@ func (a sqlAutoConnections) SetAutoConnections(attachment, project, instance str
 	}
 	cs := make([]networkconnectivity.Consumer, 0, len(consumers))
 	for _, c := range consumers {
-		cs = append(cs, networkconnectivity.Consumer{Network: c.Network, Project: c.Project})
+		cs = append(cs, networkconnectivity.Consumer{Network: c.Network, Project: c.Project, CreatePolicy: c.CreatePolicy})
 	}
 	return nc.SetProducer(networkconnectivity.CloudSQLServiceClass, attachment, project, instance, cs)
 }
@@ -112,8 +130,9 @@ func (a sqlAutoConnections) AutoConnections(attachment string) []sqladmin.AutoCo
 	}
 	var out []sqladmin.AutoConnection
 	for _, c := range nc.Producer(attachment) {
+		pol := nc.AutoPolicyOf(attachment, c.Network)
 		out = append(out, sqladmin.AutoConnection{Network: c.Network, Project: c.Project, IP: c.IP, Status: c.Status,
-			NetworkStatus: c.NetworkStatus, ForwardingRule: c.ForwardingRule})
+			NetworkStatus: c.NetworkStatus, ForwardingRule: c.ForwardingRule, Policy: pol.Policy, PolicyResult: pol.Result})
 	}
 	return out
 }
