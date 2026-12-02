@@ -396,3 +396,19 @@ func (s *managedKafkaService) sqlPrivateHosts(network string) map[string]string 
 	}
 	return out
 }
+
+// sqlDNSReady reports whether pods resolve Cloud SQL instances' DNS names
+// to the connector (cloudSQLDNSRule), which the provisioner adds with the
+// first cluster.
+func (s *managedKafkaService) sqlDNSReady() bool {
+	return s != nil && s.prov != nil && s.prov.dnsReady()
+}
+
+// metadataAccount is the service agent a Connect worker's metadata host
+// stands for (managedKafkaProvisioner.metadataAccount).
+func (s *managedKafkaService) metadataAccount(label string) (string, bool) {
+	if s == nil || s.prov == nil {
+		return "", false
+	}
+	return s.prov.metadataAccount(label)
+}

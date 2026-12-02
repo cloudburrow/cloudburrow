@@ -52,10 +52,11 @@
 # M-series Mac (47, 34, 40 and 64 s); re-time them from the first run.
 # Round 3's (2026-12-01) are estimates too: a cluster's create and delete
 # (about 90 s on CI) plus their steps; the Connect tests now run three
-# workers. Round 4's (2026-12-02) are estimates: the Debezium test makes
-# a Cloud SQL instance, a cluster and a Connect cluster, then waits for a
-# snapshot and a streamed change; the public cluster tests make one
-# cluster each.
+# workers. Round 4's (2026-12-02) were measured on a Mac (kind arm64),
+# the whole shard on one fresh instance in 1,519 s, with margin: the
+# Debezium test (70-120 s) makes a Cloud SQL instance, a cluster and a
+# Connect cluster, then waits for a snapshot and a streamed change; the
+# public cluster tests (23-60 s) make one cluster each.
 # Landing 173's new tests (alloydb, alloydbmetrics, alloydbai, bqforecast,
 # mgtimesfm, mgtimesfm1, the Bigtable change streams' dataflow tests,
 # TestTerraformDataprocClusterJobAndBatch in spark, #1524's Memorystore
@@ -978,20 +979,20 @@ managedkafka	b	TestManagedKafkaThroughThePage	60
 managedkafka	c	TestGcloudManagedKafka	100
 managedkafka	c	TestGcloudManagedKafkaAclsAndConnect	90
 managedkafka	c	TestGcloudManagedKafkaCMEKAndMTLS	150
-managedkafka	c	TestGcloudManagedKafkaPublicClusterAndDisk	130
+managedkafka	c	TestGcloudManagedKafkaPublicClusterAndDisk	60
 managedkafka	c	TestManagedKafkaAclsAndAuth	100
 managedkafka	c	TestManagedKafkaBigQuerySink	260
 managedkafka	c	TestManagedKafkaCMEK	200
 managedkafka	c	TestManagedKafkaClusterTopicsAndGroups	140
 managedkafka	c	TestManagedKafkaConnect	150
-managedkafka	c	TestManagedKafkaDebeziumCloudSQL	420
+managedkafka	c	TestManagedKafkaDebeziumCloudSQL	200
 managedkafka	c	TestManagedKafkaMTLS	200
-managedkafka	c	TestManagedKafkaPublicClusterAndDisk	130
+managedkafka	c	TestManagedKafkaPublicClusterAndDisk	60
 managedkafka	c	TestManagedKafkaResize	170
 managedkafka	c	TestTerraformManagedKafka	130
 managedkafka	c	TestTerraformManagedKafkaAclsAndConnect	160
 managedkafka	c	TestTerraformManagedKafkaCMEKAndMTLS	150
-managedkafka	c	TestTerraformManagedKafkaPublicClusterAndDisk	150
+managedkafka	c	TestTerraformManagedKafkaPublicClusterAndDisk	100
 memorystore	b	TestCreateImageFromCloudStorageFileMeetsWCAG	12
 memorystore	b	TestCreateImageFromCloudStorageFileThroughTheBrowser	19
 memorystore	b	TestMemorystoreClusterAndValkeyMaintenanceThroughThePage	83

@@ -236,15 +236,12 @@ type KafkaConnectSettings struct {
 const connectStart = `set -e
 mkdir -p /tmp/cb /var/secrets
 printf '%s' "$CB_CA_PEM" > /tmp/cb/ca.pem
-cp "$JAVA_HOME/lib/security/cacerts" /tmp/cb/cacerts
-chmod u+w /tmp/cb/cacerts
-keytool -importcert -noprompt -alias cloudburrow -file /tmp/cb/ca.pem -keystore /tmp/cb/cacerts -storepass changeit >/dev/null
+keytool -importcert -noprompt -alias cloudburrow -file /tmp/cb/ca.pem -keystore "$JAVA_HOME/lib/security/cacerts" -storepass changeit >/dev/null
 for v in $(env | sed -n 's/^\(CB_SECRET_[A-Za-z0-9_]*\)=.*/\1/p'); do
   n=$(printenv "${v}_NAME"); [ -n "$n" ] || continue
   printenv "$v" > "/var/secrets/$n"
 done
 printf '%s\n' "$CB_WORKER_PROPERTIES" > /tmp/cb/worker.properties
-export KAFKA_OPTS="-Djavax.net.ssl.trustStore=/tmp/cb/cacerts -Djavax.net.ssl.trustStorePassword=changeit"
 exec /opt/kafka/bin/connect-distributed.sh /tmp/cb/worker.properties
 `
 

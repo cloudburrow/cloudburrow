@@ -126,6 +126,9 @@ resource "google_managed_kafka_cluster" "c" {
   broker_capacity_config {
     disk_size_gib = "%d"
   }
+  rebalance_config {
+    mode = "NO_REBALANCE"
+  }
 }
 output "external" {
   value = google_managed_kafka_cluster.c.public_cluster_details[0].external_ip_addresses

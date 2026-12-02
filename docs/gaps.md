@@ -40,12 +40,12 @@ tracks it; a closed issue is named only where it says what was built.
 | Filestore | 6 | 1 | 4 | 1 | 0 |
 | Dataflow | 4 | 2 | 1 | 1 | 0 |
 | Database Migration Service | 8 | 2 | 3 | 3 | 0 |
-| Managed Service for Apache Kafka | 4 | 2 | 1 | 1 | 0 |
+| Managed Service for Apache Kafka | 6 | 1 | 2 | 3 | 0 |
 | Dataform | 8 | 1 | 2 | 5 | 0 |
 | Console | 13 | 2 | 9 | 2 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 1 | 0 | 0 | 0 | 1 |
-| **Total** | **140** | **23** | **46** | **64** | **7** |
+| **Total** | **142** | **22** | **47** | **66** | **7** |
 
 ## Cloud Storage
 
@@ -513,7 +513,8 @@ Cloud SQL landing in a Kafka topic; public clusters (allowed source ranges enfor
 brokers' front) and the brokers' disk size with `effective_capacity_config` over the JSON API;
 gcloud `--public-cluster`, `--allowed-source-ip-ranges` and `--broker-disk`, Terraform's
 `public_cluster_config` and `broker_capacity_config`, and the console's Broker disk size and
-Enable public access. Debezium's MySQL connector is `INVALID_ARGUMENT`: Google documents no MySQL
+Enable public access. The Connect workers now take their tokens as the service agent, as
+Google's do, so a connector's destinations need the agent granted, as on Google. Debezium's MySQL connector is `INVALID_ARGUMENT`: Google documents no MySQL
 source for Managed Kafka Connect (connectors overview re-read 2026-12-02:
 <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/connect-cluster/connectors-overview>).
 

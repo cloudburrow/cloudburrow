@@ -342,9 +342,22 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// The Cloud Run adapter is ours even though the execution engine is the
 	// cluster's, so it also runs in this process.
 	runSvc := newRunService(cfg)
+	// The metadata server names, to a workload that reaches it under a
+	// cloudburrow-sa- host, that host's account: a Cloud Run workload's
+	// (#1388) or a Managed Kafka Connect worker's service agent (#2358
+	// round 4). The resolvers are added before the server serves.
+	var accountResolvers []metadata.AccountResolver
+	metaSrv.WithAccounts(func(label string) (string, bool) {
+		for _, r := range accountResolvers {
+			if email, ok := r(label); ok {
+				return email, true
+			}
+		}
+		return "", false
+	})
 	if runSvc != nil { // nil without Cloud Run
 		// Each Cloud Run workload is told its own service account (#1388).
-		metaSrv.WithAccounts(runSvc.metadataAccount)
+		accountResolvers = append(accountResolvers, runSvc.metadataAccount)
 		runSvc.storage = func() *netfwd.Forwarder { return forwarderFor(forwarders, "storage") }
 		runSvc.tokens = creds
 		// Functions' event triggers (#1414) deliver through Pub/Sub.
@@ -551,6 +564,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	managedKafkaSvc := newManagedKafkaService(cfg)
 	if managedKafkaSvc != nil {
 		managedKafkaSvc.creds = creds
+		accountResolvers = append(accountResolvers, managedKafkaSvc.metadataAccount)
 		// Customer-managed keys on the instance's Cloud KMS, and mTLS
 		// trust stores from its Certificate Authority Service (#2358
 		// round 3).
@@ -2177,6 +2191,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// round 4).
 	if sqlAdminSrv != nil && hostComp != nil && (runEnabled || managedKafkaSvc != nil) {
 		sqlAdminSrv.ServeConnectorToPods(net.JoinHostPort(cfg.BindAddress, "0"), hostComp.ClusterIP)
+		if managedKafkaSvc != nil {
+			sqlAdminSrv.ServePodDNSNames(managedKafkaSvc.sqlDNSReady)
+		}
 		runSvc.useCloudSQL(cloudSQLForPods(sqlAdminSrv, hostComp))
 	}
 	// The console's terminal (#781) runs in a pod given the same addresses,

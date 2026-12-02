@@ -184,8 +184,11 @@ with the connector plugins Google offers, each pinned by checksum in `dependenci
 The workers join the primary Kafka cluster as its service agent. They reach the instance's
 Pub/Sub, Cloud Storage and BigQuery at Google's own names (`pubsub.googleapis.com`,
 `storage.googleapis.com`, `bigquery.googleapis.com`), through a relay of the CLI that answers with
-the instance's CA, and take tokens from the instance's metadata server, as Google's workers take
-their service agent's. So a connector's configuration is the one you would write for Google:
+the instance's CA, and take their tokens from the instance's metadata server as the service
+agent, as Google's workers do: `GCE_METADATA_HOST` names the metadata server under a name of the
+agent's own (a `cloudburrow-sa-` Service, as Cloud Run's workloads have), so every token and the
+`email` the workers are told are the agent's. Grant the agent what its connectors use, as on
+Google. So a connector's configuration is the one you would write for Google:
 `cps.project` and `cps.subscription`, `gcs.bucket.name` with `gcs.credentials.default=true`, and
 so on. MirrorMaker 2 bootstrap servers that name a cluster of the instance are rewritten to its
 brokers' in-cluster listener.
@@ -198,7 +201,9 @@ connector (`tasks.max`, `INVALID_ARGUMENT`); their codes and wording are UNVERIF
 
 A BigQuery Sink with Google's example configuration (StringConverter keys, JsonConverter values
 without schemas, `defaultDataset`) streams the records into the table named after the topic in the
-instance's BigQuery (`TestManagedKafkaBigQuerySink`). As Google's guide says, plain JSON takes its
+instance's BigQuery (`TestManagedKafkaBigQuerySink`). The service agent needs BigQuery Data
+Editor (`roles/bigquery.dataEditor`) on the table's project, or write access to its dataset, as
+Google's guide says. As the guide also says, plain JSON takes its
 schema from the table, which must already exist, and `bigQueryPartitionDecorator=false`; records with an embedded schema can have the
 connector create it (`autoCreateTables`).
 
@@ -224,6 +229,10 @@ a placeholder host. The socket factory asks the instance's Cloud SQL Admin API a
 `sqladmin.googleapis.com` (the workers' API relay) for the instance's addresses and an ephemeral
 certificate, signs in with the service agent's token (IAM database authentication), and dials the
 instance's connector. A `PRIVATE` address is served when the instance has one, else `PUBLIC`.
+To a worker the address is the instance's DNS name, `INSTANCE.PROJECT.REGION.sql.cloudburrow.internal`,
+which the cluster's DNS resolves to the connector: the socket factory sends no TLS server name for
+an IP address, and the name, sent as SNI, is what picks the instance on the shared listener.
+The Admin API accepts the gzip-encoded bodies google-http-client sends, as Google's does.
 Debezium takes a snapshot of the tables and then streams their changes into
 `PREFIX.SCHEMA.TABLE` (`TestManagedKafkaDebeziumCloudSQL`).
 

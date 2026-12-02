@@ -224,22 +224,27 @@ func TestManagedKafkaDebeziumCloudSQL(t *testing.T) {
 
 	// The Cloud SQL instance and its IAM database user, as Google's guide
 	// prepares them.
+	// The instance is in a project of its own, made through Resource
+	// Manager so its policy can be edited; the service agent is the Kafka
+	// project's, granted there, as Google's guide grants it on the
+	// instance's project.
+	sqlProject := iamProject(t, h, "dbz-")
 	sq := sqlAdminService(t, h)
-	inst := createSQLInstance(t, sq, project, &sqladmin.DatabaseInstance{Name: fmt.Sprintf("dbz-%d", sfx), DatabaseVersion: "POSTGRES_17",
+	inst := createSQLInstance(t, sq, sqlProject, &sqladmin.DatabaseInstance{Name: fmt.Sprintf("dbz-%d", sfx), DatabaseVersion: "POSTGRES_17",
 		RootPassword: "Root-pass1", Settings: &sqladmin.Settings{Tier: "db-custom-1-3840", DatabaseFlags: []*sqladmin.DatabaseFlags{
 			{Name: "cloudsql.logical_decoding", Value: "on"}, {Name: "cloudsql.iam_authentication", Value: "on"}}}})
-	uop, err := sq.Users.Insert(project, inst.Name, &sqladmin.User{Name: agent, Type: "CLOUD_IAM_SERVICE_ACCOUNT"}).Do()
+	uop, err := sq.Users.Insert(sqlProject, inst.Name, &sqladmin.User{Name: agent, Type: "CLOUD_IAM_SERVICE_ACCOUNT"}).Do()
 	if err != nil {
 		t.Fatalf("users.insert of the service agent: %v", err)
 	}
-	waitSQLOp(t, sq, project, uop)
+	waitSQLOp(t, sq, sqlProject, uop)
 	pc, err := resourcemanager.NewProjectsClient(h.Context(), rmOptionsAt(h.Endpoint(EnvResourceManager))...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = pc.Close() })
 	for _, role := range []string{"roles/cloudsql.client", sqlInstanceUserRole} {
-		grantProject(t, h, pc, project, role, "serviceAccount:"+agent)
+		grantProject(t, h, pc, sqlProject, role, "serviceAccount:"+agent)
 	}
 	drv := fmt.Sprintf("dbz-pg-%d", sfx)
 	cleanup, err := pgxv5.RegisterDriver(drv, connectorOptions(h)...)

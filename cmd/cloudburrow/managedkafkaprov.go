@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
 	"os/exec"
@@ -13,7 +14,9 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/images"
+	"github.com/cloudburrow/cloudburrow/internal/k8s"
 	"github.com/cloudburrow/cloudburrow/internal/kafkaconnectimage"
+	"github.com/cloudburrow/cloudburrow/internal/metadata"
 	"github.com/cloudburrow/cloudburrow/internal/netfwd"
 	"github.com/cloudburrow/cloudburrow/internal/service/managedkafka"
 )
@@ -40,6 +43,9 @@ type managedKafkaProvisioner struct {
 	machine *managedkafka.Machine
 	image   string
 	dnsDone bool
+	// agents are the service agents' metadata hosts' first labels, and
+	// their emails (agentMetadataHost).
+	agents map[string]string
 }
 
 func newManagedKafkaProvisioner(cfg config.Config, bg context.Context) *managedKafkaProvisioner {
@@ -304,12 +310,19 @@ func (p *managedKafkaProvisioner) ProvisionConnect(ctx context.Context, spec man
 	if m.CPUs > 0 && cpu > m.CPUs*500 {
 		cpu = m.CPUs * 500
 	}
+	// The workers take their tokens as the service agent, as Google's do:
+	// a connector signing in to Cloud SQL with IAM authentication signs
+	// in as it (#2358 round 4).
+	agentMD, err := p.agentMetadataHost(ctx, md, spec.Kafka.Agent)
+	if err != nil {
+		return "", err
+	}
 	var workers []components.Backend
 	for i := 0; i < n; i++ {
 		workers = append(workers, components.KafkaConnectWorker(components.KafkaConnectSettings{
 			Name: spec.Server, WorkerName: spec.WorkerName(i), Namespace: p.cfg.Cluster.Namespace, Image: img, Bootstrap: strings.Join(brokers, ","),
 			Agent: spec.Kafka.Agent, AgentSecret: spec.Kafka.AgentSecret, GroupID: spec.GroupID, TopicSuffix: spec.TopicSuffix, Config: spec.Config,
-			CAPEM: p.caPEM, MetadataHost: md,
+			CAPEM: p.caPEM, MetadataHost: agentMD,
 			Aliases:     []components.HostAlias{{IP: ip, Hostnames: managedkafka.GoogleAPINames}},
 			SecretFiles: spec.Secrets, MemoryMiB: mem, MilliCPU: cpu,
 		}))
@@ -393,7 +406,17 @@ func managedKafkaDNSRule(namespace string) string {
 		ClusterHostService, namespace)
 }
 
-// ensureDNS adds managedKafkaDNSRule to the cluster's CoreDNS Corefile,
+// cloudSQLDNSRule resolves every Cloud SQL instance's DNS name,
+// INSTANCE.PROJECT.REGION.sql.cloudburrow.internal (connectSettings'
+// dnsName), to the cloudburrow-host Service, whose port 3307 is the Cloud
+// SQL connector: Managed Kafka Connect's Cloud SQL source reaches its
+// instance by that name (#2358 round 4).
+func cloudSQLDNSRule(namespace string) string {
+	return fmt.Sprintf(`rewrite stop name regex (.+)\.sql\.cloudburrow\.internal %s.%s.svc.cluster.local answer auto`,
+		ClusterHostService, namespace)
+}
+
+// ensureDNS adds managedKafkaDNSRule and cloudSQLDNSRule to the cluster's CoreDNS Corefile,
 // once; CoreDNS's reload plugin applies it within its interval.
 func (p *managedKafkaProvisioner) ensureDNS(ctx context.Context) {
 	p.mu.Lock()
@@ -406,17 +429,30 @@ func (p *managedKafkaProvisioner) ensureDNS(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	rule := managedKafkaDNSRule(p.cfg.Cluster.Namespace)
-	next, changed := withDNSRule(out, rule)
+	next, changed := withDNSRule(out, managedKafkaDNSRule(p.cfg.Cluster.Namespace))
+	next, changedSQL := withDNSRule(next, cloudSQLDNSRule(p.cfg.Cluster.Namespace))
+	changed = changed || changedSQL
 	if changed {
 		patch := fmt.Sprintf(`{"data":{"Corefile":%s}}`, strconv.Quote(next))
 		if _, err := p.installer.Kubectl(ctx, "-n", "kube-system", "patch", "configmap", "coredns", "--type", "merge", "-p", patch); err != nil {
 			return
 		}
+		// The reload plugin sees the change only once the kubelet has
+		// synced the ConfigMap into CoreDNS's pods, up to a minute or
+		// more; a Connect worker started meanwhile cannot resolve its
+		// Cloud SQL instance (#2358 round 4). New pods read it at once.
+		_ = p.installer.RestartClusterDNS(ctx, 2*time.Minute)
 	}
 	p.mu.Lock()
 	p.dnsDone = true
 	p.mu.Unlock()
+}
+
+// dnsReady reports whether the cluster's CoreDNS has the rules.
+func (p *managedKafkaProvisioner) dnsReady() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.dnsDone
 }
 
 // withDNSRule is a Corefile with rule in its first server block, before
@@ -435,4 +471,90 @@ func withDNSRule(corefile, rule string) (string, bool) {
 		}
 	}
 	return corefile, false
+}
+
+// labelManagedKafkaAgent marks a service agent's metadata alias Service;
+// annManagedKafkaAgent names its account.
+const (
+	labelManagedKafkaAgent = "managedkafka.cloudburrow.dev/metadata-alias"
+	annManagedKafkaAgent   = "managedkafka.cloudburrow.dev/service-account"
+)
+
+// agentMetadataHost is the metadata server, at md (host:port), under a name
+// of email's: an ExternalName Service, cloudburrow-sa-<hash>, in the
+// instance's namespace, whose name the metadata server resolves to email
+// (metadataAccount), as Cloud Run's workloads reach it (#1388). With no
+// email, md is answered unchanged.
+func (p *managedKafkaProvisioner) agentMetadataHost(ctx context.Context, md, email string) (string, error) {
+	host, port, err := net.SplitHostPort(md)
+	if email == "" || err != nil {
+		return md, nil
+	}
+	label := metadata.AccountHostLabel(email)
+	ns := p.cfg.Cluster.Namespace
+	manifest := fmt.Sprintf(`apiVersion: v1
+kind: Service
+metadata:
+  name: %s
+  namespace: %s
+  labels:
+    %s: %q
+    %s: "true"
+  annotations:
+    %s: %q
+spec:
+  type: ExternalName
+  externalName: %s
+`, label, ns, k8s.OwnedLabel, k8s.OwnedValue, labelManagedKafkaAgent, annManagedKafkaAgent, email, host)
+	if err := p.installer.Apply(ctx, manifest); err != nil {
+		return "", fmt.Errorf("the metadata server's name for %s: %w", email, err)
+	}
+	p.mu.Lock()
+	if p.agents == nil {
+		p.agents = map[string]string{}
+	}
+	p.agents[label] = email
+	p.mu.Unlock()
+	return net.JoinHostPort(label+"."+ns+".svc.cluster.local", port), nil
+}
+
+// metadataAccount is the service agent a metadata host's first label
+// stands for (metadata.AccountResolver). A label this process has not made
+// is read from its Service, which a previous run made.
+func (p *managedKafkaProvisioner) metadataAccount(label string) (string, bool) {
+	if p == nil || !strings.HasPrefix(label, metadata.AccountHostPrefix) {
+		return "", false
+	}
+	p.mu.Lock()
+	email, ok := p.agents[label]
+	p.mu.Unlock()
+	if ok {
+		return email, true
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	out, err := p.installer.Kubectl(ctx, "-n", p.cfg.Cluster.Namespace, "get", "service", label, "-o", "json")
+	if err != nil {
+		return "", false
+	}
+	var svc struct {
+		Metadata struct {
+			Annotations map[string]string `json:"annotations"`
+			Labels      map[string]string `json:"labels"`
+		} `json:"metadata"`
+	}
+	if json.Unmarshal([]byte(out), &svc) != nil || svc.Metadata.Labels[labelManagedKafkaAgent] != "true" {
+		return "", false
+	}
+	email = svc.Metadata.Annotations[annManagedKafkaAgent]
+	if email == "" || metadata.AccountHostLabel(email) != label {
+		return "", false
+	}
+	p.mu.Lock()
+	if p.agents == nil {
+		p.agents = map[string]string{}
+	}
+	p.agents[label] = email
+	p.mu.Unlock()
+	return email, true
 }

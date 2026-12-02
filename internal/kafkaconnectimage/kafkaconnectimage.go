@@ -80,10 +80,23 @@ const MavenCentral = "https://repo1.maven.org/maven2/"
 // MavenCentral and its SHA-256, added to the Debezium plugin's directory
 // so the PostgreSQL driver there loads it (driver.socketFactory). Google
 // publishes no jar with the dependencies for 1.31.1. Left out: the
-// PostgreSQL driver (the plugin's own), jnr (Unix sockets, which a worker
-// never uses) and Conscrypt (its glibc library crashes the JVM on the
-// image's musl, as the sinks' does). Every jar is Apache-2.0, BSD or MIT.
+// PostgreSQL driver (the plugin's own) and Conscrypt (its glibc library
+// crashes the JVM on the image's musl, as the sinks' does). jnr stays:
+// the socket factory's classes link against jnr-unixsocket even when no
+// Unix socket is used (NoClassDefFoundError without it). Every jar is
+// Apache-2.0, BSD, MIT or, for jnr-posix, EPL-2.0 (offered as EPL-2.0,
+// GPL-2.0 or LGPL-2.1; EPL-2.0 is taken), and jffi is taken under
+// Apache-2.0 (offered with LGPL-3.0).
 var SocketFactoryJars = []MavenJar{
+	{"com/github/jnr/jffi/1.4.3/jffi-1.4.3-native.jar", "278915be4feba64d6050aab4bbfb255d5daad494ac442e4826da55d2ac81cfe5"},
+	{"com/github/jnr/jffi/1.4.3/jffi-1.4.3.jar", "402f3c4652ff33ef3c9deb81ee3e9487bd62a91605fe1f2bdf2e2d6f2f4bb4ff"},
+	{"com/github/jnr/jnr-a64asm/1.0.0/jnr-a64asm-1.0.0.jar", "53ae5ea7fa5c284e8279aa348e7b9de4548b0cae10bfd058fa217c791875e4cf"},
+	{"com/github/jnr/jnr-constants/0.11.2/jnr-constants-0.11.2.jar", "1abad8ddc450d415ee6fc62bfd3c87b9db58e71b8b2e3b04c87570f78f66e526"},
+	{"com/github/jnr/jnr-enxio/0.33.4/jnr-enxio-0.33.4.jar", "820b5fa596de96215b1be53e4bae1f30cb9918279d1c15bd701c76e9a86089e6"},
+	{"com/github/jnr/jnr-ffi/2.3.4/jnr-ffi-2.3.4.jar", "f10a28b95357f5f69d5d6c1d55949a1615eca58ed13aa6cace9ec3cc3408e66b"},
+	{"com/github/jnr/jnr-posix/3.2.5/jnr-posix-3.2.5.jar", "5eaed1ec22b9039af31b0b5dfa7a2a835e34ee0f07dbfc081c3deb66218c75bc"},
+	{"com/github/jnr/jnr-unixsocket/0.39.6/jnr-unixsocket-0.39.6.jar", "6bcbb65828e43d44e7581882e13a031c9941e09e57a62d58e6bb2c73d2dd3eb6"},
+	{"com/github/jnr/jnr-x86asm/1.0.2/jnr-x86asm-1.0.2.jar", "39f3675b910e6e9b93825f8284bec9f4ad3044cd20a6f7c8ff9e2f8695ebf21e"},
 	{"com/google/android/annotations/4.1.1.4/annotations-4.1.1.4.jar", "ba734e1e84c09d615af6a09d33034b4f0442f8772dec120efb376d86a565ae15"},
 	{"com/google/api-client/google-api-client/2.9.2/google-api-client-2.9.2.jar", "04b6b433367e770541c1912a5a9820d00e0697b71490e56beccbd120e5949e07"},
 	{"com/google/api/api-common/2.73.0/api-common-2.73.0.jar", "23783188616b1c7fbf824ef3d35e93259b502add3525f6cd6ac76976153ef4a5"},
@@ -192,8 +205,11 @@ func Dockerfile() string {
 	// Pub/Sub jar ships none, so Kafka's own tool writes them.
 	fmt.Fprintf(&b, "RUN /opt/kafka/bin/connect-plugin-path.sh sync-manifests --plugin-path %s\n", dir)
 	fmt.Fprintf(&b, "FROM %s\nUSER root\nCOPY --from=plugins %s %s\n", components.ManagedKafkaImage, dir, dir)
-	// Google mounts a Connect cluster's secrets under /var/secrets.
-	b.WriteString("RUN mkdir -p /var/secrets && chown appuser:appuser /var/secrets\nUSER appuser\n")
+	// Google mounts a Connect cluster's secrets under /var/secrets. The
+	// workers add the instance's CA to the JDK's own trust store at start:
+	// google-api-client (the Cloud SQL socket factory's Admin API client)
+	// reads $JAVA_HOME/lib/security/cacerts, not javax.net.ssl.trustStore.
+	b.WriteString("RUN mkdir -p /var/secrets && chown appuser:appuser /var/secrets \"$JAVA_HOME/lib/security/cacerts\"\nUSER appuser\n")
 	return b.String()
 }
 

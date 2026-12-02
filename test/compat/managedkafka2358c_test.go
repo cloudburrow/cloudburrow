@@ -365,7 +365,8 @@ func TestManagedKafkaMTLS(t *testing.T) {
 // moves JSON records of a topic into a table of the instance's BigQuery
 // named after the topic. Plain JSON is the guide's "table-based" mode: the
 // connector takes the schema from the table, which "must already exist",
-// so the test creates it first, and the guide's mode sets
+// so the test creates it first and gives the service agent write access
+// to its dataset (round 4: the workers act as the agent), and the guide's mode sets
 // bigQueryPartitionDecorator=false (create-bq-connector, read 2026-12-02). The
 // official BigQuery client reads the records back. A connector of
 // 201 tasks is refused: "A connector can have a maximum of 200 tasks."
@@ -394,6 +395,19 @@ func TestManagedKafkaBigQuerySink(t *testing.T) {
 		t.Fatalf("create the dataset: %v", err)
 	}
 	t.Cleanup(func() { _ = ds.DeleteWithContents(context.Background()) })
+	// The workers write as the Managed Kafka service agent, as Google's
+	// do (#2358 round 4). Google's guide grants the agent BigQuery Data
+	// Editor on the table's project (create-bq-connector, read
+	// 2026-12-02); here it is granted on the dataset (WRITER, the same
+	// role there), as the shared project's policy is not the test's.
+	md, err := ds.Metadata(ctx)
+	if err != nil {
+		t.Fatalf("read the dataset: %v", err)
+	}
+	if _, err := ds.Update(ctx, bigquery.DatasetMetadataToUpdate{Access: append(md.Access,
+		&bigquery.AccessEntry{Role: bigquery.WriterRole, EntityType: bigquery.UserEmailEntity, Entity: managedKafkaAgent(project)})}, md.ETag); err != nil {
+		t.Fatalf("grant the service agent the dataset: %v", err)
+	}
 	if err := ds.Table("orders_bq").Create(ctx, &bigquery.TableMetadata{Schema: bigquery.Schema{
 		{Name: "id", Type: bigquery.IntegerFieldType}, {Name: "item", Type: bigquery.StringFieldType}}}); err != nil {
 		t.Fatalf("create the table: %v", err)

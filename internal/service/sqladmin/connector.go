@@ -180,6 +180,13 @@ type connector struct {
 	podAddr string
 	podLn   net.Listener
 	podHost func() string
+	// podNames reports whether pods resolve an instance's DNS name
+	// (dnsName) to podHost: then connectSettings answers pods with the
+	// name, as Google's clients connect to each instance at an address
+	// of its own. A client that names no TLS server itself (Google's Java
+	// socket factory, #2358 round 4) sends the name as SNI, which picks
+	// the instance on the shared listener.
+	podNames func() bool
 }
 
 func caPath(dir, instance string) string {
@@ -256,6 +263,15 @@ func (s *Server) ConnectorAddr() string {
 func (s *Server) ServeConnectorToPods(addr string, host func() string) {
 	if s.conn != nil {
 		s.conn.podAddr, s.conn.podHost = addr, host
+	}
+}
+
+// ServePodDNSNames has connectSettings answer pods with each instance's
+// DNS name while ready reports that pods resolve it to the connector
+// (a CoreDNS rule the caller keeps).
+func (s *Server) ServePodDNSNames(ready func() bool) {
+	if s.conn != nil {
+		s.conn.podNames = ready
 	}
 }
 
@@ -578,6 +594,9 @@ func (s *Server) connectSettings(r *http.Request, project string, e Engine) (any
 	if s.conn.podLn != nil && s.conn.podHost != nil && fromPod(r) {
 		if h := s.conn.podHost(); h != "" {
 			host = h
+			if s.conn.podNames != nil && s.conn.podNames() {
+				host = dnsName(project, e.Instance())
+			}
 			ips = []any{map[string]any{"type": "PRIMARY", "ipAddress": host}}
 			// A pod dials an instance's private IP as it dials its public
 			// one, at the connector's address in the cluster: a connector
