@@ -104,6 +104,9 @@ var compatEnvExceptions = map[string]string{
 	// The tools shim and sink, built once by ci.yml's test-binaries job
 	// rather than in every compat part; an instance has no binaries.
 	"CLOUDBURROW_TEST_TOOLS_PREBUILT": "host fixture: a directory with the prebuilt tools shim and sink",
+	// The SDK suites' box (test/tools/sdkbox, #2174), built once by
+	// test-binaries; an instance has no binaries.
+	"CLOUDBURROW_TEST_SDKBOX": "host fixture: the prebuilt test/tools/sdkbox runner",
 }
 
 var compatVarRE = regexp.MustCompile(`CLOUDBURROW_TEST_[A-Z0-9_]*[A-Z0-9]`)

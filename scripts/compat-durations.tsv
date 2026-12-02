@@ -199,6 +199,9 @@
 # 26 for 139 s, TestBigQueryStudioNotebookRuntimeThroughThePage 27 for 140), so spark 11/26 and
 # 21/26 of 46804332705 planned 347 and 369 s and reached their 13-minute deadline in the
 # browser step. Rows over their runs' times are kept.
+# TestSDKBoxBlocksGoogleAtTheNetworkLayer (storage, #2174) is an estimate, 180: 91 s on an
+# M-series Mac with the Python and Node.js box images already built, plus about 90 s to build
+# both on a runner with a cold Docker (40 to 50 s each, measured on the Mac).
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -2353,6 +2356,7 @@ storage	c	TestTerraformTasksQueueHTTPTarget	12
 storage	c	TestTofuAppliesAndDestroysThroughTheWrapper	19
 storage	c	TestTofuSchedulerAndSubscription	18
 storage	c	TestToolsContainerBlocksGoogleAtTheNetworkLayer	70
+storage	c	TestSDKBoxBlocksGoogleAtTheNetworkLayer	180
 vpcvms	b	TestAddressGroupsThroughTheBrowser2160	2
 vpcvms	b	TestBackendAuthenticationThroughTheBrowser2160	2
 vpcvms	b	TestCertificateManagerEditsThroughTheBrowser2160	2
