@@ -60,12 +60,14 @@ func wantSQLRefusal(t *testing.T, what string, err error, field string) {
 // change is 400. While the key's version is disabled the instance is
 // SUSPENDED (KMS_KEY_ISSUE), a restart is refused naming the key, and the
 // connectors' connectSettings is refused; enabled again it is RUNNABLE and
-// restarts. Fields CloudBurrow does not apply are refused by name: a
-// settings.connectorEnforcement REQUIRED, databaseCenterIntegrationEnabled
-// or databaseCenterIntegration ENABLED (#1700), a
+// restarts. Fields CloudBurrow does not apply are refused by name:
+// databaseCenterIntegrationEnabled or databaseCenterIntegration ENABLED
+// (#1700), a
 // SQL Server setting, a database role that does not exist on
 // users.insert (roles are served since #1524: TestCloudSQLDatabaseRoles1524)
-// and a PHYSICAL backup run.
+// and a PHYSICAL backup run. settings.connectorEnforcement is served since
+// #1524 (TestCloudSQLConnectorEnforcementAndReplica1524), so it is no longer
+// refused here.
 // covers: sql.instances.insert, sql.instances.get, sql.instances.patch, sql.instances.restart, sql.instances.delete, sql.connect.get, sql.users.insert, sql.backupRuns.insert, google.cloud.kms.v1.KeyManagementService/UpdateCryptoKeyVersion
 func TestCloudSQLFieldsNeverSilentlyDropped(t *testing.T) {
 	h := New(t)
@@ -82,7 +84,6 @@ func TestCloudSQLFieldsNeverSilentlyDropped(t *testing.T) {
 	tier := &sqladmin.Settings{Tier: "db-custom-1-3840"}
 
 	for what, in := range map[string]*sqladmin.DatabaseInstance{
-		"settings.connectorEnforcement":     {Settings: &sqladmin.Settings{Tier: "db-custom-1-3840", ConnectorEnforcement: "REQUIRED"}},
 		"settings.timeZone":                 {Settings: &sqladmin.Settings{Tier: "db-custom-1-3840", TimeZone: "UTC"}},
 		"databaseCenterIntegrationEnabled":  {Settings: tier, DatabaseCenterIntegrationEnabled: true},
 		"databaseCenterIntegration ENABLED": {Settings: tier, DatabaseCenterIntegration: "ENABLED"},
