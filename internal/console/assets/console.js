@@ -12966,7 +12966,66 @@ function computeConnectCard(cloud, data, redraw) {
     el("p", { text: cloud === "aws"
       ? "Sign in through your AWS access portal. You confirm a code on AWS's own page; CloudBurrow never sees your password."
       : "Sign in on Microsoft's own page, then pick the subscription the VM is billed to." }),
-    list, error, form, status);
+    list, error, form, status,
+    el("p", { class: "form-help" },
+      computePolicyButton({ cloud }, `compute-${cloud}-policy`,
+        cloud === "aws" ? "Permissions CloudBurrow needs (IAM policy)" : "Permissions CloudBurrow needs (custom role)")));
+}
+
+// computePolicyButton opens the least-privilege grant a cloud needs
+// (#2209): every action with why, how an administrator applies it, and
+// the document to download or copy. scope is { cloud } or { connection }.
+function computePolicyButton(scope, id, text) {
+  const button = el("button", { type: "button", class: "link-button", id, text, "aria-haspopup": "dialog" });
+  button.addEventListener("click", () => openComputePolicy(scope));
+  return button;
+}
+
+async function openComputePolicy(scope) {
+  const q = scope.connection ? `connection=${encodeURIComponent(scope.connection)}` : `cloud=${encodeURIComponent(scope.cloud)}`;
+  const { dialog, close } = openModal({ labelledBy: "compute-policy-title" });
+  const body = el("div", { class: "modal-body", id: "compute-policy" },
+    el("h2", { id: "compute-policy-title", text: "Permissions CloudBurrow needs" }), loadingState(3));
+  dialog.append(body);
+  let pol;
+  try {
+    pol = await computeJSON(`/api/compute/policy?${q}`);
+  } catch (err) {
+    setChildren(body, el("h2", { id: "compute-policy-title", text: "Permissions CloudBurrow needs" }),
+      el("p", { class: "form-error", role: "alert", text: `The policy could not be read: ${err.message}` }),
+      el("div", { class: "modal-actions" }, el("button", { type: "button", class: "secondary", text: "Close", onclick: () => close() })));
+    return;
+  }
+  const doc = typeof pol.document === "string" ? pol.document : JSON.stringify(pol.document, null, 2) + "\n";
+  const download = el("button", { type: "button", class: "primary", id: "compute-policy-download", text: `Download ${pol.filename}`,
+    onclick: () => {
+      // Not attached to the document, so the router never sees the click
+      // and the browser saves the file.
+      const url = URL.createObjectURL(new Blob([doc], { type: "application/json" }));
+      el("a", { href: url, download: pol.filename }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      announce(`Downloaded ${pol.filename}`);
+    } });
+  const copy = copyButton(doc, `the ${pol.kind}`);
+  copy.id = "compute-policy-copy";
+  const cloudTitle = CLOUD_TITLES[pol.cloud] || pol.cloud;
+  setChildren(body,
+    el("h2", { id: "compute-policy-title", text: `Permissions CloudBurrow needs in ${cloudTitle}` }),
+    el("p", { text: `The ${pol.kind} ${pol.name} grants exactly what CloudBurrow calls, and nothing else` +
+      (pol.scope ? `, for ${pol.cloud === "azure" ? "subscription" : "account"} ${pol.scope}` : "") +
+      ". CloudBurrow never applies it itself: give it to your account's administrator, or apply it if you are one." }),
+    el("h3", { text: "How to apply it" }),
+    el("ol", { id: "compute-policy-steps" }, ...pol.steps.map((t) => el("li", { text: t }))),
+    el("div", { class: "form-actions" }, download, copy),
+    el("details", { id: "compute-policy-document" },
+      el("summary", { text: `The ${pol.kind} (JSON)` }),
+      el("pre", { class: "mono compute-policy-json", tabindex: "0", "aria-label": `${pol.kind} JSON`, text: doc })),
+    el("h3", { text: `Each permission, and why (${pol.permissions.length})` }),
+    el("table", { class: "table", id: "compute-policy-permissions" },
+      el("thead", {}, el("tr", {}, el("th", { scope: "col", text: "Action" }), el("th", { scope: "col", text: "Why CloudBurrow needs it" }))),
+      el("tbody", {}, ...pol.permissions.map((p) => el("tr", {}, el("td", {}, el("code", { text: p.action })), el("td", { text: p.why }))))),
+    el("div", { class: "modal-actions" }, el("button", { type: "button", class: "secondary", id: "compute-policy-close", text: "Close", onclick: () => close() })));
+  download.focus();
 }
 
 function computeAccessKeyForm(showError, redraw) {
@@ -13254,7 +13313,9 @@ async function renderComputeCreate(view) {
       setChildren(permissions, missing.length
         ? el("div", { class: "form-error", id: "compute-permissions-missing" },
             el("p", { text: "This account cannot create the VM yet. Ask its administrator to grant:" }),
-            el("ul", {}, ...missing.map((m) => el("li", {}, el("code", { text: m.action }), el("span", { text: `: ${m.why}` })))))
+            el("ul", {}, ...missing.map((m) => el("li", {}, el("code", { text: m.action }), el("span", { text: `: ${m.why}` })))),
+            el("p", {}, computePolicyButton({ connection: connection.value }, "compute-permissions-policy",
+              conn() && conn().cloud === "azure" ? "Get the custom role for your administrator" : "Get the IAM policy for your administrator")))
         : el("p", { class: "muted", id: "compute-permissions-ok", text: res.summary }));
     } catch (err) {
       if (!current(n)) return;

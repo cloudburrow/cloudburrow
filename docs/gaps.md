@@ -559,6 +559,14 @@ and the API, unless the instance moves off first or the user chooses the typed *
 this instance's data*); and the first-run walk-through, `TestByocFirstRunWalkThrough`, passes end
 to end (#2209).
 
+Closed: the least-privilege grant ships as documents an administrator applies (an IAM policy, its
+IAM actions limited to CloudBurrow's own Session Manager role; an Azure custom role assignable at
+the subscription), from each Connect card and the Create wizard's missing-permission note
+(download or copy, each action with why, the steps) and `cloudburrow cloud policy`; the fakes
+grant exactly the document (`GrantOnly`, with EC2's implied `ec2:CreateTags` and `iam:PassRole`
+checks and Azure's linked access checks) and every call CloudBurrow makes succeeds under it, which
+found and added nine Azure actions the permission check had not asked for (#2209).
+
 | Gap | Why open | Size |
 |---|---|---|
 | **Not yet tested against real AWS or Azure** (#2209): every flow runs against `awsfake` and `azurefake`, recorded from the clouds' API references, and the stand-in hosts; the user runs the first real-cloud check, [byoc.md's Test it on your account](byoc.md#test-it-on-your-account) | needs live GCP: here live AWS and Azure, which nothing here signs in to | M |
