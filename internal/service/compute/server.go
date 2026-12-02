@@ -255,6 +255,9 @@ type Server struct {
 	ca *vtpmCA
 	// gaRate is each instance's guest attribute writes (guestmetadata.go).
 	gaRate map[string][]time.Time
+	// internalDNS is whether Cloud DNS answers the VMs' internal DNS names
+	// (SetInternalDNS), so a guest's /etc/hosts keeps only its own.
+	internalDNS bool
 }
 
 // New returns a Server with its state restored.

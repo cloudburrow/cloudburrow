@@ -31,6 +31,11 @@
 # (crossservice), TestCloudDNSMeetsWCAG2350 21 s with the policy tabs;
 # TestCloudDNSPoliciesThroughTheBrowser2350 (1 s) and
 # TestCloudDNSPoliciesThroughTheGoClient2350 are under 2 s.
+# Round 3 (#2350): measured on a local instance 2026-12-02, rounded up, until CI measures them:
+# TestCloudDNSRound3ThroughTheGoClient2350 4 s, TestGcloudDNSRound3 11 s, TestTerraformDNSRound3 41 s,
+# TestCloudDNSRound3FromVMs2350 81 s, TestCloudRunJobResolvesPrivateZones2350 165 s (crossservice),
+# TestGKEPodsRoutingPolicies2350 64 s, TestCloudDNSRound3ThroughTheBrowser2350 1 s and
+# TestCloudDNSRound3MeetsWCAG2350 9 s, TestIAMEnforcementDNS2350 1 s (iam).
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -174,6 +179,7 @@ crossservice	b	TestWorkflowsThroughTheBrowser	3
 crossservice	c	TestArtifactRegistryCleanupPolicies	240
 crossservice	c	TestCloudAssetAnalyzeIamPolicyLongrunningBigQuery	7
 crossservice	c	TestCloudAssetAnalyzeIamPolicyServiceResources	6
+crossservice	c	TestCloudRunJobResolvesPrivateZones2350	180
 crossservice	c	TestCloudRunResolvesPrivateZones2350	150
 crossservice	c	TestComputeImageImportFromAVirtualDiskThroughTheGoClient	452
 crossservice	c	TestComputeImageImportFromCloudStorageThroughTheGoClient	267
@@ -645,6 +651,7 @@ gke	c	TestGKENodeKubeletConfig	90
 gke	c	TestGKENodeLabelsAndTaints	142
 gke	c	TestGKENodeZones	167
 gke	c	TestGKEPodsResolveCloudDNSPrivateZones2350	140
+gke	c	TestGKEPodsRoutingPolicies2350	75
 gke	c	TestGcloudContainerClusterLoggingAndMonitoring	117
 gke	c	TestGcloudContainerClusterSettings	227
 gke	c	TestGcloudContainerClusters	95
@@ -669,6 +676,7 @@ iam	c	TestIAMEnforcementArtifactRegistryOCIClients	83
 iam	c	TestIAMEnforcementBigQueryMLRemote	11
 iam	c	TestIAMEnforcementBilling	2
 iam	c	TestIAMEnforcementComputeFields	2
+iam	c	TestIAMEnforcementDNS2350	5
 iam	c	TestIAMEnforcementDataformStrictActAs	3
 iam	c	TestIAMEnforcementFirestoreClientSDKRules	2
 iam	c	TestIAMEnforcementFunctionsAdmin	2
@@ -1209,6 +1217,7 @@ served	c	TestBackendMutualTLSThroughTheGoClient	11
 served	c	TestCloudArmorAddressGroupsThroughTheGoClient	5
 served	c	TestCloudArmorBlocksRequestsThroughTheGoClient	5
 served	c	TestCloudCDNCachesThroughTheGoClient	5
+served	c	TestCloudDNSRound3ThroughTheGoClient2350	10
 served	c	TestComputeConnectionDraining2226	110
 served	c	TestComputeDiskCMEKThroughTheGoClient	127
 served	c	TestComputeDiskLicensesAndSnapshotSchedulesThroughTheGoClient	3
@@ -1243,6 +1252,7 @@ served	c	TestGcloudComputeRegionalDisks	97
 served	c	TestGcloudComputeWorkloadPolicies	55
 served	c	TestGcloudDNS	150
 served	c	TestGcloudDNSPolicies2350	52
+served	c	TestGcloudDNSRound3	15
 served	c	TestGcloudFilestore	41
 served	c	TestGcloudKMS	58
 served	c	TestGcloudKMSDeleteKeyRing	4
@@ -1339,6 +1349,7 @@ served	c	TestTerraformComputeRegionDiskHyperdiskHA	84
 served	c	TestTerraformComputeWorkloadPolicyGroup	27
 served	c	TestTerraformDNS	220
 served	c	TestTerraformDNSPolicies2350	120
+served	c	TestTerraformDNSRound3	50
 served	c	TestTerraformFilestore	95
 served	c	TestTerraformIdentityAwareProxy	21
 served	c	TestTerraformKMS	32
@@ -1853,6 +1864,8 @@ vpcvms	b	TestCloudArmorRound3ThroughTheBrowser2160	4
 vpcvms	b	TestCloudArmorThroughTheBrowser2160	2
 vpcvms	b	TestCloudCDNThroughTheBrowser2160	3
 vpcvms	b	TestCloudDNSMeetsWCAG2350	42
+vpcvms	b	TestCloudDNSRound3MeetsWCAG2350	15
+vpcvms	b	TestCloudDNSRound3ThroughTheBrowser2350	5
 vpcvms	b	TestCloudDNSThroughTheBrowser2350	4
 vpcvms	b	TestCloudRouterAndNATMeetWCAG2140	13
 vpcvms	b	TestCloudRouterAndNATThroughTheBrowser	2
@@ -1889,6 +1902,7 @@ vpcvms	b	TestShieldedVMConsole2181MeetsWCAG	11
 vpcvms	b	TestTrustConfigsAndClientAuthenticationThroughTheBrowser2160	2
 vpcvms	c	TestCloudDNSPrivateZonesFromVMs2350	490
 vpcvms	c	TestCloudDNSRound2FromVMs2350	150
+vpcvms	c	TestCloudDNSRound3FromVMs2350	95
 vpcvms	c	TestCloudNATEndpointIndependentMappingAndDynamicPorts2140	223
 vpcvms	c	TestCloudNATGivesVMsWithoutExternalIPsEgress	59
 vpcvms	c	TestCloudNATTranslatesVMTraffic2140	143

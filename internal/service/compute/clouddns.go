@@ -23,6 +23,8 @@ func (s *Server) PodNetwork(ip net.IP) (string, bool) {
 // PodVMInfo is the VM whose pod has an address.
 type PodVMInfo struct {
 	Network, Name, Zone, Project, ID string
+	// IPv6Only is a VM whose primary interface is IPv6-only.
+	IPv6Only bool
 }
 
 // PodVM is the VM whose pod, in the instance's cluster, has ip.
@@ -43,7 +45,8 @@ func (s *Server) PodVM(ip net.IP) (PodVMInfo, bool) {
 			continue
 		}
 		if v, ok := vmNetAny(rel, inst); ok {
-			return PodVMInfo{Network: v.network, Name: v.name, Zone: v.zone, Project: v.project, ID: str(inst, "id")}, true
+			return PodVMInfo{Network: v.network, Name: v.name, Zone: v.zone, Project: v.project, ID: str(inst, "id"),
+				IPv6Only: s.podIPv6OnlyLocked(rel, inst)}, true
 		}
 	}
 	return PodVMInfo{}, false
@@ -65,6 +68,16 @@ var ErrNoDNSTarget = errors.New("no running VM of the network has the address")
 // reached as the load balancers reach an instance, once the network's
 // firewall rules let 35.199.192.0/19 in on the port.
 func (s *Server) DNSTargetDial(ctx context.Context, network, ip string) (net.Conn, error) {
+	return s.DNSTargetDialFrom(ctx, network, ip, DNSForwardingSource)
+}
+
+// DNSTargetDialFrom is DNSTargetDial from source: an outbound endpoint's
+// address (#2350, round 3), which the target's firewall rules must allow
+// instead of 35.199.192.0/19.
+func (s *Server) DNSTargetDialFrom(ctx context.Context, network, ip, source string) (net.Conn, error) {
+	if source == "" {
+		source = DNSForwardingSource
+	}
 	s.mu.Lock()
 	var rels []string
 	for rel := range s.res {
@@ -90,9 +103,9 @@ func (s *Server) DNSTargetDial(ctx context.Context, network, ip string) (net.Con
 				// The rules of the interface's own network.
 				v.network, v.ip = str(nic, "network"), ip
 			}
-			if !s.firewallAllowsLocked(v, DNSForwardingSource, 53) {
+			if !s.firewallAllowsLocked(v, source, 53) {
 				s.mu.Unlock()
-				return nil, fmt.Errorf("the firewall rules of %s do not allow %s on port 53", lastSeg(network), DNSForwardingSource)
+				return nil, fmt.Errorf("the firewall rules of %s do not allow %s on port 53", lastSeg(network), source)
 			}
 			ep, found = s.instanceEndpointLocked(rel, 0, "")
 			break

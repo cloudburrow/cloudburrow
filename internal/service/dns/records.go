@@ -23,18 +23,17 @@ var recordTypes = map[string]bool{
 	"SSHFP": true, "SVCB": true, "TLSA": true, "TXT": true,
 }
 
-// laterTypes are supported by Cloud DNS and built in a later round:
-// ALIAS (served with routing policies) and DNSKEY (DNSSEC's transfer
-// state).
-var laterTypes = map[string]string{
-	"ALIAS":  "ALIAS records are not served yet",
-	"DNSKEY": "DNSKEY record sets (DNSSEC) are not served yet",
-}
+// round3Types are the types of round 3 (#2350): ALIAS (routing.go) and
+// DNSKEY, only in a public zone whose DNSSEC is in transfer (dnssec.go).
+var round3Types = map[string]bool{"ALIAS": true, "DNSKEY": true}
 
 // RecordTypes are the record types served, sorted.
 func RecordTypes() []string {
 	out := make([]string, 0, len(recordTypes))
 	for t := range recordTypes {
+		out = append(out, t)
+	}
+	for t := range round3Types {
 		out = append(out, t)
 	}
 	sort.Strings(out)
@@ -112,10 +111,7 @@ func same(d, r *dnsv1.ResourceRecordSet) bool {
 			return false
 		}
 	}
-	if d.RoutingPolicy != nil || len(d.SignatureRrdatas) > 0 {
-		return false
-	}
-	return true
+	return sameRoutingPolicy(d.RoutingPolicy, r.RoutingPolicy) && len(d.SignatureRrdatas) == 0
 }
 
 func setName(r *dnsv1.ResourceRecordSet) string { return r.Name + " (" + r.Type + ")" }
@@ -127,7 +123,7 @@ func inZone(z *zone, name string) bool {
 }
 
 // checkRecordSet checks one record set to be added to z, at path.
-func checkRecordSet(z *zone, path string, r *dnsv1.ResourceRecordSet) error {
+func (s *Server) checkRecordSet(z *zone, path string, r *dnsv1.ResourceRecordSet) error {
 	if r == nil {
 		return required(path)
 	}
@@ -150,20 +146,27 @@ func checkRecordSet(z *zone, path string, r *dnsv1.ResourceRecordSet) error {
 		return required(path + ".type")
 	}
 	r.Type = strings.ToUpper(r.Type)
-	if why, later := laterTypes[r.Type]; later {
-		return unimplemented("%s (%s.type)", why, path)
-	}
-	if !recordTypes[r.Type] {
+	if !recordTypes[r.Type] && !round3Types[r.Type] {
 		return invalidValue(path+".type", r.Type)
 	}
-	if r.RoutingPolicy != nil {
-		return unimplemented("routing policies (%s.routingPolicy) are not served yet", path)
+	if err := checkSignedRecordSet(z, path, r); err != nil {
+		return err
 	}
 	if len(r.SignatureRrdatas) > 0 {
-		return unimplemented("signature record data (%s.signatureRrdatas) is served with DNSSEC, in a later round", path)
+		// Cloud DNS signs a zone itself ("all changes to the DNSKEYs are
+		// made by Cloud DNS"); a signature given is refused (UNVERIFIED,
+		// re-read 2026-12-01: https://docs.cloud.google.com/dns/docs/reference/rest/v1/resourceRecordSets,
+		// which does not say what it does with one).
+		return invalidValue(path+".signatureRrdatas", "signatures are made by Cloud DNS")
 	}
 	if r.Ttl < 0 || r.Ttl > math.MaxInt32 {
 		return invalidValue(path+".ttl", r.Ttl)
+	}
+	if r.Type == "ALIAS" {
+		return checkAlias(z, path, r)
+	}
+	if r.RoutingPolicy != nil {
+		return s.checkRoutingPolicy(z, path, r)
 	}
 	if len(r.Rrdatas) == 0 {
 		return required(path + ".rrdata")
@@ -260,6 +263,12 @@ func checkZoneLocked(z *zone, sets map[string]*dnsv1.ResourceRecordSet, adds []*
 // in the same change), and the zone must be valid afterwards; otherwise
 // nothing is applied. It records and returns the change.
 func (s *Server) applyLocked(z *zone, adds, dels []*dnsv1.ResourceRecordSet, path, dpath func(int) string) (*dnsv1.Change, error) {
+	if z.Zone.ReverseLookupConfig != nil {
+		// "you can't add records to a managed reverse lookup zone"
+		// (dns/docs/zones/managed-reverse-lookup-zones); the refusal's
+		// text is UNVERIFIED (re-read 2026-12-01: that page).
+		return nil, errf(http.StatusBadRequest, "invalid", "The managed zone '%s' is a managed reverse lookup zone: Cloud DNS answers its PTR records from Compute Engine.", z.Zone.Name)
+	}
 	if z.Zone.ForwardingConfig != nil || z.Zone.PeeringConfig != nil {
 		// "Instead of creating records within the zone, you specify a set
 		// of forwarding targets" (dns/docs/zones/zones-overview); a peering
@@ -309,7 +318,7 @@ func (s *Server) applyLocked(z *zone, adds, dels []*dnsv1.ResourceRecordSet, pat
 		delete(next, k)
 	}
 	for i, a := range adds {
-		if err := checkRecordSet(z, path(i), a); err != nil {
+		if err := s.checkRecordSet(z, path(i), a); err != nil {
 			return nil, err
 		}
 		k := rrKey(a.Name, a.Type)
@@ -317,7 +326,7 @@ func (s *Server) applyLocked(z *zone, adds, dels []*dnsv1.ResourceRecordSet, pat
 			return nil, errf(http.StatusConflict, "alreadyExists", "The resource '%s' named '%s' already exists", path(i), setName(a))
 		}
 		next[k] = &dnsv1.ResourceRecordSet{Kind: "dns#resourceRecordSet", Name: a.Name, Type: a.Type, Ttl: a.Ttl,
-			Rrdatas: append([]string(nil), a.Rrdatas...)}
+			Rrdatas: append([]string(nil), a.Rrdatas...), RoutingPolicy: copyRoutingPolicy(a.RoutingPolicy)}
 	}
 	if err := checkZoneLocked(z, next, adds, path, dels, dpath); err != nil {
 		return nil, err

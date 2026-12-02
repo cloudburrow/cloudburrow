@@ -266,6 +266,13 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 		b.WriteString(s.routeViaLocked(self))
 	}
 	fmt.Fprintf(&b, "mac %s\n", self.mac())
+	if s.internalDNS && !self.gateway && !self.speaker {
+		// The search domains Google's DHCP gives a VM of a project with
+		// zonal DNS (compute/docs/internal-dns, read 2026-12-01); its
+		// google.internal is left out, as Cloud DNS here does not answer
+		// that domain (docs/gaps.md).
+		fmt.Fprintf(&b, "search %s.c.%s.internal c.%s.internal\n", self.zone, self.project, self.project)
+	}
 	if self.ip6 != "" {
 		// IPv6 on the same segment (ipv6.go): the guest's address, the
 		// network's dual-stack /64s on-link, and each peer's address.
@@ -277,9 +284,12 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 	var peerPods []string
 	now := s.opts.Now()
 	for _, m := range reachable {
-		if m.network == self.network && !m.gateway && !m.speaker {
+		if m.network == self.network && !m.gateway && !m.speaker && (!s.internalDNS || m.rel == rel) {
 			// Internal DNS names are the network's own: a peer's are not
-			// shared without DNS peering, as on Google.
+			// shared without DNS peering, as on Google. With Cloud DNS
+			// answering them (SetInternalDNS), only the VM's own name is
+			// in /etc/hosts, as Google's guest environment writes it, so a
+			// private zone of a peer's name wins, as on Google (#2350).
 			fmt.Fprintf(&b, "host %s %s %s\n", m.dnsIP(), m.fqdn(), m.name)
 		}
 		if m.rel == rel || !m.running {

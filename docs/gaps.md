@@ -40,11 +40,11 @@ tracks it; a closed issue is named only where it says what was built.
 | Filestore | 6 | 1 | 4 | 1 | 0 |
 | Dataflow | 4 | 2 | 1 | 1 | 0 |
 | Dataform | 8 | 0 | 3 | 5 | 0 |
-| Cloud DNS | 13 | 9 | 2 | 2 | 0 |
+| Cloud DNS | 11 | 5 | 3 | 3 | 0 |
 | Console | 11 | 5 | 5 | 1 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 2 | 1 | 0 | 0 | 1 |
-| **Total** | **132** | **30** | **41** | **54** | **7** |
+| **Total** | **130** | **26** | **42** | **55** | **7** |
 
 ## Cloud Storage
 
@@ -484,25 +484,25 @@ code assets over Dataform (#2094).
 
 ## Cloud DNS
 
+Built (#2350, round 3): DNSSEC on public zones (key specs, `dnsKeys` with DS digests, answers signed online with NSEC3 or NSEC denials); routing policies (weighted round robin, geo-based with fencing, failover with internal load balancer and external endpoint health) and ALIAS records; managed reverse lookup zones and the PTRs of VMs; Compute Engine's zonal internal DNS names from VMs and pods, with the guest's search domains and its own name alone in `/etc/hosts`, which wins over a private zone of the same name as on Google; IAM on managed zones, enforced with `--iam-enforcement=on`; DNS64; outbound endpoints and the v1 locations and their operations (Preview); Cloud Run jobs resolving private zones; with Go client, gcloud, Terraform, VM, pod, Cloud Run job and browser tests, and the console's DNSSEC, Registrar setup, routing policy, reverse zone, Permissions, DNS64 and Outbound endpoints.
+
 Built (#2350, round 2): forwarding and peering zones, DNS server policies (inbound forwarding, alternative name servers, logging), response policies and their rules, query logging to Cloud Logging, Google's VPC name resolution order for VMs, Kubernetes Engine pods and Cloud Run services (public zones included), with gcloud, Terraform, compat and browser tests, and the console's DNS server policies and Response policies tabs.
 
 Built (#2350, round 1): the v1 API's managed zones (public, and private bound to VPC networks and Kubernetes Engine clusters), record sets of every standard type, atomic changes whose deletions must match exactly, managedZoneOperations and projects.get, with Google's documented errors and limits, on the Compute Engine port; a DNS server of its own answering public zones authoritatively on the Cloud DNS port and private zones to the VMs and pods of the networks and clusters they are bound to, through their clusters' CoreDNS; gcloud `dns` and Terraform `google_dns_managed_zone` and `google_dns_record_set` driven by tests; the console's Cloud DNS zones and record sets pages.
 
 | Gap | Why open | Size |
 |---|---|---|
-| The v1 locations' outbound endpoints and operations (`dns.locations.*`, `dns.operations.*`, `dns.outboundEndpoints.*`, a forwarding target's or policy's `outboundEndpoints`): 501 (#2350) | not built yet | M |
-| Managed reverse lookup zones (`reverseLookupConfig`) and Service Directory zones: refused 501 at create (#2350) | not built yet | M |
-| DNS64 (`dns64Config`) on a server policy: 501, and 400 with inbound forwarding (#2350) | not built yet | S |
+| Service Directory zones (`serviceDirectoryConfig`): refused 501 at create (#2357) | not built yet | M |
 | Forwarding targets reached over Cloud VPN or Cloud Interconnect, and internal passthrough Network Load Balancer forwarding rules as targets: only a running VM of the network with the target's address is reached (#2350) | not built yet | M |
+| Cross-project peering and forwarding through another project's network (Shared VPC or peering zones across projects) are not checked against the target project's permissions, and `dns.networks.bindPrivateDNSZone` is not checked when a zone or policy is bound to a network under `--iam-enforcement=on` (#2350) | not built yet | S |
+| Compute Engine's global internal DNS names (`VM.c.PROJECT.internal`, a project's `VmDnsSetting` `GlobalDefault`) and the `google.internal` search domain are not served; zonal names are, as for projects made since 2018 (#2350) | not built yet | S |
+| DNS64's answers to an IPv6-only VM are unit-tested (`TestDNS64`) but have no compat test from an IPv6-only VM yet (#2350) | not built yet | S |
+| A private forwarding target sees its queries arrive from inside its own VM, not from `35.199.192.0/19` or an outbound endpoint's address: the firewall rules are checked for Google's source address, but a server that logs or filters by the source address sees another (#2350, 2026-12-02) | no emulator support | S |
 | Inbound forwarding entry points (`DNS_RESOLVER` addresses) are not reachable from the host or from other networks: each network gets a listener on the host instead, shown on the policy's In use by tab (#2350) | no emulator support | S |
-| Cross-project peering and forwarding through another project's network (Shared VPC or peering zones across projects) are not checked against the target project's permissions (#2350) | not built yet | S |
-| DNSSEC: `dnssecConfig.state` `on` or `transfer` is refused 501 and `dns.dnsKeys.*` answer 501; zones are unsigned, so `signatureRrdatas`, DNSKEY records and RRSIGs are not served (#2350) | not built yet | L |
-| Routing policies (weighted round robin, geolocation, failover with health checks) and ALIAS records: refused 501 (#2350) | not built yet | M |
-| IAM on managed zones (`getIamPolicy`, `setIamPolicy`, `testIamPermissions`): 501, and `--iam-enforcement=on` checks no `dns.*` permission (#2350) | not built yet | S |
-| Cloud Run jobs (Direct VPC egress or a connector) do not resolve private zones; services do (#2350) | not built yet | S |
+| A routing policy's external endpoints are probed by one prober on this machine, where Google probes from the health check's three source regions and takes an endpoint as healthy when most do; geo-based answers to askers outside Google Cloud (the host) are us-central1's, where Google uses the asker's location (#2350) | no emulator support | S |
 | UNVERIFIED (re-read 2026-12-01: https://docs.cloud.google.com/dns/docs/policies, https://docs.cloud.google.com/dns/docs/monitoring, https://docs.cloud.google.com/dns/docs/zones/manage-response-policies): the names of inbound entry point addresses (`dns-forwarding-IP` here), a query log entry's `location` label for queries not from a VM (`global` here) and its severity (`INFO`), that a response policy rule's local data names must equal its DNS name, and that a forwarding or peering zone's record changes are `400 invalid` (#2350) | not documented by Google | S |
-| A VM's own internal names (`INSTANCE.ZONE.c.PROJECT.internal`, written to `/etc/hosts`) win over a private zone of the same name, where on Google the zone's records would; a private zone over `internal.` names is rare (#2350) | no emulator support | S |
 | The messages of `managedZoneDnsNameNotAvailable`, `quotaExceeded` and an empty change's `required`, and the project quota defaults Google's quota page gives no number for, are UNVERIFIED (re-read 2026-11-30: https://docs.cloud.google.com/dns/docs/error-messages, https://docs.cloud.google.com/dns/quotas) (#2350) | not documented by Google | S |
+| Round 3's UNVERIFIED choices (re-read 2026-12-01: https://docs.cloud.google.com/dns/docs/access-control, https://docs.cloud.google.com/dns/docs/zones/manage-routing-policies, https://docs.cloud.google.com/dns/docs/zones/managed-reverse-lookup-zones, https://docs.cloud.google.com/dns/docs/outbound-endpoints-overview): a `dns.*` denial's message; the permissions of the v1 locations, operations and outbound endpoints methods (`dns.locations.*`, `dns.operations.*`, `dns.outboundEndpoints.*`); a VM PTR's target being its zonal name; the routing policy refusals' messages; that a health check without source regions is refused for external endpoints; the console's routing policy layout and Outbound endpoints tab (#2350) | not documented by Google | S |
 
 ## Console
 

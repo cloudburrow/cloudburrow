@@ -20,10 +20,13 @@
 // key terms (https://docs.cloud.google.com/dns/docs/key-terms), which say
 // the SOA serial is increased by gcloud's transactions, not by the API.
 //
-// Forwarding, peering, reverse lookup and Service Directory zones, DNS
-// server policies, response policies, DNSSEC and its keys, routing
-// policies, query logging, IAM on zones and the v1 locations and
-// operations APIs are later rounds: they answer 501 notImplemented.
+// Round 2 added forwarding and peering zones, DNS server policies,
+// response policies and query logging; round 3 DNSSEC and its keys
+// (dnssec.go), routing policies and ALIAS records (routing.go), managed
+// reverse lookup zones and Compute Engine's internal names in the
+// resolution order (internal.go), IAM on zones (iam.go), DNS64, and the
+// v1 locations' outbound endpoints and operations (outbound.go). Service
+// Directory zones answer 501 notImplemented (#2357).
 package dns
 
 import (
@@ -41,6 +44,8 @@ import (
 	"time"
 
 	dnsv1 "google.golang.org/api/dns/v1"
+
+	"github.com/cloudburrow/cloudburrow/internal/iampolicy"
 )
 
 // Prefix is the API's path on the port that serves it.
@@ -66,6 +71,17 @@ type Options struct {
 	// Changed is called, outside the lock, after the zones' set or their
 	// bindings change, so the clusters' resolvers can be told.
 	Changed func()
+	// HealthChecks checks a routing policy's health check (routing.go);
+	// nil refuses every one.
+	HealthChecks HealthChecks
+	// Subnetworks checks an outbound endpoint's network and subnetwork
+	// (outbound.go): their relative names, the subnetwork's region and
+	// purpose, and whether ip is a free address of it ("" picks one,
+	// returned). Nil refuses every one.
+	Subnetworks func(network, subnetwork, project, ip string) (SubnetInfo, error)
+	// Regions are the regions the v1 locations list; nil uses Compute
+	// Engine's.
+	Regions func() []string
 }
 
 // Server is the Cloud DNS API.
@@ -84,6 +100,12 @@ type Server struct {
 	// after one; snap is the last snapshot, of snapGen.
 	gen, snapGen uint64
 	snap         *snapshot
+	snapAt       time.Time
+	// endpoints are the outbound endpoints, by name; ops the v1
+	// locations' long-running operations, by name (outbound.go).
+	endpoints map[string]*dnsv1.OutboundEndpoint
+	ops       map[string]*dnsv1.GoogleLongrunningOperation
+	opSeq     int
 }
 
 // zone is a managed zone and what the API keeps beside it.
@@ -97,14 +119,24 @@ type zone struct {
 	Changes []*dnsv1.Change `json:"changes"`
 	// NextOp numbers the zone's operations.
 	NextOp int `json:"nextOp"`
+	// Keys are a DNSSEC zone's keys (dnssec.go); NextKey numbers them;
+	// Salt is its NSEC3 salt, hex.
+	Keys    []*dnssecKey `json:"keys,omitempty"`
+	NextKey int          `json:"nextKey,omitempty"`
+	Salt    string       `json:"salt,omitempty"`
+	// Policy is the zone's IAM allow policy (iam.go), nil for none.
+	Policy *iampolicy.Stored `json:"policy,omitempty"`
 }
 
 // state is the persisted form.
 type state struct {
-	Zones            map[string]*zone                `json:"zones"`
-	ZoneOps          map[string][]*dnsv1.Operation   `json:"zoneOps,omitempty"`
-	Policies         map[string]*policyEntry         `json:"policies,omitempty"`
-	ResponsePolicies map[string]*responsePolicyEntry `json:"responsePolicies,omitempty"`
+	Zones             map[string]*zone                             `json:"zones"`
+	ZoneOps           map[string][]*dnsv1.Operation                `json:"zoneOps,omitempty"`
+	Policies          map[string]*policyEntry                      `json:"policies,omitempty"`
+	ResponsePolicies  map[string]*responsePolicyEntry              `json:"responsePolicies,omitempty"`
+	OutboundEndpoints map[string]*dnsv1.OutboundEndpoint           `json:"outboundEndpoints,omitempty"`
+	Operations        map[string]*dnsv1.GoogleLongrunningOperation `json:"operations,omitempty"`
+	OpSeq             int                                          `json:"opSeq,omitempty"`
 }
 
 // New returns a Server with its records restored from opts.State.
@@ -113,7 +145,8 @@ func New(opts Options) (*Server, error) {
 		opts.Now = time.Now
 	}
 	s := &Server{opts: opts, zones: map[string]*zone{}, zoneOps: map[string][]*dnsv1.Operation{},
-		policies: map[string]*policyEntry{}, respPolicies: map[string]*responsePolicyEntry{}}
+		policies: map[string]*policyEntry{}, respPolicies: map[string]*responsePolicyEntry{},
+		endpoints: map[string]*dnsv1.OutboundEndpoint{}, ops: map[string]*dnsv1.GoogleLongrunningOperation{}}
 	if opts.State == "" {
 		return s, nil
 	}
@@ -140,6 +173,13 @@ func New(opts Options) (*Server, error) {
 	if st.ResponsePolicies != nil {
 		s.respPolicies = st.ResponsePolicies
 	}
+	if st.OutboundEndpoints != nil {
+		s.endpoints = st.OutboundEndpoints
+	}
+	if st.Operations != nil {
+		s.ops = st.Operations
+	}
+	s.opSeq = st.OpSeq
 	for _, e := range s.respPolicies {
 		if e.Rules == nil {
 			e.Rules = map[string]*dnsv1.ResponsePolicyRule{}
@@ -158,7 +198,8 @@ func (s *Server) saveLocked() error {
 	if s.opts.State == "" {
 		return nil
 	}
-	b, err := json.MarshalIndent(state{Zones: s.zones, ZoneOps: s.zoneOps, Policies: s.policies, ResponsePolicies: s.respPolicies}, "", "  ")
+	b, err := json.MarshalIndent(state{Zones: s.zones, ZoneOps: s.zoneOps, Policies: s.policies, ResponsePolicies: s.respPolicies,
+		OutboundEndpoints: s.endpoints, Operations: s.ops, OpSeq: s.opSeq}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("dns: %w", err)
 	}
@@ -200,6 +241,16 @@ func (s *Server) ResetProject(project string) error {
 	for k, e := range s.respPolicies {
 		if project == "" || e.Project == project {
 			delete(s.respPolicies, k)
+		}
+	}
+	for k := range s.endpoints {
+		if project == "" || projectOf(k) == project {
+			delete(s.endpoints, k)
+		}
+	}
+	for k := range s.ops {
+		if project == "" || projectOf(k) == project {
+			delete(s.ops, k)
 		}
 	}
 	err := s.saveLocked()

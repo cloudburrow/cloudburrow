@@ -9,7 +9,8 @@
 // GET /lookup?name=NAME resolves NAME as the pod's own resolver does
 // (/etc/resolv.conf, so the cluster's CoreDNS) and answers
 // {"addrs": [...], "error": "..."}: Cloud DNS's private zones seen from a
-// Kubernetes Engine pod (#2350).
+// Kubernetes Engine pod (#2350); GET /lookup?addr=IP looks the address's
+// names up the same way (PTR, round 3).
 package main
 
 import (
@@ -64,7 +65,13 @@ func main() {
 	http.HandleFunc("/lookup", func(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
 		defer cancel()
-		addrs, err := net.DefaultResolver.LookupHost(ctx, r.URL.Query().Get("name"))
+		var addrs []string
+		var err error
+		if a := r.URL.Query().Get("addr"); a != "" {
+			addrs, err = net.DefaultResolver.LookupAddr(ctx, a)
+		} else {
+			addrs, err = net.DefaultResolver.LookupHost(ctx, r.URL.Query().Get("name"))
+		}
 		out := map[string]any{"addrs": addrs}
 		if err != nil {
 			out["error"] = err.Error()

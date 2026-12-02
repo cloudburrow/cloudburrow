@@ -267,7 +267,7 @@ const PSC_TABS = ["/net-services/psc/list/consumers", "/net-services/psc/publish
 // Cloud DNS's tabs (#2350): Zones, DNS server policies and Response
 // policies (round 2). The tabs' paths are UNVERIFIED
 // (re-read 2026-11-30: https://docs.cloud.google.com/dns/docs/zones).
-const DNS_TABS = ["/net-services/dns/zones", "/net-services/dns/policies", "/net-services/dns/response-policies"];
+const DNS_TABS = ["/net-services/dns/zones", "/net-services/dns/policies", "/net-services/dns/response-policies", "/net-services/dns/outbound-endpoints"];
 // Load balancing's tabs (#2153): Load balancers, Backends and Frontends.
 const LB_TABS = ["/net-services/loadbalancing/list/loadBalancers", "/net-services/loadbalancing/list/backends", "/net-services/loadbalancing/list/frontends"];
 // Certificate Manager's tabs (#2160): Certificates, Certificate Maps, DNS
@@ -834,6 +834,8 @@ const ROUTES = [
   { path: "/net-services/dns/policies", service: "netservices-dns-policies", icon: "vpc", title: "Cloud DNS", tabTitle: "DNS server policies", kind: "Policy",
     navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
   { path: "/net-services/dns/response-policies", service: "netservices-dns-response-policies", icon: "vpc", title: "Cloud DNS", tabTitle: "Response policies", kind: "Response policy",
+    navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
+  { path: "/net-services/dns/outbound-endpoints", service: "netservices-dns-outbound", icon: "vpc", title: "Cloud DNS", tabTitle: "Outbound endpoints", kind: "Outbound endpoint",
     navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
   // Private Service Connect (#2140).
   { path: "/net-services/psc/list/consumers", service: "netservices-psc-endpoints", icon: "vpc", title: "Private Service Connect", tabTitle: "Connected endpoints", kind: "Endpoint",

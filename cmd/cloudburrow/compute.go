@@ -82,6 +82,8 @@ type computeService struct {
 	// cloudDNS is Cloud DNS (dns.googleapis.com, #2350), its API served on
 	// this port and its DNS server on endpoints.cloudDNS (clouddns.go).
 	cloudDNS *cloudDNS
+	// runRefresh syncs Cloud Run's VPC egress now (computerunegress.go).
+	runRefresh func(context.Context)
 	// apisGRPC is the gRPC surface of the APIs on this port (computegrpc.go).
 	apisGRPC *computeGRPC
 	// iapEval and creds are the host's IAM evaluator and credentials, which
@@ -350,6 +352,7 @@ func (s *computeService) Start(ctx context.Context) error {
 		return err
 	}
 	s.cloudDNS = cd
+	cd.setRunRefresh(s.runRefresh)
 	// Its query logs go to Cloud Logging as Cloud NAT's do (#2350).
 	cd.writeLog = func(ctx context.Context, req *loggingpb.WriteLogEntriesRequest) error {
 		if s.natLogs == nil {

@@ -596,6 +596,7 @@
         "method": "google.cloud.run.v2.Jobs/CreateJob",
         "status": "Verified",
         "tests": [
+          "test/compat/dns2350d_test.go:747 TestCloudRunJobResolvesPrivateZones2350",
           "test/compat/orgpolicycustom1895_test.go:185 TestOrgPolicyCustomConstraintsRunJobsWorkerPools",
           "test/compat/runcloudsql_test.go:141 TestRunJobCloudSQLVolume",
           "test/compat/rungcsfuse_test.go:49 TestRunCloudStorageFUSEVolumes",
@@ -656,6 +657,7 @@
         "method": "google.cloud.run.v2.Jobs/RunJob",
         "status": "Verified",
         "tests": [
+          "test/compat/dns2350d_test.go:747 TestCloudRunJobResolvesPrivateZones2350",
           "test/compat/runcloudsql_test.go:141 TestRunJobCloudSQLVolume",
           "test/compat/rungcsfuse_test.go:49 TestRunCloudStorageFUSEVolumes",
           "test/compat/runjobs_test.go:73 TestRunJobLifecycle",
@@ -22794,8 +22796,7 @@
     "Key": "dns",
     "Title": "Cloud DNS API (v1)",
     "counts": {
-      "Unimplemented": 16,
-      "Verified": 35
+      "Verified": 51
     },
     "rows": [
       {
@@ -22821,23 +22822,31 @@
       },
       {
         "method": "dns.dnsKeys.get",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): DNSSEC (#2350's later round): CloudBurrow's zones are unsigned, so there are no DNS keys; answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350d_test.go:104 TestCloudDNSRound3ThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.dnsKeys.list",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): DNSSEC (#2350's later round): CloudBurrow's zones are unsigned, so there are no DNS keys; answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350d_test.go:104 TestCloudDNSRound3ThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.locations.get",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (Preview: outbound endpoints for forwarding, not built yet, #2350); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350d_test.go:104 TestCloudDNSRound3ThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.locations.list",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (Preview: outbound endpoints for forwarding, not built yet, #2350); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350d_test.go:104 TestCloudDNSRound3ThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.managedZoneOperations.get",
@@ -22858,6 +22867,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dns2350c_test.go:81 TestCloudDNSRound2FromVMs2350",
+          "test/compat/dns2350d_test.go:601 TestCloudDNSRound3FromVMs2350",
           "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
         ]
       },
@@ -22877,8 +22887,10 @@
       },
       {
         "method": "dns.managedZones.getIamPolicy",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): IAM on managed zones (#2350's later round); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350d_test.go:104 TestCloudDNSRound3ThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.managedZones.list",
@@ -22896,13 +22908,17 @@
       },
       {
         "method": "dns.managedZones.setIamPolicy",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): IAM on managed zones (#2350's later round); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350d_test.go:104 TestCloudDNSRound3ThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.managedZones.testIamPermissions",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): IAM on managed zones (#2350's later round); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350d_test.go:104 TestCloudDNSRound3ThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.managedZones.update",
@@ -22913,48 +22929,66 @@
       },
       {
         "method": "dns.operations.cancel",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (Preview: outbound endpoints for forwarding, not built yet, #2350); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350d_test.go:104 TestCloudDNSRound3ThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.operations.delete",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (Preview: outbound endpoints for forwarding, not built yet, #2350); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350d_test.go:104 TestCloudDNSRound3ThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.operations.get",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (Preview: outbound endpoints for forwarding, not built yet, #2350); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350d_test.go:104 TestCloudDNSRound3ThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.operations.list",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (Preview: outbound endpoints for forwarding, not built yet, #2350); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350d_test.go:104 TestCloudDNSRound3ThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.outboundEndpoints.create",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (Preview: outbound endpoints for forwarding, not built yet, #2350); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350d_test.go:104 TestCloudDNSRound3ThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.outboundEndpoints.delete",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (Preview: outbound endpoints for forwarding, not built yet, #2350); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350d_test.go:104 TestCloudDNSRound3ThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.outboundEndpoints.get",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (Preview: outbound endpoints for forwarding, not built yet, #2350); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350d_test.go:104 TestCloudDNSRound3ThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.outboundEndpoints.list",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (Preview: outbound endpoints for forwarding, not built yet, #2350); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350d_test.go:104 TestCloudDNSRound3ThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.outboundEndpoints.patch",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (Preview: outbound endpoints for forwarding, not built yet, #2350); answers 501"
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns2350d_test.go:104 TestCloudDNSRound3ThroughTheGoClient2350"
+        ]
       },
       {
         "method": "dns.policies.create",
@@ -23011,6 +23045,7 @@
         "method": "dns.resourceRecordSets.create",
         "status": "Verified",
         "tests": [
+          "test/compat/dns2350d_test.go:601 TestCloudDNSRound3FromVMs2350",
           "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
         ]
       },

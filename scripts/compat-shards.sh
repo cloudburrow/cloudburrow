@@ -266,7 +266,7 @@ COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetw
   InternalLBAndPSCEndpointCarryVMTraffic2140 VMIdentityThroughALoadBalancerAndSecureWebProxy
   CloudNATTranslatesVMTraffic2140 CloudNATEndpointIndependentMappingAndDynamicPorts2140
   SharedVPCThroughTheGoClient2140 SharedVPCIndividualSubnetsThroughTheGoClient2140
-  CloudDNSPrivateZonesFromVMs2350 CloudDNSRound2FromVMs2350"
+  CloudDNSPrivateZonesFromVMs2350 CloudDNSRound2FromVMs2350 CloudDNSRound3FromVMs2350"
 COMPAT_VPC_VM_TESTS="^Test($(echo "$COMPAT_VPC_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 
 # The nightly spark shard's tests (COMPAT_SPARK_TESTS): BigQuery's Spark
@@ -312,7 +312,11 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # part is one long test, but their other parts had reached 12.5 to 13.1
 # minutes), with every test's weight refreshed from that run. vpcvms went
 # from 4 parts to 5 with Cloud DNS round 2's VM test and the policy tabs'
-# WCAG time (#2350): about 678 s of tests a part at 4, 542 s at 5.
+# WCAG time (#2350): about 678 s of tests a part at 4, 542 s at 5. Cloud
+# DNS round 3's VM and browser tests (about 115 s measured) leave vpcvms at
+# 5 (about 564 s a part), and its client, gcloud and Terraform tests (about
+# 75 s) served at 13 (about 543 s a part); its Cloud Run job test is
+# crossservice's and its pod test gke's, within their parts.
 COMPAT_SHARD_PARTS="storage:11 served:13 gke:9 gkeupgrade:6 computevms:7 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:4 acceptance:1 iam:2 localai:9 localaispeech:10 remotehosts:5"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
 # w a browser test on an instance of its own, x a step of the shard's), that
@@ -346,7 +350,8 @@ COMPAT_DURATIONS=${COMPAT_DURATIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pw
 # Run's Serverless VPC Access connectors and Direct VPC egress to VMs
 # (TestRun*2140), as COMPUTE, and a Cloud Run service resolving a VM by a
 # Cloud DNS private zone's name through its Direct VPC egress (#2350,
-# TestCloudRunResolvesPrivateZones2350); and the Vertex AI Pipelines jobs,
+# TestCloudRunResolvesPrivateZones2350), and a Cloud Run job's (round 3,
+# TestCloudRunJobResolvesPrivateZones2350); and the Vertex AI Pipelines jobs,
 # schedules (#2173) and resolver and limits (#2205), whose tasks run in the pipeline task image ci.yml
 # pulls for this shard, on the Vertex AI endpoint Cloud Run starts.
 # And Cloud Run's own tests (TestRun*) with gcloud's and Terraform's of
@@ -366,7 +371,7 @@ COMPAT_CROSSSERVICE_TEST_NAMES="ArtifactRegistryCleanupPolicies
   StorageInsightsLinkedDataset TerraformStorageInsightsDatasetConfig
   ComputeImageImportFromCloudStorageThroughTheGoClient ComputeImageImportFromAVirtualDiskThroughTheGoClient
   VertexAIPipelineJobs VertexAIPipelineSchedules VertexAIPipelineResolverAndLimits
-  CloudRunResolvesPrivateZones2350"
+  CloudRunResolvesPrivateZones2350 CloudRunJobResolvesPrivateZones2350"
 COMPAT_CROSSSERVICE_TESTS="^Test((Gcloud|Terraform|GcloudAndTerraform)?Eventarc[A-Za-z0-9_]*|((Gcloud|Terraform)(Run|CloudRun|CloudFunctions)|Run)[A-Za-z0-9_]*|$(echo "$COMPAT_CROSSSERVICE_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 
 # The sqlreplicas shard's tests, by name: every Cloud SQL test of high
@@ -491,6 +496,7 @@ COMPAT_BROWSER_VPCVMS_TEST_NAMES="ComputeA1Screens ComputeA1ScreensMeetWCAG
   PrivateNATMeetsWCAG2140 PrivateNATThroughTheBrowser2140
   ServerlessVPCAccessMeetsWCAG2140 ServerlessVPCAccessThroughTheBrowser2140
   CloudDNSMeetsWCAG2350 CloudDNSThroughTheBrowser2350 CloudDNSPoliciesThroughTheBrowser2350
+  CloudDNSRound3ThroughTheBrowser2350 CloudDNSRound3MeetsWCAG2350
   FirewallRuleLogsThroughTheBrowser
   LoadBalancerEditThroughTheBrowser2160 CloudArmorThroughTheBrowser2160 CloudArmorRound3ThroughTheBrowser2160
   CloudCDNThroughTheBrowser2160 IAPThroughTheBrowser2160 IAPTCPThroughTheBrowser2160 IAPBrowserSignIn2160

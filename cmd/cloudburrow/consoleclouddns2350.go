@@ -33,7 +33,7 @@ func (cloudDNSProvider) Title() string { return "Cloud DNS" }
 
 const cloudDNSNote = "Public zones are answered authoritatively on this instance's Cloud DNS port (dig @127.0.0.1 -p PORT) and to VMs and pods; " +
 	"private, forwarding and peering zones are resolved by the VMs, Kubernetes Engine pods and Cloud Run services of the networks and clusters they are bound to. " +
-	"Reverse lookup and Service Directory zones, DNSSEC and routing policies are not available locally (docs/gaps.md)."
+	"A signed public zone's DNSKEY and DS records are under Registrar setup; Service Directory zones are not available locally (docs/gaps.md)."
 
 func (p cloudDNSProvider) dns() *dns.Server {
 	if p.svc == nil || p.svc.cloudDNS == nil {
@@ -68,9 +68,12 @@ func zoneUsers(z *dnsv1.ManagedZone) []string {
 }
 
 // zoneKind is a private zone's option: Google's Create a DNS zone offers
-// Default (private), Forward queries to another server and DNS peering.
+// Default (private), Forward queries to another server, DNS peering and
+// Managed reverse lookup zone.
 func zoneKind(z *dnsv1.ManagedZone) string {
 	switch {
+	case z.ReverseLookupConfig != nil:
+		return "Managed reverse lookup zone"
 	case z.ForwardingConfig != nil:
 		return "Forwarding"
 	case z.PeeringConfig != nil:
@@ -100,7 +103,7 @@ func zoneTargets(z *dnsv1.ManagedZone) string {
 
 func zoneRow(z *dnsv1.ManagedZone) console.Resource {
 	return console.Resource{Name: z.Name, Opens: []string{z.Name}, Target: []string{z.Name},
-		Fields: map[string]string{"DNS name": z.DnsName, "Type": zoneType(z), "DNSSEC": "Off",
+		Fields: map[string]string{"DNS name": z.DnsName, "Type": zoneType(z), "DNSSEC": dnssecLabel(z),
 			"Description": vpcDash(z.Description), "In use by": vpcDash(strings.Join(zoneUsers(z), ", "))}}
 }
 
@@ -192,15 +195,21 @@ func zoneFields(networks, clusters []string) []console.Field {
 		{Name: "dnsName", Label: "DNS name", Type: "text", Required: true,
 			Help: "The zone's domain, such as example.com or corp.internal."},
 		{Name: "description", Label: "Description", Type: "text"},
-		{Name: "privateKind", Label: "Options", Type: "radio", Options: []string{"default", "forwarding", "peering"}, Default: "default",
-			OptionLabels: map[string]string{"default": "Default (private)", "forwarding": "Forward queries to another server", "peering": "DNS peering"},
-			ShowWhen:     "zoneType=private"},
+		{Name: "privateKind", Label: "Options", Type: "radio", Options: []string{"default", "forwarding", "peering", "reverse"}, Default: "default",
+			OptionLabels: map[string]string{"default": "Default (private)", "forwarding": "Forward queries to another server", "peering": "DNS peering",
+				"reverse": "Managed reverse lookup zone"},
+			ShowWhen: "zoneType=private"},
 		{Name: "targets", Label: "Destination DNS servers", Type: "textarea", ShowWhen: "zoneType=private&privateKind=forwarding",
 			Help: "One per line: an IPv4 or IPv6 address, or a single domain name. Addresses in RFC 1918 ranges are reached through the VPC network."},
 		{Name: "privateForwarding", Label: "Private forwarding", Type: "checkbox", ShowWhen: "zoneType=private&privateKind=forwarding",
 			Help: "Always send the queries through the VPC network, whatever the address."},
+		{Name: "outboundEndpoints", Label: "Outbound endpoints", Type: "textarea", ShowWhen: "zoneType=private&privateKind=forwarding",
+			Help: "Optional, one per line in order: projects/P/locations/REGION/outboundEndpoints/NAME. The queries leave from the first one's address."},
 		peerField(networks),
 		nets,
+		{Name: "dnssec", Label: "DNSSEC", Type: "select", Options: []string{"off", "on", "transfer"}, Default: "off", ShowWhen: "zoneType=public",
+			OptionLabels: map[string]string{"off": "Off", "on": "On", "transfer": "Transfer"},
+			Help:         "On signs the zone's answers; Transfer also takes the DNSKEY records of a zone moving from another provider."},
 		{Name: "logging", Label: "Cloud Logging", Type: "checkbox", ShowWhen: "zoneType=public",
 			Help: "Log the queries the zone answers to Cloud Logging (dns.googleapis.com/dns_queries)."},
 	}
@@ -240,6 +249,9 @@ func forwardingConfig(values map[string]string) *dnsv1.ManagedZoneForwardingConf
 			nt.Ipv6Address = t
 		}
 		fc.TargetNameServers = append(fc.TargetNameServers, nt)
+	}
+	for _, e := range splitLines(values["outboundEndpoints"]) {
+		fc.OutboundEndpoints = append(fc.OutboundEndpoints, &dnsv1.ManagedZoneForwardingConfigOutboundEndpoint{Name: e})
 	}
 	return fc
 }
@@ -297,12 +309,19 @@ func (p cloudDNSProvider) Create(ctx context.Context, project string, values map
 		switch values["privateKind"] {
 		case "forwarding":
 			mz.ForwardingConfig = forwardingConfig(values)
+		case "reverse":
+			mz.ReverseLookupConfig = &dnsv1.ManagedZoneReverseLookupConfig{}
 		case "peering":
 			mz.PeeringConfig = &dnsv1.ManagedZonePeeringConfig{TargetNetwork: &dnsv1.ManagedZonePeeringConfigTargetNetwork{
 				NetworkUrl: peerURL(project, strings.TrimSpace(values["peerNetwork"]))}}
 		}
-	} else if values["logging"] == "true" {
-		mz.CloudLoggingConfig = &dnsv1.ManagedZoneCloudLoggingConfig{EnableLogging: true}
+	} else {
+		if values["logging"] == "true" {
+			mz.CloudLoggingConfig = &dnsv1.ManagedZoneCloudLoggingConfig{EnableLogging: true}
+		}
+		if st := values["dnssec"]; st != "" && st != "off" {
+			mz.DnssecConfig = &dnsv1.ManagedZoneDnsSecConfig{State: st}
+		}
 	}
 	z, err := p.dns().CreateZone(project, mz)
 	if err != nil {
@@ -323,15 +342,15 @@ func recordFields(z *dnsv1.ManagedZone, r *dnsv1.ResourceRecordSet) []console.Fi
 		ttl, typ, data = strconv.FormatInt(r.Ttl, 10), r.Type, strings.Join(r.Rrdatas, "\n")
 		prefix = strings.TrimSuffix(strings.TrimSuffix(r.Name, z.DnsName), ".")
 	}
-	return []console.Field{
+	return append([]console.Field{
 		{Name: "dnsName", Label: "DNS name", Type: "text", Default: prefix, Immutable: r != nil,
 			Help: "The name below " + z.DnsName + ", such as www; empty is the zone's own name. A leading * is a wildcard."},
 		{Name: "type", Label: "Resource record type", Type: "select", Required: true, Default: typ, Options: types, Immutable: r != nil},
 		{Name: "ttl", Label: "TTL", Type: "text", Required: true, Default: ttl, Pattern: `^[0-9]+$`},
 		{Name: "ttlUnit", Label: "TTL unit", Type: "select", Default: "seconds", Options: []string{"seconds", "minutes", "hours", "days"}},
-		{Name: "rrdatas", Label: "Resource record data", Type: "textarea", Required: true, Default: data,
+		{Name: "rrdatas", Label: "Resource record data", Type: "textarea", Default: data, ShowWhen: "routingPolicy=default",
 			Help: "One record per line, in DNS presentation format: an IPv4 address for A, a domain name ending in a dot for CNAME, \"10 mail.example.com.\" for MX."},
-	}
+	}, routingFields(z, r)...)
 }
 
 func recordFromForm(z *dnsv1.ManagedZone, values map[string]string) (*dnsv1.ResourceRecordSet, error) {
@@ -362,7 +381,7 @@ func recordFromForm(z *dnsv1.ManagedZone, values map[string]string) (*dnsv1.Reso
 // recordActions are Add standard, which a forwarding or peering zone,
 // having no records of its own, does not offer.
 func recordActions(z *dnsv1.ManagedZone) []console.Action {
-	if z.ForwardingConfig != nil || z.PeeringConfig != nil {
+	if z.ForwardingConfig != nil || z.PeeringConfig != nil || z.ReverseLookupConfig != nil {
 		return nil
 	}
 	return []console.Action{addRecordAction(z)}
@@ -399,25 +418,32 @@ func zoneEdit(z *dnsv1.ManagedZone, networks, clusters []string) console.Action 
 				private = "true"
 			}
 		}
+		var eps []string
+		for _, e := range z.ForwardingConfig.OutboundEndpoints {
+			eps = append(eps, e.Name)
+		}
 		fields = append(fields,
 			console.Field{Name: "targets", Label: "Destination DNS servers", Type: "textarea", Required: true,
 				Default: strings.ReplaceAll(zoneTargets(z), " (private)", "")},
-			console.Field{Name: "privateForwarding", Label: "Private forwarding", Type: "checkbox", Default: private})
+			console.Field{Name: "privateForwarding", Label: "Private forwarding", Type: "checkbox", Default: private},
+			console.Field{Name: "outboundEndpoints", Label: "Outbound endpoints", Type: "textarea", Default: strings.Join(eps, "\n")})
 	}
 	if z.Visibility != "private" {
 		on := "false"
 		if z.CloudLoggingConfig != nil && z.CloudLoggingConfig.EnableLogging {
 			on = "true"
 		}
-		fields = append(fields, console.Field{Name: "logging", Label: "Cloud Logging", Type: "checkbox", Default: on})
+		fields = append(fields, console.Field{Name: "logging", Label: "Cloud Logging", Type: "checkbox", Default: on},
+			console.Field{Name: "dnssec", Label: "DNSSEC", Type: "select", Options: []string{"off", "on", "transfer"}, Default: dnssecState(z),
+				OptionLabels: map[string]string{"off": "Off", "on": "On", "transfer": "Transfer"}})
 	}
 	return console.Action{ID: "edit", Label: "Edit", Submit: "Save", Title: "Edit zone " + z.Name, Fields: fields}
 }
 
 func recordRow(z *dnsv1.ManagedZone, r *dnsv1.ResourceRecordSet) console.Resource {
 	res := console.Resource{Name: r.Name, Target: []string{z.Name, r.Name, r.Type},
-		Fields: map[string]string{"Type": r.Type, "TTL (seconds)": strconv.FormatInt(r.Ttl, 10), "Routing policy": "Default",
-			"Data": strings.Join(r.Rrdatas, "\n")}}
+		Fields: map[string]string{"Type": r.Type, "TTL (seconds)": strconv.FormatInt(r.Ttl, 10), "Routing policy": routingLabel(r),
+			"Data": recordData(r)}}
 	apex := strings.EqualFold(r.Name, z.DnsName) && (r.Type == "NS" || r.Type == "SOA")
 	edit := console.Action{ID: "editrecord", Label: "Edit", Submit: "Save", Title: "Edit record set " + r.Name + " " + r.Type, Fields: recordFields(z, r)}
 	res.Actions = []console.Action{edit}
@@ -483,10 +509,14 @@ func (p cloudDNSProvider) Detail(ctx context.Context, project string, path []str
 	}
 	props = append(props, console.Property{Label: "Name servers", Value: strings.Join(z.NameServers, "\n")},
 		console.Property{Label: "Created", Value: z.CreationTime})
-	return console.Detail{Title: z.Name, Heading: "Zone details", Sections: []console.Section{
+	sections := []console.Section{
 		{ID: "records", Label: "Record sets", Listing: records, Note: cloudDNSNote, Actions: recordActions(z)},
 		{ID: "details", Label: "Details", Kind: console.KindProperties, Groups: []console.PropertyGroup{{Properties: props}}},
-	}}, nil
+	}
+	if reg, ok := p.registrarSetup(project, z); ok {
+		sections = append(sections, reg)
+	}
+	return console.Detail{Title: z.Name, Heading: "Zone details", Sections: sections}, nil
 }
 
 func (p cloudDNSProvider) DetailActions(ctx context.Context, project string, path []string) []console.Action {
@@ -531,6 +561,10 @@ func (p cloudDNSProvider) ActAt(ctx context.Context, project string, path []stri
 		} else {
 			mz.CloudLoggingConfig = &dnsv1.ManagedZoneCloudLoggingConfig{EnableLogging: values["logging"] == "true"}
 			present["cloudLoggingConfig"] = true
+			if st := values["dnssec"]; st != "" && st != dnssecState(z) {
+				mz.DnssecConfig = &dnsv1.ManagedZoneDnsSecConfig{State: st}
+				present["dnssecConfig"] = true
+			}
 		}
 		if z.ForwardingConfig != nil {
 			mz.ForwardingConfig = forwardingConfig(values)
@@ -539,19 +573,24 @@ func (p cloudDNSProvider) ActAt(ctx context.Context, project string, path []stri
 		_, err := p.dns().UpdateZone(project, z.Name, mz, present, false, "")
 		return err
 	case len(path) == 1 && action == "addrecord":
-		r, err := recordFromForm(z, values)
+		r, err := p.recordFromForm(project, z, values)
 		if err != nil {
 			return err
 		}
 		_, err = p.dns().CreateRecordSet(project, z.Name, r)
 		return err
 	case len(path) == 3 && action == "editrecord":
-		r, err := recordFromForm(z, map[string]string{"dnsName": path[1], "type": path[2], "ttl": values["ttl"],
-			"ttlUnit": values["ttlUnit"], "rrdatas": values["rrdatas"]})
+		v := map[string]string{"dnsName": path[1], "type": path[2]}
+		for k, x := range values {
+			if k != "dnsName" && k != "type" {
+				v[k] = x
+			}
+		}
+		r, err := p.recordFromForm(project, z, v)
 		if err != nil {
 			return err
 		}
-		_, err = p.dns().PatchRecordSet(project, z.Name, path[1], path[2], r, map[string]bool{"ttl": true, "rrdatas": true})
+		_, err = p.dns().PatchRecordSet(project, z.Name, path[1], path[2], r, map[string]bool{"ttl": true, "rrdatas": true, "routingPolicy": true})
 		return err
 	case len(path) == 3 && action == "deleterecord":
 		return p.dns().DeleteRecordSet(project, z.Name, path[1], path[2])

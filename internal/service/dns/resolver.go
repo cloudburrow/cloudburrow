@@ -72,6 +72,15 @@ type ResolverOptions struct {
 	Log func(QueryLog)
 	// InboundHost is the host inbound forwarding's listeners bind to.
 	InboundHost string
+	// Healthy is whether a routing policy's health-checked target is
+	// healthy; nil takes every one as healthy.
+	Healthy func(HealthTarget) bool
+	// Internal answers Compute Engine's internal DNS for network
+	// (internal.go): a VM's INSTANCE.ZONE.c.PROJECT.internal names, and
+	// the PTR records of its primary internal IPv4 address, in RFC 1918's
+	// reverse zones or, for a managed reverse lookup zone (anyAddress), in
+	// any. ok is false for a name internal DNS does not hold.
+	Internal func(network, name string, qtype uint16, anyAddress bool) (rrs []mdns.RR, rcode int, ok bool)
 }
 
 // PodInfo is who a pod of the instance's cluster is.
@@ -81,6 +90,11 @@ type PodInfo struct {
 	// Instance, Zone, Project and ID name a VM; empty for a Cloud Run
 	// pod.
 	Instance, Zone, Project, ID string
+	// Region is the pod's region: a VM's zone's, a Cloud Run resource's.
+	Region string
+	// IPv6Only is a VM whose interface has no IPv4 address, which DNS64
+	// applies to.
+	IPv6Only bool
 }
 
 // Resolver serves the zones over DNS.
@@ -169,6 +183,10 @@ type identity struct {
 	project string // the asking network's project
 	// peerHops counts the peering zones followed.
 	peerHops int
+	// region is the asker's region, for geolocation routing; do is the
+	// query's DO bit.
+	region string
+	do     bool
 }
 
 func (r *Resolver) identify(req *mdns.Msg) identity {
@@ -185,6 +203,9 @@ func (r *Resolver) identify(req *mdns.Msg) identity {
 				if r.opts.Cluster != nil {
 					if name, network, ok := r.opts.Cluster(strings.TrimPrefix(string(v.Data), GKEView)); ok {
 						id.cluster, id.network = name, network
+						if p := strings.Split(name, "/"); len(p) > 3 {
+							id.region = regionOf(p[3])
+						}
 					}
 				}
 				id.project = projectOf(id.network)
@@ -202,6 +223,10 @@ func (r *Resolver) identify(req *mdns.Msg) identity {
 	case r.opts.Pod != nil:
 		if p, ok := r.opts.Pod(ecs); ok {
 			id.network, id.pod = p.Network, p
+			id.region = p.Region
+			if id.region == "" {
+				id.region = regionOf(p.Zone)
+			}
 		}
 	case r.opts.PodNetwork != nil:
 		if n, ok := r.opts.PodNetwork(ecs); ok {
@@ -210,6 +235,15 @@ func (r *Resolver) identify(req *mdns.Msg) identity {
 	}
 	id.project = projectOf(id.network)
 	return id
+}
+
+// regionOf is a zone's region (us-central1-a's us-central1), a region
+// itself otherwise.
+func regionOf(loc string) string {
+	if i := strings.LastIndex(loc, "-"); i > 0 && len(loc)-i == 2 {
+		return loc[:i]
+	}
+	return loc
 }
 
 // projectOf is the project of a relative name (projects/P/...).
@@ -262,7 +296,7 @@ func (r *Resolver) serve(w mdns.ResponseWriter, req *mdns.Msg, inbound *identity
 		if size > MaxUDPSize {
 			size = MaxUDPSize
 		}
-		m.SetEdns0(uint16(size), false)
+		m.SetEdns0(uint16(size), opt.Do())
 	}
 	if udp {
 		m.Truncate(size)
@@ -292,6 +326,9 @@ func (r *Resolver) answer(req *mdns.Msg, id identity, proto string, closeUnanswe
 	}
 	q := req.Question[0]
 	sn := r.s.snapshot()
+	if opt := req.IsEdns0(); opt != nil {
+		id.do = opt.Do()
+	}
 	if !id.private {
 		r.public(m, sn, q, id, proto)
 		return m, true
@@ -301,11 +338,15 @@ func (r *Resolver) answer(req *mdns.Msg, id identity, proto string, closeUnanswe
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 	res := r.resolve(ctx, sn, id, q.Name, q.Qtype, 0)
+	dns64 := q.Qtype == mdns.TypeAAAA && r.dns64Applies(sn, id)
 	if !res.handled {
-		if closeUnanswered {
+		if closeUnanswered && !dns64 {
 			return nil, false
 		}
 		res = r.upstream(ctx, q.Name, q.Qtype)
+	}
+	if dns64 {
+		res = r.synthesize64(ctx, sn, id, q.Name, res)
 	}
 	m.Rcode = res.rcode
 	m.Answer, m.Ns, m.Extra = res.answer, res.ns, res.extra
@@ -365,7 +406,7 @@ func (r *Resolver) resolve(ctx context.Context, sn *snapshot, id identity, name 
 	}
 	if id.network != "" {
 		if pol := sn.policyByNet[id.network]; pol != nil && len(pol.alt) > 0 {
-			res := r.exchange(ctx, sn, id, pol.alt, name, qtype)
+			res := r.exchange(ctx, sn, id, withSource(pol.alt, sn, pol.altEndpoints), name, qtype)
 			res.targetType, res.target = "forwarding-policy", pol.name
 			return res
 		}
@@ -374,8 +415,22 @@ func (r *Resolver) resolve(ctx context.Context, sn *snapshot, id identity, name 
 				return res
 			}
 		}
-		if z := mostSpecific(sn.zonesOf(id.network, ""), lname); z != nil {
+		z := mostSpecific(sn.zonesOf(id.network, ""), lname)
+		// Compute Engine's PTR records for RFC 1918 addresses win over a
+		// private zone less specific than their reverse zone
+		// (10.in-addr.arpa., 168.192.in-addr.arpa., 16-31.172.in-addr.arpa.):
+		// dns/docs/zones/zones-overview.
+		if rz := rfc1918Reverse(lname); rz != "" && (z == nil || len(z.apex) < len(rz)) && (qtype == mdns.TypePTR || qtype == mdns.TypeANY) {
+			if res, ok := r.internal(id, lname, qtype, false); ok && len(res.answer) > 0 {
+				return res
+			}
+		}
+		if z != nil {
 			return r.fromZone(ctx, sn, id, z, name, qtype, depth)
+		}
+		// 4. Compute Engine's internal DNS.
+		if res, ok := r.internal(id, lname, qtype, false); ok {
+			return res
 		}
 	}
 	if z := mostSpecific(sn.public, lname); z != nil {
@@ -426,7 +481,7 @@ func (r *Resolver) byRule(ctx context.Context, sn *snapshot, id identity, rp *rp
 func (r *Resolver) fromZone(ctx context.Context, sn *snapshot, id identity, z *zoneView, name string, qtype uint16, depth int) resolution {
 	switch {
 	case len(z.fwd) > 0:
-		res := r.exchange(ctx, sn, id, z.fwd, name, qtype)
+		res := r.exchange(ctx, sn, id, withSource(z.fwd, sn, z.fwdEndpoints), name, qtype)
 		res.targetType, res.target = "forwarding-zone", z.name
 		return res
 	case z.peer != "":
@@ -445,15 +500,60 @@ func (r *Resolver) fromZone(ctx context.Context, sn *snapshot, id identity, z *z
 		}
 		return res
 	}
+	if z.reverse && (qtype == mdns.TypePTR || qtype == mdns.TypeANY) {
+		// A managed reverse lookup zone answers PTR queries from Compute
+		// Engine's internal DNS, for any address of its networks.
+		if res, ok := r.internal(id, strings.ToLower(name), qtype, true); ok && len(res.answer) > 0 {
+			res.targetType, res.target = "private-zone", z.name
+			return res
+		}
+	}
 	res := r.records(ctx, sn, id, z, name, qtype, depth)
 	res.targetType, res.target = "private-zone", z.name
 	return res
 }
 
+// internal is Compute Engine's internal DNS answer for name, from the
+// asking network.
+func (r *Resolver) internal(id identity, name string, qtype uint16, anyAddress bool) (resolution, bool) {
+	if r.opts.Internal == nil || id.network == "" {
+		return resolution{}, false
+	}
+	rrs, rcode, ok := r.opts.Internal(id.network, name, qtype, anyAddress)
+	if !ok {
+		return resolution{}, false
+	}
+	return resolution{handled: true, rcode: rcode, answer: rrs, targetType: "internal"}, true
+}
+
+// rfc1918Reverse is the reverse zone of RFC 1918's that holds name, "" for
+// none.
+func rfc1918Reverse(name string) string {
+	switch {
+	case strings.HasSuffix(name, ".10.in-addr.arpa.") || name == "10.in-addr.arpa.":
+		return "10.in-addr.arpa."
+	case strings.HasSuffix(name, ".168.192.in-addr.arpa.") || name == "168.192.in-addr.arpa.":
+		return "168.192.in-addr.arpa."
+	}
+	for b := 16; b <= 31; b++ {
+		z := fmt.Sprintf("%d.172.in-addr.arpa.", b)
+		if strings.HasSuffix(name, "."+z) || name == z {
+			return z
+		}
+	}
+	return ""
+}
+
 // records answers name from z's records, following a CNAME out of the
 // zone through the whole resolution order, and past it to public DNS.
 func (r *Resolver) records(ctx context.Context, sn *snapshot, id identity, z *zoneView, name string, qtype uint16, depth int) resolution {
-	zr := z.answer(name, qtype)
+	zr := z.answer(name, qtype, r.answerCtx(id))
+	if zr.alias != "" {
+		zr = r.alias(ctx, sn, z, zr, qtype)
+	}
+	if id.do {
+		zr = z.secure(zr)
+	}
 	res := resolution{handled: true, rcode: zr.rcode, answer: zr.answer, ns: zr.ns, extra: zr.extra}
 	if zr.cnameChase != "" {
 		next := r.resolve(ctx, sn, id, zr.cnameChase, qtype, depth+1)
@@ -486,6 +586,7 @@ func (r *Resolver) exchange(ctx context.Context, sn *snapshot, id identity, targ
 		for _, addr := range r.addressesOf(ctx, sn, id, t.Domain) {
 			nt := targetOf(addr, "", "")
 			nt.Private = nt.Private || t.Private
+			nt.Source = t.Source
 			expanded = append(expanded, nt)
 			if len(expanded) == 50 {
 				break
@@ -570,7 +671,15 @@ func (r *Resolver) public(m *mdns.Msg, sn *snapshot, q mdns.Question, id identit
 		m.Rcode = mdns.RcodeRefused
 		return
 	}
-	res := z.answer(q.Name, q.Qtype)
+	res := z.answer(q.Name, q.Qtype, r.answerCtx(id))
+	if res.alias != "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		res = r.alias(ctx, sn, z, res, q.Qtype)
+		cancel()
+	}
+	if id.do {
+		res = z.secure(res)
+	}
 	m.Authoritative = res.authority
 	m.Rcode = res.rcode
 	m.Answer, m.Ns, m.Extra = res.answer, res.ns, res.extra

@@ -4,6 +4,7 @@ import (
 	"net/netip"
 	"sort"
 	"strings"
+	"time"
 
 	mdns "github.com/miekg/dns"
 )
@@ -18,6 +19,8 @@ type snapshot struct {
 	// rpByNet and rpByCluster are the response policy bound to each
 	// network and Kubernetes Engine cluster.
 	rpByNet, rpByCluster map[string]*rpView
+	// endpointIP are the outbound endpoints' addresses, by name.
+	endpointIP map[string]string
 }
 
 // Target is a forwarding zone's target or a server policy's alternative
@@ -33,6 +36,9 @@ type Target struct {
 	Private bool
 	// Network is the network the query is forwarded from (relative).
 	Network string
+	// Source is the address the query is sent from: an outbound
+	// endpoint's, "" for Cloud DNS's own range (35.199.192.0/19).
+	Source string
 }
 
 // rfc1918 are the private ranges standard routing sends through the VPC.
@@ -53,6 +59,10 @@ type policyView struct {
 	name, project string
 	alt           []Target
 	logging       bool
+	// dns64 is dns64Config.scope.allQueries; altEndpoints are the
+	// alternative name servers' outbound endpoints, by name.
+	dns64        bool
+	altEndpoints []string
 }
 
 // rpView is a response policy and its rules.
@@ -95,12 +105,18 @@ func (rp *rpView) match(name string) *ruleView {
 func (s *Server) snapshot() *snapshot {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.snap != nil && s.snapGen == s.gen {
+	now := s.opts.Now()
+	// Remade daily too, so DNSSEC signatures are renewed (dnssec.go).
+	if s.snap != nil && s.snapGen == s.gen && now.Sub(s.snapAt) < 24*time.Hour {
 		return s.snap
 	}
-	sn := &snapshot{policyByNet: map[string]*policyView{}, rpByNet: map[string]*rpView{}, rpByCluster: map[string]*rpView{}}
+	sn := &snapshot{policyByNet: map[string]*policyView{}, rpByNet: map[string]*rpView{}, rpByCluster: map[string]*rpView{},
+		endpointIP: map[string]string{}}
+	for n, e := range s.endpoints {
+		sn.endpointIP[n] = e.EndpointIp
+	}
 	for _, z := range s.zones {
-		sn.zones = append(sn.zones, snapshotLocked(z))
+		sn.zones = append(sn.zones, snapshotLocked(z, now))
 	}
 	// Of two zones of one DNS name, the older answers.
 	sort.Slice(sn.zones, func(i, j int) bool {
@@ -116,10 +132,14 @@ func (s *Server) snapshot() *snapshot {
 		}
 	}
 	for _, e := range s.policies {
-		pv := &policyView{name: e.Policy.Name, project: e.Project, logging: e.Policy.EnableLogging}
+		pv := &policyView{name: e.Policy.Name, project: e.Project, logging: e.Policy.EnableLogging,
+			dns64: e.Policy.Dns64Config != nil && e.Policy.Dns64Config.Scope != nil && e.Policy.Dns64Config.Scope.AllQueries}
 		if c := e.Policy.AlternativeNameServerConfig; c != nil {
 			for _, t := range c.TargetNameServers {
 				pv.alt = append(pv.alt, targetOf(t.Ipv4Address+t.Ipv6Address, "", t.ForwardingPath))
+			}
+			for _, o := range c.OutboundEndpoints {
+				pv.altEndpoints = append(pv.altEndpoints, o.Name)
 			}
 		}
 		for _, n := range policyNetworks(e.Policy) {
@@ -161,7 +181,7 @@ func (s *Server) snapshot() *snapshot {
 			sn.rpByCluster[c] = rv
 		}
 	}
-	s.snap, s.snapGen = sn, s.gen
+	s.snap, s.snapGen, s.snapAt = sn, s.gen, now
 	return sn
 }
 
