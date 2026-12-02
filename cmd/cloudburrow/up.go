@@ -1728,6 +1728,15 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			vectorObjects = colabPipelines{colabExecutor: colabExec, instance: cfg.Name, live: boundAddrs}
 		}
 		localAISrv.SetVectorSearch(vectorObjects, filepath.Join(cfg.StateDir, "vertexai", "vectorsearch.json"))
+		// Its private endpoints (#2364): VPC networks and private services
+		// access ranges are Compute Engine's, automated endpoints the
+		// Network Connectivity API's, and the networks' VMs reach the
+		// deployed indexes' addresses.
+		if computeSvc != nil {
+			vs := localAISrv
+			vs.SetVectorNetworks(vectorNetworks{svc: computeSvc}, vectorAutomation{svc: computeSvc})
+			computeSvc.vectors = func() *vertexai.Server { return vs }
+		}
 		// Model Monitoring's alerts (#2214) go to Cloud Monitoring's
 		// notification channels, and its emails to the local mail sink.
 		localAISrv.SetAlertNotifier(monitoringAlertNotifier{srv: monitoringServerOf(monitoringSvc), mail: mailSink})

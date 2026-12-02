@@ -97,6 +97,7 @@ type Server struct {
 	// vs is Vector Search's indexes and index endpoints (vectorsearch.go,
 	// #2360), served over gRPC and vsTranscoder. Guarded by mu.
 	vs           *vsStore
+	vsSnap       atomic.Pointer[vsSnapshot]
 	vsRESTOnce   sync.Once
 	vsTranscoder *rest.Transcoder
 }

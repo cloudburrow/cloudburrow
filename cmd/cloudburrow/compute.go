@@ -37,6 +37,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/resourcemanager"
 	"github.com/cloudburrow/cloudburrow/internal/service/servicedirectory"
 	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
+	"github.com/cloudburrow/cloudburrow/internal/service/vertexai"
 	"github.com/cloudburrow/cloudburrow/internal/service/vpcaccess"
 	"github.com/cloudburrow/cloudburrow/internal/sysparams"
 	"github.com/cloudburrow/cloudburrow/internal/transport/rest"
@@ -142,6 +143,9 @@ type computeService struct {
 	// or "": where a Private Service Connect endpoint's port 3307 goes
 	// (#2348). Set by up.
 	sqlConnector func() string
+	// vectors is the Agent Platform endpoint, whose Vector Search private
+	// endpoints the VPC networks reach (#2364); nil without it.
+	vectors func() *vertexai.Server
 	// nc is the Network Connectivity API (#2141), served on this port,
 	// and ncGRPC its gRPC server.
 	nc     *networkconnectivity.Server
@@ -536,6 +540,9 @@ func (s *computeService) register(coord *lifecycle.Coordinator) {
 // which keep it from being deleted, as on Google.
 func (s *computeService) networkUsers(rel string) []string {
 	out := s.sqlNetworkUsers(rel)
+	if v := s.vectorServer(); v != nil {
+		out = append(out, v.VectorNetworkUsers(rel)...)
+	}
 	if api := s.gke.API(); api != nil {
 		out = append(out, api.NetworkUsers(rel)...)
 	}

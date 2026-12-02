@@ -359,6 +359,7 @@ crossservice	b	TestSpeechRecognizersThroughThePage	3
 crossservice	b	TestStoragePickerMeetsWCAG	9
 crossservice	b	TestStoragePickerThroughDocumentAIAndSpeech	20
 crossservice	b	TestVectorSearchThroughThePages	30
+crossservice	b	TestVectorSearchPrivateEndpointThroughThePages	15
 crossservice	b	TestVertexAIDatasetsThroughThePages	31
 crossservice	b	TestVertexAIMetadataThroughThePages	32
 crossservice	b	TestVertexAIPipelineRunGraphThroughThePages	14
@@ -1342,6 +1343,7 @@ run	c	TestFunctionsFields	2
 run	c	TestFunctionsV1API	3
 run	c	TestFunctionsV1Fields	2
 run	c	TestGcloudAIVectorSearch	30
+run	c	TestGcloudAIVectorSearchPrivateEndpoints	45
 run	c	TestGcloudAppHub	86
 run	c	TestGcloudAppHubLoadBalancers2363	60
 run	c	TestGcloudArtifactsDockerImages	59
@@ -1433,10 +1435,13 @@ run	c	TestTerraformSecureSourceManagerBranchRuleAndHook	14
 run	c	TestTerraformSecureSourceManagerIAM	41
 run	c	TestTerraformTasksQueueHTTPTarget	14
 run	c	TestTerraformVertexAIVectorSearch	45
+run	c	TestTerraformVertexAIVectorSearchPrivate	75
 run	c	TestTerraformWorkbenchInstance	48
 run	c	TestTerraformWorkflowsWorkflow	14
 run	c	TestV1FunctionVersionsAndV2ListPaging	6
 run	c	TestVectorSearch	5
+run	c	TestVectorSearchCMEK	15
+run	c	TestVectorSearchPrivateEndpointsFromAVM	120
 run	c	TestWorkbenchInstances	240
 run	c	TestWorkbenchJupyterLab	179
 run	c	TestWorkbenchJupyterLabBearerAndIdentity	152
