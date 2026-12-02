@@ -404,3 +404,27 @@ func TestBigQueryLauncherQueries(t *testing.T) {
 		t.Errorf("removeEmpty = %s", got)
 	}
 }
+
+// TestExpandArgIfPresentThenElement (#2387): kfp compiles an
+// IfPresentPlaceholder whose then is one ConcatPlaceholder, inside a
+// ConcatPlaceholder, as "Then": {"Concat": [...]} (GCPC's
+// ModelBatchPredictOp payload); a list Then, and an absent input's Else,
+// still expand.
+func TestExpandArgIfPresentThenElement(t *testing.T) {
+	expand := func(s string) string {
+		return strings.ReplaceAll(s, "{{$.inputs.artifacts['model'].metadata['resourceName']}}", "projects/p/locations/l/models/m")
+	}
+	present := func(name string) bool { return name == "model" }
+	arg := `{"Concat": ["{", "\"display_name\": \"j\", ", {"IfPresent": {"InputName": "model", "Then": {"Concat": ["\"model\": \"", "{{$.inputs.artifacts['model'].metadata['resourceName']}}", "\","]}}}, ` +
+		`{"IfPresent": {"InputName": "unmanaged_container_model", "Then": {"Concat": ["\"unmanaged\": 1,"]}}}, ` +
+		`{"IfPresent": {"InputName": "model", "Then": ["\"a\": 1,"]}}, ` +
+		`{"IfPresent": {"InputName": "x", "Then": "\"no\": 1,", "Else": "\"b\": 2"}}, "}"]}`
+	got, err := expandArg(arg, expand, present)
+	if err != nil || len(got) != 1 || got[0] != `{"display_name": "j", "model": "projects/p/locations/l/models/m","a": 1,"b": 2}` {
+		t.Fatalf("expandArg = %q %v", got, err)
+	}
+	var v map[string]any
+	if err := json.Unmarshal([]byte(got[0]), &v); err != nil {
+		t.Errorf("the payload is not JSON: %v", err)
+	}
+}

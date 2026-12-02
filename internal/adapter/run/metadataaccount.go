@@ -75,6 +75,10 @@ type metadataAliases struct {
 	mu sync.Mutex
 	// byLabel is each alias's email.
 	byLabel map[string]string
+	// apply serializes the alias Services' applies: two workloads of one
+	// account started together (two batch prediction jobs of a pipeline,
+	// #2387) applied the same Service at once, and one apply failed.
+	apply sync.Mutex
 }
 
 func (a *metadataAliases) remember(label, email string) {
@@ -158,6 +162,8 @@ func (s *Server) ensureMetadataAlias(ctx context.Context, target, email string) 
 	if s.kn == nil || s.kn.Kube == nil {
 		return nil
 	}
+	s.aliases.apply.Lock()
+	defer s.aliases.apply.Unlock()
 	manifest := fmt.Sprintf(`apiVersion: v1
 kind: Service
 metadata:
