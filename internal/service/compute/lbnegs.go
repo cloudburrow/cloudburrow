@@ -198,7 +198,7 @@ func (s *Server) negEndpoint(x lbCtx, g obj, field string, e obj) (obj, error) {
 		if !strings.Contains(rel, "/") {
 			rel = zoneRel(x.project, x.zone, "instances", inst)
 		}
-		vm, ok := s.res[rel]
+		vm, ok := s.instanceObjLocked(rel)
 		if !ok {
 			return nil, notFound(rel)
 		}

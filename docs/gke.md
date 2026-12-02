@@ -70,6 +70,27 @@ gcloud container operations cancel OPERATION_ID --zone us-central1-a
 gcloud container node-pools rollback default-pool --cluster demo --zone us-central1-a --respect-pdb=true
 ```
 
+## LoadBalancer Services
+
+A `type: LoadBalancer` Service of a cluster on a VPC network gets the passthrough Network Load Balancer GKE's controllers give it ([docs](https://docs.cloud.google.com/kubernetes-engine/docs/concepts/service-load-balancer), read 2026-12-02), made in Compute Engine through the instance's compute API with GKE's names (#2365, round 4, `internal/gkelb`):
+
+| Service | Load balancer | Resources |
+| --- | --- | --- |
+| `networking.gke.io/load-balancer-type: Internal` (or `cloud.google.com/load-balancer-type`), GKE subsetting (1.36 and later, or `networkConfig.enableL4ilbSubsetting`) | internal passthrough, `GCE_VM_IP` network endpoint groups | `k8s2-UID-NS-NAME-HASH` backend service, network endpoint group per zone and allow rule (999), `-deny` (1000), `k8s2-tcp-…` forwarding rule, `k8s2-UID-l4-shared-hc` health check and `-fw` rule (a Local Service's own) |
+| the same without subsetting | internal passthrough, unmanaged instance groups | `k8s-ig--CLUSTER-ID` per zone, `aUID` backend service and forwarding rule, `k8s-CLUSTER-ID-node` health check, `k8s-fw-aUID`, `k8s-CLUSTER-ID-node-hc` |
+| external, `cloud.google.com/l4-rbs: "enabled"` | backend service based external passthrough, `GCE_VM_IP` network endpoint groups | as the first row, `EXTERNAL` scheme, regional health check |
+| external (GKE's default before 1.37) | target pool based external passthrough | `aUID` target pool (the nodes) and forwarding rule, `k8s-CLUSTER-ID-node` legacy HTTP health check, `k8s-fw-aUID` (999), `-deny` (1000), `k8s-CLUSTER-ID-node-http-hc` |
+
+`loadBalancerSourceRanges` (or the older `service.beta.kubernetes.io/load-balancer-source-ranges` annotation) is the allow rule's `sourceRanges`, 0.0.0.0/0 without; the deny rule closes the address to everyone else. `loadBalancerIP`, `sessionAffinity: ClientIP`, `externalTrafficPolicy: Local` (the health check probes `healthCheckNodePort`), `networking.gke.io/internal-load-balancer-allow-global-access` and `networking.gke.io/internal-load-balancer-subnet` are honoured. The Service's status shows the forwarding rule's address, and GKE's finalizer (`gke.networking.io/l4-ilb-v2`, `gke.networking.io/l4-netlb-v2` or `service.kubernetes.io/load-balancer-cleanup`) stays on it until its load balancer is gone; deleting the Service, changing its type or deleting the cluster deletes everything it made.
+
+Traffic takes the instance's Compute Engine load-balancing data path: the forwarding rule's listener sends each connection to a node, where the node's ingress firewall decides it (GKE's rules name the forwarding rule's address, the source is the client), and kube-proxy takes it from the node's address on the Service's node port to a pod. A VM reaches an internal Service at its address on the network; this machine reaches an external one at its forwarding rule's `cloudburrowAddress`, as any external passthrough load balancer here (an ephemeral external address is 127.0.0.1, so the status's `ipMode` is `Proxy`). The console's **Services** list shows the load balancer's address and ports as the Endpoints, and its Cluster picker offers the project's Kubernetes Engine clusters beside the instance's own.
+
+```sh
+kubectl expose deployment web --type=LoadBalancer --port 80 --target-port 8080
+kubectl annotate service web networking.gke.io/load-balancer-type=Internal
+gcloud compute forwarding-rules list --filter="name~^k8s2-"
+```
+
 ## Terraform
 
 `cloudburrow terraform` gives the provider `container_custom_endpoint`, and `compute_custom_endpoint` at the same port: the provider reads a node pool's size from its Compute Engine instance group managers, which this port answers for its own pools (every other Compute Engine call is 501). Google's recommended layout, a `google_container_cluster` with `remove_default_node_pool = true` and a separately managed `google_container_node_pool`, applies, plans clean and updates labels and `node_count` in place (`TestTerraformContainerClusterAndNodePool`). Set `deletion_protection = false` to destroy, as on Google.
@@ -84,7 +105,7 @@ An ephemeral instance deletes its clusters when it stops; a persistent one keeps
 
 ## Not yet
 
-VPC (#2365, 2026-12-02): GKE's `-mcsd` rule is not made (multi-cluster Services needs the GKE Hub API, not served); GKE's Service rules (`k8s-fw-*` and their health-check rules) are not made, as no load balancer controller gives a `LoadBalancer` Service a VIP; a dual-stack cluster's pods have no IPv6 addresses on the network (the VXLAN segment carries IPv4) though `-ipv6-all` is made; the control plane's own traffic to the kubelets is not filtered; node addresses are not kept across a restart of the CLI; a cluster made before #2365 keeps kind's 10.244.0.0/16 and stays off the network (one made before round 2 gets GKE's rules when the CLI next starts, and one made before round 3 has no internal API port, so authorized networks never close its public endpoint to this machine).
+VPC (#2365, 2026-12-02): GKE's `-mcsd` rule is not made (2026-12-02: multi-cluster Services needs the GKE Hub (fleet) API, not served); a LoadBalancer Service's UDP ports are not carried to the nodes, the pods see the node, not the client, as a connection's source, a Service with both TCP and UDP ports gets no load balancer, and another cluster's nodes and pods do not reach an internal Service's address (2026-12-02, round 4; docs/gaps.md); a dual-stack cluster's pods have no IPv6 addresses on the network (the VXLAN segment carries IPv4) though `-ipv6-all` is made; the control plane's own traffic to the kubelets is not filtered; node addresses are not kept across a restart of the CLI; a cluster made before #2365 keeps kind's 10.244.0.0/16 and stays off the network (one made before round 2 gets GKE's rules when the CLI next starts, and one made before round 3 has no internal API port, so authorized networks never close its public endpoint to this machine).
 
 Container logs are shipped as GKE ships them, by a logging agent on every node: while a cluster's system or workload logs are on, its kube-system DaemonSet `fluentbit-gke` runs CloudBurrow's own agent, built from the CLI and loaded into the nodes (never pulled), which reads each node's container log files and writes them to the instance's Cloud Logging. It keeps its place in each file on the node, so logs keep shipping across a restart of the CLI: lines written while it is stopped arrive once it is back. Logging `none` removes the DaemonSet.
 

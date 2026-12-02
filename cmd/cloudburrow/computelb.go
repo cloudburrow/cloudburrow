@@ -27,6 +27,9 @@ import (
 type computeLB struct {
 	cfg config.Config
 	vms *computeVMs
+	// gke are Kubernetes Engine's LoadBalancer Services' node ports
+	// (gkeservicelb.go).
+	gke *gkeLBRoutes
 }
 
 // lbTunnelKey is one instance port's tunnel.

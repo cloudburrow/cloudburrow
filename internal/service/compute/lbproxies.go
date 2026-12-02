@@ -279,7 +279,7 @@ func (s *Server) poolInstanceRef(x lbCtx, field, ref string) (string, error) {
 	if regionOfZone(p[3]) != x.region {
 		return "", invalid("Invalid value for field '%s': '%s'. The instance must be in region '%s'.", field, ref, x.region)
 	}
-	if _, ok := s.res[rel]; !ok {
+	if _, ok := s.instanceObjLocked(rel); !ok {
 		return "", notFound(rel)
 	}
 	return rel, nil

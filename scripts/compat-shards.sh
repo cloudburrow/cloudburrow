@@ -211,7 +211,7 @@ COMPAT_LOCALAI_SPEECH_TESTS="^Test($(echo "$COMPAT_LOCALAI_TEST_NAMES" | tr -s '
 # suite passed its 60m in main runs 45023269046 and 45047408927 (no test
 # hung: TestTerraformKMS had run 23 s and TestKMSDiagnoseCarriesNoKeyMaterial
 # 3 s), the Kubernetes Engine tests 2,440 s and then 2,828 s of it.
-COMPAT_GKE_TESTS='^Test(GKE[A-Za-z0-9_]*|GcloudContainer[A-Za-z0-9_]*|TerraformContainer(ClusterAndNodePool|PrivateCluster2365|AuthorizedNetworks2365))$'
+COMPAT_GKE_TESTS='^Test(GKE[A-Za-z0-9_]*|GcloudContainer[A-Za-z0-9_]*|TerraformContainer(ClusterAndNodePool|PrivateCluster2365|AuthorizedNetworks2365|LoadBalancerService2365))$'
 
 # The gkeupgrade shard's tests (COMPAT_GKE_UPGRADE_TESTS), by name, which
 # the gke shard skips: Kubernetes Engine's upgrades, rollbacks and
@@ -428,7 +428,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # plane, Autopilot, dual-stack, gcloud and Terraform authorized networks
 # tests (900 s by their estimates) take gke's 12 parts to about 460 s of
 # tests each, still well inside 15 minutes; gke stays at 12.
-COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:6 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:16 sqlreplicas:12 alloydb:11 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:4"
+# #2365 round 4 (2026-12-02, Landing 181): the LoadBalancer Service, gcloud
+# and Terraform tests (535 s by their estimates) take gke's 12 parts to
+# about 505 s of tests each; gke goes to 13 to keep them under 480 s.
+COMPAT_SHARD_PARTS="storage:13 served:15 gke:13 gkeupgrade:6 computevms:7 vpcvms:6 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:16 sqlreplicas:12 alloydb:11 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:4"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:26 dataflow:29"
 # The measured seconds of each test, by shard and kind (c compat, b browser,

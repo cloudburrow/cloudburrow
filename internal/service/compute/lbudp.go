@@ -202,6 +202,11 @@ func (s *Server) udpDial(rule string, port int, src net.Addr) (DatagramConn, lbE
 
 // udpTo opens a datagram channel to an endpoint's port.
 func (s *Server) udpTo(ctx context.Context, ep lbEndpoint, port int) (DatagramConn, error) {
+	if ep.kind == "gkenode" {
+		// Not carried (docs/gaps.md, #2365): a node is reached through a
+		// stream into its container (gkelb.go), not by datagrams.
+		return nil, errors.New("UDP to a Kubernetes Engine node is not carried on this machine")
+	}
 	if ep.kind == "vm" {
 		if !ep.running {
 			return nil, errors.New("the instance is not running")

@@ -17068,9 +17068,9 @@
     "Key": "compute",
     "Title": "Compute Engine API (v1): VPC networking",
     "counts": {
-      "Implemented": 255,
+      "Implemented": 253,
       "Unimplemented": 59,
-      "Verified": 329
+      "Verified": 331
     },
     "rows": [
       {
@@ -17695,7 +17695,8 @@
           "test/compat/compute_test.go:299 TestGcloudComputeNetworks",
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
           "test/compat/gkefirewall2365b_test.go:51 TestGKEAutomaticFirewallRulesAndLogging2365",
-          "test/compat/gkefirewallgcloud2365_test.go:27 TestGcloudContainerPrivateClusterFirewallRules2365"
+          "test/compat/gkefirewallgcloud2365_test.go:27 TestGcloudContainerPrivateClusterFirewallRules2365",
+          "test/compat/gkeservicelb2365_test.go:51 TestGKELoadBalancerServices2365"
         ]
       },
       {
@@ -17766,6 +17767,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudsqlprivate2141_test.go:28 TestCloudSQLZonesPrivateIPAndPSCEndpoints",
+          "test/compat/gkeservicelb2365_test.go:51 TestGKELoadBalancerServices2365",
+          "test/compat/gkeservicelbcli2365_test.go:73 TestGcloudContainerLoadBalancerService2365",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140"
         ]
       },
@@ -18883,8 +18886,10 @@
       },
       {
         "method": "compute.networkEndpointGroups.aggregatedList",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/gkeservicelbcli2365_test.go:73 TestGcloudContainerLoadBalancerService2365"
+        ]
       },
       {
         "method": "compute.networkEndpointGroups.attachNetworkEndpoints",
@@ -19323,7 +19328,9 @@
         "method": "compute.regionBackendServices.get",
         "status": "Verified",
         "tests": [
-          "test/compat/connectiondraining2226_test.go:329 TestTerraformComputeConnectionDraining2226"
+          "test/compat/connectiondraining2226_test.go:329 TestTerraformComputeConnectionDraining2226",
+          "test/compat/gkeservicelb2365_test.go:51 TestGKELoadBalancerServices2365",
+          "test/compat/gkeservicelbcli2365_test.go:73 TestGcloudContainerLoadBalancerService2365"
         ]
       },
       {
@@ -21050,8 +21057,10 @@
       },
       {
         "method": "compute.targetPools.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/gkeservicelb2365_test.go:51 TestGKELoadBalancerServices2365"
+        ]
       },
       {
         "method": "compute.targetPools.getHealth",

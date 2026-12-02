@@ -64,6 +64,11 @@ type computeService struct {
 	// encryption keys (#2206); nil when kms is not in --services.
 	kms *kmsService
 	api *compute.Server
+	// gkeLB are Kubernetes Engine's LoadBalancer Services' routes to the
+	// nodes and gkeLBFile where their loop keeps what it made
+	// (gkeservicelb.go, #2365).
+	gkeLB     *gkeLBRoutes
+	gkeLBFile string
 	// vpcAccess is Serverless VPC Access (vpcaccess.googleapis.com,
 	// #2140), served on this port beside /compute/v1/, as its connectors
 	// live in the networks served here.
@@ -283,6 +288,7 @@ func (s *computeService) Start(ctx context.Context) error {
 	}
 	s.netSvc = nsv
 	s.vms.opsAgentHosts = s.telemetryHosts
+	s.gkeLB, s.gkeLBFile = newGKELBRoutes(), dir("gke-service-lbs.json")
 	api, err := compute.New(compute.Options{State: state, Extra: s.instanceGroupManagers, ExtraGroups: s.gkeGroups, NetworkUsers: s.networkUsers, VMs: s.vms,
 		PrivateServices: s.privateServices, ServiceAttachment: s.serviceAttachment,
 		ProjectOrganization: s.projectOrganization, ReadObject: imageObjectReader(func() string {
@@ -290,7 +296,7 @@ func (s *computeService) Start(ctx context.Context) error {
 				return ""
 			}
 			return s.storage()
-		}), LB: &computeLB{cfg: s.cfg, vms: s.vms},
+		}), LB: &computeLB{cfg: s.cfg, vms: s.vms, gke: s.gkeLB},
 		CertMaps: cm, IAP: computeIAPGate{svc: s}, NetSec: computeNetSec{ns: ns, cm: cm, endpoints: xdsEndpointPolicies(nsv)}, XDSCredentialDir: xdsCredDir, SourceTags: s.sourceTags,
 		CheckParent: s.checkFirewallPolicyParent, NodeAncestry: s.nodeAncestry, FirewallTag: s.firewallTag,
 		RelayBind: s.cfg.BindAddress, FirewallLog: func(e compute.FirewallLogEntry) {

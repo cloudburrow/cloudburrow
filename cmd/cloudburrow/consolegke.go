@@ -69,6 +69,38 @@ type gkeObjects struct {
 	cluster, ownNamespace string
 	// clusterColumn adds Google's Cluster column.
 	tabs func(d console.Detail, item map[string]any) console.Detail
+	// served are the project's Kubernetes Engine clusters (#2365), which
+	// the Cluster picker offers beside the instance's own; nil offers it
+	// alone.
+	served *gkeClustersProvider
+}
+
+// withServed offers the served clusters in the Cluster picker.
+func (p gkeObjects) withServed(c gkeClustersProvider) gkeObjects {
+	p.served = &c
+	return p
+}
+
+// scoped is p over the cluster the picker selected, and the picker's
+// options.
+func (p gkeObjects) scoped(ctx context.Context, project string) (gkeObjects, []console.ScopeOption) {
+	opts := []console.ScopeOption{{ID: p.cluster, Label: p.cluster}}
+	if p.served == nil {
+		return p, opts
+	}
+	sel := console.ScopeValue(ctx, gkeClusterScope)
+	out := p
+	for _, c := range p.served.served(ctx, project) {
+		if c.GetName() == p.cluster {
+			continue
+		}
+		opts = append(opts, console.ScopeOption{ID: c.GetName(), Label: c.GetName()})
+		if c.GetName() == sel {
+			out.kubeProvider.kubeconfig = p.served.kubeconfigOf(project, c)
+			out.cluster, out.ownNamespace = c.GetName(), ""
+		}
+	}
+	return out, opts
 }
 
 // gkeWorkloadsProvider is Workloads, the one Kubernetes object screen with a
@@ -84,6 +116,8 @@ func (p gkeObjects) ScopeKey() string     { return gkeClusterScope }
 func (p gkeObjects) FilterKeys() []string { return []string{gkeSystemFilter} }
 
 func (p gkeObjects) List(ctx context.Context, project string) (console.Listing, error) {
+	own := p.cluster
+	p, options := p.scoped(ctx, project)
 	out, err := kubectlJSON(ctx, p.kubeconfig, p.namespace, p.kind)
 	if err != nil {
 		return console.Listing{}, err
@@ -116,8 +150,8 @@ func (p gkeObjects) List(ctx context.Context, project string) (console.Listing, 
 	columns := append(append([]string{}, p.columns...), "Cluster")
 	return console.Listing{
 		Columns: columns, Items: items, Total: len(items), AlwaysStatus: p.alwaysStatus,
-		Scope: &console.Scope{Key: gkeClusterScope, Label: "Cluster", Selected: p.cluster, Default: p.cluster,
-			Options: []console.ScopeOption{{ID: p.cluster, Label: p.cluster}}},
+		Scope: &console.Scope{Key: gkeClusterScope, Label: "Cluster", Selected: p.cluster, Default: own,
+			Options: options},
 		Filters: []*console.Scope{{Key: gkeSystemFilter, Label: "Kubernetes system objects", Selected: map[bool]string{true: "shown", false: "hidden"}[showSystem],
 			Default: "hidden", Options: []console.ScopeOption{{ID: "hidden", Label: "Hidden"}, {ID: "shown", Label: "Shown"}}}},
 		Note: "Not scoped by project: these are the objects of this instance's own cluster, read from its Kubernetes API, " +
@@ -127,6 +161,7 @@ func (p gkeObjects) List(ctx context.Context, project string) (console.Listing, 
 }
 
 func (p gkeObjects) Detail(ctx context.Context, project string, path []string) (console.Detail, error) {
+	p, _ = p.scoped(ctx, project)
 	d, err := p.kubeProvider.Detail(ctx, project, path)
 	if err != nil || d.Unavailable != "" || p.tabs == nil {
 		return d, err
@@ -387,11 +422,55 @@ func gkeServices(kubeconfig, cluster, own string) gkeObjects {
 		if ports := servicePorts(spec); endpoint != "" && endpoint != "None" && len(ports) > 0 {
 			endpoint += ":" + strings.Join(ports, ", ")
 		}
-		return console.Resource{Name: str(m, "name"), Status: "OK", Fields: map[string]string{
-			"Type": gkeServiceType(str(spec, "type")), "Endpoints": endpoint, "Namespace": str(m, "namespace"),
+		typ := gkeServiceType(str(spec, "type"))
+		status := "OK"
+		if str(spec, "type") == "LoadBalancer" {
+			// A load balancer's endpoint is its address and the
+			// Service's ports, as Google's list shows it; until the
+			// address is there the Service is still being created.
+			if gkeInternalService(m) {
+				typ = "Internal load balancer"
+			}
+			endpoint = gkeLoadBalancerEndpoint(item)
+			if endpoint == "" {
+				status = "Creating Service Endpoints"
+			}
+		}
+		return console.Resource{Name: str(m, "name"), Status: status, Fields: map[string]string{
+			"Type": typ, "Endpoints": endpoint, "Namespace": str(m, "namespace"),
 		}}, true
 	}
 	return gkeObjects{kubeProvider: base, cluster: cluster, ownNamespace: own, tabs: gkeServiceTabs}
+}
+
+// gkeInternalService is whether a Service's metadata asks GKE for an
+// internal load balancer.
+func gkeInternalService(m map[string]any) bool {
+	a := nested(m, "annotations")
+	return strings.EqualFold(str(a, "networking.gke.io/load-balancer-type"), "Internal") ||
+		strings.EqualFold(str(a, "cloud.google.com/load-balancer-type"), "Internal")
+}
+
+// gkeLoadBalancerEndpoint is a LoadBalancer Service's endpoints: its load
+// balancer's address with each port, "" before it has one.
+func gkeLoadBalancerEndpoint(item map[string]any) string {
+	ingress, _ := nested(item, "status", "loadBalancer")["ingress"].([]any)
+	ports, _ := nested(item, "spec")["ports"].([]any)
+	var out []string
+	for _, in := range ingress {
+		m, _ := in.(map[string]any)
+		ip := str(m, "ip")
+		if ip == "" {
+			continue
+		}
+		for _, p := range ports {
+			pm, _ := p.(map[string]any)
+			if n, ok := pm["port"].(float64); ok {
+				out = append(out, ip+":"+strconv.Itoa(int(n)))
+			}
+		}
+	}
+	return strings.Join(out, ", ")
 }
 
 // gkeServiceType is a Service type as Google's list words it.

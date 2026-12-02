@@ -156,14 +156,21 @@ func (s *Server) wantedProbesLocked() []lbProbeTask {
 			if set.hc == "" {
 				continue
 			}
+			vips := s.lbRuleAddressesLocked(k)
 			for _, g := range set.groups {
 				for _, ep := range g.endpoints {
-					if ep.kind != "vm" && ep.kind != "ip" {
+					if ep.kind != "vm" && ep.kind != "ip" && ep.kind != "gkenode" {
 						continue
 					}
 					port := s.probePortLocked(set.probe, ep)
+					allowed := false
+					if ep.kind == "gkenode" {
+						allowed = s.gkeProbesAllowedLocked(ep, port, hcProbeSources, vips)
+					} else {
+						allowed = s.probesAllowedLocked(ep, port, hcProbeSources)
+					}
 					out = append(out, lbProbeTask{key: probeKeyOf(set.hc, set.probe, ep, port), probe: set.probe, ep: ep, port: port,
-						allowed: s.probesAllowedLocked(ep, port, hcProbeSources)})
+						allowed: allowed})
 				}
 			}
 		case "compute#targetPool":
@@ -172,13 +179,19 @@ func (s *Server) wantedProbesLocked() []lbProbeTask {
 				continue
 			}
 			p := probeOf(s.res[hcs[0]])
+			vips := s.lbRuleAddressesLocked(k)
 			for _, inst := range strs(o, "instances") {
 				ep, ok := s.instanceEndpointLocked(inst, p.port, "")
 				if !ok {
 					continue
 				}
-				out = append(out, lbProbeTask{key: probeKeyOf(hcs[0], p, ep, p.port), probe: p, ep: ep, port: p.port,
-					allowed: s.probesAllowedLocked(ep, p.port, legacyProbeSources)})
+				allowed := false
+				if ep.kind == "gkenode" {
+					allowed = s.gkeProbesAllowedLocked(ep, p.port, legacyProbeSources, vips)
+				} else {
+					allowed = s.probesAllowedLocked(ep, p.port, legacyProbeSources)
+				}
+				out = append(out, lbProbeTask{key: probeKeyOf(hcs[0], p, ep, p.port), probe: p, ep: ep, port: p.port, allowed: allowed})
 			}
 		}
 	}
@@ -277,6 +290,11 @@ type hcBadResponse struct{ error }
 // dialEndpoint is a host address that reaches an instance or hybrid
 // endpoint's port.
 func (s *Server) dialAddr(ctx context.Context, ep lbEndpoint, port int) (string, error) {
+	if ep.kind == "gkenode" {
+		// A node is reached through its container (dialGKENode), by the
+		// passthrough load balancers and health checks only.
+		return "", fmt.Errorf("Kubernetes Engine node %s is a passthrough load balancer's backend only", ep.node)
+	}
 	if ep.kind == "vm" {
 		if !ep.running {
 			return "", fmt.Errorf("instance %s is not running", ep.instance)
@@ -306,12 +324,20 @@ func (s *Server) probeOnce(ctx context.Context, t lbProbeTask) error {
 	timeout := time.Duration(max(t.probe.timeout, 1)) * time.Second
 	ctx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	addr, err := s.dialAddr(ctx, t.ep, t.port)
-	if err != nil {
+	var addr string
+	var err error
+	if t.ep.kind == "gkenode" {
+		// A Kubernetes Engine node (gkelb.go): the probe dials its port
+		// through the node itself.
+		addr = net.JoinHostPort(t.ep.ip, strconv.Itoa(t.port))
+	} else if addr, err = s.dialAddr(ctx, t.ep, t.port); err != nil {
 		return err
 	}
 	p := t.probe
 	dial := func(ctx context.Context, _, _ string) (net.Conn, error) {
+		if t.ep.kind == "gkenode" {
+			return s.dialGKENode(ctx, t.ep, nil, t.port)
+		}
 		c, err := (&net.Dialer{}).DialContext(ctx, "tcp", addr)
 		if err == nil && p.proxyV1 {
 			_, err = io.WriteString(c, "PROXY TCP4 35.191.0.1 "+t.ep.ip+" 40000 "+strconv.Itoa(t.port)+"\r\n")
@@ -381,7 +407,11 @@ func (s *Server) probeOnce(ctx context.Context, t lbProbeTask) error {
 		if p.typ == "GRPC_WITH_TLS" {
 			creds = credentials.NewTLS(&tls.Config{InsecureSkipVerify: true}) //nolint:gosec // as Google's probes
 		}
-		conn, err := grpc.NewClient("passthrough:///"+addr, grpc.WithTransportCredentials(creds))
+		gopts := []grpc.DialOption{grpc.WithTransportCredentials(creds)}
+		if t.ep.kind == "gkenode" {
+			gopts = append(gopts, grpc.WithContextDialer(func(ctx context.Context, a string) (net.Conn, error) { return dial(ctx, "tcp", a) }))
+		}
+		conn, err := grpc.NewClient("passthrough:///"+addr, gopts...)
 		if err != nil {
 			return err
 		}
@@ -403,7 +433,7 @@ func (s *Server) endpointHealthyLocked(set lbBackendSet, ep lbEndpoint) bool {
 	if !ep.running || ep.draining {
 		return false
 	}
-	if set.hc == "" || (ep.kind != "vm" && ep.kind != "ip") {
+	if set.hc == "" || (ep.kind != "vm" && ep.kind != "ip" && ep.kind != "gkenode") {
 		return true
 	}
 	st, ok := s.lb.health.get(probeKeyOf(set.hc, set.probe, ep, s.probePortLocked(set.probe, ep)))
@@ -434,7 +464,7 @@ func (s *Server) lbHealthLocked(bsRel, group string) []obj {
 			continue
 		}
 		for _, ep := range g.endpoints {
-			if ep.kind != "vm" && ep.kind != "ip" {
+			if ep.kind != "vm" && ep.kind != "ip" && ep.kind != "gkenode" {
 				continue
 			}
 			// getHealth's healthState is HEALTHY or UNHEALTHY only
