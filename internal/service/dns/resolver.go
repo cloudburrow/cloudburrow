@@ -132,6 +132,8 @@ var listenPacket = net.ListenPacket
 // number; the two protocols' ports are separate, so another process may
 // hold it over TCP, and a fresh UDP port is tried instead (two of cli-1's
 // unit tests failed "bind: address already in use", main CI 46831933133).
+// The resolver, inbound forwarding's listeners and the tests' upstreams
+// all listen through it.
 func listenUDPAndTCP(addr string) (net.PacketConn, net.Listener, error) {
 	_, port, err := net.SplitHostPort(addr)
 	tries := 1
@@ -744,13 +746,8 @@ func (r *Resolver) listenInbound(network string) (*inboundListener, error) {
 	if host == "" {
 		host = "127.0.0.1"
 	}
-	pc, err := net.ListenPacket("udp", net.JoinHostPort(host, "0"))
+	pc, ln, err := listenUDPAndTCP(net.JoinHostPort(host, "0"))
 	if err != nil {
-		return nil, err
-	}
-	ln, err := net.Listen("tcp", pc.LocalAddr().String())
-	if err != nil {
-		_ = pc.Close()
 		return nil, err
 	}
 	id := &identity{private: true, network: network, project: projectOf(network), source: "inbound-forwarding"}
