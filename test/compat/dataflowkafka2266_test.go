@@ -20,17 +20,18 @@ import (
 // (#2266). Their guides read from "a Kafka cluster ... reachable from the
 // Dataflow workers' subnetwork" (templates/provided/kafka-to-bigquery,
 // read 2026-11-29): here, as on Google, a VM on the job's network,
-// reached at its internal IP. The broker is Apache Kafka's own native
-// build (apache/kafka-native, Apache-2.0, a GraalVM native image linked
-// against glibc, so it runs on the debian-12 image), copied into the VM
-// with `gcloud compute scp` and run with systemd-run, in KRaft mode with
-// two listeners: PLAINTEXT on 9092, advertised at the VM's internal IP,
-// for the job's workers, and EXTERNAL on 9094, advertised at the local
-// end of a `gcloud compute ssh -L` tunnel, for the test's own client.
+// reached at its internal IP. The broker is Apache Kafka's own image
+// (apache/kafka, Apache-2.0, #2256): its file system, an Alpine Java
+// runtime, is copied into the debian-12 VM with `gcloud compute scp` and
+// its own entrypoint run there in it with chroot and systemd-run, in
+// KRaft mode with two listeners: PLAINTEXT on 9092, advertised at the
+// VM's internal IP, for the job's workers, and EXTERNAL on 9094,
+// advertised at the local end of a `gcloud compute ssh -L` tunnel, for
+// the test's own client.
 
-// kafkaNativeImage is the broker's image, pinned by its index digest
-// (dependencies.json realTools.kafkaNative).
-const kafkaNativeImage = "docker.io/apache/kafka-native:4.1.1@sha256:b8faca36f5385f90e46861ea0b2f532ebed86e9b2868b717c75a67f6fda0c7ce"
+// kafkaImage is the broker's image, pinned by its index digest
+// (dependencies.json realTools.kafka).
+const kafkaImage = "docker.io/apache/kafka:4.1.1@sha256:0bc1bb2478f45b6cea78864df86acdc11e8df2c5172477819a4d12942cbe5d40"
 
 // kafkaBroker is a running broker on a VM.
 type kafkaBroker struct {
@@ -49,7 +50,7 @@ type kafkaBroker struct {
 func newKafkaBroker(t *testing.T, ctx context.Context, h *Harness, project, vm string) *kafkaBroker {
 	t.Helper()
 	v := newVMServer(t, ctx, h, project, vm)
-	bin := imageArchive(t, kafkaNativeImage, "/opt/kafka/kafka.Kafka")
+	root := imageRootfs(t, kafkaImage)
 	local := freePort(t)
 	props := strings.Join([]string{
 		"process.roles=broker,controller", "node.id=1", "controller.quorum.voters=1@localhost:9093",
@@ -59,17 +60,18 @@ func newKafkaBroker(t *testing.T, ctx context.Context, h *Harness, project, vm s
 		"controller.listener.names=CONTROLLER", "inter.broker.listener.name=PLAINTEXT", "log.dirs=/var/lib/kafka/data",
 		"offsets.topic.replication.factor=1", "transaction.state.log.replication.factor=1", "transaction.state.log.min.isr=1",
 		"group.initial.rebalance.delay.ms=0", "num.partitions=1"}, "\n")
-	// kafka.Kafka setup formats the log directory (CLUSTER_ID) and writes
-	// the final configuration from the mounted one, as the image's own
-	// launch script runs it.
-	v.script(t, "set -e; "+untarTo(bin, "/opt/kafka")+"; sudo mkdir -p /opt/kafka/defaults /opt/kafka/mounted /opt/kafka/config /var/lib/kafka/data"+
-		"; printf '%s\\n' '"+strings.ReplaceAll(props, "\n", "' '")+"' | sudo tee /opt/kafka/mounted/server.properties >/dev/null"+
-		"; sudo cp /opt/kafka/mounted/server.properties /opt/kafka/defaults/server.properties"+
-		"; sudo env CLUSTER_ID=5L6g3nShT-eMCtK--X86sw /opt/kafka/kafka.Kafka setup --default-configs-dir /opt/kafka/defaults"+
-		" --mounted-configs-dir /opt/kafka/mounted --final-configs-dir /opt/kafka/config"+
-		"; sudo systemd-run --unit kafka --property=Restart=on-failure /opt/kafka/kafka.Kafka start --config /opt/kafka/config/server.properties"+
-		"; for i in $(seq 1 60); do (echo > /dev/tcp/127.0.0.1/9092) 2>/dev/null && echo KAFKA-UP && exit 0; sleep 1; done; sudo journalctl -u kafka --no-pager | tail -30; exit 1",
-		"KAFKA-UP", bin)
+	// The image's entrypoint and command, as its user (appuser, 1000)
+	// with its environment: its launcher (/etc/kafka/docker/run) formats
+	// the log directory (CLUSTER_ID) and writes the final configuration
+	// from the one mounted at /mnt/shared/config, as for `docker run -v`.
+	v.script(t, "set -e; "+rootfsAt(root, "/opt/kafka-root")+
+		"; printf '%s\\n' '"+strings.ReplaceAll(props, "\n", "' '")+"' | sudo tee /opt/kafka-root/mnt/shared/config/server.properties >/dev/null"+
+		"; sudo chown 1000:1000 /opt/kafka-root/mnt/shared/config/server.properties"+
+		"; sudo systemd-run --unit kafka --property=Restart=on-failure chroot --userspec=1000:1000 /opt/kafka-root"+
+		" /usr/bin/env -i HOME=/home/appuser PATH=/opt/java/openjdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"+
+		" JAVA_HOME=/opt/java/openjdk LANG=en_US.UTF-8 CLUSTER_ID=5L6g3nShT-eMCtK--X86sw /__cacert_entrypoint.sh /etc/kafka/docker/run"+
+		"; for i in $(seq 1 90); do (echo > /dev/tcp/127.0.0.1/9092) 2>/dev/null && echo KAFKA-UP && exit 0; sleep 1; done; sudo journalctl -u kafka --no-pager | tail -30; exit 1",
+		"KAFKA-UP", root)
 	v.tunnel(t, local, 9094)
 	b := &kafkaBroker{IP: v.IP, Bootstrap: v.IP + ":9092", external: fmt.Sprintf("127.0.0.1:%d", local)}
 	kc, err := kgo.NewClient(kgo.SeedBrokers(b.external), kgo.Dialer(vmDial), kgo.AllowAutoTopicCreation())

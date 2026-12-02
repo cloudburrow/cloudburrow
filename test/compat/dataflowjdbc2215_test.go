@@ -141,6 +141,8 @@ func putJDBCDriver(t *testing.T, ctx context.Context, sc *storage.Client, bucket
 // query's rows as JSON messages, and Pub/Sub to JDBC (Pubsub_to_Jdbc,
 // templates/provided/pubsub-to-jdbc) streams a subscription's JSON
 // messages into the instance through a prepared statement, and drains.
+// Google's hidden JDBC to Pub/Sub Auto (Jdbc_to_PubSub_Auto, #2256),
+// launched at its path, publishes the rows as Jdbc_to_PubSub does.
 func TestDataflowProvidedJdbcToBigQuery(t *testing.T) {
 	h, _, c := dataflowEnv(t)
 	h.Endpoint(EnvStorage)
@@ -169,7 +171,7 @@ func TestDataflowProvidedJdbcToBigQuery(t *testing.T) {
 	}
 	params := func(out string) map[string]string {
 		return map[string]string{"driverJars": driver, "driverClassName": "org.postgresql.Driver", "connectionURL": src.url(),
-			"username": "postgres", "password": "x", "query": "SELECT name, age FROM people", "outputTable": out,
+			"username": "postgres", "password": pgRootPassword, "query": "SELECT name, age FROM people", "outputTable": out,
 			"bigQueryLoadingTemporaryDirectory": "gs://" + bucket + "/bqtmp"}
 	}
 	launch := func(t *testing.T, job string, p map[string]string, env *dataflowpb.RuntimeEnvironment) string {
@@ -260,7 +262,7 @@ func TestDataflowProvidedJdbcToBigQuery(t *testing.T) {
 		return topic, sub
 	}
 	conn := map[string]string{"driverJars": driver, "driverClassName": "org.postgresql.Driver", "connectionUrl": src.url(),
-		"username": "postgres", "password": "x"}
+		"username": "postgres", "password": pgRootPassword}
 
 	t.Run("Jdbc_to_PubSub", func(t *testing.T) {
 		topic, sub := topicSub(t, "jdbc-out")
@@ -269,6 +271,36 @@ func TestDataflowProvidedJdbcToBigQuery(t *testing.T) {
 			p[k] = v
 		}
 		done(t, ctx, c, project, "Jdbc_to_PubSub", flexLaunch(t, "Jdbc_to_PubSub", "provided-jdbc-ps", p))
+		var got []string
+		for deadline := time.Now().Add(time.Minute); len(got) < 2 && time.Now().Before(deadline); {
+			r, err := ps.SubscriptionAdminClient.Pull(ctx, &pubsubpb.PullRequest{Subscription: sub, MaxMessages: 10})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, m := range r.GetReceivedMessages() {
+				var row map[string]any
+				if err := json.Unmarshal(m.GetMessage().GetData(), &row); err != nil {
+					t.Fatalf("a message %q is not a JSON row: %v", m.GetMessage().GetData(), err)
+				}
+				got = append(got, fmt.Sprintf("%v=%v", row["name"], row["age"]))
+			}
+		}
+		sort.Strings(got)
+		if want := "Ada=36,Grace=45"; strings.Join(got, ",") != want {
+			t.Errorf("the topic has %v; want %s", got, want)
+		}
+	})
+
+	// Google's hidden Jdbc_to_PubSub_Auto (#2256), the same pipeline as
+	// Jdbc_to_PubSub built from its AutoTemplate blocks (ReadFromJdbc,
+	// RowToJSONString, WriteToPubSub), launched at its path.
+	t.Run("Jdbc_to_PubSub_Auto", func(t *testing.T) {
+		topic, sub := topicSub(t, "jdbc-auto")
+		p := map[string]string{"query": "SELECT name, age FROM people", "outputTopic": topic}
+		for k, v := range conn {
+			p[k] = v
+		}
+		done(t, ctx, c, project, "Jdbc_to_PubSub_Auto", flexLaunch(t, "Jdbc_to_PubSub_Auto", "provided-jdbc-ps-auto", p))
 		var got []string
 		for deadline := time.Now().Add(time.Minute); len(got) < 2 && time.Now().Before(deadline); {
 			r, err := ps.SubscriptionAdminClient.Pull(ctx, &pubsubpb.PullRequest{Subscription: sub, MaxMessages: 10})

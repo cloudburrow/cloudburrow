@@ -380,9 +380,12 @@ COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms
 # tests: 20 and 16 parts' 7 and 8.5 ran past that deadline in run
 # 46214741398. Dataflow went to 21 parts with #2256's Firestore to
 # Firestore and hidden-template tests (580 s more), which keep its parts'
-# average near 500 s.
+# average near 500 s, and to 23 with #2256 round 4's Elasticsearch, hidden
+# Kafka, Pub/Sub CDC and (default) Firestore tests (920 s more: 11,493 s
+# in 23 parts is 500 s each, the longest part the 555 s of
+# TestDataflowProvidedSpannerToGCSText alone).
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
-COMPAT_NIGHTLY_SHARD_PARTS="spark:26 dataflow:21"
+COMPAT_NIGHTLY_SHARD_PARTS="spark:26 dataflow:23"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
 # w a browser test on an instance of its own, x a step of the shard's), that
 # compat_part_items balances the parts by; scripts/compat-durations.sh

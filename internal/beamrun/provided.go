@@ -130,10 +130,25 @@ var ProvidedFlexNames = map[string]string{
 	"Firestore_to_BigQuery_Flex":  "v2/googlecloud-to-googlecloud",
 	"Firestore_to_BigQuery_Xlang": "v2/googlecloud-to-googlecloud",
 	"PubSub_to_BigQuery_Auto":     "v2/googlecloud-to-googlecloud",
-	// Not PubSub_CDC_to_BigQuery: its WriteSuccessfulRecords' streaming
-	// inserts give TagWithUniqueIds' TableRow a KvCoder, which the
-	// portable runner's SDK harness fails to encode when it samples the
-	// element's size (#2256; open in docs/gaps.md).
+	"PubSub_CDC_to_BigQuery":      "v2/googlecloud-to-googlecloud",
+	// And the hidden Kafka templates, which read and write a broker on a
+	// VM of the job's network like Kafka_to_BigQuery_Flex's, and
+	// Jdbc_to_PubSub_Auto, which reads a Cloud SQL private IP like
+	// Jdbc_to_PubSub (#2256).
+	"Kafka_to_BigQuery":   "v2/googlecloud-and-kafka",
+	"Kafka_to_GCS":        "v2/googlecloud-and-kafka",
+	"PubSub_to_Kafka":     "v2/googlecloud-and-kafka",
+	"Jdbc_to_PubSub_Auto": "v2/jdbc-and-googlecloud",
+	// Elasticsearch's templates (#2256), which index into a cluster the
+	// job's workers reach on their network: here an Elasticsearch on a
+	// Compute Engine VM's internal IP. The Xlang variants run their
+	// Python UDFs in a Python SDK harness beside the Java one.
+	"GCS_to_Elasticsearch":            "v2/googlecloud-to-elasticsearch",
+	"BigQuery_to_Elasticsearch":       "v2/googlecloud-to-elasticsearch",
+	"PubSub_to_Elasticsearch_Flex":    "v2/googlecloud-to-elasticsearch",
+	"GCS_to_Elasticsearch_Xlang":      "v2/googlecloud-to-elasticsearch",
+	"BigQuery_to_Elasticsearch_Xlang": "v2/googlecloud-to-elasticsearch",
+	"PubSub_to_Elasticsearch_Xlang":   "v2/googlecloud-to-elasticsearch",
 	// Google's YAML template, a Python program (yaml.go).
 	YAMLTemplateName: "python",
 }
@@ -146,6 +161,12 @@ var ProvidedHidden = map[string]bool{
 	"Firestore_to_BigQuery_Flex":  true,
 	"Firestore_to_BigQuery_Xlang": true,
 	"PubSub_to_BigQuery_Auto":     true,
+	"PubSub_CDC_to_BigQuery":      true,
+	"Kafka_to_BigQuery":           true,
+	"Kafka_to_GCS":                true,
+	"PubSub_to_Kafka":             true,
+	"Jdbc_to_PubSub_Auto":         true,
+	"Pubsub_to_Jms":               true,
 }
 
 // providedModule is the DataflowTemplates module name is built in: v1 for
