@@ -243,6 +243,12 @@ section and add its link at the bottom.
 
 ### Fixed
 
+- BigQuery: a table made with no schema (`tables.insert` without `schema`, `bq mk --table` with
+  none, or a Terraform `google_bigquery_table` without `schema`) can be deleted again (#2368).
+  `tables.delete`, `DROP TABLE` and `datasets.delete` with its contents answered "no such table",
+  and its queries "Table not found", although `tables.get` and `tables.list` showed it. It is now a
+  table of no columns, as on BigQuery: it lists no rows, `COUNT(*)` is 0, and `tables.patch` or
+  `tables.update` gives it a schema later.
 - The signed macOS binary no longer dies on its first Speech transcription, AMR decode, noise
   suppression or OCR: v0.10.0 was signed with the hardened runtime and no entitlements, so the
   kernel killed it (`SIGKILL (Code Signature Invalid)`) as soon as wazero ran the compiled

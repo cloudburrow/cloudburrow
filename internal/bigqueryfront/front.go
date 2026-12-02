@@ -1063,6 +1063,10 @@ func (f front) insertTableChecked(w http.ResponseWriter, r *http.Request, datase
 			writeError(w, http.StatusBadRequest, "invalid", msg)
 			return
 		}
+		if msg := externalSchemaMissing(raw); msg != "" { // #2368, schemaless.go
+			writeError(w, http.StatusBadRequest, "invalid", msg)
+			return
+		}
 	}
 	if body.Schema != nil {
 		if msg := checkSchema(body.Schema.Fields, ""); msg != "" {
