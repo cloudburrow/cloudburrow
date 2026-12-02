@@ -87,6 +87,12 @@ exec java -XX:MaxRAMPercentage=70 -javaagent:/tmp/cb-agent.jar -cp "/tmp/cb-patc
 	BeamVersion = "2.78.0"
 )
 
+// jobServerPatches are the job server's patched classes' sources
+// (assets/java; third_party/apache-beam/PROVENANCE.md), which
+// jobServerScript compiles against its jar and puts before it.
+var jobServerPatches = []string{"GreedyPCollectionFusers.java", "FlinkBatchPortablePipelineTranslator.java", "ExecutableStageDoFnOperator.java",
+	"FlinkStreamingPortablePipelineTranslator.java", "CbJobJars.java"}
+
 // PythonImages are Beam 2.78.0's Python SDK containers, by Python
 // version.
 var PythonImages = map[string]string{
@@ -525,7 +531,7 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 	// it runs as the runner's native source). They are
 	// compiled against the job server's jar and put before it on the
 	// classpath (as flink-job-server.sh runs it).
-	for _, f := range []string{"GreedyPCollectionFusers.java", "FlinkBatchPortablePipelineTranslator.java", "ExecutableStageDoFnOperator.java", "FlinkStreamingPortablePipelineTranslator.java", "CbJobJars.java"} {
+	for _, f := range jobServerPatches {
 		jsArgs = append(jsArgs, "-v", filepath.Join(dir, "java", f)+":/cb-patch/"+f+":ro")
 	}
 	// A Java job's staged jars, which its launcher copies there

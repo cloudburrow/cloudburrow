@@ -26996,6 +26996,8 @@
         "method": "google.dataflow.v1beta3.FlexTemplatesService/LaunchFlexTemplate",
         "status": "Verified",
         "tests": [
+          "test/compat/dataflowcdcgen2256_test.go:108 TestDataflowProvidedCdcDataGeneratorMySQL",
+          "test/compat/dataflowcdcgen2256_test.go:69 TestDataflowProvidedCdcDataGeneratorSpanner",
           "test/compat/dataflowclickhouse2266_test.go:109 TestGcloudDataflowProvidedBigQueryToClickHouse",
           "test/compat/dataflowclickhouse2266_test.go:154 TestDataflowProvidedPubSubToClickHouse",
           "test/compat/dataflowelasticsearch2256_test.go:118 TestDataflowProvidedGCSToElasticsearch",

@@ -423,7 +423,11 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # rounds 2 and 3 (VPC servers, Kafka, Redis sinks, MongoDB and ClickHouse
 # templates: 12,711 s in 26 parts is 489 s each), and to 29 with #2266
 # round 4's migration, HBase, Managed I/O, secure Kafka and Redis TLS
-# tests (1,359 s more: 14,070 s in 29 parts is 485 s each).
+# tests (1,359 s more: 14,070 s in 29 parts is 485 s each). And to 40
+# (#2256), so that a dataflow part is about 10 minutes, within its 12-minute
+# budget (scripts/ci-job-budgets.tsv): 14,330 s in 40 parts is 358 s each,
+# and a part spends 3.5 to 5.5 minutes before its tests (2 of them taking
+# the templates' builds), so 29 parts' 494 s came to 11.7 to 13.7 minutes.
 # Landing 179 (2026-12-02), by compat_part_items over compat-durations.tsv:
 # vpcvms from 5 parts to 6, Cloud DNS round 2's VM test (#2350) beside
 # #2359's firewall policy tests taking its parts to 613 s of tests at 5
@@ -456,7 +460,7 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # 260 s (compat-durations.tsv's estimates) and one under 2 s.
 COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:6 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:16 sqlreplicas:12 alloydb:11 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:4"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
-COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:29"
+COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:40"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
 # w a browser test on an instance of its own, x a step of the shard's), that
 # compat_part_items balances the parts by; scripts/compat-durations.sh
