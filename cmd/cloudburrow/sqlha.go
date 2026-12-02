@@ -41,8 +41,13 @@ func nodeName(name string, node int) string {
 // has been a standby keeps the standby's start, at its epoch.
 func (p *sqlProvisioner) nodeBackend(spec sqladmin.Spec, node int) components.Backend {
 	b := p.serverNodeBackend(spec, node)
-	// Every server's pod is a peer the connector policy lets in (#1524).
-	b.PodLabels = map[string]string{sqlServerPodLabel: "true"}
+	// Every server's pod is a peer the connector policy lets in (#1524),
+	// beside a read pool node's pool label (backend).
+	labels := map[string]string{sqlServerPodLabel: "true"}
+	for k, v := range b.PodLabels {
+		labels[k] = v
+	}
+	b.PodLabels = labels
 	return b
 }
 

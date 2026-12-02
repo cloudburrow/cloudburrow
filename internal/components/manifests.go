@@ -109,9 +109,6 @@ type Backend struct {
 	// denies all but DNS. It is enforced only by a CNI that implements
 	// NetworkPolicy, which kind's default does not.
 	EgressTo []string
-	// PodLabels are labels the pod carries beside app and owned, which a
-	// NetworkPolicy's peers can select (#1524).
-	PodLabels map[string]string
 	// EgressPorts, with EgressTo, are TCP ports the pod may also reach at
 	// any address: the cloudburrow-host Service's ports, whose endpoint is
 	// the developer's machine, which no pod selector names (#1532).
@@ -132,9 +129,11 @@ type Backend struct {
 	// Name: a Cloud SQL high-availability instance's Service selects its
 	// primary's server, which a failover changes (#1408).
 	Selects string
-	// PodLabels are further labels of the backend's pods: a Cloud SQL
-	// read pool node's names its pool, whose read endpoint's Service
-	// selects every node's server (#1524, SQLReadPoolService).
+	// PodLabels are further labels of the backend's pods, beside app and
+	// owned: a Cloud SQL read pool node's names its pool, whose read
+	// endpoint's Service selects every node's server (#1524,
+	// SQLReadPoolService), and a Cloud SQL server's marks it for the
+	// NetworkPolicy of connector enforcement (#1524).
 	PodLabels map[string]string
 	// JVM marks a backend whose process is a Java emulator (Pub/Sub,
 	// Firestore, Datastore), whose heap LifecycleComponent.Backends bounds
