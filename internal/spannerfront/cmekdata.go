@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"cloud.google.com/go/spanner/apiv1/spannerpb"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 )
 
@@ -73,6 +74,23 @@ func (d cacheData) ExecuteBatchDml(ctx context.Context, req *spannerpb.ExecuteBa
 	if err := d.check(ctx, req.GetSession()); err != nil {
 		return nil, err
 	}
+	// each statement's optimizer hints (optimizer2369.go)
+	var out *spannerpb.ExecuteBatchDmlRequest
+	for k, st := range req.GetStatements() {
+		r, _, err := d.s.prepareQuery(ctx, &spannerpb.ExecuteSqlRequest{Session: req.GetSession(), Sql: st.GetSql()})
+		if err != nil {
+			return nil, err
+		}
+		if r.GetSql() != st.GetSql() {
+			if out == nil {
+				out = proto.Clone(req).(*spannerpb.ExecuteBatchDmlRequest)
+			}
+			out.Statements[k].Sql = r.GetSql()
+		}
+	}
+	if out != nil {
+		req = out
+	}
 	return d.s.data.ExecuteBatchDml(ctx, req)
 }
 
@@ -107,6 +125,15 @@ func (d cacheData) Rollback(ctx context.Context, req *spannerpb.RollbackRequest)
 func (d cacheData) PartitionQuery(ctx context.Context, req *spannerpb.PartitionQueryRequest) (*spannerpb.PartitionResponse, error) {
 	if err := d.check(ctx, req.GetSession()); err != nil {
 		return nil, err
+	}
+	// the optimizer hints (optimizer2369.go)
+	r, _, err := d.s.prepareQuery(ctx, &spannerpb.ExecuteSqlRequest{Session: req.GetSession(), Sql: req.GetSql()})
+	if err != nil {
+		return nil, err
+	}
+	if r.GetSql() != req.GetSql() {
+		req = proto.Clone(req).(*spannerpb.PartitionQueryRequest)
+		req.Sql = r.GetSql()
 	}
 	return d.s.data.PartitionQuery(ctx, req)
 }

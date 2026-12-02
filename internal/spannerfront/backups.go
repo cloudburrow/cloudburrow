@@ -559,7 +559,9 @@ func (s *Instances) snapshot(ctx context.Context, database string, version *time
 	if err != nil {
 		return nil, nil, err
 	}
-	snap := &snapshot{dialect: db.GetDatabaseDialect(), ddl: append(ddl.GetStatements(), s.roleDDL(database)...)}
+	// the optimizer options too (optimizer2369.go), which restore runs
+	stmts := optimizerDDL(database, db.GetDatabaseDialect() == databasepb.DatabaseDialect_POSTGRESQL, s.optimizerOf(database, false), ddl.GetStatements())
+	snap := &snapshot{dialect: db.GetDatabaseDialect(), ddl: append(stmts, s.roleDDL(database)...)}
 	if snap.dialect == databasepb.DatabaseDialect_DATABASE_DIALECT_UNSPECIFIED {
 		snap.dialect = databasepb.DatabaseDialect_GOOGLE_STANDARD_SQL
 	}
@@ -687,15 +689,27 @@ func (s *Instances) restore(ctx context.Context, instance, id string, snap *snap
 	}
 	name := instance + "/databases/" + id
 	s.trackEmuOp(op.GetName())
-	if len(snap.ddl) > 0 {
-		op, err := s.emuDB.UpdateDatabaseDdl(ctx, &databasepb.UpdateDatabaseDdlRequest{Database: name, Statements: snap.ddl})
+	s.newOptimizer(name)
+	// the optimizer options are the front's (optimizer2369.go); a package
+	// the source pinned is kept by name
+	ddl, _, acts, err := splitDDL(snap.ddl, pg)
+	if err != nil {
+		return s.undoRestore(ctx, name, err)
+	}
+	if o, err := s.applyOptimizerDDL(name, pg, acts, s.now(), true); err == nil {
+		s.mu.Lock()
+		s.optimizers[name] = o
+		s.mu.Unlock()
+	}
+	if len(ddl) > 0 {
+		op, err := s.emuDB.UpdateDatabaseDdl(ctx, &databasepb.UpdateDatabaseDdlRequest{Database: name, Statements: ddl})
 		if err != nil {
 			return s.undoRestore(ctx, name, err)
 		}
 		if err := s.waitEmu(ctx, op); err != nil {
 			return s.undoRestore(ctx, name, err)
 		}
-		s.trackRoles(name, snap.ddl, snap.dialect == databasepb.DatabaseDialect_POSTGRESQL)
+		s.trackRoles(name, ddl, pg)
 	}
 	sess, err := s.data.CreateSession(ctx, &spannerpb.CreateSessionRequest{Database: name})
 	if err != nil {

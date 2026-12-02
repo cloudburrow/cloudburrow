@@ -88,6 +88,16 @@ section and add its link at the bottom.
 - Spanner `PLAN` and `PROFILE` now plan quantified path patterns of several edges, path modes on
   part of a path, graph element and path functions, properties defined by expressions, and SQL
   lambdas, subscripts, `WINDOW` clauses and `TABLESAMPLE` of a subquery (part of #2029).
+- Spanner `PROFILE` reports a seeking scan's `Seek Count` and the query's `optimizer_version`
+  (gcloud's OPTIMIZER_VERSION column, Spanner Studio's "Query optimizer version"); the
+  `optimizer_version` query option takes Google's values and refuses others with
+  `INVALID_ARGUMENT` in every mode (part of #2029).
+- Spanner's query optimizer controls, in both dialects: the `OPTIMIZER_VERSION` and
+  `OPTIMIZER_STATISTICS_PACKAGE` statement hints, the `optimizer_version` and
+  `optimizer_statistics_package` database options (in `DATABASE_OPTIONS` and the DDL), Google's
+  rows in `SPANNER_SYS.SUPPORTED_OPTIMIZER_VERSIONS`, and statistics packages (`ANALYZE`,
+  `INFORMATION_SCHEMA.SPANNER_STATISTICS`, `ALTER STATISTICS ... SET OPTIONS (allow_gc = ...)`),
+  with the hint, query option and database option taking precedence in that order (#2369).
 - Cloud SQL IAM group authentication: `CLOUD_IAM_GROUP` users on PostgreSQL and MySQL 8.0+, whose
   Cloud Identity group members sign in with their own tokens and get their accounts and roles
   from the groups (part of #1524).

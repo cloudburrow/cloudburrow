@@ -301,6 +301,7 @@ func (s *Instances) dropRoles(database string) {
 			delete(s.roleStmts, name)
 		}
 	}
+	s.dropOptimizer(database)
 }
 
 // roles are database's roles: Google's system roles and those created.
@@ -355,6 +356,18 @@ func (d databases) CreateDatabase(ctx context.Context, req *databasepb.CreateDat
 		req = proto.Clone(req).(*databasepb.CreateDatabaseRequest)
 		req.EncryptionConfig = nil
 	}
+	// optimizer options and statistics statements among the extra
+	// statements (optimizer2369.go) are the front's
+	var optActs [][]optDDL
+	if hasOptimizerDDL(req.GetExtraStatements()) {
+		fwd, _, acts, err := splitDDL(req.GetExtraStatements(), req.GetDatabaseDialect() == databasepb.DatabaseDialect_POSTGRESQL)
+		if err != nil {
+			return nil, err
+		}
+		optActs = acts
+		req = proto.Clone(req).(*databasepb.CreateDatabaseRequest)
+		req.ExtraStatements = fwd
+	}
 	op, err := d.s.emuDB.CreateDatabase(ctx, req)
 	if err != nil {
 		return nil, err
@@ -371,7 +384,20 @@ func (d databases) CreateDatabase(ctx context.Context, req *databasepb.CreateDat
 		d.s.trackRoles(req.GetParent()+"/databases/"+m[1], req.GetExtraStatements(), req.GetDatabaseDialect() == databasepb.DatabaseDialect_POSTGRESQL)
 		// AUTOMATIC's default backup schedule (editions.go, #1949).
 		if op.GetError() == nil {
-			d.s.addDefaultSchedule(req.GetParent() + "/databases/" + m[1])
+			name := req.GetParent() + "/databases/" + m[1]
+			d.s.addDefaultSchedule(name)
+			d.s.newOptimizer(name)
+			if optActs != nil {
+				o, err := d.s.applyOptimizerDDL(name, req.GetDatabaseDialect() == databasepb.DatabaseDialect_POSTGRESQL, optActs, d.s.now(), false)
+				if err != nil {
+					_, _ = d.s.emuDB.DropDatabase(context.WithoutCancel(ctx), &databasepb.DropDatabaseRequest{Database: name})
+					d.s.dropRoles(name)
+					return nil, err
+				}
+				d.s.mu.Lock()
+				d.s.optimizers[name] = o
+				d.s.mu.Unlock()
+			}
 		}
 	}
 	return op, nil
@@ -390,6 +416,12 @@ func (d databases) UpdateDatabaseDdl(ctx context.Context, req *databasepb.Update
 	if err := d.s.checkRoles(req.GetDatabase(), req.GetStatements(), pg); err != nil {
 		return nil, err
 	}
+	// optimizer options and statistics statements (optimizer2369.go)
+	if hasOptimizerDDL(req.GetStatements()) {
+		if op, handled, err := d.updateOptimizerDDL(ctx, req); handled {
+			return op, err
+		}
+	}
 	op, err := d.s.emuDB.UpdateDatabaseDdl(ctx, req)
 	if err != nil {
 		return nil, err
@@ -405,6 +437,9 @@ func (d databases) GetDatabaseDdl(ctx context.Context, req *databasepb.GetDataba
 	resp, err := d.s.emuDB.GetDatabaseDdl(ctx, req)
 	if err != nil {
 		return nil, err
+	}
+	if o := d.s.optimizerOf(req.GetDatabase(), false); o != nil && (o.Version != 0 || o.Package != "") {
+		resp.Statements = optimizerDDL(req.GetDatabase(), d.s.isPGDatabase(ctx, req.GetDatabase()), o, resp.Statements)
 	}
 	resp.Statements = append(resp.Statements, d.s.roleDDL(req.GetDatabase())...)
 	return resp, nil

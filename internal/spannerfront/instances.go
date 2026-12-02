@@ -98,6 +98,9 @@ type Instances struct {
 	schedules map[string]*schedule
 	// roleStmts are each database's role statements (roles.go).
 	roleStmts map[string][]string
+	// optimizers are each database's optimizer options and statistics
+	// packages (optimizer2369.go).
+	optimizers map[string]*dbOptimizer
 	// emuOpNames are the emulator's database operations, for listing.
 	emuOpNames []string
 	// configs are the custom instance configurations (configs.go), and
@@ -139,7 +142,7 @@ func newWith(emulator string, opts ...grpc.ServerOption) (*Instances, error) {
 		emuOps: longrunningpb.NewOperationsClient(conn), data: spannerpb.NewSpannerClient(conn), now: func() time.Time { return time.Now().UTC() },
 		changes: map[string]*change{}, ops: map[string]*longrunningpb.Operation{}, protected: map[string]bool{}, policies: map[string]*iampolicy.Stored{},
 		backups: map[string]*backup{}, restored: map[string]*databasepb.RestoreInfo{}, schedules: map[string]*schedule{},
-		roleStmts: map[string][]string{}, configs: map[string]*instancepb.InstanceConfig{}, partitions: map[string]*partitionChange{},
+		roleStmts: map[string][]string{}, optimizers: map[string]*dbOptimizer{}, configs: map[string]*instancepb.InstanceConfig{}, partitions: map[string]*partitionChange{},
 		splitPoints: map[string][]*databasepb.SplitPoints{}, dbKeys: map[string]*dbKey{}}
 	s.grpc = grpchttp.NewServer(append([]grpc.ServerOption{grpc.ChainUnaryInterceptor(s.persistAfter)}, opts...)...)
 	instancepb.RegisterInstanceAdminServer(s.grpc, s)
@@ -181,8 +184,9 @@ func (s *Instances) Claims(r *http.Request) bool {
 		if r.URL.Path == getOperation || r.URL.Path == fetchCacheUpdate {
 			return true
 		}
-		if m, ok := strings.CutPrefix(r.URL.Path, dataService); ok && (m == "ExecuteSql" || m == "ExecuteStreamingSql") {
-			// For the query mode (querymode.go).
+		if m, ok := strings.CutPrefix(r.URL.Path, dataService); ok && (m == "ExecuteSql" || m == "ExecuteStreamingSql" || m == "ExecuteBatchDml" || m == "PartitionQuery") {
+			// For the query mode (querymode.go) and the optimizer hints
+			// (optimizer2369.go).
 			return true
 		}
 		if m, ok := strings.CutPrefix(r.URL.Path, dataService); ok && keyedDataMethods[m] {
@@ -194,7 +198,7 @@ func (s *Instances) Claims(r *http.Request) bool {
 		m, ok := strings.CutPrefix(r.URL.Path, instanceService)
 		return ok && (claimed[m] || iamMethods[m])
 	}
-	if claimsRESTQuery(r) {
+	if claimsRESTQuery(r) || claimsRESTHinted(r) {
 		return true
 	}
 	if restDataDatabase(r) != "" {
@@ -242,6 +246,10 @@ func (s *Instances) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if restExecuteSQL.MatchString(r.URL.Path) && claimsRESTQuery(r) {
 		s.serveRESTQuery(w, r)
+		return
+	}
+	if claimsRESTHinted(r) {
+		s.serveRESTHinted(w, r)
 		return
 	}
 	if restDataDatabase(r) != "" {
