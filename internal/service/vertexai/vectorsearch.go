@@ -476,9 +476,11 @@ func (is *indexService) CreateIndex(_ context.Context, req *aiplatformpb.CreateI
 			var err error
 			stats, err = st.importInto(ctx, v, cfg, true)
 			if stats != nil {
-				meta.NearestNeighborSearchOperationMetadata = stats
-				meta.GenericMetadata = genericMeta(now, time.Now())
-				_ = is.s.ops.SetMetadata(op, meta)
+				// A copy: the stored metadata may be being read (opView).
+				m := proto.Clone(meta).(*aiplatformpb.CreateIndexOperationMetadata)
+				m.NearestNeighborSearchOperationMetadata = stats
+				m.GenericMetadata = genericMeta(now, time.Now())
+				_ = is.s.ops.SetMetadata(op, m)
 			}
 			if err != nil {
 				_ = is.s.ops.Fail(op, err)
@@ -649,9 +651,11 @@ func (is *indexService) UpdateIndex(_ context.Context, req *aiplatformpb.UpdateI
 		defer cancel()
 		stats, err := st.importInto(ctx, v, *cfg, false)
 		if stats != nil {
-			meta.NearestNeighborSearchOperationMetadata = stats
-			meta.GenericMetadata = genericMeta(now, time.Now())
-			_ = is.s.ops.SetMetadata(op, meta)
+			// A copy: the stored metadata may be being read (opView).
+			m := proto.Clone(meta).(*aiplatformpb.UpdateIndexOperationMetadata)
+			m.NearestNeighborSearchOperationMetadata = stats
+			m.GenericMetadata = genericMeta(now, time.Now())
+			_ = is.s.ops.SetMetadata(op, m)
 		}
 		st.mu.Lock()
 		v.busy = ""
