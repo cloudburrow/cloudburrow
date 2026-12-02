@@ -94,6 +94,11 @@ type Server struct {
 	schedStop chan struct{}
 	// identity are the execution identity hooks (runas.go, #2173).
 	identity Identity
+	// vs is Vector Search's indexes and index endpoints (vectorsearch.go,
+	// #2360), served over gRPC and vsTranscoder. Guarded by mu.
+	vs           *vsStore
+	vsRESTOnce   sync.Once
+	vsTranscoder *rest.Transcoder
 }
 
 // NewServer returns a server. A nil generator is valid and makes every
@@ -183,6 +188,9 @@ func (s *Server) Handler() http.Handler {
 		mux.HandleFunc("/v1beta1/projects/{project}/locations/{location}/"+c, s.serveNotebookREST)
 		mux.HandleFunc("/v1beta1/projects/{project}/locations/{location}/"+c+"/", s.serveNotebookREST)
 	}
+	// Vector Search's indexes, index endpoints and MatchService
+	// (vectorsearch.go, #2360).
+	s.vectorSearchRoutes(mux)
 	// CloudBurrow's clock (clock.go).
 	mux.HandleFunc(ClockAdvancePath, s.serveClock)
 	mux.HandleFunc("POST /v1/projects/{project}/locations/{location}/pipelineJobs:batchDelete", s.serveNotebookREST)

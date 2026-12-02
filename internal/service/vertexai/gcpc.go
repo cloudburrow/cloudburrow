@@ -36,8 +36,12 @@ package vertexai
 //     the payload, empty fields removed, is a HyperparameterTuningJob
 //     (hptuning.go) created in the project and location, then waited for;
 //     gcp_resources names it (resourceType HyperparameterTuningJob).
-// A launcher this instance has no service for (dataflow, dataproc, the
-// AutoML, model and endpoint launchers) fails the task naming it.
+//   - dataflow (DataflowPythonJobOp), dataflow.flex_template
+//     (DataflowFlexTemplateJobOp) and wait_gcp_resources
+//     (WaitGcpResourcesOp), on the instance's Dataflow: gcpcdataflow.go
+//     (#2362).
+// A launcher this instance has no service for (dataproc, the AutoML,
+// model and endpoint launchers) fails the task naming it.
 
 import (
 	"context"
@@ -242,10 +246,15 @@ func (r *pipelineRun) runGCPC(ctx context.Context, module string, args []string,
 		return g.hyperparameterTuningJob(ctx, project, location)
 	case strings.HasPrefix(module, "bigquery."):
 		return g.bigquery(ctx, project, location, strings.TrimPrefix(module, "bigquery."))
-	case strings.HasPrefix(module, "dataflow"):
-		return fmt.Errorf("Google Cloud Pipeline Components' %s launcher runs a Dataflow job, and Dataflow is not served on this instance", module)
+	case module == "dataflow":
+		return g.dataflowPython(ctx, project, location)
+	case module == "dataflow.flex_template":
+		return g.dataflowFlexTemplate(ctx, project, location)
+	case module == "wait_gcp_resources":
+		return g.waitGcpResources(ctx)
 	}
-	return fmt.Errorf("Google Cloud Pipeline Components' %s launcher is not run on this instance: CustomJob, HyperparameterTuningJob, BatchPredictionJob and the BigQuery launchers are", module)
+	return fmt.Errorf("Google Cloud Pipeline Components' %s launcher is not run on this instance: CustomJob, HyperparameterTuningJob, BatchPredictionJob, the BigQuery launchers, "+
+		"the Dataflow Python job and Flex Template launchers and WaitGcpResources are", module)
 }
 
 func (g *gcpcRun) payload() (map[string]any, error) {

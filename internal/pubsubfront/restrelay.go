@@ -26,6 +26,9 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
+	"google.golang.org/protobuf/encoding/protojson"
 )
 
 // restProject records the project a /v1/projects/{p}/... path names.
@@ -64,9 +67,10 @@ func encodeJSON(v any) ([]byte, error) {
 }
 
 // editPushConfig applies fn to a PushConfig's pushEndpoint (either
-// spelling, as protojson reads either) and returns the PushConfig with every
-// other field as it was, and whether it changed.
-func editPushConfig(pushConfig json.RawMessage, fn func(string) string) (json.RawMessage, bool) {
+// spelling, as protojson reads either), with the PushConfig's fields, which
+// fn may change too, and returns the PushConfig with every other field as
+// it was, and whether it changed.
+func editPushConfig(pushConfig json.RawMessage, fn func(ep string, pc jsonObject) (string, bool)) (json.RawMessage, bool) {
 	var pc jsonObject
 	if json.Unmarshal(pushConfig, &pc) != nil || pc == nil {
 		return pushConfig, false
@@ -76,8 +80,8 @@ func editPushConfig(pushConfig json.RawMessage, fn func(string) string) (json.Ra
 	if name == "" || json.Unmarshal(raw, &ep) != nil || ep == "" {
 		return pushConfig, false
 	}
-	next := fn(ep)
-	if next == ep {
+	next, changed := fn(ep, pc)
+	if !changed {
 		return pushConfig, false
 	}
 	var err error
@@ -91,12 +95,75 @@ func editPushConfig(pushConfig json.RawMessage, fn func(string) string) (json.Ra
 	return out, true
 }
 
-// editPushEndpoint applies fn to a Subscription's push endpoint, as
-// editPushConfig does.
-func editPushEndpoint(sub json.RawMessage, fn func(string) string) (json.RawMessage, bool) {
-	return editField(sub, func(v json.RawMessage) (json.RawMessage, bool) {
-		return editPushConfig(v, fn)
-	}, "pushConfig", "push_config")
+// pushOptionKeys are a PushConfig's OIDC token and payload wrapper fields,
+// in both spellings, which the relay carries (#2341).
+var pushOptionKeys = []string{"oidcToken", "oidc_token", "noWrapper", "no_wrapper"}
+
+// relayPushJSON is subscription sub's PushConfig JSON as the emulator is
+// sent it: the relay's endpoint, carrying the OIDC token and payload
+// wrapper, which leave it, as toRelayPush does.
+func (f *Front) relayPushJSON(sub string, pushConfig json.RawMessage) (json.RawMessage, bool) {
+	return editPushConfig(pushConfig, func(ep string, pc jsonObject) (string, bool) {
+		var opts *pubsubpb.PushConfig
+		carried := jsonObject{}
+		for _, k := range pushOptionKeys {
+			if v, ok := pc[k]; ok && string(v) != "null" {
+				carried[k] = v
+			}
+		}
+		if len(carried) > 0 {
+			b, err := encodeJSON(carried)
+			var p pubsubpb.PushConfig
+			if err != nil || restJSON.Unmarshal(b, &p) != nil {
+				// The emulator's refusal is the answer.
+				return ep, false
+			}
+			opts = relayOptions(&p)
+		}
+		next := f.relayEndpointWith(sub, ep, opts)
+		if next == ep {
+			return ep, false
+		}
+		if opts != nil {
+			for _, k := range pushOptionKeys {
+				delete(pc, k)
+			}
+			// The emulator unwraps with Write metadata (relayOptions).
+			if opts.GetNoWrapper().GetWriteMetadata() {
+				pc["noWrapper"] = json.RawMessage(`{"writeMetadata":true}`)
+			}
+		}
+		return next, true
+	})
+}
+
+// realPushJSON is a PushConfig's JSON as a client reads it: its real
+// endpoint, OIDC token and payload wrapper.
+func (f *Front) realPushJSON(pushConfig json.RawMessage) (json.RawMessage, bool) {
+	return editPushConfig(pushConfig, func(ep string, pc jsonObject) (string, bool) {
+		e, opts, ok := f.realPush(ep)
+		if !ok {
+			return ep, false
+		}
+		if o := opts.GetOidcToken(); o != nil {
+			delete(pc, "oidc_token")
+			if b, err := protojson.Marshal(o); err == nil {
+				pc["oidcToken"] = b
+			}
+		}
+		if nw := opts.GetNoWrapper(); nw != nil {
+			delete(pc, "no_wrapper")
+			if b, err := protojson.Marshal(nw); err == nil {
+				pc["noWrapper"] = b
+			}
+		}
+		return e, true
+	})
+}
+
+// editPushEndpoint applies edit to a Subscription's push config.
+func editPushEndpoint(sub json.RawMessage, edit func(json.RawMessage) (json.RawMessage, bool)) (json.RawMessage, bool) {
+	return editField(sub, edit, "pushConfig", "push_config")
 }
 
 // editField applies edit to one field of a JSON object (either spelling)
@@ -123,14 +190,16 @@ func editField(body []byte, edit func(json.RawMessage) (json.RawMessage, bool), 
 	return out, true
 }
 
-// toRelayJSON is a Subscription's JSON with its push endpoint the relay's.
+// toRelayJSON is a Subscription's JSON with its push endpoint the relay's,
+// carrying its OIDC token and payload wrapper.
 func (f *Front) toRelayJSON(sub string, body []byte) ([]byte, bool) {
-	return editPushEndpoint(body, func(ep string) string { return f.relayEndpoint(sub, ep) })
+	return editPushEndpoint(body, func(v json.RawMessage) (json.RawMessage, bool) { return f.relayPushJSON(sub, v) })
 }
 
-// fromRelayJSON is a Subscription's JSON with its real push endpoint.
+// fromRelayJSON is a Subscription's JSON with its real push endpoint, OIDC
+// token and payload wrapper.
 func (f *Front) fromRelayJSON(body []byte) ([]byte, bool) {
-	return editPushEndpoint(body, f.realEndpoint)
+	return editPushEndpoint(body, f.realPushJSON)
 }
 
 // rewriteJSON is a Subscription's JSON as a client reads it: its real push

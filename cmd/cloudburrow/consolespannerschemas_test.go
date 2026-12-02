@@ -85,3 +85,96 @@ func TestSpannerCatalogSQLNamedSchemas(t *testing.T) {
 		t.Errorf("GoogleSQL graphs = %q; want INFORMATION_SCHEMA.PROPERTY_GRAPHS", spannerCatalogSQL["GOOGLE_STANDARD_SQL"]["graphs"])
 	}
 }
+
+// TestSpannerCatalogFromRowsNamedSchemaObjects (#2304): every object a
+// schema holds is schema.name in a named schema and its bare name in the
+// default one (empty in GoogleSQL, public in PostgreSQL), the default
+// schema's first: tables, indexes, views, sequences, change streams and
+// GoogleSQL's models. PostgreSQL has no models or graphs.
+func TestSpannerCatalogFromRowsNamedSchemaObjects(t *testing.T) {
+	gsql := spannerCatalogFromRows("GOOGLE_STANDARD_SQL", map[string][][]string{
+		"tables":        {{"", "Singers", ""}, {"sch1", "Singers", ""}},
+		"columns":       {{"sch1", "Singers", "SingerId", "INT64"}, {"", "Singers", "SingerId", "INT64"}},
+		"indexes":       {{"sch1", "Singers", "SingersByName", "false", "READ_WRITE"}},
+		"views":         {{"sch1", "SingerNames", "SELECT 1"}, {"", "AllSingers", "SELECT 2"}},
+		"sequences":     {{"sch1", "Seq1", "INT64"}, {"", "Seq0", "INT64"}},
+		"changeStreams": {{"", "EverythingStream", "true"}},
+		"models":        {{"", "Embeddings", "true"}},
+		"schemas":       {{"sch1"}},
+		"graphs":        {},
+	}, nil)
+	if got, want := gsql.Sequences, [][2]string{{"Seq0", "INT64"}, {"sch1.Seq1", "INT64"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("GoogleSQL sequences = %v; want %v", got, want)
+	}
+	if got, want := gsql.Views, [][2]string{{"AllSingers", "SELECT 2"}, {"sch1.SingerNames", "SELECT 1"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("GoogleSQL views = %v; want %v", got, want)
+	}
+	if got, want := gsql.ChangeStreams, [][2]string{{"EverythingStream", "Yes"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("GoogleSQL change streams = %v; want %v", got, want)
+	}
+	if got, want := gsql.Models, [][2]string{{"Embeddings", "Yes"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("GoogleSQL models = %v; want %v", got, want)
+	}
+	if got, want := gsql.Indexes, [][4]string{{"sch1.Singers", "sch1.SingersByName", "No", "READ_WRITE"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("GoogleSQL indexes = %v; want %v", got, want)
+	}
+	if len(gsql.Tables) != 2 || gsql.Tables[0].Name != "Singers" || gsql.Tables[1].Name != "sch1.Singers" || len(gsql.Tables[1].Columns) != 1 {
+		t.Errorf("GoogleSQL tables = %+v; want Singers then sch1.Singers, each with its column", gsql.Tables)
+	}
+	if gsql.Errors != nil {
+		t.Errorf("GoogleSQL errors = %v; want none", gsql.Errors)
+	}
+
+	pg := spannerCatalogFromRows("POSTGRESQL", map[string][][]string{
+		"sequences":     {{"sch1", "seq1", "INT64"}, {"public", "seq0", "INT64"}},
+		"changeStreams": {{"public", "everything", "YES"}},
+		"schemas":       {{"sch1"}},
+		"models":        {{"public", "ignored", "true"}},
+	}, map[string]string{"views": "boom"})
+	if got, want := pg.Sequences, [][2]string{{"seq0", "INT64"}, {"sch1.seq1", "INT64"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("PostgreSQL sequences = %v; want %v", got, want)
+	}
+	if got, want := pg.ChangeStreams, [][2]string{{"everything", "Yes"}}; !reflect.DeepEqual(got, want) {
+		t.Errorf("PostgreSQL change streams = %v; want %v", got, want)
+	}
+	if len(pg.Models) != 0 || len(pg.Graphs) != 0 {
+		t.Errorf("PostgreSQL models = %v, graphs = %v; want none (GoogleSQL's only)", pg.Models, pg.Graphs)
+	}
+	if pg.Errors["views"] != "boom" {
+		t.Errorf("PostgreSQL errors = %v; want views: boom kept", pg.Errors)
+	}
+}
+
+// TestSpannerCatalogSQLSchemaColumns (#2304): sequences, change streams and
+// models are read with their schema, by each dialect's column names
+// (GoogleSQL's SEQUENCES.SCHEMA, PostgreSQL's sequences.sequence_schema and
+// sequence_name, <https://docs.cloud.google.com/spanner/docs/information-schema-pg>).
+func TestSpannerCatalogSQLSchemaColumns(t *testing.T) {
+	for _, c := range []struct{ dialect, key, prefix string }{
+		{"GOOGLE_STANDARD_SQL", "sequences", "SELECT `SCHEMA`, NAME, DATA_TYPE FROM INFORMATION_SCHEMA.SEQUENCES"},
+		{"GOOGLE_STANDARD_SQL", "changeStreams", "SELECT CHANGE_STREAM_SCHEMA, CHANGE_STREAM_NAME, `ALL`"},
+		{"GOOGLE_STANDARD_SQL", "models", "SELECT MODEL_SCHEMA, MODEL_NAME, IS_REMOTE FROM INFORMATION_SCHEMA.MODELS"},
+		{"POSTGRESQL", "sequences", "SELECT sequence_schema, sequence_name, data_type FROM information_schema.sequences"},
+		{"POSTGRESQL", "changeStreams", `SELECT change_stream_schema, change_stream_name, "all"`},
+	} {
+		if got := spannerCatalogSQL[c.dialect][c.key]; !strings.HasPrefix(got, c.prefix) {
+			t.Errorf("%s %s = %q; want it to start %q", c.dialect, c.key, got, c.prefix)
+		}
+	}
+	if _, ok := spannerCatalogSQL["POSTGRESQL"]["models"]; ok {
+		t.Errorf("PostgreSQL reads models; Spanner's PostgreSQL dialect has none")
+	}
+}
+
+// TestSpannerSortRoles (#2304): the Explorer's Roles lists the roles CREATE
+// ROLE made, then the system roles, each by name.
+func TestSpannerSortRoles(t *testing.T) {
+	got := spannerSortRoles([]string{"spanner_sys_reader", "public", "writer", "analyst", "spanner_info_reader"})
+	want := []string{"analyst", "writer", "public", "spanner_info_reader", "spanner_sys_reader"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("spannerSortRoles = %v; want %v", got, want)
+	}
+	if got := spannerSortRoles(nil); got == nil || len(got) != 0 {
+		t.Errorf("spannerSortRoles(nil) = %#v; want an empty list", got)
+	}
+}

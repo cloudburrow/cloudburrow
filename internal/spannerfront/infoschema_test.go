@@ -3,6 +3,7 @@ package spannerfront
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"cloud.google.com/go/spanner/apiv1/spannerpb"
@@ -70,5 +71,63 @@ func TestWithInfoSchemaColumns(t *testing.T) {
 		if _, ok := s.withInfoSchemaColumns(ctx, &spannerpb.ExecuteSqlRequest{Sql: c.sql}, c.err); ok {
 			t.Errorf("%s: rewritten", name)
 		}
+	}
+}
+
+// TestPlacementsFromDDL (#2342): the placements CREATE PLACEMENT made, in
+// the emulator's DDL form and Google's two examples
+// (<https://docs.cloud.google.com/spanner/docs/create-manage-data-placements>),
+// then the database's default placement first.
+func TestPlacementsFromDDL(t *testing.T) {
+	ddl := []string{
+		"CREATE TABLE Singers (\n  SingerId INT64 NOT NULL,\n) PRIMARY KEY(SingerId)",
+		"CREATE PLACEMENT europeplacement OPTIONS ( instance_partition = 'europe-partition' )",
+		"CREATE PLACEMENT `nam8placement` OPTIONS (instance_partition=\"nam8-partition\", default_leader=\"us-west1\")",
+		"CREATE PLACEMENT apac WITH (default_leader='asia-east1', instance_partition='it''s')",
+		"CREATE PLACEMENT bare",
+	}
+	got := placementsFromDDL(ddl)
+	want := []placement{
+		{name: "default", isDefault: true},
+		{name: "europeplacement", options: [][2]string{{"instance_partition", "europe-partition"}}},
+		{name: "nam8placement", options: [][2]string{{"instance_partition", "nam8-partition"}, {"default_leader", "us-west1"}}},
+		{name: "apac", options: [][2]string{{"instance_partition", "it's"}, {"default_leader", "asia-east1"}}},
+		{name: "bare"},
+	}
+	if len(got) != len(want) {
+		t.Fatalf("placements = %+v; want %+v", got, want)
+	}
+	for i := range want {
+		if got[i].name != want[i].name || got[i].isDefault != want[i].isDefault || fmt.Sprint(got[i].options) != fmt.Sprint(want[i].options) {
+			t.Errorf("placement %d = %+v; want %+v", i, got[i], want[i])
+		}
+	}
+	if ps := placementsFromDDL([]string{"CREATE TABLE T (K INT64) PRIMARY KEY (K)"}); ps != nil {
+		t.Errorf("a database without placements has %+v; want none (no default placement either)", ps)
+	}
+}
+
+func TestPlacementViewSQL(t *testing.T) {
+	ps := []placement{{name: "default", isDefault: true}, {name: "eu", options: [][2]string{{"instance_partition", "eu-p"}, {"default_leader", "europe-west1"}}}}
+	if got, want := placementViewSQL(ps, "placements", false),
+		"(SELECT 'default' AS placement_name, TRUE AS is_default UNION ALL SELECT 'eu' AS placement_name, FALSE AS is_default)"; got != want {
+		t.Errorf("placements = %q; want %q", got, want)
+	}
+	if got, want := placementViewSQL(ps, "placement_options", false),
+		"(SELECT 'eu' AS placement_name, 'instance_partition' AS option_name, 'STRING(MAX)' AS option_type, 'eu-p' AS option_value"+
+			" UNION ALL SELECT 'eu' AS placement_name, 'default_leader' AS option_name, 'STRING(MAX)' AS option_type, 'europe-west1' AS option_value)"; got != want {
+		t.Errorf("placement options = %q; want %q", got, want)
+	}
+	if got, want := placementViewSQL(ps[:1], "placements", true), "(SELECT 'default' AS placement_name, 'YES' AS is_default)"; got != want {
+		t.Errorf("PostgreSQL placements = %q; want %q", got, want)
+	}
+	if got := placementViewSQL(ps[:1], "placement_options", false); got != "" {
+		t.Errorf("the default placement's options = %q; want none", got)
+	}
+	if got, want := sqlString(`a'b\c`, false), `'a\'b\\c'`; got != want {
+		t.Errorf("GoogleSQL literal = %s; want %s", got, want)
+	}
+	if got, want := sqlString(`a'b`, true), `'a''b'`; got != want {
+		t.Errorf("PostgreSQL literal = %s; want %s", got, want)
 	}
 }

@@ -82,7 +82,10 @@ var compatEnvExceptions = map[string]string{
 	"CLOUDBURROW_TEST_VISION_LABELS": "opt-in switch: the label test downloads an 18.6 MB model",
 	"CLOUDBURROW_TEST_VISION_DETECT": "opt-in switch: the detection test downloads 14 MB of models",
 	"CLOUDBURROW_TEST_TIMESFM":       "opt-in switch: the instance starts BigQuery's TimesFM and downloads its 925 MB checkpoint",
-	"CLOUDBURROW_TEST_SKIP_RUN_PULL": "opt-out switch: skips the Cloud Run pull of the registry test",
+	// The gated models' fixture (#2295): a fake hub and a stub model on
+	// the instance; it accepts no licence and downloads no checkpoint.
+	"CLOUDBURROW_TEST_GATED_MODEL_FIXTURE": "fixture: the instance's fake hub and stub model for BigQuery's gated models",
+	"CLOUDBURROW_TEST_SKIP_RUN_PULL":       "opt-out switch: skips the Cloud Run pull of the registry test",
 	// Model Garden's Hugging Face deploy test (#1840) downloads 1.3 GB of
 	// models and runs 6 GB of engine images, beyond a CI shard's budget.
 	"CLOUDBURROW_TEST_HF_DEPLOY": "opt-in switch: the Model Garden deploy tests download 1.3 GB of models, 6 GB of images and the Python runtimes' packages",
@@ -287,6 +290,7 @@ func compatEnvFixture(t *testing.T, edit func(env map[string]string)) (dir, envF
 		"CLOUDBURROW_FIREBASERULES_ENDPOINT":          "127.0.0.1:9043",
 		"CLOUDBURROW_MONITORING_ENDPOINT":             "127.0.0.1:9033",
 		"CLOUDBURROW_COMPUTE_ENDPOINT":                "127.0.0.1:9031",
+		"CLOUDBURROW_CLOUDDNS_SERVER":                 "127.0.0.1:9077",
 		"CLOUDBURROW_BIGQUERY_ENDPOINT":               "http://127.0.0.1:9014",
 		"CLOUDBURROW_BIGQUERY_STORAGE_ENDPOINT":       "127.0.0.1:9015",
 		"CLOUDBURROW_ANALYTICSHUB_ENDPOINT":           "127.0.0.1:9042",
@@ -302,6 +306,9 @@ func compatEnvFixture(t *testing.T, edit func(env map[string]string)) (dir, envF
 		"CLOUDBURROW_ALLOYDB_TLS_ENDPOINT":            "127.0.0.1:55463",
 		"CLOUDBURROW_ALLOYDB_CA_FILE":                 "/state/ct/alloydb-ca.pem",
 		"CLOUDBURROW_FILESTORE_ENDPOINT":              "127.0.0.1:9071",
+		"CLOUDBURROW_MANAGEDKAFKA_ENDPOINT":           "127.0.0.1:9078",
+		"CLOUDBURROW_MANAGEDKAFKA_BROKERS":            "127.0.0.1:9092",
+		"CLOUDBURROW_MANAGEDKAFKA_CA_FILE":            "/state/ct/managedkafka-ca.pem",
 		"CLOUDBURROW_TRACE_ENDPOINT":                  "127.0.0.1:9052",
 	}
 	if edit != nil {
@@ -439,8 +446,12 @@ func TestCompatEnvFromARecordedInstance(t *testing.T) {
 		"ALLOYDB_TLS":              "127.0.0.1:55463",
 		"ALLOYDB_CA":               "/state/ct/alloydb-ca.pem",
 		"FILESTORE":                "127.0.0.1:9071",
+		"MANAGEDKAFKA":             "127.0.0.1:9078",
+		"MANAGEDKAFKA_BROKERS":     "127.0.0.1:9092",
+		"MANAGEDKAFKA_CA":          "/state/ct/managedkafka-ca.pem",
 		"TRACE":                    "127.0.0.1:9052",
 		"COMPUTE":                  "127.0.0.1:9031",
+		"CLOUDDNS":                 "127.0.0.1:9077",
 		"DATATRANSFER":             "127.0.0.1:9034",
 		"FIREBASERULES":            "127.0.0.1:9043",
 		"BIGQUERY":                 "http://127.0.0.1:9014",
@@ -470,6 +481,7 @@ func TestCompatEnvFromARecordedInstance(t *testing.T) {
 		"NOPUBSUB_STORAGE":         "http://127.0.0.1:50003",
 		"SQL_LOGGING":              "127.0.0.1:9009",
 		"SQL_MONITORING":           "127.0.0.1:9033",
+		"ALLOYDB_BIGQUERY":         "http://127.0.0.1:9014",
 		"RUN_MONITORING":           "127.0.0.1:9033",
 		"APPENGINE_URL":            "http://127.0.0.1:18506",
 		"SCALE_RUN":                "127.0.0.1:50002",

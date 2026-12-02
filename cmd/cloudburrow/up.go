@@ -17,6 +17,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/mailsink"
 	"github.com/cloudburrow/cloudburrow/internal/metrics"
 	"github.com/cloudburrow/cloudburrow/internal/orgpolicy"
+	"github.com/cloudburrow/cloudburrow/internal/pubsubfront"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
 	"github.com/cloudburrow/cloudburrow/internal/service/apikeys"
 	"github.com/cloudburrow/cloudburrow/internal/service/backupdr"
@@ -201,7 +202,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	comps.SetEarlierStorage(&earlierStorage{kubeconfig: cfg.KubeconfigPath(), namespace: cfg.Cluster.Namespace,
 		instance: cfg.InstanceDir(), project: cfg.DefaultProject(), out: stdout})
 	if serviceEnabled(cfg, config.ServiceBigQuery) || serviceEnabled(cfg, config.ServiceStorage) ||
-		(cfg.IAMEnforced() && (serviceEnabled(cfg, config.ServicePubSub) || serviceEnabled(cfg, config.ServiceRun))) {
+		serviceEnabled(cfg, config.ServicePubSub) || (cfg.IAMEnforced() && serviceEnabled(cfg, config.ServiceRun)) {
 		// BigQuery's front reads a project's folders and organization
 		// from Resource Manager, through cloudburrow-host (#1392,
 		// INFORMATION_SCHEMA.JOBS_BY_FOLDER and JOBS_BY_ORGANIZATION),
@@ -213,6 +214,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// front) ask the host's evaluator there (#1879), as Kourier does
 		// for run.routes.invoke, with or without storage and Pub/Sub.
 		comps.SetIAMCheck(cfg.IAMEnforced())
+		// Pub/Sub's front mints push subscriptions' OIDC tokens there
+		// (#2341), with a key derived from the instance's.
+		comps.SetPubSubPushTokenKey(pubsubPushTokenKey(creds))
 	}
 	if serviceEnabled(cfg, config.ServicePubSub) && serviceEnabled(cfg, config.ServiceKMS) && cfg.Endpoints.KMS > 0 {
 		// The Pub/Sub front checks CMEK topics' keys against Cloud KMS,
@@ -546,6 +550,16 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// the instance's Cloud SQL instances and AlloyDB clusters, given below
 	// once they exist, and it is registered after them.
 	dataMigrationSvc := newDataMigrationService(cfg)
+	// Managed Service for Apache Kafka (#2358), in process; its clusters'
+	// brokers run in the cluster, so it is registered after it.
+	managedKafkaSvc := newManagedKafkaService(cfg)
+	if managedKafkaSvc != nil {
+		managedKafkaSvc.creds = creds
+		if computeSvc != nil {
+			managedKafkaSvc.compute = computeSvc.API
+		}
+	}
+	managedKafkaSvc.register(coord)
 	if gkeSvc != nil && runSvc != nil && runSvc.events != nil {
 		// Eventarc's GKE destinations (#1877) reach its clusters' services.
 		runSvc.events.gke = gkeSvc.clusterAccess
@@ -577,6 +591,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// Engine's when compute is served (#1936).
 		if computeSvc != nil {
 			memorystoreAdminSvc.networks = computeSvc.memorystoreNetworks
+			// Forwarding rules to its instances' service attachments
+			// (user-registered connections, #1578).
+			computeSvc.memorystore = memorystoreAdminSvc.published.Load
 		}
 		// A Redis before 6.0 with in-transit encryption is served TLS by
 		// a front from the storage image (#1768).
@@ -800,6 +817,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		filestore:        filestoreSvc,
 		dataflow:         dataflowSvc,
 		dataMigration:    dataMigrationSvc,
+		managedKafka:     managedKafkaSvc,
 		trace:            traceSvc,
 		gke:              gkeSvc,
 		monitoring:       monitoringSvc,
@@ -909,6 +927,13 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		appHubSvc.calls = callEvents(recorder, requestMetrics, "apphub")
 		appHubSvc.interpose = append(appHubSvc.interpose, grpctransport.LogInterceptor(logger, "apphub"), faults.Interceptor("apphub"))
 		appHubSvc.requests = requestEvents(recorder, requestMetrics, "apphub")
+	}
+	if managedKafkaSvc != nil {
+		managedKafkaSvc.tracing = tracing
+		managedKafkaSvc.calls = callEvents(recorder, requestMetrics, "managedkafka")
+		managedKafkaSvc.interpose = append(managedKafkaSvc.interpose, grpctransport.LogInterceptor(logger, "managedkafka"), faults.Interceptor("managedkafka"))
+		managedKafkaSvc.requests = requestEvents(recorder, requestMetrics, "managedkafka")
+		managedKafkaSvc.logf = func(format string, args ...any) { logger.Info(fmt.Sprintf(format, args...)) }
 	}
 	if dataMigrationSvc != nil {
 		dataMigrationSvc.tracing = tracing
@@ -1061,6 +1086,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	iamEnforced7{privateCA: privateCASvc, gke: gkeSvc, compute: computeSvc, run: runSvc}.use(iamEnforcer)
 	iamEnforced8{compute: computeSvc}.use(iamEnforcer)
 	computeSvc.useIAP(iamEnforcer, creds)
+	// Service Directory's calls (#2357), on the Compute Engine port.
+	computeSvc.useServiceDirectoryIAM(iamEnforcer)
 	iamEnforced13{memorystore: memorystoreAdminSvc, gke: gkeSvc}.use(iamEnforcer)
 	useIAMEnforcement12Source(iamEnforcer, runSvc)
 	useIAMEnforcement12DataTransfer(iamEnforcer, dataTransfer)
@@ -1097,6 +1124,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// policies of its applications.
 	useIAMEnforcementAppHub(iamEnforcer, appHubSvc)
 	useIAMEnforcementDataMigration(iamEnforcer, dataMigrationSvc)
+	// Managed Service for Apache Kafka's clients' connections (#2358):
+	// managedkafka.clusters.connect, checked at the front.
+	if managedKafkaSvc != nil {
+		managedKafkaSvc.enforcer = iamEnforcer
+	}
 	// Log buckets' customer-managed keys (#1950).
 	if loggingSvc != nil {
 		keys := cmekKeys(kmsSvc, iamEnforcer)
@@ -1273,6 +1305,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// internal/iamcheck), through cloudburrow-host, so every decision is
 	// this evaluator's.
 	rmSrv.HandleJSON(func(r *http.Request) bool { return r.URL.Path == iamcheck.Path }, http.HandlerFunc(iamEnforcer.ServeCheck))
+	// Pub/Sub's front asks for push subscriptions' OIDC tokens here
+	// (#2341), with the key `up` gave it.
+	rmSrv.HandleJSON(func(r *http.Request) bool { return r.URL.Path == pubsubfront.PushTokenPath },
+		pubsubPushTokens{creds: creds, key: pubsubPushTokenKey(creds)})
 	// Organization policies (#1890) are enforced whatever
 	// --iam-enforcement: the in-process services ask the registry, the
 	// in-cluster servers (Cloud Storage, Pub/Sub's and BigQuery's fronts)
@@ -1395,6 +1431,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			redis = memorystoreAdminSvc.listInstances
 		}
 		dataflowSvc.private = dataflowPrivateServices(func() *sqladmin.Server { return sqlAdminRef }, redis, computeAPIOf(computeSvc))
+		// And the Compute Engine VMs on it (#2266), as workers on it.
+		dataflowSvc.vpc = dataflowVPC(computeSvc)
 	}
 	sqlAdminSrv := newSQLAdminServer(cfg, forwarders, mysqlCreds, stderr)
 	if sqlAdminSrv != nil {
@@ -1413,6 +1451,13 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			// service connection policies (#2141).
 			sqlAdminSrv.SetAutoConnector(sqlAutoConnections{svc: computeSvc})
 		}
+		// DatabaseInstance.tags are Resource Manager's tag bindings (#1524).
+		sqlAdminSrv.SetTagBinder(func() sqladmin.TagBinder {
+			if projectRegistry != nil {
+				return projectRegistry
+			}
+			return nil
+		})
 		// executeSql reads a user's password from Secret Manager (#1462).
 		if secretsSvc != nil {
 			sqlAdminSrv.SetSecretAccessor(buildSecretAccessor{svc: secretsSvc})
@@ -1439,6 +1484,15 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if alloyDBSvc != nil {
 		// AUTO_IAM connections present a token this instance minted.
 		alloyDBSvc.creds = creds
+		// bigquery_fdw (#2317) reads the instance's own BigQuery.
+		if serviceEnabled(cfg, config.ServiceBigQuery) {
+			alloyDBSvc.bigquery = func() string {
+				if f := forwarderFor(forwarders, "bigquery"); f != nil && f.HostAddr() != "" {
+					return "http://" + f.HostAddr()
+				}
+				return ""
+			}
+		}
 		// Exports and imports (#2191) go to and from the instance's own
 		// Cloud Storage, through its tunnel's bound address.
 		if serviceEnabled(cfg, config.ServiceStorage) {
@@ -1665,7 +1719,15 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		localAISrv.SetNotebookExecutor(colabExec)
 		// Vertex AI pipeline jobs and their schedules (#2173): each task's
 		// container on Docker, its artifacts in Cloud Storage.
-		localAISrv.SetPipelineRunner(colabPipelines{colabExecutor: colabExec, instance: cfg.Name, live: boundAddrs})
+		localAISrv.SetPipelineRunner(colabPipelines{colabExecutor: colabExec, instance: cfg.Name, live: boundAddrs, dataflow: dataflowSvc})
+		// Agent Platform Vector Search's indexes and index endpoints
+		// (#2360), kept with the instance's state; an index's batch import
+		// reads this instance's Cloud Storage.
+		var vectorObjects vertexai.VectorObjects
+		if serviceEnabled(cfg, config.ServiceStorage) {
+			vectorObjects = colabPipelines{colabExecutor: colabExec, instance: cfg.Name, live: boundAddrs}
+		}
+		localAISrv.SetVectorSearch(vectorObjects, filepath.Join(cfg.StateDir, "vertexai", "vectorsearch.json"))
 		// Model Monitoring's alerts (#2214) go to Cloud Monitoring's
 		// notification channels, and its emails to the local mail sink.
 		localAISrv.SetAlertNotifier(monitoringAlertNotifier{srv: monitoringServerOf(monitoringSvc), mail: mailSink})
@@ -1723,6 +1785,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		filestore:        filestoreSvc,
 		dataflow:         dataflowSvc,
 		dataMigration:    dataMigrationSvc,
+		managedKafka:     managedKafkaSvc,
 		trace:            traceSvc,
 		gke:              gkeSvc,
 		monitoring:       monitoringSvc,
@@ -1883,6 +1946,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if a := dataMigrationSvc.Addr(); a != "" {
 			live["datamigration"] = a
 		}
+		if a := managedKafkaSvc.Addr(); a != "" {
+			live["managedkafka"] = a
+		}
+		if a := managedKafkaSvc.BrokersAddr(); a != "" {
+			live["managedkafka-broker"] = a
+		}
 		if a := traceSvc.Addr(); a != "" {
 			live["trace"] = a
 		}
@@ -1894,6 +1963,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		if a := computeSvc.Addr(); a != "" {
 			live["compute"] = a
+		}
+		// Cloud DNS's DNS server (#2350).
+		if computeSvc != nil {
+			if a := computeSvc.cloudDNS.Addr(); a != "" {
+				live["clouddns"] = a
+			}
 		}
 		// The relay VMs reach load balancers and gateways through with
 		// their identity (#2160, internal/vmrelay).
@@ -1967,7 +2042,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// clusters' nodes (#2100).
 	gkeLogs := gkeSvc != nil && loggingSvc != nil
 	pubsubKMS := serviceEnabled(cfg, config.ServicePubSub) && serviceEnabled(cfg, config.ServiceKMS)
-	if runEnabled || serviceEnabled(cfg, config.ServiceBigQuery) || serviceEnabled(cfg, config.ServiceStorage) || pubsubKMS || firestoreKMS(cfg) || spannerKMS(cfg) || memorystoreCMEK(cfg) || computeEnabled(cfg) || gkeLogs || alloyDBSvc != nil {
+	// With Pub/Sub, Resource Manager is published too: its front mints
+	// push subscriptions' OIDC tokens there (#2341), and asks its
+	// organization policies and, with enforcement on, its IAM checks.
+	if runEnabled || serviceEnabled(cfg, config.ServiceBigQuery) || serviceEnabled(cfg, config.ServiceStorage) ||
+		serviceEnabled(cfg, config.ServicePubSub) || pubsubKMS || firestoreKMS(cfg) || spannerKMS(cfg) || memorystoreCMEK(cfg) || computeEnabled(cfg) || gkeLogs || alloyDBSvc != nil {
 		// The Cloud SQL Admin API and its connector are published for Cloud
 		// SQL volumes (#1346): the Auth Proxy a revision runs reaches both.
 		published := map[string]bool{"run": true, "tasks": true, "secretmanager": true, "kms": true,
@@ -2003,6 +2082,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// account's tokens from the metadata server (#1963).
 		if computeEnabled(cfg) {
 			published["compute"], published["metadata"], published["compute-relay"] = true, true, true
+			// A VM's Cloud SQL connector reaches the Admin API, and its
+			// Private Service Connect endpoints' port 3307 the connector
+			// listener pods reach (#2348).
+			if sqlAdminSrv != nil {
+				published["sqladmin"], published["cloudsql-connector"] = true, true
+			}
 			// Its Ops Agent writes to Cloud Logging and Cloud Monitoring
 			// (#2139, computeopsagent.go), when they are served.
 			published["logging"], published["monitoring"] = true, true
@@ -2097,9 +2182,21 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// Pods have a connector listener of their own, on any port: the
 	// Service maps 3307 to it, so a Cloud SQL volume works even while
 	// another instance on this machine holds 3307.
-	if sqlAdminSrv != nil && hostComp != nil && runEnabled {
+	// A VM's too, through a Private Service Connect endpoint's port 3307
+	// (#2348).
+	if sqlAdminSrv != nil && hostComp != nil && (runEnabled || computeSvc != nil) {
 		sqlAdminSrv.ServeConnectorToPods(net.JoinHostPort(cfg.BindAddress, "0"), hostComp.ClusterIP)
-		runSvc.useCloudSQL(cloudSQLForPods(sqlAdminSrv, hostComp))
+		if runEnabled {
+			runSvc.useCloudSQL(cloudSQLForPods(sqlAdminSrv, hostComp))
+		}
+		if computeSvc != nil {
+			computeSvc.sqlConnector = func() string {
+				if sqlAdminSrv.ConnectorAddr() == "" {
+					return ""
+				}
+				return hostComp.ClusterIP()
+			}
+		}
 	}
 	// The console's terminal (#781) runs in a pod given the same addresses,
 	// read when the pod is made.
@@ -2492,6 +2589,14 @@ func runStatus(args []string, stdout, stderr io.Writer) error {
 	}
 	// Google's AlloyDB Omni terms (#2207): who accepted them, when, how.
 	for _, l := range omniTermsLines(runningOmniTerms(readOmniTermsStatus(cfg), info, live)) {
+		fmt.Fprintln(stdout, l)
+	}
+	// The gated BigQuery models' non-commercial licences (#2295).
+	for _, l := range gatedTermsLines(readGatedTerms(cfg)) {
+		fmt.Fprintln(stdout, l)
+	}
+	// Oracle Instant Client's terms (#2316): who accepted them, when, how.
+	for _, l := range oracleTermsLines(runningOracleTerms(readOracleTermsStatus(cfg), info, live)) {
 		fmt.Fprintln(stdout, l)
 	}
 	fmt.Fprintln(stdout, "\nservice persistence:")

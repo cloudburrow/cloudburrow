@@ -166,6 +166,17 @@ func (p alloyDBProvider) CreateForm() (string, []console.Field) {
 				"cloudburrow up was started with --accept-alloydb-omni-terms.",
 			Links: []console.Link{{Label: "AlloyDB Omni License Terms", URL: alloydb.OmniTermsURL},
 				{Label: "Run AlloyDB Omni in a container", URL: alloydb.OmniDocsURL}}},
+		// CloudBurrow's own too (#2316): oracle_fdw links Oracle Instant
+		// Client, which only the user may accept Oracle's terms for.
+		{Name: "oracleTerms", Label: "I accept Oracle's licence terms for Oracle Instant Client", Type: "checkbox", Section: basics,
+			Help: "Checked, this cluster's PostgreSQL servers get AlloyDB's oracle_fdw 1.2 extension, which needs Oracle Instant Client: " +
+				"CloudBurrow then downloads Instant Client from Oracle (21 on x86-64, 19 on Arm, as Google's AlloyDB clients), pinned by " +
+				"version and hash, and builds oracle_fdw with it on this machine; unchecked, CREATE EXTENSION oracle_fdw answers that " +
+				"it is not available. Instant Client's use is governed by Oracle's terms, and CloudBurrow never accepts them for you: " +
+				"checking this accepts them, as you, for this cluster; who accepted and when is recorded with the cluster and shown by " +
+				"cloudburrow status. Not needed when cloudburrow up was started with --accept-oracle-instant-client-terms.",
+			Links: []console.Link{{Label: "Oracle Technology Network License Terms for Instant Client", URL: alloydb.OracleTermsURL},
+				{Label: "AlloyDB extensions: oracle_fdw", URL: "https://docs.cloud.google.com/alloydb/docs/reference/extensions"}}},
 		{Name: "region", Label: "Region", Type: "select", Section: basics, Options: alloydb.Locations(), Default: "us-central1"},
 		{Name: "network", Label: "Network", Type: "text", Section: basics, Default: "default",
 			Help: "The VPC network the cluster's instances are reached on, by private services access."},
@@ -196,6 +207,11 @@ func (p alloyDBProvider) Create(ctx context.Context, project string, values map[
 		// The user's own acceptance of Google's AlloyDB Omni terms for
 		// this cluster, the checkbox they checked (#2207); never otherwise.
 		ctx = alloydb.WithOmniTermsAccepted(ctx)
+	}
+	if values["oracleTerms"] == "true" {
+		// The user's own acceptance of Oracle Instant Client's terms for
+		// this cluster, the checkbox they checked (#2316); never otherwise.
+		ctx = alloydb.WithOracleTermsAccepted(ctx)
 	}
 	enc, err := alloyDBEncryptionConfig(values)
 	if err != nil {
@@ -339,6 +355,7 @@ func (p alloyDBProvider) Detail(ctx context.Context, project string, path []stri
 		{Label: "Region", Value: kmsLocation(c.GetName())},
 		{Label: "Database version", Value: alloyDBVersionLabel(c.GetDatabaseVersion()), Action: "upgrade", ActionText: "Upgrade"},
 		{Label: "Database engine", Value: omniEngineLabel(s.OmniOf(c.GetName()))},
+		{Label: "oracle_fdw", Value: oracleFDWLabel(s.OracleOf(c.GetName()))},
 		{Label: "Network", Value: kmsOrDash(c.GetNetworkConfig().GetNetwork())}, {Label: "Encryption", Value: enc},
 		{Label: "Encryption key", Value: encKey}, {Label: "Key versions in use", Value: alloyDBKeyVersions(c.GetEncryptionInfo())},
 		{Label: "Continuous backup and recovery", Value: cb}, {Label: "Earliest restore point", Value: earliest},
@@ -485,6 +502,15 @@ func consoleBytes(n int64) string {
 }
 
 func (p alloyDBProvider) DetailActions(ctx context.Context, project string, path []string) []console.Action {
+	if len(path) == 5 && path[1] == "active" {
+		// An Active queries row's Terminate connection (#2353):
+		// [cluster, "active", instance, node, pid].
+		pid, err := strconv.ParseInt(path[4], 10, 32)
+		if err != nil {
+			return nil
+		}
+		return []console.Action{alloyDBTerminateAction(alloydb.ActiveProcess{PID: int32(pid), NodeID: path[3]})}
+	}
 	if len(path) == 3 && path[1] == "instances" {
 		// An instance row's actions menu (#2251).
 		s, c, err := p.cluster(ctx, project, path[0])
@@ -640,16 +666,16 @@ func (p alloyDBProvider) DetailActions(ctx context.Context, project string, path
 			{Name: "superuser", Label: "Grant alloydbsuperuser", Type: "checkbox"}}},
 		{ID: "delete", Label: "Delete cluster", Destructive: true, Leaves: true, Confirm: "The cluster and all its instances are deleted. Its backups are kept."},
 		alloyDBUpgradeAction(c, upgrading), alloyDBCancelUpgrade(upgrading), alloyDBMaintenanceAction(c),
-	}, append(alloyDBDataProtectionActions(c), alloyDBInsightsActions(ins)...)...)
+	}, append(alloyDBDataProtectionActions(c), alloyDBInsightsActions(c, ins)...)...)
 }
 
 // alloyDBInsightsActions are Query insights' Edits, one an instance:
 // each drawn at the top of its instance's Query insights tab, so Linked
 // here, not a button beside the page's title.
-func alloyDBInsightsActions(ins []*alloydbpb.Instance) []console.Action {
+func alloyDBInsightsActions(c *alloydbpb.Cluster, ins []*alloydbpb.Instance) []console.Action {
 	out := make([]console.Action, 0, len(ins))
 	for _, in := range ins {
-		a := alloyDBEditInsightsAction(in)
+		a := alloyDBEditInsightsAction(c, in)
 		a.Linked = true
 		out = append(out, a)
 	}
@@ -657,6 +683,16 @@ func alloyDBInsightsActions(ins []*alloydbpb.Instance) []console.Action {
 }
 
 func (p alloyDBProvider) ActAt(ctx context.Context, project string, path []string, action string, values map[string]string) error {
+	if len(path) == 5 && path[1] == "active" {
+		if action != "terminate-connection" {
+			return fmt.Errorf("unknown action %q", action)
+		}
+		s, c, err := p.cluster(ctx, project, path[0])
+		if err != nil {
+			return err
+		}
+		return p.terminateConnection(ctx, s, c, path)
+	}
 	if len(path) < 1 || len(path) > 3 || len(path) == 3 && path[1] != "instances" {
 		return fmt.Errorf("no cluster")
 	}

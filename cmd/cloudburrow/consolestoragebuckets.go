@@ -131,6 +131,15 @@ type bucketMeta struct {
 	CustomPlacementConfig *struct {
 		DataLocations []string `json:"dataLocations"`
 	} `json:"customPlacementConfig"`
+	// Billing and Website are stored and never act (#1868): the Buckets
+	// list's Requester pays column and Edit website configuration.
+	Billing *struct {
+		RequesterPays bool `json:"requesterPays"`
+	} `json:"billing"`
+	Website *struct {
+		MainPageSuffix string `json:"mainPageSuffix"`
+		NotFoundPage   string `json:"notFoundPage"`
+	} `json:"website"`
 	// IPFilter is the bucket's IP filtering, which Edit IP filtering
 	// changes (#1505).
 	IPFilter *storagev1.BucketIpFilter `json:"ipFilter"`

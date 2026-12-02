@@ -325,8 +325,7 @@ func TestResourceManagerPagesOf2023MeetWCAG(t *testing.T) {
 			`document.getElementById("iam-scope-title") !== null && document.getElementById("iam-scope-title").textContent.includes("folder")`, ""},
 		{"organization policies for a folder", "/iam-admin/orgpolicies?project=" + project + "&folder=" + folderID,
 			`document.querySelector("#view tbody tr") !== null`, ""},
-		{"resource selector with a folder chosen", "/iam-admin/iam?project=" + project + "&folder=" + folderID, settled,
-			`document.getElementById("project-button").click()`},
+		{"resource selector with a folder chosen", "/iam-admin/iam?project=" + project + "&folder=" + folderID, settled, openProjectPicker},
 		{"create tag key with dynamic values", "/tags/create?project=" + project,
 			`document.querySelector("#view form.create-page #f-shortName") !== null`, dynamic},
 	})

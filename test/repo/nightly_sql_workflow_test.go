@@ -333,16 +333,33 @@ func TestNightlyPrebuildsAreCachedAndShared(t *testing.T) {
 	ri := jobs["ranger-image"]
 	for _, want := range []string{
 		"key: dataproc-ranger-${{ hashFiles('internal/sparkproc/ranger/**') }}",
-		"tag=$(go run ./tools/prebuild ranger)",
+		"tag=$(go run ./tools/prebuild ranger -timeout 12m)",
 		`docker save -o "$RUNNER_TEMP/ranger-image.tar" "$tag"`,
 	} {
 		if !strings.Contains(ri, want) {
 			t.Errorf("%s's ranger-image job does not contain %q", nightlySQLWorkflow, want)
 		}
 	}
-	if !strings.Contains(jobs["spark"], "needs: [matrix, build, test-binaries, ranger-image]") ||
+	if !strings.Contains(jobs["spark"], "needs: [matrix, build, test-binaries, ranger-image, spark-jars]") ||
 		!strings.Contains(jobs["spark"], `docker load -i "$RUNNER_TEMP/ranger-image/ranger-image.tar"`) {
 		t.Errorf("%s's spark parts are not given the ranger-image job's image", nightlySQLWorkflow)
+	}
+	// The jars the Spark runner fetches from Maven Central on first use
+	// are fetched once (#2254: the parts each fetching them drew 429s),
+	// from dependencies.json's pins, into the CLI's layout under
+	// <state-dir>/models/spark, and every spark part is given them.
+	sj := jobs["spark-jars"]
+	for _, want := range []string{
+		"dependencies.json", `then "."`, `then "dataproc"`, `then "dataproc/lake"`,
+		"key: spark-jars-${{ steps.key.outputs.hash }}", `sha256sum -c -`, "name: spark-jars",
+	} {
+		if !strings.Contains(sj, want) {
+			t.Errorf("%s's spark-jars job does not contain %q", nightlySQLWorkflow, want)
+		}
+	}
+	if !strings.Contains(jobs["spark"], "name: spark-jars\n          path: ${{ runner.temp }}/cb/models/spark") ||
+		strings.Contains(jobs["spark"], "actions/cache/save@") {
+		t.Errorf("%s's spark parts are not given the spark-jars job's jars in <state-dir>/models/spark, or save a cache of their own", nightlySQLWorkflow)
 	}
 	// The tests that pattern names are the ones that launch provided
 	// templates, and every Dataflow test is one of the dataflow shard's.

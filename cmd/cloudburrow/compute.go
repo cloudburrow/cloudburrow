@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/logging/apiv2/loggingpb"
+	rmpb "cloud.google.com/go/resourcemanager/apiv3/resourcemanagerpb"
 	"google.golang.org/grpc"
 
 	"github.com/cloudburrow/cloudburrow/internal/authplatform"
@@ -25,6 +26,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/metadata"
 	"github.com/cloudburrow/cloudburrow/internal/service/certificatemanager"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
+	"github.com/cloudburrow/cloudburrow/internal/service/dns"
 	"github.com/cloudburrow/cloudburrow/internal/service/filestore"
 	"github.com/cloudburrow/cloudburrow/internal/service/gke"
 	"github.com/cloudburrow/cloudburrow/internal/service/iap"
@@ -33,6 +35,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/networkservices"
 	"github.com/cloudburrow/cloudburrow/internal/service/redisadmin"
 	"github.com/cloudburrow/cloudburrow/internal/service/resourcemanager"
+	"github.com/cloudburrow/cloudburrow/internal/service/servicedirectory"
 	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
 	"github.com/cloudburrow/cloudburrow/internal/service/vpcaccess"
 	"github.com/cloudburrow/cloudburrow/internal/sysparams"
@@ -78,6 +81,16 @@ type computeService struct {
 	// Secure Web Proxy's gateways, each a forward proxy here, and Service
 	// Extensions' authorization extensions (computenetsvc.go).
 	netSvc *networkservices.Server
+	// cloudDNS is Cloud DNS (dns.googleapis.com, #2350), its API served on
+	// this port and its DNS server on endpoints.cloudDNS (clouddns.go).
+	cloudDNS *cloudDNS
+	// serviceDirectory is Service Directory (servicedirectory.googleapis.com,
+	// #2357), served on this port; its namespaces back Cloud DNS's Service
+	// Directory zones (servicedirectory.go). sdInterpose and sdWrapJSON are
+	// IAM enforcement's, set by up (useServiceDirectoryIAM).
+	serviceDirectory *servicedirectory.Server
+	sdInterpose      grpc.UnaryServerInterceptor
+	sdWrapJSON       func(http.Handler) http.Handler
 	// apisGRPC is the gRPC surface of the APIs on this port (computegrpc.go).
 	apisGRPC *computeGRPC
 	// iapEval and creds are the host's IAM evaluator and credentials, which
@@ -121,6 +134,14 @@ type computeService struct {
 	// reach (#2141); nil without Cloud SQL.
 	sql    func() *sqladmin.Server
 	svcIPs *serviceIPs
+	// memorystore is the Memorystore API, whose instances' service
+	// attachments forwarding rules target (#1578); nil without it.
+	memorystore func() *redisadmin.Server
+	// sqlConnector is the address pods dial Cloud SQL's connector
+	// listener at, port 3307 (the cloudburrow-host Service's cluster IP),
+	// or "": where a Private Service Connect endpoint's port 3307 goes
+	// (#2348). Set by up.
+	sqlConnector func() string
 	// nc is the Network Connectivity API (#2141), served on this port,
 	// and ncGRPC its gRPC server.
 	nc     *networkconnectivity.Server
@@ -263,6 +284,7 @@ func (s *computeService) Start(ctx context.Context) error {
 			return s.storage()
 		}), LB: &computeLB{cfg: s.cfg, vms: s.vms},
 		CertMaps: cm, IAP: computeIAPGate{svc: s}, NetSec: computeNetSec{ns: ns, cm: cm, endpoints: xdsEndpointPolicies(nsv)}, XDSCredentialDir: xdsCredDir, SourceTags: s.sourceTags,
+		CheckParent: s.checkFirewallPolicyParent, NodeAncestry: s.nodeAncestry, FirewallTag: s.firewallTag,
 		RelayBind: s.cfg.BindAddress, FirewallLog: func(e compute.FirewallLogEntry) {
 			if s.firewallLog != nil {
 				s.firewallLog(e)
@@ -314,6 +336,9 @@ func (s *computeService) Start(ctx context.Context) error {
 	// Cloud Run's pods onto VPC networks through connectors and Direct
 	// VPC egress (#2140, computerunegress.go).
 	s.startRunEgress(bg)
+	// Kubernetes Engine's nodes onto their clusters' networks (#2365,
+	// computegkenodes.go).
+	s.startGKENodes(bg)
 	s.startNAT(bg)
 	// Cloud Router's BGP sessions with router appliances (#2140,
 	// computebgp.go).
@@ -333,6 +358,29 @@ func (s *computeService) Start(ctx context.Context) error {
 	if cfg, err := api.XDSServerTLS([]string{s.cfg.BindAddress}); err == nil {
 		ln = newTLSSniffListener(ln, cfg)
 	}
+	// Service Directory (#2357), which Cloud DNS's Service Directory
+	// zones answer from.
+	sd, err := newServiceDirectory(dir("servicedirectory.json"), nil)
+	if err != nil {
+		_ = ln.Close()
+		return err
+	}
+	s.serviceDirectory = sd
+	// Cloud DNS (#2350): its zones' networks are this API's, its
+	// clusters Kubernetes Engine's.
+	cd, err := startCloudDNS(bg, s.cfg, dir("clouddns.json"), api, sd, func() *gke.Server { return s.gke.API() }, func(loopback string) string {
+		if s.guestReach == nil {
+			return ""
+		}
+		return s.guestReach(loopback)
+	}, s.logw)
+	if err != nil {
+		_ = ln.Close()
+		return err
+	}
+	s.cloudDNS = cd
+	dnsrest := dns.NewRESTHandler(cd.api, nil)
+	sdrest := s.serviceDirectoryREST(sd)
 	vrest := vpcaccess.NewRESTHandler(va)
 	cmrest := certificatemanager.NewRESTHandler(cm)
 	iaprest := iap.NewRESTHandler(ia)
@@ -341,6 +389,14 @@ func (s *computeService) Start(ctx context.Context) error {
 	var h http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if iap.Handles(r.URL.Path) {
 			iaprest.ServeHTTP(w, r)
+			return
+		}
+		if dns.Handles(r) {
+			dnsrest.ServeHTTP(w, r)
+			return
+		}
+		if servicedirectory.Handles(r) {
+			sdrest.ServeHTTP(w, r)
 			return
 		}
 		if ns.Handles(r) {
@@ -389,6 +445,9 @@ func (s *computeService) Start(ctx context.Context) error {
 		computeGRPCAPI{pkg: "google.cloud.networkservices.v1", g: computeGRPCServer(nsv.Register), owns: nsv.HasOperation},
 		computeGRPCAPI{pkg: "google.cloud.certificatemanager.v1", g: computeGRPCServer(cm.Register), owns: cm.HasOperation},
 		computeGRPCAPI{pkg: "google.cloud.iap.v1", g: computeGRPCServer(ia.Register)},
+		// Service Directory (#2357), v1 and v1beta1, which has no
+		// operations.
+		computeGRPCAPI{pkg: servicedirectory.GRPCPackage, g: s.serviceDirectoryGRPC(sd)},
 		// The Network Connectivity API (#2141), whose operations it owns.
 		computeGRPCAPI{pkg: "google.cloud.networkconnectivity.v1", g: s.ncGRPC, owns: s.nc.HasOperation},
 		computeGRPCAPI{pkg: "google.cloud.vpcaccess.v1", g: computeGRPCServer(va.Register), owns: func(string) bool { return true }})
@@ -433,6 +492,7 @@ func (s *computeService) Stop(ctx context.Context) error {
 	if s.vms != nil {
 		s.vms.stopAll()
 	}
+	s.cloudDNS.stop(ctx)
 	if s.cancel != nil {
 		s.cancel()
 	}
@@ -564,6 +624,18 @@ func (r *computeResetter) ResetProject(_ context.Context, project string) error 
 			return err
 		}
 	}
+	// Cloud DNS's zones (#2350), which bind the networks.
+	if cd := r.svc.cloudDNS; cd != nil {
+		if err := cd.api.ResetProject(project); err != nil {
+			return err
+		}
+	}
+	// Service Directory's namespaces (#2357).
+	if sd := r.svc.serviceDirectory; sd != nil {
+		if err := sd.ResetProject(project); err != nil {
+			return err
+		}
+	}
 	if err := api.ResetProject(project); err != nil {
 		return err
 	}
@@ -591,6 +663,90 @@ func (r *computeResetter) ResetProject(_ context.Context, project string) error 
 		return ia.ResetProject(project)
 	}
 	return nil
+}
+
+// checkFirewallPolicyParent checks an organization or folder a
+// hierarchical firewall policy is made under or associated with (#2359).
+func (s *computeService) checkFirewallPolicyParent(parent string) error {
+	reg := s.reg()
+	if reg == nil {
+		return fmt.Errorf("resource manager is not served")
+	}
+	return reg.CheckParent(parent)
+}
+
+// nodeAncestry are the folders and the organization above projects/P or
+// folders/F, the nearest first (#2359).
+func (s *computeService) nodeAncestry(node string) []string {
+	reg := s.reg()
+	if reg == nil {
+		return nil
+	}
+	var out []string
+	if p, ok := strings.CutPrefix(node, "projects/"); ok {
+		anc, err := reg.Ancestry(p)
+		if err != nil {
+			return nil
+		}
+		for _, a := range anc[1:] {
+			switch a.Type {
+			case "folder":
+				out = append(out, "folders/"+a.ID)
+			case "organization":
+				out = append(out, "organizations/"+a.ID)
+			}
+		}
+		return out
+	}
+	for parent, i := node, 0; strings.HasPrefix(parent, "folders/") && i < 32; i++ {
+		f, err := reg.Folder(parent)
+		if err != nil {
+			return out
+		}
+		parent = f.Parent
+		if parent != "" {
+			out = append(out, parent)
+		}
+	}
+	return out
+}
+
+// firewallTag looks up a secure tag's value for firewall policy rules
+// (#2359): its key's GCE_FIREWALL purpose and the network its purpose data
+// names, "" for organization=auto.
+func (s *computeService) firewallTag(value string) (string, bool, bool) {
+	reg := s.reg()
+	if reg == nil {
+		return "", false, false
+	}
+	v, err := reg.TagValue(value)
+	if err != nil {
+		return "", false, false
+	}
+	k, err := reg.TagKey(v.GetParent())
+	if err != nil {
+		return "", false, false
+	}
+	if k.GetPurpose() != rmpb.Purpose_GCE_FIREWALL {
+		return "", false, true
+	}
+	n := k.GetPurposeData()["network"]
+	switch {
+	case n == "":
+	case strings.Contains(n, "/global/networks/"):
+		n = compute.Rel(n, "")
+	case strings.Count(n, "/") == 1:
+		p := strings.SplitN(n, "/", 2)
+		n = "projects/" + p[0] + "/global/networks/" + p[1]
+	}
+	return n, true, true
+}
+
+func (s *computeService) reg() *resourcemanager.Registry {
+	if s.registry == nil {
+		return nil
+	}
+	return s.registry()
 }
 
 // projectOrganization is the organization a registered project is in, for

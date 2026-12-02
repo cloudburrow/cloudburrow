@@ -142,10 +142,14 @@ PostgreSQL. Without the opt-in, `TestAlloyDBOmniRefusedWithoutAcceptance` runs i
 
 - `google_ml_integration` is CloudBurrow's own build of its SQL surface, calling model endpoints on
   this machine ([AlloyDB AI](#alloydb-ai-google_ml_integration-2285)).
-- AlloyDB's other engine features are absent: the columnar engine, `alloydb_scann`, adaptive
-  autovacuum, the AlloyDB query plan cache and index advisor. Their flags
-  (`google_columnar_engine.*`, `alloydb.*`, `google_db_advisor.enabled`) are accepted, validated
-  and stored, and PostgreSQL keeps them as placeholder settings with no effect.
+- `alloydb_scann`, `google_columnar_engine`, `google_db_advisor`, `bigquery_fdw`,
+  `google_plan_management`, `parameterized_views` and `external_search_fdw` are CloudBurrow's own
+  builds of their SQL surface ([AlloyDB's own
+  extensions](#alloydbs-own-extensions-2317)): the columnar engine plans and runs a columnar scan
+  but keeps no column store in memory, and ScaNN indexes are IVF indexes without quantization.
+- AlloyDB's other engine features are absent: adaptive autovacuum and the AlloyDB query plan
+  cache. Their flags (`alloydb.*`) are accepted, validated and stored, and PostgreSQL keeps them as
+  placeholder settings with no effect.
 
 ## Database versions and upgrades (#2291)
 
@@ -253,6 +257,248 @@ without PostGIS and pgRouting, and says why in the log. UNVERIFIED (re-read 2026
 GEOS, PROJ, GDAL and SFCGAL versions Google builds PostGIS with, and the GDAL drivers it enables
 (`postgis.gdal_enabled_drivers`, which here is PostGIS's default), which the page does not give.
 
+### plv8 and rdkit (#2315)
+
+The page lists `plv8` 3.2.3 ("Provides a procedural language for enabling JavaScript") and `rdkit`
+4.8.0 ("Provides functions for comparing, manipulating, and identifying molecular structures"),
+one version each, with no flag. Every PostgreSQL-engine server runs its version's plv8 and rdkit
+image, built over its PostGIS image (`components.AlloyDBPLV8RDKitBuild`), once per version per
+machine and reused by its tag's hash:
+
+| Extension | 14 | 15 | 16 | 17 | 18 | Google lists |
+| --- | --- | --- | --- | --- | --- | --- |
+| `plv8` | 3.2.3 | 3.2.3 | 3.2.3 | 3.2.3 | 3.2.3 | 3.2.3 |
+| `rdkit` | 4.8.0 | 4.8.0 | 4.8.0 | 4.8.0 | 4.8.0 | 4.8.0 |
+
+alloydbsuperuser's members create both, as they do the page's other extensions (both control files
+are marked trusted), and own them; a user without alloydbsuperuser is refused. plv8's language is a
+trusted one, so any role with `USAGE` writes functions in it.
+
+**plv8** is upstream's 3.2.3 release, pinned by hash. Its own build compiles V8 from source, which
+takes hours and does not build on musl (the images are alpine), so it is compiled against the V8
+that alpine's `nodejs-libs` package ships as `libnode` (V8 13.6, a few releases past the 11.x that
+3.2.3 vendors). That takes a few renames, made by `sed` in the Dockerfile and none of them a change
+of behaviour: `GetInternalField` returns `Local<Data>` since V8 12, `ScriptOrigin` no longer takes
+an isolate, `ArrayBuffer::Allocator::Reallocate` (which V8 never called) is gone, and PostgreSQL
+18's `TupleDesc` is read with `TupleDescAttr`, as plv8's own 3.2.4 does. On PostgreSQL 14 and 15,
+whose `DatumGetNumeric` macro casts to `Numeric`, the cast is ambiguous with V8's `v8::Numeric`
+after `using namespace v8`, so the macro is redefined in `plv8_type.cc` to cast to `::Numeric`
+(PostgreSQL 16 made it an inline function). `plv8_version()` answers
+3.2.3. UNVERIFIED (re-read 2026-12-01): the V8 release Google builds plv8 3.2.3 with, which the
+page does not give.
+
+**rdkit** is RDKit's cartridge from RDKit's `Release_2025_09_6`, the last release of the first
+series whose cartridge is 4.8.0, pinned by hash and statically linked, with InChI, the Avalon
+toolkit and CommonChem JSON as RDKit's own cartridge builds have them (`mol_inchi`, `avalon_fp`,
+`mol_to_json`). `CREATE EXTENSION` makes 4.8.0; `rdkit_toolkit_version()` answers 2025.09.6 and
+`rdkit_version()` the cartridge's own 0.77.0, as upstream's does. RDKit's libraries do not depend on the PostgreSQL
+version, and compiling them takes longer than anything else here (5.5 minutes on 4 cores of an
+M-series Mac), so they are an image of their own, `dev.local/cloudburrow-alloydb-rdkit`, built
+once per machine the first time any AlloyDB server starts; each version's image then compiles only
+the cartridge's sources against that version's headers, with the libraries mounted for the build
+and not copied into the server's image. UNVERIFIED (re-read 2026-12-01): which RDKit release Google
+builds the 4.8.0 cartridge from (`Release_2025_09_1` to `Release_2026_09_3` all make 4.8.0), and
+whether it has InChI and Avalon.
+
+Licences: plv8 PostgreSQL, V8 BSD-3-Clause, `libnode` MIT (with the ICU, OpenSSL, c-ares, nghttp2,
+brotli, zstd, simdjson, simdutf and ada libraries it links), RDKit and the Avalon toolkit
+BSD-3-Clause, InChI MIT, RingDecomposerLib BSD-3-Clause, better-enums BSD-2-Clause and Boost BSL-1.0:
+no GPL, LGPL or AGPL. Cairo and FreeType, which RDKit can draw with, are off. As with PostGIS, the
+sources are downloaded and compiled into a local image on your machine, and none of them is in this
+repository. A build that fails leaves the server on its PostGIS image without plv8 and rdkit, and
+says why in the log.
+
+### AlloyDB's own extensions (#2317)
+
+Google publishes no source of the extensions only AlloyDB has. CloudBurrow builds them from
+their documented SQL surface (re-read 2026-12-01: the extensions page, `create-scann-index`,
+`tune-indexes`, `reference/ann-index-reference`, `columnar-engine/*`, `use-index-advisor`,
+`configure-access-real-time-data`, `query-plan-management`, the parameterized secure views pages,
+`elastic-search`, `opensearch`, `solr-search`), as C and SQL in
+`internal/components/alloydbgoogle/`, compiled into each version's `google_ml_integration` image
+when the instance builds it, with `alloydb_scann`, `google_columnar_engine`,
+`google_plan_management` and `parameterized_views` preloaded on every PostgreSQL-engine server (the
+last two idle until their flag is on). Each is trusted, so a member of alloydbsuperuser creates it.
+
+| Extension | 14 | 15 | 16 | 17 | 18 |
+|---|---|---|---|---|---|
+| `alloydb_scann` | 0.1.3 | 0.1.3 | 0.1.3 | 0.1.3 | 0.1.3 |
+| `google_columnar_engine` | none | 10.5 | 10.6 | 10.6 | 10.6 |
+| `google_db_advisor` | 1.1 | 1.1 | 1.1 | 1.1 | 1.1 |
+| `bigquery_fdw` | 1.1 | 1.1 | 1.1 | 1.1 | 1.1 |
+| `google_plan_management` | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
+| `parameterized_views` (and `parameterized_secure_views`) | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
+| `external_search_fdw` | none | none | none | 1.0 | 1.0 |
+
+**alloydb_scann** adds the `scann` index access method with the `l2`, `dot_product` and `cosine`
+operator classes over pgvector's `vector`, and its options: `mode` (`AUTO`, the default, or
+`MANUAL`), `num_leaves`, `quantizer` (`SQ8`, `AH`, `FLAT`), `optimization`, `max_num_levels` and
+`auto_maintenance`, validated as Google's pages give them. Each index is an IVF index (pgvector
+0.8.5's IVFFlat, built and searched through it) of `num_leaves` lists; in `AUTO` mode
+`num_leaves` is the square root of the rows (`tune-indexes`). The build refuses what Google's
+does, in its words: an empty table (`FAILED_PRECONDITION`), fewer than 10,000 rows in `AUTO` mode,
+one row or no more rows than leaves (`INVALID_ARGUMENT`), and a partitioned parent; the
+`scann.allow_blocked_operations` setting (alloydbsuperuser's members only) and the
+`scann.enable_index_with_insufficient_data` flag bypass them. The search settings
+`scann.num_leaves_to_search`, `scann.pct_leaves_to_search`, `scann.pre_reordering_num_neighbors`,
+`scann.num_search_threads` and `scann.satisfy_limit` set how many lists a search reads.
+`pg_stat_ann_indexes` (with `indexconfig` such as `{num_leaves=110,max_num_levels=1,quantizer=SQ8}`
+and the leaves' size distribution), `pg_stat_ann_index_creation` and
+`scann_index_maintenance('index')` (a rebuild, a `MANUAL` index's leaves grown with its rows) are
+there. Automatic maintenance (`maintain-vector-indexes`, #2317 round 3) runs as Google's does: a
+"ScaNN index maintenance launcher" background worker wakes every
+`scann.maintenance_background_naptime_s` (60 seconds by default) and starts up to
+`scann.max_background_workers` workers, which rebuild (`REINDEX INDEX CONCURRENTLY`) each
+maintained index (`AUTO` mode, or `auto_maintenance = on`) whose table has changed by a tenth since
+its build; a `MANUAL` index gets leaves in proportion to its rows, so it splits as the table grows.
+With `scann.enable_preview_features` on (or `scann.enable_index_with_insufficient_data`), a
+maintained index on a table with too few rows is made anyway and built once the table has enough
+(10,000 rows in `AUTO` mode, more than `num_leaves` in `MANUAL`); `scann.enable_index_maintenance`
+off stops it all. Not built: quantization (vectors are stored whole, so recall is IVFFlat's and an
+index is larger than Google's) and two- and three-level trees, which an IVF index cannot be
+faithfully; `halfvec`, which Google does not document for ScaNN.
+
+**google_columnar_engine** needs the `google_columnar_engine.enabled` flag, as on Google
+(`CREATE EXTENSION` refuses it otherwise; PostgreSQL 14 has none). Its functions
+(`google_columnar_engine_add`, `_drop`, `_estimate`, `_refresh`, `_recommend`,
+`_reset_recommendation`, `_add_index`, `_drop_index`, `_memory_available`), the
+`google_columnar_engine.relations` flag and its views (`g_columnar_relations`,
+`g_columnar_columns`, `g_columnar_recommended_columns`, `g_columnar_indexes`) record which columns
+are in the column store. A `SELECT` over a table of at least 5,000 rows whose needed columns are all
+in it is planned as Google's "Verify columnar engine usage" shows: an `Append` of a `Custom Scan
+(columnar scan)`, with `Rows Removed by Columnar Filter` and `Columnar cache search mode`, over a
+`Seq Scan` that is `(never executed)`. The columnar scan reads the heap: there is no in-memory
+column store, so it is no faster, and `google_columnar_engine.memory_size_in_mb` reserves nothing.
+`google_columnar_engine_recommend` recommends the needed columns of the most scanned tables.
+
+Round 3 (#2317) adds `monitor-tune`'s and `add-frequent-expressions`' surfaces. `EXPLAIN
+(COLUMNAR_ENGINE)` adds a `Columnar Check:` line under each scan the columnar scan was not chosen
+for, with the first cause: `table is too small`, `column "c" is not in the CE store` or `column
+"c" has a CE unsupported data type` (the last two worded from the page's prose; UNVERIFIED, re-read 2026-12-01), and
+with `ANALYZE` the columnar scan's `Bytes fetched from storage cache` (the needed columns' bytes it
+read). `g_columnar_stat_statements` (which, as Google's, needs the `pg_stat_statements` extension)
+has each statement's `columnar_unit_read` (a unit is 4,096 blocks, as Google's example's numbers
+give it), `page_read`, `rows_filtered` and `columnar_scan_time` (milliseconds; UNVERIFIED, re-read 2026-12-01), by user,
+database and query ID; the vectorized times are 0, as there is no vectorized execution. Virtual
+columns for expressions (PostgreSQL 16 and later): `google_columnar_engine_add(...,
+expressions => '"profile ->> ''email''"')` adds `->` and `->>` expressions on `json` and `jsonb`
+columns, in Google's quoted syntax, to `g_columnar_virtual_columns` (`category`, `database_name`,
+`schemas`, `relations`, `description` such as `profile->>'email'`, `column_data_type`, `status`,
+`last_accessed_time`, `num_times_accessed`); with `google_columnar_engine.enable_virtual_columns_scan`
+on, a filter on the expression is satisfied by the virtual column, so the scan is columnar without
+its base column in the store. `_drop` removes them. The job scheduler, a "google_job_scheduler"
+background worker, runs auto-columnarization (`google_columnar_engine_recommend()`) every
+`google_columnar_engine.auto_columnarization_schedule` (`EVERY N HOURS` or `EVERY N DAYS`, every
+hour by default) while `enable_auto_columnarization` is on, and the index advisor's analysis (below)
+in each database that has the extension; `g_columnar_schedules` shows them (`schedule_name`,
+`schedule`, `last_run_start_time`, `last_run_end_time`, `next_run_time`, `run_count`,
+`last_run_status`: Google documents the view but not its columns, so these are UNVERIFIED, re-read 2026-12-01), and
+`google_columnar_engine_internal.run_schedule('AUTO_COLUMNARIZATION' | 'INDEX_ADVISOR')`
+(CloudBurrow's, alloydbsuperuser's members) runs one now. The `google_columnar_engine.*`,
+`google_db_advisor.*`, `google_job_scheduler.*` and `scann.*` flags of `reference/database-flags`,
+`columnar-engine-flags`, `index-advisor-flags` and `alloydb-flags` are accepted, with their restarts
+and bounds; the schedules are checked to be `EVERY N HOURS` or `EVERY N DAYS`.
+
+**google_db_advisor** gives `google_db_advisor_recommend_indexes()`, `google_db_advisor_reset()`
+and the views `google_db_advisor_recommended_indexes`, `google_db_advisor_workload_report` and
+`google_db_advisor_workload_statements`. It reads the statements `pg_stat_statements` (preloaded on
+every server) recorded, plans each generically with hypothetical indexes (HypoPG's, in the image
+since #2311) on the columns its sequential scans filter, up to `google_db_advisor.max_index_width`,
+and recommends each index that lowers a statement's cost, in Google's form (`CREATE INDEX ON
+"School"."Students"("age")`) with its estimated size. With
+`google_db_advisor.enable_vector_index_advisor` on (the default) and `alloydb_scann` created, a
+statement that orders a sequential scan of a table of at least 10,000 rows by a vector distance
+(`<->`, `<=>`, `<#>`) of a column no ScaNN index has gets `CREATE INDEX ON "s"."t" USING scann
+("embedding" cosine)` (the form is CloudBurrow's; UNVERIFIED, re-read 2026-12-01). The analysis also runs on a schedule
+(`google_db_advisor.enable_auto_advisor`, every `google_db_advisor.auto_advisor_schedule`, 24 hours
+by default), as postgres, within `recommendation_max_time_in_seconds` a run and
+`auto_advisor_max_time_in_seconds_per_day` a day; it plans each statement with the extension's
+schema and `public` as its `search_path`, so a statement naming a table elsewhere unqualified is
+passed over. The
+console's Query insights Edit has Google's Enable index advisor, Enable recommendations and the
+refresh frequency, as those flags.
+
+**bigquery_fdw** reads the instance's own BigQuery, never Google's: `CREATE SERVER ... FOREIGN DATA
+WRAPPER bigquery_fdw OPTIONS (runtime_project ...)`, a user mapping, and foreign tables `OPTIONS
+(project, dataset, table [, runtime_project])` whose columns are named as BigQuery's. A scan sends
+its GoogleSQL (the needed columns, and the filters BigQuery evaluates: a column compared with a
+constant, `LIKE`, `IS [NOT] NULL`, `AND`, `OR`, `NOT`) through the server's gateway, which runs it
+with BigQuery's `jobs.query` as the instance's default credentials; `EXPLAIN VERBOSE` shows it as
+`BigQuery Query`. Values follow Google's type mapping (`TIMESTAMP` as `timestamptz`, `BYTES` as
+`bytea`, `ARRAY` as an array, or a `vector` with `bigquery_fdw.enable_vector_downcasting` on). The
+foreign tables are read-only. An instance that does not serve BigQuery answers that it is not
+reachable. Not built: aggregate, `LIMIT` and join pushdown, and the cluster service account's IAM
+permissions on the BigQuery side.
+
+**google_plan_management** (Preview on Google) needs the `google_plan_management.enabled` flag,
+which restarts the instance, as on Google; `google_plan_management.enable_track_plans` and
+`google_plan_management.enable_steer_plans` (both on by default) need no restart. `CREATE
+EXTENSION google_plan_management` makes `google_plan_management_role` (granted to
+alloydbsuperuser with ADMIN OPTION), the views `tracked_plans_view` and `managed_plans_view` with
+Google's columns in Google's order, and `approve_plan`, `deny_plan` and `update_plan_status(...,
+'delete')`. The plan repository is the preloaded library's shared memory, up to 100,000 plans with
+no retention, kept across restarts as `pg_stat_statements` keeps its statistics. A query's
+`logical_query_id` is PostgreSQL's query identifier and its `plan_id` a hash of the plan's shape,
+so constants make neither another; the plan text is `EXPLAIN (VERBOSE, COSTS OFF)` with constants
+written `?`, as Google's example shows. A query with approved plans is steered: when its usual plan
+is not approved, it is planned again under the settings each approved plan was tracked under, then
+under a bounded set of `enable_*` combinations, and the cheapest approved plan found runs; when none
+can be reached, the usual plan runs. Partitioned tables, grouping sets and standbys are not tracked,
+as Google's limitations say. Differences: steering is a search over planner settings, not a stored
+plan, so an approved plan the settings cannot reproduce is not used; `plan_id` values are
+CloudBurrow's, not Google's.
+UNVERIFIED (re-read 2026-12-01, query-plan-management, which shows none of these): `total_execution_time` in seconds (Google's example
+`0.003937501` reads as seconds), the functions returning `void`, the wording of their errors, and
+`managed_plans_view` showing only the current database's plans.
+
+**parameterized_views** (parameterized secure views) needs the `parameterized_views.enabled` flag,
+which restarts the instance. The extensions page names it `parameterized_secure_views` and the
+how-to pages `CREATE EXTENSION parameterized_views`; both work, `parameterized_secure_views` making
+`parameterized_views` with it. A view is declared with Google's `$@NAME` parameters (`WHERE
+customer_id = $@app_end_userid`); PostgreSQL's parser has no hook for that syntax, so the instance
+rewrites it, outside quotes, comments and dollar quotes, into a call of
+`parameterized_views.view_parameter('NAME')` on every connection it serves (the AlloyDB connectors',
+direct and pooled ones, and ExecuteSql/AlloyDB Studio), only when the flag is on.
+`CREATE VIEW` gives each parameter the type PostgreSQL infers for it, so a value of the wrong type
+fails as Google's does (`invalid input syntax for type integer: "abc"`), and
+`parameterized_views.all_parameterized_views` lists each view with its definition in `$@` form.
+`execute_parameterized_query(query, param_names, param_values)` returns each row as `json`, and
+the form with `cursor_name` opens a forward-only cursor in the current transaction. `PREPARE name
+[(types)] AS RESTRICTED query` and `EXECUTE name [(args)] WITH VIEW PARAMETERS (NAME = value, ...)`
+work as Google's page shows. Inside the API, as Google documents: the query is read-only; only
+`SELECT` (without `FOR UPDATE`/`FOR SHARE` or data-modifying `WITH`), `SHOW`, `CALL`, `DO` and,
+with `parameterized_views.enable_explain` (settable only by alloydbsuperuser's members), `EXPLAIN`
+run; calls cannot nest; `dblink`, `pg_cron` and `pg_background` functions are refused; and the
+flags `parameterized_views.json_results_max_rows`, `json_results_max_size`,
+`max_parallel_workers_per_gather`, `statement_timeout`, `temp_file_limit` and `work_mem` limit
+each call. Outside the API, a parameterized view fails for its unset parameter. Differences:
+connections between pods inside the kind cluster do not pass through the instance's listeners, so
+`$@` is not rewritten on them; `pg_views` and `\d+` show the `view_parameter` form; the cursor
+API's limits apply while the cursor is opened, not at each `FETCH`.
+UNVERIFIED (re-read 2026-12-01, the parameterized secure views pages, which show none of them): the wording of the errors this extension raises.
+
+**external_search_fdw** (PostgreSQL 17 and 18, as Google's page lists it) reads Elasticsearch,
+OpenSearch and Solr as Google's `elastic-search`, `opensearch` and `solr-search` pages show: `CREATE
+SERVER ... FOREIGN DATA WRAPPER external_search_fdw OPTIONS (server, search_provider, auth_mode
+'secret_manager', auth_method, secret_path [, max_deadline_ms, pagination_num_results,
+pagination_context_timeout_ms])`, a user mapping, and foreign tables `OPTIONS (remote_table_name [,
+unique_key_sort_suffix])` with a `metadata external_search_fdw_schema.OpaqueMetadata` column and
+the index's fields. `ORDER BY metadata <@> 'QUERY'` is the search, in Lucene syntax or the backend's
+Query DSL as JSON. Each scan goes through the server's gateway, which reads the credentials from
+the instance's Secret Manager (Elasticsearch's API key as `ApiKey`; a `username:password`, or Solr's
+base64 of it, as Basic) and calls the backend's REST API: `_search` and the Scroll API for
+Elasticsearch and OpenSearch, the JSON Request API paged by `cursorMark` for Solr. The scan sends
+the needed fields, the filters comparing a field with a constant, the score sort and `LIMIT`, as
+Google's pushdown tables list, and `EXPLAIN VERBOSE` shows them (`Remote Query`, `Remote Filters`,
+`Remote Limit`). The foreign tables are read-only. The gateway calls only a server on this machine
+or a private network: one on the internet, or Google's, is refused. Not built: `ai.hybrid_search`,
+which joins these searches with a vector search. Differences: the error texts are CloudBurrow's.
+UNVERIFIED (re-read 2026-12-01, the three pages, which show none of them): the wording of the
+errors and of `EXPLAIN`'s lines.
+
+UNVERIFIED (re-read 2026-12-01): each function's return type where Google's pages give only examples, and the wording
+of the columnar engine's and bigquery_fdw's errors, which Google does not show.
+
 ### The page's other extensions, contrib versions and alloydbsuperuser (#2311)
 
 The extensions image also builds the page's other extensions and its two logical decoding plugins
@@ -296,13 +542,26 @@ lowered to the page's: its control file's default, with the update scripts past 
 | 17 | those, and `amcheck` 1.3, `ltree` 1.2, `pg_stat_statements` 1.10 |
 | 18 | those, and `btree_gist` 1.7, `citext` 1.6, `isn` 1.2, `lo` 1.1, `pg_freespacemap` 1.2, `postgres_fdw` 1.1, `pgcrypto` 1.3 |
 
-PostgreSQL 14's contrib is older than the page for three modules, which stay at their own
-versions: `btree_gist` 1.6, `pageinspect` 1.9 and `pg_stat_statements` 1.9. Their newer scripts
-call C functions that 14's libraries do not have. Query insights reads `pg_stat_statements`'s IO
-times from whichever columns its version has: 1.10's `blk_read_time` and `blk_write_time`, or
-1.11's `shared_`, `local_` and `temp_` columns. UNVERIFIED (re-read 2026-11-30): that AlloyDB's 16
-to 18 servers make the page's contrib versions. The page gives one version for every database
-version, and AlloyDB Omni's extensions pages give none.
+PostgreSQL 14's contrib is older than the page for three modules: `btree_gist` 1.6,
+`pageinspect` 1.9 and `pg_stat_statements` 1.9. 14's extensions image builds those three from
+PostgreSQL 15.19's contrib (its source archive, pinned by hash) and installs them over 14's, so 14
+also makes `btree_gist` 1.7 (with its `bool` operator class), `pageinspect` 1.11 (with the GiST
+page functions and `bigint` block numbers) and `pg_stat_statements` 1.10 (with the JIT and
+temporary-block columns) (`components.alloyDBContrib14Args`). Each library still serves its older
+versions' SQL, so a database made before keeps working and `ALTER EXTENSION ... UPDATE` takes it to
+the page's version. `btree_gist` builds unchanged. `pageinspect` and `pg_stat_statements` call a
+few functions 15 added, which a header supplies from 15's own definitions. 15's
+`pg_stat_statements` asks for its shared memory from a hook 14 does not have, so on 14 it asks at
+load, as 14's own does. 14 does not time temporary blocks' reads and writes, so on 14
+`temp_blk_read_time` and `temp_blk_write_time` stay 0, as they do on 15 with `track_io_timing`
+off. Statistics that `pg_stat_statements` saved before the new library start again, as after any
+change of its file format.
+
+Query insights reads `pg_stat_statements`'s IO times from whichever columns its version has: 1.10's
+`blk_read_time` and `blk_write_time`, or 1.11's `shared_`, `local_` and `temp_` columns.
+UNVERIFIED (re-read 2026-12-01): that AlloyDB's 14 and 16 to 18 servers make the page's contrib
+versions, and what AlloyDB 14 reports for `temp_blk_read_time` and `temp_blk_write_time`. The page
+gives one version for every database version, and AlloyDB Omni's extensions pages give none.
 
 **alloydbsuperuser.** "Only database users who are members of the alloydbsuperuser role can run
 the CREATE EXTENSION command." Every extension the page lists is marked trusted (pgAudit's and
@@ -334,12 +593,11 @@ postgis.net/docs/manual-3.6/postgis_installation.html): how AlloyDB lets a membe
 DATABASE`, and PostGIS's install page does not give the privileges either. AlloyDB may instead
 make alloydbsuperuser the owner of its databases; CloudBurrow takes the narrower route.
 
-Not built: `plv8` 3.2.3 (it compiles V8), `rdkit` 4.8.0 (it compiles RDKit's C++ with Boost),
-`oracle_fdw` 1.2 (it links Oracle's Instant Client, under Oracle's licence, which only you may
-accept), and AlloyDB's own `alloydb_scann`, `google_columnar_engine`, `google_db_advisor`,
-`google_plan_management`, `parameterized_secure_views`, `bigquery_fdw` and `external_search_fdw`,
-whose source Google does not publish. `CREATE EXTENSION` of any of these answers that it is not
-available. [gaps](gaps.md) has the follow-up issues.
+Not built: `oracle_fdw` 1.2 unless you accept Oracle Instant Client's terms
+([below](#oracle_fdw-on-your-acceptance-of-oracle-instant-clients-terms-2316)); otherwise
+`CREATE EXTENSION oracle_fdw` answers that it is not available. AlloyDB's own extensions
+are in [AlloyDB's own extensions](#alloydbs-own-extensions-2317). [gaps](gaps.md) has the follow-up
+issues.
 
 The licences of the sources compiled into the local image are PostgreSQL, BSD, 0BSD, ISC,
 Apache-2.0, MIT and, for `pg_background`, GPL-3.0. As with PostGIS, none of their source or
@@ -356,6 +614,73 @@ fails the upgrade's pre-upgrade check: the operation ends `FAILED_PRECONDITION`,
 stays on its version with its instances `READY`. Otherwise the primary's data is dumped and loaded
 into a server of the new version, and the read pools are rebuilt from it. UNVERIFIED (re-read 2026-11-29): the
 codes and wording of the refusals, which Google does not show.
+
+### oracle_fdw, on your acceptance of Oracle Instant Client's terms (#2316)
+
+Google's extensions page lists `oracle_fdw` 1.2, "a foreign data wrapper (FDW) for accessing Oracle
+databases", with no database flag, on every instance, and notes that "Clusters running on N2
+machine types use an Oracle 21c client" and the C4A series "a stable Oracle 19c client" (re-read
+2026-12-01: <https://docs.cloud.google.com/alloydb/docs/reference/extensions>). `oracle_fdw` links
+Oracle Instant Client, whose use is governed by Oracle's licence terms
+([Oracle Technology Network License Terms for Instant Client](https://www.oracle.com/downloads/licenses/instant-client-lic.html)).
+CloudBurrow never accepts them for you and never downloads Instant Client on its own: without your
+acceptance `CREATE EXTENSION oracle_fdw` answers, as before, `extension "oracle_fdw" is not
+available`.
+
+Accept them yourself in one of these ways; each is recorded with the cluster as who accepted (the
+user running CloudBurrow), when (UTC) and how, and `cloudburrow status` shows it (`status --format
+json` as `alloydb_oracle_instant_client_terms`):
+
+- for every new cluster: `cloudburrow up --accept-oracle-instant-client-terms`,
+  `CLOUDBURROW_ACCEPT_ORACLE_INSTANT_CLIENT_TERMS=Y` (exactly `Y`), or
+  `"alloydb": {"acceptOracleInstantClientTerms": true}` in a configuration file you name with
+  `--config` or `CLOUDBURROW_CONFIG` (a discovered `./cloudburrow.json` cannot: `up` refuses it);
+- for one cluster: the console's Create cluster checkbox, "I accept Oracle's licence terms for
+  Oracle Instant Client", which links Oracle's terms; or the request header
+  `X-CloudBurrow-Accept-Oracle-Instant-Client-Terms: Y` on `CreateCluster` or `RestoreCluster`
+  (gRPC metadata `x-cloudburrow-accept-oracle-instant-client-terms`), which the checkbox sends. Any
+  other value is `INVALID_ARGUMENT` and makes no cluster.
+
+The record is made when the cluster is created and kept: a cluster made before you accepted has no
+`oracle_fdw`, and one made under an acceptance keeps it after an `up` without one. A secondary
+cluster takes its primary's record. The console's cluster page shows `oracle_fdw` as available or
+not, with the acceptance. Unlike the Omni engine, the acceptance asks for nothing Google's API
+lacks, so a request without it is never refused.
+
+Only for a cluster with that record, its PostgreSQL servers run an image built over the one they
+would run otherwise (`components.AlloyDBOracleFDWBuild`). Its build, on your machine:
+
+- downloads Instant Client's Basic and SDK ZIPs from `download.oracle.com`, each pinned by version
+  and the SHA256 Oracle's download page lists: 21.24.0.0.0 on x86-64 servers and 19.33.0.0.0 on
+  Arm (Google's N2 and C4A clients; Oracle publishes no 21 for linux/arm64);
+- builds `oracle_fdw` 2.9.0 (PostgreSQL licence, its GitHub archive pinned by hash), whose control
+  file makes extension version 1.2, Google's; its control file is marked trusted, so
+  alloydbsuperuser's members create it, as the page's other extensions;
+- runs Instant Client, built for glibc, on the alpine (musl) server through alpine's `gcompat` and
+  `libc6-compat`, with `libaio` and `libnsl`, `oracle_fdw` linked against `libgcompat` ahead of
+  `libclntsh`, and Instant Client's directory on musl's library path; the build fails (and the
+  server keeps its image without `oracle_fdw`, and `up`'s log says why) when `ldd` finds a missing
+  library or an Instant Client symbol that does not resolve. The SDK is removed after the build.
+
+Nothing of Instant Client is in this repository, which has only the archives' addresses and hashes.
+No CloudBurrow test or CI job accepts the terms or builds this image (`test/repo`'s
+`TestNothingAcceptsOracleInstantClientTerms`): the tests check the refusal without an acceptance
+(`TestAlloyDBOracleFDWRefusedWithoutAcceptance`, the official client and connector) and that an
+acceptance is recorded and reaches the image's build arguments, where a fake stands in for the
+download (`TestOracleFDWAcceptancePlumbedToTheBuild`). So the extension itself, `CREATE EXTENSION
+oracle_fdw` on an accepted cluster and its queries against an Oracle database, is UNVERIFIED
+(re-read 2026-12-01: <https://docs.cloud.google.com/alloydb/docs/reference/extensions>; [gaps](gaps.md)). Google's caution about `BLOB` columns on its 21c client is not reproduced on
+purpose.
+
+To use it yourself, only if you accept Oracle's terms:
+
+```sh
+bin/cloudburrow up --detach --name ora --services alloydb --accept-oracle-instant-client-terms
+```
+
+then, on a new cluster's primary, as Google's codelab does: `CREATE EXTENSION oracle_fdw;`,
+`CREATE SERVER ora FOREIGN DATA WRAPPER oracle_fdw OPTIONS (dbserver '//host:1521/service');`,
+a `CREATE USER MAPPING`, and `IMPORT FOREIGN SCHEMA`.
 
 ### On both engines
 
@@ -797,6 +1122,133 @@ node's from its own server (#2277), and its instance-wide series are theirs toge
 summed, CPU utilization's mean and maximum, the least available memory, the most lag, and
 `postgres/instances` counting the nodes up and down one by one. System insights draws Node CPU
 usage and Node database availability once per node, named by its ID.
+
+Replication (#2261): every server runs with its own name as `cluster_name`, which a standby's WAL
+receiver streams as, and a node being built takes its base backup under that name too, so its
+primary's `pg_stat_replication` names each standby's server. The primary (or a secondary cluster's
+instance, for its own read pools) publishes `instance/postgres/replication/replicas`, its read
+pools' nodes by WAL sender state (`startup`, `catchup`, `streaming`, `backup`, `stopping`) and
+`replica_instance_id`, which a read pool's System insights view draws as Google's "Nodes and
+replication status", a chart a state; and, for each secondary cluster's instance streaming from
+it, `replication/maximum_secondary_lag` (its `replay_lag`) and `network_lag` (its `flush_lag`),
+labelled with the secondary's project, location, cluster and instance, its `application_name`
+(the secondary's server name) and `client_addr`. Every instance has `instance/postgresql/version`,
+a STRING gauge of its cluster's `database_version`, and `instance/postgres/average_connections`,
+its connections over its serving nodes; each node has `node/postgres/written_tuples_count`.
+Transparent query forwarding's `node/postgres/workload/distributed/tqf_query_count` is
+[its own section's](#transparent-query-forwarding-2354).
+
+## Advanced query insights (#2353)
+
+An instance's `observability_config` is advanced query insights, as Google documents them (docs
+re-read 2026-12-01: <https://docs.cloud.google.com/alloydb/docs/using-advanced-query-insights>,
+<https://docs.cloud.google.com/alloydb/docs/monitor-active-queries>):
+
+- **Fields and defaults.** A config given is stamped with Google's defaults for what it leaves
+  unset: `enabled` false, `preserve_comments` (Store query comments) false, `track_wait_events`
+  (Wait event analysis) true, `track_wait_event_types` (output only) true,
+  `max_query_string_length` (Query lengths) 10240, `record_application_tags` false,
+  `query_plans_per_minute` (Query plan sampling) 20 (the docs' default; the proto comment says
+  200), `track_active_queries` (Active query analysis) false. An instance that never set one has
+  none (UNVERIFIED, docs re-read 2026-12-01). A query length outside 1024 to 100000 bytes, or plans outside 0 to 200, is
+  INVALID_ARGUMENT; turning them on for a secondary cluster's instance is FAILED_PRECONDITION
+  (Google: "you can't enable advanced query insights on secondary clusters"; codes and messages
+  UNVERIFIED, docs re-read 2026-12-01). An update mask may name the whole config or a field of it
+  (`observability_config.preserve_comments`).
+- **Restart.** Turning them on or off, or a new query length while on, restarts a PostgreSQL 17
+  or earlier instance (`MAINTENANCE`, then `READY`), as Google's does; PostgreSQL 18 and later do
+  not restart. Each server runs with `track_activity_query_size` at the query length while on
+  (PostgreSQL's 1024 while off), so `pg_stat_activity` keeps that much of each query. A
+  PostgreSQL 18 instance, which does not restart, takes a new length at its next restart:
+  PostgreSQL itself only reads it at start; until then the texts shown are cut to the length.
+- **What they change.** While on, they replace standard Query insights' query length, plan
+  sampling and application tags (`query_insights_config`'s are kept, and used again once off).
+  Query texts lose their comments unless Store query comments is on; constants are shown as
+  `$n`. Wait event analysis off leaves wait events out of the load. The standard Query insights
+  metrics are still published; Google documents no Cloud Monitoring metric of advanced query
+  insights' own, and none is published.
+- **Dashboard.** The telemetry collector's one-second `pg_stat_activity` samples (#2253) are
+  kept per minute for the last hour by database, user, query, wait event type and wait event (CPU
+  when a backend waits on nothing), each sample one second of load. Query insights' view of the
+  instance becomes Google's Database load chart by Query, Wait event type, Wait event, Database
+  or User (the top ten, or the top nine and Others when there are more, beside CPU capacity) and
+  its Top dimensions by database load table with Google's columns for each (Queries: Avg Exec
+  Time (ms), Total execution time (ms), Rows Returned, Times Called, %load by chart dimension;
+  Wait event types and Wait events: Avg and Total time spent in wait (ms) and their count;
+  Database and User: Avg and Total time spent in the database or user (ms)). Turning advanced
+  query insights on resets the dashboard, as Google's does.
+- **Active queries** (`track_active_queries`). Read from `pg_stat_activity` on each of the
+  instance's nodes when the page is drawn: the scorecards Connections by connection state,
+  Connections by wait event type (CPU for an active connection waiting on nothing) and
+  Transaction durations (buckets `< 1 s` to `> 10 min`, UNVERIFIED, docs re-read 2026-12-01: Google names none);
+  the Longest running transactions table, the top 50 `active` and `idle in transaction`
+  transactions longest first, in Google's columns (Query duration 0 when idle in transaction);
+  each transaction's blocked processes (`pg_blocking_pids`) under it, up to three levels deep,
+  marked waiting and blocking; Database and User filters, and Node ID for a read pool; Auto-refresh
+  every 60 seconds; and a row's Terminate connection, confirmed, which runs
+  `pg_terminate_backend` on that node and, as Google's, says nothing when it fails. CloudBurrow's
+  own connections (its admin user and its insights sampler) are not listed and cannot be
+  terminated.
+- **Tools.** gcloud's `alloydb instances update --[no-]observability-config-enabled` and its
+  `--observability-config-*` flags; Terraform's `observability_config` block, which only
+  `hashicorp/google-beta` has, which `cloudburrow terraform` points at v1beta, google-beta's own base
+  path (v1's JSON refuses v1beta's fields), as it points google at v1
+  (`TestTerraformAlloyDBObservability2353`).
+
+Not built: the Edit dialog's Enable index advisor (AlloyDB's index advisor, with
+`google_db_advisor`, #2317), v1beta's `track_client_address` and `assistive_experiences_enabled`
+(kept as given through v1beta, but acted on by nothing), and dashboard ranges longer than the last hour.
+
+## Transparent query forwarding (#2354)
+
+A PostgreSQL 17 or 18 cluster's primary forwards eligible read-only queries to its read pools, as
+Google documents transparent query forwarding (Preview; docs read 2026-12-01:
+<https://docs.cloud.google.com/alloydb/docs/transparent-query-forwarding>). CloudBurrow's
+`alloydb_tqf` library, built into the 17 and 18 extensions images and preloaded on their servers,
+does the forwarding inside PostgreSQL:
+
+- **Setting.** `alloydb.enable_query_forwarding`, a boolean, off by default, no restart: `SET
+  alloydb.enable_query_forwarding = TRUE;` for a session, `ALTER DATABASE app SET
+  alloydb.enable_query_forwarding = ON;` for a database's new connections. A value that is not a
+  boolean is PostgreSQL's `parameter "alloydb.enable_query_forwarding" requires a Boolean value`
+  (22023). It is no database flag (Google's flags reference does not list it). On 14 to 16 there is
+  no library: the name is a placeholder, as any `alloydb.*` name is, and nothing is forwarded.
+- **Where to.** Only the primary forwards, only to the serving nodes of its own cluster's read
+  pools (never a secondary cluster, never the standby); the telemetry collector keeps the list
+  every few seconds, so a read pool created, scaled, stopped or deleted counts within seconds. A
+  query goes to the node with the fewest active client connections among those with fewer than
+  their vCPUs ("underutilized"); with none, the primary runs it.
+- **Eligible.** A read-only `SELECT` with no row-level lock; no temporary, unlogged or catalog
+  tables; no volatile, user-defined or SQL-language function or procedure, no `nextval()` and no
+  SQL value function (`CURRENT_DATE`, `LOCALTIME`, `USER`, `CURRENT_SCHEMA`...); every result
+  column's type has binary send and receive functions; the forwarding overhead small beside the
+  query's cost, so index lookups stay on the primary. Inside a transaction block ("limited
+  support") only a `READ COMMITTED` transaction that has written nothing yet forwards. Only the
+  simple query protocol's queries are forwarded (a prepared or extended-protocol statement runs on
+  the primary), and only a built-in user's: an IAM user's sessions through the connectors are
+  marked and not forwarded ("IAM-based authentication isn't supported").
+- **EXPLAIN.** An eligible query's plan, with the setting on, ends with `Query Forwarding:
+  Eligible. (overhead=1250.02)`; an ineligible one's has no such line. The overhead is 1250 plus
+  two `cpu_tuple_cost` a row returned, and a query is eligible when it is at most a tenth of the
+  plan's total cost (UNVERIFIED, docs re-read 2026-12-01: Google publishes neither; its example's 1250.02 for one row is
+  what the formula gives). On PostgreSQL 18 the JSON, YAML and XML formats carry it as `Query
+  Forwarding`; PostgreSQL 17 has no hook for those formats, so only the text format shows it.
+- **Read-your-writes.** Before running a query on a node the primary flushes its WAL and waits up
+  to 500 ms for the node to have replayed it, so a session sees its own writes; a node behind
+  longer, gone or failing is a fallback to the primary. The node runs the statement in the
+  client's role and settings and returns its rows in binary.
+- **Metric.** `node/postgres/workload/distributed/tqf_query_count` (DELTA INT64, `status`
+  `completed`, `fallback` or `disqualified`) on the primary's node: each top-level `SELECT` run
+  with the setting on is one of them. Google's page names an internal CUMULATIVE metric
+  (`internal/database/postgresql/workload/distributed/tqf_query_count`); the public metrics list's
+  DELTA one is served.
+- **Console.** Google's console has no control of its own: AlloyDB Studio and `ExecuteSql` run
+  the statements in one session over the simple protocol, so `SET` and `EXPLAIN` show the line
+  and the query is forwarded; Metrics explorer has TQF query count under the Instance node
+  resource (`TestAlloyDBQueryForwardingThroughThePage2354`).
+
+`TestAlloyDBQueryForwarding2354` (alloydbmetrics shard) checks all of it through the official
+AlloyDB and Cloud Monitoring clients and the Go connector, on PostgreSQL 17.
 
 ## Customer-managed encryption keys (#2313)
 

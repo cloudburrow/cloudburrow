@@ -17,9 +17,12 @@
 //	    -for DURATION it stops after that long, keeping what it fetched,
 //	    for the next to go on from; DIR/dataflow-templates/m2/.complete-MODULE
 //	    marks them all fetched
-//	ranger
+//	ranger [-timeout DURATION]
 //	    builds the Dataproc RANGER component's Admin image (Apache Ranger
-//	    from its pinned source release) and prints its tag
+//	    from its pinned source release) and prints its tag; docker build's
+//	    output streams to stderr step by step, each attempt is stopped
+//	    after sparkproc.RangerAttemptTimeout and run again, and with
+//	    -timeout it fails after that long, saying where it was (#2338)
 //
 // Nothing here reaches Google: the sources and libraries are the ones the
 // instance would fetch (GitHub's archive, Maven Central, PyPI), each
@@ -55,7 +58,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: prebuild dataflow-modules | dataflow-templates|dataflow-libraries -cache DIR -module MODULE [-for DURATION] | ranger")
+	fmt.Fprintln(os.Stderr, "usage: prebuild dataflow-modules | dataflow-templates|dataflow-libraries -cache DIR -module MODULE [-for DURATION] | ranger [-timeout DURATION]")
 	os.Exit(2)
 }
 
@@ -109,10 +112,18 @@ func run(ctx context.Context, cmd string, args []string) error {
 		log.Printf("DataflowTemplates %s %s is built in %s", beamrun.TemplatesRelease, *module, p.Dir(*module))
 		return nil
 	case "ranger":
-		if len(args) != 0 {
+		fs := flag.NewFlagSet(cmd, flag.ExitOnError)
+		timeout := fs.Duration("timeout", 0, "stop building after this long, failing, when not 0 (CI: before its job's timeout, so the failure is reported)")
+		_ = fs.Parse(args)
+		if fs.NArg() != 0 {
 			usage()
 		}
-		tag, err := sparkproc.RangerImage(ctx, "")
+		if *timeout > 0 {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, *timeout)
+			defer cancel()
+		}
+		tag, err := sparkproc.RangerImageStreaming(ctx, "", os.Stderr)
 		if err != nil {
 			return err
 		}

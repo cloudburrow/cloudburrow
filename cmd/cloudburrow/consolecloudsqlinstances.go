@@ -56,7 +56,7 @@ const cloudSQLInstancesNote = "Each created instance is a server of its own, fro
 	"database version (PostgreSQL 13 to 18, MySQL 8.0 or 8.4), reached through the connectors on port 3307. The instances `up` runs " +
 	"(postgres, mysql) cannot be edited or deleted here. A backup is a dump of the server's databases, kept on the host; " +
 	"an instance with REGIONAL availability has a synchronous standby, and Failover makes it the primary under the same connection name. " +
-	"Cloud SQL Studio signs in with a built-in user's password or by IAM database authentication."
+	"Cloud SQL Studio signs in with a built-in user's password or by IAM database authentication (on SQL Server, with a built-in user's password only)."
 
 func (p cloudSQLInstancesProvider) api(ctx context.Context) (*sqladminapi.Service, error) {
 	return sqladminapi.NewService(ctx, option.WithEndpoint("http://"+p.endpoint+"/"), option.WithoutAuthentication(),
@@ -249,6 +249,9 @@ func (p cloudSQLInstancesProvider) Create(ctx context.Context, project string, v
 	if k := strings.TrimSpace(v["kmsKeyName"]); k != "" {
 		in.DiskEncryptionConfiguration = &sqladminapi.DiskEncryptionConfiguration{KmsKeyName: k}
 	}
+	if in.Tags, err = console.ParseMap(v["tags"]); err != nil {
+		return "", fmt.Errorf("tags: %w", err)
+	}
 	call := svc.Instances.Insert(project, in).Context(ctx)
 	if sqladmin.IsSQLServer(in.DatabaseVersion) && v["mssqlEula"] == "true" {
 		// The user's own acceptance of Microsoft's licence for this
@@ -335,6 +338,9 @@ func (p cloudSQLInstancesProvider) detailAll(ctx context.Context, project string
 	d, in, svc, err := p.detailAllOf(ctx, project, path)
 	if err == nil && in != nil && in.InstanceType != "ON_PREMISES_INSTANCE" {
 		d.Actions = append(instanceOps(in), d.Actions...)
+	}
+	if err == nil && in != nil && sqlIsReadPool(in) {
+		d.Actions = withoutPoolRefused(d.Actions)
 	}
 	return d, in, svc, err
 }
@@ -460,6 +466,9 @@ func (p cloudSQLInstancesProvider) detailAllOf(ctx context.Context, project stri
 	d.Sections = []console.Section{{ID: "backups", Label: "Backups", Kind: console.KindListing, Listing: runs},
 		{ID: "project-backups", Label: "Project backups", Kind: console.KindListing, Listing: projectBackupsListing(ctx, svc, project, name)},
 		{ID: "client-certificates", Label: "Client certificates", Kind: console.KindListing, Listing: certs}}
+	if nodes, ok := readPoolNodesSection(in); ok {
+		d.Sections = append(d.Sections, nodes)
+	}
 	var dbUserActs []console.Action
 	if in.State == "RUNNABLE" {
 		secs, dbNames, userRefs := instanceDatabasesAndUsers(ctx, svc, project, in)
@@ -467,7 +476,7 @@ func (p cloudSQLInstancesProvider) detailAllOf(ctx context.Context, project stri
 		dbUserActs = databaseUserActions(in, dbNames, userRefs)
 	}
 	backupActs, transferActs := p.backupActions(ids, sqlOtherInstances(ctx, svc, project, in)), transferActions()
-	replicaActs := replicaActions(in)
+	replicaActs := append(replicaActions(in), readPoolActions(in)...)
 	if sqladmin.IsSQLServer(in.DatabaseVersion) {
 		backupActs, transferActs = sqlServerBackupActions(backupActs), sqlServerTransferActions()
 		replicaActs = sqlServerReplicaActions(in, replicaActs)
@@ -764,6 +773,11 @@ func selectedObjects(v string) []*sqladminapi.SelectedObjects {
 // replicaActions are Create read replica on a primary, and Promote, Stop
 // replication and Start replication on a read replica (#1330).
 func replicaActions(in *sqladminapi.DatabaseInstance) []console.Action {
+	if sqlIsReadPool(in) {
+		// A read pool has no replicas and is not promoted, nor its
+		// replication stopped (about-read-pools, #1524).
+		return nil
+	}
 	create := console.Action{ID: "create-replica", Label: "Create read replica", Fields: []console.Field{{Name: "replica",
 		Label: "Replica instance ID", Type: "text", Required: true, Pattern: "^[a-z][a-z0-9\\-]{0,53}[a-z0-9]$",
 		Help: "A new instance replicating from this one by the engine's own replication; it takes no writes. " +
@@ -1237,6 +1251,10 @@ func (p cloudSQLInstancesProvider) actAt(ctx context.Context, project string, pa
 	if err != nil {
 		return err
 	}
+	// Read pools (#1524, consolecloudsqlreadpool.go).
+	if ok, err := readPoolAct(ctx, svc, project, name, action, v); ok {
+		return err
+	}
 	var id int64
 	if action == "restore-backup" || action == "delete-backup" {
 		if id, err = strconv.ParseInt(strings.TrimSpace(v["backup"]), 10, 64); err != nil {
@@ -1407,7 +1425,7 @@ func (p cloudSQLInstancesProvider) actAt(ctx context.Context, project string, pa
 		if d := strings.TrimSpace(v["database"]); d != "" {
 			x.Databases = []string{d}
 		}
-		if x.FileType == "BAK" {
+		if x.FileType == "BAK" || x.FileType == "TDE" {
 			sqlServerExport(x, v)
 		} else if x.FileType == "CSV" {
 			x.CsvExportOptions = &sqladminapi.ExportContextCsvExportOptions{SelectQuery: strings.TrimSpace(v["selectQuery"])}
@@ -1428,7 +1446,7 @@ func (p cloudSQLInstancesProvider) actAt(ctx context.Context, project string, pa
 		_, err = svc.Instances.Export(project, name, &sqladminapi.InstancesExportRequest{ExportContext: x}).Context(ctx).Do()
 	case "import":
 		x := &sqladminapi.ImportContext{Uri: strings.TrimSpace(v["uri"]), FileType: v["fileType"], Database: strings.TrimSpace(v["database"])}
-		if x.FileType == "BAK" {
+		if x.FileType == "BAK" || x.FileType == "TDE" {
 			sqlServerImport(x, v)
 		} else if x.FileType == "CSV" {
 			x.CsvImportOptions = &sqladminapi.ImportContextCsvImportOptions{Table: strings.TrimSpace(v["table"])}

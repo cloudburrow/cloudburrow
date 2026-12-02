@@ -4,6 +4,7 @@ package compat
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -13,6 +14,7 @@ import (
 	"cloud.google.com/go/bigquery"
 	"cloud.google.com/go/dataflow/apiv1beta3/dataflowpb"
 	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 )
 
@@ -40,21 +42,56 @@ type kafkaBroker struct {
 	// Client reaches the broker from the test (its EXTERNAL listener).
 	Client *kgo.Client
 	Admin  *kadm.Client
-	// external is the test's end of the tunnel to the EXTERNAL listener.
+	// external is the test's end of the tunnel to the EXTERNAL listener,
+	// local its port.
 	external string
+	local    int
+	vm       *vmServer
 }
 
 // newKafkaBroker starts a single-node broker on a new debian-12 VM named
 // vm on the project's default network.
 func newKafkaBroker(t *testing.T, ctx context.Context, h *Harness, project, vm string) *kafkaBroker {
 	t.Helper()
-	v := newVMServer(t, ctx, h, project, vm)
+	b := newKafkaBrokerWith(t, ctx, h, project, vm, kafkaOpts{})
+	b.Start(t, ctx)
+	return b
+}
+
+// kafkaOpts place a broker: on a subnetwork, its PLAINTEXT listener on
+// the VM's internal IP only, advertised by a name.
+type kafkaOpts struct {
+	// Subnet is the VM's subnetwork in vmServerZone's region ("" the
+	// default network).
+	Subnet string
+	// BindInternal binds the PLAINTEXT listener to the VM's internal IP
+	// only, and the EXTERNAL one to its loopback, rather than every
+	// address.
+	BindInternal bool
+	// Host is the name PLAINTEXT is advertised at, which the job's
+	// clients reconnect to ("" the internal IP); Bootstrap uses it too.
+	Host func(v *vmServer) string
+}
+
+// newKafkaBrokerWith makes the VM and installs the broker on it; Start
+// starts it.
+func newKafkaBrokerWith(t *testing.T, ctx context.Context, h *Harness, project, vm string, o kafkaOpts) *kafkaBroker {
+	t.Helper()
+	v := newVMServerOn(t, ctx, h, project, vm, o.Subnet)
 	bin := imageArchive(t, kafkaNativeImage, "/opt/kafka/kafka.Kafka")
 	local := freePort(t)
+	host := v.IP
+	if o.Host != nil {
+		host = o.Host(v)
+	}
+	listeners := "listeners=PLAINTEXT://:9092,CONTROLLER://localhost:9093,EXTERNAL://:9094"
+	if o.BindInternal {
+		listeners = "listeners=PLAINTEXT://" + v.IP + ":9092,CONTROLLER://localhost:9093,EXTERNAL://127.0.0.1:9094"
+	}
 	props := strings.Join([]string{
 		"process.roles=broker,controller", "node.id=1", "controller.quorum.voters=1@localhost:9093",
-		"listeners=PLAINTEXT://:9092,CONTROLLER://localhost:9093,EXTERNAL://:9094",
-		fmt.Sprintf("advertised.listeners=PLAINTEXT://%s:9092,EXTERNAL://127.0.0.1:%d", v.IP, local),
+		listeners,
+		fmt.Sprintf("advertised.listeners=PLAINTEXT://%s:9092,EXTERNAL://127.0.0.1:%d", host, local),
 		"listener.security.protocol.map=PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT",
 		"controller.listener.names=CONTROLLER", "inter.broker.listener.name=PLAINTEXT", "log.dirs=/var/lib/kafka/data",
 		"offsets.topic.replication.factor=1", "transaction.state.log.replication.factor=1", "transaction.state.log.min.isr=1",
@@ -66,12 +103,20 @@ func newKafkaBroker(t *testing.T, ctx context.Context, h *Harness, project, vm s
 		"; printf '%s\\n' '"+strings.ReplaceAll(props, "\n", "' '")+"' | sudo tee /opt/kafka/mounted/server.properties >/dev/null"+
 		"; sudo cp /opt/kafka/mounted/server.properties /opt/kafka/defaults/server.properties"+
 		"; sudo env CLUSTER_ID=5L6g3nShT-eMCtK--X86sw /opt/kafka/kafka.Kafka setup --default-configs-dir /opt/kafka/defaults"+
-		" --mounted-configs-dir /opt/kafka/mounted --final-configs-dir /opt/kafka/config"+
-		"; sudo systemd-run --unit kafka --property=Restart=on-failure /opt/kafka/kafka.Kafka start --config /opt/kafka/config/server.properties"+
-		"; for i in $(seq 1 60); do (echo > /dev/tcp/127.0.0.1/9092) 2>/dev/null && echo KAFKA-UP && exit 0; sleep 1; done; sudo journalctl -u kafka --no-pager | tail -30; exit 1",
-		"KAFKA-UP", bin)
-	v.tunnel(t, local, 9094)
-	b := &kafkaBroker{IP: v.IP, Bootstrap: v.IP + ":9092", external: fmt.Sprintf("127.0.0.1:%d", local)}
+		" --mounted-configs-dir /opt/kafka/mounted --final-configs-dir /opt/kafka/config && echo KAFKA-INSTALLED",
+		"KAFKA-INSTALLED", bin)
+	return &kafkaBroker{IP: v.IP, Bootstrap: host + ":9092", external: fmt.Sprintf("127.0.0.1:%d", local), vm: v, local: local}
+}
+
+// Start starts the broker installed on its VM and connects the test's
+// client to it.
+func (b *kafkaBroker) Start(t *testing.T, ctx context.Context) {
+	t.Helper()
+	v := b.vm
+	v.script(t, "sudo systemd-run --unit kafka --property=Restart=on-failure /opt/kafka/kafka.Kafka start --config /opt/kafka/config/server.properties"+
+		"; for i in $(seq 1 60); do (echo > /dev/tcp/127.0.0.1/9094) 2>/dev/null && echo KAFKA-UP && exit 0; sleep 1; done; sudo journalctl -u kafka --no-pager | tail -30; exit 1",
+		"KAFKA-UP")
+	v.tunnel(t, b.local, 9094)
 	kc, err := kgo.NewClient(kgo.SeedBrokers(b.external), kgo.Dialer(vmDial), kgo.AllowAutoTopicCreation())
 	if err != nil {
 		t.Fatal(err)
@@ -89,13 +134,26 @@ func newKafkaBroker(t *testing.T, ctx context.Context, h *Harness, project, vm s
 			t.Fatalf("the broker through the SSH tunnel: %v", err)
 		}
 	}
-	return b
 }
 
 // topic makes a topic of one partition.
 func (b *kafkaBroker) topic(t *testing.T, ctx context.Context, name string) {
 	t.Helper()
 	resp, err := b.Admin.CreateTopic(ctx, 1, 1, nil, name)
+	if err != nil || resp.Err != nil {
+		t.Fatalf("CreateTopic(%s): %v %v", name, err, resp.Err)
+	}
+}
+
+// ensureTopic makes a topic of one partition unless it is there: a job
+// writing to a broker that auto-creates topics may have made it first.
+func (b *kafkaBroker) ensureTopic(t *testing.T, ctx context.Context, name string) {
+	t.Helper()
+	// kadm's CreateTopic answers the topic's own error as its error too.
+	resp, err := b.Admin.CreateTopic(ctx, 1, 1, nil, name)
+	if errors.Is(err, kerr.TopicAlreadyExists) && errors.Is(resp.Err, kerr.TopicAlreadyExists) {
+		return
+	}
 	if err != nil || resp.Err != nil {
 		t.Fatalf("CreateTopic(%s): %v %v", name, err, resp.Err)
 	}

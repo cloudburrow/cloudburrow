@@ -2501,6 +2501,10 @@ svg.bq-chart { display: block; border: 1px solid var(--border); border-radius: v
 .spanner-explorer summary { cursor: pointer; display: flex; align-items: center; gap: 4px; }
 .spanner-explorer .bq-menu { position: absolute; }
 .spanner-explorer-table summary { justify-content: space-between; }
+.spanner-explorer-search { width: 100%; box-sizing: border-box; margin: 0 0 8px; }
+.spanner-explorer-table .spanner-explorer-group { margin-left: 12px; }
+#saved-query-view { margin-top: 16px; }
+#saved-query-view textarea { width: 100%; box-sizing: border-box; }
 .spanner-editor { width: 100%; box-sizing: border-box; min-height: 160px; }
 .spanner-editor-tab { display: inline-flex; align-items: center; }
 .spanner-editor-actions { margin: 8px 0; }
@@ -3060,6 +3064,8 @@ tr.log-entry.is-located { outline: 2px solid var(--accent); outline-offset: -2px
 @media (max-width: 960px) { .compute-create-layout { grid-template-columns: minmax(0, 1fr); } }
 .compute-price { position: sticky; top: calc(var(--page-header-h, 0px) + 16px); }
 .compute-price-monthly { font-size: 28px; margin: 0 0 4px; color: var(--text); }
+.compute-policy-json { max-height: 320px; overflow: auto; white-space: pre; background: var(--surface-alt); border: 1px solid var(--border); padding: 8px; border-radius: var(--radius-control); }
+#compute-policy-permissions td code { word-break: break-all; }
 .compute-size { display: flex; align-items: flex-start; gap: 8px; padding: 8px 0; }
 .compute-size-note { display: block; }
 .compute-events { list-style: none; padding: 0; margin: 0 0 12px; }

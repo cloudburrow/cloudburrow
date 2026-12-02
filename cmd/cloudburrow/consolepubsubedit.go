@@ -457,18 +457,28 @@ func (p pubsubSubscriptionsProvider) Edit(ctx context.Context, project string, p
 			// The emulator stores attributes with no endpoint, on what is
 			// then a pull subscription they do nothing for.
 			errs = append(errs, errors.New("push attributes need a push endpoint; empty both for a pull subscription"))
-		case endpoint != cur.GetPushConfig().GetPushEndpoint() || !maps.Equal(attrs, cur.GetPushConfig().GetAttributes()):
+		case endpoint == "" && pushAuthWithoutEndpoint(values):
+			errs = append(errs, errPushAuthWithoutEndpoint)
+		default:
 			push := &pubsubpb.PushConfig{}
 			if endpoint != "" {
-				// What the form does not show (an OIDC token, the payload
-				// wrapper) is kept as it is.
+				// What the form does not show is kept as it is, and so are
+				// an OIDC token and the payload wrapper when a form without
+				// Enable authentication and Enable payload unwrapping is
+				// posted (#2341).
 				if cur.GetPushConfig() != nil {
 					push = proto.Clone(cur.GetPushConfig()).(*pubsubpb.PushConfig)
 				}
 				push.PushEndpoint, push.Attributes = endpoint, attrs
+				applyPushAuth(push, values)
 			}
-			upd.PushConfig = push
-			paths = append(paths, "push_config")
+			if cur.GetPushConfig() == nil && endpoint == "" {
+				break
+			}
+			if !samePushConfig(push, cur.GetPushConfig()) {
+				upd.PushConfig = push
+				paths = append(paths, "push_config")
+			}
 		}
 	}
 

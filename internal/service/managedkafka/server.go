@@ -1,0 +1,1039 @@
+// Package managedkafka serves Google Cloud Managed Service for Apache Kafka
+// (managedkafka.googleapis.com v1, #2358): clusters, their topics and their
+// consumer groups, over real Apache Kafka brokers.
+//
+// Each cluster is three Apache Kafka brokers in KRaft mode (the official
+// apache/kafka image, pinned by digest), one per zone of the cluster's
+// region, as Google spreads a cluster's brokers over three zones. A
+// Provisioner runs them; the API reads and changes topics and consumer
+// groups on the brokers themselves, so a topic a client makes through the
+// Kafka protocol is listed by ListTopics, as on Google.
+//
+// Clients reach a cluster as Google documents it
+// (docs.cloud.google.com/managed-service-for-apache-kafka/docs/authentication-kafka,
+// read 2026-12-01): at its bootstrap address,
+// bootstrap.CLUSTER.REGION.managedkafka.PROJECT.cloud.goog:9092, over TLS
+// only, authenticated with SASL OAUTHBEARER (Google's
+// GcpLoginCallbackHandler token) or SASL PLAIN (a principal's email and an
+// access token). Front, in front.go, is that listener.
+//
+// What later rounds build answers UNIMPLEMENTED: ACLs, Kafka Connect
+// clusters and connectors, customer-managed encryption keys and mTLS.
+package managedkafka
+
+import (
+	"context"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"os"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	longrunningpb "cloud.google.com/go/longrunning/autogen/longrunningpb"
+	mkpb "cloud.google.com/go/managedkafka/apiv1/managedkafkapb"
+	rpcstatus "google.golang.org/genproto/googleapis/rpc/status"
+	"google.golang.org/grpc"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
+	"google.golang.org/protobuf/types/known/anypb"
+	"google.golang.org/protobuf/types/known/emptypb"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/cloudburrow/cloudburrow/internal/aipfilter"
+	"github.com/cloudburrow/cloudburrow/internal/apierror"
+	"github.com/cloudburrow/cloudburrow/internal/locations"
+)
+
+// clusterUpdating is Cluster.State UPDATING, which the discovery document
+// publishes (4) and the v1 proto does not yet (overlay.go).
+const clusterUpdating = mkpb.Cluster_State(4)
+
+// Brokers is how many brokers each cluster runs: one per zone of three,
+// as Google places a cluster's brokers.
+const Brokers = 3
+
+// Capacity limits, from CapacityConfig's documentation and "Create a
+// cluster" (read 2026-12-01): at least 3 vCPUs, at least 3 GiB, and
+// between 1 GiB and 8 GiB of memory per vCPU.
+const (
+	MinVCPUs        = 3
+	MinMemoryBytes  = 3 << 30
+	minGiBPerVCPU   = 1
+	maxGiBPerVCPU   = 8
+	maxNetworks     = 10
+	defaultPageSize = 100
+)
+
+// Spec is what a Provisioner runs for a cluster.
+type Spec struct {
+	// Cluster is the cluster's resource name.
+	Cluster string
+	// Server names the cluster's brokers: Server-0, Server-1, ...
+	Server string
+	// Domain is the cluster's DNS domain,
+	// CLUSTER.REGION.managedkafka.PROJECT.cloud.goog: the bootstrap
+	// address is bootstrap.Domain, broker N broker-N.Domain.
+	Domain string
+	// KafkaClusterID is the brokers' cluster.id (a base64 UUID), kept so
+	// a restart forms the same cluster over the same data.
+	KafkaClusterID string
+	// Racks are each broker's zone (broker.rack).
+	Racks []string
+}
+
+// BrokerName is broker n's server name.
+func (s Spec) BrokerName(n int) string { return fmt.Sprintf("%s-%d", s.Server, n) }
+
+// BrokerHost is broker n's advertised host name.
+func (s Spec) BrokerHost(n int) string { return fmt.Sprintf("broker-%d.%s", n, s.Domain) }
+
+// Provisioner runs a cluster's brokers.
+type Provisioner interface {
+	// Provision runs spec's brokers (again, after a restart of
+	// CloudBurrow) and returns once they serve, with the host address of
+	// each broker's client listener, in broker order, and the Kafka
+	// version they run.
+	Provision(ctx context.Context, spec Spec) (addrs []string, version string, err error)
+	// Remove stops the brokers and deletes their data.
+	Remove(ctx context.Context, spec Spec) error
+}
+
+// SubnetLookup answers the network of a subnetwork
+// (projects/P/regions/R/subnetworks/S), or NOT_FOUND.
+type SubnetLookup func(ctx context.Context, subnet string) (network string, err error)
+
+// Options are the server's collaborators.
+type Options struct {
+	// Provisioner runs the brokers; nil answers CreateCluster
+	// UNIMPLEMENTED.
+	Provisioner Provisioner
+	// Subnets checks a cluster's subnets exist (Compute Engine); nil
+	// checks their form only.
+	Subnets SubnetLookup
+	// State is the file the clusters are kept in; "" keeps them in memory.
+	State string
+	// Now is the clock; nil is time.Now.
+	Now func() time.Time
+}
+
+// Server serves google.cloud.managedkafka.v1.ManagedKafka.
+type Server struct {
+	mkpb.UnimplementedManagedKafkaServer
+
+	opts Options
+	bg   context.Context
+	stop context.CancelFunc
+	work sync.WaitGroup
+
+	mu       sync.Mutex
+	clusters map[string]*clusterRecord // by resource name
+	ops      map[string]*opRecord
+	busy     map[string]string // resource name -> operation
+	// listeners are told when a cluster's brokers are ready or gone, by
+	// the front.
+	listeners []func(name string, spec *Spec, addrs []string)
+}
+
+type clusterRecord struct {
+	C              *mkpb.Cluster
+	Spec           Spec
+	KafkaVersion   string
+	BootstrapAddrs []string // host addresses of the brokers, while they serve
+	admin          *admin
+	// startErr is why the brokers do not serve after a restart, "" while
+	// they start or serve.
+	startErr string
+}
+
+type opRecord struct {
+	Op   *longrunningpb.Operation
+	done chan struct{}
+}
+
+// NewServer loads the kept clusters. Call Restore to run their brokers.
+func NewServer(opts Options) (*Server, error) {
+	bg, stop := context.WithCancel(context.Background())
+	s := &Server{opts: opts, bg: bg, stop: stop, clusters: map[string]*clusterRecord{},
+		ops: map[string]*opRecord{}, busy: map[string]string{}}
+	if opts.State != "" {
+		if err := s.load(); err != nil {
+			stop()
+			return nil, err
+		}
+	}
+	return s, nil
+}
+
+// Register adds the APIs to a gRPC server or the JSON transcoder: the
+// ManagedKafka service, ManagedKafkaConnect (UNIMPLEMENTED in this round),
+// Operations and Locations.
+func (s *Server) Register(g grpc.ServiceRegistrar) {
+	mkpb.RegisterManagedKafkaServer(g, s)
+	mkpb.RegisterManagedKafkaConnectServer(g, &connectServer{})
+	longrunningpb.RegisterOperationsServer(g, &operationsServer{s: s})
+	locations.Register(g, &locationsServer{})
+}
+
+// connectServer is Kafka Connect, which a later round of #2358 builds.
+type connectServer struct {
+	mkpb.UnimplementedManagedKafkaConnectServer
+}
+
+// Close stops the operations in progress and closes the admin clients.
+func (s *Server) Close() {
+	s.stop()
+	s.work.Wait()
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, r := range s.clusters {
+		if r.admin != nil {
+			r.admin.close()
+			r.admin = nil
+		}
+	}
+}
+
+// OnBrokers calls f whenever a cluster's brokers come to serve (addrs set)
+// or stop (addrs nil), and once now for each cluster that serves.
+func (s *Server) OnBrokers(f func(name string, spec *Spec, addrs []string)) {
+	s.mu.Lock()
+	s.listeners = append(s.listeners, f)
+	var now []*clusterRecord
+	for _, r := range s.clusters {
+		if r.BootstrapAddrs != nil {
+			now = append(now, r)
+		}
+	}
+	s.mu.Unlock()
+	for _, r := range now {
+		spec := r.Spec
+		f(r.C.GetName(), &spec, append([]string(nil), r.BootstrapAddrs...))
+	}
+}
+
+func (s *Server) notifyLocked(name string, spec Spec, addrs []string) {
+	ls := append([]func(string, *Spec, []string){}, s.listeners...)
+	go func() {
+		for _, f := range ls {
+			f(name, &spec, addrs)
+		}
+	}()
+}
+
+func (s *Server) now() time.Time {
+	if s.opts.Now != nil {
+		return s.opts.Now()
+	}
+	return time.Now()
+}
+
+var (
+	parentRE    = regexp.MustCompile(`^projects/([^/]+)/locations/([^/]+)$`)
+	clusterRE   = regexp.MustCompile(`^projects/([^/]+)/locations/([^/]+)/clusters/([^/]+)$`)
+	clusterIDRE = regexp.MustCompile(`^[a-z]([-a-z0-9]*[a-z0-9])?$`)
+	subnetRE    = regexp.MustCompile(`^projects/([^/]+)/regions/([^/]+)/subnetworks/([^/]+)$`)
+	uuidRE      = regexp.MustCompile(`^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$`)
+)
+
+// validLocation is whether loc is a region the service runs in.
+func validLocation(loc string) bool {
+	for _, r := range locations.Regions {
+		if r == loc {
+			return true
+		}
+	}
+	return false
+}
+
+// Domain is a cluster's DNS domain, as gcloud synthesizes its bootstrap
+// address: CLUSTER.REGION.managedkafka.PROJECT.cloud.goog, a
+// domain-scoped project ("example.com:proj") written proj.example.com.
+func Domain(name string) string {
+	m := clusterRE.FindStringSubmatch(name)
+	if m == nil {
+		return ""
+	}
+	project := m[1]
+	if d, p, ok := strings.Cut(project, ":"); ok {
+		project = p + "." + d
+	}
+	return m[3] + "." + m[2] + ".managedkafka." + project + ".cloud.goog"
+}
+
+// BootstrapHost is a cluster's bootstrap host name.
+func BootstrapHost(name string) string { return "bootstrap." + Domain(name) }
+
+// ServerName names a cluster's brokers: "kafka-", its ID, and a hash of
+// its whole resource name, within Kubernetes' 63 with the broker suffix.
+func ServerName(name string) string {
+	sum := sha256.Sum256([]byte(name))
+	id := name[strings.LastIndex(name, "/")+1:]
+	if len(id) > 40 {
+		id = strings.TrimRight(id[:40], "-")
+	}
+	return "kafka-" + id + "-" + hex.EncodeToString(sum[:4])
+}
+
+// ServerPrefix starts every cluster's server names.
+const ServerPrefix = "kafka-"
+
+// newKafkaClusterID is a Kafka cluster.id: a random UUID, base64url
+// without padding, as kafka-storage random-uuid prints one.
+func newKafkaClusterID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return base64.RawURLEncoding.EncodeToString(b[:])
+}
+
+// racks are the zones of a region the brokers are placed in.
+func racks(region string) []string {
+	zs := locations.Zones(region)
+	if len(zs) == 0 {
+		zs = []string{region + "-a", region + "-b", region + "-c"}
+	}
+	out := make([]string, Brokers)
+	for i := range out {
+		out[i] = zs[i%len(zs)]
+	}
+	return out
+}
+
+// checkCapacity applies Google's capacity rules.
+// UNVERIFIED wording: Google's errors are not published (docs re-read 2026-12-01:
+// https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/create-cluster).
+func checkCapacity(c *mkpb.CapacityConfig) error {
+	if c == nil {
+		return apierror.InvalidArgument("capacity_config is required")
+	}
+	if c.GetVcpuCount() < MinVCPUs {
+		return apierror.InvalidArgument("capacity_config.vcpu_count must be at least %d, not %d", MinVCPUs, c.GetVcpuCount())
+	}
+	if c.GetMemoryBytes() < MinMemoryBytes {
+		return apierror.InvalidArgument("capacity_config.memory_bytes must be at least %d (3 GiB), not %d", int64(MinMemoryBytes), c.GetMemoryBytes())
+	}
+	const gib = int64(1) << 30
+	lo, hi := c.GetVcpuCount()*minGiBPerVCPU*gib, c.GetVcpuCount()*maxGiBPerVCPU*gib
+	if c.GetMemoryBytes() < lo || c.GetMemoryBytes() > hi {
+		return apierror.InvalidArgument("the CPU:memory ratio (vCPU:GiB) must be between 1:1 and 1:8: %d vCPUs take between %d and %d bytes of memory, not %d",
+			c.GetVcpuCount(), lo, hi, c.GetMemoryBytes())
+	}
+	return nil
+}
+
+// checkGcpConfig checks the cluster's network access and refuses what is
+// not built.
+func (s *Server) checkGcpConfig(ctx context.Context, region string, g *mkpb.GcpConfig) error {
+	if g == nil || g.GetAccessConfig() == nil {
+		return apierror.InvalidArgument("gcp_config.access_config is required")
+	}
+	if g.GetKmsKey() != "" {
+		return apierror.Unimplemented("gcp_config.kms_key: customer-managed encryption keys are not built yet in CloudBurrow (#2358)")
+	}
+	ncs := g.GetAccessConfig().GetNetworkConfigs()
+	if len(ncs) == 0 || len(ncs) > maxNetworks {
+		return apierror.InvalidArgument("gcp_config.access_config.network_configs must have between 1 and %d networks, not %d", maxNetworks, len(ncs))
+	}
+	networks := map[string]string{}
+	for i, nc := range ncs {
+		m := subnetRE.FindStringSubmatch(nc.GetSubnet())
+		if m == nil {
+			return apierror.InvalidArgument("gcp_config.access_config.network_configs[%d].subnet %q must be projects/{project}/regions/{region}/subnetworks/{subnet_id}", i, nc.GetSubnet())
+		}
+		if m[2] != region {
+			return apierror.InvalidArgument("gcp_config.access_config.network_configs[%d].subnet %q must be in the cluster's region, %s", i, nc.GetSubnet(), region)
+		}
+		if s.opts.Subnets == nil {
+			continue
+		}
+		network, err := s.opts.Subnets(ctx, nc.GetSubnet())
+		if err != nil {
+			return err
+		}
+		if prev, dup := networks[network]; dup {
+			return apierror.InvalidArgument("subnets %q and %q are of the same network, %s: a cluster takes one subnet per network", prev, nc.GetSubnet(), network)
+		}
+		networks[network] = nc.GetSubnet()
+	}
+	return nil
+}
+
+func checkTLS(t *mkpb.TlsConfig) error {
+	if t == nil {
+		return nil
+	}
+	if len(t.GetTrustConfig().GetCasConfigs()) > 0 || t.GetSslPrincipalMappingRules() != "" {
+		return apierror.Unimplemented("tls_config: mTLS is not built yet in CloudBurrow (#2358)")
+	}
+	return nil
+}
+
+func checkLabels(l map[string]string) error {
+	if len(l) > 64 {
+		return apierror.InvalidArgument("a resource has at most 64 labels, not %d", len(l))
+	}
+	return nil
+}
+
+func checkRequestID(id string) error {
+	if id != "" && (!uuidRE.MatchString(id) || id == "00000000-0000-0000-0000-000000000000") {
+		return apierror.InvalidArgument("request_id %q must be a valid non-zero UUID", id)
+	}
+	return nil
+}
+
+// view is a cluster as the API answers it.
+func (r *clusterRecord) view() *mkpb.Cluster {
+	c := proto.Clone(r.C).(*mkpb.Cluster)
+	withDiscoveryFields(c, false, "", nil)
+	return c
+}
+
+// fullView is the cluster with the FULL view's fields: its Kafka version
+// and its brokers.
+func (r *clusterRecord) fullView() *mkpb.Cluster {
+	c := proto.Clone(r.C).(*mkpb.Cluster)
+	withDiscoveryFields(c, true, r.KafkaVersion, r.Spec.Racks)
+	return c
+}
+
+// ListClusters lists a location's clusters, or every location's
+// ("locations/-"), filtered, ordered and paged.
+func (s *Server) ListClusters(_ context.Context, req *mkpb.ListClustersRequest) (*mkpb.ListClustersResponse, error) {
+	m := parentRE.FindStringSubmatch(req.GetParent())
+	if m == nil {
+		return nil, apierror.InvalidArgument("parent %q must be projects/{project}/locations/{location}", req.GetParent())
+	}
+	if req.GetPageSize() < 0 {
+		return nil, apierror.InvalidArgument("page_size must not be negative")
+	}
+	s.mu.Lock()
+	var out []*mkpb.Cluster
+	for name, r := range s.clusters {
+		cm := clusterRE.FindStringSubmatch(name)
+		if cm[1] != m[1] || (m[2] != "-" && cm[2] != m[2]) {
+			continue
+		}
+		out = append(out, r.view())
+	}
+	s.mu.Unlock()
+	sort.Slice(out, func(i, j int) bool { return out[i].GetName() < out[j].GetName() })
+	out, err := aipfilter.Apply(req.GetFilter(), out)
+	if err != nil {
+		return nil, err
+	}
+	if err := orderClusters(out, req.GetOrderBy()); err != nil {
+		return nil, err
+	}
+	page, next, err := aipfilter.Page("mk-clusters:"+req.GetParent()+"|"+req.GetFilter()+"|"+req.GetOrderBy(), out, req.GetPageToken(), pageSize(req.GetPageSize()))
+	if err != nil {
+		return nil, err
+	}
+	return &mkpb.ListClustersResponse{Clusters: page, NextPageToken: next}, nil
+}
+
+func pageSize(n int32) int {
+	if n <= 0 {
+		return defaultPageSize
+	}
+	return int(n)
+}
+
+// orderClusters sorts by order_by: name, create_time or update_time,
+// each optionally desc.
+func orderClusters(cs []*mkpb.Cluster, orderBy string) error {
+	if strings.TrimSpace(orderBy) == "" {
+		return nil
+	}
+	type key struct {
+		field string
+		desc  bool
+	}
+	var keys []key
+	for _, part := range strings.Split(orderBy, ",") {
+		f := strings.Fields(part)
+		if len(f) == 0 || len(f) > 2 || (len(f) == 2 && f[1] != "desc" && f[1] != "asc") {
+			return apierror.InvalidArgument("order_by %q is not a comma-separated list of fields, each optionally followed by desc", orderBy)
+		}
+		field := strings.ReplaceAll(f[0], "Time", "_time")
+		switch field {
+		case "name", "create_time", "update_time":
+		default:
+			return apierror.InvalidArgument("order_by field %q is not name, create_time or update_time", f[0])
+		}
+		keys = append(keys, key{field, len(f) == 2 && f[1] == "desc"})
+	}
+	sort.SliceStable(cs, func(i, j int) bool {
+		for _, k := range keys {
+			var a, b string
+			switch k.field {
+			case "name":
+				a, b = cs[i].GetName(), cs[j].GetName()
+			case "create_time":
+				a, b = cs[i].GetCreateTime().AsTime().Format(time.RFC3339Nano), cs[j].GetCreateTime().AsTime().Format(time.RFC3339Nano)
+			case "update_time":
+				a, b = cs[i].GetUpdateTime().AsTime().Format(time.RFC3339Nano), cs[j].GetUpdateTime().AsTime().Format(time.RFC3339Nano)
+			}
+			if a != b {
+				return (a < b) != k.desc
+			}
+		}
+		return false
+	})
+	return nil
+}
+
+// GetCluster describes a cluster.
+func (s *Server) GetCluster(ctx context.Context, req *mkpb.GetClusterRequest) (*mkpb.Cluster, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, err := s.clusterLocked(req.GetName())
+	if err != nil {
+		return nil, err
+	}
+	if requestedView(req) == clusterViewFull || queryView(ctx) == clusterViewFull {
+		return r.fullView(), nil
+	}
+	return r.view(), nil
+}
+
+// ClusterInfo is what the console and the JSON API's added fields read of
+// a cluster beside the proto: its Kafka version and brokers.
+type ClusterInfo struct {
+	KafkaVersion string
+	Racks        []string
+	Serving      bool
+	Error        string
+}
+
+// Info answers a cluster's ClusterInfo.
+func (s *Server) Info(name string) (ClusterInfo, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, ok := s.clusters[name]
+	if !ok {
+		return ClusterInfo{}, false
+	}
+	return ClusterInfo{KafkaVersion: r.KafkaVersion, Racks: append([]string(nil), r.Spec.Racks...),
+		Serving: r.BootstrapAddrs != nil, Error: r.startErr}, true
+}
+
+func (s *Server) clusterLocked(name string) (*clusterRecord, error) {
+	if clusterRE.FindStringSubmatch(name) == nil {
+		return nil, apierror.InvalidArgument("name %q must be projects/{project}/locations/{location}/clusters/{cluster}", name)
+	}
+	r, ok := s.clusters[name]
+	if !ok {
+		return nil, apierror.NotFound("Resource '%s' was not found", name)
+	}
+	return r, nil
+}
+
+// CreateCluster creates a cluster and runs its brokers, in an operation
+// that completes once they serve.
+func (s *Server) CreateCluster(ctx context.Context, req *mkpb.CreateClusterRequest) (*longrunningpb.Operation, error) {
+	m := parentRE.FindStringSubmatch(req.GetParent())
+	if m == nil {
+		return nil, apierror.InvalidArgument("parent %q must be projects/{project}/locations/{location}", req.GetParent())
+	}
+	if !validLocation(m[2]) {
+		return nil, apierror.InvalidArgument("location %q is not a region Managed Service for Apache Kafka runs in", m[2])
+	}
+	id := req.GetClusterId()
+	if len(id) < 1 || len(id) > 63 || !clusterIDRE.MatchString(id) {
+		return nil, apierror.InvalidArgument("cluster_id %q must be 1-63 characters long and match the regular expression [a-z]([-a-z0-9]*[a-z0-9])?", id)
+	}
+	if err := checkRequestID(req.GetRequestId()); err != nil {
+		return nil, err
+	}
+	c := req.GetCluster()
+	if c == nil {
+		return nil, apierror.InvalidArgument("cluster is required")
+	}
+	if err := checkCapacity(c.GetCapacityConfig()); err != nil {
+		return nil, err
+	}
+	if err := checkLabels(c.GetLabels()); err != nil {
+		return nil, err
+	}
+	if err := checkTLS(c.GetTlsConfig()); err != nil {
+		return nil, err
+	}
+	if err := s.checkGcpConfig(ctx, m[2], c.GetGcpConfig()); err != nil {
+		return nil, err
+	}
+	if s.opts.Provisioner == nil {
+		return nil, apierror.Unimplemented("CreateCluster needs the instance's Kubernetes cluster, which this instance does not run")
+	}
+	name := req.GetParent() + "/clusters/" + id
+	now := s.now()
+	cl := proto.Clone(c).(*mkpb.Cluster)
+	cl.Name = name
+	cl.CreateTime = timestamppb.New(now)
+	cl.UpdateTime = timestamppb.New(now)
+	cl.State = mkpb.Cluster_CREATING
+	if cl.RebalanceConfig == nil || cl.RebalanceConfig.Mode == mkpb.RebalanceConfig_MODE_UNSPECIFIED {
+		cl.RebalanceConfig = &mkpb.RebalanceConfig{Mode: mkpb.RebalanceConfig_NO_REBALANCE}
+	}
+	f := false
+	cl.SatisfiesPzi, cl.SatisfiesPzs = &f, &f
+	spec := Spec{Cluster: name, Server: ServerName(name), Domain: Domain(name), KafkaClusterID: newKafkaClusterID(), Racks: racks(m[2])}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, exists := s.clusters[name]; exists {
+		return nil, apierror.AlreadyExists("Resource '%s' already exists", name)
+	}
+	r := &clusterRecord{C: cl, Spec: spec}
+	s.clusters[name] = r
+	if err := s.saveLocked(); err != nil {
+		delete(s.clusters, name)
+		return nil, apierror.Internal(err, "keep the cluster")
+	}
+	op := s.startOpLocked(req.GetParent(), name, "create", func(ctx context.Context) (any, error) {
+		return s.provision(ctx, spec)
+	}, func(res any, err error) proto.Message {
+		r, ok := s.clusters[name]
+		if !ok {
+			return nil
+		}
+		if err != nil {
+			// A cluster whose brokers never served is not kept, as a
+			// failed create leaves nothing on Google.
+			delete(s.clusters, name)
+			_ = s.saveLocked()
+			go func() { _ = s.opts.Provisioner.Remove(context.Background(), spec) }()
+			return nil
+		}
+		s.servingLocked(r, res.(provisioned))
+		r.C.State = mkpb.Cluster_ACTIVE
+		r.C.UpdateTime = timestamppb.New(s.now())
+		return r.view()
+	})
+	return op, nil
+}
+
+type provisioned struct {
+	addrs   []string
+	version string
+}
+
+func (s *Server) provision(ctx context.Context, spec Spec) (provisioned, error) {
+	addrs, version, err := s.opts.Provisioner.Provision(ctx, spec)
+	if err != nil {
+		return provisioned{}, apierror.Internal(err, "start the cluster's brokers: %v", err)
+	}
+	return provisioned{addrs, version}, nil
+}
+
+// servingLocked records a cluster's brokers as serving at p.
+func (s *Server) servingLocked(r *clusterRecord, p provisioned) {
+	if r.admin != nil {
+		r.admin.close()
+	}
+	r.BootstrapAddrs, r.KafkaVersion, r.startErr = p.addrs, p.version, ""
+	r.admin = newAdmin(r.Spec, p.addrs)
+	s.notifyLocked(r.C.GetName(), r.Spec, append([]string(nil), p.addrs...))
+}
+
+// Restore runs every kept cluster's brokers again, in the background.
+func (s *Server) Restore() {
+	if s.opts.Provisioner == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for name, r := range s.clusters {
+		name, spec := name, r.Spec
+		s.work.Add(1)
+		go func() {
+			defer s.work.Done()
+			p, err := s.provision(s.bg, spec)
+			s.mu.Lock()
+			defer s.mu.Unlock()
+			r, ok := s.clusters[name]
+			if !ok {
+				return
+			}
+			if err != nil {
+				r.startErr = err.Error()
+				return
+			}
+			s.servingLocked(r, p)
+			if r.C.State == mkpb.Cluster_CREATING || r.C.State == clusterUpdating {
+				r.C.State = mkpb.Cluster_ACTIVE
+				_ = s.saveLocked()
+			}
+		}()
+	}
+}
+
+// Servers are every kept cluster's broker server names, which a caller
+// tidying the instance's cluster must keep.
+func (s *Server) Servers() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []string
+	for _, r := range s.clusters {
+		for i := 0; i < Brokers; i++ {
+			out = append(out, r.Spec.BrokerName(i))
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// updatable are UpdateCluster's mask paths, snake_case.
+var updatable = map[string]bool{
+	"labels": true, "capacity_config": true, "capacity_config.vcpu_count": true, "capacity_config.memory_bytes": true,
+	"rebalance_config": true, "rebalance_config.mode": true,
+	"gcp_config": true, "gcp_config.access_config": true, "gcp_config.access_config.network_configs": true,
+	"tls_config": true, "tls_config.trust_config": true, "tls_config.trust_config.cas_configs": true, "tls_config.ssl_principal_mapping_rules": true,
+}
+
+// snake is a mask path in snake_case.
+func snake(p string) string {
+	var b strings.Builder
+	for _, r := range p {
+		if r >= 'A' && r <= 'Z' {
+			b.WriteByte('_')
+			b.WriteRune(r + ('a' - 'A'))
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// UpdateCluster changes a cluster's labels, capacity, rebalance mode and
+// networks, in an operation. The brokers keep running: capacity is kept as
+// configured (see docs/managedkafka.md).
+func (s *Server) UpdateCluster(ctx context.Context, req *mkpb.UpdateClusterRequest) (*longrunningpb.Operation, error) {
+	in := req.GetCluster()
+	if in == nil {
+		return nil, apierror.InvalidArgument("cluster is required")
+	}
+	if err := checkRequestID(req.GetRequestId()); err != nil {
+		return nil, err
+	}
+	paths := req.GetUpdateMask().GetPaths()
+	if len(paths) == 0 {
+		return nil, apierror.InvalidArgument("update_mask is required")
+	}
+	s.mu.Lock()
+	r, err := s.clusterLocked(in.GetName())
+	if err != nil {
+		s.mu.Unlock()
+		return nil, err
+	}
+	if err := s.busyLocked(in.GetName()); err != nil {
+		s.mu.Unlock()
+		return nil, err
+	}
+	next := proto.Clone(r.C).(*mkpb.Cluster)
+	s.mu.Unlock()
+	for _, raw := range paths {
+		p := snake(raw)
+		if p == "*" {
+			next.Labels, next.CapacityConfig, next.RebalanceConfig, next.TlsConfig =
+				in.GetLabels(), in.GetCapacityConfig(), in.GetRebalanceConfig(), in.GetTlsConfig()
+			if g := in.GetGcpConfig(); g != nil {
+				if g.GetKmsKey() != next.GetGcpConfig().GetKmsKey() {
+					return nil, apierror.InvalidArgument("gcp_config.kms_key is immutable")
+				}
+				next.PlatformConfig = &mkpb.Cluster_GcpConfig{GcpConfig: g}
+			}
+			continue
+		}
+		if !updatable[p] {
+			return nil, apierror.InvalidArgument("update_mask path %q cannot be updated", raw)
+		}
+		switch {
+		case p == "labels":
+			next.Labels = in.GetLabels()
+		case p == "capacity_config":
+			next.CapacityConfig = in.GetCapacityConfig()
+		case p == "capacity_config.vcpu_count":
+			if next.CapacityConfig == nil {
+				next.CapacityConfig = &mkpb.CapacityConfig{}
+			}
+			next.CapacityConfig.VcpuCount = in.GetCapacityConfig().GetVcpuCount()
+		case p == "capacity_config.memory_bytes":
+			if next.CapacityConfig == nil {
+				next.CapacityConfig = &mkpb.CapacityConfig{}
+			}
+			next.CapacityConfig.MemoryBytes = in.GetCapacityConfig().GetMemoryBytes()
+		case strings.HasPrefix(p, "rebalance_config"):
+			next.RebalanceConfig = in.GetRebalanceConfig()
+		case strings.HasPrefix(p, "gcp_config"):
+			g := proto.Clone(next.GetGcpConfig()).(*mkpb.GcpConfig)
+			if g == nil {
+				g = &mkpb.GcpConfig{}
+			}
+			if in.GetGcpConfig().GetKmsKey() != next.GetGcpConfig().GetKmsKey() && p == "gcp_config" {
+				return nil, apierror.InvalidArgument("gcp_config.kms_key is immutable")
+			}
+			g.AccessConfig = in.GetGcpConfig().GetAccessConfig()
+			next.PlatformConfig = &mkpb.Cluster_GcpConfig{GcpConfig: g}
+		case strings.HasPrefix(p, "tls_config"):
+			next.TlsConfig = in.GetTlsConfig()
+		}
+	}
+	if next.RebalanceConfig == nil || next.RebalanceConfig.Mode == mkpb.RebalanceConfig_MODE_UNSPECIFIED {
+		next.RebalanceConfig = &mkpb.RebalanceConfig{Mode: mkpb.RebalanceConfig_NO_REBALANCE}
+	}
+	if err := checkCapacity(next.GetCapacityConfig()); err != nil {
+		return nil, err
+	}
+	if err := checkLabels(next.GetLabels()); err != nil {
+		return nil, err
+	}
+	if err := checkTLS(next.GetTlsConfig()); err != nil {
+		return nil, err
+	}
+	m := clusterRE.FindStringSubmatch(next.GetName())
+	if err := s.checkGcpConfig(ctx, m[2], next.GetGcpConfig()); err != nil {
+		return nil, err
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, err = s.clusterLocked(in.GetName())
+	if err != nil {
+		return nil, err
+	}
+	if err := s.busyLocked(in.GetName()); err != nil {
+		return nil, err
+	}
+	r.C.State = clusterUpdating
+	name := r.C.GetName()
+	return s.startOpLocked(m[0][:strings.Index(m[0], "/clusters/")], name, "update", func(context.Context) (any, error) {
+		return nil, nil
+	}, func(_ any, err error) proto.Message {
+		r, ok := s.clusters[name]
+		if !ok {
+			return nil
+		}
+		next.State = mkpb.Cluster_ACTIVE
+		next.UpdateTime = timestamppb.New(s.now())
+		next.CreateTime = r.C.CreateTime
+		r.C = next
+		_ = s.saveLocked()
+		return r.view()
+	}), nil
+}
+
+// DeleteCluster deletes a cluster, its brokers and their data, in an
+// operation.
+func (s *Server) DeleteCluster(_ context.Context, req *mkpb.DeleteClusterRequest) (*longrunningpb.Operation, error) {
+	if err := checkRequestID(req.GetRequestId()); err != nil {
+		return nil, err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	r, err := s.clusterLocked(req.GetName())
+	if err != nil {
+		return nil, err
+	}
+	if err := s.busyLocked(req.GetName()); err != nil {
+		return nil, err
+	}
+	r.C.State = mkpb.Cluster_DELETING
+	name, spec := req.GetName(), r.Spec
+	if r.admin != nil {
+		r.admin.close()
+		r.admin = nil
+	}
+	r.BootstrapAddrs = nil
+	s.notifyLocked(name, spec, nil)
+	m := clusterRE.FindStringSubmatch(name)
+	return s.startOpLocked("projects/"+m[1]+"/locations/"+m[2], name, "delete", func(ctx context.Context) (any, error) {
+		if s.opts.Provisioner == nil {
+			return nil, nil
+		}
+		if err := s.opts.Provisioner.Remove(ctx, spec); err != nil {
+			return nil, apierror.Internal(err, "remove the cluster's brokers: %v", err)
+		}
+		return nil, nil
+	}, func(_ any, err error) proto.Message {
+		if err != nil {
+			if r, ok := s.clusters[name]; ok {
+				r.C.State = mkpb.Cluster_ACTIVE
+			}
+			return nil
+		}
+		delete(s.clusters, name)
+		_ = s.saveLocked()
+		return &emptypb.Empty{}
+	}), nil
+}
+
+// startOpLocked records a running operation on target and runs work in
+// the background; finish, called with s.mu held, records the outcome and
+// answers the operation's response. s.mu is held.
+func (s *Server) startOpLocked(location, target, verb string, work func(ctx context.Context) (any, error), finish func(res any, err error) proto.Message) *longrunningpb.Operation {
+	var rnd [6]byte
+	_, _ = rand.Read(rnd[:])
+	now := s.now()
+	name := fmt.Sprintf("%s/operations/operation-%d-%s", location, now.UnixMilli(), hex.EncodeToString(rnd[:]))
+	md := &mkpb.OperationMetadata{CreateTime: timestamppb.New(now), Target: target, Verb: verb, ApiVersion: "v1"}
+	mdAny, _ := anypb.New(md)
+	rec := &opRecord{Op: &longrunningpb.Operation{Name: name, Metadata: mdAny}, done: make(chan struct{})}
+	s.ops[name] = rec
+	s.busy[target] = name
+	s.work.Add(1)
+	go func() {
+		defer s.work.Done()
+		ctx, cancel := context.WithTimeout(s.bg, 15*time.Minute)
+		res, err := work(ctx)
+		cancel()
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		out := finish(res, err)
+		delete(s.busy, target)
+		md.EndTime = timestamppb.New(s.now())
+		rec.Op.Metadata, _ = anypb.New(md)
+		rec.Op.Done = true
+		if err != nil {
+			e := apierror.From(err)
+			rec.Op.Result = &longrunningpb.Operation_Error{Error: &rpcstatus.Status{Code: int32(e.Code), Message: e.Message}}
+		} else {
+			if out == nil {
+				out = &emptypb.Empty{}
+			}
+			a, _ := anypb.New(out)
+			rec.Op.Result = &longrunningpb.Operation_Response{Response: a}
+		}
+		_ = s.saveLocked()
+		close(rec.done)
+	}()
+	return proto.Clone(rec.Op).(*longrunningpb.Operation)
+}
+
+// busyLocked refuses a change to a cluster another operation is changing.
+// UNVERIFIED wording. Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/create-cluster.
+func (s *Server) busyLocked(name string) error {
+	if op, ok := s.busy[name]; ok {
+		return apierror.FailedPrecondition("Operation %s is in progress on %s; retry when it completes.", op, name)
+	}
+	return nil
+}
+
+// WaitDone waits until operation name is done or ctx ends.
+func (s *Server) WaitDone(ctx context.Context, name string) {
+	s.mu.Lock()
+	rec, ok := s.ops[name]
+	s.mu.Unlock()
+	if !ok {
+		return
+	}
+	select {
+	case <-rec.done:
+	case <-ctx.Done():
+	}
+}
+
+// kept is the state file's form.
+type kept struct {
+	Clusters []keptCluster `json:"clusters"`
+}
+
+type keptCluster struct {
+	Cluster json.RawMessage `json:"cluster"`
+	Spec    Spec            `json:"spec"`
+}
+
+func (s *Server) load() error {
+	b, err := os.ReadFile(s.opts.State)
+	if os.IsNotExist(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var k kept
+	if err := json.Unmarshal(b, &k); err != nil {
+		return fmt.Errorf("%s: %w", s.opts.State, err)
+	}
+	for _, kc := range k.Clusters {
+		c := &mkpb.Cluster{}
+		if err := protojson.Unmarshal(kc.Cluster, c); err != nil {
+			return fmt.Errorf("%s: %w", s.opts.State, err)
+		}
+		if c.State == mkpb.Cluster_DELETING {
+			// Its deletion was cut short: finish it on Restore.
+			c.State = mkpb.Cluster_ACTIVE
+		}
+		s.clusters[c.GetName()] = &clusterRecord{C: c, Spec: kc.Spec}
+	}
+	return nil
+}
+
+func (s *Server) saveLocked() error {
+	if s.opts.State == "" {
+		return nil
+	}
+	var k kept
+	names := make([]string, 0, len(s.clusters))
+	for n := range s.clusters {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, n := range names {
+		r := s.clusters[n]
+		b, err := protojson.Marshal(r.C)
+		if err != nil {
+			return err
+		}
+		k.Clusters = append(k.Clusters, keptCluster{Cluster: b, Spec: r.Spec})
+	}
+	b, err := json.MarshalIndent(k, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(filepath.Dir(s.opts.State), 0o700); err != nil {
+		return err
+	}
+	tmp := s.opts.State + ".tmp"
+	if err := os.WriteFile(tmp, b, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, s.opts.State)
+}
+
+// ResetProject deletes every cluster of project ("" every project) and
+// their brokers, as `cloudburrow reset` does.
+func (s *Server) ResetProject(ctx context.Context, project string) error {
+	s.mu.Lock()
+	var gone []Spec
+	for name, r := range s.clusters {
+		if project != "" && !strings.HasPrefix(name, "projects/"+project+"/") {
+			continue
+		}
+		if r.admin != nil {
+			r.admin.close()
+		}
+		gone = append(gone, r.Spec)
+		s.notifyLocked(name, r.Spec, nil)
+		delete(s.clusters, name)
+	}
+	err := s.saveLocked()
+	s.mu.Unlock()
+	if s.opts.Provisioner != nil {
+		for _, spec := range gone {
+			if rerr := s.opts.Provisioner.Remove(ctx, spec); rerr != nil && err == nil {
+				err = rerr
+			}
+		}
+	}
+	return err
+}

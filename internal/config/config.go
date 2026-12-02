@@ -155,6 +155,11 @@ const (
 	// the CLI process on its own port; each instance is an NFS server in
 	// Docker on the network the instance's clusters share.
 	ServiceFilestore Service = "filestore"
+	// ServiceManagedKafka is Managed Service for Apache Kafka
+	// (managedkafka.googleapis.com, #2358), served in the CLI process on
+	// its own port; each cluster is Apache Kafka brokers in the cluster,
+	// reached through the SASL_SSL front on ManagedKafkaBroker.
+	ServiceManagedKafka Service = "managedkafka"
 	// ServiceDataflow is Dataflow (dataflow.googleapis.com v1b3, #2215),
 	// served in the CLI process on its own port; its jobs' Apache Beam
 	// pipelines run on Apache Flink's Beam job server in the host's Docker,
@@ -186,7 +191,7 @@ func AllServices() []Service {
 
 // OptionalServices lists the opt-in services, in a stable order.
 func OptionalServices() []Service {
-	return []Service{ServiceFirestore, ServiceDatastore, ServiceBigtable, ServiceSpanner, ServiceCloudSQL, ServiceBigQuery, ServiceMemorystore, ServiceCloudSQLMySQL, ServiceScheduler, ServiceLogging, ServiceKMS, ServiceBackupDR, ServicePrivateCA, ServiceGKE, ServiceMonitoring, ServiceCompute, ServiceWorkflows, ServiceParameterManager, ServiceDataform, ServiceAppHub, ServiceTrace, ServiceDataproc, ServiceAlloyDB, ServiceFilestore, ServiceDataflow, ServiceDataMigration}
+	return []Service{ServiceFirestore, ServiceDatastore, ServiceBigtable, ServiceSpanner, ServiceCloudSQL, ServiceBigQuery, ServiceMemorystore, ServiceCloudSQLMySQL, ServiceScheduler, ServiceLogging, ServiceKMS, ServiceBackupDR, ServicePrivateCA, ServiceGKE, ServiceMonitoring, ServiceCompute, ServiceWorkflows, ServiceParameterManager, ServiceDataform, ServiceAppHub, ServiceTrace, ServiceDataproc, ServiceAlloyDB, ServiceFilestore, ServiceDataflow, ServiceDataMigration, ServiceManagedKafka}
 }
 
 // KnownServices lists every selectable service.
@@ -247,7 +252,7 @@ func (s Service) Persistence() Persistence {
 		// Key material is in Kubernetes Secrets, like Secret Manager's
 		// payloads, which the cluster keeps.
 		return PersistenceVolume
-	case ServiceStorage, ServiceTasks, ServiceSecrets, ServiceScheduler, ServiceBackupDR, ServicePrivateCA, ServiceGKE, ServiceMonitoring, ServiceCompute, ServiceWorkflows, ServiceParameterManager, ServiceDataform, ServiceAppHub, ServiceTrace, ServiceDataproc, ServiceAlloyDB, ServiceFilestore, ServiceDataflow, ServiceDataMigration:
+	case ServiceStorage, ServiceTasks, ServiceSecrets, ServiceScheduler, ServiceBackupDR, ServicePrivateCA, ServiceGKE, ServiceMonitoring, ServiceCompute, ServiceWorkflows, ServiceParameterManager, ServiceDataform, ServiceAppHub, ServiceTrace, ServiceDataproc, ServiceAlloyDB, ServiceFilestore, ServiceDataflow, ServiceDataMigration, ServiceManagedKafka:
 		return PersistenceVolume
 	case ServiceRun:
 		// Workload definitions live in the Kubernetes API, which the cluster
@@ -439,6 +444,12 @@ type Endpoints struct {
 	// (parametermanager.googleapis.com, #2054): gRPC and JSON on one port,
 	// global and regional parameters alike.
 	ParameterManager int `json:"parameterManager"`
+	// CloudDNS is the host port of Cloud DNS's own DNS server (#2350), UDP
+	// and TCP: its public zones answered authoritatively (dig @127.0.0.1
+	// -p PORT), and its private zones to the clusters' CoreDNS. The API
+	// itself, dns.googleapis.com, is on the Compute Engine port, beside
+	// the other networking APIs. Bound only with Compute Engine served.
+	CloudDNS int `json:"cloudDNS"`
 	// Dataform is the host port of Dataform (dataform.googleapis.com,
 	// #2105): gRPC and JSON on one port.
 	Dataform int `json:"dataform"`
@@ -466,6 +477,15 @@ type Endpoints struct {
 	// DataMigration is the host port of Database Migration Service
 	// (datamigration.googleapis.com v1, #2252): gRPC and JSON on one port.
 	DataMigration int `json:"dataMigration"`
+	// ManagedKafka is the host port of Managed Service for Apache Kafka's
+	// API (managedkafka.googleapis.com v1, #2358): gRPC and JSON on one
+	// port.
+	ManagedKafka int `json:"managedKafka"`
+	// ManagedKafkaBroker is the host port of its clusters' SASL_SSL
+	// listener (#2358): every cluster's bootstrap and broker names, told
+	// apart by TLS server name. 9092 is the port Google's bootstrap
+	// addresses name.
+	ManagedKafkaBroker int `json:"managedKafkaBroker"`
 	// ONNX is the host port of the ONNX runner (#1711), which runs BigQuery
 	// ML's imported ONNX models for the BigQuery front, published to the
 	// cluster through cloudburrow-host. CloudBurrow's own API, not a
@@ -555,6 +575,7 @@ func (e *Endpoints) fields() []endpointField {
 		{"analyticshub", &e.AnalyticsHub},
 		{"workflows", &e.Workflows},
 		{"parametermanager", &e.ParameterManager},
+		{"clouddns", &e.CloudDNS},
 		{"dataform", &e.Dataform},
 		{"dataproc", &e.Dataproc},
 		{"apphub", &e.AppHub},
@@ -563,6 +584,8 @@ func (e *Endpoints) fields() []endpointField {
 		{"trace", &e.Trace},
 		{"alloydb", &e.AlloyDB},
 		{"datamigration", &e.DataMigration},
+		{"managedkafka", &e.ManagedKafka},
+		{"managedkafka-broker", &e.ManagedKafkaBroker},
 		{"onnx", &e.ONNX},
 		{"tfconvert", &e.TFConvert},
 		{"spark", &e.Spark},
@@ -659,6 +682,8 @@ func (e Endpoints) OptionalPort(s Service) int {
 		return e.AlloyDB
 	case ServiceDataMigration:
 		return e.DataMigration
+	case ServiceManagedKafka:
+		return e.ManagedKafka
 	default:
 		return 0
 	}
@@ -845,6 +870,28 @@ type Config struct {
 	// AlloyDB holds AlloyDB for PostgreSQL's settings (#2207).
 	AlloyDB AlloyDBSettings `json:"alloydb,omitempty"`
 
+	// AcceptTimesFMTerms and AcceptTabFMTerms are the user's acceptance of
+	// the TimesFM Non-Commercial License v1.0 (TimesFMTermsURL) and the
+	// TabFM Non-Commercial License v1.0 (TabFMTermsURL), under which
+	// Google publishes the checkpoints of BigQuery's TimesFM 3.0 and TabFM
+	// forms (#2295): only then does the instance download them, at their
+	// pinned revision and hashes, and serve AI.FORECAST and
+	// AI.DETECT_ANOMALIES with model => 'TimesFM 3.0', multivariate
+	// AI.FORECAST and AI.EVALUATE's TabFM form. Set only by `up
+	// --accept-timesfm-noncommercial-terms` /
+	// --accept-tabfm-noncommercial-terms or
+	// CLOUDBURROW_ACCEPT_TIMESFM_NONCOMMERCIAL_TERMS=Y /
+	// CLOUDBURROW_ACCEPT_TABFM_NONCOMMERCIAL_TERMS=Y, never by a
+	// configuration file, which a repository can ship and the developer
+	// has not necessarily read; the console's Query settings checkbox
+	// accepts too, in the running instance. Source.TimesFMTerms and
+	// Source.TabFMTerms say which.
+	AcceptTimesFMTerms bool `json:"-"`
+	AcceptTabFMTerms   bool `json:"-"`
+	// TabFMVersion is the TabFM checkpoint the instance serves, 1.0.0 or
+	// 1.1.0 (CLOUDBURROW_TABFM_VERSION); "" is 1.1.0.
+	TabFMVersion string `json:"-"`
+
 	// HooksDir holds ready.d and shutdown.d, scripts run on the host when
 	// the instance becomes ready and before it stops (#285). A missing
 	// directory runs nothing. Relative paths are taken from the working
@@ -942,6 +989,13 @@ type Source struct {
 	// OmniTerms is how AlloyDB.AcceptOmniTerms was set: "flag", "env" or
 	// "file", "" when it was not.
 	OmniTerms string
+	// TimesFMTerms and TabFMTerms are how AcceptTimesFMTerms and
+	// AcceptTabFMTerms were set: "flag" or "env", "" when they were not.
+	TimesFMTerms string
+	TabFMTerms   string
+	// OracleTerms is how AlloyDB.AcceptOracleInstantClientTerms was set:
+	// "flag", "env" or "file", "" when it was not.
+	OracleTerms string
 }
 
 // AlloyDBSettings are AlloyDB for PostgreSQL's settings.
@@ -956,6 +1010,16 @@ type AlloyDBSettings struct {
 	// found in the working directory, which a repository can ship and the
 	// developer has not necessarily read. Source.OmniTerms says which.
 	AcceptOmniTerms bool `json:"acceptOmniTerms,omitempty"`
+	// AcceptOracleInstantClientTerms is the user's acceptance of Oracle's
+	// licence terms for Oracle Instant Client (OracleInstantClientTermsURL)
+	// for the AlloyDB clusters this instance creates, whose servers then
+	// run an image that downloads Instant Client and builds oracle_fdw
+	// with it (#2316): set by `up --accept-oracle-instant-client-terms`,
+	// CLOUDBURROW_ACCEPT_ORACLE_INSTANT_CLIENT_TERMS=Y, or
+	// alloydb.acceptOracleInstantClientTerms in a configuration file the
+	// user named; never by default, and never by a discovered
+	// ./cloudburrow.json. Source.OracleTerms says which.
+	AcceptOracleInstantClientTerms bool `json:"acceptOracleInstantClientTerms,omitempty"`
 	// KeyCheckInterval is how often the clusters' customer-managed keys
 	// are checked (#2313): 0 is Google's, about every five minutes (`up
 	// --alloydb-key-check-interval`); tests set it shorter.
@@ -966,8 +1030,21 @@ type AlloyDBSettings struct {
 	VolumeInitialMiB int `json:"volumeInitialMiB,omitempty"`
 }
 
+// TimesFMTermsURL and TabFMTermsURL are the licences of
+// google/timesfm-3.0-pytorch and google/tabfm-1.1.0-pytorch at their
+// pinned revisions (internal/modelgarden's TimesFM3Model and TabFMModels,
+// which TestTermsURLsMatchThePins holds them to).
+const (
+	TimesFMTermsURL = "https://huggingface.co/google/timesfm-3.0-pytorch/blob/297aa8f81ab7e152fa70c00de64e2da596d50572/LICENSE"
+	TabFMTermsURL   = "https://huggingface.co/google/tabfm-1.1.0-pytorch/blob/d7cfd3b8d184d7c8fed4210aeba9e1c967d45f2a/LICENSE"
+)
+
 // OmniTermsURL is Google's AlloyDB Omni licence terms.
 const OmniTermsURL = "https://cloud.google.com/terms/alloydb-omni-marketplace-terms"
+
+// OracleInstantClientTermsURL is Oracle's licence terms for Oracle Instant
+// Client, which its download pages link.
+const OracleInstantClientTermsURL = "https://www.oracle.com/downloads/licenses/instant-client-lic.html"
 
 // DefaultNodeImage is the pinned Kubernetes node image. It is duplicated from
 // dependencies.json, which remains the source of truth; TestPinsMatchTheInventory
@@ -1102,6 +1179,15 @@ func Default() Config {
 			// Database Migration Service (#2252): 9075 is left to open
 			// branches.
 			DataMigration: 9076,
+			// Cloud DNS's DNS server (#2350): 9077 is free on main and on
+			// every open branch (2026-11-30).
+			CloudDNS: 9077,
+			// Managed Service for Apache Kafka (#2358): 9077 is Cloud
+			// DNS's on an open branch, so 9078 for the API; its brokers'
+			// listener is on 9092, the port of Google's bootstrap
+			// addresses.
+			ManagedKafka:       9078,
+			ManagedKafkaBroker: 9092,
 			// The Spark procedure runner (#2104): the next free port after
 			// App Hub's 9048.
 			Spark: 9049,
@@ -1356,6 +1442,9 @@ func (c *Config) Validate() error {
 	var problems []FieldError
 	add := func(field, value, msg string) {
 		problems = append(problems, FieldError{Field: field, Value: value, Message: msg})
+	}
+	if c.TabFMVersion != "" && c.TabFMVersion != "1.0.0" && c.TabFMVersion != "1.1.0" {
+		add("tabfm-version", c.TabFMVersion, "must be 1.0.0 or 1.1.0, the TabFM checkpoints published")
 	}
 	if c.AlloyDB.KeyCheckInterval < 0 {
 		add("alloydb.keyCheckInterval", time.Duration(c.AlloyDB.KeyCheckInterval).String(), "must not be negative")

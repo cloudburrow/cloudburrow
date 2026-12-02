@@ -259,6 +259,7 @@ func (p storageProvider) DetailActions(ctx context.Context, project string, path
 				actions = append(actions, bulkRestoreAction(), filterOperationsAction())
 				actions = append(actions, cacheActions()...)
 				actions = append(actions, createRapidAction(), ipFilterAction(b))
+				actions = append(actions, websiteAction(b), requesterPaysAction(b))
 			}
 			actions = append(actions, p.bucketNotificationActions(ctx, project, path[0])...)
 		}
@@ -283,6 +284,9 @@ func (p storageProvider) ActAt(ctx context.Context, project string, path []strin
 		return err
 	}
 	if handled, err := p.actOnBucketTabs(ctx, path, action, values); handled {
+		return err
+	}
+	if handled, err := p.actOnBucketSettings(ctx, path, action, values); handled {
 		return err
 	}
 	if len(path) > 0 && path[0] == softBucketPage {

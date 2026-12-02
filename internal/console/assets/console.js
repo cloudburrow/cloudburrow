@@ -42,6 +42,7 @@ const AP_DOCS = "https://docs.cloud.google.com/gemini-enterprise-agent-platform/
 // Colab Enterprise's pages, drawn as one page's tabs.
 const COLAB_TABS = ["notebooks", "runtimes", "runtime-templates", "executions", "schedules"].map((p) => `${AP}/colab/${p}`);
 // Agent Platform's Monitoring page's tabs (#2214).
+const VS_TABS = ["/agent-platform/matching-engine/indexes", "/agent-platform/matching-engine/index-endpoints"];
 const MONITOR_TABS = ["/agent-platform/model-monitoring/model-monitors", "/agent-platform/model-monitoring/schedules", "/agent-platform/model-monitoring/deployment-jobs"];
 
 function agentPlatformRoutes() {
@@ -217,8 +218,19 @@ function agentPlatformRoutes() {
     absent(`${AP}/ray`, "Ray on Agent Platform", "Model development", "projects.locations.persistentResources (Ray clusters)",
       "Ray clusters for distributed training and serving", AP_DOCS + "machine-learning"),
     // Deploy and use.
-    absent(`${AP}/matching-engine/indexes`, "Vector Search", "Deploy and use", "projects.locations.indexes and indexEndpoints",
-      "Vector indexes and the endpoints that serve them", AP_DOCS + "build"),
+    // Vector Search (#2360): "go to Vector Search", its Indexes and Index
+    // endpoints (https://docs.cloud.google.com/vertex-ai/docs/vector-search/create-manage-index,
+    // read 2026-12-01).
+    page(`${AP}/matching-engine/indexes`, "Vector Search", "Deploy and use", { service: "vertex-vector-search-indexes", listedWhenOff: true, tabTitle: "Indexes",
+      pageTabs: VS_TABS, kind: "Index",
+      api: "projects.locations.indexes", about: "Vector indexes: batch imports from Cloud Storage, streaming upserts, nearest-neighbour search",
+      docs: "https://docs.cloud.google.com/vertex-ai/docs/vector-search/overview",
+      instead: "Start CloudBurrow with --services including run (and storage, to build an index from Cloud Storage)." }),
+    page(`${AP}/matching-engine/index-endpoints`, "Vector Search", "Deploy and use", { service: "vertex-vector-search-endpoints", listedWhenOff: true, tabTitle: "Index endpoints",
+      navHidden: true, navAs: `${AP}/matching-engine/indexes`, pageTabs: VS_TABS, kind: "Index endpoint",
+      api: "projects.locations.indexEndpoints", about: "Index endpoints, their deployed indexes, and queries against them",
+      docs: "https://docs.cloud.google.com/vertex-ai/docs/vector-search/deploy-index-public",
+      instead: "Start CloudBurrow with --services including run." }),
     // Model Monitoring (#2214): "In the Google Cloud console, go to the
     // Monitoring page. Click Configure monitoring"
     // (https://docs.cloud.google.com/vertex-ai/docs/model-monitoring/set-up-model-monitoring,
@@ -256,6 +268,8 @@ const COMPUTE_SNAPSHOT_TABS = ["/compute/snapshots", "/compute/snapshotSchedules
 const IAP_TABS = ["/security/iap", "/security/iap/tcp"];
 const COMPUTE_METADATA_TABS = ["/compute/metadata", "/compute/metadata/sshKeys"];
 const VPC_NETWORK_TABS = ["/networking/networks/list", "/networking/subnets/list"];
+const VPC_FIREWALL_TABS = ["/networking/firewalls/list", "/net-security/firewall-manager/firewall-policies/list",
+  "/net-security/firewall-manager/firewall-policies/hierarchical"];
 const VPC_ROUTE_TABS = ["/networking/routes/effective", "/networking/routes/list"];
 const VPC_ADDRESS_TABS = ["/networking/addresses/list", "/networking/addresses/internal"];
 // Private Service Connect's tabs (#2140): Connected endpoints and
@@ -264,6 +278,13 @@ const VPC_ADDRESS_TABS = ["/networking/addresses/list", "/networking/addresses/i
 // Connection Policies (#2141) is its third; Connected endpoints is at
 // Google's path, /net-services/psc/list/consumers.
 const PSC_TABS = ["/net-services/psc/list/consumers", "/net-services/psc/published", "/net-services/psc/list/policies"];
+// Cloud DNS's tabs (#2350): Zones, DNS server policies and Response
+// policies, the last two a later round. The tabs' paths are UNVERIFIED
+// (re-read 2026-11-30: https://docs.cloud.google.com/dns/docs/zones).
+const DNS_TABS = ["/net-services/dns/zones", "/net-services/dns/policies", "/net-services/dns/response-policies"];
+// Service Directory's tabs (#2357, service-directory/docs/configuring-service-directory):
+// Services and Namespaces, at Google's paths.
+const SD_TABS = ["/net-services/service-directory/services", "/net-services/service-directory/namespaces"];
 // Load balancing's tabs (#2153): Load balancers, Backends and Frontends.
 const LB_TABS = ["/net-services/loadbalancing/list/loadBalancers", "/net-services/loadbalancing/list/backends", "/net-services/loadbalancing/list/frontends"];
 // Certificate Manager's tabs (#2160): Certificates, Certificate Maps, DNS
@@ -516,6 +537,14 @@ const ROUTES = [
   { path: "/bigtable",  service: "bigtable",  title: "Tables", kind: "Table",  section: "Databases",
     product: "bigtable", productTitle: "Bigtable" },
   { path: "/spanner",   service: "spanner",   title: "Spanner", kind: "Instance",   section: "Databases" },
+  // The Saved queries page (#2342, #2347) that a saved query's Manage
+  // queries opens in Spanner, Bigtable, Cloud SQL and AlloyDB Studio: the
+  // project's saved queries of every Studio. It is the project's, as a
+  // saved query is "a child of a project", so it is served on every
+  // instance (the saved-queries provider), whichever Studios it runs.
+  { path: "/saved-queries", service: null, provider: "saved-queries", requires: "saved-queries", screen: "saved-queries", icon: "spanner",
+    title: "Saved queries", section: "Databases", navHidden: true },
+  { path: "/spanner-saved-queries", redirect: "/saved-queries", title: "Saved queries" },
   // Cloud SQL's menu is Google's (#1860): Instances, the product's landing
   // page, every engine's instances in one list, then Backups, the
   // project's backups. Each instance's page has Google's own menu
@@ -678,6 +707,10 @@ const ROUTES = [
   // page (#788).
   { path: "/pubsub/schemas",       service: "pubsub-schemas", icon: "pubsub",       title: "Schemas", kind: "Schema",
     section: "Integration services", product: "pubsub", productTitle: "Pub/Sub" },
+  // Managed Service for Apache Kafka (#2358): Clusters, a cluster's page
+  // with its Configurations, Brokers, Topics and Consumer groups.
+  { path: "/managedkafka/clusters", service: "managedkafka", icon: "managedkafka", title: "Clusters", kind: "Cluster",
+    section: "Integration services", product: "managedkafka", productTitle: "Managed Service for Apache Kafka" },
   { path: "/tasks/queues",  service: "tasks",  title: "Cloud Tasks", navTitle: "Queues", kind: "Queue",
     section: "Integration services" },
   { path: "/scheduler/jobs", service: "scheduler", title: "Cloud Scheduler", navTitle: "Jobs", kind: "Job",
@@ -784,7 +817,17 @@ const ROUTES = [
     pageTabs: VPC_NETWORK_TABS, section: "Networking", product: "vpc", productTitle: "VPC network" },
   { path: "/networking/subnets/list", service: "vpc-subnets", icon: "vpc", title: "VPC networks", tabTitle: "Subnets in current project", kind: "Subnet",
     navHidden: true, navAs: "/networking/networks/list", pageTabs: VPC_NETWORK_TABS, section: "Networking", product: "vpc", productTitle: "VPC network" },
-  { path: "/networking/firewalls/list", service: "vpc-firewalls", icon: "vpc", title: "Firewall policies", kind: "Firewall rule",
+  // Firewall policies' tables (#2359, firewall/docs/use-network-firewall-policies,
+  // read 2026-12-01): VPC firewall rules, network firewall policies and
+  // hierarchical firewall policies, drawn here as the page's tabs (Google
+  // draws them as tables on one page: UNVERIFIED layout, re-read 2026-12-01).
+  { path: "/networking/firewalls/list", service: "vpc-firewalls", icon: "vpc", title: "Firewall policies", tabTitle: "VPC firewall rules", kind: "Firewall rule",
+    pageTabs: VPC_FIREWALL_TABS, section: "Networking", product: "vpc", productTitle: "VPC network" },
+  { path: "/net-security/firewall-manager/firewall-policies/list", service: "vpc-network-firewall-policies", icon: "vpc", title: "Firewall policies",
+    tabTitle: "Network firewall policies", kind: "Firewall policy", navHidden: true, navAs: "/networking/firewalls/list", pageTabs: VPC_FIREWALL_TABS,
+    section: "Networking", product: "vpc", productTitle: "VPC network" },
+  { path: "/net-security/firewall-manager/firewall-policies/hierarchical", service: "vpc-hierarchical-firewall-policies", icon: "vpc", title: "Firewall policies",
+    tabTitle: "Hierarchical firewall policies", kind: "Firewall policy", navHidden: true, navAs: "/networking/firewalls/list", pageTabs: VPC_FIREWALL_TABS,
     section: "Networking", product: "vpc", productTitle: "VPC network" },
   // Routes' tabs (#2140, vpc/docs/using-routes): Effective routes and Route
   // management.
@@ -823,6 +866,24 @@ const ROUTES = [
   // Network services' Cloud NAT page.
   { path: "/net-services/nat/list", service: "netservices-nat", icon: "vpc", title: "Cloud NAT", kind: "Cloud NAT gateway",
     section: "Networking", product: "netservices", productTitle: "Network services" },
+  // Cloud DNS (#2350, dns/docs/zones): Network services' Cloud DNS page,
+  // its zones and a zone's record sets.
+  { path: "/net-services/dns/zones", service: "netservices-dns-zones", icon: "vpc", title: "Cloud DNS", tabTitle: "Zones", kind: "Zone",
+    pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
+  { path: "/net-services/dns/policies", screen: "unavailable", icon: "vpc", title: "Cloud DNS", tabTitle: "DNS server policies",
+    navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services",
+    unavailable: "DNS server policies (inbound forwarding, alternative name servers and query logging) are a later round of Cloud DNS (#2350): their API answers 501 Not Implemented. Zones and record sets are served." },
+  { path: "/net-services/dns/response-policies", screen: "unavailable", icon: "vpc", title: "Cloud DNS", tabTitle: "Response policies",
+    navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services",
+    unavailable: "Response policies are a later round of Cloud DNS (#2350): their API answers 501 Not Implemented. Zones and record sets are served." },
+  // Service Directory (#2357): Network services' Service Directory page,
+  // its Services tab (Register Service) and Namespaces tab (Create
+  // namespace); a namespace's page lists its services, a service's its
+  // endpoints (Add endpoint).
+  { path: "/net-services/service-directory/services", service: "netservices-sd-services", icon: "vpc", title: "Service Directory", tabTitle: "Services", kind: "Service",
+    pageTabs: SD_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
+  { path: "/net-services/service-directory/namespaces", service: "netservices-sd-namespaces", icon: "vpc", title: "Service Directory", tabTitle: "Namespaces", kind: "Namespace",
+    navHidden: true, navAs: "/net-services/service-directory/services", pageTabs: SD_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
   // Private Service Connect (#2140).
   { path: "/net-services/psc/list/consumers", service: "netservices-psc-endpoints", icon: "vpc", title: "Private Service Connect", tabTitle: "Connected endpoints", kind: "Endpoint",
     pageTabs: PSC_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
@@ -1312,6 +1373,7 @@ const ICONS = {
   // Dataflow: a pipeline's steps joined top to bottom.
   // Database Migration Service (#2252): a source database, an arrow, a destination.
   datamigration: '<ellipse cx="6" cy="6" rx="3.5" ry="1.5"/><path d="M2.5 6v7c0 .8 1.6 1.5 3.5 1.5s3.5-.7 3.5-1.5V6"/><ellipse cx="18" cy="11" rx="3.5" ry="1.5"/><path d="M14.5 11v7c0 .8 1.6 1.5 3.5 1.5s3.5-.7 3.5-1.5v-7M8 18.5h4l-1.5-1.5M12 18.5l-1.5 1.5"/>',
+  managedkafka: '<circle cx="12" cy="5" r="2"/><circle cx="12" cy="19" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="19" cy="12" r="2"/><path d="M12 7v10M7 12h10"/>',
   dataflow: '<rect x="4" y="3" width="7" height="5" rx="1"/><rect x="13" y="10" width="7" height="5" rx="1"/><rect x="4" y="16" width="7" height="5" rx="1"/><path d="M7.5 8v8M11 12.5h2"/>',
   // App Hub: three components grouped in one application.
   apphub: '<rect x="3" y="3" width="18" height="18" rx="3"/><rect x="6" y="6" width="5" height="5" rx="1"/><rect x="13" y="6" width="5" height="5" rx="1"/><rect x="6" y="13" width="12" height="5" rx="1"/>',
@@ -3773,7 +3835,7 @@ function renderTableInto(view, header, data, noun, reload, route, opts = {}) {
   const dataColumns = () => allDataColumns().filter((c) => chooser
     ? !chooser.hidden().has(c) : !(data.optionalColumns || []).includes(c));
   const hasActions = () =>
-    data.items.some((i) => (i.actions || []).some((a) => !a.panel) || i.object || i.panel) || caps.delete;
+    data.items.some((i) => (i.actions || []).some((a) => !a.panel && !a.column) || i.object || i.panel) || caps.delete;
   // Declared by the provider, or inferred from the rows that happen to be
   // present. Inference alone made the column come and go as the data
   // changed, taking any sort applied to it with it.
@@ -3971,7 +4033,7 @@ function renderTableInto(view, header, data, noun, reload, route, opts = {}) {
     }
     const actions = [
       ...(caps.editRowFirst ? edit : []),
-      ...(item.actions || []).filter((a) => !a.button && !a.panel).map((a) => ({
+      ...(item.actions || []).filter((a) => !a.button && !a.panel && !a.column).map((a) => ({
         key: a.id, label: a.label, destructive: a.destructive,
         // An action the row cannot take here is drawn disabled with its
         // reason, as on a page (#1857: a node pool's Upgrade).
@@ -4097,7 +4159,17 @@ function renderTableInto(view, header, data, noun, reload, route, opts = {}) {
           ? el("a", { href: detailHref(route, item.name), text: item.name })
           : document.createTextNode(item.name));
       for (const c of ordered()) {
-        cells.push(c === nameColumn() ? nameCell : el("td", { text: (item.fields || {})[c] || "—" }));
+        // A value that is a link performing the row's action (Action.Column,
+        // #1868): the Buckets list's Requester pays On or Off opens the
+        // window that turns it on or off.
+        const cellAction = c === nameColumn() ? null : (item.actions || []).find((a) => a.column === c);
+        const value = (item.fields || {})[c] || "—";
+        cells.push(c === nameColumn() ? nameCell : cellAction
+          ? el("td", {}, el("button", { type: "button", class: "link-button is-inline row-cell-action", text: value,
+              disabled: busy ? "disabled" : null, "aria-label": `${c}: ${value}. ${cellAction.label} for ${item.name}`,
+              onclick: () => runAction(route, rowTarget(item), cellAction, refresh, rowBusy(item.name),
+                (item.actsOn || []).length ? item.name : null) }))
+          : el("td", { text: value }));
       }
       if (hasActions()) cells.push(rowActionsCell(item));
       const row = el("tr", {
@@ -4884,7 +4956,10 @@ async function renderDetail(view, route, resourcePath) {
     if ((section.tabs || []).length) {
       const subs = section.tabs;
       const subWanted = new URLSearchParams(location.search).get("subtab");
-      let sub = Math.max(0, subs.findIndex((t) => t.id === subWanted));
+      // A tab inside one of these tabs (#2353: an AlloyDB instance's
+      // Query insights dimensions) keeps its parent chosen on reload.
+      let sub = Math.max(0, subs.findIndex((t) => t.id === subWanted ||
+        (t.tabs || []).some((inner) => inner.id === subWanted)));
       const subPanel = el("div", { class: "tab-panel sub-tab-panel", id: `subpanel-${section.id}`, role: "tabpanel" });
       const subTabs = subs.map((t, i) => el("button", {
         class: "tab" + (i === sub ? " is-selected" : ""), role: "tab", id: `subtab-${t.id}`,
@@ -5098,6 +5173,13 @@ async function renderDetail(view, route, resourcePath) {
         return setChildren(into, note, list.serverFilter.error ? null
           : emptyState(`No ${noun} match`, list.note || "Clear the search to see them all."));
       }
+    }
+    // Auto-refresh (#2353): AlloyDB's Active queries view reloads every
+    // 60 seconds until it is turned off, which the page remembers while
+    // it stays open.
+    if (list.refreshSeconds) {
+      const bar = autoRefreshSwitch(section, list.refreshSeconds, reload);
+      note = note ? el("div", {}, note, bar) : bar;
     }
     // A tab's own summary cards over its rows: a key's Usage tracking
     // tab draws its key usage summary over the protected resources (#2053).
@@ -5737,7 +5819,7 @@ function openActionForm(route, segments, action, onDone, title = null, host = nu
         title: risk.confirmTitle || `${action.label}?`,
         detail: risk.confirm,
         confirmWord: name,
-        confirmLabel: "Confirm",
+        confirmLabel: risk.confirmButton || "Confirm",
         consequence: "",
         style: "confirm",
         onConfirm: async () => {
@@ -7408,6 +7490,37 @@ function barChart(prop) {
 
 // listingSummary draws a listing's summary groups as the same property cards
 // a resource page uses.
+// AUTO_REFRESH is the section whose table reloads on its own, and its
+// timer; AUTO_REFRESH_OFF the sections whose Auto-refresh was turned off.
+let AUTO_REFRESH = null;
+const AUTO_REFRESH_OFF = new Set();
+
+// autoRefreshSwitch is a listing section's Auto-refresh (#2353), on at
+// first: every seconds, while the section is still on the page, it is
+// reloaded.
+function autoRefreshSwitch(section, seconds, reload) {
+  if (AUTO_REFRESH) clearInterval(AUTO_REFRESH.timer);
+  AUTO_REFRESH = null;
+  const id = `auto-refresh-${section.id}`;
+  const box = el("input", { type: "checkbox", id, class: "auto-refresh" });
+  box.checked = !AUTO_REFRESH_OFF.has(section.id);
+  const start = () => {
+    if (AUTO_REFRESH) clearInterval(AUTO_REFRESH.timer);
+    const timer = setInterval(() => {
+      if (!document.body.contains(box)) { clearInterval(timer); return; }
+      if (!document.hidden && box.checked && reload) reload();
+    }, seconds * 1000);
+    AUTO_REFRESH = { section: section.id, timer };
+  };
+  box.addEventListener("change", () => {
+    if (box.checked) { AUTO_REFRESH_OFF.delete(section.id); start(); }
+    else { AUTO_REFRESH_OFF.add(section.id); if (AUTO_REFRESH) clearInterval(AUTO_REFRESH.timer); AUTO_REFRESH = null; }
+  });
+  if (box.checked) start();
+  return el("div", { class: "auto-refresh-bar" },
+    el("label", { for: id }, box, ` Auto-refresh (every ${seconds} seconds)`));
+}
+
 function listingSummary(data) {
   return (data.summary || []).filter((g) => (g.properties || []).length).map((group) =>
     el("div", { class: "card properties listing-summary" },
@@ -8723,7 +8836,9 @@ function buildCreateForm(spec) {
     const when = Object.entries(entry.field.visibleWhen || {});
     if (!when.length) continue;
     const show = () => {
-      const on = when.every(([n, v]) => byName.has(n) && valueText(byName.get(n)) === v);
+      // "a|b" holds for either value: a managed group's fields show for
+      // its stateless and stateful kinds alike (#2319).
+      const on = when.every(([n, v]) => byName.has(n) && v.split("|").includes(valueText(byName.get(n))));
       entry.node.hidden = !on;
       entry.inactive = !on;
       // Shown, a choice this instance cannot make stays disabled (#1860).
@@ -12568,7 +12683,9 @@ const LOG_QUERY_LIBRARY = [
 ];
 
 function renderUnavailable(view, route) {
-  setChildren(view, pageHeader(route.title, "Not available locally"),
+  // A page drawn as one of its siblings' tabs (Cloud DNS's policies, #2350)
+  // keeps the strip, so the others stay reachable from it.
+  setChildren(view, pageHeader(route.title, "Not available locally"), route.pageTabs ? pageTabStrip(route) : null,
     el("div", { class: "state" },
       el("h2", { text: "Not available locally" }),
       el("p", { text: route.unavailable })));
@@ -12698,6 +12815,7 @@ function dispatch(view) {
   if (match.screen === "bigquery-studio") return renderBigQueryStudio(view);
   if (match.screen === "bigquery-scheduling") return renderBigQueryScheduling(view);
   if (match.screen === "new-project") return renderNewProject(view);
+  if (match.screen === "saved-queries") return renderSavedQueries(view);
   if (!match.service) return renderDashboard(view);
   if (match.screen === "apis-dashboard" && !resourcePath.length) return renderAPIsDashboard(view);
   if (match.screen === "apis-dashboard" && resourcePath[0] === "api" && resourcePath[1]) return renderAPIPage(view, resourcePath[1], resourcePath[2] || "overview");
@@ -12947,7 +13065,66 @@ function computeConnectCard(cloud, data, redraw) {
     el("p", { text: cloud === "aws"
       ? "Sign in through your AWS access portal. You confirm a code on AWS's own page; CloudBurrow never sees your password."
       : "Sign in on Microsoft's own page, then pick the subscription the VM is billed to." }),
-    list, error, form, status);
+    list, error, form, status,
+    el("p", { class: "form-help" },
+      computePolicyButton({ cloud }, `compute-${cloud}-policy`,
+        cloud === "aws" ? "Permissions CloudBurrow needs (IAM policy)" : "Permissions CloudBurrow needs (custom role)")));
+}
+
+// computePolicyButton opens the least-privilege grant a cloud needs
+// (#2209): every action with why, how an administrator applies it, and
+// the document to download or copy. scope is { cloud } or { connection }.
+function computePolicyButton(scope, id, text) {
+  const button = el("button", { type: "button", class: "link-button", id, text, "aria-haspopup": "dialog" });
+  button.addEventListener("click", () => openComputePolicy(scope));
+  return button;
+}
+
+async function openComputePolicy(scope) {
+  const q = scope.connection ? `connection=${encodeURIComponent(scope.connection)}` : `cloud=${encodeURIComponent(scope.cloud)}`;
+  const { dialog, close } = openModal({ labelledBy: "compute-policy-title" });
+  const body = el("div", { class: "modal-body", id: "compute-policy" },
+    el("h2", { id: "compute-policy-title", text: "Permissions CloudBurrow needs" }), loadingState(3));
+  dialog.append(body);
+  let pol;
+  try {
+    pol = await computeJSON(`/api/compute/policy?${q}`);
+  } catch (err) {
+    setChildren(body, el("h2", { id: "compute-policy-title", text: "Permissions CloudBurrow needs" }),
+      el("p", { class: "form-error", role: "alert", text: `The policy could not be read: ${err.message}` }),
+      el("div", { class: "modal-actions" }, el("button", { type: "button", class: "secondary", text: "Close", onclick: () => close() })));
+    return;
+  }
+  const doc = typeof pol.document === "string" ? pol.document : JSON.stringify(pol.document, null, 2) + "\n";
+  const download = el("button", { type: "button", class: "primary", id: "compute-policy-download", text: `Download ${pol.filename}`,
+    onclick: () => {
+      // Not attached to the document, so the router never sees the click
+      // and the browser saves the file.
+      const url = URL.createObjectURL(new Blob([doc], { type: "application/json" }));
+      el("a", { href: url, download: pol.filename }).click();
+      setTimeout(() => URL.revokeObjectURL(url), 60000);
+      announce(`Downloaded ${pol.filename}`);
+    } });
+  const copy = copyButton(doc, `the ${pol.kind}`);
+  copy.id = "compute-policy-copy";
+  const cloudTitle = CLOUD_TITLES[pol.cloud] || pol.cloud;
+  setChildren(body,
+    el("h2", { id: "compute-policy-title", text: `Permissions CloudBurrow needs in ${cloudTitle}` }),
+    el("p", { text: `The ${pol.kind} ${pol.name} grants exactly what CloudBurrow calls, and nothing else` +
+      (pol.scope ? `, for ${pol.cloud === "azure" ? "subscription" : "account"} ${pol.scope}` : "") +
+      ". CloudBurrow never applies it itself: give it to your account's administrator, or apply it if you are one." }),
+    el("h3", { text: "How to apply it" }),
+    el("ol", { id: "compute-policy-steps" }, ...pol.steps.map((t) => el("li", { text: t }))),
+    el("div", { class: "form-actions" }, download, copy),
+    el("details", { id: "compute-policy-document" },
+      el("summary", { text: `The ${pol.kind} (JSON)` }),
+      el("pre", { class: "mono compute-policy-json", tabindex: "0", "aria-label": `${pol.kind} JSON`, text: doc })),
+    el("h3", { text: `Each permission, and why (${pol.permissions.length})` }),
+    el("table", { class: "table", id: "compute-policy-permissions" },
+      el("thead", {}, el("tr", {}, el("th", { scope: "col", text: "Action" }), el("th", { scope: "col", text: "Why CloudBurrow needs it" }))),
+      el("tbody", {}, ...pol.permissions.map((p) => el("tr", {}, el("td", {}, el("code", { text: p.action })), el("td", { text: p.why }))))),
+    el("div", { class: "modal-actions" }, el("button", { type: "button", class: "secondary", id: "compute-policy-close", text: "Close", onclick: () => close() })));
+  download.focus();
 }
 
 function computeAccessKeyForm(showError, redraw) {
@@ -13235,7 +13412,9 @@ async function renderComputeCreate(view) {
       setChildren(permissions, missing.length
         ? el("div", { class: "form-error", id: "compute-permissions-missing" },
             el("p", { text: "This account cannot create the VM yet. Ask its administrator to grant:" }),
-            el("ul", {}, ...missing.map((m) => el("li", {}, el("code", { text: m.action }), el("span", { text: `: ${m.why}` })))))
+            el("ul", {}, ...missing.map((m) => el("li", {}, el("code", { text: m.action }), el("span", { text: `: ${m.why}` })))),
+            el("p", {}, computePolicyButton({ connection: connection.value }, "compute-permissions-policy",
+              conn() && conn().cloud === "azure" ? "Get the custom role for your administrator" : "Get the IAM policy for your administrator")))
         : el("p", { class: "muted", id: "compute-permissions-ok", text: res.summary }));
     } catch (err) {
       if (!current(n)) return;
@@ -23461,6 +23640,11 @@ function bqMenu(label, items) {
     button.setAttribute("aria-expanded", open ? "true" : "false");
     checks.forEach((sync) => sync());
     if (open) {
+      // The menu opens leftward from its button's right edge; a button
+      // near the page's left edge (an Explorer's saved query at 320px,
+      // #2347) would push it off the page, so it opens rightward there.
+      menu.style.left = ""; menu.style.right = "";
+      if (menu.getBoundingClientRect().left < 0) { menu.style.left = "0"; menu.style.right = "auto"; }
       const first = menu.querySelector("button:not([disabled])");
       if (first) first.focus();
     }
@@ -27520,7 +27704,8 @@ function bqQueryTab(tab, ctx) {
     return { legacySql: legacy, priority: settings.priority || "INTERACTIVE", location: settings.location || "",
              destinationDataset: settings.destinationDataset || "", destinationTable: settings.destinationTable || "",
              writeDisposition: settings.writeDisposition || "", defaultDataset: "", queryMode: settings.queryMode || "",
-             serviceAccount: settings.queryMode === "continuous" ? settings.serviceAccount || "" : "" };
+             serviceAccount: settings.queryMode === "continuous" ? settings.serviceAccount || "" : "",
+             acceptTimesFMTerms: settings.acceptTimesFMTerms === true, acceptTabFMTerms: settings.acceptTabFMTerms === true };
   };
 
   let timer = null;
@@ -28056,9 +28241,26 @@ function bqConfirmWrite(sql, text) {
   });
 }
 
+// BQ_GATED_LICENCES are the non-commercial licences of the models
+// BigQuery's TimesFM 3.0 (and multivariate AI.FORECAST) and TabFM
+// (AI.EVALUATE label_col) forms run on (#2295): only the user may accept
+// them, and the instance serves those forms only once they did; at the
+// pinned revisions the instance downloads (internal/modelgarden's
+// gatedmodels.go, which TestConsoleGatedLicences holds these to).
+const BQ_GATED_LICENCES = [
+  { key: "acceptTimesFMTerms", id: "bq-accept-timesfm", licence: "TimesFM Non-Commercial License v1.0",
+    url: "https://huggingface.co/google/timesfm-3.0-pytorch/blob/297aa8f81ab7e152fa70c00de64e2da596d50572/LICENSE",
+    forms: "model => 'TimesFM 3.0' and multivariate AI.FORECAST (google/timesfm-3.0-pytorch)" },
+  { key: "acceptTabFMTerms", id: "bq-accept-tabfm", licence: "TabFM Non-Commercial License v1.0",
+    url: "https://huggingface.co/google/tabfm-1.1.0-pytorch/blob/d7cfd3b8d184d7c8fed4210aeba9e1c967d45f2a/LICENSE",
+    forms: "AI.EVALUATE with label_col (google/tabfm-1.1.0-pytorch)" },
+];
+
 // bqQuerySettings is Edit > Query settings: Destination, Resource
 // management (Job priority), Additional settings (SQL dialect, Data
-// location), in Google's words.
+// location), in Google's words; and the licences of the models
+// AI.FORECAST's TimesFM 3.0 and AI.EVALUATE's TabFM forms need (#2295),
+// which the user accepts here.
 function bqQuerySettings(settings, onSave) {
   const { dialog, close } = openModal({ labelledBy: "bq-settings-title" });
   const radio = (name, value, label, checked) => {
@@ -28088,6 +28290,17 @@ function bqQuerySettings(settings, onSave) {
                                 placeholder: "name@project.iam.gserviceaccount.com" });
   const saFields = el("div", { class: "bq-dest-fields", hidden: useSA.checked ? null : true },
     el("label", { for: "bq-sa", text: "Service account" }), saEmail);
+  const licenceBoxes = BQ_GATED_LICENCES.map((l) => {
+    const box = el("input", { type: "checkbox", id: l.id });
+    box.checked = settings[l.key] === true;
+    return { l, box };
+  });
+  const licenceSet = el("fieldset", { class: "bq-licences" }, el("legend", { text: "Model licences" }),
+    ...licenceBoxes.map(({ l, box }) => el("div", { class: "bq-licence" },
+      el("label", { class: "bq-radio", for: l.id }, box,
+        el("span", { text: " I accept the " }), el("a", { href: l.url, target: "_blank", rel: "noopener noreferrer", text: l.licence })),
+      el("p", { class: "form-help", text: `Needed by ${l.forms}. The ${l.licence} forbids production and commercial use. ` +
+        "Accepting it here is your acceptance, recorded with the time; the instance then downloads the model, pinned by revision and hash." }))));
   const continuousSet = settings.queryMode === "continuous"
     ? el("fieldset", {}, el("legend", { text: "Continuous query" }),
         el("label", { class: "bq-radio" }, useSA, el("span", { text: " Use service account" })), saFields)
@@ -28103,6 +28316,7 @@ function bqQuerySettings(settings, onSave) {
     settings.legacySql = fd.get("bq-dialect") === "legacy";
     settings.location = location.value.trim();
     if (continuousSet) settings.serviceAccount = useSA.checked ? saEmail.value.trim() : "";
+    for (const { l, box } of licenceBoxes) settings[l.key] = box.checked;
     close();
     onSave();
   } },
@@ -28121,6 +28335,7 @@ function bqQuerySettings(settings, onSave) {
       radio("bq-dialect", "legacy", "Legacy SQL", !!settings.legacySql),
       el("label", { for: "bq-location", text: "Data location" }), location),
     continuousSet,
+    licenceSet,
     el("div", { class: "modal-actions" },
       el("button", { type: "button", class: "secondary", text: "Cancel", onclick: () => close() }),
       el("button", { type: "submit", class: "primary", text: "Save" })));
@@ -30569,9 +30784,11 @@ async function openIAMEditPanel(data, row, rolesNow, onDone) {
 // They are CloudBurrow's own record (consolebigtablestudio.go) and say so.
 
 const BT_SAVED_NOTE = "CloudBurrow-only: Google keeps a saved query as a Studio asset of the project, which CloudBurrow does not serve. " +
-  "This one is kept in the instance's state directory, listed under Queries in the Explorer of every instance of the project, and reachable by no API.";
-const BT_UNAVAILABLE_MANAGE = "Not available locally: the Saved queries page lists the project's saved queries of every Google Cloud product, " +
-  "which CloudBurrow does not serve. The Queries section lists this project's Bigtable ones.";
+  "This one is kept in the instance's state directory, listed under Queries in the Explorer of every instance of the project and on the Saved queries page, and reachable by no API.";
+
+// savedQueriesPage is the address of the project's Saved queries page
+// (#2347), which every Studio's Manage queries opens.
+const savedQueriesPage = (project) => `/saved-queries?project=${encodeURIComponent(project)}`;
 
 // btSampleQuery is a table's View a sample query: GoogleSQL for Bigtable
 // over its first column family, else its row keys.
@@ -30917,7 +31134,7 @@ function renderBigtableStudio(panel, route, segments, project) {
     el("button", { class: "link-button", type: "button", text: sq.name, title: `Open query ${sq.name}`, onclick: () => openSaved(sq) }),
     bqMenu(`View actions for ${sq.name}`, [
       { label: "Open query", run: () => openSaved(sq) },
-      { label: "Manage queries", disabled: true, title: BT_UNAVAILABLE_MANAGE, run: () => {} },
+      { label: "Manage queries", run: () => navigate(savedQueriesPage(project)) },
       { label: "Delete query", danger: true, run: () => deleteSaved(sq) },
     ]))));
   const loadSaved = async () => {
@@ -31080,7 +31297,10 @@ function spannerExplanation(r) {
     full ? el("span", { class: "spanner-plan-full", text: "Full scan" }) : null,
     compact ? null : el("span", { class: "spanner-plan-chips" }, ...chips.map((t) => el("span", { class: "chip", text: t }))),
     st ? el("span", { class: "spanner-plan-rows", text: `Rows returned: ${st.rows || "0"}` }) : null,
-    st && !compact ? el("span", { class: "spanner-plan-times" },
+    // a Filter scan's card shows its rows only: Spanner couples it with
+    // the scan below it and counts their time there (Google's leaf
+    // operators page, and its Filter scan figure)
+    st && !compact && n.name !== "Filter Scan" ? el("span", { class: "spanner-plan-times" },
       el("span", {}, el("span", { text: `Latency: ${spannerMs(st.latency)}` }), bar(st.latency, totalLatency)),
       el("span", {}, el("span", { text: `CPU time: ${spannerMs(st.cpu)}` }), bar(st.cpu, totalCPU))) : null);
     cards.set(n, c);
@@ -31117,7 +31337,7 @@ function spannerExplanation(r) {
     el("h3", { text: "Query summary" }),
     el("dl", { class: "resource-summary" },
       ...[["Total elapsed time", st.elapsedTime], ["CPU time", st.cpuTime], ["Plan creation time", st.planCreation],
-        ["Rows returned", st.rowsReturned], ["Rows scanned", st.rowsScanned]]
+        ["Rows returned", st.rowsReturned], ["Rows scanned", st.rowsScanned], ["Remote calls", st.remoteCalls]]
         .filter(([, v]) => v)
         .flatMap(([k, v]) => [el("dt", { text: k }), el("dd", { class: "mono", id: `spanner-stat-${k.toLowerCase().replaceAll(" ", "-")}`,
           text: /msecs$/.test(v) ? v.replace(" msecs", " ms") : v })])),
@@ -31140,12 +31360,21 @@ function spannerExplanation(r) {
     if (m.iterator_type) props.push(["Iterator type", m.iterator_type]);
     if (m.join_type) props.push(["Join type", m.join_type]);
     if (m.distribution_table) props.push(["Distribution table", m.distribution_table]);
-    for (const [t, d] of scalarText(n, ["Seek Condition", "Residual Condition", "Condition", "Split Range", "Key", "Limit", "Offset"])) props.push([t, d]);
+    // the conditions under the names Google's operator pages give the
+    // properties: Seek condition, Residual condition, Condition
+    for (const [t, d] of scalarText(n, ["Seek Condition", "Residual Condition", "Condition", "Split Range", "Key", "Limit", "Offset"])) {
+      props.push([t.charAt(0) + t.slice(1).toLowerCase(), d]);
+    }
     const vars = (n.links || []).filter((l) => l.variable).map((l) => l.variable);
     if (vars.length) props.push(["Variable assignment", vars.join(", ")]);
     const s = n.stats;
-    const stats = s ? [["Rows returned", s.rows], ["Latency", spannerMs(s.latency)], ["CPU time", spannerMs(s.cpu)],
-      ["Number of executions", s.executions], ...(s.scanned ? [["Scanned rows", s.scanned]] : [])] : [];
+    // the execution statistics Google's operator pages list: every
+    // operator's, a scan's Scanned rows, a distributed operator's Remote
+    // calls
+    const stats = s ? [...(s.scanned ? [["Scanned rows", s.scanned]] : []), ...(s.remoteCalls ? [["Remote calls", s.remoteCalls]] : []),
+      ["Latency", spannerMs(s.latency)], ["Cumulative latency", spannerMs(s.cumLatency)],
+      ["CPU time", spannerMs(s.cpu)], ["Cumulative CPU time", spannerMs(s.cumCpu)],
+      ["Rows returned", s.rows], ["Number of executions", s.executions]] : [];
     return el("section", { class: "spanner-iterator-info", id: "spanner-iterator-info", "aria-label": "Iterator information" },
       el("h3", { text: spannerOpName(n) }),
       m["Full scan"] === "true" ? el("p", { class: "callout callout-warning", text: "This operator performs a full scan. Consider adding an index, or revising the query or schema, to avoid reading the whole table." }) : null,
@@ -31184,6 +31413,10 @@ function spannerExplanation(r) {
 const STUDIO_SECTIONS = { spanner: renderSpannerStudio, "bigtable-instances": renderBigtableStudio,
   "cloudsql-instances": (panel, route, segments, project) => renderDBStudio(panel, route, segments, project, "cloudsql"),
   alloydb: (panel, route, segments, project) => renderDBStudio(panel, route, segments, project, "alloydb") };
+
+// SP_SAVED_NOTE says where a Spanner saved query is kept (#2342).
+const SP_SAVED_NOTE = "CloudBurrow-only: Google keeps a saved query as a Studio asset of the project, which CloudBurrow does not serve. " +
+  "This one is kept in the instance's state directory, listed under Queries in the Explorer of every database of the project, and reachable by no API.";
 
 function renderSpannerStudio(panel, route, segments, project) {
   const [instance, database] = segments;
@@ -31228,6 +31461,18 @@ function renderSpannerStudio(panel, route, segments, project) {
   setRunMode(runMode);
   const explain = el("button", { class: "secondary", id: "spanner-explain", type: "button", text: "Explain" });
   const clear = el("button", { class: "secondary", id: "spanner-clear", type: "button", text: "Clear" });
+  // Save (#2342): Google's "Click Save. In the Save query dialog, enter a
+  // name", the Region under Show advanced options; a tab that holds a
+  // saved query saves a new version of it ("Modify the query. Click Save").
+  const saveButton = el("button", { class: "secondary", id: "spanner-save", type: "button", text: "Save" });
+  const savedNote = el("p", { class: "unavailable", id: "spanner-saved-note", text: SP_SAVED_NOTE, hidden: true });
+  // The Explorer's search field (#2342): "search for database objects by
+  // name ... The search finds resources that directly match, or contain
+  // matches, to your search query"
+  // (https://docs.cloud.google.com/spanner/docs/manage-data-using-console).
+  const search = el("input", { type: "search", id: "spanner-explorer-search", class: "spanner-explorer-search",
+    placeholder: "Search", "aria-label": "Search database objects by name", autocomplete: "off" });
+  const searchStatus = el("p", { class: "unavailable", id: "spanner-explorer-search-status", role: "status" });
   const resultTabs = el("div", { class: "tab-strip spanner-result-tabs", role: "tablist", "aria-label": "Query results" });
   const results = el("div", { class: "spanner-results", id: "spanner-results", role: "tabpanel" });
   const last = { results: null, explanation: null };
@@ -31265,11 +31510,12 @@ function renderSpannerStudio(panel, route, segments, project) {
         onclick: () => { current = i; editor.value = tabs[i].sql; drawTabs(); } }),
       tabs.length > 1 ? el("button", { class: "icon-button", type: "button", "aria-label": `Close ${t.title}`, text: "×",
         onclick: () => { tabs.splice(i, 1); current = Math.min(current, tabs.length - 1); editor.value = tabs[current].sql; save(); drawTabs(); } }) : null));
+    savedNote.hidden = !tabs[current].savedId;
     setChildren(strip, ...buttons, el("button", { class: "secondary", id: "spanner-new-tab", type: "button", text: "New tab",
       onclick: () => openTab("") }));
   };
-  const openTab = (sql, title = "Untitled query") => {
-    tabs.push({ title, sql });
+  const openTab = (sql, title = "Untitled query", savedId = "") => {
+    tabs.push(savedId ? { title, sql, savedId } : { title, sql });
     current = tabs.length - 1;
     editor.value = sql;
     save();
@@ -31332,14 +31578,62 @@ function renderSpannerStudio(panel, route, segments, project) {
   // no dot, so each part is quoted on its own.
   const quoteName = (dialect, n) => n.split(".").map((part) => quote(dialect, part)).join(".");
   const schemaOf = (n) => (n.includes(".") ? n.slice(0, n.indexOf(".")) : "");
-  const group = (title, items, row) => el("details", { class: "spanner-explorer-group", open: true },
+  const group = (title, items, row) => el("details", { class: "spanner-explorer-group", open: true, "data-open-default": "1" },
     el("summary", { text: `${title} (${items.length})` }),
     items.length ? el("ul", {}, ...items.map(row)) : el("p", { class: "unavailable", text: `No ${title.toLowerCase()}` }));
+  // applySearch shows the objects whose name holds the search field's text
+  // (case-insensitive), everything inside them, and the objects that
+  // contain one, opened to show it. Every object carries its name in
+  // data-object; a kind's group with nothing to show is hidden.
+  const applySearch = () => {
+    const term = search.value.trim().toLowerCase();
+    const objects = [...explorer.querySelectorAll("[data-object]")];
+    const parentOf = (o) => (o.parentElement && o.parentElement.closest("[data-object]")) || null;
+    const self = (o) => !term || o.dataset.object.toLowerCase().includes(term);
+    // hit: matches, or contains a match (children come after their parent)
+    const hit = new Set();
+    for (const o of [...objects].reverse()) {
+      if (!self(o) && !hit.has(o)) continue;
+      hit.add(o);
+      const p = parentOf(o);
+      if (p) hit.add(p);
+    }
+    // whole: matches, or is inside a match
+    const whole = new Set();
+    let shown = 0;
+    for (const o of objects) {
+      const p = parentOf(o);
+      const inMatch = p !== null && whole.has(p);
+      if (self(o) || inMatch) whole.add(o);
+      o.hidden = !(hit.has(o) || inMatch);
+      if (term && !o.hidden && self(o)) shown++;
+    }
+    for (const d of explorer.querySelectorAll("details[data-open-default]")) {
+      if (!term) {
+        d.open = d.dataset.openDefault === "1";
+        if (!d.hasAttribute("data-object")) d.hidden = false;
+        continue;
+      }
+      const revealing = [...d.querySelectorAll("[data-object]")].some((o) => !o.hidden && self(o));
+      d.open = revealing || d.dataset.openDefault === "1";
+      if (!d.hasAttribute("data-object")) {
+        const owner = parentOf(d);
+        d.hidden = !revealing && !(owner && whole.has(owner)) && ![...d.querySelectorAll("[data-object]")].some((o) => !o.hidden);
+      }
+    }
+    searchStatus.textContent = term ? (shown ? `${shown} matching ${shown === 1 ? "object" : "objects"}` : "No results") : "";
+  };
+  search.addEventListener("input", applySearch);
   const loadExplorer = async () => {
     try {
       const cat = await call("explorer");
-      const tableRow = (t) => el("li", { class: "spanner-explorer-table" },
-        el("details", {},
+      // A table's columns and its Indexes and keys (#2342): its primary
+      // key (PRIMARY_KEY), its indexes and its foreign keys, each with its
+      // key columns.
+      const keyRow = (k) => el("li", { "data-object": k.name }, el("span", { class: "mono", text: k.name }),
+        el("span", { class: "unavailable", text: ` ${k.kind} (${k.columns})${k.references ? ` references ${k.references}` : ""}${k.detail ? `, ${k.detail}` : ""}` }));
+      const tableRow = (t) => el("li", { class: "spanner-explorer-table", "data-object": t.name },
+        el("details", { "data-open-default": "0" },
           el("summary", {}, el("span", { class: "mono", text: t.name }),
             bqMenu(`View actions for ${t.name}`, [
               { label: "Preview data", run: () => {
@@ -31352,45 +31646,144 @@ function renderSpannerStudio(panel, route, segments, project) {
               } },
               { label: "Open table page", run: () => navigate(detailHref(route, [instance, database, t.name])) },
             ])),
-          el("ul", { class: "spanner-columns" }, ...t.columns.map((c) =>
-            el("li", {}, el("span", { class: "mono", text: c[0] }), el("span", { class: "unavailable", text: ` ${c[1]}` }))))));
+          group("Columns", t.columns, (c) =>
+            el("li", { "data-object": c[0] }, el("span", { class: "mono", text: c[0] }), el("span", { class: "unavailable", text: ` ${c[1]}` }))),
+          group("Indexes and keys", t.keys || [], keyRow)));
       // A property graph (#2304), as Google's Explorer lists Graphs: its
       // Nodes and Edges, by element name.
-      const graphRow = (g) => el("li", { class: "spanner-explorer-graph" },
-        el("details", {},
+      const graphRow = (g) => el("li", { class: "spanner-explorer-graph", "data-object": g.name },
+        el("details", { "data-open-default": "0" },
           el("summary", {}, el("span", { class: "mono", text: g.name })),
-          group("Nodes", g.nodes || [], (n) => el("li", { class: "mono", text: n })),
-          group("Edges", g.edges || [], (n) => el("li", { class: "mono", text: n }))));
+          group("Nodes", g.nodes || [], (n) => el("li", { class: "mono", text: n, "data-object": n })),
+          group("Edges", g.edges || [], (n) => el("li", { class: "mono", text: n, "data-object": n }))));
       const inSchema = (schema, items, nameOf) => items.filter((x) => schemaOf(nameOf(x)) === schema);
       const graphs = cat.graphs || [];
+      const googleSQL = cat.dialect !== "POSTGRESQL";
+      const mono = (n) => el("li", { class: "mono", text: n, "data-object": n });
+      // A schema's objects, by kind: Tables, Views, Indexes, Change streams,
+      // Sequences, Models (GoogleSQL's) and Graphs (GoogleSQL's: "Spanner
+      // Graph doesn't support the PostgreSQL interface",
+      // https://docs.cloud.google.com/spanner/docs/graph/overview). In a
+      // named schema, Change streams and Models are drawn only when it
+      // holds one: Google's INFORMATION_SCHEMA keeps both in the default
+      // schema ("Always an empty string",
+      // https://docs.cloud.google.com/spanner/docs/information-schema).
+      const schemaGroups = (s) => {
+        const streams = inSchema(s, cat.changeStreams || [], (c) => c[0]);
+        const models = inSchema(s, cat.models || [], (m) => m[0]);
+        return [
+          group("Tables", inSchema(s, cat.tables || [], (t) => t.name), tableRow),
+          group("Views", inSchema(s, cat.views || [], (v) => v[0]), (v) => mono(v[0])),
+          group("Indexes", inSchema(s, cat.indexes || [], (i) => i[1]), (i) => el("li", { class: "mono", text: `${i[1]} (${i[0]})`, "data-object": i[1] })),
+          s === "" || streams.length ? group("Change streams", streams, (c) => mono(c[0])) : null,
+          group("Sequences", inSchema(s, cat.sequences || [], (q) => q[0]), (q) => mono(q[0])),
+          googleSQL && (s === "" || models.length) ? group("Models", models, (m) => mono(m[0])) : null,
+          googleSQL ? group("Graphs", inSchema(s, graphs, (g) => g.name), graphRow) : null,
+        ];
+      };
       // The default schema's objects at the top, as before; with named
       // schemas, the Schemas node (Google's "In the Explorer pane, click the
       // toggle node to expand the Schemas drop-down list",
       // https://docs.cloud.google.com/spanner/docs/named-schemas) holds each
-      // one's Tables, Views, Indexes and Graphs, named schema.name.
+      // one's objects, named schema.name. Roles are the database's, not a
+      // schema's.
       const schemas = cat.schemas || [];
-      const schemaNode = (s) => el("details", { class: "spanner-explorer-schema", "data-schema": s },
-        el("summary", { class: "mono", text: s }),
-        group("Tables", inSchema(s, cat.tables || [], (t) => t.name), tableRow),
-        group("Views", inSchema(s, cat.views || [], (v) => v[0]), (v) => el("li", { class: "mono", text: v[0] })),
-        group("Indexes", inSchema(s, cat.indexes || [], (i) => i[1]), (i) => el("li", { class: "mono", text: `${i[1]} (${i[0]})` })),
-        cat.dialect === "POSTGRESQL" ? null : group("Graphs", inSchema(s, graphs, (g) => g.name), graphRow));
-      setChildren(explorer, el("h3", { text: "Explorer" }),
-        el("p", { class: "spanner-explorer-db mono", text: `${database} (${cat.dialect === "POSTGRESQL" ? "PostgreSQL" : "GoogleSQL"})` }),
-        group("Tables", inSchema("", cat.tables || [], (t) => t.name), tableRow),
-        group("Views", inSchema("", cat.views || [], (v) => v[0]), (v) => el("li", { class: "mono", text: v[0] })),
-        group("Indexes", inSchema("", cat.indexes || [], (i) => i[1]), (i) => el("li", { class: "mono", text: `${i[1]} (${i[0]})` })),
-        group("Change streams", cat.changeStreams || [], (c) => el("li", { class: "mono", text: c[0] })),
-        group("Sequences", cat.sequences || [], (q) => el("li", { class: "mono", text: q[0] })),
-        cat.dialect === "POSTGRESQL" ? null : group("Graphs", inSchema("", graphs, (g) => g.name), graphRow),
-        schemas.length ? el("details", { class: "spanner-explorer-group spanner-explorer-schemas", open: true },
+      const schemaNode = (s) => el("details", { class: "spanner-explorer-schema", "data-schema": s, "data-object": s, "data-open-default": "0" },
+        el("summary", { class: "mono", text: s }), ...schemaGroups(s));
+      // Placements (#2342), Google's geo-partitioning placements
+      // (https://docs.cloud.google.com/spanner/docs/create-manage-data-placements),
+      // the database's, not a schema's: each one's instance partition and
+      // default leader, and the database's default placement.
+      const placementRow = (pl) => el("li", { "data-object": pl.name }, el("span", { class: "mono", text: pl.name }),
+        el("span", { class: "unavailable", text: pl.default ? " Default placement" :
+          ` ${[pl.instancePartition && `instance partition ${pl.instancePartition}`, pl.defaultLeader && `default leader ${pl.defaultLeader}`].filter(Boolean).join(", ")}` }));
+      setChildren(explorer, el("h3", { text: "Explorer" }), search, searchStatus,
+        el("p", { class: "spanner-explorer-db mono", text: `${database} (${googleSQL ? "GoogleSQL" : "PostgreSQL"})` }),
+        ...schemaGroups(""),
+        group("Roles", cat.roles || [], mono),
+        group("Placements", cat.placements || [], placementRow),
+        schemas.length ? el("details", { class: "spanner-explorer-group spanner-explorer-schemas", open: true, "data-open-default": "1" },
           el("summary", { text: `Schemas (${schemas.length})` }),
           el("div", {}, ...schemas.map(schemaNode))) : null,
+        queriesNode,
         ...Object.entries(cat.errors || {}).map(([k, v]) => el("p", { class: "unavailable", text: `${k}: ${v}` })));
+      applySearch();
     } catch (err) {
       setChildren(explorer, el("h3", { text: "Explorer" }), el("p", { class: "form-error", role: "alert", text: err.message }));
     }
+    await loadSaved();
   };
+
+  // The Explorer's Queries section (#2342): the project's saved queries
+  // ("In the Explorer pane, go to the Queries section. Click a saved query
+  // to open it in a new editor tab. Alternatively, click View actions next
+  // to it, then Open query"), with Manage queries and Delete query.
+  let saved = [];
+  let regions = [];
+  let queriesNode = group("Queries", [], () => null);
+  queriesNode.id = "spanner-explorer-queries";
+  const openSaved = (sq) => {
+    const at = tabs.findIndex((t) => t.savedId === sq.id);
+    if (at >= 0) { tabs[at].sql = sq.query; tabs[at].title = sq.name; current = at; editor.value = sq.query; save(); drawTabs(); editor.focus(); return; }
+    openTab(sq.query, sq.name, sq.id);
+  };
+  const deleteSaved = async (sq) => {
+    await confirmDestructive({ title: "Delete query", detail: sq.name, style: "confirm",
+      consequence: "The saved query is deleted. Editor tabs that hold it keep their text.",
+      onConfirm: () => call("deletequery", { id: sq.id }) });
+    await loadSaved();
+  };
+  const savedRow = (sq) => el("li", { class: "spanner-saved-query", "data-object": sq.name },
+    el("button", { class: "link-button", type: "button", text: sq.name, title: `Open query ${sq.name}`, onclick: () => openSaved(sq) }),
+    bqMenu(`View actions for ${sq.name}`, [
+      { label: "Open query", run: () => openSaved(sq) },
+      { label: "Manage queries", run: () => navigate(savedQueriesPage(project)) },
+      { label: "Delete query", danger: true, run: () => deleteSaved(sq) },
+    ]));
+  const loadSaved = async () => {
+    let next;
+    try {
+      const res = await call("savedqueries");
+      saved = res.queries || [];
+      regions = res.regions || [];
+      // A deleted saved query's tabs are plain query tabs again.
+      for (const t of tabs) if (t.savedId && !saved.some((x) => x.id === t.savedId)) delete t.savedId;
+      save();
+      next = group("Queries", saved, savedRow);
+    } catch (err) {
+      next = el("details", { class: "spanner-explorer-group", open: true, "data-open-default": "1" },
+        el("summary", { text: "Queries" }), el("p", { class: "unavailable", text: err.message }));
+    }
+    next.id = "spanner-explorer-queries";
+    if (queriesNode.isConnected) queriesNode.replaceWith(next);
+    queriesNode = next;
+    savedNote.hidden = !tabs[current].savedId;
+    applySearch();
+  };
+  const saveQuery = async () => {
+    const tab = tabs[current];
+    if (!editor.value.trim()) { notify("The editor is empty: write a query to save.", "error"); editor.focus(); return; }
+    if (tab.savedId) {
+      try {
+        const sq = await call("savequery", { id: tab.savedId, name: tab.title, sql: editor.value });
+        notify(`Saved query ${sq.name}`);
+        await loadSaved();
+      } catch (err) {
+        notify(`Save query failed: ${err.message}`, "error");
+      }
+      return;
+    }
+    const sq = await btSaveDialog({ title: "Save query", label: "Name", value: "", regions,
+      submit: (name, region) => call("savequery", { name, region, sql: editor.value }) });
+    if (!sq) return;
+    tab.savedId = sq.id;
+    tab.title = sq.name;
+    save();
+    drawTabs();
+    notify(`Saved query ${sq.name}`);
+    await loadSaved();
+  };
+  saveButton.addEventListener("click", () => saveQuery());
 
   editor.value = tabs[current].sql;
   drawTabs();
@@ -31401,11 +31794,104 @@ function renderSpannerStudio(panel, route, segments, project) {
     el("div", { class: "spanner-workspace" },
       strip,
       editor,
-      el("div", { class: "action-bar spanner-editor-actions" }, el("span", { class: "spanner-run-split" }, run, runMenu), explain, clear),
+      el("div", { class: "action-bar spanner-editor-actions" }, el("span", { class: "spanner-run-split" }, run, runMenu), explain, saveButton, clear),
+      savedNote,
       resultTabs,
       results)));
   loadExplorer();
 }
+// --- Saved queries (#2342) ----------------------------------------------------
+//
+// The Saved queries page, as Google describes it
+// (https://docs.cloud.google.com/spanner/docs/create-manage-saved-queries,
+// read 2026-11-30): it lists "all saved queries in the project, including
+// those for other Google Cloud products"; "You can search, filter, view,
+// and delete queries on the Saved queries page"; "You can't edit an
+// existing query on the Saved queries page"; a query's View actions has
+// Delete query, confirmed in the Delete query dialog. Here the products are
+// the Studios whose saved queries CloudBurrow keeps: Spanner, Bigtable,
+// Cloud SQL and AlloyDB, each Studio's Manage queries opening it (#2347).
+// It is the project's, served by the saved-queries provider on any
+// instance (consolesavedqueries.go). Its columns are not documented.
+
+const SQ_PAGE_NOTE = "CloudBurrow-only: these saved queries are kept in the instance's state directory, reachable by no API. " +
+  "BigQuery Studio's saved queries are BigQuery's own and are listed in its Explorer.";
+
+function renderSavedQueries(view) {
+  const project = currentProject();
+  const call = (name, body = {}) => send(`/api/studio/saved-queries?project=${encodeURIComponent(project)}&call=${name}`, "POST", body);
+  const search = el("input", { type: "search", id: "saved-queries-search", class: "filter", placeholder: "Search saved queries",
+    "aria-label": "Search saved queries by name", autocomplete: "off" });
+  const product = el("select", { id: "saved-queries-product", "aria-label": "Filter by product" });
+  const body = el("div", { id: "saved-queries-body" }, loadingState(3, { what: "saved queries" }));
+  const panel = el("aside", { class: "card", id: "saved-query-view", "aria-label": "Saved query", hidden: true });
+  let rows = [];
+  let products = [];
+
+  const viewQuery = (q) => {
+    const close = el("button", { type: "button", class: "secondary", id: "saved-query-view-close", text: "Close",
+      onclick: () => { panel.hidden = true; } });
+    setChildren(panel,
+      el("h2", { id: "saved-query-view-title", text: q.name }),
+      el("dl", { class: "properties" },
+        el("dt", { text: "Product" }), el("dd", { text: q.product }),
+        el("dt", { text: "Region" }), el("dd", { text: q.region || "Default" }),
+        el("dt", { text: "Last modified" }), el("dd", { text: q.updated || "—" })),
+      el("label", { for: "saved-query-view-text", text: "Query" }),
+      el("textarea", { class: "mono", id: "saved-query-view-text", rows: "8", readonly: true, value: q.query }),
+      el("p", { class: "form-help", text: "A saved query is edited in its Studio, not on this page." }),
+      el("div", { class: "action-bar" }, close));
+    panel.querySelector("textarea").value = q.query;
+    panel.hidden = false;
+    close.focus();
+  };
+  const remove = async (q) => {
+    await confirmDestructive({ title: "Delete query", detail: q.name, style: "confirm",
+      consequence: "The saved query is deleted for everyone in the project.",
+      onConfirm: () => call("deletequery", { id: q.id, product: q.product }) });
+    await load();
+  };
+  const draw = () => {
+    const term = search.value.trim().toLowerCase();
+    const shown = rows.filter((q) => (!term || q.name.toLowerCase().includes(term)) && (!product.value || q.product === product.value));
+    if (!rows.length) return setChildren(body, el("p", { class: "unavailable", id: "saved-queries-empty", text: "No saved queries" }));
+    setChildren(body,
+      el("p", { class: "unavailable", role: "status", id: "saved-queries-count", text: `${shown.length} of ${rows.length} saved queries` }),
+      el("div", { class: "table-wrap" }, el("table", { id: "saved-queries-table" },
+        el("thead", {}, el("tr", {}, ...["Name", "Product", "Region", "Last modified"].map((h) => el("th", { scope: "col", text: h })),
+          el("th", { scope: "col" }, el("span", { class: "sr-only", text: "Actions" })))),
+        el("tbody", {}, ...shown.map((q) => el("tr", { "data-query": q.name },
+          el("td", {}, el("button", { class: "link-button", type: "button", text: q.name, title: `View query ${q.name}`, onclick: () => viewQuery(q) })),
+          el("td", { text: q.product }),
+          el("td", { text: q.region || "Default" }),
+          el("td", { text: q.updated || "—" }),
+          el("td", {}, bqMenu(`View actions for ${q.name}`, [
+            { label: "View query", run: () => viewQuery(q) },
+            { label: "Delete query", danger: true, run: () => remove(q) },
+          ]))))))));
+  };
+  const load = async () => {
+    try {
+      const res = await call("projectqueries");
+      rows = res.queries || [];
+      products = res.products || [];
+      const keep = product.value;
+      setChildren(product, el("option", { value: "", text: "All products" }), ...products.map((p) => el("option", { value: p, text: p })));
+      product.value = products.includes(keep) ? keep : "";
+      draw();
+    } catch (err) {
+      setChildren(body, el("p", { class: "form-error", role: "alert", text: err.message }));
+    }
+  };
+  search.addEventListener("input", draw);
+  product.addEventListener("change", draw);
+  setChildren(view, pageHeader("Saved queries", null),
+    el("p", { class: "unavailable", id: "saved-queries-note", text: SQ_PAGE_NOTE }),
+    el("div", { class: "action-bar", role: "search" }, search, product),
+    body, panel);
+  load();
+}
+
 // --- Cloud SQL Studio and AlloyDB Studio (#2208) ---------------------------
 //
 // An instance's Cloud SQL Studio and a cluster's AlloyDB Studio, as Google's
@@ -31420,9 +31906,12 @@ function renderSpannerStudio(panel, route, segments, project) {
 // results when a script returns several, and Export. Ctrl+Enter (Command+
 // Enter) runs. The calls are the provider's Studio (consoledbstudio.go): the
 // sign-in is held there, and the page keeps only its session ID.
+// A SQL Server instance's Studio (#1916, https://docs.cloud.google.com/sql/docs/sqlserver/manage-data-using-studio)
+// offers the built-in sign-in only, opens the dbo schema, and writes its
+// View actions in T-SQL (SELECT TOP (1000), [bracketed] names, EXEC).
 
 const DBS_SAVED_NOTE = "CloudBurrow-only: Google keeps a saved query as a Studio asset of the project, which CloudBurrow does not serve. " +
-  "This one is kept in the instance's state directory, listed under Saved queries in the Explorer, and reachable by no API.";
+  "This one is kept in the instance's state directory, listed under Queries in the Explorer and on the Saved queries page, and reachable by no API.";
 
 function renderDBStudio(panel, route, segments, project, product) {
   const instance = segments[0];
@@ -31508,13 +31997,17 @@ function renderDBStudio(panel, route, segments, project, product) {
       }
     } },
     el("h2", { id: "dbs-signin-title", text: `Sign in to ${title}` }),
-    el("p", { class: "form-help", text: `Sign in to ${title} using the name of your database, username, and password, or IAM database authentication.` }),
+    el("p", { class: "form-help", text: options.builtInOnly
+      ? `Sign in to ${title} using the name of your database, username, and password.`
+      : `Sign in to ${title} using the name of your database, username, and password, or IAM database authentication.` }),
     error,
     el("label", { for: "dbs-database", text: "Database" }), database,
     el("fieldset", { class: "dbs-auth", id: "dbs-auth" },
       el("legend", { text: "Authentication" }),
       method("builtin", "Built-in database authentication", true),
-      method("iam", "IAM database authentication", false)),
+      // SQL Server's Studio has no IAM sign-in: "Cloud SQL Studio doesn't
+      // support Active Directory authentication" (#1916).
+      options.builtInOnly ? null : method("iam", "IAM database authentication", false)),
     builtInBox, iamBox,
     el("div", { class: "modal-actions" },
       el("button", { type: "button", class: "secondary", id: "dbs-cancel", text: "Cancel", onclick: () => close() }), submit));
@@ -31545,7 +32038,8 @@ function renderDBStudio(panel, route, segments, project, product) {
       el("h3", { text: "Explorer" }), loadingState(3, { what: "explorer" }));
     const strip = el("div", { class: "tab-strip spanner-editor-tabs", id: "dbs-editor-tabs", role: "tablist", "aria-label": "Editor tabs" });
     const editor = el("textarea", { class: "mono spanner-editor", id: "dbs-editor", rows: "10", spellcheck: "false",
-      "aria-label": "Query editor", placeholder: session.engine === "MYSQL" ? "SELECT * FROM my_table;" : "SELECT * FROM public.my_table;" });
+      "aria-label": "Query editor", placeholder: { MYSQL: "SELECT * FROM my_table;", SQLSERVER: "SELECT * FROM dbo.my_table;" }[session.engine] ||
+        "SELECT * FROM public.my_table;" });
     const run = el("button", { class: "primary", id: "dbs-run", type: "button", text: "Run", title: "Run all statements (Ctrl+Enter)" });
     const runSelected = el("button", { class: "secondary", id: "dbs-run-selected", type: "button", text: "Run selected",
       title: "Run the highlighted statements" });
@@ -31706,22 +32200,30 @@ function renderDBStudio(panel, route, segments, project, product) {
         saved = (await call("savedqueries")).queries || [];
         for (const t of store.tabs) if (t.savedId && !saved.some((x) => x.id === t.savedId)) delete t.savedId;
         savedNote.hidden = !state.savedId;
+        // The Explorer's Queries section, each query's View actions Open
+        // query, Manage queries (the project's Saved queries page, #2347)
+        // and Delete query, as Google's how-to has them
+        // (https://docs.cloud.google.com/sql/docs/postgres/create-manage-saved-queries,
+        // https://docs.cloud.google.com/alloydb/docs/create-manage-saved-queries).
         setChildren(savedGroup, el("details", { class: "spanner-explorer-group", open: true },
-          el("summary", { text: `Saved queries (${saved.length})` }),
+          el("summary", { text: `Queries (${saved.length})` }),
           saved.length ? el("ul", {}, ...saved.map((sq) => el("li", { class: "bigtable-saved-query" },
             el("button", { class: "link-button", type: "button", text: sq.name, title: `Open query ${sq.name}`, onclick: () => openSaved(sq) }),
             bqMenu(`View actions for ${sq.name}`, [
               { label: "Open query", run: () => openSaved(sq) },
+              { label: "Manage queries", run: () => navigate(savedQueriesPage(project)) },
               { label: "Delete query", danger: true, run: () => deleteSaved(sq) },
             ])))) : el("p", { class: "unavailable", text: "No saved queries" })));
       } catch (err) {
-        setChildren(savedGroup, el("p", { class: "unavailable", text: `Saved queries: ${err.message}` }));
+        setChildren(savedGroup, el("p", { class: "unavailable", text: `Queries: ${err.message}` }));
       }
     };
 
     // --- the Explorer ---
     const mysql = session.engine === "MYSQL";
-    const quote = (n) => (mysql ? `\`${n.replaceAll("`", "``")}\`` : `"${n.replaceAll('"', '""')}"`);
+    // SQL Server (#1916): [bracketed] names, TOP for LIMIT, EXEC for CALL.
+    const mssql = session.engine === "SQLSERVER";
+    const quote = (n) => (mysql ? `\`${n.replaceAll("`", "``")}\`` : mssql ? `[${n.replaceAll("]", "]]")}]` : `"${n.replaceAll('"', '""')}"`);
     const qualified = (schema, n) => (mysql ? quote(n) : `${quote(schema)}.${quote(n)}`);
     const group = (label, items, row) => el("details", { class: "spanner-explorer-group" },
       el("summary", { text: `${label} (${items.length})` }),
@@ -31729,7 +32231,9 @@ function renderDBStudio(panel, route, segments, project, product) {
     const tableRow = (schema, isView) => (t) => {
       const name = qualified(schema, t.name);
       const cols = (t.columns || []).map((c) => quote(c[0]));
-      const actions = [{ label: "SELECT", run: () => openTab(`SELECT\n  ${cols.join(",\n  ") || "*"}\nFROM\n  ${name}\nLIMIT\n  1000;`) }];
+      const actions = [{ label: "SELECT", run: () => openTab(mssql
+        ? `SELECT TOP (1000)\n  ${cols.join(",\n  ") || "*"}\nFROM\n  ${name};`
+        : `SELECT\n  ${cols.join(",\n  ") || "*"}\nFROM\n  ${name}\nLIMIT\n  1000;`) }];
       if (!isView) {
         actions.push(
           { label: "INSERT", run: () => openTab(`INSERT INTO ${name} (${cols.join(", ")})\nVALUES\n  (${(t.columns || []).map((c) => `/* ${c[1]} */`).join(", ")});`) },
@@ -31748,7 +32252,8 @@ function renderDBStudio(panel, route, segments, project, product) {
               ...t.indexes.map((i) => el("li", { class: "mono", text: i }))] : []))));
     };
     const routineRow = (schema, kind) => (n) => el("li", {}, el("button", { class: "link-button mono", type: "button", text: n,
-      title: `Call ${n}`, onclick: () => openTab(kind === "procedure" ? `CALL ${qualified(schema, n)}();` : `SELECT ${qualified(schema, n)}();`) }));
+      title: `Call ${n}`, onclick: () => openTab(kind === "procedure"
+        ? (mssql ? `EXEC ${qualified(schema, n)};` : `CALL ${qualified(schema, n)}();`) : `SELECT ${qualified(schema, n)}();`) }));
     const loadExplorer = async () => {
       try {
         catalog = await call("explorer", { session: session.session });
@@ -31758,13 +32263,13 @@ function renderDBStudio(panel, route, segments, project, product) {
         return;
       }
       const schemas = catalog.schemas || [];
-      const schemaNode = (g) => el("details", { class: "spanner-explorer-group dbs-schema", open: mysql || g.name === "public" || null },
+      const schemaNode = (g) => el("details", { class: "spanner-explorer-group dbs-schema", open: mysql || g.name === (mssql ? "dbo" : "public") || null },
         el("summary", {}, el("span", { class: "mono", text: g.name })),
         group("Tables", g.tables || [], tableRow(g.name, false)),
         group("Views", g.views || [], tableRow(g.name, true)),
         mysql ? null : group("Sequences", g.sequences || [], (n) => el("li", { class: "mono", text: n })),
         group("Functions", g.functions || [], routineRow(g.name, "function")),
-        group(mysql ? "Stored procedures" : "Procedures", g.procedures || [], routineRow(g.name, "procedure")));
+        group(mysql || mssql ? "Stored procedures" : "Procedures", g.procedures || [], routineRow(g.name, "procedure")));
       setChildren(explorer, el("h3", { text: "Explorer" }),
         el("div", { class: "dbs-signed-in", id: "dbs-signed-in" },
           el("p", { class: "mono", id: "dbs-current", text: `${catalog.database} · ${catalog.user}` }),

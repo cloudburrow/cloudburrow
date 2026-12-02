@@ -75,6 +75,33 @@ func TestHighAvailabilityRecord(t *testing.T) {
 		Settings: &sqladmin.Settings{AvailabilityType: "REGIONAL"}}).Do(); err == nil || !strings.Contains(err.Error(), "501") {
 		t.Errorf("a REGIONAL replica: %v, want 501", err)
 	}
+	// A replica of a source representation instance (a Database Migration
+	// Service destination, #2257) may be REGIONAL, with its standby in the
+	// secondary zone.
+	op, err = svc.Instances.Insert("proj", &sqladmin.DatabaseInstance{Name: "ext", DatabaseVersion: "POSTGRES_17", InstanceType: "ON_PREMISES_INSTANCE",
+		OnPremisesConfiguration: &sqladmin.OnPremisesConfiguration{HostPort: "10.0.0.5:5432", Username: "repl", Password: "secret"}}).Do()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait(t, svc, "proj", op)
+	op, err = svc.Instances.Insert("proj", &sqladmin.DatabaseInstance{Name: "extrep", MasterInstanceName: "ext", Region: Region,
+		Settings: &sqladmin.Settings{Tier: "db-custom-1-3840", AvailabilityType: "REGIONAL",
+			LocationPreference: &sqladmin.LocationPreference{Zone: Region + "-c", SecondaryZone: Region + "-f"}}}).Do()
+	if err != nil {
+		t.Fatalf("a REGIONAL replica of a source representation instance: %v", err)
+	}
+	if got := wait(t, svc, "proj", op); got.Error != nil {
+		t.Fatalf("create extrep: %+v", got.Error.Errors[0])
+	}
+	in, _ = svc.Instances.Get("proj", "extrep").Do()
+	if in.Settings.AvailabilityType != "REGIONAL" || in.GceZone != Region+"-c" || in.SecondaryGceZone != Region+"-f" || prov.started["extrep"].HAEpochs[1] != 1 {
+		t.Errorf("the REGIONAL external replica: %s %s %s %+v", in.Settings.AvailabilityType, in.GceZone, in.SecondaryGceZone, prov.started["extrep"])
+	}
+	op, err = svc.Instances.Patch("proj", "extrep", &sqladmin.DatabaseInstance{Settings: &sqladmin.Settings{UserLabels: map[string]string{"a": "b"}}}).Do()
+	if err != nil {
+		t.Fatalf("patch the REGIONAL external replica: %v", err)
+	}
+	wait(t, svc, "proj", op)
 	if _, err := svc.Instances.Insert("proj", &sqladmin.DatabaseInstance{Name: "bad", DatabaseVersion: "POSTGRES_17",
 		Settings: &sqladmin.Settings{Tier: "t", AvailabilityType: "MULTI"}}).Do(); err == nil || !strings.Contains(err.Error(), "400") {
 		t.Errorf("a bad availabilityType: %v, want 400", err)

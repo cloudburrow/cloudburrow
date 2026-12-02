@@ -418,6 +418,29 @@ func (s *Server) references(name string) []AddressGroupReference {
 	return refs
 }
 
+// FirewallAddressGroupItems are the items of the address group name for
+// Cloud NGFW's firewall policy rules (#2359): a group whose purpose
+// includes DEFAULT (a group made with no purpose has it).
+func (s *Server) FirewallAddressGroupItems(name string) (items []string, ok bool) {
+	name = strings.TrimPrefix(name, "//networksecurity.googleapis.com/")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	g, found := s.res[name].(*nspb.AddressGroup)
+	if !found {
+		return nil, false
+	}
+	def := len(g.GetPurpose()) == 0
+	for _, p := range g.GetPurpose() {
+		if p == nspb.AddressGroup_DEFAULT {
+			def = true
+		}
+	}
+	if !def {
+		return nil, false
+	}
+	return append([]string(nil), g.GetItems()...), true
+}
+
 // AddressGroupItems are a group's items, for Cloud Armor's
 // evaluateAddressGroup; ok is false when there is no such group, or it is
 // not for Cloud Armor.

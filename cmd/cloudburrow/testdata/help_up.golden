@@ -20,6 +20,12 @@ Flags:
     	accept Google's AlloyDB Omni licence terms (https://cloud.google.com/terms/alloydb-omni-marketplace-terms) yourself, for the AlloyDB clusters this instance creates: their instances then run Google's AlloyDB Omni image instead of PostgreSQL; who accepted and when is recorded with each cluster (also CLOUDBURROW_ACCEPT_ALLOYDB_OMNI_TERMS=Y)
   -accept-mssql-eula
     	accept Microsoft's End-User Licensing Agreement for SQL Server (https://go.microsoft.com/fwlink/?LinkId=746388) yourself, for the Cloud SQL for SQL Server instances this instance creates: their servers run Microsoft's SQL Server image, which starts only once it is accepted; who accepted and when is recorded on each instance (also CLOUDBURROW_ACCEPT_MSSQL_EULA=Y)
+  -accept-oracle-instant-client-terms
+    	accept Oracle's licence terms for Oracle Instant Client (https://www.oracle.com/downloads/licenses/instant-client-lic.html) yourself, for the AlloyDB clusters this instance creates: their PostgreSQL servers then run an image that downloads Instant Client and builds oracle_fdw 1.2 with it; who accepted and when is recorded with each cluster (also CLOUDBURROW_ACCEPT_ORACLE_INSTANT_CLIENT_TERMS=Y)
+  -accept-tabfm-noncommercial-terms
+    	accept the TabFM Non-Commercial License v1.0 (https://huggingface.co/google/tabfm-1.1.0-pytorch/blob/d7cfd3b8d184d7c8fed4210aeba9e1c967d45f2a/LICENSE) yourself, which forbids production and commercial use: the instance then downloads google/tabfm-1.1.0-pytorch (CLOUDBURROW_TABFM_VERSION=1.0.0: -1.0.0-pytorch) at its pinned revision and hashes and serves BigQuery's AI.EVALUATE TabFM form; who accepted and when is recorded (also CLOUDBURROW_ACCEPT_TABFM_NONCOMMERCIAL_TERMS=Y)
+  -accept-timesfm-noncommercial-terms
+    	accept the TimesFM Non-Commercial License v1.0 (https://huggingface.co/google/timesfm-3.0-pytorch/blob/297aa8f81ab7e152fa70c00de64e2da596d50572/LICENSE) yourself, which forbids production and commercial use: the instance then downloads google/timesfm-3.0-pytorch at its pinned revision and hashes and serves BigQuery's AI.FORECAST and AI.DETECT_ANOMALIES with model => 'TimesFM 3.0' and multivariate AI.FORECAST; who accepted and when is recorded (also CLOUDBURROW_ACCEPT_TIMESFM_NONCOMMERCIAL_TERMS=Y)
   -allow-remote
     	permit binding a non-loopback address (unsafe)
   -allow-unconfined-containers
@@ -100,6 +106,8 @@ Flags:
     	BigQuery Storage Read API gRPC host port (0 = OS-assigned; default 9015)
   -port-bigtable int
     	Bigtable emulator host port (0 = OS-assigned; default 9012)
+  -port-clouddns int
+    	Cloud DNS's DNS server host port, UDP and TCP, with compute (0 = OS-assigned; default 9077)
   -port-cloudsql int
     	Cloud SQL for PostgreSQL host port (0 = OS-assigned; default 9019)
   -port-cloudsql-mysql int
@@ -140,6 +148,10 @@ Flags:
     	host port for the local generation endpoint (0 = OS-assigned; requires -local-ai-model)
   -port-logging int
     	Cloud Logging host port (0 = OS-assigned; default 9009)
+  -port-managedkafka int
+    	Managed Service for Apache Kafka API host port (0 = OS-assigned; default 9078)
+  -port-managedkafka-broker int
+    	Managed Service for Apache Kafka clusters' SASL_SSL listener host port (0 = OS-assigned; default 9092)
   -port-memorystore int
     	Memorystore (Valkey, RESP) host port (0 = OS-assigned; default 9016)
   -port-memorystore-admin int
@@ -197,8 +209,10 @@ Flags:
   -seed-file string
     	seed document (the /admin/seed body) applied when up starts
   -services string
-    	comma-separated services to start (default storage,pubsub,tasks,run,secretmanager; opt-in: firestore,datastore,bigtable,spanner,cloudsql,bigquery,memorystore,cloudsql-mysql,scheduler,logging,kms,backupdr,privateca,gke,monitoring,compute,workflows,parametermanager,dataform,apphub,trace,dataproc,alloydb,filestore,dataflow,datamigration)
+    	comma-separated services to start (default storage,pubsub,tasks,run,secretmanager; opt-in: firestore,datastore,bigtable,spanner,cloudsql,bigquery,memorystore,cloudsql-mysql,scheduler,logging,kms,backupdr,privateca,gke,monitoring,compute,workflows,parametermanager,dataform,apphub,trace,dataproc,alloydb,filestore,dataflow,datamigration,managedkafka)
   -shutdown-timeout duration
     	bounded time to drain on shutdown
   -state-dir string
     	host directory for the generated kubeconfig and other artifacts
+  -tabfm-version string
+    	the TabFM checkpoint BigQuery's AI.EVALUATE TabFM form runs on once its licence is accepted: 1.1.0 (default) or 1.0.0 (also CLOUDBURROW_TABFM_VERSION)

@@ -1,0 +1,8 @@
+# CloudBurrow's bigquery_fdw (#2317): a foreign data wrapper reading the
+# instance's own BigQuery. Trusted, as AlloyDB's alloydbsuperuser creates it.
+comment = 'Foreign data wrapper for querying BigQuery'
+default_version = '1.1'
+module_pathname = '$libdir/bigquery_fdw'
+relocatable = true
+superuser = true
+trusted = true

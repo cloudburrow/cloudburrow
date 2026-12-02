@@ -21,7 +21,7 @@
 #   --shards A,B,...  the shards to run, in order; default every one:
 #                     storage,served,gke,gkeupgrade,computevms,vpcvms,run,crossservice,scale,emulators,
 #                     memorystore,sql,
-#                     sqlreplicas,alloydb,alloydbmetrics,acceptance,iam,localai,localaispeech,alloydbai,bqforecast,mgtimesfm,mgtimesfm1,remotehosts
+#                     sqlreplicas,alloydb,alloydbmetrics,acceptance,iam,localai,localaispeech,alloydbai,bqforecast,mgtimesfm,mgtimesfm1,managedkafka,remotehosts
 #                     (localai, localaispeech and alloydbai, #1985, #2287, need make build-onnx's CLI, which it builds
 #                     unless --no-build, ONNXRUNTIME_LIB, and the pinned
 #                     generation model at CLOUDBURROW_LOCALAI_MODEL:
@@ -199,6 +199,31 @@ if [ -n "$build" ]; then
   esac
 fi
 [ -x "$CLI" ] || { echo "verify-local: no $CLI; run make build" >&2; exit 2; }
+# AlloyDB's server images (#2302, #2310, #2311, #2315), built once for the
+# run as ci.yml's alloydb-ext-images, alloydb-rdkit-1 to 3 and
+# alloydb-images jobs build them (every stage: RDKit's libraries and each
+# version's extensions, PostGIS and plv8 and rdkit images), before the
+# first shard whose instance serves AlloyDB (sql, sqlreplicas and the
+# alloydb* shards): each of those instances would otherwise build every
+# version's images on its first server of that version (several minutes a
+# version, and RDKit's libraries several more), past its tests' waits, and
+# its delete removes what it built (#2152), so the next shard built them
+# again.
+# tools/alloydbimages leaves them unlabelled, so no instance's stop or
+# delete removes them; the cleanup above does, unless --keep-images, as
+# they were not present when the run started. A version already built is
+# kept as it is.
+alloydb_shards=""
+for s in "${SHARD_LIST[@]}"; do
+  if (compat_shard "$s" >/dev/null 2>&1 && case ",$SERVICES," in *,alloydb,*) true ;; *) false ;; esac); then
+    alloydb_shards+=" $s"
+  fi
+done
+if [ -n "$alloydb_shards" ]; then
+  log "AlloyDB's server images, for$alloydb_shards (go run ./tools/alloydbimages)"
+  go run ./tools/alloydbimages -stage all > "$LOGS/alloydb-images.log" 2>&1 ||
+    { tail -n 20 "$LOGS/alloydb-images.log" >&2; echo "verify-local: AlloyDB's server images did not build; see $LOGS/alloydb-images.log" >&2; exit 1; }
+fi
 # shellcheck source=.github/scripts/retry-flaky.sh
 . .github/scripts/retry-flaky.sh
 
@@ -632,7 +657,7 @@ done
 # from ci.yml so the two cannot drift, and the nightly spark shard's.
 compat_coverage() {
   local s never none
-  for s in storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics iam localai localaispeech alloydbai bqforecast mgtimesfm mgtimesfm1 remotehosts; do
+  for s in storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics iam localai localaispeech alloydbai bqforecast mgtimesfm mgtimesfm1 managedkafka remotehosts; do
     case " ${SHARD_LIST[*]} " in *" $s "*) ;; *) return 0 ;; esac
   done
   SUITES="$WORK/coverage.suites" CHECKS="$WORK/coverage.checks"
@@ -641,7 +666,7 @@ compat_coverage() {
   go test -tags=compat -list '.*' ./test/compat/ | grep '^Test' | sort > "$WORK/all.txt"
   # A shard without restart probes has no probe-*.log, and cat's exit 1
   # for the unmatched glob would end the script under set -e.
-  for s in storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics iam localai localaispeech alloydbai bqforecast mgtimesfm mgtimesfm1 remotehosts; do
+  for s in storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics iam localai localaispeech alloydbai bqforecast mgtimesfm mgtimesfm1 managedkafka remotehosts; do
     cat "$LOGS/$s"/compat.log "$LOGS/$s"/probe-*.log 2>/dev/null || true
   done | grep -oE -- '^--- (PASS|FAIL): Test[A-Za-z0-9_]+' | awk '{print $3}' | sort -u > "$WORK/ran.txt"
   # And the nightly spark and dataflow shards' (COMPAT_NIGHTLY_TESTS), which

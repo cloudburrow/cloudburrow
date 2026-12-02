@@ -1,28 +1,46 @@
 // Command alloydbimages builds the images AlloyDB's PostgreSQL-engine
 // servers run, ahead of an instance: each version's extensions image
-// (components.AlloyDBExtBuild, #2302) and its PostGIS image over that
-// (components.AlloyDBPostGISBuild, #2310), with the tags, Dockerfiles and
-// build arguments the CLI uses, so an instance that finds one built loads
-// it into its cluster instead of building it.
+// (components.AlloyDBExtBuild, #2302), its PostGIS image over that
+// (components.AlloyDBPostGISBuild, #2310) and its plv8 and rdkit image over
+// that (components.AlloyDBPLV8RDKitBuild, #2315), built with RDKit's
+// libraries' image (components.AlloyDBRDKitBuild), one for every version,
+// with the tags, Dockerfiles and build arguments the CLI uses, so an
+// instance that finds one built loads it into its cluster instead of
+// building it.
 //
 //	go run ./tools/alloydbimages -versions POSTGRES_18 -save "$RUNNER_TEMP/alloydb-18.tar"
 //
-// -stage ext builds only the extensions images and -stage postgis only the
-// PostGIS images, over extensions images already built or loaded (it fails
-// when one is missing); -stage all, the default, builds both. -save writes
-// the images the stage leaves: ext the extensions images, postgis and all
-// both.
+// -stage ext builds only the extensions images; -stage rdkit only RDKit's
+// libraries' image; -stage postgis only the PostGIS images and the plv8
+// and rdkit images over them, over extensions images and an RDKit
+// libraries' image already built or loaded (it fails when one is
+// missing); -stage all, the default, builds them all. -save writes the
+// images the stage leaves: ext the extensions images, rdkit the libraries'
+// image (or, when -budget ran out before it was built, the step image to
+// continue), postgis and all the versions' images.
+//
+// -print-rdkit-tag prints RDKit's libraries' image's tag, which CI caches
+// the image by, and builds nothing.
+//
+// -budget, with -stage rdkit, bounds the libraries' build: it continues the
+// step image already built or loaded, if one is, for that long, and builds
+// the libraries' image when the step completed them. RDKit's libraries take
+// 5.5 minutes to compile with 4 jobs on an M-series Mac, more on a CI
+// runner, so CI builds them in jobs that each continue the last, under
+// 15 minutes each, the last with no budget; the libraries' image is cached
+// by its tag, which changes only with the release and the Dockerfiles.
 //
 // A version's extensions image takes about 1.5 minutes to build on an
-// M-series Mac (#2302's and #2311's extensions) and its PostGIS image about
-// 2, several times that on a CI runner, which an instance's first server of
-// that version would otherwise wait for. CI builds each version's
-// extensions image in one job and its PostGIS image in another that loads
-// it, to keep each job well under 15 minutes, and its AlloyDB parts load
-// them (docs/ci.md, "No job over 15 minutes"). The images are built for
-// this machine's Docker platform. PostGIS and pgRouting are GPL: they are
-// compiled from their upstream sources into the local image, and nothing
-// of them is written to this repository.
+// M-series Mac (#2302's and #2311's extensions), its PostGIS image about
+// 2 and its plv8 and rdkit image about 1, several times that on a CI
+// runner, which an instance's first server of that version would otherwise
+// wait for. CI builds each version's extensions image in one job and its
+// PostGIS and plv8 and rdkit images in another that loads it, to keep each
+// job well under 15 minutes, and its AlloyDB parts load them (docs/ci.md,
+// "No job over 15 minutes"). The images are built for this machine's
+// Docker platform. PostGIS and pgRouting are GPL: they are compiled from
+// their upstream sources into the local image, and nothing of them is
+// written to this repository.
 package main
 
 import (
@@ -32,6 +50,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/components"
 )
@@ -39,13 +58,48 @@ import (
 func main() {
 	versions := flag.String("versions", "POSTGRES_14,POSTGRES_15,POSTGRES_16,POSTGRES_17,POSTGRES_18", "comma-separated database versions")
 	save := flag.String("save", "", "write the built images to this file with docker save")
-	stage := flag.String("stage", "all", "ext (the extensions images), postgis (the PostGIS images over them) or all")
+	stage := flag.String("stage", "all", "ext (the extensions images), rdkit (RDKit's libraries' image), postgis (the PostGIS and plv8 and rdkit images over them) or all")
+	budget := flag.Duration("budget", 0, "with -stage rdkit: compile RDKit's libraries for at most this long, continuing the step image built or loaded (0: to the end)")
+	printTag := flag.Bool("print-rdkit-tag", false, "print RDKit's libraries' image's tag (CI's cache key) and build nothing")
 	flag.Parse()
-	if *stage != "all" && *stage != "ext" && *stage != "postgis" {
-		fail("-stage %q: want ext, postgis or all", *stage)
+	if *printTag {
+		lib, _ := components.AlloyDBRDKitBuild("")
+		fmt.Println(lib)
+		return
+	}
+	if *stage != "all" && *stage != "ext" && *stage != "rdkit" && *stage != "postgis" {
+		fail("-stage %q: want ext, rdkit, postgis or all", *stage)
+	}
+	if *budget != 0 && *stage != "rdkit" {
+		fail("-budget is for -stage rdkit")
 	}
 	ctx := context.Background()
 	var tags []string
+	rdkit := ""
+	switch *stage {
+	case "rdkit", "all":
+		var ok bool
+		rdkit, ok = buildRDKit(ctx, *budget)
+		if !ok {
+			// The step image, to continue.
+			tags = append(tags, rdkit)
+			rdkit = ""
+		} else if *stage == "rdkit" {
+			tags = append(tags, rdkit)
+		}
+	case "postgis":
+		rdkit, _ = components.AlloyDBRDKitBuild("")
+		if !built(ctx, rdkit) {
+			fail("RDKit's libraries' image %s is not built or loaded (build it with -stage rdkit)", rdkit)
+		}
+	}
+	if *stage == "rdkit" {
+		saveImages(ctx, *save, tags)
+		return
+	}
+	if *stage == "all" && rdkit == "" {
+		fail("RDKit's libraries are not built")
+	}
 	for _, v := range strings.Split(*versions, ",") {
 		v = strings.TrimSpace(v)
 		ext, args, ok := components.AlloyDBExtBuild(v)
@@ -69,10 +123,53 @@ func main() {
 			fail("%s has no PostGIS image", v)
 		}
 		build(ctx, gis, args, components.AlloyDBPostGISDockerfile)
-		tags = append(tags, gis)
+		chem, args, ok := components.AlloyDBPLV8RDKitBuild(v, gis, rdkit)
+		if !ok {
+			fail("%s has no plv8 and rdkit image", v)
+		}
+		build(ctx, chem, args, components.AlloyDBPLV8RDKitDockerfile)
+		tags = append(tags, gis, chem)
 	}
-	if *save != "" {
-		cmd := exec.CommandContext(ctx, "docker", append([]string{"save", "-o", *save}, tags...)...)
+	saveImages(ctx, *save, tags)
+}
+
+// buildRDKit builds RDKit's libraries' image unless it is built: the step
+// image, continued from the one built or loaded if there is one, for
+// budget (0: to the end), and the libraries' image from it once the step
+// completed them. It answers the libraries' image and true, or the step
+// image and false when the budget ran out first.
+func buildRDKit(ctx context.Context, budget time.Duration) (string, bool) {
+	lib, _ := components.AlloyDBRDKitBuild("")
+	if built(ctx, lib) {
+		fmt.Fprintf(os.Stderr, "%s is built\n", lib)
+		return lib, true
+	}
+	step, _ := components.AlloyDBRDKitStepBuild("", 0)
+	from := ""
+	if built(ctx, step) {
+		from = step
+	}
+	_, args := components.AlloyDBRDKitStepBuild(from, int(budget.Seconds()))
+	start := time.Now()
+	buildAlways(ctx, step, args, components.AlloyDBRDKitStepDockerfile)
+	fmt.Fprintf(os.Stderr, "RDKit's libraries' step took %s\n", time.Since(start).Round(time.Second))
+	if exec.CommandContext(ctx, "docker", "run", "--rm", "--entrypoint", "test", step, "-f", "/opt/rdkit/build/.complete").Run() != nil {
+		if budget == 0 {
+			fail("RDKit's libraries' step image %s is not complete", step)
+		}
+		fmt.Fprintf(os.Stderr, "RDKit's libraries are not complete after %s: continue with -stage rdkit from %s\n", budget, step)
+		return step, false
+	}
+	_, args = components.AlloyDBRDKitBuild(step)
+	build(ctx, lib, args, components.AlloyDBRDKitDockerfile)
+	return lib, true
+}
+
+// saveImages writes tags to file with docker save, when file is set, and
+// prints them.
+func saveImages(ctx context.Context, file string, tags []string) {
+	if file != "" {
+		cmd := exec.CommandContext(ctx, "docker", append([]string{"save", "-o", file}, tags...)...)
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {
 			fail("docker save: %v", err)
@@ -94,6 +191,11 @@ func build(ctx context.Context, tag string, args []string, dockerfile string) {
 		fmt.Fprintf(os.Stderr, "%s is built\n", tag)
 		return
 	}
+	buildAlways(ctx, tag, args, dockerfile)
+}
+
+// buildAlways builds tag from dockerfile with args.
+func buildAlways(ctx context.Context, tag string, args []string, dockerfile string) {
 	a := []string{"build", "-t", tag}
 	for _, x := range args {
 		a = append(a, "--build-arg", x)

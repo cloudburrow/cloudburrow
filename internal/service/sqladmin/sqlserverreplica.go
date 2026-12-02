@@ -50,8 +50,13 @@ func (s *Server) prepareMSReplica(ctx context.Context, project, master string, b
 	if len(rc.Mysql) > 0 {
 		return Errorf(http.StatusBadRequest, "Invalid request: mysqlReplicaConfiguration is for a MySQL replica; %s runs SQL Server.", master)
 	}
-	if b.InstanceType != "" && b.InstanceType != "READ_REPLICA_INSTANCE" {
-		return Errorf(http.StatusBadRequest, "Invalid request: an instance with masterInstanceName must have instanceType READ_REPLICA_INSTANCE.")
+	// A read pool's nodes are read replicas too (#2345, readpool.go).
+	pool := b.InstanceType == readPoolType
+	if b.InstanceType != "" && b.InstanceType != readReplicaType && !pool {
+		return Errorf(http.StatusBadRequest, "Invalid request: an instance with masterInstanceName must have instanceType READ_REPLICA_INSTANCE or READ_POOL_INSTANCE.")
+	}
+	if pool && rc.Cascadable {
+		return poolErr("a read pool can't be a cascadable replica: it replicates directly from its primary and has no replicas.")
 	}
 	s.emu.RLock()
 	pc := s.writes.byName[master]
@@ -59,10 +64,14 @@ func (s *Server) prepareMSReplica(ctx context.Context, project, master string, b
 	var pstate string
 	depth := 0
 	siblings := 0
+	var poolLimit error
 	if pc != nil {
 		pspec, pstate = pc.spec, pc.state
 		depth = s.replicaDepthLocked(project, master)
 		siblings = len(s.replicaNamesLocked(project, master))
+		if !pool {
+			poolLimit = s.msPoolReplicaLocked(project, master, rc.Cascadable)
+		}
 	}
 	s.emu.RUnlock()
 	if pc == nil || pspec.Project != project {
@@ -81,7 +90,12 @@ func (s *Server) prepareMSReplica(ctx context.Context, project, master string, b
 	if spec.DatabaseVersion != pspec.DatabaseVersion {
 		return Errorf(http.StatusBadRequest, "Invalid request: a read replica runs its primary's databaseVersion, %s.", pspec.DatabaseVersion)
 	}
-	if siblings >= msMaxReplicas {
+	if poolLimit != nil {
+		return poolLimit
+	}
+	// A pool's nodes are counted with the primary's replicas
+	// (checkMSReadPoolLocked).
+	if siblings >= msMaxReplicas && !pool {
 		return Errorf(http.StatusBadRequest, "Invalid request: %s already has %d read replicas, the most a primary instance can have.", master, siblings)
 	}
 	region := b.Region
@@ -165,8 +179,14 @@ func (s *Server) msSeedReplica(ctx context.Context, name string) error {
 	if c == nil || c.ReplicaLogins == nil {
 		return fmt.Errorf("the replica was not seeded from %s", root)
 	}
-	if _, ok := c.ReplicaLogins[name]; !ok {
-		return fmt.Errorf("the replica was not seeded from %s", root)
+	s.emu.RLock()
+	targets := s.msTargetsLocked(name)
+	s.emu.RUnlock()
+	for _, t := range targets {
+		// Each of a read pool's nodes (#2345).
+		if _, ok := c.ReplicaLogins[t]; !ok {
+			return fmt.Errorf("%s was not seeded from %s", t, root)
+		}
 	}
 	return nil
 }

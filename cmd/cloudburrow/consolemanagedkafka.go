@@ -1,0 +1,504 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net"
+	"sort"
+	"strconv"
+	"strings"
+
+	mkpb "cloud.google.com/go/managedkafka/apiv1/managedkafkapb"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
+
+	"github.com/cloudburrow/cloudburrow/internal/console"
+	"github.com/cloudburrow/cloudburrow/internal/service/managedkafka"
+)
+
+// The console's Managed Service for Apache Kafka pages (#2358), Google's
+// menu in its order: Clusters (Connect clusters is round 2, as its API).
+// Clusters: a project's clusters in every region (status, region, vCPUs,
+// memory, labels); Create with Google's fields (cluster name, region,
+// vCPUs, memory, subnets, rebalancing, labels); a cluster's page with its
+// Configurations (the bootstrap address, the brokers), Topics and
+// Consumer groups tabs, and Edit, Create topic and Delete. A topic's page
+// (partitions, replication factor, configurations) offers Edit and Delete;
+// a consumer group's (its offsets by topic and partition) Delete. Console
+// names are REGION/CLUSTER; a topic is REGION/CLUSTER/topics/TOPIC.
+
+const managedKafkaNotStarted = "Managed Service for Apache Kafka has not started"
+
+func managedKafkaAPI(svc *managedKafkaService) (*managedkafka.Server, error) {
+	if s := svc.API(); s != nil {
+		return s, nil
+	}
+	return nil, errors.New(managedKafkaNotStarted)
+}
+
+func managedKafkaClusterName(project, name string) (string, error) {
+	loc, id, ok := strings.Cut(name, "/")
+	if !ok || loc == "" || id == "" || strings.Contains(id, "/") {
+		return "", fmt.Errorf("no such cluster: %s", name)
+	}
+	return "projects/" + project + "/locations/" + loc + "/clusters/" + id, nil
+}
+
+func managedKafkaState(s string) string {
+	switch s {
+	case "", "STATE_UNSPECIFIED":
+		return "—"
+	}
+	return strings.ToUpper(s[:1]) + strings.ToLower(s[1:])
+}
+
+func managedKafkaGiB(b int64) string {
+	return strconv.FormatFloat(float64(b)/(1<<30), 'f', -1, 64) + " GiB"
+}
+
+// managedKafkaProvider is the Clusters page.
+type managedKafkaProvider struct{ svc *managedKafkaService }
+
+func (managedKafkaProvider) ID() string    { return "managedkafka" }
+func (managedKafkaProvider) Title() string { return "Clusters" }
+
+func (p managedKafkaProvider) List(ctx context.Context, project string) (console.Listing, error) {
+	s, err := managedKafkaAPI(p.svc)
+	if err != nil {
+		return console.Listing{}, err
+	}
+	l := console.Listing{Columns: []string{"Status", "Region", "vCPUs", "Memory", "Rebalancing", "Labels", "Created"},
+		NameColumn: "Name", Noun: "clusters", AlwaysStatus: true}
+	if project == "" {
+		l.Prompt = "Managed Service for Apache Kafka lists clusters per project. Choose one in the toolbar."
+		return l, nil
+	}
+	resp, err := s.ListClusters(ctx, &mkpb.ListClustersRequest{Parent: "projects/" + project + "/locations/-", PageSize: 1000})
+	if err != nil {
+		return console.Listing{Unavailable: consoleErr(err)}, nil
+	}
+	for _, c := range resp.GetClusters() {
+		p := strings.Split(c.GetName(), "/")
+		st := managedKafkaState(c.GetState().String())
+		l.Items = append(l.Items, console.Resource{Name: p[3] + "/" + p[5], Status: st, Fields: map[string]string{
+			"Status": st, "Region": p[3], "vCPUs": strconv.FormatInt(c.GetCapacityConfig().GetVcpuCount(), 10),
+			"Memory":      managedKafkaGiB(c.GetCapacityConfig().GetMemoryBytes()),
+			"Rebalancing": managedKafkaRebalance(c.GetRebalanceConfig().GetMode()),
+			"Labels":      kmsOrDash(labelsText(c.GetLabels())), "Created": kmsTime(c.GetCreateTime())}})
+	}
+	l.Total = len(l.Items)
+	l.RowsOpenable = true
+	return l, nil
+}
+
+func managedKafkaRebalance(m mkpb.RebalanceConfig_Mode) string {
+	if m == mkpb.RebalanceConfig_AUTO_REBALANCE_ON_SCALE_UP {
+		return "Auto rebalance on scale up"
+	}
+	return "No rebalance"
+}
+
+// CreateForm is Google's Create Kafka cluster page, in its order.
+func (managedKafkaProvider) CreateForm() (string, []console.Field) {
+	return "Create cluster", []console.Field{
+		{Name: "clusterId", Label: "Cluster name", Type: "text", Required: true, Pattern: `^[a-z]([a-z0-9\-]{0,61}[a-z0-9])?$`,
+			Help: "1 to 63 lowercase letters, digits and hyphens, starting with a letter and ending with a letter or digit. It cannot be changed later."},
+		{Name: "region", Label: "Region", Type: "text", Required: true, Default: "us-central1", Section: "Location",
+			Help: "The brokers are spread over three zones of the region."},
+		{Name: "vcpus", Label: "vCPUs", Type: "number", Required: true, Default: "3", Pattern: `^[0-9]{1,4}$`, Section: "Capacity configuration",
+			Help: "At least 3."},
+		{Name: "memoryGib", Label: "Memory (GiB)", Type: "number", Required: true, Default: "3", Pattern: `^[0-9]{1,5}$`, Section: "Capacity configuration",
+			Help: "At least 3 GiB, and 1 to 8 GiB per vCPU."},
+		{Name: "subnets", Label: "Subnets", Type: "text", Required: true, Default: "default", Section: "Network configuration",
+			Help: "Comma-separated subnetworks in the cluster's region, at most one per VPC network, 10 at most: projects/PROJECT/regions/REGION/subnetworks/SUBNET, or a subnetwork's name in this project and region."},
+		{Name: "rebalance", Label: "Rebalancing", Type: "radio", Default: "NO_REBALANCE", Section: "Rebalancing",
+			Options:      []string{"NO_REBALANCE", "AUTO_REBALANCE_ON_SCALE_UP"},
+			OptionLabels: map[string]string{"NO_REBALANCE": "No rebalance", "AUTO_REBALANCE_ON_SCALE_UP": "Auto rebalance on scale up"}},
+		{Name: "labels", Label: "Labels", Type: "map", Section: "Labels"},
+	}
+}
+
+// CreateTitle is Google's page title.
+func (managedKafkaProvider) CreateTitle() string { return "Create Kafka cluster" }
+
+// CreateSubmit is the page's button.
+func (managedKafkaProvider) CreateSubmit() string { return "Create" }
+
+// CreateLayout is one page, as Google's.
+func (managedKafkaProvider) CreateLayout() string { return console.CreateLayoutPage }
+
+// CreateOnPage gives the form its page.
+func (managedKafkaProvider) CreateOnPage() bool { return true }
+
+// Create starts the cluster's creation: the list shows it Creating until
+// its brokers serve, as Google's does.
+func (p managedKafkaProvider) Create(ctx context.Context, project string, values map[string]string) (string, error) {
+	s, err := managedKafkaAPI(p.svc)
+	if err != nil {
+		return "", err
+	}
+	if project == "" {
+		return "", errors.New("choose a project before creating a cluster")
+	}
+	region, id := strings.TrimSpace(values["region"]), strings.TrimSpace(values["clusterId"])
+	vcpus, err := strconv.ParseInt(strings.TrimSpace(values["vcpus"]), 10, 64)
+	if err != nil {
+		return "", fmt.Errorf("vCPUs %q is not a number", values["vcpus"])
+	}
+	gib, err := strconv.ParseFloat(strings.TrimSpace(values["memoryGib"]), 64)
+	if err != nil {
+		return "", fmt.Errorf("memory %q is not a number of GiB", values["memoryGib"])
+	}
+	labels, err := console.ParseMap(values["labels"])
+	if err != nil {
+		return "", err
+	}
+	var subnets []*mkpb.NetworkConfig
+	for _, sn := range strings.Split(values["subnets"], ",") {
+		if sn = strings.TrimSpace(sn); sn == "" {
+			continue
+		}
+		if !strings.Contains(sn, "/") {
+			sn = "projects/" + project + "/regions/" + region + "/subnetworks/" + sn
+		}
+		subnets = append(subnets, &mkpb.NetworkConfig{Subnet: sn})
+	}
+	c := &mkpb.Cluster{Labels: labels,
+		CapacityConfig:  &mkpb.CapacityConfig{VcpuCount: vcpus, MemoryBytes: int64(gib * (1 << 30))},
+		RebalanceConfig: &mkpb.RebalanceConfig{Mode: mkpb.RebalanceConfig_Mode(mkpb.RebalanceConfig_Mode_value[values["rebalance"]])},
+		PlatformConfig:  &mkpb.Cluster_GcpConfig{GcpConfig: &mkpb.GcpConfig{AccessConfig: &mkpb.AccessConfig{NetworkConfigs: subnets}}}}
+	if _, err := s.CreateCluster(ctx, &mkpb.CreateClusterRequest{Parent: "projects/" + project + "/locations/" + region, ClusterId: id, Cluster: c}); err != nil {
+		return "", err
+	}
+	return region + "/" + id, nil
+}
+
+func (p managedKafkaProvider) cluster(ctx context.Context, project, name string) (*managedkafka.Server, *mkpb.Cluster, error) {
+	s, err := managedKafkaAPI(p.svc)
+	if err != nil {
+		return nil, nil, err
+	}
+	rn, err := managedKafkaClusterName(project, name)
+	if err != nil {
+		return nil, nil, err
+	}
+	c, err := s.GetCluster(ctx, &mkpb.GetClusterRequest{Name: rn})
+	return s, c, err
+}
+
+// Detail is a cluster's page, [CLUSTER], or one of its topics' or
+// consumer groups' pages, [CLUSTER, "topics"|"consumerGroups", ID].
+func (p managedKafkaProvider) Detail(ctx context.Context, project string, path []string) (console.Detail, error) {
+	if len(path) == 3 {
+		return p.childDetail(ctx, project, path)
+	}
+	if len(path) != 1 {
+		return console.DeeperThan(1, path), nil
+	}
+	s, c, err := p.cluster(ctx, project, path[0])
+	if err != nil {
+		return console.Detail{Unavailable: "cannot read the cluster: " + consoleErr(err)}, nil
+	}
+	info, _ := s.Info(c.GetName())
+	st := managedKafkaState(c.GetState().String())
+	bootstrap := managedkafka.BootstrapHost(c.GetName()) + ":" + strconv.Itoa(p.brokerPort())
+	var subnets []string
+	for _, n := range c.GetGcpConfig().GetAccessConfig().GetNetworkConfigs() {
+		subnets = append(subnets, n.GetSubnet())
+	}
+	brokers := console.Listing{Columns: []string{"Node ID", "Rack"}, NameColumn: "Broker", Noun: "brokers"}
+	for i, rack := range info.Racks {
+		brokers.Items = append(brokers.Items, console.Resource{Name: strconv.Itoa(i), Fields: map[string]string{"Node ID": strconv.Itoa(i), "Rack": rack}})
+	}
+	brokers.Total = len(brokers.Items)
+	status := st
+	if info.Error != "" {
+		status += ": " + info.Error
+	} else if c.GetState() == mkpb.Cluster_ACTIVE && !info.Serving {
+		status += " (brokers starting)"
+	}
+	groups := []console.PropertyGroup{
+		{Heading: "Cluster", Properties: []console.Property{{Label: "Name", Value: lastSegment(c.GetName())},
+			{Label: "Status", Value: status}, {Label: "Region", Value: strings.Split(c.GetName(), "/")[3]},
+			{Label: "Kafka version", Value: kmsOrDash(info.KafkaVersion)},
+			{Label: "Created", Value: kmsTime(c.GetCreateTime())}, {Label: "Updated", Value: kmsTime(c.GetUpdateTime())},
+			{Label: "Labels", Value: kmsOrDash(labelsText(c.GetLabels()))}}},
+		{Heading: "Capacity", Properties: []console.Property{{Label: "vCPUs", Value: strconv.FormatInt(c.GetCapacityConfig().GetVcpuCount(), 10)},
+			{Label: "Memory", Value: managedKafkaGiB(c.GetCapacityConfig().GetMemoryBytes())},
+			{Label: "Rebalancing", Value: managedKafkaRebalance(c.GetRebalanceConfig().GetMode())}}},
+		{Heading: "Networking", Properties: []console.Property{{Label: "Bootstrap URL", Value: bootstrap},
+			{Label: "Subnets", Value: kmsOrDash(strings.Join(subnets, ", "))},
+			{Label: "Authentication", Value: "SASL_SSL: OAUTHBEARER (Google's GcpLoginCallbackHandler) or PLAIN with an access token; the certificate is the instance's CA's (CLOUDBURROW_MANAGEDKAFKA_CA_FILE)"}}},
+		{Heading: "Encryption", Properties: []console.Property{{Label: "Encryption", Value: "Google-managed"}}},
+	}
+	sections := []console.Section{
+		{ID: "configurations", Label: "Configurations", Kind: console.KindProperties, Groups: groups},
+		{ID: "brokers", Label: "Brokers", Listing: brokers},
+	}
+	topics := console.Listing{Columns: []string{"Partitions", "Replication factor"}, NameColumn: "Topic name", Noun: "topics"}
+	cgs := console.Listing{Columns: []string{"Topics"}, NameColumn: "Consumer group ID", Noun: "consumer groups"}
+	if c.GetState() == mkpb.Cluster_ACTIVE && info.Serving {
+		if resp, err := s.ListTopics(ctx, &mkpb.ListTopicsRequest{Parent: c.GetName()}); err != nil {
+			topics.Unavailable = consoleErr(err)
+		} else {
+			for _, t := range resp.GetTopics() {
+				id := lastSegment(t.GetName())
+				topics.Items = append(topics.Items, console.Resource{Name: id, Opens: []string{path[0], "topics", id}, Fields: map[string]string{
+					"Partitions": strconv.Itoa(int(t.GetPartitionCount())), "Replication factor": strconv.Itoa(int(t.GetReplicationFactor()))}})
+			}
+		}
+		if resp, err := s.ListConsumerGroups(ctx, &mkpb.ListConsumerGroupsRequest{Parent: c.GetName()}); err != nil {
+			cgs.Unavailable = consoleErr(err)
+		} else {
+			for _, g := range resp.GetConsumerGroups() {
+				id := lastSegment(g.GetName())
+				var ts []string
+				for t := range g.GetTopics() {
+					ts = append(ts, lastSegment(t))
+				}
+				sort.Strings(ts)
+				cgs.Items = append(cgs.Items, console.Resource{Name: id, Opens: []string{path[0], "consumerGroups", id},
+					Fields: map[string]string{"Topics": kmsOrDash(strings.Join(ts, ", "))}})
+			}
+		}
+	} else {
+		topics.Prompt = "Topics are listed once the cluster is Active."
+		cgs.Prompt = "Consumer groups are listed once the cluster is Active."
+	}
+	topics.Total, cgs.Total = len(topics.Items), len(cgs.Items)
+	sections = append(sections, console.Section{ID: "topics", Label: "Topics", Listing: topics},
+		console.Section{ID: "consumerGroups", Label: "Consumer groups", Listing: cgs})
+	return console.Detail{Summary: []console.Property{{Label: "Status", Value: st}, {Label: "Bootstrap URL", Value: bootstrap}},
+		Sections: sections}, nil
+}
+
+// brokerPort is the front's port, the bootstrap address's.
+func (p managedKafkaProvider) brokerPort() int {
+	if a := p.svc.BrokersAddr(); a != "" {
+		if _, port, err := net.SplitHostPort(a); err == nil {
+			if n, err := strconv.Atoi(port); err == nil {
+				return n
+			}
+		}
+	}
+	return managedkafka.SASLPort
+}
+
+func (p managedKafkaProvider) childDetail(ctx context.Context, project string, path []string) (console.Detail, error) {
+	s, err := managedKafkaAPI(p.svc)
+	if err != nil {
+		return console.Detail{}, err
+	}
+	cn, err := managedKafkaClusterName(project, path[0])
+	if err != nil {
+		return console.Detail{Unavailable: err.Error()}, nil
+	}
+	switch path[1] {
+	case "topics":
+		t, err := s.GetTopic(ctx, &mkpb.GetTopicRequest{Name: cn + "/topics/" + path[2]})
+		if err != nil {
+			return console.Detail{Unavailable: "cannot read the topic: " + consoleErr(err)}, nil
+		}
+		cfg := console.Listing{Columns: []string{"Value"}, NameColumn: "Configuration", Noun: "configurations"}
+		keys := make([]string, 0, len(t.GetConfigs()))
+		for k := range t.GetConfigs() {
+			keys = append(keys, k)
+		}
+		sort.Strings(keys)
+		for _, k := range keys {
+			cfg.Items = append(cfg.Items, console.Resource{Name: k, Fields: map[string]string{"Value": t.GetConfigs()[k]}})
+		}
+		cfg.Total = len(cfg.Items)
+		return console.Detail{Summary: []console.Property{{Label: "Partitions", Value: strconv.Itoa(int(t.GetPartitionCount()))}},
+			Sections: []console.Section{
+				{ID: "overview", Label: "Overview", Kind: console.KindProperties, Groups: []console.PropertyGroup{{Heading: "Topic", Properties: []console.Property{
+					{Label: "Topic name", Value: path[2]}, {Label: "Cluster", Value: lastSegment(cn)},
+					{Label: "Partitions", Value: strconv.Itoa(int(t.GetPartitionCount()))},
+					{Label: "Replication factor", Value: strconv.Itoa(int(t.GetReplicationFactor()))}}}}},
+				{ID: "configurations", Label: "Configurations", Listing: cfg}}}, nil
+	case "consumerGroups":
+		g, err := s.GetConsumerGroup(ctx, &mkpb.GetConsumerGroupRequest{Name: cn + "/consumerGroups/" + path[2]})
+		if err != nil {
+			return console.Detail{Unavailable: "cannot read the consumer group: " + consoleErr(err)}, nil
+		}
+		offsets := console.Listing{Columns: []string{"Topic", "Partition", "Offset", "Metadata"}, NameColumn: "Topic partition", Noun: "partitions"}
+		var topics []string
+		for t := range g.GetTopics() {
+			topics = append(topics, t)
+		}
+		sort.Strings(topics)
+		for _, t := range topics {
+			parts := g.GetTopics()[t].GetPartitions()
+			ids := make([]int, 0, len(parts))
+			for id := range parts {
+				ids = append(ids, int(id))
+			}
+			sort.Ints(ids)
+			for _, id := range ids {
+				m := parts[int32(id)]
+				offsets.Items = append(offsets.Items, console.Resource{Name: lastSegment(t) + "-" + strconv.Itoa(id), Fields: map[string]string{
+					"Topic": lastSegment(t), "Partition": strconv.Itoa(id), "Offset": strconv.FormatInt(m.GetOffset(), 10), "Metadata": kmsOrDash(m.GetMetadata())}})
+			}
+		}
+		offsets.Total = len(offsets.Items)
+		return console.Detail{Sections: []console.Section{{ID: "offsets", Label: "Offsets", Listing: offsets}}}, nil
+	}
+	return console.DeeperThan(1, path), nil
+}
+
+func (p managedKafkaProvider) DetailActions(ctx context.Context, project string, path []string) []console.Action {
+	if len(path) == 3 {
+		del := console.Action{ID: "delete", Label: "Delete", Destructive: true, Leaves: true, ConfirmWord: path[2]}
+		switch path[1] {
+		case "topics":
+			s, err := managedKafkaAPI(p.svc)
+			if err != nil {
+				return nil
+			}
+			cn, _ := managedKafkaClusterName(project, path[0])
+			t, err := s.GetTopic(ctx, &mkpb.GetTopicRequest{Name: cn + "/topics/" + path[2]})
+			if err != nil {
+				return nil
+			}
+			del.Confirm = "The topic and its messages are deleted."
+			return []console.Action{{ID: "edit", Label: "Edit", Title: "Edit topic", Submit: "Save", Fields: []console.Field{
+				{Name: "partitions", Label: "Partition count", Type: "number", Required: true, Default: strconv.Itoa(int(t.GetPartitionCount())),
+					Help: "Partitions can be added, not removed."},
+				{Name: "configs", Label: "Configurations", Type: "map", Default: console.FormatMap(t.GetConfigs()),
+					Help: "Kafka topic configurations, such as cleanup.policy or retention.ms; one left out returns to the cluster's default."}}}, del}
+		case "consumerGroups":
+			del.Confirm = "The consumer group's committed offsets are deleted. A group with active members cannot be deleted."
+			return []console.Action{{ID: "offset", Label: "Set offset", Title: "Set a partition's committed offset", Submit: "Save", Fields: []console.Field{
+				{Name: "topic", Label: "Topic", Type: "text", Required: true},
+				{Name: "partition", Label: "Partition", Type: "number", Required: true, Default: "0"},
+				{Name: "offset", Label: "Offset", Type: "number", Required: true, Default: "0",
+					Help: "The group's next read of the partition starts here. A group with active members cannot be changed."}}}, del}
+		}
+		return nil
+	}
+	if len(path) != 1 {
+		return nil
+	}
+	_, c, err := p.cluster(ctx, project, path[0])
+	if err != nil {
+		return nil
+	}
+	busy := ""
+	if c.GetState() != mkpb.Cluster_ACTIVE {
+		busy = "The cluster is " + managedKafkaState(c.GetState().String()) + "."
+	}
+	return []console.Action{
+		{ID: "edit", Label: "Edit", Title: "Edit cluster", Submit: "Save", Page: true, Unavailable: busy, Fields: []console.Field{
+			{Name: "vcpus", Label: "vCPUs", Type: "number", Required: true, Default: strconv.FormatInt(c.GetCapacityConfig().GetVcpuCount(), 10)},
+			{Name: "memoryGib", Label: "Memory (GiB)", Type: "number", Required: true,
+				Default: strconv.FormatFloat(float64(c.GetCapacityConfig().GetMemoryBytes())/(1<<30), 'f', -1, 64)},
+			{Name: "rebalance", Label: "Rebalancing", Type: "radio", Default: c.GetRebalanceConfig().GetMode().String(),
+				Options:      []string{"NO_REBALANCE", "AUTO_REBALANCE_ON_SCALE_UP"},
+				OptionLabels: map[string]string{"NO_REBALANCE": "No rebalance", "AUTO_REBALANCE_ON_SCALE_UP": "Auto rebalance on scale up"}},
+			{Name: "labels", Label: "Labels", Type: "map", Default: console.FormatMap(c.GetLabels())}}},
+		{ID: "topic", Label: "Create topic", Title: "Create a topic", Submit: "Create", Unavailable: busy, Fields: []console.Field{
+			{Name: "topicId", Label: "Topic name", Type: "text", Required: true, Pattern: `^[a-zA-Z0-9._\-]{1,249}$`},
+			{Name: "partitions", Label: "Partition count", Type: "number", Required: true, Default: "3"},
+			{Name: "replication", Label: "Replication factor", Type: "number", Required: true, Default: "3",
+				Help: "At most the cluster's three brokers."},
+			{Name: "configs", Label: "Configurations", Type: "map"}}},
+		{ID: "delete", Label: "Delete", Destructive: true, Leaves: true, ConfirmWord: lastSegment(c.GetName()), Unavailable: busy,
+			Confirm: "The cluster, its brokers, topics and messages are deleted."},
+	}
+}
+
+func (p managedKafkaProvider) ActAt(ctx context.Context, project string, path []string, action string, values map[string]string) error {
+	s, err := managedKafkaAPI(p.svc)
+	if err != nil {
+		return err
+	}
+	if len(path) == 0 {
+		return errors.New("no cluster")
+	}
+	cn, err := managedKafkaClusterName(project, path[0])
+	if err != nil {
+		return err
+	}
+	if len(path) == 3 {
+		switch path[1] + "/" + action {
+		case "topics/edit":
+			n, err := strconv.Atoi(strings.TrimSpace(values["partitions"]))
+			if err != nil {
+				return fmt.Errorf("partition count %q is not a number", values["partitions"])
+			}
+			cfg, err := console.ParseMap(values["configs"])
+			if err != nil {
+				return err
+			}
+			_, err = s.UpdateTopic(ctx, &mkpb.UpdateTopicRequest{Topic: &mkpb.Topic{Name: cn + "/topics/" + path[2], PartitionCount: int32(n), Configs: cfg},
+				UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"partition_count", "configs"}}})
+			return err
+		case "topics/delete":
+			_, err := s.DeleteTopic(ctx, &mkpb.DeleteTopicRequest{Name: cn + "/topics/" + path[2]})
+			return err
+		case "consumerGroups/offset":
+			part, err := strconv.ParseInt(strings.TrimSpace(values["partition"]), 10, 32)
+			if err != nil {
+				return fmt.Errorf("partition %q is not a number", values["partition"])
+			}
+			off, err := strconv.ParseInt(strings.TrimSpace(values["offset"]), 10, 64)
+			if err != nil {
+				return fmt.Errorf("offset %q is not a number", values["offset"])
+			}
+			topic := strings.TrimSpace(values["topic"])
+			_, err = s.UpdateConsumerGroup(ctx, &mkpb.UpdateConsumerGroupRequest{
+				ConsumerGroup: &mkpb.ConsumerGroup{Name: cn + "/consumerGroups/" + path[2], Topics: map[string]*mkpb.ConsumerTopicMetadata{
+					cn + "/topics/" + topic: {Partitions: map[int32]*mkpb.ConsumerPartitionMetadata{int32(part): {Offset: off}}}}},
+				UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"topics"}}})
+			return err
+		case "consumerGroups/delete":
+			_, err := s.DeleteConsumerGroup(ctx, &mkpb.DeleteConsumerGroupRequest{Name: cn + "/consumerGroups/" + path[2]})
+			return err
+		}
+		return fmt.Errorf("unknown action %q", action)
+	}
+	switch action {
+	case "edit":
+		vcpus, err := strconv.ParseInt(strings.TrimSpace(values["vcpus"]), 10, 64)
+		if err != nil {
+			return fmt.Errorf("vCPUs %q is not a number", values["vcpus"])
+		}
+		gib, err := strconv.ParseFloat(strings.TrimSpace(values["memoryGib"]), 64)
+		if err != nil {
+			return fmt.Errorf("memory %q is not a number of GiB", values["memoryGib"])
+		}
+		labels, err := console.ParseMap(values["labels"])
+		if err != nil {
+			return err
+		}
+		op, err := s.UpdateCluster(ctx, &mkpb.UpdateClusterRequest{Cluster: &mkpb.Cluster{Name: cn, Labels: labels,
+			CapacityConfig:  &mkpb.CapacityConfig{VcpuCount: vcpus, MemoryBytes: int64(gib * (1 << 30))},
+			RebalanceConfig: &mkpb.RebalanceConfig{Mode: mkpb.RebalanceConfig_Mode(mkpb.RebalanceConfig_Mode_value[values["rebalance"]])}},
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"capacity_config", "rebalance_config", "labels"}}})
+		if err != nil {
+			return err
+		}
+		s.WaitDone(ctx, op.GetName())
+		return nil
+	case "topic":
+		n, err := strconv.Atoi(strings.TrimSpace(values["partitions"]))
+		if err != nil {
+			return fmt.Errorf("partition count %q is not a number", values["partitions"])
+		}
+		rf, err := strconv.Atoi(strings.TrimSpace(values["replication"]))
+		if err != nil {
+			return fmt.Errorf("replication factor %q is not a number", values["replication"])
+		}
+		cfg, err := console.ParseMap(values["configs"])
+		if err != nil {
+			return err
+		}
+		_, err = s.CreateTopic(ctx, &mkpb.CreateTopicRequest{Parent: cn, TopicId: strings.TrimSpace(values["topicId"]),
+			Topic: &mkpb.Topic{PartitionCount: int32(n), ReplicationFactor: int32(rf), Configs: cfg}})
+		return err
+	case "delete":
+		_, err := s.DeleteCluster(ctx, &mkpb.DeleteClusterRequest{Name: cn})
+		return err
+	}
+	return fmt.Errorf("unknown action %q", action)
+}

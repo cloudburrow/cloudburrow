@@ -135,6 +135,7 @@ func (s *Server) Stop(ctx context.Context) error {
 	s.lis.mu.Unlock()
 
 	if srv == nil {
+		s.waitVectorSearch(ctx)
 		return s.WaitRegistry(ctx)
 	}
 	err := srv.Shutdown(ctx)
@@ -152,7 +153,9 @@ func (s *Server) Stop(ctx context.Context) error {
 		}
 	}
 	// No call is served now, so no deploy starts: join those running, which
-	// write the registry's state file.
+	// write the registry's state file, and the Vector Search imports, which
+	// write theirs.
+	s.waitVectorSearch(ctx)
 	_ = s.WaitRegistry(ctx)
 	return err
 }

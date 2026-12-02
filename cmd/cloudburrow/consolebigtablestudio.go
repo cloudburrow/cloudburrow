@@ -60,8 +60,8 @@ type bigtableStudioRequest struct {
 	Region string `json:"region"`
 }
 
-// bigtableSavedQueriesFile is Bigtable Studio's saved queries record in the
-// instance directory.
+// bigtableSavedQueriesFile is where Bigtable Studio kept its saved queries
+// before they were the project's (databaseSavedQueriesFile, #2347).
 const bigtableSavedQueriesFile = "bigtable-saved-queries.json"
 
 // bigtableRegion reports whether r is a region Create instance offers.
@@ -185,7 +185,7 @@ func (p bigtableInstancesProvider) StudioCall(ctx context.Context, project, call
 	if req.Instance == "" || strings.ContainsAny(req.Instance, "/ ") {
 		return nil, errors.New("a Bigtable Studio call names an instance")
 	}
-	store := bqSavedQueryStore{path: p.savedQueries, region: bigtableRegion, product: "Bigtable"}
+	store, _ := savedStoreAt(p.savedQueries, "Bigtable")
 	switch call {
 	case "savedqueries":
 		all, err := store.list(project)

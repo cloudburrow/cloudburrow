@@ -25,8 +25,12 @@ updates:
       - dependency-name: "google.golang.org/grpc"
         versions: ["1.84.0"]
 
+  # The workflows, and the composite actions they share (.github/actions,
+  # whose pins test/repo holds to ci.yml's).
   - package-ecosystem: github-actions
-    directory: /
+    directories:
+      - /
+      - /.github/actions/*
     schedule:
       interval: weekly
     commit-message:

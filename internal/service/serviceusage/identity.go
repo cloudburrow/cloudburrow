@@ -62,12 +62,22 @@ var serviceAgents = map[string]string{
 	// service-NUMBER@gcp-sa-datamigration (#2252; docs.cloud.google.com/
 	// iam/docs/service-agents, read 2026-11-25).
 	"datamigration.googleapis.com": "gcp-sa-datamigration.iam.gserviceaccount.com",
+	// service-NUMBER@gcp-sa-managedkafka, the Managed Kafka Service Agent
+	// (#2358; docs.cloud.google.com/iam/docs/service-agents and
+	// managed-service-for-apache-kafka/docs/encryption, read 2026-12-01).
+	"managedkafka.googleapis.com": "gcp-sa-managedkafka.iam.gserviceaccount.com",
 	// Serverless VPC Access Service Agent (#2140).
 	"vpcaccess.googleapis.com": "gcp-sa-vpcaccess.iam.gserviceaccount.com",
 	// Certificate Manager's and Identity-Aware Proxy's primary agents
 	// (docs.cloud.google.com/iam/docs/service-agents, read 2026-11-22, #2160).
 	"certificatemanager.googleapis.com": "gcp-sa-certificatemanager.iam.gserviceaccount.com",
-	"iap.googleapis.com":                "gcp-sa-iap.iam.gserviceaccount.com",
+	// Cloud DNS Service Account, "Primary service agent for dns.googleapis.com"
+	// (https://docs.cloud.google.com/iam/docs/service-agents, read 2026-11-30), #2350.
+	"dns.googleapis.com": "gcp-sa-dns.iam.gserviceaccount.com",
+	"iap.googleapis.com": "gcp-sa-iap.iam.gserviceaccount.com",
+	// Service Directory Service Agent, "Primary service agent for
+	// servicedirectory.googleapis.com" (same page, read 2026-12-01), #2357.
+	"servicedirectory.googleapis.com": "gcp-sa-servicedirectory.iam.gserviceaccount.com",
 	// The Network Security Service Account, its primary agent (#2160).
 	"networksecurity.googleapis.com": "gcp-sa-networksecurity.iam.gserviceaccount.com",
 	// AlloyDB Service Agent, the primary agent of alloydb.googleapis.com,

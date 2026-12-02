@@ -1,0 +1,10 @@
+# CloudBurrow's external_search_fdw (#2317): AlloyDB's read-only foreign
+# data wrapper over Elasticsearch, OpenSearch and Solr, through the
+# instance's gateway. PostgreSQL 17 and later, as Google's (the Makefile
+# builds it only there). Trusted, as AlloyDB's alloydbsuperuser creates it.
+comment = 'Foreign data wrapper for external search backends'
+default_version = '1.0'
+module_pathname = '$libdir/external_search_fdw'
+relocatable = false
+superuser = true
+trusted = true

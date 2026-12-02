@@ -97,9 +97,7 @@ func (f a11yFixture) pages() []a11yPage {
 		{"requests", "/requests" + q, settled, ""},
 		{"connect", "/connect" + q, settled, ""},
 		{"settings panel", "/" + q, settled, `document.querySelector("#settings").click()`},
-		// The picker reads the project list before it opens, so the audit
-		// waits for it to open rather than for two frames after the click.
-		{"project picker", "/" + q, settled, `document.querySelector("#project-button").click(); await overlayOpened("#project-panel")`},
+		{"project picker", "/" + q, settled, openProjectPicker},
 		{"row menu", "/pubsub/topics" + q, rowReady(f.topic),
 			`document.querySelector("#view tbody tr .overflow-trigger").click()`},
 		{"delete dialog", "/storage/browser" + q, rowReady(f.bucket),
@@ -162,6 +160,15 @@ func (p *tab) show(pg a11yPage) {
 // and fully opaque, rather than in the frame before is-open or fading.
 const overlaysSettled = `[...document.querySelectorAll(".panel, .picker-panel, .nav-flyout, .modal")].every((n) =>
 	n.hidden || n.classList.contains("is-closing") || (n.classList.contains("is-open") && getComputedStyle(n).opacity === "1"))`
+
+// openProjectPicker is the a11yPage action that opens the resource
+// selector and waits until it is open. The picker reads the project list
+// and the resource tree before it unhides its panel, so a bare click leaves
+// show's waits to pass against a panel that is still hidden; the panel then
+// appears at opacity 0 for a frame, and an audit landing there read every
+// row as its own background (main CI run 46701264257: "ci-local" #ffffff on
+// #ffffff). Every audit of the picker opens it with this.
+const openProjectPicker = `document.getElementById("project-button").click(); await overlayOpened("#project-panel")`
 
 // overlayOpenedJS defines overlayOpened(selector) for an a11yPage's action:
 // a promise that resolves once the overlay an asynchronous action opens (the
@@ -393,11 +400,16 @@ const contrastAuditJS = `(() => {
   return { Fails: [...fails.values()], Unparsed: [...unparsed] };
 })()`
 
-// contrastFailures runs contrastAuditJS on the page as it is.
+// contrastFailures runs contrastAuditJS on the page as it is seen: in the
+// same task as the check that every overlay showing is fully open, so no
+// frame can unhide one at opacity 0 between the check and the measurement.
+// An overlay still not open after 10 s is measured as it is, and fails.
 func (p *tab) contrastFailures() []string {
 	p.t.Helper()
 	var out struct{ Fails, Unparsed []string }
-	p.eval(contrastAuditJS, &out)
+	p.eval(`new Promise((r) => { const end = Date.now() + 10000;
+		const look = () => (`+overlaysSettled+`) || Date.now() > end ? r(`+contrastAuditJS+`) : setTimeout(look, 20);
+		look(); })`, &out, awaitPromise)
 	for _, u := range out.Unparsed {
 		out.Fails = append(out.Fails, "a colour the audit cannot read: "+u)
 	}

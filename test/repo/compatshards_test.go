@@ -33,7 +33,7 @@ func compatShard(t *testing.T, shard string) map[string]string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prog := `set -eu; . "$1"; echo "COMPAT_SHARDS=$COMPAT_SHARDS"; echo "COMPAT_BROWSER_SHARDS=$COMPAT_BROWSER_SHARDS"`
+	prog := `set -eu; . "$1"; echo "COMPAT_SHARDS=$COMPAT_SHARDS"; echo "COMPAT_BROWSER_SHARDS=$COMPAT_BROWSER_SHARDS"; echo "COMPAT_NIGHTLY_SHARDS=$COMPAT_NIGHTLY_SHARDS"`
 	if shard != "" {
 		prog += `; compat_shard "$2"; for v in SERVICES TEST_VARS SETUP_TESTS PROBE_TESTS PROBE_VARS; do echo "$v=${!v}"; done; echo "FIXTURES=${FIXTURES[*]+${FIXTURES[*]}}"`
 	}
@@ -334,6 +334,30 @@ func TestCompatShardsAreComplete(t *testing.T) {
 		for _, name := range strings.Fields(v["SETUP_TESTS"] + " " + v["PROBE_TESTS"]) {
 			if !tests[name] {
 				t.Errorf("shard %s names %s, which is not a test in test/compat", shard, name)
+			}
+		}
+	}
+}
+
+// No shard, the nightly ones included, names a service or a variable twice:
+// `up` refuses a service listed twice ("services: listed more than once"),
+// so the shard's instance never starts. The dataflow shard did, adding
+// compute for Cloud SQL's network and again for its Kafka VMs (#2266).
+func TestCompatShardsListEachServiceOnce(t *testing.T) {
+	all := compatShard(t, "")
+	shards := strings.Fields(all["COMPAT_SHARDS"] + " " + all["COMPAT_NIGHTLY_SHARDS"])
+	if !strings.Contains(" "+all["COMPAT_NIGHTLY_SHARDS"]+" ", " dataflow ") {
+		t.Fatalf("COMPAT_NIGHTLY_SHARDS %q does not name dataflow", all["COMPAT_NIGHTLY_SHARDS"])
+	}
+	for _, shard := range shards {
+		v := compatShard(t, shard)
+		for _, list := range []string{"SERVICES", "TEST_VARS"} {
+			seen := map[string]bool{}
+			for _, n := range strings.Split(v[list], ",") {
+				if n != "" && seen[n] {
+					t.Errorf("shard %s's %s names %s twice: %s", shard, list, n, v[list])
+				}
+				seen[n] = true
 			}
 		}
 	}

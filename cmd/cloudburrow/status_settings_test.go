@@ -253,7 +253,8 @@ func TestRuntimeFileRecordsTheSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]any{"mode": "ephemeral", "bindAddress": "127.0.0.8", "iamEnforcement": "on",
-		"allowUnconfinedContainers": false, "acceptMssqlEula": true, "acceptAlloydbOmniTerms": false}
+		"allowUnconfinedContainers": false, "acceptMssqlEula": true, "acceptAlloydbOmniTerms": false,
+		"acceptOracleInstantClientTerms": false}
 	keys := func(m map[string]any) []string {
 		var k []string
 		for n := range m {

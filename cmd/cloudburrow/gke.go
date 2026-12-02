@@ -45,6 +45,9 @@ type gkeService struct {
 	api      *gke.Server
 	// networks are Compute Engine's (#1936), nil without compute.
 	networks func() gke.Networks
+	// kind makes the clusters; its nodes join their networks (#2365,
+	// computegkenodes.go).
+	kind *cluster.GKE
 }
 
 func newGKEService(cfg config.Config) *gkeService {
@@ -129,6 +132,9 @@ func (b gkeBackend) Create(ctx context.Context, kind, image string, standard boo
 	a, err := b.g.Create(ctx, kind, image, standard)
 	return gke.Access(a), err
 }
+
+// SetPodRange is the pod range a cluster is made with (#2365).
+func (b gkeBackend) SetPodRange(kind, cidr string) { b.g.SetPodRange(kind, cidr) }
 
 func (b gkeBackend) Resize(ctx context.Context, kind, image, pool string, n int) error {
 	return b.g.Resize(ctx, kind, image, pool, n)
@@ -249,7 +255,8 @@ func (s *gkeService) Start(ctx context.Context) error {
 	if s.cfg.Mode == config.ModePersistent {
 		state = filepath.Join(s.cfg.InstanceDir(), "gke.json")
 	}
-	api, err := gke.NewServer(gkeBackend{g: &cluster.GKE{Dir: gkeDir(s.cfg)}}, gke.Options{
+	s.kind = &cluster.GKE{Dir: gkeDir(s.cfg)}
+	api, err := gke.NewServer(gkeBackend{g: s.kind}, gke.Options{
 		Instance:     s.cfg.ClusterName(),
 		State:        state,
 		Versions:     gkeVersions(s.cfg.Cluster.NodeImage),

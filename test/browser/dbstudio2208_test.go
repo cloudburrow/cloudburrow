@@ -54,8 +54,9 @@ func dbStudioSignInJS(database, user, password string) string {
 // the sign-in dialog; a wrong password is refused with the server's own
 // message; the right one opens the Explorer and the editor, which runs a
 // script (CREATE TABLE, INSERT, SELECT) whose rows are the results and
-// whose table the Explorer then lists; Save puts the query under Saved
-// queries. The sign-in and a run are made from the keyboard alone, and the
+// whose table the Explorer then lists; Save puts the query under Queries,
+// whose View actions open it, open the Saved queries page (Manage queries)
+// and delete it (dbStudioManageQueries, #2347). The sign-in and a run are made from the keyboard alone, and the
 // sign-in dialog and the signed-in Studio meet WCAG 2.1 AA.
 func dbStudioThroughThePage(t *testing.T, path, database, user, password, refused string) {
 	t.Helper()
@@ -134,6 +135,14 @@ func dbStudioThroughThePage(t *testing.T, path, database, user, password, refuse
 	p.eval(fmt.Sprintf(`(() => { const n = document.getElementById("bigtable-save-name"); n.value = %q;
 		document.getElementById("bigtable-save-submit").click(); return true; })()`, name), nil)
 	p.waitFor(fmt.Sprintf(`[...document.querySelectorAll("#dbs-explorer-saved button")].some((b) => b.textContent === %q)`, name))
+	// Its Queries section's View actions and Manage queries (#2347).
+	product := "Cloud SQL"
+	if strings.HasPrefix(path, "/alloydb") {
+		product = "AlloyDB"
+	}
+	t.Run("manage queries", func(t *testing.T) {
+		dbStudioManageQueries(t, p, page, product, database, user, password, name, fmt.Sprintf("SELECT name FROM %s WHERE id = 1;", table))
+	})
 
 	t.Run("keyboard", func(t *testing.T) {
 		k := open(t)

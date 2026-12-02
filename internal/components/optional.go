@@ -1212,6 +1212,11 @@ type SQLReplicaSource struct {
 	// Databases are the databases a MySQL replica of an external primary
 	// replicates (#2257, selectedObjects): each one a --replicate-do-db.
 	Databases []string
+	// AppName, when set, is the application_name a PostgreSQL replica's
+	// base backup connects as (PGAPPNAME), so its primary's
+	// pg_stat_replication names it while it is built (an AlloyDB server,
+	// #2261).
+	AppName string
 }
 
 // SQLReplicaUser is the replication user a replica connects to its
@@ -1269,11 +1274,18 @@ func CloudSQLReplicaBackend(b Backend, mysql bool, src SQLReplicaSource) Backend
 		mark = `
   echo "$CLOUDSQL_REBUILD_EPOCH" > "$(dirname "$PGDATA")/cloudsql-rebuild-epoch"`
 	}
+	// The base backup's application_name, set for it alone: the server's
+	// own connections (dblink, postgres_fdw) keep libpq's default.
+	appName := ""
+	if src.AppName != "" {
+		b.Env["CLOUDSQL_BASEBACKUP_APPNAME"] = src.AppName
+		appName = `PGAPPNAME="$CLOUDSQL_BASEBACKUP_APPNAME" `
+	}
 	b.Command = []string{"sh", "-c", `set -e
 if ` + rebuild + `; then
   mkdir -p "$PGDATA" && rm -rf "$PGDATA"/* && chown -R postgres:postgres "$(dirname "$PGDATA")" && chmod 700 "$PGDATA"
   asuser=$(command -v su-exec || command -v gosu)
-  until PGPASSWORD="$CLOUDSQL_REPLICATION_PASSWORD" "$asuser" postgres pg_basebackup -h "$CLOUDSQL_PRIMARY_HOST" -p ` +
+  until PGPASSWORD="$CLOUDSQL_REPLICATION_PASSWORD" ` + appName + `"$asuser" postgres pg_basebackup -h "$CLOUDSQL_PRIMARY_HOST" -p ` +
 		fmt.Sprint(CloudSQLPort) + ` -U ` + SQLReplicaUser + ` -D "$PGDATA" -R -X stream -c fast; do
     echo "waiting for the primary $CLOUDSQL_PRIMARY_HOST"; rm -rf "$PGDATA"/* ; sleep 2
   done

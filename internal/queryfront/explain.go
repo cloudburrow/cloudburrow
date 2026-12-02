@@ -82,6 +82,9 @@ func asksExplain(r *http.Request) bool {
 // RunQuery answers a query with explain_options, and any query in a named
 // database (databases.go); the front claims no other.
 func (d *Datastore) RunQuery(ctx context.Context, req *pb.RunQueryRequest) (*pb.RunQueryResponse, error) {
+	if resp, ok, err := d.nativeRunQuery(ctx, req); ok {
+		return resp, err
+	}
 	if d.versions != nil {
 		// A read at an earlier time reads a snapshot of the
 		// database then (#1967).

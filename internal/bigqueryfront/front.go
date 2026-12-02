@@ -1045,6 +1045,11 @@ func (f front) insertTableChecked(w http.ResponseWriter, r *http.Request, datase
 	}
 	raw = legacyTableTypes(r, raw, body.Schema) // #1034, typenames.go
 	raw = withoutBudgetRemaining(r, raw)        // #1589, privacybudget.go
+	// #1589, privacypolicy.go: one privacy method, never switched on a view.
+	if msg := f.restPolicyRefusal(r, dataset, table, raw, update); msg != "" {
+		writeError(w, http.StatusBadRequest, "invalid", msg)
+		return
+	}
 	if !update && body.View == nil && body.MaterializedView == nil {
 		raw = f.defaultTableKey(r, dataset, raw)       // #1417, projectdefaults.go
 		raw = f.defaultTableCollation(r, dataset, raw) // #1459, collation.go
@@ -1216,9 +1221,18 @@ func (f front) insertAll(w http.ResponseWriter, r *http.Request, dataset, table 
 			writeError(w, code, reasonOf(code, "invalid"), msg)
 			return
 		}
-		writeError(w, http.StatusNotImplemented, "notImplemented", "Not implemented here: tabledata.insertAll into the "+
-			"partition "+name+" of a table partitioned by a column. BigQuery documents streaming to a partition "+
-			"decorator for a daily ingestion-time partitioned table only (docs/compatibility.md). Nothing was inserted.")
+		// "Streaming using a partition decorator is only supported for
+		// daily partitioned tables", where it overrides the "date
+		// inference" of an ingestion-time partitioned table
+		// (streaming-data-into-bigquery); a row of a table partitioned by
+		// a column or an integer range is in the partition its column
+		// gives, and a decorator of one is refused (#1458). UNVERIFIED
+		// (docs re-read 2026-11-30: the page, the tabledata.insertAll
+		// reference and managing-partitioned-table-data say nothing of a
+		// decorator of such a table): the status, reason and message are
+		// those users report BigQuery answering, not documented ones.
+		writeError(w, http.StatusBadRequest, "invalid", "Streaming to metadata partition of column based partitioning table "+
+			name+" is disallowed.")
 		return
 	}
 

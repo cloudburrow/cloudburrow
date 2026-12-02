@@ -27,6 +27,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -110,6 +111,9 @@ type Server struct {
 	// networks are the Compute Engine networks checked against (vpc.go,
 	// #1936); nil, or nil from it, checks none.
 	networks func() Networks
+	// psc is every instance's service attachments (userpsc.go, #1578).
+	pscOnce sync.Once
+	psc     *pscRegistry
 }
 
 // EventRecorder records an event of service, of kind, about target, as

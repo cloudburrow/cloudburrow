@@ -20,7 +20,8 @@ import (
 // Compilation errors; the file's page, Edit and Save fixing it; Compile
 // again, its table on Compiled graph; Start execution, the execution on
 // Workflow Execution Logs and its action Succeeded on its page, the table
-// in BigQuery; Commit, Push and Pull; Create release configuration and
+// in BigQuery; Commit and Push, after which the workspace is up to date
+// and offers neither Push nor Pull, as Google's console; Create release configuration and
 // Create workflow configuration with their schedules, and New compilation.
 // The console API reads each result back. Every screen meets WCAG 2.1 AA.
 func TestDataformThroughThePage(t *testing.T) {
@@ -165,17 +166,23 @@ func TestDataformThroughThePage(t *testing.T) {
 	p.clickText(`#view [role="tab"]`, "Execution log")
 	p.waitFor(`document.querySelector("#view").textContent.toLowerCase().includes("create or replace table")`)
 
-	// Commit, Push and Pull.
+	// Commit and Push; then, in sync, the workspace reads Google's
+	// "Workspace is up to date" and offers neither Push nor Pull (#2299).
 	p.navigate(wsPath)
 	p.pageAction("Commit", map[string]string{"message": "First table"}, "")
 	p.clickText(p.findAction("Push to default branch"), "Push to default branch")
 	p.waitFor(`document.querySelector(".modal") === null`)
 	p.waitForWithin(`(() => { const s = [...document.querySelectorAll("#view .summary, #view dl, #view")].map((n) => n.textContent).join(" ");
 		return s.includes("0 ahead, 0 behind"); })()`, 30*time.Second)
-	p.clickText(p.findAction("Pull from default branch"), "Pull from default branch")
-	p.waitFor(`document.querySelector(".modal") === null`)
+	p.navigate(wsPath)
+	p.waitFor(`document.querySelector("#view").textContent.includes("Workspace is up to date")`)
+	var gitActions string
+	p.eval(`[...document.querySelectorAll("#view button")].map((b) => b.textContent.trim()).filter((s) => /^(Pull|Push) /.test(s)).join("|")`, &gitActions)
+	if gitActions != "" {
+		t.Errorf("an up-to-date workspace offers %q; want neither Push nor Pull", gitActions)
+	}
 	if got := detail(ws...); strings.Contains(got, `"Added"`) || !strings.Contains(got, "0 ahead, 0 behind") {
-		t.Errorf("after Commit, Push and Pull the workspace reads %s", got)
+		t.Errorf("after Commit and Push the workspace reads %s", got)
 	}
 
 	// Releases & Scheduling.

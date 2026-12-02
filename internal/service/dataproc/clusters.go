@@ -36,7 +36,10 @@ import (
 
 // Nodes are a running cluster's containers (*sparkproc.Cluster).
 type Nodes interface {
-	Scale(ctx context.Context, workers int) error
+	// Scale sets the primary and the secondary workers' numbers, each
+	// group's resize adding or removing its own nodes only.
+	Scale(ctx context.Context, primary, secondary int) error
+	// Workers is the number of worker nodes, primary and secondary.
 	Workers() int
 	Stop(ctx context.Context) error
 	Start(ctx context.Context) error
@@ -617,7 +620,8 @@ func clusterSpec(c *dataprocpb.Cluster) sparkproc.ClusterSpec {
 		}
 	}
 	return sparkproc.ClusterSpec{ID: c.GetClusterUuid(), Name: c.GetClusterName(), Project: project, Location: region,
-		ImageVersion: mm, Workers: workerCount(c), WorkerCores: cores, WorkerMemory: mem,
+		ImageVersion: mm, Workers: int(c.GetConfig().GetWorkerConfig().GetNumInstances()),
+		SecondaryWorkers: int(c.GetConfig().GetSecondaryWorkerConfig().GetNumInstances()), WorkerCores: cores, WorkerMemory: mem,
 		Properties: sparkProps(c), HistoryBase: gatewayBase(c.GetClusterUuid()) + "sparkhistory",
 		GatewayBase: gatewayBase(c.GetClusterUuid()), Components: comps, ConfProperties: conf,
 		BootDiskGB:     int(ig.GetDiskConfig().GetBootDiskSizeGb()),
@@ -1087,7 +1091,7 @@ func (s *Server) UpdateCluster(ctx context.Context, req *dataprocpb.UpdateCluste
 	}
 	s.save()
 	name := clusterKey(req.GetProjectId(), req.GetRegion(), c.ClusterName)
-	want := workerCount(c)
+	primary, secondary := int(c.GetConfig().GetWorkerConfig().GetNumInstances()), int(c.GetConfig().GetSecondaryWorkerConfig().GetNumInstances())
 	s.wg.Add(1)
 	go func() {
 		defer s.wg.Done()
@@ -1098,7 +1102,7 @@ func (s *Server) UpdateCluster(ctx context.Context, req *dataprocpb.UpdateCluste
 		s.mu.Unlock()
 		if resize && nodes != nil {
 			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
-			err = nodes.Scale(ctx, want)
+			err = nodes.Scale(ctx, primary, secondary)
 			cancel()
 		}
 		s.mu.Lock()

@@ -206,6 +206,10 @@ var terraformEndpoints = []terraformEndpoint{
 	// Dataflow (#2215): google_dataflow_job applies, plans clean and
 	// destroys (cancels, or drains with on_delete) in TestTerraformDataflow.
 	{config.ServiceDataflow, "dataflow_custom_endpoint", "GOOGLE_DATAFLOW_CUSTOM_ENDPOINT", "/", true, ""},
+	// Managed Service for Apache Kafka (#2358):
+	// google_managed_kafka_cluster and _topic (neither beta-only)
+	// apply, plan clean, update and destroy in TestTerraformManagedKafka.
+	{config.ServiceManagedKafka, "managed_kafka_custom_endpoint", "GOOGLE_MANAGED_KAFKA_CUSTOM_ENDPOINT", "/v1/", true, ""},
 	// Cloud Monitoring (#1939): google_monitoring_metric_descriptor.
 	{config.ServiceMonitoring, "monitoring_custom_endpoint", "GOOGLE_MONITORING_CUSTOM_ENDPOINT", "/", true, ""},
 	// The Compute Engine API's VPC networking (#1936), on its own port,
@@ -365,6 +369,16 @@ var terraformEndpoints = []terraformEndpoint{
 	{config.ServiceCompute, "network_services_custom_endpoint", "GOOGLE_NETWORK_SERVICES_CUSTOM_ENDPOINT", "/v1/", true, ""},
 	{config.ServiceCompute, "iap_custom_endpoint", "GOOGLE_IAP_CUSTOM_ENDPOINT", "/v1/", true, ""},
 	{config.ServiceCompute, "vpc_access_custom_endpoint", "GOOGLE_VPC_ACCESS_CUSTOM_ENDPOINT", "/v1/", true, ""},
+	// Cloud DNS (#2350), on the Compute port under /dns/v1/ as the
+	// provider's base path has it: google_dns_managed_zone and
+	// google_dns_record_set apply, read back, plan clean, update and
+	// destroy in TestTerraformDNS.
+	{config.ServiceCompute, "dns_custom_endpoint", "GOOGLE_DNS_CUSTOM_ENDPOINT", "/dns/v1/", true, ""},
+	// Service Directory (#2357), on the Compute port under
+	// /servicedirectory/v1/: google_service_directory_namespace, _service,
+	// _endpoint and the namespace and service IAM resources, in
+	// TestTerraformServiceDirectory.
+	{config.ServiceCompute, "service_directory_custom_endpoint", "GOOGLE_SERVICE_DIRECTORY_CUSTOM_ENDPOINT", "/servicedirectory/v1/", true, ""},
 	// Dataproc (#2156, #2162), on its own port, JSON under /v1/ as gcloud's
 	// override is: google_dataproc_autoscaling_policy,
 	// _workflow_template and _session_template in
@@ -463,6 +477,7 @@ func terraformSettings(cfg config.Config) ([]terraformURL, []config.Service) {
 		config.ServiceCompute:          cfg.Endpoints.Compute,
 		config.ServiceFilestore:        cfg.Endpoints.Filestore,
 		config.ServiceDataflow:         cfg.Endpoints.Dataflow,
+		config.ServiceManagedKafka:     cfg.Endpoints.ManagedKafka,
 		config.ServiceDataproc:         cfg.Endpoints.Dataproc,
 		config.ServiceWorkflows:        cfg.Endpoints.Workflows,
 		config.ServiceParameterManager: cfg.Endpoints.ParameterManager,
@@ -569,7 +584,11 @@ func terraformProviderBlockAuth(cfg config.Config, name string, override bool, s
 	}
 	for _, e := range set {
 		if name == "google" || has[e.attr] {
-			fmt.Fprintf(&b, "  %s = %q\n", e.attr, e.url)
+			url := e.url
+			if beta, ok := terraformBetaPaths[e.attr]; ok && name == "google-beta" {
+				url = strings.TrimSuffix(url, beta[0]) + beta[1]
+			}
+			fmt.Fprintf(&b, "  %s = %q\n", e.attr, url)
 		}
 	}
 	for _, r := range terraformRefusals(cfg, set) {
@@ -625,6 +644,15 @@ func refusalBase(cfg config.Config) string {
 		port = 1
 	}
 	return "http://" + net.JoinHostPort(cfg.BindAddress, strconv.Itoa(port))
+}
+
+// terraformBetaPaths are the endpoints whose google-beta base path is
+// another API version than google's, as {google's path, google-beta's}:
+// AlloyDB's is v1beta (alloydb.googleapis.com/v1beta/), whose Instance has
+// fields v1's does not (observability_config.track_client_address and
+// assistive_experiences_enabled, #2353), which v1's JSON refuses.
+var terraformBetaPaths = map[string][2]string{
+	"alloydb_custom_endpoint": {"/v1/", "/v1beta/"},
 }
 
 var googleBetaReference = regexp.MustCompile(`google-beta`)

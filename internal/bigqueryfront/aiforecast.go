@@ -63,11 +63,12 @@ import (
 // (modelxreg.go's tsEvaluate: percentages, MASE over the history's mean
 // one-step change).
 //
-// Not served (501): model => 'TimesFM 3.0' (Preview), whose checkpoint
-// google/timesfm-3.0-pytorch is published under license:other, which
-// CloudBurrow does not accept on a user's behalf; the multivariate form
+// model => 'TimesFM 3.0' (Preview), AI.FORECAST's multivariate form
 // (target_cols, past_covariate_cols, future_covariate_cols), which needs
-// it; and AI.EVALUATE's TabFM form (label_col).
+// it, and AI.EVALUATE's TabFM form (label_col, n_ensembles) run on models
+// published under non-commercial licences, which only the end user may
+// accept (#2295, aiforecast3.go): until they do, those forms answer 501
+// naming the licence and the opt-in, and nothing is run.
 //
 // UNVERIFIED (re-read 2026-11-29: the pages quote no other error text and give no formula):
 // the refusals' words; the interval and anomaly probability's
@@ -98,6 +99,22 @@ const (
 	tfMaxEvaluated = 1024 // AI.DETECT_ANOMALIES' latest target points
 	tfTooShort     = "The time series data is too short."
 	tfMinPoints    = 3
+)
+
+// The models' names, as model => names them.
+const (
+	tfModel25 = "TimesFM 2.5"
+	tfModel30 = "TimesFM 3.0"
+)
+
+// Limits of TimesFM 3.0 in BigQuery: AI.FORECAST's horizon,
+// AI.DETECT_ANOMALIES' target_last_n_points, and the context window (n ×
+// 32 for n from 2 to 64; 2,048 when not given, also the most points the
+// model reads).
+const (
+	tf3MaxHorizon     = 1024
+	tf3MaxTargetLastN = 2048
+	tf3MaxContext     = 2048
 )
 
 // tfCall is one TimesFM function call of a query.
@@ -262,6 +279,21 @@ type tfArgs struct {
 	r   *http.Request
 	q   queryOptions
 	msg string
+	// model is tfModel25 or tfModel30, once modelAndContext read it.
+	model string
+}
+
+// v3 reports whether the call runs on TimesFM 3.0.
+func (a *tfArgs) v3() bool { return a.model == tfModel30 }
+
+// gate is TimesFM 3.0's licence check (#2295, aiforecast3.go), once the
+// arguments are checked and before any input is read: nothing for
+// TimesFM 2.5.
+func (a *tfArgs) gate() (int, string) {
+	if !a.v3() {
+		return 0, ""
+	}
+	return a.f.gatedReady(a.r, gatedTimesFM, a.c.name()+" with model => 'TimesFM 3.0'")
 }
 
 func (a *tfArgs) fail(format string, args ...any) {
@@ -367,6 +399,10 @@ type tfSeries struct {
 	id    []*string
 	times []int64
 	data  []float64 // NaN for NULL
+	// extra are the values of readTimesFMInput's extra columns, in their
+	// order, each a slice parallel to times (multivariate AI.FORECAST's
+	// other targets and its covariates, #2295).
+	extra [][]float64
 }
 
 // points is the number of the series' non-NULL values.
@@ -392,6 +428,15 @@ type tfInput struct {
 
 // readTimesFMInput runs sql and reads its series.
 func (f front) readTimesFMInput(r *http.Request, q queryOptions, fn, sql, dataCol, tsCol string, idNames []string) (tfInput, []tfIDCol, int, string) {
+	return f.readTimesFMColumns(r, q, fn, sql, dataCol, "data_col", tsCol, idNames, nil, nil)
+}
+
+// readTimesFMColumns is readTimesFMInput with the data column's argument
+// named (data_col, or target_cols for multivariate AI.FORECAST) and extra
+// numeric columns read beside it, each named by its argument in
+// extraArgs.
+func (f front) readTimesFMColumns(r *http.Request, q queryOptions, fn, sql, dataCol, dataArg, tsCol string, idNames []string,
+	extraCols, extraArgs []string) (tfInput, []tfIDCol, int, string) {
 	cols, rows, code, msg := f.queryAllRows(r, q, sql)
 	if code != 0 {
 		return tfInput{}, nil, code, msg
@@ -406,7 +451,7 @@ func (f front) readTimesFMInput(r *http.Request, q queryOptions, fn, sql, dataCo
 	}
 	di, ti := find(dataCol), find(tsCol)
 	if di < 0 {
-		return tfInput{}, nil, 400, fmt.Sprintf("%s: the data_col '%s' is not a column of the input data", fn, dataCol)
+		return tfInput{}, nil, 400, fmt.Sprintf("%s: the %s '%s' is not a column of the input data", fn, dataArg, dataCol)
 	}
 	if ti < 0 {
 		return tfInput{}, nil, 400, fmt.Sprintf("%s: the timestamp_col '%s' is not a column of the input data", fn, tsCol)
@@ -414,7 +459,18 @@ func (f front) readTimesFMInput(r *http.Request, q queryOptions, fn, sql, dataCo
 	switch mlTypeOf(cols[di].Type) {
 	case "INT64", "NUMERIC", "BIGNUMERIC", "FLOAT64":
 	default:
-		return tfInput{}, nil, 400, fmt.Sprintf("%s: the data_col %s must be of type INT64, NUMERIC, BIGNUMERIC or FLOAT64, not %s", fn, cols[di].Name, cols[di].Type)
+		return tfInput{}, nil, 400, fmt.Sprintf("%s: the %s %s must be of type INT64, NUMERIC, BIGNUMERIC or FLOAT64, not %s", fn, dataArg, cols[di].Name, cols[di].Type)
+	}
+	xi := make([]int, len(extraCols))
+	for k, n := range extraCols {
+		if xi[k] = find(n); xi[k] < 0 {
+			return tfInput{}, nil, 400, fmt.Sprintf("%s: the %s '%s' is not a column of the input data", fn, extraArgs[k], n)
+		}
+		switch mlTypeOf(cols[xi[k]].Type) {
+		case "INT64", "NUMERIC", "BIGNUMERIC", "FLOAT64":
+		default:
+			return tfInput{}, nil, 400, fmt.Sprintf("%s: the %s %s must be of type INT64, NUMERIC, BIGNUMERIC or FLOAT64, not %s", fn, extraArgs[k], cols[xi[k]].Name, cols[xi[k]].Type)
+		}
 	}
 	tt := strings.ToUpper(cols[ti].Type)
 	if tt != "TIMESTAMP" && tt != "DATE" && tt != "DATETIME" {
@@ -477,6 +533,17 @@ func (f front) readTimesFMInput(r *http.Request, q queryOptions, fn, sql, dataCo
 			}
 			v = x
 		}
+		xv := make([]float64, len(xi))
+		for k, i := range xi {
+			xv[k] = math.NaN()
+			if row[i] != nil {
+				x, err := strconv.ParseFloat(*row[i], 64)
+				if err != nil {
+					return tfInput{}, nil, 500, "cloudburrow: could not read the value " + *row[i]
+				}
+				xv[k] = x
+			}
+		}
 		id := make([]*string, len(idx))
 		var kb strings.Builder
 		for k, i := range idx {
@@ -490,12 +557,15 @@ func (f front) readTimesFMInput(r *http.Request, q queryOptions, fn, sql, dataCo
 		key := kb.String()
 		s := in.byKey[key]
 		if s == nil {
-			s = &tfSeries{key: key, id: id}
+			s = &tfSeries{key: key, id: id, extra: make([][]float64, len(xi))}
 			in.byKey[key] = s
 			in.series = append(in.series, s)
 		}
 		s.times = append(s.times, t)
 		s.data = append(s.data, v)
+		for k := range xv {
+			s.extra[k] = append(s.extra[k], xv[k])
+		}
 	}
 	for _, s := range in.series {
 		order := make([]int, len(s.times))
@@ -504,10 +574,17 @@ func (f front) readTimesFMInput(r *http.Request, q queryOptions, fn, sql, dataCo
 		}
 		sort.SliceStable(order, func(a, b int) bool { return s.times[order[a]] < s.times[order[b]] })
 		ts, ds := make([]int64, len(order)), make([]float64, len(order))
+		xs := make([][]float64, len(s.extra))
+		for k := range xs {
+			xs[k] = make([]float64, len(order))
+		}
 		for i, o := range order {
 			ts[i], ds[i] = s.times[o], s.data[o]
+			for k := range xs {
+				xs[k][i] = s.extra[k][o]
+			}
 		}
-		s.times, s.data = ts, ds
+		s.times, s.data, s.extra = ts, ds, xs
 	}
 	sort.SliceStable(in.series, func(a, b int) bool { return tfKeyLess(in.series[a], in.series[b], ids) })
 	return in, ids, 0, ""
@@ -796,18 +873,30 @@ func (f front) timesFM(ctx context.Context, reqs []tfRequest) ([]tfForecast, int
 // tfContext checks context_window and model, and returns the window (0
 // for TimesFM's choice).
 func (a *tfArgs) modelAndContext() (int, int, string) {
+	a.model = tfModel25
 	if a.has("model") {
 		m := a.str("model", false)
 		switch strings.ToUpper(strings.Join(strings.Fields(m), " ")) {
 		case "TIMESFM 2.5":
 		case "TIMESFM 3.0":
-			return 0, 501, "Not implemented here: model => 'TimesFM 3.0' (Preview): its checkpoint, google/timesfm-3.0-pytorch, is published " +
-				"under license:other, which CloudBurrow does not accept for you; " + a.c.name() + " runs on TimesFM 2.5 (#2293). Nothing was run."
+			a.model = tfModel30
 		default:
 			if a.msg == "" {
 				return 0, 400, fmt.Sprintf("Invalid model '%s' of %s: it must be 'TimesFM 2.5' or 'TimesFM 3.0'", m, a.c.name())
 			}
 		}
+	}
+	if a.v3() {
+		// n × 32 for n from 2 to 64; 2,048 when not given.
+		cw := tf3MaxContext
+		if a.has("context_window") {
+			n := a.integer("context_window", 0)
+			if a.msg == "" && (n < 64 || n > tf3MaxContext || n%32 != 0) {
+				return 0, 400, fmt.Sprintf("Invalid context_window %d of %s: for TimesFM 3.0 it must be n * 32, where n is an integer from 2 to 64", n, a.c.name())
+			}
+			cw = int(n)
+		}
+		return cw, 0, ""
 	}
 	cw := 0
 	if a.has("context_window") {
@@ -824,7 +913,8 @@ func (a *tfArgs) modelAndContext() (int, int, string) {
 	return cw, 0, ""
 }
 
-// tfHistory is the latest points of a series TimesFM reads.
+// tfHistory is the latest points of a series TimesFM reads (cw is
+// TimesFM 3.0's window, never 0, when the call runs on it).
 func tfHistory(data []float64, cw int) []float64 {
 	n := tfMaxContext
 	if cw > 0 {
@@ -841,12 +931,9 @@ func (f front) timesFMSubquery(r *http.Request, q queryOptions, c tfCall, ctes [
 	a := &tfArgs{c: c, f: f, r: r, q: q}
 	switch {
 	case c.fn == "FORECAST" && (a.has("target_cols") || a.has("past_covariate_cols") || a.has("future_covariate_cols")):
-		return "", 501, "Not implemented here: multivariate AI.FORECAST (target_cols, past_covariate_cols, future_covariate_cols) needs " +
-			"TimesFM 3.0, which CloudBurrow does not serve: its checkpoint is published under license:other. Univariate AI.FORECAST " +
-			"(data_col) runs on TimesFM 2.5 (#2293). Nothing was run."
-	case c.fn == "EVALUATE" && (a.has("label_col") || a.has("n_ensembles")):
-		return "", 501, "Not implemented here: AI.EVALUATE of TabFM predictions (label_col) is not served; AI.EVALUATE of TimesFM " +
-			"forecasts (data_col, timestamp_col) is (#2293). Nothing was run."
+		return f.aiForecastMultivariate(r, q, a, ctes) // aiforecast3.go, #2295
+	case c.fn == "EVALUATE" && (a.has("label_col") || a.has("n_ensembles") || !a.has("data_col") && !a.has("timestamp_col")):
+		return f.aiEvaluateTabFM(r, q, a, ctes) // aievaluatetabfm.go, #2295
 	}
 	want := map[string][2]int{"FORECAST": {1, 1}, "DETECT_ANOMALIES": {1, 2}, "EVALUATE": {2, 2}}[c.fn]
 	if len(c.inputs) < want[0] || len(c.inputs) > want[1] {
@@ -888,11 +975,18 @@ func (f front) aiForecast(r *http.Request, q queryOptions, a *tfArgs, ctes []str
 	if a.msg != "" {
 		return "", 400, a.msg
 	}
-	if !byEnd && (horizon < 1 || horizon > tfMaxHorizon) {
-		return "", 400, fmt.Sprintf("Invalid horizon %d of AI.FORECAST: for TimesFM 2.5 it must be from 1 to 10,000", horizon)
+	maxH := tfMaxHorizon
+	if a.v3() {
+		maxH = tf3MaxHorizon
+	}
+	if !byEnd && (horizon < 1 || horizon > int64(maxH)) {
+		return "", 400, fmt.Sprintf("Invalid horizon %d of AI.FORECAST: for %s it must be from 1 to %s", horizon, a.model, map[bool]string{true: "1,024", false: "10,000"}[a.v3()])
 	}
 	if level < 0 || level >= 1 || math.IsNaN(level) {
 		return "", 400, fmt.Sprintf("Invalid confidence_level %v of AI.FORECAST: it must be at least 0 and less than 1", level)
+	}
+	if code, msg := a.gate(); code != 0 {
+		return "", code, msg
 	}
 	in, ids, code, msg := f.readTimesFMInput(r, q, "AI.FORECAST", withCTEs(ctes, a.c.inputs[0]), dataCol, tsCol, idNames)
 	if code != 0 {
@@ -911,12 +1005,18 @@ func (f front) aiForecast(r *http.Request, q queryOptions, a *tfArgs, ctes []str
 		if byEnd {
 			last := s.times[len(s.times)-1]
 			h = 0
-			for h < tfMaxHorizon+1 && fq.at(last, h+1) <= end {
+			for h < maxH+1 && fq.at(last, h+1) <= end {
 				h++
 			}
-			if h < 1 || h > tfMaxHorizon {
-				return "", 400, fmt.Sprintf("The forecast_end_timestamp of AI.FORECAST gives a horizon of %s for a series, outside 1 to 10,000: "+
-					"choose a timestamp after the series' last and within 10,000 of its intervals", map[bool]string{true: "more than 10,000", false: strconv.Itoa(h)}[h > tfMaxHorizon])
+			if h < 1 || h > maxH {
+				lim := strconv.Itoa(maxH)
+				if maxH == tfMaxHorizon {
+					lim = "10,000"
+				} else if maxH == tf3MaxHorizon {
+					lim = "1,024"
+				}
+				return "", 400, fmt.Sprintf("The forecast_end_timestamp of AI.FORECAST gives a horizon of %s for a series, outside 1 to %s: "+
+					"choose a timestamp after the series' last and within %s of its intervals", map[bool]string{true: "more than " + lim, false: strconv.Itoa(h)}[h > maxH], lim, lim)
 			}
 		}
 		reqs = append(reqs, tfRequest{input: tfHistory(s.data, cw), horizon: h, context: cw})
@@ -924,7 +1024,7 @@ func (f front) aiForecast(r *http.Request, q queryOptions, a *tfArgs, ctes []str
 	}
 	fcs := map[*tfSeries]tfForecast{}
 	if len(reqs) > 0 {
-		out, code, msg := f.timesFM(r.Context(), reqs)
+		out, code, msg := f.forecastOn(r, a, reqs)
 		if code != 0 {
 			return "", code, msg
 		}
@@ -983,10 +1083,15 @@ func (f front) aiDetectAnomalies(r *http.Request, q queryOptions, a *tfArgs, cte
 		return "", 400, "AI.DETECT_ANOMALIES can't be given target_last_n_points or target_start_timestamp with target data"
 	case len(a.c.inputs) == 1 && !byN && !byStart:
 		return "", 400, "AI.DETECT_ANOMALIES requires target data, target_last_n_points or target_start_timestamp"
-	case byN && (lastN < 1 || lastN > tfMaxHorizon):
+	case byN && !a.v3() && (lastN < 1 || lastN > tfMaxHorizon):
 		return "", 400, fmt.Sprintf("Invalid target_last_n_points %d of AI.DETECT_ANOMALIES: for TimesFM 2.5 it must be from 1 to 10,000", lastN)
+	case byN && a.v3() && (lastN < 1 || lastN > tf3MaxTargetLastN):
+		return "", 400, fmt.Sprintf("Invalid target_last_n_points %d of AI.DETECT_ANOMALIES: for TimesFM 3.0 it must be from 1 to 2,048", lastN)
 	case thr < 0 || thr >= 1 || math.IsNaN(thr):
 		return "", 400, fmt.Sprintf("Invalid anomaly_prob_threshold %v of AI.DETECT_ANOMALIES: it must be at least 0 and less than 1", thr)
+	}
+	if code, msg := a.gate(); code != 0 {
+		return "", code, msg
 	}
 	hist, ids, code, msg := f.readTimesFMInput(r, q, "AI.DETECT_ANOMALIES", withCTEs(ctes, a.c.inputs[0]), dataCol, tsCol, idNames)
 	if code != 0 {
@@ -1057,7 +1162,7 @@ func (f front) aiDetectAnomalies(r *http.Request, q queryOptions, a *tfArgs, cte
 	}
 	fcs := map[int]tfForecast{}
 	if len(reqs) > 0 {
-		out, code, msg := f.timesFM(r.Context(), reqs)
+		out, code, msg := f.forecastOn(r, a, reqs)
 		if code != 0 {
 			return "", code, msg
 		}
@@ -1108,6 +1213,9 @@ func (f front) aiEvaluate(r *http.Request, q queryOptions, a *tfArgs, ctes []str
 	if horizon < 1 || horizon > tfMaxHorizon {
 		return "", 400, fmt.Sprintf("Invalid horizon %d of AI.EVALUATE: it must be from 1 to 10,000", horizon)
 	}
+	if code, msg := a.gate(); code != 0 {
+		return "", code, msg
+	}
 	hist, ids, code, msg := f.readTimesFMInput(r, q, "AI.EVALUATE", withCTEs(ctes, a.c.inputs[0]), dataCol, tsCol, idNames)
 	if code != 0 {
 		return "", code, msg
@@ -1148,7 +1256,7 @@ func (f front) aiEvaluate(r *http.Request, q queryOptions, a *tfArgs, ctes []str
 	}
 	fcs := map[int]tfForecast{}
 	if len(reqs) > 0 {
-		out, code, msg := f.timesFM(r.Context(), reqs)
+		out, code, msg := f.forecastOn(r, a, reqs)
 		if code != 0 {
 			return "", code, msg
 		}
