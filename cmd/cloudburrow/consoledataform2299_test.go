@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	dfpb "cloud.google.com/go/dataform/apiv1/dataformpb"
+
 	"github.com/cloudburrow/cloudburrow/internal/console"
 	"github.com/cloudburrow/cloudburrow/internal/service/dataform"
 )
@@ -97,14 +99,17 @@ func TestConsoleDataformRemoteBranches2299(t *testing.T) {
 		t.Fatal("Connect with Git has no Default remote branch name")
 		return console.Field{}
 	}
+	// labels are the workspace's Push and Pull labels, as the page draws
+	// them when it shows them (it shows each only when there is something
+	// to push or pull, dataformGitSync).
 	labels := func(ws []string) (string, string) {
 		t.Helper()
-		acts := p.DetailActions(ctx, "cp", ws)
-		push, pull := find(acts, "push"), find(acts, "pull")
-		if push == nil || pull == nil {
-			t.Fatalf("the workspace has no Push or Pull: %+v", acts)
+		r, err := api.GetRepository(ctx, &dfpb.GetRepositoryRequest{Name: ws[0]})
+		if err != nil {
+			t.Fatal(err)
 		}
-		return push.Label, pull.Label
+		name := ws[0] + "/workspaces/" + ws[2]
+		return dataformPushLabel(ctx, api, r, name), dataformPullLabel(ctx, api, r, name)
 	}
 
 	// A Dataform repository: Google's "default branch" labels, and Connect
@@ -162,9 +167,9 @@ func TestConsoleDataformRemoteBranches2299(t *testing.T) {
 	act(feat, "push", nil)
 
 	// Now the remote has main and release: Edit Git connection lists them,
-	// the current default chosen.
+	// the current default chosen, and Another branch ("").
 	f := branchField(repo)
-	if f.Type != "select" || f.Default != "main" || !slices.Equal(f.Options, []string{"main", "release"}) {
+	if f.Type != "select" || f.Default != "main" || !slices.Equal(f.Options, []string{"main", "release", ""}) {
 		t.Fatalf("Edit Git connection's branch = %+v", f)
 	}
 	d, err := p.Detail(ctx, "cp", []string{repo})

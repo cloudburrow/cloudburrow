@@ -86,6 +86,14 @@ section and add its link at the bottom.
 
 ### Data and analytics
 
+- Dataform remote branches (#2299): `git_remote_settings.default_branch` is optional, as Google's is
+  (`effective_default_branch` is it or `main`); a `remote_branch` git cannot name is refused
+  `INVALID_ARGUMENT` on pull, push and ahead/behind. In the console, Edit Git connection's Default remote
+  branch name offers the remote's branches (and Another branch), a connected repository's workspace
+  reads Pull from and Push to its branch, and they are shown as Google's are: Pull only while the
+  workspace is behind its branch, Push only while it has commits to push, neither when it is in sync
+  ("Workspace is up to date"); Push is disabled with uncommitted changes, Pull with uncommitted
+  changes or unpushed commits.
 - BigQuery stateful continuous queries, exporting to Pub/Sub, Bigtable and Spanner (#2193).
 - Dataflow jobs, classic and Flex Templates, Google-provided templates, snapshots and the Jobs
   console with its Job graph, running Apache Beam pipelines (Python, Java, Go and Beam YAML) on a
