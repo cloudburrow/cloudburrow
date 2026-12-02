@@ -79,6 +79,8 @@ type vmNet struct {
 	ip6                      string // the interface's IPv6 address, if dual-stack (ipv6.go)
 	gateway                  bool   // a Cloud Run gateway (gateways.go), not a VM
 	speaker                  bool   // a Cloud Router interface's BGP speaker (bgpspeakers.go)
+	master                   bool   // a Kubernetes Engine control plane's private endpoint (gkemasters.go)
+	hw                       string // its MAC when not its address's (an Autopilot node's second address)
 	tags                     []string
 	running                  bool
 	// noInternet is a VM whose primary interface has no external IP and
@@ -127,6 +129,9 @@ func vmNetAny(rel string, o obj) (vmNet, bool) {
 // IPv6-only, 42:02 and four bytes of a hash of its IPv6 address, apart
 // from every IPv4-derived one.
 func (v vmNet) mac() string {
+	if v.hw != "" {
+		return v.hw
+	}
 	if v.ip != "" {
 		return macOf(v.ip)
 	}
@@ -227,7 +232,7 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 	var peerPods []string
 	now := s.opts.Now()
 	for _, m := range reachable {
-		if m.network == self.network && !m.gateway && !m.speaker {
+		if m.network == self.network && !m.gateway && !m.speaker && !m.master {
 			// Internal DNS names are the network's own: a peer's are not
 			// shared without DNS peering, as on Google.
 			fmt.Fprintf(&b, "host %s %s %s\n", m.dnsIP(), m.fqdn(), m.name)
@@ -358,7 +363,7 @@ func (s *Server) vpcPeersLocked(network string, reach map[string]bool) (members,
 	// Cloud Run's gateways (gateways.go) are members too, so are Cloud
 	// Router's BGP speakers (bgpspeakers.go) and Kubernetes Engine's
 	// nodes (gkenodes.go).
-	for _, l := range [][]vmNet{s.gatewayVMNetsLocked(), s.speakerVMNetsLocked(), s.gkeNodeVMNetsLocked()} {
+	for _, l := range [][]vmNet{s.gatewayVMNetsLocked(), s.speakerVMNetsLocked(), s.gkeNodeVMNetsLocked(), s.gkeMasterVMNetsLocked()} {
 		for _, v := range l {
 			if reach[v.network] {
 				reachable = append(reachable, v)
@@ -396,6 +401,8 @@ func (s *Server) vpcSubnetsLocked(network string, reach map[string]bool) (subnet
 		}
 	}
 	subnets = append(subnets, s.gatewayRangesLocked(reach)...)
+	// Kubernetes Engine control planes' /28s, over GKE's peering.
+	subnets = append(subnets, s.gkeMasterRangesLocked(reach)...)
 	sort.Strings(subnets)
 	sort.Strings(subnets6)
 	return subnets, subnets6
@@ -410,7 +417,7 @@ func (s *Server) peeredNetworksLocked(network string) []string {
 	}
 	var out []string
 	for _, e := range s.peeringsLocked(o) {
-		if m, _ := e.(map[string]any); str(m, "state") == "ACTIVE" {
+		if m, _ := e.(map[string]any); str(m, "state") == "ACTIVE" && !isGKEPeering(m) {
 			out = append(out, Rel(str(m, "network"), ""))
 		}
 	}

@@ -259,12 +259,14 @@ func (s *Server) usedInSubnetLocked(sub string) map[string]string {
 			}
 		}
 	}
-	// Kubernetes Engine's nodes' addresses (gkenodes.go).
+	// Kubernetes Engine's nodes' addresses (gkenodes.go) and private
+	// endpoints' (gkemasters.go).
 	for rel, n := range s.gkeNodes {
 		if n.Subnetwork == sub {
 			used[n.IP] = rel
 		}
 	}
+	s.gkeReservedInLocked(sub, used)
 	return used
 }
 

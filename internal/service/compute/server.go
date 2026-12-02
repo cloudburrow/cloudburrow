@@ -244,6 +244,11 @@ type Server struct {
 	// gkeNodes are Kubernetes Engine's nodes on their networks, by
 	// instance (gkenodes.go).
 	gkeNodes map[string]*gkeNode
+	// gkeMasters are Kubernetes Engine clusters' control planes on their
+	// networks, by cluster; gkeReserved the Private Service Connect
+	// endpoints' addresses, by cluster (gkemasters.go, #2365).
+	gkeMasters  map[string]*GKEMaster
+	gkeReserved map[string][2]string
 	// bgpStates are what Cloud Router's speakers reported, by speaker key
 	// (bgpspeakers.go).
 	bgpStates map[string]BGPState

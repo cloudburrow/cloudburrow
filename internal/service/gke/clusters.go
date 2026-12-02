@@ -346,6 +346,12 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 		}
 	}
 	c.NetworkConfig.Network, c.NetworkConfig.Subnetwork = relName(c.NetworkConfig.Network), relName(c.NetworkConfig.Subnetwork)
+	// The control plane's access: authorized networks, global access,
+	// GKE's peering or the Private Service Connect endpoint's subnet
+	// (controlplane.go, #2365).
+	if err := s.prepareControlPlane(c, p.project, p.location); err != nil {
+		return nil, err
+	}
 	if c.ResourceLabels == nil {
 		c.ResourceLabels = map[string]string{}
 	}
@@ -369,6 +375,8 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 	if c.GetPrivateClusterConfig().GetEnablePrivateNodes() {
 		setPrivateEndpoints(c, masterRange)
 	}
+	psc := pscSubnet(c)
+	clusterName := name
 	return s.startOpLocked(p, containerpb.Operation_CREATE_CLUSTER, c.SelfLink, e, func(ctx context.Context) error {
 		// GKE's automatic firewall rules in the cluster's network
 		// (firewalls.go), before its nodes are made.
@@ -379,6 +387,26 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 		}
 		if pr, ok := s.backend.(PodRanger); ok {
 			pr.SetPodRange(kind, podRange)
+		}
+		// A Private Service Connect based cluster's endpoint takes an
+		// address of its subnet (controlplane.go).
+		if a := s.controlPlaneAddresses(); psc != "" && a != nil {
+			ip, err := a.ReserveControlPlaneAddress(clusterName, psc)
+			if err != nil {
+				return status.Errorf(codes.Internal, "Reserving the control plane's private endpoint failed: %v", err)
+			}
+			s.mu.Lock()
+			c.PrivateClusterConfig.PrivateEndpoint = ip
+			ipEndpoints(c).PrivateEndpoint = ip
+			s.mu.Unlock()
+		}
+		// The API server's certificate holds the private endpoint, which
+		// clients on the network reach it at.
+		s.mu.Lock()
+		pe := c.GetPrivateClusterConfig().GetPrivateEndpoint()
+		s.mu.Unlock()
+		if cs, ok := s.backend.(CertSANner); ok && pe != "" {
+			cs.SetCertSANs(kind, []string{pe})
 		}
 		access, err := s.backend.Create(ctx, kind, version.Image, !autopilot)
 		if err != nil {
@@ -411,13 +439,7 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 			return
 		}
 		c.Status = containerpb.Cluster_RUNNING
-		c.Endpoint = e.access.Endpoint
-		if pc := c.PrivateClusterConfig; pc != nil && pc.GetEnablePrivateNodes() && !pc.GetEnablePrivateEndpoint() {
-			pc.PublicEndpoint = e.access.Endpoint
-			if ip := c.GetControlPlaneEndpointsConfig().GetIpEndpointsConfig(); ip != nil {
-				ip.PublicEndpoint = e.access.Endpoint
-			}
-		}
+		applyEndpointView(c, e.access.Endpoint)
 		c.MasterAuth.ClusterCaCertificate = e.access.CACert
 		if issue {
 			c.MasterAuth.ClientCertificate = e.access.ClientCert
@@ -504,9 +526,14 @@ func (s *Server) DeleteCluster(_ context.Context, req *containerpb.DeleteCluster
 	name := resourceName(p.project, p.location, p.cluster)
 	kind := e.kind
 	fwNetwork, fwPrefix := relName(e.cluster.GetNetworkConfig().GetNetwork()), firewallPrefix(e.cluster)
+	psc := pscSubnet(e.cluster)
 	return s.startOpLocked(p, containerpb.Operation_DELETE_CLUSTER, e.cluster.SelfLink, e, func(ctx context.Context) error {
 		if err := s.backend.Delete(context.WithoutCancel(ctx), kind); err != nil {
 			return status.Errorf(codes.Internal, "Deleting the local cluster failed: %v", err)
+		}
+		// A Private Service Connect endpoint's address is freed.
+		if a := s.controlPlaneAddresses(); psc != "" && a != nil {
+			a.ReleaseControlPlaneAddress(name)
 		}
 		// Its automatic firewall rules go with it (firewalls.go).
 		if fw := s.clusterFirewalls(); fw != nil {
@@ -570,6 +597,11 @@ var supportedUpdates = map[string]bool{
 	"desired_node_pool_autoscaling": true,
 	"desired_logging_config":        true,
 	"desired_monitoring_config":     true,
+	// Control plane access (controlplane.go, #2365).
+	"desired_master_authorized_networks_config": true,
+	"desired_control_plane_endpoints_config":    true,
+	"desired_private_cluster_config":            true,
+	"desired_enable_private_endpoint":           true,
 }
 
 // UpdateCluster applies a ClusterUpdate: versions (to one served), the
@@ -636,6 +668,16 @@ func (s *Server) UpdateCluster(ctx context.Context, req *containerpb.UpdateClust
 	}
 	c := e.cluster
 	typ := containerpb.Operation_UPDATE_CLUSTER
+	public := ""
+	if e.access.Endpoint != "" {
+		public = e.access.Endpoint
+	}
+	if ok, err := updateControlPlaneLocked(proto.Clone(c).(*containerpb.Cluster), u, public); ok {
+		if err != nil {
+			return nil, err
+		}
+		_, _ = updateControlPlaneLocked(c, u, public)
+	}
 	if v := u.GetDesiredMasterVersion(); v != "" {
 		sv, err := s.resolveVersion("Master version", v)
 		if err != nil {

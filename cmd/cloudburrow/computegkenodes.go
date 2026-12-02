@@ -46,6 +46,8 @@ sed -n '/^nft$/,$p' "$RUN/conf" | sed 1d > "$RUN/ruleset"
 { echo "table inet cloudburrow"; echo "delete table inet cloudburrow"; cat "$RUN/ruleset"; } > "$RUN/ruleset.nft"
 nft -f "$RUN/ruleset.nft" || { echo "cannot apply the firewall rules" >&2; exit 1; }
 vni=$(val vni); mtu=$(val mtu); addr=$(val addr); mac=$(val mac)
+# A control plane without a private endpoint has only its table.
+if [ -z "$vni" ]; then ip link del vpc0 2>/dev/null; echo "table only"; exit 0; fi
 if [ "$(cat "$RUN/vni" 2>/dev/null)" != "$vni" ] || ! ip link show vpc0 >/dev/null 2>&1; then
   ip link del vpc0 2>/dev/null
   ip link add vpc0 type vxlan id "$vni" dstport 4789 dev eth0 nolearning || { echo "cannot make vpc0" >&2; exit 1; }
@@ -55,8 +57,11 @@ max=$(( $(cat /sys/class/net/eth0/mtu) - 50 ))
 [ "$mtu" -gt "$max" ] && mtu=$max
 ip link set vpc0 address "$mac" mtu "$mtu" up
 ip addr replace "$addr/32" dev vpc0
+# An Autopilot node's control plane's private endpoint, beside it.
+sed -n 's/^extraaddr //p' "$RUN/conf" > "$RUN/extra"
+while read -r a; do ip addr replace "$a/32" dev vpc0; done < "$RUN/extra"
 ip -4 -o addr show dev vpc0 | sed -n 's/.* inet \([0-9.]*\)\/.*/\1/p' | while read -r a; do
-  [ "$a" = "$addr" ] || ip addr del "$a/32" dev vpc0
+  [ "$a" = "$addr" ] || grep -qx "$a" "$RUN/extra" || ip addr del "$a/32" dev vpc0
 done
 # The underlay: the instance's cluster's pod ranges, through its nodes.
 sed -n 's/^underlay //p' "$RUN/conf" > "$RUN/underlay"
@@ -146,6 +151,14 @@ func gkeNodesOf(nn gke.NodeNetwork, nodes []cluster.NodeNet) []compute.GKENode {
 	}
 	var out []compute.GKENode
 	for _, n := range nodes {
+		if n.ControlPlane() {
+			// An Autopilot cluster's one node is its control plane's
+			// container; a Standard cluster's control plane is no node.
+			if !nn.Autopilot {
+				continue
+			}
+			n.Pool, n.Zone = nn.AutopilotPool, nn.AutopilotZone
+		}
 		pool, ok := nn.Pools[n.Pool]
 		if !ok {
 			continue
@@ -168,6 +181,8 @@ func (e *gkeVPCNodes) sync(ctx context.Context) error {
 		return nil
 	}
 	var nodes []compute.GKENode
+	var masters []compute.GKEMaster
+	gw := e.gateway(ctx)
 	for _, nn := range g.API().NodeNetworks() {
 		if !e.rulesMade[nn.Cluster] {
 			// GKE's automatic rules (#2365, made with each cluster since)
@@ -184,16 +199,33 @@ func (e *gkeVPCNodes) sync(ctx context.Context) error {
 		if err != nil {
 			continue // a cluster being made or deleted
 		}
-		nodes = append(nodes, gkeNodesOf(nn, ns)...)
+		cn := gkeNodesOf(nn, ns)
+		exempt := e.exempt(ctx, ns)
+		for i := range cn {
+			cn[i].Exempt = exempt
+		}
+		nodes = append(nodes, cn...)
+		if m, ok := e.masterOf(ctx, nn, ns, gw); ok {
+			masters = append(masters, m)
+		}
 	}
+	api.SetGKEMasters(masters)
 	states := api.SetGKENodes(nodes)
+	errs := e.syncMasters(ctx, masters)
 	if len(states) == 0 {
-		e.last, e.at = map[string]string{}, map[string]time.Time{}
+		for n := range e.last {
+			if !strings.HasPrefix(n, masterKey) {
+				delete(e.last, n)
+				delete(e.at, n)
+			}
+		}
+		if len(errs) > 0 {
+			return fmt.Errorf("%s", strings.Join(errs, "; "))
+		}
 		return nil
 	}
 	underlay := e.instanceUnderlay(ctx)
 	seen := map[string]bool{}
-	var errs []string
 	for _, st := range states {
 		seen[st.Name] = true
 		conf, ok := api.GKENodeConfig(st.Name, st.Project, st.Zone)
@@ -214,7 +246,7 @@ func (e *gkeVPCNodes) sync(ctx context.Context) error {
 		e.last[st.Name], e.at[st.Name] = conf, time.Now()
 	}
 	for n := range e.last {
-		if !seen[n] {
+		if !seen[n] && !strings.HasPrefix(n, masterKey) {
 			delete(e.last, n)
 			delete(e.at, n)
 		}
@@ -367,4 +399,123 @@ func underlayLines(out string) string {
 	}
 	sort.Strings(lines)
 	return strings.Join(lines, "")
+}
+
+// masterKey prefixes a control plane's entries in gkeVPCNodes.last.
+const masterKey = "master:"
+
+// gateway is the kind network's gateway, "" when unknown.
+func (e *gkeVPCNodes) gateway(ctx context.Context) string {
+	g := e.svc.gke
+	if g == nil || g.kind == nil {
+		return ""
+	}
+	gw, _ := g.kind.Gateway(ctx)
+	return gw
+}
+
+// exempt are the addresses a cluster's nodes and pods reach outside
+// their firewall: its control plane, the instance's nodes (the VXLAN
+// underlay and CloudBurrow's endpoints), the kind network's gateway and
+// the address pods reach this machine at.
+func (e *gkeVPCNodes) exempt(ctx context.Context, ns []cluster.NodeNet) []string {
+	var out []string
+	for _, n := range ns {
+		if n.ControlPlane() {
+			out = append(out, n.IP)
+		}
+	}
+	for _, l := range strings.Split(e.instanceUnderlay(ctx), "\n") {
+		if f := strings.Fields(l); len(f) == 3 {
+			out = append(out, f[2])
+		}
+	}
+	if gw := e.gateway(ctx); gw != "" {
+		out = append(out, gw)
+	}
+	if e.svc.hostAddress != nil {
+		if a := e.svc.hostAddress(); a != "" {
+			out = append(out, a)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// masterOf is a cluster's control plane on its network: one with a
+// private endpoint, or whose public endpoint this machine may not reach;
+// ok is false for neither, or when its control plane container is not
+// listed.
+func (e *gkeVPCNodes) masterOf(ctx context.Context, nn gke.NodeNetwork, ns []cluster.NodeNet, gw string) (compute.GKEMaster, bool) {
+	cp := nn.ControlPlane
+	if cp.PrivateEndpoint == "" && cp.PublicHost {
+		return compute.GKEMaster{}, false
+	}
+	var under, node string
+	for _, n := range ns {
+		if n.ControlPlane() {
+			under = n.IP
+			if nn.Autopilot {
+				node = n.Name
+			}
+		}
+	}
+	if under == "" {
+		return compute.GKEMaster{}, false
+	}
+	m := compute.GKEMaster{Cluster: nn.Cluster, Project: nn.Project, Network: nn.Network, Subnetwork: nn.Subnetwork,
+		Container: nn.Kind + "-control-plane", Underlay: under, IP: cp.PrivateEndpoint, Range: cp.Range, Peering: cp.Peering,
+		Region: cp.Region, GlobalAccess: cp.GlobalAccess, Enforce: cp.Enforce, Authorized: cp.Authorized,
+		ClusterRanges: cp.ClusterRanges, PublicHost: cp.PublicHost, Node: node}
+	if cp.Subnetwork != "" {
+		m.Subnetwork = cp.Subnetwork
+	}
+	// The public endpoint's gate only where CloudBurrow keeps its own
+	// way in (cluster.HasInternalPort), never locking itself out of a
+	// cluster made before it.
+	if !cp.PublicHost && e.svc.gke.kind.HasInternalPort(ctx, nn.Kind) {
+		m.HostGateway = gw
+	}
+	return m, true
+}
+
+// syncMasters applies the control planes' configurations
+// (compute.GKEMasterConfig) to their containers, as the nodes'.
+func (e *gkeVPCNodes) syncMasters(ctx context.Context, ms []compute.GKEMaster) []string {
+	api := e.svc.API()
+	underlay := e.instanceUnderlay(ctx)
+	var errs []string
+	seen := map[string]bool{}
+	for _, m := range ms {
+		conf, ok := api.GKEMasterConfig(m.Cluster)
+		if !ok {
+			continue
+		}
+		key := masterKey + m.Container
+		seen[key] = true
+		if m.IP != "" {
+			conf = underlay + conf
+		}
+		if e.last[key] == conf && time.Since(e.at[key]) < gkeNodesReapply {
+			continue
+		}
+		cmd := exec.CommandContext(ctx, "docker", "exec", "-i", m.Container, "sh", "-c", gkeNodeScript)
+		cmd.Stdin = strings.NewReader(conf)
+		if out, err := cmd.CombinedOutput(); err != nil {
+			errs = append(errs, fmt.Sprintf("%s: %v: %s", m.Container, err, vmTail(string(out), 3)))
+			delete(e.last, key)
+			continue
+		}
+		e.last[key], e.at[key] = conf, time.Now()
+	}
+	for k := range e.last {
+		if strings.HasPrefix(k, masterKey) && !seen[k] {
+			// A control plane no longer gated: its table goes.
+			_ = exec.CommandContext(ctx, "docker", "exec", strings.TrimPrefix(k, masterKey), "sh", "-c",
+				"nft delete table inet cloudburrow 2>/dev/null; ip link del vpc0 2>/dev/null; true").Run()
+			delete(e.last, k)
+			delete(e.at, k)
+		}
+	}
+	return errs
 }

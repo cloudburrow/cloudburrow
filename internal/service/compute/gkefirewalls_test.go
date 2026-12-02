@@ -120,7 +120,7 @@ func TestGKENodeIntraClusterAndLogging(t *testing.T) {
 		"allowed": []any{obj{"IPProtocol": "all"}}, "logConfig": obj{"enable": true, "metadata": "EXCLUDE_ALL_METADATA"}})
 	states := s.SetGKENodes([]GKENode{{Name: "node-1", Project: "proj", Zone: "us-central1-a", Network: nw, Subnetwork: sub,
 		Cluster: "projects/proj/locations/us-central1-a/clusters/c", Pool: "default-pool", Underlay: "172.18.0.5",
-		PodRange: "10.4.1.0/24", ClusterPodRange: "10.4.0.0/14"}})
+		PodRange: "10.4.1.0/24", ClusterPodRange: "10.4.0.0/14", Exempt: []string{"172.18.0.2", "172.18.0.1"}}})
 	if len(states) != 1 {
 		t.Fatalf("states %+v", states)
 	}
@@ -136,8 +136,11 @@ func TestGKENodeIntraClusterAndLogging(t *testing.T) {
 		`ct original ip daddr { 203.0.113.0/24 } accept comment "out priority 1000"`,
 		`iifname "eth0" ip saddr 10.4.0.0/14 ip daddr 10.4.1.0/24 jump vpc-ingress`,
 		`oifname "eth0" ip saddr 10.4.1.0/24 ip daddr 10.4.0.0/14 jump vpc-egress`,
-		`oifname "eth0" ip saddr 10.4.1.0/24 ip daddr != { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 } jump vpc-egress`,
-		`oifname "eth0" ip daddr != { 10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10 } jump vpc-egress`,
+		// Private ranges outside the network are under the egress rules
+		// too (round 3); only the exempt addresses are not.
+		`oifname "eth0" ip saddr 10.4.1.0/24 ip daddr != { 127.0.0.0/8, 172.18.0.1, 172.18.0.2 } jump vpc-egress`,
+		`oifname "eth0" udp dport 4789 accept comment "the VXLAN underlay"`,
+		`oifname "eth0" ip daddr != { 127.0.0.0/8, 172.18.0.1, 172.18.0.2 } jump vpc-egress`,
 	} {
 		if !strings.Contains(conf, want) {
 			t.Errorf("the node's configuration lacks %q:\n%s", want, conf)

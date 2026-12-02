@@ -363,7 +363,12 @@ func (g *GKE) exportAccess(ctx context.Context, kind string) (GKEAccess, error) 
 	if err != nil {
 		return GKEAccess{}, fmt.Errorf("read the kubeconfig: %w", err)
 	}
-	return parseAccess(out)
+	a, err := parseAccess(out)
+	if err != nil {
+		return a, err
+	}
+	// CloudBurrow's own calls keep the internal port (gkeinternal.go).
+	return a, g.useInternalPort(ctx, kind)
 }
 
 // emulationScript runs the control plane's components with
@@ -597,6 +602,9 @@ func (g *GKE) KeepEndpoint(ctx context.Context, kind string) error {
 	}
 	endpointMu.Lock()
 	defer endpointMu.Unlock()
+	if _, err := g.keepInternalPort(ctx, kind); err != nil {
+		return err
+	}
 	st := g.endpointPorts(kind)
 	if st.Serving == defaultAPIPort && st.Next == 0 {
 		return nil

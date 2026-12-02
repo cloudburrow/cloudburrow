@@ -124,6 +124,10 @@ type computeService struct {
 	// guestReach is where a VM's pod reaches a loopback listener of this
 	// machine (clusterHost.Reach, #2140).
 	guestReach func(loopback string) string
+	// hostAddress is the address pods reach this machine at
+	// (clusterHost.Address), outside Kubernetes Engine nodes' firewall
+	// (computegkenodes.go, #2365).
+	hostAddress func() string
 	// natLogs writes Cloud NAT's nat_flows entries to Cloud Logging
 	// (computenat.go); set by up while Logging is served.
 	natLogs func(context.Context, *loggingpb.WriteLogEntriesRequest) error
@@ -602,6 +606,9 @@ func (s *computeService) gkeNetworks() gke.Networks {
 // gkeComputeNetworks are Compute Engine's networks as Kubernetes Engine
 // checks and lists them (ListUsableSubnetworks, #2100).
 type gkeComputeNetworks struct{ *compute.Server }
+
+// It keeps Private Service Connect endpoints' addresses (#2365).
+var _ gke.ControlPlaneAddresses = gkeComputeNetworks{}
 
 func (n gkeComputeNetworks) UsableSubnetworks(project string) []gke.UsableSubnet {
 	var out []gke.UsableSubnet

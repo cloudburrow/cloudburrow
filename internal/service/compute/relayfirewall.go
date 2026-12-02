@@ -289,7 +289,7 @@ func (s *Server) remoteInstanceLocked(self vmNet, addr netip.Addr) (inst, vpc ma
 	a := addr.String()
 	for _, nw := range nets {
 		for _, m := range s.networkMembersLocked(nw) {
-			if m.rel == self.rel || m.gateway || m.speaker {
+			if m.rel == self.rel || m.gateway || m.speaker || m.master {
 				continue
 			}
 			hit := m.ip == a || (m.ip6 != "" && m.ip6 == a)
