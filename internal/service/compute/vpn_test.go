@@ -461,6 +461,11 @@ func TestInterconnectPartnerFlow(t *testing.T) {
 	if l := f.must("GET", "global/interconnects/ic", nil); len(sliceOf(l["interconnectAttachments"])) != 1 {
 		t.Fatalf("the interconnect's attachments: %v", l)
 	}
+	// A Partner attachment's Cloud Router has the ASN 16550 (#2383, round 3).
+	if c := f.code("POST", reg+"/interconnectAttachments", obj{"name": "pa", "type": "PARTNER", "router": reg + "/routers/r-b"}); c != http.StatusBadRequest {
+		t.Fatalf("a Partner attachment on a router of ASN 64515: %d", c)
+	}
+	f.must("PATCH", reg+"/routers/r-b", obj{"bgp": obj{"asn": 16550.0}})
 	f.must("POST", reg+"/interconnectAttachments", obj{"name": "pa", "type": "PARTNER", "router": reg + "/routers/r-b",
 		"edgeAvailabilityDomain": "AVAILABILITY_DOMAIN_1"})
 	pa := f.must("GET", reg+"/interconnectAttachments/pa", nil)

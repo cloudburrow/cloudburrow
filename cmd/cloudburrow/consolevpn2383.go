@@ -24,10 +24,11 @@ import (
 // UNVERIFIED (re-read 2026-12-02: network-connectivity/docs/vpn/how-to/viewing-tunnel-details).
 
 const vpnNote = "A tunnel between two of this instance's networks comes up once both sides' tunnels name each other with the same shared secret and IKE version; " +
-	"its BGP sessions and VM traffic then run over it, each network's firewall rules deciding. There is no IPsec here: traffic stays on this machine, unencrypted. " +
-	"A tunnel to a peer VPN gateway (outside Google Cloud) never comes up."
+	"its BGP sessions and VM traffic then run over it, each network's firewall rules deciding. IKEv2 tunnels are IPsec, and traffic stays on this machine. " +
+	"A tunnel to a peer VPN gateway comes up when the gateway's interface is an on-premises site's (Instance > On-premises sites); any other never does."
 
-const interconnectNote = "No cross-connect is made locally: a Dedicated connection stays Unprovisioned, and no traffic crosses a VLAN attachment. " +
+const interconnectNote = "A Dedicated connection is provisioned while an on-premises site (Instance > On-premises sites) is cross-connected to it, and stays Unprovisioned otherwise. " +
+	"A VLAN attachment carries traffic to the on-premises site that names it with its VLAN ID. " +
 	"A Partner attachment's pairing key is completed by a Partner provider attachment (made through the API, in any project), and then activated here."
 
 // resRegion is a regional resource's region.
@@ -745,7 +746,7 @@ func (p computeInterconnectsProvider) List(ctx context.Context, project string) 
 	for _, ic := range ics {
 		name := vpcStr(ic, "name")
 		capacity := vpcStr(ic, "requestedLinkCount") + " × " + strings.TrimSuffix(strings.TrimPrefix(vpcStr(ic, "linkType"), "LINK_TYPE_ETHERNET_"), "_LR")
-		listing.Items = append(listing.Items, console.Resource{Name: name, Target: []string{name}, Status: stateText(vpcStr(ic, "state")),
+		listing.Items = append(listing.Items, console.Resource{Name: name, Opens: []string{name}, Target: []string{name}, Status: stateText(vpcStr(ic, "state")),
 			Actions: []console.Action{interconnectDelete(name)},
 			Fields: map[string]string{"Location": vpcLast(vpcStr(ic, "location")), "Connection type": stateText(vpcOr(vpcStr(ic, "interconnectType"), "DEDICATED")),
 				"Capacity": capacity, "Status": stateText(vpcStr(ic, "state")), "VLAN attachments": strconv.Itoa(len(vpcStrs(ic, "interconnectAttachments")))}})
@@ -807,6 +808,64 @@ func (p computeInterconnectsProvider) Create(ctx context.Context, project string
 		return "", err
 	}
 	return name, nil
+}
+
+// Detail is a connection's page: its details (status, links, circuits)
+// and, once provisioned, its diagnostics (getDiagnostics: each link's
+// status, LACP and light levels, and the ARP table) (#2383, round 3).
+func (p computeInterconnectsProvider) Detail(ctx context.Context, project string, path []string) (console.Detail, error) {
+	if p.api() == nil {
+		return console.Detail{Unavailable: computeNotStarted}, nil
+	}
+	if len(path) != 1 {
+		return console.Detail{Unavailable: "no such Interconnect connection"}, nil
+	}
+	ic, err := p.call("GET", project, "global/interconnects/"+path[0], nil, nil)
+	if err != nil {
+		return console.Detail{Unavailable: err.Error()}, nil
+	}
+	var circuits []string
+	for _, c := range vpcSlice(ic["circuitInfos"]) {
+		circuits = append(circuits, vpcStr(c, "googleCircuitId"))
+	}
+	props := []console.Property{{Label: "Name", Value: path[0]}, {Label: "Description", Value: vpcDash(vpcStr(ic, "description"))},
+		{Label: "Status", Value: stateText(vpcStr(ic, "state"))}, {Label: "Operational status", Value: stateText(strings.TrimPrefix(vpcStr(ic, "operationalStatus"), "OS_"))},
+		{Label: "Location", Value: vpcLast(vpcStr(ic, "location"))}, {Label: "Connection type", Value: stateText(vpcOr(vpcStr(ic, "interconnectType"), "DEDICATED"))},
+		{Label: "Requested circuits", Value: vpcStr(ic, "requestedLinkCount")}, {Label: "Provisioned circuits", Value: vpcOr(vpcStr(ic, "provisionedLinkCount"), "0")},
+		{Label: "Circuit IDs", Value: vpcDash(strings.Join(circuits, ", "))}, {Label: "Company name", Value: vpcDash(vpcStr(ic, "customerName"))},
+		{Label: "Google reference ID", Value: vpcDash(vpcStr(ic, "googleReferenceId"))}, {Label: "Enabled", Value: vpcOnOff(ic["adminEnabled"] != false)},
+		{Label: "VLAN attachments", Value: strconv.Itoa(len(vpcStrs(ic, "interconnectAttachments")))}}
+	links := console.Listing{Columns: []string{"Status", "Demarc", "LACP", "Receive light level", "Transmit light level"}, Noun: "circuits"}
+	arp := console.Listing{Columns: []string{"MAC address"}, Noun: "ARP entries"}
+	bundle := "-"
+	if d, err := p.call("GET", project, "global/interconnects/"+path[0]+"/getDiagnostics", nil, nil); err == nil {
+		r, _ := d["result"].(map[string]any)
+		bundle = stateText(strings.TrimPrefix(vpcStr(r, "bundleOperationalStatus"), "BUNDLE_OPERATIONAL_STATUS_"))
+		light := func(m any) string {
+			o, _ := m.(map[string]any)
+			if o == nil {
+				return "-"
+			}
+			return fmt.Sprintf("%.1f dBm (%s)", o["value"], stateText(vpcStr(o, "state")))
+		}
+		for _, l := range vpcSlice(r["links"]) {
+			st := stateText(strings.TrimPrefix(vpcStr(l, "operationalStatus"), "LINK_OPERATIONAL_STATUS_"))
+			lacp, _ := l["lacpStatus"].(map[string]any)
+			links.Items = append(links.Items, console.Resource{Name: vpcStr(l, "circuitId"), Status: st,
+				Fields: map[string]string{"Status": st, "Demarc": vpcDash(vpcStr(l, "googleDemarc")), "LACP": stateText(vpcStr(lacp, "state")),
+					"Receive light level": light(l["receivingOpticalPower"]), "Transmit light level": light(l["transmittingOpticalPower"])}})
+		}
+		for _, e := range vpcSlice(r["arpCaches"]) {
+			arp.Items = append(arp.Items, console.Resource{Name: vpcStr(e, "ipAddress"), Fields: map[string]string{"MAC address": vpcStr(e, "macAddress")}})
+		}
+	}
+	links.Total, arp.Total = len(links.Items), len(arp.Items)
+	props = append(props, console.Property{Label: "Bundle status", Value: bundle})
+	return console.Detail{Title: path[0], Heading: "Interconnect connection details",
+		Sections: []console.Section{
+			{ID: "details", Label: "Details", Kind: console.KindProperties, Note: interconnectNote, Groups: []console.PropertyGroup{{Properties: props}}},
+			{ID: "circuits", Label: "Circuits", Listing: links},
+			{ID: "arp", Label: "ARP table", Listing: arp}}}, nil
 }
 
 func interconnectDelete(name string) console.Action {
@@ -983,6 +1042,7 @@ func (p computeAttachmentsProvider) Detail(ctx context.Context, project string, 
 		console.Property{Label: "BGP peer IP", Value: vpcDash(vpcStr(a, "customerRouterIpAddress"))},
 		console.Property{Label: "Peer ASN", Value: vpcDash(vpcStr(a, "partnerAsn"))},
 		console.Property{Label: "MTU", Value: vpcDash(vpcStr(a, "mtu"))},
+		console.Property{Label: "Operational status", Value: stateText(strings.TrimPrefix(vpcStr(a, "operationalStatus"), "OS_"))},
 		console.Property{Label: "Enabled", Value: vpcOnOff(a["adminEnabled"] == true)})
 	return console.Detail{Title: path[1], Heading: "VLAN attachment details",
 		Sections: []console.Section{{ID: "details", Label: "Details", Kind: console.KindProperties, Groups: []console.PropertyGroup{{Properties: props}}}}}, nil
@@ -1017,4 +1077,16 @@ func (p computeAttachmentsProvider) ActAt(ctx context.Context, project string, p
 		return err
 	}
 	return fmt.Errorf("%s is not available here", action)
+}
+
+// vpcSlice is a JSON list's objects.
+func vpcSlice(v any) []map[string]any {
+	var out []map[string]any
+	l, _ := v.([]any)
+	for _, e := range l {
+		if m, ok := e.(map[string]any); ok {
+			out = append(out, m)
+		}
+	}
+	return out
 }

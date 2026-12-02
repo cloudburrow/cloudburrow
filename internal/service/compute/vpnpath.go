@@ -203,8 +203,9 @@ func (s *Server) vpnHopsLocked() map[string]string {
 	taken := map[string]bool{} // network + " " + ip
 	size := rangeSize(vpnHopNet)
 	lo := ip4(vpnHopNet.IP)
-	for _, k := range s.sortedKeysLocked("/vpnTunnels/") {
-		nw := s.tunnelNetworkLocked(s.res[k])
+	// VLAN attachments' endpoints too (#2383, round 3, interconnectpath.go).
+	for _, k := range append(s.sortedKeysLocked("/vpnTunnels/"), s.linkAttachmentsLocked()...) {
+		nw := s.linkNetworkLocked(k)
 		v := hash32(k) % size
 		for i := uint32(0); i < size; i++ {
 			ip := fromU32(lo + (v+i)%size)
@@ -314,7 +315,8 @@ func (s *Server) vpnSpeakersLocked() []BGPSpeaker {
 		}
 		out = append(out, sp)
 	}
-	return out
+	// VLAN attachments' endpoints (#2383, round 3).
+	return append(out, s.attachmentSpeakersLocked(hops)...)
 }
 
 // tunnelRoutesLocked are the prefixes network routes through tunnel:

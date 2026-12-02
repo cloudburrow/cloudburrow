@@ -7,6 +7,7 @@ import (
 	"net/url"
 	"strings"
 	"testing"
+	"time"
 )
 
 // TestVPNAndInterconnectThroughTheBrowser2383 (#2383), in the vpcvms
@@ -46,9 +47,11 @@ func TestVPNAndInterconnectThroughTheBrowser2383(t *testing.T) {
 		t.Errorf("the gateways made on the page read %s", body)
 	}
 
+	// ASN 16550: the Partner attachment made below on this router needs it
+	// (network-connectivity/docs/interconnect/how-to/partner/creating-vlan-attachments).
 	p.navigate("/hybrid/routers/list" + q)
 	p.clickText("#view button", "Create router")
-	p.submitForm(map[string]string{"name": "browser-vpn-router", "network": "default", "region": "us-central1", "asn": "64514"}, "name")
+	p.submitForm(map[string]string{"name": "browser-vpn-router", "network": "default", "region": "us-central1", "asn": "16550"}, "name")
 	p.waitFor(`location.pathname === "/hybrid/routers/list" && ` + rowReady("browser-vpn-router"))
 
 	p.navigate("/hybrid/vpn/list/tunnels" + q)
@@ -144,4 +147,57 @@ func TestOnPremSitesThroughTheBrowser2383(t *testing.T) {
 	p.navigate("/onprem-sites")
 	vmRowMenu(p, "browser-site", "Delete", nil, byButton)
 	p.waitFor(`!(` + rowReady("browser-site") + `)`)
+}
+
+// TestInterconnectSiteThroughTheBrowser2383 (#2383, round 3): a Dedicated
+// connection ordered on the Interconnect page opens on its page
+// Unprovisioned; an on-premises site made on its page, cross-connected to
+// it with a VLAN attachment line, shows the attachment on its page, and
+// the connection's page turns Active with its circuit up (its Circuits
+// tab); both pages meet WCAG; both are deleted from their rows' menus.
+func TestInterconnectSiteThroughTheBrowser2383(t *testing.T) {
+	needService(t, "hybrid-interconnects")
+	needService(t, "onprem-sites")
+	project := uniqueProject(t)
+	q := "?project=" + url.QueryEscape(project)
+	p := open(t)
+	p.navigate("/hybrid/interconnects/list/connections" + q)
+	p.clickText("#view button", "Order connection")
+	p.submitForm(map[string]string{"name": "browser-ic3", "customerName": "Browser test"}, "name")
+	p.waitFor(`location.pathname === "/hybrid/interconnects/list/connections" && ` + rowReady("browser-ic3"))
+	detail := "/hybrid/interconnects/list/connections/browser-ic3" + q
+	p.navigate(detail)
+	p.waitFor(`document.querySelector("#view") && document.querySelector("#view").textContent.includes("Unprovisioned")`)
+
+	att := "projects/" + project + "/regions/us-central1/interconnectAttachments/browser-vlan3"
+	p.navigate("/onprem-sites")
+	p.clickText("#view button", "Create on-premises site")
+	p.submitForm(map[string]string{"name": "browser-dc", "network": "192.168.241.0/24",
+		"crossConnects": "projects/" + project + "/global/interconnects/browser-ic3",
+		"attachments":   "a0 " + att + " 100 169.254.241.2/29 169.254.241.1 64514"}, "name")
+	p.waitFor(`location.pathname === "/onprem-sites" && ` + rowReady("browser-dc"))
+	code, body := consoleDo(t, http.MethodGet, "/api/detail/onprem-sites?name=browser-dc", "")
+	if code != http.StatusOK || !strings.Contains(body, `"VLAN attachments"`) || !strings.Contains(body, att) {
+		t.Errorf("the site's page reads %d %s", code, body)
+	}
+	// The site's router starts: the connection is provisioned.
+	for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(3 * time.Second) {
+		code, body = consoleDo(t, http.MethodGet, "/api/detail/hybrid-interconnects?project="+url.QueryEscape(project)+"&name=browser-ic3", "")
+		if code == http.StatusOK && strings.Contains(body, `"Circuits"`) && strings.Contains(body, "GCP-") && strings.Contains(body, "dBm (Ok)") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the connection's page reads %d %s", code, body)
+		}
+	}
+	p.navigate(detail)
+	p.waitFor(`document.querySelector("#view") && document.querySelector("#view").textContent.includes("GCP-")`)
+	auditScreens(t, []a11yPage{screen("Interconnect connection details", "/hybrid/interconnects/list/connections/browser-ic3", project),
+		screen("On-premises site details", "/onprem-sites/browser-dc", "")})
+	p.navigate("/onprem-sites")
+	vmRowMenu(p, "browser-dc", "Delete", nil, byButton)
+	p.waitFor(`!(` + rowReady("browser-dc") + `)`)
+	p.navigate("/hybrid/interconnects/list/connections" + q)
+	vmRowMenu(p, "browser-ic3", "Delete", nil, byButton)
+	p.waitFor(`!(` + rowReady("browser-ic3") + `)`)
 }

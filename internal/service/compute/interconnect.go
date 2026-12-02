@@ -105,7 +105,7 @@ func init() {
 		build: buildInterconnect, decorate: decorateInterconnect, noun: "interconnect", post: setLabels,
 		get: map[string]func(*Server, lbCtx, obj, call) (obj, error){"getDiagnostics": interconnectDiagnostics}})
 	registerLB(&lbColl{coll: "interconnectAttachments", kind: "compute#interconnectAttachment", regional: true, patch: true,
-		build: buildAttachment, noun: "interconnectAttachment", post: setLabels, deleted: attachmentDeleted})
+		build: buildAttachment, decorate: decorateAttachment, noun: "interconnectAttachment", post: setLabels, deleted: attachmentDeleted})
 }
 
 var linkTypes = []string{"LINK_TYPE_ETHERNET_100G_LR", "LINK_TYPE_ETHERNET_10G_LR", "LINK_TYPE_ETHERNET_400G_LR4"}
@@ -192,12 +192,19 @@ func decorateInterconnect(s *Server, o obj) obj {
 	if len(l) > 0 {
 		o["interconnectAttachments"] = toAny(l)
 	}
+	// Provisioned by an on-premises site's cross-connect (#2383, round 3,
+	// interconnectpath.go).
+	s.provisionedInterconnect(o)
 	return o
 }
 
-// interconnectDiagnostics is getDiagnostics: no link is provisioned
-// locally, so there is none to report and the bundle is down.
+// interconnectDiagnostics is getDiagnostics: a connection no on-premises
+// site is cross-connected to has no link to report and its bundle is
+// down; a provisioned one reports its links (interconnectpath.go).
 func interconnectDiagnostics(s *Server, x lbCtx, o obj, c call) (obj, error) {
+	if s.interconnectProvisionedLocked(str(o, "selfLink")) {
+		return obj{"result": s.interconnectLinkDiagnostics(o)}, nil
+	}
 	return obj{"result": obj{"links": []any{}, "bundleOperationalStatus": "BUNDLE_OPERATIONAL_STATUS_DOWN",
 		"bundleAggregationType": "BUNDLE_AGGREGATION_TYPE_LACP"}}, nil
 }
@@ -345,6 +352,12 @@ func buildAttachment(s *Server, x lbCtx, b, old obj) (obj, error) {
 	case "PARTNER":
 		if err := routerFor(); err != nil {
 			return nil, err
+		}
+		// "The Cloud Router must have a BGP ASN of 16550" (how-to/partner/
+		// creating-vlan-attachments, read 2026-12-02; wording UNVERIFIED,
+		// re-read 2026-12-02).
+		if b, _ := s.res[str(o, "router")]["bgp"].(map[string]any); numOr(b, "asn", 0) != 16550 {
+			return nil, invalid("Invalid value for field 'resource.router': '%s'. A Partner Interconnect VLAN attachment's Cloud Router must have the BGP ASN 16550.", str(o, "router"))
 		}
 		if b["bandwidth"] != nil || b["vlanTag8021q"] != nil || str(b, "interconnect") != "" {
 			// The provider sets them (how-to/partner/creating-vlan-attachments).

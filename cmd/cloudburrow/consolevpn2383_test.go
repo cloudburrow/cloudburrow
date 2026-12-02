@@ -186,3 +186,47 @@ func TestConsoleVPNAndInterconnect2383(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestConsoleInterconnectDetail2383 (#2383, round 3): a Dedicated
+// connection's page is Unprovisioned with no circuits until an on-premises
+// site is cross-connected to it, then Active with its circuits up and
+// their light levels.
+func TestConsoleInterconnectDetail2383(t *testing.T) {
+	ctx := context.Background()
+	api, err := compute.New(compute.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const project = "ic-console"
+	site := compute.OnPremSite{Name: "dc"}
+	api.UseOnPremSites(func() []compute.OnPremSite { return []compute.OnPremSite{site} })
+	p := computeInterconnectsProvider{computeScreen{svc: &computeService{api: api}}}
+	if _, err := p.Create(ctx, project, map[string]string{"name": "ic", "location": "ord-zone1-7", "requestedLinkCount": "2", "customerName": "c"}); err != nil {
+		t.Fatal(err)
+	}
+	val := func(name string) (map[string]string, int) {
+		d, err := p.Detail(ctx, project, []string{"ic"})
+		if err != nil || d.Unavailable != "" || len(d.Sections) != 3 {
+			t.Fatalf("detail: %+v %v", d, err)
+		}
+		m := map[string]string{}
+		for _, pr := range d.Sections[0].Groups[0].Properties {
+			m[pr.Label] = pr.Value
+		}
+		return m, len(d.Sections[1].Listing.Items)
+	}
+	if m, n := val("ic"); m["Status"] != "Unprovisioned" || m["Provisioned circuits"] != "0" || n != 0 || m["Bundle status"] != "Down" {
+		t.Fatalf("before the cross-connect: %v %d", m, n)
+	}
+	site.Addr, site.CrossConnects = "172.18.0.9", []string{"projects/" + project + "/global/interconnects/ic"}
+	m, n := val("ic")
+	if m["Status"] != "Active" || m["Provisioned circuits"] != "2" || n != 2 || m["Bundle status"] != "Up" || !strings.Contains(m["Circuit IDs"], "GCP-") {
+		t.Fatalf("cross-connected: %v %d", m, n)
+	}
+	d, _ := p.Detail(ctx, project, []string{"ic"})
+	for _, r := range d.Sections[1].Listing.Items {
+		if r.Status != "Up" || !strings.Contains(r.Fields["Receive light level"], "dBm (Ok)") || r.Fields["LACP"] != "Active" {
+			t.Fatalf("circuit = %+v", r)
+		}
+	}
+}
