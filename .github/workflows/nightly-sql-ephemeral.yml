@@ -209,24 +209,36 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # The Maven libraries of the Dataflow template modules whose cold build
+  # The Maven libraries of the Dataflow template modules, whose cold build
   # alone is longer than a job may be: v1's, cancelled at 15 minutes in
-  # nightly run 46214741398 (each v2 module's took 10 to 12), and its
-  # libraries alone took longer than that in run 46218672887. Fetched here
+  # nightly run 46214741398, and its libraries alone took longer than that
+  # in run 46218672887. And each v2 module's (#2256): their cold builds took
+  # 10 to 15 minutes in the nightly runs (googlecloud-to-googlecloud's job
+  # 895 s), 10.5 to 12.6 on a Mac (2026-12-02, two at once; the same
+  # googlecloud-to-googlecloud 775 s), most of it Maven's downloads:
+  # sourcedb-to-spanner's 735 s cold build took 190 s with its libraries in
+  # place, and 157 s after this fetch, which alone took 1,122 s there
+  # (go-offline resolves more than the build reads), so a v2 module's
+  # fetch too may take two stages. Fetched here
   # (tools/prebuild dataflow-libraries: Maven's go-offline over the module,
   # building nothing) into the builds' Maven repository in three stages,
   # each going on from the last one's (restored by its key's -s prefix):
   # the first two stop after 11 minutes (-for), keeping what they fetched,
   # and the third must finish. All of them are kept in actions/cache by the
-  # same pins as the build, which v1's dataflow-templates job restores, so
-  # that its build reads Maven Central for little. Nothing is fetched when
+  # same pins as the build, which the module's dataflow-templates job
+  # restores, so that its build reads Maven Central for little. Nothing is fetched when
   # the build itself, or all the libraries, are cached.
   dataflow-libraries-1:
-    name: fetch the Dataflow templates' libraries (v1, 1/3)
+    name: fetch the Dataflow templates' libraries (${{ matrix.module }}, 1/3)
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every Maven module (dataflow-templates' list, less python).
+        module: [v1, v2/bigtable-changestreams-to-hbase, v2/cdc-data-generator, v2/gcs-spanner-dv, v2/googlecloud-and-jms, v2/googlecloud-and-kafka, v2/googlecloud-and-mongodb, v2/googlecloud-to-clickhouse, v2/googlecloud-to-elasticsearch, v2/googlecloud-to-googlecloud, v2/jdbc-and-googlecloud, v2/managed-io-to-managed-io, v2/mongodb-to-mongodb, v2/mqtt-to-pubsub, v2/mysql-to-googlecloud, v2/postgresql-to-googlecloud, v2/pubsub-to-redis, v2/sourcedb-to-spanner, v2/spanner-to-sourcedb, v2/streaming-data-generator]
     env:
-      MODULE: v1
+      MODULE: ${{ matrix.module }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: key
@@ -278,12 +290,17 @@ jobs:
           key: ${{ steps.key.outputs.m2 }}-s1-${{ github.run_id }}-${{ github.run_attempt }}
 
   dataflow-libraries-2:
-    name: fetch the Dataflow templates' libraries (v1, 2/3)
+    name: fetch the Dataflow templates' libraries (${{ matrix.module }}, 2/3)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: [dataflow-libraries-1]
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every Maven module (dataflow-templates' list, less python).
+        module: [v1, v2/bigtable-changestreams-to-hbase, v2/cdc-data-generator, v2/gcs-spanner-dv, v2/googlecloud-and-jms, v2/googlecloud-and-kafka, v2/googlecloud-and-mongodb, v2/googlecloud-to-clickhouse, v2/googlecloud-to-elasticsearch, v2/googlecloud-to-googlecloud, v2/jdbc-and-googlecloud, v2/managed-io-to-managed-io, v2/mongodb-to-mongodb, v2/mqtt-to-pubsub, v2/mysql-to-googlecloud, v2/postgresql-to-googlecloud, v2/pubsub-to-redis, v2/sourcedb-to-spanner, v2/spanner-to-sourcedb, v2/streaming-data-generator]
     env:
-      MODULE: v1
+      MODULE: ${{ matrix.module }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: key
@@ -335,12 +352,17 @@ jobs:
           key: ${{ steps.key.outputs.m2 }}-s2-${{ github.run_id }}-${{ github.run_attempt }}
 
   dataflow-libraries-3:
-    name: fetch the Dataflow templates' libraries (v1, 3/3)
+    name: fetch the Dataflow templates' libraries (${{ matrix.module }}, 3/3)
     runs-on: ubuntu-latest
     timeout-minutes: 15
     needs: [dataflow-libraries-2]
+    strategy:
+      fail-fast: false
+      matrix:
+        # Every Maven module (dataflow-templates' list, less python).
+        module: [v1, v2/bigtable-changestreams-to-hbase, v2/cdc-data-generator, v2/gcs-spanner-dv, v2/googlecloud-and-jms, v2/googlecloud-and-kafka, v2/googlecloud-and-mongodb, v2/googlecloud-to-clickhouse, v2/googlecloud-to-elasticsearch, v2/googlecloud-to-googlecloud, v2/jdbc-and-googlecloud, v2/managed-io-to-managed-io, v2/mongodb-to-mongodb, v2/mqtt-to-pubsub, v2/mysql-to-googlecloud, v2/postgresql-to-googlecloud, v2/pubsub-to-redis, v2/sourcedb-to-spanner, v2/spanner-to-sourcedb, v2/streaming-data-generator]
     env:
-      MODULE: v1
+      MODULE: ${{ matrix.module }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - id: key
@@ -415,7 +437,7 @@ jobs:
       matrix:
         # beamrun.ProvidedModules (tools/prebuild dataflow-modules); a
         # test/repo test holds the two to the same list.
-        module: [python, v1, v2/bigtable-changestreams-to-hbase, v2/gcs-spanner-dv, v2/googlecloud-and-jms, v2/googlecloud-and-kafka, v2/googlecloud-and-mongodb, v2/googlecloud-to-clickhouse, v2/googlecloud-to-elasticsearch, v2/googlecloud-to-googlecloud, v2/jdbc-and-googlecloud, v2/managed-io-to-managed-io, v2/mongodb-to-mongodb, v2/mqtt-to-pubsub, v2/mysql-to-googlecloud, v2/postgresql-to-googlecloud, v2/pubsub-to-redis, v2/sourcedb-to-spanner, v2/spanner-to-sourcedb, v2/streaming-data-generator]
+        module: [python, v1, v2/bigtable-changestreams-to-hbase, v2/cdc-data-generator, v2/gcs-spanner-dv, v2/googlecloud-and-jms, v2/googlecloud-and-kafka, v2/googlecloud-and-mongodb, v2/googlecloud-to-clickhouse, v2/googlecloud-to-elasticsearch, v2/googlecloud-to-googlecloud, v2/jdbc-and-googlecloud, v2/managed-io-to-managed-io, v2/mongodb-to-mongodb, v2/mqtt-to-pubsub, v2/mysql-to-googlecloud, v2/postgresql-to-googlecloud, v2/pubsub-to-redis, v2/sourcedb-to-spanner, v2/spanner-to-sourcedb, v2/streaming-data-generator]
     env:
       MODULE: ${{ matrix.module }}
     steps:

@@ -33,7 +33,7 @@ import (
 //     Spanner database's change stream back into the MySQL source
 //     (reverse replication), keeping its own shadow tables in a metadata
 //     database.
-// (Cdc_Data_Generator, of the same family, is not offered: gaps.md.)
+// (Cdc_Data_Generator, of the same family: dataflowcdcgen2256_test.go.)
 // Each wants workers of at least 4 vCPUs (machineType), as Google's
 // guide says, which the launch environment gives.
 

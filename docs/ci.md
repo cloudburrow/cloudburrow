@@ -382,11 +382,13 @@ one reached go test's 120-minute deadline. It builds the CLI and the test binari
     Maven, one job per module (`beamrun.ProvidedModules`). They are cached by the pins and Maven
     commands in `internal/beamrun/provided.go`, plus `yaml.go` for the python module. The dataflow
     parts that launch one (`COMPAT_DATAFLOW_TEMPLATE_TESTS`) unpack them into the instance's state
-    directory. v1's cold build, and its downloads alone, ran past 15 minutes, so three
-    `dataflow-libraries` stages first fetch its Maven libraries (`tools/prebuild
-    dataflow-libraries`, building nothing), each going on from the last one's cache, the first two
-    stopping after 11 minutes (`-for 11m`). All of them are cached by the same pins, and v1's build
-    job restores them.
+    directory. v1's cold build, and its downloads alone, ran past 15 minutes, and a v2 module's
+    cold build took up to 15 (mostly Maven's downloads: `sourcedb-to-spanner`'s 735 s cold build
+    took 157 s after its libraries were fetched, a fetch of 1,122 s on its own), so three `dataflow-libraries` stages, one job per
+    Maven module, first fetch each module's Maven libraries (`tools/prebuild dataflow-libraries`,
+    building nothing), each going on from the last one's cache, the first two stopping after 11
+    minutes (`-for 11m`). All of them are cached by the same pins, and the module's build job
+    restores them.
   - The RANGER component's Admin image: `ranger-image` builds it from Apache Ranger's source and
     caches it by its build context (`internal/sparkproc/ranger`). The spark parts that run a Ranger
     test load it.

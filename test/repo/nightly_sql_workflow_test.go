@@ -269,13 +269,9 @@ func TestNightlyPartsAreCheckedAndTimed(t *testing.T) {
 func TestNightlyPrebuildsAreCachedAndShared(t *testing.T) {
 	_, jobs := workflowJobs(t, nightlySQLWorkflow)
 	dt := jobs["dataflow-templates"]
-	m := regexp.MustCompile(`(?m)^        module: \[([^\]]*)\]$`).FindStringSubmatch(dt)
-	if m == nil {
+	mods := matrixModules(dt)
+	if mods == nil {
 		t.Fatalf("%s's dataflow-templates job has no module matrix", nightlySQLWorkflow)
-	}
-	var mods []string
-	for _, s := range strings.Split(m[1], ",") {
-		mods = append(mods, strings.TrimSpace(s))
 	}
 	if want := beamrun.ProvidedModules(); !slices.Equal(mods, want) {
 		t.Errorf("%s's dataflow-templates modules are %v; beamrun.ProvidedModules is %v", nightlySQLWorkflow, mods, want)
@@ -291,8 +287,8 @@ func TestNightlyPrebuildsAreCachedAndShared(t *testing.T) {
 			t.Errorf("%s's dataflow-templates job does not contain %q", nightlySQLWorkflow, want)
 		}
 	}
-	// v1's libraries are fetched in three jobs of their own (its cold
-	// build, and its downloads alone, ran past 15 minutes), each going on
+	// The Maven modules' libraries are fetched in three jobs of their own
+	// (v1's cold build, and its downloads alone, ran past 15 minutes), each going on
 	// from the last one's, the first two stopping after 11 minutes, all of
 	// them cached by the build's own pins, which the build job waits for
 	// and restores.
@@ -308,12 +304,23 @@ func TestNightlyPrebuildsAreCachedAndShared(t *testing.T) {
 			t.Errorf("%s's last dataflow-libraries stage stops early; it must fetch them all", nightlySQLWorkflow)
 		}
 		for _, want := range []string{
-			"MODULE: v1", "lookup-only: true", "key: ${{ steps.key.outputs.m2 }}", "restore-keys: ${{ steps.key.outputs.m2 }}-s",
+			"MODULE: ${{ matrix.module }}", "lookup-only: true", "key: ${{ steps.key.outputs.m2 }}", "restore-keys: ${{ steps.key.outputs.m2 }}-s",
 			cmd + "\n", fmt.Sprintf("key: ${{ steps.key.outputs.m2 }}-s%d-", n),
 		} {
 			if !strings.Contains(dl, want) {
 				t.Errorf("%s's dataflow-libraries-%d job does not contain %q", nightlySQLWorkflow, n, want)
 			}
+		}
+		// Every Maven module's (#2256: a v2 module's cold build took up to
+		// 15 minutes, most of it Maven's downloads).
+		var want []string
+		for _, m := range beamrun.ProvidedModules() {
+			if m != "python" {
+				want = append(want, m)
+			}
+		}
+		if got := matrixModules(dl); !slices.Equal(got, want) {
+			t.Errorf("%s's dataflow-libraries-%d modules are %v; want %v", nightlySQLWorkflow, n, got, want)
 		}
 		if n > 1 && !strings.Contains(dl, fmt.Sprintf("needs: [dataflow-libraries-%d]", n-1)) {
 			t.Errorf("%s's dataflow-libraries-%d job does not go on from stage %d", nightlySQLWorkflow, n, n-1)
@@ -439,4 +446,18 @@ func nightlyJob(t *testing.T, name string) string {
 	t.Helper()
 	_, jobs := workflowJobs(t, nightlySQLWorkflow)
 	return jobs[name]
+}
+
+// matrixModules answers the modules of a job's `module: [...]` matrix, or
+// nil when it has none.
+func matrixModules(job string) []string {
+	m := regexp.MustCompile(`(?m)^        module: \[([^\]]*)\]$`).FindStringSubmatch(job)
+	if m == nil {
+		return nil
+	}
+	var mods []string
+	for _, s := range strings.Split(m[1], ",") {
+		mods = append(mods, strings.TrimSpace(s))
+	}
+	return mods
 }

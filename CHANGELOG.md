@@ -138,6 +138,9 @@ section and add its link at the bottom.
   a JavaScript or a Python UDF, and Pub/Sub to BigQuery Auto. The Datastore API now answers a
   Native mode database's `__kind__` query with its collection IDs, as Google's does, and refuses
   its other calls as before (part of #2256).
+- Google's CDC Data Generator Dataflow template (`Cdc_Data_Generator`), which keeps inserting
+  generated rows into a Spanner database or Cloud SQL for MySQL databases (its MySQL sink options
+  are a JSON array of shards; part of #2256).
 - Real JupyterLab in Vertex AI Workbench instances, Colab Enterprise runtimes and Dataproc
   Component Gateway, with Google's JupyterLab plugins (#2198).
 
@@ -200,6 +203,11 @@ section and add its link at the bottom.
 - A streaming Dataflow job whose input is bounded no longer drops the last batch of a
   `GroupIntoBatches` in the global window when it ends: the runner expires the global window, running
   the DoFn's `@OnWindowExpiration` (`Mongodb_To_Mongodb` wrote nothing; part of #2266).
+- A streaming Dataflow job's keyed stateful step with a side input whose output no other step reads
+  (a write's last step) now runs: the local Flink runner left it out of the job, so it received
+  nothing (`Cdc_Data_Generator` wrote nothing). And `Redistribute.arbitrarily()` and
+  `Redistribute.byKey()` no longer keep state for every element, which grew a streaming job's
+  checkpoints without end (part of #2256).
 - The signed macOS binary no longer dies on its first Speech transcription, AMR decode, noise
   suppression or OCR: v0.10.0 was signed with the hardened runtime and no entitlements, so the
   kernel killed it (`SIGKILL (Code Signature Invalid)`) as soon as wazero ran the compiled

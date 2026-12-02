@@ -177,6 +177,11 @@ var ProvidedFlexNames = map[string]string{
 	"Bigtable_Change_Streams_to_HBase": "v2/bigtable-changestreams-to-hbase",
 	// Managed I/O between the connectors CloudBurrow serves.
 	"Managed_IO_to_Managed_IO": "v2/managed-io-to-managed-io",
+	// Synthetic CDC traffic into Spanner or a Cloud SQL for MySQL
+	// database's shards (#2256): its last stage, a keyed stateful DoFn
+	// with the schema as a side input, runs once the runner adds such a
+	// stage to its Flink job (FlinkStreamingPortablePipelineTranslator).
+	"Cdc_Data_Generator": "v2/cdc-data-generator",
 	// Google's YAML template, a Python program (yaml.go).
 	YAMLTemplateName: "python",
 }

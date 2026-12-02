@@ -98,6 +98,28 @@ Changes (each marked "Modified by CloudBurrow" in the file's header, as the Apac
   (`nativeUnboundedReads`), which the translator's own `translateRead` runs as an
   `UnboundedSourceWrapper` (with its `DedupingOperator` when the source requires deduping) in the job
   server's JVM, where the job's jars are (`CbJobJars`). A bounded read is run as before.
+  And (#2256) `translateExecutableStage` adds a stateful stage's hand-built two-input
+  transformation (keyed main input, broadcast side inputs) to the execution environment
+  (`addOperator`), as `DataStream.transform` does and as Beam's non-portable translator
+  (`FlinkStreamingTransformTranslators`) does for the same operator. Flink's `StreamGraphGenerator`
+  builds only the environment's transformations and their inputs, so such a stage whose outputs
+  nothing consumes was left out of the job and its input dropped: Google's Cdc_Data_Generator,
+  whose last stage (`BatchAndWriteFn`, keyed state and the schema as a side input) has no
+  consumer without a dead-letter directory, wrote nothing; with the operator instrumented, no
+  instance of the stage was ever opened, and the elements stopped after Redistribute.byKey's
+  GroupByKey. Beam's master (read 2026-12-02) has the same code, so there is no upstream fix to
+  backport. And `Redistribute.arbitrarily()` (`beam:transform:redistribute_arbitrarily:v1`) runs as
+  a rebalance (`translateReshuffle`, as Reshuffle) and `Redistribute.byKey()`
+  (`beam:transform:redistribute_by_key:v1`) as a partitioning by the elements' keys in Flink's key
+  groups (`translateRedistributeByKey`), both marked native (`IsFlinkNativeTransform`, so that the
+  composites are primitives and their subtransforms trimmed; the batch translator, which does not
+  know them, still runs their expansions, whose leaves stay primitives). Their expansion is a
+  GroupByKey in the global window with Reshuffle's trigger, which keeps pane state and an
+  end-of-window timer for each key it has seen; `arbitrarily()` keys each element anew, so a
+  streaming job's checkpointed state grew with every element: the runner test's pipeline (the
+  template's shape) grew by about 64.7 KB at each 10-second checkpoint (111,015 to 758,388 bytes
+  over 11 checkpoints, all in that GroupByKey's vertex), and now stays flat (116,202 to 116,214
+  bytes over 5).
 - `ExecutableStageDoFnOperator.java`: `SdkHarnessDoFnRunner.onWindowExpiration` sends, within the
   bundle (the state is cleaned up after it), the timer of each of the stage's ParDos'
   `@OnWindowExpiration` timer family (`ParDoPayload.on_window_expiration_timer_family_spec`) for
@@ -156,4 +178,7 @@ the Dataflow compat tests (`TestDataflowProvidedSpanner`, `TestDataflowProvided`
 `TestDataflowProvidedSpannerChangeStreamsToBigQuery` for the drain, `TestDataflowProvidedBigtableChangeStreamsToBigQuery`,
 `TestDataflowProvidedBigtableChangeStreamsToGCS` and `TestGcloudDataflowProvidedBigtableChangeStreamsToPubSub` for the
 runner's checkpoints, `TestDataflowProvidedJmsToPubSub` and `TestGcloudDataflowProvidedPubSubToJmsAndMqtt` for the native
-unbounded reads).
+unbounded reads, `TestDataflowProvidedCdcDataGeneratorSpanner` and `TestDataflowProvidedCdcDataGeneratorMySQL`
+for a stateful stage with a side input and no consumer and for Redistribute), and
+`go test -tags integration -run TestFlinkStatefulSideInput ./internal/beamrun/` (Docker), which runs
+`internal/beamrun/testdata/flinkrunner`'s pipelines in the job server image with the patched classes.
