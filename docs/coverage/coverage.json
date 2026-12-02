@@ -23163,49 +23163,51 @@
         "method": "google.cloud.asset.v1.AssetService/AnalyzeMove",
         "status": "Verified",
         "tests": [
-          "test/compat/cloudasset2366_test.go:242 TestCloudAsset2366Analysis"
+          "test/compat/cloudasset2366_test.go:245 TestCloudAsset2366Analysis"
         ]
       },
       {
         "method": "google.cloud.asset.v1.AssetService/AnalyzeOrgPolicies",
         "status": "Verified",
         "tests": [
-          "test/compat/cloudasset2366_test.go:242 TestCloudAsset2366Analysis"
+          "test/compat/cloudasset2366_test.go:245 TestCloudAsset2366Analysis"
         ]
       },
       {
         "method": "google.cloud.asset.v1.AssetService/AnalyzeOrgPolicyGovernedAssets",
         "status": "Verified",
         "tests": [
-          "test/compat/cloudasset2366_test.go:242 TestCloudAsset2366Analysis"
+          "test/compat/cloudasset2366_test.go:245 TestCloudAsset2366Analysis"
         ]
       },
       {
         "method": "google.cloud.asset.v1.AssetService/AnalyzeOrgPolicyGovernedContainers",
         "status": "Verified",
         "tests": [
-          "test/compat/cloudasset2366_test.go:242 TestCloudAsset2366Analysis"
+          "test/compat/cloudasset2366_test.go:245 TestCloudAsset2366Analysis"
         ]
       },
       {
         "method": "google.cloud.asset.v1.AssetService/BatchGetAssetsHistory",
         "status": "Verified",
         "tests": [
-          "test/compat/cloudasset2361_test.go:104 TestCloudAsset2361InventoryAcrossServices"
+          "test/compat/cloudasset2361_test.go:104 TestCloudAsset2361InventoryAcrossServices",
+          "test/compat/cloudasset2366r3cases_test.go:60 TestCloudAsset2366Sources"
         ]
       },
       {
         "method": "google.cloud.asset.v1.AssetService/BatchGetEffectiveIamPolicies",
         "status": "Verified",
         "tests": [
-          "test/compat/cloudasset2366_test.go:242 TestCloudAsset2366Analysis"
+          "test/compat/cloudasset2366_test.go:245 TestCloudAsset2366Analysis"
         ]
       },
       {
         "method": "google.cloud.asset.v1.AssetService/CreateFeed",
         "status": "Verified",
         "tests": [
-          "test/compat/cloudasset2361_test.go:347 TestCloudAsset2361FeedToPubSub"
+          "test/compat/cloudasset2361_test.go:347 TestCloudAsset2361FeedToPubSub",
+          "test/compat/cloudasset2366r3cases_test.go:60 TestCloudAsset2366Sources"
         ]
       },
       {
@@ -23259,7 +23261,15 @@
           "test/compat/cloudasset2361_services_test.go:250 TestCloudAsset2361KubernetesEngine",
           "test/compat/cloudasset2361_services_test.go:39 TestCloudAsset2361ComputeEngine",
           "test/compat/cloudasset2361_test.go:104 TestCloudAsset2361InventoryAcrossServices",
-          "test/compat/cloudasset2366_test.go:143 TestCloudAsset2366MoreSources"
+          "test/compat/cloudasset2366_test.go:143 TestCloudAsset2366MoreSources",
+          "test/compat/cloudasset2366r3cases_test.go:60 TestCloudAsset2366Sources",
+          "test/compat/cloudasset2366r3more_test.go:43 TestCloudAsset2366ShardSources",
+          "test/compat/cloudasset2366r3more_test.go:56 TestDataprocAssetInventory",
+          "test/compat/cloudasset2366r3more_test.go:65 TestManagedKafkaAssetInventory",
+          "test/compat/cloudasset2366r4_test.go:1048 TestAlloyDBAssetInventory2366",
+          "test/compat/cloudasset2366r4_test.go:1057 TestMemorystoreAssetInventory2366",
+          "test/compat/cloudasset2366r4_test.go:72 TestCloudAsset2366MoreVerified",
+          "test/compat/cloudasset2366r4_test.go:86 TestCloudAsset2366BigQuerySources"
         ]
       },
       {
@@ -23280,7 +23290,9 @@
         "method": "google.cloud.asset.v1.AssetService/QueryAssets",
         "status": "Verified",
         "tests": [
-          "test/compat/cloudasset2366_test.go:34 TestCloudAsset2366QueryAssets"
+          "test/compat/cloudasset2366_test.go:34 TestCloudAsset2366QueryAssets",
+          "test/compat/cloudasset2366r3cases_test.go:60 TestCloudAsset2366Sources",
+          "test/compat/cloudasset2366r4_test.go:72 TestCloudAsset2366MoreVerified"
         ]
       },
       {
@@ -23297,7 +23309,9 @@
           "test/compat/cloudasset2361_services_test.go:161 TestCloudAsset2361CloudSQLAndRun",
           "test/compat/cloudasset2361_services_test.go:250 TestCloudAsset2361KubernetesEngine",
           "test/compat/cloudasset2361_services_test.go:39 TestCloudAsset2361ComputeEngine",
-          "test/compat/cloudasset2361_test.go:104 TestCloudAsset2361InventoryAcrossServices"
+          "test/compat/cloudasset2361_test.go:104 TestCloudAsset2361InventoryAcrossServices",
+          "test/compat/cloudasset2366r3cases_test.go:60 TestCloudAsset2366Sources",
+          "test/compat/cloudasset2366r4_test.go:72 TestCloudAsset2366MoreVerified"
         ]
       },
       {

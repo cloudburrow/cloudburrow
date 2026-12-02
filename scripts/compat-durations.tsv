@@ -205,6 +205,7 @@ acceptance	c	TestPersistentVolumeClaimBindsAndPersists	12
 acceptance	c	TestScaleToZeroHappensWithoutTraffic	63
 acceptance	c	TestSingleRevisionTakesAllTraffic	2
 acceptance	c	TestUnknownHostIsNotRoutedSomewhereElse	2
+alloydb	c	TestAlloyDBAssetInventory2366	220
 alloydb	c	TestAlloyDBCMEK	88
 alloydb	c	TestAlloyDBCMEKVolumeGrows	80
 alloydb	c	TestAlloyDBConnectionPoolingAndAddresses	37
@@ -382,7 +383,9 @@ crossservice	c	TestCloudAsset2361ComputeEngine	90
 crossservice	c	TestCloudAsset2361ExportToBigQuery	8
 crossservice	c	TestCloudAsset2361InventoryAcrossServices	36
 crossservice	c	TestCloudAsset2361KubernetesEngine	120
+crossservice	c	TestCloudAsset2366BigQuerySources	25
 crossservice	c	TestCloudAsset2366MoreSources	3
+crossservice	c	TestCloudAsset2366MoreVerified	80
 crossservice	c	TestCloudAsset2366QueryAssets	5
 crossservice	c	TestCloudAsset2366Sources	70
 crossservice	c	TestCloudAssetAnalyzeIamPolicyLongrunningBigQuery	7
@@ -842,7 +845,7 @@ emulators	c	TestBqTableFunctionTableParameter	56
 emulators	c	TestBqThroughTheAPIFlag	61
 emulators	c	TestBqThroughTheExportedOverride	57
 emulators	c	TestBqTransferConfigMkLsShow	43
-emulators	c	TestCloudAsset2366ShardSources	45
+emulators	c	TestCloudAsset2366ShardSources	60
 emulators	c	TestConsoleBigQueryLoadFromAFile	3
 emulators	c	TestConsoleBigQueryReadWriteEditorRunsDDLAndScripts	2
 emulators	c	TestConsoleLoggingCopyFromParents	7
@@ -1176,6 +1179,7 @@ memorystore	c	TestGcloudRedisFailover	23
 memorystore	c	TestGcloudRedisInTransitEncryption	42
 memorystore	c	TestGcloudRedisInTransitEncryptionBefore60	16
 memorystore	c	TestHarnessGuards	4
+memorystore	c	TestMemorystoreAssetInventory2366	30
 memorystore	c	TestMemorystoreAutomaticFailover	29
 memorystore	c	TestMemorystoreAutomaticFailoverReadEndpoint	30
 memorystore	c	TestMemorystoreCMEKFilesOnDisk	36
@@ -1586,6 +1590,7 @@ served	c	TestBackendMutualTLSThroughTheGoClient	11
 served	c	TestBackupDRFilestoreCMEKVault	160
 served	c	TestCloudArmorAddressGroupsThroughTheGoClient	5
 served	c	TestCloudArmorBlocksRequestsThroughTheGoClient	5
+served	c	TestCloudAsset2366ShardSources	60
 served	c	TestCloudCDNCachesThroughTheGoClient	5
 served	c	TestComputeConnectionDraining2226	110
 served	c	TestComputeDiskCMEKThroughTheGoClient	127
@@ -1879,7 +1884,7 @@ sql	c	TestBackupDRRestoreToANewInstance	129
 sql	c	TestBackupDRUpdatesAndViews	12
 sql	c	TestBackupDRVaultEncryptionConfig	4
 sql	c	TestBackupDRVaultLocationsAndRetentionLock	3
-sql	c	TestCloudAsset2366ShardSources	45
+sql	c	TestCloudAsset2366ShardSources	60
 sql	c	TestCloudSQLAuthProxyBinary	52
 sql	c	TestCloudSQLBackupLocationsAndReencryption	71
 sql	c	TestCloudSQLBackups	72
@@ -2152,7 +2157,7 @@ storage	c	TestBillingBudgetNotifications	4
 storage	c	TestCloudAsset2361ExportToStorage	4
 storage	c	TestCloudAsset2361FeedToPubSub	25
 storage	c	TestCloudAsset2366Analysis	3
-storage	c	TestCloudAsset2366ShardSources	45
+storage	c	TestCloudAsset2366ShardSources	60
 storage	c	TestCloudAssetAnalyzeIamPolicyOptions	2
 storage	c	TestCloudIdentityDynamicGroups2103	3
 storage	c	TestCloudIdentitySearch1812	2
