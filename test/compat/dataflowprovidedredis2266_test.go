@@ -234,3 +234,133 @@ func TestGcloudDataflowProvidedPubSubToRedis(t *testing.T) {
 		t.Fatalf("the cancelled job is %s", j.CurrentState)
 	}
 }
+
+// covers: google.dataflow.v1beta3.FlexTemplatesService/LaunchFlexTemplate
+//
+// TestDataflowProvidedPubSubToRedisStreams (#2266): Google's
+// Cloud_PubSub_to_Redis with redisSinkType STREAMS_SINK writes each
+// message as an entry of the stream KEY:MESSAGE_ID (KEY its key
+// attribute; MESSAGE_ID alone without one), its one field that name and
+// its value the payload (MessageToRedisStreams, RedisIO.writeStreams).
+func TestDataflowProvidedPubSubToRedisStreams(t *testing.T) {
+	h, _, c := dataflowEnv(t)
+	h.Endpoint(EnvStorage)
+	h.Endpoint(EnvPubSub)
+	_, project := bigqueryClient(t, h)
+	sc := storageClient(t, h)
+	ctx, cancel := context.WithTimeout(context.Background(), 14*time.Minute)
+	defer cancel()
+	suffix := fmt.Sprint(time.Now().UnixNano() % 1e6)
+	bucket := fmt.Sprintf("%s-dataflow-sredis-%s", project, suffix)
+	dataflowBucket(t, ctx, sc, project, bucket)
+	inst, auth := redisForDataflow(t, h, project, "dfsredis-"+suffix, "default")
+	rc := redis.NewClient(&redis.Options{Addr: net.JoinHostPort(inst.GetHost(), strconv.Itoa(int(inst.GetPort()))), Password: auth})
+	t.Cleanup(func() { _ = rc.Close() })
+	topic, sub := redisTopic(t, ctx, h, project, "provided-sredis-"+suffix)
+	ids := redisPublish(t, ctx, h, topic, &pubsubpb.PubsubMessage{Data: []byte("apple"), Attributes: map[string]string{"key": "fruit"}},
+		&pubsubpb.PubsubMessage{Data: []byte("kiwi")})
+	id := launchProvidedFlex(t, ctx, c, project, "Cloud_PubSub_to_Redis", "provided-sredis-"+suffix, "gs://"+bucket+"/tmp",
+		redisParams(inst, auth, sub, "STREAMS_SINK"))
+	cancelOnFailure(t, c, project, id)
+	streamingRunning(t, ctx, c, project, "Cloud_PubSub_to_Redis", id)
+	apple, kiwi := "fruit:"+ids[0], ids[1]
+	want := []string{apple, kiwi}
+	sort.Strings(want)
+	redisKeys(t, ctx, c, rc, project, id, "*", strings.Join(want, ","), 6*time.Minute)
+	for k, v := range map[string]string{apple: "apple", kiwi: "kiwi"} {
+		if typ, err := rc.Type(ctx, k).Result(); err != nil || typ != "stream" {
+			t.Errorf("TYPE %s = %q, %v; want stream", k, typ, err)
+			continue
+		}
+		msgs, err := rc.XRange(ctx, k, "-", "+").Result()
+		if err != nil || len(msgs) != 1 || len(msgs[0].Values) != 1 || msgs[0].Values[k] != v {
+			t.Errorf("XRANGE %s = %v, %v; want one entry %s=%s", k, msgs, err, k, v)
+		}
+	}
+	endJob(t, ctx, c, project, id, dataflowpb.JobState_JOB_STATE_CANCELLED)
+}
+
+// covers: google.dataflow.v1beta3.FlexTemplatesService/LaunchFlexTemplate
+//
+// TestGcloudDataflowProvidedPubSubToRedisLogs (#2266): `gcloud dataflow
+// flex-template run` of Google's Cloud_PubSub_to_Redis with redisSinkType
+// LOGGING_SINK writes each JSON message as the hash log:MESSAGE_ID, each
+// of its fields a field (MessageToRedisLogs), with the hash writer's
+// redisInsertTimeAsLong; with a timestamp the hash
+// is log:EPOCH_MILLIS:MESSAGE_ID and has timestampAsLong too, a ttl
+// expires it, and a message that is not JSON is dropped.
+func TestGcloudDataflowProvidedPubSubToRedisLogs(t *testing.T) {
+	h, _, c := dataflowEnv(t)
+	h.Endpoint(EnvStorage)
+	h.Endpoint(EnvPubSub)
+	_, project := bigqueryClient(t, h)
+	sc := storageClient(t, h)
+	ctx, cancel := context.WithTimeout(context.Background(), 14*time.Minute)
+	defer cancel()
+	suffix := fmt.Sprint(time.Now().UnixNano() % 1e6)
+	bucket := fmt.Sprintf("%s-dataflow-lredis-%s", project, suffix)
+	dataflowBucket(t, ctx, sc, project, bucket)
+	inst, auth := redisForDataflow(t, h, project, "dflredis-"+suffix, "default")
+	rc := redis.NewClient(&redis.Options{Addr: net.JoinHostPort(inst.GetHost(), strconv.Itoa(int(inst.GetPort()))), Password: auth})
+	t.Cleanup(func() { _ = rc.Close() })
+	topic, sub := redisTopic(t, ctx, h, project, "provided-lredis-"+suffix)
+	ids := redisPublish(t, ctx, h, topic, &pubsubpb.PubsubMessage{Data: []byte(`{"level": "INFO", "msg": "started"}`)},
+		&pubsubpb.PubsubMessage{Data: []byte(`{"level": "WARN", "timestamp": "2026-12-01T10:00:00"}`)},
+		&pubsubpb.PubsubMessage{Data: []byte("not json")})
+
+	gc := gcloudDataflow(t, h, project)
+	out, err := gc("dataflow", "flex-template", "run", "provided-lredis-"+suffix, "--region=us-central1",
+		"--template-file-gcs-location=gs://dataflow-templates-us-central1/latest/flex/Cloud_PubSub_to_Redis",
+		"--temp-location=gs://"+bucket+"/tmp",
+		"--parameters=^;^inputSubscription="+sub+";redisHost="+inst.GetHost()+";redisPort="+strconv.Itoa(int(inst.GetPort()))+
+			";redisPassword="+auth+";redisSinkType=LOGGING_SINK;ttl=600",
+		"--format=value(job.id)")
+	if err != nil {
+		t.Fatalf("gcloud dataflow flex-template run: %v\n%s", err, out)
+	}
+	id := strings.TrimSpace(out)
+	cancelOnFailure(t, c, project, id)
+	streamingRunning(t, ctx, c, project, "Cloud_PubSub_to_Redis", id)
+	plain := "log:" + ids[0]
+	var stamped string
+	for deadline := time.Now().Add(6 * time.Minute); ; time.Sleep(3 * time.Second) {
+		keys, _ := rc.Keys(ctx, "log:*").Result()
+		sort.Strings(keys)
+		if len(keys) == 2 {
+			for _, k := range keys {
+				if k != plain {
+					stamped = k
+				}
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("Redis has the keys %v; want %s and a stamped one:\n%s", keys, plain, jobMessages(t, ctx, c, project, id))
+		}
+	}
+	if !strings.HasPrefix(stamped, "log:") || !strings.HasSuffix(stamped, ":"+ids[1]) {
+		t.Errorf("the timestamped message's hash is %q; want log:EPOCH_MILLIS:%s", stamped, ids[1])
+	}
+	// The hash writer (RedisHashIO) adds redisInsertTimeAsLong to each
+	// hash it writes, as with HASH_SINK.
+	if got, err := rc.HGetAll(ctx, plain).Result(); err != nil || len(got) != 3 || got["level"] != "INFO" || got["msg"] != "started" ||
+		got["redisInsertTimeAsLong"] == "" {
+		t.Errorf("HGETALL %s = %v, %v; want level=INFO msg=started and redisInsertTimeAsLong", plain, got, err)
+	}
+	if got, err := rc.HGetAll(ctx, stamped).Result(); err != nil || got["level"] != "WARN" || got["timestampAsLong"] == "" ||
+		!strings.Contains(stamped, ":"+got["timestampAsLong"]+":") {
+		t.Errorf("HGETALL %s = %v, %v; want level=WARN and its timestampAsLong in the key", stamped, got, err)
+	}
+	if ttl, err := rc.TTL(ctx, plain).Result(); err != nil || ttl <= 0 || ttl > 600*time.Second {
+		t.Errorf("TTL %s = %v, %v; want up to 600 s", plain, ttl, err)
+	}
+	if n, _ := rc.Exists(ctx, "log:"+ids[2]).Result(); n != 0 {
+		t.Errorf("the message that is not JSON was written as log:%s", ids[2])
+	}
+	if out, err := gc("dataflow", "jobs", "cancel", id, "--region=us-central1"); err != nil {
+		t.Fatalf("gcloud dataflow jobs cancel: %v\n%s", err, out)
+	}
+	if j := waitDataflowJob(t, ctx, c, project, id, dataflowpb.JobState_JOB_STATE_CANCELLED, dataflowpb.JobState_JOB_STATE_FAILED); j.CurrentState != dataflowpb.JobState_JOB_STATE_CANCELLED {
+		t.Fatalf("the cancelled job is %s", j.CurrentState)
+	}
+}

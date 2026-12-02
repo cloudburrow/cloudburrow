@@ -136,6 +136,25 @@ section and add its link at the bottom.
   workspace is behind its branch, Push only while it has commits to push, neither when it is in sync
   ("Workspace is up to date"); Push is disabled with uncommitted changes, Pull with uncommitted
   changes or unpushed commits.
+- More Google-provided Dataflow templates (part of #2266): `Sourcedb_to_Spanner_Flex` (Cloud SQL
+  for MySQL and PostgreSQL into Spanner, with its Avro files) and `Avro_to_Spanner_Data_Validator`
+  (its validation tables in BigQuery); `Spanner_to_SourceDb` (reverse replication through a Spanner
+  change stream into Cloud SQL for MySQL); `Bigtable_Change_Streams_to_HBase` (an HBase on a Compute
+  Engine VM); and `Managed_IO_to_Managed_IO` with its BIGQUERY source and sink (its KAFKA and ICEBERG
+  connectors are not on the classpath of the template's module at the release built, so they fail
+  the launch as they would on an image built from it). Flex Template launches pass the environment's
+  `machineType`, `numWorkers`, `workerZone` and `workerRegion` to the template (the migration
+  templates refuse fewer than 4 vCPUs, as Google's do). The Kafka templates' TLS and SASL_SCRAM_512
+  authentication run, their passwords read from Secret Manager at its Google host; SASL_PLAIN, and
+  Pub/Sub to Redis's `sslEnabled` against a Memorystore instance's own CA, fail as on Google (the
+  templates trust the JVM's default CAs only).
+- Dataflow's MongoDB templates (`MongoDB_to_BigQuery`, `MongoDB_to_BigQuery_CDC`,
+  `BigQuery_to_MongoDB`, `Cloud_PubSub_to_MongoDB` and `_Xlang`, `Mongodb_To_Mongodb`) run against
+  Firestore with MongoDB compatibility, which a job reaches at Google's
+  `UID.LOCATION.firestore.goog:443` host over TLS; ClickHouse's templates (`BigQuery_to_ClickHouse`,
+  `PubSub_to_ClickHouse`) write to a ClickHouse on the job's network; Pub/Sub to Redis's
+  `STREAMS_SINK` and `LOGGING_SINK` are tested. Firestore with MongoDB compatibility answers
+  `collStats` and the `$sample` stage (part of #2266).
 - BigQuery stateful continuous queries, exporting to Pub/Sub, Bigtable and Spanner (#2193).
 - Dataflow jobs, classic and Flex Templates, Google-provided templates, snapshots and the Jobs
   console with its Job graph, running Apache Beam pipelines (Python, Java, Go and Beam YAML) on a
@@ -155,6 +174,15 @@ section and add its link at the bottom.
 - Google's streaming Dataflow templates with Python UDFs: Pub/Sub to BigQuery, Pub/Sub Proto to
   BigQuery and Cloud Storage Text to BigQuery (Stream) (`PubSub_to_BigQuery_Xlang`,
   `PubSub_Proto_to_BigQuery_Xlang`, `Stream_GCS_Text_to_BigQuery_Xlang`) (part of #2256).
+- Google's Elasticsearch Dataflow templates (Cloud Storage, BigQuery and Pub/Sub to Elasticsearch,
+  each also with a Python UDF), against Elasticsearch on a Compute Engine VM of the job's network,
+  and the templates Google hides from its console: Kafka to BigQuery, Kafka to Cloud Storage,
+  Pub/Sub to Kafka, JDBC to Pub/Sub Auto and Pub/Sub CDC to BigQuery, launched at their paths.
+  Firestore to Firestore copies from and to the `(default)` database: its Datastore `__kind__`
+  query answers the Firestore collections and the Datastore kinds both. BigQuery's front now
+  takes a POST with `X-HTTP-Method-Override` as the method it names, as Google does: a Java
+  client's `tables.patch` that added columns changed only the table's metadata, and inserts of
+  the new columns failed (part of #2256).
 - Google's Firestore to Firestore Dataflow template (`Cloud_Firestore_to_Firestore`), and the
   templates Google stages but hides from its console: Firestore (Datastore mode) to BigQuery, with
   a JavaScript or a Python UDF, and Pub/Sub to BigQuery Auto. The Datastore API now answers a
@@ -249,6 +277,15 @@ section and add its link at the bottom.
   and its queries "Table not found", although `tables.get` and `tables.list` showed it. It is now a
   table of no columns, as on BigQuery: it lists no rows, `COUNT(*)` is 0, and `tables.patch` or
   `tables.update` gives it a schema later.
+- A Dataflow job's Java SDK harnesses no longer share one set of pipeline options in the job's
+  worker pool: the harness of a stage that ended shut down the executor the others' I/O used
+  (`RejectedExecutionException` in BigQueryIO's streaming inserts;
+  `Avro_to_Spanner_Data_Validator` failed; part of #2266).
+- A BigQuery query job's dry run gives the result's schema (`statistics.query.schema`), which Beam's
+  BigQueryIO reads before a query's pipeline runs (part of #2266).
+- A streaming Dataflow job whose input is bounded no longer drops the last batch of a
+  `GroupIntoBatches` in the global window when it ends: the runner expires the global window, running
+  the DoFn's `@OnWindowExpiration` (`Mongodb_To_Mongodb` wrote nothing; part of #2266).
 - The signed macOS binary no longer dies on its first Speech transcription, AMR decode, noise
   suppression or OCR: v0.10.0 was signed with the hardened runtime and no entitlements, so the
   kernel killed it (`SIGKILL (Code Signature Invalid)`) as soon as wazero ran the compiled

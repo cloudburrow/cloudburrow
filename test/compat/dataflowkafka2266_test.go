@@ -22,17 +22,18 @@ import (
 // (#2266). Their guides read from "a Kafka cluster ... reachable from the
 // Dataflow workers' subnetwork" (templates/provided/kafka-to-bigquery,
 // read 2026-11-29): here, as on Google, a VM on the job's network,
-// reached at its internal IP. The broker is Apache Kafka's own native
-// build (apache/kafka-native, Apache-2.0, a GraalVM native image linked
-// against glibc, so it runs on the debian-12 image), copied into the VM
-// with `gcloud compute scp` and run with systemd-run, in KRaft mode with
-// two listeners: PLAINTEXT on 9092, advertised at the VM's internal IP,
-// for the job's workers, and EXTERNAL on 9094, advertised at the local
-// end of a `gcloud compute ssh -L` tunnel, for the test's own client.
+// reached at its internal IP. The broker is Apache Kafka's own image
+// (apache/kafka, Apache-2.0, #2256): its file system, an Alpine Java
+// runtime, is copied into the debian-12 VM with `gcloud compute scp` and
+// its own entrypoint run there in it with chroot and systemd-run, in
+// KRaft mode with two listeners: PLAINTEXT on 9092, advertised at the
+// VM's internal IP, for the job's workers, and EXTERNAL on 9094,
+// advertised at the local end of a `gcloud compute ssh -L` tunnel, for
+// the test's own client.
 
-// kafkaNativeImage is the broker's image, pinned by its index digest
-// (dependencies.json realTools.kafkaNative).
-const kafkaNativeImage = "docker.io/apache/kafka-native:4.1.1@sha256:b8faca36f5385f90e46861ea0b2f532ebed86e9b2868b717c75a67f6fda0c7ce"
+// kafkaImage is the broker's image, pinned by its index digest
+// (dependencies.json realTools.kafka).
+const kafkaImage = "docker.io/apache/kafka:4.1.1@sha256:0bc1bb2478f45b6cea78864df86acdc11e8df2c5172477819a4d12942cbe5d40"
 
 // kafkaBroker is a running broker on a VM.
 type kafkaBroker struct {
@@ -71,6 +72,11 @@ type kafkaOpts struct {
 	// Host is the name PLAINTEXT is advertised at, which the job's
 	// clients reconnect to ("" the internal IP); Bootstrap uses it too.
 	Host func(v *vmServer) string
+	// Secure adds an SSL listener (9095) that requires a client
+	// certificate and a SASL_SSL one (9096) of SCRAM-SHA-512, their
+	// certificates from a CA of the broker's own (kafkaSecure), as the
+	// Kafka templates' TLS and SASL_SCRAM_512 modes want them (#2266).
+	Secure bool
 }
 
 // newKafkaBrokerWith makes the VM and installs the broker on it; Start
@@ -78,7 +84,7 @@ type kafkaOpts struct {
 func newKafkaBrokerWith(t *testing.T, ctx context.Context, h *Harness, project, vm string, o kafkaOpts) *kafkaBroker {
 	t.Helper()
 	v := newVMServerOn(t, ctx, h, project, vm, o.Subnet)
-	bin := imageArchive(t, kafkaNativeImage, "/opt/kafka/kafka.Kafka")
+	root := imageRootfs(t, kafkaImage)
 	local := freePort(t)
 	host := v.IP
 	if o.Host != nil {
@@ -96,15 +102,31 @@ func newKafkaBrokerWith(t *testing.T, ctx context.Context, h *Harness, project, 
 		"controller.listener.names=CONTROLLER", "inter.broker.listener.name=PLAINTEXT", "log.dirs=/var/lib/kafka/data",
 		"offsets.topic.replication.factor=1", "transaction.state.log.replication.factor=1", "transaction.state.log.min.isr=1",
 		"group.initial.rebalance.delay.ms=0", "num.partitions=1"}, "\n")
-	// kafka.Kafka setup formats the log directory (CLUSTER_ID) and writes
-	// the final configuration from the mounted one, as the image's own
-	// launch script runs it.
-	v.script(t, "set -e; "+untarTo(bin, "/opt/kafka")+"; sudo mkdir -p /opt/kafka/defaults /opt/kafka/mounted /opt/kafka/config /var/lib/kafka/data"+
-		"; printf '%s\\n' '"+strings.ReplaceAll(props, "\n", "' '")+"' | sudo tee /opt/kafka/mounted/server.properties >/dev/null"+
-		"; sudo cp /opt/kafka/mounted/server.properties /opt/kafka/defaults/server.properties"+
-		"; sudo env CLUSTER_ID=5L6g3nShT-eMCtK--X86sw /opt/kafka/kafka.Kafka setup --default-configs-dir /opt/kafka/defaults"+
-		" --mounted-configs-dir /opt/kafka/mounted --final-configs-dir /opt/kafka/config && echo KAFKA-INSTALLED",
-		"KAFKA-INSTALLED", bin)
+	keys := ""
+	if o.Secure {
+		listeners += ",SSL://:9095,SASL_SSL://:9096"
+		props = strings.Replace(props, "listener.security.protocol.map=PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT",
+			"listener.security.protocol.map=PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,EXTERNAL:PLAINTEXT,SSL:SSL,SASL_SSL:SASL_SSL", 1)
+		props = strings.Replace(props, fmt.Sprintf("EXTERNAL://127.0.0.1:%d", local),
+			fmt.Sprintf("EXTERNAL://127.0.0.1:%d,SSL://%s:9095,SASL_SSL://%s:9096", local, host, host), 1)
+		props += "\n" + strings.Join([]string{
+			"ssl.keystore.location=/etc/kafka/secrets/broker.jks", "ssl.keystore.password=" + kafkaStorePassword,
+			"ssl.key.password=" + kafkaStorePassword, "ssl.truststore.location=/etc/kafka/secrets/truststore.jks",
+			"ssl.truststore.password=" + kafkaStorePassword, "listener.name.ssl.ssl.client.auth=required",
+			"sasl.enabled.mechanisms=SCRAM-SHA-512",
+			"listener.name.sasl_ssl.scram-sha-512.sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule required;"}, "\n")
+		keys = "; " + kafkaKeystores(v.IP)
+	}
+	props = strings.Replace(props, "listeners=PLAINTEXT://:9092,CONTROLLER://localhost:9093,EXTERNAL://:9094", listeners, 1)
+	props = strings.Replace(props, "listeners=PLAINTEXT://"+v.IP+":9092,CONTROLLER://localhost:9093,EXTERNAL://127.0.0.1:9094", listeners, 1)
+	// The image's entrypoint and command, as its user (appuser, 1000)
+	// with its environment: its launcher (/etc/kafka/docker/run) formats
+	// the log directory (CLUSTER_ID) and writes the final configuration
+	// from the one mounted at /mnt/shared/config, as for `docker run -v`.
+	v.script(t, "set -e; "+rootfsAt(root, "/opt/kafka-root")+
+		"; printf '%s\\n' '"+strings.ReplaceAll(props, "\n", "' '")+"' | sudo tee /opt/kafka-root/mnt/shared/config/server.properties >/dev/null"+
+		"; sudo chown 1000:1000 /opt/kafka-root/mnt/shared/config/server.properties"+keys+" && echo KAFKA-INSTALLED",
+		"KAFKA-INSTALLED", root)
 	return &kafkaBroker{IP: v.IP, Bootstrap: host + ":9092", external: fmt.Sprintf("127.0.0.1:%d", local), vm: v, local: local}
 }
 
@@ -113,8 +135,10 @@ func newKafkaBrokerWith(t *testing.T, ctx context.Context, h *Harness, project, 
 func (b *kafkaBroker) Start(t *testing.T, ctx context.Context) {
 	t.Helper()
 	v := b.vm
-	v.script(t, "sudo systemd-run --unit kafka --property=Restart=on-failure /opt/kafka/kafka.Kafka start --config /opt/kafka/config/server.properties"+
-		"; for i in $(seq 1 60); do (echo > /dev/tcp/127.0.0.1/9094) 2>/dev/null && echo KAFKA-UP && exit 0; sleep 1; done; sudo journalctl -u kafka --no-pager | tail -30; exit 1",
+	v.script(t, "sudo systemd-run --unit kafka --property=Restart=on-failure chroot --userspec=1000:1000 /opt/kafka-root"+
+		" /usr/bin/env -i HOME=/home/appuser PATH=/opt/java/openjdk/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"+
+		" JAVA_HOME=/opt/java/openjdk LANG=en_US.UTF-8 CLUSTER_ID=5L6g3nShT-eMCtK--X86sw /__cacert_entrypoint.sh /etc/kafka/docker/run"+
+		"; for i in $(seq 1 90); do (echo > /dev/tcp/127.0.0.1/9094) 2>/dev/null && echo KAFKA-UP && exit 0; sleep 1; done; sudo journalctl -u kafka --no-pager | tail -30; exit 1",
 		"KAFKA-UP")
 	v.tunnel(t, b.local, 9094)
 	kc, err := kgo.NewClient(kgo.SeedBrokers(b.external), kgo.Dialer(vmDial), kgo.AllowAutoTopicCreation())
@@ -367,4 +391,39 @@ func TestGcloudDataflowProvidedKafkaToGCS(t *testing.T) {
 	if j := waitDataflowJob(t, ctx, c, project, id, dataflowpb.JobState_JOB_STATE_CANCELLED, dataflowpb.JobState_JOB_STATE_FAILED); j.CurrentState != dataflowpb.JobState_JOB_STATE_CANCELLED {
 		t.Fatalf("the cancelled job is %s", j.CurrentState)
 	}
+}
+
+// kafkaStorePassword is the password of the secure broker's key and
+// trust stores (and their keys).
+const kafkaStorePassword = "cb-kafka-2266"
+
+// kafkaKeystores is the VM's shell command that makes, with the image's
+// keytool, a CA of the broker's own and, signed by it, the broker's and a
+// client's keys (broker.jks, client.jks), and a trust store of the CA
+// (truststore.jks), in the image's /etc/kafka/secrets; the client's
+// files are also copied to the home directory for the test to fetch.
+func kafkaKeystores(ip string) string {
+	kt := "sudo chroot /opt/kafka-root /opt/java/openjdk/bin/keytool"
+	d := "/etc/kafka/secrets"
+	pw := " -storepass " + kafkaStorePassword + " -keypass " + kafkaStorePassword
+	cmds := []string{"sudo mkdir -p /opt/kafka-root" + d,
+		kt + " -genkeypair -alias ca -keyalg RSA -keysize 2048 -dname CN=cb-kafka-ca -ext bc:c -validity 30 -storetype PKCS12 -keystore " + d + "/ca.p12" + pw,
+		kt + " -exportcert -rfc -alias ca -keystore " + d + "/ca.p12 -storepass " + kafkaStorePassword + " -file " + d + "/ca.pem",
+		kt + " -importcert -noprompt -alias ca -file " + d + "/ca.pem -storetype JKS -keystore " + d + "/truststore.jks -storepass " + kafkaStorePassword}
+	for _, n := range []string{"broker", "client"} {
+		ext := ""
+		if n == "broker" {
+			ext = " -ext SAN=ip:" + ip
+		}
+		cmds = append(cmds,
+			kt+" -genkeypair -alias "+n+" -keyalg RSA -keysize 2048 -dname CN="+n+" -validity 30 -storetype JKS -keystore "+d+"/"+n+".jks"+pw,
+			kt+" -certreq -alias "+n+" -keystore "+d+"/"+n+".jks -storepass "+kafkaStorePassword+" -file "+d+"/"+n+".csr",
+			kt+" -gencert -rfc -alias ca -keystore "+d+"/ca.p12 -storepass "+kafkaStorePassword+" -validity 30"+ext+" -infile "+d+"/"+n+".csr -outfile "+d+"/"+n+".crt",
+			kt+" -importcert -noprompt -alias ca -file "+d+"/ca.pem -keystore "+d+"/"+n+".jks -storepass "+kafkaStorePassword,
+			kt+" -importcert -noprompt -alias "+n+" -file "+d+"/"+n+".crt -keystore "+d+"/"+n+".jks -storepass "+kafkaStorePassword)
+	}
+	cmds = append(cmds, "sudo chown -R 1000:1000 /opt/kafka-root"+d,
+		"sudo cp /opt/kafka-root"+d+"/client.jks /opt/kafka-root"+d+"/truststore.jks .", "sudo chmod 644 client.jks truststore.jks",
+		"sudo chown $(id -u) client.jks truststore.jks")
+	return strings.Join(cmds, " && ")
 }

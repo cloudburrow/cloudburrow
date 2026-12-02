@@ -15,7 +15,10 @@ import (
 // Flink's own end of time reaches them, as SpannerIO's change stream
 // cleanup (Wait.OnSignal, ParDo(CleanUpReadChangeStream)) does for as
 // long as the job runs, so the Spanner change streams templates' jobs ran
-// forever (#2256). An output watermark held within a window (a read fused
+// forever (#2256). One held at the global window's end (the hold of a
+// stateful stage's garbage-collection timer for the global window, which
+// runs its @OnWindowExpiration, #2266) is the end of time too. An output
+// watermark held within a window (a read fused
 // with its writes, #2266) still keeps the job running.
 func TestReadsEndedPastGlobalWindow(t *testing.T) {
 	py, err := exec.LookPath("python3")
@@ -91,6 +94,8 @@ def ended(cleanup_out):
 
 assert ended(MAX), "every watermark at Flink's end of time: ended"
 assert ended(PAST_GLOBAL), "an output watermark past the global window's end: ended"
+assert ended(PAST_GLOBAL - 1), "an output watermark at the global window's end (a GC timer's hold, #2266): ended"
+assert not ended(PAST_GLOBAL - 2), "an output watermark before the global window's end: still running"
 assert not ended(1795998671000), "an output watermark within a window: still running"
 print("ok")
 `

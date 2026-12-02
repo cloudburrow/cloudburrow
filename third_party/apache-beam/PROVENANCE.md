@@ -26,7 +26,10 @@ state's garbage-collection timer), and that method is empty, so the SDK is never
 ParDo's window-expiration timer, as the portable model has the runner do. `GroupIntoBatches`
 flushes its last batch there, so an auto-sharded file write (`TextIO.write()` with no shard
 count: the Flex Template Cloud_PubSub_to_GCS_Text_Flex's default) dropped the elements of its
-window's last batch unless its processing-time buffering timer fired first (#2215).
+window's last batch unless its processing-time buffering timer fired first (#2215). Nor does it
+expire the global window: its stateful stages set no garbage-collection timer there, so a
+`GroupIntoBatches` in the global window never flushed its last batch when a streaming job's
+bounded input ended (Mongodb_To_Mongodb wrote nothing, #2266).
 
 And Beam's portable Flink runner cannot checkpoint a streaming stage that reads a side input: the
 view it gives the stage's `SideInputHandler` has the windowed `Iterable<T>`'s coder, while the
@@ -99,7 +102,9 @@ Changes (each marked "Modified by CloudBurrow" in the file's header, as the Apac
   bundle (the state is cleaned up after it), the timer of each of the stage's ParDos'
   `@OnWindowExpiration` timer family (`ParDoPayload.on_window_expiration_timer_family_spec`) for
   the key and window, firing at the window's end with its hold at the start of time (the DoFn's
-  output may carry any timestamp of the window). The SpotBugs `@SuppressFBWarnings` annotation is
+  output may carry any timestamp of the window). A stage with such a ParDo sets the
+  garbage-collection timer for the global window too (`CleanupTimer.setForWindow`; Beam's skips the
+  global window), so the final watermark expires it (#2266). The SpotBugs `@SuppressFBWarnings` annotation is
   dropped (not on the job server's classpath; it has no effect on the class).
   And when the operator finishes (`flushData`), a stage whose input is a splittable DoFn's
   `ProcessSizedElementsAndRestrictions` is run from then on with a TruncateAndSize

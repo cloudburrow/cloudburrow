@@ -268,3 +268,87 @@ func imageArchive(t *testing.T, image, src string) string {
 func untarTo(archive, dir string) string {
 	return "sudo mkdir -p " + dir + " && sudo tar -xzf " + path.Base(archive) + " -C " + dir
 }
+
+// imageRootfs is a .tar.gz of image's whole file system, as `docker
+// export` writes a container of it, made once and kept under the
+// temporary directory like imageArchive's. A server whose image is not
+// glibc-linked (apache/kafka's Alpine Java runtime, #2256) runs on the
+// VM in that file system (vmServer.rootfs), unchanged.
+func imageRootfs(t *testing.T, image string) string {
+	t.Helper()
+	imageArchiveMu.Lock()
+	defer imageArchiveMu.Unlock()
+	key := image + "|rootfs"
+	if p, ok := imageArchiveDone[key]; ok {
+		return p
+	}
+	digest := image[strings.LastIndex(image, ":")+1:]
+	dir := filepath.Join(os.TempDir(), "cloudburrow-compat-images", digest[:12])
+	p := filepath.Join(dir, "rootfs.tar.gz")
+	if _, err := os.Stat(p); err == nil {
+		imageArchiveDone[key] = p
+		return p
+	}
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	docker := func(args ...string) string {
+		b, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
+		if err != nil {
+			t.Fatalf("docker %s: %v: %s", args[0], err, b)
+		}
+		return strings.TrimSpace(string(b))
+	}
+	docker("pull", "-q", image)
+	id := docker("create", image)
+	defer func() { _, _ = exec.Command("docker", "rm", "-f", id).CombinedOutput() }()
+	tmp := p + ".tmp"
+	out, err := os.Create(tmp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer os.Remove(tmp)
+	zw, _ := gzip.NewWriterLevel(out, gzip.BestSpeed)
+	ex := exec.CommandContext(ctx, "docker", "export", id)
+	ex.Stdout = zw
+	var stderr strings.Builder
+	ex.Stderr = &stderr
+	if err := ex.Run(); err != nil {
+		t.Fatalf("docker export %s: %v: %s", image, err, stderr.String())
+	}
+	if err := zw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := out.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Rename(tmp, p); err != nil {
+		t.Fatal(err)
+	}
+	imageArchiveDone[key] = p
+	return p
+}
+
+// rootfsAt is the VM's shell command that unpacks archive (imageRootfs,
+// copied to its home directory) into root and mounts the VM's /proc,
+// /sys and /dev there, which a process run in it with chroot reads as a
+// container's.
+func rootfsAt(archive, root string) string {
+	return "sudo mkdir -p " + root + " && sudo tar -xzf " + path.Base(archive) + " -C " + root +
+		" && sudo mount -t proc proc " + root + "/proc && sudo mount --rbind /sys " + root + "/sys && sudo mount --rbind /dev " + root + "/dev" +
+		" && sudo cp /etc/hosts /etc/resolv.conf " + root + "/etc/"
+}
+
+// fetch copies the file name of the VM's home directory to the test's
+// temporary directory with `gcloud compute scp`, and answers its path.
+func (v *vmServer) fetch(t *testing.T, name string) string {
+	t.Helper()
+	dst := filepath.Join(t.TempDir(), name)
+	args := []string{"compute", "scp", v.vm + ":" + name, dst, "--scp-flag=-P " + v.sshPort, "--scp-flag=-o HostName=" + v.sshHost}
+	if out, err := v.gcloud(append(args, v.sshFlags...)...); err != nil {
+		t.Fatalf("gcloud compute scp %s: %v\n%s", name, err, lastLines(out, 20))
+	}
+	return dst
+}
