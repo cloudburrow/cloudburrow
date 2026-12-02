@@ -244,6 +244,9 @@ type created struct {
 	// scaling is set while a read pool's nodes are added or removed
 	// (#1524): it stays RUNNABLE, its other nodes serving.
 	scaling bool
+	// repairing is set while a read pool's nodes are repaired (#2345,
+	// readpoolrepair2345.go): it stays RUNNABLE too.
+	repairing bool
 }
 
 // instances are the created instances, guarded by Server.emu.
@@ -717,9 +720,13 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 		return nil, Errorf(http.StatusBadRequest, "Missing parameter: databaseVersion.")
 	}
 	// Microsoft's licence is accepted by the user, or the instance is
-	// refused (#1916), before whether this node can run its image.
+	// refused (#1916), before whether this node can run its image: a
+	// read replica's or read pool's too when its request names a SQL
+	// Server version, as create-read-pool's does ("The databaseVersion
+	// property must be the same as the primary"), before its primary is
+	// looked up (#2345).
 	var eula *EULAAcceptance
-	if IsSQLServer(b.DatabaseVersion) && !replica {
+	if IsSQLServer(b.DatabaseVersion) {
 		if eula, err = s.eulaFor(r, b.DatabaseVersion); err != nil {
 			return nil, err
 		}
@@ -987,7 +994,14 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 			return nil, err
 		}
 	}
-	op := s.pending(base, project, b.Name, "CREATE")
+	opType := "CREATE"
+	if spec.ReadPool() {
+		// "operationType": "CREATE_READ_POOL" (create-read-pool's REST
+		// response, read 2026-12-02; the Admin API's "Creates a Cloud SQL
+		// read pool instance").
+		opType = "CREATE_READ_POOL"
+	}
+	op := s.pending(base, project, b.Name, opType)
 	s.goOperation(op["name"].(string), func() { s.bringUp(b.Name, op["name"].(string)) })
 	return op, nil
 }
@@ -1114,7 +1128,7 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 		s.emu.Unlock()
 		return nil, Errorf(http.StatusConflict, "Operation failed because another operation was already in progress (the instance is %s).", st)
 	}
-	if c.scaling {
+	if c.scaling || c.repairing {
 		s.emu.Unlock()
 		return nil, busyErr()
 	}
@@ -1390,7 +1404,7 @@ func (s *Server) deleteInstance(r *http.Request, base, project, name string) (an
 		return nil, Errorf(http.StatusBadRequest, "The instance is protected. Please disable the deletion protection and try again. "+
 			"To disable deletion protection, update the instance settings with deletionProtectionEnabled set to false.")
 	}
-	if c.state == "PENDING_DELETE" || c.scaling {
+	if c.state == "PENDING_DELETE" || c.scaling || c.repairing {
 		s.emu.Unlock()
 		return nil, Errorf(http.StatusConflict, "Operation failed because another operation was already in progress.")
 	}
