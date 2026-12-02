@@ -136,7 +136,9 @@
 # building its version's extensions image (the 22 more extensions, about
 # 3 minutes; 13 s to 20 s once built), plus CI's slower runners.
 # Round 4's page-only subtest (#2311, 2026-12-02) adds under 1 s to each on
-# the Mac, so they stay 360. TestAlloyDBExtensionsListThroughThePage2311
+# the Mac, so they stay 360; round 5's auto_explain subtest (2026-12-02)
+# reads postgres.log in under 1 s, the five taking 72 s to 249 s on a
+# loaded Mac, so they still stay 360. TestAlloyDBExtensionsListThroughThePage2311
 # (sql) is an estimate, 120: 104 s on the Mac with the version's images
 # already built (CI's alloydb-images job builds them before the shard).
 # TestAlloyDBCMEK, TestAlloyDBCMEKVolumeGrows, TestBackupDRAlloyDBCMEKVault
