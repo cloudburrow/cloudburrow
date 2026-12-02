@@ -557,7 +557,7 @@ func (s *Server) aggregated(c call, coll string) (obj, error) {
 	case "operations":
 		m, kind = s.ops, "compute#operationAggregatedList"
 	case "instances":
-		m, kind = s.res, "compute#instanceAggregatedList"
+		m, kind = s.instancesWithNodesLocked(), "compute#instanceAggregatedList"
 	case "disks":
 		m, kind = s.res, "compute#diskAggregatedList"
 	case "routers":
@@ -612,7 +612,7 @@ func (s *Server) aggregated(c call, coll string) (obj, error) {
 		}
 		if f.match(m[k]) {
 			o := m[k]
-			if coll == "instances" {
+			if coll == "instances" && !isGKENodeObj(o) {
 				// As instances.get: with the SSH address a running
 				// instance's port 22 is forwarded to.
 				o = s.decorate(o)

@@ -237,7 +237,7 @@ func (e *gkeVPCNodes) sync(ctx context.Context) error {
 // the node's logged rules noted (compute.GKELogSetPrefix sets) since the
 // last read.
 func (e *gkeVPCNodes) readLogs(ctx context.Context, st compute.GKENodeState) {
-	if !strings.Contains(e.last[st.Name], "set "+compute.GKELogSetPrefix) {
+	if !strings.Contains(e.last[st.Name], "set "+compute.GKELogSetPrefix) && !strings.Contains(e.last[st.Name], "set "+compute.GKEPolicyLogSetPrefix) {
 		delete(e.logged, st.Name)
 		return
 	}
@@ -284,10 +284,10 @@ func gkeLogConns(out []byte) []gkeLogConn {
 			Name string            `json:"name"`
 			Elem []json.RawMessage `json:"elem"`
 		}
-		if json.Unmarshal(raw, &set) != nil || !strings.HasPrefix(set.Name, compute.GKELogSetPrefix) {
+		if json.Unmarshal(raw, &set) != nil || (!strings.HasPrefix(set.Name, compute.GKELogSetPrefix) && !strings.HasPrefix(set.Name, compute.GKEPolicyLogSetPrefix)) {
 			continue
 		}
-		rule := strings.TrimPrefix(set.Name, compute.GKELogSetPrefix)
+		rule := set.Name
 		for _, el := range set.Elem {
 			var v struct {
 				Concat []any `json:"concat"`

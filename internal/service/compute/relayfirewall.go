@@ -37,7 +37,7 @@ import (
 // one once per 5-tuple every 5 seconds while it is retried. The implied
 // rules are never logged. Hierarchical and network firewall policies
 // (#2359) apply too, in Google's evaluation order (fwpolicyeval.go); their
-// rules' enableLogging is kept but not logged (docs/gaps.md).
+// rules with enableLogging write records too (policyLogLocked, #2365).
 
 // FirewallLogEntry is one Firewall Rules Logging record.
 type FirewallLogEntry struct {
@@ -85,7 +85,9 @@ func (s *Server) egressFirewallLocked(inst obj, self vmNet, src, dst netip.AddrP
 		out.log = s.firewallLogLocked(inst, self, *d.vpc, "EGRESS", src, dst, proto)
 		return out
 	case d.rule != nil:
-		return egressDecision{allow: d.allow, rule: d.rule, policy: d.policy}
+		// A policy rule's enableLogging (policyLogLocked).
+		return egressDecision{allow: d.allow, rule: d.rule, policy: d.policy,
+			log: s.policyLogLocked(inst, self, d.stage, d.rule, "EGRESS", src, dst, proto)}
 	}
 	return egressDecision{allow: true}
 }
@@ -164,30 +166,12 @@ func entryHolds(e map[string]any, proto string, port int) bool {
 // logged under fwDeniedEvery ago.
 func (s *Server) firewallLogLocked(inst obj, self vmNet, r fwRule, dir string, src, dst netip.AddrPort, proto string) *FirewallLogEntry {
 	lc, _ := r.o["logConfig"].(map[string]any)
-	if lc == nil || lc["enable"] != true || s.opts.FirewallLog == nil {
+	if lc == nil || lc["enable"] != true {
 		return nil
 	}
-	now := s.opts.Now()
+	action, entries := "ALLOW", sliceOf(r.o["allowed"])
 	if r.deny {
-		key := proto + " " + src.String() + " " + dst.String()
-		if s.fwDenied == nil {
-			s.fwDenied = map[string]time.Time{}
-		}
-		if t, ok := s.fwDenied[key]; ok && now.Sub(t) < fwDeniedEvery {
-			return nil
-		}
-		for k, t := range s.fwDenied {
-			if now.Sub(t) >= fwDeniedEvery {
-				delete(s.fwDenied, k)
-			}
-		}
-		s.fwDenied[key] = now
-	}
-	netProject := strings.Split(self.network, "/")[1]
-	protoNum := map[string]int{"tcp": 6, "udp": 17}[proto]
-	action, disposition, entries := "ALLOW", "ALLOWED", sliceOf(r.o["allowed"])
-	if r.deny {
-		action, disposition, entries = "DENY", "DENIED", sliceOf(r.o["denied"])
+		action, entries = "DENY", sliceOf(r.o["denied"])
 	}
 	var ipPorts []any
 	for _, e := range entries {
@@ -208,35 +192,195 @@ func (s *Server) firewallLogLocked(inst obj, self vmNet, r fwRule, dir string, s
 			details[k] = anyList(l)
 		}
 	}
+	return s.fwLogRecordLocked(inst, self, details, r.deny, str(lc, "metadata") != "EXCLUDE_ALL_METADATA", dir, src, dst, proto)
+}
+
+// fwLogRecordLocked is a Firewall Rules Logging record of a connection a
+// rule (details, its rule_details) decided on inst (self), with the
+// instance's, its network's and, when the connection's other end is an
+// instance of a network self reaches, that instance's metadata
+// (remote_instance, remote_vpc: "If the remote endpoint of the connection
+// was a VM", firewall/docs/firewall-policy-log-format, re-read
+// 2026-12-02); nil when no log is served or a denied 5-tuple was logged
+// under fwDeniedEvery ago.
+func (s *Server) fwLogRecordLocked(inst obj, self vmNet, details map[string]any, deny, metadata bool, dir string, src, dst netip.AddrPort, proto string) *FirewallLogEntry {
+	if s.opts.FirewallLog == nil {
+		return nil
+	}
+	now := s.opts.Now()
+	if deny {
+		key := proto + " " + src.String() + " " + dst.String()
+		if s.fwDenied == nil {
+			s.fwDenied = map[string]time.Time{}
+		}
+		if t, ok := s.fwDenied[key]; ok && now.Sub(t) < fwDeniedEvery {
+			return nil
+		}
+		for k, t := range s.fwDenied {
+			if now.Sub(t) >= fwDeniedEvery {
+				delete(s.fwDenied, k)
+			}
+		}
+		s.fwDenied[key] = now
+	}
+	netProject := strings.Split(self.network, "/")[1]
+	protoNum := map[string]int{"tcp": 6, "udp": 17}[proto]
+	disposition := "ALLOWED"
+	if deny {
+		disposition = "DENIED"
+	}
 	payload := map[string]any{
 		"connection": map[string]any{"src_ip": src.Addr().String(), "src_port": int(src.Port()),
 			"dest_ip": dst.Addr().String(), "dest_port": int(dst.Port()), "protocol": protoNum},
 		"disposition":  disposition,
 		"rule_details": details,
 	}
-	subRel, region := "", ""
-	if nics := sliceOf(inst["networkInterfaces"]); len(nics) > 0 {
-		nic, _ := nics[0].(map[string]any)
-		subRel = str(nic, "subnetwork")
-	}
-	if parts := strings.Split(subRel, "/"); len(parts) == 6 {
-		region = parts[3]
-	} else if i := strings.LastIndex(self.zone, "-"); i > 0 {
-		region = self.zone[:i]
-	}
-	if str(lc, "metadata") != "EXCLUDE_ALL_METADATA" {
+	subRel := nicSubnet(inst)
+	region := regionOfSubnet(subRel, self.zone)
+	if metadata {
 		payload["instance"] = map[string]any{"project_id": self.project, "vm_name": self.name, "region": region, "zone": self.zone}
 		vpc := map[string]any{"project_id": netProject, "vpc_name": lastSeg(self.network)}
 		if subRel != "" {
 			vpc["subnetwork_name"] = lastSeg(subRel)
 		}
 		payload["vpc"] = vpc
+		remote := dst.Addr()
+		if dir == "INGRESS" {
+			remote = src.Addr()
+		}
+		if ri, rv, ok := s.remoteInstanceLocked(self, remote); ok {
+			payload["remote_instance"], payload["remote_vpc"] = ri, rv
+		}
 	}
 	labels := map[string]string{"project_id": netProject, "location": region}
 	if sub, ok := s.res[subRel]; ok {
 		labels["subnetwork_name"], labels["subnetwork_id"] = lastSeg(subRel), str(sub, "id")
 	}
 	return &FirewallLogEntry{Project: netProject, Labels: labels, Payload: payload, Time: now}
+}
+
+// nicSubnet is the subnetwork of an instance's first interface.
+func nicSubnet(inst obj) string {
+	if nics := sliceOf(inst["networkInterfaces"]); len(nics) > 0 {
+		nic, _ := nics[0].(map[string]any)
+		return str(nic, "subnetwork")
+	}
+	return ""
+}
+
+// regionOfSubnet is a subnetwork's region, or zone's when it has none.
+func regionOfSubnet(subRel, zone string) string {
+	if parts := strings.Split(subRel, "/"); len(parts) == 6 {
+		return parts[3]
+	}
+	if i := strings.LastIndex(zone, "-"); i > 0 {
+		return zone[:i]
+	}
+	return ""
+}
+
+// remoteInstanceLocked is the instance at addr on self's network or a
+// network peered with it, as a log record's remote_instance and
+// remote_vpc: a VM's or Kubernetes Engine node's internal address, or an
+// address of a node's alias range (its pods', which are the node's on
+// Google).
+func (s *Server) remoteInstanceLocked(self vmNet, addr netip.Addr) (inst, vpc map[string]any, ok bool) {
+	nets := append([]string{self.network}, s.peeredNetworksLocked(self.network)...)
+	a := addr.String()
+	for _, nw := range nets {
+		for _, m := range s.networkMembersLocked(nw) {
+			if m.rel == self.rel || m.gateway || m.speaker {
+				continue
+			}
+			hit := m.ip == a || (m.ip6 != "" && m.ip6 == a)
+			var o obj
+			if n, isNode := s.gkeNodes[m.rel]; isNode {
+				o = s.gkeNodeObjLocked(n)
+				if !hit && n.PodRange != "" {
+					if p, err := netip.ParsePrefix(n.PodRange); err == nil && p.Contains(addr) {
+						hit = true
+					}
+				}
+			} else {
+				o = s.res[m.rel]
+			}
+			if !hit {
+				continue
+			}
+			sub := nicSubnet(o)
+			inst = map[string]any{"project_id": m.project, "vm_name": m.name, "region": regionOfSubnet(sub, m.zone), "zone": m.zone}
+			vpc = map[string]any{"project_id": strings.Split(m.network, "/")[1], "vpc_name": lastSeg(m.network)}
+			if sub != "" {
+				vpc["subnetwork_name"] = lastSeg(sub)
+			}
+			return inst, vpc, true
+		}
+	}
+	return nil, nil, false
+}
+
+// policyLogLocked is the record of a connection a firewall policy rule
+// (rule, of the stage st) with enableLogging decided on inst (self), nil
+// when its logging is off. Its rule_details are the policy log format's
+// (firewall/docs/firewall-policy-log-format, re-read 2026-12-02):
+// reference "network:NETWORK/firewallPolicy:ID" for a global network
+// policy, "network:NETWORK/region:REGION/firewallPolicy:ID" for a regional
+// one and "TIER/firewallPolicy:ID" for a hierarchical one, TIER its
+// place from the organization (0) down, which the page calls the "folder
+// tier index" without an example (UNVERIFIED, 2026-12-02); policy rules
+// have no logging metadata option, so the metadata is always written.
+func (s *Server) policyLogLocked(inst obj, self vmNet, st fwStage, rule obj, dir string, src, dst netip.AddrPort, proto string) *FirewallLogEntry {
+	if rule == nil || rule["enableLogging"] != true {
+		return nil
+	}
+	return s.fwLogRecordLocked(inst, self, fpLogDetails(self, st, rule, dir), str(rule, "action") == "deny", true, dir, src, dst, proto)
+}
+
+// fpLogDetails are a policy rule's rule_details.
+func fpLogDetails(self vmNet, st fwStage, rule obj, dir string) map[string]any {
+	id := str(st.policy, "id")
+	if id == "" {
+		id = str(st.policy, "name")
+	}
+	ref := "network:" + lastSeg(self.network) + "/firewallPolicy:" + id
+	switch st.typ {
+	case "NETWORK_REGIONAL":
+		ref = "network:" + lastSeg(self.network) + "/region:" + lastSeg(str(st.policy, "region")) + "/firewallPolicy:" + id
+	case "HIERARCHY":
+		ref = strconv.Itoa(st.tier) + "/firewallPolicy:" + id
+	}
+	p, _ := rule["priority"].(float64)
+	details := map[string]any{"reference": ref, "priority": int(p), "action": strings.ToUpper(str(rule, "action")), "direction": dir}
+	m := objOf(rule["match"])
+	var ipPorts []any
+	for _, l := range listOf(m["layer4Configs"]) {
+		lm := objOf(l)
+		info := map[string]any{"ip_protocol": strings.ToUpper(str(lm, "ipProtocol"))}
+		if ports := strsAny(lm["ports"]); len(ports) > 0 {
+			info["port_range"] = anyList(ports)
+		}
+		ipPorts = append(ipPorts, info)
+	}
+	if len(ipPorts) > 0 {
+		details["ip_port_info"] = ipPorts
+	}
+	for k, f := range map[string]string{"source_range": "srcIpRanges", "destination_range": "destIpRanges",
+		"source_address_groups": "srcAddressGroups", "destination_address_groups": "destAddressGroups"} {
+		if l := strsAny(m[f]); len(l) > 0 {
+			details[k] = anyList(l)
+		}
+	}
+	if l := fpTagNames(rule, "targetSecureTags"); len(l) > 0 {
+		details["target_secure_tag"] = anyList(l)
+	}
+	if l := fpTagNames(m, "srcSecureTags"); len(l) > 0 {
+		details["source_secure_tag"] = anyList(l)
+	}
+	if l := strsAny(rule["targetResources"]); len(l) > 0 {
+		details["target_resource"] = anyList(l)
+	}
+	details["target_type"] = "INSTANCES"
+	return details
 }
 
 func anyList(l []string) []any {

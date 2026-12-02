@@ -40,7 +40,7 @@ func TestGKELogConnsReadTheNodesLogSets(t *testing.T) {
  {"concat":["10.4.2.5",0,"10.4.1.7",0,1]}]}},
 {"set":{"family":"inet","name":"other","table":"cloudburrow","elem":[{"concat":["10.0.0.1",1,"10.0.0.2",2,"tcp"]}]}}]}`)
 	got := gkeLogConns(out)
-	if len(got) != 2 || got[0].rule != "deny-pods" || got[0].src.String() != "10.4.2.5:40000" || got[0].dst.String() != "10.4.1.7:9000" ||
+	if len(got) != 2 || got[0].rule != "fwlog-deny-pods" || got[0].src.String() != "10.4.2.5:40000" || got[0].dst.String() != "10.4.1.7:9000" ||
 		got[0].proto != 6 || got[1].proto != 17 || got[0].key == got[1].key {
 		t.Errorf("gkeLogConns = %+v", got)
 	}

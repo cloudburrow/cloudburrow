@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/binary"
 	"fmt"
+	"hash/fnv"
 	"net"
 	"net/http"
 	"net/netip"
@@ -277,17 +278,37 @@ func (s *Server) GKENodeConfig(name, project, zone string) (string, bool) {
 }
 
 // GKELogSetPrefix starts the name of each nftables set a node notes a
-// logged rule's connections in: the prefix and the rule's name.
-const GKELogSetPrefix = "fwlog-"
+// logged VPC firewall rule's connections in: the prefix and the rule's
+// name. GKEPolicyLogSetPrefix starts a logged firewall policy rule's:
+// the prefix, a hash of its policy and its priority (fpLogSet).
+const (
+	GKELogSetPrefix       = "fwlog-"
+	GKEPolicyLogSetPrefix = "fwlogp-"
+)
 
-// gkeLogged marks the VPC firewall rules whose logConfig.enable is true
-// to be noted in a set of their own (writeEntries), for Firewall Rules
+// fpLogSet is the set of a policy's rule of priority prio.
+func fpLogSet(policy obj, prio int) string {
+	h := fnv.New32a()
+	h.Write([]byte(str(policy, "selfLink") + "|" + str(policy, "name") + "|" + str(policy, "id")))
+	return fmt.Sprintf("%s%08x-%d", GKEPolicyLogSetPrefix, h.Sum32(), prio)
+}
+
+// gkeLogged marks the VPC firewall rules whose logConfig.enable is true,
+// and the firewall policy rules whose enableLogging is, to be noted in a
+// set of their own (writeEntries, fpChainNFT), for Firewall Rules
 // Logging (cmd/cloudburrow/computegkenodes.go reads the sets).
 func gkeLogged(stages []fwStage) []fwStage {
 	out := make([]fwStage, len(stages))
 	for i, st := range stages {
 		out[i] = st
 		if st.policy != nil {
+			out[i].rules = make([]fpResolved, len(st.rules))
+			for j, r := range st.rules {
+				if r.o["enableLogging"] == true && r.action != "goto_next" {
+					r.logSet = fpLogSet(st.policy, r.prio)
+				}
+				out[i].rules[j] = r
+			}
 			continue
 		}
 		out[i].vpc = make([]fwRule, len(st.vpc))
@@ -306,46 +327,76 @@ func gkeLogged(stages []fwStage) []fwStage {
 // retried is logged again, as fwDeniedEvery logs a relayed one.
 func gkeLogSetsNFT(b *strings.Builder, stages ...[]fwStage) {
 	seen := map[string]bool{}
+	decl := func(name string, deny bool) {
+		if name == "" || seen[name] {
+			return
+		}
+		seen[name] = true
+		timeout := "30s"
+		if deny {
+			timeout = "5s"
+		}
+		fmt.Fprintf(b, "  set %s {\n    type ipv4_addr . inet_service . ipv4_addr . inet_service . inet_proto\n    flags dynamic,timeout\n    timeout %s\n  }\n", name, timeout)
+	}
 	for _, l := range stages {
 		for _, st := range l {
 			for _, r := range st.vpc {
-				if r.logSet == "" || seen[r.logSet] {
-					continue
-				}
-				seen[r.logSet] = true
-				timeout := "30s"
-				if r.deny {
-					timeout = "5s"
-				}
-				fmt.Fprintf(b, "  set %s {\n    type ipv4_addr . inet_service . ipv4_addr . inet_service . inet_proto\n    flags dynamic,timeout\n    timeout %s\n  }\n", r.logSet, timeout)
+				decl(r.logSet, r.deny)
+			}
+			for _, r := range st.rules {
+				decl(r.logSet, r.action == "deny")
 			}
 		}
 	}
 }
 
 // GKENodeFirewallLog writes the Firewall Rules Logging record of a
-// connection the node's logged VPC firewall rule rule decided, as a node
-// noted it: src and dst are the connection's (a pod's address, for its
-// pods'), proto 6 or 17. Nothing is written for a node or rule that no
-// longer exists, or whose logging is off.
-func (s *Server) GKENodeFirewallLog(name, project, zone, rule string, src, dst netip.AddrPort, proto int) {
+// connection the node noted in its log set set (a VPC firewall rule's,
+// GKELogSetPrefix and its name, or a policy rule's, fpLogSet): src and
+// dst are the connection's (a pod's address, for its pods'), proto 6 or
+// 17. Nothing is written for a node or rule that no longer exists, or
+// whose logging is off.
+func (s *Server) GKENodeFirewallLog(name, project, zone, set string, src, dst netip.AddrPort, proto int) {
 	s.mu.Lock()
 	rel := GKENode{Name: name, Project: project, Zone: zone}.rel()
 	n, ok := s.gkeNodes[rel]
+	p := map[int]string{6: "tcp", 17: "udp"}[proto]
 	var e *FirewallLogEntry
-	if ok {
+	if ok && p != "" {
 		inst := s.gkeNodeObjLocked(n)
-		self, vok := vmNetOf(rel, inst)
-		o, rok := s.res[firewallRel(strings.Split(n.Network, "/")[1], rule)]
-		p := map[int]string{6: "tcp", 17: "udp"}[proto]
-		if vok && rok && str(o, "network") == n.Network && p != "" {
-			pr, _ := o["priority"].(float64)
-			r := fwRule{o: o, prio: int(pr), deny: len(sliceOf(o["denied"])) > 0}
-			e = s.firewallLogLocked(inst, self, r, str(o, "direction"), src, dst, p)
+		if self, vok := vmNetOf(rel, inst); vok {
+			if strings.HasPrefix(set, GKEPolicyLogSetPrefix) {
+				e = s.gkePolicyLogLocked(inst, self, set, src, dst, p)
+			} else if rule := strings.TrimPrefix(set, GKELogSetPrefix); rule != set {
+				o, rok := s.res[firewallRel(strings.Split(n.Network, "/")[1], rule)]
+				if rok && str(o, "network") == n.Network {
+					pr, _ := o["priority"].(float64)
+					r := fwRule{o: o, prio: int(pr), deny: len(sliceOf(o["denied"])) > 0}
+					e = s.firewallLogLocked(inst, self, r, str(o, "direction"), src, dst, p)
+				}
+			}
 		}
 	}
 	s.mu.Unlock()
 	s.writeFirewallLog(e)
+}
+
+// gkePolicyLogLocked is the record of the node's logged policy rule whose
+// set is set, found among the node's stages in both directions.
+func (s *Server) gkePolicyLogLocked(inst obj, self vmNet, set string, src, dst netip.AddrPort, proto string) *FirewallLogEntry {
+	for _, dir := range []string{"INGRESS", "EGRESS"} {
+		for _, st := range s.fwStagesLocked(self, dir, nil) {
+			if st.policy == nil {
+				continue
+			}
+			for _, r := range st.rules {
+				if r.o["enableLogging"] == true && fpLogSet(st.policy, r.prio) == set {
+					return s.policyLogLocked(inst, self, st, r.o, dir, src, dst, proto)
+				}
+			}
+		}
+	}
+	return nil
 }
 
 // gkeNodeNFT is a node's firewall: the same evaluation as a VM's
@@ -412,4 +463,34 @@ func (s *Server) gkeNodeInstance(c call, rel string, n *gkeNode) (obj, error) {
 		return s.instanceEffectiveFirewalls(c, rel, o)
 	}
 	return nil, unimplemented("%s on instances/%s: the instance is a Kubernetes Engine node's, which its node pool manages", c.method, strings.Join(c.parts[3:], "/"))
+}
+
+// instancesWithNodesLocked is s.res with each Kubernetes Engine node's
+// instance added at its relative name, for instances.list and
+// aggregatedList: on Google a node pool's nodes are Compute Engine VMs of
+// the project, listed with the others
+// (kubernetes-engine/docs/concepts/node-pools, re-read 2026-12-02: "each
+// node ... is a Compute Engine VM instance").
+func (s *Server) instancesWithNodesLocked() map[string]obj {
+	if len(s.gkeNodes) == 0 {
+		return s.res
+	}
+	m := make(map[string]obj, len(s.res)+len(s.gkeNodes))
+	for k, o := range s.res {
+		m[k] = o
+	}
+	for rel, n := range s.gkeNodes {
+		if _, ok := m[rel]; !ok {
+			m[rel] = s.gkeNodeObjLocked(n)
+		}
+	}
+	return m
+}
+
+// isGKENodeObj is whether o is a Kubernetes Engine node's instance
+// (gkeNodeObjLocked's), which has no guest of this package's to decorate.
+func isGKENodeObj(o obj) bool {
+	l, _ := o["labels"].(obj)
+	_, ok := l["goog-gke-node"]
+	return ok
 }

@@ -143,11 +143,11 @@ func TestGKENodeIntraClusterAndLogging(t *testing.T) {
 			t.Errorf("the node's configuration lacks %q:\n%s", want, conf)
 		}
 	}
-	s.GKENodeFirewallLog("node-1", "proj", "us-central1-a", "deny-pods", netip.MustParseAddrPort("10.4.2.5:40000"),
+	s.GKENodeFirewallLog("node-1", "proj", "us-central1-a", "fwlog-deny-pods", netip.MustParseAddrPort("10.4.2.5:40000"),
 		netip.MustParseAddrPort("10.4.1.7:9000"), 6)
-	s.GKENodeFirewallLog("node-1", "proj", "us-central1-a", "out", netip.MustParseAddrPort("10.4.1.7:40001"),
+	s.GKENodeFirewallLog("node-1", "proj", "us-central1-a", "fwlog-out", netip.MustParseAddrPort("10.4.1.7:40001"),
 		netip.MustParseAddrPort("203.0.113.10:443"), 6)
-	s.GKENodeFirewallLog("node-1", "proj", "us-central1-a", "gone", netip.MustParseAddrPort("10.4.1.7:40001"),
+	s.GKENodeFirewallLog("node-1", "proj", "us-central1-a", "fwlog-gone", netip.MustParseAddrPort("10.4.1.7:40001"),
 		netip.MustParseAddrPort("203.0.113.10:443"), 6)
 	if len(logs) != 2 {
 		t.Fatalf("%d records, want 2: %+v", len(logs), logs)
