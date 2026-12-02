@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -18,6 +19,7 @@ import (
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
@@ -230,10 +232,13 @@ func (a iamAnalysis) createFeed(r *http.Request, st store.Store, parent string) 
 	if err != nil {
 		return nil, err
 	}
-	if _, err := a.snapshot(r.Context(), s, nil); err != nil {
+	hist, err := a.history()
+	if err != nil {
 		return nil, err
 	}
-	hist, _ := a.history()
+	if _, err := a.snapshot(r.Context(), s, a.feedTypes(hist, f)); err != nil {
+		return nil, err
+	}
 	if err := putFeed(st, f, hist.LastLogKey()); err != nil {
 		return nil, err
 	}
@@ -294,6 +299,7 @@ func (a iamAnalysis) updateFeed(r *http.Request, st store.Store, name string) (a
 		return nil, apierror.InvalidArgument("update_mask is required and must not be empty.")
 	}
 	in := req.GetFeed()
+	before := proto.Clone(f).(*assetpb.Feed)
 	for _, p := range paths {
 		switch feedMaskFields[p] {
 		case "asset_names":
@@ -316,7 +322,27 @@ func (a iamAnalysis) updateFeed(r *http.Request, st store.Store, name string) (a
 	if err := a.checkFeed(f, parent); err != nil {
 		return nil, err
 	}
-	if err := putFeed(st, f, sf.Cursor); err != nil {
+	cursor := sf.Cursor
+	if !slices.Equal(before.GetAssetNames(), f.GetAssetNames()) || !slices.Equal(before.GetAssetTypes(), f.GetAssetTypes()) {
+		// The polls snapshot only the types the feeds select, so a type
+		// the update adds may not be recorded yet: it is recorded now,
+		// with the changes before the update delivered as the feed was,
+		// and the feed publishes what changes after it, as it does after
+		// its creation.
+		s, err := a.scope(parent)
+		if err != nil {
+			return nil, err
+		}
+		hist, err := a.history()
+		if err != nil {
+			return nil, err
+		}
+		if _, err := a.snapshot(r.Context(), s, assetinv.Union(a.feedTypes(hist, before), a.feedTypes(hist, f))); err != nil {
+			return nil, err
+		}
+		cursor, _ = a.deliverFeed(r.Context(), hist, before, s, cursor)
+	}
+	if err := putFeed(st, f, cursor); err != nil {
 		return nil, err
 	}
 	return f, nil
@@ -364,7 +390,16 @@ func (a iamAnalysis) pollFeeds(ctx context.Context) {
 	if err != nil {
 		return
 	}
-	scoped := map[string]assetScope{}
+	// Each parent's snapshot covers the types its feeds select, which
+	// records every change a feed of it publishes without reading the
+	// services no feed watches.
+	type loaded struct {
+		f      *assetpb.Feed
+		cursor string
+		parent string
+	}
+	var feeds []loaded
+	selects := map[string][]*assetinv.TypeFilter{}
 	for _, k := range keys {
 		name := strings.TrimPrefix(k, feedKey)
 		f, sf, err := a.loadFeed(st, name)
@@ -372,34 +407,74 @@ func (a iamAnalysis) pollFeeds(ctx context.Context) {
 			continue
 		}
 		parent := name[:strings.Index(name, feedsPart)]
-		s, ok := scoped[parent]
-		if !ok {
-			if s, err = a.scope(parent); err != nil {
-				continue
-			}
-			if _, err := a.snapshot(ctx, s, nil); err != nil {
-				continue
-			}
-			scoped[parent] = s
-		}
-		log, err := hist.Log(sf.Cursor)
-		if err != nil || len(log) == 0 {
+		feeds = append(feeds, loaded{f, sf.Cursor, parent})
+		selects[parent] = append(selects[parent], a.feedTypes(hist, f))
+	}
+	scoped := map[string]assetScope{}
+	for parent, fs := range selects {
+		s, err := a.scope(parent)
+		if err != nil {
 			continue
 		}
-		cursor := sf.Cursor
-		for _, e := range log {
-			if msg := a.feedMessage(hist, f, s, e); msg != nil {
-				if err := a.publish(ctx, f.GetFeedOutputConfig().GetPubsubDestination().GetTopic(), msg); err != nil {
-					// The topic is unreachable: deliver from here next time.
-					break
-				}
-			}
-			cursor = e.Key
+		if _, err := a.snapshot(ctx, s, assetinv.Union(fs...)); err != nil {
+			continue
 		}
-		if cursor != sf.Cursor {
-			_ = putFeed(st, f, cursor)
+		scoped[parent] = s
+	}
+	for _, l := range feeds {
+		s, ok := scoped[l.parent]
+		if !ok {
+			continue
+		}
+		if cursor, _ := a.deliverFeed(ctx, hist, l.f, s, l.cursor); cursor != l.cursor {
+			_ = putFeed(st, l.f, cursor)
 		}
 	}
+}
+
+// deliverFeed publishes a feed's changes after cursor: the cursor it has
+// delivered through, and whether that is the log's end (false when the
+// topic is unreachable: delivery resumes from the cursor).
+func (a iamAnalysis) deliverFeed(ctx context.Context, hist *assetinv.History, f *assetpb.Feed, s assetScope, cursor string) (string, bool) {
+	log, err := hist.Log(cursor)
+	if err != nil {
+		return cursor, false
+	}
+	for _, e := range log {
+		if msg := a.feedMessage(hist, f, s, e); msg != nil {
+			if err := a.publish(ctx, f.GetFeedOutputConfig().GetPubsubDestination().GetTopic(), msg); err != nil {
+				return cursor, false
+			}
+		}
+		cursor = e.Key
+	}
+	return cursor, true
+}
+
+// feedTypes are the asset types a feed selects: its asset_types and each
+// of its asset_names' recorded type; nil, every type, when it names an
+// asset the history has not held, whose type is not known yet.
+func (a iamAnalysis) feedTypes(hist *assetinv.History, f *assetpb.Feed) *assetinv.TypeFilter {
+	var fs []*assetinv.TypeFilter
+	if len(f.GetAssetTypes()) > 0 {
+		want, err := assetinv.ParseTypes(f.GetAssetTypes(), a.out.inventory().reg.Types())
+		if err != nil {
+			return nil
+		}
+		fs = append(fs, want)
+	}
+	var types []string
+	for _, n := range f.GetAssetNames() {
+		t, err := hist.Type(canonicalAssetName(a, n))
+		if err != nil || t == "" {
+			return nil
+		}
+		types = append(types, t)
+	}
+	if len(types) > 0 {
+		fs = append(fs, assetinv.ForTypes(types, nil))
+	}
+	return assetinv.Union(fs...)
 }
 
 // feedMessage is a change's TemporalAsset JSON when the feed selects it,

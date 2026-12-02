@@ -198,7 +198,7 @@ func TestHistory(t *testing.T) {
 		if s.asset != nil {
 			as = append(as, s.asset)
 		}
-		if err := h.Record("projects/p", as, s.at, true); err != nil {
+		if err := h.Record("projects/p", as, s.at, func(string) bool { return true }); err != nil {
 			t.Fatal(err)
 		}
 	}
