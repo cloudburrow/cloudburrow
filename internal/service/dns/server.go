@@ -83,6 +83,11 @@ type Options struct {
 	// Regions are the regions the v1 locations list; nil uses Compute
 	// Engine's.
 	Regions func() []string
+	// Automated are the records other services keep in networks' DNS
+	// (automated.go, #2350 round 4): Cloud SQL's DNS automation for its
+	// Private Service Connect endpoints. Called without the Server's lock;
+	// nil has none.
+	Automated func() []AutoRecord
 	// ServiceDirectory is the instance's Service Directory, which a
 	// Service Directory zone answers from (#2357); nil refuses such zones
 	// 501.

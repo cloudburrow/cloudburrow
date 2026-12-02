@@ -114,7 +114,25 @@ func (s *Server) DNSTargetDialFrom(ctx context.Context, network, ip, source stri
 			break
 		}
 	}
+	var ilb lbEndpoint
+	isILB := false
+	if !found {
+		// An internal passthrough Network Load Balancer's forwarding rule
+		// (#2350, round 4): one of its backend VMs.
+		var err error
+		ilb, isILB, err = s.ilbDNSBackendLocked(network, ip, source)
+		if err != nil {
+			s.mu.Unlock()
+			return nil, err
+		}
+	}
 	s.mu.Unlock()
+	if isILB {
+		if s.opts.LB == nil {
+			return nil, errors.New("instances' ports are not reachable here")
+		}
+		return s.dialILBDNS(ctx, ilb)
+	}
 	if !found || !ep.hasVM {
 		return nil, ErrNoDNSTarget
 	}

@@ -89,6 +89,13 @@ func (s *Server) project(c call) (obj, error) {
 	}
 	out := copyObj(o)
 	out["selfLink"] = "projects/" + c.project
+	// vmDnsSetting follows the project's VmDnsSetting metadata (#2350):
+	// GLOBAL_DEFAULT for GlobalDefault, else ZONAL_ONLY, the default of
+	// projects made since 2018 (compute/docs/networking/migrate-to-zonal-dns).
+	out["vmDnsSetting"] = "ZONAL_ONLY"
+	if s.projectGlobalDNSLocked(c.project) {
+		out["vmDnsSetting"] = "GLOBAL_DEFAULT"
+	}
 	if str(out, "cloudArmorTier") == "" {
 		out["cloudArmorTier"] = "CA_STANDARD"
 	}

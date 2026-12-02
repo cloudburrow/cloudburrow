@@ -81,6 +81,10 @@ type ResolverOptions struct {
 	// reverse zones or, for a managed reverse lookup zone (anyAddress), in
 	// any. ok is false for a name internal DNS does not hold.
 	Internal func(network, name string, qtype uint16, anyAddress bool) (rrs []mdns.RR, rcode int, ok bool)
+	// InternalFrom, when set, is Internal given who asks (#2350, round
+	// 4): a VM's global internal DNS names resolve as its VmDnsSetting
+	// says.
+	InternalFrom func(asker PodInfo, network, name string, qtype uint16, anyAddress bool) (rrs []mdns.RR, rcode int, ok bool)
 }
 
 // PodInfo is who a pod of the instance's cluster is.
@@ -516,10 +520,17 @@ func (r *Resolver) fromZone(ctx context.Context, sn *snapshot, id identity, z *z
 // internal is Compute Engine's internal DNS answer for name, from the
 // asking network.
 func (r *Resolver) internal(id identity, name string, qtype uint16, anyAddress bool) (resolution, bool) {
-	if r.opts.Internal == nil || id.network == "" {
+	if (r.opts.Internal == nil && r.opts.InternalFrom == nil) || id.network == "" {
 		return resolution{}, false
 	}
-	rrs, rcode, ok := r.opts.Internal(id.network, name, qtype, anyAddress)
+	var rrs []mdns.RR
+	var rcode int
+	var ok bool
+	if r.opts.InternalFrom != nil {
+		rrs, rcode, ok = r.opts.InternalFrom(id.pod, id.network, name, qtype, anyAddress)
+	} else {
+		rrs, rcode, ok = r.opts.Internal(id.network, name, qtype, anyAddress)
+	}
 	if !ok {
 		return resolution{}, false
 	}

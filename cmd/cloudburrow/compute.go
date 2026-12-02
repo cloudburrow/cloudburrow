@@ -391,6 +391,22 @@ func (s *computeService) Start(ctx context.Context) error {
 	}
 	// Forwarding rules' serviceDirectoryRegistrations (#2357).
 	api.UseServiceDirectory(computeSD{sd: sd, dns: cd.api})
+	// Certificate Manager's DNS authorizations: a certificate is issued
+	// once its CNAME records are in a Cloud DNS public zone (#2350, round
+	// 4), checked again every 3 seconds.
+	cm.UseDNS(cd.api.PublicCNAME)
+	go func() {
+		t := time.NewTicker(3 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-bg.Done():
+				return
+			case <-t.C:
+				cm.CheckDNSAuthorizations()
+			}
+		}
+	}()
 	dnsrest := dns.NewRESTHandler(cd.api, nil)
 	sdrest := s.serviceDirectoryREST(sd)
 	vrest := vpcaccess.NewRESTHandler(va)

@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"cloud.google.com/go/logging/apiv2/loggingpb"
@@ -66,6 +67,11 @@ type cloudDNS struct {
 	// health is each routing policy target's health, by HealthTarget.Key
 	// (clouddnshealth.go).
 	health *dnsHealth
+	// auto are Cloud SQL's automated Private Service Connect records as
+	// last read from Compute Engine (clouddns4.go): Cloud DNS reads them
+	// without calling Compute Engine, which calls Cloud DNS under its
+	// own lock.
+	auto atomic.Pointer[[]dns.AutoRecord]
 }
 
 // startCloudDNS makes the API and starts the DNS server and the loop that
@@ -91,6 +97,7 @@ func startCloudDNS(ctx context.Context, cfg config.Config, state string, api *co
 			return false
 		},
 		ProjectNumber: func(project string) string { return strconv.FormatInt(resource.ProjectNumber(project), 10) },
+		Automated:     c.automated,
 		Changed:       c.wake,
 		HealthChecks:  api.HealthCheckName,
 		Subnetworks: func(network, subnetwork, project, ip string) (dns.SubnetInfo, error) {
@@ -120,7 +127,7 @@ func startCloudDNS(ctx context.Context, cfg config.Config, state string, api *co
 			Log:             c.log,
 			InboundHost:     cfg.BindAddress,
 			Healthy:         c.health.healthy,
-			Internal:        c.internal,
+			InternalFrom:    c.internalFrom,
 			Cluster: func(kind string) (string, string, bool) {
 				for _, cl := range c.clusters() {
 					if cl.Kind == kind {
@@ -138,6 +145,7 @@ func startCloudDNS(ctx context.Context, cfg config.Config, state string, api *co
 		api.SetInternalDNS(true)
 		go c.loop(ctx)
 		go c.health.loop(ctx)
+		go c.autoLoop(ctx)
 	}
 	return c, nil
 }
@@ -196,6 +204,17 @@ func (c *cloudDNS) setRunRefresh(f func(context.Context)) {
 // zone). The TTL is 30 seconds (UNVERIFIED, re-read 2026-12-01: that
 // page does not give it).
 func (c *cloudDNS) internal(network, name string, qtype uint16, anyAddress bool) ([]mdns.RR, int, bool) {
+	return c.internalAs(nil, network, name, qtype, anyAddress)
+}
+
+// internalFrom is internal for asker: a VM's global names as its
+// VmDnsSetting says (#2350, round 4).
+func (c *cloudDNS) internalFrom(asker dns.PodInfo, network, name string, qtype uint16, anyAddress bool) ([]mdns.RR, int, bool) {
+	a := compute.InternalAsker{Project: asker.Project, Zone: asker.Zone, Name: asker.Instance}
+	return c.internalAs(&a, network, name, qtype, anyAddress)
+}
+
+func (c *cloudDNS) internalAs(asker *compute.InternalAsker, network, name string, qtype uint16, anyAddress bool) ([]mdns.RR, int, bool) {
 	name = strings.ToLower(name)
 	const ttl = 30
 	if strings.HasSuffix(name, ".in-addr.arpa.") {
@@ -215,6 +234,14 @@ func (c *cloudDNS) internal(network, name string, qtype uint16, anyAddress bool)
 	}
 	if !strings.HasSuffix(name, ".internal.") {
 		return nil, 0, false
+	}
+	if name == "google.internal." || strings.HasSuffix(name, ".google.internal.") {
+		// A VM's search domain (clouddns4.go). Other pods (Cloud Run's,
+		// the console's) go on to the machine's resolver, as before.
+		if asker == nil || asker.Name == "" {
+			return nil, 0, false
+		}
+		return googleInternal(name, qtype)
 	}
 	ours := false
 	for _, p := range c.compute.InternalDNSProjects() {
@@ -242,6 +269,21 @@ func (c *cloudDNS) internal(network, name string, qtype uint16, anyAddress bool)
 		if (qtype == mdns.TypeAAAA || qtype == mdns.TypeANY) && h.IP6 != "" {
 			hdr.Rrtype = mdns.TypeAAAA
 			out = append(out, &mdns.AAAA{Hdr: hdr, AAAA: net.ParseIP(h.IP6)})
+		}
+	}
+	if !exists && asker != nil && strings.Count(name, ".") == 4 {
+		// INSTANCE.c.PROJECT.internal.: a global name (clouddns4.go).
+		if h, ok := c.compute.InternalGlobalHost(network, name, *asker); ok {
+			exists = true
+			hdr := mdns.RR_Header{Name: name, Class: mdns.ClassINET, Ttl: ttl}
+			if (qtype == mdns.TypeA || qtype == mdns.TypeANY) && h.IP != "" {
+				hdr.Rrtype = mdns.TypeA
+				out = append(out, &mdns.A{Hdr: hdr, A: net.ParseIP(h.IP).To4()})
+			}
+			if (qtype == mdns.TypeAAAA || qtype == mdns.TypeANY) && h.IP6 != "" {
+				hdr.Rrtype = mdns.TypeAAAA
+				out = append(out, &mdns.AAAA{Hdr: hdr, AAAA: net.ParseIP(h.IP6)})
+			}
 		}
 	}
 	if !exists {
@@ -472,7 +514,7 @@ func (c *cloudDNS) reconcile(ctx context.Context) {
 // pod and service ranges (kind's 10.244.0.0/16 and 10.96.0.0/12), whose
 // PTR records the cluster answers itself.
 func (c *cloudDNS) internalZones() []string {
-	var out []string
+	out := []string{"google.internal."}
 	for _, p := range c.compute.InternalDNSProjects() {
 		out = append(out, "c."+p+".internal.")
 	}
