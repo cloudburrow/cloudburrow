@@ -59,8 +59,9 @@ one of two engines (#2207):
   flags (`google_columnar_engine.*`, `google_db_advisor.enabled`, `google_ml_integration.*`) take
   effect as Omni's settings. Its container's shared memory is sized for the columnar engine's store
   (`google_columnar_engine.memory_size_in_mb`, 1024 MB by default, plus 256 MB), and it asks for the
-  2 GB of memory Google's requirements name. Calling remote models needs network access and
-  credentials this instance does not give the server.
+  2 GB of memory Google's requirements name. Its `google_ml_integration`'s Vertex AI calls go to
+  CloudBurrow's model relay, never to Google, and are counted
+  ([below](#on-the-alloydb-omni-engine-2290)).
 
 ### Accepting the terms
 
@@ -907,10 +908,72 @@ the token savings estimate (four characters a token of the prompt the LLM would 
 `ai.forecast`'s output columns (BigQuery's `AI.FORECAST`'s), its request (Model Garden's TimesFM
 container's `{"input", "horizon"}` instance), its interval from the deciles and its timestamps' step.
 
-Not built yet (docs/gaps.md): counting
-calls on the Omni engine (#2290), whose image has Google's own extension, which calls Google and
-not the gateway: Omni runs only under the end user's acceptance of Google's terms and never in
-tests, so nothing there could be verified, and nothing was built.
+### On the AlloyDB Omni engine (#2290)
+
+An Omni server runs Google's own `google_ml_integration`, which does not call the model gateway:
+with `omni_enable_ml_agent_process` on, its ML agent signs in with the service account key that
+`omni_google_cloud_private_key_file_path` names and calls Vertex AI (Google's steps, re-read
+2026-12-02: <https://docs.cloud.google.com/alloydb/omni/containers/current/docs/install-with-alloydb-ai>).
+CloudBurrow gives each Omni server what those steps give it, pointed at a relay in the CloudBurrow
+process instead of Google:
+
+- a service account key of its own, `<server>@<project>.iam.gserviceaccount.com`, a 2048-bit RSA
+  key in the IAM API's key file format, which only the relay accepts: kept in the instance's
+  `alloydb-ml-keys/<server>.json` (0600; `env` names the directory as
+  `CLOUDBURROW_ALLOYDB_OMNI_KEYS_DIR`), and written into the server's container at
+  `/etc/cloudburrow-ml/private-key.json`, owned by `postgres` with mode 600, by an init container of
+  Omni's image, before the server starts. Every server has one, whichever its engine, so a node's
+  calls are told apart; only an Omni server is given it, and it goes when the server does;
+- `-c omni_enable_ml_agent_process=on -c omni_google_cloud_private_key_file_path=...`;
+- `/etc/hosts` entries sending `oauth2.googleapis.com`, `discoveryengine.googleapis.com`,
+  `aiplatform.googleapis.com` and every region's `REGION-aiplatform.googleapis.com` to the relay's
+  Service, `cloudburrow-host-alloydb-googleapis`, at port 443 (a Service of its own: the
+  `cloudburrow-host` Service's 443 is Managed Kafka Connect's relay);
+- the AlloyDB CA (`CLOUDBURROW_ALLOYDB_CA_FILE`), which signs the relay's certificates, as
+  `/etc/cloudburrow-ml/ca.pem`, named by `SSL_CERT_FILE`, `CURL_CA_BUNDLE` and
+  `GRPC_DEFAULT_SSL_ROOTS_FILE_PATH`.
+
+The relay (`CLOUDBURROW_ALLOYDB_OMNI_RELAY_ENDPOINT` on this machine; TLS only, the name sent as SNI,
+any other name refused at the handshake):
+
+- answers the key's JWT-bearer grant at `oauth2.googleapis.com/token` (audience the key's
+  `token_uri`, at most an hour, signed by the key) with an hour's access token, and Google's errors
+  (`invalid_grant`, `unsupported_grant_type`, `invalid_scope`) otherwise; it takes the key's
+  self-signed JWT in place of a token, as Google's APIs do;
+- serves a Vertex AI call that carries one from the instance's local Agent Platform endpoint, as the
+  gateway serves the PostgreSQL engine's Vertex AI URLs: REST and gRPC (`PredictionService`) alike,
+  the same answer the official client gets there, a model the endpoint does not serve its
+  `NOT_FOUND`, generation under `v1beta1` for REST; with no local endpoint, `UNAVAILABLE` and
+  nothing sent;
+- refuses a call without a token, or with one it did not issue, as Google's front end does
+  (`UNAUTHENTICATED`, 401), and a request with an `Origin` (403);
+- answers the Discovery Engine ranking API (the semantic rankers) `UNIMPLEMENTED` (501): it is not
+  served locally, and CloudBurrow never calls Google;
+- counts each call it sends as the server's `node/mlintegration/model_call_count` (`provider`
+  `google`, `model_qualified_name` the model's ID or `endpoints/ID`, `model_type` a pre-registered
+  model's, else the call's: generation `llm`, `:rank` `reranking`, an embedding model's
+  `text_embedding` or `multimodal_embedding`, else `generic`), and its failure as
+  `model_error_count`, a gRPC status by its HTTP code (`RESOURCE_EXHAUSTED` is `ERROR_QUOTA`).
+
+`TestAlloyDBOmniModelRelay2290` (the alloydbai shard) checks the relay with the official Go clients
+standing in for Omni's agent, as no test runs Omni: a primary's key file, read by
+`golang.org/x/oauth2/google`, gets a token from the relay; the official Vertex AI client embeds
+(the local endpoint's vector, unchanged) and generates through it over gRPC, a self-signed JWT
+embeds over REST, a call without a token is `UNAUTHENTICATED`; Cloud Monitoring's client reads the
+calls and the `NOT_FOUND` as the node's series; and the server's pod reaches the relay's Service at
+443. `TestOmniRelayServesTheOfficialClients2290` checks the same against a stand-in endpoint, and
+the error counts.
+
+UNVERIFIED (2026-12-02; Google's Omni pages above, re-read 2026-12-02, do not say, and no test runs
+Omni, whose terms only the end user accepts): that Omni's ML agent reads the key from that path with
+the settings on the command line, trusts the CA through those variables, dials these names at port
+443 and sends these requests (REST or gRPC, `v1` or `v1beta1`) to them; and the `model_type` and
+`model_qualified_name` values it would label a call with.
+
+Not counted on Omni (docs/gaps.md, #2290): what Google's extension reports only inside the server
+(`prediction_function_call_count`, `prediction_function_latencies`, `registered_models`, and #2286's
+auto embeddings and optimized functions series), and calls of other providers' models (`custom`,
+`open_ai`, `anthropic`, `hugging_face`), which Omni's extension sends to their URLs itself.
 
 ## Managed connection pooling
 

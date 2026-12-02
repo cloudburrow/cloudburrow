@@ -9,6 +9,7 @@ package components
 import (
 	"encoding/base64"
 	"fmt"
+	"os"
 	"path"
 	"sort"
 	"strings"
@@ -164,6 +165,39 @@ type Backend struct {
 	// Sealed, when set, keeps the backend's files sealed on its volume
 	// (#2113): see Sealed.
 	Sealed *Sealed
+	// Files, when set, are written into FilesDir before the backend's
+	// container starts: an init container of the backend's own image
+	// writes each from its environment to a memory volume mounted at
+	// FilesDir in both, owned by FilesOwner when it is set (a user of the
+	// image). An AlloyDB Omni server's service account key and CA, as
+	// Google's steps put them (#2290).
+	Files      []File
+	FilesDir   string
+	FilesOwner string
+}
+
+// File is one of a backend's Files: its name in FilesDir, its content and
+// its permission bits.
+type File struct {
+	Name, Content string
+	Mode          os.FileMode
+}
+
+// filesVolume is the memory volume Files are written to.
+const filesVolume = "files"
+
+// filesScript is the init container's script that writes b's Files.
+func (b Backend) filesScript() string {
+	var sb strings.Builder
+	sb.WriteString("set -e\n")
+	for i, f := range b.Files {
+		p := path.Join(b.FilesDir, f.Name)
+		fmt.Fprintf(&sb, "printf '%%s' \"$CB_FILE_%d\" > '%s'\nchmod %o '%s'\n", i, p, f.Mode.Perm(), p)
+		if b.FilesOwner != "" {
+			fmt.Fprintf(&sb, "chown '%s' '%s'\n", b.FilesOwner, p)
+		}
+	}
+	return sb.String()
 }
 
 // HostAlias is a pod's /etc/hosts entry: IP for each of Hostnames.
@@ -665,8 +699,30 @@ spec:
 			fmt.Fprintf(&sb, "        - ip: %q\n          hostnames: [%s]\n", a.IP, quoteList(a.Hostnames))
 		}
 	}
-	if b.supervised() || b.Sealed != nil {
+	if b.supervised() || b.Sealed != nil || len(b.Files) > 0 {
 		sb.WriteString("      initContainers:\n")
+	}
+	if len(b.Files) > 0 {
+		fmt.Fprintf(&sb, "        - name: files\n          image: %s\n", b.Image)
+		if b.PullPolicy != "" {
+			fmt.Fprintf(&sb, "          imagePullPolicy: %s\n", b.PullPolicy)
+		}
+		fmt.Fprintf(&sb, "          command: [%s]\n", quoteList([]string{"sh", "-c", b.filesScript()}))
+		env := map[string]string{}
+		for i, f := range b.Files {
+			env[fmt.Sprintf("CB_FILE_%d", i)] = f.Content
+		}
+		writeEnv(&sb, env)
+		fmt.Fprintf(&sb, `          securityContext:
+            runAsUser: 0
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+          volumeMounts:
+            - name: %s
+              mountPath: %s
+`, filesVolume, b.FilesDir)
 	}
 	if b.Sealed != nil {
 		fmt.Fprintf(&sb, "        - name: keeper\n          image: %s\n", b.Sealed.Image)
@@ -790,11 +846,14 @@ spec:
 	// the front's container starts, so it can never land under the front
 	// (#915, TestPersistentBackendWithFrontMountsEachVolumeInItsOwnContainer).
 	shared := b.sharesState()
-	if b.dataMount() || b.supervised() || shared || b.Sealed != nil || b.ShmSize != "" {
+	if b.dataMount() || b.supervised() || shared || b.Sealed != nil || b.ShmSize != "" || len(b.Files) > 0 {
 		sb.WriteString("          volumeMounts:\n")
 	}
 	if b.ShmSize != "" {
 		sb.WriteString("            - name: dshm\n              mountPath: /dev/shm\n")
+	}
+	if len(b.Files) > 0 {
+		fmt.Fprintf(&sb, "            - name: %s\n              mountPath: %s\n              readOnly: true\n", filesVolume, b.FilesDir)
 	}
 	if b.Sealed != nil {
 		fmt.Fprintf(&sb, "            - name: plain\n              mountPath: %s\n", b.MountPath)
@@ -866,8 +925,11 @@ spec:
 `, c.Port, c.Port)
 	}
 
-	if b.Persistent || b.dataMount() || (b.Front != nil && b.Front.StateDir != "") || b.supervised() || b.Sealed != nil || b.ShmSize != "" {
+	if b.Persistent || b.dataMount() || (b.Front != nil && b.Front.StateDir != "") || b.supervised() || b.Sealed != nil || b.ShmSize != "" || len(b.Files) > 0 {
 		sb.WriteString("      volumes:\n")
+	}
+	if len(b.Files) > 0 {
+		fmt.Fprintf(&sb, "        - name: %s\n          emptyDir:\n            medium: Memory\n            sizeLimit: 1Mi\n", filesVolume)
 	}
 	if b.ShmSize != "" {
 		fmt.Fprintf(&sb, "        - name: dshm\n          emptyDir:\n            medium: Memory\n            sizeLimit: %s\n", b.ShmSize)

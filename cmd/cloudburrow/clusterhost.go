@@ -72,6 +72,8 @@ type clusterHost struct {
 	reached map[string]bool
 	// clusterIP is the Service's, which a Cloud SQL Auth Proxy dials (#1346).
 	clusterIP string
+	// serviceIPs are the dedicated services' Services' cluster IPs (#2290).
+	serviceIPs map[string]string
 }
 
 // clusterServicePort is the Service port of a published service whose
@@ -81,8 +83,19 @@ type clusterHost struct {
 // Managed Service for Apache Kafka's front is at Google's port, 9092, the
 // port its brokers advertise, and the Google API relay at HTTPS's
 // (#2358).
+// AlloyDB's Omni model relay is at HTTPS's too (#2290), on a Service of
+// its own (dedicatedHostServices).
 var clusterServicePort = map[string]int{"cloudsql-connector": sqladmin.ConnectorPort,
-	managedKafkaBrokerService: components.KafkaAdvertisedPort, managedKafkaRelayService: 443}
+	managedKafkaBrokerService: components.KafkaAdvertisedPort, managedKafkaRelayService: 443, alloyDBOmniRelayService: 443}
+
+// dedicatedHostServices are published services with a Service, and so a
+// cluster IP, of their own, cloudburrow-host-<name>: a pod's /etc/hosts
+// sends Google's names to that IP at port 443, which the cloudburrow-host
+// Service gives Managed Kafka Connect's relay (#2290).
+var dedicatedHostServices = map[string]bool{alloyDBOmniRelayService: true}
+
+// dedicatedServiceName is a dedicated service's Service.
+func dedicatedServiceName(name string) string { return ClusterHostService + "-" + name }
 
 func servicePort(name string, port int) int {
 	if p, ok := clusterServicePort[name]; ok {
@@ -110,7 +123,22 @@ func (h *clusterHost) InCluster(service string) string {
 	if !ok {
 		return ""
 	}
-	return fmt.Sprintf("%s.%s.svc.cluster.local:%d", ClusterHostService, h.cfg.Cluster.Namespace, servicePort(service, port))
+	svc := ClusterHostService
+	if dedicatedHostServices[service] {
+		svc = dedicatedServiceName(service)
+	}
+	return fmt.Sprintf("%s.%s.svc.cluster.local:%d", svc, h.cfg.Cluster.Namespace, servicePort(service, port))
+}
+
+// ServiceIP is a dedicated service's cluster IP (dedicatedHostServices),
+// or "" before Start, when it is not published or could not be read.
+func (h *clusterHost) ServiceIP(service string) string {
+	if h == nil {
+		return ""
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return h.serviceIPs[service]
 }
 
 // ClusterIP is the cloudburrow-host Service's cluster IP, or "" before
@@ -276,6 +304,18 @@ func (h *clusterHost) Start(ctx context.Context) error {
 			clusterIP = strings.TrimSpace(out)
 		}
 	}
+	// The dedicated services' cluster IPs, for the pods' host aliases
+	// (#2290).
+	serviceIPs := map[string]string{}
+	for name := range ports {
+		if !dedicatedHostServices[name] {
+			continue
+		}
+		if out, err := kube.Do(ctx, "", "get", "service", dedicatedServiceName(name), "-n", h.cfg.Cluster.Namespace,
+			"-o", "jsonpath={.spec.clusterIP}"); err == nil && net.ParseIP(strings.TrimSpace(out)) != nil {
+			serviceIPs[name] = strings.TrimSpace(out)
+		}
+	}
 	// Artifact Registry's Docker registry (#1383) is served on the Run
 	// port; each node's containerd is pointed at it for every region's
 	// {region}-docker.pkg.dev, so a revision pulls a pushed image there and
@@ -293,7 +333,7 @@ func (h *clusterHost) Start(ctx context.Context) error {
 		}
 	}
 	h.mu.Lock()
-	h.address, h.mode, h.ports, h.relays, h.clusterIP = address, mode, ports, relays, clusterIP
+	h.address, h.mode, h.ports, h.relays, h.clusterIP, h.serviceIPs = address, mode, ports, relays, clusterIP, serviceIPs
 	h.mu.Unlock()
 	names := make([]string, 0, len(ports))
 	for n := range ports {
@@ -317,13 +357,33 @@ func (h *clusterHost) Stop(context.Context) error {
 	return nil
 }
 
-// clusterHostManifest is the selector-less Service and its EndpointSlice.
+// clusterHostManifest is the selector-less Service and its EndpointSlice,
+// and each dedicated service's (dedicatedHostServices).
 func clusterHostManifest(namespace, instance, address string, ports map[string]int) string {
 	names := make([]string, 0, len(ports))
+	var dedicated []string
 	for n := range ports {
-		names = append(names, n)
+		if dedicatedHostServices[n] {
+			dedicated = append(dedicated, n)
+		} else {
+			names = append(names, n)
+		}
 	}
 	sort.Strings(names)
+	sort.Strings(dedicated)
+	var out []string
+	if len(names) > 0 {
+		out = append(out, hostServiceManifest(ClusterHostService, namespace, instance, address, names, ports))
+	}
+	for _, n := range dedicated {
+		out = append(out, hostServiceManifest(dedicatedServiceName(n), namespace, instance, address, []string{n}, ports))
+	}
+	return strings.Join(out, "---\n")
+}
+
+// hostServiceManifest is one selector-less Service of names, and its
+// EndpointSlice.
+func hostServiceManifest(service, namespace, instance, address string, names []string, ports map[string]int) string {
 	var svc, eps strings.Builder
 	for _, n := range names {
 		fmt.Fprintf(&svc, "    - name: %s\n      port: %d\n      targetPort: %d\n      protocol: TCP\n", n, servicePort(n, ports[n]), ports[n])
@@ -354,7 +414,7 @@ addressType: IPv4
 endpoints:
   - addresses: [%[4]q]
 ports:
-%[6]s`, ClusterHostService, namespace, instance, address, svc.String(), eps.String())
+%[6]s`, service, namespace, instance, address, svc.String(), eps.String())
 }
 
 // registryMirrorHosts is the containerd hosts.toml that sends a pull from

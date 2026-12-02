@@ -166,6 +166,8 @@ Set by `scripts/compat-env.sh` from a running instance:
 | `CLOUDBURROW_TEST_ALLOYDB_CONNECTOR` | `CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT` | the AlloyDB connectors' listener, set only when it is not at port 5433 (another instance holds it); the connector's WithDialFunc redirects to it |
 | `CLOUDBURROW_TEST_ALLOYDB_TLS` | `CLOUDBURROW_ALLOYDB_TLS_ENDPOINT` | the AlloyDB Admin API over TLS, which the Java and Python connectors of `TestAlloyDBConnectorsSendRealSQL` need (they open only TLS channels) |
 | `CLOUDBURROW_TEST_ALLOYDB_CA` | `CLOUDBURROW_ALLOYDB_CA_FILE` | the certificate authority of that endpoint and of the clusters' servers, PEM: those connectors' trust store |
+| `CLOUDBURROW_TEST_ALLOYDB_OMNI_RELAY` | `CLOUDBURROW_ALLOYDB_OMNI_RELAY_ENDPOINT` | the AlloyDB Omni engine's model relay (#2290), which `TestAlloyDBOmniModelRelay2290` signs in to and calls Vertex AI through with the official Go clients, standing in for Omni's ML agent |
+| `CLOUDBURROW_TEST_ALLOYDB_OMNI_KEYS` | `CLOUDBURROW_ALLOYDB_OMNI_KEYS_DIR` | each AlloyDB server's service account key, which that test signs in with |
 | `CLOUDBURROW_TEST_MANAGEDKAFKA` | `CLOUDBURROW_MANAGEDKAFKA_ENDPOINT` | Managed Service for Apache Kafka (#2358), `--services managedkafka`; gRPC and JSON on one port; run in the managedkafka shard |
 | `CLOUDBURROW_TEST_MANAGEDKAFKA_BROKERS` | `CLOUDBURROW_MANAGEDKAFKA_BROKERS` | the brokers' SASL_SSL front on the host, which every cluster's bootstrap and broker names reach (by SNI); a Kafka client dials it with the cluster's bootstrap address as the TLS server name |
 | `CLOUDBURROW_TEST_MANAGEDKAFKA_CA` | `CLOUDBURROW_MANAGEDKAFKA_CA_FILE` | the certificate authority of the brokers' certificates, PEM: the Kafka clients' trust store |

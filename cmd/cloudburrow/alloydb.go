@@ -80,6 +80,11 @@ type alloyDBService struct {
 	// mlServer is the model gateway (#2285), at mlAddr.
 	mlServer *http.Server
 	mlAddr   string
+	// omniRelay is the AlloyDB Omni engine's model relay (#2290), and host
+	// the cluster-host publication, whose Service gives the relay its
+	// cluster IP; nil without one.
+	omniRelay *alloydb.OmniRelay
+	host      func() *clusterHost
 	// keys is Cloud KMS for customer-managed keys (#2313); nil without kms.
 	keys *cmek.Keys
 
@@ -275,6 +280,10 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 	if err := s.serveML(api); err != nil {
 		s.logf("AlloyDB: the model gateway: %v; google_ml_integration is not available", err)
 	}
+	// The Omni engine's model relay (#2290), before any server starts.
+	if err := s.serveOmniRelay(api); err != nil {
+		s.logf("AlloyDB: the AlloyDB Omni model relay: %v; Omni servers' Vertex AI calls are not served", err)
+	}
 	// The servers of the instances kept (a persistent instance's), and
 	// the removal of those that are not; then the automated backups.
 	s.stop = make(chan struct{})
@@ -361,6 +370,10 @@ func (s *alloyDBService) Stop(ctx context.Context) error {
 		_ = s.mlServer.Close()
 		s.mlServer, s.mlAddr = nil, ""
 	}
+	if s.omniRelay != nil {
+		_ = s.omniRelay.Close()
+		s.omniRelay = nil
+	}
 	if s.engine != nil {
 		s.engine.Close()
 	}
@@ -401,6 +414,12 @@ type alloyDBEngine struct {
 	mlFailed  map[string]bool
 	buildML   func(ctx context.Context, version, base string) (string, error)
 	mlGateway string
+	// mlKey makes (or reads) a server's service account key, which the
+	// Omni model relay takes (#2290), and removeKey forgets it; omniML is
+	// an Omni server's ML agent's settings. nil without the relay.
+	mlKey     func(server, project string) ([]byte, error)
+	removeKey func(server string)
+	omniML    func(ctx context.Context, spec alloydb.ServerSpec) (components.AlloyDBOmniML, error)
 	// ext are the extensions images built (#2302), by version, and
 	// extFailed the versions whose build failed; buildExt builds one
 	// (nil: alloyDBExtImage); extMu guards them.
@@ -704,6 +723,14 @@ func (e *alloyDBEngine) Start(ctx context.Context, spec alloydb.ServerSpec) erro
 	}
 	b := e.backend(spec)
 	b.HostDataPath = mnt
+	// Every server has a key the Omni model relay takes, so a node's
+	// calls are told apart; an Omni server's ML agent is given it (#2290).
+	if e.mlKey != nil {
+		if _, err := e.mlKey(spec.Server, spec.Project); err != nil {
+			e.logf("AlloyDB: %s's service account key: %v", spec.Server, err)
+		}
+	}
+	b = e.withOmniML(ctx, b, spec)
 	if err := e.inst.Apply(ctx, b.Manifest(e.inst.Namespace, e.inst.Instance)); err != nil {
 		return err
 	}
@@ -875,6 +902,9 @@ func (e *alloyDBEngine) Remove(ctx context.Context, server string) error {
 	if _, err := e.inst.Kubectl(ctx, "-n", e.inst.Namespace, "wait", "--for=delete", "pod", "-l", "app="+server,
 		"--timeout=120s"); err != nil && !strings.Contains(err.Error(), "no matching resources") {
 		return err
+	}
+	if e.removeKey != nil {
+		e.removeKey(server)
 	}
 	return e.deleteVolume(ctx, server)
 }

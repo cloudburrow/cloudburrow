@@ -695,6 +695,14 @@ func envVars(cfg config.Config, project, adcPath string) []envVar {
 				envVar{"CLOUDBURROW_ALLOYDB_CA_FILE", alloyDBCAFile(cfg),
 					"the certificate authority of AlloyDB's TLS endpoint and of its clusters: gRPC's GRPC_DEFAULT_SSL_ROOTS_FILE_PATH, or a JVM trust store"})
 		}
+		if a := recordedAlloyDBOmniRelay(cfg); a != "" {
+			vars = append(vars,
+				envVar{"CLOUDBURROW_ALLOYDB_OMNI_RELAY_ENDPOINT", a,
+					"the AlloyDB Omni engine's model relay (#2290): oauth2.googleapis.com and *aiplatform.googleapis.com over TLS (send that name as SNI), " +
+						"which an Omni server's ML agent signs in to with its key and calls Vertex AI through; trust CLOUDBURROW_ALLOYDB_CA_FILE"},
+				envVar{"CLOUDBURROW_ALLOYDB_OMNI_KEYS_DIR", alloyDBOmniKeysDir(cfg),
+					"each AlloyDB server's service account key, <server>.json, which only the model relay accepts"})
+		}
 		if c := recordedAlloyDBConnector(cfg); c != "" {
 			vars = append(vars, envVar{"CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT", c,
 				"the AlloyDB connectors' TLS listener, moved off port 5433 (another instance holds it); the connectors dial 5433 at the address GetConnectionInfo reports, so only a dialer that redirects reads this"})
