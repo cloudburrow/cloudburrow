@@ -103,14 +103,9 @@ func (s *Server) NewResolver(opts ResolverOptions) *Resolver {
 
 // Start listens on UDP and TCP.
 func (r *Resolver) Start() error {
-	pc, err := net.ListenPacket("udp", r.opts.Addr)
-	if err != nil {
-		return fmt.Errorf("cloud dns: %w", err)
-	}
 	// TCP on the same port UDP took, when it was OS-assigned.
-	ln, err := net.Listen("tcp", pc.LocalAddr().String())
+	pc, ln, err := listenPair(r.opts.Addr)
 	if err != nil {
-		_ = pc.Close()
 		return fmt.Errorf("cloud dns: %w", err)
 	}
 	h := mdns.HandlerFunc(r.ServeDNS)
@@ -715,13 +710,8 @@ func (r *Resolver) listenInbound(network string) (*inboundListener, error) {
 	if host == "" {
 		host = "127.0.0.1"
 	}
-	pc, err := net.ListenPacket("udp", net.JoinHostPort(host, "0"))
+	pc, ln, err := listenPair(net.JoinHostPort(host, "0"))
 	if err != nil {
-		return nil, err
-	}
-	ln, err := net.Listen("tcp", pc.LocalAddr().String())
-	if err != nil {
-		_ = pc.Close()
 		return nil, err
 	}
 	id := &identity{private: true, network: network, project: projectOf(network), source: "inbound-forwarding"}
