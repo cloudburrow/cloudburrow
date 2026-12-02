@@ -23013,8 +23013,7 @@
     "Key": "cloudasset",
     "Title": "Cloud Asset Inventory API (v1)",
     "counts": {
-      "Unimplemented": 6,
-      "Verified": 17
+      "Verified": 23
     },
     "rows": [
       {
@@ -23034,41 +23033,53 @@
       },
       {
         "method": "google.cloud.asset.v1.AssetService/AnalyzeMove",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the impact of moving a project between folders or organizations on its IAM and organization policies; not built in #2361"
+        "status": "Verified",
+        "tests": [
+          "test/compat/cloudasset2366_test.go:245 TestCloudAsset2366Analysis"
+        ]
       },
       {
         "method": "google.cloud.asset.v1.AssetService/AnalyzeOrgPolicies",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): organization policy analysis over the scope's constraints; not built in #2361 (ORG_POLICY assets list the policies themselves)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/cloudasset2366_test.go:245 TestCloudAsset2366Analysis"
+        ]
       },
       {
         "method": "google.cloud.asset.v1.AssetService/AnalyzeOrgPolicyGovernedAssets",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): organization policy analysis over the scope's constraints; not built in #2361 (ORG_POLICY assets list the policies themselves)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/cloudasset2366_test.go:245 TestCloudAsset2366Analysis"
+        ]
       },
       {
         "method": "google.cloud.asset.v1.AssetService/AnalyzeOrgPolicyGovernedContainers",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): organization policy analysis over the scope's constraints; not built in #2361 (ORG_POLICY assets list the policies themselves)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/cloudasset2366_test.go:245 TestCloudAsset2366Analysis"
+        ]
       },
       {
         "method": "google.cloud.asset.v1.AssetService/BatchGetAssetsHistory",
         "status": "Verified",
         "tests": [
-          "test/compat/cloudasset2361_test.go:104 TestCloudAsset2361InventoryAcrossServices"
+          "test/compat/cloudasset2361_test.go:104 TestCloudAsset2361InventoryAcrossServices",
+          "test/compat/cloudasset2366r3cases_test.go:60 TestCloudAsset2366Sources"
         ]
       },
       {
         "method": "google.cloud.asset.v1.AssetService/BatchGetEffectiveIamPolicies",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the effective allow policies of resources up their ancestry; not built in #2361 (AnalyzeIamPolicy and SearchAllIamPolicies read the same policies)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/cloudasset2366_test.go:245 TestCloudAsset2366Analysis"
+        ]
       },
       {
         "method": "google.cloud.asset.v1.AssetService/CreateFeed",
         "status": "Verified",
         "tests": [
-          "test/compat/cloudasset2361_test.go:347 TestCloudAsset2361FeedToPubSub"
+          "test/compat/cloudasset2361_test.go:347 TestCloudAsset2361FeedToPubSub",
+          "test/compat/cloudasset2366r3cases_test.go:60 TestCloudAsset2366Sources"
         ]
       },
       {
@@ -23121,7 +23132,12 @@
           "test/compat/cloudasset2361_services_test.go:155 TestCloudAsset2361CloudSQLAndRun",
           "test/compat/cloudasset2361_services_test.go:244 TestCloudAsset2361KubernetesEngine",
           "test/compat/cloudasset2361_services_test.go:39 TestCloudAsset2361ComputeEngine",
-          "test/compat/cloudasset2361_test.go:104 TestCloudAsset2361InventoryAcrossServices"
+          "test/compat/cloudasset2361_test.go:104 TestCloudAsset2361InventoryAcrossServices",
+          "test/compat/cloudasset2366_test.go:143 TestCloudAsset2366MoreSources",
+          "test/compat/cloudasset2366r3cases_test.go:60 TestCloudAsset2366Sources",
+          "test/compat/cloudasset2366r3more_test.go:36 TestCloudAsset2366ShardSources",
+          "test/compat/cloudasset2366r3more_test.go:46 TestDataprocAssetInventory",
+          "test/compat/cloudasset2366r3more_test.go:55 TestManagedKafkaAssetInventory"
         ]
       },
       {
@@ -23140,8 +23156,11 @@
       },
       {
         "method": "google.cloud.asset.v1.AssetService/QueryAssets",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): Cloud Asset Inventory's SQL (BigQuery Standard SQL over the asset tables, run as a job); CloudBurrow keeps no asset tables to query: ListAssets, SearchAllResources and ExportAssets to BigQuery (then a BigQuery query) give the same data"
+        "status": "Verified",
+        "tests": [
+          "test/compat/cloudasset2366_test.go:34 TestCloudAsset2366QueryAssets",
+          "test/compat/cloudasset2366r3cases_test.go:60 TestCloudAsset2366Sources"
+        ]
       },
       {
         "method": "google.cloud.asset.v1.AssetService/SearchAllIamPolicies",
@@ -23157,7 +23176,8 @@
           "test/compat/cloudasset2361_services_test.go:155 TestCloudAsset2361CloudSQLAndRun",
           "test/compat/cloudasset2361_services_test.go:244 TestCloudAsset2361KubernetesEngine",
           "test/compat/cloudasset2361_services_test.go:39 TestCloudAsset2361ComputeEngine",
-          "test/compat/cloudasset2361_test.go:104 TestCloudAsset2361InventoryAcrossServices"
+          "test/compat/cloudasset2361_test.go:104 TestCloudAsset2361InventoryAcrossServices",
+          "test/compat/cloudasset2366r3cases_test.go:60 TestCloudAsset2366Sources"
         ]
       },
       {

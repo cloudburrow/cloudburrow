@@ -42,7 +42,7 @@ func TestIAMPolicyAnalyzerThroughThePage(t *testing.T) {
 	p.waitFor(`document.querySelector("#analyzer-tab-analyze[aria-selected=true]") !== null && document.querySelector("#f-scope") !== null`)
 	var tabs []string
 	p.eval(`[...document.querySelectorAll("#view [role=tab]")].map((t) => t.textContent.trim())`, &tabs)
-	if strings.Join(tabs, "|") != "Analyze policies|Saved queries" {
+	if strings.Join(tabs, "|") != "Analyze policies|Saved queries|Organization policies" {
 		t.Errorf("tabs = %v; want Google's Analyze policies and Saved queries", tabs)
 	}
 	var labels string

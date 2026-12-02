@@ -54,8 +54,8 @@ func TestAssetInventoryThroughThePage(t *testing.T) {
 	p.waitFor(`document.querySelector("#asset-overview-types") !== null`)
 	var tabs []string
 	p.eval(`[...document.querySelectorAll("#view [role=tab]")].map((t) => t.textContent.trim())`, &tabs)
-	if strings.Join(tabs, "|") != "Overview|Resource|IAM Policy" {
-		t.Errorf("tabs = %v; want Google's Overview, Resource and IAM Policy", tabs)
+	if strings.Join(tabs, "|") != "Overview|Resource|IAM Policy|Assets|Feeds|Export|Query|Effective policies|Move analysis" {
+		t.Errorf("tabs = %v; want Google's Overview, Resource and IAM Policy, and Assets, Feeds, Export and Query (#2366)", tabs)
 	}
 	var overview string
 	p.eval(`document.querySelector("#asset-overview-types").textContent`, &overview)

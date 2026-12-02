@@ -1,6 +1,6 @@
 # Cloud Asset Inventory
 
-CloudBurrow serves Cloud Asset Inventory v1 (`cloudasset.googleapis.com`) in the CLI process. #2112 built the IAM policy analysis and saved queries. #2361 built the inventory: listing, history, search, export and feeds. Google publishes no emulator, so it is built to Google's reference. The inventory is read from the instance's own products, not seeded: a bucket you create through Cloud Storage's API is an asset the next time you ask.
+CloudBurrow serves Cloud Asset Inventory v1 (`cloudasset.googleapis.com`) in the CLI process. #2112 built the IAM policy analysis and saved queries. #2361 built the inventory: listing, history, search, export and feeds. #2366 added the sources of every other served product, `queryAssets`, `effectiveIamPolicies:batchGet`, `analyzeMove`, the three organization policy analyses, enforcement of the `cloudasset.*` permissions and the console's Assets, Feeds, Export, Query, Effective policies and Move analysis tabs. Google publishes no emulator, so it is built to Google's reference. The inventory is read from the instance's own products, not seeded: a bucket you create through Cloud Storage's API is an asset the next time you ask.
 
 It is on the Resource Manager port (`--port-resourcemanager`, default `9007`), JSON only, whatever `--services` selects. `eval "$(cloudburrow env)"` exports `CLOUDBURROW_RESOURCEMANAGER_ENDPOINT`. Use the official client's REST transport:
 
@@ -31,7 +31,65 @@ Round 1 sources:
 | Cloud Run | `Service`, `Revision` (Knative v1 representation, as Google's), `Job` |
 | Cloud KMS | `KeyRing`, `CryptoKey`, `CryptoKeyVersion`, `ImportJob`, `EkmConnection` |
 
-Relationships: `COMPUTE_INSTANCE_USE_DISK` and `COMPUTE_DISK_USED_BY_INSTANCE`, `PUBSUB_TOPIC_TO_SUBSCRIPTION` and `PUBSUB_SUBSCRIPTION_TO_TOPIC`, and `GKE_CLUSTER_TO_NODE_POOL` and `GKE_NODE_POOL_TO_CLUSTER`. A product that is not running contributes nothing. Every other asset type is listed in [gaps.md](gaps.md#cloud-asset-inventory), tracked by #2366.
+Round 2 sources (#2366) read each product through its own REST API at the instance's address for it, so `resource.data` is exactly what that API answers:
+
+| Product | Asset types |
+|---|---|
+| Secret Manager | `Secret`, `SecretVersion` |
+| Cloud Tasks | `Queue` |
+| Cloud Scheduler | `Job` |
+| Cloud Logging | `LogBucket`, `LogView`, `LogSink`, `LogMetric` |
+| Spanner | `Instance`, `Database`, `Backup` |
+| Bigtable | `Instance`, `Cluster`, `Table`, `Backup`, `AppProfile` (names under `//bigtable.googleapis.com`, as Google's) |
+| Firestore | `Database` |
+| Memorystore | `redis.googleapis.com/Instance` and `Cluster`, `memorystore.googleapis.com/Instance` |
+| Dataflow | `Job` |
+| Dataproc | `Cluster`, `Job`, `AutoscalingPolicy`, `WorkflowTemplate`, `Batch` |
+| AlloyDB | `Cluster`, `Instance`, `Backup` |
+| Filestore | `Instance`, `Snapshot`, `Backup` |
+| Artifact Registry | `Repository`, `DockerImage` |
+| Cloud Functions | `Function` (v2) |
+| Workflows | `Workflow` |
+| Eventarc | `Trigger`, `Channel` |
+| Certificate Authority Service | `CaPool`, `CertificateAuthority`, `Certificate`, `CertificateTemplate` |
+| App Hub | `Application`, `Service`, `Workload`, `ServiceProjectAttachment` |
+| Parameter Manager | `Parameter`, `ParameterVersion` |
+| Cloud Build | `BuildTrigger` |
+| Cloud Monitoring | `AlertPolicy` |
+| Database Migration | `ConnectionProfile`, `MigrationJob` |
+| Secure Source Manager | `Instance`, `Repository` |
+| Cloud Run | `Execution` (beside round 1's) |
+| Cloud KMS | `KeyHandle` (beside round 1's) |
+| BigQuery | `Model`, `RowAccessPolicy` (beside round 1's) |
+
+Round 3 sources (#2366):
+
+| Product | Asset types |
+|---|---|
+| IAM | `ServiceAccountKey`, `WorkloadIdentityPool`, `WorkloadIdentityPoolProvider` (beside round 1's) |
+| Resource Manager | `TagBinding`, `Lien` (beside round 1's) |
+| Cloud Run | `DomainMapping` (Knative v1 representation) |
+| Cloud Logging | `Link`, `SavedQuery`, `RecentQuery`, `Settings` (beside round 2's) |
+| Cloud DNS | `ManagedZone`, `Policy` |
+| Service Directory | `Namespace`, `Service`, `Endpoint` |
+| Compute Engine | `FirewallPolicy`: a project's global and regional network firewall policies, and a folder's or the organization's hierarchical ones |
+| Backup and DR | `BackupVault`, `DataSource`, `Backup`, `BackupPlan`, `BackupPlanRevision`, `BackupPlanAssociation`, `DataSourceReference` |
+| Developer Connect | `Connection`, `GitRepositoryLink`, `InsightsConfig` |
+| Dataform | `Repository`, `Workspace`, `ReleaseConfig`, `WorkflowConfig`, `CompilationResult`, `WorkflowInvocation` (v1beta1), `Folder`, `TeamFolder` (v1) |
+| Managed Service for Apache Kafka | `Cluster`, `ConnectCluster` |
+| Vertex AI | `BatchPredictionJob`, `CachedContent`, `CustomJob`, `DataLabelingJob`, `Dataset`, `DeploymentResourcePool`, `Endpoint`, `FeatureGroup`, `FeatureOnlineStore`, `Featurestore`, `HyperparameterTuningJob`, `Index`, `IndexEndpoint`, `MetadataStore`, `Model`, `ModelDeploymentMonitoringJob`, `NasJob`, `NotebookExecutionJob`, `NotebookRuntime`, `NotebookRuntimeTemplate`, `PipelineJob`, `ReasoningEngine`, `SpecialistPool`, `Tensorboard`, `TrainingPipeline`, `TuningJob` |
+
+Names follow Google's resource name format. Where it names the project by number, so does CloudBurrow: every Cloud Logging type, Cloud Tasks' `Queue`, Service Directory's `Namespace`, Vertex AI's types, and IAM's workload identity pools and providers. Round 2 named Logging's and Cloud Tasks' assets by project ID; round 3 corrected them. Cloud DNS's `ManagedZone` and `Policy` are named by their numeric ID (`projects/ID/managedZones/NUMBER`). A hierarchical firewall policy is `//compute.googleapis.com/locations/global/firewallPolicies/ID`, an asset of its folder or organization.
+
+Google's supported asset types page keeps some types out of some APIs, and so does CloudBurrow:
+- `Lien`: not in `listAssets`, export (`exportAssets`, `queryAssets`) or feeds. `batchGetAssetsHistory` and the console's change history still have it.
+- `TagBinding` and Managed Kafka's `ConnectCluster`: not in `searchAllResources` or `searchAllIamPolicies`.
+
+Vector Search (`vectorsearch.googleapis.com`) has no Cloud Asset Inventory types: its indexes are Vertex AI's `Index` and `IndexEndpoint`. Cloud DNS's response policies and policies, Managed Kafka's Connect clusters and Backup and DR's management servers answer 501 on main (their rounds are open), so their sources list nothing until those land.
+
+A collection under a location is listed at `locations/-` where the API accepts it, else at each location its `ListLocations` answers, else at each of Google's regions and `global`. The sources read their products eight at a time, each for at most 30 seconds.
+
+Relationships: `COMPUTE_INSTANCE_USE_DISK` and `COMPUTE_DISK_USED_BY_INSTANCE`, `PUBSUB_TOPIC_TO_SUBSCRIPTION` and `PUBSUB_SUBSCRIPTION_TO_TOPIC`, and `GKE_CLUSTER_TO_NODE_POOL` and `GKE_NODE_POOL_TO_CLUSTER`. A product that is not running contributes nothing. The asset types still without a source are listed in [gaps.md](gaps.md#cloud-asset-inventory).
 
 ## History and feeds
 
@@ -41,6 +99,11 @@ CloudBurrow takes a snapshot of the inventory at each read and, while feeds exis
 - The console's change history reads it.
 
 A change that happens and is undone between two snapshots is not seen. Google sees every change.
+
+Updates and deletions are recorded from every source (#2366):
+- An update is a change of the asset's content, compared by hash.
+- A deletion is recorded when a snapshot that covers the asset's type no longer has it. A request filtered to some asset types covers only those types.
+- A source that fails to read its product (an error, a 5xx answer or its 30 seconds running out) covers none of its types, so its assets are not marked deleted.
 
 A feed publishes to a Pub/Sub topic of the instance:
 - The first message is a welcome string, as Google documents.
@@ -65,22 +128,33 @@ The destination is checked as Google documents:
 - `listAssets`: page size 100 by default, 1,000 at most.
 - `searchAllResources` and `searchAllIamPolicies`: page size 100 by default, 500 at most.
 - A page size above the maximum is clamped, as on Google.
-- `batchGetAssetsHistory`: at most 100 names, project parent only.
+- `batchGetAssetsHistory`: at most 100 names, a project or organization parent.
 - `readTime`: 35 days back at most.
+
+## Query
+
+`queryAssets` (`POST {parent}:queryAssets`) runs GoogleSQL on the instance's BigQuery, which must be among `--services` (FAILED_PRECONDITION otherwise). The statement names Google's tables:
+- `STANDARD_METADATA`: every asset's name, type, resource metadata, IAM policy, ancestors and update time;
+- `IAM_POLICY`: the assets with an allow policy;
+- one table per asset type, its name the type with `.` and `/` as `_` (`compute_googleapis_com_Instance`), with `resource.data` as records.
+
+Only the tables the statement names are loaded, into a hidden dataset of the scope's first project that is deleted after the query. Limits as Google documents them: a SELECT (or WITH) only; `readTime` up to 35 days back and a `readTimeWindow` of at most 7 days; 1,000 rows a page by default and at most; a 64-character `jobReference` that pages the result for 24 hours; an `outputConfig.bigqueryDestination` table written with `WRITE_EMPTY` (the default), `WRITE_TRUNCATE` or `WRITE_APPEND`. The response is always `done`. The column set of each table follows Google's export schema (UNVERIFIED, re-read 2026-12-01: Google does not publish the query tables' schema).
+
+## Analysis
+
+- `effectiveIamPolicies:batchGet`: at most 20 full resource names; each resource's allow policies from itself up to the scope, nearest first.
+- `analyzeMove`: a project to a folder or organization. FULL gives the blockers and the warnings, BASIC the blockers alone, grouped by service: Resource Manager's blockers (a move to its current parent, and, with IAM enforcement on, `resourcemanager.projects.move` missing on the project, its parent or the destination), and warnings for every inherited IAM binding the project gains or loses and every organization policy whose effective value changes. Google does not publish its catalogue of blockers and warnings (UNVERIFIED, re-read 2026-12-01).
+- `analyzeOrgPolicies`, `analyzeOrgPolicyGovernedContainers`, `analyzeOrgPolicyGovernedAssets`: an organization scope and one Google-defined or custom constraint; each container's consolidated policy and its policy bundle; Google's filter fields, in snake or camel case; page size 20 (policies) or 100 (the governed methods) by default, 200 at most. The constraint's default appears last in the bundle, with no attached resource (UNVERIFIED, re-read 2026-12-01). Governed assets are the asset types each canned constraint's product owns, `IAM_POLICY` for `iam.allowedPolicyMemberDomains`, and every located resource for `gcp.resourceLocations`; a constraint whose assets are not mapped is INVALID_ARGUMENT (UNVERIFIED, re-read 2026-12-01: Google lists the supported constraints but not each one's asset types).
+
+## IAM enforcement
+
+With `--iam-enforcement=on` every method needs its `cloudasset.*` permissions on the parent, as Google's access-control page lists them: `cloudasset.assets.list*` and `export*` by content type, `searchAllResources`, `searchAllIamPolicies`, `queryResource` (`queryIamPolicy` when `IAM_POLICY` is queried), `analyzeIamPolicy`, `analyzeMove`, `analyzeOrgPolicy` with the searches it reads, and `cloudasset.feeds.*` and `cloudasset.savedqueries.*`; a feed's create and update also need the export permission of its content type. A denial is PERMISSION_DENIED in Google's wording (UNVERIFIED, re-read 2026-12-01).
 
 ## Not served
 
-These methods return 501 with the reason:
-- `queryAssets`
-- `effectiveIamPolicies:batchGet`
-- `analyzeMove`
-- the three `analyzeOrgPolicy*` methods
-
-These content types also return 501:
+These content types return 501 with the reason, from every method that takes them and as `queryAssets` tables:
 - `ACCESS_POLICY`: Access Context Manager is not served.
-- `OS_INVENTORY`: VM Manager is not served.
-
-IAM enforcement does not check `cloudasset.*` permissions.
+- `OS_INVENTORY`: VM Manager's OS inventory is not served.
 
 ## Console
 
@@ -88,5 +162,15 @@ IAM & Admin > **Asset Inventory** has Google's three tabs:
 - **Overview**: the scope's resources counted by type and by location.
 - **Resource**: Google's query syntax, a resource-type filter, and a resource's details with its change history.
 - **IAM Policy**: the scope's allow-policy bindings, searched by principal, role or permission.
+
+and, since #2366:
+- **Assets**: `listAssets` by content type, asset types and read time, and an asset's JSON.
+- **Feeds**: create, view, edit and delete feeds.
+- **Export**: to a Cloud Storage object or prefix, or a BigQuery table, followed to the end.
+- **Query**: `queryAssets`, paged by its job reference or saved to a BigQuery table.
+- **Effective policies**: `effectiveIamPolicies:batchGet`.
+- **Move analysis**: `analyzeMove` of the toolbar's project.
+
+IAM & Admin > **Policy Analyzer** has an **Organization policies** tab (the three organization policy analyses) and an **Edit** on each saved query (`GetSavedQuery`, `UpdateSavedQuery`).
 
 A scope field changes the project to a folder or the organization.
