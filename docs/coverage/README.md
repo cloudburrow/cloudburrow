@@ -52,14 +52,14 @@ Do not edit these files by hand.
 | [Compute Engine API (v1): VPC networking](compute.md) | 643 | 329 | 0 | 59 | 255 | 0 | 0 | 0 |
 | [Network Connectivity API (v1)](networkconnectivity.md) | 62 | 18 | 0 | 44 | 0 | 0 | 0 | 0 |
 | [Cloud Storage companion APIs (Batch Operations, Insights, Transfer v1)](storagejobs.md) | 50 | 50 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [Backup and DR Service API (v1)](backupdr.md) | 61 | 47 | 0 | 14 | 0 | 0 | 0 | 0 |
+| [Backup and DR Service API (v1)](backupdr.md) | 61 | 55 | 0 | 6 | 0 | 0 | 0 | 0 |
 | [Cloud Identity API (v1)](cloudidentity.md) | 70 | 70 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [Cloud Asset Inventory API (v1)](cloudasset.md) | 23 | 17 | 0 | 6 | 0 | 0 | 0 | 0 |
+| [Cloud Asset Inventory API (v1)](cloudasset.md) | 23 | 23 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Cloud Quotas API (v1)](cloudquotas.md) | 8 | 8 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Cloud Billing API and Budget API (v1)](billing.md) | 18 | 18 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Site Verification API (v1)](siteverification.md) | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Observability API (v1)](observability.md) | 45 | 45 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [Cloud DNS API (v1)](dns.md) | 51 | 17 | 0 | 34 | 0 | 0 | 0 | 0 |
+| [Cloud DNS API (v1)](dns.md) | 51 | 35 | 0 | 16 | 0 | 0 | 0 | 0 |
 | [Workload Identity Federation (IAM v1 pools, STS v1)](workloadidentity.md) | 88 | 63 | 0 | 25 | 0 | 0 | 0 | 0 |
 | [Certificate Authority Service (v1)](privateca.md) | 29 | 29 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Parameter Manager (v1)](parametermanager.md) | 22 | 22 | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -68,7 +68,7 @@ Do not edit these files by hand.
 | [Dataproc (v1): clusters, jobs, workflow templates, autoscaling policies and Serverless for Apache Spark](dataproc.md) | 44 | 44 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Dataflow (v1b3): jobs, messages, metrics, snapshots and templates](dataflow.md) | 18 | 18 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Database Migration Service (v1)](datamigration.md) | 41 | 40 | 0 | 1 | 0 | 0 | 0 | 0 |
-| [Managed Service for Apache Kafka (v1)](managedkafka.md) | 35 | 14 | 0 | 21 | 0 | 0 | 0 | 1 |
+| [Managed Service for Apache Kafka (v1)](managedkafka.md) | 35 | 35 | 0 | 0 | 0 | 0 | 0 | 5 |
 | [App Hub (v1)](apphub.md) | 31 | 31 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [AlloyDB for PostgreSQL (v1)](alloydb.md) | 37 | 37 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Filestore (v1)](filestore.md) | 18 | 18 | 0 | 0 | 0 | 0 | 0 | 0 |

@@ -115,6 +115,10 @@ type Server struct {
 	addr    string
 	engines []Engine
 
+	// enforced is the servers of the instances with connectorEnforcement
+	// REQUIRED (connectorenforcement.go), refreshed with every save, which
+	// the tunnels' gates read without the instances' lock.
+	enforced sync.Map
 	// epMu guards epLast, the private endpoints last read (privateip.go).
 	epMu   sync.Mutex
 	epLast endpoints

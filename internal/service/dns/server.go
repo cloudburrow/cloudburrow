@@ -83,6 +83,14 @@ type Server struct {
 	zones map[string]*zone // by project/name
 	// zoneOps are each zone's update operations, by project/name.
 	zoneOps map[string][]*dnsv1.Operation
+	// policies are the DNS server policies, respPolicies the response
+	// policies, by project/name.
+	policies     map[string]*policyEntry
+	respPolicies map[string]*responsePolicyEntry
+	// gen counts the changes, so the resolver's snapshot is remade only
+	// after one; snap is the last snapshot, of snapGen.
+	gen, snapGen uint64
+	snap         *snapshot
 }
 
 // zone is a managed zone and what the API keeps beside it.
@@ -100,8 +108,10 @@ type zone struct {
 
 // state is the persisted form.
 type state struct {
-	Zones   map[string]*zone              `json:"zones"`
-	ZoneOps map[string][]*dnsv1.Operation `json:"zoneOps,omitempty"`
+	Zones            map[string]*zone                `json:"zones"`
+	ZoneOps          map[string][]*dnsv1.Operation   `json:"zoneOps,omitempty"`
+	Policies         map[string]*policyEntry         `json:"policies,omitempty"`
+	ResponsePolicies map[string]*responsePolicyEntry `json:"responsePolicies,omitempty"`
 }
 
 // New returns a Server with its records restored from opts.State.
@@ -109,7 +119,8 @@ func New(opts Options) (*Server, error) {
 	if opts.Now == nil {
 		opts.Now = time.Now
 	}
-	s := &Server{opts: opts, zones: map[string]*zone{}, zoneOps: map[string][]*dnsv1.Operation{}}
+	s := &Server{opts: opts, zones: map[string]*zone{}, zoneOps: map[string][]*dnsv1.Operation{},
+		policies: map[string]*policyEntry{}, respPolicies: map[string]*responsePolicyEntry{}}
 	if opts.State == "" {
 		return s, nil
 	}
@@ -130,6 +141,17 @@ func New(opts Options) (*Server, error) {
 	if st.ZoneOps != nil {
 		s.zoneOps = st.ZoneOps
 	}
+	if st.Policies != nil {
+		s.policies = st.Policies
+	}
+	if st.ResponsePolicies != nil {
+		s.respPolicies = st.ResponsePolicies
+	}
+	for _, e := range s.respPolicies {
+		if e.Rules == nil {
+			e.Rules = map[string]*dnsv1.ResponsePolicyRule{}
+		}
+	}
 	for _, z := range s.zones {
 		if z.Rrsets == nil {
 			z.Rrsets = map[string]*dnsv1.ResourceRecordSet{}
@@ -139,10 +161,11 @@ func New(opts Options) (*Server, error) {
 }
 
 func (s *Server) saveLocked() error {
+	s.gen++
 	if s.opts.State == "" {
 		return nil
 	}
-	b, err := json.MarshalIndent(state{Zones: s.zones, ZoneOps: s.zoneOps}, "", "  ")
+	b, err := json.MarshalIndent(state{Zones: s.zones, ZoneOps: s.zoneOps, Policies: s.policies, ResponsePolicies: s.respPolicies}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("dns: %w", err)
 	}
@@ -174,6 +197,16 @@ func (s *Server) ResetProject(project string) error {
 		if project == "" || z.Project == project {
 			delete(s.zones, k)
 			delete(s.zoneOps, k)
+		}
+	}
+	for k, e := range s.policies {
+		if project == "" || e.Project == project {
+			delete(s.policies, k)
+		}
+	}
+	for k, e := range s.respPolicies {
+		if project == "" || e.Project == project {
+			delete(s.respPolicies, k)
 		}
 	}
 	err := s.saveLocked()

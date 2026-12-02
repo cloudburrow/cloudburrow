@@ -274,20 +274,23 @@ func TestGCPCWaitCancelsTheJob(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Both waits are polling their job before the cancel: the Flex
+	// Template's launch and its wait can trail the Python job's under the
+	// race detector, and a job no wait has started on is not cancelled.
 	for deadline := time.Now().Add(10 * time.Second); ; {
 		r.mu.Lock()
-		polls := 0
+		polls := map[string]int{}
 		for _, c := range r.calls {
-			if c == "GET /v1b3/projects/p/locations/us-central1/jobs/py-1" {
-				polls++
+			if id, ok := strings.CutPrefix(c, "GET /v1b3/projects/p/locations/us-central1/jobs/"); ok {
+				polls[id]++
 			}
 		}
 		r.mu.Unlock()
-		if polls >= 2 {
+		if polls["py-1"] >= 2 && polls["flex-1"] >= 2 {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatal("the wait never polled the job")
+			t.Fatalf("the waits never polled both jobs: %v", polls)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}

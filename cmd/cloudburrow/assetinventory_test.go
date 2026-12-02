@@ -141,7 +141,8 @@ func TestInventoryErrors(t *testing.T) {
 		{"/v1/projects/an-proj:searchAllResources", url.Values{"orderBy": {"bogus"}}, http.StatusBadRequest},
 		{"/v1/projects/an-proj:searchAllIamPolicies", url.Values{"query": {"NOT policy:x"}}, http.StatusBadRequest},
 		{"/v1/" + f.folder + ":batchGetAssetsHistory", url.Values{"assetNames": {"//x"}, "contentType": {"RESOURCE"}}, http.StatusBadRequest},
-		{"/v1/projects/an-proj:queryAssets", nil, http.StatusNotImplemented},
+		// queryAssets is served since #2366: an empty request is refused.
+		{"/v1/projects/an-proj:queryAssets", nil, http.StatusBadRequest},
 	} {
 		method := http.MethodGet
 		if strings.HasSuffix(c.path, ":queryAssets") {
@@ -417,20 +418,23 @@ func TestConsoleAssetInventoryCalls(t *testing.T) {
 	}
 }
 
-// TestCloudAssetUnservedAre501: Cloud Asset's methods CloudBurrow does not
-// serve are 501 NOT_IMPLEMENTED with why, as tools/coverage's registry
-// classifies them.
+// TestCloudAssetUnservedAre501: the content types of products
+// CloudBurrow does not serve (Access Context Manager's ACCESS_POLICY, VM
+// Manager's OS_INVENTORY) are 501 NOT_IMPLEMENTED with why, wherever a
+// method takes them; every method is served since #2366.
 func TestCloudAssetUnservedAre501(t *testing.T) {
 	f, _ := newInventoryFixture(t)
-	for _, c := range []struct{ method, path string }{
-		{http.MethodPost, "/v1/projects/an-proj:queryAssets"},
-		{http.MethodGet, "/v1/projects/an-proj/effectiveIamPolicies:batchGet"},
-		{http.MethodGet, "/v1/projects/an-proj:analyzeMove"},
-		{http.MethodGet, "/v1/organizations/1:analyzeOrgPolicies"},
-		{http.MethodGet, "/v1/organizations/1:analyzeOrgPolicyGovernedContainers"},
-		{http.MethodGet, "/v1/organizations/1:analyzeOrgPolicyGovernedAssets"},
+	org := resourcemanager.OrganizationName
+	for _, c := range []struct{ method, path, body string }{
+		{http.MethodGet, "/v1/" + org + "/assets?contentType=ACCESS_POLICY", ""},
+		{http.MethodGet, "/v1/projects/an-proj/assets?contentType=OS_INVENTORY", ""},
+		{http.MethodPost, "/v1/projects/an-proj:exportAssets", `{"contentType":"OS_INVENTORY","outputConfig":{"gcsDestination":{"uri":"gs://b/o"}}}`},
+		{http.MethodPost, "/v1/projects/an-proj:queryAssets", `{"statement":"SELECT name FROM OS_INVENTORY"}`},
+		{http.MethodPost, "/v1/" + org + ":queryAssets", `{"statement":"SELECT name FROM ACCESS_POLICY"}`},
 	} {
-		if code, b := f.call(t, c.method, c.path, nil, ""); code != http.StatusNotImplemented || !strings.Contains(string(b), "not served") {
+		path, q, _ := strings.Cut(c.path, "?")
+		v, _ := url.ParseQuery(q)
+		if code, b := f.call(t, c.method, path, v, c.body); code != http.StatusNotImplemented || !strings.Contains(string(b), "not served") {
 			t.Errorf("%s %s = %d %s, want 501", c.method, c.path, code, b)
 		}
 	}

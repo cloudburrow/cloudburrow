@@ -63,6 +63,11 @@ section and add its link at the bottom.
 - Cloud DNS (part of #2350): managed zones, record sets and changes served by a local DNS server
   that VMs and GKE pods resolve private zones through, in the API, gcloud, Terraform and the
   console.
+- Cloud DNS round 2 (part of #2350): forwarding and peering zones, DNS server policies (inbound
+  forwarding, alternative name servers, query logging) and response policies with their rules, in
+  the API, gcloud, Terraform and the console's DNS server policies and Response policies tabs; VMs,
+  GKE pods and Cloud Run services resolve in the VPC's order, and a private forwarding target is
+  reached at its own address.
 - Service Directory (part of #2357): v1 and v1beta1 namespaces, services and endpoints with IAM
   policies and ResolveService, Cloud DNS Service Directory zones, gcloud, Terraform and the console.
 - Dataflow jobs' workers run on the job's VPC network (`network`, `subnetwork`), reached through the
@@ -73,6 +78,21 @@ section and add its link at the bottom.
 
 ### Databases
 
+- Spanner for PostgreSQL databases: roles (`CREATE ROLE`, `DROP ROLE`, `GRANT`, `REVOKE`) and
+  placements (`CREATE PLACEMENT ... WITH (...)`, `DROP PLACEMENT`, `PLACEMENT KEY` columns), on
+  the patched emulator release `1.5.58-cb.b9016d8b27b1` (#2343, #2346).
+- Cloud SQL (part of #1524): `settings.connectorEnforcement` `REQUIRED`, REGIONAL read replicas and
+  their failover, switchover with a REGIONAL primary, cross-project read replicas and
+  point-in-time restore, IAM groups' database roles, and a replica of a replica of the server
+  `cloudburrow up` runs; `geminiConfig` is ignored, as all its fields are output only. The console
+  offers Allow only Cloud SQL connectors and a replica's Zonal availability.
+- Memorystore (part of #1524): token auth turned on by `UpdateCluster` and `UpdateInstance`, with
+  the console's Edit auth mode; Memorystore for Valkey migrates into a CLUSTER_DISABLED instance
+  with in-transit encryption, and a source that asks for AUTH fails at once. Memorystore for Redis
+  Cluster lists its automatic Private Service Connect connection in `cluster_endpoints` under
+  `psc_auto_connection` (part of #1578).
+- Backup and DR (part of #1524): management servers and `serviceConfig.initialize` (Google's
+  default vault and backup plans), from the API, gcloud, Terraform and the console's Overview.
 - Cloud SQL and AlloyDB check passwords on every sign-in and refuse a wrong one, as Google does;
   Cloud SQL Studio and AlloyDB Studio sign in with a password or IAM database authentication, and
   `gcloud sql connect` and the Cloud SQL Auth Proxy are tested end to end (#2208).
@@ -88,6 +108,16 @@ section and add its link at the bottom.
 - Spanner `PLAN` and `PROFILE` now plan quantified path patterns of several edges, path modes on
   part of a path, graph element and path functions, properties defined by expressions, and SQL
   lambdas, subscripts, `WINDOW` clauses and `TABLESAMPLE` of a subquery (part of #2029).
+- Spanner `PROFILE` reports a seeking scan's `Seek Count` and the query's `optimizer_version`
+  (gcloud's OPTIMIZER_VERSION column, Spanner Studio's "Query optimizer version"); the
+  `optimizer_version` query option takes Google's values and refuses others with
+  `INVALID_ARGUMENT` in every mode (part of #2029).
+- Spanner's query optimizer controls, in both dialects: the `OPTIMIZER_VERSION` and
+  `OPTIMIZER_STATISTICS_PACKAGE` statement hints, the `optimizer_version` and
+  `optimizer_statistics_package` database options (in `DATABASE_OPTIONS` and the DDL), Google's
+  rows in `SPANNER_SYS.SUPPORTED_OPTIMIZER_VERSIONS`, and statistics packages (`ANALYZE`,
+  `INFORMATION_SCHEMA.SPANNER_STATISTICS`, `ALTER STATISTICS ... SET OPTIONS (allow_gc = ...)`),
+  with the hint, query option and database option taking precedence in that order (#2369).
 - Cloud SQL IAM group authentication: `CLOUD_IAM_GROUP` users on PostgreSQL and MySQL 8.0+, whose
   Cloud Identity group members sign in with their own tokens and get their accounts and roles
   from the groups (part of #1524).
@@ -136,6 +166,25 @@ section and add its link at the bottom.
   workspace is behind its branch, Push only while it has commits to push, neither when it is in sync
   ("Workspace is up to date"); Push is disabled with uncommitted changes, Pull with uncommitted
   changes or unpushed commits.
+- More Google-provided Dataflow templates (part of #2266): `Sourcedb_to_Spanner_Flex` (Cloud SQL
+  for MySQL and PostgreSQL into Spanner, with its Avro files) and `Avro_to_Spanner_Data_Validator`
+  (its validation tables in BigQuery); `Spanner_to_SourceDb` (reverse replication through a Spanner
+  change stream into Cloud SQL for MySQL); `Bigtable_Change_Streams_to_HBase` (an HBase on a Compute
+  Engine VM); and `Managed_IO_to_Managed_IO` with its BIGQUERY source and sink (its KAFKA and ICEBERG
+  connectors are not on the classpath of the template's module at the release built, so they fail
+  the launch as they would on an image built from it). Flex Template launches pass the environment's
+  `machineType`, `numWorkers`, `workerZone` and `workerRegion` to the template (the migration
+  templates refuse fewer than 4 vCPUs, as Google's do). The Kafka templates' TLS and SASL_SCRAM_512
+  authentication run, their passwords read from Secret Manager at its Google host; SASL_PLAIN, and
+  Pub/Sub to Redis's `sslEnabled` against a Memorystore instance's own CA, fail as on Google (the
+  templates trust the JVM's default CAs only).
+- Dataflow's MongoDB templates (`MongoDB_to_BigQuery`, `MongoDB_to_BigQuery_CDC`,
+  `BigQuery_to_MongoDB`, `Cloud_PubSub_to_MongoDB` and `_Xlang`, `Mongodb_To_Mongodb`) run against
+  Firestore with MongoDB compatibility, which a job reaches at Google's
+  `UID.LOCATION.firestore.goog:443` host over TLS; ClickHouse's templates (`BigQuery_to_ClickHouse`,
+  `PubSub_to_ClickHouse`) write to a ClickHouse on the job's network; Pub/Sub to Redis's
+  `STREAMS_SINK` and `LOGGING_SINK` are tested. Firestore with MongoDB compatibility answers
+  `collStats` and the `$sample` stage (part of #2266).
 - BigQuery stateful continuous queries, exporting to Pub/Sub, Bigtable and Spanner (#2193).
 - Dataflow jobs, classic and Flex Templates, Google-provided templates, snapshots and the Jobs
   console with its Job graph, running Apache Beam pipelines (Python, Java, Go and Beam YAML) on a
@@ -155,6 +204,15 @@ section and add its link at the bottom.
 - Google's streaming Dataflow templates with Python UDFs: Pub/Sub to BigQuery, Pub/Sub Proto to
   BigQuery and Cloud Storage Text to BigQuery (Stream) (`PubSub_to_BigQuery_Xlang`,
   `PubSub_Proto_to_BigQuery_Xlang`, `Stream_GCS_Text_to_BigQuery_Xlang`) (part of #2256).
+- Google's Elasticsearch Dataflow templates (Cloud Storage, BigQuery and Pub/Sub to Elasticsearch,
+  each also with a Python UDF), against Elasticsearch on a Compute Engine VM of the job's network,
+  and the templates Google hides from its console: Kafka to BigQuery, Kafka to Cloud Storage,
+  Pub/Sub to Kafka, JDBC to Pub/Sub Auto and Pub/Sub CDC to BigQuery, launched at their paths.
+  Firestore to Firestore copies from and to the `(default)` database: its Datastore `__kind__`
+  query answers the Firestore collections and the Datastore kinds both. BigQuery's front now
+  takes a POST with `X-HTTP-Method-Override` as the method it names, as Google does: a Java
+  client's `tables.patch` that added columns changed only the table's metadata, and inserts of
+  the new columns failed (part of #2256).
 - Google's Firestore to Firestore Dataflow template (`Cloud_Firestore_to_Firestore`), and the
   templates Google stages but hides from its console: Firestore (Datastore mode) to BigQuery, with
   a JavaScript or a Python UDF, and Pub/Sub to BigQuery Auto. The Datastore API now answers a
@@ -171,9 +229,17 @@ section and add its link at the bottom.
   provided templates (part of #2256).
 - Managed Service for Apache Kafka (part of #2358): clusters, topics, consumer groups and a local
   broker, with the console.
+- Managed Service for Apache Kafka round 2 (part of #2358): Kafka ACLs enforced by the brokers,
+  Managed Kafka Connect clusters and connectors (MirrorMaker 2, Pub/Sub source and sink, Cloud
+  Storage sink) on real workers, the cluster sizing rule, service-account-key SASL/PLAIN, sessions
+  that end with their access token, and operations kept across a restart.
 - Cloud Asset Inventory (part of #2361): list, history, search, export and feeds over the instance's
   resources and IAM policies, with gcloud, Terraform and the console's Overview, Resource and IAM
   Policy tabs.
+- Cloud Asset Inventory round 2 (#2366): sources for 23 more products, `QueryAssets` on BigQuery,
+  `BatchGetEffectiveIamPolicies`, `AnalyzeMove`, `AnalyzeOrgPolicies`,
+  `AnalyzeOrgPolicyGovernedContainers` and `AnalyzeOrgPolicyGovernedAssets`, `cloudasset.*`
+  permissions enforced, and the console's tabs for them.
 - Dataproc secondary workers run as `CLUSTER-sw-N`, a group of their own (part of #2351), and every
   node keeps its address and name while stopped, HA masters included (#2296).
 
@@ -208,6 +274,9 @@ section and add its link at the bottom.
   timestamps and covariates (#2292).
 - Agent Platform Vector Search (part of #2360): indexes, index endpoints, deployments, upserts,
   imports and queries.
+- Agent Platform Vector Search private endpoints and customer-managed keys (#2364): index
+  endpoints on a VPC network or Private Service Connect, queried from the network's VMs, indexes
+  sealed with a Cloud KMS key, and the SDK's `find_neighbors` on public endpoints.
 - Agent Platform Pipelines run Google Cloud Pipeline Components' Dataflow components on the
   instance's Dataflow (part of #2362).
 
@@ -243,6 +312,21 @@ section and add its link at the bottom.
 
 ### Fixed
 
+- BigQuery: a table made with no schema (`tables.insert` without `schema`, `bq mk --table` with
+  none, or a Terraform `google_bigquery_table` without `schema`) can be deleted again (#2368).
+  `tables.delete`, `DROP TABLE` and `datasets.delete` with its contents answered "no such table",
+  and its queries "Table not found", although `tables.get` and `tables.list` showed it. It is now a
+  table of no columns, as on BigQuery: it lists no rows, `COUNT(*)` is 0, and `tables.patch` or
+  `tables.update` gives it a schema later.
+- A Dataflow job's Java SDK harnesses no longer share one set of pipeline options in the job's
+  worker pool: the harness of a stage that ended shut down the executor the others' I/O used
+  (`RejectedExecutionException` in BigQueryIO's streaming inserts;
+  `Avro_to_Spanner_Data_Validator` failed; part of #2266).
+- A BigQuery query job's dry run gives the result's schema (`statistics.query.schema`), which Beam's
+  BigQueryIO reads before a query's pipeline runs (part of #2266).
+- A streaming Dataflow job whose input is bounded no longer drops the last batch of a
+  `GroupIntoBatches` in the global window when it ends: the runner expires the global window, running
+  the DoFn's `@OnWindowExpiration` (`Mongodb_To_Mongodb` wrote nothing; part of #2266).
 - The signed macOS binary no longer dies on its first Speech transcription, AMR decode, noise
   suppression or OCR: v0.10.0 was signed with the hardened runtime and no entitlements, so the
   kernel killed it (`SIGKILL (Code Signature Invalid)`) as soon as wazero ran the compiled

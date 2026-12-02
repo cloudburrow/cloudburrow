@@ -524,6 +524,11 @@ func (p cloudSQLInstancesProvider) detailAllOf(ctx context.Context, project stri
 			{Name: "flags", Label: "Database flags", Type: "text", Default: formatFlags(st.DatabaseFlags),
 				Help: "name=value pairs, separated by commas, passed to the server, which restarts with them."},
 			{Name: "deletionProtection", Label: "Deletion protection", Type: "checkbox", Default: strconv.FormatBool(st.DeletionProtectionEnabled)},
+			// Connector enforcement (#1524), settings.connectorEnforcement.
+			{Name: "connectorEnforcement", Label: "Allow only Cloud SQL connectors", Type: "checkbox",
+				Default: strconv.FormatBool(st.ConnectorEnforcement == "REQUIRED"),
+				Help: "Refuses every direct connection (the host tunnel, the private IP, Private Service Connect); the Cloud SQL connectors, " +
+					"the Auth Proxy and gcloud sql connect still connect. An instance with no private IP cannot then have read replicas."},
 			serverCAModeField(serverCAMode(in)),
 			serverCAPoolFields(in)[0], serverCAPoolFields(in)[1],
 			{Name: "availabilityType", Label: "Zonal availability", Type: "select", Required: true,
@@ -604,6 +609,7 @@ func (p cloudSQLInstancesProvider) Edit(ctx context.Context, project string, pat
 		DatabaseFlags:             []*sqladminapi.DatabaseFlags{},
 		DeletionProtectionEnabled: v["deletionProtection"] == "true",
 		AvailabilityType:          v["availabilityType"],
+		ConnectorEnforcement:      connectorEnforcementOf(v["connectorEnforcement"]),
 		BackupConfiguration: &sqladminapi.BackupConfiguration{Enabled: v["backupsEnabled"] == "true",
 			StartTime: strings.TrimSpace(v["backupStartTime"]), Location: strings.TrimSpace(v["backupLocation"]),
 			ForceSendFields: []string{"Enabled"}},
@@ -783,7 +789,12 @@ func replicaActions(in *sqladminapi.DatabaseInstance) []console.Action {
 		Help: "A new instance replicating from this one by the engine's own replication; it takes no writes. " +
 			"A replica of a replica is a cascading replica (#1381)."},
 		{Name: "region", Label: "Region", Type: "text", Default: in.Region, Pattern: "^[a-z]+(-[a-z]+)+[0-9]+$",
-			Help: "Another region makes a cross-region replica; the server runs in this cluster either way."}}}
+			Help: "Another region makes a cross-region replica; the server runs in this cluster either way."},
+		// A REGIONAL read replica (#1524), "done the same way as for a
+		// primary instance" (manage-replicas, re-read 2026-12-01).
+		{Name: "availabilityType", Label: "Zonal availability", Type: "radio", Default: "ZONAL",
+			Options: []string{"ZONAL", "REGIONAL"}, OptionLabels: map[string]string{"ZONAL": "Single zone", "REGIONAL": "Multiple zones (Highly available)"},
+			Help: availabilityHelp}}}
 	if in.MasterInstanceName == "" {
 		return []console.Action{create}
 	}
@@ -1350,6 +1361,9 @@ func (p cloudSQLInstancesProvider) actAt(ctx context.Context, project string, pa
 	case "create-replica":
 		rep := &sqladminapi.DatabaseInstance{Name: strings.TrimSpace(v["replica"]),
 			MasterInstanceName: name, InstanceType: "READ_REPLICA_INSTANCE", Region: strings.TrimSpace(v["region"])}
+		if v["availabilityType"] == "REGIONAL" {
+			rep.Settings = &sqladminapi.Settings{AvailabilityType: "REGIONAL"}
+		}
 		if v["cascadable"] == "true" {
 			rep.ReplicaConfiguration = &sqladminapi.ReplicaConfiguration{CascadableReplica: true}
 		}
@@ -1678,4 +1692,13 @@ func sqlPreferredZone(st *sqladminapi.Settings, secondary bool) string {
 		return st.LocationPreference.SecondaryZone
 	}
 	return st.LocationPreference.Zone
+}
+
+// connectorEnforcementOf is the Edit form's "Allow only Cloud SQL
+// connectors" as settings.connectorEnforcement (#1524).
+func connectorEnforcementOf(v string) string {
+	if v == "true" {
+		return "REQUIRED"
+	}
+	return "NOT_REQUIRED"
 }

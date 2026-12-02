@@ -63,7 +63,7 @@ var consoleCoverages = map[config.Service]consoleCoverage{
 	config.ServiceAlloyDB:          {Providers: []string{"alloydb", "alloydb-backups"}},
 	config.ServiceFilestore:        {Providers: []string{"filestore", "filestore-backups", "filestore-snapshots"}},
 	config.ServiceDataflow:         {Providers: []string{"dataflow", "dataflow-snapshots"}},
-	config.ServiceManagedKafka:     {Providers: []string{"managedkafka"}},
+	config.ServiceManagedKafka:     {Providers: []string{"managedkafka", "managedkafka-connect"}},
 	config.ServiceDataMigration:    {Providers: []string{"datamigration", "datamigration-conversion", "datamigration-profiles", "datamigration-private"}},
 	config.ServiceTrace:            {Providers: []string{"trace-explorer"}},
 	config.ServiceDataproc:         {Providers: []string{"dataproc-batches", "dataproc-sessions", "dataproc-templates", "dataproc-clusters", "dataproc-jobs", "dataproc-workflows", "dataproc-autoscaling"}},
@@ -75,7 +75,7 @@ var consoleCoverages = map[config.Service]consoleCoverage{
 	// VPC network (#1936): the Compute Engine API's networking.
 	config.ServiceCompute: {Providers: []string{"vpc-networks", "vpc-firewalls", "vpc-network-firewall-policies", "vpc-hierarchical-firewall-policies", "vpc-routes", "vpc-addresses",
 		"compute-instances", "compute-disks", "compute-snapshots", "compute-images", "compute-machinetypes", "compute-metadata",
-		"vpc-subnets", "vpc-peering", "hybrid-routers", "netservices-nat", "vpc-sharedvpc", "netservices-psc-endpoints", "netservices-psc-published", "psc-policies", "vpc-connectors", "netservices-dns-zones", "netservices-sd-services", "netservices-sd-namespaces", "vpc-addresses-internal", "vpc-routes-effective",
+		"vpc-subnets", "vpc-peering", "hybrid-routers", "netservices-nat", "vpc-sharedvpc", "netservices-psc-endpoints", "netservices-psc-published", "psc-policies", "vpc-connectors", "netservices-dns-zones", "netservices-dns-policies", "netservices-dns-response-policies", "netservices-sd-services", "netservices-sd-namespaces", "vpc-addresses-internal", "vpc-routes-effective",
 		"compute-instance-schedules", "compute-snapshot-schedules", "compute-asyncreplication", "compute-consistencygroups", "compute-instance-templates", "compute-instance-groups",
 		"compute-machine-images", "compute-ssh-keys",
 		// Cloud Load Balancing (#2153).

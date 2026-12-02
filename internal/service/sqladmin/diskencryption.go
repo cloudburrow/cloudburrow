@@ -60,8 +60,15 @@ func parseDiskEncryption(raw *json.RawMessage) (string, error) {
 		return "", Errorf(http.StatusBadRequest, "Invalid JSON payload received: diskEncryptionConfiguration: %v", err)
 	}
 	if de.ConfidentialMode {
+		// "Enables Confidential Mode for the instance's Hyperdisk Balanced
+		// volumes. Only supported for zonal C4A instances currently"
+		// (DiskEncryptionConfiguration, re-read 2026-12-01): the volume's
+		// key is held by the confidential VM's hardware (Confidential
+		// Hyperdisk), which no local server has; Google documents no gcloud
+		// flag, tier list or error for it.
 		return "", unimplemented("diskEncryptionConfiguration.confidentialMode",
-			"Confidential Mode is for the Hyperdisk Balanced volumes of C4A machines, which the server here does not run on")
+			"Confidential Mode is for the Hyperdisk Balanced volumes of zonal C4A instances, whose key the confidential VM's hardware "+
+				"holds; the server here runs on no C4A machine and no confidential VM, so nothing could protect its volume that way")
 	}
 	return de.KMSKeyName, nil
 }

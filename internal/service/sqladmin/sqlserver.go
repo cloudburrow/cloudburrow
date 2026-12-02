@@ -289,7 +289,12 @@ type SQLServer struct {
 	Version    string
 	SAPassword string
 	HostAddr   func() string
+	// PublicHostAddr is the address a direct client dials (#1524).
+	PublicHostAddr func() string
 }
+
+// PublicAddr is the address a direct client dials (#1524).
+func (m *SQLServer) PublicAddr() string { return orHost(m.PublicHostAddr) }
 
 func (m *SQLServer) Instance() string        { return m.Name }
 func (m *SQLServer) DatabaseVersion() string { return m.Version }

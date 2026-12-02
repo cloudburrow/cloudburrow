@@ -111,7 +111,7 @@ func (p projectIAMProvider) StudioCall(ctx context.Context, project, call string
 	case "deny-list", "deny-get", "deny-create", "deny-update", "deny-delete":
 		return p.denyCall(project, selp, call, body)
 	case "troubleshoot", "analyze", "enforcement", "analyze-export", "analyze-operation", "saved-list", "saved-create", "saved-delete",
-		"asset-search", "asset-iam-search", "asset-history":
+		"asset-search", "asset-iam-search", "asset-history", "asset-api":
 		return p.analysisCall(ctx, project, call, body)
 	case "change":
 		var c iamPageChange

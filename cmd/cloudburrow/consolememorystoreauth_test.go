@@ -86,7 +86,10 @@ func TestConsoleMemorystoreTokenAuthBackups(t *testing.T) {
 			t.Fatal(err)
 		}
 		tok, bk := sectionByID(d, "token-auth"), sectionByID(d, "backups")
-		if tok == nil || len(tok.Listing.Items) != 1 || tok.Listing.Items[0].Fields["User"] != "app" || len(tok.Listing.Items[0].Fields["Token"]) < 16 {
+		// The default user with its token, and app with the token creating
+		// it generated and the one added (#1524), in user order.
+		if tok == nil || len(tok.Listing.Items) != 3 || tok.Listing.Items[0].Fields["User"] != "app" || tok.Listing.Items[1].Fields["User"] != "app" ||
+			tok.Listing.Items[2].Fields["User"] != "default" || len(tok.Listing.Items[2].Fields["Token"]) < 16 {
 			t.Errorf("%s's Token auth tab = %+v", tc.id, tok)
 		}
 		if bk == nil || len(bk.Listing.Items) != 1 || bk.Listing.Items[0].Name != "first" {
@@ -123,6 +126,64 @@ func TestConsoleMemorystoreTokenAuthBackups(t *testing.T) {
 		}
 		if d, _ := tc.p.Detail(ctx, "p", path); len(sectionByID(d, "backups").Listing.Items) != 0 {
 			t.Errorf("%s's Backups tab after Delete backup = %+v", tc.id, sectionByID(d, "backups").Listing.Items)
+		}
+	}
+}
+
+// TestConsoleMemorystoreTurnOnTokenAuth1524 (#1524): a Valkey instance and
+// a Redis cluster made without auth offer Edit auth mode, which turns
+// token auth on with UpdateInstance and UpdateCluster authorization_mode,
+// as Google's Security card does. The default user and its token then
+// show on the Token auth tab, the token actions replace Edit auth mode,
+// and the default user cannot be deleted.
+func TestConsoleMemorystoreTurnOnTokenAuth1524(t *testing.T) {
+	srv := redisadmin.NewServer(redisadmin.Instance{Project: "p", Host: "127.0.0.1", Port: 9016, Created: time.Unix(100, 0)}, valkeyNoBackend{})
+	srv.EnableCreate(context.Background(), valkeyNoProv{}, func(string, string, string) redisadmin.DataPlane { return nil }, nil, nil)
+	vnodes, cnodes := &fakeValkeyNodes{running: map[string]string{}}, &fakeValkeyNodes{running: map[string]string{}, next: 100}
+	srv.EnableValkey(context.Background(), vnodes, func(addr, _, _ string) redisadmin.ClusterNode { return fakeValkeyNode{vnodes, addr} }, nil)
+	srv.EnableClusters(context.Background(), cnodes, func(addr, _, _ string) redisadmin.ClusterNode { return fakeValkeyNode{cnodes, addr} }, nil)
+	ctx := context.Background()
+	type page interface {
+		DetailActions(context.Context, string, []string) []console.Action
+		ActAt(context.Context, string, []string, string, map[string]string) error
+		Detail(context.Context, string, []string) (console.Detail, error)
+	}
+	vp := valkeyProvider{server: func() *redisadmin.Server { return srv }}
+	cp := redisClusterProvider{svc: &memorystoreAdminService{api: srv}}
+	if _, err := vp.Create(ctx, "p", map[string]string{"id": "vk-open", "region": redisadmin.Region, "mode": "CLUSTER", "shardCount": "1",
+		"nodeType": "SHARED_CORE_NANO"}); err != nil {
+		t.Fatalf("Create instance: %v", err)
+	}
+	if _, err := cp.Create(ctx, "p", map[string]string{"id": "cl-open", "region": redisadmin.Region, "shardCount": "1",
+		"nodeType": "REDIS_SHARED_CORE_NANO"}); err != nil {
+		t.Fatalf("Create cluster: %v", err)
+	}
+	for _, tc := range []struct {
+		p  page
+		id string
+	}{{vp, "vk-open"}, {cp, "cl-open"}} {
+		path := []string{tc.id}
+		acts := tc.p.DetailActions(ctx, "p", path)
+		if !msHasAction(acts, "token-auth-on") || msHasAction(acts, "add-token-user") {
+			t.Fatalf("%s without auth: actions %v, want Edit auth mode and no token actions", tc.id, acts)
+		}
+		if err := tc.p.ActAt(ctx, "p", path, "token-auth-on", map[string]string{"authMode": "Token Auth"}); err != nil {
+			t.Fatalf("%s Edit auth mode: %v", tc.id, err)
+		}
+		acts = tc.p.DetailActions(ctx, "p", path)
+		if msHasAction(acts, "token-auth-on") || !msHasAction(acts, "add-token-user") {
+			t.Errorf("%s with token auth: actions %v, want the token actions and no Edit auth mode", tc.id, acts)
+		}
+		d, err := tc.p.Detail(ctx, "p", path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tok := sectionByID(d, "token-auth")
+		if tok == nil || len(tok.Listing.Items) != 1 || tok.Listing.Items[0].Fields["User"] != "default" || len(tok.Listing.Items[0].Fields["Token"]) < 16 {
+			t.Errorf("%s's Token auth tab after Edit auth mode = %+v", tc.id, tok)
+		}
+		if err := tc.p.ActAt(ctx, "p", path, "delete-token-user", map[string]string{"user": "default"}); err == nil {
+			t.Errorf("%s: Delete token auth user default succeeded", tc.id)
 		}
 	}
 }

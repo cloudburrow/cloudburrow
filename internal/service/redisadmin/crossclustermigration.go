@@ -27,7 +27,9 @@ import (
 // (unless force), stops the links and lets the target take writes. A
 // source with AUTH or TLS is not served, as in CLUSTER_DISABLED mode: the
 // source config has no credentials, and Google's guide has AUTH and TLS
-// off on the source.
+// off on the source; one that asks for AUTH fails the migration
+// FAILED_PRECONDITION at once (#1524). A target with in-transit
+// encryption is 501 in this mode (#1524).
 
 // migrationLink is the links map's source key for a migration.
 const migrationLink = "migration"

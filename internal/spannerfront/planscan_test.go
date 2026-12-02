@@ -159,7 +159,7 @@ func TestPlanExecutionStatsAsSpannerHasThem(t *testing.T) {
 			t.Errorf("Distributed Union remote_calls %v", m["remote_calls"])
 		}
 	}
-	qs := queryStats(&spannerpb.ExecuteSqlRequest{Sql: "SELECT 1"}, p, time.Millisecond, time.Millisecond, 1, 3, true).AsMap()
+	qs := queryStats(&spannerpb.ExecuteSqlRequest{Sql: "SELECT 1"}, optimizerInEffect{}, p, time.Millisecond, time.Millisecond, 1, 3, true).AsMap()
 	if qs["is_graph_query"] != "false" || qs["remote_server_calls"] != "0/0" || qs["rows_scanned"] != "3" {
 		t.Errorf("query stats %v", qs)
 	}

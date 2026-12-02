@@ -173,15 +173,11 @@ func TestFetchViewsAndOperations(t *testing.T) {
 func TestRefusalsNameWhatIsMissing(t *testing.T) {
 	s, ds := setup(t)
 	for _, c := range []struct{ method, path, want string }{
-		{"GET", loc + "/managementServers", "Compute Engine"},
-		{"POST", loc + "/managementServers?managementServerId=m", "VPC peering"},
-		{"GET", loc + "/managementServers/m:getIamPolicy", "management server"},
 		{"POST", "/v1/" + ds + ":initiateBackup", "appliance"},
-		{"POST", "/v1/" + ds + ":fetchAccessToken", "appliance"},
+		{"POST", "/v1/" + ds + ":fetchAccessToken", "Internal only"},
 		{"POST", "/v1/" + ds + ":remove", "Compute Engine"},
 		{"GET", loc + "/resourceBackupConfigs", "Cloud Asset Inventory"},
 		{"GET", "/v1/folders/f/locations/us-central1/resourceBackupConfigs:fetch", "folder"},
-		{"POST", loc + "/serviceConfig:initialize", "default backup vault"},
 	} {
 		code, out := call(t, s, c.method, c.path, `{}`)
 		msg, _ := out["error"].(map[string]any)["message"].(string)

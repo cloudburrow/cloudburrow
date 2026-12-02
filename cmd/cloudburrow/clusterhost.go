@@ -13,6 +13,7 @@ import (
 	"sync"
 
 	runadapter "github.com/cloudburrow/cloudburrow/internal/adapter/run"
+	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/doctor"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
@@ -77,7 +78,11 @@ type clusterHost struct {
 // clients dial a fixed port, where it differs from the bound one: the
 // Cloud SQL connectors always dial 3307 (#1346), and the pods' connector
 // listener is on a port of its own.
-var clusterServicePort = map[string]int{"cloudsql-connector": sqladmin.ConnectorPort}
+// Managed Service for Apache Kafka's front is at Google's port, 9092, the
+// port its brokers advertise, and the Google API relay at HTTPS's
+// (#2358).
+var clusterServicePort = map[string]int{"cloudsql-connector": sqladmin.ConnectorPort,
+	managedKafkaBrokerService: components.KafkaAdvertisedPort, managedKafkaRelayService: 443}
 
 func servicePort(name string, port int) int {
 	if p, ok := clusterServicePort[name]; ok {
@@ -259,10 +264,13 @@ func (h *clusterHost) Start(ctx context.Context) error {
 		stop()
 		return fmt.Errorf("apply the %s Service: %w", ClusterHostService, err)
 	}
-	// Read back for the Cloud SQL connector's address (#1346); a failure
-	// leaves Cloud SQL volumes refused, and nothing else.
+	// Read back for the Cloud SQL connector's address (#1346) and Managed
+	// Kafka Connect's workers' host aliases (#2358); a failure leaves those
+	// refused, and nothing else.
 	clusterIP := ""
-	if _, ok := ports["cloudsql-connector"]; ok {
+	_, sqlConn := ports["cloudsql-connector"]
+	_, kafkaRelay := ports[managedKafkaRelayService]
+	if sqlConn || kafkaRelay {
 		if out, err := kube.Do(ctx, "", "get", "service", ClusterHostService, "-n", h.cfg.Cluster.Namespace,
 			"-o", "jsonpath={.spec.clusterIP}"); err == nil && net.ParseIP(strings.TrimSpace(out)) != nil {
 			clusterIP = strings.TrimSpace(out)

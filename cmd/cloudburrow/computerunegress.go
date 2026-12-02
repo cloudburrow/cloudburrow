@@ -114,6 +114,19 @@ func (e *runVPCEgress) sync(ctx context.Context) error {
 		podGW[p.ip] = g.Key
 	}
 	states := api.SetGateways(gws)
+	// Cloud DNS (#2350): each pod resolves its gateway's network's
+	// private zones, as a Cloud Run service with VPC egress does.
+	podNets := map[string]string{}
+	keyNet := map[string]string{}
+	for _, st := range states {
+		keyNet[st.Key] = st.Network
+	}
+	for ip, k := range podGW {
+		if n := keyNet[k]; n != "" {
+			podNets[ip] = n
+		}
+	}
+	e.svc.cloudDNS.setRunPods(podNets)
 	want := map[string]compute.GatewayState{}
 	for _, st := range states {
 		want["cb-gw-"+st.Token[2:14]] = st

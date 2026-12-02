@@ -130,10 +130,53 @@ var ProvidedFlexNames = map[string]string{
 	"Firestore_to_BigQuery_Flex":  "v2/googlecloud-to-googlecloud",
 	"Firestore_to_BigQuery_Xlang": "v2/googlecloud-to-googlecloud",
 	"PubSub_to_BigQuery_Auto":     "v2/googlecloud-to-googlecloud",
-	// Not PubSub_CDC_to_BigQuery: its WriteSuccessfulRecords' streaming
-	// inserts give TagWithUniqueIds' TableRow a KvCoder, which the
-	// portable runner's SDK harness fails to encode when it samples the
-	// element's size (#2256; open in docs/gaps.md).
+	"PubSub_CDC_to_BigQuery":      "v2/googlecloud-to-googlecloud",
+	// And the hidden Kafka templates, which read and write a broker on a
+	// VM of the job's network like Kafka_to_BigQuery_Flex's, and
+	// Jdbc_to_PubSub_Auto, which reads a Cloud SQL private IP like
+	// Jdbc_to_PubSub (#2256).
+	"Kafka_to_BigQuery":   "v2/googlecloud-and-kafka",
+	"Kafka_to_GCS":        "v2/googlecloud-and-kafka",
+	"PubSub_to_Kafka":     "v2/googlecloud-and-kafka",
+	"Jdbc_to_PubSub_Auto": "v2/jdbc-and-googlecloud",
+	// Elasticsearch's templates (#2256), which index into a cluster the
+	// job's workers reach on their network: here an Elasticsearch on a
+	// Compute Engine VM's internal IP. The Xlang variants run their
+	// Python UDFs in a Python SDK harness beside the Java one.
+	"GCS_to_Elasticsearch":            "v2/googlecloud-to-elasticsearch",
+	"BigQuery_to_Elasticsearch":       "v2/googlecloud-to-elasticsearch",
+	"PubSub_to_Elasticsearch_Flex":    "v2/googlecloud-to-elasticsearch",
+	"GCS_to_Elasticsearch_Xlang":      "v2/googlecloud-to-elasticsearch",
+	"BigQuery_to_Elasticsearch_Xlang": "v2/googlecloud-to-elasticsearch",
+	"PubSub_to_Elasticsearch_Xlang":   "v2/googlecloud-to-elasticsearch",
+	// MongoDB's templates (#2266), against Firestore with MongoDB
+	// compatibility: a job reaches its project's databases at their
+	// Google hosts (UID.LOCATION.firestore.goog), through its relay, over
+	// TLS (Docker.FirestoreMongo). The Xlang variant runs its Python UDF
+	// in a Python SDK harness beside the Java one.
+	"MongoDB_to_BigQuery":           "v2/googlecloud-and-mongodb",
+	"MongoDB_to_BigQuery_CDC":       "v2/googlecloud-and-mongodb",
+	"BigQuery_to_MongoDB":           "v2/googlecloud-and-mongodb",
+	"Cloud_PubSub_to_MongoDB":       "v2/googlecloud-and-mongodb",
+	"Cloud_PubSub_to_MongoDB_Xlang": "v2/googlecloud-and-mongodb",
+	"Mongodb_To_Mongodb":            "v2/mongodb-to-mongodb",
+	// ClickHouse's templates (#2266), which write to a server the job's
+	// workers (and, for the table's schema, its launcher) reach on their
+	// network: here a ClickHouse on a Compute Engine VM's internal IP.
+	"BigQuery_to_ClickHouse": "v2/googlecloud-to-clickhouse",
+	"PubSub_to_ClickHouse":   "v2/googlecloud-to-clickhouse",
+	// #2266 round 4: Spanner migration's templates, which read and write
+	// Cloud SQL for MySQL and PostgreSQL at their private IPs and Spanner
+	// through the job's relay (batch-spanner.googleapis.com), and Spanner
+	// to SourceDb's reverse replication from a change stream.
+	"Sourcedb_to_Spanner_Flex":       "v2/sourcedb-to-spanner",
+	"Spanner_to_SourceDb":            "v2/spanner-to-sourcedb",
+	"Avro_to_Spanner_Data_Validator": "v2/gcs-spanner-dv",
+	// Bigtable change streams to an HBase cluster on a VM of the job's
+	// network (its ZooKeeper quorum and region server).
+	"Bigtable_Change_Streams_to_HBase": "v2/bigtable-changestreams-to-hbase",
+	// Managed I/O between the connectors CloudBurrow serves.
+	"Managed_IO_to_Managed_IO": "v2/managed-io-to-managed-io",
 	// Google's YAML template, a Python program (yaml.go).
 	YAMLTemplateName: "python",
 }
@@ -146,6 +189,12 @@ var ProvidedHidden = map[string]bool{
 	"Firestore_to_BigQuery_Flex":  true,
 	"Firestore_to_BigQuery_Xlang": true,
 	"PubSub_to_BigQuery_Auto":     true,
+	"PubSub_CDC_to_BigQuery":      true,
+	"Kafka_to_BigQuery":           true,
+	"Kafka_to_GCS":                true,
+	"PubSub_to_Kafka":             true,
+	"Jdbc_to_PubSub_Auto":         true,
+	"Pubsub_to_Jms":               true,
 }
 
 // providedModule is the DataflowTemplates module name is built in: v1 for

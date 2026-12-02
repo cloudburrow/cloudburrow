@@ -152,8 +152,8 @@ func TestCloudSQLBackupLifecycle(t *testing.T) {
 	if _, ok := sql.Run("run1"); ok {
 		t.Errorf("the vault's backup run survived the vault")
 	}
-	if code, _ := call(t, s, "GET", loc+"/managementServers", ""); code != 501 {
-		t.Errorf("managementServers: %d", code)
+	if code, out := call(t, s, "GET", loc+"/managementServers", ""); code != 200 || len(out["managementServers"].([]any)) != 0 {
+		t.Errorf("managementServers: %d %v", code, out)
 	}
 }
 

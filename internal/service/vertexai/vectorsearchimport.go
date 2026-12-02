@@ -21,7 +21,7 @@ package vertexai
 //   - with isCompleteOverwrite, the import replaces the index's datapoints.
 //
 // An invalid record is counted in the operation's content_validation_stats
-// with its error, and the valid ones are imported (UNVERIFIED (re-read 2026-12-01): Google
+// with its error, and the valid ones are imported (UNVERIFIED, re-read 2026-12-01: Google
 // documents the statistics, not whether an import with invalid records
 // fails; one with no valid record and nothing to delete fails here).
 

@@ -111,6 +111,8 @@ func (s *MongoServer) command(ctx context.Context, mc *mongoConn, lname, name st
 		return s.dropIndexes(mc, cmd)
 	case "explain":
 		return s.explain(ctx, mc, cmd)
+	case "collstats":
+		return s.collStats(ctx, mc, cmd)
 	}
 	return nil, mql.Errorf(59, "CommandNotFound", "no such command: '%s'", name)
 }
@@ -370,6 +372,46 @@ func (s *MongoServer) count(ctx context.Context, mc *mongoConn, cmd bson.D) (bso
 		return nil, err
 	}
 	return bson.D{{Key: "n", Value: int32(len(docs))}}, nil
+}
+
+// collStats answers a collection's statistics (#2266). Google lists
+// collStats among the diagnostic commands Firestore with MongoDB
+// compatibility supports (mongodb-compatibility/docs/supported-features,
+// read 2026-12-01), and Apache Beam's MongoDbIO sizes its read with it
+// (Google's MongoDB to BigQuery template). The fields are MongoDB's: count
+// and size (the documents' BSON bytes) as the collection holds them, and
+// the indexes' names with no storage of their own. Which of MongoDB's
+// fields Google's answer carries, and what it reports for storage, are
+// not documented: UNVERIFIED (re-read 2026-12-01,
+// docs.cloud.google.com/firestore/mongodb-compatibility/docs/supported-features).
+func (s *MongoServer) collStats(ctx context.Context, mc *mongoConn, cmd bson.D) (bson.D, error) {
+	coll, err := collName(cmd)
+	if err != nil {
+		return nil, err
+	}
+	docs, _, err := s.query(ctx, mc, coll, bson.D{}, nil, 0, 0)
+	if err != nil {
+		return nil, err
+	}
+	var size int64
+	for _, d := range docs {
+		if b, err := bson.Marshal(d); err == nil {
+			size += int64(len(b))
+		}
+	}
+	indexSizes := bson.D{{Key: "_id_", Value: int32(0)}}
+	a := s.a
+	a.mu.Lock()
+	for _, x := range a.mongoIndexes(mc.db.name, coll) {
+		indexSizes = append(indexSizes, bson.E{Key: a.mongoIndexName(x), Value: int32(0)})
+	}
+	a.mu.Unlock()
+	out := bson.D{{Key: "ns", Value: mc.db.id + "." + coll}, {Key: "size", Value: size}, {Key: "count", Value: int64(len(docs))}}
+	if len(docs) > 0 {
+		out = append(out, bson.E{Key: "avgObjSize", Value: size / int64(len(docs))})
+	}
+	return append(out, bson.E{Key: "storageSize", Value: size}, bson.E{Key: "nindexes", Value: int32(len(indexSizes))},
+		bson.E{Key: "totalIndexSize", Value: int64(0)}, bson.E{Key: "indexSizes", Value: indexSizes}), nil
 }
 
 func (s *MongoServer) distinct(ctx context.Context, mc *mongoConn, cmd bson.D) (bson.D, error) {

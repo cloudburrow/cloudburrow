@@ -195,6 +195,10 @@ type state struct {
 	ComputeRuns map[string]*computeRun `json:"computeRuns,omitempty"`
 	// WorkloadRuns are the AlloyDB and Filestore backups' runs (#1524).
 	WorkloadRuns map[string]*workloadRun `json:"workloadRuns,omitempty"`
+	// ManagementServers are by name (#1524); Policies are their IAM
+	// policies, by the management server's name.
+	ManagementServers map[string]*managementServer `json:"managementServers,omitempty"`
+	Policies          map[string]map[string]any    `json:"policies,omitempty"`
 }
 
 type vault struct {
@@ -348,6 +352,10 @@ func (s *Server) saveLocked() error {
 
 // ServeHTTP routes /v1/....
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	if strings.HasPrefix(r.URL.Path, "/agm/") {
+		s.serveAGM(w, r)
+		return
+	}
 	method, out, err := s.route(r)
 	if err != nil {
 		s.fail(w, method, err)
@@ -496,6 +504,13 @@ func (s *Server) route(r *http.Request) (string, any, error) {
 	if len(rest) == 0 {
 		return "", nil, unimplemented("projects.locations."+verb, otherWhy)
 	}
+	if rest[0] == "managementServers" && len(rest) <= 2 {
+		return s.managementServers(r, p[1], p[3], rest, verb)
+	}
+	if len(rest) == 1 && rest[0] == "serviceConfig" && verb == "initialize" && r.Method == http.MethodPost {
+		out, err := s.initializeService(r, p[1], p[3])
+		return "backupdr.projects.locations.serviceConfig.initialize", out, err
+	}
 	if m, why := refused(rest, verb); why != "" {
 		return m, nil, unimplemented(strings.TrimPrefix(m, "backupdr.projects.locations."), why)
 	}
@@ -635,14 +650,6 @@ func (s *Server) route(r *http.Request) (string, any, error) {
 func refused(rest []string, verb string) (string, string) {
 	const pre = "backupdr.projects.locations."
 	switch {
-	case rest[0] == "managementServers":
-		m := map[string]string{"getIamPolicy": "getIamPolicy", "setIamPolicy": "setIamPolicy", "testIamPermissions": "testIamPermissions"}[verb]
-		if m == "" {
-			return pre + "managementServers", managementServerWhy
-		}
-		return pre + "managementServers." + m, managementServerWhy
-	case len(rest) == 1 && rest[0] == "serviceConfig" && verb == "initialize":
-		return pre + "serviceConfig.initialize", initializeWhy
 	case len(rest) == 4 && rest[0] == "backupVaults" && rest[2] == "dataSources":
 		switch verb {
 		case "initiateBackup", "finalizeBackup", "abandonBackup", "fetchAccessToken", "setInternalStatus", "remove":
@@ -656,7 +663,7 @@ func refused(rest []string, verb string) (string, string) {
 // integrations is refused.
 const otherWhy = "CloudBurrow serves the Backup and DR Service for Cloud SQL instances and Compute Engine VMs and disks (#2075): " +
 	"backup vaults, backup plans, backup plan associations, data sources, backups and operations (docs/backupdr.md); " +
-	"management servers, backup appliances and the other workload types (AlloyDB, Filestore) are not served"
+	"backup appliances and the other workload types are not served"
 
 func locationJSON(project, loc string) map[string]any {
 	return map[string]any{"name": "projects/" + project + "/locations/" + loc, "locationId": loc, "displayName": loc}

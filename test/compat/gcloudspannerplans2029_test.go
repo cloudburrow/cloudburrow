@@ -58,7 +58,7 @@ func TestGcloudSpannerExecuteSQLQueryModes(t *testing.T) {
 	}
 
 	prof := exec("PROFILE")
-	for _, w := range []string{"TOTAL_ELAPSED_TIME", "CPU_TIME", "ROWS_RETURNED", "ROWS_SCANNED", "RELATIONAL Distributed Union",
+	for _, w := range []string{"TOTAL_ELAPSED_TIME", "CPU_TIME", "ROWS_RETURNED", "ROWS_SCANNED", "OPTIMIZER_VERSION", "RELATIONAL Distributed Union",
 		"RELATIONAL Scan", "1 execution", "total latency", "two"} {
 		if !strings.Contains(prof, w) {
 			t.Errorf("execute-sql --query-mode=PROFILE does not print %q:\n%s", w, prof)
@@ -119,6 +119,11 @@ func TestGcloudSpannerExecuteSQLQueryModes(t *testing.T) {
 		case "PROFILE":
 			if len(r.Rows) != 1 || r.Stats.QueryStats["rows_returned"] != "1" || r.Stats.QueryStats["rows_scanned"] != "3" {
 				t.Errorf("PROFILE returned rows %v and query statistics %v; want one row, 1 returned and 3 scanned", r.Rows, r.Stats.QueryStats)
+			}
+			// gcloud's statistics table prints optimizer_version (Manage the
+			// query optimizer: "set --query-mode=PROFILE to see the version")
+			if r.Stats.QueryStats["optimizer_version"] != "8" {
+				t.Errorf("PROFILE: optimizer_version %v, want Spanner's default 8", r.Stats.QueryStats["optimizer_version"])
 			}
 			// the Scan is coupled with its Filter Scan, as in Spanner's plans:
 			// it read 3 rows, returns the 1 the residual condition keeps

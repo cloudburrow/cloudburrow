@@ -29,6 +29,8 @@ func (s *Server) pointInTimeRestore(r *http.Request, base, project string) (any,
 		PointInTime            string `json:"pointInTime"`
 		PreferredZone          string `json:"preferredZone"`
 		PreferredSecondaryZone string `json:"preferredSecondaryZone"`
+		PrivateNetwork         string `json:"privateNetwork"`
+		AllocatedIPRange       string `json:"allocatedIpRange"`
 	}
 	if err := decode(r, &body); err != nil {
 		return nil, err
@@ -66,18 +68,28 @@ func (s *Server) pointInTimeRestore(r *http.Request, base, project string) (any,
 	if err != nil {
 		return nil, Errorf(http.StatusNotFound, "%s", err.Error())
 	}
-	if srcProject != project {
-		return nil, unimplemented("instances.pointInTimeRestore into another project",
-			"the target is created in the datasource's instance's project, "+srcProject+"; call it with parent projects/"+srcProject)
-	}
 	e := s.engine(instance)
-	if e == nil || (s.createdNamed(project, instance) == nil && s.engineIsCreated(instance)) {
+	if e == nil || (s.createdNamed(srcProject, instance) == nil && s.engineIsCreated(instance)) {
 		return nil, Errorf(http.StatusNotFound, "The Cloud SQL instance %s the datasource %s protects no longer exists; restore one of "+
 			"its backups with instances.restoreBackup and backupdrBackup.", instance, body.Datasource)
 	}
 	// The clone-to-a-time path (#1330): a new instance with the source's
 	// settings, recovered to pointInTime from its bases and its log.
-	out, err := s.cloneInstance(cloneRequest(body.TargetInstance, body.PointInTime), base, project, e)
+	if body.PrivateNetwork != "" {
+		if err := s.checkPrivateNetwork(project, map[string]any{"ipConfiguration": map[string]any{"privateNetwork": body.PrivateNetwork}}); err != nil {
+			return nil, err
+		}
+	}
+	// The target is created in the parent project, which may be another
+	// than the datasource's (#1524): "The parent resource where you
+	// created this instance" (PointInTimeRestore's parent), and its
+	// network is pointInTimeRestoreContext.privateNetwork, "the VPC
+	// network from which the Cloud SQL instance is accessible for private
+	// IP", with allocatedIpRange, preferredZone and preferredSecondaryZone.
+	adjust := func(spec *Spec) error {
+		return pitrTargetNetworking(spec, srcProject, body.PrivateNetwork, body.AllocatedIPRange, body.PreferredZone, body.PreferredSecondaryZone)
+	}
+	out, err := s.cloneInstanceWith(cloneRequest(body.TargetInstance, body.PointInTime), base, project, e, adjust)
 	if op, ok := out.(map[string]any); ok && err == nil {
 		if id, _ := op["name"].(string); id != "" {
 			s.logRestore(id, "PITR", body.Datasource, project, body.TargetInstance, body.PointInTime)
@@ -91,4 +103,56 @@ func (s *Server) engineIsCreated(instance string) bool {
 	s.emu.RLock()
 	defer s.emu.RUnlock()
 	return s.writes != nil && s.writes.byName[instance] != nil
+}
+
+// pitrTargetNetworking sets a pointInTimeRestore target's networking and
+// zones (#1524), from the source's settings, spec, now the target's. A
+// target in another project than the source's (srcProject) does not keep
+// the source's private network, allocated range or Private Service
+// Connect configuration, which name the source project's resources: it is
+// reached by public IP unless privateNetwork, a network of its own
+// project, is given.
+func pitrTargetNetworking(spec *Spec, srcProject, privateNetwork, allocatedRange, zone, secondary string) error {
+	settings := map[string]any{}
+	for k, v := range spec.Settings {
+		settings[k] = v
+	}
+	ic := map[string]any{}
+	for k, v := range spec.ipConfig() {
+		ic[k] = v
+	}
+	if spec.Project != srcProject {
+		delete(ic, "privateNetwork")
+		delete(ic, "allocatedIpRange")
+		delete(ic, "pscConfig")
+		spec.PrivateNetwork, spec.PrivateIP = "", ""
+		if privateNetwork == "" {
+			ic["ipv4Enabled"] = true
+		}
+	}
+	if privateNetwork != "" {
+		ic["privateNetwork"] = privateNetwork
+		delete(ic, "allocatedIpRange")
+	}
+	if allocatedRange != "" {
+		ic["allocatedIpRange"] = allocatedRange
+	}
+	settings["ipConfiguration"] = ic
+	if zone != "" || secondary != "" {
+		lp := map[string]any{}
+		if old, ok := settings["locationPreference"].(map[string]any); ok {
+			for k, v := range old {
+				lp[k] = v
+			}
+		}
+		if zone != "" {
+			lp["zone"] = zone
+		}
+		if secondary != "" {
+			lp["secondaryZone"] = secondary
+		}
+		settings["locationPreference"] = lp
+	}
+	spec.Settings = settings
+	return nil
 }

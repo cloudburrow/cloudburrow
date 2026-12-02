@@ -452,7 +452,14 @@ func (c *clusters) finish(op string, response proto.Message, err error) {
 		}
 	}
 	if err != nil {
-		_ = ops.Fail(op, &apierror.Error{Code: codes.Internal, Message: err.Error(), Cause: err})
+		// An API error inside (a FAILED_PRECONDITION the work found, #1524)
+		// keeps its code; anything else is INTERNAL.
+		code := codes.Internal
+		var ae *apierror.Error
+		if errors.As(err, &ae) {
+			code = ae.Code
+		}
+		_ = ops.Fail(op, &apierror.Error{Code: code, Message: err.Error(), Cause: err})
 		return
 	}
 	_ = ops.Succeed(op, response)
@@ -634,11 +641,12 @@ func (c *clusters) render(r *clusterRecord) *clusterpb.Cluster {
 		}
 	}
 	m := clusterRE.FindStringSubmatch(r.Name)
+	var autoEndpoints []*clusterpb.ClusterEndpoint
 	for i, net := range r.PscConfigs {
 		out.PscConfigs = append(out.PscConfigs, &clusterpb.PscConfig{Network: net})
 		if first := r.firstPrimary(); first != nil && first.addr != "" {
-			host, port := splitAddr(first.addr, "", 0)
-			out.PscConnections = append(out.PscConnections, &clusterpb.PscConnection{
+			host, _ := splitAddr(first.addr, "", 0)
+			pc := &clusterpb.PscConnection{
 				PscConnectionId:     fmt.Sprintf("%s-psc-%d", r.UID[:8], i),
 				Address:             host,
 				ForwardingRule:      fmt.Sprintf("https://www.googleapis.com/compute/v1/projects/%s/regions/%s/forwardingRules/%s-psc-%d", m[1], m[2], m[3], i),
@@ -646,8 +654,9 @@ func (c *clusters) render(r *clusterRecord) *clusterpb.Cluster {
 				Network:             net,
 				PscConnectionStatus: clusterpb.PscConnectionStatus_PSC_CONNECTION_STATUS_ACTIVE,
 				ConnectionType:      clusterpb.ConnectionType_CONNECTION_TYPE_DISCOVERY,
-			})
-			_ = port
+			}
+			out.PscConnections = append(out.PscConnections, pc)
+			autoEndpoints = append(autoEndpoints, clusterAutoEndpoint(pc, attachmentsOf(r)))
 		}
 	}
 	if first := r.firstPrimary(); first != nil && first.addr != "" && r.state != clusterpb.Cluster_CREATING {
@@ -662,7 +671,10 @@ func (c *clusters) render(r *clusterRecord) *clusterpb.Cluster {
 		out.PscServiceAttachments = append(out.PscServiceAttachments, &clusterpb.PscServiceAttachment{ServiceAttachment: a.Link,
 			ConnectionType: clusterpb.ConnectionType(clusterpb.ConnectionType_value[a.Kind])})
 	}
-	out.ClusterEndpoints = c.clusterUserEndpoints(r)
+	// The automatically registered connections first, then the
+	// user-registered ones, as Google's describe lists both under
+	// clusterEndpoints (userpsc.go, #1578).
+	out.ClusterEndpoints = append(autoEndpoints, c.clusterUserEndpoints(r)...)
 	return out
 }
 
@@ -846,6 +858,10 @@ func (s *ClusterServer) CreateCluster(ctx context.Context, req *clusterpb.Create
 		// the allowed tokens are its passwords too (iamauth.go).
 		r.AdminPassword = newUID() + newUID()
 	}
+	if auth == clusterpb.AuthorizationMode_AUTH_MODE_TOKEN_AUTH {
+		// The default user, with its token (clusterauth.go).
+		c.withDefaultUser(r)
+	}
 	r.AutoBackup = protoJSON(in.GetAutomatedBackupConfig())
 	if key := in.GetKmsKey(); key != "" {
 		if err := c.newClusterKey(ctx, r, key, m[2]); err != nil {
@@ -873,6 +889,12 @@ func (s *ClusterServer) CreateCluster(ctx context.Context, req *clusterpb.Create
 		r.PscConfigs = append(r.PscConfigs, p.GetNetwork())
 	}
 	if err := s.api.checkPSCNetworks("psc_configs.network", r.PscConfigs...); err != nil {
+		return nil, err
+	}
+	if r.PscConfigs, err = createAutoEndpoints(clusterPSCIn(in.GetClusterEndpoints()), r.PscConfigs); err != nil {
+		return nil, err
+	}
+	if err := s.api.checkPSCNetworks("cluster_endpoints.connections.psc_auto_connection.network", r.PscConfigs...); err != nil {
 		return nil, err
 	}
 	keepJSON(&r.Persistence, in.GetPersistenceConfig())
@@ -1622,17 +1644,21 @@ func (s *ClusterServer) UpdateCluster(ctx context.Context, req *clusterpb.Update
 		for _, p := range in.GetPscConfigs() {
 			next.PscConfigs = append(next.PscConfigs, p.GetNetwork())
 		}
+		if err := checkOnePSCConfig(next.PscConfigs); err != nil {
+			return nil, err
+		}
 	}
 	if set["cluster_endpoints"] {
-		// User-registered connections (userpsc.go, #1578); automatically
-		// registered ones are psc_configs' here.
+		// User-registered connections are replaced by those asked
+		// (userpsc.go, #1578). Automatically registered ones are
+		// psc_configs': an endpoint read back and sent again (gcloud's
+		// add-cluster-endpoints and remove-cluster-endpoints do) must
+		// name one of them, and leaving them out keeps them (the
+		// Terraform provider's user_created_connections sends only its
+		// own, and none at all on destroy).
 		eps := clusterPSCIn(in.GetClusterEndpoints())
-		for _, ep := range eps {
-			for _, cn := range ep {
-				if cn.auto {
-					return nil, apierror.Unimplemented("cluster_endpoints.connections.psc_auto_connection is not served here: automatically registered connections are made from psc_configs")
-				}
-			}
+		if err := checkAutoEndpoints(eps, next.PscConfigs); err != nil {
+			return nil, err
 		}
 		if next.UserEndpoints, err = c.checkUserEndpoints(r, eps, len(next.PscConfigs), "cluster_endpoints"); err != nil {
 			return nil, err
@@ -1665,8 +1691,21 @@ func (s *ClusterServer) UpdateCluster(ctx context.Context, req *clusterpb.Update
 	if set["authorization_mode"] {
 		switch a := in.GetAuthorizationMode(); {
 		case a.String() == r.AuthMode:
-		case a == clusterpb.AuthorizationMode_AUTH_MODE_TOKEN_AUTH || r.AuthMode == clusterpb.AuthorizationMode_AUTH_MODE_TOKEN_AUTH.String():
-			return nil, apierror.Unimplemented("authorization_mode cannot be changed to or from AUTH_MODE_TOKEN_AUTH here: the nodes' default user's password is set when they start")
+		case r.AuthMode == clusterpb.AuthorizationMode_AUTH_MODE_TOKEN_AUTH.String():
+			// "You can't deactivate or change this authentication mode"
+			// (manage-basic-auth, read 2026-12-01). The wording is UNVERIFIED (re-read 2026-12-01).
+			return nil, apierror.InvalidArgument("authorization_mode of cluster %s cannot be changed from AUTH_MODE_TOKEN_AUTH: %s", r.Name, tokenAuthFixedWhy)
+		case a == clusterpb.AuthorizationMode_AUTH_MODE_TOKEN_AUTH:
+			// Turned on (#1524): the nodes' default user gets the
+			// cluster's own password, set on the running nodes below, and
+			// the default token auth user its token. Existing connections
+			// stay, as Google documents; new ones must AUTH.
+			next.AuthMode = a.String()
+			if next.AdminPassword == "" {
+				next.AdminPassword = newUID() + newUID()
+			}
+			c.withDefaultUser(&next)
+			authChange = true
 		case a == clusterpb.AuthorizationMode_AUTH_MODE_DISABLED, a == clusterpb.AuthorizationMode_AUTH_MODE_IAM_AUTH:
 			// IAM auth checks the token (iamauth.go): the nodes' default
 			// user gets a password of the cluster's own, set on the

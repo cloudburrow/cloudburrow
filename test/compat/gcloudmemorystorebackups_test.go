@@ -50,8 +50,14 @@ func TestGcloudMemorystoreTokenAuthBackups(t *testing.T) {
 		"--node-type=shared-core-nano", "--authorization-mode=token-auth", psc)
 	g.must("memorystore", "instances", "create-token-auth-user", vid, p, loc, "--token-auth-user=app")
 	g.must("memorystore", "instances", "token-auth-users", "create-auth-token", "app", "--instance="+vid, p, loc)
-	tok := strings.TrimSpace(g.must("memorystore", "instances", "token-auth-users", "auth-tokens", "list", "--token-auth-user=app",
+	// Two tokens: the one creating the user generated, and the one added
+	// (#1524); either logs in.
+	toks := strings.Fields(g.must("memorystore", "instances", "token-auth-users", "auth-tokens", "list", "--token-auth-user=app",
 		"--instance="+vid, p, loc, "--format=value(token)"))
+	tok := ""
+	if len(toks) == 2 {
+		tok = toks[0]
+	}
 	inst, err := vc.GetInstance(h.Context(), &memorystorepb.GetInstanceRequest{Name: vname})
 	if err != nil || tok == "" {
 		t.Fatalf("GetInstance = %v, %v; token %q", inst, err, tok)

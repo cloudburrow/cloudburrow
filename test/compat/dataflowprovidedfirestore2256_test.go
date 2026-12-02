@@ -188,3 +188,78 @@ func TestGcloudDataflowProvidedFirestoreToFirestore(t *testing.T) {
 		t.Errorf("the job is %s, want a batch job", j.Type)
 	}
 }
+
+// covers: google.dataflow.v1beta3.FlexTemplatesService/LaunchFlexTemplate, google.datastore.v1.Datastore/RunQuery
+//
+// TestDataflowProvidedFirestoreToFirestoreDefault (#2256): a project's
+// (default) database, a Native mode one, as the source and as the
+// destination of Google's Cloud_Firestore_to_Firestore. The Datastore
+// API's `__kind__` query of (default), through the official Datastore
+// client, lists its Firestore collection groups (subcollections' too),
+// so a job with no collectionGroupIds copies every document of (default)
+// into a named database; and a job copies a named database's documents
+// into (default).
+func TestDataflowProvidedFirestoreToFirestoreDefault(t *testing.T) {
+	e := newProvidedEnv(t, "f2fdef", EnvFirestore, EnvDatastore)
+	ctx := e.ctx
+	t.Setenv("FIRESTORE_EMULATOR_HOST", e.h.Endpoint(EnvFirestore))
+	t.Setenv("DATASTORE_EMULATOR_HOST", e.h.Endpoint(EnvDatastore))
+	dst, src := uniqueDB("f2f-dst"), uniqueDB("f2f-src")
+	for _, id := range []string{dst, src} {
+		if _, err := createDB(t, e.h, id, &adminpb.Database{LocationId: "nam5", Type: adminpb.Database_FIRESTORE_NATIVE}); err != nil {
+			t.Fatalf("CreateDatabase(%s): %v", id, err)
+		}
+	}
+	def, dstC, srcC := firestoreDatabaseClient(t, e.h, "(default)"), firestoreDatabaseClient(t, e.h, dst), firestoreDatabaseClient(t, e.h, src)
+	fruit, notes, veg := "fruit"+e.suffix, "notes"+e.suffix, "veg"+e.suffix
+	seed := func(c *firestore.Client, docs map[string]map[string]any) {
+		for path, data := range docs {
+			if _, err := c.Doc(path).Set(ctx, data); err != nil {
+				t.Fatalf("Set(%s): %v", path, err)
+			}
+			t.Cleanup(func() { _, _ = c.Doc(path).Delete(context.Background()) })
+		}
+	}
+	seed(def, map[string]map[string]any{fruit + "/apple": {"qty": int64(3)}, fruit + "/kiwi": {"qty": int64(5)},
+		fruit + "/apple/" + notes + "/n1": {"text": "crisp"}})
+	seed(srcC, map[string]map[string]any{veg + "/leek": {"qty": int64(2)}})
+
+	dc, err := datastore.NewClient(ctx, e.project)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = dc.Close() })
+	keys, err := dc.GetAll(ctx, datastore.NewQuery("__kind__").KeysOnly(), nil)
+	if err != nil {
+		t.Fatalf("__kind__ query of (default): %v", err)
+	}
+	kinds := map[string]bool{}
+	for _, k := range keys {
+		kinds[k.Name] = true
+	}
+	if !kinds[fruit] || !kinds[notes] || kinds[veg] {
+		t.Fatalf("__kind__ of (default) = %v; want %s and %s, not %s", keys, fruit, notes, veg)
+	}
+
+	want := firestoreDump(t, ctx, def)
+	id := launchProvidedFlex(t, ctx, e.c, e.project, "Cloud_Firestore_to_Firestore", "provided-f2f-def-"+e.suffix, "gs://"+e.bucket+"/tmp",
+		map[string]string{"sourceProjectId": e.project, "sourceDatabaseId": "(default)", "destinationDatabaseId": dst})
+	e.done(t, "Cloud_Firestore_to_Firestore", id)
+	got := firestoreDump(t, ctx, dstC)
+	if got != want || !strings.Contains(got, fruit+"/apple/"+notes+"/n1 text=crisp") {
+		t.Fatalf("the destination holds:\n%s\nwant (default)'s:\n%s", got, want)
+	}
+	for _, d := range strings.Split(got, "\n") {
+		path := strings.SplitN(d, " ", 2)[0]
+		t.Cleanup(func() { _, _ = dstC.Doc(path).Delete(context.Background()) })
+	}
+
+	id = launchProvidedFlex(t, ctx, e.c, e.project, "Cloud_Firestore_to_Firestore", "provided-f2f-to-def-"+e.suffix, "gs://"+e.bucket+"/tmp",
+		map[string]string{"sourceProjectId": e.project, "sourceDatabaseId": src, "destinationDatabaseId": "(default)"})
+	e.done(t, "Cloud_Firestore_to_Firestore", id)
+	t.Cleanup(func() { _, _ = def.Doc(veg + "/leek").Delete(context.Background()) })
+	snap, err := def.Doc(veg + "/leek").Get(ctx)
+	if err != nil || snap.Data()["qty"] != int64(2) {
+		t.Fatalf("(default)'s %s/leek after the copy: %v %v", veg, snap, err)
+	}
+}
