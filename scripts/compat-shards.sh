@@ -1099,9 +1099,12 @@ compat_shard() {
       # And Compute Engine's VMs (#2266): Google's Kafka templates read and
       # write a broker on a VM of the job's network, at its internal IP
       # (TestDataflowProvidedKafkaToBigQuery and the other Kafka tests).
+      # compute and COMPUTE are already the shard's, for Cloud SQL's network
+      # above: `up` refuses a service listed twice ("services: listed more
+      # than once"), so the shard did not start.
       if [ "$1" = dataflow ]; then
-        SERVICES+=,memorystore,compute
-        TEST_VARS+=,MEMORYSTORE_ADMIN,MEMORYSTORE_PROJECT,COMPUTE
+        SERVICES+=,memorystore
+        TEST_VARS+=,MEMORYSTORE_ADMIN,MEMORYSTORE_PROJECT
       fi
       export CLOUDBURROW_TEST_SPARK=1
       # The dataflow shard (#2215), nightly-sql-ephemeral.yml's dataflow job,
