@@ -107,16 +107,25 @@ resolver, in Google's order (dns/docs/zones/zones-overview):
 3. Private, forwarding and peering zones bound to the network or cluster, the most specific
    first. A forwarding zone asks its targets, SERVFAIL when none answers. A peering zone resolves
    the name again as its target network would, one hop at most.
-4. Compute Engine's internal DNS: `VM.ZONE.c.PROJECT.internal` and the PTRs of the VMs'
-   addresses. The PTRs of the RFC 1918 ranges come before a private zone less specific than the
-   range's own.
+   Records other services keep in the network come here too, each name a private zone of its own:
+   Cloud SQL's DNS automation records (`*.REGION.sql-psc.goog`, `*.global.sql-psc.goog`) of its
+   automatic Private Service Connect endpoints, and Service Directory's `p.googleapis.com` and
+   producer-domain zones of Private Service Connect endpoints
+   ([servicedirectory.md](servicedirectory.md)).
+4. Compute Engine's internal DNS: `VM.ZONE.c.PROJECT.internal`, the global
+   `VM.c.PROJECT.internal` (see below), `metadata.google.internal` (VMs only) and the PTRs of the
+   VMs' addresses. The PTRs of the RFC 1918 ranges come before a private zone less specific than
+   the range's own.
 5. Public DNS: Cloud DNS's own public zones, then the machine's resolver.
 
 A forwarding target or alternative name server in an RFC 1918 range, or with
 `forwardingPath: private`, is reached through the VPC network: the running VM of the network
 with that address, over TCP on port 53, once the network's firewall rules allow
 `35.199.192.0/19` in on the port. The query reaches the target's own address from inside that VM,
-so a DNS server that listens on its interface's address alone answers. Other targets are asked
+so a DNS server that listens on its interface's address alone answers. A target at an internal
+passthrough Network Load Balancer's forwarding rule (Google's "Type 1" targets, with port 53 or
+all ports) reaches one of its backend VMs, a healthy one first, in turn, at the backend's own
+address, once the firewall rules let `35.199.192.0/19` into that VM. Other targets are asked
 directly from the host.
 
 The instance's cluster runs the VMs. Each Kubernetes Engine cluster is a kind cluster of its own.
@@ -141,8 +150,33 @@ cluster starting. CoreDNS's reload interval is set to 2 seconds.
 
 A VM's `/etc/hosts` holds its own name only, as on Google. For `getent`, that name wins over a
 private zone of the same name; `dig` asks the resolver, which answers from the zone. The guest's
-search domains are `ZONE.c.PROJECT.internal c.PROJECT.internal`. The instance's CoreDNS and each
-Kubernetes Engine cluster's forward `c.PROJECT.internal.` and the VMs' reverse zones to Cloud DNS.
+search domains are `ZONE.c.PROJECT.internal c.PROJECT.internal google.internal`. The instance's
+CoreDNS and each Kubernetes Engine cluster's forward `c.PROJECT.internal.`, `google.internal.` and
+the VMs' reverse zones to Cloud DNS.
+
+**Global internal names** (compute/docs/internal-dns, migrate-to-zonal-dns, #2350 round 4).
+Zonal DNS is the default, as for projects made since September 2018. Metadata `VmDnsSetting`
+`GlobalDefault`, on the project (`gcloud compute project-info add-metadata`) or on a VM, gives
+global DNS; the VM's own setting wins. Under global DNS the guest's hostname is
+`VM.c.PROJECT.internal`, its search domains `c.PROJECT.internal google.internal`, and every VM of
+the project answers by its global name. Under zonal DNS a global name answers only for VMs of the
+asker's region and project, as Google's zonal DNS does. A pod's setting is its project's.
+`projects.get` answers `vmDnsSetting` `GLOBAL_DEFAULT` or `ZONAL_ONLY` from the project's
+metadata. A setting changed while a VM runs changes its search domains within seconds.
+
+**Cloud SQL's DNS automation** (sql/docs/postgres/configure-dns). The names of an instance's
+automatic Private Service Connect endpoints answer, as A records, to the VMs and pods of each
+endpoint's network. They are not managed zones of the project. The customer's own name
+(`dnsName`, `*.REGION.sql.goog`) is made in a private zone, as Google has it, with an A record at
+the endpoint and a TXT record of the connection name; the connectors' DNS-name mode
+(`WithDNSResolver` in Go) reads a TXT record of any private zone, or follows a CNAME to an
+instance's DNS name and asks the Admin API's `connect.resolve`.
+
+**Certificate Manager's DNS authorizations** (certificate-manager/docs/dns-authorizations). A
+Google-managed certificate with DNS authorization is ACTIVE once each authorization's CNAME is
+in a Cloud DNS public zone of the instance with the target it gives. Until then it is
+PROVISIONING, its `provisioningIssue` `AUTHORIZATION_ISSUE` and each attempt FAILED with reason
+`CONFIG` and `CNAME_MISMATCH` in its details. The records are checked again every 3 seconds.
 
 **Routing policies** are answered by asker. A VM's region is its zone's. A pod's region is its
 cluster's location. Any other asker, such as a query to the Cloud DNS port from the host, counts

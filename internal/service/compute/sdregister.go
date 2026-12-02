@@ -51,7 +51,7 @@ import (
 // names, a zone NAMESPACE--REGION of the first is made on the network.
 // Neither the namespace nor that zone is deleted with the endpoint.
 //
-// UNVERIFIED (2026-12-01; the pages give neither): which Google APIs get
+// UNVERIFIED (re-read 2026-12-01; the pages give neither): which Google APIs get
 // a p.googleapis.com record (pscGoogleAPIs), the endpoint IDs and port of
 // a Private Service Connect registration (default, 443), the automatic
 // p.googleapis.com zone's name (the namespace's ID), and every refusal's
@@ -112,7 +112,7 @@ func (s *Server) UseServiceDirectory(sd ServiceDirectory) {
 // pscGoogleAPIs are the APIs an endpoint for Google APIs registers
 // (SERVICE-ENDPOINT.p.googleapis.com). Google's pages name storage and
 // compute and say "some commonly used Google APIs and services";
-// the rest of this list is UNVERIFIED (2026-12-01).
+// the rest of this list is UNVERIFIED (re-read 2026-12-01).
 var pscGoogleAPIs = []string{"bigquery", "cloudkms", "compute", "container", "iam", "logging", "monitoring",
 	"pubsub", "run", "secretmanager", "sqladmin", "storage"}
 
@@ -285,7 +285,7 @@ func (s *Server) pscAPIsRegisterLocked(project, rel, network, ip string, b, o ob
 		nsID = "goog-psc-" + lastSeg(network) + "-" + str(s.res[network], "id")
 		if len(nsID) > 63 {
 			// A namespace ID is at most 63 characters; the network's name
-			// is cut to fit (UNVERIFIED, 2026-12-01).
+			// is cut to fit (UNVERIFIED, re-read 2026-12-01).
 			id := str(s.res[network], "id")
 			nsID = strings.TrimRight(("goog-psc-" + lastSeg(network))[:63-len(id)-1], "-") + "-" + id
 		}

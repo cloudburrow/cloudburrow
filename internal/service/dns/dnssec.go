@@ -63,13 +63,14 @@ import (
 const dnssecMaxRrsets = 3000
 
 // dnskeyTTL and nsec3paramTTL are the TTLs of the zone's DNSKEY and
-// NSEC3PARAM record sets (UNVERIFIED, above).
+// NSEC3PARAM record sets (UNVERIFIED, re-read 2026-12-01, above).
 const (
 	dnskeyTTL     = 300
 	nsec3paramTTL = 0
 	// nsec3Iterations is "one additional hash iteration".
 	nsec3Iterations = 1
-	// sigValidity is how long a signature is valid (UNVERIFIED, above).
+	// sigValidity is how long a signature is valid (UNVERIFIED,
+	// re-read 2026-12-01, above).
 	sigValidity = 21 * 24 * time.Hour
 )
 
@@ -179,7 +180,7 @@ func dnssecConfig(field string, in, cur *dnsv1.ManagedZoneDnsSecConfig, visibili
 	}
 	if signedState(out.State) && visibility == "private" {
 		// "Private zones do not support DNS security extensions (DNSSEC)";
-		// the text is UNVERIFIED (above).
+		// the text is UNVERIFIED (re-read 2026-12-01, above).
 		return nil, invalidValue(field+".dnssecConfig.state", in.State)
 	}
 	switch out.NonExistence {

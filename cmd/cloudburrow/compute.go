@@ -395,6 +395,13 @@ func (s *computeService) Start(ctx context.Context) error {
 	// once its CNAME records are in a Cloud DNS public zone (#2350, round
 	// 4), checked again every 3 seconds.
 	cm.UseDNS(cd.api.PublicCNAME)
+	// The Cloud SQL connector listener's lookup of the domains connectors
+	// name instances by (WithDNSResolver, #2350 round 4).
+	if s.sql != nil {
+		if srv := s.sql(); srv != nil {
+			srv.UseDomainRecords(cd.api.DomainRecords)
+		}
+	}
 	go func() {
 		t := time.NewTicker(3 * time.Second)
 		defer t.Stop()

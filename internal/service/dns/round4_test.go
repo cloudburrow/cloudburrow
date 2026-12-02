@@ -105,6 +105,20 @@ func TestPublicCNAME(t *testing.T) {
 	if _, ok := s.PublicCNAME("_acme-challenge.other.example.com."); ok {
 		t.Error("no record")
 	}
+	// DomainRecords: TXT and CNAME of any zone, private ones included.
+	if _, err := svc.ResourceRecordSets.Create(project, "priv", &dnsv1.ResourceRecordSet{Name: "db.example.org.", Type: "TXT", Ttl: 30,
+		Rrdatas: []string{`"p1:us-central1:pg"`}}).Do(); err != nil {
+		t.Fatal(err)
+	}
+	if txt, _ := s.DomainRecords("DB.example.org"); len(txt) != 1 || txt[0] != "p1:us-central1:pg" {
+		t.Errorf("TXT: %q", txt)
+	}
+	if _, c := s.DomainRecords("_acme-challenge.example.org."); c != "u.4.authorize.certificatemanager.goog." {
+		t.Errorf("CNAME: %q", c)
+	}
+	if txt, c := s.DomainRecords("none.example.org."); txt != nil || c != "" {
+		t.Errorf("no record: %q %q", txt, c)
+	}
 }
 
 func contains(l []string, s string) bool {

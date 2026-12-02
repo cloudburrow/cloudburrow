@@ -26,7 +26,7 @@ import (
 const AutoTTL = 300
 
 // AutoZoneName is the name the automated records' zones have in query
-// logs (UNVERIFIED, as above).
+// logs (UNVERIFIED, re-read 2026-12-02, as above).
 const AutoZoneName = "cloud-sql-psc-automation"
 
 // AutoRecord is one automated A or AAAA record: Name resolves to IP for
@@ -109,4 +109,37 @@ func (s *Server) PublicCNAME(name string) (target string, found bool) {
 		}
 	}
 	return "", false
+}
+
+// DomainRecords answers name's TXT strings and CNAME target from the
+// first zone of any network, or public, that has records of the name
+// (#2350, round 4): the Cloud SQL connector listener's lookup of a domain
+// a connector names an instance by (WithDNSResolver), which sends the
+// domain, not the instance's own name, as its TLS server name. The
+// listener cannot tell which network a connection came from, so a domain
+// whose zones on two networks name two instances answers the first.
+func (s *Server) DomainRecords(name string) (txt []string, cname string) {
+	name = strings.ToLower(strings.TrimSuffix(name, ".")) + "."
+	sn := s.snapshot()
+	for _, zs := range [][]*zoneView{sn.zones, sn.public} {
+		for _, z := range zs {
+			if name != z.apex && !strings.HasSuffix(name, "."+z.apex) {
+				continue
+			}
+			for _, rr := range z.rrs[name][mdns.TypeTXT] {
+				if t, ok := rr.(*mdns.TXT); ok {
+					txt = append(txt, strings.Join(t.Txt, ""))
+				}
+			}
+			for _, rr := range z.rrs[name][mdns.TypeCNAME] {
+				if c, ok := rr.(*mdns.CNAME); ok {
+					cname = strings.ToLower(c.Target)
+				}
+			}
+			if len(txt) > 0 || cname != "" {
+				return txt, cname
+			}
+		}
+	}
+	return nil, ""
 }

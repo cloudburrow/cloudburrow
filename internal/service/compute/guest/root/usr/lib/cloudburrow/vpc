@@ -199,14 +199,22 @@ apply() {
   } > "$RUN/hosts"
   cat "$RUN/hosts" > /etc/hosts
   # Google's search domains (the conf's search line, when Cloud DNS answers
-  # internal names), before the cluster's own.
+  # internal names), before the cluster's own; a change of VmDnsSetting
+  # (zonal or global, #2350) replaces the ones written before.
   srch=$(sed -n 's/^search //p' "$RUN/conf" | head -n 1)
   if [ -n "$srch" ]; then
     base=$(sed -n 's/^search //p' /etc/resolv.conf | head -n 1)
-    case " $base " in
-      *" ${srch%% *} "*) ;;
+    case "$base " in
+      "$srch "*) ;;
       *)
-        { grep -v '^search ' /etc/resolv.conf; echo "search $srch${base:+ $base}"; } > "$RUN/resolv"
+        rest=
+        for d in $base; do
+          case "$d" in
+            *.c.*.internal|c.*.internal|google.internal) ;;
+            *) rest="$rest $d" ;;
+          esac
+        done
+        { grep -v '^search ' /etc/resolv.conf; echo "search $srch$rest"; } > "$RUN/resolv"
         cat "$RUN/resolv" > /etc/resolv.conf
         ;;
     esac

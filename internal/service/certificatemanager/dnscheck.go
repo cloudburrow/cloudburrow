@@ -22,8 +22,8 @@ import (
 // CNAME record", certificate-manager/docs/troubleshooting, read
 // 2026-12-02), and the certificate's provisioningIssue AUTHORIZATION_ISSUE;
 // it is checked again every few seconds (CheckDNSAuthorizations), where
-// Google retries for up to an hour before FAILED. UNVERIFIED (re-read
-// 2026-12-02: those two pages): the details' text past CNAME_MISMATCH, an
+// Google retries for up to an hour before FAILED. UNVERIFIED
+// (re-read 2026-12-02: those two pages): the details' text past CNAME_MISMATCH, an
 // absent record reported as CNAME_MISMATCH too, and the provisioningIssue.
 
 // DNSLookup is the CNAME of name in DNS (lowercase, with its trailing

@@ -31,7 +31,16 @@ const EnvCloudDNS = "CLOUDBURROW_TEST_CLOUDDNS"
 // Compute Engine port, without credentials.
 func dnsClient(t *testing.T, h *Harness) *dnsv1.Service {
 	t.Helper()
-	addr := h.Endpoint(EnvCompute) // skips without it
+	return dnsServiceAt(t, h.Endpoint(EnvCompute)) // skips without it
+}
+
+// dnsServiceAt is the dns/v1 client of the Compute Engine port addr
+// (Cloud DNS is served there), never Google's.
+func dnsServiceAt(t *testing.T, addr string) *dnsv1.Service {
+	t.Helper()
+	if addr == "" {
+		t.Fatal("no Compute Engine endpoint for Cloud DNS")
+	}
 	svc, err := dnsv1.NewService(context.Background(), option.WithEndpoint("http://"+addr+"/"), option.WithoutAuthentication())
 	if err != nil {
 		t.Fatal(err)
