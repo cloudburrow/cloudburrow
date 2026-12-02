@@ -376,14 +376,55 @@ cat "$FAKE_GH/jobs.json"
 // and ci.yml's race-warm job runs one part a group and race-binaries merges
 // as many caches (docs/ci.md, "No job over 15 minutes").
 func TestRaceWarmGroupsCoverEveryDependencyOnce(t *testing.T) {
+	checkWarmGroups(t, "pkgs", "./cmd/cloudburrow/", "race-warm")
+}
+
+// The same for make vet on macOS: every package outside this module that
+// any package of it or its tests needs (./...) is in exactly one of
+// race-warm.sh's vet groups, and ci.yml's vet-warm job runs one part a
+// group and the vet job merges as many caches.
+func TestVetWarmGroupsCoverEveryDependencyOnce(t *testing.T) {
+	checkWarmGroups(t, "vet-pkgs", "./...", "vet-warm")
+	_, ci := workflowJobs(t, "ci.yml")
+	// make vet still runs everywhere check runs: in check off macOS, and
+	// in the vet job, from vet-warm's caches, on macOS.
+	if !strings.Contains(ci["check"], "      - run: make vet\n        if: runner.os != 'macOS'\n") {
+		t.Error("ci.yml's check job does not run make vet off macOS")
+	}
+	if !strings.Contains(ci["vet"], "      - run: make vet\n") || !strings.Contains(ci["vet"], "needs: vet-warm") {
+		t.Error("ci.yml's vet job does not run make vet on vet-warm's caches")
+	}
+	for _, id := range []string{"vet-warm", "vet"} {
+		if !strings.Contains(ci[id], "os: [macos-latest]") {
+			t.Errorf("ci.yml's %s job is not macos-latest's", id)
+		}
+	}
+	// And on the same events as check's macOS row: pushes, not pull
+	// requests or merge groups, whose check matrix is Linux alone.
+	if !strings.Contains(ci["check"], `'[{"go":"1.27","os":"ubuntu-latest"}]' || '[{"go":"1.26","os":"ubuntu-latest"},{"go":"1.27","os":"ubuntu-latest"},{"go":"1.27","os":"macos-latest"}]'`) {
+		t.Error("ci.yml's check matrix changed: the vet jobs' events must follow its macOS row")
+	}
+	for _, id := range []string{"vet-warm", "vet"} {
+		if !strings.Contains(ci[id], "if: github.event_name != 'merge_group' && github.event_name != 'pull_request'") {
+			t.Errorf("ci.yml's %s job does not run on the events check's macOS row does", id)
+		}
+	}
+}
+
+// checkWarmGroups checks race-warm.sh's mode (pkgs or vet-pkgs): its groups
+// are the dependencies outside this module of root, with its tests, each in
+// exactly one group, and ci.yml's job runs one part a group and its
+// consumer merges as many caches.
+func checkWarmGroups(t *testing.T, mode, root, job string) {
+	t.Helper()
 	if _, err := exec.LookPath("go"); err != nil {
 		t.Skip("go is not on PATH")
 	}
-	root := filepath.Join("..", "..")
+	dir := filepath.Join("..", "..")
 	warm := func(args ...string) []string {
 		t.Helper()
 		cmd := exec.Command("sh", append([]string{filepath.Join("scripts", "race-warm.sh")}, args...)...)
-		cmd.Dir = root
+		cmd.Dir = dir
 		out, err := cmd.Output()
 		if err != nil {
 			t.Fatalf("race-warm.sh %s: %v", strings.Join(args, " "), err)
@@ -395,8 +436,8 @@ func TestRaceWarmGroupsCoverEveryDependencyOnce(t *testing.T) {
 	if err != nil || n < 1 {
 		t.Fatalf("race-warm.sh parts = %q", parts)
 	}
-	cmd := exec.Command("go", "list", "-deps", "-test", "-f", "{{if .Module}}{{if ne .Module.Path \"github.com/cloudburrow/cloudburrow\"}}{{.ImportPath}}{{end}}{{end}}", "./cmd/cloudburrow/")
-	cmd.Dir = root
+	cmd := exec.Command("go", "list", "-deps", "-test", "-f", "{{if .Module}}{{if ne .Module.Path \"github.com/cloudburrow/cloudburrow\"}}{{.ImportPath}}{{end}}{{end}}", root)
+	cmd.Dir = dir
 	out, err := cmd.Output()
 	if err != nil {
 		t.Fatalf("go list -deps: %v", err)
@@ -407,26 +448,27 @@ func TestRaceWarmGroupsCoverEveryDependencyOnce(t *testing.T) {
 	}
 	seen := map[string]int{}
 	for g := 1; g <= n; g++ {
-		pkgs := warm("pkgs", strconv.Itoa(g))
+		pkgs := warm(mode, strconv.Itoa(g))
 		if len(pkgs) == 0 {
-			t.Errorf("group %d has no packages", g)
+			t.Errorf("%s group %d has no packages", mode, g)
 		}
 		for _, p := range pkgs {
 			if !want[p] {
-				t.Errorf("group %d compiles %s, which is not a dependency outside this module", g, p)
+				t.Errorf("%s group %d compiles %s, which is not a dependency outside this module", mode, g, p)
 			}
 			if h, ok := seen[p]; ok {
-				t.Errorf("%s is in groups %d and %d", p, h, g)
+				t.Errorf("%s is in %s groups %d and %d", p, mode, h, g)
 			}
 			seen[p] = g
 		}
 	}
 	for p := range want {
 		if _, ok := seen[p]; !ok {
-			t.Errorf("%s is in no group of race-warm.sh", p)
+			t.Errorf("%s is in no %s group of race-warm.sh", p, mode)
 		}
 	}
-	ci, err := os.ReadFile(filepath.Join(root, ".github", "workflows", "ci.yml"))
+	_, ci := workflowJobs(t, "ci.yml")
+	all, err := os.ReadFile(filepath.Join(dir, ".github", "workflows", "ci.yml"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -434,13 +476,13 @@ func TestRaceWarmGroupsCoverEveryDependencyOnce(t *testing.T) {
 	for g := 1; g <= n; g++ {
 		list = append(list, strconv.Itoa(g))
 	}
-	for _, s := range []string{
-		"        part: [" + strings.Join(list, ", ") + "]\n",
-		"of " + strconv.Itoa(n) + ")\n",
-		`[ "$n" = ` + strconv.Itoa(n) + ` ] || { echo "merged $n race-warm caches; want ` + strconv.Itoa(n) + `"; exit 1; }`,
-	} {
-		if !strings.Contains(string(ci), s) {
-			t.Errorf("ci.yml has no %q: race-warm's parts must be race-warm.sh's %d", s, n)
-		}
+	if !strings.Contains(ci[job], "        part: ["+strings.Join(list, ", ")+"]\n") || !strings.Contains(ci[job], "of "+strconv.Itoa(n)+")\n") {
+		t.Errorf("ci.yml's %s job does not run race-warm.sh's %d parts", job, n)
+	}
+	if !strings.Contains(ci[job], "scripts/race-warm.sh "+mode+" ${{ matrix.part }}") {
+		t.Errorf("ci.yml's %s job does not compile race-warm.sh %s's groups", job, mode)
+	}
+	if s := `[ "$n" = ` + strconv.Itoa(n) + ` ] || { echo "merged $n ` + job + ` caches; want ` + strconv.Itoa(n) + `"; exit 1; }`; !strings.Contains(string(all), s) {
+		t.Errorf("ci.yml has no %q: %s's parts must be race-warm.sh's %d", s, job, n)
 	}
 }

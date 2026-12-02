@@ -396,6 +396,18 @@ that `build-macos` waits for. `build-macos` uses no setup-go cache: it merges th
 and compiles only this module's packages and links (33 of the 83 seconds of a cold build on an
 M-series Mac).
 
+`make vet` on macos-latest is split the same way. In `check` it took 5.6 to 14.8 minutes there
+(main runs 46582854699 and 46627694866), against 5 to 9.3 on ubuntu-latest. Cold, two thirds of it
+is compiling the packages outside this module whose export data `go vet` needs (450 of 670 CPU
+seconds on an M-series Mac). `vet-warm` compiles those, without `-race`, as `go vet` compiles
+them, in three macOS jobs: `scripts/race-warm.sh vet-pkgs <i>` groups the dependencies of `./...`
+and its tests as `pkgs` groups `cmd/cloudburrow`'s, 230 to 265 CPU seconds a group. The `vet` job
+merges their caches and runs `make vet`, which then compiles only this module's packages and 19
+of the standard library's (250 CPU seconds); no package outside the module is compiled again
+(checked with `go vet -x`). Every package is still vetted, with every analyzer. `check` skips
+`make vet` on macOS only; Linux vets in `check`, inside 10 minutes. Both jobs run on pushes only,
+as `check`'s macOS row does. `TestVetWarmGroupsCoverEveryDependencyOnce` checks the groups and
+the jobs.
 **The Cloud SQL ephemeral nightly, in parts too** (#2276). `nightly-sql-ephemeral.yml` follows the
 same rule: its five shard jobs took 44 to 167 minutes (nightly run 46162008268), and the dataflow
 one reached go test's 120-minute deadline. It builds the CLI and the test binaries once (`build`,
@@ -449,10 +461,49 @@ one reached go test's 120-minute deadline. It builds the CLI and the test binari
 ephemeral sql parts' logs. It keeps the rows of shards that the runs it is given have no logs for,
 so a `ci.yml` run and a nightly run can each refresh their own shards.
 
-Outside `ci.yml`, `spanner-emulator-publish.yml`'s Spanner emulator build and `release.yml`'s
-LiteRT-LM build take hours, as does `litert-lm-image.yml`, which builds the same image for CI's
-cache. So do the other nightly workflows (`upgrade.yml`, `offline.yml`, `arm64.yml`) and `functions.yml`. No merge
-waits on any of them.
+Outside `ci.yml`, the same limit holds wherever a job can be split safely. `functions.yml` builds
+the CLI and `compat.test` once (with the tools shim and sink, `CLOUDBURROW_TEST_TOOLS_PREBUILT`)
+and runs the Functions tests in parts, each on an instance of its own; its `parts` job fails
+unless every selected test is in exactly one part (it was one job of 35 to 75 minutes).
+`upgrade.yml` builds the emulator and the CLI in jobs of their own before the test's job (it was
+one job of 12 to 21 minutes), and `onnx.yml` builds, vets and tests in three jobs (it was one of
+12 to 20). `nightly-sql-ephemeral.yml`'s parts also take the prebuilt tools shim and sink.
+
+`offline.yml`, `footprint.yml` and `arm64.yml` build what their tests run in jobs of their own,
+and each has a `durations` job that runs `scripts/ci-job-durations.sh` on its run, as `ci-green`
+does (`TestNightlyJobsTimeOutWithin15Minutes`):
+
+- **`offline.yml`** was two jobs: `offline` took 13 to 15.5 minutes, 4.8 of them compiling
+  `cmd/cloudburrow`'s integration tests and 3 to 4.4 the storage server, and `egress` 22 to 26,
+  7.4 compiling the tests, 4.5 to 11 the embedded binaries and the guarded CLI's build inside
+  the test (run 46459807515). As `cli-integration.yml` does, `storage-server` and
+  `bigquery-emulator` build the embedded binaries, `test-binary` compiles `cloudburrow.test`
+  once for both tests, `cli` builds the CLI the offline test runs (`CLOUDBURROW_TEST_CLI`), and
+  `egress-cli` builds the guarded CLI the egress test runs (`CLOUDBURROW_TEST_EGRESS_CLI`). The
+  guard is a file of its own now, `cmd/cloudburrow/testdata/egressguard`, so `egress-cli`
+  overlays the same source into `net` with `go build -overlay` without compiling the tests. The
+  test refuses a CLI whose symbols lack the guard's `net.errCloudBurrowEgress`, and still builds
+  its probe with the same overlay to show the guard is in force. The two test jobs run the
+  binaries from `cmd/cloudburrow` under `-test.timeout 12m`, with no Go build but the probe's
+  (`TestOfflineWorkflowRunsPrebuiltBinaries`). The tests themselves took 4.1 and about 6.5
+  minutes.
+- **`footprint.yml`** was one `make footprint` of 18 to 26 minutes, 13 of them `make build` with
+  the BigQuery emulator built from source, and about 7 the measurements (run 46546510527). The
+  emulator (from `ci.yml`'s cache) and `make build` are jobs of their own, as in `upgrade.yml`.
+  The `footprint` job runs `scripts/footprint.sh`, what `make footprint` runs after `make build`,
+  on their CLI. Both profiles stay on one runner, so their numbers stay comparable.
+- **`arm64.yml`**'s `cluster` job took 12 to 14 minutes, 7 of them `make build` and 4 compiling
+  `compat.test` (run 46453118238). `check`'s `build` part moved into a `build` job of its own
+  (still `make build` and the arm64 check), which uploads the CLI. `compat-binary` compiles
+  `compat.test` beside it. `cluster` runs both, through `.github/scripts/test-bin.sh`, and
+  requires every listed test to pass, as before. It takes about 3 minutes.
+
+What still runs longer, and why it is not split: `spanner-emulator-publish.yml`'s Spanner
+emulator build (1.5 to 2.5 hours, one Bazel build of Google's sources a platform) and
+`release.yml`'s LiteRT-LM build, runtime images and `verify` (`make check` whole) take far longer,
+as does `litert-lm-image.yml`, which builds the same image for CI's cache; `release.yml`'s
+`require-ci-green` only waits for `ci.yml`'s run, and `sign-macos` waits on Apple's notary
+service. No merge waits on any of them.
 
 ### The Actions cache budget
 

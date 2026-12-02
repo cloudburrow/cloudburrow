@@ -98,7 +98,7 @@ jobs:
   selftest:
     name: action, then SDK calls from the exported env
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     permissions:
       contents: read
       # Read only when a release is installed: the action verifies its build
@@ -151,7 +151,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.action == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     permissions:
       contents: read
       attestations: read
@@ -202,7 +202,7 @@ jobs:
     needs: changes
     if: needs.changes.outputs.action == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     permissions:
       contents: read
       attestations: read
