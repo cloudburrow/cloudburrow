@@ -442,7 +442,11 @@ COMPAT_DURATIONS=${COMPAT_DURATIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pw
 # Engine, Cloud SQL and Cloud Run, and Kubernetes Engine assets
 # (TestCloudAsset2361*; its feed, its export to Cloud Storage and its gcloud
 # and Terraform tests need only Resource Manager, Cloud Storage and Pub/Sub,
-# and run in the storage shard).
+# and run in the storage shard); and round 2's (#2366) queryAssets on
+# BigQuery, through the client and gcloud, and its sources of Secret
+# Manager, Cloud Tasks, Cloud Scheduler and Cloud Logging
+# (TestCloudAsset2366MoreSources), which no other shard serves together;
+# its analyses need Resource Manager alone and run in the storage shard.
 # And Compute Engine with Cloud Storage or Cloud Run (#2245): image import
 # from a Cloud Storage tarball and a virtual disk, booted as VMs, and Cloud
 # Run's Serverless VPC Access connectors and Direct VPC egress to VMs
@@ -458,6 +462,7 @@ COMPAT_CROSSSERVICE_TEST_NAMES="ArtifactRegistryCleanupPolicies
   CloudAssetAnalyzeIamPolicyLongrunningBigQuery CloudAssetAnalyzeIamPolicyServiceResources
   CloudAsset2361InventoryAcrossServices CloudAsset2361ExportToBigQuery CloudAsset2361ComputeEngine
   CloudAsset2361CloudSQLAndRun CloudAsset2361KubernetesEngine
+  CloudAsset2366QueryAssets CloudAsset2366MoreSources GcloudAsset2366Query
   FirestoreDocumentMetrics FirestoreStreamMetrics GcloudKMSInventory
   KMSInventoryCountsCMEKResources TasksQueueMetricsInCloudMonitoring
   GcloudPubSubTopicStoragePolicyUpdate GcloudStorageInsightsDatasetConfigs

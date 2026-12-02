@@ -3293,7 +3293,15 @@ resources, snapshots, images, templates, groups, VPN and interconnect resources)
 (`Bucket`), Pub/Sub (`Topic`, `Subscription`, `Snapshot`, `Schema`), BigQuery (`Dataset`, `Table`,
 `Routine`), IAM (`ServiceAccount`, `Role`), Cloud SQL (`Instance`, `BackupRun`), Kubernetes Engine
 (`Cluster`, `NodePool`), Cloud Run (`Service`, `Revision`, `Job`) and Cloud KMS (`KeyRing`,
-`CryptoKey`, `CryptoKeyVersion`, `ImportJob`, `EkmConnection`). Every other asset type is in
+`CryptoKey`, `CryptoKeyVersion`, `ImportJob`, `EkmConnection`). Round 2 (#2366) sources, each read through the
+product's own REST API: Secret Manager, Cloud Tasks, Cloud Scheduler, Cloud Logging, Spanner,
+Bigtable, Firestore, Memorystore, Dataflow, Dataproc, AlloyDB, Filestore, Artifact Registry, Cloud
+Functions, Workflows, Eventarc, Certificate Authority Service, App Hub, Parameter Manager, Cloud
+Build, Cloud Monitoring, Database Migration and Secure Source Manager, with Cloud Run `Execution`,
+Cloud KMS `KeyHandle` and BigQuery `Model` and `RowAccessPolicy` (the types are listed in
+[cloudasset.md](cloudasset.md#where-assets-come-from)); **Verified** for Secret Manager, Cloud
+Tasks, Cloud Scheduler and Cloud Logging by `TestCloudAsset2366MoreSources`, the others
+**Implemented** (unit `TestAssetRESTSourceListsAcrossLocations`). Every other asset type is in
 [gaps.md](gaps.md#cloud-asset-inventory).
 
 | Method | Status | Evidence |
@@ -3306,13 +3314,21 @@ resources, snapshots, images, templates, groups, VPN and interconnect resources)
 | `AssetService.CreateFeed`, `GetFeed`, `ListFeeds`, `UpdateFeed`, `DeleteFeed` | **Verified** | `TestCloudAsset2361FeedToPubSub`: a feed to a Pub/Sub topic publishes Google's welcome string first, then a `TemporalAsset` JSON message (with `priorAssetState` and `window`) for a matching asset's change, matched by `assetTypes` and a CEL `condition`; RELATIONSHIP feeds by `relationshipTypes`. `updateMask` paths are taken in camelCase or snake_case (gcloud sends `asset_types`; unit `TestFeedUpdateMaskSnakeCase`). `TestGcloudAsset2361` drives `gcloud asset feeds create`, `list`, `describe`, `update` and `delete`; `TestTerraformCloudAsset2361` creates, imports and deletes `google_cloud_asset_project_feed`, `google_cloud_asset_folder_feed` and `google_cloud_asset_organization_feed`. Unit `TestInventoryFeeds`. |
 | `AssetService.AnalyzeIamPolicy`, `AnalyzeIamPolicyLongrunning` | **Verified** | `TestCloudAssetAnalyzeIamPolicyOptions`, `TestCloudAssetAnalyzeIamPolicyLongrunningStorage` and `TestCloudAssetAnalyzeIamPolicyLongrunningBigQuery` (#2112); see [IAM enforcement](#iam-enforcement). |
 | `AssetService.CreateSavedQuery`, `GetSavedQuery`, `ListSavedQueries`, `UpdateSavedQuery`, `DeleteSavedQuery` | **Verified** | `TestCloudAssetSavedQueries` (#2112); see [IAM enforcement](#iam-enforcement). |
-| `AssetService.QueryAssets`, `BatchGetEffectiveIamPolicies`, `AnalyzeMove`, `AnalyzeOrgPolicies`, `AnalyzeOrgPolicyGovernedContainers`, `AnalyzeOrgPolicyGovernedAssets` | **Unimplemented** | 501 NOT_IMPLEMENTED with why (unit `TestCloudAssetUnservedAre501`); see [gaps.md](gaps.md#cloud-asset-inventory). |
+| `AssetService.QueryAssets` | **Verified** | `TestCloudAsset2366QueryAssets` (#2366): GoogleSQL over `STANDARD_METADATA` and a per-type table (`bigquery_googleapis_com_Dataset`, `resource.data` as records) on the instance's BigQuery; the f/v rows with their schema, paged by `jobReference` and `pageToken`; `outputConfig.bigqueryDestination` with `WRITE_EMPTY` refused on a filled table and `WRITE_APPEND`; a DELETE and an unknown column INVALID_ARGUMENT. `readTimeWindow` over 7 days refused (unit `TestQueryAssetsRefusesWhatGoogleRefuses`). The tables' column sets are UNVERIFIED (re-read 2026-12-01); `ACCESS_POLICY` and `OS_INVENTORY` tables are 501. |
+| `AssetService.BatchGetEffectiveIamPolicies` | **Verified** | `TestCloudAsset2366Analysis` (#2366): a service account's policies from the project up to the folder scope, nearest first; 21 names INVALID_ARGUMENT. |
+| `AssetService.AnalyzeMove` | **Verified** | `TestCloudAsset2366Analysis` (#2366): a project moved out of its folder warns of the folder's IAM binding and organization policy it loses; BASIC into its own folder is one blocker; a project destination is INVALID_ARGUMENT. The catalogue of blockers and warnings is UNVERIFIED (re-read 2026-12-01). |
+| `AssetService.AnalyzeOrgPolicies`, `AnalyzeOrgPolicyGovernedContainers`, `AnalyzeOrgPolicyGovernedAssets` | **Verified** | `TestCloudAsset2366Analysis` (#2366): a folder's enforced boolean policy, its consolidated policy and bundle at the folder, its project as a governed container and the project's service account as a governed asset, by Google's snake-case filters; a project scope is INVALID_ARGUMENT. Unit `TestAnalyzeOrgPolicies`: the filters, an unknown constraint and a constraint with no governed asset types refused. The default's place in the bundle and the governed asset types are UNVERIFIED (re-read 2026-12-01). |
 
 `gcloud asset list`, `search-all-resources`, `search-all-iam-policies`, `get-history` and `feeds`
-are driven by `TestGcloudAsset2361`. The console's IAM & Admin > Asset Inventory page (Overview,
+are driven by `TestGcloudAsset2361`; `gcloud asset analyze-move`, `analyze-org-policies` and
+`analyze-org-policy-governed-containers` by `TestGcloudAsset2366`, and `gcloud asset query` by
+`TestGcloudAsset2366Query`. The console's IAM & Admin > Asset Inventory page (Overview,
 Resource and IAM Policy tabs, a resource's details and change history) is driven by
-`TestAssetInventoryThroughThePage`. Cloud Asset's own `cloudasset.*` permissions are not checked by
-IAM enforcement: every caller may read the inventory.
+`TestAssetInventoryThroughThePage`; its Assets, Feeds, Export, Query, Effective policies and Move
+analysis tabs, Policy Analyzer's Organization policies tab and saved query editing by
+`TestAssetInventoryRound2ThroughThePage` (#2366). With `--iam-enforcement=on` every Cloud Asset
+method checks its `cloudasset.*` permissions on the parent, as Google's access-control page maps
+them (unit `TestCloudAssetPermissionsEnforced`); the denial's wording is UNVERIFIED (re-read 2026-12-01).
 
 ## Cloud Identity groups — `cloudidentity.googleapis.com` v1
 
