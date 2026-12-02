@@ -466,7 +466,9 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # round 3 beside #2359's firewall policy tests: 633 s at 6, 543 at 7, 490
 # at 8, the first part's pinned setup and probe tests, which more parts do
 # not lower); alloydb from 11 to 14 (#2317 and #2311 round 4: 582, 537,
-# 498, 464); managedkafka from 4 to 7 (#2358 rounds 3 and 4 and #2366: 795,
+# 498, 464; main run 46863935392's alloydb 10/11 ran out of its deadline
+# with TestAlloyDBConnectorsSendRealSQL at 195 s, now 210, and 14 parts
+# still plan 440 to 464 s each); managedkafka from 4 to 7 (#2358 rounds 3 and 4 and #2366: 795,
 # 635, 530, 460); served from 15 to 18 (this landing's GKE, Cloud DNS,
 # Service Directory and Certificate Manager tests: 574, 539, 508, 479);
 # sql from 16 to 17 (481, 453) and sqlreplicas from 12 to 13 (506, 471).

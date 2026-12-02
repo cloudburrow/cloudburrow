@@ -261,6 +261,8 @@
 # Round 5 (#2350), measured locally 2026-12-02: TestCloudDNSRound5FromVMs2350 109 s (given 220,
 # twice, for CI's runners), TestGcloudDNSRound5 8 s (given 15), TestTerraformDNSCrossProject2350
 # 18 s (given 40), TestIAMEnforcementDNSCrossProject2350 under 1 s (given 5, iam).
+# TestAlloyDBConnectorsSendRealSQL (alloydb) is 210: 195 s in main run 46863935392's
+# alloydb 10/11 (job 143420461871), whose part reached its deadline past its plan of 170.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -276,7 +278,7 @@ acceptance	c	TestUnknownHostIsNotRoutedSomewhereElse	2
 alloydb	c	TestAlloyDBCMEK	88
 alloydb	c	TestAlloyDBCMEKVolumeGrows	80
 alloydb	c	TestAlloyDBConnectionPoolingAndAddresses	37
-alloydb	c	TestAlloyDBConnectorsSendRealSQL	170
+alloydb	c	TestAlloyDBConnectorsSendRealSQL	210
 alloydb	c	TestAlloyDBDefaultVersion2291	14
 alloydb	c	TestAlloyDBExportAndImport	19
 alloydb	c	TestAlloyDBExtensions2311Postgres14	360
