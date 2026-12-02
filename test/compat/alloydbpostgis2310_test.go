@@ -124,10 +124,10 @@ func alloyDBCheckPostGIS(ctx context.Context, t *testing.T, pg *pgx.Conn, versio
 	}
 }
 
-// alloyDBExtensionsOf (#2302, #2310) creates a cluster of version with a
-// primary whose extension flags are on, and through the official AlloyDB
-// Go client, its Go connector and pgx checks #2302's extensions and then
-// PostGIS's and pgRouting on it. A test a version, as each version's
+// alloyDBExtensionsOf (#2302, #2310, #2311) creates a cluster of version
+// with a primary whose extension flags are on, and through the official
+// AlloyDB Go client, its Go connector and pgx checks #2302's extensions,
+// PostGIS's and pgRouting, and the page's contrib versions on it. A test a version, as each version's
 // extensions and PostGIS images are built the first time a server of it
 // starts (about 2 minutes each on an M-series Mac, more on CI's runners),
 // so a part of the alloydb shard builds the versions of its own tests
@@ -139,10 +139,12 @@ func alloyDBExtensionsOf(t *testing.T, version alloydbpb.DatabaseVersion) {
 	pg := alloyDBExtensionsPrimary(ctx, t, h, version, time.Now().UnixNano()%1e6)
 	t.Run("2302", func(t *testing.T) { alloyDBCheckExtensions(ctx, t, pg, version) })
 	t.Run("2310", func(t *testing.T) { alloyDBCheckPostGIS(ctx, t, pg, version) })
+	t.Run("2311-contrib", func(t *testing.T) { alloyDBCheckContrib(ctx, t, pg, version) })
 }
 
-// TestAlloyDBExtensionsPostgres14 (#2302, #2310): PostgreSQL 14's
-// extensions, pgRouting 3.3.0 among them.
+// TestAlloyDBExtensionsPostgres14 (#2302, #2310, #2311): PostgreSQL 14's
+// extensions, pgRouting 3.3.0 among them, and btree_gist 1.7, pageinspect
+// 1.11 and pg_stat_statements 1.10, built from 15's contrib.
 // covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateCluster, google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance
 func TestAlloyDBExtensionsPostgres14(t *testing.T) {
 	alloyDBExtensionsOf(t, alloydbpb.DatabaseVersion_POSTGRES_14)

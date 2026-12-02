@@ -296,13 +296,26 @@ lowered to the page's: its control file's default, with the update scripts past 
 | 17 | those, and `amcheck` 1.3, `ltree` 1.2, `pg_stat_statements` 1.10 |
 | 18 | those, and `btree_gist` 1.7, `citext` 1.6, `isn` 1.2, `lo` 1.1, `pg_freespacemap` 1.2, `postgres_fdw` 1.1, `pgcrypto` 1.3 |
 
-PostgreSQL 14's contrib is older than the page for three modules, which stay at their own
-versions: `btree_gist` 1.6, `pageinspect` 1.9 and `pg_stat_statements` 1.9. Their newer scripts
-call C functions that 14's libraries do not have. Query insights reads `pg_stat_statements`'s IO
-times from whichever columns its version has: 1.10's `blk_read_time` and `blk_write_time`, or
-1.11's `shared_`, `local_` and `temp_` columns. UNVERIFIED (re-read 2026-11-30): that AlloyDB's 16
-to 18 servers make the page's contrib versions. The page gives one version for every database
-version, and AlloyDB Omni's extensions pages give none.
+PostgreSQL 14's contrib is older than the page for three modules: `btree_gist` 1.6,
+`pageinspect` 1.9 and `pg_stat_statements` 1.9. 14's extensions image builds those three from
+PostgreSQL 15.19's contrib (its source archive, pinned by hash) and installs them over 14's, so 14
+also makes `btree_gist` 1.7 (with its `bool` operator class), `pageinspect` 1.11 (with the GiST
+page functions and `bigint` block numbers) and `pg_stat_statements` 1.10 (with the JIT and
+temporary-block columns) (`components.alloyDBContrib14Args`). Each library still serves its older
+versions' SQL, so a database made before keeps working and `ALTER EXTENSION ... UPDATE` takes it to
+the page's version. `btree_gist` builds unchanged. `pageinspect` and `pg_stat_statements` call a
+few functions 15 added, which a header supplies from 15's own definitions. 15's
+`pg_stat_statements` asks for its shared memory from a hook 14 does not have, so on 14 it asks at
+load, as 14's own does. 14 does not time temporary blocks' reads and writes, so on 14
+`temp_blk_read_time` and `temp_blk_write_time` stay 0, as they do on 15 with `track_io_timing`
+off. Statistics that `pg_stat_statements` saved before the new library start again, as after any
+change of its file format.
+
+Query insights reads `pg_stat_statements`'s IO times from whichever columns its version has: 1.10's
+`blk_read_time` and `blk_write_time`, or 1.11's `shared_`, `local_` and `temp_` columns.
+UNVERIFIED (re-read 2026-12-01): that AlloyDB's 14 and 16 to 18 servers make the page's contrib
+versions, and what AlloyDB 14 reports for `temp_blk_read_time` and `temp_blk_write_time`. The page
+gives one version for every database version, and AlloyDB Omni's extensions pages give none.
 
 **alloydbsuperuser.** "Only database users who are members of the alloydbsuperuser role can run
 the CREATE EXTENSION command." Every extension the page lists is marked trusted (pgAudit's and
