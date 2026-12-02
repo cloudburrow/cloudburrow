@@ -629,11 +629,11 @@ func (s *Server) rollManagerLocked(project, rel string, m obj) (bool, error) {
 	size := int(m["targetSize"].(float64))
 	// targetSize counts the VMs the group has not stopped or suspended
 	// (#2275).
-	live := s.activeOf(s.liveManagedLocked(rel))
+	live := s.activeOf(m, s.liveManagedLocked(rel))
 	out, acts, tpls := s.outdatedLocked(rel, obj(m), str(up, "minimalAction"), vpcOrStr(str(up, "mostDisruptiveAllowedAction"), "REPLACE"))
 	if len(live) > size {
 		// Surplus after a surge: the outdated ones go first.
-		victims := s.activeOf(out)
+		victims := s.activeOf(m, out)
 		for _, vm := range live {
 			if !hasStr(victims, vm) {
 				victims = append(victims, vm)

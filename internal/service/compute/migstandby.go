@@ -228,11 +228,15 @@ func (s *Server) poolMembersLocked(rel string, m obj) map[string][]string {
 	return out
 }
 
-// activeOf are the VMs of vms not in their group's standby pool.
-func (s *Server) activeOf(vms []string) []string {
+// activeOf are the VMs of manager m's vms not in its standby pool. A VM
+// the group is still making for its pool counts in the pool from the
+// start (poolMemberLocked): it was counted among the running VMs
+// targetSize covers from its boot until the group saw its creation finish
+// (#2314).
+func (s *Server) activeOf(m obj, vms []string) []string {
 	var out []string
 	for _, vm := range vms {
-		if poolOf(s.res[vm]) == "" {
+		if s.poolMemberLocked(m, vm) == "" {
 			out = append(out, vm)
 		}
 	}
