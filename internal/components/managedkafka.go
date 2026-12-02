@@ -150,7 +150,7 @@ func KafkaBroker(s KafkaBrokerSettings) Backend {
 		"KAFKA_LISTENER_NAME_CLIENT_SCRAM___SHA___512_SASL_JAAS_CONFIG":   scramServer,
 		"KAFKA_LISTENER_NAME_INTERNAL_SCRAM___SHA___512_SASL_JAAS_CONFIG": scramServer,
 		// Kafka ACLs as Google enforces them (access-control-kafka-acls,
-		// read 2026-12-01): "the out-of-the-box StandardAuthorizer", with
+		// read 2026-12-02): "the out-of-the-box StandardAuthorizer", with
 		// "allow.everyone.if.no.acl.found set to true".
 		"KAFKA_AUTHORIZER_CLASS_NAME":          "org.apache.kafka.metadata.authorizer.StandardAuthorizer",
 		"KAFKA_ALLOW_EVERYONE_IF_NO_ACL_FOUND": "true",
@@ -159,8 +159,14 @@ func KafkaBroker(s KafkaBrokerSettings) Backend {
 		// a cluster's of three zones are.
 		"KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR":         "3",
 		"KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR": "3",
-		"KAFKA_TRANSACTION_STATE_LOG_MIN_ISR":            "2",
-		"KAFKA_HEAP_OPTS":                                fmt.Sprintf("-Xms%dm -Xmx%dm", heap, heap),
+		// Google's cluster defaults, "min.insync.replicas=2 and
+		// default.replication.factor=3" (create-topic, read 2026-12-02):
+		// a topic of fewer replicas needs min.insync.replicas=1 (#2358
+		// round 5).
+		"KAFKA_MIN_INSYNC_REPLICAS":           "2",
+		"KAFKA_DEFAULT_REPLICATION_FACTOR":    "3",
+		"KAFKA_TRANSACTION_STATE_LOG_MIN_ISR": "2",
+		"KAFKA_HEAP_OPTS":                     fmt.Sprintf("-Xms%dm -Xmx%dm", heap, heap),
 	}
 	if s.MappingRules != "" {
 		// Not a Kafka setting (no KAFKA_ prefix): the front maps mTLS
@@ -303,7 +309,7 @@ func (s KafkaConnectSettings) Topic(kind string) string {
 }
 
 // ConnectTopic names a Connect cluster's internal topic: Google's
-// connect-KIND-SUFFIX (troubleshoot-kafka-connect, read 2026-12-01), or
+// connect-KIND-SUFFIX (troubleshoot-kafka-connect, read 2026-12-02), or
 // round 2's __managed_kafka_connect_GROUP_KIND without a suffix.
 func ConnectTopic(suffix, group, kind string) string {
 	if suffix == "" {

@@ -8,7 +8,7 @@ import (
 
 // Sizing (#2358 round 2). Google's rules, from "Brokers" and "Update a
 // cluster" (docs.cloud.google.com/managed-service-for-apache-kafka/docs/
-// brokers and update-cluster, read 2026-12-01):
+// brokers and update-cluster, read 2026-12-02):
 //
 //   - "number of brokers = max(3, ceiling(vCPUs / 15))";
 //   - "all brokers have the same number of vCPUs, which might be a
@@ -54,7 +54,7 @@ func sized(spec Spec, c *mkpb.CapacityConfig) Spec {
 // checkResize applies Google's update rules to a cluster of old capacity
 // and brokers resized to next.
 // UNVERIFIED wording: Google publishes the rules, not the errors (docs
-// re-read 2026-12-01: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/update-cluster).
+// re-read 2026-12-02: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/update-cluster).
 func checkResize(old, next *mkpb.CapacityConfig, brokers int, allowDownscale bool) error {
 	n := BrokerCount(next.GetVcpuCount())
 	if n < brokers {

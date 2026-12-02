@@ -225,6 +225,11 @@ func (r *APIRelay) proxy(w http.ResponseWriter, req *http.Request) {
 				if r.front != nil && r.front.srv != nil {
 					networks = r.front.srv.connectNetworks("projects/" + p[0] + "/locations/" + p[1] + "/connectClusters/" + p[2])
 				}
+				// A client whose method paths leave the version to the
+				// service path gets it back.
+				if !strings.HasPrefix(p[3], "sql/") {
+					p[3] = "sql/v1beta4/" + p[3]
+				}
 				req.URL.Path = "/" + p[3]
 				req.URL.RawPath = ""
 			}

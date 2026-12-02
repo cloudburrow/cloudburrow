@@ -132,7 +132,7 @@ func (s *managedKafkaService) MTLSAddr() string {
 // #2358 round 3) to the instance's Cloud Logging, on the cluster's
 // monitored resource, managedkafka.googleapis.com/Cluster. The log's name
 // is UNVERIFIED: Google names the messages, not the log (docs
-// re-read 2026-12-01: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/troubleshooting/troubleshoot-mTLS).
+// re-read 2026-12-02: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/troubleshooting/troubleshoot-mTLS).
 func (s *managedKafkaService) writeLog(cluster, severity, message string) {
 	if s.platformLog == nil {
 		return
@@ -227,6 +227,22 @@ func (s *managedKafkaService) Start(ctx context.Context) error {
 				return "", apierror.NotFound("The subnetwork %s was not found", subnet)
 			}
 			return network, nil
+		}
+		opts.SubnetRange = func(subnet string) (string, bool) {
+			api := s.compute()
+			if api == nil {
+				return "", false
+			}
+			p := strings.Split(subnet, "/")
+			if len(p) != 6 {
+				return "", false
+			}
+			for _, si := range api.ListSubnetworks(p[1]) {
+				if si.Name == subnet {
+					return si.IPCIDRRange, si.IPCIDRRange != ""
+				}
+			}
+			return "", false
 		}
 	}
 	api, err := managedkafka.NewServer(opts)

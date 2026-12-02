@@ -1137,8 +1137,9 @@ managedkafka	c	TestManagedKafkaCMEK	200
 managedkafka	c	TestManagedKafkaClusterTopicsAndGroups	140
 managedkafka	c	TestManagedKafkaConnect	150
 managedkafka	c	TestManagedKafkaDebeziumCloudSQL	200
+managedkafka	c	TestManagedKafkaFromVMs	240
 managedkafka	c	TestManagedKafkaMTLS	200
-managedkafka	c	TestManagedKafkaPublicClusterAndDisk	60
+managedkafka	c	TestManagedKafkaPublicClusterAndDisk	80
 managedkafka	c	TestManagedKafkaResize	170
 managedkafka	c	TestTerraformManagedKafka	130
 managedkafka	c	TestTerraformManagedKafkaAclsAndConnect	160

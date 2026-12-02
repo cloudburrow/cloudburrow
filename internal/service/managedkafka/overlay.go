@@ -10,7 +10,7 @@ import (
 )
 
 // The REST discovery document of managedkafka v1 (gcloud 593.0.0's
-// generated client, read 2026-12-01) publishes fields no
+// generated client, read 2026-12-02) publishes fields no
 // google.cloud.managedkafka.v1 proto carries yet (googleapis master and
 // cloud.google.com/go/managedkafka v1.3.1 alike): Cluster.bootstrapAddress,
 // kafkaVersion, brokerDetails and updateOptions, and GetCluster's view.

@@ -164,8 +164,8 @@ const discoveryRecordSize = 30
 // for every additional 30 brokers"; named
 // discovery-1.CLUSTER_ID.LOCATION.managedkafka.PROJECT_ID.cloud.goog
 // (view-cluster's example), and on, discovery-2, ... (the further
-// records' names are UNVERIFIED: Google shows only the first, re-read
-// 2026-12-02: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/view-cluster).
+// records' names: UNVERIFIED, re-read 2026-12-02, Google shows only the first:
+// https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/view-cluster).
 func DiscoveryRecords(spec Spec) []string {
 	n := (spec.Count() + 1 + discoveryRecordSize - 1) / discoveryRecordSize
 	out := make([]string, 0, n)

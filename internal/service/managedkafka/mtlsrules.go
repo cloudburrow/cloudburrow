@@ -5,7 +5,7 @@ package managedkafka
 // (ssl.principal.mapping.rules, KIP-371), which Google applies on its
 // brokers ("These are applied in order by Kafka. Refer to the Apache Kafka
 // documentation for ssl.principal.mapping.rules", TlsConfig's reference,
-// read 2026-12-01):
+// read 2026-12-02):
 //
 //   - the name is the subject's distinguished name as Java's
 //     X500Principal.getName() writes it (RFC 2253): most specific first,
@@ -60,7 +60,7 @@ type principalMapper struct{ rules []principalRule }
 var errNoMatchingRule = errors.New("no rule applies")
 
 // invalidRule is Google's refusal of a rule (troubleshooting/
-// troubleshoot-mTLS, read 2026-12-01).
+// troubleshoot-mTLS, read 2026-12-02).
 func invalidRule(rule string) error {
 	return apierror.InvalidArgument(`The request was invalid: invalid SSL principal mapping rule: "%s". The rule must be of the format DEFAULT or RULE:pattern/replacement/[LU]`, rule)
 }

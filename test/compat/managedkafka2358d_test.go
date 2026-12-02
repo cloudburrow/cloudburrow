@@ -16,6 +16,7 @@ import (
 	"cloud.google.com/go/cloudsqlconn/postgres/pgxv5"
 	mkpb "cloud.google.com/go/managedkafka/apiv1/managedkafkapb"
 	resourcemanager "cloud.google.com/go/resourcemanager/apiv3"
+	"github.com/twmb/franz-go/pkg/kadm"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"google.golang.org/api/googleapi"
 	mkrest "google.golang.org/api/managedkafka/v1"
@@ -105,13 +106,20 @@ func TestManagedKafkaPublicClusterAndDisk(t *testing.T) {
 		return c
 	}
 	for what, c := range map[string]*mkrest.Cluster{
-		"a /8 range":         cluster([]string{"8.0.0.0/8"}, 0),
-		"an IPv6 range":      cluster([]string{"2001:db8::/48"}, 0),
-		"a private range":    cluster([]string{"10.1.0.0/16"}, 0),
-		"no ranges":          cluster([]string{}, 0),
-		"overlapping ranges": cluster([]string{"8.8.0.0/16", "8.8.8.0/24"}, 0),
-		"a 99 GiB disk":      cluster(nil, 99),
-		"a 32769 GiB disk":   cluster(nil, 32769),
+		"a /8 range":      cluster([]string{"8.0.0.0/8"}, 0),
+		"an IPv6 range":   cluster([]string{"2001:db8::/48"}, 0),
+		"a private range": cluster([]string{"10.1.0.0/16"}, 0),
+		// Round 5: the other ranges the VPC documents as private, and the
+		// reserved ones, are not publicly routable either.
+		"an RFC 1918 172.16/12 range":    cluster([]string{"172.16.0.0/16"}, 0),
+		"a shared 100.64/10 range":       cluster([]string{"100.64.0.0/16"}, 0),
+		"a benchmarking 198.18/15 range": cluster([]string{"198.18.0.0/16"}, 0),
+		"a link-local range":             cluster([]string{"169.254.0.0/16"}, 0),
+		"a class E range":                cluster([]string{"240.0.0.0/16"}, 0),
+		"no ranges":                      cluster([]string{}, 0),
+		"overlapping ranges":             cluster([]string{"8.8.0.0/16", "8.8.8.0/24"}, 0),
+		"a 99 GiB disk":                  cluster(nil, 99),
+		"a 32769 GiB disk":               cluster(nil, 32769),
 	} {
 		if what == "no ranges" {
 			c.GcpConfig.AccessConfig.PublicClusterConfig.ForceSendFields = []string{"AllowedSourceIpRanges"}
@@ -144,7 +152,10 @@ func TestManagedKafkaPublicClusterAndDisk(t *testing.T) {
 	if e := full.EffectiveCapacityConfig; e == nil || e.BrokerCount != 3 || e.BrokerDiskSizeGib != 200 {
 		t.Errorf("effectiveCapacityConfig = %+v", e)
 	}
-	if d := full.PublicClusterDetails; d == nil || len(d.ExternalIpAddresses) == 0 {
+	// Round 5: one discovery DNS record (3 brokers and the bootstrap, at
+	// most 30 a record), discovery-1.CLUSTER.LOCATION.managedkafka.PROJECT.cloud.goog.
+	if d := full.PublicClusterDetails; d == nil || len(d.ExternalIpAddresses) == 0 ||
+		strings.Join(d.DiscoveryDnsRecords, ",") != "discovery-1."+id+".us-central1.managedkafka."+project+".cloud.goog" {
 		t.Errorf("publicClusterDetails = %+v", d)
 	}
 	if basic, err := svc.Projects.Locations.Clusters.Get(name).Context(ctx).Do(); err != nil || basic.EffectiveCapacityConfig != nil {
@@ -161,6 +172,9 @@ func TestManagedKafkaPublicClusterAndDisk(t *testing.T) {
 	if err := kc.Ping(ctx); err != nil {
 		t.Errorf("a Kafka client of a public cluster, from this machine: %v", err)
 	}
+	// Round 5: each broker's log directory is a disk of 200 GiB (KIP-827's
+	// total bytes, less the file system's own).
+	mkWantLogDirs(t, ctx, kc, 3, 200)
 
 	// gcloud's --allowed-source-ip-ranges and --broker-disk.
 	upd := &mkrest.Cluster{GcpConfig: &mkrest.GcpConfig{AccessConfig: &mkrest.AccessConfig{
@@ -176,6 +190,8 @@ func TestManagedKafkaPublicClusterAndDisk(t *testing.T) {
 		full.EffectiveCapacityConfig.BrokerDiskSizeGib != 300 || len(full.GcpConfig.AccessConfig.NetworkConfigs) != 1 {
 		t.Fatalf("after the patch = %+v, %v", full, err)
 	}
+	// The larger disk is applied in place, the brokers still serving.
+	mkWantLogDirs(t, ctx, kc, 3, 300)
 	_, err = svc.Projects.Locations.Clusters.Patch(name, &mkrest.Cluster{BrokerCapacityConfig: &mkrest.BrokerCapacityConfig{DiskSizeGib: 250}}).
 		UpdateMask("brokerCapacityConfig.diskSizeGib").Context(ctx).Do()
 	mkWantHTTP(t, "a smaller disk", err, http.StatusBadRequest)
@@ -376,4 +392,34 @@ func TestManagedKafkaDebeziumCloudSQL(t *testing.T) {
 	if err := cc.DeleteConnector(ctx, &mkpb.DeleteConnectorRequest{Name: conn.GetName()}); err != nil {
 		t.Errorf("DeleteConnector: %v", err)
 	}
+}
+
+// mkWantLogDirs checks that each of the cluster's brokers has one log
+// directory of about gib GiB (DescribeLogDirs' total bytes, KIP-827): at
+// least 95% of it, the rest the file system's own, and no more.
+func mkWantLogDirs(t *testing.T, ctx context.Context, kc *kgo.Client, brokers int, gib int64) {
+	t.Helper()
+	eventually(t, fmt.Sprintf("the brokers' %d GiB disks", gib), func() error {
+		dirs, err := kadm.NewClient(kc).DescribeAllLogDirs(ctx, nil)
+		if err != nil {
+			return err
+		}
+		if len(dirs) != brokers {
+			return fmt.Errorf("%d brokers' log directories, want %d", len(dirs), brokers)
+		}
+		for b, ds := range dirs {
+			if len(ds) != 1 {
+				return fmt.Errorf("broker %d has %d log directories", b, len(ds))
+			}
+			for dir, d := range ds {
+				if d.Err != nil {
+					return fmt.Errorf("broker %d's %s: %v", b, dir, d.Err)
+				}
+				if d.TotalBytes > gib<<30 || d.TotalBytes < gib<<30*95/100 {
+					return fmt.Errorf("broker %d's %s is %d bytes, want about %d GiB", b, dir, d.TotalBytes, gib)
+				}
+			}
+		}
+		return nil
+	})
 }

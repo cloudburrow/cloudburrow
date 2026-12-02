@@ -597,14 +597,29 @@ Google's do, so a connector's destinations need the agent granted, as on Google.
 source for Managed Kafka Connect (connectors overview re-read 2026-12-02:
 <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/connect-cluster/connectors-overview>).
 
+Round 5 (#2358) adds:
+
+- **Subnet endpoints.** Each connected subnet gets a bootstrap address and one address for each
+  broker. Cloud DNS answers the names on those networks, and VMs reach the front through them.
+- **Discovery DNS records.** They are filled as Google's are and answered to the internet.
+- **Routable ranges.** Public allowed ranges must be publicly routable, using VPC's list of
+  private and reserved ranges.
+- **Broker disks.** Each broker's log directory is an ext4 disk of the effective size, grown in
+  place.
+- **Cluster defaults.** `min.insync.replicas=2` and `default.replication.factor=3`.
+- **Connect worker subnets.** They must be `/22` or larger, outside `172.16.0.0/14`, and in the
+  Kafka cluster's VPC network.
+- **Socket factory network.** The PostgreSQL source's socket factory reaches a private IP only
+  from the Connect cluster's own network.
+
 | Gap | Why open | Size |
 |---|---|---|
 | Public clusters, the brokers' disk and `effective_capacity_config` are in the v1 REST discovery document but in no published v1 proto (googleapis and `cloud.google.com/go/managedkafka` v1.3.1, read 2026-12-02): the JSON API serves them, a gRPC client has no field numbers for them, as on Google until a proto publishes them (#2358) | not documented by Google | S |
-| `public_cluster_details.discovery_dns_records` is empty: Google publishes the records' existence, not their names (create-cluster and networking-kafka re-read 2026-12-02: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/networking-kafka>); which ranges count as publicly routable is UNVERIFIED (2026-12-02): the RFC 5737 documentation ranges gcloud's own example uses are accepted (#2358) | not documented by Google | S |
-| The brokers' disk size is recorded and checked, not applied: a broker's volume is the machine's disk (#2358) | no emulator support | S |
-| The Cloud SQL for PostgreSQL Source's socket factory reaches any instance of the project, PRIVATE included, without checking that the Connect cluster's network is the instance's private network; Google's workers reach a private IP only from its VPC (#2358) | not built yet | S |
-| A Connect cluster is three workers, whatever its vCPUs and memory (Google spreads its workers over at least three zones and does not say how many it runs, UNVERIFIED, docs re-read 2026-12-01: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-connect-overview>); a broker's or worker's container is fitted to the machine (docs/managedkafka.md, Sizing), so a large cluster's throughput is not reproduced | no emulator support | S |
-| Error texts Google publishes nowhere (re-read 2026-12-01: the create-cluster, update-cluster, create-topic, update-consumer-group, Kafka ACL, Connect and authentication guides): the capacity, resize, subnet and topic argument errors, a cluster that is not ACTIVE, an operation already running, a duplicate ACL or entry and a stale etag, a connector's missing configuration, a PostgreSQL source's configuration errors, the allowed source range and disk size errors, the KMS key errors but the service agent's role, the Connect connector and task limits' codes and wording, the `KAFKA_STORAGE_ERROR` answer while a key cannot be used, and the mTLS log's name; each is marked `UNVERIFIED` where it is made (re-read 2026-12-01: encryption, troubleshoot-clusters, troubleshoot-mTLS and troubleshoot-kafka-connect) | not documented by Google | S |
+| Names that Google does not publish, each UNVERIFIED (2026-12-02). Google shows the first discovery DNS record, `discovery-1.CLUSTER.LOCATION.managedkafka.PROJECT.cloud.goog`, but not the names of the further ones (`discovery-2`, ...). It does not name the Cloud DNS zone (`managedkafka` here) or give its records' TTL. Which ranges count as publicly routable is not listed, so the RFC 5737 documentation ranges that Google's examples use are accepted. Sources, re-read 2026-12-02: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/networking-kafka>, view-cluster (#2358) | not documented by Google | S |
+| A broker's disk is a sparse image on the machine. Its size is applied and grown, and `DescribeLogDirs` reports it, but a 100 GiB disk is too large to fill in a test, so a full disk and its recovery are not run end to end. The machine's own disk can fill before a broker's does (#2358) | no emulator support | S |
+| The Cloud SQL for PostgreSQL Source gives a worker a reachable `PRIVATE` address only on the instance's private network (round 5). The path that carries the rule is run by `TestManagedKafkaDebeziumCloudSQL`, but the rule itself is unit-tested only. No compat test yet runs Debezium against a private-IP instance, from a Connect cluster on that instance's network or on another one (#2358) | not built yet | S |
+| A Connect cluster is three workers, whatever its vCPUs and memory (Google spreads its workers over at least three zones and does not say how many it runs, UNVERIFIED, docs re-read 2026-12-02: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-connect-overview>); a broker's or worker's container is fitted to the machine (docs/managedkafka.md, Sizing), so a large cluster's throughput is not reproduced | no emulator support | S |
+| Error texts Google publishes nowhere (re-read 2026-12-02: the create-cluster, update-cluster, create-topic, edit-consumer-group, Kafka ACL, Connect and authentication guides): the capacity, resize, subnet and topic argument errors, a cluster that is not ACTIVE, an operation already running, a duplicate ACL or entry and a stale etag, a connector's missing configuration, a PostgreSQL source's configuration errors, the allowed source range and disk size errors, the KMS key errors but the service agent's role, the Connect connector and task limits' codes and wording, the `KAFKA_STORAGE_ERROR` answer while a key cannot be used, and the mTLS log's name; each is marked `UNVERIFIED` where it is made (re-read 2026-12-02: encryption, troubleshoot-clusters, troubleshoot-mTLS and troubleshoot-kafka-connect) | not documented by Google | S |
 
 ## Dataform
 

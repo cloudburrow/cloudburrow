@@ -3,7 +3,7 @@ package managedkafka
 // A client's session through the front (#2358 round 2).
 //
 // The client authenticates to the front as Google documents
-// (authentication-kafka, read 2026-12-01): OAUTHBEARER with Google's
+// (authentication-kafka, read 2026-12-02): OAUTHBEARER with Google's
 // token, or PLAIN with the principal's email and either an access token or
 // its service account key's JSON, base64-encoded ("The provided username
 // matches the service account whose key is used in the password"). The
@@ -527,7 +527,7 @@ func (ss *session) authenticateOnce(h header, mechanism string) (principal, *kms
 		msg := err.Error()
 		if resp.ErrorCode == errSASLAuthenticationFailed {
 			// Google answers every failed sign-in alike
-			// (troubleshooting/troubleshoot-clusters, read 2026-12-01: a
+			// (troubleshooting/troubleshoot-clusters, read 2026-12-02: a
 			// malformed password, a principal without
 			// managedkafka.clusters.connect, or a username that is not the
 			// credential's principal); the reason is logged.

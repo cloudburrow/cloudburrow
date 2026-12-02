@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"regexp"
 	"sort"
@@ -151,7 +152,7 @@ var (
 
 // adminOf is the admin client of a cluster whose brokers serve.
 // UNVERIFIED wording for a cluster that is not ACTIVE.
-// Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/create-cluster.
+// Docs re-read 2026-12-02, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/create-cluster.
 func (s *Server) adminOf(cluster string) (*admin, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -217,9 +218,20 @@ func (a *admin) overrides(ctx context.Context, topics ...string) (map[string]map
 		return out, nil
 	}
 	rcs, err := a.adm.DescribeTopicConfigs(ctx, topics...)
-	// A topic just created may be unknown to the broker asked (fresh).
-	for attempt := 0; attempt < 50 && len(topics) == 1 && a.fresh(topics[0]); attempt++ {
-		if err == nil && (len(rcs) == 0 || !errors.Is(rcs[0].Err, kerr.UnknownTopicOrPartition)) {
+	unknown := func() bool {
+		for _, rc := range rcs {
+			if errors.Is(rc.Err, kerr.UnknownTopicOrPartition) {
+				return true
+			}
+		}
+		return len(rcs) == 0
+	}
+	// A topic just created may be unknown to the broker asked (fresh), and
+	// a listing's topics may be unknown to a broker that has not yet
+	// caught up with the one that listed them: ask again, for up to ten
+	// seconds.
+	for attempt := 0; attempt < 50 && (len(topics) > 1 || a.fresh(topics[0])); attempt++ {
+		if err == nil && !unknown() {
 			break
 		}
 		select {
@@ -233,6 +245,9 @@ func (a *admin) overrides(ctx context.Context, topics ...string) (map[string]map
 		return nil, err
 	}
 	for _, rc := range rcs {
+		if rc.Err != nil && len(topics) > 1 && errors.Is(rc.Err, kerr.UnknownTopicOrPartition) {
+			continue // deleted since it was listed
+		}
 		if rc.Err != nil {
 			return nil, rc.Err
 		}
@@ -351,7 +366,7 @@ func (a *admin) topic(ctx context.Context, cluster, topic, name string) (*mkpb.T
 }
 
 // CreateTopic creates a topic on the brokers.
-// UNVERIFIED wording of the argument errors. Docs re-read 2026-12-01,
+// UNVERIFIED wording of the argument errors. Docs re-read 2026-12-02,
 // still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/create-topic.
 func (s *Server) CreateTopic(ctx context.Context, req *mkpb.CreateTopicRequest) (*mkpb.Topic, error) {
 	id := req.GetTopicId()
@@ -499,15 +514,33 @@ func (s *Server) UpdateTopic(ctx context.Context, req *mkpb.UpdateTopicRequest) 
 			return nil, kafkaErr(err, in.GetName())
 		}
 	}
+	// The configs the update leaves.
+	want := map[string]string{}
+	if replaceConfigs {
+		maps.Copy(want, in.GetConfigs())
+	} else {
+		maps.Copy(want, cur.GetConfigs())
+		for k := range keys {
+			if v, ok := in.GetConfigs()[k]; ok {
+				want[k] = v
+			} else {
+				delete(want, k)
+			}
+		}
+	}
 	// The brokers apply new partitions and configs shortly after they
-	// answer; read until they show.
+	// answer, each broker on its own; read until they show.
 	deadline := time.Now().Add(10 * time.Second)
 	for {
 		t, err := a.topic(ctx, cluster, topic, in.GetName())
 		if err != nil {
 			return nil, err
 		}
-		if (!setPartitions || in.GetPartitionCount() <= t.GetPartitionCount()) || time.Now().After(deadline) {
+		done := !setPartitions || in.GetPartitionCount() <= t.GetPartitionCount()
+		if len(alter) > 0 {
+			done = done && maps.Equal(want, t.GetConfigs())
+		}
+		if done || time.Now().After(deadline) {
 			return t, nil
 		}
 		select {
@@ -641,7 +674,7 @@ func (s *Server) GetConsumerGroup(ctx context.Context, req *mkpb.GetConsumerGrou
 // "topics"), which Kafka takes only while the group has no members.
 // UNVERIFIED: whether Google also removes the offsets of partitions the
 // request leaves out; this commits the ones given and keeps the rest.
-// Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/update-consumer-group.
+// Docs re-read 2026-12-02, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/edit-consumer-group.
 func (s *Server) UpdateConsumerGroup(ctx context.Context, req *mkpb.UpdateConsumerGroupRequest) (*mkpb.ConsumerGroup, error) {
 	in := req.GetConsumerGroup()
 	if in == nil {

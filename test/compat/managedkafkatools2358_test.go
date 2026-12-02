@@ -124,9 +124,15 @@ func TestGcloudManagedKafka(t *testing.T) {
 	adm := kadm.NewClient(mkKafka(t, h, cl, mech))
 	var offs kadm.Offsets
 	offs.Add(kadm.Offset{Topic: "events", Partition: 1, At: 0})
-	if r, err := adm.CommitOffsets(ctx, "audit", offs); err != nil || r.Error() != nil {
-		t.Fatalf("CommitOffsets: %v, %v", err, r.Error())
-	}
+	// NOT_COORDINATOR is retriable: the group's coordinator may still be
+	// moving on a cluster just made.
+	eventually(t, "CommitOffsets", func() error {
+		r, err := adm.CommitOffsets(ctx, "audit", offs)
+		if err == nil {
+			err = r.Error()
+		}
+		return err
+	})
 	if out := gc("managed-kafka", "consumer-groups", "list", id, loc, "--format=value(name)"); !strings.Contains(out, "audit") {
 		t.Errorf("consumer-groups list lacks audit:\n%s", out)
 	}

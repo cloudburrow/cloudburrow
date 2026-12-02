@@ -394,7 +394,7 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # 2's) took vpcvms's parts from about 674 s of tests to 704: vpcvms from
 # 5 parts to 6 (at most 587 s); its Certificate Manager test joins served's
 # parts and its connector subtests sqlreplicas's, within them.
-COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:6 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:15 sqlreplicas:10 alloydb:11 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 managedkafka:6 remotehosts:5"
+COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:6 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:15 sqlreplicas:10 alloydb:11 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 managedkafka:7 remotehosts:5"
 # The nightly shards (#2276), nightly-sql-ephemeral.yml's, held to the
 # same 15 minutes: its sql, sqlreplicas and alloydb jobs split each shard
 # as ci.yml does (COMPAT_SHARD_PARTS, on an ephemeral instance), and the
@@ -560,7 +560,8 @@ COMPAT_BQ_FORECAST_TESTS='^TestBigQuery(AIForecast2293|GatedModels2295)$'
 # adds CMEK, mTLS and the BigQuery Sink, and runs three Connect workers.
 # Round 4 adds Debezium's PostgreSQL source on the instance's Cloud SQL
 # (a PostgreSQL server and the workers' 1.25 GB image) and public
-# clusters and the brokers' disk: six parts (scripts/compat-durations.tsv).
+# clusters and the brokers' disk. Round 5 adds a VM on a cluster's subnet
+# and the brokers' sized disks: seven parts (scripts/compat-durations.tsv).
 COMPAT_MANAGED_KAFKA_TESTS='^Test(ManagedKafka[A-Za-z]*|GcloudManagedKafka[A-Za-z]*|TerraformManagedKafka[A-Za-z]*)$'
 # And mgtimesfm and mgtimesfm1 (#2292): Model Garden's TimesFM publisher
 # models deployed through the official ModelGardenClient, each pod
@@ -1271,8 +1272,12 @@ compat_shard() {
       # the Cloud SQL for PostgreSQL Source (Debezium). Resource Manager also
       # serves Cloud Asset Inventory's clusters (TestManagedKafkaAssetInventory,
       # #2366).
-      SERVICES=managedkafka,pubsub,storage,kms,privateca,bigquery,cloudsql
-      TEST_VARS+=,MANAGEDKAFKA,MANAGEDKAFKA_BROKERS,MANAGEDKAFKA_MTLS,MANAGEDKAFKA_CA,TOFU,PUBSUB,STORAGE,RESOURCEMANAGER,KMS,PRIVATECA,BIGQUERY,BIGQUERY_PROJECT,CLOUDSQL,CLOUDSQL_PASSWORD,SQLADMIN,CLOUDSQL_CONNECTOR
+      # Round 5: Compute Engine (and its Cloud DNS) for a cluster's
+      # endpoints in its subnets, which a VM reaches by name
+      # (TestManagedKafkaFromVMs), and the Connect worker subnets'
+      # checks.
+      SERVICES=managedkafka,pubsub,storage,kms,privateca,bigquery,cloudsql,compute
+      TEST_VARS+=,MANAGEDKAFKA,MANAGEDKAFKA_BROKERS,MANAGEDKAFKA_MTLS,MANAGEDKAFKA_CA,TOFU,PUBSUB,STORAGE,RESOURCEMANAGER,KMS,PRIVATECA,BIGQUERY,BIGQUERY_PROJECT,CLOUDSQL,CLOUDSQL_PASSWORD,SQLADMIN,CLOUDSQL_CONNECTOR,COMPUTE,CLOUDDNS
       COMPAT_RUN=$COMPAT_MANAGED_KAFKA_TESTS
       COMPAT_TIMEOUT=14m ;;
     bqforecast)

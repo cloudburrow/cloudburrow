@@ -139,6 +139,9 @@ func TestAPIRelayConnectPath(t *testing.T) {
 	if got := get("https://sqladmin.googleapis.com/cloudburrow/connect/p/us-central1/cc/sql/v1beta4/projects/p/instances/i/connectSettings", true); got != "/sql/v1beta4/projects/p/instances/i/connectSettings []" {
 		t.Errorf("the connect path: %q", got)
 	}
+	if got := get("https://sqladmin.googleapis.com/cloudburrow/connect/p/us-central1/cc/projects/p/instances/i/connectSettings", false); got != "/sql/v1beta4/projects/p/instances/i/connectSettings []" {
+		t.Errorf("the connect path without the version: %q", got)
+	}
 	if got := get("https://sqladmin.googleapis.com/sql/v1beta4/projects/p/instances/i/connectSettings", true); got != "/sql/v1beta4/projects/p/instances/i/connectSettings []" {
 		t.Errorf("Google's path: %q", got)
 	}

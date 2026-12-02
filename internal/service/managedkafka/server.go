@@ -11,7 +11,7 @@
 //
 // Clients reach a cluster as Google documents it
 // (docs.cloud.google.com/managed-service-for-apache-kafka/docs/authentication-kafka,
-// read 2026-12-01): at its bootstrap address,
+// read 2026-12-02): at its bootstrap address,
 // bootstrap.CLUSTER.REGION.managedkafka.PROJECT.cloud.goog:9092, over TLS
 // only, authenticated with SASL OAUTHBEARER (Google's
 // GcpLoginCallbackHandler token) or SASL PLAIN (a principal's email and an
@@ -64,7 +64,7 @@ const clusterUpdating = mkpb.Cluster_State(4)
 const Brokers = 3
 
 // Capacity limits, from CapacityConfig's documentation and "Create a
-// cluster" (read 2026-12-01): at least 3 vCPUs, at least 3 GiB, and
+// cluster" (read 2026-12-02): at least 3 vCPUs, at least 3 GiB, and
 // between 1 GiB and 8 GiB of memory per vCPU.
 const (
 	MinVCPUs        = 3
@@ -176,6 +176,9 @@ type Options struct {
 	// Subnets checks a cluster's subnets exist (Compute Engine); nil
 	// checks their form only.
 	Subnets SubnetLookup
+	// SubnetRange answers a subnetwork's primary range (CIDR), for a
+	// Connect cluster's worker subnet; nil skips the check.
+	SubnetRange func(subnet string) (cidr string, ok bool)
 	// ConnectProvisioner runs Managed Kafka Connect's workers; nil answers
 	// CreateConnectCluster UNIMPLEMENTED.
 	ConnectProvisioner ConnectProvisioner
@@ -417,7 +420,7 @@ func racks(region string, n int) []string {
 }
 
 // checkCapacity applies Google's capacity rules.
-// UNVERIFIED wording: Google's errors are not published (docs re-read 2026-12-01:
+// UNVERIFIED wording: Google's errors are not published (docs re-read 2026-12-02:
 // https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/create-cluster).
 func checkCapacity(c *mkpb.CapacityConfig) error {
 	if c == nil {
@@ -1411,7 +1414,7 @@ func (s *Server) pendingOpLocked(target string) *opRecord {
 }
 
 // busyLocked refuses a change to a cluster another operation is changing.
-// UNVERIFIED wording. Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/create-cluster.
+// UNVERIFIED wording. Docs re-read 2026-12-02, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/create-cluster.
 func (s *Server) busyLocked(name string) error {
 	if op, ok := s.busy[name]; ok {
 		return apierror.FailedPrecondition("Operation %s is in progress on %s; retry when it completes.", op, name)

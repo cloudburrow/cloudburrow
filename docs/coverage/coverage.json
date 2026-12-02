@@ -16147,7 +16147,7 @@
           "test/compat/cloudsqlversions_test.go:456 TestTerraformSQLDatabaseVersion",
           "test/compat/consolecloudsqlinstances_test.go:237 TestConsoleCloudSQLReadReplicaPostgres96",
           "test/compat/consolecloudsqlinstances_test.go:503 TestConsoleCloudSQLHighAvailabilityPostgres11",
-          "test/compat/managedkafka2358d_test.go:210 TestManagedKafkaDebeziumCloudSQL",
+          "test/compat/managedkafka2358d_test.go:226 TestManagedKafkaDebeziumCloudSQL",
           "test/compat/orgpolicycustom1895_sql_test.go:27 TestOrgPolicyCustomConstraintsCloudSQL",
           "test/compat/terraform_batch4_test.go:38 TestTerraformSQLSSLCertAndReplica",
           "test/compat/terraform_batch4_test.go:403 TestTerraformSQLSourceRepresentation",
@@ -16594,7 +16594,7 @@
           "test/compat/cloudsqlreadpools2345_test.go:237 TestCloudSQLReadPoolManagedConnectionPooling",
           "test/compat/cloudsqluserpolicy2009_test.go:41 TestCloudSQLUserPasswordPolicy",
           "test/compat/cloudsqlversions_test.go:212 TestCloudSQLMajorVersionUpgrade",
-          "test/compat/managedkafka2358d_test.go:210 TestManagedKafkaDebeziumCloudSQL",
+          "test/compat/managedkafka2358d_test.go:226 TestManagedKafkaDebeziumCloudSQL",
           "test/compat/sqladmin_test.go:282 TestSQLAdminDatabasesAndUsersAreTheServers",
           "test/compat/sqladmin_test.go:433 TestGcloudSQL",
           "test/compat/terraform_sql_test.go:21 TestTerraformSQLDatabaseAndUser"
@@ -18463,6 +18463,7 @@
           "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
+          "test/compat/managedkafka2358e_test.go:40 TestManagedKafkaFromVMs",
           "test/compat/routerbgp2140_test.go:37 TestCloudRouterBGPWithARouterApplianceVM2140",
           "test/compat/routers2140_test.go:211 TestCloudNATGivesVMsWithoutExternalIPsEgress",
           "test/compat/vpcipv6_2140_test.go:45 TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140"
@@ -20672,6 +20673,7 @@
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
           "test/compat/dataflowvpc2266_test.go:120 TestDataflowProvidedKafkaToKafkaOnItsVPC",
+          "test/compat/managedkafka2358e_test.go:40 TestManagedKafkaFromVMs",
           "test/compat/vpcipv6_2140_test.go:45 TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140"
         ]
       },
@@ -27507,7 +27509,8 @@
           "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
           "test/compat/managedkafka2358c_test.go:262 TestManagedKafkaMTLS",
           "test/compat/managedkafka2358c_test.go:85 TestManagedKafkaCMEK",
-          "test/compat/managedkafka2358d_test.go:84 TestManagedKafkaPublicClusterAndDisk",
+          "test/compat/managedkafka2358d_test.go:85 TestManagedKafkaPublicClusterAndDisk",
+          "test/compat/managedkafka2358e_test.go:40 TestManagedKafkaFromVMs",
           "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
           "test/compat/managedkafkatools2358_test.go:236 TestGcloudManagedKafkaCMEKAndMTLS",
           "test/compat/managedkafkatools2358_test.go:284 TestTerraformManagedKafkaCMEKAndMTLS",
@@ -27529,7 +27532,7 @@
           {
             "code": "INVALID_ARGUMENT",
             "case": "the wording of the allowed source range and disk errors",
-            "test": "test/compat/managedkafka2358d_test.go:84 TestManagedKafkaPublicClusterAndDisk"
+            "test": "test/compat/managedkafka2358d_test.go:85 TestManagedKafkaPublicClusterAndDisk"
           }
         ]
       },
@@ -27538,6 +27541,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafka2358e_test.go:40 TestManagedKafkaFromVMs",
           "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
           "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
         ]
@@ -27598,7 +27602,7 @@
           "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
           "test/compat/managedkafka2358c_test.go:262 TestManagedKafkaMTLS",
           "test/compat/managedkafka2358c_test.go:85 TestManagedKafkaCMEK",
-          "test/compat/managedkafka2358d_test.go:84 TestManagedKafkaPublicClusterAndDisk",
+          "test/compat/managedkafka2358d_test.go:85 TestManagedKafkaPublicClusterAndDisk",
           "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
           "test/compat/managedkafkatools2358_test.go:236 TestGcloudManagedKafkaCMEKAndMTLS",
           "test/compat/managedkafkatools2358_test.go:284 TestTerraformManagedKafkaCMEKAndMTLS",
@@ -27690,7 +27694,7 @@
           "test/compat/managedkafka2358b_test.go:602 TestManagedKafkaResize",
           "test/compat/managedkafka2358c_test.go:262 TestManagedKafkaMTLS",
           "test/compat/managedkafka2358c_test.go:85 TestManagedKafkaCMEK",
-          "test/compat/managedkafka2358d_test.go:84 TestManagedKafkaPublicClusterAndDisk",
+          "test/compat/managedkafka2358d_test.go:85 TestManagedKafkaPublicClusterAndDisk",
           "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
           "test/compat/managedkafkatools2358_test.go:236 TestGcloudManagedKafkaCMEKAndMTLS",
           "test/compat/managedkafkatools2358_test.go:284 TestTerraformManagedKafkaCMEKAndMTLS",
@@ -27729,8 +27733,16 @@
         "tests": [
           "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
           "test/compat/managedkafka2358c_test.go:377 TestManagedKafkaBigQuerySink",
+          "test/compat/managedkafka2358e_test.go:40 TestManagedKafkaFromVMs",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
+        ],
+        "unverified": [
+          {
+            "code": "INVALID_ARGUMENT",
+            "case": "the wording of a worker subnet's refusal",
+            "test": "test/compat/managedkafka2358e_test.go:40 TestManagedKafkaFromVMs"
+          }
         ]
       },
       {
@@ -27739,7 +27751,7 @@
         "tests": [
           "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
           "test/compat/managedkafka2358c_test.go:377 TestManagedKafkaBigQuerySink",
-          "test/compat/managedkafka2358d_test.go:210 TestManagedKafkaDebeziumCloudSQL",
+          "test/compat/managedkafka2358d_test.go:226 TestManagedKafkaDebeziumCloudSQL",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ],
@@ -27747,7 +27759,7 @@
           {
             "code": "INVALID_ARGUMENT",
             "case": "the wording of a plaintext password's refusal",
-            "test": "test/compat/managedkafka2358d_test.go:210 TestManagedKafkaDebeziumCloudSQL"
+            "test": "test/compat/managedkafka2358d_test.go:226 TestManagedKafkaDebeziumCloudSQL"
           },
           {
             "code": "INVALID_ARGUMENT",
@@ -27770,7 +27782,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
-          "test/compat/managedkafka2358d_test.go:210 TestManagedKafkaDebeziumCloudSQL",
+          "test/compat/managedkafka2358d_test.go:226 TestManagedKafkaDebeziumCloudSQL",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
@@ -27790,7 +27802,7 @@
         "tests": [
           "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
           "test/compat/managedkafka2358c_test.go:377 TestManagedKafkaBigQuerySink",
-          "test/compat/managedkafka2358d_test.go:210 TestManagedKafkaDebeziumCloudSQL",
+          "test/compat/managedkafka2358d_test.go:226 TestManagedKafkaDebeziumCloudSQL",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]

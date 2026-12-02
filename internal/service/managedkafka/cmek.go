@@ -2,7 +2,7 @@ package managedkafka
 
 // Customer-managed encryption keys (#2358 round 3), as Google documents
 // them (docs.cloud.google.com/managed-service-for-apache-kafka/docs/encryption
-// and troubleshooting/troubleshoot-clusters, read 2026-12-01):
+// and troubleshooting/troubleshoot-clusters, read 2026-12-02):
 //
 //   - gcp_config.kms_key is a Cloud KMS CryptoKey of the instance's own
 //     Cloud KMS, "located in the same region as the cluster", and
@@ -51,7 +51,7 @@ const DefaultKeyCheck = 15 * time.Second
 
 // keyError is a key Google refuses, as its API answers it. The role's
 // wording is Google's (troubleshoot-clusters); the codes and the other
-// cases' wording are UNVERIFIED. Docs re-read 2026-12-01, still unanswered:
+// cases' wording are UNVERIFIED. Docs re-read 2026-12-02, still unanswered:
 // https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/encryption.
 func keyError(project string, err error) error {
 	e := cmek.As(err)
