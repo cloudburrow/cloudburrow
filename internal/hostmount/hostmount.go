@@ -142,6 +142,9 @@ type Mount struct {
 	// except are top-level names of a Tree the volume leaves out: other
 	// mounts' (a cluster's history), or written in place (WriteInPlace).
 	except map[string]bool
+	// checked is the mount ID of the volume a push last found on the
+	// host, so a later push with nothing to send asks the host nothing.
+	checked string
 	// mountpoint is a Tree's volume's directory on the compute host
 	// (docker volume inspect's Mountpoint), for the files Docker manages
 	// itself (Sub).
@@ -467,9 +470,22 @@ func (m *Mount) remove(ctx context.Context, rels []string) error {
 // push makes the volume hold the path's content now.
 func (m *Mount) push(ctx context.Context) error {
 	mf := m.loadManifest()
+	if m.checked != "" && m.checked == mf.MountID {
+		// A Tree pushed before every docker run and exec: nothing changed
+		// here since its volume was last seen is nothing to send, without
+		// a call to the host.
+		cur, err := m.walk()
+		if err != nil {
+			return err
+		}
+		if sameEntries(cur, mf.Entries) {
+			return nil
+		}
+	}
 	if err := m.ensureVolume(ctx, &mf); err != nil {
 		return err
 	}
+	m.checked = mf.MountID
 	cur, err := m.walk()
 	if err != nil {
 		return err
@@ -506,6 +522,18 @@ func (m *Mount) push(ctx context.Context) error {
 	}
 	mf.Entries = cur
 	return m.saveManifest(mf)
+}
+
+func sameEntries(a, b map[string]entry) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for rel, e := range a {
+		if old, ok := b[rel]; !ok || old != e {
+			return false
+		}
+	}
+	return true
 }
 
 // hostMode is the mode an entry has in the volume: readable by any user
