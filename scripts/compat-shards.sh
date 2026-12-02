@@ -275,7 +275,7 @@ COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetw
   IAPAttributePropagationThroughTheGoClient IAPWorkforceOIDCSignInThroughTheGoClient CloudDNSPrivateZonesFromVMs2350
   FirewallPoliciesThroughTheGoClient2359 FirewallPoliciesEnforcedOnVMs2359 GcloudFirewallPolicies2359
   TerraformFirewallPolicies2359
-  CloudDNSRound2FromVMs2350 CloudDNSRound3FromVMs2350"
+  CloudDNSRound2FromVMs2350 CloudDNSRound3FromVMs2350 InternalLBRegisteredInServiceDirectoryFromAVM2357"
 COMPAT_VPC_VM_TESTS="^Test($(echo "$COMPAT_VPC_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 
 # The nightly spark shard's tests (COMPAT_SPARK_TESTS): BigQuery's Spark
@@ -652,7 +652,7 @@ COMPAT_BROWSER_VPCVMS_TEST_NAMES="ComputeA1Screens ComputeA1ScreensMeetWCAG
   ServerlessVPCAccessMeetsWCAG2140 ServerlessVPCAccessThroughTheBrowser2140
   CloudDNSMeetsWCAG2350 CloudDNSThroughTheBrowser2350 CloudDNSPoliciesThroughTheBrowser2350
   CloudDNSRound3ThroughTheBrowser2350 CloudDNSRound3MeetsWCAG2350
-  ServiceDirectoryMeetsWCAG2357 ServiceDirectoryThroughTheBrowser2357
+  ServiceDirectoryMeetsWCAG2357 ServiceDirectoryThroughTheBrowser2357 ServiceDirectoryRegistrationsThroughTheBrowser2357
   FirewallRuleLogsThroughTheBrowser
   LoadBalancerEditThroughTheBrowser2160 CloudArmorThroughTheBrowser2160 CloudArmorRound3ThroughTheBrowser2160
   CloudCDNThroughTheBrowser2160 IAPThroughTheBrowser2160 IAPTCPThroughTheBrowser2160 IAPBrowserSignIn2160

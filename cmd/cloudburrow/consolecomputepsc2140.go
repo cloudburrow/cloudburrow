@@ -138,8 +138,8 @@ func (p computePSCEndpointsProvider) CreateFormFor(ctx context.Context, project 
 // APIs, VPC-SC or Published service and its Target service), Endpoint
 // name, Network, the published service's region and subnetwork, and IP
 // Address (an address, reserved here as Create IP address reserves it when
-// it is not yet). Service Directory region and namespace are unavailable:
-// Service Directory is not served.
+// it is not yet), and the Service Directory region (for Google APIs) and
+// namespace the endpoint registers in (#2357 round 2).
 func pscEndpointFields(networks []string) []console.Field {
 	netField := console.Field{Name: "network", Label: "Network", Type: "select", Required: true, Default: "default", Options: networks}
 	if networks == nil {
@@ -161,8 +161,15 @@ func pscEndpointFields(networks []string) []console.Field {
 			Help: "Makes the endpoint available from any region."},
 		{Name: "ipAddress", Label: "IP address", Type: "text",
 			Help: "For Google APIs: an address outside the network's subnets, such as 10.255.255.254, or the name of a reserved PRIVATE_SERVICE_CONNECT address; a new address is reserved for it (Create IP address). For a published service: a reserved internal address's name, an unused address of the subnetwork, or empty to choose one."},
-		{Name: "serviceDirectoryRegion", Label: "Service Directory region", Type: "text",
-			Help: "Service Directory is not served: endpoints get no Service Directory namespace."},
+		// Google's steps 8 and 9 (configure-private-service-connect-apis)
+		// and 11 (-services), read 2026-12-01.
+		{Name: "serviceDirectoryRegion", Label: "Service Directory region", Type: "select", Default: "us-central1",
+			Options: computeRegionField("").Options, ShowWhen: "target=all-apis|vpc-sc",
+			Help: "If a Service Directory region is not already configured for this VPC network, select the region you want to use. " +
+				"All endpoints for Google APIs in a network use the same region."},
+		{Name: "serviceDirectoryNamespace", Label: "Namespace", Type: "text", Pattern: `^([a-z]([a-z0-9\-]{0,61}[a-z0-9])?)?$`,
+			Help: "A Service Directory namespace, made when it does not exist. Empty: the network's namespace or a system-generated one " +
+				"(goog-psc-NETWORK-ID) for Google APIs, goog-psc-default for a published service."},
 	}
 }
 
@@ -171,8 +178,12 @@ func (p computePSCEndpointsProvider) Create(ctx context.Context, project string,
 	network := "projects/" + project + "/global/networks/" + vpcOr(strings.TrimSpace(values["network"]), "default")
 	ip := strings.TrimSpace(values["ipAddress"])
 	rule := map[string]any{"name": name, "network": network}
+	ns := strings.TrimSpace(values["serviceDirectoryNamespace"])
 	if values["target"] == "published" {
 		region := vpcOr(values["region"], "us-central1")
+		if ns != "" {
+			rule["serviceDirectoryRegistrations"] = []any{map[string]any{"namespace": ns}}
+		}
 		rule["target"] = strings.TrimSpace(values["targetService"])
 		if values["allowPscGlobalAccess"] == "true" {
 			rule["allowPscGlobalAccess"] = true
@@ -193,6 +204,16 @@ func (p computePSCEndpointsProvider) Create(ctx context.Context, project string,
 		return name, nil
 	}
 	rule["target"] = vpcOr(values["target"], "all-apis")
+	reg := map[string]any{}
+	if r := strings.TrimSpace(values["serviceDirectoryRegion"]); r != "" {
+		reg["serviceDirectoryRegion"] = r
+	}
+	if ns != "" {
+		reg["namespace"] = ns
+	}
+	if len(reg) > 0 {
+		rule["serviceDirectoryRegistrations"] = []any{reg}
+	}
 	if ip == "" {
 		return "", errors.New("IP address: give the endpoint's address")
 	}
@@ -247,6 +268,14 @@ func (p computePSCEndpointsProvider) Detail(ctx context.Context, project string,
 	}
 	props = append(props, console.Property{Label: "Subnetwork", Value: vpcDash(vpcLast(vpcStr(e, "subnetwork")))},
 		console.Property{Label: "Description", Value: vpcDash(vpcStr(e, "description"))})
+	// Where the endpoint is registered in Service Directory (#2357).
+	if regs, _ := e["serviceDirectoryRegistrations"].([]any); len(regs) > 0 {
+		r, _ := regs[0].(map[string]any)
+		props = append(props, console.Property{Label: "Service Directory namespace", Value: vpcDash(vpcStr(r, "namespace"))})
+		if v := vpcStr(r, "serviceDirectoryRegion"); v != "" {
+			props = append(props, console.Property{Label: "Service Directory region", Value: v})
+		}
+	}
 	if path[0] != "global" {
 		ga := "Disabled"
 		if e["allowPscGlobalAccess"] == true {

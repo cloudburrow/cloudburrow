@@ -97,3 +97,57 @@ func TestServiceDirectoryMeetsWCAG2357(t *testing.T) {
 		a11yPage{"edit endpoint dialog", svc, rowReady("10.9.0.1"), openEndpointEdit})
 	auditScreens(t, pages)
 }
+
+// TestServiceDirectoryRegistrationsThroughTheBrowser2357 (#2357 round 2),
+// in the vpcvms browser shard: a service page's Add endpoint with its
+// Network chosen, read back in Service Directory's form; Private Service
+// Connect's Connect endpoint for All Google APIs with a Service Directory
+// region and namespace, whose services then list in that namespace on the
+// Services tab, and whose page shows the namespace and region; deleting
+// the endpoint takes the namespace.
+func TestServiceDirectoryRegistrationsThroughTheBrowser2357(t *testing.T) {
+	needService(t, "netservices-sd-services")
+	needService(t, "netservices-psc-endpoints")
+	project := uniqueProject(t)
+	q := "?project=" + url.QueryEscape(project)
+	if code, body := consoleDo(t, http.MethodPost, "/api/resources/netservices-sd-namespaces"+q, `{"region":"us-east1","name":"net-ns"}`); code != http.StatusOK {
+		t.Fatalf("create a namespace through the console API = %d: %s", code, body)
+	}
+	if code, body := consoleDo(t, http.MethodPost, "/api/resources/netservices-sd-services"+q, `{"namespace":"us-east1/net-ns","name":"web"}`); code != http.StatusOK {
+		t.Fatalf("register a service through the console API = %d: %s", code, body)
+	}
+	p := open(t)
+	p.navigate("/net-services/service-directory/services/us-east1/net-ns/web" + q)
+	p.waitFor(`[...document.querySelectorAll("#view button")].some((b) => b.textContent.trim() === "Add endpoint")`)
+	p.eval(openAddEndpoint+"; true", nil)
+	p.submitForm(map[string]string{"name": "e1", "address": "10.9.0.1", "port": "80", "network": "default"}, "name")
+	p.waitFor(`document.querySelector(".modal.is-open") === null && ` + rowReady("10.9.0.1"))
+	code, body := consoleDo(t, http.MethodGet, "/api/detail/netservices-sd-services"+q+"&name=us-east1&name=net-ns&name=web", "")
+	if code != http.StatusOK || !strings.Contains(body, `/locations/global/networks/default"`) {
+		t.Errorf("the endpoint's network = %d: %s", code, body)
+	}
+
+	p.navigate("/net-services/psc/list/consumers" + q)
+	p.clickText("#view button", "Connect endpoint")
+	p.submitForm(map[string]string{"name": "sdapis", "network": "default", "ipAddress": "10.255.255.249",
+		"serviceDirectoryRegion": "us-east1", "serviceDirectoryNamespace": "browser-apis"}, "name")
+	p.waitFor(`location.pathname === "/net-services/psc/list/consumers" && ` + rowReady("sdapis"))
+	code, body = consoleDo(t, http.MethodGet, "/api/resources/netservices-sd-services"+q, "")
+	if code != http.StatusOK || !strings.Contains(body, `"storage-sdapis"`) || !strings.Contains(body, `"Namespace":"browser-apis"`) {
+		t.Errorf("the endpoint's services = %d: %s", code, body)
+	}
+	p.navigate("/net-services/psc/list/consumers/global/sdapis" + q)
+	p.waitFor(`document.querySelector("#view").textContent.includes("Service Directory namespace")`)
+	var text string
+	p.eval(`document.querySelector("#view").textContent`, &text)
+	if !strings.Contains(text, "browser-apis") || !strings.Contains(text, "us-east1") {
+		t.Errorf("the endpoint's page lacks its registration: %s", text)
+	}
+	p.navigate("/net-services/psc/list/consumers" + q)
+	vmRowMenu(p, "sdapis", "Delete", nil, byButton)
+	p.waitFor(`!` + rowReady("sdapis"))
+	code, body = consoleDo(t, http.MethodGet, "/api/resources/netservices-sd-namespaces"+q, "")
+	if code != http.StatusOK || strings.Contains(body, "browser-apis") {
+		t.Errorf("the namespace after the endpoint = %d: %s", code, body)
+	}
+}

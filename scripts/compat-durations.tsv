@@ -194,7 +194,15 @@
 # TestGKEPodsResolveCloudDNSPrivateZones2350 60 s with its Service Directory
 # zone, TestServiceDirectoryMeetsWCAG2357 9 s,
 # TestServiceDirectoryThroughTheBrowser2357 1.4 s (its Go client tests are
-# under 2 s).
+# under 2 s). Service Directory round 2 (#2357), on a Mac beside three
+# other instances: TestGcloudForwardingRuleServiceDirectory2357 14 s,
+# TestTerraformForwardingRuleServiceDirectory2357 18 s (given
+# TestTerraformDNS's 220 for its provider's start),
+# TestInternalLBRegisteredInServiceDirectoryFromAVM2357 22 s (given 180,
+# as its VM boots and resolves on CI's runners as
+# TestInternalLBAndPSCEndpointCarryVMTraffic2140's do),
+# TestServiceDirectoryRegistrationsThroughTheBrowser2357 (given 10);
+# TestPSCEndpointsRegisteredInServiceDirectory2357 is under 2 s.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -1577,6 +1585,7 @@ served	c	TestGcloudDNS	150
 served	c	TestGcloudDNSPolicies2350	52
 served	c	TestGcloudDNSRound3	15
 served	c	TestGcloudServiceDirectory	60
+served	c	TestGcloudForwardingRuleServiceDirectory2357	40
 served	c	TestGcloudFilestore	41
 served	c	TestGcloudKMS	58
 served	c	TestGcloudKMSDeleteKeyRing	4
@@ -1675,6 +1684,7 @@ served	c	TestTerraformDNS	220
 served	c	TestTerraformDNSPolicies2350	120
 served	c	TestTerraformDNSRound3	50
 served	c	TestTerraformServiceDirectory	220
+served	c	TestTerraformForwardingRuleServiceDirectory2357	220
 served	c	TestTerraformFilestore	95
 served	c	TestTerraformIdentityAwareProxy	21
 served	c	TestTerraformKMS	32
@@ -2289,6 +2299,7 @@ vpcvms	b	TestCloudDNSRound3ThroughTheBrowser2350	5
 vpcvms	b	TestCloudDNSThroughTheBrowser2350	4
 vpcvms	b	TestServiceDirectoryMeetsWCAG2357	18
 vpcvms	b	TestServiceDirectoryThroughTheBrowser2357	4
+vpcvms	b	TestServiceDirectoryRegistrationsThroughTheBrowser2357	10
 vpcvms	b	TestCloudRouterAndNATMeetWCAG2140	13
 vpcvms	b	TestCloudRouterAndNATThroughTheBrowser	2
 vpcvms	b	TestComputeA1Screens	12
@@ -2340,6 +2351,7 @@ vpcvms	c	TestIAPAttributePropagationThroughTheGoClient	8
 vpcvms	c	TestIAPWorkforceOIDCSignInThroughTheGoClient	6
 vpcvms	c	TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140	114
 vpcvms	c	TestInternalLBAndPSCEndpointCarryVMTraffic2140	164
+vpcvms	c	TestInternalLBRegisteredInServiceDirectoryFromAVM2357	180
 vpcvms	c	TestRegionalAndInternalIPv6ForwardingRules2140	75
 vpcvms	c	TestRelayedConnectionsFollowTheEgressFirewall	145
 vpcvms	c	TestTerraformFirewallPolicies2359	54

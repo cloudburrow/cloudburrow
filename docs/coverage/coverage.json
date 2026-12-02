@@ -17576,7 +17576,8 @@
           "test/compat/cloudsqlprivate2141_test.go:28 TestCloudSQLZonesPrivateIPAndPSCEndpoints",
           "test/compat/lbipv6rules2140_test.go:33 TestRegionalAndInternalIPv6ForwardingRules2140",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
-          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
+          "test/compat/servicedirectory2_test.go:262 TestPSCEndpointsRegisteredInServiceDirectory2357",
+          "test/compat/servicedirectory2_test.go:58 TestInternalLBRegisteredInServiceDirectoryFromAVM2357",
           "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
@@ -17588,7 +17589,8 @@
           "test/compat/cloudsqlreadpools2345_test.go:55 TestCloudSQLReadPoolPrivateServiceConnect",
           "test/compat/lbipv6rules2140_test.go:33 TestRegionalAndInternalIPv6ForwardingRules2140",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
-          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
+          "test/compat/servicedirectory2_test.go:262 TestPSCEndpointsRegisteredInServiceDirectory2357",
+          "test/compat/servicedirectory2_test.go:58 TestInternalLBRegisteredInServiceDirectoryFromAVM2357",
           "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
@@ -17600,7 +17602,8 @@
           "test/compat/cloudsqlreadpools2345_test.go:55 TestCloudSQLReadPoolPrivateServiceConnect",
           "test/compat/lbipv6rules2140_test.go:33 TestRegionalAndInternalIPv6ForwardingRules2140",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
-          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
+          "test/compat/servicedirectory2_test.go:262 TestPSCEndpointsRegisteredInServiceDirectory2357",
+          "test/compat/servicedirectory2_test.go:58 TestInternalLBRegisteredInServiceDirectoryFromAVM2357",
           "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
@@ -17685,6 +17688,7 @@
         "tests": [
           "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
+          "test/compat/servicedirectory2_test.go:262 TestPSCEndpointsRegisteredInServiceDirectory2357",
           "test/compat/vpcipv6_2140_test.go:45 TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140"
         ]
       },
@@ -17694,6 +17698,7 @@
         "tests": [
           "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
+          "test/compat/servicedirectory2_test.go:262 TestPSCEndpointsRegisteredInServiceDirectory2357",
           "test/compat/vpcipv6_2140_test.go:45 TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140"
         ]
       },
@@ -17703,6 +17708,7 @@
         "tests": [
           "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
+          "test/compat/servicedirectory2_test.go:262 TestPSCEndpointsRegisteredInServiceDirectory2357",
           "test/compat/vpcipv6_2140_test.go:45 TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140"
         ]
       },
@@ -20453,6 +20459,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
+          "test/compat/servicedirectory2_test.go:262 TestPSCEndpointsRegisteredInServiceDirectory2357",
           "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
@@ -29814,6 +29821,7 @@
         "method": "google.cloud.servicedirectory.v1.LookupService/ResolveService",
         "status": "Verified",
         "tests": [
+          "test/compat/servicedirectory2_test.go:58 TestInternalLBRegisteredInServiceDirectoryFromAVM2357",
           "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
         ]
       },
@@ -29842,6 +29850,7 @@
         "method": "google.cloud.servicedirectory.v1.RegistrationService/DeleteEndpoint",
         "status": "Verified",
         "tests": [
+          "test/compat/servicedirectory2_test.go:58 TestInternalLBRegisteredInServiceDirectoryFromAVM2357",
           "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
         ]
       },
@@ -29856,6 +29865,7 @@
         "method": "google.cloud.servicedirectory.v1.RegistrationService/DeleteService",
         "status": "Verified",
         "tests": [
+          "test/compat/servicedirectory2_test.go:58 TestInternalLBRegisteredInServiceDirectoryFromAVM2357",
           "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
         ]
       },
@@ -29863,6 +29873,7 @@
         "method": "google.cloud.servicedirectory.v1.RegistrationService/GetEndpoint",
         "status": "Verified",
         "tests": [
+          "test/compat/servicedirectory2_test.go:58 TestInternalLBRegisteredInServiceDirectoryFromAVM2357",
           "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
         ]
       },
@@ -29926,6 +29937,7 @@
         "method": "google.cloud.servicedirectory.v1.RegistrationService/UpdateEndpoint",
         "status": "Verified",
         "tests": [
+          "test/compat/servicedirectory2_test.go:58 TestInternalLBRegisteredInServiceDirectoryFromAVM2357",
           "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
         ]
       },
@@ -30012,6 +30024,7 @@
         "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/GetIamPolicy",
         "status": "Verified",
         "tests": [
+          "test/compat/servicedirectory2_test.go:262 TestPSCEndpointsRegisteredInServiceDirectory2357",
           "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
         ]
       },
@@ -30061,6 +30074,7 @@
         "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/TestIamPermissions",
         "status": "Verified",
         "tests": [
+          "test/compat/servicedirectory2_test.go:262 TestPSCEndpointsRegisteredInServiceDirectory2357",
           "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
         ]
       },

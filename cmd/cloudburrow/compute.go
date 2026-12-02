@@ -389,6 +389,8 @@ func (s *computeService) Start(ctx context.Context) error {
 		}
 		return s.natLogs(ctx, req)
 	}
+	// Forwarding rules' serviceDirectoryRegistrations (#2357).
+	api.UseServiceDirectory(computeSD{sd: sd, dns: cd.api})
 	dnsrest := dns.NewRESTHandler(cd.api, nil)
 	sdrest := s.serviceDirectoryREST(sd)
 	vrest := vpcaccess.NewRESTHandler(va)

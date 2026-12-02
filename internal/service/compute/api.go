@@ -186,14 +186,20 @@ func (s *Server) Do(c call) (obj, error) {
 		return nil, required("project")
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	out, err := s.doLocked(c)
 	// What a call returns can be the stored resource itself, which an
 	// operation's goroutine goes on changing under the lock (vms.go): the
 	// caller renders it after the lock is released, so it gets its own copy
 	// ("concurrent map iteration and map write" in TestConsoleComputeVMs,
 	// Landing 157).
-	return deepCopy(out).(obj), err
+	cp := deepCopy(out).(obj)
+	after := s.afterUnlock
+	s.afterUnlock = nil
+	s.mu.Unlock()
+	for _, f := range after {
+		f()
+	}
+	return cp, err
 }
 
 // deepCopy copies maps and lists all the way down, keeping their types
