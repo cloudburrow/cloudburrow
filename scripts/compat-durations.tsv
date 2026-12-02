@@ -353,6 +353,11 @@ crossservice	b	TestWorkbenchJupyterLabFromTheConsole	189
 crossservice	b	TestWorkflowsScreensMeetWCAG	18
 crossservice	b	TestWorkflowsThroughTheBrowser	3
 crossservice	c	TestArtifactRegistryCleanupPolicies	240
+crossservice	c	TestCloudAsset2361CloudSQLAndRun	30
+crossservice	c	TestCloudAsset2361ComputeEngine	90
+crossservice	c	TestCloudAsset2361ExportToBigQuery	8
+crossservice	c	TestCloudAsset2361InventoryAcrossServices	18
+crossservice	c	TestCloudAsset2361KubernetesEngine	120
 crossservice	c	TestCloudAssetAnalyzeIamPolicyLongrunningBigQuery	7
 crossservice	c	TestCloudAssetAnalyzeIamPolicyServiceResources	6
 crossservice	c	TestComputeImageImportFromAVirtualDiskThroughTheGoClient	452
@@ -1907,6 +1912,7 @@ storage	b	TestAgentPlatformNavigationAndRedirects	8
 storage	b	TestAgentStudioLogProbabilitiesMeetWCAG	5
 storage	b	TestAgentStudioPromptPageMeetsWCAG	10
 storage	b	TestAgentStudioResponsesThinkingAndCachingMeetWCAG	6
+storage	b	TestAssetInventoryThroughThePage	6
 storage	b	TestBillingThroughThePage	16
 storage	b	TestByocChangeVMAndResumeAnInterruptedMove	3
 storage	b	TestByocConnectCreateScaleDelete	16
@@ -2031,6 +2037,8 @@ storage	b	TestToolbarPanelsCloseOnEscapeAndGiveFocusBack	11
 storage	b	TestViewportsDrawerBadgeAndTableScroll	4
 storage	c	TestAContainerListsBucketsFromPlainEnvFile	7
 storage	c	TestBillingBudgetNotifications	4
+storage	c	TestCloudAsset2361ExportToStorage	4
+storage	c	TestCloudAsset2361FeedToPubSub	25
 storage	c	TestCloudAssetAnalyzeIamPolicyOptions	2
 storage	c	TestCloudIdentityDynamicGroups2103	3
 storage	c	TestCloudIdentitySearch1812	2
@@ -2044,6 +2052,7 @@ storage	c	TestDiagnoseBundleHoldsNoCredentials	2
 storage	c	TestEnvResolvesNoGoogleName	181
 storage	c	TestFaultInjectionAgainstTheSDKRetry	5
 storage	c	TestGcloudAppEngineTargets	51
+storage	c	TestGcloudAsset2361	20
 storage	c	TestGcloudAssetAnalyzeIamPolicy	5
 storage	c	TestGcloudBilling	48
 storage	c	TestGcloudFolderAndOrganizationOrgPolicies	5
@@ -2153,6 +2162,7 @@ storage	c	TestTerraformAppliesAndDestroysThroughTheWrapper	19
 storage	c	TestTerraformBillingProjectInfoAndBudget	57
 storage	c	TestTerraformClientConfigAndTagLists	14
 storage	c	TestTerraformClientOpenIDUserinfo	20
+storage	c	TestTerraformCloudAsset2361	60
 storage	c	TestTerraformCloudIdentityGroupAndMembership	27
 storage	c	TestTerraformCloudQuotasPreference	11
 storage	c	TestTerraformCloudTasksQueueIAM	31

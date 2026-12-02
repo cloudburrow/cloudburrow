@@ -1,0 +1,519 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"time"
+
+	"cloud.google.com/go/asset/apiv1/assetpb"
+	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/protobuf/encoding/protojson"
+	"google.golang.org/protobuf/types/known/emptypb"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
+	"google.golang.org/protobuf/types/known/timestamppb"
+
+	"github.com/cloudburrow/cloudburrow/internal/apierror"
+	"github.com/cloudburrow/cloudburrow/internal/assetinv"
+	"github.com/cloudburrow/cloudburrow/internal/store"
+)
+
+// Cloud Asset Inventory's feeds (#2361): create, get, list, patch and
+// delete under a project, folder or the organization, and their delivery:
+// each poll takes a snapshot of every feed's scope, and each change the
+// history records since the feed's last delivery that the feed selects
+// (its asset names or types, its content type changed, its condition
+// true) is published to its Pub/Sub topic as a TemporalAsset's JSON, with
+// its prior asset and state, as
+// https://docs.cloud.google.com/asset-inventory/docs/monitoring-asset-changes
+// shows (read 2026-12-01). Google publishes within minutes; here within one
+// poll (CLOUDBURROW_ASSET_FEED_INTERVAL, 10s by default).
+
+const (
+	feedKey           = "cloudasset/feeds/"
+	maxFeedsPerParent = 200
+)
+
+// feedID is a client-assigned feed ID. Google publishes no rule beyond
+// "a unique asset feed identifier" (UNVERIFIED, re-read 2026-12-01:
+// https://docs.cloud.google.com/asset-inventory/docs/monitor-asset-changes
+// and the feeds.create reference): letters, digits, - and _, at most 100,
+// starting with a letter or digit.
+var feedID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$`)
+
+var feedTopic = regexp.MustCompile(`^projects/[^/]+/topics/[^/]+$`)
+
+type storedFeed struct {
+	Feed json.RawMessage `json:"feed"`
+	// Cursor is the history log key the feed has delivered through.
+	Cursor string `json:"cursor"`
+}
+
+// feedRunner is the poller's state.
+type feedRunner struct {
+	once sync.Once
+	mu   sync.Mutex
+	// send replaces Pub/Sub in unit tests.
+	send func(topic string, data []byte) error
+}
+
+func (a iamAnalysis) loadFeed(st store.Store, name string) (*assetpb.Feed, storedFeed, error) {
+	b, err := st.Get(feedKey + name)
+	if errors.Is(err, store.ErrNotFound) {
+		return nil, storedFeed{}, apierror.NotFound("Feed %s does not exist.", name)
+	}
+	if err != nil {
+		return nil, storedFeed{}, apierror.Internal(err, "read the feed")
+	}
+	var sf storedFeed
+	if err := json.Unmarshal(b, &sf); err != nil {
+		return nil, sf, apierror.Internal(err, "decode the feed")
+	}
+	f := &assetpb.Feed{}
+	if err := protojson.Unmarshal(sf.Feed, f); err != nil {
+		return nil, sf, apierror.Internal(err, "decode the feed")
+	}
+	return f, sf, nil
+}
+
+func putFeed(st store.Store, f *assetpb.Feed, cursor string) error {
+	b, err := protojson.Marshal(f)
+	if err != nil {
+		return apierror.Internal(err, "encode the feed")
+	}
+	sb, _ := json.Marshal(storedFeed{Feed: b, Cursor: cursor})
+	if err := st.Put(feedKey+f.GetName(), sb); err != nil {
+		return apierror.Internal(err, "store the feed")
+	}
+	return nil
+}
+
+// feedName splits {parent}/feeds/{id}, the parent made canonical.
+func (a iamAnalysis) feedName(p string) (parent, id string, err error) {
+	i := strings.Index(p, feedsPart)
+	parent, rest := p[:i], strings.TrimPrefix(p[i+len(feedsPart):], "/")
+	canon, err := a.canonicalParent(parent)
+	if err != nil {
+		return "", "", err
+	}
+	return canon, rest, nil
+}
+
+func (a iamAnalysis) serveFeeds(r *http.Request, p string) (any, error) {
+	st, err := a.store()
+	if err != nil {
+		return nil, err
+	}
+	parent, id, err := a.feedName(p)
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case id == "" && r.Method == http.MethodPost:
+		return a.createFeed(r, st, parent)
+	case id == "" && r.Method == http.MethodGet:
+		keys, err := st.List(feedKey + parent + feedsPart + "/")
+		if err != nil {
+			return nil, apierror.Internal(err, "list the feeds")
+		}
+		resp := &assetpb.ListFeedsResponse{}
+		for _, k := range keys {
+			f, _, err := a.loadFeed(st, strings.TrimPrefix(k, feedKey))
+			if err == nil {
+				resp.Feeds = append(resp.Feeds, f)
+			}
+		}
+		return resp, nil
+	case id != "" && r.Method == http.MethodGet:
+		f, _, err := a.loadFeed(st, parent+feedsPart+"/"+id)
+		return f, err
+	case id != "" && r.Method == http.MethodPatch:
+		return a.updateFeed(r, st, parent+feedsPart+"/"+id)
+	case id != "" && r.Method == http.MethodDelete:
+		name := parent + feedsPart + "/" + id
+		if _, _, err := a.loadFeed(st, name); err != nil {
+			return nil, err
+		}
+		if err := st.Delete(feedKey + name); err != nil {
+			return nil, apierror.Internal(err, "delete the feed")
+		}
+		return &emptypb.Empty{}, nil
+	}
+	return nil, apierror.NotFound("%s %s is not served", r.Method, r.URL.Path)
+}
+
+// checkFeed is a feed's validation, as Google's reference states it.
+func (a iamAnalysis) checkFeed(f *assetpb.Feed, parent string) error {
+	if len(f.GetAssetNames()) == 0 && len(f.GetAssetTypes()) == 0 {
+		return apierror.InvalidArgument("A feed must specify asset_names, asset_types or both.")
+	}
+	want, err := assetinv.ParseTypes(f.GetAssetTypes(), a.out.inventory().reg.Types())
+	if err != nil {
+		return apierror.InvalidArgument("%v", err)
+	}
+	topic := f.GetFeedOutputConfig().GetPubsubDestination().GetTopic()
+	if topic == "" {
+		return apierror.InvalidArgument("feed_output_config.pubsub_destination.topic is required.")
+	}
+	if !feedTopic.MatchString(topic) {
+		return apierror.InvalidArgument("Invalid Pub/Sub topic %q: it must be projects/PROJECT_ID/topics/TOPIC_ID.", topic)
+	}
+	if err := checkContent(f.GetContentType(), parent, f.GetRelationshipTypes()); err != nil {
+		return err
+	}
+	if _, err := checkRelationships(f.GetContentType(), f.GetRelationshipTypes(), want); err != nil {
+		return err
+	}
+	if e := f.GetCondition().GetExpression(); e != "" {
+		if _, err := assetinv.CompileCondition(e); err != nil {
+			return apierror.InvalidArgument("%v", err)
+		}
+	}
+	return nil
+}
+
+func (a iamAnalysis) createFeed(r *http.Request, st store.Store, parent string) (any, error) {
+	b, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		return nil, apierror.InvalidArgument("The request body could not be read: %v", err)
+	}
+	req := &assetpb.CreateFeedRequest{}
+	if err := (protojson.UnmarshalOptions{}).Unmarshal(b, req); err != nil {
+		return nil, apierror.InvalidArgument("Invalid JSON payload received. %v", err)
+	}
+	// The fields the body leaves out may be query parameters, as Google's
+	// transcoding takes them: hashicorp/google sends ?feedId=.
+	if req.FeedId == "" {
+		req.FeedId = r.URL.Query().Get("feedId")
+	}
+	if req.GetFeedId() == "" {
+		return nil, apierror.InvalidArgument("feed_id is required.")
+	}
+	if !feedID.MatchString(req.GetFeedId()) {
+		return nil, apierror.InvalidArgument("Invalid feed_id %q.", req.GetFeedId())
+	}
+	f := req.GetFeed()
+	if f == nil {
+		return nil, apierror.InvalidArgument("feed is required.")
+	}
+	name := parent + feedsPart + "/" + req.GetFeedId()
+	if f.GetName() != "" && f.GetName() != name {
+		if _, id, err := a.feedName(f.GetName()); err != nil || id != req.GetFeedId() {
+			return nil, apierror.InvalidArgument("feed.name %q does not match the parent and feed_id.", f.GetName())
+		}
+	}
+	f.Name = name
+	if err := a.checkFeed(f, parent); err != nil {
+		return nil, err
+	}
+	a.out.inventory().feeds.mu.Lock()
+	defer a.out.inventory().feeds.mu.Unlock()
+	if _, _, err := a.loadFeed(st, name); err == nil {
+		return nil, apierror.AlreadyExists("Feed %s already exists.", name)
+	}
+	keys, _ := st.List(feedKey + parent + feedsPart + "/")
+	if len(keys) >= maxFeedsPerParent {
+		return nil, &apierror.Error{Code: codes.ResourceExhausted, Reason: "rateLimitExceeded",
+			Message: fmt.Sprintf("%s already has %d feeds, the most a parent may have.", parent, maxFeedsPerParent)}
+	}
+	// A baseline: the feed publishes what changes after it is made.
+	s, err := a.scope(parent)
+	if err != nil {
+		return nil, err
+	}
+	if _, err := a.snapshot(r.Context(), s, nil); err != nil {
+		return nil, err
+	}
+	hist, _ := a.history()
+	if err := putFeed(st, f, hist.LastLogKey()); err != nil {
+		return nil, err
+	}
+	// "The first message published to the Pub/Sub topic is a welcome
+	// message in the format of a string", not a TemporalAsset; Google does
+	// not give its text (UNVERIFIED, re-read 2026-12-01:
+	// https://docs.cloud.google.com/asset-inventory/docs/monitor-asset-changes).
+	_ = a.publish(r.Context(), f.GetFeedOutputConfig().GetPubsubDestination().GetTopic(),
+		[]byte(fmt.Sprintf("You have successfully configured real time feed '%s' with Pub/Sub topic '%s'.", name,
+			f.GetFeedOutputConfig().GetPubsubDestination().GetTopic())))
+	return f, nil
+}
+
+// feedMaskFields are the fields a patch may update.
+var feedMaskFields = map[string]string{"asset_names": "asset_names", "assetNames": "asset_names", "asset_types": "asset_types",
+	"assetTypes": "asset_types", "content_type": "content_type", "contentType": "content_type",
+	"feed_output_config": "feed_output_config", "feedOutputConfig": "feed_output_config", "condition": "condition",
+	"relationship_types": "relationship_types", "relationshipTypes": "relationship_types"}
+
+func (a iamAnalysis) updateFeed(r *http.Request, st store.Store, name string) (any, error) {
+	b, err := io.ReadAll(io.LimitReader(r.Body, 1<<20))
+	if err != nil {
+		return nil, apierror.InvalidArgument("The request body could not be read: %v", err)
+	}
+	// The mask's paths may be snake_case, as gcloud sends them
+	// ("asset_types") and Google takes them, which protojson's FieldMask
+	// refuses: the mask is read apart from the rest.
+	var raw map[string]json.RawMessage
+	if err := json.Unmarshal(b, &raw); err != nil {
+		return nil, apierror.InvalidArgument("Invalid JSON payload received. %v", err)
+	}
+	mask := r.URL.Query().Get("updateMask") // hashicorp/google's ?updateMask=a,b
+	for _, k := range []string{"updateMask", "update_mask"} {
+		if m, ok := raw[k]; ok {
+			if err := json.Unmarshal(m, &mask); err != nil {
+				return nil, apierror.InvalidArgument("Invalid value at 'update_mask' (type.googleapis.com/google.protobuf.FieldMask): %s", m)
+			}
+			delete(raw, k)
+		}
+	}
+	rest, _ := json.Marshal(raw)
+	req := &assetpb.UpdateFeedRequest{}
+	if err := (protojson.UnmarshalOptions{}).Unmarshal(rest, req); err != nil {
+		return nil, apierror.InvalidArgument("Invalid JSON payload received. %v", err)
+	}
+	if mask != "" {
+		req.UpdateMask = &fieldmaskpb.FieldMask{Paths: strings.Split(mask, ",")}
+	}
+	inv := a.out.inventory()
+	inv.feeds.mu.Lock()
+	defer inv.feeds.mu.Unlock()
+	f, sf, err := a.loadFeed(st, name)
+	if err != nil {
+		return nil, err
+	}
+	paths := req.GetUpdateMask().GetPaths()
+	if len(paths) == 0 {
+		return nil, apierror.InvalidArgument("update_mask is required and must not be empty.")
+	}
+	in := req.GetFeed()
+	for _, p := range paths {
+		switch feedMaskFields[p] {
+		case "asset_names":
+			f.AssetNames = in.GetAssetNames()
+		case "asset_types":
+			f.AssetTypes = in.GetAssetTypes()
+		case "content_type":
+			f.ContentType = in.GetContentType()
+		case "feed_output_config":
+			f.FeedOutputConfig = in.GetFeedOutputConfig()
+		case "condition":
+			f.Condition = in.GetCondition()
+		case "relationship_types":
+			f.RelationshipTypes = in.GetRelationshipTypes()
+		default:
+			return nil, apierror.InvalidArgument("update_mask path %q is not a field a feed update may change.", p)
+		}
+	}
+	parent := name[:strings.Index(name, feedsPart)]
+	if err := a.checkFeed(f, parent); err != nil {
+		return nil, err
+	}
+	if err := putFeed(st, f, sf.Cursor); err != nil {
+		return nil, err
+	}
+	return f, nil
+}
+
+// ---- delivery ----
+
+func feedInterval() time.Duration {
+	if v := os.Getenv("CLOUDBURROW_ASSET_FEED_INTERVAL"); v != "" {
+		if d, err := time.ParseDuration(v); err == nil && d >= time.Second {
+			return d
+		}
+	}
+	return 10 * time.Second
+}
+
+// runFeeds polls every feed until ctx ends.
+func (a iamAnalysis) runFeeds(ctx context.Context) {
+	t := time.NewTicker(feedInterval())
+	defer t.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+			a.pollFeeds(ctx)
+		}
+	}
+}
+
+// pollFeeds delivers each feed's changes once.
+func (a iamAnalysis) pollFeeds(ctx context.Context) {
+	st, err := a.store()
+	if err != nil {
+		return
+	}
+	keys, err := st.List(feedKey)
+	if err != nil || len(keys) == 0 {
+		return
+	}
+	inv := a.out.inventory()
+	inv.feeds.mu.Lock()
+	defer inv.feeds.mu.Unlock()
+	hist, err := a.history()
+	if err != nil {
+		return
+	}
+	scoped := map[string]assetScope{}
+	for _, k := range keys {
+		name := strings.TrimPrefix(k, feedKey)
+		f, sf, err := a.loadFeed(st, name)
+		if err != nil {
+			continue
+		}
+		parent := name[:strings.Index(name, feedsPart)]
+		s, ok := scoped[parent]
+		if !ok {
+			if s, err = a.scope(parent); err != nil {
+				continue
+			}
+			if _, err := a.snapshot(ctx, s, nil); err != nil {
+				continue
+			}
+			scoped[parent] = s
+		}
+		log, err := hist.Log(sf.Cursor)
+		if err != nil || len(log) == 0 {
+			continue
+		}
+		cursor := sf.Cursor
+		for _, e := range log {
+			if msg := a.feedMessage(hist, f, s, e); msg != nil {
+				if err := a.publish(ctx, f.GetFeedOutputConfig().GetPubsubDestination().GetTopic(), msg); err != nil {
+					// The topic is unreachable: deliver from here next time.
+					break
+				}
+			}
+			cursor = e.Key
+		}
+		if cursor != sf.Cursor {
+			_ = putFeed(st, f, cursor)
+		}
+	}
+}
+
+// feedMessage is a change's TemporalAsset JSON when the feed selects it,
+// nil when not.
+func (a iamAnalysis) feedMessage(hist *assetinv.History, f *assetpb.Feed, s assetScope, e assetinv.LogEntry) []byte {
+	vs, err := hist.Versions(e.Name)
+	if err != nil {
+		return nil
+	}
+	i := -1
+	for j := len(vs) - 1; j >= 0; j-- {
+		if vs[j].Start.Equal(e.At) {
+			i = j
+			break
+		}
+	}
+	if i < 0 {
+		return nil
+	}
+	cur, err := vs[i].Decode()
+	if err != nil || !inScope(cur.GetAncestors(), s) {
+		return nil
+	}
+	named := false
+	for _, n := range f.GetAssetNames() {
+		if canonicalAssetName(a, n) == e.Name {
+			named = true
+		}
+	}
+	if !named {
+		if len(f.GetAssetTypes()) == 0 {
+			return nil
+		}
+		want, err := assetinv.ParseTypes(f.GetAssetTypes(), nil)
+		if err != nil || !want.Matches(cur.GetAssetType()) {
+			return nil
+		}
+	}
+	ct := f.GetContentType()
+	rels := map[string]bool(nil)
+	if len(f.GetRelationshipTypes()) > 0 {
+		rels = map[string]bool{}
+		for _, r := range f.GetRelationshipTypes() {
+			rels[r] = true
+		}
+	}
+	project := func(x *assetpb.Asset) *assetpb.Asset {
+		if recs := assetinv.Content(x, ct, rels); len(recs) > 0 {
+			return recs[0]
+		}
+		return assetinv.Content(x, assetpb.ContentType_CONTENT_TYPE_UNSPECIFIED, nil)[0]
+	}
+	ta := &assetpb.TemporalAsset{Window: &assetpb.TimeWindow{StartTime: timestamppb.New(vs[i].Start)}, Deleted: vs[i].Deleted}
+	if vs[i].Deleted {
+		ta.Asset = cur
+	} else {
+		ta.Asset = project(cur)
+	}
+	switch {
+	case i == 0:
+		ta.PriorAssetState = assetpb.TemporalAsset_DOES_NOT_EXIST
+		if !vs[i].Deleted && ct != assetpb.ContentType_CONTENT_TYPE_UNSPECIFIED && assetinv.ContentKey(cur, ct, false) == "absent" {
+			return nil
+		}
+	case vs[i-1].Deleted:
+		ta.PriorAssetState = assetpb.TemporalAsset_DELETED
+	default:
+		prior, err := vs[i-1].Decode()
+		if err != nil {
+			ta.PriorAssetState = assetpb.TemporalAsset_INVALID
+			break
+		}
+		if !vs[i].Deleted && assetinv.ContentKey(prior, ct, false) == assetinv.ContentKey(cur, ct, false) {
+			// Nothing of the feed's content changed.
+			return nil
+		}
+		ta.PriorAssetState = assetpb.TemporalAsset_PRESENT
+		ta.PriorAsset = project(prior)
+	}
+	if e := f.GetCondition().GetExpression(); e != "" {
+		c, err := assetinv.CompileCondition(e)
+		if err != nil || !c.Eval(ta) {
+			return nil
+		}
+	}
+	b, err := protojson.Marshal(ta)
+	if err != nil {
+		return nil
+	}
+	return []byte(assetinv.Canonical(b))
+}
+
+// publish sends one message to a topic of the instance's Pub/Sub.
+func (a iamAnalysis) publish(ctx context.Context, topic string, data []byte) error {
+	if send := a.out.inventory().feeds.send; send != nil {
+		return send(topic, data)
+	}
+	addr := a.out.remoteAddr("pubsub")
+	if addr == "" {
+		return errors.New("Pub/Sub is not served")
+	}
+	conn, err := a.out.conn(addr)
+	if err != nil {
+		return err
+	}
+	pctx, cancel := context.WithTimeout(ctx, 30*time.Second)
+	defer cancel()
+	_, err = pubsubpb.NewPublisherClient(conn).Publish(pctx, &pubsubpb.PublishRequest{Topic: topic,
+		Messages: []*pubsubpb.PubsubMessage{{Data: data}}})
+	return err
+}
+
+// sortedFeeds is for tests.
+func sortedFeeds(fs []*assetpb.Feed) []*assetpb.Feed {
+	sort.Slice(fs, func(i, j int) bool { return fs[i].GetName() < fs[j].GetName() })
+	return fs
+}

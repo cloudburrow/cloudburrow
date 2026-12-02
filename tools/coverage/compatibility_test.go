@@ -75,6 +75,7 @@ var compatSections = map[string]string{
 	"apikeys": "## API Keys — `apikeys.googleapis.com` v2",
 	// #2030, on the Resource Manager port.
 	"cloudquotas":      "## Cloud Quotas — `google.api.cloudquotas.v1`",
+	"cloudasset":       "## Cloud Asset Inventory — `google.cloud.asset.v1`",
 	"siteverification": "## Site Verification — `siteVerification` v1",
 	// #2109, on the Resource Manager port.
 	"billing": "## Cloud Billing — `google.cloud.billing.v1` and `google.cloud.billing.budgets.v1`",

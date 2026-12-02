@@ -1565,6 +1565,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// API is enabled in every project until someone disables it.
 	useAPIEnablement(serviceUsageSrv, rmSrv, apiGated{tasks: tasksSvc, run: runSvc, scheduler: schedulerSvc,
 		memorystore: memorystoreAdminSvc, logging: loggingSvc, kms: kmsSvc, secrets: secretsSvc, sqlAdmin: sqlAdminSrv, backupDR: backupDRSrv})
+	// Cloud Asset Inventory (#2361): every served service feeds the
+	// inventory its resources, and the feeds publish their changes.
+	registerAssetSources(&assetOut.inventory().reg, assetDeps{out: assetOut, e: iamEnforcer,
+		reg: func() *resourcemanager.Registry { return projects }, compute: computeSvc, gke: gkeSvc, run: runSvc, kms: kmsSvc,
+		sql: func() *sqladmin.Server { return sqlAdminRef }})
+	go iamAnalysis{e: iamEnforcer, reg: func() *resourcemanager.Registry { return projects }, out: assetOut}.runFeeds(ctx)
 	// IAM enforcement (#1879) of Backup and DR and the Cloud Storage
 	// companion APIs, inside the enablement gate.
 	useIAMEnforcementBackup(iamEnforcer, backupDRSrv, storageJobsSrv)

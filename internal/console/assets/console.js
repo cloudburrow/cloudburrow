@@ -1103,8 +1103,7 @@ const ROUTES = [
     product: "iam", productTitle: "IAM & Admin" },
   { path: "/iam-admin/essential-contacts", title: "Essential Contacts", service: null, requires: "iam", screen: "unavailable", icon: "iam", section: "IAM & Admin", product: "iam", productTitle: "IAM & Admin",
     unavailable: "Essential Contacts is the Essential Contacts API's, which CloudBurrow does not serve: a local instance sends no notifications." },
-  { path: "/iam-admin/asset-inventory", title: "Asset Inventory", service: null, requires: "iam", screen: "unavailable", icon: "iam", section: "IAM & Admin", product: "iam", productTitle: "IAM & Admin",
-    unavailable: "Asset Inventory is the Cloud Asset API's, which CloudBurrow does not serve. The toolbar's search finds every served resource, and each product's list holds its own." },
+  { path: "/iam-admin/asset-inventory", title: "Asset Inventory", service: null, requires: "iam", screen: "asset-inventory", icon: "iam", section: "IAM & Admin", product: "iam", productTitle: "IAM & Admin" },
   // Quotas & System Limits (#2030): the Cloud Quotas API's quota infos and
   // preferences, over every API, with Edit quotas.
   { path: "/iam-admin/quotas", title: "Quotas & System Limits", service: "serviceusage", screen: "apis-quotas", icon: "iam", section: "IAM & Admin", product: "iam", productTitle: "IAM & Admin" },
@@ -12800,6 +12799,7 @@ function dispatch(view) {
   if (match.screen === "unavailable") return renderUnavailable(view, match);
   if (match.screen === "iam-troubleshooter") return renderIAMTroubleshooter(view);
   if (match.screen === "iam-analyzer") return renderIAMAnalyzer(view);
+  if (match.screen === "asset-inventory") return renderAssetInventory(view);
   if (match.screen === "bigquery-studio") return renderBigQueryStudio(view);
   if (match.screen === "bigquery-scheduling") return renderBigQueryScheduling(view);
   if (match.screen === "new-project") return renderNewProject(view);
@@ -29839,6 +29839,223 @@ function renderIAMAnalyzer(view) {
   iamEnforcementNote(note);
   announce("Policy Analyzer");
   fields.focusFirst();
+}
+
+// renderAssetInventory is IAM & Admin's Asset Inventory (#2361), over
+// Cloud Asset Inventory's searchAllResources, searchAllIamPolicies and
+// batchGetAssetsHistory: Google's Overview (the scope's resources by type
+// and location), Resource (search with Google's query syntax, filtered by
+// resource type, a resource's details and change history) and IAM Policy
+// (the scope's allow policies, searched) tabs.
+function renderAssetInventory(view) {
+  const project = currentProject();
+  let scope = project ? `projects/${project}` : "";
+  const scopeInput = el("input", { id: "asset-scope", class: "mono", value: scope, "aria-label": "Scope",
+    title: "projects/PROJECT_ID, folders/NUMBER or organizations/NUMBER" });
+  const scopeApply = el("button", { type: "button", id: "asset-scope-apply", text: "Change scope" });
+  const panels = {}, tabs = {};
+  const typeLabel = (t) => (t || "").split("/").pop();
+  const empty = (id, text) => el("p", { class: "unavailable", id, text });
+  const failure = (err) => el("p", { class: "form-error", role: "alert", text: err.message });
+
+  // Overview: counts by type and by location, from up to 1,000 resources.
+  panels.overview = el("div", { id: "asset-overview", role: "tabpanel", "aria-labelledby": "asset-tab-overview" });
+  let overviewSeq = 0;
+  const loadOverview = async () => {
+    const seq = ++overviewSeq;
+    setChildren(panels.overview, loadingState(4, { what: "resources" }));
+    try {
+      const all = [];
+      let token = "";
+      for (let i = 0; i < 10; i++) {
+        const r = await iamCall("asset-search", { scope, pageToken: token });
+        all.push(...(r.results || []));
+        if (!(token = r.nextPageToken)) break;
+      }
+      if (seq !== overviewSeq) return;
+      const count = (key) => {
+        const m = new Map();
+        for (const x of all) m.set(key(x) || "global", (m.get(key(x) || "global") || 0) + 1);
+        return [...m.entries()].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]));
+      };
+      const tbl = (id, caption, head, rows) => el("table", { class: "table", id },
+        el("caption", { class: "visually-hidden", text: caption }),
+        el("thead", {}, el("tr", {}, ...head.map((h) => el("th", { scope: "col", text: h })))),
+        el("tbody", {}, ...rows.map(([k, n]) => el("tr", {}, el("td", { class: "mono", text: k }), el("td", { text: String(n) })))));
+      setChildren(panels.overview,
+        el("p", { class: "subtitle", id: "asset-overview-total", text: `${all.length}${token ? "+" : ""} resources in ${scope}` }),
+        all.length ? el("div", { class: "card" }, el("h2", { text: "Top resource types" }),
+          tbl("asset-overview-types", "Resources by type", ["Resource type", "Count"], count((x) => x.assetType))) : empty("asset-overview-empty", "No resources in this scope."),
+        all.length ? el("div", { class: "card" }, el("h2", { text: "Top locations" }),
+          tbl("asset-overview-locations", "Resources by location", ["Location", "Count"], count((x) => x.location))) : null);
+    } catch (err) {
+      if (seq === overviewSeq) setChildren(panels.overview, failure(err));
+    }
+  };
+
+  // Resource: search, type filter, results, details and history.
+  const query = el("input", { id: "asset-query", type: "search", placeholder: "Search resources", "aria-label": "Search resources",
+    title: "Google's query syntax: name:my-vm, labels.env:prod, location:us-central1, NOT state:ACTIVE, free text" });
+  const types = el("select", { id: "asset-type-filter", "aria-label": "Resource type" }, el("option", { value: "", text: "All resource types" }));
+  const resError = el("p", { class: "form-error", role: "alert", hidden: true });
+  const resResults = el("div", { id: "asset-results", "aria-live": "polite" });
+  const details = el("div", { id: "asset-details" });
+  const more = el("button", { type: "button", id: "asset-more", text: "Load more", hidden: true });
+  let resSeq = 0, resToken = "", knownTypes = new Set();
+  const showDetails = async (r) => {
+    const seq = resSeq;
+    setChildren(details, loadingState(3, { what: "change history" }));
+    let hist = [];
+    let histErr = null;
+    try {
+      hist = (await iamCall("asset-history", { scope, name: r.name })).assets || [];
+    } catch (err) { histErr = err; }
+    if (seq !== resSeq) return;
+    const row = (k, v) => v ? [el("dt", { text: k }), el("dd", { class: "mono", text: v })] : [];
+    setChildren(details, el("div", { class: "card", id: "asset-detail-card" },
+      el("h2", { text: r.displayName || typeLabel(r.name) }),
+      el("dl", { id: "asset-detail-fields" },
+        ...row("Name", r.name), ...row("Resource type", r.assetType), ...row("Project", r.project), ...row("Location", r.location),
+        ...row("State", r.state), ...row("Parent", r.parentFullResourceName), ...row("Created", r.createTime), ...row("Updated", r.updateTime),
+        ...row("Labels", Object.entries(r.labels || {}).map(([k, v]) => `${k}: ${v}`).join(", ")),
+        ...row("Network tags", (r.networkTags || []).join(", ")),
+        ...row("Additional attributes", r.additionalAttributes ? JSON.stringify(r.additionalAttributes) : "")),
+      el("h3", { text: "Change history" }),
+      histErr ? failure(histErr) : hist.length ? el("table", { class: "table", id: "asset-history" },
+        el("caption", { class: "visually-hidden", text: "Change history" }),
+        el("thead", {}, el("tr", {}, ...["From", "To", "Change"].map((h) => el("th", { scope: "col", text: h })))),
+        el("tbody", {}, ...hist.map((h) => el("tr", {},
+          el("td", { text: (h.window || {}).startTime || "" }),
+          el("td", { text: (h.window || {}).endTime || "now" }),
+          el("td", { text: h.deleted ? "Deleted" : (h.priorAssetState === "DOES_NOT_EXIST" ? "Created" : "Present") })))))
+        : empty("asset-history-empty", "No change history: the history keeps 35 days of changes CloudBurrow observed.")));
+    announce(`Details of ${r.name}`);
+  };
+  const runSearch = async (append) => {
+    const seq = ++resSeq;
+    resError.hidden = true;
+    if (!append) {
+      resToken = "";
+      setChildren(details);
+      setChildren(resResults, loadingState(5, { what: "resources" }));
+    }
+    try {
+      const r = await iamCall("asset-search", { scope, query: query.value.trim(), assetTypes: types.value ? [types.value] : [], pageToken: append ? resToken : "" });
+      if (seq !== resSeq) return;
+      const rows = r.results || [];
+      for (const x of rows) {
+        if (!knownTypes.has(x.assetType)) {
+          knownTypes.add(x.assetType);
+          types.append(el("option", { value: x.assetType, text: x.assetType }));
+        }
+      }
+      resToken = r.nextPageToken || "";
+      more.hidden = !resToken;
+      const trs = rows.map((x) => el("tr", { "data-name": x.name },
+        el("td", {}, el("button", { type: "button", class: "link", text: x.displayName || typeLabel(x.name), "aria-label": `Details of ${x.name}`,
+          onclick: () => showDetails(x) })),
+        el("td", { class: "mono", text: typeLabel(x.assetType) }),
+        el("td", { class: "mono", text: x.project || "" }),
+        el("td", { text: x.location || "" }),
+        el("td", { text: x.state || "" }),
+        el("td", { text: Object.entries(x.labels || {}).map(([k, v]) => `${k}: ${v}`).join(", ") })));
+      const body = append && document.getElementById("asset-table") ? document.querySelector("#asset-table tbody") : null;
+      if (body) trs.forEach((tr) => body.append(tr));
+      else setChildren(resResults, trs.length ? el("table", { class: "table", id: "asset-table" },
+        el("caption", { class: "visually-hidden", text: "Resources" }),
+        el("thead", {}, el("tr", {}, ...["Display name", "Resource type", "Project", "Location", "State", "Labels"].map((h) => el("th", { scope: "col", text: h })))),
+        el("tbody", {}, ...trs)) : empty("asset-empty", "No resources match the search."));
+      announce(`${rows.length} resources`);
+    } catch (err) {
+      if (seq !== resSeq) return;
+      setChildren(resResults);
+      resError.textContent = err.message;
+      resError.hidden = false;
+    }
+  };
+  more.addEventListener("click", () => runSearch(true));
+  types.addEventListener("change", () => runSearch(false));
+  panels.resource = el("div", { id: "asset-resource", role: "tabpanel", "aria-labelledby": "asset-tab-resource", hidden: true },
+    el("form", { class: "card", id: "asset-search-form", novalidate: true, onsubmit: (e) => { e.preventDefault(); runSearch(false); } },
+      el("div", { class: "filter-bar" }, query, types, el("button", { type: "submit", class: "primary", id: "asset-search", text: "Search" }))),
+    resError, resResults, more, details);
+
+  // IAM Policy: the scope's policies, searched.
+  const iamQuery = el("input", { id: "asset-iam-query", type: "search", placeholder: "Search IAM policies", "aria-label": "Search IAM policies",
+    title: "Google's query syntax: policy:user@example.com, policy:roles/viewer, policy.role.permissions:storage.buckets.get, resource:my-bucket" });
+  const iamError = el("p", { class: "form-error", role: "alert", hidden: true });
+  const iamResults = el("div", { id: "asset-iam-results", "aria-live": "polite" });
+  let iamSeq = 0;
+  const runIAM = async () => {
+    const seq = ++iamSeq;
+    iamError.hidden = true;
+    setChildren(iamResults, loadingState(4, { what: "policies" }));
+    try {
+      const r = await iamCall("asset-iam-search", { scope, query: iamQuery.value.trim() });
+      if (seq !== iamSeq) return;
+      const rows = [];
+      for (const x of r.results || []) {
+        for (const b of (x.policy || {}).bindings || []) {
+          rows.push(el("tr", { "data-resource": x.resource },
+            el("td", { class: "mono", text: x.resource }),
+            el("td", { class: "mono", text: typeLabel(x.assetType) }),
+            el("td", { class: "mono", text: b.role }),
+            el("td", { class: "mono", text: (b.members || []).join(", ") }),
+            el("td", { class: "mono", text: b.condition ? (b.condition.title || b.condition.expression) : "" })));
+        }
+      }
+      setChildren(iamResults, rows.length ? el("table", { class: "table", id: "asset-iam-table" },
+        el("caption", { class: "visually-hidden", text: "IAM policies" }),
+        el("thead", {}, el("tr", {}, ...["Resource", "Resource type", "Role", "Principals", "Condition"].map((h) => el("th", { scope: "col", text: h })))),
+        el("tbody", {}, ...rows)) : empty("asset-iam-empty", "No IAM policies match the search."));
+      announce(`${rows.length} bindings`);
+    } catch (err) {
+      if (seq !== iamSeq) return;
+      setChildren(iamResults);
+      iamError.textContent = err.message;
+      iamError.hidden = false;
+    }
+  };
+  panels.iam = el("div", { id: "asset-iam", role: "tabpanel", "aria-labelledby": "asset-tab-iam", hidden: true },
+    el("form", { class: "card", id: "asset-iam-form", novalidate: true, onsubmit: (e) => { e.preventDefault(); runIAM(); } },
+      el("div", { class: "filter-bar" }, iamQuery, el("button", { type: "submit", class: "primary", id: "asset-iam-search", text: "Search" }))),
+    iamError, iamResults);
+
+  const loaded = {};
+  const select = (which) => {
+    for (const [k, t] of Object.entries(tabs)) {
+      t.setAttribute("aria-selected", String(k === which));
+      t.classList.toggle("is-active", k === which);
+      t.tabIndex = k === which ? 0 : -1;
+      panels[k].hidden = k !== which;
+    }
+    if (!loaded[which]) {
+      loaded[which] = true;
+      if (which === "overview") loadOverview();
+      if (which === "resource") runSearch(false);
+      if (which === "iam") runIAM();
+    }
+  };
+  for (const [k, label] of [["overview", "Overview"], ["resource", "Resource"], ["iam", "IAM Policy"]]) {
+    tabs[k] = el("button", { type: "button", class: "tab", role: "tab", id: `asset-tab-${k}`, "aria-controls": panels[k].id, text: label, onclick: () => select(k) });
+  }
+  scopeApply.addEventListener("click", () => {
+    scope = scopeInput.value.trim();
+    for (const k of Object.keys(loaded)) delete loaded[k];
+    knownTypes = new Set();
+    setChildren(types, el("option", { value: "", text: "All resource types" }));
+    const current = Object.keys(tabs).find((k) => tabs[k].getAttribute("aria-selected") === "true") || "overview";
+    select(current);
+  });
+  setChildren(view, pageHeader("Asset Inventory", ""),
+    el("div", { class: "filter-bar", id: "asset-scope-bar" }, el("label", { for: "asset-scope", text: "Scope" }), scopeInput, scopeApply),
+    el("div", { class: "tab-strip", role: "tablist", "aria-label": "Asset Inventory tabs" }, tabs.overview, tabs.resource, tabs.iam),
+    panels.overview, panels.resource, panels.iam);
+  // ?tab=resource&query=... opens a tab with a search, as Google's links do.
+  const params = new URLSearchParams(location.search);
+  if (params.get("query")) query.value = params.get("query");
+  select(["resource", "iam"].includes(params.get("tab")) ? params.get("tab") : "overview");
+  announce("Asset Inventory");
 }
 
 const IAM_INSIGHTS_UNAVAILABLE = "Security insights are the Recommender API's policy insights (excess permissions), " +

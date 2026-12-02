@@ -78,6 +78,7 @@ import (
 	_ "cloud.google.com/go/alloydb/apiv1/alloydbpb"
 	_ "cloud.google.com/go/apphub/apiv1/apphubpb"
 	_ "cloud.google.com/go/artifactregistry/apiv1/artifactregistrypb"
+	_ "cloud.google.com/go/asset/apiv1/assetpb"
 	_ "cloud.google.com/go/bigquery/analyticshub/apiv1/analyticshubpb"
 	_ "cloud.google.com/go/bigquery/datatransfer/apiv1/datatransferpb"
 	_ "cloud.google.com/go/bigtable/admin/apiv2/adminpb"
@@ -374,6 +375,10 @@ var areas = []area{
 	// Resource Manager's port. Its methods are the official generated
 	// client's (google.golang.org/api/cloudidentity/v1).
 	{Key: "cloudidentity", Title: "Cloud Identity API (v1)", Own: true, Methods: cloudidentityMethods()},
+	// Cloud Asset Inventory (#2112, #2361): CloudBurrow's own, JSON only,
+	// on Resource Manager's port; its unserved methods' 501s are checked
+	// over HTTP by TestCloudAssetUnservedAre501 (cmd/cloudburrow).
+	{Key: "cloudasset", Title: "Cloud Asset Inventory API (v1)", Own: true, Services: []string{"google.cloud.asset.v1.AssetService"}},
 	// The Cloud Quotas API (#2030): CloudBurrow's own, gRPC and JSON on
 	// Resource Manager's port.
 	{Key: "cloudquotas", Title: "Cloud Quotas API (v1)", Own: true, Services: []string{"google.api.cloudquotas.v1.CloudQuotas",

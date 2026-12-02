@@ -366,6 +366,9 @@ func TestTheRegistryMatchesTheServers(t *testing.T) {
 			strings.HasPrefix(m, "firebaserules.") ||
 			strings.HasPrefix(m, "cloudidentity.") || strings.HasPrefix(m, "compute.") || strings.HasPrefix(m, "siteVerification.") ||
 			// The Observability API's (#2117) is logging.ObservabilityMethodStatuses.
+			// Cloud Asset Inventory's (#2361) is JSON only, its 501s
+			// checked over HTTP by TestCloudAssetUnservedAre501.
+			strings.HasPrefix(m, "google.cloud.asset.v1.") ||
 			strings.HasPrefix(m, "observability.") ||
 			// Cloud DNS's (#2350) is dns.MethodStatuses, its 501s checked
 			// through the official client by TestEveryUnservedMethodIs501.

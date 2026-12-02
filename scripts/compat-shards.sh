@@ -425,7 +425,14 @@ COMPAT_DURATIONS=${COMPAT_DURATIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pw
 # Tasks with Monitoring), and Cloud Asset's analyzeIamPolicyLongrunning to
 # BigQuery (#2112, Resource Manager with BigQuery), and its analysis of
 # Pub/Sub topics and Cloud Run services under a scope (#2112, Resource
-# Manager with Pub/Sub and Cloud Run), which no other shard serves together.
+# Manager with Pub/Sub and Cloud Run), which no other shard serves together;
+# and Cloud Asset Inventory's inventory of those services (#2361): its
+# listing, search, history and relationships across Cloud Storage,
+# Pub/Sub, Cloud KMS and IAM, its export to BigQuery, and its Compute
+# Engine, Cloud SQL and Cloud Run, and Kubernetes Engine assets
+# (TestCloudAsset2361*; its feed, its export to Cloud Storage and its gcloud
+# and Terraform tests need only Resource Manager, Cloud Storage and Pub/Sub,
+# and run in the storage shard).
 # And Compute Engine with Cloud Storage or Cloud Run (#2245): image import
 # from a Cloud Storage tarball and a virtual disk, booted as VMs, and Cloud
 # Run's Serverless VPC Access connectors and Direct VPC egress to VMs
@@ -439,6 +446,8 @@ COMPAT_DURATIONS=${COMPAT_DURATIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pw
 # the Logging console rounds' browser tests there; crossservice was 29m.
 COMPAT_CROSSSERVICE_TEST_NAMES="ArtifactRegistryCleanupPolicies
   CloudAssetAnalyzeIamPolicyLongrunningBigQuery CloudAssetAnalyzeIamPolicyServiceResources
+  CloudAsset2361InventoryAcrossServices CloudAsset2361ExportToBigQuery CloudAsset2361ComputeEngine
+  CloudAsset2361CloudSQLAndRun CloudAsset2361KubernetesEngine
   FirestoreDocumentMetrics FirestoreStreamMetrics GcloudKMSInventory
   KMSInventoryCountsCMEKResources TasksQueueMetricsInCloudMonitoring
   GcloudPubSubTopicStoragePolicyUpdate GcloudStorageInsightsDatasetConfigs

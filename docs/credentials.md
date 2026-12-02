@@ -345,7 +345,11 @@ and `.../v3/folders` (8.4.0 to 8.12.0 and main, re-read 2026-11-29), and
 it honours `iam_beta_custom_endpoint`, so the wrapper lets it through when the module's
 `.terraform.lock.hcl` locks every `hashicorp/google` and `google-beta` at 8.11.0 or later). Without
 the flag the wrapper refuses each; with it, the intercept serves exactly those list paths from the
-Storage and Resource Manager ports (#1578). With the flag, for every subcommand but `init`:
+Storage and Resource Manager ports (#1578). The data source `google_cloud_asset_search_all_resources`
+reads a literal `https://cloudasset.googleapis.com/v1/{scope}:searchAllResources` (8.12.0, read
+2026-12-01): without the flag the wrapper refuses a module declaring it; with it, the intercept
+serves `/v1/...:searchAllResources` alone from the Resource Manager port, where Cloud Asset
+Inventory is (#2361). With the flag, for every subcommand but `init`:
 
 ```sh
 cloudburrow terraform --intercept-hardcoded -- plan
