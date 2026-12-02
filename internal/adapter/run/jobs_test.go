@@ -646,7 +646,7 @@ func TestJobRefusesWhatItDoesNotMap(t *testing.T) {
 	// The services path refuses the same field in the same words.
 	svc := &runpb.Service{Name: jobParent + "/services/s", Template: &runpb.RevisionTemplate{
 		NodeSelector: &runpb.NodeSelector{Accelerator: "l4"}, Containers: []*runpb.Container{{Image: "a:1"}}}}
-	if err := Unsupported(svc); err == nil || !strings.Contains(err.Error(), "template.nodeSelector: there is one kind node") {
+	if err := Unsupported(svc); err == nil || !strings.Contains(err.Error(), "template.nodeSelector: this instance's cluster has no NVIDIA GPU") {
 		t.Errorf("services nodeSelector refusal = %v", err)
 	}
 

@@ -26,6 +26,9 @@
 # image build; re-time it from the first run. #2209 round 7 adds
 # TestStandInSparkTreesFollowThisMachine2209: 3 s on a Mac (2026-12-02),
 # 6 s allowed for CI's runners, so 386.
+# #2209 round 8 adds TestRemoteComputeConsoleGPUs2209 (b) and
+# TestRemoteComputeServesACloudRunGPUService2209 (c): estimates, 20 and 60,
+# re-timed from this machine's run in the landing notes.
 # TestAlloyDBReplicationMetrics2261 (alloydbmetrics) and
 # TestAlloyDBReplicationStatusThroughThePage2261 (sql) are estimates, 340
 # and 330: 171 s and 165 s on an M-series Mac (2026-12-01), about twice
@@ -1269,6 +1272,8 @@ mgtimesfm	c	TestModelGardenTimesFM2Publisher2292	290
 mgtimesfm1	c	TestModelGardenTimesFM1Publisher2292	185
 mgtimesfm1	c	TestModelGardenTimesFM25Covariates2292	135
 remotehosts	b	TestRemoteComputeConsole	10
+remotehosts	b	TestRemoteComputeConsoleGPUs2209	20
+remotehosts	c	TestRemoteComputeServesACloudRunGPUService2209	60
 remotehosts	c	TestRemoteComputeServesTheDefaultServices	9
 remotehosts	w	TestByocFirstRunWalkThrough	700
 remotehosts	w	TestByocWalkThroughCarriesAServiceAcrossClouds	635

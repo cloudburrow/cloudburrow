@@ -160,6 +160,7 @@ func (s *Server) handleHFHubCard(w http.ResponseWriter, r *http.Request) {
 		// serves, for the form's note on the others.
 		a := s.acceleratorChoices()
 		a["engineMetal"] = v.Engine == modelgarden.EngineLlamaCpp || v.Engine == modelgarden.EngineMLX
+		a["engineCUDA"] = modelgarden.CUDAEngine(v.Engine)
 		out["accelerators"] = a
 	}
 	writeJSON(w, http.StatusOK, out)

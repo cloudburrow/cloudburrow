@@ -14327,11 +14327,26 @@ function instanceComputeCard(refused) {
     if (!n) return "none";
     return `${n} ${n === 1 ? "volume" : "volumes"}, ${formatBytes((m && m.bytes) || 0)} from this machine`;
   };
+  // The compute host's NVIDIA GPUs in the cluster (#2209 round 8), as
+  // `up` set them up: what Model Garden's and Cloud Run's GPU workloads get.
+  const gpusLabel = (g) => {
+    const counts = new Map();
+    for (const x of (g.gpus || [])) counts.set(x.name, (counts.get(x.name) || 0) + 1);
+    const summary = [...counts].map(([n, k]) => `${k} × ${n}`).join(", ");
+    switch (g.state) {
+      case "ready": return `${summary}, schedulable as nvidia.com/gpu`;
+      case "setting-up": return `${summary}: setting up NVIDIA's container toolkit and device plugin`;
+      case "failed": return `Not available: ${g.message || "the setup failed"}. GPU workloads run on CPU`;
+      default: return `Not available: ${g.message || "unknown"}`;
+    }
+  };
+  const gpuRow = (c) => (c.gpus ? row("GPUs in the cluster", gpusLabel(c.gpus), "instance-compute-gpus") : []);
   const fill = (c) => {
     if (c.location !== "ssh") {
       setChildren(body, el("dl", { class: "info-fields", id: "instance-compute-details" },
         ...row("Location", "This machine", "instance-compute-location"),
-        ...row("Runs on", "This machine's Docker", "instance-compute-target")));
+        ...row("Runs on", "This machine's Docker", "instance-compute-target"),
+        ...gpuRow(c)));
       button.hidden = true;
       return;
     }
@@ -14344,7 +14359,8 @@ function instanceComputeCard(refused) {
       ...row("Connection", c.connected ? "Connected" : `Reconnecting${c.lastError ? `: ${c.lastError}` : ""}`, "instance-compute-state"),
       ...row("Reconnects", String(c.reconnects || 0), "instance-compute-reconnects"),
       ...row("Forwarded ports", (c.published || []).join(", ") || "none", "instance-compute-ports"),
-      ...row("Paths of this machine on the host", mountsLabel(c.mounts), "instance-compute-mounts")));
+      ...row("Paths of this machine on the host", mountsLabel(c.mounts), "instance-compute-mounts"),
+      ...gpuRow(c)));
     button.hidden = false;
   };
   const load = async () => {
@@ -21007,6 +21023,8 @@ const METAL_LABEL = "Apple GPU (Metal), local";
 // stands for, or none.
 function hfAccelerator(d) {
   if (!d) return "—";
+  // The cluster's NVIDIA GPUs (#2209 round 8): "NVIDIA L4 (CUDA)".
+  if (d.gpus) return `${d.device} in the cluster (${d.acceleratorType} × ${d.gpus})`;
   if (d.device) return `${METAL_LABEL}: ${d.device} (${d.acceleratorType} × ${d.acceleratorCount || 1})`;
   if (d.acceleratorType) return `${d.acceleratorType} × ${d.acceleratorCount || 1}, served on CPU`;
   return "None (CPU)";
@@ -21095,7 +21113,7 @@ async function renderHFEndpoints(view) {
       ep.deployed ? el("dt", { text: "Machine type" }) : null,
       ep.deployed ? el("dd", { class: "mono", id: "hf-endpoint-machine", text: ep.deployed.machineType }) : null,
       ep.deployed ? el("dt", { text: "Accelerator type" }) : null,
-      ep.deployed ? el("dd", { id: "hf-endpoint-accelerator", text: ep.deployed.device
+      ep.deployed ? el("dd", { id: "hf-endpoint-accelerator", text: ep.deployed.gpus ? hfAccelerator(ep.deployed) : ep.deployed.device
         ? `${METAL_LABEL} (${ep.deployed.device}), as ${ep.deployed.acceleratorType}` : ep.deployed.acceleratorType || "None" }) : null,
       ep.deployed && ep.deployed.acceleratorType ? el("dt", { text: "Accelerator count" }) : null,
       ep.deployed && ep.deployed.acceleratorType ? el("dd", { id: "hf-endpoint-accelerator-count", text: String(ep.deployed.acceleratorCount || 1) }) : null,
@@ -21412,18 +21430,30 @@ async function renderHFHubModel(view, id) {
   // Apple GPU, which CloudBurrow serves as NVIDIA_L4, or none (CPU).
   const acc = r.accelerators || { metal: false, default: "none", metalType: "NVIDIA_L4", cpuMachine: "local-cpu", metalMachine: "local-metal",
     metalNote: "this instance runs no host runtime" };
+  // Or, on a GPU compute host (#2209 round 8), the cluster's NVIDIA GPU,
+  // which a runtime with a CUDA build (vLLM, TEI, llama.cpp) runs on.
+  const gpuAvailable = acc.metal || acc.cuda;
+  const gpuLabel = acc.metal || !acc.cuda
+    ? `${METAL_LABEL}${acc.device ? " · " + acc.device : ""} (as ${acc.metalType})`
+    : `NVIDIA GPU in the cluster · ${acc.cudaDevice} (as ${acc.metalType})`;
   const accSelect = el("select", { id: "hf-accelerator", name: "hf-accelerator", "aria-describedby": "hf-accelerator-note" },
-    el("option", { value: acc.metalType, disabled: acc.metal ? null : true,
-      text: `${METAL_LABEL}${acc.device ? " · " + acc.device : ""} (as ${acc.metalType})` }),
+    el("option", { value: acc.metalType, disabled: gpuAvailable ? null : true, text: gpuLabel }),
     el("option", { value: "none", text: "None (CPU)" }));
-  accSelect.value = acc.metal && acc.default !== "none" ? acc.metalType : "none";
+  accSelect.value = gpuAvailable && acc.default !== "none" ? acc.metalType : "none";
   const accNote = el("p", { class: "unavailable", id: "hf-accelerator-note", role: "status" });
   const machineDD = el("dd", { class: "mono", id: "hf-machine-type" });
   const countDD = el("dd", { id: "hf-accelerator-count" });
   const onAcc = () => {
     const gpu = accSelect.value !== "none";
-    machineDD.textContent = gpu && acc.engineMetal ? acc.metalMachine : acc.cpuMachine;
     countDD.textContent = gpu ? "1" : "0";
+    if (!acc.metal && acc.cuda) {
+      machineDD.textContent = gpu && acc.engineCUDA ? acc.cudaMachine : acc.cpuMachine;
+      accNote.textContent = !gpu ? "Runs on CPU in the instance's cluster."
+        : acc.engineCUDA ? `Runs on the cluster's ${acc.cudaDevice} with ${r.engineTitle || "the runtime"}'s CUDA build.`
+          : `${r.engineTitle || "This runtime"} has no CUDA build here, so it runs on CPU in the instance's cluster; vLLM, Text Embeddings Inference and llama.cpp run on the GPU.`;
+      return;
+    }
+    machineDD.textContent = gpu && acc.engineMetal ? acc.metalMachine : acc.cpuMachine;
     accNote.textContent = !acc.metal
       ? `The Apple GPU is not available: ${acc.metalNote}.`
       : gpu && !acc.engineMetal

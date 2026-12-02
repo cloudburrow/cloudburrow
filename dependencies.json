@@ -4176,6 +4176,114 @@
         "notes": "Release b12211 (2026-11-08), resolved 2026-11-22 with `docker buildx imagetools inspect` (linux/amd64, linux/arm64, linux/s390x). Served bartowski/SmolLM2-135M-Instruct-GGUF (Q4_K_M) on a kind v1.36.4 arm64 node the same day.",
         "skipDiscovery": "GHCR tag list; depcheck only discovers GitHub-sourced components. Re-resolve with `docker buildx imagetools inspect ghcr.io/ggml-org/llama.cpp:server-b<build>`."
       },
+      "modelGardenVLLMCUDA": {
+        "$comment": "vLLM's CUDA build (#2209 round 8, internal/modelgarden VLLMCUDAImage): the same release as modelGardenVLLM, run on the instance's cluster when it schedules NVIDIA GPUs (a bring-your-own-cloud GPU VM).",
+        "image": "docker.io/vllm/vllm-openai:v0.34.0",
+        "digest": "sha256:20fdb089454afbb324efa4110a2c025ff7b27cc1a086e07aa580b18df8ad1ce1",
+        "version": "v0.34.0",
+        "source": "https://github.com/vllm-project/vllm",
+        "license": "Apache-2.0",
+        "redistribution": "not redistributed: pulled by the cluster's node when a model is first deployed on the cluster's NVIDIA GPU",
+        "updateFeed": "docker-hub-tag-list",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "notes": "Multi-arch index resolved 2026-12-02. Serving on a real GPU is UNVERIFIED (re-read 2026-12-02). Move with modelGardenVLLM.",
+        "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve with `docker buildx imagetools inspect vllm/vllm-openai:<tag>`."
+      },
+      "modelGardenLlamaCppCUDA": {
+        "$comment": "llama.cpp's server built with CUDA (#2209 round 8, internal/modelgarden LlamaCppCUDAImage): the same release as modelGardenLlamaCpp, every layer offloaded to the cluster's NVIDIA GPU.",
+        "image": "ghcr.io/ggml-org/llama.cpp:server-cuda-b12211",
+        "digest": "sha256:f28803153f5ce48a6c8deaef694f58fca09b5dd79baca75fced670ec23b7bd71",
+        "version": "b12211",
+        "source": "https://github.com/ggml-org/llama.cpp",
+        "license": "MIT",
+        "redistribution": "not redistributed: pulled by the cluster's node when a model is first deployed on the cluster's NVIDIA GPU",
+        "updateFeed": "ghcr-tag-list",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "notes": "Multi-arch index resolved 2026-12-02. Serving on a real GPU is UNVERIFIED (re-read 2026-12-02). Move with modelGardenLlamaCpp."
+      },
+      "modelGardenTEICUDATuring": {
+        "$comment": "Text Embeddings Inference 1.9's CUDA build for compute capability 7.5 (T4) (#2209 round 8, internal/modelgarden teiCUDAImages): the same release as modelGardenTEI, on an amd64 node's NVIDIA GPU.",
+        "image": "ghcr.io/huggingface/text-embeddings-inference:turing-1.9",
+        "digest": "sha256:f78d17832f00f59f7d52e4b3b8495264257de3c18b773357a00ee341b2af852d",
+        "version": "1.9",
+        "source": "https://github.com/huggingface/text-embeddings-inference",
+        "license": "Apache-2.0",
+        "redistribution": "not redistributed: pulled by the cluster's node when a model is first deployed on the cluster's NVIDIA GPU",
+        "updateFeed": "ghcr-tag-list",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "Resolved 2026-12-02; TEI publishes its CUDA builds for linux/amd64 only. Serving on a real GPU is UNVERIFIED (re-read 2026-12-02). Move with modelGardenTEI."
+      },
+      "modelGardenTEICUDAAmpere80": {
+        "$comment": "Text Embeddings Inference 1.9's CUDA build for compute capability 8.0 (A100) (#2209 round 8, internal/modelgarden teiCUDAImages): the same release as modelGardenTEI, on an amd64 node's NVIDIA GPU.",
+        "image": "ghcr.io/huggingface/text-embeddings-inference:1.9",
+        "digest": "sha256:02864b69c15e4f247b8306b0be8801d6800fed97702185fb19d98170e956fab1",
+        "version": "1.9",
+        "source": "https://github.com/huggingface/text-embeddings-inference",
+        "license": "Apache-2.0",
+        "redistribution": "not redistributed: pulled by the cluster's node when a model is first deployed on the cluster's NVIDIA GPU",
+        "updateFeed": "ghcr-tag-list",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "Resolved 2026-12-02; TEI publishes its CUDA builds for linux/amd64 only. Serving on a real GPU is UNVERIFIED (re-read 2026-12-02). Move with modelGardenTEI."
+      },
+      "modelGardenTEICUDAAmpere86": {
+        "$comment": "Text Embeddings Inference 1.9's CUDA build for compute capability 8.6 (A10, A40) (#2209 round 8, internal/modelgarden teiCUDAImages): the same release as modelGardenTEI, on an amd64 node's NVIDIA GPU.",
+        "image": "ghcr.io/huggingface/text-embeddings-inference:86-1.9",
+        "digest": "sha256:bee0bdb887096229add91b6fdfcf95258c12eb9180e90dc86f3b4b25b86fc613",
+        "version": "1.9",
+        "source": "https://github.com/huggingface/text-embeddings-inference",
+        "license": "Apache-2.0",
+        "redistribution": "not redistributed: pulled by the cluster's node when a model is first deployed on the cluster's NVIDIA GPU",
+        "updateFeed": "ghcr-tag-list",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "Resolved 2026-12-02; TEI publishes its CUDA builds for linux/amd64 only. Serving on a real GPU is UNVERIFIED (re-read 2026-12-02). Move with modelGardenTEI."
+      },
+      "modelGardenTEICUDAAda": {
+        "$comment": "Text Embeddings Inference 1.9's CUDA build for compute capability 8.9 (L4, L40S) (#2209 round 8, internal/modelgarden teiCUDAImages): the same release as modelGardenTEI, on an amd64 node's NVIDIA GPU.",
+        "image": "ghcr.io/huggingface/text-embeddings-inference:89-1.9",
+        "digest": "sha256:1a284d9ca1adcc20b78c261d4d052c06057f0a3cb49a15c5d2c00930f710fce2",
+        "version": "1.9",
+        "source": "https://github.com/huggingface/text-embeddings-inference",
+        "license": "Apache-2.0",
+        "redistribution": "not redistributed: pulled by the cluster's node when a model is first deployed on the cluster's NVIDIA GPU",
+        "updateFeed": "ghcr-tag-list",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "Resolved 2026-12-02; TEI publishes its CUDA builds for linux/amd64 only. Serving on a real GPU is UNVERIFIED (re-read 2026-12-02). Move with modelGardenTEI."
+      },
+      "modelGardenTEICUDAHopper": {
+        "$comment": "Text Embeddings Inference 1.9's CUDA build for compute capability 9.0 (H100) (#2209 round 8, internal/modelgarden teiCUDAImages): the same release as modelGardenTEI, on an amd64 node's NVIDIA GPU.",
+        "image": "ghcr.io/huggingface/text-embeddings-inference:hopper-1.9",
+        "digest": "sha256:b1f4a9555fd393ff2ec59e89cdcb69476f723c80b773760fae15c99ed211db30",
+        "version": "1.9",
+        "source": "https://github.com/huggingface/text-embeddings-inference",
+        "license": "Apache-2.0",
+        "redistribution": "not redistributed: pulled by the cluster's node when a model is first deployed on the cluster's NVIDIA GPU",
+        "updateFeed": "ghcr-tag-list",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64"
+        ],
+        "notes": "Resolved 2026-12-02; TEI publishes its CUDA builds for linux/amd64 only. Serving on a real GPU is UNVERIFIED (re-read 2026-12-02). Move with modelGardenTEI."
+      },
       "hostLlamaCpp": {
         "$comment": "llama.cpp's official macOS arm64 release archive, built with Metal (#2155, internal/hostai LlamaCppArchive and LlamaCppSHA256): the host runtime for GGUF models deployed on the Apple GPU. Docker Desktop's Linux VM gives containers no GPU, so llama-server runs as a supervised host process on 127.0.0.1, reached by the cluster through a selector-less Service.",
         "version": "b12211",
@@ -4847,7 +4955,23 @@
         "source": "https://nvidia.github.io/libnvidia-container/stable/deb",
         "license": "Apache-2.0",
         "verification": "apt signature; key fingerprint C95B321B61E88C1809C4F759DDCAE044F796ECB0 checked",
-        "notes": "GPU presets only: nvidia-container-toolkit, -base, libnvidia-container-tools and libnvidia-container1 at this version, held; set as Docker's default runtime."
+        "notes": "GPU presets only: nvidia-container-toolkit, -base, libnvidia-container-tools and libnvidia-container1 at this version, held; set as Docker's default runtime. Round 8 (2026-12-02): the same version, with the same key, is installed inside the instance's kind node on a GPU VM (internal/cluster/gpu.go, NVIDIA's nvkind recipe), so containerd there runs NVIDIA's runtime; the node fetches it from the source named."
+      },
+      "nvidiaDevicePlugin": {
+        "$comment": "NVIDIA's Kubernetes device plugin (#2209 round 8, internal/cluster DevicePluginImage): a static DaemonSet on the instance's kind node when the compute host has NVIDIA GPUs, advertising them as nvidia.com/gpu. Applied by `up` on a GPU host only; the node pulls it.",
+        "image": "nvcr.io/nvidia/k8s-device-plugin:v0.20.2",
+        "digest": "sha256:7673383d44a84bece724d9ca8feeadf4eee69cd46475fdff614cbbca6732d463",
+        "version": "v0.20.2",
+        "source": "https://github.com/NVIDIA/k8s-device-plugin",
+        "license": "Apache-2.0",
+        "redistribution": "not redistributed: pulled from NVIDIA's registry by the cluster's node on a GPU host",
+        "verification": "image-digest",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "notes": "Multi-arch index resolved 2026-12-02 with `docker buildx imagetools inspect`. Running it against a real GPU is UNVERIFIED (re-read 2026-12-02): no NVIDIA GPU here.",
+        "skipDiscovery": "NVIDIA registry; depcheck only discovers GitHub-sourced components. Re-resolve with `docker buildx imagetools inspect nvcr.io/nvidia/k8s-device-plugin:<tag>`."
       }
     }
   },

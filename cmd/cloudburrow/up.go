@@ -161,7 +161,13 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 
 	// The kind configuration is generated before the cluster is created,
 	// because extraPortMappings can only be applied at creation time.
-	kindConfig, err := cluster.WriteConfig(cfg.InstanceDir(), ingressMappings(cfg))
+	// So is the node's GPU devices mount, on a compute host whose Docker
+	// runs the NVIDIA runtime (#2209 round 8).
+	gpuHost := detectClusterGPUs(ctx, cfg, stdout)
+	clusterGPUs = clusterGPUsReader(cfg.KubeconfigPath())
+	runadapter.SetClusterGPUs(runGPUs(clusterGPUs))
+	clusterGPUDir = cfg.InstanceDir()
+	kindConfig, err := cluster.WriteConfigOptions(cfg.InstanceDir(), cluster.ConfigOptions{Mappings: ingressMappings(cfg), GPUs: gpuHost.Usable()})
 	if err != nil {
 		return err
 	}
@@ -1184,6 +1190,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// images above and Knative's manifests overlap the node's start; the
 	// backends are scheduled only once it is Ready, as with --wait.
 	coord.Register(clusterComp.NodesReady())
+	// The host's GPUs, once the node is Ready: before the backends, so a
+	// GPU deploy finds them (#2209 round 8).
+	coord.Register(newClusterGPUComponent(c, gpuHost, cfg.InstanceDir(), stdout))
 	coord.Register(comps)
 	// Once the cluster answers: Cloud KMS and Secret Manager drop what --mode
 	// says must not survive (#481, #483).

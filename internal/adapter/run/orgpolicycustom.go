@@ -44,6 +44,8 @@ const (
 	v1AnnCPUThrottling       = "run.googleapis.com/cpu-throttling"
 	v1AnnShutdownHours       = "run.googleapis.com/encryption-key-shutdown-hours"
 	v1AnnGPUZonal            = "run.googleapis.com/gpu-zonal-redundancy-disabled"
+	// v1AnnAccelerator is the GPU type, a v1 template's nodeSelector key.
+	v1AnnAccelerator         = "run.googleapis.com/accelerator"
 	v1AnnHealthCheckDisabled = "run.googleapis.com/health-check-disabled"
 	v1AnnRevocationAction    = "run.googleapis.com/post-key-revocation-action-type"
 	v1AnnSessionAffinity     = "run.googleapis.com/sessionAffinity"

@@ -120,11 +120,39 @@ func WriteConfig(dir string, mappings []PortMapping) (string, error) {
 // networking.podSubnet (kind's own 10.244.0.0/16 when empty): a
 // Kubernetes Engine cluster's cluster_ipv4_cidr (#2365).
 func WriteConfigPods(dir string, mappings []PortMapping, podSubnet string) (string, error) {
+	return WriteConfigOptions(dir, ConfigOptions{Mappings: mappings, PodSubnet: podSubnet})
+}
+
+// ConfigOptions are a kind configuration's settings.
+type ConfigOptions struct {
+	Mappings []PortMapping
+	// PodSubnet is networking.podSubnet, kind's own when empty.
+	PodSubnet string
+	// GPUs mounts /dev/null at GPUDevicesMount in the node, which gives
+	// it every GPU of a host whose NVIDIA runtime reads
+	// NVIDIA_VISIBLE_DEVICES from volume mounts (#2209 round 8, gpu.go).
+	GPUs bool
+}
+
+// WithGPUMount is a rendered configuration whose control-plane node
+// mounts /dev/null at GPUDevicesMount, as NVIDIA's nvkind does.
+func WithGPUMount(cfg string) string {
+	return strings.Replace(cfg, "  - role: control-plane\n",
+		"  - role: control-plane\n    extraMounts:\n      - hostPath: /dev/null\n        containerPath: "+GPUDevicesMount+"\n", 1)
+}
+
+// WriteConfigOptions writes a kind configuration into dir and returns its
+// path.
+func WriteConfigOptions(dir string, o ConfigOptions) (string, error) {
+	mappings, podSubnet := o.Mappings, o.PodSubnet
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("create cluster config directory: %w", err)
 	}
 	path := filepath.Join(dir, ConfigFileName)
 	cfg := RenderConfig(mappings)
+	if o.GPUs {
+		cfg = WithGPUMount(cfg)
+	}
 	if podSubnet != "" {
 		cfg = strings.Replace(cfg, "nodes:\n", "networking:\n  podSubnet: \""+podSubnet+"\"\nnodes:\n", 1)
 	}

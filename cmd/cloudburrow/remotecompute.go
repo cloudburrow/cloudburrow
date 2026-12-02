@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/byoc"
+	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/hostmount"
 	"github.com/cloudburrow/cloudburrow/internal/hostrelay"
@@ -281,10 +282,23 @@ type computeView struct {
 	// on the host (internal/hostmount): Spark's event logs, Dataproc
 	// clusters' directories and disks, models, jars.
 	Mounts hostmount.Usage `json:"mounts"`
+	// GPUs is the compute host's NVIDIA GPUs in the cluster (#2209 round
+	// 8): as `up` set them up, or as the nodes advertise them; none on a
+	// host without the NVIDIA runtime.
+	GPUs *cluster.GPUState `json:"gpus,omitempty"`
 }
 
+// clusterGPUDir is the running instance's directory, where `up` records
+// its GPUs (cluster.GPUStateFile).
+var clusterGPUDir string
+
 func currentComputeView() computeView {
-	c := currentCompute()
+	v := currentComputeViewOf(currentCompute())
+	v.GPUs = computeGPUs(clusterGPUDir, clusterGPUs)
+	return v
+}
+
+func currentComputeViewOf(c *computeConn) computeView {
 	if c == nil {
 		return computeView{Location: "local", Connected: true}
 	}

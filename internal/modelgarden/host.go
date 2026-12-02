@@ -49,7 +49,10 @@ const (
 const (
 	MetalAcceleratorType = "NVIDIA_L4"
 	MetalMachineType     = "local-metal"
-	CPUMachineType       = "local-cpu"
+	// CUDAMachineType is a deployment on the cluster's NVIDIA GPUs
+	// (#2209 round 8).
+	CUDAMachineType = "local-cuda"
+	CPUMachineType  = "local-cpu"
 	// MetalLabel is how the console names the choice.
 	MetalLabel = "Apple GPU (Metal), local"
 )
@@ -128,12 +131,16 @@ type Accel struct {
 	Metal bool
 	// Note says why a GPU that was asked for is not used.
 	Note string
+	// CUDA is set when the deploy is to use the cluster's NVIDIA GPUs
+	// (#2209 round 8), GPU naming them.
+	CUDA bool
+	GPU  ClusterGPUs
 }
 
 // resolveAccelerator reads the deploy's accelerator: a GPU type is the
 // Apple GPU where there is one, CPU elsewhere (noted); a TPU type is
 // refused; no machine_spec takes the instance default.
-func (m *Manager) resolveAccelerator(r Request) (Accel, error) {
+func (m *Manager) resolveAccelerator(ctx context.Context, r Request) (Accel, error) {
 	t, n := strings.TrimSpace(r.AcceleratorType), r.AcceleratorCount
 	metalOK, why := false, "this instance runs no host runtime"
 	if m.Host != nil {
@@ -149,6 +156,13 @@ func (m *Manager) resolveAccelerator(r Request) (Accel, error) {
 		if m.defaultAccelerator() == AcceleratorMetal && metalOK {
 			return Accel{Type: MetalAcceleratorType, Count: 1, Metal: true}, nil
 		}
+		// The cluster's NVIDIA GPU, where it has one, as Model Garden's
+		// default deployments are on an L4 (#2209 round 8).
+		if m.Accelerator != AcceleratorCPU {
+			if g := m.clusterGPUs(ctx); g.Count > 0 {
+				return Accel{Type: MetalAcceleratorType, Count: 1, CUDA: true, GPU: g}, nil
+			}
+		}
 		return Accel{}, nil
 	}
 	if n < 0 {
@@ -160,10 +174,16 @@ func (m *Manager) resolveAccelerator(r Request) (Accel, error) {
 	switch {
 	case strings.HasPrefix(t, "TPU_"):
 		return Accel{}, apierror.InvalidArgument("machine_spec.accelerator_type %s is not available: CloudBurrow runs no TPU. "+
-			"A GPU type (%s) runs on the Apple GPU of an Apple silicon Mac, and on CPU elsewhere", t, MetalAcceleratorType)
+			"A GPU type (%s) runs on the Apple GPU of an Apple silicon Mac, on the cluster's NVIDIA GPUs on a GPU compute host, and on CPU elsewhere", t, MetalAcceleratorType)
 	case strings.HasPrefix(t, "NVIDIA_"):
 		if metalOK {
 			return Accel{Type: t, Count: n, Metal: true}, nil
+		}
+		if g := m.clusterGPUs(ctx); g.Count >= int(n) {
+			return Accel{Type: t, Count: n, CUDA: true, GPU: g}, nil
+		} else if g.Count > 0 {
+			return Accel{Type: t, Count: n, Note: fmt.Sprintf("Served on CPU: %d GPUs were asked for, and the instance's cluster has %d (%s)",
+				n, g.Count, g.Name)}, nil
 		}
 		return Accel{Type: t, Count: n, Note: "Served on CPU: " + why}, nil
 	}
@@ -194,6 +214,11 @@ func (m *Manager) DefaultAccelerator() string {
 		if ok, _ := m.Host.Metal(); ok {
 			return MetalAcceleratorType
 		}
+	}
+	// The cluster's NVIDIA GPU (#2209 round 8), as resolveAccelerator
+	// picks it for a deploy with no machine_spec.
+	if m.Accelerator != AcceleratorCPU && m.clusterGPUs(context.Background()).Count > 0 {
+		return MetalAcceleratorType
 	}
 	return ""
 }
