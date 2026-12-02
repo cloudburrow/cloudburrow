@@ -27101,6 +27101,7 @@
           "test/compat/dataflowkafkahidden2256_test.go:133 TestDataflowProvidedPubSubToKafka",
           "test/compat/dataflowkafkahidden2256_test.go:58 TestDataflowProvidedHiddenKafkaToBigQuery",
           "test/compat/dataflowkafkahidden2256_test.go:96 TestGcloudDataflowProvidedHiddenKafkaToGCS",
+          "test/compat/dataflowkafkaregistry2266_test.go:120 TestDataflowProvidedKafkaToBigQuerySchemaRegistry",
           "test/compat/dataflowkafkasecure2266_test.go:63 TestDataflowProvidedKafkaToBigQuerySecure",
           "test/compat/dataflowmanagedio2266_test.go:105 TestDataflowProvidedManagedIOConnectorsNotBuilt",
           "test/compat/dataflowmanagedio2266_test.go:42 TestDataflowProvidedManagedIOBigQueryToBigQuery",
@@ -27145,6 +27146,10 @@
           "test/compat/dataflowyaml2256_test.go:116 TestGcloudDataflowYAMLRunUserPackages",
           "test/compat/dataflowyaml2256_test.go:209 TestGcloudDataflowYAMLRunJavaProvider",
           "test/compat/dataflowyaml2266_test.go:31 TestGcloudDataflowYAMLRunPythonProviderPackages",
+          "test/compat/dataflowyamltemplates2266_test.go:124 TestDataflowProvidedKafkaToBigtableYaml",
+          "test/compat/dataflowyamltemplates2266_test.go:170 TestDataflowProvidedMySQLToBigQueryYaml",
+          "test/compat/dataflowyamltemplates2266_test.go:217 TestTerraformDataflowProvidedPostgreSQLToBigQueryYaml",
+          "test/compat/dataflowyamltemplates2266_test.go:69 TestDataflowProvidedKafkaToBigQueryYaml",
           "test/compat/pipelinesdataflow2362_test.go:164 TestPythonDataflowPipelineComponents"
         ]
       },
@@ -27287,6 +27292,7 @@
         "method": "google.dataflow.v1beta3.TemplatesService/LaunchTemplate",
         "status": "Verified",
         "tests": [
+          "test/compat/dataflowcassandra2266_test.go:78 TestDataflowProvidedCassandraToBigtable",
           "test/compat/dataflowjdbc2215_test.go:146 TestDataflowProvidedJdbcToBigQuery",
           "test/compat/dataflowprovided2215_test.go:176 TestDataflowProvidedWordCount",
           "test/compat/dataflowprovided2215_test.go:208 TestDataflowProvidedGCSTextToBigQuery",

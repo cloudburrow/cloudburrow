@@ -4636,6 +4636,42 @@
         "updateFeed": "none",
         "skipDiscovery": "Frozen: 7.10.2 is the last Elasticsearch release under Apache-2.0 (7.11 and later are Elastic License/SSPL, and the OSS distribution ended), so there is no newer version to adopt."
       },
+      "apicurioRegistry": {
+        "image": "apicurio/apicurio-registry:3.1.2",
+        "version": "3.1.2",
+        "digest": "sha256:b9cee57da3c87321a5e960b61a1a7d7bbb19a2faab3cc584feb87236a9b32bc1",
+        "source": "https://hub.docker.com/r/apicurio/apicurio-registry",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "license": "Apache-2.0 (Apicurio Registry); pulled at test time only, never vendored into the repository or shipped",
+        "redistribution": "not-redistributed",
+        "redistributionPlan": "Pulled from Docker Hub by digest by test/compat's Kafka schema registry test, which copies the image's whole file system into a debian-12 Compute Engine VM with gcloud compute scp and runs its launcher there with chroot; never by cloudburrow.",
+        "scope": "test-only",
+        "usedBy": "test/compat/dataflowkafkaregistry2266_test.go (#2266): the schema registry (its Confluent-compatible ccompat API) on a VM of a Dataflow job's network that Google's Kafka_to_BigQuery_Flex reads AVRO_CONFLUENT_WIRE_FORMAT schemas from; Confluent's own registry is under the Confluent Community License",
+        "verification": "compat-tested",
+        "updateFeed": "none",
+        "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest (the multi-platform index's) with `docker buildx imagetools inspect apicurio/apicurio-registry:<version>`."
+      },
+      "cassandra": {
+        "image": "cassandra:4.1.12",
+        "version": "4.1.12",
+        "digest": "sha256:bd831e795776ac75bf993529c4edd83424c29fb7ba578e44c4ffd65c57d0e2e0",
+        "source": "https://hub.docker.com/_/cassandra",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "license": "Apache-2.0 (Apache Cassandra, the Docker official image); pulled at test time only, never vendored into the repository or shipped",
+        "redistribution": "not-redistributed",
+        "redistributionPlan": "Pulled from Docker Hub by digest by test/compat's Cassandra template test, which copies the image's whole file system into a debian-12 Compute Engine VM with gcloud compute scp and runs its entrypoint there with chroot; never by cloudburrow.",
+        "scope": "test-only",
+        "usedBy": "test/compat/dataflowcassandra2266_test.go (#2266): the Cassandra node on a VM of a Dataflow job's network that Google's Cassandra_To_Cloud_Bigtable template reads; Google serves no Cassandra",
+        "verification": "compat-tested",
+        "updateFeed": "none",
+        "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest (the multi-platform index's) with `docker buildx imagetools inspect cassandra:<version>`; 4.1 is the line whose native protocol v4 the template's DataStax driver 3.6.0 speaks."
+      },
       "clickhouseServer": {
         "image": "clickhouse/clickhouse-server:25.8.33.6",
         "version": "25.8.33.6",
