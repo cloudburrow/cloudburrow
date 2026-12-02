@@ -156,8 +156,8 @@ func TestBigQueryDifferentialPrivacyTwoViews(t *testing.T) {
 // switch between aggregation threshold analysis rules and differential
 // privacy analysis rules", and "You can't add an aggregation threshold
 // analysis rule to a materialized view" (analysis-rules#limitations). Each
-// is 400; the wording is CloudBurrow's (UNVERIFIED, docs re-read
-// 2026-11-30: https://docs.cloud.google.com/bigquery/docs/analysis-rules).
+// is 400; the wording is CloudBurrow's (UNVERIFIED, re-read 2026-11-30:
+// https://docs.cloud.google.com/bigquery/docs/analysis-rules).
 //
 // covers: bigquery.jobs.query, bigquery.tables.insert, bigquery.tables.patch
 func TestBigQueryPrivacyPolicyOneMethod(t *testing.T) {

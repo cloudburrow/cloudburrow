@@ -1453,16 +1453,15 @@ jobs:
           echo "::error title=alloydb-images::the alloydb-images job ($RESULT) built no AlloyDB server images, which the $SHARD parts load instead of building them; re-run alloydb-images (AlloyDB server images (PostgreSQL N)) and this part"
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # Go itself, for the Makefile (make cloud-sql-proxy), but its module
-      # and build cache only for the shards that still compile Go: the
-      # parts run the test-binaries job's compat.test and browser.test
-      # (test_bin), and restoring the cache took a median 21 to 34 s a part
-      # and up to 4m53s (main run 46370230558's storage 1/11, which its 15
-      # minutes then stopped). acceptance runs go test on test/e2e and
-      # test/k8s, localai the aac-go conformance fetch, and run go run
-      # ./tools/osvmirror. remotehosts runs the remotehosts-binaries job's
-      # stand-in test binaries (#2309) and test-binaries's browser.test and
-      # byocfakes, so it compiles no Go either.
+      # Go itself, for the Makefile (make cloud-sql-proxy), with no build
+      # cache: the parts run the test-binaries job's compat.test and
+      # browser.test (test_bin), and restoring setup-go's cache took a
+      # median 21 to 34 s a part and up to 4m53s (main run 46370230558's
+      # storage 1/11, which its 15 minutes then stopped). Every part still
+      # compiles a little Go (go run ./tools/sampleimage, #2339; acceptance's
+      # go test on test/e2e and test/k8s, localai's aac-go conformance
+      # fetch, run's go run ./tools/osvmirror), so every part restores the
+      # module downloads alone.
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: "1.27"
@@ -1470,7 +1469,6 @@ jobs:
       # Go's module downloads, restored only: ci.yml's check job saves them on
       # main, the one Go cache (docs/ci.md, "The Actions cache budget").
       - name: Restore Go's module downloads
-        if: contains(fromJSON('["acceptance", "localai", "run"]'), matrix.shard)
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/go/pkg/mod/cache/download

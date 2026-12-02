@@ -7,9 +7,11 @@ import (
 )
 
 // TestCompatGoCacheOnlyWhereGoCompiles: the compat parts run the
-// test-binaries job's compiled tests, so setup-go restores its module and
-// build cache (up to 4m53s of a part's 15 minutes, main run 46370230558)
-// only for the shards whose steps still compile Go, and every step that
+// test-binaries job's compiled tests, so Go's module downloads are restored
+// (setup-go's own cache is off in every workflow, docs/ci.md "The Actions
+// cache budget"; restoring a cache took up to 4m53s of a part's 15 minutes,
+// main run 46370230558) only for the shards whose steps still compile Go,
+// and every step that
 // runs go run or go test (or scripts/remote-compute-shard.sh
 // standin-tests without the remotehosts-binaries job's REMOTECOMPUTE_TEST
 // and CLOUDBURROW_CMD_TEST, #2309, when it runs go test; its walkthrough
@@ -18,13 +20,23 @@ import (
 func TestCompatGoCacheOnlyWhereGoCompiles(t *testing.T) {
 	_, jobs := workflowJobs(t, "ci.yml")
 	compat := jobs["compat"]
-	m := regexp.MustCompile(`(?s)uses: actions/setup-go@[^\n]*\n\s+with:\n(?:\s+[a-z-]+: [^\n]*\n)*?\s+cache: \$\{\{ contains\(fromJSON\('\[([^\]]*)\]'\), matrix\.shard\) \}\}`).FindStringSubmatch(compat)
-	if m == nil {
-		t.Fatal("the compat job's setup-go does not restrict its cache to the shards that compile Go (cache: ${{ contains(fromJSON('[...]'), matrix.shard) }})")
+	if !regexp.MustCompile(`(?s)uses: actions/setup-go@[^\n]*\n\s+with:\n(?:\s+[a-z-]+: [^\n]*\n)*?\s+cache: false\n`).MatchString(compat) {
+		t.Fatal("the compat job's setup-go caches (cache: false expected; the module downloads are restored on their own)")
 	}
+	// The restore step runs in every shard (no if:), or only in those its
+	// if: lists. Every part runs go run ./tools/sampleimage (#2339).
+	restore := regexp.MustCompile(`- name: Restore Go's module downloads\n(\s+if: contains\(fromJSON\('\[([^\]]*)\]'\), matrix\.shard\)\n)?\s+uses: actions/cache/restore@`).FindStringSubmatch(compat)
+	if restore == nil {
+		t.Fatal("the compat job does not restore Go's module downloads")
+	}
+	every := restore[1] == ""
+	m := []string{"", "every shard"}
 	cached := map[string]bool{}
-	for _, s := range strings.Split(m[1], ",") {
-		cached[strings.Trim(strings.TrimSpace(s), `"`)] = true
+	if !every {
+		m[1] = restore[2]
+		for _, s := range strings.Split(restore[2], ",") {
+			cached[strings.Trim(strings.TrimSpace(s), `"`)] = true
+		}
 	}
 	goCmd := regexp.MustCompile(`(^|[\s;&|(])go (run|test|build) |remote-compute-shard\.sh standin-tests`)
 	ifShard := regexp.MustCompile(`matrix\.shard == '([a-z0-9]+)'`)
@@ -52,12 +64,15 @@ func TestCompatGoCacheOnlyWhereGoCompiles(t *testing.T) {
 			if len(shards) == 0 && last != "" {
 				shards = []string{last}
 			}
+			if every {
+				continue
+			}
 			if len(shards) == 0 {
-				t.Errorf("a compat step compiles Go in every shard, which setup-go caches only for %v: %s", m[1], strings.TrimSpace(l))
+				t.Errorf("a compat step compiles Go in every shard, whose module downloads are restored only for %v: %s", m[1], strings.TrimSpace(l))
 			}
 			for _, s := range shards {
 				if !cached[s] {
-					t.Errorf("shard %s compiles Go (%s) but setup-go does not restore its cache there", s, strings.TrimSpace(l))
+					t.Errorf("shard %s compiles Go (%s) but its module downloads are not restored there", s, strings.TrimSpace(l))
 				}
 			}
 		}
