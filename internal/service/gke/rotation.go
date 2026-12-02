@@ -174,7 +174,7 @@ func applyAccess(c *containerpb.Cluster, a Access) {
 	if c.MasterAuth == nil {
 		c.MasterAuth = &containerpb.MasterAuth{}
 	}
-	c.Endpoint = a.Endpoint
+	applyEndpointView(c, a.Endpoint)
 	c.MasterAuth.ClusterCaCertificate = a.CACert
 	if c.GetMasterAuth().GetClientCertificateConfig().GetIssueClientCertificate() {
 		c.MasterAuth.ClientCertificate = a.ClientCert

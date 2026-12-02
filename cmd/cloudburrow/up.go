@@ -2215,6 +2215,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}, stdout).register(coord)
 	}
 	if computeSvc != nil {
+		computeSvc.hostAddress = func() string { return hostComp.Address() }
 		computeSvc.guestBase = func() string {
 			if a := hostComp.InCluster("compute"); a != "" {
 				return "http://" + a

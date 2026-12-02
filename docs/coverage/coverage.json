@@ -6609,6 +6609,7 @@
           "test/compat/consoleloggingviews_test.go:58 TestConsoleLogsExplorerThroughView",
           "test/compat/dataproc2156_test.go:85 TestDataprocServerlessBatches",
           "test/compat/gcloudschedulerlogging_test.go:79 TestGcloudLogging",
+          "test/compat/gkefirewall2365b_test.go:51 TestGKEAutomaticFirewallRulesAndLogging2365",
           "test/compat/logging1521_test.go:63 TestLoggingInterceptingSinks",
           "test/compat/logging1595_test.go:27 TestLoggingOldTimestampsFollowEachBucketsRetention",
           "test/compat/logging2026_test.go:32 TestLoggingQueryLanguage",
@@ -17691,7 +17692,10 @@
         "status": "Verified",
         "tests": [
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
-          "test/compat/relayfirewall2180_test.go:43 TestRelayedConnectionsFollowTheEgressFirewall"
+          "test/compat/gkecontrolplanecli2365_test.go:200 TestGKEDualStackIPv6AllRule2365",
+          "test/compat/gkefirewallgcloud2365_test.go:27 TestGcloudContainerPrivateClusterFirewallRules2365",
+          "test/compat/relayfirewall2180_test.go:43 TestRelayedConnectionsFollowTheEgressFirewall",
+          "test/compat/terraform_gkeprivate2365_test.go:25 TestTerraformContainerPrivateCluster2365"
         ]
       },
       {
@@ -17714,7 +17718,9 @@
         "status": "Verified",
         "tests": [
           "test/compat/compute_test.go:299 TestGcloudComputeNetworks",
-          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient"
+          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
+          "test/compat/gkefirewall2365b_test.go:51 TestGKEAutomaticFirewallRulesAndLogging2365",
+          "test/compat/gkefirewallgcloud2365_test.go:27 TestGcloudContainerPrivateClusterFirewallRules2365"
         ]
       },
       {
@@ -17722,6 +17728,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
+          "test/compat/gkefirewall2365b_test.go:51 TestGKEAutomaticFirewallRulesAndLogging2365",
+          "test/compat/gkefirewallgcloud2365_test.go:27 TestGcloudContainerPrivateClusterFirewallRules2365",
           "test/compat/iamenforcementround13_1879_test.go:223 TestIAMEnforcementComputeRound13"
         ]
       },
@@ -18628,7 +18636,9 @@
         "method": "compute.instances.list",
         "status": "Verified",
         "tests": [
-          "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient"
+          "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
+          "test/compat/gkecontrolplane2365_test.go:273 TestGKEPrivateControlPlaneOnTheVPC2365",
+          "test/compat/gkecontrolplane2365_test.go:588 TestGKEAutopilotPrivateServiceConnectOnTheVPC2365"
         ]
       },
       {
@@ -18951,7 +18961,8 @@
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
           "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359",
+          "test/compat/gkecontrolplane2365_test.go:273 TestGKEPrivateControlPlaneOnTheVPC2365"
         ]
       },
       {
@@ -18965,7 +18976,8 @@
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
           "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359",
+          "test/compat/gkecontrolplane2365_test.go:273 TestGKEPrivateControlPlaneOnTheVPC2365"
         ]
       },
       {
@@ -19032,7 +19044,8 @@
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
           "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359",
+          "test/compat/gkecontrolplane2365_test.go:273 TestGKEPrivateControlPlaneOnTheVPC2365"
         ]
       },
       {
@@ -19122,7 +19135,8 @@
         "tests": [
           "test/compat/compute_test.go:384 TestTerraformComputeNetworkAndSubnetwork",
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
-          "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient"
+          "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
+          "test/compat/gkecontrolplane2365_test.go:273 TestGKEPrivateControlPlaneOnTheVPC2365"
         ]
       },
       {
@@ -30671,8 +30685,14 @@
         "tests": [
           "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gke_test.go:322 TestGcloudContainerClusters",
+          "test/compat/gkecontrolplane2365_test.go:588 TestGKEAutopilotPrivateServiceConnectOnTheVPC2365",
+          "test/compat/gkecontrolplanecli2365_test.go:108 TestTerraformContainerAuthorizedNetworks2365",
+          "test/compat/gkecontrolplanecli2365_test.go:200 TestGKEDualStackIPv6AllRule2365",
+          "test/compat/gkecontrolplanecli2365_test.go:32 TestGcloudContainerAuthorizedNetworksAndGlobalAccess2365",
           "test/compat/gkefirewall2365_test.go:39 TestGKEFirewallPoliciesOnNodesAndPods2365",
-          "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
+          "test/compat/gkefirewallgcloud2365_test.go:27 TestGcloudContainerPrivateClusterFirewallRules2365",
+          "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool",
+          "test/compat/terraform_gkeprivate2365_test.go:25 TestTerraformContainerPrivateCluster2365"
         ]
       },
       {
@@ -30692,7 +30712,12 @@
         "tests": [
           "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gke_test.go:322 TestGcloudContainerClusters",
-          "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
+          "test/compat/gkecontrolplanecli2365_test.go:108 TestTerraformContainerAuthorizedNetworks2365",
+          "test/compat/gkecontrolplanecli2365_test.go:32 TestGcloudContainerAuthorizedNetworksAndGlobalAccess2365",
+          "test/compat/gkefirewall2365b_test.go:51 TestGKEAutomaticFirewallRulesAndLogging2365",
+          "test/compat/gkefirewallgcloud2365_test.go:27 TestGcloudContainerPrivateClusterFirewallRules2365",
+          "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool",
+          "test/compat/terraform_gkeprivate2365_test.go:25 TestTerraformContainerPrivateCluster2365"
         ]
       },
       {
@@ -30725,7 +30750,11 @@
         "tests": [
           "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gke_test.go:322 TestGcloudContainerClusters",
-          "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
+          "test/compat/gkecontrolplanecli2365_test.go:108 TestTerraformContainerAuthorizedNetworks2365",
+          "test/compat/gkecontrolplanecli2365_test.go:32 TestGcloudContainerAuthorizedNetworksAndGlobalAccess2365",
+          "test/compat/gkefirewallgcloud2365_test.go:27 TestGcloudContainerPrivateClusterFirewallRules2365",
+          "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool",
+          "test/compat/terraform_gkeprivate2365_test.go:25 TestTerraformContainerPrivateCluster2365"
         ]
       },
       {
@@ -30905,6 +30934,9 @@
         "status": "Verified",
         "tests": [
           "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gkecontrolplane2365_test.go:273 TestGKEPrivateControlPlaneOnTheVPC2365",
+          "test/compat/gkecontrolplanecli2365_test.go:108 TestTerraformContainerAuthorizedNetworks2365",
+          "test/compat/gkecontrolplanecli2365_test.go:32 TestGcloudContainerAuthorizedNetworksAndGlobalAccess2365",
           "test/compat/gkeprom_test.go:47 TestGKEMetricPackagesAndManagedPrometheus"
         ]
       },

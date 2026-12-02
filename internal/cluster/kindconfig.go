@@ -133,3 +133,18 @@ func WriteConfigPods(dir string, mappings []PortMapping, podSubnet string) (stri
 	}
 	return path, nil
 }
+
+// addCertSANs adds addresses to the API server certificate of the kind
+// configuration at path: kubeadm's apiServer.certSANs (#2365).
+func addCertSANs(path string, sans []string) error {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	var l []string
+	for _, s := range sans {
+		l = append(l, fmt.Sprintf("%q", s))
+	}
+	cfg := strings.Replace(string(b), "    kind: ClusterConfiguration\n", "    kind: ClusterConfiguration\n    apiServer:\n      certSANs: ["+strings.Join(l, ", ")+"]\n", 1)
+	return os.WriteFile(path, []byte(cfg), 0o644)
+}

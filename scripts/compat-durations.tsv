@@ -180,6 +180,8 @@
 # TestGKEFirewallPoliciesOnNodesAndPods2365 (#2365, gke) took 61 s on a Mac
 # (2026-12-01, the VM image loaded); it carries 160, about the 2.5 times the
 # VM tests carry. Re-time it from the first run.
+# #2365 round 2 (2026-12-02, a Mac, the VM image loaded): TestGKEAutomaticFirewallRulesAndLogging2365 93 s, TestGcloudContainerPrivateClusterFirewallRules2365 47 s, TestTerraformContainerPrivateCluster2365 67 s, TestGKEPrivateClusterThroughTheBrowser2365 40 s; each carries about 2.5 times that. Re-time them from the first run.
+# #2365 round 3 (2026-12-02, a Mac, the VM image loaded): TestGKEPrivateControlPlaneOnTheVPC2365 133 s, TestGKEAutopilotPrivateServiceConnectOnTheVPC2365 43 s, TestGKEDualStackIPv6AllRule2365 34 s, TestGcloudContainerAuthorizedNetworksAndGlobalAccess2365 70 s, TestTerraformContainerAuthorizedNetworks2365 78 s, TestGKEAuthorizedNetworksThroughTheBrowser2365 43 s; each carries about 2.5 times that. Re-time them from the first run.
 # #1524 round 2 (2026-12-01): the ten Cloud SQL tests of connector enforcement, REGIONAL and cross-project replicas, cross-project point-in-time restore and IAM group roles carry twice their time on a Mac (verify-local style, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # #1524 round 3 (2026-12-01): TestBackupDRManagementServersAndInitialize1524, TestCloudSQLReplicaOfReplicaOfUpsServer1524, TestMemorystoreValkeyMigrationIntoTLS1524 and TestBackupDRManagementServerAndDefaultPlanThroughThePage1524 carry twice their time on a Mac (37, 71, 56 and 3 s, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # shard	kind	test	seconds
@@ -1011,8 +1013,11 @@ emulators	c	TestTerraformSpannerIAM	37
 emulators	c	TestTerraformSpannerInstanceAndDatabase	25
 emulators	c	TestTerraformSpannerInstanceEdition	18
 emulators	c	TestTerraformSpannerInstancePartition	25
+gke	c	TestGKEAutomaticFirewallRulesAndLogging2365	230
+gke	c	TestGKEAutopilotPrivateServiceConnectOnTheVPC2365	110
 gke	c	TestGKEClusterSettings	299
 gke	c	TestGKEClustersNodePoolsAndOperations	106
+gke	c	TestGKEDualStackIPv6AllRule2365	90
 gke	c	TestGKEFilestoreBackupDRRoundTrip	119
 gke	c	TestGKEFilestoreCSIDriverProvisionsThroughTheServedAPI	189
 gke	c	TestGKEFilestoreDeleteTheInstanceBeforeThePodAndTheCluster	87
@@ -1028,12 +1033,17 @@ gke	c	TestGKENodeLabelsAndTaints	142
 gke	c	TestGKENodeZones	167
 gke	c	TestGKEPodsResolveCloudDNSPrivateZones2350	160
 gke	c	TestGKEPodsRoutingPolicies2350	75
+gke	c	TestGKEPrivateControlPlaneOnTheVPC2365	330
+gke	c	TestGcloudContainerAuthorizedNetworksAndGlobalAccess2365	175
 gke	c	TestGcloudContainerClusterLoggingAndMonitoring	117
 gke	c	TestGcloudContainerClusterSettings	227
 gke	c	TestGcloudContainerClusters	95
 gke	c	TestGcloudContainerNodePoolsLabelsTaintsLocations	174
 gke	c	TestGcloudContainerNodePoolsSystemConfig	119
+gke	c	TestGcloudContainerPrivateClusterFirewallRules2365	120
+gke	c	TestTerraformContainerAuthorizedNetworks2365	195
 gke	c	TestTerraformContainerClusterAndNodePool	125
+gke	c	TestTerraformContainerPrivateCluster2365	170
 gkeupgrade	c	TestGKEAutoUpgradePausesPastItsWindow	174
 gkeupgrade	c	TestGKEBlueGreenCompleteNodePoolUpgrade	116
 gkeupgrade	c	TestGKERollbackNodePoolUpgrade	153
@@ -1628,6 +1638,8 @@ served	b	TestComputePermissionsThroughTheBrowser	66
 served	b	TestComputeRegionalDisksThroughTheBrowser	79
 served	b	TestFilestoreMultishareThroughThePage	29
 served	b	TestFilestoreThroughThePage	21
+served	b	TestGKEAuthorizedNetworksThroughTheBrowser2365	110
+served	b	TestGKEPrivateClusterThroughTheBrowser2365	100
 served	b	TestGKEServedBlueGreenThroughTheBrowser	110
 served	b	TestGKEServedClusterThroughTheBrowser	122
 served	b	TestGKEServedRollbackThroughTheBrowser	136

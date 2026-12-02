@@ -562,6 +562,9 @@ type UsableSubnet struct {
 	Subnetwork, Network, IPCIDRRange string
 	// Secondary are its secondary ranges, name and range.
 	Secondary [][2]string
+	// StackType is the subnet's (IPV4_ONLY, IPV4_IPV6, IPV6_ONLY) and
+	// IPv6CIDRRange its IPv6 range, if any.
+	StackType, IPv6CIDRRange string
 }
 
 // SubnetLister is a Networks that lists a project's subnetworks.

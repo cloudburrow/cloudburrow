@@ -373,3 +373,59 @@ func (p gkeClustersProvider) moreSettingsAct(ctx context.Context, name, act stri
 	}
 	return fmt.Errorf("unknown action %s", act)
 }
+
+// gkeAuthorizedNetworks is a config of the comma-separated ranges.
+func gkeAuthorizedNetworks(on bool, cidrs string) *containerpb.MasterAuthorizedNetworksConfig {
+	a := &containerpb.MasterAuthorizedNetworksConfig{Enabled: on}
+	if !on {
+		return a
+	}
+	for _, c := range strings.Split(cidrs, ",") {
+		if c = strings.TrimSpace(c); c != "" {
+			a.CidrBlocks = append(a.CidrBlocks, &containerpb.MasterAuthorizedNetworksConfig_CidrBlock{CidrBlock: c})
+		}
+	}
+	return a
+}
+
+// gkeAuthorizedNetworksText is Details' Control plane authorized
+// networks: Disabled, or the ranges.
+func gkeAuthorizedNetworksText(a *containerpb.MasterAuthorizedNetworksConfig) string {
+	if !a.GetEnabled() {
+		return "Disabled"
+	}
+	var l []string
+	for _, b := range a.GetCidrBlocks() {
+		l = append(l, b.GetCidrBlock())
+	}
+	if len(l) == 0 {
+		return "Enabled (no ranges)"
+	}
+	return strings.Join(l, ", ")
+}
+
+// gkeAuthorizedNetworksAction is Networking's Edit control plane
+// authorized networks (#2365, round 3): the ranges, and for a private
+// cluster the private endpoint's enforcement and global access.
+func gkeAuthorizedNetworksAction(c *containerpb.Cluster) console.Action {
+	a := c.GetMasterAuthorizedNetworksConfig()
+	var l []string
+	for _, b := range a.GetCidrBlocks() {
+		l = append(l, b.GetCidrBlock())
+	}
+	fields := []console.Field{
+		{Name: "enabled", Label: "Enable control plane authorized networks", Type: "checkbox", Default: strconv.FormatBool(a.GetEnabled()),
+			Help: "Only the listed ranges reach the control plane's external endpoint. Connections from this machine come from 127.0.0.1."},
+		{Name: "cidrs", Label: "Authorized networks", Type: "text", Default: strings.Join(l, ","), Pattern: `^\s*([0-9.]+\/[0-9]+\s*(,\s*[0-9.]+\/[0-9]+\s*)*)?$`,
+			Help: "Comma-separated IPv4 ranges, at most 100."},
+	}
+	if c.GetPrivateClusterConfig().GetEnablePrivateNodes() {
+		fields = append(fields,
+			console.Field{Name: "enforce", Label: "Enforce authorized networks on the control plane's internal endpoint", Type: "checkbox",
+				Default: strconv.FormatBool(a.GetPrivateEndpointEnforcementEnabled()),
+				Help:    "The private endpoint then answers only the cluster's own ranges and the listed ones."},
+			console.Field{Name: "global", Label: "Enable control plane global access", Type: "checkbox",
+				Default: strconv.FormatBool(c.GetPrivateClusterConfig().GetMasterGlobalAccessConfig().GetEnabled())})
+	}
+	return console.Action{ID: "authnets", Label: "Edit control plane authorized networks", Title: "Control plane authorized networks", Submit: "Save changes", Fields: fields}
+}

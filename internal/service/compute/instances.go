@@ -294,7 +294,9 @@ func (s *Server) instances(c call, zone string) (obj, error) {
 	get, post, del := c.method == http.MethodGet, c.method == http.MethodPost, c.method == http.MethodDelete
 	switch {
 	case n == 3 && get:
-		out, err := s.listOut("compute#instanceList", coll, s.res, c.query)
+		// Kubernetes Engine's nodes are listed as their instances
+		// (gkenodes.go), as Google lists a node pool's VMs.
+		out, err := s.listOut("compute#instanceList", coll, s.instancesWithNodesLocked(), c.query)
 		if err == nil {
 			s.decorateList(out)
 		}
@@ -1076,7 +1078,9 @@ func (s *Server) decorate(o obj) obj {
 func (s *Server) decorateList(list obj) {
 	items, _ := list["items"].([]obj)
 	for i, it := range items {
-		items[i] = s.decorate(it)
+		if !isGKENodeObj(it) {
+			items[i] = s.decorate(it)
+		}
 	}
 }
 

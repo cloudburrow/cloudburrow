@@ -136,6 +136,10 @@ func (b gkeBackend) Create(ctx context.Context, kind, image string, standard boo
 // SetPodRange is the pod range a cluster is made with (#2365).
 func (b gkeBackend) SetPodRange(kind, cidr string) { b.g.SetPodRange(kind, cidr) }
 
+// SetCertSANs is the addresses besides kind's a cluster's API server
+// certificate is made for: its private endpoint (#2365).
+func (b gkeBackend) SetCertSANs(kind string, sans []string) { b.g.SetCertSANs(kind, sans) }
+
 func (b gkeBackend) Resize(ctx context.Context, kind, image, pool string, n int) error {
 	return b.g.Resize(ctx, kind, image, pool, n)
 }

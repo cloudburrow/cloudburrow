@@ -129,6 +129,10 @@ type computeService struct {
 	// guestReach is where a VM's pod reaches a loopback listener of this
 	// machine (clusterHost.Reach, #2140).
 	guestReach func(loopback string) string
+	// hostAddress is the address pods reach this machine at
+	// (clusterHost.Address), outside Kubernetes Engine nodes' firewall
+	// (computegkenodes.go, #2365).
+	hostAddress func() string
 	// natLogs writes Cloud NAT's nat_flows entries to Cloud Logging
 	// (computenat.go); set by up while Logging is served.
 	natLogs func(context.Context, *loggingpb.WriteLogEntriesRequest) error
@@ -639,12 +643,29 @@ func (s *computeService) gkeNetworks() gke.Networks {
 // checks and lists them (ListUsableSubnetworks, #2100).
 type gkeComputeNetworks struct{ *compute.Server }
 
+// It keeps Private Service Connect endpoints' addresses (#2365).
+var _ gke.ControlPlaneAddresses = gkeComputeNetworks{}
+
 func (n gkeComputeNetworks) UsableSubnetworks(project string) []gke.UsableSubnet {
 	var out []gke.UsableSubnet
 	for _, sn := range n.ListSubnetworks(project) {
-		out = append(out, gke.UsableSubnet{Subnetwork: sn.Name, Network: sn.Network, IPCIDRRange: sn.IPCIDRRange, Secondary: sn.Secondary})
+		out = append(out, gke.UsableSubnet{Subnetwork: sn.Name, Network: sn.Network, IPCIDRRange: sn.IPCIDRRange, Secondary: sn.Secondary,
+			StackType: sn.StackType, IPv6CIDRRange: sn.IPv6CIDRRange})
 	}
 	return out
+}
+
+// SetClusterFirewalls makes a Kubernetes Engine cluster's automatic
+// firewall rules (#2365, compute/gkefirewalls.go).
+func (n gkeComputeNetworks) SetClusterFirewalls(f gke.FirewallSpec) error {
+	_, err := n.SetGKEClusterFirewalls(compute.GKEClusterFirewalls{Network: f.Network, Subnetwork: f.Subnetwork, Prefix: f.Prefix,
+		NodeTag: f.NodeTag, PodRange: f.PodRange, MasterRange: f.MasterRange, IPv6Range: f.IPv6Range})
+	return err
+}
+
+// DeleteClusterFirewalls removes a deleted cluster's automatic rules.
+func (n gkeComputeNetworks) DeleteClusterFirewalls(network, prefix string) error {
+	return n.DeleteGKEClusterFirewalls(network, prefix)
 }
 
 func (s *computeService) sqlNetworks() sqladmin.Networks {
