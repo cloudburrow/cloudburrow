@@ -15,6 +15,7 @@ import (
 
 	mkpb "cloud.google.com/go/managedkafka/apiv1/managedkafkapb"
 	"github.com/twmb/franz-go/pkg/kadm"
+	"github.com/twmb/franz-go/pkg/kerr"
 	"google.golang.org/grpc/codes"
 )
 
@@ -124,8 +125,23 @@ func TestGcloudManagedKafka(t *testing.T) {
 	adm := kadm.NewClient(mkKafka(t, h, cl, mech))
 	var offs kadm.Offsets
 	offs.Add(kadm.Offset{Topic: "events", Partition: 1, At: 0})
-	if r, err := adm.CommitOffsets(ctx, "audit", offs); err != nil || r.Error() != nil {
-		t.Fatalf("CommitOffsets: %v, %v", err, r.Error())
+	// A group's coordinator can be loading or moving just after the
+	// cluster starts (NOT_COORDINATOR, COORDINATOR_LOAD_IN_PROGRESS, main CI
+	// 46951818774): Kafka clients retry those, so this does too, for up to
+	// a minute; any other error fails at once.
+	for start := time.Now(); ; {
+		r, err := adm.CommitOffsets(ctx, "audit", offs)
+		if err == nil && r.Error() == nil {
+			break
+		}
+		e := err
+		if e == nil {
+			e = r.Error()
+		}
+		if !kerr.IsRetriable(e) || time.Since(start) > time.Minute {
+			t.Fatalf("CommitOffsets: %v, %v", err, r.Error())
+		}
+		time.Sleep(time.Second)
 	}
 	if out := gc("managed-kafka", "consumer-groups", "list", id, loc, "--format=value(name)"); !strings.Contains(out, "audit") {
 		t.Errorf("consumer-groups list lacks audit:\n%s", out)
