@@ -28,7 +28,7 @@ Authors.
 
 --- a/internal/catalog.go
 +++ b/internal/catalog.go
-@@ -2382,6 +2382,12 @@
+@@ -2390,6 +2390,12 @@
  	if !c.keysMigrated {
  		if _, err := conn.ExecContext(ctx, migrateCatalogKeysQuery); err != nil {
  			return fmt.Errorf("failed to migrate catalog keys: %w", err)
