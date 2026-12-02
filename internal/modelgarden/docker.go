@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/cloudburrow/cloudburrow/internal/hostmount"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // DockerCLI runs engine containers with the docker CLI, in the Docker the
@@ -60,9 +61,11 @@ func (d DockerCLI) Run(ctx context.Context, s RunSpec) error {
 		return err
 	}
 	args = append(args, model.Args()...)
-	args = append(args, "-p", "127.0.0.1::"+strconv.Itoa(s.Port), s.Image)
-	args = append(args, s.Args...)
-	_, err = d.out(ctx, args...)
+	// The host port from the instance's range, when it has one (#2376).
+	_, _, err = portrange.RunPublishing("127.0.0.1", []string{strconv.Itoa(s.Port)}, func(publish []string) (string, error) {
+		a := append(append([]string(nil), args...), "-p", publish[0], s.Image)
+		return d.out(ctx, append(a, s.Args...)...)
+	}, func() { _ = d.Remove(context.Background(), s.Name) })
 	return err
 }
 

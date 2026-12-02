@@ -27,6 +27,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/hostmount"
 	"github.com/cloudburrow/cloudburrow/internal/hostrelay"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 //go:embed assets/relay.py assets/procedure.py assets/run.sh assets/node.sh assets/eco.sh assets/hivenode.sh assets/nodemanager.sh assets/hdfs.sh
@@ -365,19 +366,27 @@ func (d *Docker) prepare(ctx context.Context, job Job, inbound ...string) (_ *pr
 	if !d.desktop {
 		relayArgs = append(relayArgs, "--add-host", "host.docker.internal:host-gateway")
 	}
-	for _, port := range inbound {
-		// Published from the default bridge, the relay's first network:
-		// a container on an --internal network publishes nothing.
-		relayArgs = append(relayArgs, "-p", "127.0.0.1::"+port)
-	}
-	relayArgs = append(relayArgs, rt.Image, "/cb/relay.py", restTarget, storageTarget)
-	for _, port := range inbound {
-		relayArgs = append(relayArgs, spark+":"+port)
-	}
-	if out, err := d.docker(ctx, relayArgs...); err != nil {
+	// Published from the default bridge, the relay's first network: a
+	// container on an --internal network publishes nothing. The host
+	// ports come from the instance's range when it has one (#2376).
+	published, out, err := portrange.RunPublishing("127.0.0.1", inbound, func(publish []string) (string, error) {
+		a := append([]string(nil), relayArgs...)
+		for _, pub := range publish {
+			a = append(a, "-p", pub)
+		}
+		a = append(a, rt.Image, "/cb/relay.py", restTarget, storageTarget)
+		for _, port := range inbound {
+			a = append(a, spark+":"+port)
+		}
+		return d.docker(ctx, a...)
+	}, func() { _, _ = d.docker(context.Background(), "rm", "-f", "-v", relay) })
+	if err != nil {
 		return nil, nil, &Unavailable{Msg: "start the Spark job's relay: " + out}
 	}
-	p.cleanup = append(p.cleanup, func() { _, _ = d.docker(context.Background(), "rm", "-f", "-v", relay) })
+	p.cleanup = append(p.cleanup, func() {
+		_, _ = d.docker(context.Background(), "rm", "-f", "-v", relay)
+		portrange.FreeAll(published)
+	})
 	if err := d.waitReady(ctx, relay); err != nil {
 		return nil, nil, &Unavailable{Msg: err.Error()}
 	}

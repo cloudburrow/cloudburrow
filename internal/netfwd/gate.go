@@ -40,13 +40,7 @@ func startGate(addr string, held net.Listener, upstream func() string, refuse fu
 	ln := held
 	if ln == nil {
 		var err error
-		for i := 0; ; i++ {
-			if ln, err = net.Listen("tcp", addr); err == nil || i == 20 {
-				break
-			}
-			time.Sleep(250 * time.Millisecond)
-		}
-		if err != nil {
+		if ln, err = listenRetrying(addr); err != nil {
 			return nil, err
 		}
 	}
@@ -142,4 +136,18 @@ func (g *tcpGate) close() {
 		_ = c.Close()
 	}
 	g.wg.Wait()
+}
+
+// listenRetrying listens on addr, a published host port, trying for a few
+// seconds while another process briefly holds it: a tunnel started again
+// after Stop, or one with a fixed port, whose last listener may still be
+// closing.
+func listenRetrying(addr string) (net.Listener, error) {
+	for i := 0; ; i++ {
+		ln, err := net.Listen("tcp", addr)
+		if err == nil || i == 20 {
+			return ln, err
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
 }

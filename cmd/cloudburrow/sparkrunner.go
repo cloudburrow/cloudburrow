@@ -19,6 +19,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/egress"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/sparkproc"
 )
 
@@ -271,7 +272,7 @@ const sparkLogID = "bigquery.googleapis.com%2Fspark"
 func (s *sparkRunnerService) Name() string { return "spark-runner" }
 
 func (s *sparkRunnerService) Start(context.Context) error {
-	ln, err := net.Listen("tcp", s.addr)
+	ln, err := portrange.Listen("tcp", s.addr)
 	if err != nil {
 		return fmt.Errorf("spark runner: listen on %s: %w", s.addr, err)
 	}

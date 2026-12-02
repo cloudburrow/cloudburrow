@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
 )
 
@@ -611,6 +612,27 @@ func MaxPortBase() int {
 	return 65535 - (top - DefaultPortBase)
 }
 
+// PortBlock is the number of ports a port base's block spans: the layout
+// (base to base+90) and the internal listeners' ports between and above
+// its ports, up to base+99. Instances side by side take blocks this far
+// apart (suggestPortBase).
+const PortBlock = 100
+
+// ListenerRange is the range the instance's own port choices come from
+// (#2376): PortRange when set, else the PortBase's block; ok is false
+// when neither is set, and the OS chooses, as it always did. An invalid
+// PortRange is Validate's to report; here it counts as unset.
+func (c Config) ListenerRange() (portrange.Range, bool) {
+	if c.PortRange != "" {
+		r, err := portrange.Parse(c.PortRange)
+		return r, err == nil
+	}
+	if c.PortBase != 0 {
+		return portrange.Range{Lo: c.PortBase, Hi: min(c.PortBase+PortBlock-1, 65535)}, true
+	}
+	return portrange.Range{}, false
+}
+
 // withPortBase moves every fixed port by base-DefaultPortBase. A port of 0
 // (OS-assigned) and a negative one (disabled) stay as they are: the base
 // moves where fixed ports go, it does not fix a port that was not.
@@ -816,6 +838,15 @@ type Config struct {
 	// instance runs beside the first (#584). A port set explicitly — in the
 	// file's endpoints, by environment or by flag — is not moved.
 	PortBase int `json:"portBase,omitempty"`
+
+	// PortRange, "LO-HI", is the range every port the instance chooses for
+	// itself comes from (#2376): each endpoint set to 0, and its internal
+	// listeners — the local mail sink, the tunnels' kubectl ports, the
+	// helpers' published container ports, the kind node's API server.
+	// Every fixed endpoint must lie in it. Empty means, with a PortBase,
+	// that base's block (base to base+99) and, without one, the OS's
+	// choice, as before. See ListenerRange.
+	PortRange string `json:"portRange,omitempty"`
 
 	// CloudSQLConnector is the host:port the Cloud SQL connectors' TLS
 	// listener binds (#1364), and whose host connect.get reports as the
@@ -1547,6 +1578,21 @@ func (c *Config) Validate() error {
 			"must be 0 (the defaults, from %d) or between %d and %d, so every port it lays out "+
 				"(up to base+%d) stays below 65536", DefaultPortBase, MinPortBase, MaxPortBase(),
 			65535-MaxPortBase()))
+	}
+
+	// Port range (#2376): well formed, and holding every fixed port, so
+	// an instance confined to it is confined whole.
+	if c.PortRange != "" {
+		if r, err := portrange.Parse(c.PortRange); err != nil {
+			add("portRange", c.PortRange, err.Error())
+		} else {
+			for _, np := range c.Endpoints.Named() {
+				if np.Port > 0 && !r.Contains(np.Port) {
+					add("endpoints."+np.Name, fmt.Sprint(np.Port), fmt.Sprintf(
+						"is outside portRange %s; every fixed port must lie in it (set --port-base inside the range, or the port)", r))
+				}
+			}
+		}
 	}
 
 	// Endpoints. 0 means "let the OS choose", so only non-zero ports are

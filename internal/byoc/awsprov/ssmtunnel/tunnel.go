@@ -15,6 +15,8 @@ import (
 
 	"github.com/gorilla/websocket"
 	"github.com/xtaci/smux"
+
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // ClientVersion is the plugin version this client speaks as: the
@@ -74,7 +76,7 @@ type channel struct {
 // Listen starts the listener. Sessions open on the first connection and
 // again whenever the last one has ended.
 func Listen(starter Starter, o Options) (*Tunnel, error) {
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := portrange.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}

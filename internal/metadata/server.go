@@ -18,6 +18,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/authplatform"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
 )
 
@@ -495,8 +496,7 @@ func (s *Server) text(w http.ResponseWriter, body string) {
 
 // Start binds the listener and begins serving. It does not block.
 func (s *Server) Start(ctx context.Context) error {
-	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", net.JoinHostPort(s.host, fmt.Sprint(s.port)))
+	ln, err := portrange.ListenContext(ctx, "tcp", net.JoinHostPort(s.host, fmt.Sprint(s.port)))
 	if err != nil {
 		return fmt.Errorf("bind metadata port %d: %w", s.port, err)
 	}

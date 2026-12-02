@@ -14,6 +14,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
 	"github.com/cloudburrow/cloudburrow/internal/modelgarden"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
 )
 
@@ -168,7 +169,7 @@ func (s *timesFMService) Start(context.Context) error {
 	ln := takeHeldPort(s.addr)
 	if ln == nil {
 		var err error
-		if ln, err = net.Listen("tcp", s.addr); err != nil {
+		if ln, err = portrange.Listen("tcp", s.addr); err != nil {
 			return fmt.Errorf("bigquery timesfm: listen on %s: %w", s.addr, err)
 		}
 	}

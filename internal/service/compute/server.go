@@ -39,6 +39,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/sysparams"
 	"github.com/cloudburrow/cloudburrow/internal/vmrelay"
 	"google.golang.org/grpc"
@@ -329,7 +330,7 @@ func (s *Server) Start(context.Context) error {
 	if s.opts.Addr == "" {
 		return nil
 	}
-	ln, err := net.Listen("tcp", s.opts.Addr)
+	ln, err := portrange.Listen("tcp", s.opts.Addr)
 	if err != nil {
 		return fmt.Errorf("compute: %w", err)
 	}

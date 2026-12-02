@@ -190,6 +190,7 @@ type rawFlags struct {
 	project          string
 	bindAddress      string
 	cloudsqlConn     string
+	portRange        string
 	computeTarget    string
 	allowRemote      bool
 	cbHostSteps      bool
@@ -313,6 +314,7 @@ func newFlagSet(out io.Writer) (*flag.FlagSet, *rawFlags) {
 	fs.StringVar(&r.computeTarget, "compute", "", "where the instance's Docker (its kind cluster and every container) runs: empty for this machine, or ssh://[user@]host[:port] for a remote Linux host reached over SSH (docs/remote-compute.md)")
 	fs.StringVar(&r.cloudsqlConn, "cloudsql-connector", "", "host:port the Cloud SQL connectors' TLS listener binds; they dial port 3307, so a second instance takes another loopback address (default: bind address, port 3307)")
 	fs.BoolVar(&r.allowRemote, "allow-remote", false, "permit binding a non-loopback address (unsafe)")
+	fs.StringVar(&r.portRange, "port-range", "", "LO-HI: every port the instance chooses itself (each --port-* set to 0, the local mail sink, the tunnels' and helpers' internal ports, the kind node's API server) comes from this range, and every fixed port must lie in it (default: with --port-base, base to base+99; without, the OS chooses)")
 	fs.IntVar(&r.portBase, "port-base", 0, "move every fixed default port so the layout starts here (control here, ingress +80, console +90); explicit --port-* flags still win (0 = the defaults, from 9000)")
 	fs.IntVar(&r.control, "port-control", 0, "control port for health, readiness and admin (0 = OS-assigned)")
 	fs.IntVar(&r.storage, "port-storage", 0, "Cloud Storage host port (0 = OS-assigned)")
@@ -567,6 +569,7 @@ func applyEnv(cfg *Config, getenv func(string) string) error {
 	str("PROJECT", &cfg.Project)
 	str("BIND_ADDRESS", &cfg.BindAddress)
 	str("CLOUDSQL_CONNECTOR", &cfg.CloudSQLConnector)
+	str("PORT_RANGE", &cfg.PortRange)
 	str("COMPUTE", &cfg.Compute)
 
 	if v := getenv(EnvPrefix + "ALLOW_REMOTE"); v != "" {
@@ -804,6 +807,9 @@ func applyFlags(cfg *Config, raw *rawFlags, set map[string]bool) {
 	}
 	if set["cloudsql-connector"] {
 		cfg.CloudSQLConnector = raw.cloudsqlConn
+	}
+	if set["port-range"] {
+		cfg.PortRange = raw.portRange
 	}
 	if set["compute"] {
 		cfg.Compute = raw.computeTarget

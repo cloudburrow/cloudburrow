@@ -664,6 +664,7 @@ video decoder images, which `prefetch` builds for offline use and every instance
 | `--compute` | `CLOUDBURROW_COMPUTE` | `compute` | empty (this machine's Docker) | Where the instance's Docker runs (#2209): empty for this machine's, or `ssh://[user@]host[:port]` for a remote Linux host. Its kind cluster and every container CloudBurrow starts run there, reached over one supervised SSH connection with CloudBurrow's own key (made under `<state-dir>/<name>/remote/`, mode `0600`, and installed once with your ssh agent and config); the CLI, console, metadata server and every endpoint stay here, the host's published ports are forwarded back to this machine's loopback, and workloads reach this machine's listeners through reverse forwards. `up` records the host in the instance directory (`compute-host.json`), so `status`, `stop`, `reset`, `delete` and `doctor` reach it without the flag; another host than the recorded one is refused until `delete`. A discovered `./cloudburrow.json` cannot set it. The host needs Docker usable by the account, cgroup v2 and sshd's `GatewayPorts clientspecified`; `doctor` checks each. See [remote-compute.md](remote-compute.md). |
 | `--cloudsql-connector` | `CLOUDBURROW_CLOUDSQL_CONNECTOR` | `cloudsqlConnector` | `<bind address>:3307` | `host:port` the Cloud SQL connectors' TLS listener binds (#1364); `connect.get` reports its host as the instance's address. The connectors dial that address at port `3307`, a constant in each, so `--port-base` does not move it. A second instance with `cloudsql` or `cloudsql-mysql` takes another loopback address on Linux (`127.0.0.2:3307`), or on macOS another port, which the application's dialer must redirect to. Loopback only, unless `--allow-remote`. See [cloudsql.md](cloudsql.md#running-two-instances-with-the-connectors). |
 | `--port-base` | `CLOUDBURROW_PORT_BASE` | `portBase` | `0` (the defaults, from `9000`) | Moves every fixed default port so the layout starts here: control at the base, each `900x`/`901x` port the same distance above it, ingress at base+80, console at base+90. A port set explicitly by flag, environment or `endpoints.*` is not moved; an OS-assigned one (`0`, and Local AI's by default) stays OS-assigned. `1024`–`65445`; keep the block below the OS's ephemeral port range (Linux `32768`, macOS `49152`), which `doctor` and `up` warn about. See [Running two instances](#running-two-instances). |
+| `--port-range` | `CLOUDBURROW_PORT_RANGE` | `portRange` | with `--port-base`, base to base+99; without, unset | `LO-HI`: the range every port the instance chooses for itself comes from (#2376) — each `--port-*` set to `0`, the local mail sink, the Local AI endpoint, the tunnels' `kubectl port-forward` ports, the helpers' published container ports (Dataproc's relays, Model Garden's engines, Workbench's relay, the build registry), the relays and in-process listeners of VMs, load balancers and Cloud DNS, and the kind node's API server — never one of the instance's fixed ports, and never one already handed out. Every fixed port must lie in it, or validation names the endpoint. Unset and without `--port-base` these are the OS's choice, as before. When the range has no free port left, the listener that needed one fails with `no free port left in the instance's port range`; widen it. See [Confining an instance to a port range](#confining-an-instance-to-a-port-range). |
 | `--port-control` | `CLOUDBURROW_PORT_CONTROL` | `endpoints.control` | `9000` | Health, readiness and admin. Always loopback. |
 | `--port-storage` | `CLOUDBURROW_PORT_STORAGE` | `endpoints.storage` | `9001` | Cloud Storage host endpoint. |
 | `--port-pubsub` | `CLOUDBURROW_PORT_PUBSUB` | `endpoints.pubsub` | `9002` | Pub/Sub host endpoint. |
@@ -830,6 +831,27 @@ A trace that passes through one of these breaks at that hop.
 
 **Any port may be set to `0`** to request an OS-assigned port. Several may be `0` at once —
 they are not treated as duplicates.
+
+### Confining an instance to a port range
+
+Besides its fixed ports, an instance listens on ports it chooses itself: each `--port-*` set to `0`,
+and its internal listeners — the local mail sink, a `kubectl port-forward` behind every tunnel, the
+relays Dataproc, Workbench and Model Garden publish from Docker, the kind node's API server. With
+`--port-base` they come from the base's block, base to base+99, between and above the layout's own
+ports (#2376); `--port-range LO-HI` sets the range explicitly, and is how an instance at the default
+layout is confined (`--port-range 9000-9099`) or one that creates many resources gets room (each
+Cloud SQL or Memorystore instance, VM port and Dataproc cluster takes ports from it while it
+exists). One allocator in `up` hands every one of them out, so none collides with another or with a
+fixed port, and a port goes back to the range when its listener closes. A tunnel's host port is
+bound once, by the proxy in front of `kubectl`, for the tunnel's whole life: `kubectl` listens on a
+port of its own behind it, and a restart that finds that port taken moves to another one of the
+range, so the host port clients were given is never free between restarts.
+
+Outside the range stay only the ports a setting names: the Cloud SQL connectors' `3307`
+(`--cloudsql-connector`) and an explicit `--port-*`. Without `--port-base` or `--port-range` the
+self-chosen ports are the OS's, as before. `TestEveryListenerIsInThePortRange` starts an instance
+with `--port-base` and fails on any listening socket of its processes, or published port of its
+kind node, outside the range.
 
 ### Running two instances
 

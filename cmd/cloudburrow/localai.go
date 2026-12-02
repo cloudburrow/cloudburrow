@@ -32,6 +32,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/localai"
 	"github.com/cloudburrow/cloudburrow/internal/modelgarden"
 	"github.com/cloudburrow/cloudburrow/internal/ocr"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/service/vertexai"
 	"github.com/cloudburrow/cloudburrow/internal/speaker"
 	"github.com/cloudburrow/cloudburrow/internal/speech"
@@ -130,7 +131,7 @@ var heldPorts sync.Map
 // holdPort binds an OS-assigned port of bind and keeps it bound; it
 // returns the port.
 func holdPort(bind string) (int, error) {
-	l, err := net.Listen("tcp", net.JoinHostPort(bind, "0"))
+	l, err := portrange.Listen("tcp", net.JoinHostPort(bind, "0"))
 	if err != nil {
 		return 0, err
 	}

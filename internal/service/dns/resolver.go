@@ -11,6 +11,8 @@ import (
 	"time"
 
 	mdns "github.com/miekg/dns"
+
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // The private zones' path (#2350). A VM or a Kubernetes Engine pod asks
@@ -74,12 +76,12 @@ func (s *Server) NewResolver(opts ResolverOptions) *Resolver {
 
 // Start listens on UDP and TCP.
 func (r *Resolver) Start() error {
-	pc, err := net.ListenPacket("udp", r.opts.Addr)
+	pc, err := portrange.ListenPacket("udp", r.opts.Addr)
 	if err != nil {
 		return fmt.Errorf("cloud dns: %w", err)
 	}
 	// TCP on the same port UDP took, when it was OS-assigned.
-	ln, err := net.Listen("tcp", pc.LocalAddr().String())
+	ln, err := portrange.Listen("tcp", pc.LocalAddr().String())
 	if err != nil {
 		_ = pc.Close()
 		return fmt.Errorf("cloud dns: %w", err)

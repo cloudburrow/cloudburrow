@@ -12,6 +12,7 @@ import (
 	tfconvertimage "github.com/cloudburrow/cloudburrow/deploy/tfconvert"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/tfconvert"
 )
 
@@ -57,7 +58,7 @@ func tfConverterEngine(out io.Writer) *tfconvert.Docker {
 func (s *tfConverterService) Name() string { return "tf-converter" }
 
 func (s *tfConverterService) Start(context.Context) error {
-	ln, err := net.Listen("tcp", s.addr)
+	ln, err := portrange.Listen("tcp", s.addr)
 	if err != nil {
 		return fmt.Errorf("tensorflow converter: listen on %s: %w", s.addr, err)
 	}

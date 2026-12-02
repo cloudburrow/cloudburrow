@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net"
 	"os"
 	"path"
 	"path/filepath"
@@ -15,6 +14,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/hfmodels"
 	"github.com/cloudburrow/cloudburrow/internal/hostai"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // The Apple GPU (#2155). Docker Desktop's Linux VM gives the cluster's
@@ -244,14 +244,10 @@ func (m *Manager) hostModelDir(epID string) string {
 	return filepath.Join(m.hostModelsDir(), workloadName(epID))
 }
 
-func freeLoopbackPort() (int, error) {
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		return 0, err
-	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port, nil
-}
+// freeLoopbackPort is a port for the host model server to bind: from the
+// instance's range when it has one (#2376), and not handed to anything
+// else of this process meanwhile.
+func freeLoopbackPort() (int, error) { return portrange.Pick("127.0.0.1") }
 
 // HostCommand is the server a host deployment runs: llama-server with
 // every layer on the GPU, or mlx-lm's server, on 127.0.0.1:port.
