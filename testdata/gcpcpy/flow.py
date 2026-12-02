@@ -11,8 +11,10 @@ google-cloud-aiplatform 1.x), as Google's guides use them:
     template"), and aiplatform.PipelineJob runs it from its Artifact
     Registry URL (template_path=https://LOCATION-kfp.pkg.dev/.../TAG);
   - components: a pipeline of CustomTrainingJobOp (a custom job whose
-    container writes a file to AIP_MODEL_DIR), BigqueryQueryJobOp (a query
-    into a destination table), BigqueryCreateModelJobOp (a linear
+    container writes a file to AIP_MODEL_DIR, labelled team=compat, and a
+    second whose labels set the run's billing ID key themselves),
+    BigqueryQueryJobOp (a query into a destination table, labelled
+    team=compat), BigqueryCreateModelJobOp (a linear
     regression) and, on its model, BigqueryEvaluateModelJobOp,
     BigqueryPredictModelJobOp and BigqueryExportModelJobOp (EXPORT MODEL
     to CB_EXPORT_DIR); and a model with a TRANSFORM clause, exported to
@@ -116,7 +118,22 @@ def components(project: str, bq_project: str, dataset: str, model_dir: str):
             }
         ],
         base_output_directory=model_dir,
+        labels={"team": "compat"},
     ).set_display_name("custom-job")
+    # A label of the run's billing ID key: GCPC keeps the user's value.
+    CustomTrainingJobOp(
+        project=project,
+        location=LOCATION,
+        display_name="cb-gcpc-own-billing",
+        worker_pool_specs=[
+            {
+                "machine_spec": {"machine_type": "n1-standard-4"},
+                "replica_count": 1,
+                "container_spec": {"image_uri": IMAGE, "command": ["python", "-c", "pass"]},
+            }
+        ],
+        labels={"vertex-ai-pipelines-run-billing-id": "user-set"},
+    ).set_display_name("custom-job-own-billing")
     BigqueryQueryJobOp(
         project=bq_project,
         location="US",
@@ -125,6 +142,7 @@ def components(project: str, bq_project: str, dataset: str, model_dir: str):
             "destinationTable": {"projectId": os.environ["CB_BQ_PROJECT"], "datasetId": os.environ["CB_BQ_DATASET"], "tableId": "doubled"},
             "writeDisposition": "WRITE_TRUNCATE",
         },
+        labels={"team": "compat"},
     ).set_display_name("query")
     model = BigqueryCreateModelJobOp(
         project=bq_project,

@@ -150,6 +150,17 @@ func TestBigQueryJobPageShowsWhatTheJobReported(t *testing.T) {
 	if _, ok := props["Job/Error"]; ok {
 		t.Error("a job that succeeded shows an error")
 	}
+	if _, ok := props["Job/Labels"]; ok {
+		t.Error("a job with no labels shows a Labels row")
+	}
+	// A job's labels (#2387): an Agent Platform pipeline run's billing ID
+	// label on a BigQuery ML component's job.
+	labelled := propertiesOf(jobPageOf(t, `{"jobReference":{"projectId":"p","jobId":"j3"},
+		"configuration":{"query":{"query":"SELECT 1"},"labels":{"vertex-ai-pipelines-run-billing-id":"1234567890123456789","team":"ml"}},
+		"status":{"state":"DONE"}}`))
+	if got := labelled["Job/Labels"]; got != "team: ml, vertex-ai-pipelines-run-billing-id: 1234567890123456789" {
+		t.Errorf("a labelled job's Labels = %q", got)
+	}
 	if got := page.Summary; len(got) < 2 || got[1].Value != "Succeeded" {
 		t.Errorf("the summary is %+v", got)
 	}

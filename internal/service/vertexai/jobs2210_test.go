@@ -229,11 +229,11 @@ const gcpcSpec = `{
  "deploymentSpec": {"executors": {
   "exec-custom": {"container": {"image": "gcr.io/ml-pipeline/google-cloud-pipeline-components:2.23.0",
     "command": ["python3", "-u", "-m", "google_cloud_pipeline_components.container.v1.custom_job.launcher"],
-    "args": ["--type", "CustomJob", "--payload", "{\"display_name\": \"{{$.inputs.parameters['display_name']}}\", \"job_spec\": {\"worker_pool_specs\": {{$.inputs.parameters['worker_pool_specs']}}, \"service_account\": \"{{$.inputs.parameters['service_account']}}\", \"scheduling\": {\"strategy\": \"STANDARD\", \"max_wait_duration\": \"86400s\"}}}",
+    "args": ["--type", "CustomJob", "--payload", "{\"display_name\": \"{{$.inputs.parameters['display_name']}}\", \"labels\": {\"team\": \"ml\"}, \"job_spec\": {\"worker_pool_specs\": {{$.inputs.parameters['worker_pool_specs']}}, \"service_account\": \"{{$.inputs.parameters['service_account']}}\", \"scheduling\": {\"strategy\": \"STANDARD\", \"max_wait_duration\": \"86400s\"}}}",
       "--project", "{{$.inputs.parameters['project']}}", "--location", "{{$.inputs.parameters['location']}}", "--gcp_resources", "{{$.outputs.parameters['gcp_resources'].output_file}}"]}},
   "exec-query": {"container": {"image": "gcr.io/ml-pipeline/google-cloud-pipeline-components:2.23.0",
     "command": ["python3", "-u", "-m", "google_cloud_pipeline_components.container.v1.bigquery.query_job.launcher"],
-    "args": ["--type", "BigqueryQueryJob", "--project", "{{$.inputs.parameters['project']}}", "--location", "US", "--payload", "{\"configuration\": {\"query\": {}}}",
+    "args": ["--type", "BigqueryQueryJob", "--project", "{{$.inputs.parameters['project']}}", "--location", "US", "--payload", "{\"configuration\": {\"query\": {}, \"labels\": {\"team\": \"ml\"}}}",
       "--job_configuration_query_override", "{\"query\": \"{{$.inputs.parameters['query']}}\", \"query_parameters\": [], \"destination_encryption_configuration\": {\"kmsKeyName\": \"\"}}",
       "--gcp_resources", "{{$.outputs.parameters['gcp_resources'].output_file}}", "--executor_input", "{{$}}"]}}
  }}
@@ -270,6 +270,15 @@ func TestGCPCLaunchers(t *testing.T) {
 	if len(jobs.GetCustomJobs()) != 1 || jobs.GetCustomJobs()[0].GetDisplayName() != "trainer" {
 		t.Errorf("custom jobs = %v", jobs)
 	}
+	// The run's billing ID label on the CustomJob beside the payload's own
+	// (#2387), and in place of the BigQuery payload's configuration.labels.
+	billing := done.GetLabels()[PipelineBillingLabel]
+	if len(billing) != 19 {
+		t.Fatalf("the run's labels = %v", done.GetLabels())
+	}
+	if l := jobs.GetCustomJobs()[0].GetLabels(); len(l) != 2 || l[PipelineBillingLabel] != billing || l["team"] != "ml" {
+		t.Errorf("the custom job's labels = %v, want team=ml and %s=%s", l, PipelineBillingLabel, billing)
+	}
 	q := d["query"]
 	res = q.GetExecution().GetMetadata().GetFields()["output:gcp_resources"].GetStringValue()
 	if !strings.Contains(res, `"resourceType": "BigQueryJob"`) || !strings.Contains(res, "https://www.googleapis.com/bigquery/v2/projects/p/jobs/job1?location=US") {
@@ -285,6 +294,63 @@ func TestGCPCLaunchers(t *testing.T) {
 	qc := sent["configuration"].(map[string]any)["query"].(map[string]any)
 	if qc["query"] != "SELECT 1" || qc["useLegacySql"] != false || qc["query_parameters"] != nil {
 		t.Errorf("the job sent = %v", sent)
+	}
+	if l, _ := json.Marshal(sent["configuration"].(map[string]any)["labels"]); string(l) != `{"`+PipelineBillingLabel+`":"`+billing+`"}` {
+		t.Errorf("the BigQuery job's configuration.labels = %s, want the run's billing ID alone", l)
+	}
+}
+
+// TestGCPCInsertSystemLabels (#2387): GCPC 2.23.0's label insertion. The
+// Agent Platform launchers merge the payload's labels over the run's
+// system labels (the payload's value wins a key both have); BigQuery's
+// replaces configuration.labels unless the payload has a top-level labels
+// key, which with no configuration.labels is a KeyError.
+func TestGCPCInsertSystemLabels(t *testing.T) {
+	g := &gcpcRun{r: &pipelineRun{labels: map[string]string{PipelineBillingLabel: "1234567890123456789", "team": "run"}}}
+	js := func(v any) string { b, _ := json.Marshal(v); return string(b) }
+	for _, c := range []struct{ payload, want string }{
+		{`{}`, `{"labels":{"vertex-ai-pipelines-run-billing-id":"1234567890123456789"}}`},
+		{`{"labels": null}`, `{"labels":{"vertex-ai-pipelines-run-billing-id":"1234567890123456789"}}`},
+		{`{"labels": {"team": "ml"}}`, `{"labels":{"team":"ml","vertex-ai-pipelines-run-billing-id":"1234567890123456789"}}`},
+		{`{"labels": {"vertex-ai-pipelines-run-billing-id": "mine"}}`, `{"labels":{"vertex-ai-pipelines-run-billing-id":"mine"}}`},
+	} {
+		var p map[string]any
+		_ = json.Unmarshal([]byte(c.payload), &p)
+		if err := g.insertSystemLabels(p); err != nil || js(p) != c.want {
+			t.Errorf("insertSystemLabels(%s) = %s %v, want %s", c.payload, js(p), err, c.want)
+		}
+	}
+	var bad map[string]any
+	_ = json.Unmarshal([]byte(`{"labels": ["a"]}`), &bad)
+	if err := g.insertSystemLabels(bad); err == nil {
+		t.Error("labels of a list: no error")
+	}
+	for _, c := range []struct{ job, want, err string }{
+		{`{}`, `{"configuration":{"labels":{"vertex-ai-pipelines-run-billing-id":"1234567890123456789"}}}`, ""},
+		{`{"configuration": {"query": {}, "labels": {"team": "ml", "vertex-ai-pipelines-run-billing-id": "mine"}}}`,
+			`{"configuration":{"labels":{"vertex-ai-pipelines-run-billing-id":"1234567890123456789"},"query":{}}}`, ""},
+		{`{"labels": {}, "configuration": {"labels": {"team": "ml"}}}`,
+			`{"configuration":{"labels":{"team":"ml","vertex-ai-pipelines-run-billing-id":"1234567890123456789"}},"labels":{}}`, ""},
+		{`{"labels": {}, "configuration": {}}`, "", "KeyError: 'labels'"},
+	} {
+		var job map[string]any
+		_ = json.Unmarshal([]byte(c.job), &job)
+		err := g.bqInsertSystemLabels(job)
+		if c.err != "" {
+			if err == nil || err.Error() != c.err {
+				t.Errorf("bqInsertSystemLabels(%s) = %v, want %s", c.job, err, c.err)
+			}
+			continue
+		}
+		if err != nil || js(job) != c.want {
+			t.Errorf("bqInsertSystemLabels(%s) = %s %v, want %s", c.job, js(job), err, c.want)
+		}
+	}
+	// A run with no system labels leaves the payload's as they are.
+	none := &gcpcRun{r: &pipelineRun{}}
+	job := map[string]any{"configuration": map[string]any{"labels": map[string]any{"team": "ml"}}}
+	if err := none.bqInsertSystemLabels(job); err != nil || js(job) != `{"configuration":{"labels":{}}}` {
+		t.Errorf("with no system labels, bqInsertSystemLabels = %s %v", js(job), err)
 	}
 }
 

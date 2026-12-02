@@ -42,6 +42,13 @@ package vertexai
 //     (#2362).
 // A launcher this instance has no service for (dataproc, the AutoML,
 // model and endpoint launchers) fails the task naming it.
+//
+// The run's system labels (#2387; its vertex-ai-pipelines-run-billing-id
+// label, VERTEX_AI_PIPELINES_RUN_LABELS) go on each resource as the
+// launchers put them: the CustomJob's, HyperparameterTuningJob's and
+// BatchPredictionJob's labels, the payload's own winning a key both have
+// (attachSystemLabels); and each BigQuery job's configuration.labels,
+// which replace the payload's (bqInsertSystemLabels).
 
 import (
 	"context"
@@ -167,6 +174,82 @@ func truthy(v any) bool {
 	return true
 }
 
+// attachSystemLabels is gcp_labels_util.attach_system_labels (GCPC
+// 2.23.0): the run's system labels (VERTEX_AI_PIPELINES_RUN_LABELS) with
+// existing's merged over them, so a key both have keeps existing's value
+// (the user's); existing null is the system labels alone. With no system
+// labels, existing as it is.
+func (g *gcpcRun) attachSystemLabels(existing any) (any, error) {
+	sys := g.r.systemLabels()
+	if len(sys) == 0 {
+		return existing, nil
+	}
+	out := map[string]any{}
+	for k, v := range sys {
+		out[k] = v
+	}
+	switch e := existing.(type) {
+	case nil:
+	case map[string]any:
+		for k, v := range e {
+			out[k] = v
+		}
+	default:
+		return nil, fmt.Errorf("the payload's labels are not a JSON object: %v", existing)
+	}
+	return out, nil
+}
+
+// insertSystemLabels is the Agent Platform launchers'
+// insert_system_labels_into_payload (custom_job, hyperparameter_tuning_job,
+// batch_prediction_job): the payload's labels, or {}, through
+// attachSystemLabels.
+func (g *gcpcRun) insertSystemLabels(p map[string]any) error {
+	var existing any = map[string]any{}
+	if v, ok := p["labels"]; ok {
+		existing = v
+	}
+	l, err := g.attachSystemLabels(existing)
+	if err != nil {
+		return err
+	}
+	p["labels"] = l
+	return nil
+}
+
+// bqInsertSystemLabels is bigquery_util.insert_system_labels_into_payload
+// (GCPC 2.23.0): the job's configuration.labels become the run's system
+// labels. The launcher checks for the job's top-level labels key but reads
+// configuration.labels, so a payload's configuration.labels (where
+// BigqueryQueryJobOp and BigqueryCreateModelJobOp put their labels
+// argument) are replaced, not merged; they are merged over the system
+// labels only when the payload also has a top-level labels key, and with
+// no configuration.labels that is the launcher's KeyError.
+func (g *gcpcRun) bqInsertSystemLabels(job map[string]any) error {
+	conf, ok := job["configuration"].(map[string]any)
+	if !ok {
+		if job["configuration"] != nil {
+			return fmt.Errorf("the BigQuery job payload's configuration is not a JSON object")
+		}
+		conf = map[string]any{}
+		job["configuration"] = conf
+	}
+	var existing any = map[string]any{}
+	if _, top := job["labels"]; top {
+		v, ok := conf["labels"]
+		if !ok {
+			return fmt.Errorf("KeyError: 'labels'")
+		}
+		existing = v
+	}
+	l, err := g.attachSystemLabels(existing)
+	if err != nil {
+		return err
+	}
+	conf["labels"] = l
+	return nil
+}
+
 // gcpcRun is one launcher invocation.
 type gcpcRun struct {
 	r         *pipelineRun
@@ -284,6 +367,9 @@ func (g *gcpcRun) customJob(ctx context.Context, project, location string) error
 	if err != nil {
 		return err
 	}
+	if err := g.insertSystemLabels(p); err != nil {
+		return err
+	}
 	if js, ok := p["job_spec"].(map[string]any); ok {
 		if sc, ok := js["scheduling"].(map[string]any); ok && sc["strategy"] != "FLEX_START" {
 			delete(sc, "max_wait_duration")
@@ -314,6 +400,9 @@ func (g *gcpcRun) customJob(ctx context.Context, project, location string) error
 func (g *gcpcRun) hyperparameterTuningJob(ctx context.Context, project, location string) error {
 	p, err := g.payload()
 	if err != nil {
+		return err
+	}
+	if err := g.insertSystemLabels(p); err != nil {
 		return err
 	}
 	b, _ := json.Marshal(removeEmpty(p))
@@ -365,6 +454,9 @@ func (g *gcpcRun) batchPrediction(ctx context.Context, project, location string)
 		}
 		mm["artifact_uri"] = list[0].URI
 		p["unmanaged_container_model"] = mm
+	}
+	if err := g.insertSystemLabels(p); err != nil {
+		return err
 	}
 	p = removeEmpty(p).(map[string]any)
 	addBQ := func(section, field, key string) {
@@ -642,6 +734,14 @@ func (g *gcpcRun) bigquery(ctx context.Context, project, location, launcher stri
 	if job == nil {
 		job = map[string]any{}
 	}
+	// create_query_job inserts the run's system labels into the payload as
+	// it reads it, and create_job again before it inserts the job;
+	// bigquery_export_model_job calls create_job alone.
+	if launcher != "export_model" {
+		if err := g.bqInsertSystemLabels(job); err != nil {
+			return err
+		}
+	}
 	var override map[string]any
 	if o := g.args["job_configuration_query_override"]; o != "" {
 		if err := json.Unmarshal([]byte(o), &override); err != nil {
@@ -681,6 +781,9 @@ func (g *gcpcRun) bigquery(ctx context.Context, project, location, launcher stri
 			job["jobReference"] = ref
 		}
 		ref["location"] = location
+	}
+	if err := g.bqInsertSystemLabels(job); err != nil {
+		return err
 	}
 	body, _ := json.Marshal(job)
 	code, out, err := bq.BigQueryREST(ctx, "POST", "/bigquery/v2/projects/"+url.PathEscape(project)+"/jobs", body)

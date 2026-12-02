@@ -423,7 +423,8 @@ func hpTaskStruct(j *aiplatformpb.HyperparameterTuningJob) (*structpb.Value, err
 // cloudml-hypertune SUCCEEDS, each of its 4 trials with a final
 // measurement of the loss it reported; a pipeline of GCPC's
 // HyperparameterTuningJobRunOp (GRID_SEARCH over an integer 1-3) SUCCEEDS
-// with 3 trials, its gcp_resources naming the HyperparameterTuningJob.
+// with 3 trials, its gcp_resources naming the HyperparameterTuningJob,
+// which carries the run's vertex-ai-pipelines-run-billing-id label (#2387).
 // The SDK runs on an internal Docker network whose only route is a relay
 // to the instance's Vertex AI port, and the trials with no network.
 func TestPythonHyperparameterTuning(t *testing.T) {
@@ -530,5 +531,12 @@ func TestPythonHyperparameterTuning(t *testing.T) {
 	}
 	if g.GetState() != aiplatformpb.JobState_JOB_STATE_SUCCEEDED || strings.Join(layers, ",") != "1,2,3" {
 		t.Errorf("the GCPC job = %v, trials' layers %v, want the grid 1,2,3", g.GetState(), layers)
+	}
+	// The run's billing ID label, which GCPC's launcher adds to the job's
+	// labels (#2387; HyperparameterTuningJobRunOp takes no labels of its
+	// own, so it is the job's only one).
+	billing := pj.GetLabels()[gcpcBillingLabel]
+	if len(billing) != 19 || len(g.GetLabels()) != 1 || g.GetLabels()[gcpcBillingLabel] != billing {
+		t.Errorf("the GCPC job's labels = %v, want %s=%s (the run's) alone", g.GetLabels(), gcpcBillingLabel, billing)
 	}
 }

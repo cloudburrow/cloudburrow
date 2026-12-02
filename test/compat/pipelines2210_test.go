@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	aiplatform "cloud.google.com/go/aiplatform/apiv1"
 	"cloud.google.com/go/aiplatform/apiv1/aiplatformpb"
 	"cloud.google.com/go/artifactregistry/apiv1/artifactregistrypb"
 	"cloud.google.com/go/bigquery"
@@ -27,6 +28,20 @@ import (
 // google-cloud-aiplatform 1.x, pinned and hash-locked; the custom jobs'
 // containers and the pipelines' lightweight tasks run in it too.
 const gcpcPyImage = "dev.local/cloudburrow-gcpcpy:test"
+
+// gcpcBillingLabel is the label each Agent Platform pipeline run carries,
+// its billing ID, which GCPC's launchers add to the resources they create
+// (#2362, #2387).
+const gcpcBillingLabel = "vertex-ai-pipelines-run-billing-id"
+
+// gcpcVertexName is the resource name of an Agent Platform gcp_resources
+// URI (https://LOCATION-aiplatform.googleapis.com/v1/NAME).
+func gcpcVertexName(uri string) string {
+	if _, rest, ok := strings.Cut(uri, "-aiplatform.googleapis.com/v1/"); ok {
+		return rest
+	}
+	return uri
+}
 
 // extraRelay starts a second relay on network, reached there as alias, to
 // the host's port (internalNetwork's relay is host.docker.internal), and
@@ -137,7 +152,15 @@ func gcpcArtifact(t *testing.T, d *aiplatformpb.PipelineTaskDetail, key, schema 
 // BigQuery, each task's gcp_resources naming its CustomJob or BigQuery
 // job, with the artifacts GCPC's launchers produce (google.BQTable,
 // google.BQMLModel, the evaluation's system.Artifact), and the custom
-// job's model file in Cloud Storage. aiplatform.CustomContainerTrainingJob
+// job's model file in Cloud Storage. Each CustomJob and BigQuery job
+// carries the run's vertex-ai-pipelines-run-billing-id label, read with
+// the Go clients (#2387): the CustomJob beside its labels argument's
+// team=compat, or with the value its labels argument gave the same key
+// (GCPC keeps the user's); the BigQuery query job alone, its labels
+// argument's team=compat replaced (GCPC 2.23.0's
+// bigquery_util.insert_system_labels_into_payload checks the payload's
+// top-level labels key, so configuration.labels is overwritten).
+// aiplatform.CustomContainerTrainingJob
 // runs a TrainingPipeline that SUCCEEDS and uploads a Model with the
 // trained artifacts. The SDK runs on an internal Docker network whose only
 // routes are relays to the instance's Vertex AI and Cloud Run ports, and
@@ -263,7 +286,7 @@ func TestPythonGCPC(t *testing.T) {
 	if comp.GetState() != aiplatformpb.PipelineState_PIPELINE_STATE_SUCCEEDED {
 		t.Fatalf("the components run = %v %v\n%s", comp.GetState(), comp.GetError(), out)
 	}
-	for _, name := range []string{"custom-job", "query", "create-model", "evaluate", "predict", "export-model", "create-transform-model", "export-transform-model"} {
+	for _, name := range []string{"custom-job", "custom-job-own-billing", "query", "create-model", "evaluate", "predict", "export-model", "create-transform-model", "export-transform-model"} {
 		if d := gcpcTask(t, comp, name); d != nil && d.GetState() != aiplatformpb.PipelineTaskDetail_SUCCEEDED {
 			t.Errorf("task %s = %v %v", name, d.GetState(), d.GetError())
 		}
@@ -273,11 +296,58 @@ func TestPythonGCPC(t *testing.T) {
 	if len(cj) != 1 || cj[0].ResourceType != "CustomJob" || !strings.HasPrefix(cj[0].ResourceURI, prefix) {
 		t.Errorf("custom-job's gcp_resources = %v, want one CustomJob under %s", cj, prefix)
 	}
+	// The run's billing ID label on each CustomJob (#2387), read with the
+	// Go client.
+	billing := comp.GetLabels()[gcpcBillingLabel]
+	if len(billing) != 19 || strings.Trim(billing, "0123456789") != "" {
+		t.Errorf("the components run's labels = %v, want a 19-digit %s", comp.GetLabels(), gcpcBillingLabel)
+	}
+	jc, err := aiplatform.NewJobClient(ctx, vertexOpts(endpoint)...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer jc.Close()
+	for task, want := range map[string]map[string]string{
+		"custom-job":             {gcpcBillingLabel: billing, "team": "compat"},
+		"custom-job-own-billing": {gcpcBillingLabel: "user-set"},
+	} {
+		r := gcpcResources(t, gcpcTask(t, comp, task))
+		if len(r) != 1 {
+			continue
+		}
+		cj, err := jc.GetCustomJob(ctx, &aiplatformpb.GetCustomJobRequest{Name: gcpcVertexName(r[0].ResourceURI)})
+		if err != nil {
+			t.Errorf("GetCustomJob of %s: %v", task, err)
+			continue
+		}
+		if fmt.Sprint(cj.GetLabels()) != fmt.Sprint(want) {
+			t.Errorf("%s's CustomJob labels = %v, want %v", task, cj.GetLabels(), want)
+		}
+	}
 	for _, name := range []string{"query", "create-model", "evaluate", "predict", "export-model"} {
 		r := gcpcResources(t, gcpcTask(t, comp, name))
 		bqPrefix := "https://www.googleapis.com/bigquery/v2/projects/" + bqProject + "/jobs/"
 		if len(r) != 1 || r[0].ResourceType != "BigQueryJob" || !strings.HasPrefix(r[0].ResourceURI, bqPrefix) {
 			t.Errorf("%s's gcp_resources = %v, want one BigQueryJob under %s", name, r, bqPrefix)
+			continue
+		}
+		// The BigQuery job's configuration.labels, read with the Go
+		// client: the run's billing ID alone (query's team=compat is
+		// replaced, as GCPC 2.23.0 replaces it).
+		id, loc, _ := strings.Cut(strings.TrimPrefix(r[0].ResourceURI, bqPrefix), "?location=")
+		bj, err := bq.JobFromIDLocation(ctx, id, loc)
+		if err != nil {
+			t.Errorf("%s's BigQuery job %s: %v", name, id, err)
+			continue
+		}
+		cfg, err := bj.Config()
+		if err != nil {
+			t.Errorf("%s's BigQuery job's configuration: %v", name, err)
+			continue
+		}
+		qc, ok := cfg.(*bigquery.QueryConfig)
+		if !ok || fmt.Sprint(qc.Labels) != fmt.Sprint(map[string]string{gcpcBillingLabel: billing}) {
+			t.Errorf("%s's BigQuery job's labels = %+v, want %s=%s alone", name, cfg, gcpcBillingLabel, billing)
 		}
 	}
 	if m := gcpcArtifact(t, gcpcTask(t, comp, "query"), "destination_table", "google.BQTable"); m != nil &&
