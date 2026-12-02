@@ -6,11 +6,15 @@
 #
 #   scripts/compat-durations.sh <run-id>... > scripts/compat-durations.tsv
 #
-# Each test's longest time over the runs, from its top-level PASS or FAIL
-# line: compat.log, probe-setup.log, restart.log, e2e.log and k8s.log as c
-# (compat), browser.log as b, and a browser test that walk.log reports (an
-# instance of its own) as w. Runs from before the compat parts uploaded no
-# browser.log, so give runs since then.
+# Each test's longest time over the runs, from its PASS or FAIL line or
+# its subtests' (a test whose subtests are parallel reports 0.00s itself,
+# its subtests running after it returns: TestCloudSQLReadPools' sibling
+# TestCloudSQLReadReplicasBeforePostgres12 took 49 s and had no row, main
+# CI 46831933133's sqlreplicas 6/12): compat.log, probe-setup.log,
+# restart.log, e2e.log and k8s.log as c (compat), browser.log as b, and a
+# browser test that walk.log reports (an instance of its own) as w. Runs
+# from before the compat parts uploaded no browser.log, so give runs
+# since then.
 # The x rows, a shard's own steps, have no test line to time them, so they
 # are kept from the current file, as are the rows of a shard none of the
 # runs has logs of: give ci.yml runs, nightly-sql-ephemeral.yml runs (its
@@ -44,8 +48,8 @@ for run in "$@"; do
       [ -f "$d/$f" ] || continue
       kind=c
       [ "$f" = browser.log ] && kind=b
-      grep -E -- '^--- (PASS|FAIL): Test[A-Za-z0-9_]+ \([0-9.]+s\)' "$d/$f" |
-        sed -E 's/^--- [A-Z]+: (Test[A-Za-z0-9_]+) \(([0-9.]+)s\).*/\1 \2/' |
+      grep -E -- '^ *--- (PASS|FAIL): Test[A-Za-z0-9_]+(/[^ ]+)? \([0-9.]+s\)' "$d/$f" |
+        sed -E 's/^ *--- [A-Z]+: (Test[A-Za-z0-9_]+)(\/[^ ]+)? \(([0-9.]+)s\).*/\1 \3/' |
         awk -v shard="$shard" -v kind="$kind" -v walk=" $walk " '{
           k = kind
           if (k == "b" && index(walk, " " $1 " ")) k = "w"
