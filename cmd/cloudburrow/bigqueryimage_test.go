@@ -14,7 +14,6 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/bigqueryimage/bigqueryimagetest"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/doctor"
-	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 	"github.com/cloudburrow/cloudburrow/internal/storageimage/storageimagetest"
 )
 
@@ -70,7 +69,7 @@ func TestBigQueryPreflightAndOfflinePlan(t *testing.T) {
 		if r := bigQueryEmbedResult(cfg, "arm64"); r.Level != doctor.LevelOK || !strings.Contains(r.Detail, "not needed") {
 			t.Errorf("doctor row = %+v", r)
 		}
-		if plan := offlinePlan(context.Background(), cfg, prefetch.ExecRunner{}); plan.BigQuery {
+		if plan := offlinePlan(context.Background(), cfg, fixedArchRunner("arm64")); plan.BigQuery {
 			t.Errorf("the plan builds a BigQuery image without BigQuery: %+v", plan)
 		}
 	})
@@ -80,7 +79,7 @@ func TestBigQueryPreflightAndOfflinePlan(t *testing.T) {
 		if err := preflightBigQuery(cfg, "arm64", io.Discard); err != nil {
 			t.Errorf("preflight = %v", err)
 		}
-		plan := offlinePlan(context.Background(), cfg, prefetch.ExecRunner{})
+		plan := offlinePlan(context.Background(), cfg, fixedArchRunner("arm64"))
 		want, err := bigqueryimage.TagFor(plan.Arch)
 		if err != nil {
 			t.Fatal(err)

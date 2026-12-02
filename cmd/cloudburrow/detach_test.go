@@ -44,7 +44,7 @@ func TestMain(m *testing.M) {
 		main()
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	os.Exit(hermeticMain(m)) // never this machine's Docker (#2397)
 }
 
 // slowComponent stands in for the cluster: it becomes ready after a delay, or

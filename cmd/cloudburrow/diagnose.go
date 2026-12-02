@@ -142,6 +142,14 @@ func tokenFileAdmin(cfg config.Config) adminGetter {
 	}
 }
 
+// diagnoseDoctorEnv and diagnoseRunner are how collectDiagnostics reads
+// this machine (its Docker, its tools, the registries it reaches): the real
+// ones, which unit tests replace with fakes (#2397).
+var (
+	diagnoseDoctorEnv                 = doctor.RealEnv
+	diagnoseRunner    prefetch.Runner = prefetch.ExecRunner{}
+)
+
 func collectDiagnostics(ctx context.Context, cfg config.Config, k *kubectl, admin adminGetter) *bundle {
 	b := &bundle{files: map[string][]byte{}, m: diagnoseManifest{
 		Format: "cloudburrow-diagnose", Version: 1, Producer: version.Get().String(),
@@ -155,8 +163,8 @@ func collectDiagnostics(ctx context.Context, cfg config.Config, k *kubectl, admi
 		b.fail("configuration", err)
 	}
 	var doc bytes.Buffer
-	report := doctor.Run(ctx, doctor.RealEnv(), doctorOptions(cfg))
-	arch := daemonArch(ctx, prefetch.ExecRunner{})
+	report := doctor.Run(ctx, diagnoseDoctorEnv(), doctorOptions(cfg))
+	arch := daemonArch(ctx, diagnoseRunner)
 	report.Results = append(report.Results, storageEmbedResult(cfg, arch), bigQueryEmbedResult(cfg, arch), ephemeralPortsResult(cfg))
 	report.Write(&doc)
 	b.add("doctor", "doctor.txt", doc.Bytes())
