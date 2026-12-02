@@ -8,13 +8,13 @@ package vertexai
 // contentsDeltaUri files, and the documented behaviour each follows is
 // written beside it.
 //
-// What is not served, and answers UNIMPLEMENTED: an index endpoint on a VPC
-// network (VPC Network Peering, `network`) or with Private Service Connect
-// (`private_service_connect_config`): neither network exists here, so a
-// query could not reach one. A public endpoint is served: its
-// publicEndpointDomainName has Google's form and is not resolvable; its
-// queries are answered on this endpoint, which serves every
-// MatchService call.
+// An index endpoint is public, on a VPC network or with Private Service
+// Connect (vectorsearchprivate.go, #2364); a private one is queried in its
+// network through the container MatchService (vectorsearchmatch.go). A
+// public endpoint's publicEndpointDomainName has Google's form; its queries
+// are answered on this endpoint, where the SDKs send them (the Python SDK's
+// find_neighbors with aiplatform.init's api_endpoint). Customer-managed
+// keys are vectorsearchcmek.go's.
 
 import (
 	"context"
@@ -39,6 +39,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/aipfilter"
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
+	"github.com/cloudburrow/cloudburrow/internal/cmek"
 	"github.com/cloudburrow/cloudburrow/internal/lro"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
 )
@@ -57,9 +58,9 @@ const vsMetadataSchema = "gs://google-cloud-aiplatform/schema/matchingengine/met
 // The documented limits (vectorsearch.md lists each with its source).
 const (
 	vsMaxDisplayName   = 128
-	vsMaxNeighbors     = 10000 // UNVERIFIED, see vectorsearch.md
+	vsMaxNeighbors     = 10000 // UNVERIFIED (re-read 2026-12-01), see vectorsearch.md
 	vsMaxReadIDs       = 1000  // ReadIndexDatapoints: "A maximum of 1000 datapoints can be retrieved in a batch"
-	vsMaxUpsert        = 1000  // UNVERIFIED, see vectorsearch.md
+	vsMaxUpsert        = 1000  // UNVERIFIED (re-read 2026-12-01), see vectorsearch.md
 	vsMaxDeployedIDLen = 128
 	vsMaxDeployed      = 20 // "A maximum of 20 indexes can be deployed on a single endpoint"
 	vsMaxFiles         = 5000
@@ -74,14 +75,33 @@ type vsIndex struct {
 	points map[string]*vsPoint
 	// busy is the running operation that imports into it, "" for none.
 	busy string
+	// probe is set for an index with a customer-managed key
+	// (vectorsearchcmek.go): opening it checks the key. sealed is its
+	// datapoints as the state file keeps them, sealedSum what they were
+	// when sealed, and locked marks an index loaded with them sealed,
+	// until its key opens them.
+	probe     *cmek.Sealed
+	sealed    *cmek.Sealed
+	sealedSum [32]byte
+	locked    bool
 }
 
 type vsStore struct {
 	mu        sync.Mutex
+	srv       *Server
 	file      string
 	objects   VectorObjects
 	indexes   map[string]*vsIndex
 	endpoints map[string]*aiplatformpb.IndexEndpoint
+	// probes are the endpoints' with a customer-managed key, by name.
+	probes map[string]cmek.Sealed
+	// nets and auto are Compute Engine's networks and the Network
+	// Connectivity API's automation, for the private endpoints
+	// (vectorsearchprivate.go); nil without Compute Engine.
+	nets VectorNetworks
+	auto VectorAutomation
+	// planes are the private endpoints' listeners, by index endpoint.
+	planes map[string]*vsPlane
 	// bg is the imports running; Stop joins them before the state file's
 	// owner is done with it.
 	bg sync.WaitGroup
@@ -91,7 +111,8 @@ func (s *Server) vectors() *vsStore {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.vs == nil {
-		s.vs = &vsStore{indexes: map[string]*vsIndex{}, endpoints: map[string]*aiplatformpb.IndexEndpoint{}}
+		s.vs = &vsStore{srv: s, indexes: map[string]*vsIndex{}, endpoints: map[string]*aiplatformpb.IndexEndpoint{},
+			probes: map[string]cmek.Sealed{}, planes: map[string]*vsPlane{}}
 	}
 	if s.ops == nil {
 		s.ops = lro.NewStore(nil)
@@ -108,6 +129,7 @@ func (s *Server) SetVectorSearch(objects VectorObjects, file string) {
 	defer st.mu.Unlock()
 	st.objects, st.file = objects, file
 	st.load()
+	st.syncPlanesLocked()
 }
 
 // waitVectorSearch joins the running imports until ctx ends.
@@ -126,12 +148,21 @@ func (s *Server) waitVectorSearch(ctx context.Context) {
 	}
 }
 
+// vsSavedIndex is an index as the state file keeps it: with a
+// customer-managed key, its datapoints sealed (Sealed) and its probe,
+// never in the clear.
+type vsSavedIndex struct {
+	Index      json.RawMessage   `json:"index"`
+	Datapoints []json.RawMessage `json:"datapoints,omitempty"`
+	Sealed     *cmek.Sealed      `json:"sealedDatapoints,omitempty"`
+	Probe      *cmek.Sealed      `json:"keyProbe,omitempty"`
+}
+
 type vsSaved struct {
-	Indexes []struct {
-		Index      json.RawMessage   `json:"index"`
-		Datapoints []json.RawMessage `json:"datapoints,omitempty"`
-	} `json:"indexes"`
+	Indexes   []vsSavedIndex    `json:"indexes"`
 	Endpoints []json.RawMessage `json:"indexEndpoints"`
+	// Probes are the endpoints' with a customer-managed key.
+	Probes map[string]cmek.Sealed `json:"endpointKeyProbes,omitempty"`
 }
 
 func (st *vsStore) load() {
@@ -159,6 +190,10 @@ func (st *vsStore) load() {
 				v.points[dp.GetDatapointId()] = newVSPoint(sp, dp)
 			}
 		}
+		if e.Probe != nil {
+			// Its datapoints stay sealed until its key opens them.
+			v.probe, v.sealed, v.locked = e.Probe, e.Sealed, true
+		}
 		st.indexes[ix.GetName()] = v
 	}
 	for _, e := range saved.Endpoints {
@@ -167,6 +202,9 @@ func (st *vsStore) load() {
 			st.endpoints[ie.GetName()] = ie
 		}
 	}
+	for n, p := range saved.Probes {
+		st.probes[n] = p
+	}
 }
 
 // save writes the state file; the caller holds st.mu.
@@ -174,25 +212,33 @@ func (st *vsStore) save() {
 	if st.file == "" {
 		return
 	}
-	type savedIndex struct {
-		Index      json.RawMessage   `json:"index"`
-		Datapoints []json.RawMessage `json:"datapoints,omitempty"`
-	}
-	out := struct {
-		Indexes   []savedIndex      `json:"indexes"`
-		Endpoints []json.RawMessage `json:"indexEndpoints"`
-	}{Indexes: []savedIndex{}, Endpoints: []json.RawMessage{}}
+	out := vsSaved{Indexes: []vsSavedIndex{}, Endpoints: []json.RawMessage{}, Probes: st.probes}
 	for _, n := range sortedNames(st.indexes) {
 		v := st.indexes[n]
-		b, err := protojson.Marshal(v.ix)
+		kept := proto.Clone(v.ix).(*aiplatformpb.Index)
+		// The stats, which an index loaded with its datapoints sealed
+		// answers until they are opened.
+		kept.IndexStats = st.view(v).GetIndexStats()
+		b, err := protojson.Marshal(kept)
 		if err != nil {
 			continue
 		}
-		si := savedIndex{Index: b}
+		si := vsSavedIndex{Index: b}
+		var points []json.RawMessage
 		for _, id := range sortedNames(v.points) {
 			if d, err := protojson.Marshal(v.points[id].dp); err == nil {
-				si.Datapoints = append(si.Datapoints, d)
+				points = append(points, d)
 			}
+		}
+		switch {
+		case v.probe == nil:
+			si.Datapoints = points
+		case v.locked:
+			si.Probe, si.Sealed = v.probe, v.sealed
+		default:
+			enc, _ := json.Marshal(points)
+			st.srv.vsSealPoints(v, enc)
+			si.Probe, si.Sealed = v.probe, v.sealed
 		}
 		out.Indexes = append(out.Indexes, si)
 	}
@@ -363,16 +409,18 @@ func (st *vsStore) endpoint(name string) (*aiplatformpb.IndexEndpoint, error) {
 // view is an index as the API returns it: its stats and deployments now.
 func (st *vsStore) view(v *vsIndex) *aiplatformpb.Index {
 	out := proto.Clone(v.ix).(*aiplatformpb.Index)
-	var dense, sparse int64
-	for _, p := range v.points {
-		if p.dense != nil {
-			dense++
+	if !v.locked {
+		var dense, sparse int64
+		for _, p := range v.points {
+			if p.dense != nil {
+				dense++
+			}
+			if p.sparse != nil {
+				sparse++
+			}
 		}
-		if p.sparse != nil {
-			sparse++
-		}
+		out.IndexStats = &aiplatformpb.IndexStats{VectorsCount: dense, SparseVectorsCount: sparse, ShardsCount: 1}
 	}
-	out.IndexStats = &aiplatformpb.IndexStats{VectorsCount: dense, SparseVectorsCount: sparse, ShardsCount: 1}
 	out.DeployedIndexes = nil
 	for _, n := range sortedNames(st.endpoints) {
 		for _, d := range st.endpoints[n].GetDeployedIndexes() {
@@ -408,8 +456,9 @@ func (s *Server) registerVectorSearch(srv grpc.ServiceRegistrar) {
 	aiplatformpb.RegisterMatchServiceServer(srv, &matchService{s: s})
 }
 
-func (is *indexService) CreateIndex(_ context.Context, req *aiplatformpb.CreateIndexRequest) (*longrunningpb.Operation, error) {
-	if _, _, err := vsParent(req.GetParent()); err != nil {
+func (is *indexService) CreateIndex(ctx context.Context, req *aiplatformpb.CreateIndexRequest) (*longrunningpb.Operation, error) {
+	project, location, err := vsParent(req.GetParent())
+	if err != nil {
 		return nil, grpcError(err)
 	}
 	in := req.GetIndex()
@@ -421,9 +470,6 @@ func (is *indexService) CreateIndex(_ context.Context, req *aiplatformpb.CreateI
 	}
 	if err := checkLabels(in.GetLabels()); err != nil {
 		return nil, grpcError(err)
-	}
-	if in.GetEncryptionSpec().GetKmsKeyName() != "" {
-		return nil, grpcError(apierror.Unimplemented("index.encryption_spec (CMEK) is not supported for Vector Search indexes on CloudBurrow"))
 	}
 	if u := in.GetMetadataSchemaUri(); u != "" && u != vsMetadataSchema {
 		return nil, grpcError(apierror.InvalidArgument("index.metadata_schema_uri %q is not %s", u, vsMetadataSchema))
@@ -453,6 +499,14 @@ func (is *indexService) CreateIndex(_ context.Context, req *aiplatformpb.CreateI
 	now := time.Now()
 	ix := proto.Clone(in).(*aiplatformpb.Index)
 	ix.Name = req.GetParent() + "/indexes/" + numericID()
+	var probe *cmek.Sealed
+	if key := vsKeyOf(in.GetEncryptionSpec()); key != "" {
+		p, err := is.s.vsCheckKey(ctx, "index.encryption_spec.kms_key_name", ix.GetName(), project, location, key)
+		if err != nil {
+			return nil, grpcError(err)
+		}
+		probe = &p
+	}
 	ix.MetadataSchemaUri = vsMetadataSchema
 	if ix.IndexUpdateMethod == aiplatformpb.Index_INDEX_UPDATE_METHOD_UNSPECIFIED {
 		ix.IndexUpdateMethod = aiplatformpb.Index_BATCH_UPDATE
@@ -461,8 +515,8 @@ func (is *indexService) CreateIndex(_ context.Context, req *aiplatformpb.CreateI
 	ix.Etag, ix.DeployedIndexes, ix.IndexStats = newEtag(), nil, nil
 	ix.SatisfiesPzs, ix.SatisfiesPzi = false, false
 	// The import's delta URI is the request's, not the index's state
-	// (Google returns metadata without it after the import, UNVERIFIED).
-	v := &vsIndex{ix: ix, space: sp, points: map[string]*vsPoint{}}
+	// (Google returns metadata without it after the import, UNVERIFIED, re-read 2026-12-01).
+	v := &vsIndex{ix: ix, space: sp, points: map[string]*vsPoint{}, probe: probe}
 	op := is.s.newOp(ix.GetName())
 	meta := &aiplatformpb.CreateIndexOperationMetadata{GenericMetadata: genericMeta(now, now)}
 	_ = is.s.ops.SetMetadata(op, meta)
@@ -540,7 +594,7 @@ func (is *indexService) ListIndexes(_ context.Context, req *aiplatformpb.ListInd
 // metadata (a new contentsDeltaUri) imports into the index: incrementally,
 // or replacing every datapoint with isCompleteOverwrite. The index's
 // config cannot change.
-func (is *indexService) UpdateIndex(_ context.Context, req *aiplatformpb.UpdateIndexRequest) (*longrunningpb.Operation, error) {
+func (is *indexService) UpdateIndex(ctx context.Context, req *aiplatformpb.UpdateIndexRequest) (*longrunningpb.Operation, error) {
 	in := req.GetIndex()
 	st := is.s.vectors()
 	st.mu.Lock()
@@ -627,6 +681,14 @@ func (is *indexService) UpdateIndex(_ context.Context, req *aiplatformpb.UpdateI
 		st.mu.Unlock()
 		return nil, grpcError(apierror.FailedPrecondition("Index %s is being updated by operation %s; wait for it to finish", in.GetName(), v.busy))
 	}
+	if cfg != nil {
+		// A batch update writes the index's datapoints: its key must open
+		// them.
+		if err := is.s.vsUnlock(ctx, v); err != nil {
+			st.mu.Unlock()
+			return nil, grpcError(err)
+		}
+	}
 	now := time.Now()
 	next.UpdateTime, next.Etag = timestamppb.New(now), newEtag()
 	op := is.s.newOp(in.GetName())
@@ -706,12 +768,15 @@ func (is *indexService) DeleteIndex(_ context.Context, req *aiplatformpb.DeleteI
 // UpsertDatapoints adds or replaces datapoints of a STREAM_UPDATE index,
 // visible to its deployments at once. With update_mask all_restricts, an
 // existing datapoint's restricts (token and numeric) alone are replaced.
-func (is *indexService) UpsertDatapoints(_ context.Context, req *aiplatformpb.UpsertDatapointsRequest) (*aiplatformpb.UpsertDatapointsResponse, error) {
+func (is *indexService) UpsertDatapoints(ctx context.Context, req *aiplatformpb.UpsertDatapointsRequest) (*aiplatformpb.UpsertDatapointsResponse, error) {
 	st := is.s.vectors()
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	v, err := st.index(req.GetIndex())
 	if err != nil {
+		return nil, grpcError(err)
+	}
+	if err := is.s.vsUnlock(ctx, v); err != nil {
 		return nil, grpcError(err)
 	}
 	if v.ix.GetIndexUpdateMethod() != aiplatformpb.Index_STREAM_UPDATE {
@@ -760,12 +825,15 @@ func (is *indexService) UpsertDatapoints(_ context.Context, req *aiplatformpb.Up
 
 // RemoveDatapoints removes datapoints of a STREAM_UPDATE index by ID; an
 // ID the index does not hold is ignored.
-func (is *indexService) RemoveDatapoints(_ context.Context, req *aiplatformpb.RemoveDatapointsRequest) (*aiplatformpb.RemoveDatapointsResponse, error) {
+func (is *indexService) RemoveDatapoints(ctx context.Context, req *aiplatformpb.RemoveDatapointsRequest) (*aiplatformpb.RemoveDatapointsResponse, error) {
 	st := is.s.vectors()
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	v, err := st.index(req.GetIndex())
 	if err != nil {
+		return nil, grpcError(err)
+	}
+	if err := is.s.vsUnlock(ctx, v); err != nil {
 		return nil, grpcError(err)
 	}
 	if v.ix.GetIndexUpdateMethod() != aiplatformpb.Index_STREAM_UPDATE {
@@ -787,7 +855,7 @@ func vsDomain(project, location string) string {
 	return fmt.Sprintf("%d.%s-%d.vdb.vertexai.goog", 1_000_000_000+rand.Int64N(9_000_000_000), location, resource.ProjectNumber(project))
 }
 
-func (es *indexEndpointService) CreateIndexEndpoint(_ context.Context, req *aiplatformpb.CreateIndexEndpointRequest) (*longrunningpb.Operation, error) {
+func (es *indexEndpointService) CreateIndexEndpoint(ctx context.Context, req *aiplatformpb.CreateIndexEndpointRequest) (*longrunningpb.Operation, error) {
 	project, location, err := vsParent(req.GetParent())
 	if err != nil {
 		return nil, grpcError(err)
@@ -802,39 +870,36 @@ func (es *indexEndpointService) CreateIndexEndpoint(_ context.Context, req *aipl
 	if err := checkLabels(in.GetLabels()); err != nil {
 		return nil, grpcError(err)
 	}
-	if in.GetEncryptionSpec().GetKmsKeyName() != "" {
-		return nil, grpcError(apierror.Unimplemented("index_endpoint.encryption_spec (CMEK) is not supported for Vector Search on CloudBurrow"))
-	}
-	psc := in.GetEnablePrivateServiceConnect() || in.GetPrivateServiceConnectConfig().GetEnablePrivateServiceConnect()
-	if in.GetPublicEndpointEnabled() && (in.GetNetwork() != "" || psc) {
-		return nil, grpcError(apierror.InvalidArgument("index_endpoint.public_endpoint_enabled cannot be set with network or private_service_connect_config: " +
-			"an index endpoint is public, on a VPC network, or Private Service Connect"))
-	}
-	if in.GetNetwork() != "" && psc {
-		return nil, grpcError(apierror.InvalidArgument("index_endpoint.network and private_service_connect_config cannot both be set"))
-	}
-	if in.GetNetwork() != "" {
-		return nil, grpcError(apierror.Unimplemented("index endpoints on a VPC network (VPC Network Peering, index_endpoint.network) are not served on " +
-			"CloudBurrow: no peered network reaches this machine. Create a public endpoint (public_endpoint_enabled); see docs/vectorsearch.md"))
-	}
-	if psc {
-		return nil, grpcError(apierror.Unimplemented("index endpoints with Private Service Connect are not served on CloudBurrow: no service attachment " +
-			"or forwarding rule reaches this machine. Create a public endpoint (public_endpoint_enabled); see docs/vectorsearch.md"))
-	}
-	if !in.GetPublicEndpointEnabled() {
-		return nil, grpcError(apierror.InvalidArgument("index_endpoint must be public (public_endpoint_enabled), on a VPC network (network) " +
-			"or use Private Service Connect (private_service_connect_config)"))
+	st := es.s.vectors()
+	st.mu.Lock()
+	err = st.checkNetworking(project, in)
+	st.mu.Unlock()
+	if err != nil {
+		return nil, grpcError(err)
 	}
 	now := time.Now()
 	e := proto.Clone(in).(*aiplatformpb.IndexEndpoint)
 	e.Name = req.GetParent() + "/indexEndpoints/" + numericID()
 	e.CreateTime, e.UpdateTime, e.Etag = timestamppb.New(now), timestamppb.New(now), newEtag()
 	e.DeployedIndexes = nil
-	e.PublicEndpointDomainName = vsDomain(project, location)
+	e.PublicEndpointDomainName = ""
+	if e.GetPublicEndpointEnabled() {
+		e.PublicEndpointDomainName = vsDomain(project, location)
+	}
 	e.SatisfiesPzs, e.SatisfiesPzi = false, false
-	st := es.s.vectors()
+	var probe *cmek.Sealed
+	if key := vsKeyOf(in.GetEncryptionSpec()); key != "" {
+		p, err := es.s.vsCheckKey(ctx, "index_endpoint.encryption_spec.kms_key_name", e.GetName(), project, location, key)
+		if err != nil {
+			return nil, grpcError(err)
+		}
+		probe = &p
+	}
 	st.mu.Lock()
 	st.endpoints[e.GetName()] = e
+	if probe != nil {
+		st.probes[e.GetName()] = *probe
+	}
 	st.save()
 	out := proto.Clone(e).(*aiplatformpb.IndexEndpoint)
 	st.mu.Unlock()
@@ -852,7 +917,7 @@ func (es *indexEndpointService) GetIndexEndpoint(_ context.Context, req *aiplatf
 	if err != nil {
 		return nil, grpcError(err)
 	}
-	return proto.Clone(e).(*aiplatformpb.IndexEndpoint), nil
+	return st.endpointView(e), nil
 }
 
 func (es *indexEndpointService) ListIndexEndpoints(_ context.Context, req *aiplatformpb.ListIndexEndpointsRequest) (*aiplatformpb.ListIndexEndpointsResponse, error) {
@@ -864,7 +929,7 @@ func (es *indexEndpointService) ListIndexEndpoints(_ context.Context, req *aipla
 	var all []*aiplatformpb.IndexEndpoint
 	for _, n := range sortedNames(st.endpoints) {
 		if strings.HasPrefix(n, req.GetParent()+"/indexEndpoints/") {
-			all = append(all, proto.Clone(st.endpoints[n]).(*aiplatformpb.IndexEndpoint))
+			all = append(all, st.endpointView(st.endpoints[n]))
 		}
 	}
 	st.mu.Unlock()
@@ -913,7 +978,8 @@ func (es *indexEndpointService) UpdateIndexEndpoint(_ context.Context, req *aipl
 	next.UpdateTime, next.Etag = timestamppb.Now(), newEtag()
 	st.endpoints[e.GetName()] = next
 	st.save()
-	return proto.Clone(next).(*aiplatformpb.IndexEndpoint), nil
+	st.publishLocked()
+	return st.endpointView(next), nil
 }
 
 func (es *indexEndpointService) DeleteIndexEndpoint(_ context.Context, req *aiplatformpb.DeleteIndexEndpointRequest) (*longrunningpb.Operation, error) {
@@ -930,7 +996,9 @@ func (es *indexEndpointService) DeleteIndexEndpoint(_ context.Context, req *aipl
 			req.GetName(), e.GetDeployedIndexes()[0].GetId()))
 	}
 	delete(st.endpoints, req.GetName())
+	delete(st.probes, req.GetName())
 	st.save()
+	st.syncPlanesLocked()
 	st.mu.Unlock()
 	return es.s.finished(req.GetName(), &aiplatformpb.DeleteOperationMetadata{GenericMetadata: generic()}, &emptypb.Empty{}, nil)
 }
@@ -977,7 +1045,7 @@ func checkResources(d *aiplatformpb.DeployedIndex) error {
 // DeployIndex deploys an index to the endpoint as a DeployedIndex, which
 // FindNeighbors and ReadIndexDatapoints then query. The operation completes
 // once the deployed index is serving.
-func (es *indexEndpointService) DeployIndex(_ context.Context, req *aiplatformpb.DeployIndexRequest) (*longrunningpb.Operation, error) {
+func (es *indexEndpointService) DeployIndex(ctx context.Context, req *aiplatformpb.DeployIndexRequest) (*longrunningpb.Operation, error) {
 	d := proto.Clone(req.GetDeployedIndex()).(*aiplatformpb.DeployedIndex)
 	if req.GetDeployedIndex() == nil {
 		return nil, grpcError(apierror.InvalidArgument("deployed_index is required"))
@@ -999,13 +1067,6 @@ func (es *indexEndpointService) DeployIndex(_ context.Context, req *aiplatformpb
 	// endpoint on a VPC network.
 	if d.GetDeploymentGroup() == "" {
 		d.DeploymentGroup = "default"
-	}
-	if len(d.GetReservedIpRanges()) > 0 || d.GetDeploymentGroup() != "default" {
-		return nil, grpcError(apierror.Unimplemented("deployed_index.reserved_ip_ranges and a deployment_group other than default apply to an endpoint " +
-			"on a VPC network, which CloudBurrow does not serve"))
-	}
-	if len(d.GetPscAutomationConfigs()) > 0 {
-		return nil, grpcError(apierror.Unimplemented("deployed_index.psc_automation_configs apply to a Private Service Connect endpoint, which CloudBurrow does not serve"))
 	}
 	st := es.s.vectors()
 	st.mu.Lock()
@@ -1053,16 +1114,44 @@ func (es *indexEndpointService) DeployIndex(_ context.Context, req *aiplatformpb
 		st.mu.Unlock()
 		return nil, grpcError(apierror.FailedPrecondition("Index %s is still being built by operation %s", d.GetIndex(), v.busy))
 	}
+	if err := vsSameKey(v.ix, e); err != nil {
+		st.mu.Unlock()
+		return nil, grpcError(err)
+	}
+	// Serving the index reads its datapoints: its key, and the
+	// endpoint's, must be usable.
+	if err := es.s.vsUnlock(ctx, v); err != nil {
+		st.mu.Unlock()
+		return nil, grpcError(err)
+	}
+	if err := es.s.vsUnlockEndpoint(ctx, st, e.GetName()); err != nil {
+		st.mu.Unlock()
+		return nil, grpcError(err)
+	}
+	if err := st.checkDeployNetworking(e, d); err != nil {
+		st.mu.Unlock()
+		return nil, grpcError(err)
+	}
 	now := timestamppb.Now()
 	d.CreateTime, d.IndexSyncTime = now, now
 	if d.GetDisplayName() == "" {
 		d.DisplayName = id
 	}
-	d.PrivateEndpoints = nil
 	e.DeployedIndexes = append(e.DeployedIndexes, d)
 	e.UpdateTime = now
 	st.save()
-	out := proto.Clone(d).(*aiplatformpb.DeployedIndex)
+	st.syncPlanesLocked()
+	call, automated := st.automationOfLocked(e.GetName(), d)
+	st.mu.Unlock()
+	if automated {
+		es.s.automate(call)
+	}
+	st.mu.Lock()
+	view := proto.Clone(d).(*aiplatformpb.DeployedIndex)
+	if vsIsPSC(e) {
+		st.fillAutomation(view)
+	}
+	out := view
 	st.mu.Unlock()
 	return es.s.finished(req.GetIndexEndpoint(), &aiplatformpb.DeployIndexOperationMetadata{GenericMetadata: generic(), DeployedIndexId: id},
 		&aiplatformpb.DeployIndexResponse{DeployedIndex: out}, nil)
@@ -1081,21 +1170,28 @@ func (es *indexEndpointService) UndeployIndex(_ context.Context, req *aiplatform
 		return nil, grpcError(apierror.InvalidArgument("deployed_index_id is required"))
 	}
 	kept := e.DeployedIndexes[:0:0]
-	found := false
+	var gone *aiplatformpb.DeployedIndex
 	for _, d := range e.GetDeployedIndexes() {
 		if d.GetId() == req.GetDeployedIndexId() {
-			found = true
+			gone = d
 			continue
 		}
 		kept = append(kept, d)
 	}
-	if !found {
+	if gone == nil {
 		st.mu.Unlock()
 		return nil, grpcError(apierror.NotFound("DeployedIndex `%s` is not found in IndexEndpoint `%s`.", req.GetDeployedIndexId(), req.GetIndexEndpoint()))
 	}
+	call, automated := st.automationOfLocked(e.GetName(), gone)
 	e.DeployedIndexes, e.UpdateTime = kept, timestamppb.Now()
 	st.save()
+	st.syncPlanesLocked()
 	st.mu.Unlock()
+	if automated {
+		// Its automated endpoints go with it.
+		call.consumers = nil
+		es.s.automate(call)
+	}
 	return es.s.finished(req.GetIndexEndpoint(), &aiplatformpb.UndeployIndexOperationMetadata{GenericMetadata: generic()},
 		&aiplatformpb.UndeployIndexResponse{}, nil)
 }
@@ -1150,6 +1246,35 @@ func (es *indexEndpointService) MutateDeployedIndex(_ context.Context, req *aipl
 
 // ---- MatchService
 
+// publicDeployed is deployed for a query at the regional API: of a public
+// endpoint, its keys usable. The caller holds st.mu.
+func (s *Server) publicDeployed(ctx context.Context, st *vsStore, endpoint, id string) (*vsIndex, error) {
+	e, err := st.endpoint(endpoint)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkPublicQuery(e); err != nil {
+		return nil, err
+	}
+	return s.openDeployed(ctx, st, endpoint, id)
+}
+
+// openDeployed is deployed with the endpoint's and the index's keys
+// checked, and the index's datapoints opened. The caller holds st.mu.
+func (s *Server) openDeployed(ctx context.Context, st *vsStore, endpoint, id string) (*vsIndex, error) {
+	v, err := st.deployed(endpoint, id)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.vsUnlockEndpoint(ctx, st, endpoint); err != nil {
+		return nil, err
+	}
+	if err := s.vsUnlock(ctx, v); err != nil {
+		return nil, err
+	}
+	return v, nil
+}
+
 // deployed returns the index deployed as id on the endpoint; the caller
 // holds st.mu.
 func (st *vsStore) deployed(endpoint, id string) (*vsIndex, error) {
@@ -1172,11 +1297,11 @@ func (st *vsStore) deployed(endpoint, id string) (*vsIndex, error) {
 	return nil, apierror.NotFound("DeployedIndex `%s` is not found in IndexEndpoint `%s`.", id, endpoint)
 }
 
-func (ms *matchService) FindNeighbors(_ context.Context, req *aiplatformpb.FindNeighborsRequest) (*aiplatformpb.FindNeighborsResponse, error) {
+func (ms *matchService) FindNeighbors(ctx context.Context, req *aiplatformpb.FindNeighborsRequest) (*aiplatformpb.FindNeighborsResponse, error) {
 	st := ms.s.vectors()
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	v, err := st.deployed(req.GetIndexEndpoint(), req.GetDeployedIndexId())
+	v, err := ms.s.publicDeployed(ctx, st, req.GetIndexEndpoint(), req.GetDeployedIndexId())
 	if err != nil {
 		return nil, grpcError(err)
 	}
@@ -1238,14 +1363,14 @@ func (v *vsIndex) resolve(f string, q *aiplatformpb.FindNeighborsRequest_Query) 
 	return vq, nil
 }
 
-func (ms *matchService) ReadIndexDatapoints(_ context.Context, req *aiplatformpb.ReadIndexDatapointsRequest) (*aiplatformpb.ReadIndexDatapointsResponse, error) {
+func (ms *matchService) ReadIndexDatapoints(ctx context.Context, req *aiplatformpb.ReadIndexDatapointsRequest) (*aiplatformpb.ReadIndexDatapointsResponse, error) {
 	if n := len(req.GetIds()); n > vsMaxReadIDs {
 		return nil, grpcError(apierror.InvalidArgument("ids has %d entries; a maximum of %d datapoints can be retrieved in a batch", n, vsMaxReadIDs))
 	}
 	st := ms.s.vectors()
 	st.mu.Lock()
 	defer st.mu.Unlock()
-	v, err := st.deployed(req.GetIndexEndpoint(), req.GetDeployedIndexId())
+	v, err := ms.s.publicDeployed(ctx, st, req.GetIndexEndpoint(), req.GetDeployedIndexId())
 	if err != nil {
 		return nil, grpcError(err)
 	}

@@ -77,16 +77,17 @@ func sqlEnginePort(version string) int {
 	return components.CloudSQLPort
 }
 
-// privateServices are network's Cloud SQL private IPs.
+// privateServices are network's Cloud SQL private IPs and Vector Search
+// deployed indexes' addresses (#2364).
 func (s *computeService) privateServices(network string) []compute.PrivateService {
+	out := s.vectorPrivateServices(network)
 	if s.sql == nil {
-		return nil
+		return out
 	}
 	srv := s.sql()
 	if srv == nil {
-		return nil
+		return out
 	}
-	var out []compute.PrivateService
 	for _, ep := range srv.PrivateEndpoints() {
 		if ep.Network != network {
 			continue
@@ -125,6 +126,9 @@ func (s *computeService) sqlNetworkUsers(rel string) []string {
 // serviceAttachment resolves a Private Service Connect endpoint's target,
 // a Cloud SQL instance's service attachment, to the instance's server.
 func (s *computeService) serviceAttachment(link, consumer string) (compute.PrivateService, bool, bool) {
+	if ps, accepted, ok := s.vectorAttachment(link, consumer); ok {
+		return ps, accepted, true
+	}
 	if s.sql == nil {
 		return compute.PrivateService{}, false, false
 	}

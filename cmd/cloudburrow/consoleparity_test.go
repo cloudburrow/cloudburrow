@@ -3058,17 +3058,19 @@ var parityRows = []parityRow{
 		Methods: []string{"IndexService/CreateIndex", "IndexService/GetIndex", "IndexService/ListIndexes", "IndexService/UpdateIndex", "IndexService/DeleteIndex",
 			"IndexService/UpsertDatapoints", "IndexService/RemoveDatapoints", "IndexEndpointService/DeployIndex"},
 		Provider: "vertex-vector-search-indexes", Offers: "Vector Search's Indexes: a Region menu, Create new index (Display name, Description, Cloud Storage folder, " +
-			"Algorithm type, Dimensions, Approximate neighbors count, Update method, Shard size, Distance measure type, Feature norm type; Create), an index's page " +
-			"(its configuration and counts, Deployed indexes), Deploy to endpoint, a batch index's Update (Cloud Storage folder, Complete overwrite), " +
+			"Algorithm type, Dimensions, Approximate neighbors count, Update method, Shard size, Distance measure type, Feature norm type, Encryption: " +
+			"Google-managed or Cloud KMS key; Create), an index's page (its configuration, counts and key, Deployed indexes), Deploy to endpoint (with a " +
+			"private endpoint's Reserved IP ranges, Deployment group and Private Service Connect automation), a batch index's Update (Cloud Storage folder, Complete overwrite), " +
 			"a streaming index's Upsert datapoints and Remove datapoints, and Delete",
-		Tests: []string{"TestVectorSearchThroughThePages"}},
+		Tests: []string{"TestVectorSearchThroughThePages", "TestVectorSearchPrivateEndpointThroughThePages"}},
 	{Resource: "Vector Search index endpoints", Service: "vertexai",
 		Methods: []string{"IndexEndpointService/CreateIndexEndpoint", "IndexEndpointService/GetIndexEndpoint", "IndexEndpointService/ListIndexEndpoints",
 			"IndexEndpointService/DeleteIndexEndpoint", "IndexEndpointService/UndeployIndex", "MatchService/FindNeighbors", "MatchService/ReadIndexDatapoints"},
 		Provider: "vertex-vector-search-endpoints", Offers: "Vector Search's Index endpoints: Create new endpoint (Name, Description, Access: Standard, " +
-			"Private (VPC network peering), Private Service Connect), an endpoint's page (Deployed indexes, Details with the public endpoint domain), " +
-			"Query (a vector or datapoint ID, neighbor count, restricts, crowding), Read datapoints, Undeploy and Delete",
-		Tests: []string{"TestVectorSearchThroughThePages"}},
+			"Private (VPC network peering) with its Network, Private Service Connect with its Project allowlist; Encryption), an endpoint's page " +
+			"(Deployed indexes with each one's private endpoint and deployment group, Details with the public endpoint domain, network, allowlist and key), " +
+			"Query (a vector or datapoint ID, neighbor count, restricts, crowding) and Read datapoints on a public endpoint, Undeploy and Delete",
+		Tests: []string{"TestVectorSearchThroughThePages", "TestVectorSearchPrivateEndpointThroughThePages"}},
 	{Resource: "Vector Search: endpoint and deployment updates", Service: "vertexai",
 		Methods: []string{"IndexEndpointService/UpdateIndexEndpoint", "IndexEndpointService/MutateDeployedIndex"},
 		Excluded: "the Vector Search console pages Google documents (vector-search/create-manage-index, deploy-index-public, read 2026-12-01) " +

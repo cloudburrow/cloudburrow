@@ -3,7 +3,10 @@ package compute
 import (
 	"encoding/json"
 	"net"
+	"strconv"
 	"strings"
+
+	"github.com/cloudburrow/cloudburrow/internal/resource"
 )
 
 // What other services check their network fields against (#1936), with
@@ -39,6 +42,36 @@ func (s *Server) HasNetwork(ref, project string) bool {
 	_ = s.ensureProjectLocked(p)
 	_, ok = s.res[rel]
 	return ok
+}
+
+// ResolveNetwork is the network ref, projects/{project}/global/networks/N
+// with {project} a project number (as Agent Platform's index endpoints
+// name it, #2364) or ID, as this server names it: by the ID of the project
+// whose number that is, project (the caller's) or another this server
+// knows. False when no such network exists.
+func (s *Server) ResolveNetwork(ref, project string) (string, bool) {
+	rel, ok := NetworkName(ref, project)
+	if !ok {
+		return "", false
+	}
+	p := strings.Split(rel, "/")
+	n, err := strconv.ParseInt(p[1], 10, 64)
+	if err != nil {
+		return rel, s.HasNetwork(rel, p[1])
+	}
+	if project != "" && resource.ProjectNumber(project) == n {
+		rel = "projects/" + project + "/global/networks/" + p[4]
+		return rel, s.HasNetwork(rel, project)
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for k := range s.res {
+		q := strings.Split(k, "/")
+		if len(q) == 5 && q[0] == "projects" && q[2] == "global" && q[3] == "networks" && q[4] == p[4] && resource.ProjectNumber(q[1]) == n {
+			return k, true
+		}
+	}
+	return "", false
 }
 
 // Subnetwork is the network of the subnetwork ref (projects/P/regions/R/
