@@ -280,6 +280,9 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 	if _, ok := s.clusters[name]; ok {
 		return nil, status.Errorf(codes.AlreadyExists, "Already exists: %s.", name)
 	}
+	if err := s.checkPrivateCluster(c, p.project); err != nil {
+		return nil, err
+	}
 	if len(s.clusters) >= MaxClusters {
 		return nil, status.Errorf(codes.ResourceExhausted,
 			"This CloudBurrow instance already runs %d Kubernetes Engine clusters, the most it runs at once. Delete one, then retry.", MaxClusters)
@@ -306,7 +309,7 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 		return nil, err
 	}
 	// The pods' range on the cluster's network (podrange.go, #2365).
-	c.ClusterIpv4Cidr = s.pickPodRangeLocked(p.project)
+	c.ClusterIpv4Cidr = s.pickPodRangeLocked(p.project, c.GetPrivateClusterConfig().GetMasterIpv4CidrBlock())
 	c.ServicesIpv4Cidr = "10.96.0.0/16"
 	if c.ReleaseChannel == nil || c.ReleaseChannel.Channel == containerpb.ReleaseChannel_UNSPECIFIED {
 		c.ReleaseChannel = &containerpb.ReleaseChannel{Channel: containerpb.ReleaseChannel_REGULAR}
@@ -349,7 +352,19 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 	kind := e.kind
 	enforce, abac := enforcesNetworkPolicy(c), c.GetLegacyAbac().GetEnabled()
 	podRange := c.GetClusterIpv4Cidr()
+	fwNetwork, fwSubnet := relName(c.NetworkConfig.Network), relName(c.NetworkConfig.Subnetwork)
+	fwPrefix, fwTag, masterRange := firewallPrefix(c), nodeTag(c), c.GetPrivateClusterConfig().GetMasterIpv4CidrBlock()
+	if c.GetPrivateClusterConfig().GetEnablePrivateNodes() && masterRange != "" {
+		c.PrivateClusterConfig.PrivateEndpoint = privateEndpoint(masterRange)
+	}
 	return s.startOpLocked(p, containerpb.Operation_CREATE_CLUSTER, c.SelfLink, e, func(ctx context.Context) error {
+		// GKE's automatic firewall rules in the cluster's network
+		// (firewalls.go), before its nodes are made.
+		if fw := s.clusterFirewalls(); fw != nil {
+			if err := fw.SetClusterFirewalls(fwNetwork, fwSubnet, fwPrefix, fwTag, podRange, masterRange); err != nil {
+				return status.Errorf(codes.Internal, "Creating the cluster's firewall rules failed: %v", err)
+			}
+		}
 		if pr, ok := s.backend.(PodRanger); ok {
 			pr.SetPodRange(kind, podRange)
 		}
@@ -385,6 +400,9 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 		}
 		c.Status = containerpb.Cluster_RUNNING
 		c.Endpoint = e.access.Endpoint
+		if pc := c.PrivateClusterConfig; pc != nil && !pc.GetEnablePrivateEndpoint() {
+			pc.PublicEndpoint = e.access.Endpoint
+		}
 		c.MasterAuth.ClusterCaCertificate = e.access.CACert
 		if issue {
 			c.MasterAuth.ClientCertificate = e.access.ClientCert
@@ -470,9 +488,16 @@ func (s *Server) DeleteCluster(_ context.Context, req *containerpb.DeleteCluster
 	e.cluster.Status = containerpb.Cluster_STOPPING
 	name := resourceName(p.project, p.location, p.cluster)
 	kind := e.kind
+	fwNetwork, fwPrefix := relName(e.cluster.GetNetworkConfig().GetNetwork()), firewallPrefix(e.cluster)
 	return s.startOpLocked(p, containerpb.Operation_DELETE_CLUSTER, e.cluster.SelfLink, e, func(ctx context.Context) error {
 		if err := s.backend.Delete(context.WithoutCancel(ctx), kind); err != nil {
 			return status.Errorf(codes.Internal, "Deleting the local cluster failed: %v", err)
+		}
+		// Its automatic firewall rules go with it (firewalls.go).
+		if fw := s.clusterFirewalls(); fw != nil {
+			if err := fw.DeleteClusterFirewalls(fwNetwork, fwPrefix); err != nil {
+				return status.Errorf(codes.Internal, "Deleting the cluster's firewall rules failed: %v", err)
+			}
 		}
 		return nil
 	}, func(err error) {

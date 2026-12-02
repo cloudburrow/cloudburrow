@@ -82,7 +82,7 @@ func (s *Server) egressFirewallLocked(inst obj, self vmNet, src, dst netip.AddrP
 	switch {
 	case d.vpc != nil:
 		out := egressDecision{allow: d.allow, rule: d.vpc.o}
-		out.log = s.firewallLogLocked(inst, self, *d.vpc, src, dst, proto)
+		out.log = s.firewallLogLocked(inst, self, *d.vpc, "EGRESS", src, dst, proto)
 		return out
 	case d.rule != nil:
 		return egressDecision{allow: d.allow, rule: d.rule, policy: d.policy}
@@ -159,9 +159,10 @@ func entryHolds(e map[string]any, proto string, port int) bool {
 	return false
 }
 
-// firewallLogLocked is the record a deciding rule writes, nil when its
-// logging is off or a denied 5-tuple was logged under fwDeniedEvery ago.
-func (s *Server) firewallLogLocked(inst obj, self vmNet, r fwRule, src, dst netip.AddrPort, proto string) *FirewallLogEntry {
+// firewallLogLocked is the record a deciding rule of direction dir writes
+// on inst (self), nil when its logging is off or a denied 5-tuple was
+// logged under fwDeniedEvery ago.
+func (s *Server) firewallLogLocked(inst obj, self vmNet, r fwRule, dir string, src, dst netip.AddrPort, proto string) *FirewallLogEntry {
 	lc, _ := r.o["logConfig"].(map[string]any)
 	if lc == nil || lc["enable"] != true || s.opts.FirewallLog == nil {
 		return nil
@@ -199,7 +200,7 @@ func (s *Server) firewallLogLocked(inst obj, self vmNet, r fwRule, src, dst neti
 	}
 	details := map[string]any{
 		"reference": "network:" + lastSeg(self.network) + "/firewall:" + str(r.o, "name"),
-		"priority":  r.prio, "action": action, "direction": "EGRESS", "ip_port_info": ipPorts,
+		"priority":  r.prio, "action": action, "direction": dir, "ip_port_info": ipPorts,
 	}
 	for k, f := range map[string]string{"destination_range": "destinationRanges", "source_range": "sourceRanges",
 		"target_tag": "targetTags", "target_service_account": "targetServiceAccounts"} {

@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net"
+	"net/netip"
 	"os/exec"
 	"sort"
 	"strings"
@@ -109,10 +111,13 @@ type gkeVPCNodes struct {
 	// (underlay lines) and when they were read.
 	underlay   string
 	underlayAt time.Time
+	// logged are the connections each node's log sets held at the last
+	// read (gkeLogConns' keys), so each is logged once.
+	logged map[string]map[string]bool
 }
 
 func (s *computeService) startGKENodes(ctx context.Context) {
-	e := &gkeVPCNodes{svc: s, last: map[string]string{}, at: map[string]time.Time{}}
+	e := &gkeVPCNodes{svc: s, last: map[string]string{}, at: map[string]time.Time{}, logged: map[string]map[string]bool{}}
 	go func() {
 		t := time.NewTicker(3 * time.Second)
 		defer t.Stop()
@@ -148,7 +153,7 @@ func gkeNodesOf(nn gke.NodeNetwork, nodes []cluster.NodeNet) []compute.GKENode {
 		}
 		out = append(out, compute.GKENode{Name: n.Name, Project: nn.Project, Zone: n.Zone, Network: nn.Network, Subnetwork: nn.Subnetwork,
 			Cluster: nn.Cluster, Pool: n.Pool, MachineType: pool.MachineType, Tags: pool.Tags, ServiceAccount: pool.ServiceAccount,
-			SecureTags: pool.SecureTags, Underlay: n.IP, PodRange: n.PodCIDR})
+			SecureTags: pool.SecureTags, Underlay: n.IP, PodRange: n.PodCIDR, ClusterPodRange: nn.PodRange})
 	}
 	return out
 }
@@ -200,10 +205,117 @@ func (e *gkeVPCNodes) sync(ctx context.Context) error {
 			delete(e.at, n)
 		}
 	}
+	for _, st := range states {
+		e.readLogs(ctx, st)
+	}
+	for n := range e.logged {
+		if !seen[n] {
+			delete(e.logged, n)
+		}
+	}
 	if len(errs) > 0 {
 		return fmt.Errorf("%s", strings.Join(errs, "; "))
 	}
 	return nil
+}
+
+// readLogs writes the Firewall Rules Logging records of the connections
+// the node's logged rules noted (compute.GKELogSetPrefix sets) since the
+// last read.
+func (e *gkeVPCNodes) readLogs(ctx context.Context, st compute.GKENodeState) {
+	if !strings.Contains(e.last[st.Name], "set "+compute.GKELogSetPrefix) {
+		delete(e.logged, st.Name)
+		return
+	}
+	out, err := exec.CommandContext(ctx, "docker", "exec", st.Name, "nft", "-j", "list", "table", "inet", "cloudburrow").Output()
+	if err != nil {
+		return
+	}
+	conns := gkeLogConns(out)
+	prev := e.logged[st.Name]
+	cur := map[string]bool{}
+	for _, c := range conns {
+		cur[c.key] = true
+		if prev[c.key] {
+			continue
+		}
+		e.svc.API().GKENodeFirewallLog(st.Name, st.Project, st.Zone, c.rule, c.src, c.dst, c.proto)
+	}
+	e.logged[st.Name] = cur
+}
+
+// gkeLogConn is one connection a node's log set holds.
+type gkeLogConn struct {
+	key, rule string
+	src, dst  netip.AddrPort
+	proto     int
+}
+
+// gkeLogConns are the connections the log sets of a node's table (nft -j
+// list table) hold.
+func gkeLogConns(out []byte) []gkeLogConn {
+	var doc struct {
+		Nftables []map[string]json.RawMessage `json:"nftables"`
+	}
+	if json.Unmarshal(out, &doc) != nil {
+		return nil
+	}
+	var conns []gkeLogConn
+	for _, item := range doc.Nftables {
+		raw, ok := item["set"]
+		if !ok {
+			continue
+		}
+		var set struct {
+			Name string            `json:"name"`
+			Elem []json.RawMessage `json:"elem"`
+		}
+		if json.Unmarshal(raw, &set) != nil || !strings.HasPrefix(set.Name, compute.GKELogSetPrefix) {
+			continue
+		}
+		rule := strings.TrimPrefix(set.Name, compute.GKELogSetPrefix)
+		for _, el := range set.Elem {
+			var v struct {
+				Concat []any `json:"concat"`
+				Elem   struct {
+					Val struct {
+						Concat []any `json:"concat"`
+					} `json:"val"`
+				} `json:"elem"`
+			}
+			if json.Unmarshal(el, &v) != nil {
+				continue
+			}
+			c := v.Concat
+			if c == nil {
+				c = v.Elem.Val.Concat
+			}
+			if len(c) != 5 {
+				continue
+			}
+			num := func(x any) int {
+				switch t := x.(type) {
+				case float64:
+					return int(t)
+				case string:
+					return map[string]int{"tcp": 6, "udp": 17}[t]
+				}
+				return 0
+			}
+			sa, _ := c[0].(string)
+			da, _ := c[2].(string)
+			src, err1 := netip.ParseAddr(sa)
+			dst, err2 := netip.ParseAddr(da)
+			proto := num(c[4])
+			if err1 != nil || err2 != nil || (proto != 6 && proto != 17) {
+				continue
+			}
+			lc := gkeLogConn{rule: rule, src: netip.AddrPortFrom(src, uint16(num(c[1]))), dst: netip.AddrPortFrom(dst, uint16(num(c[3]))), proto: proto}
+			lc.key = fmt.Sprintf("%s %d %s %s", rule, proto, lc.src, lc.dst)
+			conns = append(conns, lc)
+		}
+	}
+	return conns
 }
 
 // instanceUnderlay are the underlay lines of the instance's cluster: each

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
@@ -60,8 +61,8 @@ type GKENode struct {
 	SecureTags []string
 	// Underlay is the node's address on Docker's network, where its VXLAN
 	// packets are sent; PodRange the node's pod range (an address range
-	// of the cluster's cluster_ipv4_cidr).
-	Underlay, PodRange string
+	// of the cluster's cluster_ipv4_cidr), ClusterPodRange the cluster's.
+	Underlay, PodRange, ClusterPodRange string
 }
 
 // GKENodeState is a node with its address on the network.
@@ -270,19 +271,103 @@ func (s *Server) GKENodeConfig(name, project, zone string) (string, bool) {
 		}
 	}
 	b.WriteString("nft\n")
-	b.WriteString(gkeNodeNFT(self, members, s.fwStagesLocked(self, "INGRESS", members), s.fwStagesLocked(self, "EGRESS", members)))
+	in, eg := gkeLogged(s.fwStagesLocked(self, "INGRESS", members)), gkeLogged(s.fwStagesLocked(self, "EGRESS", members))
+	b.WriteString(gkeNodeNFT(self, members, in, eg, n.PodRange, n.ClusterPodRange))
 	return b.String(), true
 }
 
+// GKELogSetPrefix starts the name of each nftables set a node notes a
+// logged rule's connections in: the prefix and the rule's name.
+const GKELogSetPrefix = "fwlog-"
+
+// gkeLogged marks the VPC firewall rules whose logConfig.enable is true
+// to be noted in a set of their own (writeEntries), for Firewall Rules
+// Logging (cmd/cloudburrow/computegkenodes.go reads the sets).
+func gkeLogged(stages []fwStage) []fwStage {
+	out := make([]fwStage, len(stages))
+	for i, st := range stages {
+		out[i] = st
+		if st.policy != nil {
+			continue
+		}
+		out[i].vpc = make([]fwRule, len(st.vpc))
+		for j, r := range st.vpc {
+			if lc, _ := r.o["logConfig"].(map[string]any); lc != nil && lc["enable"] == true {
+				r.logSet = GKELogSetPrefix + str(r.o, "name")
+			}
+			out[i].vpc[j] = r
+		}
+	}
+	return out
+}
+
+// gkeLogSetsNFT declares the logged rules' sets: an allowed connection's
+// 5-tuple is kept 30 seconds, a denied one's 5, so a denied connection
+// retried is logged again, as fwDeniedEvery logs a relayed one.
+func gkeLogSetsNFT(b *strings.Builder, stages ...[]fwStage) {
+	seen := map[string]bool{}
+	for _, l := range stages {
+		for _, st := range l {
+			for _, r := range st.vpc {
+				if r.logSet == "" || seen[r.logSet] {
+					continue
+				}
+				seen[r.logSet] = true
+				timeout := "30s"
+				if r.deny {
+					timeout = "5s"
+				}
+				fmt.Fprintf(b, "  set %s {\n    type ipv4_addr . inet_service . ipv4_addr . inet_service . inet_proto\n    flags dynamic,timeout\n    timeout %s\n  }\n", r.logSet, timeout)
+			}
+		}
+	}
+}
+
+// GKENodeFirewallLog writes the Firewall Rules Logging record of a
+// connection the node's logged VPC firewall rule rule decided, as a node
+// noted it: src and dst are the connection's (a pod's address, for its
+// pods'), proto 6 or 17. Nothing is written for a node or rule that no
+// longer exists, or whose logging is off.
+func (s *Server) GKENodeFirewallLog(name, project, zone, rule string, src, dst netip.AddrPort, proto int) {
+	s.mu.Lock()
+	rel := GKENode{Name: name, Project: project, Zone: zone}.rel()
+	n, ok := s.gkeNodes[rel]
+	var e *FirewallLogEntry
+	if ok {
+		inst := s.gkeNodeObjLocked(n)
+		self, vok := vmNetOf(rel, inst)
+		o, rok := s.res[firewallRel(strings.Split(n.Network, "/")[1], rule)]
+		p := map[int]string{6: "tcp", 17: "udp"}[proto]
+		if vok && rok && str(o, "network") == n.Network && p != "" {
+			pr, _ := o["priority"].(float64)
+			r := fwRule{o: o, prio: int(pr), deny: len(sliceOf(o["denied"])) > 0}
+			e = s.firewallLogLocked(inst, self, r, str(o, "direction"), src, dst, p)
+		}
+	}
+	s.mu.Unlock()
+	s.writeFirewallLog(e)
+}
+
 // gkeNodeNFT is a node's firewall: the same evaluation as a VM's
-// (firewallStagesNFT's chains) for what crosses vpc0, the network's
-// interface, whether the node's own connections (input, output) or those
-// it forwards for its pods (forward), and nothing else: the node's
-// traffic over Docker's network (its control plane, the cluster's other
-// nodes and their pods, the VXLAN underlay) is the cluster's own.
-func gkeNodeNFT(self vmNet, members []vmNet, inStages, egStages []fwStage) string {
+// (firewallStagesNFT's chains) for
+//   - what crosses vpc0, the network's interface, whether the node's own
+//     connections (input, output) or those it forwards for its pods
+//     (forward);
+//   - its pods' traffic with the cluster's other pods (podRange, the
+//     node's own, and cluster, the cluster's), which crosses Docker's
+//     network between the nodes as it crosses the VPC network between
+//     GKE's nodes: this node's egress rules on what its pods send, its
+//     ingress rules on what they receive (the -all rule allows it);
+//   - what the node and its pods send to the internet (any address
+//     outside PrivateRanges), under its egress rules.
+//
+// The node's other traffic over Docker's network (its control plane, the
+// cluster's other nodes' own addresses, the VXLAN underlay, this
+// machine's endpoints) is the cluster's own and not filtered.
+func gkeNodeNFT(self vmNet, members []vmNet, inStages, egStages []fwStage, podRange, cluster string) string {
 	var b strings.Builder
 	b.WriteString("table inet cloudburrow {\n")
+	gkeLogSetsNFT(&b, inStages, egStages)
 	fwPolicyChainsNFT(&b, self, inStages, egStages)
 	b.WriteString("  chain vpc-ingress {\n")
 	fwIngressNFT(&b, inStages, members)
@@ -297,9 +382,20 @@ func gkeNodeNFT(self vmNet, members []vmNet, inStages, egStages []fwStage) strin
 	b.WriteString("    oifname \"vpc0\" tcp flags syn / syn,rst tcp option maxseg size set rt mtu\n")
 	b.WriteString("    iifname \"vpc0\" tcp flags syn / syn,rst tcp option maxseg size set rt mtu\n")
 	b.WriteString("    ct state established,related accept\n")
-	b.WriteString("    iifname \"vpc0\" ct state invalid drop\n    iifname \"vpc0\" jump vpc-ingress\n    oifname \"vpc0\" jump vpc-egress\n  }\n")
+	b.WriteString("    iifname \"vpc0\" ct state invalid drop\n    iifname \"vpc0\" jump vpc-ingress\n    oifname \"vpc0\" jump vpc-egress\n")
+	private := nftSet(PrivateRanges)
+	if podRange != "" && cluster != "" {
+		fmt.Fprintf(&b, "    iifname \"eth0\" ip saddr %s ip daddr %s jump vpc-ingress\n", cluster, podRange)
+		fmt.Fprintf(&b, "    oifname \"eth0\" ip saddr %s ip daddr %s jump vpc-egress\n", podRange, cluster)
+	}
+	if podRange != "" {
+		fmt.Fprintf(&b, "    oifname \"eth0\" ip saddr %s ip daddr != %s jump vpc-egress\n", podRange, private)
+	}
+	b.WriteString("  }\n")
 	b.WriteString("  chain output {\n    type filter hook output priority filter; policy accept;\n")
-	b.WriteString("    oifname != \"vpc0\" accept\n    ct state established,related accept\n    jump vpc-egress\n  }\n}\n")
+	b.WriteString("    ct state established,related accept\n")
+	fmt.Fprintf(&b, "    oifname \"eth0\" ip daddr != %s jump vpc-egress\n", private)
+	b.WriteString("    oifname != \"vpc0\" accept\n    jump vpc-egress\n  }\n}\n")
 	return b.String()
 }
 

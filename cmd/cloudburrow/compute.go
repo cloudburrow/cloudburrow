@@ -611,6 +611,19 @@ func (n gkeComputeNetworks) UsableSubnetworks(project string) []gke.UsableSubnet
 	return out
 }
 
+// SetClusterFirewalls makes a Kubernetes Engine cluster's automatic
+// firewall rules (#2365, compute/gkefirewalls.go).
+func (n gkeComputeNetworks) SetClusterFirewalls(network, subnetwork, prefix, nodeTag, podRange, masterRange string) error {
+	_, err := n.SetGKEClusterFirewalls(compute.GKEClusterFirewalls{Network: network, Subnetwork: subnetwork, Prefix: prefix,
+		NodeTag: nodeTag, PodRange: podRange, MasterRange: masterRange})
+	return err
+}
+
+// DeleteClusterFirewalls removes a deleted cluster's automatic rules.
+func (n gkeComputeNetworks) DeleteClusterFirewalls(network, prefix string) error {
+	return n.DeleteGKEClusterFirewalls(network, prefix)
+}
+
 func (s *computeService) sqlNetworks() sqladmin.Networks {
 	if api := s.API(); api != nil {
 		return api

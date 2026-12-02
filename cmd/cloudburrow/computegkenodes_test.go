@@ -29,3 +29,19 @@ func TestGKENodesOfAndUnderlay(t *testing.T) {
 		t.Errorf("underlay %q", u)
 	}
 }
+
+// TestGKELogConnsReadTheNodesLogSets (#2365): the connections a node's
+// log sets hold, in both forms nft -j prints an element, other sets and
+// other protocols left out.
+func TestGKELogConnsReadTheNodesLogSets(t *testing.T) {
+	out := []byte(`{"nftables":[{"metainfo":{"json_schema_version":1}},{"table":{"family":"inet","name":"cloudburrow"}},
+{"set":{"family":"inet","name":"fwlog-deny-pods","table":"cloudburrow","type":["ipv4_addr","inet_service","ipv4_addr","inet_service","inet_proto"],
+ "elem":[{"elem":{"val":{"concat":["10.4.2.5",40000,"10.4.1.7",9000,"tcp"]},"timeout":5,"expires":3}},{"concat":["10.4.2.5",53,"10.4.1.7",53,"udp"]},
+ {"concat":["10.4.2.5",0,"10.4.1.7",0,1]}]}},
+{"set":{"family":"inet","name":"other","table":"cloudburrow","elem":[{"concat":["10.0.0.1",1,"10.0.0.2",2,"tcp"]}]}}]}`)
+	got := gkeLogConns(out)
+	if len(got) != 2 || got[0].rule != "deny-pods" || got[0].src.String() != "10.4.2.5:40000" || got[0].dst.String() != "10.4.1.7:9000" ||
+		got[0].proto != 6 || got[1].proto != 17 || got[0].key == got[1].key {
+		t.Errorf("gkeLogConns = %+v", got)
+	}
+}

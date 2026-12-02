@@ -1,0 +1,135 @@
+package gke
+
+import (
+	"net"
+	"strings"
+
+	"cloud.google.com/go/container/apiv1/containerpb"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+// GKE's automatically created firewall rules and private clusters' control
+// plane ranges (#2365). When a cluster is made GKE adds ingress rules to
+// its network, gke-CLUSTER-HASH-vms, -all, -inkubelet, -exkubelet and, for
+// a private cluster whose control plane is reached over VPC Network
+// Peering, -master (kubernetes-engine/docs/concepts/firewall-rules, read
+// 2026-12-02); Compute Engine makes them (internal/service/compute/
+// gkefirewalls.go) as real rules of the network, which its nodes and pods
+// are under (gkenodes.go). They are removed with the cluster.
+
+// ClusterFirewalls is a Networks that makes and removes a cluster's
+// automatic firewall rules; internal/service/compute's Server, through
+// cmd/cloudburrow's adapter, is one.
+type ClusterFirewalls interface {
+	// SetClusterFirewalls makes the rules gke-CLUSTER-HASH-* (prefix) of
+	// a cluster on network and subnetwork (relative names) whose nodes
+	// carry nodeTag, pods are in podRange and control plane, for a
+	// private cluster, in masterRange ("" for none).
+	SetClusterFirewalls(network, subnetwork, prefix, nodeTag, podRange, masterRange string) error
+	// DeleteClusterFirewalls removes them.
+	DeleteClusterFirewalls(network, prefix string) error
+}
+
+// firewallPrefix is the automatic rules' names' prefix, gke-CLUSTER-HASH.
+func firewallPrefix(c *containerpb.Cluster) string {
+	return strings.TrimSuffix(nodeTag(c), "-node")
+}
+
+// clusterFirewalls is the Networks that makes the automatic rules, nil
+// without one.
+func (s *Server) clusterFirewalls() ClusterFirewalls {
+	if s.opts.Networks == nil {
+		return nil
+	}
+	fw, _ := s.opts.Networks().(ClusterFirewalls)
+	return fw
+}
+
+// checkPrivateCluster checks a new cluster's privateClusterConfig: a
+// control plane range (master_ipv4_cidr_block, "The IP range in CIDR
+// notation to use for the hosted master network ... must not overlap with
+// any other ranges in use within the cluster's network", the API's
+// reference) is an IPv4 /28, for private nodes only, and overlaps neither
+// a subnet range of the cluster's network nor another cluster's control
+// plane or pod range. The messages are UNVERIFIED (2026-12-02); Google's
+// own are not documented.
+func (s *Server) checkPrivateCluster(c *containerpb.Cluster, project string) error {
+	pc := c.GetPrivateClusterConfig()
+	cidr := pc.GetMasterIpv4CidrBlock()
+	if pc.GetEnablePrivateEndpoint() && !pc.GetEnablePrivateNodes() {
+		return status.Error(codes.InvalidArgument, "Private endpoint can only be enabled for clusters with private nodes (enable_private_nodes).")
+	}
+	if cidr == "" {
+		return nil
+	}
+	if !pc.GetEnablePrivateNodes() {
+		return status.Error(codes.InvalidArgument, "master_ipv4_cidr_block can only be set for clusters with private nodes (enable_private_nodes).")
+	}
+	ip, n, err := net.ParseCIDR(cidr)
+	if err != nil || ip.To4() == nil {
+		return status.Errorf(codes.InvalidArgument, "Invalid master_ipv4_cidr_block %q: it must be an IPv4 range in CIDR notation.", cidr)
+	}
+	if ones, _ := n.Mask.Size(); ones != 28 || !ip.Equal(n.IP) {
+		return status.Errorf(codes.InvalidArgument, "Invalid master_ipv4_cidr_block %q: it must be a /28 network address.", cidr)
+	}
+	network := relName(c.GetNetworkConfig().GetNetwork())
+	if network == "" {
+		nw := c.GetNetwork()
+		if nw == "" {
+			nw = "default"
+		}
+		network = relName(nw)
+		if !strings.Contains(network, "/") {
+			network = "projects/" + project + "/global/networks/" + network
+		}
+	}
+	overlaps := func(r string) bool {
+		_, m, err := net.ParseCIDR(r)
+		return err == nil && (m.Contains(n.IP) || n.Contains(m.IP))
+	}
+	if s.opts.Networks != nil {
+		if l, ok := s.opts.Networks().(SubnetLister); ok {
+			for _, sn := range l.UsableSubnetworks(strings.Split(network, "/")[1]) {
+				if relName(sn.Network) != network {
+					continue
+				}
+				ranges := []string{sn.IPCIDRRange}
+				for _, r := range sn.Secondary {
+					ranges = append(ranges, r[1])
+				}
+				for _, r := range ranges {
+					if overlaps(r) {
+						return status.Errorf(codes.InvalidArgument,
+							"The master_ipv4_cidr_block %s overlaps the range %s of subnetwork %q in the cluster's network.", cidr, r, sn.Subnetwork)
+					}
+				}
+			}
+		}
+	}
+	for _, e := range s.clusters {
+		o := e.cluster
+		if relName(o.GetNetworkConfig().GetNetwork()) != network {
+			continue
+		}
+		for _, r := range []string{o.GetPrivateClusterConfig().GetMasterIpv4CidrBlock(), o.GetClusterIpv4Cidr()} {
+			if r != "" && overlaps(r) {
+				return status.Errorf(codes.InvalidArgument,
+					"The master_ipv4_cidr_block %s overlaps the range %s of cluster %q in the cluster's network.", cidr, r, o.GetName())
+			}
+		}
+	}
+	return nil
+}
+
+// privateEndpoint is the control plane's internal address in its /28,
+// the range's second host address (UNVERIFIED, 2026-12-02: Google takes
+// one address of the range and documents not which).
+func privateEndpoint(cidr string) string {
+	_, n, err := net.ParseCIDR(cidr)
+	if err != nil || n.IP.To4() == nil {
+		return ""
+	}
+	ip := n.IP.To4()
+	return net.IPv4(ip[0], ip[1], ip[2], ip[3]+2).String()
+}

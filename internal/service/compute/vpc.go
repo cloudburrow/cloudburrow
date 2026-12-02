@@ -465,6 +465,10 @@ type fwRule struct {
 	o    obj
 	prio int
 	deny bool
+	// logSet is the nftables set a Kubernetes Engine node notes the rule's
+	// TCP and UDP connections in, for Firewall Rules Logging
+	// (gkenodes.go); "" for none.
+	logSet string
 }
 
 // appliesTo is whether the rule's targets include v: every instance when
@@ -787,13 +791,25 @@ func writeEntries(b *strings.Builder, r fwRule, match string) {
 	if r.deny {
 		entries, verdict = sliceOf(r.o["denied"]), "drop"
 	}
+	comment := str(r.o, "name") + " priority " + strconv.Itoa(r.prio)
 	for _, e := range entries {
 		em, _ := e.(map[string]any)
 		line := match
-		if pm := protoMatch(em); pm != "" {
+		pm := protoMatch(em)
+		if pm != "" {
 			line += " " + pm
 		}
-		fmt.Fprintf(b, "    %s %s comment %q\n", line, verdict, str(r.o, "name")+" priority "+strconv.Itoa(r.prio))
+		if r.logSet != "" && !strings.HasPrefix(strings.TrimPrefix(match, "ct original "), "ip6 ") && !strings.Contains(match, " ip6 ") {
+			// Firewall Rules Logging records TCP and UDP connections only.
+			note := " add @" + r.logSet + " { ip saddr . th sport . ip daddr . th dport . meta l4proto }"
+			switch p := strings.ToLower(str(em, "IPProtocol")); {
+			case pm == "":
+				fmt.Fprintf(b, "    %s meta l4proto { tcp, udp }%s %s comment %q\n", line, note, verdict, comment)
+			case p == "tcp" || p == "udp" || p == "6" || p == "17":
+				line += note
+			}
+		}
+		fmt.Fprintf(b, "    %s %s comment %q\n", line, verdict, comment)
 	}
 }
 

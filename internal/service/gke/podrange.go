@@ -31,12 +31,20 @@ type PodRanger interface {
 	SetPodRange(kind, cidr string)
 }
 
-// pickPodRangeLocked is a free /14 for a new cluster in project.
-func (s *Server) pickPodRangeLocked(project string) string {
+// pickPodRangeLocked is a free /14 for a new cluster in project, whose
+// control plane, for a private cluster, is in master ("" for none).
+func (s *Server) pickPodRangeLocked(project, master string) string {
 	var used []*net.IPNet
-	for _, e := range s.clusters {
-		if _, n, err := net.ParseCIDR(e.cluster.GetClusterIpv4Cidr()); err == nil {
+	for _, r := range []string{master} {
+		if _, n, err := net.ParseCIDR(r); err == nil {
 			used = append(used, n)
+		}
+	}
+	for _, e := range s.clusters {
+		for _, r := range []string{e.cluster.GetClusterIpv4Cidr(), e.cluster.GetPrivateClusterConfig().GetMasterIpv4CidrBlock()} {
+			if _, n, err := net.ParseCIDR(r); err == nil {
+				used = append(used, n)
+			}
 		}
 	}
 	if s.opts.Networks != nil {
