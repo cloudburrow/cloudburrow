@@ -603,8 +603,9 @@ func (s *Instances) optimizerViews(sql string, pg bool, o *dbOptimizer) string {
 	return b.String()
 }
 
-// sqlString is s as a string literal of either dialect.
-func sqlString(s string) string {
+// optLiteral is s as a string literal of either dialect (the optimizer
+// tables' values, which hold no quote or backslash of their own).
+func optLiteral(s string) string {
 	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 }
 
@@ -617,13 +618,13 @@ func supportedVersionsRows(pg bool) string {
 		var row string
 		switch {
 		case pg && i == 0:
-			row = fmt.Sprintf("SELECT CAST(%d AS bigint) AS version, CAST(%s AS date) AS release_date, %t AS is_default", v.version, sqlString(v.date), def)
+			row = fmt.Sprintf("SELECT CAST(%d AS bigint) AS version, CAST(%s AS date) AS release_date, %t AS is_default", v.version, optLiteral(v.date), def)
 		case pg:
-			row = fmt.Sprintf("SELECT CAST(%d AS bigint), CAST(%s AS date), %t", v.version, sqlString(v.date), def)
+			row = fmt.Sprintf("SELECT CAST(%d AS bigint), CAST(%s AS date), %t", v.version, optLiteral(v.date), def)
 		case i == 0:
-			row = fmt.Sprintf("SELECT %d AS VERSION, DATE %s AS RELEASE_DATE, %s AS IS_DEFAULT", v.version, sqlString(v.date), strings.ToUpper(strconv.FormatBool(def)))
+			row = fmt.Sprintf("SELECT %d AS VERSION, DATE %s AS RELEASE_DATE, %s AS IS_DEFAULT", v.version, optLiteral(v.date), strings.ToUpper(strconv.FormatBool(def)))
 		default:
-			row = fmt.Sprintf("SELECT %d, DATE %s, %s", v.version, sqlString(v.date), strings.ToUpper(strconv.FormatBool(def)))
+			row = fmt.Sprintf("SELECT %d, DATE %s, %s", v.version, optLiteral(v.date), strings.ToUpper(strconv.FormatBool(def)))
 		}
 		parts = append(parts, row)
 	}
@@ -645,9 +646,9 @@ func statisticsRows(ref string, pg bool, ps []statsPackage) string {
 			if p.allowGC {
 				gc = "'YES'"
 			}
-			out += fmt.Sprintf(" UNION ALL SELECT CAST('' AS character varying), CAST('public' AS character varying), CAST(%s AS character varying), CAST(%s AS character varying)", sqlString(p.name), gc)
+			out += fmt.Sprintf(" UNION ALL SELECT CAST('' AS character varying), CAST('public' AS character varying), CAST(%s AS character varying), CAST(%s AS character varying)", optLiteral(p.name), gc)
 		} else {
-			out += fmt.Sprintf(" UNION ALL SELECT '', '', %s, %s", sqlString(p.name), strings.ToUpper(strconv.FormatBool(p.allowGC)))
+			out += fmt.Sprintf(" UNION ALL SELECT '', '', %s, %s", optLiteral(p.name), strings.ToUpper(strconv.FormatBool(p.allowGC)))
 		}
 	}
 	return out
@@ -663,9 +664,9 @@ func databaseOptionRows(ref string, pg bool, o *dbOptimizer) string {
 	row := func(name, typ, value string) {
 		if pg {
 			out += fmt.Sprintf(" UNION ALL SELECT CAST('' AS character varying), CAST('public' AS character varying), CAST(%s AS character varying), CAST(%s AS character varying), CAST(%s AS character varying)",
-				sqlString(name), sqlString(typ), sqlString(value))
+				optLiteral(name), optLiteral(typ), optLiteral(value))
 		} else {
-			out += fmt.Sprintf(" UNION ALL SELECT '', '', %s, %s, %s", sqlString(name), sqlString(typ), sqlString(value))
+			out += fmt.Sprintf(" UNION ALL SELECT '', '', %s, %s, %s", optLiteral(name), optLiteral(typ), optLiteral(value))
 		}
 	}
 	if o.Version != 0 {
@@ -1042,7 +1043,7 @@ func (d databases) updateOptimizerDDL(ctx context.Context, req *databasepb.Updat
 				}
 			}
 		}
-		s.trackRoles(req.GetDatabase(), forward)
+		s.trackRoles(req.GetDatabase(), forward, pg)
 	}
 	for k := range stamps {
 		if stamps[k] == nil {
@@ -1085,7 +1086,7 @@ func optimizerDDL(database string, pg bool, o *dbOptimizer, stmts []string) []st
 			out = append(out, fmt.Sprintf(`ALTER DATABASE %s SET "spanner.optimizer_version" = %d`, id, o.Version))
 		}
 		if o.Package != "" {
-			out = append(out, fmt.Sprintf(`ALTER DATABASE %s SET "spanner.optimizer_statistics_package" = %s`, id, sqlString(o.Package)))
+			out = append(out, fmt.Sprintf(`ALTER DATABASE %s SET "spanner.optimizer_statistics_package" = %s`, id, optLiteral(o.Package)))
 		}
 		return out
 	}
@@ -1094,7 +1095,7 @@ func optimizerDDL(database string, pg bool, o *dbOptimizer, stmts []string) []st
 		opts = append(opts, fmt.Sprintf("optimizer_version = %d", o.Version))
 	}
 	if o.Package != "" {
-		opts = append(opts, "optimizer_statistics_package = "+sqlString(o.Package))
+		opts = append(opts, "optimizer_statistics_package = "+optLiteral(o.Package))
 	}
 	out := append([]string(nil), stmts...)
 	for k, st := range out {
