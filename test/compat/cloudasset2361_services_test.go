@@ -34,6 +34,8 @@ import (
 // are related both ways (COMPUTE_INSTANCE_USE_DISK,
 // COMPUTE_DISK_USED_BY_INSTANCE); search finds the VM by its zone and
 // gives its machine type and IPs as additionalAttributes.
+// covers: google.cloud.asset.v1.AssetService/ListAssets
+// covers: google.cloud.asset.v1.AssetService/SearchAllResources
 func TestCloudAsset2361ComputeEngine(t *testing.T) {
 	h := New(t)
 	rmEndpoint := h.Endpoint(EnvResourceManager)
@@ -148,6 +150,8 @@ func TestCloudAsset2361ComputeEngine(t *testing.T) {
 // DatabaseInstance, found by its user labels; a Cloud Run service and its revision are
 // run.googleapis.com/Service and Revision assets with the service's
 // run.invoker binding in IAM_POLICY.
+// covers: google.cloud.asset.v1.AssetService/ListAssets
+// covers: google.cloud.asset.v1.AssetService/SearchAllResources
 func TestCloudAsset2361CloudSQLAndRun(t *testing.T) {
 	h := New(t)
 	rmEndpoint := h.Endpoint(EnvResourceManager)
@@ -235,6 +239,8 @@ func TestCloudAsset2361CloudSQLAndRun(t *testing.T) {
 // node pool are container.googleapis.com/Cluster and NodePool assets with
 // the cluster's resource labels, related both ways (GKE_CLUSTER_TO_NODE_POOL,
 // GKE_NODE_POOL_TO_CLUSTER).
+// covers: google.cloud.asset.v1.AssetService/ListAssets
+// covers: google.cloud.asset.v1.AssetService/SearchAllResources
 func TestCloudAsset2361KubernetesEngine(t *testing.T) {
 	h := New(t)
 	rmEndpoint := h.Endpoint(EnvResourceManager)
@@ -367,7 +373,6 @@ func TestTerraformCloudAsset2361(t *testing.T) {
 	h.Endpoint(EnvMetadata)
 	f := newAssetFixture(t, h, rmEndpoint, "atf-")
 	c := assetClient(t, h, rmEndpoint)
-	ctx := h.Context()
 	folderID := strings.TrimPrefix(f.folder, "folders/")
 	feedID := "tf-" + strings.ToLower(f.project)
 	if len(feedID) > 60 {
@@ -441,14 +446,14 @@ output "found" {
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
 	num := assetProjectNumber(t, h, rmEndpoint, f.project)
-	pf, err := c.GetFeed(ctx, &assetpb.GetFeedRequest{Name: "projects/" + num + "/feeds/" + feedID})
+	pf, err := c.GetFeed(h.Context(), &assetpb.GetFeedRequest{Name: "projects/" + num + "/feeds/" + feedID})
 	if err != nil || pf.GetCondition().GetTitle() != "created" || pf.GetFeedOutputConfig().GetPubsubDestination().GetTopic() != "projects/"+f.project+"/topics/tf-feed-out" {
 		t.Fatalf("the project feed = %v, %v", pf, err)
 	}
-	if ff, err := c.GetFeed(ctx, &assetpb.GetFeedRequest{Name: f.folder + "/feeds/" + feedID}); err != nil || ff.GetContentType() != assetpb.ContentType_IAM_POLICY {
+	if ff, err := c.GetFeed(h.Context(), &assetpb.GetFeedRequest{Name: f.folder + "/feeds/" + feedID}); err != nil || ff.GetContentType() != assetpb.ContentType_IAM_POLICY {
 		t.Errorf("the folder feed = %v, %v", ff, err)
 	}
-	if _, err := c.GetFeed(ctx, &assetpb.GetFeedRequest{Name: "organizations/100000000001/feeds/" + feedID}); err != nil {
+	if _, err := c.GetFeed(h.Context(), &assetpb.GetFeedRequest{Name: "organizations/100000000001/feeds/" + feedID}); err != nil {
 		t.Errorf("the organization feed: %v", err)
 	}
 	var found []string
@@ -459,7 +464,7 @@ output "found" {
 	m.planClean()
 	m.write(module(`"pubsub.googleapis.com/Topic", "pubsub.googleapis.com/Subscription"`))
 	m.apply()
-	if pf, err := c.GetFeed(ctx, &assetpb.GetFeedRequest{Name: "projects/" + num + "/feeds/" + feedID}); err != nil || len(pf.GetAssetTypes()) != 2 {
+	if pf, err := c.GetFeed(h.Context(), &assetpb.GetFeedRequest{Name: "projects/" + num + "/feeds/" + feedID}); err != nil || len(pf.GetAssetTypes()) != 2 {
 		t.Errorf("after the update: %v, %v", pf, err)
 	}
 	m.planClean()
@@ -470,7 +475,7 @@ output "found" {
 	m.importVerify("google_cloud_asset_project_feed.p", "projects/"+num+"/feeds/"+feedID, "billing_project", "feed_id", "project")
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
 	for _, n := range []string{"projects/" + num, f.folder, "organizations/100000000001"} {
-		if _, err := c.GetFeed(ctx, &assetpb.GetFeedRequest{Name: n + "/feeds/" + feedID}); !isCode(err, 404) {
+		if _, err := c.GetFeed(h.Context(), &assetpb.GetFeedRequest{Name: n + "/feeds/" + feedID}); !isCode(err, 404) {
 			t.Errorf("%s's feed after destroy: %v", n, err)
 		}
 	}

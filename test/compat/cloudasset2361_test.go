@@ -97,6 +97,10 @@ func assetProjectNumber(t *testing.T, h *Harness, rmEndpoint, project string) st
 // (RELATIONSHIP); searchAllResources finds them with Google's query
 // syntax and searchAllIamPolicies the project's bindings; a deleted topic
 // keeps its history; and the documented limits are refused.
+// covers: google.cloud.asset.v1.AssetService/ListAssets
+// covers: google.cloud.asset.v1.AssetService/SearchAllResources
+// covers: google.cloud.asset.v1.AssetService/SearchAllIamPolicies
+// covers: google.cloud.asset.v1.AssetService/BatchGetAssetsHistory
 func TestCloudAsset2361InventoryAcrossServices(t *testing.T) {
 	h := New(t)
 	rmEndpoint := h.Endpoint(EnvResourceManager)
@@ -335,6 +339,11 @@ func TestCloudAsset2361InventoryAcrossServices(t *testing.T) {
 // after it, prior state DOES_NOT_EXIST, and nothing for a type it does not
 // select; its condition filters on the CEL temporal_asset; and the feed is
 // read, listed, updated and deleted through the official client.
+// covers: google.cloud.asset.v1.AssetService/CreateFeed
+// covers: google.cloud.asset.v1.AssetService/GetFeed
+// covers: google.cloud.asset.v1.AssetService/ListFeeds
+// covers: google.cloud.asset.v1.AssetService/UpdateFeed
+// covers: google.cloud.asset.v1.AssetService/DeleteFeed
 func TestCloudAsset2361FeedToPubSub(t *testing.T) {
 	h := New(t)
 	rmEndpoint := h.Endpoint(EnvResourceManager)
@@ -465,6 +474,7 @@ func TestCloudAsset2361FeedToPubSub(t *testing.T) {
 // Asset JSON to a uri (overwriting it) and to {uriPrefix}/{assetType}/0,
 // as a long-running operation named .../operations/ExportAssets/RESOURCE/...;
 // a uriPrefix whose objects exist is refused.
+// covers: google.cloud.asset.v1.AssetService/ExportAssets
 func TestCloudAsset2361ExportToStorage(t *testing.T) {
 	h := New(t)
 	rmEndpoint := h.Endpoint(EnvResourceManager)
@@ -570,6 +580,7 @@ func readLines(t *testing.T, sc *storage.Client, bucket, object string) []string
 // separateTablesPerAssetType with a READ_TIME partition makes a
 // {table}_{type} table per type, partitioned by readTime, its RESOURCE
 // data expanded into records. The BigQuery datasets are themselves assets.
+// covers: google.cloud.asset.v1.AssetService/ExportAssets
 func TestCloudAsset2361ExportToBigQuery(t *testing.T) {
 	h := New(t)
 	rmEndpoint := h.Endpoint(EnvResourceManager)

@@ -44,8 +44,10 @@ const (
 )
 
 // feedID is a client-assigned feed ID. Google publishes no rule beyond
-// "unique under a parent" (UNVERIFIED): letters, digits, - and _, at most
-// 100, starting with a letter or digit.
+// "a unique asset feed identifier" (UNVERIFIED, re-read 2026-12-01:
+// https://docs.cloud.google.com/asset-inventory/docs/monitor-asset-changes
+// and the feeds.create reference): letters, digits, - and _, at most 100,
+// starting with a letter or digit.
 var feedID = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_-]{0,99}$`)
 
 var feedTopic = regexp.MustCompile(`^projects/[^/]+/topics/[^/]+$`)
@@ -235,8 +237,10 @@ func (a iamAnalysis) createFeed(r *http.Request, st store.Store, parent string) 
 	if err := putFeed(st, f, hist.LastLogKey()); err != nil {
 		return nil, err
 	}
-	// Google's first message on a feed's topic is a welcome text, not a
-	// TemporalAsset (its wording is UNVERIFIED).
+	// "The first message published to the Pub/Sub topic is a welcome
+	// message in the format of a string", not a TemporalAsset; Google does
+	// not give its text (UNVERIFIED, re-read 2026-12-01:
+	// https://docs.cloud.google.com/asset-inventory/docs/monitor-asset-changes).
 	_ = a.publish(r.Context(), f.GetFeedOutputConfig().GetPubsubDestination().GetTopic(),
 		[]byte(fmt.Sprintf("You have successfully configured real time feed '%s' with Pub/Sub topic '%s'.", name,
 			f.GetFeedOutputConfig().GetPubsubDestination().GetTopic())))

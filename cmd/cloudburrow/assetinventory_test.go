@@ -12,6 +12,7 @@ import (
 
 	adminpb "cloud.google.com/go/iam/admin/apiv1/adminpb"
 	asset "google.golang.org/api/cloudasset/v1"
+	crmv1 "google.golang.org/api/cloudresourcemanager/v1"
 
 	"github.com/cloudburrow/cloudburrow/internal/service/resourcemanager"
 )
@@ -413,5 +414,43 @@ func TestConsoleAssetInventoryCalls(t *testing.T) {
 	}
 	if _, err := p.StudioCall(ctx, "an-proj", "asset-search", json.RawMessage(`{"query":"name:a AND name:b OR name:c"}`)); err == nil {
 		t.Error("a malformed query was not refused")
+	}
+}
+
+// TestCloudAssetUnservedAre501: Cloud Asset's methods CloudBurrow does not
+// serve are 501 NOT_IMPLEMENTED with why, as tools/coverage's registry
+// classifies them.
+func TestCloudAssetUnservedAre501(t *testing.T) {
+	f, _ := newInventoryFixture(t)
+	for _, c := range []struct{ method, path string }{
+		{http.MethodPost, "/v1/projects/an-proj:queryAssets"},
+		{http.MethodGet, "/v1/projects/an-proj/effectiveIamPolicies:batchGet"},
+		{http.MethodGet, "/v1/projects/an-proj:analyzeMove"},
+		{http.MethodGet, "/v1/organizations/1:analyzeOrgPolicies"},
+		{http.MethodGet, "/v1/organizations/1:analyzeOrgPolicyGovernedContainers"},
+		{http.MethodGet, "/v1/organizations/1:analyzeOrgPolicyGovernedAssets"},
+	} {
+		if code, b := f.call(t, c.method, c.path, nil, ""); code != http.StatusNotImplemented || !strings.Contains(string(b), "not served") {
+			t.Errorf("%s %s = %d %s, want 501", c.method, c.path, code, b)
+		}
+	}
+}
+
+// TestInventoryOrgPolicy: ORG_POLICY content is the organization policies
+// set on a project, folder or organization, and a container with none
+// has no ORG_POLICY asset.
+func TestInventoryOrgPolicy(t *testing.T) {
+	f, _ := newInventoryFixture(t)
+	if _, err := f.reg.SetOrgPolicy("projects/an-proj", &crmv1.OrgPolicy{Constraint: "constraints/compute.disableSerialPortAccess",
+		BooleanPolicy: &crmv1.BooleanPolicy{Enforced: true}}); err != nil {
+		t.Fatal(err)
+	}
+	got := listAll(t, f, "projects/an-proj", url.Values{"contentType": {"ORG_POLICY"}})
+	if len(got) != 1 || got[0].AssetType != "cloudresourcemanager.googleapis.com/Project" || len(got[0].OrgPolicy) != 1 ||
+		got[0].OrgPolicy[0].Constraint != "constraints/compute.disableSerialPortAccess" || got[0].OrgPolicy[0].BooleanPolicy == nil || !got[0].OrgPolicy[0].BooleanPolicy.Enforced {
+		t.Fatalf("ORG_POLICY = %+v", got)
+	}
+	if got := listAll(t, f, "projects/an-other", url.Values{"contentType": {"ORG_POLICY"}}); len(got) != 0 {
+		t.Errorf("a project with no policy has ORG_POLICY assets: %+v", got)
 	}
 }
