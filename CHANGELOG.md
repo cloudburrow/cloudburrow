@@ -355,6 +355,11 @@ section and add its link at the bottom.
 
 ### Fixed
 
+- Dataflow: a streaming pipeline's write to Spanner (Beam's SpannerIO) now writes on the local
+  runner; it wrote nothing, its mutations waiting forever for the database's schema (#2396). The
+  Google-provided template Kafka to Spanner (`Kafka_To_Spanner_Yaml`) is now offered: it writes a
+  Kafka topic's JSON messages, from a broker on a Compute Engine VM of the job's network, to a
+  Spanner table.
 - BigQuery: a table made with no schema (`tables.insert` without `schema`, `bq mk --table` with
   none, or a Terraform `google_bigquery_table` without `schema`) can be deleted again (#2368).
   `tables.delete`, `DROP TABLE` and `datasets.delete` with its contents answered "no such table",

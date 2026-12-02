@@ -603,7 +603,7 @@ dataflow	c	TestDataflowProvidedPubSubToKafka	100
 dataflow	c	TestDataflowProvidedPubSubToRedis	150
 dataflow	c	TestDataflowProvidedPubSubTopicToBigQuery	180
 dataflow	c	TestDataflowProvidedSpanner	288
-dataflow	c	TestDataflowProvidedSpannerToGCSText	555
+dataflow	c	TestDataflowProvidedSpannerToGCSText	240
 dataflow	c	TestDataflowProvidedTemplateMetadata	60
 dataflow	c	TestDataflowProvidedWordCount	120
 dataflow	c	TestDataflowProvidedXlangFirestoreToBigQuery	120
@@ -665,6 +665,7 @@ dataflow	c	TestDataflowProvidedBigtableChangeStreamsToHBase	392
 dataflow	c	TestDataflowProvidedKafkaToBigQuerySecure	364
 dataflow	c	TestDataflowProvidedKafkaToBigQueryYaml	191
 dataflow	c	TestDataflowProvidedKafkaToBigtableYaml	120
+dataflow	c	TestDataflowProvidedKafkaToSpannerYaml	300
 dataflow	c	TestDataflowProvidedMySQLToBigQueryYaml	121
 dataflow	c	TestTerraformDataflowProvidedPostgreSQLToBigQueryYaml	60
 dataflow	c	TestDataflowProvidedCassandraToBigtable	400

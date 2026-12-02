@@ -485,6 +485,16 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # at 210 s), and alloydb keeps #2385's 16 parts, which plan 418 to 447 s
 # each (17 would only lower the largest to 440). The other shards' counts
 # above are unchanged.
+# #2396 (2026-12-02): the dataflow shard's largest part planned 555 s,
+# TestDataflowProvidedSpannerToGCSText alone, whose row was its share of the
+# old TestDataflowProvidedTemplatesMore (#2274's split) from nightly runs
+# that built DataflowTemplates' v1 module in the test. The nightly now gives
+# its parts the modules' builds (#2276): with v1 prebuilt the test took
+# 110 s on a loaded Mac, so its row is 240 (about twice that, for CI's
+# runners). With TestDataflowProvidedKafkaToSpannerYaml (300: 185 s on the
+# Mac, its pipeline-yaml launcher's image built in it) the dataflow shard's
+# 40 parts plan at most 480 s each (TestGcloudDataflowYAMLRun and
+# TestGcloudDataflowYAMLRunJavaProvider, 480 s each, alone in their parts).
 COMPAT_SHARD_PARTS="storage:13 served:18 gke:12 gkeupgrade:6 computevms:7 vpcvms:8 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:17 sqlreplicas:13 alloydb:16 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:7"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:40"

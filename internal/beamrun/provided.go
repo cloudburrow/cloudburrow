@@ -190,11 +190,12 @@ var ProvidedFlexNames = map[string]string{
 	// Kafka broker on a Compute Engine VM, or a Cloud SQL for MySQL or
 	// PostgreSQL instance's private IP. They are Beam YAML pipelines run
 	// by one Python launcher, Google's pipeline-yaml container.
-	// Kafka_To_Spanner_Yaml is not offered: its SpannerIO write's schema
-	// stage never passes its watermark on on the local Flink runner, so
-	// the mutations wait for the schema forever (docs/gaps.md).
+	// Kafka_To_Spanner_Yaml's streaming SpannerIO write runs once the
+	// runner's schema stage passes its watermark on (#2396,
+	// ExecutableStageDoFnOperator).
 	"Kafka_to_BigQuery_Yaml":      PipelineYAMLModule,
 	"Kafka_To_Bigtable_Yaml":      PipelineYAMLModule,
+	"Kafka_To_Spanner_Yaml":       PipelineYAMLModule,
 	"MySQL_To_BigQuery_Yaml":      PipelineYAMLModule,
 	"PostgreSQL_to_BigQuery_Yaml": PipelineYAMLModule,
 	// Google's YAML template, a Python program (yaml.go).
