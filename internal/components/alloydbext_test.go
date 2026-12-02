@@ -49,14 +49,14 @@ func TestWithAlloyDBExtensions2302(t *testing.T) {
 	got := WithAlloyDBExtensions(b, "dev.local/x:1", "POSTGRES_17", []SQLInstanceFlag{{Name: "alloydb.enable_pg_cron", Value: "on"},
 		{Name: "alloydb.enable_pglogical", Value: "off"}, {Name: "alloydb.logical_decoding", Value: "ON"}})
 	if got.Image != "dev.local/x:1" || got.PullPolicy != "Never" ||
-		strings.Join(got.Args, " ") != "postgres -c work_mem=4MB -c shared_preload_libraries=pg_stat_statements,pg_cron,pg_textsearch,alloydb_extensions,pg_squeeze,alloydb_tqf "+
-			"-c cron.host=/var/run/postgresql -c wal_level=logical -c "+alloyDBOutputPlugins {
+		strings.Join(got.Args, " ") != "postgres -c work_mem=4MB -c shared_preload_libraries=pg_stat_statements,pg_cron,pg_textsearch,alloydb_extensions,pg_squeeze,alloydb_tqf,pg_prewarm "+
+			"-c cron.host=/var/run/postgresql -c wal_level=logical -c "+alloyDBOutputPlugins+" -c "+alloyDBNoAutoprewarm {
 		t.Errorf("%s %v", got.Image, got.Args)
 	}
 	// #2311: the hook and pg_squeeze, and the output plugins, with no
 	// flags too.
 	if got := WithAlloyDBExtensions(Backend{}, "dev.local/x:1", "POSTGRES_14", nil); got.Image != "dev.local/x:1" ||
-		strings.Join(got.Args, " ") != "postgres -c shared_preload_libraries=alloydb_extensions,pg_squeeze -c "+alloyDBOutputPlugins {
+		strings.Join(got.Args, " ") != "postgres -c shared_preload_libraries=alloydb_extensions,pg_squeeze,pg_prewarm -c "+alloyDBOutputPlugins+" -c "+alloyDBNoAutoprewarm {
 		t.Errorf("14 with no flags: %v", got.Args)
 	}
 }

@@ -145,11 +145,11 @@ func TestExtReleaseURL2311(t *testing.T) {
 }
 
 // TestAlloyDBMorePreloads2311: the hook and pg_squeeze always; anon,
-// pg_bigm and pg_wait_sampling with their flags on.
+// pg_bigm and pg_wait_sampling with their flags on; pg_prewarm always (#2311 round 4).
 func TestAlloyDBMorePreloads2311(t *testing.T) {
 	libs, _ := AlloyDBExtPreloads("POSTGRES_15", []SQLInstanceFlag{{Name: "alloydb.enable_anon", Value: "on"},
 		{Name: "alloydb.enable_pg_bigm", Value: "off"}, {Name: "alloydb.enable_pg_wait_sampling", Value: "on"}, {Name: "alloydb.enable_pg_squeeze", Value: "off"}})
-	if got := strings.Join(libs, ","); got != "alloydb_extensions,anon,pg_wait_sampling,pg_squeeze" {
+	if got := strings.Join(libs, ","); got != "alloydb_extensions,anon,pg_wait_sampling,pg_squeeze,pg_prewarm" {
 		t.Errorf("preloads %s", got)
 	}
 }
