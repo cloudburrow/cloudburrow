@@ -75,13 +75,16 @@ section and add its link at the bottom.
 - App Hub discovers Cloud Load Balancing's resources (part of #2363).
 - Bring your own cloud (part of #2209): the least-privilege AWS IAM policy and Azure custom role
   CloudBurrow needs ship with it.
-- Cloud DNS rounds 3 and 4 (part of #2350): DNSSEC on public zones with `dnsKeys`, routing
+- Cloud DNS rounds 3 to 5 (part of #2350): DNSSEC on public zones with `dnsKeys`, routing
   policies (weighted round robin, geolocation, failover with health checks) and ALIAS records,
   managed reverse lookup zones and VMs' PTRs, IAM on managed zones, DNS64, outbound endpoints and the
   v1 locations, and private zones from Cloud Run jobs; Cloud SQL's automated Private Service Connect
   records, Certificate Manager DNS authorizations checked in public zones, the Cloud SQL connectors'
   DNS-name mode, internal load balancers as forwarding targets and global internal DNS names, in
-  the API, gcloud, Terraform and the console.
+  the API, gcloud, Terraform and the console. Round 5: Google's cross-project bind permissions
+  under `--iam-enforcement=on` (Shared VPC and peering across projects), inbound forwarding entry
+  points answering the network's VMs, DNS64 from an IPv6-only VM, and Cloud DNS record sets and
+  response policies in Cloud Asset Inventory.
 - Service Directory rounds 2 and 3 (part of #2357): load balancers' and Private Service Connect
   endpoints' `serviceDirectoryRegistrations`, the console's namespace fields, forwarding rules'
   Service Directory and Cloud DNS IAM checks under `--iam-enforcement=on`, and gRPC Locations
