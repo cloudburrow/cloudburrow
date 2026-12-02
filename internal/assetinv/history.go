@@ -106,9 +106,15 @@ func (h *History) get(name string) (record, error) {
 // Record takes a snapshot of scope (projects/ID, or "hierarchy") at at.
 // covers is whether assets hold every asset of a type the scope has: the
 // snapshot ends the versions of the assets it no longer has only for the
-// types it covers, so a request filtered to some types records the
-// deletions of those types, and a source that failed to read its service
-// (#2366) deletes nothing. A nil covers covers no type.
+// types it covers, so a request filtered to some types (a history read of
+// one asset, a filtered list or search) records the deletions of those
+// types and leaves every other type's versions as they are. A nil covers
+// covers no type.
+//
+// The scope's index keeps each asset's type, so a snapshot of a few types
+// reads only the records of its own types' missing assets: a history
+// read of one asset in a scope of thousands reads a handful (main CI
+// 46893405408).
 func (h *History) Record(scope string, assets []*assetpb.Asset, at time.Time, covers func(assetType string) bool) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -122,8 +128,14 @@ func (h *History) Record(scope string, assets []*assetpb.Asset, at time.Time, co
 		logged++
 		ops = append(ops, store.Op{Kind: store.OpPut, Key: key, Value: e})
 	}
+	idx := h.index(scope)
+	changed := false
 	for _, a := range assets {
 		present[a.GetName()] = true
+		if t, ok := idx[a.GetName()]; !ok || t != a.GetAssetType() {
+			idx[a.GetName()] = a.GetAssetType()
+			changed = true
+		}
 		hash, _, err := hashOf(a)
 		if err != nil {
 			return err
@@ -149,39 +161,40 @@ func (h *History) Record(scope string, assets []*assetpb.Asset, at time.Time, co
 		ops = append(ops, store.Op{Kind: store.OpPut, Key: versionKey(a.GetName()), Value: rb})
 		addLog(a.GetName())
 	}
-	var idx []string
-	if b, err := h.St.Get(indexKey + scope); err == nil {
-		_ = json.Unmarshal(b, &idx)
-	}
-	next := map[string]bool{}
-	for _, n := range idx {
-		next[n] = true
-	}
-	for n := range present {
-		next[n] = true
-	}
 	if covers != nil {
-		for _, n := range idx {
-			if present[n] {
-				continue
+		missing := make([]string, 0, len(idx))
+		for n, t := range idx {
+			// A type the snapshot does not cover is passed over unread;
+			// "" is an entry indexed before the index kept types.
+			if !present[n] && (t == "" || covers(t)) {
+				missing = append(missing, n)
 			}
+		}
+		sort.Strings(missing)
+		for _, n := range missing {
 			r, err := h.get(n)
 			if err != nil {
 				return err
 			}
 			last := len(r.Versions) - 1
 			if last < 0 || r.Versions[last].Deleted {
-				delete(next, n)
+				delete(idx, n)
+				changed = true
 				continue
 			}
 			prior, err := r.Versions[last].Decode()
 			if err != nil {
 				return err
 			}
-			if !covers(prior.GetAssetType()) {
-				continue
+			if idx[n] == "" {
+				idx[n] = prior.GetAssetType()
+				changed = true
+				if !covers(prior.GetAssetType()) {
+					continue
+				}
 			}
-			delete(next, n)
+			delete(idx, n)
+			changed = true
 			r.Versions[last].End = at
 			gone := &assetpb.Asset{Name: prior.GetName(), AssetType: prior.GetAssetType(), Ancestors: prior.GetAncestors(), UpdateTime: timestamppb.New(at)}
 			b, _ := protojson.Marshal(gone)
@@ -191,14 +204,36 @@ func (h *History) Record(scope string, assets []*assetpb.Asset, at time.Time, co
 			addLog(n)
 		}
 	}
-	names := make([]string, 0, len(next))
-	for n := range next {
-		names = append(names, n)
+	if changed {
+		ib, _ := json.Marshal(idx)
+		ops = append(ops, store.Op{Kind: store.OpPut, Key: indexKey + scope, Value: ib})
 	}
-	sort.Strings(names)
-	ib, _ := json.Marshal(names)
-	ops = append(ops, store.Op{Kind: store.OpPut, Key: indexKey + scope, Value: ib})
+	if len(ops) == 0 {
+		return nil
+	}
 	return h.St.Commit(ops)
+}
+
+// index is a scope's indexed assets, each name's asset type by name. An
+// index written before it kept types (a list of names) reads with every
+// type "", which Record fills in from the asset's versions.
+func (h *History) index(scope string) map[string]string {
+	idx := map[string]string{}
+	b, err := h.St.Get(indexKey + scope)
+	if err != nil {
+		return idx
+	}
+	if json.Unmarshal(b, &idx) == nil {
+		return idx
+	}
+	idx = map[string]string{}
+	var names []string
+	if json.Unmarshal(b, &names) == nil {
+		for _, n := range names {
+			idx[n] = ""
+		}
+	}
+	return idx
 }
 
 // prune drops versions that ended before the retention.
@@ -234,15 +269,31 @@ func (h *History) At(name string, t time.Time) (Version, bool, error) {
 	return Version{}, false, nil
 }
 
-// Indexed are the asset names a scope's snapshots have held.
+// Indexed are the asset names a scope's snapshots have held, sorted.
 func (h *History) Indexed(scope string) []string {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	var idx []string
-	if b, err := h.St.Get(indexKey + scope); err == nil {
-		_ = json.Unmarshal(b, &idx)
+	idx := h.index(scope)
+	out := make([]string, 0, len(idx))
+	for n := range idx {
+		out = append(out, n)
 	}
-	return idx
+	sort.Strings(out)
+	return out
+}
+
+// Type is a recorded asset's type, from its latest version; "" when the
+// history has none of it.
+func (h *History) Type(name string) (string, error) {
+	vs, err := h.Versions(name)
+	if err != nil || len(vs) == 0 {
+		return "", err
+	}
+	a, err := vs[len(vs)-1].Decode()
+	if err != nil {
+		return "", err
+	}
+	return a.GetAssetType(), nil
 }
 
 // Names are every asset name with a version whose name starts with one

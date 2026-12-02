@@ -421,9 +421,23 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # sql from 15 to 16, #1524 rounds 2 and 3's connector enforcement, IAM
 # group, cross-project restore and Backup and DR tests (384 s) taking its
 # parts to 492 s at 15 (461 s at 16).
-COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:6 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:16 sqlreplicas:12 alloydb:11 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:4"
+# spark from 26 parts to 30 (2026-12-02): nightly run 46804332705's spark 11/26
+# and 21/26 ran out of their 13 minutes in the browser step, each a compat
+# test of 5 minutes and a browser test the durations file had at 26 and 134 s
+# that took 139 and 170. With the spark rows at their longest passing times
+# (10,969 s), a part with both kinds pays about 75 s more to start the
+# instance again and Chrome for its browser step; at 26 parts such a part
+# plans up to 522 s with that, past the about 420 s left after a slow
+# runner's 4.7 minutes of pulls, start and tools setup (spark 11/26). At 30
+# none plans over 428 s; the compat-only parts are one test each over 420 s
+# (TestDataprocClusters 601, TestDataprocHDFS 551, TestDataprocYARNHighAvailability 485).
+# alloydb from 11 parts to 16 (2026-12-02): main CI 46863935392's alloydb
+# 1, 7 and 10 of 11 ran out of their test time. The alloydb rows, raised to
+# the longest times of that run and 46831933133, add to 6,730 s, 612 s a
+# part at 11; at 16 none plans over 441 s.
+COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:6 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:16 sqlreplicas:12 alloydb:16 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:4"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
-COMPAT_NIGHTLY_SHARD_PARTS="spark:26 dataflow:29"
+COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:29"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
 # w a browser test on an instance of its own, x a step of the shard's), that
 # compat_part_items balances the parts by; scripts/compat-durations.sh
