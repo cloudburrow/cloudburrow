@@ -61,17 +61,19 @@ func TestBuildModuleKeepsACachedBuild(t *testing.T) {
 		t.Errorf("BuildModule(v2/streaming-data-generator) without docker = %v; want docker named", err)
 	}
 
-	// PrefetchModule: nothing to fetch for a built module; python (pip,
-	// not Maven) and unknown modules refused; an unbuilt one needs docker.
+	// PrefetchModule: nothing to fetch for a built module; an unknown
+	// module refused; an unbuilt one needs docker, python's too (its
+	// Yaml_Template classes are a Maven build, 7 minutes cold in nightly
+	// run 46804332705).
 	if err := p.PrefetchModule(context.Background(), "v1"); err != nil {
 		t.Errorf("PrefetchModule(v1) with the build cached: %v", err)
 	}
-	for _, m := range []string{"python", "v2/no-such-module"} {
-		if err := p.PrefetchModule(context.Background(), m); err == nil || !strings.Contains(err.Error(), m) {
-			t.Errorf("PrefetchModule(%s) = %v; want it refused by name", m, err)
-		}
+	if err := p.PrefetchModule(context.Background(), "v2/no-such-module"); err == nil || !strings.Contains(err.Error(), "v2/no-such-module") {
+		t.Errorf("PrefetchModule(v2/no-such-module) = %v; want it refused by name", err)
 	}
-	if err := p.PrefetchModule(context.Background(), "v2/streaming-data-generator"); err == nil || !strings.Contains(err.Error(), "docker") {
-		t.Errorf("PrefetchModule(v2/streaming-data-generator) without docker = %v; want docker named", err)
+	for _, m := range []string{"python", "v2/streaming-data-generator"} {
+		if err := p.PrefetchModule(context.Background(), m); err == nil || !strings.Contains(err.Error(), "docker") {
+			t.Errorf("PrefetchModule(%s) without docker = %v; want docker named", m, err)
+		}
 	}
 }

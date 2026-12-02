@@ -258,8 +258,9 @@ not fit is split:
   run attempt. It lists every completed job's runner time, from its first step's start to its last
   step's end. A job's own `started_at` is when it was queued, so the wait for a runner is not counted. It lists them longest first, and fails the run if any job took longer than 15 minutes,
   naming each in the step summary. So a slow job fails the run the first time it happens, even when
-  it is still under its timeout. Run it on any run with
-  `sh scripts/ci-job-durations.sh cloudburrow/cloudburrow <run-id> <attempt>`.
+  it is still under its timeout. An optional budgets file (`scripts/ci-job-budgets.tsv`, which the
+  nightly passes) holds named jobs to fewer minutes. Run it on any run with
+  `sh scripts/ci-job-durations.sh cloudburrow/cloudburrow <run-id> <attempt> [15 scripts/ci-job-budgets.tsv]`.
 
 **Refreshing the durations.** When a part comes close to 12 minutes, or a shard gains many tests,
 refresh `scripts/compat-durations.tsv` from a main push run. Run
@@ -382,19 +383,29 @@ one reached go test's 120-minute deadline. It builds the CLI and the test binari
     Maven, one job per module (`beamrun.ProvidedModules`). They are cached by the pins and Maven
     commands in `internal/beamrun/provided.go`, plus `yaml.go` for the python module. The dataflow
     parts that launch one (`COMPAT_DATAFLOW_TEMPLATE_TESTS`) unpack them into the instance's state
-    directory. v1's cold build, and its downloads alone, ran past 15 minutes, and a v2 module's
-    cold build took up to 15 (mostly Maven's downloads: `sourcedb-to-spanner`'s 735 s cold build
-    took 157 s after its libraries were fetched, a fetch of 1,122 s on its own), so three `dataflow-libraries` stages, one job per
-    Maven module, first fetch each module's Maven libraries (`tools/prebuild dataflow-libraries`,
-    building nothing), each going on from the last one's cache, the first two stopping after 11
-    minutes (`-for 11m`). All of them are cached by the same pins, and the module's build job
-    restores them.
+    directory. A module's cold build is longer than a job may take: v1's ran past 15 minutes, and a
+    v2 module's took 8.7 to 15, mostly Maven's downloads, one at a time (`sourcedb-to-spanner`'s
+    735 s cold build took 190 s with its libraries in place). So:
+    - Maven's resolver fetches 16 at a time (`mavenParallel` in `provided.go`: the dependency graph
+      breadth-first, artifacts and metadata). On a Mac, `googlecloud-to-googlecloud`'s cold build
+      took 593 s against 823 s, and 119 s with its libraries in place.
+    - Each module is built in three stages, one job per module each: `dataflow-templates-1` and
+      `-2` stop Maven after 6 minutes (`tools/prebuild dataflow-templates -for 6m`), keeping what
+      it fetched, and `dataflow-templates` finishes the build. Each stage hands the next what it
+      added, the libraries and the build if it finished, as a `dataflow-stage-N-SLUG` artifact of
+      the run (`.github/scripts/dataflow-stage.sh`). They are not kept in actions/cache: its 10 GB
+      kept a night's builds for a few hours, and would evict a module's 1 to 1.5 GB of libraries
+      between stages. A stage does nothing when the build is cached.
+    - Each stage is held to 10 minutes (`scripts/ci-job-budgets.tsv`). Maven's own `go-offline`
+      (`tools/prebuild dataflow-libraries`, the earlier fetch stages) is no longer used: it fetched
+      about twice what the build reads, no faster (still unfinished after 11 minutes on a Mac).
   - The RANGER component's Admin image: `ranger-image` builds it from Apache Ranger's source and
     caches it by its build context (`internal/sparkproc/ranger`). The spark parts that run a Ranger
     test load it.
 - Each part's `go test` gets what is left of 13 minutes from the moment its tests were chosen.
-  A part spends about 3.5 minutes before its tests, so the part counts leave about 6 minutes of
-  tests each. The runners' disk is not cleared: a part's images fit the 81 GB free.
+  A part spends about 3.5 minutes before its tests (5.5 for a dataflow part that unpacks the
+  templates' builds), so the part counts leave about 6 minutes of tests each: 40 dataflow parts of
+  about 358 s, each held to 12 minutes (`scripts/ci-job-budgets.tsv`). The runners' disk is not cleared: a part's images fit the 81 GB free.
 - The CLI asks Maven Central again, after `Retry-After` or a doubling wait, while it answers
   `429 Too Many Requests` (or 502, 503, 504), as it did to the parallel spark parts.
   Every test of a spark or dataflow part must pass, not skip, as the single jobs required.
@@ -402,7 +413,8 @@ one reached go test's 120-minute deadline. It builds the CLI and the test binari
   reached each of its tests and none beyond them, and no test ran in two parts of a shard. Every
   `COMPAT_SPARK_TESTS` and `COMPAT_DATAFLOW_TESTS` test and every spark console test passed in some
   part, as did the tests #1740 fixed. `job-durations` runs `scripts/ci-job-durations.sh` on the
-  run, as `ci-green` does.
+  run, as `ci-green` does, with `scripts/ci-job-budgets.tsv`'s budgets: a job whose name a line
+  matches fails past that line's minutes, which may only be fewer than 15.
 
 `scripts/compat-durations.sh` reads a nightly run's spark and dataflow logs too, and leaves out its
 ephemeral sql parts' logs. It keeps the rows of shards that the runs it is given have no logs for,

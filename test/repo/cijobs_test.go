@@ -265,7 +265,12 @@ cat "$FAKE_GH/jobs.json"
 		}
 		return s + `,"completed_at":"` + completed + `"}`
 	}
+	var runWith func(t *testing.T, budgets string, jobs ...string) (int, string, string)
 	run := func(t *testing.T, jobs ...string) (int, string, string) {
+		t.Helper()
+		return runWith(t, "", jobs...)
+	}
+	runWith = func(t *testing.T, budgets string, jobs ...string) (int, string, string) {
 		t.Helper()
 		bin, data := t.TempDir(), t.TempDir()
 		if err := os.WriteFile(filepath.Join(bin, "gh"), []byte(fake), 0o755); err != nil {
@@ -277,7 +282,15 @@ cat "$FAKE_GH/jobs.json"
 			t.Fatal(err)
 		}
 		summary := filepath.Join(data, "summary.md")
-		cmd := exec.Command(sh, script, "cloudburrow/cloudburrow", "123", "2", "15")
+		args := []string{script, "cloudburrow/cloudburrow", "123", "2", "15"}
+		if budgets != "" {
+			f := filepath.Join(data, "budgets.tsv")
+			if err := os.WriteFile(f, []byte(budgets), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			args = append(args, f)
+		}
+		cmd := exec.Command(sh, args...)
 		cmd.Env = append(os.Environ(),
 			"PATH="+bin+string(os.PathListSeparator)+os.Getenv("PATH"),
 			"FAKE_GH="+data,
@@ -292,7 +305,8 @@ cat "$FAKE_GH/jobs.json"
 			code = ee.ExitCode()
 		}
 		calls, _ := os.ReadFile(filepath.Join(data, "calls"))
-		if !strings.Contains(string(calls), "repos/cloudburrow/cloudburrow/actions/runs/123/attempts/2/jobs") {
+		// A usage error (2) is refused before the jobs are read.
+		if code != 2 && !strings.Contains(string(calls), "repos/cloudburrow/cloudburrow/actions/runs/123/attempts/2/jobs") {
 			t.Errorf("gh was called with %q, want the run attempt's jobs", calls)
 		}
 		sum, _ := os.ReadFile(summary)
@@ -356,7 +370,7 @@ cat "$FAKE_GH/jobs.json"
 		for _, want := range []string{
 			"over 15 minutes: official SDK compatibility (crossservice) took 101.8",
 			"over 15 minutes: check (macos-latest, go 1.27) took 15.0",
-			"::error title=Jobs over 15 minutes::2 job(s)",
+			"::error title=Jobs over their limit::2 job(s)",
 		} {
 			if !strings.Contains(out, want) {
 				t.Errorf("output does not say %q:\n%s", want, out)
@@ -369,6 +383,105 @@ cat "$FAKE_GH/jobs.json"
 			t.Errorf("the summary does not name the job: %q", sum)
 		}
 	})
+	// scripts/ci-job-budgets.tsv's: a job its line matches is held to
+	// that line's minutes, the first matching line's, and the others to
+	// the limit.
+	budgets := "# a comment\n10\t^build the Dataflow templates \\(\n12\t^official SDK compatibility \\(dataflow [0-9]+/[0-9]+\\)$\n" +
+		"14\t^build the\n"
+	t.Run("over a budget", func(t *testing.T) {
+		code, out, sum := runWith(t, budgets,
+			job("build the Dataflow templates (v2/sourcedb-to-spanner)", "completed", "2026-11-28T10:00:00Z", "2026-11-28T10:10:30Z"),
+			job("build the Dataflow templates (v1)", "completed", "2026-11-28T10:00:00Z", "2026-11-28T10:09:30Z"),
+			job("official SDK compatibility (dataflow 3/40)", "completed", "2026-11-28T10:00:00Z", "2026-11-28T10:11:00Z"),
+			job("official SDK compatibility (spark 3/26)", "completed", "2026-11-28T10:00:00Z", "2026-11-28T10:14:00Z"),
+			job("build the CLI", "completed", "2026-11-28T10:00:00Z", "2026-11-28T10:13:00Z"))
+		if code != 1 {
+			t.Fatalf("exit %d, want 1:\n%s", code, out)
+		}
+		if want := "over 10 minutes: build the Dataflow templates (v2/sourcedb-to-spanner) took 10.5"; !strings.Contains(out, want) {
+			t.Errorf("output does not say %q:\n%s", want, out)
+		}
+		for _, bad := range []string{"over 10 minutes: build the Dataflow templates (v1)", "dataflow 3/40) took", "spark 3/26) took", "build the CLI took"} {
+			if strings.Contains(out, bad) {
+				t.Errorf("a job within its limit is reported (%q):\n%s", bad, out)
+			}
+		}
+		if !strings.Contains(out, "13.0  success   build the CLI (14)") || !strings.Contains(out, "11.0  success   official SDK compatibility (dataflow 3/40) (12)") {
+			t.Errorf("output does not give each job its limit:\n%s", out)
+		}
+		if !strings.Contains(sum, "- `build the Dataflow templates (v2/sourcedb-to-spanner)`: 10.5 minutes, over 10") {
+			t.Errorf("the summary does not name the job and its budget: %q", sum)
+		}
+	})
+	t.Run("a budget over the limit", func(t *testing.T) {
+		code, out, _ := runWith(t, "16\t^build\n", job("build the CLI", "completed", "2026-11-28T10:00:00Z", "2026-11-28T10:13:00Z"))
+		if code != 2 || !strings.Contains(out, "more than the limit of 15") {
+			t.Errorf("exit %d, want 2 refusing a budget over the limit:\n%s", code, out)
+		}
+	})
+}
+
+// scripts/ci-job-budgets.tsv is minutes<TAB>regex lines, none over 15, and
+// holds the Dataflow templates' build stages to 10 minutes and the nightly
+// dataflow parts to 12 (#2256), the names nightly-sql-ephemeral.yml gives
+// them.
+func TestCIJobBudgetsHoldTheDataflowJobs(t *testing.T) {
+	b, err := os.ReadFile(filepath.Join("..", "..", "scripts", "ci-job-budgets.tsv"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type budget struct {
+		mins int
+		re   *regexp.Regexp
+	}
+	var budgets []budget
+	for i, line := range strings.Split(string(b), "\n") {
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		f := strings.Split(line, "\t")
+		if len(f) != 2 {
+			t.Fatalf("line %d is not minutes<TAB>regex: %q", i+1, line)
+		}
+		m, err := strconv.Atoi(f[0])
+		if err != nil || m < 1 || m > 15 {
+			t.Errorf("line %d gives %q minutes; want 1 to 15", i+1, f[0])
+		}
+		budgets = append(budgets, budget{m, regexp.MustCompile(f[1])})
+	}
+	limit := func(name string) int {
+		for _, b := range budgets {
+			if b.re.MatchString(name) {
+				return b.mins
+			}
+		}
+		return 15
+	}
+	for name, want := range map[string]int{
+		"build the Dataflow templates (v2/sourcedb-to-spanner, stage 1/3)": 10,
+		"build the Dataflow templates (v1, stage 2/3)":                     10,
+		"build the Dataflow templates (python, stage 3/3)":                 10,
+		"official SDK compatibility (dataflow 12/40)":                      12,
+		"official SDK compatibility (spark 12/26)":                         15,
+		"official SDK compatibility (sql 1/14, ephemeral)":                 15,
+		"build the Ranger Admin image":                                     15,
+	} {
+		if got := limit(name); got != want {
+			t.Errorf("%q is held to %d minutes; want %d", name, got, want)
+		}
+	}
+	// The names above are the ones the nightly gives those jobs.
+	_, jobs := workflowJobs(t, nightlySQLWorkflow)
+	for id, want := range map[string]string{
+		"dataflow-templates-1": "name: build the Dataflow templates (${{ matrix.module }}, stage 1/3)\n",
+		"dataflow-templates-2": "name: build the Dataflow templates (${{ matrix.module }}, stage 2/3)\n",
+		"dataflow-templates":   "name: build the Dataflow templates (${{ matrix.module }}, stage 3/3)\n",
+		"dataflow":             "name: official SDK compatibility (dataflow ${{ matrix.part }}/${{ matrix.parts }})\n",
+	} {
+		if !strings.Contains(jobs[id], want) {
+			t.Errorf("%s's %s job is not named %q", nightlySQLWorkflow, id, strings.TrimSpace(want))
+		}
+	}
 }
 
 // Every package of cmd/cloudburrow's dependency modules is compiled by

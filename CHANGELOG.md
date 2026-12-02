@@ -203,6 +203,9 @@ section and add its link at the bottom.
 - A streaming Dataflow job whose input is bounded no longer drops the last batch of a
   `GroupIntoBatches` in the global window when it ends: the runner expires the global window, running
   the DoFn's `@OnWindowExpiration` (`Mongodb_To_Mongodb` wrote nothing; part of #2266).
+- The first launch of a Google-provided Dataflow template builds its DataflowTemplates module about
+  a quarter faster: Maven fetches the module's libraries 16 at a time rather than one after
+  another (`googlecloud-to-googlecloud`'s cold build took 593 s rather than 823 s; part of #2256).
 - A streaming Dataflow job's keyed stateful step with a side input whose output no other step reads
   (a write's last step) now runs: the local Flink runner left it out of the job, so it received
   nothing (`Cdc_Data_Generator` wrote nothing). And `Redistribute.arbitrarily()` and
