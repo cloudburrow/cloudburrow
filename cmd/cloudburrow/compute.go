@@ -85,6 +85,8 @@ type computeService struct {
 	// cloudDNS is Cloud DNS (dns.googleapis.com, #2350), its API served on
 	// this port and its DNS server on endpoints.cloudDNS (clouddns.go).
 	cloudDNS *cloudDNS
+	// runRefresh syncs Cloud Run's VPC egress now (computerunegress.go).
+	runRefresh func(context.Context)
 	// serviceDirectory is Service Directory (servicedirectory.googleapis.com,
 	// #2357), served on this port; its namespaces back Cloud DNS's Service
 	// Directory zones (servicedirectory.go). sdInterpose and sdWrapJSON are
@@ -377,12 +379,13 @@ func (s *computeService) Start(ctx context.Context) error {
 			return ""
 		}
 		return s.guestReach(loopback)
-	}, s.logw)
+	}, s.logw, s.projectOrganization)
 	if err != nil {
 		_ = ln.Close()
 		return err
 	}
 	s.cloudDNS = cd
+	cd.setRunRefresh(s.runRefresh)
 	// Its query logs go to Cloud Logging as Cloud NAT's do (#2350).
 	cd.writeLog = func(ctx context.Context, req *loggingpb.WriteLogEntriesRequest) error {
 		if s.natLogs == nil {
@@ -390,6 +393,31 @@ func (s *computeService) Start(ctx context.Context) error {
 		}
 		return s.natLogs(ctx, req)
 	}
+	// Forwarding rules' serviceDirectoryRegistrations (#2357).
+	api.UseServiceDirectory(computeSD{sd: sd, dns: cd.api})
+	// Certificate Manager's DNS authorizations: a certificate is issued
+	// once its CNAME records are in a Cloud DNS public zone (#2350, round
+	// 4), checked again every 3 seconds.
+	cm.UseDNS(cd.api.PublicCNAME)
+	// The Cloud SQL connector listener's lookup of the domains connectors
+	// name instances by (WithDNSResolver, #2350 round 4).
+	if s.sql != nil {
+		if srv := s.sql(); srv != nil {
+			srv.UseDomainRecords(cd.api.DomainRecords)
+		}
+	}
+	go func() {
+		t := time.NewTicker(3 * time.Second)
+		defer t.Stop()
+		for {
+			select {
+			case <-bg.Done():
+				return
+			case <-t.C:
+				cm.CheckDNSAuthorizations()
+			}
+		}
+	}()
 	dnsrest := dns.NewRESTHandler(cd.api, nil)
 	sdrest := s.serviceDirectoryREST(sd)
 	vrest := vpcaccess.NewRESTHandler(va)

@@ -76,6 +76,16 @@ type Source struct {
 	// List is a project's resources now, by project ID. It is nil-safe
 	// to return nothing when the service is not running.
 	List func(ctx context.Context, project string) []Resource
+	// ListErr is List for a source that can fail to read its service
+	// (a request that timed out, a service still starting): with an
+	// error the resources it did read are kept, and the history ends
+	// none of its types' versions, so a failed read is never recorded
+	// as a deletion (#2366). A source sets List or ListErr.
+	ListErr func(ctx context.Context, project string) ([]Resource, error)
+	// Container is a folder's or the organization's resources of this
+	// source ("folders/N", "organizations/N"), nil for a source with
+	// none: hierarchical firewall policies, for one.
+	Container func(ctx context.Context, container string) ([]Resource, error)
 }
 
 // Registry is the sources of one instance.
@@ -118,14 +128,47 @@ const sourceParallelism = 8
 // Project is a project's resources from every source whose types want
 // keeps (nil keeps every type), sorted by name, each derived.
 func (r *Registry) Project(ctx context.Context, project string, want func(assetType string) bool) []Resource {
+	out, _ := r.ProjectStatus(ctx, project, want)
+	return out
+}
+
+// ProjectStatus is Project with the asset types whose source failed to
+// read them: their absence from the result is not a deletion.
+func (r *Registry) ProjectStatus(ctx context.Context, project string, want func(assetType string) bool) ([]Resource, map[string]bool) {
+	return r.collect(ctx, want, func(ctx context.Context, s Source) ([]Resource, error) {
+		switch {
+		case s.ListErr != nil:
+			return s.ListErr(ctx, project)
+		case s.List != nil:
+			return s.List(ctx, project), nil
+		}
+		return nil, nil
+	}, project)
+}
+
+// ContainerStatus is a folder's or the organization's resources from
+// every source with a Container listing, and the types that failed.
+func (r *Registry) ContainerStatus(ctx context.Context, container string, want func(assetType string) bool) ([]Resource, map[string]bool) {
+	return r.collect(ctx, want, func(ctx context.Context, s Source) ([]Resource, error) {
+		if s.Container == nil {
+			return nil, nil
+		}
+		return s.Container(ctx, container)
+	}, "")
+}
+
+func (r *Registry) collect(ctx context.Context, want func(assetType string) bool,
+	list func(context.Context, Source) ([]Resource, error), project string) ([]Resource, map[string]bool) {
 	r.mu.RLock()
 	srcs := append([]Source(nil), r.sources...)
 	r.mu.RUnlock()
 	// The sources read their services at once, a few at a time: each
-	// waits on its own service, and one after another the many sources
-	// of #2366 took seconds a call (main CI 46831933133's asset tests ran
-	// out of their minute). The result is in source order, as before.
-	listed := make([][]Resource, len(srcs))
+	// waits on its own service, and one at a time the slowest add up.
+	type result struct {
+		rs  []Resource
+		err error
+	}
+	results := make([]result, len(srcs))
 	sem := make(chan struct{}, sourceParallelism)
 	var wg sync.WaitGroup
 	for i, s := range srcs {
@@ -148,13 +191,25 @@ func (r *Registry) Project(ctx context.Context, project string, want func(assetT
 			defer func() { <-sem }()
 			lctx, cancel := context.WithTimeout(ctx, SourceTimeout)
 			defer cancel()
-			listed[i] = s.List(lctx, project)
+			rs, err := list(lctx, s)
+			if err == nil && lctx.Err() != nil {
+				// A source that ran out of time read only part of its
+				// service, whatever it says.
+				err = lctx.Err()
+			}
+			results[i] = result{rs, err}
 		}()
 	}
 	wg.Wait()
 	var out []Resource
-	for _, rs := range listed {
-		for _, res := range rs {
+	failed := map[string]bool{}
+	for i, s := range srcs {
+		if results[i].err != nil {
+			for _, t := range s.Types {
+				failed[t] = true
+			}
+		}
+		for _, res := range results[i].rs {
 			if want != nil && !want(res.AssetType) {
 				continue
 			}
@@ -165,7 +220,7 @@ func (r *Registry) Project(ctx context.Context, project string, want func(assetT
 		}
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
-	return out
+	return out, failed
 }
 
 // Derive fills a resource's empty search fields from its data: the

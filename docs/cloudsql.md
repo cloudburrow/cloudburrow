@@ -1388,8 +1388,9 @@ and the same option of the Java, Python and Node.js connectors. As Google docume
 - With DNS automation (`pscConfig.pscAutoDnsEnabled`, off by default, as Google's is), a second
   name, `INSTANCE_UID.PROJECT_DNS_LABEL.REGION.sql-psc.goog.` (`recordManager`
   `CLOUD_SQL_AUTOMATION`), comes first in `dnsNames`. Its record is made in every network the
-  instance has an automatic endpoint in (`pscAutoConnections`), at that endpoint's address: a VM on
-  the network resolves it through its `/etc/hosts` block. DNS automation without Private Service
+  instance has an automatic endpoint in (`pscAutoConnections`), at that endpoint's address: Cloud
+  DNS answers it to the VMs and pods of the network ([clouddns.md](clouddns.md#resolution),
+  #2350 round 4; before Cloud DNS was served, the VMs' `/etc/hosts` held it). DNS automation without Private Service
   Connect, or without a `pscAutoConnections` entry, is 400.
 - Each read pool node has names of its own, made as an instance's are from the node's name: its
   `dnsName` (the customer's name) and `dnsNames` in `instances.get` (`PoolNodeConfig`) and in
@@ -1423,12 +1424,14 @@ there needs the Admin API too: a VM reaches it at the `sqladmin` address `cloudb
 reports in the cluster (`cloudburrow-host.NAMESPACE.svc.cluster.local:PORT`). From this machine the
 PSC names do not resolve, as they do not outside the network on Google.
 
-Not served: a record for the customer's name. Google has you make it in a Cloud DNS private zone,
-and CloudBurrow serves no Cloud DNS, so an endpoint you made is reached by its address, or through
-an instance with DNS automation and an automatic endpoint. For the same reason a DNS name given to
-the connectors or the Auth Proxy in place of the connection name (configure-private-service-connect
-runs `./cloud-sql-proxy WRITE_ENDPOINT_NAME`), which the connectors look up as a DNS TXT record
-naming the instance, does not resolve: the VM's names are host records only (gaps.md).
+The customer's name (`dnsName`) is the customer's to record, as on Google: an A record at the
+endpoint and a TXT record of the connection name in a Cloud DNS private zone of
+`REGION.sql.goog.` bound to the network (configure-dns). A DNS name given to a connector in place
+of the connection name (its DNS-name mode, `WithDNSResolver` in Go) is looked up as a TXT record
+naming the instance, or followed through CNAMEs to an instance's DNS name, which the connector
+asks `connect.resolve` for; any private zone of the network's may hold it (#2350, round 4). The
+connector then sends that domain as its TLS server name: the connector listener looks the domain
+up the same way in Cloud DNS's zones to pick the instance.
 
 `TestCloudSQLReadPoolConnectorPSCPostgres` and `TestCloudSQLReadPoolConnectorPSCMySQL` (compat,
 sqlreplicas shard) run the official Go connector with `WithPSC` (pgx and the MySQL driver) on a VM
@@ -1438,7 +1441,10 @@ endpoint in the network, and reads the row written on the primary. On the same V
 endpoint's name and the pool node's automated name resolve to their automatic endpoints and reach
 the servers at their own port, and Google's Cloud SQL Auth Proxy (the pinned v2.19.0 release, for
 the VM's architecture) runs `cloud-sql-proxy --psc CONNECTION_NAME` for the primary and the pool,
-the row read through its local port. `TestPSCConnectSettingsAndDNSNames` (unit) checks the names of
+the row read through its local port. Their `DNSName` subtest runs the connector's DNS-name mode
+(`WithDNSResolver`) with a TXT record in a Cloud DNS private zone and with a CNAME to the
+primary's `dnsName`, whose A record is in a `REGION.sql.goog.` private zone (#2350, round 4);
+`TestDomainInstance` (unit) checks the listener's lookup. `TestPSCConnectSettingsAndDNSNames` (unit) checks the names of
 a primary, a replica and a pool, the refusals, and the Go connector's dial of the automated name at
 3307; `TestPSCNodeNamesWriteEndpointAndCASCertificates` (unit) the nodes' names and routing, the
 write endpoint's refusals and its record following a switchover, and a CAS instance's certificate

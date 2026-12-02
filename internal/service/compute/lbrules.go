@@ -370,7 +370,7 @@ func (s *Server) insertLBRule(x lbCtx, b obj) (obj, error) {
 		}
 		o["allowGlobalAccess"] = true
 	}
-	copyFields(o, b, "sourceIpRanges", "description", "serviceDirectoryRegistrations", "metadataFilters")
+	copyFields(o, b, "sourceIpRanges", "description", "metadataFilters")
 	if l, ok := b["labels"].(map[string]any); ok && len(l) > 0 {
 		o["labels"] = l
 	}
@@ -394,6 +394,10 @@ func (s *Server) insertLBRule(x lbCtx, b obj) (obj, error) {
 		}
 		o["serviceLabel"] = sl
 		o["serviceName"] = sl + "." + name + "." + layer + "." + x.region + ".lb." + x.project + ".internal"
+	}
+	// Service Directory (#2357, sdregister.go), at the rule's address.
+	if err := s.lbRegisterLocked(x, b, o); err != nil {
+		return nil, err
 	}
 	o["id"], o["creationTimestamp"] = newID(), s.stamp()
 	s.res[x.rel] = norm(o)
@@ -562,6 +566,7 @@ func (s *Server) deleteLBRule(x lbCtx, o obj) (obj, error) {
 			a["users"] = toAny(keep)
 		}
 	}
+	s.sdUnregisterLocked(x.rel, o)
 	delete(s.res, x.rel)
 	s.lbChangedLocked()
 	return s.done(x.project, x.scope, "delete", x.rel, o["id"])

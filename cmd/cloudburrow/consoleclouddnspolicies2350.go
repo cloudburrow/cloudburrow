@@ -39,7 +39,8 @@ func (p cloudDNSPoliciesProvider) dns() *dns.Server {
 }
 
 const cloudDNSPolicyNote = "A policy's alternative DNS servers take every query of its networks' VMs, pods and Cloud Run services. " +
-	"Inbound query forwarding reserves an address in each subnet (purpose DNS_RESOLVER); on this machine each network's entry point is a listener, shown under In use by. " +
+	"Inbound query forwarding reserves an address in each subnet (purpose DNS_RESOLVER), which the network's VMs with an external IP or Private Google Access query on port 53; " +
+	"this machine, which no Cloud VPN tunnel or Interconnect attachment connects to the network, queries the network's local listener, shown under In use by. " +
 	"Logs go to Cloud Logging's dns.googleapis.com/dns_queries."
 
 func dnsPolicyColumns() []string {
@@ -126,10 +127,18 @@ func (p cloudDNSPoliciesProvider) CreateFormFor(ctx context.Context, project str
 
 // policyFields are Create policy's, drawn from pol when editing it.
 func dnsPolicyFields(pol *dnsv1.Policy, networks []string, create bool) []console.Field {
-	inbound, logs, alt, desc, nets := "false", "false", "", "", ""
+	inbound, logs, alt, desc, nets, dns64, eps := "false", "false", "", "", "", "false", ""
 	if pol != nil {
 		inbound, logs, desc = strconv.FormatBool(pol.EnableInboundForwarding), strconv.FormatBool(pol.EnableLogging), pol.Description
 		alt = altServers(pol)
+		dns64 = strconv.FormatBool(pol.Dns64Config != nil && pol.Dns64Config.Scope != nil && pol.Dns64Config.Scope.AllQueries)
+		if c := pol.AlternativeNameServerConfig; c != nil {
+			var names []string
+			for _, e := range c.OutboundEndpoints {
+				names = append(names, e.Name)
+			}
+			eps = strings.Join(names, "\n")
+		}
 		var ns []string
 		for _, n := range pol.Networks {
 			ns = append(ns, vpcLast(n.NetworkUrl))
@@ -155,6 +164,10 @@ func dnsPolicyFields(pol *dnsv1.Policy, networks []string, create bool) []consol
 			Help: "Log the networks' queries to Cloud Logging."},
 		console.Field{Name: "alternative", Label: "Alternative DNS servers", Type: "textarea", Default: alt,
 			Help: "One IPv4 or IPv6 address per line; add \" (private)\" to send its queries through the VPC network. They take every query of the networks."},
+		console.Field{Name: "outboundEndpoints", Label: "Outbound endpoints", Type: "textarea", Default: eps,
+			Help: "Optional, one per line in order: projects/P/locations/REGION/outboundEndpoints/NAME. The alternative servers' queries leave from the first one's address."},
+		console.Field{Name: "dns64", Label: "DNS64", Type: "checkbox", Default: dns64,
+			Help: "Answer the networks' IPv6-only VMs' AAAA queries for names with only A records with addresses of 64:ff9b::/96. Not with inbound query forwarding."},
 		netField)
 }
 
@@ -185,6 +198,18 @@ func dnsPolicyFromForm(project string, values map[string]string) (*dnsv1.Policy,
 			pol.AlternativeNameServerConfig = &dnsv1.PolicyAlternativeNameServerConfig{}
 		}
 		pol.AlternativeNameServerConfig.TargetNameServers = append(pol.AlternativeNameServerConfig.TargetNameServers, t)
+	}
+	for _, e := range splitLines(values["outboundEndpoints"]) {
+		if pol.AlternativeNameServerConfig == nil {
+			pol.AlternativeNameServerConfig = &dnsv1.PolicyAlternativeNameServerConfig{}
+		}
+		pol.AlternativeNameServerConfig.OutboundEndpoints = append(pol.AlternativeNameServerConfig.OutboundEndpoints,
+			&dnsv1.PolicyAlternativeNameServerConfigOutboundEndpoint{Name: e})
+	}
+	if values["dns64"] == "true" {
+		pol.Dns64Config = &dnsv1.PolicyDns64Config{Scope: &dnsv1.PolicyDns64ConfigScope{AllQueries: true}}
+	} else {
+		pol.Dns64Config = &dnsv1.PolicyDns64Config{Scope: &dnsv1.PolicyDns64ConfigScope{AllQueries: false, ForceSendFields: []string{"AllQueries"}}}
 	}
 	return pol, nil
 }
@@ -288,7 +313,7 @@ func (p cloudDNSPoliciesProvider) ActAt(ctx context.Context, project string, pat
 		}
 		pol.Name = ""
 		_, err = p.dns().UpdatePolicy(project, path[0], pol, map[string]bool{"description": true, "enableInboundForwarding": true,
-			"enableLogging": true, "networks": true, "alternativeNameServerConfig": true}, false)
+			"enableLogging": true, "networks": true, "alternativeNameServerConfig": true, "dns64Config": true}, false)
 		return err
 	}
 	return fmt.Errorf("%s is not available here", action)

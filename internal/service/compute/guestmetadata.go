@@ -265,6 +265,10 @@ func (s *Server) guestTreeLocked(inst obj, project string) *mdDir {
 	host := str(inst, "hostname")
 	if host == "" {
 		host = str(inst, "name") + "." + zone + ".c." + project + ".internal"
+		if s.globalDNSLocked(project, inst) {
+			// Global DNS (#2350, clouddns4.go): its global name.
+			host = str(inst, "name") + ".c." + project + ".internal"
+		}
 	}
 	in := newDir()
 	attrs := &mdDir{kids: map[string]any{}, raw: true}

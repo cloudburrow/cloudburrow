@@ -27,6 +27,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
@@ -135,6 +136,9 @@ type Server struct {
 	conn *connector
 	// iam is IAM database authentication (#1944, iamauth.go).
 	iam iamAuth
+	// domainRecords looks up the domains connectors name instances by
+	// (#2350, domainname.go).
+	domainRecords atomic.Pointer[DomainRecords]
 	// mssqlEULA is the acceptance of Microsoft's SQL Server licence `up`
 	// was given for every SQL Server instance (#1916), nil for none;
 	// guarded by emu.

@@ -32,6 +32,7 @@ var serviceScopes = map[string][]scopeRule{
 	"storage.googleapis.com": {{scope: "devstorage.full_control"}, {scope: "devstorage.read_write"},
 		{scope: "devstorage.read_only", readOnly: true}},
 	"compute.googleapis.com": {{scope: "compute"}, {scope: "compute.readonly", readOnly: true}},
+	"dns.googleapis.com":     {{scope: "ndev.clouddns.readwrite"}, {scope: "ndev.clouddns.readonly", readOnly: true}},
 	"logging.googleapis.com": {{scope: "logging.admin"}, {scope: "logging.read", readOnly: true},
 		{scope: "logging.write", perms: []string{"logging.logEntries.create", "logging.logEntries.route"}}},
 	"monitoring.googleapis.com": {{scope: "monitoring"}, {scope: "monitoring.read", readOnly: true},

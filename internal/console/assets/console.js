@@ -288,7 +288,7 @@ const VPN_TABS = ["/hybrid/vpn/list/tunnels", "/hybrid/vpn/list/gateways", "/hyb
 // Cloud Interconnect's tabs (#2383): Physical connections and VLAN
 // attachments, at UNVERIFIED paths (re-read 2026-12-02).
 const INTERCONNECT_TABS = ["/hybrid/interconnects/list/connections", "/hybrid/interconnects/list/attachments"];
-const DNS_TABS = ["/net-services/dns/zones", "/net-services/dns/policies", "/net-services/dns/response-policies"];
+const DNS_TABS = ["/net-services/dns/zones", "/net-services/dns/policies", "/net-services/dns/response-policies", "/net-services/dns/outbound-endpoints"];
 // Service Directory's tabs (#2357, service-directory/docs/configuring-service-directory):
 // Services and Namespaces, at Google's paths.
 const SD_TABS = ["/net-services/service-directory/services", "/net-services/service-directory/namespaces"];
@@ -894,6 +894,8 @@ const ROUTES = [
   { path: "/net-services/dns/policies", service: "netservices-dns-policies", icon: "vpc", title: "Cloud DNS", tabTitle: "DNS server policies", kind: "Policy",
     navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
   { path: "/net-services/dns/response-policies", service: "netservices-dns-response-policies", icon: "vpc", title: "Cloud DNS", tabTitle: "Response policies", kind: "Response policy",
+    navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
+  { path: "/net-services/dns/outbound-endpoints", service: "netservices-dns-outbound", icon: "vpc", title: "Cloud DNS", tabTitle: "Outbound endpoints", kind: "Outbound endpoint",
     navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
   // Service Directory (#2357): Network services' Service Directory page,
   // its Services tab (Register Service) and Namespaces tab (Create

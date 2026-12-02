@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	"cloud.google.com/go/run/apiv2/runpb"
@@ -46,12 +47,18 @@ const (
 )
 
 type runVPCEgress struct {
-	svc  *computeService
+	svc *computeService
+	// mu makes one sync at a time: the ticker's, or Cloud DNS's when it is
+	// asked by a pod it does not know yet (clouddns.go).
+	mu   sync.Mutex
 	last string // the nodes' last applied routing script
 }
 
 func (s *computeService) startRunEgress(ctx context.Context) {
 	e := &runVPCEgress{svc: s}
+	// A Cloud Run job's pod may ask before the next sync has seen it
+	// (#2350): Cloud DNS syncs at once (clouddns.go).
+	s.runRefresh = func(ctx context.Context) { _ = e.sync(ctx) }
 	go func() {
 		t := time.NewTicker(3 * time.Second)
 		defer t.Stop()
@@ -75,6 +82,8 @@ type runPod struct {
 }
 
 func (e *runVPCEgress) sync(ctx context.Context) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
 	api, va, vms := e.svc.API(), e.svc.VPCAccess(), e.svc.vms
 	if api == nil || va == nil || vms == nil {
 		return nil

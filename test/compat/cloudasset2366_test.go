@@ -189,15 +189,18 @@ func TestCloudAsset2366MoreSources(t *testing.T) {
 	})
 
 	c := assetClient(t, h, rmEndpoint)
+	// Google names a queue and a sink by project number.
+	num := assetProjectNumber(t, h, rmEndpoint, p)
+	queue := "//cloudtasks.googleapis.com/projects/" + num + "/locations/us-central1/queues/" + q.GetName()[strings.LastIndex(q.GetName(), "/")+1:]
 	types := []string{"secretmanager.googleapis.com/Secret", "secretmanager.googleapis.com/SecretVersion", "cloudtasks.googleapis.com/Queue",
 		"cloudscheduler.googleapis.com/Job", "logging.googleapis.com/LogSink"}
 	assets := listAssets(t, c, &assetpb.ListAssetsRequest{Parent: "projects/" + p, AssetTypes: types, ContentType: assetpb.ContentType_RESOURCE})
 	want := map[string]string{
-		"//secretmanager.googleapis.com/" + sec.GetName():                     types[0],
-		"//secretmanager.googleapis.com/" + ver.GetName():                     types[1],
-		"//cloudtasks.googleapis.com/" + q.GetName():                          types[2],
-		"//cloudscheduler.googleapis.com/" + job.GetName():                    types[3],
-		"//logging.googleapis.com/projects/" + p + "/sinks/" + sink.GetName(): types[4],
+		"//secretmanager.googleapis.com/" + sec.GetName(): types[0],
+		"//secretmanager.googleapis.com/" + ver.GetName(): types[1],
+		queue: types[2],
+		"//cloudscheduler.googleapis.com/" + job.GetName():                      types[3],
+		"//logging.googleapis.com/projects/" + num + "/sinks/" + sink.GetName(): types[4],
 	}
 	for name, typ := range want {
 		a := assetNamed(assets, name)
@@ -217,11 +220,11 @@ func TestCloudAsset2366MoreSources(t *testing.T) {
 	if a := assetNamed(assets, "//secretmanager.googleapis.com/"+ver.GetName()); a != nil && a.GetResource().GetParent() != "//secretmanager.googleapis.com/"+sec.GetName() {
 		t.Errorf("the version's parent = %q", a.GetResource().GetParent())
 	}
-	if a := assetNamed(assets, "//cloudtasks.googleapis.com/"+q.GetName()); a != nil && a.GetResource().GetLocation() != "us-central1" {
+	if a := assetNamed(assets, queue); a != nil && a.GetResource().GetLocation() != "us-central1" {
 		t.Errorf("the queue's location = %q", a.GetResource().GetLocation())
 	}
 	found := searchResources(t, c, &assetpb.SearchAllResourcesRequest{Scope: "projects/" + p, AssetTypes: []string{"cloudtasks.googleapis.com/Queue"}})
-	if len(found) != 1 || found[0].GetName() != "//cloudtasks.googleapis.com/"+q.GetName() {
+	if len(found) != 1 || found[0].GetName() != queue {
 		t.Errorf("search = %v", found)
 	}
 }

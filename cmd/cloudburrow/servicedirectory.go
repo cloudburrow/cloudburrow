@@ -7,11 +7,13 @@ import (
 	"time"
 
 	"cloud.google.com/go/iam/apiv1/iampb"
+	dnsv1 "google.golang.org/api/dns/v1"
 	"google.golang.org/grpc"
 
 	"github.com/cloudburrow/cloudburrow/internal/grpchttp"
 	"github.com/cloudburrow/cloudburrow/internal/iameval"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
+	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/dns"
 	"github.com/cloudburrow/cloudburrow/internal/service/servicedirectory"
 )
@@ -85,4 +87,66 @@ func (s *computeService) serviceDirectoryGRPC(sd *servicedirectory.Server) *grpc
 // serviceDirectoryREST is the JSON API under /servicedirectory/.
 func (s *computeService) serviceDirectoryREST(sd *servicedirectory.Server) http.Handler {
 	return servicedirectory.NewRESTHandler(sd, s.sdWrapJSON)
+}
+
+// computeSD is Service Directory and Cloud DNS as Compute Engine's
+// forwarding rules register in them (#2357, compute/sdregister.go).
+type computeSD struct {
+	sd  *servicedirectory.Server
+	dns *dns.Server
+}
+
+func (c computeSD) RegisterOwned(owner string, regs []compute.SDRegistration) error {
+	out := make([]servicedirectory.Registration, 0, len(regs))
+	for _, r := range regs {
+		g := servicedirectory.Registration{Namespace: r.Namespace, CreateNamespace: r.CreateNamespace, NamespaceOwner: r.NamespaceOwner,
+			Service: r.Service, OwnService: r.OwnService}
+		for _, e := range r.Endpoints {
+			g.Endpoints = append(g.Endpoints, servicedirectory.Endpoint{Name: e.ID, Address: e.Address, Port: int32(e.Port), Network: e.Network})
+		}
+		out = append(out, g)
+	}
+	return c.sd.RegisterOwned(owner, out)
+}
+
+func (c computeSD) UnregisterOwned(owner string) error { return c.sd.UnregisterOwned(owner) }
+
+func (c computeSD) DropNamespace(owner string) error { return c.sd.DropNamespace(owner) }
+
+func (c computeSD) NamespaceServices(namespace string) map[string]string {
+	return c.sd.NamespaceServices(namespace)
+}
+
+func (c computeSD) PrivateZones(network string) []string {
+	if c.dns == nil {
+		return nil
+	}
+	return c.dns.PrivateZones(network, "")
+}
+
+func (c computeSD) ZoneExists(project, name string) bool {
+	if c.dns == nil {
+		return false
+	}
+	_, err := c.dns.GetZone(project, name)
+	return err == nil
+}
+
+func (c computeSD) CreateZone(project, name, dnsName, network, namespace string) error {
+	if c.dns == nil {
+		return nil
+	}
+	_, err := c.dns.CreateZone(project, &dnsv1.ManagedZone{Name: name, DnsName: dnsName, Visibility: "private",
+		PrivateVisibilityConfig: &dnsv1.ManagedZonePrivateVisibilityConfig{
+			Networks: []*dnsv1.ManagedZonePrivateVisibilityConfigNetwork{{NetworkUrl: network}}},
+		ServiceDirectoryConfig: &dnsv1.ManagedZoneServiceDirectoryConfig{
+			Namespace: &dnsv1.ManagedZoneServiceDirectoryConfigNamespace{NamespaceUrl: servicedirectory.URLPrefix + namespace}}})
+	return err
+}
+
+func (c computeSD) DeleteZone(project, name string) error {
+	if c.dns == nil {
+		return nil
+	}
+	return c.dns.DeleteZone(project, name)
 }

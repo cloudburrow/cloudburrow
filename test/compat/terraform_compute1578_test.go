@@ -48,7 +48,9 @@ func tfNotFound(t *testing.T, what string, err error) {
 }
 
 // TestTerraformCertificateManager (#1578): a DNS authorization, a
-// self-managed certificate and a Google-managed one it authorizes, a
+// self-managed certificate and a Google-managed one it authorizes (ACTIVE
+// once the module's google_dns_record_set makes the authorization's
+// CNAME in its google_dns_managed_zone, #2350), a
 // certificate map with a hostname entry, a trust config, and a
 // certificate issuance config of a CA Service pool the module makes. The
 // official certificatemanager/apiv1 REST client reads each; the plan is
@@ -96,6 +98,21 @@ resource "google_certificate_manager_certificate" "managed" {
     domains            = ["*.%[2]s"]
     dns_authorizations = [google_certificate_manager_dns_authorization.d.id]
   }
+}
+
+# Its CNAME in a Cloud DNS public zone (#2350, round 4): the managed
+# certificate is ACTIVE once it is there.
+resource "google_dns_managed_zone" "z" {
+  name     = "%[1]s-zone"
+  dns_name = "%[2]s."
+}
+
+resource "google_dns_record_set" "cname" {
+  managed_zone = google_dns_managed_zone.z.name
+  name         = google_certificate_manager_dns_authorization.d.dns_resource_record[0].name
+  type         = google_certificate_manager_dns_authorization.d.dns_resource_record[0].type
+  ttl          = 300
+  rrdatas      = [google_certificate_manager_dns_authorization.d.dns_resource_record[0].data]
 }
 
 resource "google_certificate_manager_certificate_map" "m" {
@@ -158,6 +175,13 @@ resource "google_certificate_manager_certificate_issuance_config" "i" {
 			if err != nil || cert.GetDescription() != desc || cert.GetLabels()["env"] != env {
 				t.Errorf("GetCertificate %s = %v, %v; want %q %q", n, cert, err, desc, env)
 			}
+		}
+		var mc *certificatemanagerpb.Certificate
+		if !dnsEventually(30*time.Second, func() bool {
+			mc, err = c.GetCertificate(ctx, &certificatemanagerpb.GetCertificateRequest{Name: g + "certificates/" + id + "-managed"})
+			return err == nil && mc.GetManaged().GetState() == certificatemanagerpb.Certificate_ManagedCertificate_ACTIVE
+		}) {
+			t.Errorf("the managed certificate with its CNAME in the module's zone = %v, %v; want ACTIVE", mc, err)
 		}
 		mp, err := c.GetCertificateMap(ctx, &certificatemanagerpb.GetCertificateMapRequest{Name: g + "certificateMaps/" + id + "-map"})
 		if err != nil || mp.GetDescription() != desc || mp.GetLabels()["env"] != env {

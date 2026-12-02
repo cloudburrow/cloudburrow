@@ -21,7 +21,7 @@ import (
 // Physical connections and VLAN attachments (network-connectivity/docs/
 // interconnect/how-to/partner/creating-vlan-attachments, read 2026-12-02).
 // The paths /hybrid/vpn/list/... and /hybrid/interconnects/list/... are
-// UNVERIFIED (2026-12-02).
+// UNVERIFIED (re-read 2026-12-02: network-connectivity/docs/vpn/how-to/viewing-tunnel-details).
 
 const vpnNote = "A tunnel between two of this instance's networks comes up once both sides' tunnels name each other with the same shared secret and IKE version; " +
 	"its BGP sessions and VM traffic then run over it, each network's firewall rules deciding. There is no IPsec here: traffic stays on this machine, unencrypted. " +

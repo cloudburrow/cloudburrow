@@ -468,6 +468,9 @@ func (c *connector) serve(s *Server, raw net.Conn) {
 		GetConfigForClient: func(hello *tls.ClientHelloInfo) (*tls.Config, error) {
 			project, instance, node, ok := s.serverNameInstance(hello.ServerName)
 			if !ok {
+				project, instance, node, ok = s.domainInstance(hello.ServerName)
+			}
+			if !ok {
 				return nil, fmt.Errorf("server name %q is not a CloudBurrow Cloud SQL instance", hello.ServerName)
 			}
 			e := s.engine(instance)

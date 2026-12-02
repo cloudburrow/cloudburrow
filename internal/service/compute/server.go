@@ -220,6 +220,13 @@ type Server struct {
 	mu sync.Mutex
 	// kms is Cloud KMS, for disks' customer-managed keys (#2206).
 	kms KeyService
+	// sd is Service Directory, where forwarding rules register (#2357,
+	// sdregister.go); nil registers nothing.
+	sd ServiceDirectory
+	// afterUnlock are what a call left to do once s.mu is released
+	// (Cloud DNS's zones, which read this server's networks): Do runs
+	// them.
+	afterUnlock []func()
 	// openKeys are the unwrapped data keys of encrypted disks and
 	// snapshots this process has opened, by wrapped key (diskkeys.go);
 	// never saved.
@@ -288,6 +295,9 @@ type Server struct {
 	relay *vmrelay.Server
 	// relayAt is the relay's in-cluster address (UseRelayAddress).
 	relayAt func() string
+	// dnsInbound is Cloud DNS's inbound listener of a network
+	// (UseDNSEntryPoints, clouddns5.go).
+	dnsInbound func(network string) string
 	// fwDenied is when each denied relayed 5-tuple was last logged
 	// (relayfirewall.go).
 	fwDenied map[string]time.Time
@@ -295,6 +305,9 @@ type Server struct {
 	ca *vtpmCA
 	// gaRate is each instance's guest attribute writes (guestmetadata.go).
 	gaRate map[string][]time.Time
+	// internalDNS is whether Cloud DNS answers the VMs' internal DNS names
+	// (SetInternalDNS), so a guest's /etc/hosts keeps only its own.
+	internalDNS bool
 }
 
 // New returns a Server with its state restored.
