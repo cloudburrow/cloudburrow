@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -116,7 +117,7 @@ func TestConsoleAlloyDBLoadChart2353(t *testing.T) {
 		load = append(load, alloydb.LoadSample{Minute: minute, LoadKey: alloydb.LoadKey{Database: fmt.Sprintf("db%02d", i), User: "u",
 			QueryID: int64(i + 1), WaitEventType: "CPU", WaitEvent: "CPU"}, LoadValue: alloydb.LoadValue{Us: float64(12-i) * 6e6}})
 	}
-	series := alloyDBLoadChart("database", load, func(k string) string { return k }, 4, now)
+	series := alloyDBLoadChart("database", load, func(k string) string { return k }, 4, now, alloyDBLoadRanges[0])
 	if len(series) != 11 || series[0].Label != "CPU capacity" || series[1].Label != "db00" || series[10].Label != "Others" {
 		var names []string
 		for _, s := range series {
@@ -146,8 +147,138 @@ func TestConsoleAlloyDBLoadChart2353(t *testing.T) {
 		t.Errorf("share = %s", got)
 	}
 	// Ten values or fewer: no Others.
-	if s := alloyDBLoadChart("wait-events", load, func(k string) string { return k }, 4, now); len(s) != 2 || s[1].Label != "CPU (CPU)" {
+	if s := alloyDBLoadChart("wait-events", load, func(k string) string { return k }, 4, now, alloyDBLoadRanges[0]); len(s) != 2 || s[1].Label != "CPU (CPU)" {
 		t.Errorf("one wait event: %+v", s)
+	}
+}
+
+// TestConsoleAlloyDBLoadRanges2353: the dashboard's longer time ranges:
+// 6 hours and a day read the minutes (5- and 15-minute points), 7 and 30
+// days the hours (1- and 6-hour points); load before the range is left
+// out; an unknown range is the hour; the picker names Google's choices.
+func TestConsoleAlloyDBLoadRanges2353(t *testing.T) {
+	now := time.Date(2026, 12, 1, 10, 30, 30, 0, time.UTC)
+	key := alloydb.LoadKey{Database: "d", User: "u", QueryID: 1, WaitEventType: "CPU", WaitEvent: "CPU"}
+	minutes := []alloydb.LoadSample{
+		{Minute: now.Truncate(time.Minute).Add(-5 * time.Hour), LoadKey: key, LoadValue: alloydb.LoadValue{Us: 300e6}},
+		{Minute: now.Truncate(time.Minute).Add(-2 * time.Hour), LoadKey: key, LoadValue: alloydb.LoadValue{Us: 60e6}},
+	}
+	hours := []alloydb.LoadSample{
+		{Minute: now.Truncate(time.Hour).Add(-5 * 24 * time.Hour), LoadKey: key, LoadValue: alloydb.LoadValue{Us: 3600e6}},
+		{Minute: now.Truncate(time.Hour).Add(-20 * 24 * time.Hour), LoadKey: key, LoadValue: alloydb.LoadValue{Us: 7200e6}},
+	}
+	sum := func(r alloyDBLoadRange) (float64, int) {
+		var us float64
+		in := alloyDBInRange(minutes, hours, r, now)
+		for _, l := range in {
+			us += l.Us
+		}
+		return us, len(in)
+	}
+	for _, tc := range []struct {
+		id     string
+		us     float64
+		points int
+	}{{"1h", 0, 60}, {"6h", 360e6, 72}, {"1d", 360e6, 96}, {"7d", 3600e6, 168}, {"30d", 10800e6, 120}} {
+		r, err := alloyDBRangeOf(tc.id, now)
+		if err != nil || r.ID != tc.id {
+			t.Fatalf("range %q = %+v", tc.id, r)
+		}
+		if us, _ := sum(r); us != tc.us {
+			t.Errorf("%s: load %v, want %v", tc.id, us, tc.us)
+		}
+		series := alloyDBLoadChart("database", alloyDBInRange(minutes, hours, r, now), func(k string) string { return k }, 2, now, r)
+		if len(series[0].Points) != tc.points {
+			t.Errorf("%s: %d points, want %d", tc.id, len(series[0].Points), tc.points)
+		}
+		if tc.us > 0 {
+			var total float64
+			for _, p := range series[1].Points {
+				total += *p.Value * r.Step.Seconds()
+			}
+			if math.Abs(total-tc.us/1e6) > 1e-6 {
+				t.Errorf("%s: the chart's seconds of work %v, want %v", tc.id, total, tc.us/1e6)
+			}
+		}
+	}
+	// 7 days: the 5-day-old hour is one point, an hour of work over the
+	// hour's step: 1 session.
+	r, _ := alloyDBRangeOf("7d", now)
+	series := alloyDBLoadChart("database", alloyDBInRange(minutes, hours, r, now), func(k string) string { return k }, 2, now, r)
+	at := now.Truncate(time.Hour).Add(-5 * 24 * time.Hour).Format(time.RFC3339)
+	for _, p := range series[1].Points {
+		if p.At == at && *p.Value != 1 {
+			t.Errorf("7 days at %s = %v, want 1", at, *p.Value)
+		}
+	}
+	if r, err := alloyDBRangeOf("2y", now); err == nil || r.ID != "1h" {
+		t.Errorf("an unknown range: %+v, %v", r, err)
+	}
+	if r, err := alloyDBRangeOf("", now); err != nil || r.ID != "1h" {
+		t.Errorf("no range: %+v, %v", r, err)
+	}
+	seven, _ := alloyDBRangeOf("7d", now)
+	sc := alloyDBRangePicker("qi-primary-range", seven)
+	var labels []string
+	for _, o := range sc.Options {
+		labels = append(labels, o.Label)
+	}
+	if sc.Selected != "7d" || sc.Default != "1h" || sc.Label != "Time range" || !sc.Custom ||
+		strings.Join(labels, ",") != "1 hour,6 hours,1 day,7 days,30 days,Custom range" {
+		t.Errorf("picker = %+v", sc)
+	}
+
+	// A custom range: its own start and end, the step by its span, the
+	// hours past a day back, held within the 30 days kept and now.
+	for _, tc := range []struct {
+		v          string
+		step       time.Duration
+		hours      bool
+		points     int
+		start, end time.Time
+		us         float64
+	}{
+		// 6 to 1 hours ago: the minutes, 5-minute steps; the 5-hour-old
+		// minute is in it, the 2-hour-old one too.
+		{"custom:2026-12-01T04:30:30Z/2026-12-01T09:30:30Z", 5 * time.Minute, false, 61,
+			time.Date(2026, 12, 1, 4, 30, 30, 0, time.UTC), time.Date(2026, 12, 1, 9, 30, 30, 0, time.UTC), 360e6},
+		// 21 to 4 days ago: the hours, 6-hour steps; the 20- and 5-day-old
+		// hours.
+		{"custom:2026-11-10T10:00:00Z/2026-11-27T10:00:00Z", 6 * time.Hour, true, 69,
+			time.Date(2026, 11, 10, 10, 0, 0, 0, time.UTC), time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC), 10800e6},
+		// 10 to 4 days ago: only the 5-day-old hour.
+		{"custom:2026-11-21T10:00:00Z/2026-11-27T10:00:00Z", time.Hour, true, 145,
+			time.Date(2026, 11, 21, 10, 0, 0, 0, time.UTC), time.Date(2026, 11, 27, 10, 0, 0, 0, time.UTC), 3600e6},
+		// Past now and past the 30 days: held to them.
+		{"custom:2025-01-01T00:00:00Z/2027-01-01T00:00:00Z", 6 * time.Hour, true, 121,
+			now.Add(-30 * 24 * time.Hour), now, 10800e6},
+	} {
+		r, err := alloyDBRangeOf(tc.v, now)
+		if err != nil || r.ID != "custom" || r.Step != tc.step || r.Hours != tc.hours || !r.Start.Equal(tc.start) || !r.End.Equal(tc.end) {
+			t.Errorf("%s: %+v, %v", tc.v, r, err)
+			continue
+		}
+		in := alloyDBInRange(minutes, hours, r, now)
+		var us float64
+		for _, l := range in {
+			us += l.Us
+		}
+		if us != tc.us {
+			t.Errorf("%s: load %v, want %v", tc.v, us, tc.us)
+		}
+		series := alloyDBLoadChart("database", in, func(k string) string { return k }, 2, now, r)
+		if len(series[0].Points) != tc.points {
+			t.Errorf("%s: %d points, want %d", tc.v, len(series[0].Points), tc.points)
+		}
+		if sc := alloyDBRangePicker("k", r); sc.Selected != "custom:"+tc.start.Format(time.RFC3339)+"/"+tc.end.Format(time.RFC3339) {
+			t.Errorf("%s: the picker's selection %q", tc.v, sc.Selected)
+		}
+	}
+	for _, bad := range []string{"custom:", "custom:2026-12-01T10:00:00Z", "custom:2026-12-01T10:00:00Z/2026-12-01T09:00:00Z",
+		"custom:yesterday/today", "custom:2020-01-01T00:00:00Z/2020-01-02T00:00:00Z"} {
+		if r, err := alloyDBRangeOf(bad, now); err == nil || r.ID != "1h" {
+			t.Errorf("%q: %+v, %v; want refused, the hour", bad, r, err)
+		}
 	}
 }
 

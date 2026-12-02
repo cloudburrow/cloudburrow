@@ -386,13 +386,10 @@ func (s *Server) signInAndPipe(client net.Conn, r *bufio.Reader, raw net.Conn, c
 	defer backend.Close()
 	br := bufio.NewReader(backend)
 	_ = backend.SetDeadline(time.Now().Add(30 * time.Second))
-	// An IAM user's session: transparent query forwarding does not
-	// forward its queries (#2354). PgBouncer refuses a startup parameter
-	// it does not know, so a pooled connection is left as it is (the
-	// pooler's own connections to the server are a built-in role's).
-	if !s.isPoolerAddr(addr) {
-		startup = IAMStartup(startup)
-	}
+	// An IAM user's session: its role's own setting
+	// (cloudburrow.iam_authenticated, markIAMRoles) keeps transparent
+	// query forwarding from forwarding its queries, through the pooler
+	// too (#2354).
 	if err := pgwire.SignIn(backend, br, startup, user, s.iamRolePassword(user), client); err != nil {
 		return
 	}

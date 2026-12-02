@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/alloydb/apiv1/alloydbpb"
+	betapb "cloud.google.com/go/alloydb/apiv1beta/alloydbpb"
 	"google.golang.org/grpc/codes"
 )
 
@@ -21,7 +22,9 @@ import (
 // Google's default plan rate and track_wait_event_types (the provider sends
 // false for a boolean the block leaves out, so the block sets Wait event
 // analysis); the plan is clean (the block's attributes are computed); a new query length and Active query
-// analysis off change it in place; destroy removes it.
+// analysis off change it in place; track_client_address (v1beta's) reads
+// back through the official v1beta client, on and then off; destroy
+// removes it.
 // covers: google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance, google.cloud.alloydb.v1.AlloyDBAdmin/GetInstance, google.cloud.alloydb.v1.AlloyDBAdmin/UpdateInstance
 func TestTerraformAlloyDBObservability2353(t *testing.T) {
 	h := New(t)
@@ -65,6 +68,7 @@ resource "google_alloydb_instance" "primary" {
     track_wait_events       = true
     track_active_queries    = %[4]t
     max_query_string_length = %[3]d
+    track_client_address    = %[4]t
   }
 }
 `, m.project, id, length, active, googleProviderVersion)
@@ -85,6 +89,7 @@ resource "google_alloydb_instance" "primary" {
 		!o.GetTrackWaitEvents() || !o.GetTrackWaitEventTypes() || o.GetQueryPlansPerMinute() != 20 {
 		t.Fatalf("the instance Terraform made: %v, %v (%v)", in.GetState(), o, err)
 	}
+	alloyDBBetaClientAddress(t, h, name, true)
 	m.planClean()
 	write(conf(50000, false))
 	if out := m.must("apply", "-auto-approve", "-input=false", "-no-color"); !tfInPlaceOnly(out) {
@@ -94,9 +99,21 @@ resource "google_alloydb_instance" "primary" {
 	if o := in.GetObservabilityConfig(); err != nil || o.GetMaxQueryStringLength() != 50000 || o.GetTrackActiveQueries() || !o.GetEnabled() {
 		t.Fatalf("after the update: %v (%v)", o, err)
 	}
+	alloyDBBetaClientAddress(t, h, name, false)
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
 	if _, err := c.GetInstance(ctx, &alloydbpb.GetInstanceRequest{Name: name}); alloyDBCode(err) != codes.NotFound {
 		t.Errorf("after destroy: %v; want NOT_FOUND", err)
+	}
+}
+
+// alloyDBBetaClientAddress checks instance name's v1beta
+// observability_config.track_client_address through the official v1beta
+// client.
+func alloyDBBetaClientAddress(t *testing.T, h *Harness, name string, want bool) {
+	t.Helper()
+	in, err := alloyDBBetaClients(t, h)["grpc"].GetInstance(alloyDBWait(t), &betapb.GetInstanceRequest{Name: name})
+	if o := in.GetObservabilityConfig(); err != nil || o.TrackClientAddress == nil || o.GetTrackClientAddress() != want {
+		t.Errorf("v1beta track_client_address = %v (%v), want %v", o, err, want)
 	}
 }

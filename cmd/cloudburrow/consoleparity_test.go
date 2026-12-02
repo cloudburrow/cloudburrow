@@ -706,6 +706,8 @@ var parityRows = []parityRow{
 			"Active query analysis, Store query comments, Store client IP addresses, Store application tags, Query plan sampling, Query lengths; " +
 			"Changes require restart, Confirm and restart, on PostgreSQL 17 or earlier), the dashboard's Database load by Query, Wait event type, " +
 			"Wait event, Database and User (top ten, or nine and Others, with CPU capacity) each with its Top dimensions table in Google's columns, " +
+			"over a Time range of 1 hour, 6 hours, 1 day, 7 days, 30 days or a Custom range (Start, End, Apply; the load kept by minute for a day and by hour for 30 days; Store client IP addresses " +
+			"sets v1beta's track_client_address), " +
 			"and Active queries (Connections by connection state, by wait event type and Transaction durations; Longest running transactions, top 50, " +
 			"with each transaction's blocked processes three levels deep; Database, User and a read pool's Node ID filters; Auto-refresh every 60 seconds; " +
 			"a row's Terminate connection, confirmed); since #2354, transparent query forwarding, which Google's console sets nowhere of its own: " +
@@ -713,7 +715,7 @@ var parityRows = []parityRow{
 			"forwarded to a read pool node; Metrics explorer has TQF query count under the Instance node resource",
 		Tests: []string{"TestConsoleAlloyDBParity2251Round2", "TestAlloyDBInsightsThroughThePage2251", "TestConsoleAlloyDBInsights2253", "TestAlloyDBInsightsRound3ThroughThePage2253", "TestConsoleAlloyDBExecutions2261",
 			"TestConsoleAlloyDBReplicaCharts2261", "TestAlloyDBReplicationStatusThroughThePage2261", "TestConsoleAlloyDBAdvancedEdit2353",
-			"TestConsoleAlloyDBLoadChart2353", "TestConsoleAlloyDBTerminateAction2353", "TestAlloyDBAdvancedInsightsThroughThePage2353",
+			"TestConsoleAlloyDBLoadChart2353", "TestConsoleAlloyDBLoadRanges2353", "TestConsoleAlloyDBTerminateAction2353", "TestAlloyDBAdvancedInsightsThroughThePage2353",
 			"TestAlloyDBQueryForwardingThroughThePage2354"}},
 	{Resource: "AlloyDB connections and SQL", Service: "alloydb",
 		Methods:  []string{"AlloyDBAdmin/GetConnectionInfo", "AlloyDBAdmin/GenerateClientCertificate"},

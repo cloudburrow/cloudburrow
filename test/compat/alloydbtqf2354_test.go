@@ -23,6 +23,7 @@ import (
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 )
 
@@ -91,7 +92,9 @@ func tqfEligible(ctx context.Context, t *testing.T, c *pgx.Conn, q string) bool 
 //     Google publishes it, and its completed and disqualified points on
 //     the primary's node;
 //   - an IAM user's session is not forwarded ("IAM-based authentication
-//     isn't supported").
+//     isn't supported"), through the connector and through the managed
+//     connection pooler (where a built-in user's still is), and the
+//     role cannot turn its marking off.
 //
 // covers: google.cloud.alloydb.v1.AlloyDBAdmin/ExecuteSql, google.monitoring.v3.MetricService/ListTimeSeries, google.monitoring.v3.MetricService/GetMetricDescriptor
 func TestAlloyDBQueryForwarding2354(t *testing.T) {
@@ -321,6 +324,10 @@ func TestAlloyDBQueryForwarding2354(t *testing.T) {
 
 	t.Run("iam", func(t *testing.T) {
 		h := h.For(t)
+		// Resource Manager under the shard's own name (the sql shards'
+		// SQL_RESOURCEMANAGER), which iamProject's v1 client reads as
+		// the shared one.
+		shardEndpoint(h, envSQLResourceManager, EnvResourceManager)
 		iproject := iamProject(t, h, "tqfiam-")
 		p := newIAMPrincipalIn(t, h, envSQLResourceManager, iproject, "tqfiam")
 		role := strings.TrimSuffix(p.email, ".gserviceaccount.com")
@@ -343,6 +350,44 @@ func TestAlloyDBQueryForwarding2354(t *testing.T) {
 		}
 		if err := iam.QueryRow(ctx, eligible).Scan(&got, &maxV); err != nil || got != (want+100)*20 {
 			t.Errorf("an IAM user's query: %d, %v", got, err)
+		}
+		// The role cannot turn its marking off.
+		var pe *pgconn.PgError
+		if _, err := iam.Exec(ctx, "SET cloudburrow.iam_authenticated = off"); !errors.As(err, &pe) || pe.Code != "42501" {
+			t.Errorf("an IAM user's SET cloudburrow.iam_authenticated = off: %v, want 42501", err)
+		}
+		_ = iam.Close(ctx)
+
+		// Through the managed connection pooler (session mode): a
+		// built-in user's query is still forwarded, an IAM user's is not.
+		pop, err := c.UpdateInstance(ctx, &alloydbpb.UpdateInstanceRequest{Instance: &alloydbpb.Instance{Name: primary.GetName(),
+			ConnectionPoolConfig: &alloydbpb.Instance_ConnectionPoolConfig{Enabled: true, Flags: map[string]string{"pool_mode": "session"}}},
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"connection_pool_config"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := waitLRO(ctx, pop); err != nil {
+			t.Fatalf("enable pooling: %v", err)
+		}
+		builtin := tqfSimpleConn(ctx, t, alloyDBDialer(t, h), primary.GetName(), "postgres", "burrow-pw")
+		alloyDBExec(ctx, t, builtin, "SET alloydb.enable_query_forwarding = on")
+		for deadline := time.Now().Add(2 * time.Minute); !tqfEligible(ctx, t, builtin, eligible); {
+			if time.Now().After(deadline) {
+				t.Fatalf("through the pooler a built-in user's query is never eligible: %v", tqfExplain(ctx, t, builtin, eligible))
+			}
+			time.Sleep(2 * time.Second)
+		}
+		pooledIAM := tqfSimpleConn(ctx, t, dd, primary.GetName(), role, "")
+		var addr string
+		if err := pooledIAM.QueryRow(ctx, "SELECT current_user").Scan(&addr); err != nil || addr != role {
+			t.Fatalf("through the pooler the IAM user is %q (%v)", addr, err)
+		}
+		alloyDBExec(ctx, t, pooledIAM, "SET alloydb.enable_query_forwarding = on")
+		if tqfEligible(ctx, t, pooledIAM, eligible) {
+			t.Error("through the pooler an IAM user's EXPLAIN shows the query eligible")
+		}
+		if err := pooledIAM.QueryRow(ctx, eligible).Scan(&got, &maxV); err != nil || got != (want+100)*20 {
+			t.Errorf("through the pooler an IAM user's query: %d, %v", got, err)
 		}
 	})
 }

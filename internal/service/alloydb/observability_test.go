@@ -2,11 +2,13 @@ package alloydb
 
 import (
 	"context"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	alloydbpb "cloud.google.com/go/alloydb/apiv1/alloydbpb"
+	betapb "cloud.google.com/go/alloydb/apiv1beta/alloydbpb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
@@ -183,6 +185,27 @@ func TestUpdateObservability2353(t *testing.T) {
 	if !Advanced(in) {
 		t.Error("Advanced = false")
 	}
+	// v1beta's track_client_address by its update_mask path, kept across
+	// a restart of the service.
+	src := &alloydbpb.Instance{Name: name, ObservabilityConfig: &alloydbpb.Instance_ObservabilityInstanceConfig{}}
+	SetTrackClientAddress(src.ObservabilityConfig, true)
+	op, err = f.s.UpdateInstance(ctx, &alloydbpb.UpdateInstanceRequest{Instance: src,
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"observabilityConfig.trackClientAddress"}}})
+	wait(t, f.s, op, err)
+	if f.eng.called("start ") {
+		t.Errorf("track_client_address restarted the server: %v", f.eng.calls)
+	}
+	again, err := NewServer(filepath.Join(f.dir, "alloydb.json"), filepath.Join(f.dir, "ca.json"), Options{Engine: f.eng,
+		BackupsDir: filepath.Join(f.dir, "backups"), ConnectorHost: "127.0.0.1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(again.Wait)
+	in, err = again.GetInstance(ctx, &alloydbpb.GetInstanceRequest{Name: name})
+	if v, ok := BetaObservabilityBool(in.GetObservabilityConfig(), ObservabilityTrackClientAddress); err != nil || !ok || !v ||
+		!in.GetObservabilityConfig().GetPreserveComments() {
+		t.Errorf("after a restart: %v %v (%v)", in.GetObservabilityConfig(), v, err)
+	}
 }
 
 // TestStripComments2353: Store query comments off.
@@ -310,10 +333,34 @@ func TestObserveLoad2353(t *testing.T) {
 			}
 		}
 	}
+	// Past the hour the minutes are kept (a day), and the hours (30 days).
 	st.observeActivity(rows, t0.Add(61*time.Minute))
+	kept := false
+	for _, l := range st.loadSamples() {
+		kept = kept || l.Minute.Equal(t0)
+	}
+	if !kept {
+		t.Error("a minute an hour old is not kept")
+	}
+	st.observeActivity(rows, t0.Add(24*time.Hour+time.Minute))
 	for _, l := range st.loadSamples() {
 		if l.Minute.Equal(t0) {
-			t.Errorf("a minute over an hour old is kept: %+v", l)
+			t.Errorf("a minute over a day old is kept by minute: %+v", l)
+		}
+	}
+	var hourUs float64
+	for _, l := range st.loadHourSamples() {
+		if l.Minute.Equal(t0) {
+			hourUs += l.Us
+		}
+	}
+	if hourUs < 6e6 {
+		t.Errorf("the hour of t0 holds %v µs", hourUs)
+	}
+	st.observeActivity(rows, t0.Add(31*24*time.Hour))
+	for _, l := range st.loadHourSamples() {
+		if l.Minute.Equal(t0) {
+			t.Errorf("an hour over 30 days old is kept: %+v", l)
 		}
 	}
 	mi.Observability.TrackWaitEvents = proto.Bool(false)
@@ -329,5 +376,65 @@ func TestObserveLoad2353(t *testing.T) {
 	st.observeActivity(rows, t0)
 	if len(st.loadSamples()) != 0 {
 		t.Errorf("standard Query insights kept load: %+v", st.loadSamples())
+	}
+}
+
+// TestBetaObservabilityFields2353: v1beta's track_client_address and
+// assistive_experiences_enabled, unknown fields of v1's message, read,
+// set and cleared by number; track_client_address set decides Store
+// client IP addresses while advanced query insights are on.
+func TestBetaObservabilityFields2353(t *testing.T) {
+	o := &alloydbpb.Instance_ObservabilityInstanceConfig{Enabled: proto.Bool(true)}
+	if _, ok := BetaObservabilityBool(o, ObservabilityTrackClientAddress); ok {
+		t.Error("unset track_client_address reads as set")
+	}
+	SetTrackClientAddress(o, false)
+	tr := true
+	SetBetaObservabilityBool(o, ObservabilityAssistive, &tr)
+	if v, ok := BetaObservabilityBool(o, ObservabilityTrackClientAddress); !ok || v {
+		t.Errorf("track_client_address = %v %v, want false set", v, ok)
+	}
+	in := &alloydbpb.Instance{QueryInsightsConfig: &alloydbpb.Instance_QueryInsightsInstanceConfig{RecordClientAddress: proto.Bool(true)},
+		ObservabilityConfig: o}
+	if EffectiveInsights(in).GetRecordClientAddress() {
+		t.Error("track_client_address false: client addresses still recorded")
+	}
+	SetTrackClientAddress(o, true)
+	in.QueryInsightsConfig.RecordClientAddress = proto.Bool(false)
+	if !EffectiveInsights(in).GetRecordClientAddress() {
+		t.Error("track_client_address true: client addresses not recorded")
+	}
+	o.Enabled = proto.Bool(false)
+	if EffectiveInsights(in).GetRecordClientAddress() {
+		t.Error("advanced off: track_client_address followed")
+	}
+	if v, ok := BetaObservabilityBool(o, ObservabilityAssistive); !ok || !v {
+		t.Errorf("assistive_experiences_enabled = %v %v", v, ok)
+	}
+	// Through v1beta's own message: the same bytes.
+	b, err := proto.Marshal(o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	beta := &betapb.Instance_ObservabilityInstanceConfig{}
+	if err := proto.Unmarshal(b, beta); err != nil || !beta.GetTrackClientAddress() || !beta.GetAssistiveExperiencesEnabled() || beta.TrackClientAddress == nil {
+		t.Errorf("v1beta reads %v (%v)", beta, err)
+	}
+	// An update_mask path of v1beta's.
+	dst := &alloydbpb.Instance{ObservabilityConfig: &alloydbpb.Instance_ObservabilityInstanceConfig{Enabled: proto.Bool(true)}}
+	if err := setObservabilityField(dst, in, "track_client_address"); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := BetaObservabilityBool(dst.GetObservabilityConfig(), ObservabilityTrackClientAddress); !ok || !v {
+		t.Errorf("after the path: %v %v", v, ok)
+	}
+	if _, ok := BetaObservabilityBool(dst.GetObservabilityConfig(), ObservabilityAssistive); ok {
+		t.Error("the path copied another field")
+	}
+	if err := setObservabilityField(dst, &alloydbpb.Instance{}, "track_client_address"); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := BetaObservabilityBool(dst.GetObservabilityConfig(), ObservabilityTrackClientAddress); ok {
+		t.Error("the path with no value did not clear it")
 	}
 }

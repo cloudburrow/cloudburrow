@@ -5176,6 +5176,12 @@ async function renderDetail(view, route, resourcePath) {
           : emptyState(`No ${noun} match`, list.note || "Clear the search to see them all."));
       }
     }
+    // A section's own picker (#2353): AlloyDB's advanced query insights
+    // dashboard's time range, in the address as sfilter.KEY.
+    if (list.sectionPicker) {
+      const picker = sectionPicker(section.id, list.sectionPicker, reload);
+      note = note ? el("div", {}, note, picker) : picker;
+    }
     // Auto-refresh (#2353): AlloyDB's Active queries view reloads every
     // 60 seconds until it is turned off, which the page remembers while
     // it stays open.
@@ -7432,6 +7438,63 @@ function sectionFilterBox(id, spec, reload) {
                                   text: "Clear", onclick: () => apply("") }) : null),
     spec.help ? el("p", { class: "form-help", id: `${base}-help`, text: spec.help }) : null,
     spec.error ? el("p", { class: "form-error", id: `${base}-error`, role: "alert", text: spec.error }) : null);
+}
+
+// sectionPicker is a detail section's list (#2353): its choice goes in
+// the address as sfilter.KEY (left out at its default), the section
+// stays chosen, and the page reads again. With spec.custom its "custom"
+// option shows Start and End, and Apply sends "custom:START/END" (UTC).
+function sectionPicker(sectionID, spec, reload) {
+  const key = `sfilter.${spec.key}`;
+  const id = `section-picker-${spec.key}`;
+  const selected = spec.selected || "";
+  const isCustom = spec.custom && selected.startsWith("custom:");
+  const select = el("select", { id, name: key },
+    ...(spec.options || []).map((o) =>
+      el("option", { value: o.id, text: o.label || o.id, selected: o.id === (isCustom ? "custom" : selected) })));
+  const apply = (value) => {
+    const params = new URLSearchParams(location.search);
+    if (value && value !== spec.default) params.set(key, value);
+    else params.delete(key);
+    // The section stays chosen: a tab's own, or one inside another's
+    // (subtab, as Query insights' dimensions are).
+    const tab = params.get("tab");
+    if (tab && tab !== sectionID) params.set("subtab", sectionID); else params.set("tab", sectionID);
+    history.replaceState(history.state, "", location.pathname + `?${params.toString()}`);
+    reload();
+  };
+  // A custom range's Start and End, in the viewer's time zone.
+  let custom = null;
+  if (spec.custom) {
+    const local = (iso) => {
+      const d = new Date(iso);
+      if (isNaN(d)) return "";
+      const p = (n) => String(n).padStart(2, "0");
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
+    };
+    const [from, to] = isCustom ? selected.slice("custom:".length).split("/") : ["", ""];
+    const start = el("input", { type: "datetime-local", id: `${id}-start`, value: local(from) });
+    const end = el("input", { type: "datetime-local", id: `${id}-end`, value: local(to) });
+    const err = el("p", { class: "form-error", id: `${id}-error`, role: "alert" });
+    const utc = (v) => { const d = new Date(v); return isNaN(d) ? "" : d.toISOString().replace(/\.\d{3}Z$/, "Z"); };
+    custom = el("form", { class: "section-picker-custom", hidden: !isCustom,
+                          onsubmit: (e) => {
+                            e.preventDefault();
+                            const s = utc(start.value), f = utc(end.value);
+                            if (!s || !f || s >= f) { err.textContent = "Choose a start before an end."; return; }
+                            apply(`custom:${s}/${f}`);
+                          } },
+      el("label", { for: start.id, text: "Start" }), start,
+      el("label", { for: end.id, text: "End" }), end,
+      el("button", { type: "submit", class: "secondary", id: `${id}-apply`, text: "Apply" }), err);
+  }
+  select.addEventListener("change", () => {
+    if (custom && select.value === "custom") { custom.hidden = false; return; }
+    apply(select.value);
+  });
+  return el("div", { class: "server-filter section-picker" },
+    el("label", { for: id, text: spec.label || spec.key }),
+    el("div", { class: "server-filter-row" }, select), custom);
 }
 
 // propertyValue is a property's <dd>: its value, as a link when the

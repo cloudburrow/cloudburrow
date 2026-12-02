@@ -10,6 +10,11 @@ package alloydb
 // count a wait once per process from the sample it is first seen at. With
 // Wait event analysis (track_wait_events) off the wait events are not
 // recorded.
+//
+// The load is kept by minute for a day and by hour for 30 days, so the
+// dashboard's time ranges past the hour (6 hours, 1 day, 7 days and 30
+// days) have it: the minutes for the ranges up to a day, the hours past
+// it. Both are the collector's, in memory, since the dashboard was reset.
 
 import (
 	"sort"
@@ -32,15 +37,23 @@ type LoadValue struct {
 	Waits int64
 }
 
-// LoadSample is one minute's load of one key.
+// LoadSample is one minute's (or, in Telemetry.LoadHours, one hour's)
+// load of one key.
 type LoadSample struct {
+	// Minute is the minute's (or hour's) start.
 	Minute time.Time
 	LoadKey
 	LoadValue
 }
 
-// loadWindow is how many minutes of load are kept: the dashboard's hour.
-const loadWindow = 60
+// loadWindow is how many minutes of load are kept by minute (a day), and
+// loadHourWindow how many hours by hour (30 days).
+const (
+	loadWindow     = 24 * 60
+	loadHourWindow = 30 * 24
+	// maxLoadEntries bounds the keys kept across every minute or hour.
+	maxLoadEntries = 200000
+)
 
 // observeLoad charges us microseconds to an active client backend r. The
 // caller holds st.mu.
@@ -52,36 +65,56 @@ func (st *telemetryState) observeLoad(r activityRow, now time.Time, us int64) {
 			k.WaitEventType, k.WaitEvent = "CPU", "CPU"
 		}
 	}
-	minute := now.Truncate(time.Minute).Unix()
-	m := st.load[minute]
+	waits := int64(0)
+	if r.WaitType != "" && k.WaitEventType != "" && st.lastWait[r.PID] != [2]string{r.WaitType, r.WaitName} {
+		waits = 1
+	}
+	if st.loadHours == nil {
+		st.loadHours = map[int64]map[LoadKey]*LoadValue{}
+	}
+	st.loadEntries += chargeLoad(st.load, now.Truncate(time.Minute).Unix(), 60, loadWindow, k, us, waits, st.loadEntries)
+	st.loadEntries += chargeLoad(st.loadHours, now.Truncate(time.Hour).Unix(), 3600, loadHourWindow, k, us, waits, st.loadEntries)
+}
+
+// chargeLoad adds us and waits to key k of bucket at in by (buckets step
+// seconds long, window of them kept), dropping the buckets past the
+// window when a new one starts; it returns the change in keys kept.
+func chargeLoad(by map[int64]map[LoadKey]*LoadValue, at, step int64, window int, k LoadKey, us, waits int64, entries int) int {
+	delta := 0
+	m := by[at]
 	if m == nil {
 		m = map[LoadKey]*LoadValue{}
-		st.load[minute] = m
-		for t := range st.load {
-			if t <= minute-loadWindow*60 {
-				delete(st.load, t)
+		by[at] = m
+		for t, old := range by {
+			if t <= at-int64(window)*step {
+				delta -= len(old)
+				delete(by, t)
 			}
 		}
 	}
 	v := m[k]
 	if v == nil {
-		if len(m) >= maxLatencyKeys {
-			return
+		if len(m) >= maxLatencyKeys || entries+delta >= maxLoadEntries {
+			return delta
 		}
 		v = &LoadValue{}
 		m[k] = v
+		delta++
 	}
 	v.Us += float64(us)
-	if r.WaitType != "" && k.WaitEventType != "" && st.lastWait[r.PID] != [2]string{r.WaitType, r.WaitName} {
-		v.Waits++
-	}
+	v.Waits += waits
+	return delta
 }
 
-// loadSamples are the load kept, oldest minute first. The caller holds
-// st.mu.
-func (st *telemetryState) loadSamples() []LoadSample {
+// loadSamples are the load kept by minute, oldest minute first, and
+// loadHourSamples by hour. The caller holds st.mu.
+func (st *telemetryState) loadSamples() []LoadSample { return samplesOf(st.load) }
+
+func (st *telemetryState) loadHourSamples() []LoadSample { return samplesOf(st.loadHours) }
+
+func samplesOf(by map[int64]map[LoadKey]*LoadValue) []LoadSample {
 	var out []LoadSample
-	for t, m := range st.load {
+	for t, m := range by {
 		for k, v := range m {
 			out = append(out, LoadSample{Minute: time.Unix(t, 0).UTC(), LoadKey: k, LoadValue: *v})
 		}

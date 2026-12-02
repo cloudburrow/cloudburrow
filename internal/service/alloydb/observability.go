@@ -35,6 +35,7 @@ import (
 	"strings"
 
 	alloydbpb "cloud.google.com/go/alloydb/apiv1/alloydbpb"
+	"google.golang.org/protobuf/encoding/protowire"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 
@@ -127,6 +128,17 @@ func setObservabilityField(dst, src *alloydbpb.Instance, field string) error {
 	}
 	d := dst.ObservabilityConfig.ProtoReflect()
 	fd := d.Descriptor().Fields().ByName(protoreflect.Name(field))
+	if num, ok := betaObservabilityFields[field]; ok && fd == nil {
+		// v1beta's own (track_client_address, assistive_experiences_enabled):
+		// unknown fields of v1's message, copied by number.
+		v, set := BetaObservabilityBool(src.GetObservabilityConfig(), num)
+		var p *bool
+		if set {
+			p = &v
+		}
+		SetBetaObservabilityBool(dst.ObservabilityConfig, num, p)
+		return nil
+	}
 	if fd == nil || strings.Contains(field, ".") {
 		return apierror.InvalidArgument("update_mask path %q is not a field of observability_config", "observability_config."+field)
 	}
@@ -166,9 +178,10 @@ func Advanced(in *alloydbpb.Instance) bool { return in.GetObservabilityConfig().
 // EffectiveInsights is the Query insights configuration in's readings
 // follow: query_insights_config, or, with advanced query insights on,
 // observability_config's query length, plan sampling and application
-// tags in its place (Store client IP addresses stays
-// query_insights_config's: v1's observability_config has no
-// track_client_address).
+// tags in its place, and its client address tracking (v1beta's
+// track_client_address, "Enable to track client IP addresses and analyze
+// that data") when it is set; unset, Store client IP addresses stays
+// query_insights_config's.
 func EffectiveInsights(in *alloydbpb.Instance) *alloydbpb.Instance_QueryInsightsInstanceConfig {
 	return effectiveInsights(in.GetQueryInsightsConfig(), in.GetObservabilityConfig())
 }
@@ -191,7 +204,97 @@ func effectiveInsights(q *alloydbpb.Instance_QueryInsightsInstanceConfig, o *all
 	}
 	q.QueryPlansPerMinute = proto.Uint32(uint32(plans))
 	q.RecordApplicationTags = proto.Bool(o.GetRecordApplicationTags())
+	if v, ok := BetaObservabilityBool(o, ObservabilityTrackClientAddress); ok {
+		q.RecordClientAddress = proto.Bool(v)
+	}
 	return q
+}
+
+// v1beta's ObservabilityInstanceConfig fields v1's lacks, by field number
+// (google/cloud/alloydb/v1beta/resources.proto). A v1beta request's are
+// kept as unknown fields of v1's message (register.go's bridge), written
+// back to v1beta's answers, and saved beside the instance (diskState).
+//
+//   - track_client_address (9) records each client's address in Query
+//     insights while advanced query insights are on (EffectiveInsights).
+//   - assistive_experiences_enabled (10) is kept as given: "enables
+//     assistive experiences to collect enhanced telemetry for monitoring
+//     and troubleshooting", that is Gemini Cloud Assist's, a hosted model
+//     CloudBurrow does not call (local only; gaps.md, 2026-12-02).
+const (
+	ObservabilityTrackClientAddress protowire.Number = 9
+	ObservabilityAssistive          protowire.Number = 10
+)
+
+var betaObservabilityFields = map[string]protowire.Number{
+	"track_client_address":          ObservabilityTrackClientAddress,
+	"assistive_experiences_enabled": ObservabilityAssistive,
+}
+
+// BetaObservabilityBool is v1beta's boolean field num of o, and whether
+// it is set.
+func BetaObservabilityBool(o *alloydbpb.Instance_ObservabilityInstanceConfig, num protowire.Number) (bool, bool) {
+	if o == nil {
+		return false, false
+	}
+	b := o.ProtoReflect().GetUnknown()
+	val, set := false, false
+	for len(b) > 0 {
+		n, typ, l := protowire.ConsumeTag(b)
+		if l < 0 {
+			return false, false
+		}
+		b = b[l:]
+		if n == num && typ == protowire.VarintType {
+			v, m := protowire.ConsumeVarint(b)
+			if m < 0 {
+				return false, false
+			}
+			val, set = v != 0, true
+			b = b[m:]
+			continue
+		}
+		m := protowire.ConsumeFieldValue(n, typ, b)
+		if m < 0 {
+			return false, false
+		}
+		b = b[m:]
+	}
+	return val, set
+}
+
+// SetBetaObservabilityBool sets (or, for nil, clears) v1beta's boolean
+// field num of o, keeping its other unknown fields.
+func SetBetaObservabilityBool(o *alloydbpb.Instance_ObservabilityInstanceConfig, num protowire.Number, v *bool) {
+	if o == nil {
+		return
+	}
+	b := o.ProtoReflect().GetUnknown()
+	var out []byte
+	for len(b) > 0 {
+		n, typ, l := protowire.ConsumeTag(b)
+		if l < 0 {
+			break
+		}
+		m := protowire.ConsumeFieldValue(n, typ, b[l:])
+		if m < 0 {
+			break
+		}
+		if n != num {
+			out = append(out, b[:l+m]...)
+		}
+		b = b[l+m:]
+	}
+	if v != nil {
+		out = protowire.AppendTag(out, num, protowire.VarintType)
+		out = protowire.AppendVarint(out, protowire.EncodeBool(*v))
+	}
+	o.ProtoReflect().SetUnknown(out)
+}
+
+// SetTrackClientAddress sets o's v1beta track_client_address.
+func SetTrackClientAddress(o *alloydbpb.Instance_ObservabilityInstanceConfig, v bool) {
+	SetBetaObservabilityBool(o, ObservabilityTrackClientAddress, &v)
 }
 
 // ActivityQuerySize is the server setting track_activity_query_size an

@@ -37,7 +37,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Cloud SQL, Memorystore | 14 | 6 | 3 | 5 | 0 |
 | Functions, credentials, tooling | 1 | 0 | 1 | 0 | 0 |
 | App Hub | 5 | 0 | 2 | 3 | 0 |
-| AlloyDB for PostgreSQL | 26 | 9 | 8 | 9 | 0 |
+| AlloyDB for PostgreSQL | 25 | 6 | 9 | 10 | 0 |
 | Filestore | 6 | 1 | 4 | 1 | 0 |
 | Dataflow | 4 | 2 | 1 | 1 | 0 |
 | Database Migration Service | 10 | 2 | 4 | 4 | 0 |
@@ -48,7 +48,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Console | 15 | 3 | 9 | 3 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 1 | 0 | 0 | 0 | 1 |
-| **Total** | **201** | **35** | **62** | **97** | **7** |
+| **Total** | **200** | **32** | **63** | **98** | **7** |
 
 ## Cloud Storage
 
@@ -468,13 +468,12 @@ with read-your-writes, EXPLAIN's `Query Forwarding` line and `tqf_query_count`. 
 | AlloyDB metrics read from one server where Google has a fleet: `cluster/storage/usage` is the databases' size and the primary's WAL, not AlloyDB's storage layer; lock time and wait events are sampled from `pg_stat_activity` every second, so shorter waits are missed; a client's address is the one the server sees, a loopback or Docker bridge address for a client on the host; the events timeline has the Admin API's operations and the user events, no maintenance events (#2277) | no emulator support | S |
 | AlloyDB's insights latency distributions' buckets (64 exponential, growth 1.4, scale 1 µs), the text of the servers' log lines in Cloud Logging (`alloydb.googleapis.com/postgres.log`), FATAL and PANIC lines as severity ALERT, and Log errors counting the last day are CloudBurrow's choices; Google documents none of them (UNVERIFIED) (#2253) | not documented by Google | S |
 | AlloyDB's storage quota metrics' `limit_name` (`StorageUsagePerCluster`) and the `alloydb.googleapis.com/Location` resource's display name and description; the Ultra Fast Cache hit rate read as the share of buffer-cache misses the server's storage did not serve (the page cache on its disk standing for the cache); the rows of a write without RETURNING taken from its plan (ON CONFLICT's and MERGE's tuples, else its subplan's rows); the secondary lag metrics' `application_name` (the standby's server name) and `client_addr` (the address the primary sees), and `replication/replicas` counting read pool nodes only, not secondaries: CloudBurrow's choices, as Google documents none of them (UNVERIFIED, re-read 2026-12-01) (#2261) | not documented by Google | S |
-| AlloyDB's advanced query insights (#2353): the Edit dialog's Enable index advisor is not built (AlloyDB's index advisor, `google_db_advisor`, is #2317's) | not built yet | M |
-| AlloyDB's advanced query insights (#2353): v1beta's `observability_config.track_client_address` and `assistive_experiences_enabled` are kept as given (through v1beta, as unknown fields of v1's Instance) but do nothing: client addresses follow Store client IP addresses, and there are no assistive experiences | not built yet | S |
-| AlloyDB's advanced query insights dashboard (#2353) keeps the last hour of load only: no longer time ranges | not built yet | S |
+| AlloyDB's advanced query insights (#2353): v1beta's `observability_config.assistive_experiences_enabled` is kept as given ("enables assistive experiences to collect enhanced telemetry for monitoring and troubleshooting", that is Gemini Cloud Assist's) but has no effect: Google's hosted model is never called, as everything runs on this machine (2026-12-02; docs re-read 2026-12-02: <https://docs.cloud.google.com/alloydb/docs/using-advanced-query-insights>) | no emulator support: Google's hosted models are not called (local only) | S |
+| AlloyDB's advanced query insights dashboard (#2353): the Time range's entries past Google's "1 or 6 hours, or a custom time" (1 day, 7 days, 30 days) and the chart's steps are CloudBurrow's (UNVERIFIED, docs re-read 2026-12-02: <https://docs.cloud.google.com/alloydb/docs/using-advanced-query-insights>); the load is the collector's, in memory, kept by minute for a day and by hour for 30 days, so it starts again when the CloudBurrow instance restarts | not documented by Google | S |
 | AlloyDB's advanced query insights on PostgreSQL 18 (#2353): Google applies a new query length without a restart; PostgreSQL reads `track_activity_query_size` only at start, so `pg_stat_activity` keeps the old length until the instance's next restart (the texts shown are cut to the new one) | no emulator support | S |
 | AlloyDB's advanced query insights' error codes and messages (bounds, a secondary cluster), whether an instance that never set `observability_config` returns one, and Active queries' Transaction durations buckets (`< 1 s` to `> 10 min`), which Google does not document (#2353) | not documented by Google | S |
 | AlloyDB's transparent query forwarding (#2354): the overhead's formula (1250 plus two `cpu_tuple_cost` a row), the threshold (a tenth of the plan's cost), "underutilized" (fewer active client connections than vCPUs), the 500 ms read-your-writes wait and which transactions forward (READ COMMITTED with nothing written) are CloudBurrow's; Google publishes none of them (UNVERIFIED, docs re-read 2026-12-01: <https://docs.cloud.google.com/alloydb/docs/transparent-query-forwarding>) | not documented by Google | S |
-| AlloyDB's transparent query forwarding (#2354): PostgreSQL 17's EXPLAIN shows the `Query Forwarding` line in the text format only (PostgreSQL 17 has no hook for the JSON, YAML and XML formats; 18 shows it in every format); an IAM user's session through a managed connection pooler is not marked (PgBouncer refuses an unknown startup parameter), so its queries may be forwarded; Google's page names an internal CUMULATIVE `tqf_query_count`, while the DELTA metric of the public list is served | no emulator support | S |
+| AlloyDB's transparent query forwarding (#2354): PostgreSQL 17's EXPLAIN shows the `Query Forwarding` line in the text format only (PostgreSQL 17 has no hook for the JSON, YAML and XML formats; 18 shows it in every format); an IAM user's role carries CloudBurrow's superuser-only `cloudburrow.iam_authenticated` setting, which `pg_db_role_setting` shows (2026-12-02); Google's page names an internal CUMULATIVE `tqf_query_count`, while the DELTA metric of the public list is served | no emulator support | S |
 | AlloyDB's console has Labels on Create backup and a backup's Edit labels; Google's backup/create-on-demand page documents no labels field in its console (the API's `Backup.labels` is served; UNVERIFIED) (#2253) | not documented by Google | S |
 
 ## Filestore
