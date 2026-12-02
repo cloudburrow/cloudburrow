@@ -117,7 +117,13 @@
 # statistics, virtual columns and schedules, the index advisor's ScaNN and
 # scheduled recommendations) took 3.3 to 6.4 s more on the Mac (4.3 s to
 # 13.2 s for the whole 2317 subtest), its C about 5 s of the image's build:
-# 270, and 400.
+# 270, and 400. Round 4 of #2317 (evaluate_query_recall, ScaNN's filtered
+# vector search, and on 17 and 18 vector_assist with its flag set through
+# the official client) took about 2.5 s more on 14 to 16 and 8 to 20 s more
+# on 17 and 18 (vector_assist's tuning, which builds candidate HNSW
+# indexes, and the flag's update) on the Mac: 280, and 440.
+# TestAlloyDBVectorSearchThroughThePage2317 (sql, #2317 round 4) is an
+# estimate, 70: 27 s to 34 s on the Mac, about twice that on CI's runners.
 # TestAlloyDBExtensions2311Postgres14 to 18 (alloydb, #2311) are estimates,
 # 360 each: 223 s to 227 s on an M-series Mac, the five side by side, each
 # building its version's extensions image (the 22 more extensions, about
@@ -216,11 +222,11 @@ alloydb	c	TestAlloyDBExtensions2311Postgres15	360
 alloydb	c	TestAlloyDBExtensions2311Postgres16	360
 alloydb	c	TestAlloyDBExtensions2311Postgres17	360
 alloydb	c	TestAlloyDBExtensions2311Postgres18	360
-alloydb	c	TestAlloyDBExtensionsPostgres14	270
-alloydb	c	TestAlloyDBExtensionsPostgres15	270
-alloydb	c	TestAlloyDBExtensionsPostgres16	270
-alloydb	c	TestAlloyDBExtensionsPostgres17	400
-alloydb	c	TestAlloyDBExtensionsPostgres18	400
+alloydb	c	TestAlloyDBExtensionsPostgres14	280
+alloydb	c	TestAlloyDBExtensionsPostgres15	280
+alloydb	c	TestAlloyDBExtensionsPostgres16	280
+alloydb	c	TestAlloyDBExtensionsPostgres17	440
+alloydb	c	TestAlloyDBExtensionsPostgres18	440
 alloydb	c	TestAlloyDBInstanceOperations	51
 alloydb	c	TestAlloyDBInstancesConnectorAndBackups	73
 alloydb	c	TestAlloyDBOmniRefusedWithoutAcceptance	12
@@ -1819,6 +1825,7 @@ sql	b	TestAlloyDBReplicationAndTransfersThroughThePage	81
 sql	b	TestAlloyDBReplicationStatusThroughThePage2261	330
 sql	b	TestAlloyDBStudioThroughThePage	26
 sql	b	TestAlloyDBThroughThePage	59
+sql	b	TestAlloyDBVectorSearchThroughThePage2317	70
 sql	b	TestBackupDRAlloyDBRestoresThroughThePages	69
 sql	b	TestBackupDRComputeRestoresThroughThePages	268
 sql	b	TestBackupDRConsoleRound2ThroughThePages	69

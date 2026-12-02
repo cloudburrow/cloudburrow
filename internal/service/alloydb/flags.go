@@ -135,6 +135,10 @@ var versionedFlags = []flag{
 	enumFlag("send_abort_for_kill", false, onOff...).from(pg16),
 	intFlag("vacuum_buffer_usage_limit", 0, 16777216, false).from(pg16),
 	enumFlag("allow_alter_system", false, onOff...).from(pg17),
+	// vector_assist's (#2317 round 4; reference/alloydb-flags, read
+	// 2026-12-02: on by default, no restart). vector_assist is PostgreSQL
+	// 17 and later's (ai/vector-assist-overview).
+	enumFlag("vector_assist.enabled", false, onOff...).from(pg17),
 	intFlag("commit_timestamp_buffers", 0, 131072, true).from(pg17),
 	enumFlag("enable_group_by_reordering", false, onOff...).from(pg17),
 	enumFlag("event_triggers", false, onOff...).from(pg17),

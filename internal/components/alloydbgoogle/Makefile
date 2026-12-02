@@ -5,14 +5,15 @@ EXTENSION = alloydb_scann google_columnar_engine google_db_advisor bigquery_fdw 
 	parameterized_views parameterized_secure_views
 PG_CONFIG = pg_config
 # external_search_fdw is PostgreSQL 17 and later's, as Google's extensions
-# page lists it: built and installed only there.
+# page lists it, and vector_assist too (ai/vector-assist-overview): built
+# and installed only there.
 PG_MAJOR := $(shell $(PG_CONFIG) --version | sed 's/^PostgreSQL \([0-9]*\).*/\1/')
 ifeq ($(shell test $(PG_MAJOR) -ge 17 && echo yes),yes)
 MODULES += external_search_fdw
-EXTENSION += external_search_fdw
+EXTENSION += external_search_fdw vector_assist
 DATA = $(wildcard *--*.sql)
 else
-DATA = $(filter-out external_search_fdw--%,$(wildcard *--*.sql))
+DATA = $(filter-out external_search_fdw--% vector_assist--%,$(wildcard *--*.sql))
 endif
 PGXS := $(shell $(PG_CONFIG) --pgxs)
 include $(PGXS)
