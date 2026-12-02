@@ -205,8 +205,9 @@ func (f *Front) track(c net.Conn, on bool) bool {
 // sasl.server.max.receive.size (512 KiB) does.
 const maxPreAuthFrame = 512 << 10
 
-// netListen listens on a TCP address.
-var netListen = func(addr string) (net.Listener, error) { return net.Listen("tcp", addr) }
+// netListen listens on a TCP address; port 0 takes a port of the
+// instance's range (#2376).
+var netListen = func(addr string) (net.Listener, error) { return portrange.Listen("tcp", addr) }
 
 func readFrame(r io.Reader, limit int) ([]byte, error) {
 	var n [4]byte

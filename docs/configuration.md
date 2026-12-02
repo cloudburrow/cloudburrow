@@ -874,9 +874,22 @@ Outside the range stay only the ports a setting names: the Cloud SQL connectors'
 (`--cloudsql-connector`), an explicit `--alloydb-connector`, and an explicit `--port-*`. Without
 `--port-base` or `--port-range` the self-chosen ports are the OS's, as before, and the AlloyDB
 connectors' listener binds `5433`. `TestEveryListenerIsInThePortRange` starts an instance with
-`--port-base` and AlloyDB and fails on any listening socket of its processes, or published port of
-its kind nodes, outside the range; then it creates and deletes a Kubernetes Engine cluster and fails
-unless the ports handed out are the same set after as before.
+`--port-base`, AlloyDB, and `--port-control`, `--port-compute` and `--port-managedkafka-mtls` set
+to `0`, and fails on any listening socket of its processes, or published port of its kind nodes,
+outside the range; then it creates and deletes a Kubernetes Engine cluster and fails unless the
+ports handed out are the same set after as before. Until round 3 of #2376, Compute Engine's API with
+`--port-compute 0`, Managed Kafka's mTLS listener with `--port-managedkafka-mtls 0`, and the
+cluster host's check that it can bind the kind gateway still took the OS's choice of port (in its
+ephemeral range, such as `54066`). `TestEveryHostListenerTakesItsPortFromTheRange` (`test/repo`)
+fails when code under `cmd/` or `internal/` binds a socket itself (`net.Listen`, `ListenPacket`,
+`ListenConfig`, `ListenAndServe`, an `httptest` server) rather than through `internal/portrange`,
+unless the file is listed with its reason: binaries that run in the instance's pods, addresses the
+user names, and unix sockets.
+
+Measured on a build of Landing 180 (#2376 round 3): an instance at `--port-base 27300` with every
+service (`--services` with all 32) listened on 78 sockets at start, 90 with a Memorystore, Cloud
+SQL, AlloyDB, Filestore and Spanner instance, a VM and a Managed Kafka cluster, and 88 after a stop
+and a warm `up`, every one inside 27300–28299, as were the ports Docker published for its kind node.
 
 ### Running two instances
 
