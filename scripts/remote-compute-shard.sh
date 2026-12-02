@@ -209,10 +209,12 @@ case "$cmd" in
       export CLOUDBURROW_TEST_BYOC_ARTIFACTS=$artifacts
       export CLOUDBURROW_TEST_BYOC_WALKTHROUGH=$fakes CLOUDBURROW_TEST_BYOC_INSTANCE_DIR=$wstate/$name \
         CLOUDBURROW_TEST_REMOTE_STANDIN=cb-remotehost-23025 CLOUDBURROW_TEST_REMOTE_STANDIN_2=cb-remotehost-23026
+      # Behind test/tools/gocage's block when GOCAGE names it (ci.yml,
+      # -mode require; #2389), as test_bin runs every other test binary.
       if [ -n "${BROWSER_TEST:-}" ]; then
-        cd "$root/test/browser" && "$BROWSER_TEST" -test.count=1 -test.timeout "${WALK_TIMEOUT:-120m}" -test.v -test.run "^$test\$"
+        cd "$root/test/browser" && ${GOCAGE:+"$GOCAGE" -mode require --} "$BROWSER_TEST" -test.count=1 -test.timeout "${WALK_TIMEOUT:-120m}" -test.v -test.run "^$test\$"
       else
-        cd "$root" && go test -tags=browser -count=1 -timeout "${WALK_TIMEOUT:-120m}" -v -run "^$test\$" ./test/browser/
+        cd "$root" && go test -tags=browser ${GOCAGE:+-exec "$GOCAGE"} -count=1 -timeout "${WALK_TIMEOUT:-120m}" -v -run "^$test\$" ./test/browser/
       fi
     ) 2>&1 | tee "$log" || rc=1
     grep -q -- "^--- PASS: $test (" "$log" || rc=1

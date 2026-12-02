@@ -1,0 +1,152 @@
+package main
+
+import (
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"reflect"
+	"strings"
+	"testing"
+)
+
+func TestJudge(t *testing.T) {
+	log := strings.Join([]string{
+		control,
+		"EGRESS dns example.org type 1",
+		"GOCAGE-EXPECT ^EGRESS dns storage\\.googleapis\\.com type [0-9]+$",
+		"GOCAGE-EXPECT ^EGRESS tcp 198\\.18\\.0\\.1:443$",
+		control,
+		"EGRESS dns storage.googleapis.com type 1",
+		"EGRESS tcp 198.18.0.1:443",
+		"EGRESS dns oauth2.googleapis.com type 1", // in the window, but not expected
+		"GOCAGE-EXPECT-END",
+		"EGRESS tcp 198.18.0.1:443", // after the window
+		"GOCAGE-EXPECT ^EGRESS tcp 169\\.254\\.169\\.254:80$",
+		"EGRESS tcp 169.254.169.254:80", // an open window excuses nothing
+		"",
+	}, "\n")
+	v := judge(log)
+	if !v.control {
+		t.Error("the control was not seen")
+	}
+	if want := []string{"EGRESS dns storage.googleapis.com type 1", "EGRESS tcp 198.18.0.1:443"}; !reflect.DeepEqual(v.expected, want) {
+		t.Errorf("expected = %q, want %q", v.expected, want)
+	}
+	want := []string{"EGRESS dns example.org type 1", "EGRESS dns oauth2.googleapis.com type 1", "EGRESS tcp 198.18.0.1:443", "EGRESS tcp 169.254.169.254:80"}
+	if !reflect.DeepEqual(v.escapes, want) {
+		t.Errorf("escapes = %q, want %q", v.escapes, want)
+	}
+	if v := judge("EGRESS tcp 1.2.3.4:443\n"); v.control || len(v.escapes) != 1 {
+		t.Errorf("a log without the control: %+v", v)
+	}
+}
+
+func TestRejectedPackets(t *testing.T) {
+	listing := `Chain CBGC-42 (1 references)
+    pkts      bytes target     prot opt in     out     source               destination
+     120     7200 RETURN     all  --  *      *       0.0.0.0/0            127.0.0.0/8
+       0        0 RETURN     all  --  *      *       0.0.0.0/0            10.0.0.0/8
+       3      180 DROP       all  --  *      *       0.0.0.0/0            224.0.0.0/4
+       2      120 REJECT     tcp  --  *      *       0.0.0.0/0            0.0.0.0/0            reject-with tcp-reset
+       1       84 REJECT     all  --  *      *       0.0.0.0/0            0.0.0.0/0            reject-with icmp-port-unreachable
+`
+	if n := rejectedPackets(listing); n != 3 {
+		t.Errorf("rejectedPackets = %d, want 3", n)
+	}
+	if n := rejectedPackets(""); n != 0 {
+		t.Errorf("rejectedPackets of nothing = %d", n)
+	}
+}
+
+func TestCageEnv(t *testing.T) {
+	in := []string{"PATH=/bin", "HTTPS_PROXY=http://p:3128", "https_proxy=x", "NO_PROXY=a", "GOPROXY=https://proxy.golang.org|direct",
+		envInside + "=1", envCgroup + "=cg", envProxy + "=http://127.0.0.1:1", envLogPath + "=/old", "HOME=/h"}
+	got := cageEnv(in, "http://127.0.0.1:5", "/tmp/egress.log")
+	want := []string{"PATH=/bin", "HOME=/h", "GOPROXY=http://127.0.0.1:5", envLogPath + "=/tmp/egress.log"}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("cageEnv = %q, want %q", got, want)
+	}
+}
+
+func TestModuleRequest(t *testing.T) {
+	for raw, want := range map[string]bool{
+		"/cloud.google.com/go/storage/@v/list":        true,
+		"/cloud.google.com/go/storage/@v/v1.70.0.zip": true,
+		"/golang.org/x/net/@latest":                   true,
+		"/sumdb/sum.golang.org/supported":             true,
+		"/storage/v1/b/bucket":                        false,
+		"/":                                           false,
+		"/cloud.google.com/go/storage/@v/list?x=1":    false,
+		"/a/@v/../../../storage/v1/b":                 false,
+		"/token":                                      false,
+	} {
+		u, err := url.Parse(raw)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := moduleRequest(u); got != want {
+			t.Errorf("moduleRequest(%q) = %v, want %v", raw, got, want)
+		}
+	}
+}
+
+func TestUpstreamProxy(t *testing.T) {
+	for in, want := range map[string]string{
+		"":                                "https://proxy.golang.org",
+		"https://proxy.golang.org|direct": "https://proxy.golang.org",
+		"direct":                          "",
+		"off":                             "",
+		"https://goproxy.example/,direct": "https://goproxy.example",
+	} {
+		if got := upstreamProxy(in); got != want {
+			t.Errorf("upstreamProxy(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestTally(t *testing.T) {
+	got := tally([]string{"a", "b", "a", "c", "a", "b"})
+	if want := []string{"a (x3)", "b (x2)", "c"}; !reflect.DeepEqual(got, want) {
+		t.Errorf("tally = %q, want %q", got, want)
+	}
+}
+
+// TestRelay: the GOPROXY relay serves module requests from the caller's
+// GOPROXY and refuses anything else.
+func TestRelay(t *testing.T) {
+	up := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = io.WriteString(w, "upstream "+r.URL.Path)
+	}))
+	defer up.Close()
+	t.Setenv("GOPROXY", up.URL+",direct")
+	c := &cage{}
+	base, err := c.startRelay()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.relay.Close()
+	get := func(path string) (int, string) {
+		resp, err := http.Get(base + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		b, _ := io.ReadAll(resp.Body)
+		return resp.StatusCode, string(b)
+	}
+	if code, body := get("/golang.org/x/net/@v/list"); code != 200 || body != "upstream /golang.org/x/net/@v/list" {
+		t.Errorf("a module request: %d %q", code, body)
+	}
+	if code, _ := get("/storage/v1/b/x"); code != http.StatusNotFound {
+		t.Errorf("a request that is not the module protocol: %d, want 404", code)
+	}
+	if resp, err := http.Post(base+"/golang.org/x/net/@v/list", "text/plain", nil); err != nil || resp.StatusCode != http.StatusMethodNotAllowed {
+		t.Errorf("a POST: %v %v", resp, err)
+	} else {
+		resp.Body.Close()
+	}
+	if n := c.fetched.Load(); n != 1 {
+		t.Errorf("fetched = %d, want 1", n)
+	}
+}

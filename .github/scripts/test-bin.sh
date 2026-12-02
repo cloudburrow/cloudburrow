@@ -8,6 +8,13 @@
 #
 #   test_bin <binary> <package dir> [go test flags]
 #
+# With GOCAGE naming test/tools/gocage (ci.yml's test-binaries job), the
+# binary runs behind its network-layer egress block, -mode require: in a
+# cgroup whose sockets reach only the loopback and the private ranges, every
+# other attempt logged by the sink and refused, and counted against the run
+# (#2389). Every workflow that sources this sets GOCAGE (test/repo's
+# TestCompatBinariesRunOnlyInTheCage2389).
+#
 # Accepts -v, -run, -skip, -timeout, -count, -list and -parallel (as
 # "-flag value" or "-flag=value"); a -tags or a package path is what the
 # binary was compiled from and is ignored; any other flag is refused rather
@@ -30,5 +37,9 @@ test_bin() {
     shift
   done
   [ -x "$bin" ] || { echo "test_bin: $bin is not an executable test binary" >&2; return 2; }
-  (cd "$dir" && "$bin" ${args[@]+"${args[@]}"})
+  if [ -n "${GOCAGE:-}" ]; then
+    (cd "$dir" && "$GOCAGE" -mode require -- "$bin" ${args[@]+"${args[@]}"})
+  else
+    (cd "$dir" && "$bin" ${args[@]+"${args[@]}"})
+  fi
 }

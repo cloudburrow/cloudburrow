@@ -44,6 +44,10 @@
 // own address, and an answer from a wildcard socket would leave from that
 // address too, match no redirected flow, and be caught as a new datagram.
 //
+// Around compat.test itself (test/tools/gocage, #2389), on the host rather
+// than in a container, it listens on the host's loopback only, on ports
+// the cage picks: -dns-listen, -tcp-listen and -udp-listen.
+//
 // Standard library only: it is built for linux by the test.
 package main
 
@@ -95,6 +99,8 @@ func main() {
 	dnsForward := flag.String("dns-forward", "", "suffix=server: relay queries for names under suffix to server, unlogged")
 	mark := flag.Int("mark", 0, "the SO_MARK of the sockets -dns-forward relays on")
 	dnsListen := flag.String("dns-listen", ":53", "the resolver's address, UDP and TCP")
+	tcpListen := flag.String("tcp-listen", ":9999", "where redirected TCP connections are caught")
+	udpListen := flag.String("udp-listen", ":9998", "where redirected UDP datagrams are caught")
 	flag.Parse()
 	if *dnsForward != "" {
 		suffix, server, ok := strings.Cut(*dnsForward, "=")
@@ -153,13 +159,13 @@ func main() {
 		os.Exit(1)
 	}
 	go catchTCP(dnsTCP, "dns-tcp")
-	tcp, err := net.Listen("tcp", ":9999")
+	tcp, err := net.Listen("tcp", *tcpListen)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)
 	}
 	go catchTCP(tcp, "tcp")
-	udp, err := net.ListenPacket("udp", ":9998")
+	udp, err := net.ListenPacket("udp", *udpListen)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		os.Exit(1)

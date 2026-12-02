@@ -24,6 +24,9 @@ import (
 // its time counts against -timeout: see chargeSetupToTimeout.
 func TestMain(m *testing.M) {
 	began := time.Now()
+	// No client in this process probes the metadata server (gcecheck.go,
+	// #2389).
+	noGCEProbes()
 	flag.Parse()
 	if f := flag.Lookup("test.list"); f == nil || f.Value.String() == "" {
 		if err := verifyCLITarget(); err != nil {

@@ -182,6 +182,19 @@ not fit is split:
   job was cancelled with no stack of the test it was in.
   The jobs run those binaries through `.github/scripts/test-bin.sh`, which runs one as `go test`
   runs its package: from its directory, with `-run`, `-timeout` and the rest as `-test.*` flags.
+  `test-binaries` also builds `test/tools/gocage` (#2389), and every job that sources
+  `test-bin.sh` sets `GOCAGE` to it (`arm64.yml` builds its own, with an arm64 sink, in
+  `compat-binary`), so `test_bin` runs `compat.test` and `browser.test` as `gocage -mode require`:
+  in a cgroup of their own whose sockets iptables lets reach only the loopback and the private
+  ranges, every DNS query and every other connection logged by the sink and refused. Any such
+  attempt fails the step, after the binary's own result; the cage's lines ("gocage: ...") are on
+  stderr. The acceptance shard runs test/e2e and test/k8s through `go test -exec "$GOCAGE"`, and
+  `remote-compute-shard.sh` its walk-through browser tests through `$GOCAGE`. The go command the
+  tests run inside fetches modules through the cage's GOPROXY relay. Putting the block up and
+  taking it down takes about a second a run. The storage shard alone sets
+  `CLOUDBURROW_TEST_GOCAGE_PROBE=1`, which runs the escape probe
+  (`TestGoClientsBlockedAtTheNetworkLayer2389`, 30 s estimated). `TestCompatBinariesRunOnlyInTheCage2389`
+  (test/repo) keeps every workflow, the Makefile and `verify-local.sh` on the cage.
   `make -o build compat-node` and `compat-python` use the downloaded CLI without rebuilding it.
   They run their suites only in their box, on an internal Docker network, never on the runner
   (test/compat/README.md). So no job sets up Python or Node.js for them. The box builds its image
