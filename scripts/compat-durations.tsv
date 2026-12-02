@@ -23,7 +23,9 @@
 # building them: an estimate, 380, from main run 46411429005's 674 s step
 # (its tests 289 s) and a Mac's run of the prebuilt binaries (the 11 tests
 # 295 s, the stand-ins 6 s), allowing a minute for the runner's stand-in
-# image build; re-time it from the first run.
+# image build; re-time it from the first run. #2209 round 7 adds
+# TestStandInSparkTreesFollowThisMachine2209: 3 s on a Mac (2026-12-02),
+# 6 s allowed for CI's runners, so 386.
 # TestAlloyDBReplicationMetrics2261 (alloydbmetrics) and
 # TestAlloyDBReplicationStatusThroughThePage2261 (sql) are estimates, 340
 # and 330: 171 s and 165 s on an M-series Mac (2026-12-01), about twice
@@ -1272,7 +1274,7 @@ remotehosts	w	TestByocFirstRunWalkThrough	700
 remotehosts	w	TestByocWalkThroughCarriesAServiceAcrossClouds	635
 remotehosts	w	TestByocWalkThroughMovesAcrossClouds	575
 remotehosts	w	TestByocWalkThroughOnTheAzureVM	517
-remotehosts	x	standin	380
+remotehosts	x	standin	386
 run	b	TestAgentPlatformMonitoringThroughThePages	21
 run	b	TestCloudRunAndCICDScreensMeetWCAG	132
 run	b	TestCloudRunArtifactRegistryCreateAndEditRepositoryThroughThePage	10

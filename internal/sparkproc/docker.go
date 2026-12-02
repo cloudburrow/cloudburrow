@@ -143,6 +143,9 @@ type Docker struct {
 	usernsMu      sync.Mutex
 	usernsProfile string
 	treeMu        sync.Mutex
+	// rfs turns the bind mounts of this machine's paths into volumes on a
+	// remote compute host (#2209).
+	rfs remoteFS
 }
 
 func (d *Docker) logf(format string, args ...any) {
@@ -199,6 +202,11 @@ func (d *Docker) Run(ctx context.Context, job Job) (Result, error) {
 	waitErr := cmd.Wait()
 	if err := p.jobDir.Collect(context.WithoutCancel(ctx)); err != nil {
 		d.logf("spark: %v", err)
+	}
+	if job.Kind != "" {
+		if err := d.SyncHistory(context.WithoutCancel(ctx)); err != nil {
+			d.logf("spark: %v", err)
+		}
 	}
 	res := Result{Out: map[string]string{}, DriverOutput: output}
 	if b, err := os.ReadFile(filepath.Join(p.dir, "out", "params.json")); err == nil {
@@ -396,7 +404,11 @@ func (d *Docker) prepare(ctx context.Context, job Job, inbound ...string) (_ *pr
 		image = rt.RImage
 	}
 	if d.History != "" && job.Kind != "" {
-		// The event log the Spark UI is read from (#2162).
+		// The event log the Spark UI is read from (#2162); on a remote
+		// compute host a volume there, which SyncHistory brings back.
+		if _, err := d.addTree(ctx, d.History); err != nil {
+			return nil, nil, &Unavailable{Msg: err.Error()}
+		}
 		run = append(run, "-v", d.History+":/cb-history")
 		conf["spark.eventLog.enabled"], conf["spark.eventLog.dir"] = "true", "file:/cb-history"
 		if job.AppID != "" {
@@ -480,6 +492,9 @@ func (d *Docker) prepare(ctx context.Context, job Job, inbound ...string) (_ *pr
 	}
 	run = append(run, "--entrypoint", "/bin/bash", image, "/cb/run.sh")
 	run = append(run, submitArgs(job, args, token, conf)...)
+	if run, err = d.remoteArgs(ctx, run); err != nil {
+		return nil, nil, &Unavailable{Msg: err.Error()}
+	}
 	p.image, p.run = image, run
 	p.cleanup = append(p.cleanup, func() { _, _ = d.docker(context.Background(), "rm", "-f", "-v", spark) })
 	ok = true
@@ -568,6 +583,10 @@ func (d *Docker) probeDesktop() error {
 }
 
 func (d *Docker) docker(ctx context.Context, args ...string) (string, error) {
+	args, err := d.remoteArgs(ctx, args)
+	if err != nil {
+		return err.Error(), err
+	}
 	out, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput()
 	return strings.TrimSpace(string(out)), err
 }

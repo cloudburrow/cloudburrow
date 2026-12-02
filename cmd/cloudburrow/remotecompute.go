@@ -277,6 +277,10 @@ type computeView struct {
 	Forwards   int                    `json:"forwards"`
 	Published  []int                  `json:"published,omitempty"`
 	Events     []remotecompute.Event  `json:"events,omitempty"`
+	// Mounts is what the paths of this machine that containers mount keep
+	// on the host (internal/hostmount): Spark's event logs, Dataproc
+	// clusters' directories and disks, models, jars.
+	Mounts hostmount.Usage `json:"mounts"`
 }
 
 func currentComputeView() computeView {
@@ -297,6 +301,7 @@ func currentComputeView() computeView {
 	if c.mirror != nil {
 		v.Published = c.mirror.Forwarded()
 	}
+	v.Mounts = hostmount.CurrentUsage()
 	return v
 }
 

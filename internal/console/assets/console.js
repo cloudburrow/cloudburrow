@@ -14319,6 +14319,14 @@ function instanceComputeCard(refused) {
   const error = el("p", { class: "form-error", role: "alert", id: "instance-compute-error", hidden: true });
   const button = el("button", { id: "instance-compute-reconnect", text: "Reconnect", hidden: true });
   const row = (label, value, id) => [el("dt", { text: label }), el("dd", { id, text: value })];
+  // The volumes on the host that hold paths of this machine containers
+  // mount (#2209): Spark's event logs, Dataproc clusters' directories and
+  // disks, models.
+  const mountsLabel = (m) => {
+    const n = (m && m.volumes) || 0;
+    if (!n) return "none";
+    return `${n} ${n === 1 ? "volume" : "volumes"}, ${formatBytes((m && m.bytes) || 0)} from this machine`;
+  };
   const fill = (c) => {
     if (c.location !== "ssh") {
       setChildren(body, el("dl", { class: "info-fields", id: "instance-compute-details" },
@@ -14335,7 +14343,8 @@ function instanceComputeCard(refused) {
       ...row("System", [h.os, h.arch, h.dockerVersion ? `Docker ${h.dockerVersion}` : ""].filter(Boolean).join(", "), "instance-compute-system"),
       ...row("Connection", c.connected ? "Connected" : `Reconnecting${c.lastError ? `: ${c.lastError}` : ""}`, "instance-compute-state"),
       ...row("Reconnects", String(c.reconnects || 0), "instance-compute-reconnects"),
-      ...row("Forwarded ports", (c.published || []).join(", ") || "none", "instance-compute-ports")));
+      ...row("Forwarded ports", (c.published || []).join(", ") || "none", "instance-compute-ports"),
+      ...row("Paths of this machine on the host", mountsLabel(c.mounts), "instance-compute-mounts")));
     button.hidden = false;
   };
   const load = async () => {

@@ -68,6 +68,10 @@ const (
 // volume with the same ID, and for no other volume of the same name.
 const MountIDLabel = "cloudburrow.dev/mount-id"
 
+// MountPathLabel names the path of this machine a volume holds, so the
+// volumes of every path under a directory can be found (DropUnder).
+const MountPathLabel = "cloudburrow.dev/mount-path"
+
 // Config is the remote compute host's side, set by SetRemote.
 type Config struct {
 	// Instance labels the volumes (dockergc.Label) and names them.
@@ -135,6 +139,13 @@ type Mount struct {
 	volume     string
 	file       string // the file's name in the volume, for a file
 	scratch    bool
+	// except are top-level names of a Tree the volume leaves out: other
+	// mounts' (a cluster's history), or written in place (WriteInPlace).
+	except map[string]bool
+	// mountpoint is a Tree's volume's directory on the compute host
+	// (docker volume inspect's Mountpoint), for the files Docker manages
+	// itself (Sub).
+	mountpoint string
 }
 
 // Bind prepares local (a file or a directory) for a container that mounts
@@ -150,12 +161,18 @@ func Scratch(ctx context.Context, local, dst string, mode Mode) (*Mount, error) 
 	return prepare(ctx, local, dst, mode, true)
 }
 
-func prepare(ctx context.Context, local, dst string, mode Mode, scratch bool) (*Mount, error) {
+func prepare(ctx context.Context, local, dst string, mode Mode, scratch bool, except ...string) (*Mount, error) {
 	abs, err := filepath.Abs(local)
 	if err != nil {
 		return nil, err
 	}
 	m := &Mount{local: abs, dst: dst, mode: mode, cfg: current(), scratch: scratch}
+	if len(except) > 0 {
+		m.except = map[string]bool{}
+		for _, e := range except {
+			m.except[e] = true
+		}
+	}
 	if m.cfg == nil {
 		return m, nil
 	}
@@ -330,6 +347,12 @@ func (m *Mount) walk() (map[string]entry, error) {
 			return err
 		}
 		rel = filepath.ToSlash(rel)
+		if m.excluded(rel) {
+			if d.IsDir() {
+				return filepath.SkipDir
+			}
+			return nil
+		}
 		info, err := d.Info()
 		if err != nil {
 			return err
@@ -389,7 +412,7 @@ func (m *Mount) ensureVolume(ctx context.Context, mf *manifest) error {
 	}
 	mf.MountID, mf.Entries = randomHex(12), map[string]entry{}
 	args := append([]string{"volume", "create"}, dockergc.LabelArgs(m.cfg.Instance)...)
-	args = append(args, "--label", MountIDLabel+"="+mf.MountID, m.volume)
+	args = append(args, "--label", MountIDLabel+"="+mf.MountID, "--label", MountPathLabel+"="+m.local, m.volume)
 	if _, err := m.docker(ctx, nil, nil, args...); err != nil {
 		return err
 	}
@@ -542,6 +565,7 @@ func (m *Mount) writeTar(w io.Writer, rels []string, cur map[string]entry) error
 // pull mirrors the volume into the path: what the container wrote comes
 // here, and what it removed goes.
 func (m *Mount) pull(ctx context.Context) error {
+	known := m.loadManifest().Entries
 	id, done, err := m.helper(ctx)
 	if err != nil {
 		return err
@@ -569,9 +593,12 @@ func (m *Mount) pull(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
+		// What the volume no longer holds goes here too, but only what it
+		// held (the manifest's): a file written here since the last push
+		// is this machine's news, not the container's removal.
 		var gone []string
 		for rel := range cur {
-			if !seen[rel] {
+			if _, had := known[rel]; had && !seen[rel] {
 				gone = append(gone, rel)
 			}
 		}
@@ -623,7 +650,7 @@ func (m *Mount) extract(r io.Reader, seen map[string]bool) error {
 			continue
 		}
 		rel, dst, ok := within(m.local, name)
-		if !ok {
+		if !ok || m.excluded(rel) {
 			continue
 		}
 		if m.file != "" {

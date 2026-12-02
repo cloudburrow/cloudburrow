@@ -676,6 +676,17 @@ VM to another (across clouds too) and back to this machine, each move resumable 
 after an interruption, or rolled back (`--resume`, `--rollback`, the console's Resume and Roll
 back) (#2209).
 
+Closed (round 7): Dataproc on a remote host. A cluster's containers bind dozens of paths of this
+machine; each becomes a volume on the host as the container is made: the cluster's directory is
+one tree pushed before every `run` and `exec`, its `/etc/hosts` rewritten in place as nodes come
+and go, its nodes' disks volumes kept there, and the Spark event logs (the batches' and
+sessions', the clusters', a Persistent History Server's) a tree synced back after each batch,
+session and job, so the Spark UI, the Cloud Storage upload and the PHS copy work as on this
+machine; a session's and kernel's ports are waited for until forwarded; deleting a cluster or its
+disks removes their volumes (#2209). Tested on the stand-in host (Docker 27.5.1) with busybox in
+place of the Spark images; a real cluster on a VM is UNVERIFIED (re-read 2026-12-02: needs a real VM), row 17 of
+[byoc.md's checklist](byoc.md#test-it-on-your-account).
+
 ## Bring your own cloud
 
 #2209 phases 2 and 3 ([byoc.md](byoc.md)): connect AWS or Azure, create, resize, start, stop and

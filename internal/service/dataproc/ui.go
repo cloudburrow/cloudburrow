@@ -455,6 +455,7 @@ func (s *Server) syncHistory(c *dataprocpb.Cluster, nodes Nodes) {
 		return
 	}
 	local := nodes.HistoryDir()
+	wrote := false
 	for name, size := range objects {
 		m := re.FindStringSubmatch(name)
 		if m == nil {
@@ -469,9 +470,33 @@ func (s *Server) syncHistory(c *dataprocpb.Cluster, nodes Nodes) {
 			continue
 		}
 		tmp := dst + ".cbtmp"
-		if os.WriteFile(tmp, b, 0o644) == nil {
-			_ = os.Rename(tmp, dst)
+		if os.WriteFile(tmp, b, 0o644) == nil && os.Rename(tmp, dst) == nil {
+			wrote = true
 		}
+	}
+	if wrote {
+		s.pushHistory(nodes)
+	}
+}
+
+// historySyncer is a cluster whose event logs are on a remote compute host
+// (#2209): SyncHistory sends those written here there, and brings back
+// those its jobs wrote.
+type historySyncer interface {
+	SyncHistory(ctx context.Context) error
+}
+
+// pushHistory makes what was written into nodes' history directory here
+// reach its History Server, when that runs on a remote compute host.
+func (s *Server) pushHistory(nodes Nodes) {
+	h, ok := nodes.(historySyncer)
+	if !ok {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	if err := h.SyncHistory(ctx); err != nil {
+		s.logf("dataproc: %v", err)
 	}
 }
 
@@ -503,6 +528,7 @@ func (s *Server) copyToPHS(phs, uuid string) {
 			cancel()
 		}
 	}
+	s.pushHistory(nodes)
 }
 
 // rewriteHadoop rewrites a Hadoop web interface's response for its

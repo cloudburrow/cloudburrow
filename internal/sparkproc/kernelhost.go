@@ -146,6 +146,9 @@ func (d *Docker) startKernels(ctx context.Context, job Job, p *prepared, c *Conn
 		return &Unavailable{Msg: "find the kernel server's port: " + out}
 	}
 	c.KernelAddr = strings.TrimSpace(strings.Split(out, "\n")[0])
+	if err := waitForwarded(ctx, c.KernelAddr); err != nil {
+		return &Unavailable{Msg: err.Error()}
+	}
 	d.logf("spark: the Jupyter session %s's kernels (%s) are on %s", job.SparkJobID, job.Kernel, c.KernelAddr)
 	return nil
 }

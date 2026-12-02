@@ -38,6 +38,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/hostmount"
 )
 
 // The NameNode's RPC and web ports on the master.
@@ -497,6 +499,14 @@ func (d *Docker) RemoveDisks(id string) {
 // Engine on Linux) their files are root's: a container of the Hive image
 // removes those.
 func (d *Docker) removeDir(dir string) {
+	if hostmount.Remote() {
+		// On a remote compute host the disks are volumes there (#2209).
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		if err := hostmount.DropUnder(ctx, dir); err != nil {
+			d.logf("spark: %v", err)
+		}
+	}
 	if os.RemoveAll(dir) == nil {
 		return
 	}
