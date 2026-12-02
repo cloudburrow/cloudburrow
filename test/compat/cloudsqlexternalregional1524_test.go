@@ -101,7 +101,7 @@ func TestCloudSQLExternalReplicaRegionalByPatch1524(t *testing.T) {
 	}
 	in, err := svc.Instances.Get(project, extName).Do()
 	if err != nil || in.Settings.AvailabilityType != "REGIONAL" || in.SecondaryGceZone == "" || in.SecondaryGceZone == in.GceZone ||
-		in.MasterInstanceName != repName {
+		in.MasterInstanceName != project+":"+repName {
 		t.Fatalf("the REGIONAL replica: %+v %v", in, err)
 	}
 	arrives("after the patch")
@@ -114,18 +114,18 @@ func TestCloudSQLExternalReplicaRegionalByPatch1524(t *testing.T) {
 		t.Fatalf("failover: %+v", op.Error.Errors[0])
 	}
 	if got, err := svc.Instances.Get(project, extName).Do(); err != nil || got.GceZone != in.SecondaryGceZone ||
-		got.SecondaryGceZone != in.GceZone || got.MasterInstanceName != repName {
+		got.SecondaryGceZone != in.GceZone || got.MasterInstanceName != project+":"+repName {
 		t.Errorf("after failover: %+v %v, want the zones of %s/%s swapped", got, err, in.GceZone, in.SecondaryGceZone)
 	}
 	arrives("after the failover")
 
 	g := newGcloudSession(t, h)
-	g.must("sql", "instances", "patch", extName, "--project", g.project, "--availability-type=zonal", "--quiet")
+	g.must("sql", "instances", "patch", extName, "--project", project, "--availability-type=zonal", "--quiet")
 	if got, err := svc.Instances.Get(project, extName).Do(); err != nil || got.Settings.AvailabilityType != "ZONAL" || got.SecondaryGceZone != "" {
 		t.Errorf("after gcloud --availability-type=zonal: %+v %v", got, err)
 	}
-	g.must("sql", "instances", "patch", extName, "--project", g.project, "--availability-type=regional", "--quiet")
-	f := strings.Fields(g.must("sql", "instances", "describe", extName, "--project", g.project,
+	g.must("sql", "instances", "patch", extName, "--project", project, "--availability-type=regional", "--quiet")
+	f := strings.Fields(g.must("sql", "instances", "describe", extName, "--project", project,
 		"--format=value(settings.availabilityType,gceZone,secondaryGceZone)"))
 	if len(f) != 3 || f[0] != "REGIONAL" || f[1] == f[2] {
 		t.Errorf("after gcloud --availability-type=regional: %q", f)

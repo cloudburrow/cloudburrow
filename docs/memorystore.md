@@ -897,7 +897,10 @@ before). Google's guide sets no condition on the target's encryption (re-read 20
 primary replicates the plain-TCP source with `tls-replication` off for that link alone, its own
 replicas still replicate it over TLS, and the setting is back on once the migration finishes or
 rolls back (`TestMemorystoreValkeyMigrationIntoTLS1524`). A `CLUSTER` mode target with in-transit
-encryption is still 501: it has not been verified yet.
+encryption migrates too, since #1524 round 4 (501 before, 2026-12-02): its shards are fed by the
+same links as a cluster-mode migration's, which read the plain-TCP source and write to the
+instance's primaries over TLS, verified against the instance's CA; its clients' writes are refused
+over TLS until **FinishMigration** (`TestMemorystoreValkeyClusterModeMigrationIntoTLS1524`).
 
 A source with AUTH can't be migrated from:
 - `self_managed_source` has no field for credentials (googleapis' `memorystore/v1` and the Go

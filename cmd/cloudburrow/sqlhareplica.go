@@ -39,7 +39,7 @@ func (p *sqlProvisioner) replicaFailover(ctx context.Context, from, to sqladmin.
 	}
 	if to.MySQL() {
 		script := "export CLOUDSQL_PRIMARY_HOST=" + shellQuote(primaryHost(to)) +
-			" CLOUDSQL_REPLICATION_PASSWORD=" + shellQuote(to.ReplicationPassword) + "\n" + mysqlRepointStandby +
+			" CLOUDSQL_REPLICATION_PASSWORD=" + shellQuote(to.ReplicationPassword) + "\n" + externalSourceEnv(to) + mysqlRepointStandby +
 			"export CLOUDSQL_SEEDED=1\n" + mysqlReplicaSetup
 		if out, err := p.mysqlScript(ctx, to.DatabaseVersion, newPrimary, script); err != nil {
 			return fmt.Errorf("make the standby %s replicate from %s: %v %s", newPrimary, primaryHost(to), err, out)
@@ -118,4 +118,28 @@ func (p *sqlProvisioner) pgAwaitStreaming(ctx context.Context, deployment string
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+// externalSourceEnv exports, for a replica of an external MySQL server
+// (#1524), the source's replication user, password, port and TLS files, as
+// the replica's own server has them (sqlinstances.go): the new primary
+// server replicates from the source as the old one did. Nothing for a
+// replica of a Cloud SQL instance.
+func externalSourceEnv(spec sqladmin.Spec) string {
+	ext := spec.External
+	if ext == nil {
+		return ""
+	}
+	env := map[string]string{"CLOUDSQL_PRIMARY_USER": ext.User, "CLOUDSQL_REPLICATION_PASSWORD": ext.Password,
+		"CLOUDSQL_PRIMARY_SSL_CA": ext.CACert, "CLOUDSQL_PRIMARY_SSL_CERT": ext.ClientCert, "CLOUDSQL_PRIMARY_SSL_KEY": ext.ClientKey}
+	if ext.Instance == "" && ext.Port != 0 {
+		env["CLOUDSQL_PRIMARY_PORT"] = fmt.Sprint(ext.Port)
+	}
+	var b strings.Builder
+	for _, k := range sortedKeys(env) {
+		if env[k] != "" {
+			b.WriteString("export " + k + "=" + shellQuote(env[k]) + "\n")
+		}
+	}
+	return b.String()
 }

@@ -289,7 +289,11 @@ func (p *sqlProvisioner) Failover(ctx context.Context, from, to sqladmin.Spec) e
 	if sqladmin.IsSQLServer(from.DatabaseVersion) {
 		return p.sqlServerFailover(ctx, from, to)
 	}
-	if to.MasterInstanceName != "" {
+	// A PostgreSQL replica of an external server (#1524) is a server of
+	// its own subscribing to the source, not a hot standby, and its
+	// standby a synchronous one: promoted, it keeps the subscription and
+	// goes on from the source where the old server left off.
+	if to.MasterInstanceName != "" && (to.External == nil || to.MySQL()) {
 		return p.replicaFailover(ctx, from, to)
 	}
 	oldPrimary := nodeName(from.ServerName(), from.PrimaryNode())

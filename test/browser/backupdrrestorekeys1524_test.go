@@ -130,6 +130,10 @@ func TestBackupDRRestoreEncryptionThroughThePage1524(t *testing.T) {
 		setField(p, ".modal.is-open", "f-zone", zone)
 		setField(p, ".modal.is-open", "f-name", name)
 		if choice != "" {
+			// The dialog's steps: Continue through the destination and the
+			// properties to Encryption.
+			p.clickText(".modal.is-open .create-step-continue button", "Continue")
+			p.clickText(".modal.is-open .create-step-continue button", "Continue")
 			p.clickText(".modal.is-open label", choice)
 		}
 		if key != "" {

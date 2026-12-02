@@ -170,6 +170,7 @@
 # VM tests carry. Re-time it from the first run.
 # #1524 round 2 (2026-12-01): the ten Cloud SQL tests of connector enforcement, REGIONAL and cross-project replicas, cross-project point-in-time restore and IAM group roles carry twice their time on a Mac (verify-local style, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # #1524 round 3 (2026-12-01): TestBackupDRManagementServersAndInitialize1524, TestCloudSQLReplicaOfReplicaOfUpsServer1524, TestMemorystoreValkeyMigrationIntoTLS1524 and TestBackupDRManagementServerAndDefaultPlanThroughThePage1524 carry twice their time on a Mac (37, 71, 56 and 3 s, one run), as an estimate of a CI runner's, until a CI run gives theirs.
+# #1524 round 4 (2026-12-02): TestMemorystoreValkeyClusterModeMigrationIntoTLS1524, TestBackupDRRestoreEncryptionKeys1524, TestCloudSQLExternalReplicaRegionalByPatch1524 and TestBackupDRRestoreEncryptionThroughThePage1524 carry twice their time on a Mac (34, 138, 175 and 44 s, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # shard	kind	test	seconds
 # TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient and its
 # PostgreSQL twin (emulators, #2304) are their times on a Mac, 8 and 7.
@@ -1219,6 +1220,7 @@ memorystore	c	TestMemorystoreValkeyCMEKFilesOnDisk	36
 memorystore	c	TestMemorystoreValkeyClusterDisabled	40
 memorystore	c	TestMemorystoreValkeyClusterModeCrossRegionReplication	34
 memorystore	c	TestMemorystoreValkeyClusterModeMigration	50
+memorystore	c	TestMemorystoreValkeyClusterModeMigrationIntoTLS1524	68
 memorystore	c	TestMemorystoreValkeyClusterModeReplicaScaleAndUpgrade	102
 memorystore	c	TestMemorystoreValkeyClusterUpgradeKeepsWrites	37
 memorystore	c	TestMemorystoreValkeyCrossInstanceFollowsFailover	77
@@ -1835,6 +1837,7 @@ sql	b	TestBackupDRDeletesThroughThePage	11
 sql	b	TestBackupDRManagementServerAndDefaultPlanThroughThePage1524	6
 sql	b	TestBackupDRMultiRegionLockAndJobsThroughThePages	8
 sql	b	TestBackupDRProtectedTrialAndComplianceThroughThePage	38
+sql	b	TestBackupDRRestoreEncryptionThroughThePage1524	88
 sql	b	TestBackupDRRestoreToANewInstanceAndJobsThroughThePages	31
 sql	b	TestBackupDRScheduleAndRestoreThroughThePages	23
 sql	b	TestBackupDRVaultAndPlanThroughThePage	7
@@ -1880,6 +1883,7 @@ sql	c	TestBackupDRCloudSQLRestore	76
 sql	c	TestBackupDRFetchUnderFolders	21
 sql	c	TestBackupDRJobLogsStoredBytesAndOnDemandRetention	13
 sql	c	TestBackupDRManagementServersAndInitialize1524	74
+sql	c	TestBackupDRRestoreEncryptionKeys1524	276
 sql	c	TestBackupDRRestoreToANewInstance	129
 sql	c	TestBackupDRUpdatesAndViews	12
 sql	c	TestBackupDRVaultEncryptionConfig	4
@@ -1978,6 +1982,7 @@ sqlreplicas	c	TestCloudSQLExternalMySQLDumpFileAndOffline	69
 sqlreplicas	c	TestCloudSQLExternalMySQLPhysical	229
 sqlreplicas	c	TestCloudSQLExternalPostgresPrimary	44
 sqlreplicas	c	TestCloudSQLExternalPrimaryReplica	53
+sqlreplicas	c	TestCloudSQLExternalReplicaRegionalByPatch1524	350
 sqlreplicas	c	TestCloudSQLHighAvailability	140
 sqlreplicas	c	TestCloudSQLHighAvailabilityBeforePostgres13	122
 sqlreplicas	c	TestCloudSQLManagedConnectionPooling	18

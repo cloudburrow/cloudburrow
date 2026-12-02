@@ -15,6 +15,7 @@ import (
 	"cloud.google.com/go/backupdr/apiv1/backupdrpb"
 	computeapi "cloud.google.com/go/compute/apiv1"
 	"cloud.google.com/go/compute/apiv1/computepb"
+	bdrv1 "google.golang.org/api/backupdr/v1"
 	"google.golang.org/api/option"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
@@ -43,7 +44,12 @@ import (
 // computeInstanceRestoreProperties.disks.*.disk_encryption_key cleared and
 // the data disk's key overridden by its device name: the data disk gets
 // the other key, the boot disk none.
-// covers: backupdr.projects.locations.backupVaults.dataSources.backups.restore, compute.disks.get, compute.disks.insert, compute.instances.insert
+//
+// Masks go in snake_case: cloud.google.com/go/backupdr's REST client
+// refuses a mixed-case FieldMask path ("irreversible value") and any path
+// with "*" ("invalid path"), so the requests with a "*" path go through
+// the discovery client, google.golang.org/api/backupdr/v1.
+// covers: backupdr.projects.locations.backupVaults.dataSources.backups.restore, backupdr.projects.locations.operations.get, compute.disks.get, compute.disks.insert, compute.instances.insert
 func TestBackupDRRestoreEncryptionKeys1524(t *testing.T) {
 	h := New(t)
 	if os.Getenv(EnvKMS) == "" {
@@ -166,7 +172,7 @@ func TestBackupDRRestoreEncryptionKeys1524(t *testing.T) {
 	if k := keyOf(rDefault); !strings.HasPrefix(k, keyA+"/cryptoKeyVersions/") {
 		t.Errorf("the restored disk's key: %q, want the source disk's, %s", k, keyA)
 	}
-	if err := restoreDisk(rClear, nil, "diskRestoreProperties.disk_encryption_key"); err != nil {
+	if err := restoreDisk(rClear, nil, "disk_restore_properties.disk_encryption_key"); err != nil {
 		t.Fatalf("restore with clearOverridesFieldMask: %v", err)
 	}
 	if k := keyOf(rClear); k != "" {
@@ -178,10 +184,20 @@ func TestBackupDRRestoreEncryptionKeys1524(t *testing.T) {
 	if k := keyOf(rOther); !strings.HasPrefix(k, keyB+"/cryptoKeyVersions/") {
 		t.Errorf("the restored disk's key with diskEncryptionKey: %q, want %s", k, keyB)
 	}
-	for _, bad := range [][]string{{"diskRestoreProperties.name"}, {"computeInstanceRestoreProperties.disks.*.disk_encryption_key"}} {
-		if err := restoreDisk("brk-bad-"+sfx, nil, bad...); httpCodeOf(err) != http.StatusBadRequest {
-			t.Errorf("clearOverridesFieldMask %v: %v, want 400", bad, err)
-		}
+	if err := restoreDisk("brk-bad-"+sfx, nil, "disk_restore_properties.name"); httpCodeOf(err) != http.StatusBadRequest {
+		t.Errorf("clearOverridesFieldMask diskRestoreProperties.name: %v, want 400", err)
+	}
+	// Google's own path for a VM's disks has a "*", which the
+	// cloud.google.com/go client's FieldMask refuses to send over REST
+	// ("contains invalid path"); the discovery client sends the mask as
+	// Google's reference writes it.
+	dsvc := backupDRService(t, h)
+	_, err = dsvc.Projects.Locations.BackupVaults.DataSources.Backups.Restore(db.GetName(), &bdrv1.RestoreBackupRequest{
+		DiskTargetEnvironment:   &bdrv1.DiskTargetEnvironment{Project: p, Zone: zone},
+		DiskRestoreProperties:   &bdrv1.DiskRestoreProperties{Name: "brk-bad-" + sfx},
+		ClearOverridesFieldMask: "computeInstanceRestoreProperties.disks.*.disk_encryption_key"}).Do()
+	if httpCodeOf(err) != http.StatusBadRequest {
+		t.Errorf("clearOverridesFieldMask of a VM's disks on a disk's restore: %v, want 400", err)
 	}
 
 	// gcloud's --clear-encryption-key and --kms-key.
@@ -211,19 +227,12 @@ func TestBackupDRRestoreEncryptionKeys1524(t *testing.T) {
 	}}))
 	_, ib := bdrAssociateAndBackUp(ctx, t, bdr, loc, "brk-ia-"+sfx, loc+"/backupPlans/"+iplan, "compute.googleapis.com/Instance",
 		"projects/"+p+"/zones/"+zone+"/instances/"+vm)
-	op, err := bdr.RestoreBackup(ctx, &backupdrpb.RestoreBackupRequest{Name: ib.GetName(),
-		TargetEnvironment: &backupdrpb.RestoreBackupRequest_ComputeInstanceTargetEnvironment{ComputeInstanceTargetEnvironment: &backupdrpb.ComputeInstanceTargetEnvironment{Project: p, Zone: zone}},
-		InstanceProperties: &backupdrpb.RestoreBackupRequest_ComputeInstanceRestoreProperties{ComputeInstanceRestoreProperties: &backupdrpb.ComputeInstanceRestoreProperties{
-			Name: proto.String(vm2),
-			Disks: []*backupdrpb.AttachedDisk{{DeviceName: proto.String("data"),
-				DiskEncryptionKey: &backupdrpb.CustomerEncryptionKey{Key: &backupdrpb.CustomerEncryptionKey_KmsKeyName{KmsKeyName: keyB}}}}}},
-		ClearOverridesFieldMask: &fieldmaskpb.FieldMask{Paths: []string{"computeInstanceRestoreProperties.disks.*.disk_encryption_key"}}})
-	if err == nil {
-		_, err = op.Wait(ctx)
-	}
-	if err != nil {
-		t.Fatalf("restore the VM: %v", err)
-	}
+	rop, err := dsvc.Projects.Locations.BackupVaults.DataSources.Backups.Restore(ib.GetName(), &bdrv1.RestoreBackupRequest{
+		ComputeInstanceTargetEnvironment: &bdrv1.ComputeInstanceTargetEnvironment{Project: p, Zone: zone},
+		ComputeInstanceRestoreProperties: &bdrv1.ComputeInstanceRestoreProperties{Name: vm2,
+			Disks: []*bdrv1.AttachedDisk{{DeviceName: "data", DiskEncryptionKey: &bdrv1.CustomerEncryptionKey{KmsKeyName: keyB}}}},
+		ClearOverridesFieldMask: "computeInstanceRestoreProperties.disks.*.disk_encryption_key"}).Do()
+	waitBackupDROp(t, dsvc, rop, err)
 	got, err := insts.Get(ctx, &computepb.GetInstanceRequest{Project: p, Zone: zone, Instance: vm2})
 	if err != nil {
 		t.Fatal(err)

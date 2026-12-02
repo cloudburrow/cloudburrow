@@ -233,6 +233,41 @@ target zone and the next zone of its region. The six-hour minimum backup window 
 for every vaulted backup plan ("It must be at least six hours long", backup plan concepts,
 re-read 2026-11-24), so it applies to regional disks too.
 
+## Restored disks' encryption keys and `clearOverridesFieldMask` (#1524)
+
+As Google's restore pages and the restore reference document them (re-read 2026-12-02:
+<https://docs.cloud.google.com/backup-disaster-recovery/docs/cloud-console/compute/disk-restore>,
+<https://docs.cloud.google.com/backup-disaster-recovery/docs/cloud-console/compute/compute-instance-restore>,
+<https://docs.cloud.google.com/backup-disaster-recovery/docs/reference/rest/v1/projects.locations.backupVaults.dataSources.backups/restore>):
+
+- **By default a restored disk gets its source disk's key**: "If the source disk used a specific
+  CMEK, the restored disk attempts to use that same CMEK"; a Google-managed source disk restores
+  Google-managed. A backup records each disk's CryptoKey (without its version), and the restore's
+  `disks.insert` (or the VM's `instances.insert`) names it.
+- **Another key**: `diskRestoreProperties.diskEncryptionKey`, or a VM's
+  `computeInstanceRestoreProperties.disks[].diskEncryptionKey` for the disk its `deviceName`
+  names; Compute Engine checks it as it checks any disk's key (its location, its state). gcloud's
+  `backups restore disk --kms-key` sends the first; `backups restore compute
+  --create-disk=device-name=...,kms-key=...` has not been run (UNVERIFIED, re-read 2026-12-02: <https://docs.cloud.google.com/sdk/gcloud/reference/backup-dr/backups/restore/compute>).
+- **`clearOverridesFieldMask`** (501 before): "a field mask used to clear server-side default
+  values ... The most common current use case is clearing default encryption keys", with
+  Google's paths `computeInstanceRestoreProperties.disks.*.disk_encryption_key` and
+  `diskRestoreProperties.disk_encryption_key` (gcloud's `--clear-encryption-key`): the disks
+  restore Google-managed unless the request names a key. The other fields a restore takes from
+  the backup by default (`description`, `labels`, `tags`, `metadata`, `scheduling`,
+  `canIpForward`, `deletionProtection`, `hostname`; a disk's `description` and `labels`) may be
+  cleared the same way; any other path, or one naming the other kind of restore's properties,
+  is 400 (Google's answer to one is UNVERIFIED, re-read 2026-12-02). Paths are taken in
+  camelCase or snake_case. The `cloud.google.com/go/backupdr` client refuses to send a path
+  with `*` over REST (its `FieldMask` check), so a VM's mask goes through the discovery client
+  (`google.golang.org/api/backupdr/v1`) or gcloud.
+- **Console**: Restore has Google's **Encryption** section: **Same as the source disk** (the
+  default), **Google-managed encryption key**, or **Customer-managed encryption key (CMEK)** with
+  the key, which a VM's restore gives every disk.
+
+`TestBackupDRRestoreEncryptionKeys1524` (official Backup and DR, Compute Engine and Cloud KMS Go
+clients, and gcloud) and `TestBackupDRRestoreEncryptionThroughThePage1524` (browser).
+
 ## What is refused
 
 Each answers 501 UNIMPLEMENTED with the reason:
@@ -240,8 +275,13 @@ Each answers 501 UNIMPLEMENTED with the reason:
 - **A resource type Backup and DR does not protect here**, such as a bucket: 501 naming the
   workload types served. (A Compute Engine, AlloyDB or Filestore plan or association without its
   service is FAILED_PRECONDITION, naming `--services`.)
-- **Restore settings Compute Engine here does not serve**: `clearOverridesFieldMask`, and restore properties such as customer-managed disk keys, storage
-  pools, provisioned IOPS, reservations, confidential VMs and GPUs.
+- **Restore settings Compute Engine here does not serve**: restore properties such as storage
+  pools, provisioned IOPS, reservations, confidential VMs, `instanceEncryptionKey` (gcloud's
+  `--instance-kms-key`) and GPUs. Disk keys and `clearOverridesFieldMask` are served since #1524
+  (below).
+- **`dataSources.patch` with `allowMissing`** ("Enable upsert"): a data source is made by a backup
+  plan association, or by the appliance protocol below, never by an upsert; Google does not say
+  what an upserted data source would protect (re-read 2026-12-02).
 - **The appliance protocol** (`dataSources.initiateBackup`, `finalizeBackup`, `abandonBackup`,
   `fetchAccessToken`, `setInternalStatus`, `remove`): what a backup/recovery appliance calls. It
   cannot be built locally, for these reasons (re-read 2026-12-01):
@@ -277,7 +317,7 @@ IAM is not enforced on any of it, as elsewhere (ADR-0004).
     key is wrapped by a key derived from the vault's data key, so only a restore given that key
     (`backups.restore`, a new VM or one of its disks) opens it. While the vault's key cannot be
     used, the backup and the restore are `FAILED_PRECONDITION` naming the key. Restored disks
-    are of Google default encryption (restore keys are not served, above).
+    get their source disks' keys, as any restore's do (#1524, below).
   - **Compute Engine disk: "The source disk encryption key"**: a disk's snapshot keeps its
     disk's key, as a snapshot does, and "You must store these backups in a backup vault that is
     not configured with CMEK": `backupPlans.create` for `compute.googleapis.com/Disk` or
