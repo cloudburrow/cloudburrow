@@ -216,6 +216,12 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 		b.WriteString(s.gkePodRoutesLocked(self, reach))
 	}
 	fmt.Fprintf(&b, "mac %s\n", self.mac())
+	selfGlobal := s.globalDNSLocked(self.project, inst)
+	if s.internalDNS && !self.gateway && !self.speaker {
+		// The search domains Google's DHCP gives a VM of zonal or global
+		// DNS (compute/docs/internal-dns, read 2026-12-02; clouddns4.go).
+		fmt.Fprintf(&b, "search %s\n", self.searchDomains(selfGlobal))
+	}
 	if self.ip6 != "" {
 		// IPv6 on the same segment (ipv6.go): the guest's address, the
 		// network's dual-stack /64s on-link, and each peer's address.
@@ -227,10 +233,18 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 	var peerPods []string
 	now := s.opts.Now()
 	for _, m := range reachable {
-		if m.network == self.network && !m.gateway && !m.speaker {
+		if m.network == self.network && !m.gateway && !m.speaker && (!s.internalDNS || m.rel == rel) {
 			// Internal DNS names are the network's own: a peer's are not
-			// shared without DNS peering, as on Google.
-			fmt.Fprintf(&b, "host %s %s %s\n", m.dnsIP(), m.fqdn(), m.name)
+			// shared without DNS peering, as on Google. With Cloud DNS
+			// answering them (SetInternalDNS), only the VM's own name is
+			// in /etc/hosts, as Google's guest environment writes it, so a
+			// private zone of a peer's name wins, as on Google (#2350).
+			names := m.fqdn() + " " + m.name
+			if m.rel == rel && selfGlobal {
+				// Global DNS: the guest's own name is its global one.
+				names = m.globalFQDN() + " " + names
+			}
+			fmt.Fprintf(&b, "host %s %s\n", m.dnsIP(), names)
 		}
 		if m.rel == rel || !m.running {
 			continue
@@ -304,7 +318,11 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 		// The DNS records Cloud SQL's automation makes for its automatic
 		// endpoints in the network (#2348), in the same /etc/hosts block
 		// as the internal DNS names.
-		b.WriteString(endpointHosts(eps))
+		// With Cloud DNS answering them (AutomatedPSCRecords, #2350 round
+		// 4) they are its records, as on Google, and not the guest's.
+		if !s.internalDNS {
+			b.WriteString(endpointHosts(eps))
+		}
 		b.WriteString(natConf)
 	}
 	b.WriteString("nft\n")

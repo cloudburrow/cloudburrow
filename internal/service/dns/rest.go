@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"reflect"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -16,7 +17,31 @@ import (
 )
 
 // Handles is whether r is Cloud DNS's.
-func Handles(r *http.Request) bool { return strings.HasPrefix(r.URL.Path, Prefix) }
+func Handles(r *http.Request) bool {
+	return strings.HasPrefix(r.URL.Path, Prefix) || strings.HasPrefix(r.URL.Path, v2Prefix)
+}
+
+// v2Prefix is Cloud DNS v2's path, whose managed zones' IAM methods
+// (projects/P/locations/global/managedZones/Z:getIamPolicy, setIamPolicy
+// and testIamPermissions) gcloud beta dns managed-zones get-iam-policy and
+// set-iam-policy call: GA gcloud has no IAM commands for zones. With the
+// dns endpoint override pointing at /dns/v1/, gcloud joins the v2 path
+// to it (/dns/v1/dns/v2/...), so that form is served too.
+const v2Prefix = "/dns/v2/"
+
+var v2ZoneIAM = regexp.MustCompile(`^(?:/dns/v1)?/dns/v2/projects/([^/]+)/locations/([^/]+)/managedZones/([^/:]+):(getIamPolicy|setIamPolicy|testIamPermissions)$`)
+
+// V1Path is the v1 path of a v2 managed zone IAM method's path, false for
+// any other path. A location other than global is answered 404 by the v1
+// path's zone lookup failing: the v2 location is kept out of the zone's
+// name, so it is refused here instead.
+func V1Path(path string) (string, bool) {
+	m := v2ZoneIAM.FindStringSubmatch(path)
+	if m == nil || m[2] != "global" {
+		return "", false
+	}
+	return Prefix + "projects/" + m[1] + "/managedZones/" + m[3] + ":" + m[4], true
+}
 
 // User names the caller of a request, for an operation's user; nil, or
 // "" from it, leaves it out.
@@ -31,17 +56,14 @@ func NewRESTHandler(s *Server, user User) http.Handler {
 	})
 }
 
-// later names the v1 collections a later round serves.
-var later = map[string]string{
-	"locations":          "Cloud DNS's locations and their operations are not served yet",
-	"dnsKeys":            "DNSSEC keys are not served yet",
-	"outboundEndpoints":  "outbound endpoints are not served yet",
-	"managedZoneIAM":     "IAM policies on managed zones are not served yet",
-	"routingPolicyItems": "routing policies are not served yet",
-}
-
 func (s *Server) serve(w http.ResponseWriter, r *http.Request, user User) error {
-	rest := strings.TrimPrefix(r.URL.EscapedPath(), Prefix)
+	path := r.URL.EscapedPath()
+	if v1, ok := V1Path(r.URL.Path); ok {
+		path = v1
+	} else if strings.HasPrefix(r.URL.Path, v2Prefix) || strings.HasPrefix(r.URL.Path, Prefix+"dns/v2/") {
+		return errf(http.StatusNotFound, "notFound", "The requested URL %s was not found on this server.", r.URL.Path)
+	}
+	rest := strings.TrimPrefix(path, Prefix)
 	raw := strings.Split(rest, "/")
 	parts := make([]string, len(raw))
 	for i, p := range raw {
@@ -73,8 +95,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, user User) error 
 		}
 		writeJSON(w, s.Project(project))
 		return nil
-	case len(parts) >= 3 && later[parts[2]] != "":
-		return unimplemented("%s", later[parts[2]])
+	case len(parts) >= 3 && parts[2] == "locations":
+		s.serveLocations(w, r, project, parts[3:])
+		return nil
 	case len(parts) >= 3 && parts[2] == "policies":
 		return s.servePolicies(w, r, project, parts[3:], max, tok)
 	case len(parts) >= 3 && parts[2] == "responsePolicies":
@@ -106,9 +129,9 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, user User) error 
 		return methodNotAllowed(r)
 	}
 	zoneRef := parts[3]
-	if i := strings.Index(zoneRef, ":"); i >= 0 {
+	if i := strings.Index(zoneRef, ":"); i >= 0 && len(parts) == 4 {
 		// getIamPolicy, setIamPolicy, testIamPermissions.
-		return unimplemented("%s", later["managedZoneIAM"])
+		return s.serveZoneIAM(w, r, project, zoneRef[:i], zoneRef[i+1:])
 	}
 	if len(parts) == 4 {
 		switch method {
@@ -173,7 +196,25 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, user User) error 
 			return nil
 		}
 	case "dnsKeys":
-		return unimplemented("%s", later["dnsKeys"])
+		if method != http.MethodGet {
+			return methodNotAllowed(r)
+		}
+		switch len(parts) {
+		case 5:
+			out, err := s.ListDNSKeys(project, zoneRef, q.Get("digestType"), max, tok)
+			if err != nil {
+				return err
+			}
+			writeJSON(w, out)
+			return nil
+		case 6:
+			out, err := s.GetDNSKey(project, zoneRef, parts[5], q.Get("digestType"))
+			if err != nil {
+				return err
+			}
+			writeJSON(w, out)
+			return nil
+		}
 	}
 	return errf(http.StatusNotFound, "notFound", "The requested URL %s was not found on this server.", r.URL.Path)
 }

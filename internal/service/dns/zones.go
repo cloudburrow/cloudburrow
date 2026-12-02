@@ -143,18 +143,60 @@ func checkDNSName(field, name string) error {
 	return nil
 }
 
-// unsupportedZoneConfig answers 501 for a zone's configuration that a
-// later round builds.
+// unsupportedZoneConfig answers 501 for a zone's configuration that is
+// not served: name server sets.
 func unsupportedZoneConfig(field string, z *dnsv1.ManagedZone) error {
 	switch {
-	case z.ForwardingConfig != nil && len(z.ForwardingConfig.OutboundEndpoints) > 0:
-		return unimplemented("outbound endpoints (%s.forwardingConfig.outboundEndpoints) are not served yet", field)
-	case z.ReverseLookupConfig != nil:
-		return unimplemented("managed reverse lookup zones (%s.reverseLookupConfig) are not served yet", field)
 	case z.NameServerSet != "":
 		return unimplemented("name server sets (%s.nameServerSet) are not served", field)
-	case z.DnssecConfig != nil && z.DnssecConfig.State != "" && z.DnssecConfig.State != "off":
-		return unimplemented("DNSSEC (%s.dnssecConfig.state %q) is not served yet", field, z.DnssecConfig.State)
+	}
+	return nil
+}
+
+// checkReverseLookup checks a managed reverse lookup zone
+// (reverseLookupConfig): "a private zone with a special attribute", whose
+// "suffix must end with in-addr.arpa" (dns/docs/zones/managed-reverse-lookup-zones,
+// read 2026-12-01), neither forwarding nor peering.
+func checkReverseLookup(field string, mz *dnsv1.ManagedZone) error {
+	if mz.ReverseLookupConfig == nil {
+		return nil
+	}
+	f := field + ".reverseLookupConfig"
+	switch {
+	case mz.Visibility != "private":
+		return invalidValue(f, "a managed reverse lookup zone is private")
+	case mz.ForwardingConfig != nil || mz.PeeringConfig != nil:
+		return invalidValue(f, "a managed reverse lookup zone neither forwards nor peers")
+	case !strings.HasSuffix(strings.ToLower(mz.DnsName), "in-addr.arpa."):
+		return invalidValue(field+".dnsName", mz.DnsName)
+	}
+	mz.ReverseLookupConfig.Kind = "dns#managedZoneReverseLookupConfig"
+	return nil
+}
+
+// checkOutboundEndpoints checks a forwarding zone's or server policy's
+// outbound endpoints (outbound.go): at most 100, each an endpoint of
+// project; targets reached through them must be private ("Forwarding
+// targets must be private", dns/docs/outbound-endpoints-overview, read
+// 2026-12-01). The refusals' texts are UNVERIFIED (re-read 2026-12-01:
+// that page).
+func (s *Server) checkOutboundEndpointsLocked(field, project string, names []string, targets []Target) error {
+	if len(names) == 0 {
+		return nil
+	}
+	if len(names) > int(Quotas.OutboundEndpointsPerManagedZone) {
+		return quotaExceeded("outboundEndpointsPerManagedZone")
+	}
+	for i, n := range names {
+		n = strings.TrimPrefix(n, "//dns.googleapis.com/")
+		if _, ok := s.endpoints[n]; !ok || projectOf(n) != project {
+			return invalidValue(fmt.Sprintf("%s[%d].name", field, i), names[i])
+		}
+	}
+	for _, t := range targets {
+		if t.Domain == "" && !t.Private {
+			return invalidValue(field, "the targets of outbound endpoints are private: "+t.Addr)
+		}
 	}
 	return nil
 }
@@ -402,11 +444,34 @@ func (s *Server) CreateZone(project string, mz *dnsv1.ManagedZone) (*dnsv1.Manag
 	if err := s.checkVisibility(field, project, mz); err != nil {
 		return nil, err
 	}
-	sdc, sdName, err := s.checkServiceDirectory(field, project, mz)
+	if err := s.checkZoneKind(field, project, mz); err != nil {
+		return nil, err
+	}
+	if err := checkReverseLookup(field, mz); err != nil {
+		return nil, err
+	}
+	if fc := mz.ForwardingConfig; fc != nil && len(fc.OutboundEndpoints) > 0 {
+		var names []string
+		for _, e := range fc.OutboundEndpoints {
+			if e == nil || e.Name == "" {
+				return nil, required(field + ".forwardingConfig.outboundEndpoints.name")
+			}
+			e.Kind = "dns#managedZoneForwardingConfigOutboundEndpoint"
+			names = append(names, e.Name)
+		}
+		s.mu.Lock()
+		err := s.checkOutboundEndpointsLocked(field+".forwardingConfig.outboundEndpoints", project, names, forwardTargets(fc))
+		s.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+	}
+	dnssec, err := dnssecConfig(field, mz.DnssecConfig, nil, mz.Visibility, nil)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.checkZoneKind(field, project, mz); err != nil {
+	sdc, sdName, err := s.checkServiceDirectory(field, project, mz)
+	if err != nil {
 		return nil, err
 	}
 	s.mu.Lock()
@@ -438,16 +503,12 @@ func (s *Server) CreateZone(project string, mz *dnsv1.ManagedZone) (*dnsv1.Manag
 	out := &dnsv1.ManagedZone{
 		Kind: "dns#managedZone", Name: mz.Name, DnsName: mz.DnsName, Description: mz.Description, Labels: mz.Labels,
 		Visibility: mz.Visibility, PrivateVisibilityConfig: mz.PrivateVisibilityConfig, Id: newID(), CreationTime: s.stamp(),
-		CloudLoggingConfig:     &dnsv1.ManagedZoneCloudLoggingConfig{Kind: "dns#managedZoneCloudLoggingConfig"},
-		ServiceDirectoryConfig: sdc,
-		ForwardingConfig:       mz.ForwardingConfig, PeeringConfig: mz.PeeringConfig,
+		CloudLoggingConfig: &dnsv1.ManagedZoneCloudLoggingConfig{Kind: "dns#managedZoneCloudLoggingConfig"},
+		ForwardingConfig:   mz.ForwardingConfig, PeeringConfig: mz.PeeringConfig, ReverseLookupConfig: mz.ReverseLookupConfig,
+		DnssecConfig: dnssec, ServiceDirectoryConfig: sdc,
 	}
 	if mz.CloudLoggingConfig != nil {
 		out.CloudLoggingConfig.EnableLogging = mz.CloudLoggingConfig.EnableLogging
-	}
-	if mz.DnssecConfig != nil {
-		out.DnssecConfig = &dnsv1.ManagedZoneDnsSecConfig{Kind: "dns#managedZoneDnsSecConfig", State: "off",
-			NonExistence: mz.DnssecConfig.NonExistence, DefaultKeySpecs: mz.DnssecConfig.DefaultKeySpecs}
 	}
 	// A zone's description is returned even when empty.
 	out.ForceSendFields = []string{"Description"}
@@ -462,6 +523,10 @@ func (s *Server) CreateZone(project string, mz *dnsv1.ManagedZone) (*dnsv1.Manag
 		rrKey(ns.Name, ns.Type): ns, rrKey(soa.Name, soa.Type): soa}}
 	z.Changes = []*dnsv1.Change{{Kind: "dns#change", Id: "0", StartTime: out.CreationTime, Status: "done",
 		Additions: []*dnsv1.ResourceRecordSet{copyRR(ns), copyRR(soa)}}}
+	if err := s.setKeysLocked(z); err != nil {
+		s.mu.Unlock()
+		return nil, err
+	}
 	s.zones[key] = z
 	err = s.saveLocked()
 	resp := s.decorate(copyZone(out))
@@ -619,6 +684,19 @@ func (s *Server) UpdateZone(project, ref string, mz *dnsv1.ManagedZone, present 
 		if err := s.checkZoneKind(field, project, probe); err != nil {
 			return nil, err
 		}
+		if fc := probe.ForwardingConfig; fc != nil && len(fc.OutboundEndpoints) > 0 {
+			var names []string
+			for _, e := range fc.OutboundEndpoints {
+				if e == nil || e.Name == "" {
+					return nil, required(field + ".forwardingConfig.outboundEndpoints.name")
+				}
+				e.Kind = "dns#managedZoneForwardingConfigOutboundEndpoint"
+				names = append(names, e.Name)
+			}
+			if err := s.checkOutboundEndpointsLocked(field+".forwardingConfig.outboundEndpoints", project, names, forwardTargets(fc)); err != nil {
+				return nil, err
+			}
+		}
 		next.ForwardingConfig, next.PeeringConfig = probe.ForwardingConfig, probe.PeeringConfig
 	}
 	if replace || present["cloudLoggingConfig"] {
@@ -628,8 +706,16 @@ func (s *Server) UpdateZone(project, ref string, mz *dnsv1.ManagedZone, present 
 		}
 	}
 	if (replace || present["dnssecConfig"]) && mz.DnssecConfig != nil {
-		next.DnssecConfig = &dnsv1.ManagedZoneDnsSecConfig{Kind: "dns#managedZoneDnsSecConfig", State: "off",
-			NonExistence: mz.DnssecConfig.NonExistence, DefaultKeySpecs: mz.DnssecConfig.DefaultKeySpecs}
+		d, err := dnssecConfig(field, mz.DnssecConfig, cur.DnssecConfig, cur.Visibility, z)
+		if err != nil {
+			return nil, err
+		}
+		next.DnssecConfig = d
+	}
+	if replace || present["reverseLookupConfig"] {
+		if (mz.ReverseLookupConfig == nil) != (cur.ReverseLookupConfig == nil) {
+			return nil, invalidValue(field+".reverseLookupConfig", "a zone's kind cannot change")
+		}
 	}
 	next.ForceSendFields = []string{"Description"}
 	key := zoneKey(project, cur.Name)
@@ -637,6 +723,9 @@ func (s *Server) UpdateZone(project, ref string, mz *dnsv1.ManagedZone, present 
 	op := &dnsv1.Operation{Kind: "dns#operation", Id: strconv.Itoa(z.NextOp), StartTime: s.stamp(), Status: "done", Type: "update", User: user,
 		ZoneContext: &dnsv1.OperationManagedZoneContext{OldValue: copyZone(cur), NewValue: copyZone(next)}}
 	z.Zone = next
+	if err := s.setKeysLocked(z); err != nil {
+		return nil, err
+	}
 	s.zoneOps[key] = append(s.zoneOps[key], op)
 	if err := s.saveLocked(); err != nil {
 		return nil, err
@@ -723,20 +812,17 @@ func copyZone(z *dnsv1.ManagedZone) *dnsv1.ManagedZone {
 		}
 		c.PrivateVisibilityConfig = &cp
 	}
-	if sd := z.ServiceDirectoryConfig; sd != nil {
-		cs := *sd
-		if sd.Namespace != nil {
-			ns := *sd.Namespace
-			cs.Namespace = &ns
-		}
-		c.ServiceDirectoryConfig = &cs
-	}
 	if f := z.ForwardingConfig; f != nil {
 		fc := *f
 		fc.TargetNameServers = nil
 		for _, t := range f.TargetNameServers {
 			tt := *t
 			fc.TargetNameServers = append(fc.TargetNameServers, &tt)
+		}
+		fc.OutboundEndpoints = nil
+		for _, e := range f.OutboundEndpoints {
+			ee := *e
+			fc.OutboundEndpoints = append(fc.OutboundEndpoints, &ee)
 		}
 		c.ForwardingConfig = &fc
 	}
@@ -752,6 +838,27 @@ func copyZone(z *dnsv1.ManagedZone) *dnsv1.ManagedZone {
 		lc := *l
 		c.CloudLoggingConfig = &lc
 	}
+	if d := z.DnssecConfig; d != nil {
+		dc := *d
+		dc.DefaultKeySpecs = nil
+		for _, k := range d.DefaultKeySpecs {
+			kk := *k
+			dc.DefaultKeySpecs = append(dc.DefaultKeySpecs, &kk)
+		}
+		c.DnssecConfig = &dc
+	}
+	if r := z.ReverseLookupConfig; r != nil {
+		rc := *r
+		c.ReverseLookupConfig = &rc
+	}
+	if sd := z.ServiceDirectoryConfig; sd != nil {
+		cs := *sd
+		if sd.Namespace != nil {
+			ns := *sd.Namespace
+			cs.Namespace = &ns
+		}
+		c.ServiceDirectoryConfig = &cs
+	}
 	c.ForceSendFields = []string{"Description"}
 	return &c
 }
@@ -765,6 +872,18 @@ func copyRR(r *dnsv1.ResourceRecordSet) *dnsv1.ResourceRecordSet {
 		c.SignatureRrdatas = nil
 	}
 	return &c
+}
+
+// forwardTargets are a forwarding config's targets, as the resolver
+// sees them.
+func forwardTargets(fc *dnsv1.ManagedZoneForwardingConfig) []Target {
+	var out []Target
+	for _, t := range fc.TargetNameServers {
+		if t != nil {
+			out = append(out, targetOf(t.Ipv4Address+t.Ipv6Address, t.DomainName, t.ForwardingPath))
+		}
+	}
+	return out
 }
 
 // apex is whether name is z's apex.

@@ -27,7 +27,7 @@ func TestConsoleCloudDNS2350(t *testing.T) {
 	screen := computeConsoleFixture(t)
 	const project = "dns-2350"
 	p := cloudDNSProvider{screen}
-	if got := vpcFieldNames(p.CreateFormFor(ctx, project)); got != "zoneType,name,dnsName,description,privateKind,namespace,targets,privateForwarding,peerNetwork,networks,logging" {
+	if got := vpcFieldNames(p.CreateFormFor(ctx, project)); got != "zoneType,name,dnsName,description,privateKind,targets,privateForwarding,outboundEndpoints,peerNetwork,namespace,networks,dnssec,logging" {
 		t.Fatalf("Create a DNS zone fields = %s", got)
 	}
 	var nets []string
@@ -184,7 +184,7 @@ func TestConsoleCloudDNSRound2(t *testing.T) {
 	}
 
 	pp := cloudDNSPoliciesProvider{screen}
-	if got := vpcFieldNames(pp.CreateFormFor(ctx, project)); got != "name,description,inbound,logging,alternative,networks" {
+	if got := vpcFieldNames(pp.CreateFormFor(ctx, project)); got != "name,description,inbound,logging,alternative,outboundEndpoints,dns64,networks" {
 		t.Fatalf("Create policy fields = %s", got)
 	}
 	if _, err := pp.Create(ctx, project, map[string]string{"name": "pol", "inbound": "true", "logging": "true",

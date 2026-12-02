@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"cloud.google.com/go/logging/apiv2/loggingpb"
@@ -57,6 +59,19 @@ type cloudDNS struct {
 	writeLog func(context.Context, *loggingpb.WriteLogEntriesRequest) error
 	// entryPoints are the inbound forwarding entry points as last set.
 	entryPoints []compute.DNSResolverAddress
+	// runRefresh syncs Cloud Run's pods now; lastRefresh is when it last
+	// did for an unknown pod (pod).
+	runRefresh  func(context.Context)
+	lastRefresh time.Time
+	refreshMu   sync.Mutex
+	// health is each routing policy target's health, by HealthTarget.Key
+	// (clouddnshealth.go).
+	health *dnsHealth
+	// auto are Cloud SQL's automated Private Service Connect records as
+	// last read from Compute Engine (clouddns4.go): Cloud DNS reads them
+	// without calling Compute Engine, which calls Cloud DNS under its
+	// own lock.
+	auto atomic.Pointer[[]dns.AutoRecord]
 }
 
 // startCloudDNS makes the API and starts the DNS server and the loop that
@@ -82,7 +97,19 @@ func startCloudDNS(ctx context.Context, cfg config.Config, state string, api *co
 			return false
 		},
 		ProjectNumber: func(project string) string { return strconv.FormatInt(resource.ProjectNumber(project), 10) },
+		Automated:     c.automated,
 		Changed:       c.wake,
+		HealthChecks:  api.HealthCheckName,
+		Subnetworks: func(network, subnetwork, project, ip string) (dns.SubnetInfo, error) {
+			taken := map[string]bool{}
+			if c.api != nil {
+				for _, e := range c.api.EndpointAddrs() {
+					taken[e.IP] = true
+				}
+			}
+			n, sub, region, purpose, addr, err := api.ProxySubnet(network, subnetwork, project, ip, taken)
+			return dns.SubnetInfo{Network: n, Subnetwork: sub, Region: region, Purpose: purpose, IP: addr}, err
+		},
 		// Service Directory zones (#2357).
 		ServiceDirectory: sdDirectory{s: sd},
 	})
@@ -90,6 +117,7 @@ func startCloudDNS(ctx context.Context, cfg config.Config, state string, api *co
 		return nil, err
 	}
 	c.api = srv
+	c.health = newDNSHealth(api, srv, logw)
 	if cfg.Endpoints.CloudDNS >= 0 {
 		c.resolver = srv.NewResolver(dns.ResolverOptions{
 			Addr:            net.JoinHostPort(cfg.BindAddress, strconv.Itoa(cfg.Endpoints.CloudDNS)),
@@ -98,6 +126,8 @@ func startCloudDNS(ctx context.Context, cfg config.Config, state string, api *co
 			Exchange:        c.exchange,
 			Log:             c.log,
 			InboundHost:     cfg.BindAddress,
+			Healthy:         c.health.healthy,
+			InternalFrom:    c.internalFrom,
 			Cluster: func(kind string) (string, string, bool) {
 				for _, cl := range c.clusters() {
 					if cl.Kind == kind {
@@ -110,7 +140,12 @@ func startCloudDNS(ctx context.Context, cfg config.Config, state string, api *co
 		if err := c.resolver.Start(); err != nil {
 			return nil, err
 		}
+		// Cloud DNS answers the VMs' internal names (internal.go of the
+		// dns package): their /etc/hosts keeps their own.
+		api.SetInternalDNS(true)
 		go c.loop(ctx)
+		go c.health.loop(ctx)
+		go c.autoLoop(ctx)
 	}
 	return c, nil
 }
@@ -119,15 +154,142 @@ func startCloudDNS(ctx context.Context, cfg config.Config, state string, api *co
 // service's or job's pod with VPC egress, on its network.
 func (c *cloudDNS) pod(ip net.IP) (dns.PodInfo, bool) {
 	if v, ok := c.compute.PodVM(ip); ok {
-		return dns.PodInfo{Network: v.Network, Instance: v.Name, Zone: v.Zone, Project: v.Project, ID: v.ID}, true
+		return dns.PodInfo{Network: v.Network, Instance: v.Name, Zone: v.Zone, Project: v.Project, ID: v.ID, IPv6Only: v.IPv6Only}, true
 	}
-	c.mu.Lock()
-	n, ok := c.runPods[ip.String()]
-	c.mu.Unlock()
-	if ok {
+	if n, ok := c.runPod(ip); ok {
 		return dns.PodInfo{Network: n}, true
 	}
+	// A pod not seen yet: a Cloud Run job's execution asks at once, before
+	// the 3-second sync of Cloud Run's pods has seen it (#2350). Sync now,
+	// at most once a second.
+	c.refreshMu.Lock()
+	refresh := c.runRefresh != nil && time.Since(c.lastRefresh) >= time.Second
+	if refresh {
+		c.lastRefresh = time.Now()
+	}
+	c.refreshMu.Unlock()
+	if refresh {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		c.runRefresh(ctx)
+		cancel()
+		if n, ok := c.runPod(ip); ok {
+			return dns.PodInfo{Network: n}, true
+		}
+	}
 	return dns.PodInfo{}, false
+}
+
+func (c *cloudDNS) runPod(ip net.IP) (string, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n, ok := c.runPods[ip.String()]
+	return n, ok
+}
+
+// setRunRefresh is how Cloud Run's pods are synced now.
+func (c *cloudDNS) setRunRefresh(f func(context.Context)) {
+	if c == nil {
+		return
+	}
+	c.refreshMu.Lock()
+	c.runRefresh = f
+	c.refreshMu.Unlock()
+}
+
+// internal is Compute Engine's internal DNS (compute/docs/internal-dns,
+// read 2026-12-01), for a query from network: the A and AAAA records of
+// its VMs' INSTANCE.ZONE.c.PROJECT.internal names, NXDOMAIN for any other
+// name of a project's c.PROJECT.internal, and the PTR records of their
+// primary addresses (RFC 1918 ones, or any for a managed reverse lookup
+// zone). The TTL is 30 seconds (UNVERIFIED, re-read 2026-12-01: that
+// page does not give it).
+func (c *cloudDNS) internal(network, name string, qtype uint16, anyAddress bool) ([]mdns.RR, int, bool) {
+	return c.internalAs(nil, network, name, qtype, anyAddress)
+}
+
+// internalFrom is internal for asker: a VM's global names as its
+// VmDnsSetting says (#2350, round 4).
+func (c *cloudDNS) internalFrom(asker dns.PodInfo, network, name string, qtype uint16, anyAddress bool) ([]mdns.RR, int, bool) {
+	a := compute.InternalAsker{Project: asker.Project, Zone: asker.Zone, Name: asker.Instance}
+	return c.internalAs(&a, network, name, qtype, anyAddress)
+}
+
+func (c *cloudDNS) internalAs(asker *compute.InternalAsker, network, name string, qtype uint16, anyAddress bool) ([]mdns.RR, int, bool) {
+	name = strings.ToLower(name)
+	const ttl = 30
+	if strings.HasSuffix(name, ".in-addr.arpa.") {
+		if qtype != mdns.TypePTR && qtype != mdns.TypeANY {
+			return nil, 0, false
+		}
+		labels := strings.Split(strings.TrimSuffix(name, ".in-addr.arpa."), ".")
+		if len(labels) != 4 {
+			return nil, 0, false
+		}
+		ip := labels[3] + "." + labels[2] + "." + labels[1] + "." + labels[0]
+		host, ok := c.compute.InternalPTR(network, ip, anyAddress)
+		if !ok {
+			return nil, 0, false
+		}
+		return []mdns.RR{&mdns.PTR{Hdr: mdns.RR_Header{Name: name, Rrtype: mdns.TypePTR, Class: mdns.ClassINET, Ttl: ttl}, Ptr: host}}, mdns.RcodeSuccess, true
+	}
+	if !strings.HasSuffix(name, ".internal.") {
+		return nil, 0, false
+	}
+	if name == "google.internal." || strings.HasSuffix(name, ".google.internal.") {
+		// A VM's search domain (clouddns4.go). Other pods (Cloud Run's,
+		// the console's) go on to the machine's resolver, as before.
+		if asker == nil || asker.Name == "" {
+			return nil, 0, false
+		}
+		return googleInternal(name, qtype)
+	}
+	ours := false
+	for _, p := range c.compute.InternalDNSProjects() {
+		if strings.HasSuffix(name, ".c."+p+".internal.") {
+			ours = true
+		}
+	}
+	if !ours {
+		return nil, 0, false
+	}
+	var out []mdns.RR
+	exists := false
+	for _, h := range c.compute.InternalHosts(network) {
+		// The global name (INSTANCE.c.PROJECT.internal) of a VM is not
+		// answered: projects here use zonal DNS (docs/gaps.md).
+		if h.FQDN != name {
+			continue
+		}
+		exists = true
+		hdr := mdns.RR_Header{Name: name, Class: mdns.ClassINET, Ttl: ttl}
+		if (qtype == mdns.TypeA || qtype == mdns.TypeANY) && h.IP != "" {
+			hdr.Rrtype = mdns.TypeA
+			out = append(out, &mdns.A{Hdr: hdr, A: net.ParseIP(h.IP).To4()})
+		}
+		if (qtype == mdns.TypeAAAA || qtype == mdns.TypeANY) && h.IP6 != "" {
+			hdr.Rrtype = mdns.TypeAAAA
+			out = append(out, &mdns.AAAA{Hdr: hdr, AAAA: net.ParseIP(h.IP6)})
+		}
+	}
+	if !exists && asker != nil && strings.Count(name, ".") == 4 {
+		// INSTANCE.c.PROJECT.internal.: a global name (clouddns4.go).
+		if h, ok := c.compute.InternalGlobalHost(network, name, *asker); ok {
+			exists = true
+			hdr := mdns.RR_Header{Name: name, Class: mdns.ClassINET, Ttl: ttl}
+			if (qtype == mdns.TypeA || qtype == mdns.TypeANY) && h.IP != "" {
+				hdr.Rrtype = mdns.TypeA
+				out = append(out, &mdns.A{Hdr: hdr, A: net.ParseIP(h.IP).To4()})
+			}
+			if (qtype == mdns.TypeAAAA || qtype == mdns.TypeANY) && h.IP6 != "" {
+				hdr.Rrtype = mdns.TypeAAAA
+				out = append(out, &mdns.AAAA{Hdr: hdr, AAAA: net.ParseIP(h.IP6)})
+			}
+		}
+	}
+	if !exists {
+		return nil, mdns.RcodeNameError, true
+	}
+	return out, mdns.RcodeSuccess, true
 }
 
 // setRunPods is Cloud Run's pods with VPC egress and their networks.
@@ -156,7 +318,7 @@ func (c *cloudDNS) exchange(ctx context.Context, m *mdns.Msg, t dns.Target) (*md
 	if t.Network == "" {
 		return nil, fmt.Errorf("%s is reached through a VPC network, and the query came from none", t.Addr)
 	}
-	conn, err := c.compute.DNSTargetDial(ctx, t.Network, t.Addr)
+	conn, err := c.compute.DNSTargetDialFrom(ctx, t.Network, t.Addr, t.Source)
 	if err != nil {
 		return nil, err
 	}
@@ -302,6 +464,11 @@ func (c *cloudDNS) reconcile(ctx context.Context) {
 		set func(context.Context, cluster.DNSForward) error
 	}
 	names, root := c.api.ForwardPlan(nil, "")
+	// Compute Engine's internal names and their reverse zones (#2350):
+	// each project's c.PROJECT.internal and the /24 of each VM's address,
+	// so a private zone of the same name answers first, as on Google.
+	internal := c.internalZones()
+	names = mergeZones(names, internal)
 	jobs := []job{{key: c.cfg.KubeconfigPath(), fwd: cluster.DNSForward{Zones: names, Target: target, Root: root},
 		set: func(ctx context.Context, f cluster.DNSForward) error {
 			return cluster.SetDNSForwards(ctx, nil, c.cfg.KubeconfigPath(), f)
@@ -312,6 +479,7 @@ func (c *cloudDNS) reconcile(ctx context.Context) {
 		}
 		kind := cl.Kind
 		names, root := c.api.ForwardPlan(map[string]bool{cl.Network: true}, cl.Name)
+		names = mergeZones(names, internal)
 		jobs = append(jobs, job{key: "gke/" + kind, fwd: cluster.DNSForward{Zones: names, Target: target, View: dns.GKEView + kind, Root: root},
 			set: func(ctx context.Context, f cluster.DNSForward) error {
 				return c.gkeClusters.SetDNSForwards(ctx, kind, f)
@@ -338,4 +506,43 @@ func (c *cloudDNS) reconcile(ctx context.Context) {
 		c.applied[j.key] = digest
 		c.mu.Unlock()
 	}
+}
+
+// internalZones are the zones of Compute Engine's internal DNS a cluster's
+// CoreDNS forwards: c.PROJECT.internal of each project with a network, and
+// the /24 reverse zones of the VMs' addresses outside the cluster's own
+// pod and service ranges (kind's 10.244.0.0/16 and 10.96.0.0/12), whose
+// PTR records the cluster answers itself.
+func (c *cloudDNS) internalZones() []string {
+	out := []string{"google.internal."}
+	for _, p := range c.compute.InternalDNSProjects() {
+		out = append(out, "c."+p+".internal.")
+	}
+	for _, z := range c.compute.InternalReverseZones() {
+		if strings.HasSuffix(z, ".244.10.in-addr.arpa.") {
+			continue
+		}
+		parts := strings.Split(z, ".")
+		if len(parts) > 2 && parts[2] == "10" {
+			if b, err := strconv.Atoi(parts[1]); err == nil && b >= 96 && b < 112 {
+				continue
+			}
+		}
+		out = append(out, z)
+	}
+	return out
+}
+
+// mergeZones is a and b, sorted, without repeats.
+func mergeZones(a, b []string) []string {
+	seen := map[string]bool{}
+	var out []string
+	for _, z := range append(append([]string(nil), a...), b...) {
+		if !seen[z] {
+			seen[z] = true
+			out = append(out, z)
+		}
+	}
+	sort.Strings(out)
+	return out
 }

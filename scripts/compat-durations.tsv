@@ -184,7 +184,19 @@
 # TestCloudDNSRound2FromVMs2350 73 s, TestCloudRunResolvesPrivateZones2350 74 s
 # (crossservice), TestCloudDNSMeetsWCAG2350 21 s with the policy tabs;
 # TestCloudDNSPoliciesThroughTheBrowser2350 (1 s) and
+# (given 150, as round 2's VM test took on CI), TestCertificateManagerDNSAuthorizationCNAME2350
+# 18 s (given 25), TestTerraformCertificateManager 34 s with its zone and CNAME (given 40),
+# 78 s in all; both given 10 more).
+# Round 3 (#2350): measured on a local instance 2026-12-02, rounded up, until CI measures them:
+# Round 4 (#2350), measured locally 2026-12-02: TestCloudDNSRound4FromVMs2350 70 s
+# TestCloudDNSPoliciesThroughTheGoClient2350 are under 2 s.
 # TestCloudDNSPoliciesThroughTheGoClient2350 are under 2 s. The Service Directory tests (#2357)
+# TestCloudDNSRound3FromVMs2350 81 s, TestCloudRunJobResolvesPrivateZones2350 165 s (crossservice),
+# TestCloudDNSRound3MeetsWCAG2350 9 s, TestIAMEnforcementDNS2350 1 s (iam).
+# TestCloudDNSRound3ThroughTheGoClient2350 4 s, TestGcloudDNSRound3 11 s, TestTerraformDNSRound3 41 s,
+# TestGKEPodsRoutingPolicies2350 64 s, TestCloudDNSRound3ThroughTheBrowser2350 1 s and
+# The Service Directory tests (#2357)
+# and the connector tests' DNSName subtest 4 s (TestCloudSQLReadPoolConnectorPSCPostgres
 # likewise: TestGcloudServiceDirectory 15 s, TestTerraformServiceDirectory
 # 46 s (given TestTerraformDNS's 220 for its provider's start),
 # TestGKEPodsResolveCloudDNSPrivateZones2350 60 s with its Service Directory
@@ -198,6 +210,12 @@
 # TestBqSchemalessTable2368 (45) and TestTerraformBigQuerySchemalessTable2368 (35) are estimates
 # TestIAMEnforcementGcloudForwardingRuleServiceDirectory2357 5 s (given 15,
 # TestIAMEnforcementServiceDirectoryRegistrations2357 and
+# TestInternalLBRegisteredInServiceDirectoryFromAVM2357 22 s (given 180,
+# TestTerraformDNS's 220 for its provider's start),
+# TestTerraformForwardingRuleServiceDirectory2357 18 s (given
+# as its VM boots and resolves on CI's runners as
+# other instances: TestGcloudForwardingRuleServiceDirectory2357 14 s,
+# under 2 s). Service Directory round 2 (#2357), on a Mac beside three
 # TestInternalLBAndPSCEndpointCarryVMTraffic2140's do),
 # TestInternalLBRegisteredInServiceDirectoryFromAVM2357 22 s (given 180,
 # TestPSCEndpointsRegisteredInServiceDirectory2357 is under 2 s.
@@ -407,6 +425,7 @@ crossservice	c	TestCloudAsset2366QueryAssets	5
 crossservice	c	TestCloudAsset2366Sources	70
 crossservice	c	TestCloudAssetAnalyzeIamPolicyLongrunningBigQuery	7
 crossservice	c	TestCloudAssetAnalyzeIamPolicyServiceResources	6
+crossservice	c	TestCloudRunJobResolvesPrivateZones2350	180
 crossservice	c	TestCloudRunResolvesPrivateZones2350	150
 crossservice	c	TestComputeImageImportFromAVirtualDiskThroughTheGoClient	452
 crossservice	c	TestComputeImageImportFromCloudStorageThroughTheGoClient	267
@@ -995,6 +1014,7 @@ gke	c	TestGKENodeKubeletConfig	90
 gke	c	TestGKENodeLabelsAndTaints	142
 gke	c	TestGKENodeZones	167
 gke	c	TestGKEPodsResolveCloudDNSPrivateZones2350	160
+gke	c	TestGKEPodsRoutingPolicies2350	75
 gke	c	TestGcloudContainerClusterLoggingAndMonitoring	117
 gke	c	TestGcloudContainerClusterSettings	227
 gke	c	TestGcloudContainerClusters	95
@@ -1019,6 +1039,7 @@ iam	c	TestIAMEnforcementArtifactRegistryOCIClients	83
 iam	c	TestIAMEnforcementBigQueryMLRemote	11
 iam	c	TestIAMEnforcementBilling	2
 iam	c	TestIAMEnforcementComputeFields	2
+iam	c	TestIAMEnforcementDNS2350	5
 iam	c	TestIAMEnforcementDataformStrictActAs	3
 iam	c	TestIAMEnforcementFirestoreClientSDKRules	2
 iam	c	TestIAMEnforcementFunctionsAdmin	2
@@ -1608,6 +1629,8 @@ served	c	TestBackupDRFilestoreCMEKVault	160
 served	c	TestCloudArmorAddressGroupsThroughTheGoClient	5
 served	c	TestCloudArmorBlocksRequestsThroughTheGoClient	5
 served	c	TestCloudCDNCachesThroughTheGoClient	5
+served	c	TestCertificateManagerDNSAuthorizationCNAME2350	25
+served	c	TestCloudDNSRound3ThroughTheGoClient2350	10
 served	c	TestComputeConnectionDraining2226	110
 served	c	TestComputeDiskCMEKThroughTheGoClient	127
 served	c	TestComputeDiskLicensesAndSnapshotSchedulesThroughTheGoClient	3
@@ -1646,6 +1669,8 @@ served	c	TestGcloudComputeNetworks	65
 served	c	TestGcloudComputeRegionalDisks	97
 served	c	TestGcloudComputeWorkloadPolicies	55
 served	c	TestGcloudDNS	150
+served	c	TestGcloudDNSPolicies2350	52
+served	c	TestGcloudDNSRound3	15
 served	c	TestGcloudServiceDirectory	60
 served	c	TestGcloudDNSPolicies2350	52
 served	c	TestGcloudForwardingRuleServiceDirectory2357	40
@@ -1734,7 +1759,7 @@ served	c	TestPrivateCAKMSKeysCMEKAndIssuanceRules	10
 served	c	TestProxylessGRPCClientTLSOverXDSOverTLS	6
 served	c	TestSecureWebProxyThroughTheGoClients	20
 served	c	TestServedClientsSendNothingOffTheMachine	67
-served	c	TestTerraformCertificateManager	12
+served	c	TestTerraformCertificateManager	40
 served	c	TestTerraformComputeConnectionDraining2226	14
 served	c	TestTerraformComputeDiskKeyAndSnapshotSchedule	111
 served	c	TestTerraformComputeInstanceScheduleAndCSEKDisk	156
@@ -1744,6 +1769,8 @@ served	c	TestTerraformComputeRegionDisk	73
 served	c	TestTerraformComputeRegionDiskHyperdiskHA	84
 served	c	TestTerraformComputeWorkloadPolicyGroup	27
 served	c	TestTerraformDNS	220
+served	c	TestTerraformDNSPolicies2350	120
+served	c	TestTerraformDNSRound3	50
 served	c	TestTerraformServiceDirectory	220
 served	c	TestTerraformDNSPolicies2350	120
 served	c	TestTerraformForwardingRuleServiceDirectory2357	220
@@ -2007,8 +2034,8 @@ sqlreplicas	c	TestCloudSQLPSCAutoConnections	11
 sqlreplicas	c	TestCloudSQLPasswordAuthentication	241
 sqlreplicas	c	TestCloudSQLPrivateIPAndPSCReachableFromAVM	200
 sqlreplicas	c	TestCloudSQLReadPoolAutoscaling	120
-sqlreplicas	c	TestCloudSQLReadPoolConnectorPSCMySQL	80
-sqlreplicas	c	TestCloudSQLReadPoolConnectorPSCPostgres	110
+sqlreplicas	c	TestCloudSQLReadPoolConnectorPSCMySQL	90
+sqlreplicas	c	TestCloudSQLReadPoolConnectorPSCPostgres	120
 sqlreplicas	c	TestCloudSQLReadPoolManagedConnectionPooling	40
 sqlreplicas	c	TestCloudSQLReadPoolPrivateServiceConnect	105
 sqlreplicas	c	TestCloudSQLReadPoolSwitchover	65
@@ -2381,6 +2408,8 @@ vpcvms	b	TestCloudArmorRound3ThroughTheBrowser2160	4
 vpcvms	b	TestCloudArmorThroughTheBrowser2160	2
 vpcvms	b	TestCloudCDNThroughTheBrowser2160	3
 vpcvms	b	TestCloudDNSMeetsWCAG2350	42
+vpcvms	b	TestCloudDNSRound3MeetsWCAG2350	15
+vpcvms	b	TestCloudDNSRound3ThroughTheBrowser2350	5
 vpcvms	b	TestCloudDNSThroughTheBrowser2350	4
 vpcvms	b	TestServiceDirectoryMeetsWCAG2357	18
 vpcvms	b	TestServiceDirectoryThroughTheBrowser2357	4
@@ -2422,6 +2451,8 @@ vpcvms	b	TestShieldedVMConsole2181MeetsWCAG	11
 vpcvms	b	TestTrustConfigsAndClientAuthenticationThroughTheBrowser2160	2
 vpcvms	c	TestCloudDNSPrivateZonesFromVMs2350	490
 vpcvms	c	TestCloudDNSRound2FromVMs2350	150
+vpcvms	c	TestCloudDNSRound3FromVMs2350	95
+vpcvms	c	TestCloudDNSRound4FromVMs2350	150
 vpcvms	c	TestCloudNATEndpointIndependentMappingAndDynamicPorts2140	223
 vpcvms	c	TestCloudNATGivesVMsWithoutExternalIPsEgress	59
 vpcvms	c	TestCloudNATTranslatesVMTraffic2140	143

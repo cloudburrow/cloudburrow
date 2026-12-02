@@ -277,6 +277,19 @@ func (s *Server) issueIf(name string, served bool) {
 		s.mu.Unlock()
 		return
 	}
+	if len(mg.GetDnsAuthorizations()) > 0 {
+		// DNS authorization: the CNAME records first (dnscheck.go),
+		// whether or not a load balancer serves it.
+		ok, changed := s.dnsAuthorizedLocked(mg)
+		if changed {
+			c.UpdateTime = timestamppb.New(s.opts.Now())
+			_ = s.saveLocked()
+		}
+		if !ok {
+			s.mu.Unlock()
+			return
+		}
+	}
 	if s.issuing == nil {
 		s.issuing = map[string]bool{}
 	}
@@ -303,6 +316,7 @@ func (s *Server) issueIf(name string, served bool) {
 	mg.State, mg.ProvisioningIssue = cmpb.Certificate_ManagedCertificate_ACTIVE, nil
 	for _, a := range mg.GetAuthorizationAttemptInfo() {
 		a.State, a.AttemptTime = cmpb.Certificate_ManagedCertificate_AuthorizationAttemptInfo_AUTHORIZED, timestamppb.New(now)
+		a.FailureReason, a.Details = cmpb.Certificate_ManagedCertificate_AuthorizationAttemptInfo_FAILURE_REASON_UNSPECIFIED, ""
 	}
 	c.UpdateTime = timestamppb.New(now)
 	_ = s.saveLocked()

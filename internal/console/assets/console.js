@@ -281,7 +281,7 @@ const PSC_TABS = ["/net-services/psc/list/consumers", "/net-services/psc/publish
 // Cloud DNS's tabs (#2350): Zones, DNS server policies and Response
 // policies (round 2). The tabs' paths are UNVERIFIED
 // (re-read 2026-11-30: https://docs.cloud.google.com/dns/docs/zones).
-const DNS_TABS = ["/net-services/dns/zones", "/net-services/dns/policies", "/net-services/dns/response-policies"];
+const DNS_TABS = ["/net-services/dns/zones", "/net-services/dns/policies", "/net-services/dns/response-policies", "/net-services/dns/outbound-endpoints"];
 // Service Directory's tabs (#2357, service-directory/docs/configuring-service-directory):
 // Services and Namespaces, at Google's paths.
 const SD_TABS = ["/net-services/service-directory/services", "/net-services/service-directory/namespaces"];
@@ -875,6 +875,8 @@ const ROUTES = [
   { path: "/net-services/dns/policies", service: "netservices-dns-policies", icon: "vpc", title: "Cloud DNS", tabTitle: "DNS server policies", kind: "Policy",
     navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
   { path: "/net-services/dns/response-policies", service: "netservices-dns-response-policies", icon: "vpc", title: "Cloud DNS", tabTitle: "Response policies", kind: "Response policy",
+    navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
+  { path: "/net-services/dns/outbound-endpoints", service: "netservices-dns-outbound", icon: "vpc", title: "Cloud DNS", tabTitle: "Outbound endpoints", kind: "Outbound endpoint",
     navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
   // Service Directory (#2357): Network services' Service Directory page,
   // its Services tab (Register Service) and Namespaces tab (Create

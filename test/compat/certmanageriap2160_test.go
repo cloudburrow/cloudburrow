@@ -23,6 +23,7 @@ import (
 	iap "cloud.google.com/go/iap/apiv1"
 	"cloud.google.com/go/iap/apiv1/iappb"
 	"cloud.google.com/go/longrunning/autogen/longrunningpb"
+	dnsv1 "google.golang.org/api/dns/v1"
 	"google.golang.org/api/iterator"
 	locationpb "google.golang.org/genproto/googleapis/cloud/location"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
@@ -48,7 +49,7 @@ func compatSelfSigned(t *testing.T, name string) (string, string) {
 
 // TestCertificateManagerThroughTheGoClient (#2160), the official
 // certificatemanager/apiv1 REST client: the global location; a DNS
-// authorization and its CNAME; a self-managed certificate (its key never
+// authorization and its CNAME, made in a Cloud DNS public zone; a self-managed certificate (its key never
 // returned) and a wildcard Google-managed one authorized by DNS, ACTIVE
 // with a certificate from the local CA; a load-balancer-authorized one
 // PROVISIONING until served; a map with a hostname entry and the PRIMARY
@@ -101,6 +102,19 @@ func TestCertificateManagerThroughTheGoClient(t *testing.T) {
 			Domains: []string{"*.cm" + sfx + ".example.com"}}}}}); computeCode(err) != http.StatusBadRequest {
 		t.Errorf("a wildcard without DNS authorization: %v", err)
 	}
+	// Its CNAME in a Cloud DNS public zone, which the certificate waits
+	// for (#2350, round 4: TestCertificateManagerDNSAuthorizationCNAME2350).
+	dsvc := dnsClient(t, h)
+	cmZone := id("zone")
+	if _, err := dsvc.ManagedZones.Create(p, &dnsv1.ManagedZone{Name: cmZone, DnsName: "cm" + sfx + ".example.com.", Description: ""}).Do(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { dnsDeleteZone(dsvc, p, cmZone) })
+	rr := da.GetDnsResourceRecord()
+	if _, err := dsvc.ResourceRecordSets.Create(p, cmZone, &dnsv1.ResourceRecordSet{Name: rr.GetName(), Type: rr.GetType(), Ttl: 300,
+		Rrdatas: []string{rr.GetData()}}).Do(); err != nil {
+		t.Fatal(err)
+	}
 	op, err = c.CreateCertificate(ctx, &certificatemanagerpb.CreateCertificateRequest{Parent: g, CertificateId: id("wild"),
 		Certificate: &certificatemanagerpb.Certificate{Type: &certificatemanagerpb.Certificate_Managed{Managed: &certificatemanagerpb.Certificate_ManagedCertificate{
 			Domains: []string{"*.cm" + sfx + ".example.com"}, DnsAuthorizations: []string{da.GetName()}}}}})
@@ -110,7 +124,11 @@ func TestCertificateManagerThroughTheGoClient(t *testing.T) {
 	if _, err := op.Wait(ctx); err != nil {
 		t.Fatal(err)
 	}
-	wild, err := c.GetCertificate(ctx, &certificatemanagerpb.GetCertificateRequest{Name: g + "/certificates/" + id("wild")})
+	var wild *certificatemanagerpb.Certificate
+	dnsEventually(30*time.Second, func() bool {
+		wild, err = c.GetCertificate(ctx, &certificatemanagerpb.GetCertificateRequest{Name: g + "/certificates/" + id("wild")})
+		return err == nil && wild.GetManaged().GetState() == certificatemanagerpb.Certificate_ManagedCertificate_ACTIVE
+	})
 	if err != nil || wild.GetManaged().GetState() != certificatemanagerpb.Certificate_ManagedCertificate_ACTIVE || !strings.Contains(wild.GetPemCertificate(), "BEGIN CERTIFICATE") {
 		t.Fatalf("DNS-authorized certificate: %v %v", wild, err)
 	}

@@ -14,6 +14,13 @@
 // endpoint's or a read pool node's Private Service Connect name at the
 // server's port.
 //
+// With -dns, -instance is a domain name rather than a connection name:
+// the connector's DNS-name mode (WithDNSResolver) looks up its TXT
+// record, PROJECT:REGION:INSTANCE, on the VM (a private zone of Cloud DNS
+// bound to the network), following CNAMEs, and a Cloud SQL DNS name
+// (sql.goog, sql-psc.goog) through the Admin API's connect.resolve
+// (#2350, round 4).
+//
 // It talks only to the Admin API at -admin (CloudBurrow's, in the
 // cluster) and the endpoint the name resolves to: never to Google.
 package main
@@ -45,6 +52,7 @@ func main() {
 	query := flag.String("query", "", "a query of one text column")
 	resolve := flag.String("resolve", "", "a name to resolve first, printed as RESOLVED=NAME=ADDRS")
 	direct := flag.String("direct", "", "HOST:PORT to connect to with the driver alone, no connector")
+	dns := flag.Bool("dns", false, "-instance is a domain name, resolved by the connector's DNS-name mode")
 	flag.Parse()
 	if *resolve != "" {
 		addrs, err := net.LookupHost(*resolve)
@@ -54,7 +62,7 @@ func main() {
 	if *direct != "" {
 		err = runDirect(*direct, *engine, *user, *password, *db, *query)
 	} else {
-		err = run(*admin, *instance, *engine, *user, *password, *db, *query)
+		err = run(*admin, *instance, *engine, *user, *password, *db, *query, *dns)
 	}
 	if err != nil {
 		fmt.Println("FAIL", err)
@@ -63,11 +71,14 @@ func main() {
 	fmt.Println("OK")
 }
 
-func run(admin, instance, engine, user, password, db, query string) error {
+func run(admin, instance, engine, user, password, db, query string, dns bool) error {
 	opts := []cloudsqlconn.Option{
 		cloudsqlconn.WithAdminAPIEndpoint(admin),
 		cloudsqlconn.WithTokenSource(oauth2.StaticTokenSource(&oauth2.Token{AccessToken: "cloudburrow", Expiry: time.Now().Add(time.Hour)})),
 		cloudsqlconn.WithDefaultDialOptions(cloudsqlconn.WithPSC()),
+	}
+	if dns {
+		opts = append(opts, cloudsqlconn.WithDNSResolver())
 	}
 	var dsn string
 	switch engine {

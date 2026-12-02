@@ -14,13 +14,17 @@ Google publishes no Cloud DNS emulator; CloudBurrow serves the API in the CLI pr
   with `google.golang.org/api/dns/v1`.
 - gcloud: `cloudburrow gcloud-setup` writes the `dns` override (`http://HOST:PORT/dns/v1/`), so
   `gcloud dns managed-zones`, `gcloud dns record-sets`, `gcloud dns record-sets transaction`,
-  `gcloud dns policies` and `gcloud dns response-policies` (and `rules`) work.
+  `gcloud dns dns-keys`, `gcloud dns policies` and `gcloud dns response-policies` (and `rules`)
+  work.
 - Terraform: `cloudburrow terraform` sets `dns_custom_endpoint`, for `google_dns_managed_zone`,
-  `google_dns_record_set`, `google_dns_policy`, `google_dns_response_policy` and
-  `google_dns_response_policy_rule`.
+  `google_dns_record_set`, `google_dns_policy`, `google_dns_response_policy`,
+  `google_dns_response_policy_rule`, `google_dns_managed_zone_iam_*` and the `google_dns_keys`
+  data source.
 - The console: Network services > Cloud DNS (`/net-services/dns/zones`), with the DNS server
-  policies (`/net-services/dns/policies`) and Response policies
-  (`/net-services/dns/response-policies`) tabs.
+  policies (`/net-services/dns/policies`), Response policies
+  (`/net-services/dns/response-policies`) and Outbound endpoints
+  (`/net-services/dns/outbound-endpoints`) tabs. A zone's page has its Registrar setup (DNSSEC
+  keys and DS record) and Permissions.
 - A server policy's inbound forwarding entry points: one listener a network on the host, UDP and
   TCP, its address shown on the policy's In use by tab (Local address).
 
@@ -39,10 +43,6 @@ Google publishes no Cloud DNS emulator; CloudBurrow serves the API in the CLI pr
 - The API never changes the SOA serial. `gcloud dns record-sets transaction` bumps it in the same
   change, as on Google.
 
-- Service Directory zones (#2357): a private zone with `serviceDirectoryConfig` answers from its
-  Service Directory namespace's services and endpoints (A, AAAA and SRV), and takes no records of
-  its own. See [servicedirectory.md](servicedirectory.md#dns).
-
 - Forwarding zones (`forwardingConfig`) and peering zones (`peeringConfig`), private only.
   A forwarding target is exactly one of an IPv4 address, an IPv6 address or a domain name (a
   domain target is the zone's only one); the prohibited ranges of
@@ -55,9 +55,34 @@ Google publishes no Cloud DNS emulator; CloudBurrow serves the API in the CLI pr
   `cloudLoggingConfig.enableLogging` write `dns.googleapis.com/dns_queries` entries
   (`dns_query` resource) to Cloud Logging, when the instance runs it.
 
-What later rounds build is in [gaps.md](gaps.md#cloud-dns). Their APIs answer
-`501 notImplemented`: reverse lookup zones; DNSSEC; routing policies; DNS64; outbound endpoints and
-the v1 locations; and IAM on zones.
+Round 3:
+
+- DNSSEC on public zones (`dnssecConfig`: `on`, `off`, `transfer`; key specs; NSEC3 or NSEC).
+  `dnsKeys` lists the zone's key-signing and zone-signing keys with their DS digests. The DNS
+  server signs answers online for queries with the DO bit.
+- Routing policies: weighted round robin, geo-based (with fencing) and failover, with
+  health-checked targets. In private zones the targets are internal load balancers, healthy as
+  their backends are. In public zones they are external endpoints, probed with a global health
+  check that has three source regions. ALIAS records sit at a public zone's apex.
+- Managed reverse lookup zones (`reverseLookupConfig`). These answer the PTRs of the VMs'
+  addresses, as Compute Engine's internal DNS does for every RFC 1918 address.
+- IAM on managed zones (`getIamPolicy`, `setIamPolicy`, `testIamPermissions`), on the v1 path and
+  on v2's `projects/P/locations/global/managedZones/Z`, which `gcloud beta dns managed-zones
+  get-iam-policy` and `set-iam-policy` call. With
+  `--iam-enforcement=on`, every `dns.*` method is checked on the project, or on the zone.
+- DNS64 on a server policy. An IPv6-only VM gets `64:ff9b::/96` AAAA answers for names that have
+  only A records.
+- Outbound endpoints (Preview on Google) and the v1 locations and operations. An endpoint takes an
+  address of a proxy-only subnet. A forwarding zone or server policy that names endpoints sends
+  its queries from the first endpoint's address: the target network's firewall rules must allow
+  that address in on port 53, not `35.199.192.0/19`.
+- Cloud Run jobs with VPC egress resolve their network's private zones, as services do.
+- Service Directory zones (#2357): a private zone with `serviceDirectoryConfig` answers from its
+  Service Directory namespace's services and endpoints (A, AAAA and SRV), and takes no records of
+  its own. See [servicedirectory.md](servicedirectory.md#dns).
+
+
+What is still open is in [gaps.md](gaps.md#cloud-dns).
 
 ## Resolution
 
@@ -82,14 +107,25 @@ resolver, in Google's order (dns/docs/zones/zones-overview):
 3. Private, forwarding and peering zones bound to the network or cluster, the most specific
    first. A forwarding zone asks its targets, SERVFAIL when none answers. A peering zone resolves
    the name again as its target network would, one hop at most.
-4. The VM's internal DNS (`/etc/hosts`).
+   Records other services keep in the network come here too, each name a private zone of its own:
+   Cloud SQL's DNS automation records (`*.REGION.sql-psc.goog`, `*.global.sql-psc.goog`) of its
+   automatic Private Service Connect endpoints, and Service Directory's `p.googleapis.com` and
+   producer-domain zones of Private Service Connect endpoints
+   ([servicedirectory.md](servicedirectory.md)).
+4. Compute Engine's internal DNS: `VM.ZONE.c.PROJECT.internal`, the global
+   `VM.c.PROJECT.internal` (see below), `metadata.google.internal` (VMs only) and the PTRs of the
+   VMs' addresses. The PTRs of the RFC 1918 ranges come before a private zone less specific than
+   the range's own.
 5. Public DNS: Cloud DNS's own public zones, then the machine's resolver.
 
 A forwarding target or alternative name server in an RFC 1918 range, or with
 `forwardingPath: private`, is reached through the VPC network: the running VM of the network
 with that address, over TCP on port 53, once the network's firewall rules allow
 `35.199.192.0/19` in on the port. The query reaches the target's own address from inside that VM,
-so a DNS server that listens on its interface's address alone answers. Other targets are asked
+so a DNS server that listens on its interface's address alone answers. A target at an internal
+passthrough Network Load Balancer's forwarding rule (Google's "Type 1" targets, with port 53 or
+all ports) reaches one of its backend VMs, a healthy one first, in turn, at the backend's own
+address, once the firewall rules let `35.199.192.0/19` into that VM. Other targets are asked
 directly from the host.
 
 The instance's cluster runs the VMs. Each Kubernetes Engine cluster is a kind cluster of its own.
@@ -112,8 +148,49 @@ Google through public DNS.
 The blocks are rewritten within seconds of a zone being made, bound, rebound or deleted, and of a
 cluster starting. CoreDNS's reload interval is set to 2 seconds.
 
-A VM's own internal names come from its `/etc/hosts` and win over a private zone of the same
-name ([gaps.md](gaps.md#cloud-dns)).
+A VM's `/etc/hosts` holds its own name only, as on Google. For `getent`, that name wins over a
+private zone of the same name; `dig` asks the resolver, which answers from the zone. The guest's
+search domains are `ZONE.c.PROJECT.internal c.PROJECT.internal google.internal`. The instance's
+CoreDNS and each Kubernetes Engine cluster's forward `c.PROJECT.internal.`, `google.internal.` and
+the VMs' reverse zones to Cloud DNS.
+
+**Global internal names** (compute/docs/internal-dns, migrate-to-zonal-dns, #2350 round 4).
+Zonal DNS is the default, as for projects made since September 2018. Metadata `VmDnsSetting`
+`GlobalDefault`, on the project (`gcloud compute project-info add-metadata`) or on a VM, gives
+global DNS; the VM's own setting wins. Under global DNS the guest's hostname is
+`VM.c.PROJECT.internal`, its search domains `c.PROJECT.internal google.internal`, and every VM of
+the project answers by its global name. Under zonal DNS a global name answers only for VMs of the
+asker's region and project, as Google's zonal DNS does. A pod's setting is its project's.
+`projects.get` answers `vmDnsSetting` `GLOBAL_DEFAULT` or `ZONAL_ONLY` from the project's
+metadata. A setting changed while a VM runs changes its search domains within seconds.
+
+**Cloud SQL's DNS automation** (sql/docs/postgres/configure-dns). The names of an instance's
+automatic Private Service Connect endpoints answer, as A records, to the VMs and pods of each
+endpoint's network. They are not managed zones of the project. The customer's own name
+(`dnsName`, `*.REGION.sql.goog`) is made in a private zone, as Google has it, with an A record at
+the endpoint and a TXT record of the connection name; the connectors' DNS-name mode
+(`WithDNSResolver` in Go) reads a TXT record of any private zone, or follows a CNAME to an
+instance's DNS name and asks the Admin API's `connect.resolve`.
+
+**Certificate Manager's DNS authorizations** (certificate-manager/docs/dns-authorizations). A
+Google-managed certificate with DNS authorization is ACTIVE once each authorization's CNAME is
+in a Cloud DNS public zone of the instance with the target it gives. Until then it is
+PROVISIONING, its `provisioningIssue` `AUTHORIZATION_ISSUE` and each attempt FAILED with reason
+`CONFIG` and `CNAME_MISMATCH` in its details. The records are checked again every 3 seconds.
+
+**Routing policies** are answered by asker. A VM's region is its zone's. A pod's region is its
+cluster's location. Any other asker, such as a query to the Cloud DNS port from the host, counts
+as `us-central1`. Health is checked every second:
+
+- An internal load balancer's health comes from its backends' health checks.
+- An external endpoint is probed by this machine alone, at the health check's interval and
+  thresholds.
+
+**Outbound endpoints.** A forwarding zone or alternative name server that names endpoints is
+asked from the first endpoint's address, inside the network: the firewall rules are checked for
+that address, so the zone answers SERVFAIL until a rule lets the proxy-only subnet in on port 53.
+As for other private targets, the packet itself reaches the server from inside its VM, so its
+source address there is not the endpoint's.
 
 **Inbound forwarding.** A server policy with `enableInboundForwarding` reserves an address of
 purpose `DNS_RESOLVER` in each subnet of its networks (the primary IPv4 range; subnets with
@@ -123,6 +200,8 @@ resolves them. The console shows it on the policy's In use by tab.
 
 ## State
 
-Zones, record sets, changes, operations, server policies and response policies are kept in `clouddns.json` in the instance's state
+Zones (with their DNSSEC keys and IAM policies), record sets, changes, operations, server
+policies, response policies, outbound endpoints and location operations are kept in
+`clouddns.json` in the instance's state
 directory. In persistent mode they survive `stop` and `up`. `cloudburrow reset` (with Compute
 Engine) deletes them.

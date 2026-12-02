@@ -20,8 +20,9 @@
 //     certificate for this machine, so each is issued by CloudBurrow's own
 //     load-balancing CA (compute.Server.IssueLocalCertificate, the CA
 //     served at /cloudburrow/lb/ca.pem), an issuance config's CA Service
-//     pool too: it is ACTIVE at once with DNS authorization (no DNS zone is
-//     looked up for the CNAME) or an issuance config, and with load
+//     pool too: it is ACTIVE once its DNS authorizations' CNAME records
+//     are in a Cloud DNS public zone (dnscheck.go), at once with an
+//     issuance config, and with load
 //     balancer authorization once a target proxy that a forwarding rule
 //     serves uses a map that names it, as Google provisions it only then;
 //   - a certificate map's entries choose the certificates a TLS handshake
@@ -111,6 +112,8 @@ type Server struct {
 	issuing map[string]bool
 	// trustUsers names what uses a trust config (UseTrustUsers).
 	trustUsers func(name string) []string
+	// dns looks up a DNS authorization's CNAME (dnscheck.go).
+	dns DNSLookup
 	// certUsers names what uses a certificate beside the target proxies
 	// (a backend authentication config; UseCertificateUsers).
 	certUsers func(name string) []string
