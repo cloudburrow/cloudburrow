@@ -650,7 +650,12 @@ func (p alloyDBProvider) DetailActions(ctx context.Context, project string, path
 			{Name: "pooling", Label: "Enable Managed Connection Pooling", Type: "checkbox",
 				Help: "A pooler beside the instance, on port 6432; the connectors and the Auth Proxy are pooled too."},
 			{Name: "poolFlags", Label: "Connection pooling flags", Type: "text", ShowWhen: "pooling=true",
-				Help: "name=value pairs, separated by commas: pool_mode, max_pool_size, min_pool_size, max_client_connections, ..."}}},
+				Help: "name=value pairs, separated by commas: pool_mode, max_pool_size, min_pool_size, max_client_connections, ..."},
+			// The stats_users flag (#2386), gcloud's
+			// --connection-pooling-stats-users: a list of its own, as its
+			// commas would split the flags' pairs.
+			{Name: "poolStatsUsers", Label: "Connection pooling stats users", Type: "text", ShowWhen: "pooling=true",
+				Help: "Database users who may read the poolers' statistics console: the alloydb_mcp_stats_{pooler_id} databases on port 6432 (SHOW STATS, SHOW POOLS, SHOW CLIENTS), separated by commas. None by default."}}},
 		importAction, exportAction, createSecondary, promote, switchover,
 		{ID: "restart", Label: "Restart instance", Fields: []console.Field{{Name: "instance", Label: "Instance", Type: "select", Required: true, Options: names}}},
 		{ID: "failover", Label: "Failover", Confirm: "The primary instance's standby becomes its active node.", Fields: []console.Field{
@@ -754,6 +759,7 @@ func (p alloyDBProvider) ActAt(ctx context.Context, project string, path []strin
 					next.ConnectionPoolConfig.Flags[strings.TrimSpace(k)] = strings.TrimSpace(v)
 				}
 			}
+			withPoolStatsUsers(next.ConnectionPoolConfig.Flags, values["poolStatsUsers"])
 			paths = append(paths, "connection_pool_config")
 		}
 		if in.GetInstanceType() == alloydbpb.Instance_READ_POOL {

@@ -44,7 +44,7 @@ import (
 // alloyDBService serves AlloyDB for PostgreSQL (#2191) in the CLI process,
 // gRPC and JSON on one port, its instances PostgreSQL servers in the
 // cluster (alloyDBEngine), and the connectors' server-side proxy on
-// <bind address>:5433.
+// config.AlloyDBConnectorAddr (<bind address>:5433 by default).
 type alloyDBService struct {
 	cfg       config.Config
 	logw      io.Writer
@@ -169,6 +169,11 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 	if net.ParseIP(s.cfg.BindAddress) == nil || net.ParseIP(s.cfg.BindAddress).IsUnspecified() {
 		opts.ConnectorHost = "127.0.0.1"
 	}
+	// --alloydb-connector's host (#2386), such as a second loopback
+	// address, is the one GetConnectionInfo reports.
+	if h, _, err := net.SplitHostPort(s.cfg.AlloyDBConnectorAddr()); err == nil && net.ParseIP(h) != nil && !net.ParseIP(h).IsUnspecified() {
+		opts.ConnectorHost = h
+	}
 	if s.storage != nil {
 		opts.Transfers = alloyDBTransfers{e: s.engine}
 		opts.Objects = alloyDBObjects{f: storageSourceFetcher{cfg: s.cfg, client: &http.Client{Timeout: 10 * time.Minute}, addr: s.storage}}
@@ -248,19 +253,23 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 	if err := s.server.Start(ctx); err != nil {
 		return err
 	}
-	// The connectors dial port 5433, a constant in each. When another
-	// instance holds it, the listener takes a free port on the same host,
-	// recorded for `env` as CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT: an
-	// application beside this instance then redirects the connectors'
-	// dial with WithDialFunc, as the Cloud SQL connectors' does (#1364).
-	addr := net.JoinHostPort(opts.ConnectorHost, strconv.Itoa(alloydb.ConnectorPort))
+	// The connectors dial port 5433, a constant in each. The listener is
+	// there at the default layout, at --port-base+85 with another base,
+	// or where --alloydb-connector puts it (#2386). When another program
+	// holds that port, the listener takes a free port on the same host.
+	// At any port but 5433 it is recorded for `env` as
+	// CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT: an application beside this
+	// instance then redirects the connectors' dial with WithDialFunc, as
+	// the Cloud SQL connectors' does (#1364).
+	_, port, _ := net.SplitHostPort(s.cfg.AlloyDBConnectorAddr())
+	addr := net.JoinHostPort(opts.ConnectorHost, port)
 	c, err := api.ServeConnector(addr)
 	if err != nil {
 		moved := net.JoinHostPort(opts.ConnectorHost, "0")
 		if c, err = api.ServeConnector(moved); err != nil {
 			s.logf("AlloyDB connectors: cannot listen on %s (%v); the API serves without them", addr, err)
 		} else {
-			s.logf("AlloyDB connectors: port %d is taken; listening on %s", alloydb.ConnectorPort, c.Addr())
+			s.logf("AlloyDB connectors: %s is taken; listening on %s", addr, c.Addr())
 		}
 	}
 	s.connector = c

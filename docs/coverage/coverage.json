@@ -28145,14 +28145,14 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/BatchCreateInstances",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:587 TestAlloyDBInstanceOperations"
+          "test/compat/alloydb_test.go:588 TestAlloyDBInstanceOperations"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/CreateBackup",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbcmek2313_test.go:52 TestAlloyDBCMEK"
         ]
       },
@@ -28160,7 +28160,7 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/CreateCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:129 TestAlloyDBClusterLifecycle",
+          "test/compat/alloydb_test.go:130 TestAlloyDBClusterLifecycle",
           "test/compat/alloydbai2286_test.go:62 TestAlloyDBAIRemainder2286",
           "test/compat/alloydbai2287_test.go:52 TestAlloyDBAgentPlatformModels2287",
           "test/compat/alloydbai2288_test.go:46 TestAlloyDBAIForecast2288",
@@ -28186,7 +28186,7 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/CreateInstance",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
           "test/compat/alloydbai2286_test.go:62 TestAlloyDBAIRemainder2286",
           "test/compat/alloydbai2287_test.go:52 TestAlloyDBAgentPlatformModels2287",
@@ -28204,6 +28204,7 @@
           "test/compat/alloydboraclefdw2316_test.go:44 TestAlloyDBOracleFDWRefusedWithoutAcceptance",
           "test/compat/alloydbpg18default2291_test.go:316 TestAlloyDBPgAudit18Default2291",
           "test/compat/alloydbpg18default2291_test.go:89 TestAlloyDBDefaultVersion2291",
+          "test/compat/alloydbpoolerstats2386_test.go:43 TestAlloyDBPoolerStatsConsole2386",
           "test/compat/alloydbpostgis2310_test.go:159 TestAlloyDBExtensionsPostgres14",
           "test/compat/alloydbpostgis2310_test.go:166 TestAlloyDBExtensionsPostgres15",
           "test/compat/alloydbpostgis2310_test.go:173 TestAlloyDBExtensionsPostgres16",
@@ -28235,13 +28236,14 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/CreateUser",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbextensions2311_test.go:393 TestAlloyDBExtensions2311Postgres14",
           "test/compat/alloydbextensions2311_test.go:399 TestAlloyDBExtensions2311Postgres15",
           "test/compat/alloydbextensions2311_test.go:406 TestAlloyDBExtensions2311Postgres16",
           "test/compat/alloydbextensions2311_test.go:412 TestAlloyDBExtensions2311Postgres17",
           "test/compat/alloydbextensions2311_test.go:418 TestAlloyDBExtensions2311Postgres18",
           "test/compat/alloydbpasswordauth2208_test.go:64 TestAlloyDBPasswordAuthentication",
+          "test/compat/alloydbpoolerstats2386_test.go:43 TestAlloyDBPoolerStatsConsole2386",
           "test/compat/alloydbpostgis2310_test.go:159 TestAlloyDBExtensionsPostgres14",
           "test/compat/alloydbpostgis2310_test.go:166 TestAlloyDBExtensionsPostgres15",
           "test/compat/alloydbpostgis2310_test.go:173 TestAlloyDBExtensionsPostgres16",
@@ -28253,35 +28255,35 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/DeleteBackup",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/DeleteCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:129 TestAlloyDBClusterLifecycle"
+          "test/compat/alloydb_test.go:130 TestAlloyDBClusterLifecycle"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/DeleteInstance",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/DeleteUser",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/ExecuteSql",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbml2285_test.go:157 TestAlloyDBMLIntegration2285",
           "test/compat/alloydbpasswordauth2208_test.go:64 TestAlloyDBPasswordAuthentication",
           "test/compat/alloydbtqf2354_test.go:97 TestAlloyDBQueryForwarding2354"
@@ -28298,14 +28300,14 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/FailoverInstance",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:587 TestAlloyDBInstanceOperations"
+          "test/compat/alloydb_test.go:588 TestAlloyDBInstanceOperations"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/GenerateClientCertificate",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbconnectors_test.go:45 TestAlloyDBConnectorsSendRealSQL"
         ]
       },
@@ -28313,7 +28315,7 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/GetBackup",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbcmek2313_test.go:52 TestAlloyDBCMEK"
         ]
       },
@@ -28321,7 +28323,7 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/GetCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:129 TestAlloyDBClusterLifecycle",
+          "test/compat/alloydb_test.go:130 TestAlloyDBClusterLifecycle",
           "test/compat/alloydbcmek2313_test.go:52 TestAlloyDBCMEK",
           "test/compat/alloydboraclefdw2316_test.go:44 TestAlloyDBOracleFDWRefusedWithoutAcceptance",
           "test/compat/alloydbpg18default2291_test.go:89 TestAlloyDBDefaultVersion2291",
@@ -28332,7 +28334,7 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/GetConnectionInfo",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbconnectors_test.go:45 TestAlloyDBConnectorsSendRealSQL",
           "test/compat/alloydbreplication_test.go:451 TestAlloyDBConnectionPoolingAndAddresses"
         ]
@@ -28341,9 +28343,10 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/GetInstance",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
           "test/compat/alloydbmetrics2278_test.go:313 TestAlloyDBReadPoolAutoscaling2278",
+          "test/compat/alloydbpoolerstats2386_test.go:43 TestAlloyDBPoolerStatsConsole2386",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
           "test/compat/terraform_alloydbobservability2353_test.go:26 TestTerraformAlloyDBObservability2353"
         ]
@@ -28352,7 +28355,7 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/GetUser",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
@@ -28366,42 +28369,42 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/InjectFault",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:587 TestAlloyDBInstanceOperations"
+          "test/compat/alloydb_test.go:588 TestAlloyDBInstanceOperations"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/ListBackups",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/ListClusters",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:129 TestAlloyDBClusterLifecycle"
+          "test/compat/alloydb_test.go:130 TestAlloyDBClusterLifecycle"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/ListDatabases",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/ListInstances",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/ListSupportedDatabaseFlags",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:129 TestAlloyDBClusterLifecycle",
+          "test/compat/alloydb_test.go:130 TestAlloyDBClusterLifecycle",
           "test/compat/alloydbpg18default2291_test.go:89 TestAlloyDBDefaultVersion2291"
         ]
       },
@@ -28409,7 +28412,7 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/ListUsers",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
@@ -28423,14 +28426,14 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/RestartInstance",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/RestoreCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbcmek2313_test.go:52 TestAlloyDBCMEK",
           "test/compat/alloydbcmekvault2313_test.go:39 TestBackupDRAlloyDBCMEKVault",
           "test/compat/backupdralloydb_test.go:78 TestBackupDRAlloyDBRoundTrip"
@@ -28447,22 +28450,22 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/UpdateBackup",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/UpdateCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:129 TestAlloyDBClusterLifecycle"
+          "test/compat/alloydb_test.go:130 TestAlloyDBClusterLifecycle"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/UpdateInstance",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
-          "test/compat/alloydb_test.go:587 TestAlloyDBInstanceOperations",
+          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydb_test.go:588 TestAlloyDBInstanceOperations",
           "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
           "test/compat/alloydbai2289_test.go:44 TestAlloyDBAIProxyRetraining2289",
           "test/compat/alloydbextensions2311_test.go:406 TestAlloyDBExtensions2311Postgres16",
@@ -28480,14 +28483,14 @@
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/UpdateUser",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups"
+          "test/compat/alloydb_test.go:215 TestAlloyDBInstancesConnectorAndBackups"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/UpgradeCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydb_test.go:587 TestAlloyDBInstanceOperations",
+          "test/compat/alloydb_test.go:588 TestAlloyDBInstanceOperations",
           "test/compat/alloydbpg18default2291_test.go:193 TestAlloyDBUpgradePaths2291",
           "test/compat/alloydbreplication_test.go:304 TestAlloyDBSecondaryClusters"
         ]

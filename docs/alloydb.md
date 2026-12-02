@@ -4,13 +4,14 @@
 (default `9063`), gRPC and JSON on one port, for v1, v1beta and v1alpha (#2191). Its clusters'
 instances are PostgreSQL servers in the instance's cluster, and the AlloyDB connectors (the Go,
 Java and Python connectors and the AlloyDB Auth Proxy) reach them through the connectors'
-server-side proxy on port 5433. `env` exports:
+server-side proxy on port 5433 (`--alloydb-connector` moves it; with `--port-base` it is at the
+base + 85, #2386). `env` exports:
 
 | Variable | For |
 |---|---|
 | `CLOUDBURROW_ALLOYDB_ENDPOINT` | the client libraries' `WithEndpoint` (`http://` + it for REST), and the connectors' admin API endpoint |
 | `CLOUDSDK_API_ENDPOINT_OVERRIDES_ALLOYDB` | `gcloud alloydb` |
-| `CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT` | only when another instance holds port 5433: the address the connectors' listener took instead |
+| `CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT` | only when the connectors' listener is not at port 5433 (`--alloydb-connector`, `--port-base`, or another program holds 5433): its address, which the application's dialer redirects the connectors' dial to (`WithDialFunc`) |
 | `CLOUDBURROW_ALLOYDB_TLS_ENDPOINT` | the same API over TLS, for the Java and Python connectors, which open only TLS channels |
 | `CLOUDBURROW_ALLOYDB_CA_FILE` | the certificate authority of the TLS endpoint and of the clusters' servers, PEM |
 
@@ -921,7 +922,8 @@ Proxy are pooled too, in a pool of their own. Google's pooling flags (`pool_mode
 `max_pool_size`, `min_pool_size`, `max_client_connections`, `client_connection_idle_timeout`,
 `server_connection_idle_timeout`, `query_wait_timeout`, `max_prepared_statements`,
 `ignore_startup_parameters`, `server_lifetime`, `stats_users`) are checked against Google's
-ranges and become PgBouncer's settings; `pooler_count` is the machine's vCPUs / 4, at least one.
+ranges and become PgBouncer's settings; `pooler_count` is the poolers running on the instance, one
+a serving node (a primary's active node, each node of a read pool; #2386).
 Changing the configuration restarts the instance. A secondary instance is not pooled.
 
 Its metrics (#2261), as Google's "Monitor managed connection pooling" lists them (docs re-read
@@ -932,15 +934,56 @@ Metrics explorer: `database/conn_pool/client_connections` (`status` `ACTIVE`, `W
 `server_connections` (`ACTIVE`, `IDLE`: `sv_active`, and `sv_idle` plus `sv_used`), `num_pools`
 (the database's rows in `SHOW POOLS`, a pool a user) and `client_connections_avg_wait_time`
 (`SHOW STATS` `avg_wait_time`, microseconds, over PgBouncer's last 60-second stats period). Each
-node runs two poolers, the direct clients' (`pooler` `2i` for node `i`) and the connectors' and
-Auth Proxy's (`2i+1`); a database appears once a client has used it through that pooler.
-UNVERIFIED (re-read 2026-12-02: <https://docs.cloud.google.com/alloydb/docs/configure-managed-connection-pooling>), because Google does not show them: how Google numbers its poolers (its
-page says each keeps its figures in a database `alloydb_mcp_stats_{pooler_id}`), and the case of
-the `status` values (Google's descriptions list them in capitals). Not built: the pooler's own
-statistics console on port 6432 (`SHOW STATS`, `SHOW POOLS`, `SHOW CLIENTS` in the
-`alloydb_mcp_stats_{pooler_id}` databases, #2386).
+node runs two poolers, the direct clients' and the connectors' and Auth Proxy's, with Google's
+pooler IDs (#2386): node `i`'s are `i+1` and `authproxy_pooler{i+1}`, each the `pooler` label of
+its series; a database appears once a client has used it through that pooler.
+UNVERIFIED (re-read 2026-12-02: <https://docs.cloud.google.com/alloydb/docs/configure-managed-connection-pooling>), because Google does not show them: the Auth Proxy pooler's
+`pooler` label (its statistics database's ID here) and the case of the `status` values (Google's
+descriptions list them in capitals).
+
+### The statistics console (#2386)
+
+As Google's "Monitor managed connection pooling" describes it (re-read 2026-12-02:
+<https://docs.cloud.google.com/alloydb/docs/configure-managed-connection-pooling>), each pooler
+keeps its figures in a database of its own: `alloydb_mcp_stats_{pooler_id}` on port 6432, the IDs
+running from `1` to `pooler_count`, and `alloydb_mcp_stats_authproxy_pooler1` for the Auth Proxy
+pooler, reached only through the Auth Proxy or the connectors. No user may read them until the
+`stats_users` flag lists it (gcloud's `--connection-pooling-stats-users`; the console's Edit
+instance has Connection pooling stats users); a listed user signs in with its own password and runs
+PgBouncer's `SHOW` commands, `SHOW STATS`, `SHOW POOLS`, `SHOW CLIENTS` and the rest of PgBouncer's
+list, over the simple query protocol, as with psql:
+
+```sh
+psql "host=127.0.0.2 port=6432 user=statsreader dbname=alloydb_mcp_stats_1 sslmode=require" -c 'SHOW POOLS;'
+```
+
+Each pooler here is PgBouncer, whose console is its database `pgbouncer`, and `stats_users` is its
+`stats_users`. A sign-in to a statistics database reaches that pooler's console whichever node the
+connection landed on (node `i`'s for ID `i+1`), and the console's rows name the database as the
+client did. A user `stats_users` does not list is refused with PgBouncer's `not allowed` (SQLSTATE
+08P01) once its password is checked (a wrong password is PgBouncer's `SASL authentication failed`,
+08P01, against a SCRAM secret), and a command a stats user may not run (`RELOAD`, `PAUSE`,
+`SHOW FDS` and PgBouncer's other admin commands) with `admin access needed`. Another pooler's or
+the other side's statistics database is not a console: the sign-in goes on to the server, which
+answers `database "…" does not exist` (3D000), as does `pgbouncer`, PgBouncer's own name. Verified
+by `TestAlloyDBPoolerStatsConsole2386` (the official Go client and connector, and pgx) and
+`TestAlloyDBPoolerStatsUsersThroughThePage2386` (browser).
+UNVERIFIED (re-read 2026-12-02: <https://docs.cloud.google.com/alloydb/docs/configure-managed-connection-pooling>): Google documents no error of the console, so these are
+PgBouncer's; how many poolers Google runs on a node. A client's address in `SHOW CLIENTS` is the
+pooler's port-forward's here, not the client's, and a database named `pgbouncer` cannot be
+reached through a pooler.
 
 ## Connecting
+
+The connectors' server-side proxy listens on `<bind address>:5433`, the port every AlloyDB
+connector and the Auth Proxy dial. With `--port-base` it moves with the instance's other ports, to
+the base + 85, and `--alloydb-connector host:port` puts it anywhere (#2386,
+[configuration.md](configuration.md)): two instances on one machine then do not collide. At any
+port but 5433, `env` exports `CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT`, and the application redirects
+the connectors' dial to it (the Go connector's `WithDialFunc`), as Cloud SQL's connectors do with
+`--cloudsql-connector`; on Linux `--alloydb-connector 127.0.0.2:5433` needs no redirect. Verified
+by `TestEnvReportsTheAlloyDBConnector`, `TestAlloyDBConnectorAddress`, and the compat suite run
+against an instance whose listener `--alloydb-connector` moved.
 
 `GetConnectionInfo` gives every instance this host's address (or none, with its PSC DNS name, in a
 Private Service Connect cluster), and `GenerateClientCertificate` signs the connector's key with

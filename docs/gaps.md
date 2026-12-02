@@ -37,7 +37,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Cloud SQL, Memorystore | 13 | 6 | 3 | 4 | 0 |
 | Functions, credentials, tooling | 1 | 0 | 1 | 0 | 0 |
 | App Hub | 5 | 0 | 2 | 3 | 0 |
-| AlloyDB for PostgreSQL | 27 | 10 | 8 | 9 | 0 |
+| AlloyDB for PostgreSQL | 27 | 9 | 8 | 10 | 0 |
 | Filestore | 6 | 1 | 4 | 1 | 0 |
 | Dataflow | 4 | 2 | 1 | 1 | 0 |
 | Database Migration Service | 9 | 2 | 4 | 3 | 0 |
@@ -48,7 +48,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Console | 15 | 3 | 9 | 3 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 1 | 0 | 0 | 0 | 1 |
-| **Total** | **195** | **46** | **58** | **84** | **7** |
+| **Total** | **195** | **45** | **58** | **85** | **7** |
 
 ## Cloud Storage
 
@@ -439,6 +439,9 @@ queries with blocked processes and Terminate connection. Since #2354: transparen
 (`alloydb.enable_query_forwarding`) on PostgreSQL 17 and 18, from a primary to its read pools' nodes
 with read-your-writes, EXPLAIN's `Query Forwarding` line and `tqf_query_count`. Since #2261's
 fourth round: managed connection pooling's `database/conn_pool/*`, each pooler's PgBouncer figures.
+Since #2386: the poolers' statistics console, the `alloydb_mcp_stats_{pooler_id}` databases on 6432
+(and `alloydb_mcp_stats_authproxy_pooler1` through the Auth Proxy) for the `stats_users` flag's
+users, with PgBouncer's `SHOW` commands, and Google's pooler IDs.
 See [alloydb.md](alloydb.md).
 
 | Gap | Why open | Size |
@@ -460,8 +463,8 @@ See [alloydb.md](alloydb.md).
 | AlloyDB metrics read from one server where Google has a fleet: `cluster/storage/usage` is the databases' size and the primary's WAL, not AlloyDB's storage layer; lock time and wait events are sampled from `pg_stat_activity` every second, so shorter waits are missed; a client's address is the one the server sees, a loopback or Docker bridge address for a client on the host; the events timeline has the Admin API's operations and the user events, no maintenance events (#2277) | no emulator support | S |
 | AlloyDB's insights latency distributions' buckets (64 exponential, growth 1.4, scale 1 µs), the text of the servers' log lines in Cloud Logging (`alloydb.googleapis.com/postgres.log`), FATAL and PANIC lines as severity ALERT, and Log errors counting the last day are CloudBurrow's choices; Google documents none of them (UNVERIFIED) (#2253) | not documented by Google | S |
 | AlloyDB's storage quota metrics' `limit_name` (`StorageUsagePerCluster`) and the `alloydb.googleapis.com/Location` resource's display name and description; the Ultra Fast Cache hit rate read as the share of buffer-cache misses the server's storage did not serve (the page cache on its disk standing for the cache); the rows of a write without RETURNING taken from its plan (ON CONFLICT's and MERGE's tuples, else its subplan's rows); the secondary lag metrics' `application_name` (the standby's server name) and `client_addr` (the address the primary sees), and `replication/replicas` counting read pool nodes only, not secondaries: CloudBurrow's choices, as Google documents none of them (UNVERIFIED, re-read 2026-12-01) (#2261) | not documented by Google | S |
-| AlloyDB's managed connection pooling (#2386): the poolers' statistics console on port 6432 (`SHOW STATS`, `SHOW POOLS`, `SHOW CLIENTS` in the `alloydb_mcp_stats_{pooler_id}` databases, for authorized users) is not built; the `database/conn_pool/*` metrics are | not built yet | M |
-| AlloyDB's managed connection pooling metrics (#2261): the `pooler` IDs (node `i`'s direct clients' pooler `2i`, its connectors' `2i+1`) and the `status` values' case (`ACTIVE`, `WAITING`, `IDLE`, as Google's descriptions list them) are CloudBurrow's; Google shows no series (UNVERIFIED, docs re-read 2026-12-02: <https://docs.cloud.google.com/alloydb/docs/configure-managed-connection-pooling>) | not documented by Google | S |
+| AlloyDB's managed connection pooling statistics console (#2386): Google documents no error of the console, so an unlisted user's `not allowed` (08P01), a wrong password's `SASL authentication failed` (08P01) and a stats user's `admin access needed` are PgBouncer's; how many poolers Google runs on a node (`pooler_scaling_type`) is not documented, so `pooler_count` is the poolers running here, one a serving node; a client's address in `SHOW CLIENTS` is the pooler's port-forward's, not the client's; a database named `pgbouncer` cannot be reached through a pooler (UNVERIFIED, docs re-read 2026-12-02: <https://docs.cloud.google.com/alloydb/docs/configure-managed-connection-pooling>) | not documented by Google | S |
+| AlloyDB's managed connection pooling metrics (#2261): the `status` values' case (`ACTIVE`, `WAITING`, `IDLE`, as Google's descriptions list them) and the Auth Proxy pooler's `pooler` label (`authproxy_pooler1`, its statistics database's ID) are CloudBurrow's reading; Google shows no series (UNVERIFIED, docs re-read 2026-12-02: <https://docs.cloud.google.com/alloydb/docs/configure-managed-connection-pooling>) | not documented by Google | S |
 | AlloyDB's advanced query insights (#2353): the Edit dialog's Enable index advisor is not built (AlloyDB's index advisor, `google_db_advisor`, is #2317's) | not built yet | M |
 | AlloyDB's advanced query insights (#2353): v1beta's `observability_config.track_client_address` and `assistive_experiences_enabled` are kept as given (through v1beta, as unknown fields of v1's Instance) but do nothing: client addresses follow Store client IP addresses, and there are no assistive experiences | not built yet | S |
 | AlloyDB's advanced query insights dashboard (#2353) keeps the last hour of load only: no longer time ranges | not built yet | S |

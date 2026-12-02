@@ -34,7 +34,8 @@ import (
 
 // EnvAlloyDB points at the local AlloyDB Admin API (#2191), gRPC and JSON
 // on one port; EnvAlloyDBConnector at the connectors' listener when it is
-// not at port 5433 (another instance holds it).
+// not at port 5433 (--alloydb-connector or --port-base moved it, #2386,
+// or another instance holds it).
 const (
 	EnvAlloyDB          = "CLOUDBURROW_TEST_ALLOYDB"
 	EnvAlloyDBConnector = "CLOUDBURROW_TEST_ALLOYDB_CONNECTOR"

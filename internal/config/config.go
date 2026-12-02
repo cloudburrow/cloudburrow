@@ -827,6 +827,15 @@ type Config struct {
 	// (docs/cloudsql.md).
 	CloudSQLConnector string `json:"cloudsqlConnector,omitempty"`
 
+	// AlloyDBConnector is the host:port the AlloyDB connectors' TLS
+	// listener binds (#2386), and whose host GetConnectionInfo reports as
+	// the address of an instance without one of its own. Empty means
+	// bindAddress at port 5433, or, with PortBase, at PortBase+85
+	// (AlloyDBConnectorAddr). The connectors dial port 5433, a constant in
+	// each: at any other port the application's dialer redirects
+	// (CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT, docs/alloydb.md).
+	AlloyDBConnector string `json:"alloydbConnector,omitempty"`
+
 	// Compute is where the instance's Docker runs (#2209): empty for this
 	// machine's, or ssh://[user@]host[:port] for a remote Linux host, whose
 	// Docker CloudBurrow reaches over one supervised SSH connection while
@@ -1380,6 +1389,31 @@ func (c Config) CloudSQLConnectorAddr() string {
 	return net.JoinHostPort(c.BindAddress, strconv.Itoa(DefaultCloudSQLConnectorPort))
 }
 
+// DefaultAlloyDBConnectorPort is the port the AlloyDB connectors dial:
+// serverProxyPort in cloud.google.com/go/alloydbconn, and the same
+// constant in the Java and Python connectors and the Auth Proxy.
+const DefaultAlloyDBConnectorPort = 5433
+
+// AlloyDBConnectorPortOffset is the AlloyDB connectors' listener's place
+// in a PortBase layout: PortBase+85, a port no default endpoint takes.
+const AlloyDBConnectorPortOffset = 85
+
+// AlloyDBConnectorAddr is the address the AlloyDB connectors' listener
+// binds: AlloyDBConnector; or bindAddress at port 5433, the connectors'
+// own, with the default layout, as every fixed default is at the default
+// base; or, with another PortBase, at PortBase+85, so a second instance's
+// listener moves with the rest of its ports.
+func (c Config) AlloyDBConnectorAddr() string {
+	if c.AlloyDBConnector != "" {
+		return c.AlloyDBConnector
+	}
+	port := DefaultAlloyDBConnectorPort
+	if c.PortBase != 0 && c.PortBase != DefaultPortBase {
+		port = c.PortBase + AlloyDBConnectorPortOffset
+	}
+	return net.JoinHostPort(c.BindAddress, strconv.Itoa(port))
+}
+
 // IsLoopback reports whether BindAddress is a loopback address.
 func (c Config) IsLoopback() bool {
 	ip := net.ParseIP(c.BindAddress)
@@ -1534,6 +1568,23 @@ func (c *Config) Validate() error {
 			add("cloudsqlConnector", c.CloudSQLConnector, "must be an IP address literal, not a hostname")
 		case !hip.IsLoopback() && !c.AllowRemote:
 			add("cloudsqlConnector", c.CloudSQLConnector,
+				"binds a non-loopback address, which exposes an unauthenticated emulator "+
+					"to the network; pass --allow-remote to confirm")
+		}
+	}
+
+	// The AlloyDB connector listener (#2386), as the Cloud SQL one.
+	if c.AlloyDBConnector != "" {
+		host, port, err := net.SplitHostPort(c.AlloyDBConnector)
+		hip := net.ParseIP(host)
+		n, perr := strconv.Atoi(port)
+		switch {
+		case err != nil || perr != nil || n < 1 || n > 65535:
+			add("alloydbConnector", c.AlloyDBConnector, "must be host:port, with a port between 1 and 65535 (default: bindAddress:5433, or portBase+85)")
+		case hip == nil:
+			add("alloydbConnector", c.AlloyDBConnector, "must be an IP address literal, not a hostname")
+		case !hip.IsLoopback() && !c.AllowRemote:
+			add("alloydbConnector", c.AlloyDBConnector,
 				"binds a non-loopback address, which exposes an unauthenticated emulator "+
 					"to the network; pass --allow-remote to confirm")
 		}
