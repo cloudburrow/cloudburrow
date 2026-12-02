@@ -354,7 +354,7 @@ func newFlagSet(out io.Writer) (*flag.FlagSet, *rawFlags) {
 	fs.IntVar(&r.dataMigration, "port-datamigration", 0, "Database Migration Service API host port (0 = OS-assigned; default 9076)")
 	fs.IntVar(&r.managedKafka, "port-managedkafka", 0, "Managed Service for Apache Kafka API host port (0 = OS-assigned; default 9078)")
 	fs.IntVar(&r.managedKafkaBkr, "port-managedkafka-broker", 0, "Managed Service for Apache Kafka clusters' SASL_SSL listener host port (0 = OS-assigned; default 9092)")
-	fs.IntVar(&r.managedKafkaMTLS, "port-managedkafka-mtls", 0, "Managed Service for Apache Kafka clusters' mTLS listener host port (0 = OS-assigned; default 9192)")
+	fs.IntVar(&r.managedKafkaMTLS, "port-managedkafka-mtls", 0, "Managed Service for Apache Kafka clusters' mTLS listener host port (0 = OS-assigned; default 9093)")
 	fs.IntVar(&r.onnx, "port-onnx", 0, "ONNX runner host port, for BigQuery ML's imported ONNX models in the onnx build (0 = OS-assigned; default 9025)")
 	fs.IntVar(&r.spark, "port-spark", 0, "Spark procedure runner host port, for BigQuery's stored procedures for Apache Spark (0 = OS-assigned; default 9049)")
 	fs.IntVar(&r.tfconvert, "port-tfconvert", 0, "TensorFlow SavedModel converter host port, for BigQuery ML's imported TENSORFLOW models (0 = OS-assigned; default 9027)")

@@ -6,7 +6,7 @@ port (#2358). Each cluster is three real Apache Kafka brokers: the official `apa
 (4.1.1, Apache-2.0, pinned by digest in `dependencies.json`) in KRaft mode, run on the instance's
 cluster. Clients reach the brokers at the address Google gives them, through a SASL_SSL front on
 `--port-managedkafka-broker` (default `9092`), and with client certificates through an mTLS
-front on `--port-managedkafka-mtls` (default `9192`, Google's mTLS port). `env` exports:
+front on `--port-managedkafka-mtls` (default `9093`; Google's mTLS port, `9192`, is what pods dial, and it would fall outside the port base's block on the host). `env` exports:
 
 | Variable | For |
 |---|---|

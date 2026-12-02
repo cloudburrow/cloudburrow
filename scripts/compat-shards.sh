@@ -458,7 +458,19 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # (TestAlloyDBVectorSearchThroughThePage2317, 70 s: at most 466 s).
 # TestDataprocClusters, split in five (#2276), is now four tests of 170 to
 # 260 s (compat-durations.tsv's estimates) and one under 2 s.
-COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:6 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:16 sqlreplicas:12 alloydb:11 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:4"
+# Landing 180 (2026-12-02), by compat_part_items over compat-durations.tsv
+# (each part's planned seconds of tests, the largest part given): vpcvms
+# from 6 parts to 7, Cloud DNS rounds 3 and 4's VM and browser tests and
+# Service Directory round 3's beside #2359's firewall policy tests (587 s
+# at 6, 504 s at 7); alloydb from 11 to 12, #2317 and #2311 round 4's
+# extension subtests (582 s at 11, 537 s at 12); managedkafka from 4 to 6,
+# #2358 rounds 3 and 4's CMEK, mTLS, BigQuery Sink, Debezium and public
+# cluster tests and #2366's asset test (795 s at 4, 635 at 5, 530 at 6);
+# served from 15 to 16, the GKE private cluster pages, Cloud DNS, Service
+# Directory and Certificate Manager tests of this landing (574 s at 15,
+# 539 s at 16). The other shards plan at most 513 s of tests a part
+# (gkeupgrade's single 600 s part aside, unchanged).
+COMPAT_SHARD_PARTS="storage:13 served:16 gke:12 gkeupgrade:6 computevms:7 vpcvms:7 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:16 sqlreplicas:12 alloydb:12 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:6"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:40"
 # The measured seconds of each test, by shard and kind (c compat, b browser,

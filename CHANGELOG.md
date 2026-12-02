@@ -75,6 +75,20 @@ section and add its link at the bottom.
 - App Hub discovers Cloud Load Balancing's resources (part of #2363).
 - Bring your own cloud (part of #2209): the least-privilege AWS IAM policy and Azure custom role
   CloudBurrow needs ship with it.
+- Cloud DNS rounds 3 and 4 (part of #2350): DNSSEC on public zones with `dnsKeys`, routing
+  policies (weighted round robin, geolocation, failover with health checks) and ALIAS records,
+  managed reverse lookup zones and VMs' PTRs, IAM on managed zones, DNS64, outbound endpoints and the
+  v1 locations, and private zones from Cloud Run jobs; Cloud SQL's automated Private Service Connect
+  records, Certificate Manager DNS authorizations checked in public zones, the Cloud SQL connectors'
+  DNS-name mode, internal load balancers as forwarding targets and global internal DNS names, in
+  the API, gcloud, Terraform and the console.
+- Service Directory rounds 2 and 3 (part of #2357): load balancers' and Private Service Connect
+  endpoints' `serviceDirectoryRegistrations`, the console's namespace fields, forwarding rules'
+  Service Directory and Cloud DNS IAM checks under `--iam-enforcement=on`, and gRPC Locations
+  answered by Service Directory or Network Security by the call's host.
+- GKE rounds 2 and 3 (part of #2365): the automatic GKE firewall rules, private clusters with a
+  private control plane on the VPC (peering or Private Service Connect, authorized networks, global
+  access), Autopilot nodes on the VPC, node firewall logging, and GKE nodes in `instances.list`.
 
 ### Databases
 
@@ -155,6 +169,15 @@ section and add its link at the bottom.
   managed from every database Studio (part of #2347).
 - Memorystore user-registered Private Service Connect connections, with Terraform tests (part of
   #1578).
+- Cloud SQL read pools round 2 (part of #2345): `CREATE_READ_POOL` and automatic
+  `REPAIR_READ_POOL` operations, replicas and pools maintained before their primary, and the
+  autoscaler's audit log entry, with Terraform and console tests.
+- Database Migration Service round 5 (part of #2257): homogeneous SQL Server migrations from backup
+  files, an end-user licence opt-in (CloudBurrow never accepts Microsoft's licence itself).
+- AlloyDB extensions round 4 (part of #2317, #2311): `vector` 0.8.5.google-1 with
+  `evaluate_query_recall`, ScaNN inline and adaptive filtered search and `scann.enable_pca`,
+  `vector_assist` on PostgreSQL 17 and 18; only the extensions on Google's page are available,
+  `shared_preload_libraries` is system-managed, and every server preloads `pg_prewarm`.
 
 ### Data and analytics
 
@@ -245,6 +268,12 @@ section and add its link at the bottom.
   permissions enforced, and the console's tabs for them.
 - Dataproc secondary workers run as `CLUSTER-sw-N`, a group of their own (part of #2351), and every
   node keeps its address and name while stopped, HA masters included (#2296).
+- Managed Service for Apache Kafka rounds 3 and 4 (part of #2358): customer-managed encryption keys,
+  mTLS with CA pools and principal mapping, the BigQuery Sink, three Connect workers, the Debezium
+  Cloud SQL for PostgreSQL Source (socket factory, IAM database authentication as the service
+  agent) and the generic PostgreSQL Source, public clusters and broker disk size.
+- Cloud Asset Inventory round 3 (part of #2366): the remaining sources, update and delete history,
+  and feeds.
 
 ### Agent Platform
 
@@ -312,6 +341,14 @@ section and add its link at the bottom.
 - Pub/Sub push subscriptions send OIDC tokens and unwrap payloads, checking the service agent and
   the account at delivery (part of #2341).
 - The console's Cloud Storage bucket Requester pays and Edit website configuration (part of #1868).
+- Every port an instance picks for itself comes from its range (#2376): `--port-range`, or the
+  `--port-base` block (base to base+999 by default), through one allocator, `internal/portrange`;
+  tunnels, the kind API server and Docker helper ports included, released when their resource is
+  deleted, `--alloydb-connector` to place the AlloyDB connector's port, and a Port range card in the
+  console.
+- Nightly CI (#2256, #2276): Dataflow template builds run in stages of six minutes with Maven
+  fetching 16 at a time, the dataflow shard in 40 parts, per-job budgets in
+  `scripts/ci-job-budgets.tsv`, and `TestDataprocClusters` split in five tests of a cluster each.
 
 ### Fixed
 

@@ -130,8 +130,8 @@ func TestPortBaseAtTheDefaultChangesNothing(t *testing.T) {
 func TestPortBaseValidation(t *testing.T) {
 	t.Parallel()
 	maxBase := MaxPortBase()
-	if maxBase != 65535-192 {
-		t.Errorf("MaxPortBase() = %d, want %d: Managed Service for Apache Kafka's mTLS listener, base+192, is the highest default", maxBase, 65535-192)
+	if maxBase != 65535-93 {
+		t.Errorf("MaxPortBase() = %d, want %d: Managed Service for Apache Kafka's mTLS listener, base+93, is the highest default", maxBase, 65535-93)
 	}
 	tests := []struct {
 		name    string

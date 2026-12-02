@@ -774,7 +774,7 @@ func envVars(cfg config.Config, project, adcPath string) []envVar {
 		if cfg.Endpoints.ManagedKafkaMTLS > 0 {
 			vars = append(vars,
 				envVar{"CLOUDBURROW_MANAGEDKAFKA_MTLS_BROKERS", addr(cfg.Endpoints.ManagedKafkaMTLS),
-					"the clusters' mTLS listener (Google's port 9192); map the same names to it"})
+					"the clusters' mTLS listener (Google's port 9192, 9093 here by default); map the same names to it"})
 		}
 	}
 	// Filestore (#2192): the Go client and gcloud filestore (file).

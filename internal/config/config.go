@@ -489,7 +489,9 @@ type Endpoints struct {
 	ManagedKafkaBroker int `json:"managedKafkaBroker"`
 	// ManagedKafkaMTLS is the host port of its clusters' mTLS listener
 	// (#2358 round 3): the same names, for clients that authenticate with
-	// a certificate. 9192 is the port Google's mTLS clients dial.
+	// a certificate. 9093 by default: Google's mTLS clients dial 9192,
+	// which pods are given, but on the host it would leave the port
+	// base's block (#2376).
 	ManagedKafkaMTLS int `json:"managedKafkaMTLS"`
 	// ONNX is the host port of the ONNX runner (#1711), which runs BigQuery
 	// ML's imported ONNX models for the BigQuery front, published to the
@@ -618,7 +620,7 @@ func MaxPortBase() int {
 }
 
 // PortBlock is the number of ports a port base's layout block spans: the
-// layout's fixed ports (base to base+92) and the spare ports between and
+// layout's fixed ports (base to base+93) and the spare ports between and
 // above them, up to base+99. Instances side by side take blocks this far
 // apart (suggestPortBase).
 const PortBlock = 100
@@ -1270,9 +1272,12 @@ func Default() Config {
 			// addresses.
 			ManagedKafka:       9078,
 			ManagedKafkaBroker: 9092,
-			// Its mTLS listener (#2358 round 3) on 9192, the port
-			// Google's mTLS clients dial.
-			ManagedKafkaMTLS: 9192,
+			// Its mTLS listener (#2358 round 3) on 9093, beside the
+			// brokers' 9092: Google's mTLS port, 9192, is outside the
+			// port base's block of 100 (#2376), where the brokers of an
+			// instance at base+100 would be. Pods still reach the
+			// brokers' names at 9192.
+			ManagedKafkaMTLS: 9093,
 			// The Spark procedure runner (#2104): the next free port after
 			// App Hub's 9048.
 			Spark: 9049,

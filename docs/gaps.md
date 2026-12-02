@@ -40,15 +40,15 @@ tracks it; a closed issue is named only where it says what was built.
 | AlloyDB for PostgreSQL | 26 | 9 | 8 | 9 | 0 |
 | Filestore | 6 | 1 | 4 | 1 | 0 |
 | Dataflow | 4 | 2 | 1 | 1 | 0 |
-| Database Migration Service | 9 | 2 | 4 | 3 | 0 |
-| Managed Service for Apache Kafka | 5 | 3 | 1 | 1 | 0 |
+| Database Migration Service | 10 | 2 | 4 | 4 | 0 |
+| Managed Service for Apache Kafka | 6 | 1 | 2 | 3 | 0 |
 | Dataform | 9 | 1 | 2 | 6 | 0 |
 | Cloud DNS | 14 | 3 | 5 | 6 | 0 |
-| Service Directory | 8 | 3 | 1 | 4 | 0 |
+| Service Directory | 9 | 2 | 1 | 6 | 0 |
 | Console | 15 | 3 | 9 | 3 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 1 | 0 | 0 | 0 | 1 |
-| **Total** | **194** | **41** | **61** | **85** | **7** |
+| **Total** | **202** | **37** | **62** | **96** | **7** |
 
 ## Cloud Storage
 
@@ -682,15 +682,15 @@ Built (#2357): the v1 and v1beta1 APIs' namespaces, services and endpoints with 
 
 | Gap | Why open | Size |
 |---|---|---|
-| gRPC `google.cloud.location.Locations` sent to the Compute Engine port's own address (no `servicedirectory.googleapis.com` `:authority`) is Network Security's list, with `global`; Service Directory's own (regions alone) answers the `servicedirectory.googleapis.com` authority and JSON's `/servicedirectory/v1/projects/P/locations` | Google tells the two only by host: both Go clients send the same method, `name=projects/P` routing header and an `x-goog-api-client` naming no API (re-read 2026-12-02 in `cloud.google.com/go/servicedirectory` 1.19.1 and `networksecurity` 0.21.1), so a client dialling the shared port's address names neither; it sets `grpc.WithAuthority("servicedirectory.googleapis.com")`, or a port of Service Directory's own would separate them | S |
-| The TTL, priority and weight of a Service Directory zone's records (300, 0, 0) | UNVERIFIED: Google manages them and does not publish them (re-read 2026-12-01: <https://docs.cloud.google.com/service-directory/docs/query-dns>) | S |
-| Quotas (namespaces per project per region, services per namespace, endpoints per service, registration and lookup requests per minute per region) | Google's quotas page names them but gives no numbers to enforce (re-read 2026-12-02: <https://docs.cloud.google.com/service-directory/quotas>) | S |
-| Which of the Service Directory and Cloud DNS permissions a forwarding rule's registration checks under `up --iam-enforcement=on` apply to every call (here `servicedirectory.namespaces.create` only when the namespace is made, and the DNS ones only with the automatic zone), and the denial's wording | UNVERIFIED: Google's pages list the permissions for the task "on your project", not per call (re-read 2026-12-02: configuring-ilb-in-sd, configure-private-service-connect-apis, configure-private-service-connect-services) | S |
+| gRPC `google.cloud.location.Locations` sent to the Compute Engine port's own address (no `servicedirectory.googleapis.com` `:authority`) is Network Security's list, with `global`; Service Directory's own (regions alone) answers the `servicedirectory.googleapis.com` authority and JSON's `/servicedirectory/v1/projects/P/locations` | no emulator support: Google tells the two only by host: both Go clients send the same method, `name=projects/P` routing header and an `x-goog-api-client` naming no API (re-read 2026-12-02 in `cloud.google.com/go/servicedirectory` 1.19.1 and `networksecurity` 0.21.1), so a client dialling the shared port's address names neither; it sets `grpc.WithAuthority("servicedirectory.googleapis.com")`, or a port of Service Directory's own would separate them | S |
+| The TTL, priority and weight of a Service Directory zone's records (300, 0, 0) | not documented by Google (UNVERIFIED): Google manages them and does not publish them (re-read 2026-12-01: <https://docs.cloud.google.com/service-directory/docs/query-dns>) | S |
+| Quotas (namespaces per project per region, services per namespace, endpoints per service, registration and lookup requests per minute per region) | not documented by Google: Google's quotas page names them but gives no numbers to enforce (re-read 2026-12-02: <https://docs.cloud.google.com/service-directory/quotas>) | S |
+| Which of the Service Directory and Cloud DNS permissions a forwarding rule's registration checks under `up --iam-enforcement=on` apply to every call (here `servicedirectory.namespaces.create` only when the namespace is made, and the DNS ones only with the automatic zone), and the denial's wording | not documented by Google (UNVERIFIED): Google's pages list the permissions for the task "on your project", not per call (re-read 2026-12-02: configuring-ilb-in-sd, configure-private-service-connect-apis, configure-private-service-connect-services) | S |
 | `servicedirectory.services.bind` (Cloud Service Mesh's service bindings to a Service Directory service) is checked nowhere | not built yet: Network Services' `serviceBindings` are not served; no forwarding rule needs it (Google's forwarding-rule pages do not list it, re-read 2026-12-02) | S |
-| Which Google APIs an endpoint for Google APIs registers (`API-ENDPOINT` services, `p.googleapis.com` records): twelve common ones here; the registered endpoints' ID and port (`default`, 443) and the automatic zone's name (the namespace's ID) | UNVERIFIED: Google's pages name only `storage` and `compute` and "some commonly used Google APIs" (re-read 2026-12-02: <https://docs.cloud.google.com/vpc/docs/about-accessing-google-apis-endpoints>, configure-private-service-connect-apis) | S |
-| A Cloud SQL instance's service attachment carries no domain name here, so its Private Service Connect endpoints get no producer-domain (`NAMESPACE--REGION`) zone (an attachment this instance keeps, with `domainNames`, does) | UNVERIFIED whether Google's has one: Cloud SQL's pages give the instance's own DNS names (`dnsName`, `dnsNames`: `INSTANCE_UID.PROJECT_DNS_LABEL.REGION.sql.goog.` made by hand, `*.sql-psc.goog.` by Cloud SQL's DNS automation) and never the attachment's `domainNames` or a Service Directory zone (re-read 2026-12-02: <https://docs.cloud.google.com/sql/docs/mysql/configure-dns>, about-private-service-connect) | S |
-| Service connectivity automation's endpoints (Memorystore's, Cloud SQL's through a connection policy) register nothing in Service Directory | UNVERIFIED whether Google registers them: about-service-connection-policies says nothing of Service Directory or DNS, and dns-vpc-hosted-services' "All new endpoints are automatically registered with Service Directory" speaks of the endpoints a consumer makes (re-read 2026-12-02) | S |
-| Register Service offers Standard services only | the API, gcloud and Terraform make every service the same way | S |
+| Which Google APIs an endpoint for Google APIs registers (`API-ENDPOINT` services, `p.googleapis.com` records): twelve common ones here; the registered endpoints' ID and port (`default`, 443) and the automatic zone's name (the namespace's ID) | not documented by Google (UNVERIFIED): Google's pages name only `storage` and `compute` and "some commonly used Google APIs" (re-read 2026-12-02: <https://docs.cloud.google.com/vpc/docs/about-accessing-google-apis-endpoints>, configure-private-service-connect-apis) | S |
+| A Cloud SQL instance's service attachment carries no domain name here, so its Private Service Connect endpoints get no producer-domain (`NAMESPACE--REGION`) zone (an attachment this instance keeps, with `domainNames`, does) | not documented by Google (UNVERIFIED whether Google's has one): Cloud SQL's pages give the instance's own DNS names (`dnsName`, `dnsNames`: `INSTANCE_UID.PROJECT_DNS_LABEL.REGION.sql.goog.` made by hand, `*.sql-psc.goog.` by Cloud SQL's DNS automation) and never the attachment's `domainNames` or a Service Directory zone (re-read 2026-12-02: <https://docs.cloud.google.com/sql/docs/mysql/configure-dns>, about-private-service-connect) | S |
+| Service connectivity automation's endpoints (Memorystore's, Cloud SQL's through a connection policy) register nothing in Service Directory | not documented by Google (UNVERIFIED whether Google registers them): about-service-connection-policies says nothing of Service Directory or DNS, and dns-vpc-hosted-services' "All new endpoints are automatically registered with Service Directory" speaks of the endpoints a consumer makes (re-read 2026-12-02) | S |
+| Register Service offers Standard services only | not built yet: the API, gcloud and Terraform make every service the same way | S |
 
 ## Console
 
