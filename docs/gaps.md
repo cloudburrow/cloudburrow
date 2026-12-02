@@ -31,7 +31,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Resource Manager | 2 | 0 | 0 | 2 | 0 |
 | IAM custom roles | 9 | 0 | 0 | 9 | 0 |
 | Vertex AI | 4 | 1 | 3 | 0 | 0 |
-| BigQuery | 29 | 3 | 7 | 19 | 0 |
+| BigQuery | 30 | 3 | 7 | 20 | 0 |
 | Spanner, Bigtable, Firestore, Datastore | 7 | 1 | 2 | 3 | 1 |
 | Cloud SQL, Memorystore | 7 | 2 | 2 | 3 | 0 |
 | Functions, credentials, tooling | 1 | 0 | 1 | 0 | 0 |
@@ -44,7 +44,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Console | 13 | 2 | 9 | 2 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 1 | 0 | 0 | 0 | 1 |
-| **Total** | **136** | **21** | **45** | **63** | **7** |
+| **Total** | **137** | **21** | **45** | **64** | **7** |
 
 ## Cloud Storage
 
@@ -266,6 +266,7 @@ options and materialized views (#1389, #1390, #1401, #1409, #1415), `JOBS_BY_FOL
 | Copy jobs and partitioning (#1759 built the documented rules; #1762 settled the reason `invalid`, a new table's partition expiration and a partitioned, clustered source into an unclustered table): the message of a partitioning or clustering mismatch, what a "partition specification" compares (expiration and `require_partition_filter` are not compared), a non-partitioned clustered source into a table neither partitioned nor clustered (copied), a new table's `requirePartitionFilter` (carried), `CLONE` and `RESTORE` (follow `COPY`), and the table's `description` and `labels` (not copied). No Google page says (docs re-read 2026-11-18: managing-partitioned-tables, managing-tables, partitioned-tables, clustered-tables, manage-clustered-tables, bq cp, the copy samples, `JobConfigurationTableCopy`, error-messages, customer-managed-encryption, the clone and snapshot pages, and a search for the mismatch's message) (#1762). Of a copy's `destinationEncryptionConfiguration` (built in #1762), the reason of a key mismatch or of a key of another region (`invalid`), whether they fail the job or the request (the job), and the message of a malformed key; with a `$` partition decorator (built in #1822), whether a partition's `WRITE_TRUNCATE` with a key other than the table's fails the job (CloudBurrow) or re-encrypts the table (managing-partitioned-tables says only that the key encrypts "the destination table or partition") | not documented by Google | S |
 | Script variable named as an alias, a column or a table; `WRITE_TRUNCATE_DATA` of a result of another type (#1445) | not documented by Google | S |
 | BigQuery's wording of every front refusal (UNVERIFIED throughout the BigQuery rows) (#1445) | not documented by Google | S |
+| A table made with no schema (#2368): a schema given later with a `REQUIRED` field is refused 400 "Cannot add required fields to an existing schema", as for a table with columns, and an external CSV or JSON table with neither a schema nor `autodetect` is refused 400 in CloudBurrow's words; Google documents neither answer for a table of no columns (UNVERIFIED, 2026-12-01) (#1445) | not documented by Google | S |
 | `INFORMATION_SCHEMA.PARTITIONS`' cap's status and reason: a query that can read more than 1,000 tables fails with the page's message "INFORMATION_SCHEMA.PARTITIONS query attempted to read too many tables. Please add more restrictive filters." ([information-schema-partitions](https://docs.cloud.google.com/bigquery/docs/information-schema-partitions), read 2026-11-29), as 400 `invalidQuery`, which the page does not give (UNVERIFIED, docs re-read 2026-11-29; `TestBigQueryPartitionsTableCap` in CI since #2306) | not documented by Google | S |
 | A table restored from state saved before #1277 keeps no ingestion time: its rows' `_PARTITIONTIME` was never recorded (a table kept from before the engine had the stream-time column gets it since googlesqlite patch 0089, NULL on its old rows) (#1458) | no emulator support (the times were never recorded) | S |
 | `PARTITIONS`' `last_modified_time`, `storage_tier` and region `TABLE_STORAGE`'s active and long-term bytes of a table older than 90 days are NULL for a partition whose last write the engine let go of before googlesqlite patch 0090 (which keeps every write record the change table lets go of, #1458) or, for an ingestion-time partitioned table, whose change table was made before patch 0050: those write times were never kept; `TABLE_STORAGE`'s physical byte columns are estimates, the uncompressed logical bytes, as BigQuery defines no compressed size (UNVERIFIED, docs re-read 2026-11-29: <https://docs.cloud.google.com/bigquery/docs/information-schema-table-storage> calls them "physical (compressed) bytes" and gives no way to compute them, saying only that `active_physical_bytes` includes `time_travel_physical_bytes`) (#1458) | no emulator support (no compressed sizes; write times lost before patch 0090) | S |

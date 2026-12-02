@@ -140,12 +140,12 @@ func TestBigQuerySchemalessTable2368(t *testing.T) {
 	if _, err := svc.Tables.Update(project, d, "put", &bq.Table{
 		TableReference: &bq.TableReference{ProjectId: project, DatasetId: d, TableId: "put"},
 		Description:    "now with a schema",
-		Schema:         &bq.TableSchema{Fields: []*bq.TableFieldSchema{{Name: "n", Type: "INTEGER", Mode: "REQUIRED"}}},
+		Schema:         &bq.TableSchema{Fields: []*bq.TableFieldSchema{{Name: "n", Type: "INTEGER", Mode: "NULLABLE"}}},
 	}).Context(ctx).Do(); err != nil {
 		t.Fatalf("tables.update with a schema: %v", err)
 	}
-	if md, err := ds.Table("put").Metadata(ctx); err != nil || len(md.Schema) != 1 || !md.Schema[0].Required || md.Description != "now with a schema" {
-		t.Errorf("tables.get after tables.update: %+v, %v; want n REQUIRED, the new description", md, err)
+	if md, err := ds.Table("put").Metadata(ctx); err != nil || len(md.Schema) != 1 || md.Schema[0].Name != "n" || md.Description != "now with a schema" {
+		t.Errorf("tables.get after tables.update: %+v, %v; want n, the new description", md, err)
 	}
 	if _, err := query("INSERT INTO " + path("put") + " (n) VALUES (7)"); err != nil {
 		t.Fatalf("INSERT after tables.update: %v", err)
@@ -190,7 +190,8 @@ func TestBigQuerySchemalessTable2368(t *testing.T) {
 // with no schema in the request. A view's schema is its query's, so a view
 // made with none reads its columns back and drops; an external table over
 // a CSV object with no schema and autodetect takes its columns from the
-// object, reads its rows and is deleted.
+// object, reads its rows and is deleted; one with neither a schema nor
+// autodetect is refused 400, as BigQuery's reference requires one.
 //
 // covers: bigquery.tables.insert, bigquery.tables.get, bigquery.tables.delete, bigquery.jobs.query
 func TestBigQuerySchemalessViewAndExternalTable2368(t *testing.T) {
@@ -232,8 +233,8 @@ func TestBigQuerySchemalessViewAndExternalTable2368(t *testing.T) {
 	if err != nil {
 		t.Fatalf("query the external table: %v", err)
 	}
-	if got := strings.Join(readRows(t, it, "external table"), ";"); got != "[2]" {
-		t.Errorf("the external table counts %q; want [2]", got)
+	if got := strings.Join(readRows(t, it, "external table"), ";"); got != "2" {
+		t.Errorf("the external table counts %q; want 2", got)
 	}
 	if err := ext.Delete(ctx); err != nil {
 		t.Fatalf("tables.delete of the external table: %v", err)
@@ -242,6 +243,20 @@ func TestBigQuerySchemalessViewAndExternalTable2368(t *testing.T) {
 	var e *googleapi.Error
 	if !errors.As(err, &e) || e.Code != 404 {
 		t.Errorf("tables.get after tables.delete: %v; want 404", err)
+	}
+
+	// One with neither a schema nor autodetect is refused: "Schema is
+	// required for CSV and JSON formats if autodetect is not on." Before,
+	// the engine failed 500 and the client retried to its deadline.
+	err = ds.Table("noschema").Create(ctx, &bigquery.TableMetadata{ExternalDataConfig: &bigquery.ExternalDataConfig{
+		SourceFormat: bigquery.CSV, SourceURIs: []string{uri},
+	}})
+	if !errors.As(err, &e) || e.Code != 400 {
+		t.Errorf("an external CSV table with no schema and no autodetect: %v; want 400", err)
+	}
+	_, err = ds.Table("noschema").Metadata(ctx)
+	if !errors.As(err, &e) || e.Code != 404 {
+		t.Errorf("tables.get of the refused external table: %v; want 404", err)
 	}
 }
 
@@ -295,8 +310,11 @@ func TestBqSchemalessTable2368(t *testing.T) {
 }
 
 // TestTerraformBigQuerySchemalessTable2368: a google_bigquery_table with
-// no schema applies with the official hashicorp/google provider, plans
-// clean, takes a schema in place, and destroys.
+// no schema applies with the official hashicorp/google provider and plans
+// clean. Given a schema, the provider plans the table's replacement (its
+// schema diff "forces replacement" from none, the provider's own rule), so
+// the schema-less table is destroyed, which failed "no such table" before,
+// and made again with the schema; destroy removes it and the dataset.
 //
 // covers: bigquery.datasets.insert, bigquery.tables.insert, bigquery.tables.get, bigquery.tables.update, bigquery.tables.delete, bigquery.datasets.delete
 func TestTerraformBigQuerySchemalessTable2368(t *testing.T) {
@@ -331,8 +349,8 @@ resource "google_bigquery_table" "t" {
 	m.planClean()
 
 	m.write(module(`schema = jsonencode([{ name = "id", type = "INTEGER", mode = "NULLABLE" }, { name = "name", type = "STRING", mode = "NULLABLE" }])`))
-	if out := m.must("apply", "-auto-approve", "-input=false", "-no-color"); !strings.Contains(out, "0 added, 1 changed, 0 destroyed") {
-		t.Errorf("setting the schema was not one in-place update:\n%s", lastLines(out, 20))
+	if out := m.must("apply", "-auto-approve", "-input=false", "-no-color"); !strings.Contains(out, "1 added, 0 changed, 1 destroyed") {
+		t.Errorf("setting the schema was not the table's replacement:\n%s", lastLines(out, 20))
 	}
 	md, err = c.Dataset(ds).Table("t").Metadata(h.Context())
 	if err != nil || len(md.Schema) != 2 || md.Schema[0].Name != "id" {

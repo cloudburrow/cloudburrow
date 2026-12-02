@@ -108,6 +108,8 @@
 # On a Mac (2026-12-01, no onnx build) they took 71.5 s, 60.9 s and 47.5 s, the
 # first three; LongRunning carries 2.5 times its Mac time, as the others do.
 # shard	kind	test	seconds
+# TestBqSchemalessTable2368 (45) and TestTerraformBigQuerySchemalessTable2368 (35) are estimates
+# (#2368): 20 s and 25 s on a Mac, scaled as the other bq and Terraform BigQuery tests' rows.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -684,6 +686,7 @@ emulators	c	TestBqCopySnapshotCloneAndRestore	57
 emulators	c	TestBqIcebergNestedTypesAndRefusedTypes	10
 emulators	c	TestBqIgnoresTheOverrideWithoutNouseGoogleAuth	3
 emulators	c	TestBqRunsAScriptWithControlFlow	45
+emulators	c	TestBqSchemalessTable2368	45
 emulators	c	TestBqTableFunctionTableParameter	56
 emulators	c	TestBqThroughTheAPIFlag	61
 emulators	c	TestBqThroughTheExportedOverride	57
@@ -774,6 +777,7 @@ emulators	c	TestTerraformBigQueryDatasetIAM	32
 emulators	c	TestTerraformBigQueryIAM	35
 emulators	c	TestTerraformBigQueryListsAndServiceAccount	17
 emulators	c	TestTerraformBigQueryPartitionedTableAndJob	14
+emulators	c	TestTerraformBigQuerySchemalessTable2368	35
 emulators	c	TestTerraformBigQueryTableDropColumnHardCoded	11
 emulators	c	TestTerraformBigQueryTableDropColumnIntercepted	17
 emulators	c	TestTerraformBigtableAppProfileAndIAM	41
