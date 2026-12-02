@@ -41,6 +41,10 @@ import (
 // GoogleAPINames are the names the relay answers for.
 var GoogleAPINames = []string{"pubsub.googleapis.com", "storage.googleapis.com", "bigquery.googleapis.com", "www.googleapis.com", "sqladmin.googleapis.com"}
 
+// connectNetworksHeader is sqladmin.ConnectNetworksHeader (a service
+// package does not import another's).
+const connectNetworksHeader = "X-Cloudburrow-Connect-Networks"
+
 // podHost is the host name pods reach the CLI's services at
 // (hostguard.ClusterHostService; a service package does not import the
 // CLI's).
@@ -209,9 +213,30 @@ func (r *APIRelay) proxy(w http.ResponseWriter, req *http.Request) {
 		http.Error(w, "CloudBurrow does not serve "+host+req.URL.Path+" to Managed Kafka Connect", http.StatusNotFound)
 		return
 	}
+	// The Cloud SQL socket factory's path names its Connect cluster
+	// (debezium.go): taken off, and the cluster's networks sent on, which
+	// connect.get's PRIVATE address depends on (#2358 round 5).
+	var networks []string
+	connectPath := false
+	if svc == "sqladmin" {
+		if rest, ok := strings.CutPrefix(req.URL.Path, "/"+relayConnectPrefix); ok {
+			if p := strings.SplitN(rest, "/", 4); len(p) == 4 {
+				connectPath = true
+				if r.front != nil && r.front.srv != nil {
+					networks = r.front.srv.connectNetworks("projects/" + p[0] + "/locations/" + p[1] + "/connectClusters/" + p[2])
+				}
+				req.URL.Path = "/" + p[3]
+				req.URL.RawPath = ""
+			}
+		}
+	}
 	(&httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Scheme, pr.Out.URL.Host, pr.Out.Host = "http", addr, addr
+			pr.Out.Header.Del(connectNetworksHeader)
+			if connectPath {
+				pr.Out.Header.Set(connectNetworksHeader, strings.Join(networks, ","))
+			}
 			if svc == "sqladmin" {
 				// connect.get answers a pod with the address pods dial.
 				_, port, _ := net.SplitHostPort(addr)

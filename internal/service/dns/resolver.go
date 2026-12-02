@@ -432,9 +432,24 @@ func (r *Resolver) resolve(ctx context.Context, sn *snapshot, id identity, name 
 		if z != nil {
 			return r.fromZone(ctx, sn, id, z, name, qtype, depth)
 		}
+		// An unbound automated record (automated.go): a public cluster's
+		// name for a network it is not connected to; NXDOMAIN for a
+		// private cluster's.
+		if uz := mostSpecific(sn.unbound, lname); uz != nil {
+			if uz.anyNet {
+				return r.fromZone(ctx, sn, id, uz, name, qtype, depth)
+			}
+			return resolution{handled: true, rcode: mdns.RcodeNameError, targetType: "private-zone", target: uz.name}
+		}
 		// 4. Compute Engine's internal DNS.
 		if res, ok := r.internal(id, lname, qtype, false); ok {
 			return res
+		}
+	}
+	// The instance's own pods, on no network: unbound automated records.
+	if id.network == "" && id.cluster == "" {
+		if uz := mostSpecific(sn.unbound, lname); uz != nil {
+			return r.fromZone(ctx, sn, id, uz, name, qtype, depth)
 		}
 	}
 	if z := mostSpecific(sn.public, lname); z != nil {

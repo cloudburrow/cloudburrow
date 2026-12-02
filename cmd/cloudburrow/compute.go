@@ -144,6 +144,13 @@ type computeService struct {
 	// or "": where a Private Service Connect endpoint's port 3307 goes
 	// (#2348). Set by up.
 	sqlConnector func() string
+	// kafkaEndpoints are Managed Service for Apache Kafka's endpoints on a
+	// network, kafkaReserved its addresses in a subnet, and kafkaRecords
+	// its Cloud DNS records (#2358 round 5, managedkafkanet.go); set by up,
+	// nil without it.
+	kafkaEndpoints func(network string) []compute.PrivateService
+	kafkaReserved  func(subnet string) map[string]string
+	kafkaRecords   func() []dns.AutoRecord
 	// nc is the Network Connectivity API (#2141), served on this port,
 	// and ncGRPC its gRPC server.
 	nc     *networkconnectivity.Server
@@ -279,6 +286,12 @@ func (s *computeService) Start(ctx context.Context) error {
 	s.vms.opsAgentHosts = s.telemetryHosts
 	api, err := compute.New(compute.Options{State: state, Extra: s.instanceGroupManagers, ExtraGroups: s.gkeGroups, NetworkUsers: s.networkUsers, VMs: s.vms,
 		PrivateServices: s.privateServices, ServiceAttachment: s.serviceAttachment,
+		ReservedAddresses: func(subnet string) map[string]string {
+			if s.kafkaReserved == nil {
+				return nil
+			}
+			return s.kafkaReserved(subnet)
+		},
 		ProjectOrganization: s.projectOrganization, ReadObject: imageObjectReader(func() string {
 			if s.storage == nil {
 				return ""
@@ -381,6 +394,13 @@ func (s *computeService) Start(ctx context.Context) error {
 		return err
 	}
 	s.cloudDNS = cd
+	extra := func() []dns.AutoRecord {
+		if s.kafkaRecords == nil {
+			return nil
+		}
+		return s.kafkaRecords()
+	}
+	cd.extra.Store(&extra)
 	cd.setRunRefresh(s.runRefresh)
 	// Its query logs go to Cloud Logging as Cloud NAT's do (#2350).
 	cd.writeLog = func(ctx context.Context, req *loggingpb.WriteLogEntriesRequest) error {

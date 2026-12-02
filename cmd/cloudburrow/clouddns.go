@@ -72,6 +72,10 @@ type cloudDNS struct {
 	// without calling Compute Engine, which calls Cloud DNS under its
 	// own lock.
 	auto atomic.Pointer[[]dns.AutoRecord]
+	// extra are other services' automated records (Managed Service for
+	// Apache Kafka's, #2358 round 5), read with Compute Engine's; nil is
+	// none.
+	extra atomic.Pointer[func() []dns.AutoRecord]
 }
 
 // startCloudDNS makes the API and starts the DNS server and the loop that

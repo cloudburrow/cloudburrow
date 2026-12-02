@@ -92,8 +92,8 @@ func checkPublicRanges(ranges []string) error {
 		if p.Masked() != p {
 			return apierror.InvalidArgument("allowed source IP range %q has host bits set; did you mean %s?", r, p.Masked())
 		}
-		if !publiclyRoutable(p.Addr()) {
-			return apierror.InvalidArgument("allowed source IP range %q is not publicly routable", r)
+		if q, bad := notPublicRange(p); bad {
+			return apierror.InvalidArgument("allowed source IP range %q is not publicly routable: it overlaps %s", r, q)
 		}
 		for _, q := range seen {
 			if q.Overlaps(p) {
@@ -105,31 +105,74 @@ func checkPublicRanges(ranges []string) error {
 	return nil
 }
 
-// privateNets are the IPv4 ranges that are not publicly routable beside
-// netip's own tests: shared address space (RFC 6598), IETF protocol
-// assignments, the documentation ranges (RFC 5737), benchmarking (RFC
-// 2544) and the reserved 240.0.0.0/4. Two of RFC 5737's are not in it:
-// gcloud's own example, 203.0.113.0/24,198.51.100.0/24, takes them.
-var privateNets = []netip.Prefix{
-	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"), netip.MustParsePrefix("192.0.0.0/24"),
-	netip.MustParsePrefix("192.0.2.0/24"), netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("240.0.0.0/4"),
+// notPublic are the IPv4 ranges that are not publicly routable, as
+// Google's VPC documentation lists them (vpc/docs/subnets, "Valid IPv4
+// ranges" and "Prohibited IPv4 subnet ranges", read 2026-12-02): the
+// private ranges, RFC 1918's (which create-cluster names: "Private IP
+// ranges, such as 10.0.0.0/8 (RFC 1918), are rejected"), RFC 6598's
+// shared address space, RFC 6890's IETF protocol assignments, RFC 7526's
+// deprecated IPv6 to IPv4 relay, RFC 2544's benchmark testing and the
+// reserved class E; and the current network, loopback, link-local,
+// multicast and limited broadcast. RFC 5737's documentation ranges
+// (192.0.2.0/24, 198.51.100.0/24, 203.0.113.0/24), which the same VPC
+// table lists as private, are not here: Google's own Managed Kafka pages
+// use them as allowed source ranges (create-cluster's "203.0.113.0/24 or
+// 198.51.100.5/32", gcloud's example) and as a public cluster's external
+// address (view-cluster's 203.0.113.1). Whether Google accepts them is
+// UNVERIFIED (re-read 2026-12-02: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/create-cluster
+// says only "must be publicly routable").
+var notPublic = []netip.Prefix{
+	netip.MustParsePrefix("0.0.0.0/8"), netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("100.64.0.0/10"),
+	netip.MustParsePrefix("127.0.0.0/8"), netip.MustParsePrefix("169.254.0.0/16"), netip.MustParsePrefix("172.16.0.0/12"),
+	netip.MustParsePrefix("192.0.0.0/24"), netip.MustParsePrefix("192.88.99.0/24"), netip.MustParsePrefix("192.168.0.0/16"),
+	netip.MustParsePrefix("198.18.0.0/15"), netip.MustParsePrefix("224.0.0.0/4"), netip.MustParsePrefix("240.0.0.0/4"),
 }
 
-// publiclyRoutable is whether a is a publicly routable IPv4 address.
-// UNVERIFIED: Google does not say which ranges it counts as publicly
-// routable; gcloud's own example ranges are the documentation ranges
-// (203.0.113.0/24, 198.51.100.0/24), which this rule therefore accepts
-// (docs re-read 2026-12-02: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/create-cluster).
+// publiclyRoutable is whether a is a publicly routable IPv4 address:
+// outside every range of notPublic (255.255.255.255 is in 240.0.0.0/4).
 func publiclyRoutable(a netip.Addr) bool {
-	if !a.Is4() || a.IsLoopback() || a.IsPrivate() || a.IsLinkLocalUnicast() || a.IsMulticast() || a.IsUnspecified() {
+	if !a.Is4() {
 		return false
 	}
-	for _, p := range privateNets {
+	for _, p := range notPublic {
 		if p.Contains(a) {
 			return false
 		}
 	}
 	return true
+}
+
+// notPublicRange is the range of notPublic that p overlaps, if any: an
+// allowed source range must lie wholly in publicly routable space.
+func notPublicRange(p netip.Prefix) (netip.Prefix, bool) {
+	for _, q := range notPublic {
+		if q.Overlaps(p) {
+			return q, true
+		}
+	}
+	return netip.Prefix{}, false
+}
+
+// discoveryRecordSize is how many addresses a discovery DNS record holds.
+const discoveryRecordSize = 30
+
+// DiscoveryRecords are a public cluster's discovery DNS records, as
+// networking-kafka and view-cluster (read 2026-12-02) describe them: A
+// records of every external address of the cluster, at most 30 each;
+// "Clusters with 29 or fewer brokers have one discovery DNS record that
+// includes the bootstrap address record", and "one discovery DNS record
+// for every additional 30 brokers"; named
+// discovery-1.CLUSTER_ID.LOCATION.managedkafka.PROJECT_ID.cloud.goog
+// (view-cluster's example), and on, discovery-2, ... (the further
+// records' names are UNVERIFIED: Google shows only the first, re-read
+// 2026-12-02: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/view-cluster).
+func DiscoveryRecords(spec Spec) []string {
+	n := (spec.Count() + 1 + discoveryRecordSize - 1) / discoveryRecordSize
+	out := make([]string, 0, n)
+	for i := 1; i <= n; i++ {
+		out = append(out, fmt.Sprintf("discovery-%d.%s", i, spec.Domain))
+	}
+	return out
 }
 
 // brokerDisk is a cluster's broker_capacity_config.disk_size_gib (or its
@@ -199,6 +242,10 @@ func setPublicAndDisk(d protoreflect.Message, spec *Spec, full bool, external st
 			l.Append(protoreflect.ValueOfString(r))
 		}
 		det := d.Mutable(fields.ByName(fieldPublicDetails)).Message()
+		recs := det.Mutable(det.Descriptor().Fields().ByName("discovery_dns_records")).List()
+		for _, r := range DiscoveryRecords(*spec) {
+			recs.Append(protoreflect.ValueOfString(r))
+		}
 		if external != "" {
 			det.Mutable(det.Descriptor().Fields().ByName("external_ip_addresses")).List().Append(protoreflect.ValueOfString(external))
 		}

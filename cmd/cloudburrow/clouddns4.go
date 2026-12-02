@@ -30,6 +30,9 @@ func (c *cloudDNS) refreshAutomated() {
 	for _, r := range c.compute.AutomatedPSCRecords() {
 		recs = append(recs, dns.AutoRecord{Network: r.Network, Project: r.Project, Name: r.Name, IP: r.IP})
 	}
+	if f := c.extra.Load(); f != nil {
+		recs = append(recs, (*f)()...)
+	}
 	if old := c.auto.Load(); old != nil && reflect.DeepEqual(*old, recs) {
 		return
 	}

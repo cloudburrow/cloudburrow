@@ -83,6 +83,13 @@ type Options struct {
 	// instance's private IP (#2141), which the network's VMs reach. It is
 	// called with the server's lock held, and must not call back into it.
 	PrivateServices func(network string) []PrivateService
+	// ReservedAddresses are the addresses of a subnetwork
+	// (projects/P/regions/R/subnetworks/S) another service's endpoints
+	// hold, each with what holds it: Managed Service for Apache Kafka's
+	// bootstrap and broker addresses (#2358 round 5), which no VM or
+	// address may take. It is called with the server's lock held, and
+	// must not call back into it.
+	ReservedAddresses func(subnetwork string) map[string]string
 	// ServiceAttachment resolves a Private Service Connect endpoint's
 	// target (#2141); nil serves no endpoint.
 	ServiceAttachment ServiceAttachmentFunc

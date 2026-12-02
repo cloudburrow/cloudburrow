@@ -122,6 +122,17 @@ type Spec struct {
 	PublicRanges     []string `json:",omitempty"`
 	DiskGiB          int64    `json:",omitempty"`
 	EffectiveDiskGiB int64    `json:",omitempty"`
+	// SizedDisk says each broker's volume is a file system of
+	// EffectiveDiskGiB (#2358 round 5): every cluster created since. A
+	// cluster made before keeps its volumes as they were.
+	SizedDisk bool `json:",omitempty"`
+}
+
+// DiskGrower is a Provisioner that grows the brokers' volumes in place.
+type DiskGrower interface {
+	// GrowDisks grows each broker's volume to spec.EffectiveDiskGiB and
+	// restarts a broker that has stopped (one whose disk had filled).
+	GrowDisks(ctx context.Context, spec Spec) error
 }
 
 // Count is how many brokers the cluster runs.
@@ -692,6 +703,7 @@ func (s *Server) CreateCluster(ctx context.Context, req *mkpb.CreateClusterReque
 		spec.DiskGiB = gib
 	}
 	spec.EffectiveDiskGiB = effectiveDisk(spec, 0)
+	spec.SizedDisk = true
 	dropOverlayFields(cl)
 
 	s.mu.Lock()
@@ -1114,10 +1126,19 @@ func (s *Server) UpdateCluster(ctx context.Context, req *mkpb.UpdateClusterReque
 	name := r.C.GetName()
 	oldCount := r.Spec.Count()
 	rebalance := next.GetRebalanceConfig().GetMode() == mkpb.RebalanceConfig_AUTO_REBALANCE_ON_SCALE_UP
+	grow := nextSpec.EffectiveDiskGiB > r.Spec.EffectiveDiskGiB
 	return s.startOpLocked(m[0][:strings.Index(m[0], "/clusters/")], name, "update", func(ctx context.Context) (any, error) {
 		if resize && s.opts.Provisioner != nil {
 			if err := s.roll(ctx, name, nextSpec, oldCount, rebalance); err != nil {
 				return nil, err
+			}
+		}
+		// A larger disk is applied in place (configure-disk-size: "If your
+		// cluster runs out of disk space on a broker, you can increase
+		// the disk capacity ... to make the cluster operational").
+		if g, ok := s.opts.Provisioner.(DiskGrower); ok && grow && nextSpec.SizedDisk {
+			if err := g.GrowDisks(ctx, nextSpec); err != nil {
+				return nil, apierror.Internal(err, "grow the brokers' disks: %v", err)
 			}
 		}
 		if tlsChanged {

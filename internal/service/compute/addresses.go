@@ -265,6 +265,14 @@ func (s *Server) usedInSubnetLocked(sub string) map[string]string {
 			used[n.IP] = rel
 		}
 	}
+	// Other services' endpoints (Options.ReservedAddresses).
+	if s.opts.ReservedAddresses != nil {
+		for ip, by := range s.opts.ReservedAddresses(sub) {
+			if used[ip] == "" {
+				used[ip] = by
+			}
+		}
+	}
 	return used
 }
 

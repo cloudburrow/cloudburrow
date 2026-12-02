@@ -79,14 +79,19 @@ func sqlEnginePort(version string) int {
 
 // privateServices are network's Cloud SQL private IPs.
 func (s *computeService) privateServices(network string) []compute.PrivateService {
+	// Managed Service for Apache Kafka's endpoints in the network's
+	// subnets (#2358 round 5, managedkafkanet.go).
+	var out []compute.PrivateService
+	if s.kafkaEndpoints != nil {
+		out = append(out, s.kafkaEndpoints(network)...)
+	}
 	if s.sql == nil {
-		return nil
+		return out
 	}
 	srv := s.sql()
 	if srv == nil {
-		return nil
+		return out
 	}
-	var out []compute.PrivateService
 	for _, ep := range srv.PrivateEndpoints() {
 		if ep.Network != network {
 			continue
