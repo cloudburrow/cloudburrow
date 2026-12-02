@@ -32,6 +32,8 @@ func profileEngine(p *dmspb.ConnectionProfile) dmspb.DatabaseEngine {
 		return dmspb.DatabaseEngine_POSTGRESQL
 	case p.GetOracle() != nil:
 		return dmspb.DatabaseEngine_ORACLE
+	case has(p, "sqlserver"):
+		return sqlServerEngine
 	case p.GetCloudsql() != nil:
 		if strings.HasPrefix(cloudSQLVersion(p.GetCloudsql().GetSettings()), "MYSQL_") {
 			return dmspb.DatabaseEngine_MYSQL
@@ -123,6 +125,8 @@ func redact(p *dmspb.ConnectionProfile) *dmspb.ConnectionProfile {
 		m := out.GetOracle()
 		m.PasswordSet, m.Password = m.Password != "", ""
 		clearSSL(m.Ssl)
+	default:
+		redactSQLServer(out)
 	}
 	return out
 }
@@ -178,6 +182,13 @@ func (s *Server) checkProfile(project, location string, p *dmspb.ConnectionProfi
 	}
 	if r := str(p, "role"); r != "" && r != "ROLE_UNSPECIFIED" && r != "SOURCE" && r != "DESTINATION" {
 		return apierror.InvalidArgument("connection_profile.role %q must be SOURCE or DESTINATION", r)
+	}
+	if _, ok := sqlServerOf(p); ok {
+		// A SQL Server profile (#2257): checked by createSQLServerProfile.
+		if p.ConnectionProfile != nil {
+			return apierror.InvalidArgument("connection_profile must set only one of mysql, postgresql, sqlserver, oracle, cloudsql or alloydb")
+		}
+		return nil
 	}
 	// IAM database authentication and Private Service Connect (#2257),
 	// before existingDestination: a Private Service Connect destination
@@ -397,6 +408,11 @@ func targetOf(p *dmspb.ConnectionProfile) (Target, bool) {
 	if m == nil {
 		return Target{}, false
 	}
+	if v, ok := ssDestination(p); ok {
+		// A Cloud SQL for SQL Server instance (#2257): the user's, never
+		// deleted by a migration.
+		return Target{CloudSQL: true, Existing: true, Project: m[1], Location: m[2], ID: v.CloudSQLID}, true
+	}
 	if existingDestination(p) {
 		t := Target{Project: m[1], Location: m[2], Existing: true}
 		t.CloudSQL, t.ID = existingID(p)
@@ -467,6 +483,9 @@ func (s *Server) CreateConnectionProfile(_ context.Context, req *dmspb.CreateCon
 	name := req.GetParent() + "/connectionProfiles/" + req.GetConnectionProfileId()
 	if _, ok := s.profiles[name]; ok {
 		return nil, apierror.AlreadyExists("Resource '%s' already exists", name)
+	}
+	if v, ok := sqlServerOf(p); ok {
+		return s.createSQLServerProfile(req.GetParent(), name, req.GetRequestId(), p, v)
 	}
 	probe := &dmspb.ConnectionProfile{Name: name, ConnectionProfile: p.ConnectionProfile}
 	if t, ok := targetOf(probe); ok && t.CloudSQL && !t.Existing {
@@ -650,6 +669,12 @@ func (s *Server) UpdateConnectionProfile(_ context.Context, req *dmspb.UpdateCon
 		case "labels":
 			next.Labels = in.GetLabels()
 		default:
+			if ok, err := updateSQLServer(next, in, path); ok {
+				if err != nil {
+					return nil, err
+				}
+				continue
+			}
 			if err := updateEndpoint(next, in, path); err != nil {
 				return nil, err
 			}

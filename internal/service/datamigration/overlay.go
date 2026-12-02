@@ -109,8 +109,58 @@ func addFields(f *descriptorpb.FileDescriptorProto) {
 			&descriptorpb.DescriptorProto{Name: proto.String("MigrationJobObjectsConfig"), Field: []*descriptorpb.FieldDescriptorProto{
 				overlayField("source_objects_config", "sourceObjectsConfig", 1, tMsg, pkg+"SourceObjectsConfig"),
 			}})
+		// SQL Server homogeneous migrations (#2257, sqlserver.go): the
+		// connection profile's sqlserver and the job's
+		// sqlserverHomogeneousMigrationJobConfig, as the REST reference and
+		// gcloud's datamigration_v1 messages have them
+		// (https://docs.cloud.google.com/database-migration/docs/reference/rest/v1/projects.locations.connectionProfiles#sqlserverconnectionprofile
+		// and .migrationJobs#sqlserverhomogeneousmigrationjobconfig, read
+		// 2026-12-02).
+		f.MessageType = append(f.MessageType,
+			&descriptorpb.DescriptorProto{Name: proto.String("SqlServerBackups"), Field: []*descriptorpb.FieldDescriptorProto{
+				overlayField("gcs_bucket", "gcsBucket", 1, tStr, ""),
+				overlayField("gcs_prefix", "gcsPrefix", 2, tStr, ""),
+			}},
+			&descriptorpb.DescriptorProto{Name: proto.String("SqlServerConnectionProfile"), Field: []*descriptorpb.FieldDescriptorProto{
+				overlayField("host", "host", 1, tStr, ""),
+				overlayField("port", "port", 2, tI32, ""),
+				overlayField("username", "username", 3, tStr, ""),
+				overlayField("password", "password", 4, tStr, ""),
+				overlayField("password_set", "passwordSet", 5, tBool, ""),
+				overlayField("ssl", "ssl", 6, tMsg, pkg+"SslConfig"),
+				overlayField("cloud_sql_id", "cloudSqlId", 7, tStr, ""),
+				overlayField("backups", "backups", 8, tMsg, pkg+"SqlServerBackups"),
+				overlayField("private_service_connect_connectivity", "privateServiceConnectConnectivity", 9, tMsg, pkg+"PrivateServiceConnectConnectivity"),
+				overlayField("static_ip_connectivity", "staticIpConnectivity", 10, tMsg, pkg+"StaticIpConnectivity"),
+				overlayField("private_connectivity", "privateConnectivity", 11, tMsg, pkg+"PrivateConnectivity"),
+				overlayField("forward_ssh_connectivity", "forwardSshConnectivity", 12, tMsg, pkg+"ForwardSshTunnelConnectivity"),
+				overlayField("database", "database", 13, tStr, ""),
+				overlayField("cloud_sql_project_id", "cloudSqlProjectId", 14, tStr, ""),
+				overlayField("dbm_port", "dbmPort", 15, tI32, ""),
+			}},
+			&descriptorpb.DescriptorProto{Name: proto.String("SqlServerEncryptionOptions"), Field: []*descriptorpb.FieldDescriptorProto{
+				overlayField("cert_path", "certPath", 1, tStr, ""),
+				overlayField("pvk_path", "pvkPath", 2, tStr, ""),
+				overlayField("pvk_password", "pvkPassword", 3, tStr, ""),
+			}},
+			&descriptorpb.DescriptorProto{Name: proto.String("SqlServerDatabaseBackup"), Field: []*descriptorpb.FieldDescriptorProto{
+				overlayField("database", "database", 1, tStr, ""),
+				overlayField("encryption_options", "encryptionOptions", 2, tMsg, pkg+"SqlServerEncryptionOptions"),
+			}},
+			&descriptorpb.DescriptorProto{Name: proto.String("SqlServerDagConfig"), Field: []*descriptorpb.FieldDescriptorProto{
+				overlayField("source_ag", "sourceAg", 1, tStr, ""),
+				overlayField("linked_server", "linkedServer", 2, tStr, ""),
+			}},
+			&descriptorpb.DescriptorProto{Name: proto.String("SqlServerHomogeneousMigrationJobConfig"), Field: []*descriptorpb.FieldDescriptorProto{
+				overlayField("backup_file_pattern", "backupFilePattern", 1, tStr, ""),
+				repeated(overlayField("database_backups", "databaseBackups", 2, tMsg, pkg+"SqlServerDatabaseBackup")),
+				overlayField("use_diff_backup", "useDiffBackup", 3, tBool, ""),
+				overlayField("promote_when_ready", "promoteWhenReady", 4, tBool, ""),
+				overlayField("dag_config", "dagConfig", 5, tMsg, pkg+"SqlServerDagConfig"),
+			}})
 	}
-	add("ConnectionProfile", overlayField("role", "role", 1001, tStr, ""))
+	add("ConnectionProfile", overlayField("role", "role", 1001, tStr, ""),
+		overlayField("sqlserver", "sqlserver", 1002, tMsg, pkg+"SqlServerConnectionProfile"))
 	// Request fields Google's v1 has and clouddmspb v1.16.1 lacks, which
 	// gcloud sends (its generated datamigration_v1 messages): resume's
 	// skipValidation, promote's failback, restart's restartFailedObjects.
@@ -169,7 +219,31 @@ func addFields(f *descriptorpb.FileDescriptorProto) {
 		overlayField("mysql_homogeneous_config", "mysqlHomogeneousConfig", 1002, tMsg, pkg+"MySqlHomogeneousConfig"),
 		overlayField("dump_type", "dumpType", 1003, tStr, ""),
 		overlayField("purpose", "purpose", 1004, tStr, ""),
-		overlayField("objects_config", "objectsConfig", 1005, tMsg, pkg+"MigrationJobObjectsConfig"))
+		overlayField("objects_config", "objectsConfig", 1005, tMsg, pkg+"MigrationJobObjectsConfig"),
+		overlayField("sqlserver_homogeneous_migration_job_config", "sqlserverHomogeneousMigrationJobConfig", 1006, tMsg,
+			pkg+"SqlServerHomogeneousMigrationJobConfig"))
+	// MigrationJob.Phase's PREPARING_THE_DUMP (5) and READY_FOR_PROMOTE (6),
+	// which a SQL Server migration enters once its databases' final log
+	// backups are restored (#2257).
+	if mj := byName["MigrationJob"]; mj != nil {
+		for _, e := range mj.GetEnumType() {
+			if e.GetName() != "Phase" {
+				continue
+			}
+			have := map[string]bool{}
+			for _, v := range e.GetValue() {
+				have[v.GetName()] = true
+			}
+			for _, v := range []struct {
+				name string
+				num  int32
+			}{{"PREPARING_THE_DUMP", 5}, {"READY_FOR_PROMOTE", 6}} {
+				if !have[v.name] {
+					e.Value = append(e.Value, &descriptorpb.EnumValueDescriptorProto{Name: proto.String(v.name), Number: proto.Int32(v.num)})
+				}
+			}
+		}
+	}
 	// A conversion workspace's providers (#2257), DatabaseEngine
 	// SQLSERVER (3) and DatabaseEntityView DATABASE_ENTITY_VIEW_FULL_COMPACT
 	// (4, what gcloud's describe-entities sends), which Google's v1 has.

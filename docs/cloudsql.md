@@ -2120,6 +2120,39 @@ sql shard, WCAG 2.1 AA). **UNVERIFIED (re-read 2026-12-01) end to end**: no test
 SQL Server image, which runs only for a user who accepts its licence; the Explorer's catalogue
 queries in particular have run only against the stand-in.
 
+### Migrating into it with Database Migration Service (#2257)
+
+With `--services cloudsql,storage,datamigration`, Database Migration Service restores a SQL Server
+database's backup files from Cloud Storage into a Cloud SQL for SQL Server instance, as Google's
+homogeneous SQL Server migrations do
+(<https://docs.cloud.google.com/database-migration/docs/sqlserver/guide>, read 2026-12-02):
+
+1. Upload the backups in Google's layout: one folder per database, holding `full/` (`db.EPOCH.bak`,
+   or a striped backup's files in a folder named by its epoch), optionally `diff/`
+   (`db.EPOCH.bak`, `.dif` or `.diff`) and `log/` (`db.EPOCH.trn`; the last one `db.EPOCH.trn.final`
+   once the source stops taking writes).
+2. Create a source connection profile of the bucket
+   (`gcloud database-migration connection-profiles create sqlserver SRC --region=us-central1
+   --gcs-bucket=BUCKET --gcs-prefix=PATH`) and a destination profile of the instance
+   (`sqlserver.cloudSqlId`, the console's **Cloud SQL for SQL Server (destination)**). The instance
+   must not have point-in-time recovery on, and takes one migration job at a time.
+3. Create a continuous job with `sqlserverHomogeneousMigrationJobConfig` (gcloud
+   `migration-jobs create --sqlserver-databases=db1,db2`, at most 20 databases, with
+   `--sqlserver-encrypted-databases` for encrypted backups' certificates and
+   `--sqlserver-diff-backup`, `--sqlserver-promote-when-ready`), then verify and start it. Each
+   database's full backup is restored, then its newest differential backup, then its log backups
+   in order, each `WITH NORECOVERY`; a log backup the chain cannot take fails the database with
+   "Missing WAL file at Log Sequence Number (LSN) ...", which `restart --restart-failed-objects`
+   retries once the missing log is uploaded.
+4. Once every database's `.trn.final` is restored the job's phase is `READY_FOR_PROMOTE`; promote
+   it, or some databases (`--databases-filter`, the Databases tab's checked rows), to bring them
+   online.
+
+The destination runs SQL Server, so this runs only once you accepted Microsoft's licence (above).
+Sources at a host or a Cloud SQL instance (migrations to PostgreSQL) and distributed availability
+groups (`dagConfig`) answer `UNIMPLEMENTED`; the choices CloudBurrow made where Google documents
+nothing are in [gaps.md](gaps.md#database-migration-service).
+
 ### Running the SQL Server tests
 
 The compat tests that start SQL Server run only for a person who has accepted Microsoft's licence.
