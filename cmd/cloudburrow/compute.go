@@ -90,6 +90,9 @@ type computeService struct {
 	serviceDirectory *servicedirectory.Server
 	sdInterpose      grpc.UnaryServerInterceptor
 	sdWrapJSON       func(http.Handler) http.Handler
+	// sdAuthorize checks a forwarding rule's Service Directory
+	// permissions (#2357 round 3); nil when IAM is not enforced.
+	sdAuthorize compute.SDAuthorizer
 	// apisGRPC is the gRPC surface of the APIs on this port (computegrpc.go).
 	apisGRPC *computeGRPC
 	// iapEval and creds are the host's IAM evaluator and credentials, which
@@ -368,6 +371,9 @@ func (s *computeService) Start(ctx context.Context) error {
 	s.cloudDNS = cd
 	// Forwarding rules' serviceDirectoryRegistrations (#2357).
 	api.UseServiceDirectory(computeSD{sd: sd, dns: cd.api})
+	if s.sdAuthorize != nil {
+		api.UseSDAuthorizer(s.sdAuthorize)
+	}
 	dnsrest := dns.NewRESTHandler(cd.api, nil)
 	sdrest := s.serviceDirectoryREST(sd)
 	vrest := vpcaccess.NewRESTHandler(va)
@@ -430,16 +436,18 @@ func (s *computeService) Start(ctx context.Context) error {
 	// Network Security's, Network Services', Certificate Manager's, IAP's
 	// and Serverless VPC Access's gRPC APIs beside it (computegrpc.go).
 	s.apisGRPC = newComputeGRPC(api.XDSHandler(),
-		computeGRPCAPI{pkg: "google.cloud.networksecurity.v1", g: computeGRPCServer(ns.Register), owns: ns.HasOperation, isLoc: true},
-		computeGRPCAPI{pkg: "google.cloud.networkservices.v1", g: computeGRPCServer(nsv.Register), owns: nsv.HasOperation},
-		computeGRPCAPI{pkg: "google.cloud.certificatemanager.v1", g: computeGRPCServer(cm.Register), owns: cm.HasOperation},
-		computeGRPCAPI{pkg: "google.cloud.iap.v1", g: computeGRPCServer(ia.Register)},
+		computeGRPCAPI{pkg: "google.cloud.networksecurity.v1", g: computeGRPCServer(ns.Register), owns: ns.HasOperation, isLoc: true, host: "networksecurity"},
+		computeGRPCAPI{pkg: "google.cloud.networkservices.v1", g: computeGRPCServer(nsv.Register), owns: nsv.HasOperation, host: "networkservices"},
+		computeGRPCAPI{pkg: "google.cloud.certificatemanager.v1", g: computeGRPCServer(cm.Register), owns: cm.HasOperation, host: "certificatemanager"},
+		computeGRPCAPI{pkg: "google.cloud.iap.v1", g: computeGRPCServer(ia.Register), host: "iap"},
 		// Service Directory (#2357), v1 and v1beta1, which has no
 		// operations.
-		computeGRPCAPI{pkg: servicedirectory.GRPCPackage, g: s.serviceDirectoryGRPC(sd)},
+		// Its Locations are its own for the servicedirectory host
+		// (computegrpc.go).
+		computeGRPCAPI{pkg: servicedirectory.GRPCPackage, g: s.serviceDirectoryGRPC(sd), host: "servicedirectory"},
 		// The Network Connectivity API (#2141), whose operations it owns.
-		computeGRPCAPI{pkg: "google.cloud.networkconnectivity.v1", g: s.ncGRPC, owns: s.nc.HasOperation},
-		computeGRPCAPI{pkg: "google.cloud.vpcaccess.v1", g: computeGRPCServer(va.Register), owns: func(string) bool { return true }})
+		computeGRPCAPI{pkg: "google.cloud.networkconnectivity.v1", g: s.ncGRPC, owns: s.nc.HasOperation, host: "networkconnectivity"},
+		computeGRPCAPI{pkg: "google.cloud.vpcaccess.v1", g: computeGRPCServer(va.Register), owns: func(string) bool { return true }, host: "vpcaccess"})
 	apisGRPC := s.apisGRPC
 	guarded := hostguard.Wrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.ProtoMajor == 2 && strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {

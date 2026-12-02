@@ -4,11 +4,14 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"cloud.google.com/go/iam/apiv1/iampb"
 	dnsv1 "google.golang.org/api/dns/v1"
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/cloudburrow/cloudburrow/internal/grpchttp"
 	"github.com/cloudburrow/cloudburrow/internal/iameval"
@@ -63,6 +66,7 @@ func (s *computeService) useServiceDirectoryIAM(e *iameval.Enforcer) {
 	}
 	s.sdInterpose = e.Interceptor(iameval.ServiceDirectory)
 	s.sdWrapJSON = jsonEnforcer(e, iameval.ServiceDirectory, servicedirectory.Mixins())
+	s.sdAuthorize = forwardingRuleSDChecks(e)
 	e.Policies[iameval.ServiceDirectory.Name] = iameval.GRPCPolicyGetter(func() func(context.Context, *iampb.GetIamPolicyRequest) (*iampb.Policy, error) {
 		sd := s.serviceDirectory
 		if sd == nil {
@@ -70,6 +74,33 @@ func (s *computeService) useServiceDirectoryIAM(e *iameval.Enforcer) {
 		}
 		return sd.GetIamPolicy
 	})
+}
+
+// forwardingRuleSDChecks checks the Service Directory and Cloud DNS
+// permissions a forwarding rule's registration asks of its caller
+// (#2357 round 3, compute/sdcheck.go): a Service Directory permission
+// with the namespaces' and services' own policies, a Cloud DNS one on
+// the project or network. A denial is Compute Engine's JSON, as its
+// other field-level checks answer.
+func forwardingRuleSDChecks(e *iameval.Enforcer) compute.SDAuthorizer {
+	return func(w http.ResponseWriter, r *http.Request, checks []compute.SDCheck) bool {
+		bearer := iameval.Bearer(r.Header.Get("Authorization"))
+		for _, c := range checks {
+			svc := iameval.Compute
+			if strings.HasPrefix(c.Permission, "servicedirectory.") {
+				svc = iameval.ServiceDirectory
+			}
+			if err := e.Authorize(r.Context(), svc, bearer, c.Permission, c.Resource); err != nil {
+				if status.Code(err) == codes.PermissionDenied {
+					// Compute Engine's wording, as its own checks deny.
+					err = iameval.Compute.Deny(c.Permission, c.Resource)
+				}
+				iameval.WriteJSONStatus(w, err)
+				return false
+			}
+		}
+		return true
+	}
 }
 
 // serviceDirectoryGRPC is the API's gRPC server, with IAM enforcement's
@@ -112,6 +143,11 @@ func (c computeSD) RegisterOwned(owner string, regs []compute.SDRegistration) er
 func (c computeSD) UnregisterOwned(owner string) error { return c.sd.UnregisterOwned(owner) }
 
 func (c computeSD) DropNamespace(owner string) error { return c.sd.DropNamespace(owner) }
+
+func (c computeSD) NamespaceExists(name string) bool {
+	_, err := c.sd.GetNamespace(name)
+	return err == nil
+}
 
 func (c computeSD) NamespaceServices(namespace string) map[string]string {
 	return c.sd.NamespaceServices(namespace)

@@ -14,8 +14,10 @@ import (
 // namespace's or the service's permission by the resource
 // (TestIamPermissions is not checked, as elsewhere). An endpoint's network
 // needs servicedirectory.networks.attach on the project it names (the v1
-// Endpoint.network). Locations are not here: on the Compute Engine port a
-// Locations call goes to Network Security's server. Google's wording of a
+// Endpoint.network). Its Locations are servicedirectory.locations.list
+// and .get on the name, over JSON under /servicedirectory/ and over gRPC
+// to the servicedirectory host (#2357 round 3; any other host's gRPC
+// Locations call is Network Security's). Google's wording of a
 // denial is UNVERIFIED: its newer APIs' "Permission 'P' denied on resource
 // 'R' (or it may not exist).", with ErrorInfo IAM_PERMISSION_DENIED (docs
 // re-read 2026-12-01: https://docs.cloud.google.com/service-directory/docs/access-control).
@@ -65,6 +67,8 @@ var ServiceDirectory = &Service{
 			m[reg+"CreateEndpoint"] = ce
 			m["/google.cloud.servicedirectory."+v+".LookupService/ResolveService"] = Method{Permission: "servicedirectory.services.resolve", Field: "name"}
 		}
+		m["/google.cloud.location.Locations/ListLocations"] = Method{Permission: "servicedirectory.locations.list", Field: "name"}
+		m["/google.cloud.location.Locations/GetLocation"] = Method{Permission: "servicedirectory.locations.get", Field: "name"}
 		return m
 	}(),
 	Deny: func(permission, resource string) error {

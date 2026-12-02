@@ -4638,7 +4638,8 @@
           "test/compat/bigquerydatatransfer_test.go:89 TestBigQueryDataTransferScheduledQuery",
           "test/compat/kmslocations_test.go:24 TestKMSLocations",
           "test/compat/memorystoreops_test.go:34 TestMemorystoreLocationsOperationsMaintenance",
-          "test/compat/schedulerlocations_test.go:23 TestSchedulerLocations"
+          "test/compat/schedulerlocations_test.go:23 TestSchedulerLocations",
+          "test/compat/servicedirectory3_test.go:79 TestServiceDirectoryLocationsOverGRPC2357"
         ]
       },
       {
@@ -4654,6 +4655,8 @@
           "test/compat/listfilters1943_test.go:97 TestListFiltersFunctions",
           "test/compat/memorystoreops_test.go:34 TestMemorystoreLocationsOperationsMaintenance",
           "test/compat/schedulerlocations_test.go:23 TestSchedulerLocations",
+          "test/compat/servicedirectory3_test.go:144 TestIAMEnforcementServiceDirectoryRegistrations2357",
+          "test/compat/servicedirectory3_test.go:79 TestServiceDirectoryLocationsOverGRPC2357",
           "test/compat/terraform_hardcoded_test.go:265 TestTerraformLocationsIntercepted",
           "test/compat/vpcaccess2140_test.go:88 TestServerlessVPCAccessConnectorsThroughTheGoClient"
         ]
@@ -6072,7 +6075,8 @@
           "test/compat/bigquerydatatransfer_test.go:89 TestBigQueryDataTransferScheduledQuery",
           "test/compat/kmslocations_test.go:24 TestKMSLocations",
           "test/compat/memorystoreops_test.go:34 TestMemorystoreLocationsOperationsMaintenance",
-          "test/compat/schedulerlocations_test.go:23 TestSchedulerLocations"
+          "test/compat/schedulerlocations_test.go:23 TestSchedulerLocations",
+          "test/compat/servicedirectory3_test.go:79 TestServiceDirectoryLocationsOverGRPC2357"
         ]
       },
       {
@@ -6088,6 +6092,8 @@
           "test/compat/listfilters1943_test.go:97 TestListFiltersFunctions",
           "test/compat/memorystoreops_test.go:34 TestMemorystoreLocationsOperationsMaintenance",
           "test/compat/schedulerlocations_test.go:23 TestSchedulerLocations",
+          "test/compat/servicedirectory3_test.go:144 TestIAMEnforcementServiceDirectoryRegistrations2357",
+          "test/compat/servicedirectory3_test.go:79 TestServiceDirectoryLocationsOverGRPC2357",
           "test/compat/terraform_hardcoded_test.go:265 TestTerraformLocationsIntercepted",
           "test/compat/vpcaccess2140_test.go:88 TestServerlessVPCAccessConnectorsThroughTheGoClient"
         ]
@@ -17090,6 +17096,8 @@
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
           "test/compat/servicedirectory2_test.go:262 TestPSCEndpointsRegisteredInServiceDirectory2357",
           "test/compat/servicedirectory2_test.go:58 TestInternalLBRegisteredInServiceDirectoryFromAVM2357",
+          "test/compat/servicedirectory3_test.go:144 TestIAMEnforcementServiceDirectoryRegistrations2357",
+          "test/compat/servicedirectory3_test.go:377 TestIAMEnforcementGcloudForwardingRuleServiceDirectory2357",
           "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
@@ -17114,6 +17122,8 @@
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
           "test/compat/servicedirectory2_test.go:262 TestPSCEndpointsRegisteredInServiceDirectory2357",
           "test/compat/servicedirectory2_test.go:58 TestInternalLBRegisteredInServiceDirectoryFromAVM2357",
+          "test/compat/servicedirectory3_test.go:144 TestIAMEnforcementServiceDirectoryRegistrations2357",
+          "test/compat/servicedirectory3_test.go:377 TestIAMEnforcementGcloudForwardingRuleServiceDirectory2357",
           "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
@@ -17199,6 +17209,7 @@
           "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
           "test/compat/servicedirectory2_test.go:262 TestPSCEndpointsRegisteredInServiceDirectory2357",
+          "test/compat/servicedirectory3_test.go:144 TestIAMEnforcementServiceDirectoryRegistrations2357",
           "test/compat/vpcipv6_2140_test.go:45 TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140"
         ]
       },
@@ -17219,6 +17230,7 @@
           "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
           "test/compat/servicedirectory2_test.go:262 TestPSCEndpointsRegisteredInServiceDirectory2357",
+          "test/compat/servicedirectory3_test.go:144 TestIAMEnforcementServiceDirectoryRegistrations2357",
           "test/compat/vpcipv6_2140_test.go:45 TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140"
         ]
       },
@@ -28365,6 +28377,7 @@
         "method": "google.cloud.servicedirectory.v1.RegistrationService/SetIamPolicy",
         "status": "Verified",
         "tests": [
+          "test/compat/servicedirectory3_test.go:144 TestIAMEnforcementServiceDirectoryRegistrations2357",
           "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
         ]
       },

@@ -51,7 +51,7 @@ import (
 // names, a zone NAMESPACE--REGION of the first is made on the network.
 // Neither the namespace nor that zone is deleted with the endpoint.
 //
-// UNVERIFIED (2026-12-01; the pages give neither): which Google APIs get
+// UNVERIFIED (re-read 2026-12-02; the pages give none): which Google APIs get
 // a p.googleapis.com record (pscGoogleAPIs), the endpoint IDs and port of
 // a Private Service Connect registration (default, 443), the automatic
 // p.googleapis.com zone's name (the namespace's ID), and every refusal's
@@ -68,6 +68,9 @@ type ServiceDirectory interface {
 	// DropNamespace deletes the namespace made for owner (a network), with
 	// what is in it.
 	DropNamespace(owner string) error
+	// NamespaceExists is whether the namespace
+	// (projects/P/locations/L/namespaces/N) exists.
+	NamespaceExists(name string) bool
 	// NamespaceServices are a namespace's services' owners by ID ("" for
 	// one made through the API).
 	NamespaceServices(namespace string) map[string]string
@@ -112,7 +115,7 @@ func (s *Server) UseServiceDirectory(sd ServiceDirectory) {
 // pscGoogleAPIs are the APIs an endpoint for Google APIs registers
 // (SERVICE-ENDPOINT.p.googleapis.com). Google's pages name storage and
 // compute and say "some commonly used Google APIs and services";
-// the rest of this list is UNVERIFIED (2026-12-01).
+// the rest of this list is UNVERIFIED (re-read 2026-12-02).
 var pscGoogleAPIs = []string{"bigquery", "cloudkms", "compute", "container", "iam", "logging", "monitoring",
 	"pubsub", "run", "secretmanager", "sqladmin", "storage"}
 
@@ -247,50 +250,11 @@ func (s *Server) pscAPIsRegisterLocked(project, rel, network, ip string, b, o ob
 	if v := str(reg, "service"); v != "" {
 		return invalid("Invalid value for field 'resource.serviceDirectoryRegistrations[0].service': '%s'. An endpoint for Google APIs registers in a namespace only.", v)
 	}
-	// The network's settings, from its other endpoints for Google APIs.
-	var peer obj
-	for k, e := range s.res {
-		if strings.HasPrefix(k, "projects/") && strings.Contains(k, "/global/forwardingRules/") && k != rel &&
-			str(e, "network") == network && str(e, "_sdNamespace") != "" {
-			peer = e
-			break
-		}
-	}
-	region, nsID := str(reg, "serviceDirectoryRegion"), str(reg, "namespace")
-	if nsID != "" {
-		id, loc, err := sdNamespaceID(nsID, project, region)
-		if err != nil {
-			return err
-		}
-		nsID = id
-		if region == "" {
-			region = loc
-		}
+	ns, nsID, region, peer, err := s.pscAPIsNamespaceLocked(project, rel, network, reg)
+	if err != nil {
+		return err
 	}
 	nsOwner := "network:" + network
-	if peer != nil {
-		p := strings.Split(str(peer, "_sdNamespace"), "/")
-		if region != "" && region != p[3] {
-			return invalid("Invalid value for field 'resource.serviceDirectoryRegistrations[0].serviceDirectoryRegion': '%s'. All endpoints for Google APIs in network '%s' must use the same Service Directory region, '%s'.", region, lastSeg(network), p[3])
-		}
-		if nsID != "" && nsID != p[5] {
-			return invalid("Invalid value for field 'resource.serviceDirectoryRegistrations[0].namespace': '%s'. All endpoints for Google APIs in network '%s' must use the same Service Directory namespace, '%s'.", nsID, lastSeg(network), p[5])
-		}
-		region, nsID = p[3], p[5]
-	}
-	if region == "" {
-		region = pscDefaultRegion
-	}
-	if nsID == "" {
-		nsID = "goog-psc-" + lastSeg(network) + "-" + str(s.res[network], "id")
-		if len(nsID) > 63 {
-			// A namespace ID is at most 63 characters; the network's name
-			// is cut to fit (UNVERIFIED, 2026-12-01).
-			id := str(s.res[network], "id")
-			nsID = strings.TrimRight(("goog-psc-" + lastSeg(network))[:63-len(id)-1], "-") + "-" + id
-		}
-	}
-	ns := "projects/" + project + "/locations/" + region + "/namespaces/" + nsID
 	// "The namespace that you choose must be used only for endpoints that
 	// are used to access Google APIs."
 	for id, owner := range s.sd.NamespaceServices(ns) {
@@ -331,6 +295,55 @@ func (s *Server) pscAPIsRegisterLocked(project, rel, network, ip string, b, o ob
 		s.afterUnlock = append(s.afterUnlock, func() { _ = sd.CreateZone(project, zone, "p.googleapis.com.", network, ns) })
 	}
 	return nil
+}
+
+// pscAPIsNamespaceLocked is the namespace an endpoint for Google APIs rel
+// on network registers in, as reg asks: its name and ID, its region, and
+// the network's other endpoint for Google APIs it shares them with (nil
+// for the network's first).
+func (s *Server) pscAPIsNamespaceLocked(project, rel, network string, reg obj) (ns, nsID, region string, peer obj, err error) {
+	// The network's settings, from its other endpoints for Google APIs.
+	for k, e := range s.res {
+		if strings.HasPrefix(k, "projects/") && strings.Contains(k, "/global/forwardingRules/") && k != rel &&
+			str(e, "network") == network && str(e, "_sdNamespace") != "" {
+			peer = e
+			break
+		}
+	}
+	region, nsID = str(reg, "serviceDirectoryRegion"), str(reg, "namespace")
+	if nsID != "" {
+		id, loc, err := sdNamespaceID(nsID, project, region)
+		if err != nil {
+			return "", "", "", nil, err
+		}
+		nsID = id
+		if region == "" {
+			region = loc
+		}
+	}
+	if peer != nil {
+		p := strings.Split(str(peer, "_sdNamespace"), "/")
+		if region != "" && region != p[3] {
+			return "", "", "", nil, invalid("Invalid value for field 'resource.serviceDirectoryRegistrations[0].serviceDirectoryRegion': '%s'. All endpoints for Google APIs in network '%s' must use the same Service Directory region, '%s'.", region, lastSeg(network), p[3])
+		}
+		if nsID != "" && nsID != p[5] {
+			return "", "", "", nil, invalid("Invalid value for field 'resource.serviceDirectoryRegistrations[0].namespace': '%s'. All endpoints for Google APIs in network '%s' must use the same Service Directory namespace, '%s'.", nsID, lastSeg(network), p[5])
+		}
+		region, nsID = p[3], p[5]
+	}
+	if region == "" {
+		region = pscDefaultRegion
+	}
+	if nsID == "" {
+		nsID = "goog-psc-" + lastSeg(network) + "-" + str(s.res[network], "id")
+		if len(nsID) > 63 {
+			// A namespace ID is at most 63 characters; the network's name
+			// is cut to fit (UNVERIFIED, re-read 2026-12-02).
+			id := str(s.res[network], "id")
+			nsID = strings.TrimRight(("goog-psc-" + lastSeg(network))[:63-len(id)-1], "-") + "-" + id
+		}
+	}
+	return "projects/" + project + "/locations/" + region + "/namespaces/" + nsID, nsID, region, peer, nil
 }
 
 // pscServiceRegisterLocked registers rel, an endpoint for a published

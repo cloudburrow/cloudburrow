@@ -40,6 +40,11 @@
 # TestInternalLBAndPSCEndpointCarryVMTraffic2140's do),
 # TestServiceDirectoryRegistrationsThroughTheBrowser2357 (given 10);
 # TestPSCEndpointsRegisteredInServiceDirectory2357 is under 2 s.
+# Service Directory round 3 (#2357), on a Mac beside two other instances:
+# TestIAMEnforcementGcloudForwardingRuleServiceDirectory2357 5 s (given 15,
+# about three times, for gcloud's start in the tools container on CI);
+# TestIAMEnforcementServiceDirectoryRegistrations2357 and
+# TestServiceDirectoryLocationsOverGRPC2357 are under 2 s.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -698,6 +703,7 @@ iam	c	TestIAMEnforcementRunAdmin	3
 iam	c	TestIAMEnforcementRunInvoke	18
 iam	c	TestIAMEnforcementStorageCMEK	5
 iam	c	TestIAMEnforcementTerraform	24
+iam	c	TestIAMEnforcementGcloudForwardingRuleServiceDirectory2357	15
 iam	c	TestIAMEnforcementVertexAIRunIdentity	4
 iam	c	TestIAMEnforcementWorkbench	2
 iam	c	TestIAMEnforcementWorkbenchProxyBearer	191

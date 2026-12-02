@@ -32,6 +32,10 @@ func (t *testSD) RegisterOwned(owner string, regs []SDRegistration) error {
 }
 func (t *testSD) UnregisterOwned(owner string) error { return t.sd.UnregisterOwned(owner) }
 func (t *testSD) DropNamespace(owner string) error   { return t.sd.DropNamespace(owner) }
+func (t *testSD) NamespaceExists(name string) bool {
+	_, err := t.sd.GetNamespace(name)
+	return err == nil
+}
 func (t *testSD) NamespaceServices(ns string) map[string]string {
 	return t.sd.NamespaceServices(ns)
 }

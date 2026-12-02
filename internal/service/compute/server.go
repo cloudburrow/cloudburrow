@@ -192,6 +192,9 @@ type Server struct {
 	// sd is Service Directory, where forwarding rules register (#2357,
 	// sdregister.go); nil registers nothing.
 	sd ServiceDirectory
+	// sdAuth checks a registering call's Service Directory permissions
+	// (IAM enforcement, sdcheck.go); nil checks none.
+	sdAuth SDAuthorizer
 	// afterUnlock are what a call left to do once s.mu is released
 	// (Cloud DNS's zones, which read this server's networks): Do runs
 	// them.

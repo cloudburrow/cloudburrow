@@ -92,6 +92,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if rel := opWaitTarget(c); rel != "" {
 		s.waitOp(r.Context(), rel)
 	}
+	// A forwarding rule's Service Directory permissions (#2357).
+	if !s.authorizeSD(w, r, c) {
+		return
+	}
 	out, err := s.Do(c)
 	if err != nil {
 		writeError(w, err)

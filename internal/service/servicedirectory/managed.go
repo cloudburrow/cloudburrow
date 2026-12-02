@@ -22,7 +22,7 @@ import (
 //     endpoint's deletion removes.
 //
 // The refusals' wording and code (FAILED_PRECONDITION) are UNVERIFIED
-// (2026-12-01): the pages quote no error.
+// (re-read 2026-12-02: the pages quote no error).
 
 // ownedError is the refusal of a change to what a forwarding rule
 // registered.
