@@ -109,6 +109,12 @@ func TestCloudSQLConsoleReadPoolConnections(t *testing.T) {
 		return in.State == "RUNNABLE" && (in.Settings.ConnectionPoolConfig == nil || !in.Settings.ConnectionPoolConfig.ConnectionPoolingEnabled) &&
 			len(in.Nodes) == 1 && in.Nodes[0].State == "RUNNABLE"
 	})
+	// A read pool stays RUNNABLE while its nodes start again without the
+	// pooler (#1524), so the patch is done only when its operation is: the
+	// subtests below opened the pool's Cloud SQL Studio, whose sign-in
+	// options read the node, while its server was still being replaced
+	// (main CI 46831933133: 400 on call=options).
+	waitLatestSQLOp(t, svc, project, pool, "UPDATE")
 
 	t.Run("keyboard", func(t *testing.T) {
 		parent := p.t

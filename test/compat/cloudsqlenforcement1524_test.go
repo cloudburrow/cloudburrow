@@ -63,8 +63,14 @@ func TestCloudSQLConnectorEnforcementAndReplica1524(t *testing.T) {
 	t.Cleanup(func() {
 		_, _ = gaddrs.Delete(context.Background(), &computepb.DeleteGlobalAddressRequest{Project: p, Address: rng})
 	})
+	// Private services access, which read replicas of an instance that
+	// requires the connectors need, and a public IP, which the connector
+	// on this machine (outside the network) dials: connect.get answers no
+	// PRIMARY address without ipv4Enabled, as Google's does (#2348), and
+	// the connector then refuses ("instance does not have IP of type
+	// PUBLIC", main CI 46831933133).
 	private := func() *sqladmin.IpConfiguration {
-		return &sqladmin.IpConfiguration{Ipv4Enabled: false, ForceSendFields: []string{"Ipv4Enabled"},
+		return &sqladmin.IpConfiguration{Ipv4Enabled: true,
 			PrivateNetwork: "projects/" + p + "/global/networks/default", AllocatedIpRange: rng}
 	}
 	privateOf := func(in *sqladmin.DatabaseInstance) string {

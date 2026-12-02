@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -91,14 +92,25 @@ func TestComputeEngineMIGCreationRetriesThroughTheBrowser2220(t *testing.T) {
 	p.waitFor(`[...document.querySelectorAll("#view td")].some((c) => c.textContent.includes("RESOURCE_NOT_FOUND"))`)
 	p.waitFor(`[...document.querySelectorAll("#view td")].some((c) => c.textContent.trim() === "Creating")`)
 	// The Errors tab from the keyboard: focus the selected tab, then
-	// ArrowRight to Errors.
+	// ArrowRight along the strip until Errors is selected. Counted from the
+	// strip, not fixed: the Per-instance configs tab (#2319) now
+	// sits between Details and Errors, so two presses stopped short of it.
+	// Each press waits for the selection to move rather than a fixed pause.
+	const selected = `(document.querySelector('[role="tab"][aria-selected="true"]')?.textContent ?? "").trim()`
 	p.waitFor(`document.querySelector('[role="tab"][aria-selected="true"]') !== null`)
-	p.eval(`document.querySelector('[role="tab"][aria-selected="true"]').focus()`, nil)
-	for i := 0; i < 2; i++ {
+	var tabs int
+	p.eval(`document.querySelector('[role="tab"][aria-selected="true"]').closest('[role="tablist"]').querySelectorAll('[role="tab"]').length`, &tabs)
+	for i := 0; i < tabs; i++ {
+		var at string
+		p.eval(selected, &at)
+		if at == "Errors" {
+			break
+		}
+		p.eval(`document.querySelector('[role="tab"][aria-selected="true"]').focus()`, nil)
 		p.eval(`document.activeElement.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }))`, nil)
-		time.Sleep(200 * time.Millisecond)
+		p.waitFor(selected + ` !== ` + strconv.Quote(at))
 	}
-	p.waitFor(`(document.querySelector('[role="tab"][aria-selected="true"]') || {}).textContent.trim() === "Errors"`)
+	p.waitFor(selected + ` === "Errors"`)
 	p.waitFor(`[...document.querySelectorAll('[role="tabpanel"] td')].some((c) => c.textContent.includes("creation failed"))`)
 	p.waitFor(`[...document.querySelectorAll('[role="tabpanel"] th')].some((c) => c.textContent.trim() === "Time")`)
 
