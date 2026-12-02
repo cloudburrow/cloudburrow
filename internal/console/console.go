@@ -1283,6 +1283,10 @@ const (
 	// with its state and the elements it has output, as Google's Job graph
 	// tab draws them; choosing a step shows its properties.
 	KindGraph SectionKind = "graph"
+	// KindSpannerPlan is a Spanner query plan (Section.SpannerPlan, #2388):
+	// Query insights' sampled plan, drawn by the query plan visualizer
+	// Spanner Studio's Explanation tab draws a plan with.
+	KindSpannerPlan SectionKind = "spannerplan"
 )
 
 // PipelineGraph is a KindPipelineGraph section's run: its nodes and the
@@ -1397,6 +1401,9 @@ type Section struct {
 	Visualization string `json:"visualization,omitempty"`
 	// Media is the content when Kind is KindMedia.
 	Media *Media `json:"media,omitempty"`
+	// SpannerPlan is the content when Kind is KindSpannerPlan: Spanner
+	// Studio's result for a plan (its plan nodes, planJson and stats).
+	SpannerPlan json.RawMessage `json:"spannerPlan,omitempty"`
 	// JobGraph is the content when Kind is KindGraph (a Dataflow job's).
 	JobGraph *JobGraph `json:"jobGraph,omitempty"`
 	// Unavailable explains why this one section has no content, so a section

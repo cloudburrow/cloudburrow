@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"cloud.google.com/go/kms/apiv1/kmspb"
@@ -32,9 +33,15 @@ func TestCMEKRESTDataGate(t *testing.T) {
 	claimed := func(method, path string) bool {
 		return s.Claims(httptest.NewRequest(method, path, nil))
 	}
+	// the calls the front always answers, measuring them for the
+	// statistics tables (#2388)
+	measured := func(path string) bool {
+		return strings.HasSuffix(path, ":executeSql") || strings.HasSuffix(path, ":executeStreamingSql") ||
+			strings.HasSuffix(path, ":commit") || strings.HasSuffix(path, ":read")
+	}
 	for _, c := range calls {
-		if claimed(c.method, c.path) {
-			t.Fatalf("%s %s claimed with no customer-managed database", c.method, c.path)
+		if claimed(c.method, c.path) != measured(c.path) {
+			t.Fatalf("%s %s claimed = %v with no customer-managed database", c.method, c.path, !measured(c.path))
 		}
 	}
 	rec, err := s.databaseKeyRecord(ctx, "CreateDatabase", db, []string{key})
@@ -45,8 +52,8 @@ func TestCMEKRESTDataGate(t *testing.T) {
 	s.dbKeys[db] = rec
 	s.mu.Unlock()
 	for _, c := range calls {
-		if claimed(c.method, c.path) {
-			t.Fatalf("%s %s claimed while the key is enabled", c.method, c.path)
+		if claimed(c.method, c.path) != measured(c.path) {
+			t.Fatalf("%s %s claimed = %v while the key is enabled", c.method, c.path, !measured(c.path))
 		}
 	}
 	setSpannerKeyVersion(t, k, key, kmspb.CryptoKeyVersion_DISABLED)
@@ -75,7 +82,7 @@ func TestCMEKRESTDataGate(t *testing.T) {
 		t.Fatal("another database's CreateSession claimed")
 	}
 	setSpannerKeyVersion(t, k, key, kmspb.CryptoKeyVersion_ENABLED)
-	if claimed("POST", "/v1/"+db+"/sessions/s1:executeSql") {
-		t.Fatal("executeSql claimed after the key was re-enabled")
+	if claimed("POST", "/v1/"+db+"/sessions/s1:batchWrite") {
+		t.Fatal("batchWrite claimed after the key was re-enabled")
 	}
 }

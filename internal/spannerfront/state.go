@@ -190,6 +190,17 @@ func (s *Instances) KeepState(ctx context.Context, dir string, logf func(string,
 }
 
 func (s *Instances) restoreState(st *frontstate.Store, in *savedState) error {
+	// the statistics tables' rows (sysstats2388.go): ones that cannot be
+	// read are dropped, not the rest of the state
+	if raw, err := st.ReadCopy(sysStatsCopy); err == nil {
+		if err := s.stats.decode(raw); err != nil {
+			if s.logf != nil {
+				s.logf("spanner front: the query statistics are unreadable, starting without them: %v", err)
+			}
+		} else {
+			st.MarkRead(sysStatsCopy, s.stats.restored())
+		}
+	}
 	changes := make(map[string]*change, len(in.Changes))
 	for name, c := range in.Changes {
 		inst := &instancepb.Instance{}
@@ -426,6 +437,11 @@ func (s *Instances) snapshotState() (*savedState, map[string]frontstate.Copy, er
 		}
 		out.Partitions[name] = savedPartition{Partition: b, Paths: copyBools(p.paths)}
 	}
+	// the statistics tables' rows (sysstats2388.go), written at most every
+	// statsSaveEvery
+	if id := s.stats.toSave(s.now()); id != nil {
+		copies[sysStatsCopy] = frontstate.Copy{Data: id, Encode: s.stats.encode}
+	}
 	return out, copies, nil
 }
 
@@ -462,6 +478,7 @@ func (s *Instances) ResetState() error {
 	s.dbKeys = map[string]*dbKey{}
 	st := s.state
 	s.mu.Unlock()
+	s.stats.reset()
 	if st == nil {
 		return nil
 	}

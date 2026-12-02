@@ -62,6 +62,7 @@ func (s *Instances) ResetProject(ctx context.Context, project string) error {
 	frontstate.DropProject(s.configs, project)
 	frontstate.DropProject(s.partitions, project)
 	s.mu.Unlock()
+	s.stats.drop("projects/" + project)
 	if err := s.save(); err != nil {
 		errs = append(errs, err)
 	}

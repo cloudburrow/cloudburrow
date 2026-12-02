@@ -302,6 +302,8 @@ func (s *Instances) dropRoles(database string) {
 		}
 	}
 	s.dropOptimizer(database)
+	s.stats.drop(database)
+	s.forgetSchema(database)
 }
 
 // roles are database's roles: Google's system roles and those created.
@@ -426,6 +428,8 @@ func (d databases) UpdateDatabaseDdl(ctx context.Context, req *databasepb.Update
 	if err != nil {
 		return nil, err
 	}
+	// the schema the statistics name read columns by (sysstatsrecord2388.go)
+	d.s.forgetSchema(req.GetDatabase())
 	d.s.trackEmuOp(op.GetName())
 	if op.GetError() == nil {
 		d.s.trackRoles(req.GetDatabase(), req.GetStatements(), pg)
