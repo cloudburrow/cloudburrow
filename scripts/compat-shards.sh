@@ -554,8 +554,8 @@ COMPAT_SQL_ALLOYDB_METRICS_TESTS='^TestAlloyDB((PgAudit|ReadPoolAutoscaling)2278
 # resized to 32, retraining one model a minute, about 250 s. And the
 # AlloyDB Omni engine's model relay (#2290), with the official Go clients
 # standing in for Omni's ML agent (no test runs Omni) on the same local
-# models: a cluster, its primary, a few calls and their series, about
-# 150 s; alloydbai went from 3 parts to 4 with it.
+# models: a cluster, its primary, a few calls and their series, 228 s
+# measured 2026-12-02 on Docker Desktop arm64; alloydbai went from 3 parts to 4 with it.
 COMPAT_ALLOYDB_AI_TESTS='^TestAlloyDB(AgentPlatformModels2287|AIRemainder2286|AIForecast2288|AIProxyRetraining2289|OmniModelRelay2290)$'
 # And bqforecast (#2293): BigQuery's AI.FORECAST, AI.DETECT_ANOMALIES and
 # AI.EVALUATE on the instance's own TimesFM 2.5, which the first call

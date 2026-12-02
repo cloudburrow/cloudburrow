@@ -263,7 +263,7 @@ alloydbai	c	TestAlloyDBAIForecast2288	165
 alloydbai	c	TestAlloyDBAIProxyRetraining2289	375
 alloydbai	c	TestAlloyDBAIRemainder2286	300
 alloydbai	c	TestAlloyDBAgentPlatformModels2287	450
-alloydbai	c	TestAlloyDBOmniModelRelay2290	150
+alloydbai	c	TestAlloyDBOmniModelRelay2290	230
 alloydbmetrics	c	TestAlloyDBAdvancedQueryInsights2353	400
 alloydbmetrics	c	TestAlloyDBMLIntegration2285	140
 alloydbmetrics	c	TestAlloyDBPgAudit18Default2291	120
