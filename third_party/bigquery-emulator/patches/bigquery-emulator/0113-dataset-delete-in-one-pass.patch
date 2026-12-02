@@ -22,10 +22,15 @@ Through CloudBurrow's front a dataset of 1,001 tables took 135 s
 natively to delete, and with this patch, googlesqlite's 0111 and 0112
 and the front's own batching (cloudburrow/cloudburrow#2306), 13 s.
 TestDatasetDeleteWithManyTables deletes a dataset of 300 tables: 6.0 s
-natively without the patch, 0.9 s with it; afterwards the dataset and its
-tables are gone, one made again under the same name starts empty and
-takes a table of a dropped name with new columns, and another dataset's
-table is as it was.
+natively without the patch, 0.9 s with it. It counts the engine's
+catalog rebuilds (googlesqlite's Conn.CatalogRebuilds, through the
+test-only server.CatalogRebuilds) rather than timing the delete: one
+tables.delete is exactly one rebuild, and the dataset's deletion exactly
+one in all, where it was 300 without the patch. Its earlier 4 s bound
+failed on CI runners 5-7 times slower than a developer's machine with
+the code unchanged. Afterwards the dataset and its tables are gone, one
+made again under the same name starts empty and takes a table of a
+dropped name with new columns, and another dataset's table is as it was.
 
 Licence: a modification of goccy/bigquery-emulator, which is under the MIT
 License, Copyright (c) 2022 Masaaki Goshima
@@ -179,7 +184,7 @@ CloudBurrow Authors.
 +}
 --- /dev/null
 +++ b/server/cloudburrow_dataset_delete_test.go
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,130 @@
 +package server_test
 +
 +import (
@@ -205,6 +210,15 @@ CloudBurrow Authors.
 +// dataset of the same name starts empty and takes a table of a dropped
 +// name with new columns, and the other dataset's tables are as they were.
 +// Without the patch the delete took 6.0 s natively, with it 0.9 s.
++//
++// It counts the engine's catalog rebuilds (server.CatalogRebuilds) rather
++// than timing the delete: it once failed a 4 s bound on CI runners 5-7
++// times slower than a developer's machine, with the code unchanged, and a
++// time bound loose enough for any runner would not notice a delete that
++// rebuilt at some of its DROPs. The count is exact on any machine: a
++// tables.delete, one DROP, is one rebuild, which shows that the counter
++// sees a DROP's rebuild, and the deletion of the dataset's 300 tables is
++// one rebuild in all, not one a table.
 +func TestDatasetDeleteWithManyTables(t *testing.T) {
 +	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 +	defer cancel()
@@ -252,17 +266,33 @@ CloudBurrow Authors.
 +		must(http.MethodPost, "datasets", fmt.Sprintf(`{"datasetReference":{"projectId":"test","datasetId":%q}}`, ds))
 +	}
 +	const n = 300
-+	for i := 0; i < n; i++ {
++	// One table more than the n the dataset is deleted with, for the
++	// tables.delete that checks the counter.
++	for i := 0; i <= n; i++ {
 +		must(http.MethodPost, "datasets/many/tables", fmt.Sprintf(
 +			`{"tableReference":{"projectId":"test","datasetId":"many","tableId":"t%d"},"schema":{"fields":[{"name":"x","type":"INTEGER"}]}}`, i))
 +	}
 +	query("INSERT INTO `test.many.t1` (x) VALUES (1)")
 +	query("CREATE TABLE `test.other.kept` AS SELECT x FROM `test.many.t1`")
++	rebuilds := func() int64 {
++		t.Helper()
++		r, err := server.CatalogRebuilds(ctx, bqServer)
++		if err != nil {
++			t.Fatal(err)
++		}
++		return r
++	}
++	before := rebuilds()
++	must(http.MethodDelete, fmt.Sprintf("datasets/many/tables/t%d", n), "")
++	if got := rebuilds() - before; got != 1 {
++		t.Fatalf("tables.delete of one table rebuilt the engine's catalog %d times, want 1", got)
++	}
++	before = rebuilds()
 +	start := time.Now()
 +	must(http.MethodDelete, "datasets/many?deleteContents=true", "")
 +	took := time.Since(start)
-+	if took > 4*time.Second {
-+		t.Errorf("deleting a dataset of %d tables took %v", n, took)
++	if got := rebuilds() - before; got != 1 {
++		t.Errorf("deleting a dataset of %d tables rebuilt the engine's catalog %d times, want 1", n, got)
 +	}
 +	if st, b := do(http.MethodGet, "datasets/many", ""); st != http.StatusNotFound {
 +		t.Fatalf("datasets.get of the deleted dataset = %d %s, want 404", st, b)
@@ -284,4 +314,40 @@ CloudBurrow Authors.
 +		t.Fatalf("a table made again under a dropped name = %s, want the row new", b)
 +	}
 +	t.Logf("deleted a dataset of %d tables in %v", n, took)
++}
+--- /dev/null
++++ b/server/cloudburrow_catalog_rebuilds_export_test.go
+@@ -0,0 +1,33 @@
++package server
++
++import (
++	"context"
++	"fmt"
++
++	"github.com/goccy/googlesqlite"
++)
++
++// CatalogRebuilds is how many times the SQL engine's catalog of s's
++// database has been rebuilt (googlesqlite patch 0111's
++// Conn.CatalogRebuilds), for TestDatasetDeleteWithManyTables, which counts
++// the rebuilds of a dataset's deletion rather than timing it. Test-only
++// (CloudBurrow patch, cloudburrow/cloudburrow#2306).
++func CatalogRebuilds(ctx context.Context, s *Server) (int64, error) {
++	conn, err := s.db.Conn(ctx)
++	if err != nil {
++		return 0, err
++	}
++	defer conn.Close()
++	var n int64
++	if err := conn.Raw(func(c interface{}) error {
++		gsqlConn, ok := c.(*googlesqlite.Conn)
++		if !ok {
++			return fmt.Errorf("failed to get *googlesqlite.Conn from %T", c)
++		}
++		n = gsqlConn.CatalogRebuilds()
++		return nil
++	}); err != nil {
++		return 0, err
++	}
++	return n, nil
 +}
