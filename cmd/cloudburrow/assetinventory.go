@@ -85,15 +85,9 @@ const (
 	maxHistoryNames     = 100
 )
 
-// unservedAssetSuffixes are Cloud Asset's other methods: 501, with why.
-var unservedAssetSuffixes = map[string]string{
-	":queryAssets":                        "queryAssets (Cloud Asset Inventory's SQL over assets) is not served by CloudBurrow.",
-	":batchGetEffectiveIamPolicies":       "effectiveIamPolicies:batchGet is not served by CloudBurrow.",
-	":analyzeMove":                        "analyzeMove is not served by CloudBurrow.",
-	":analyzeOrgPolicies":                 "analyzeOrgPolicies is not served by CloudBurrow.",
-	":analyzeOrgPolicyGovernedContainers": "analyzeOrgPolicyGovernedContainers is not served by CloudBurrow.",
-	":analyzeOrgPolicyGovernedAssets":     "analyzeOrgPolicyGovernedAssets is not served by CloudBurrow.",
-}
+// analysisSuffixes are round 2's methods (#2366, assetquery.go and
+// assetanalyze2.go).
+var analysisSuffixes = []string{querySuffix, analyzeMoveSuffix, analyzeOrgSuffix, governedContainersSufx, governedAssetsSuffix, effectiveIAMSuffix}
 
 // isInventoryPath is whether r is one of the inventory's methods.
 func isInventoryPath(p string) bool {
@@ -108,10 +102,7 @@ func isInventoryPath(p string) bool {
 		rest := p[i+len(feedsPart):]
 		return rest == "" || (strings.HasPrefix(rest, "/") && !strings.Contains(rest[1:], "/"))
 	}
-	if strings.HasSuffix(p, "/effectiveIamPolicies:batchGet") {
-		return true
-	}
-	for s := range unservedAssetSuffixes {
+	for _, s := range analysisSuffixes {
 		if strings.HasSuffix(p, s) {
 			return true
 		}
@@ -142,13 +133,18 @@ func (a iamAnalysis) serveInventory(r *http.Request, p string) (any, error) {
 		return a.operation(p)
 	case strings.Contains(p, feedsPart):
 		return a.serveFeeds(r, p)
-	case strings.HasSuffix(p, "/effectiveIamPolicies:batchGet"):
-		return nil, assetUnimplemented("effectiveIamPolicies:batchGet is not served by CloudBurrow.")
-	}
-	for s, why := range unservedAssetSuffixes {
-		if strings.HasSuffix(p, s) {
-			return nil, assetUnimplemented("%s", why)
-		}
+	case strings.HasSuffix(p, effectiveIAMSuffix) && get:
+		return a.batchGetEffectiveIamPolicies(r, strings.TrimSuffix(p, effectiveIAMSuffix))
+	case strings.HasSuffix(p, querySuffix):
+		return a.queryAssets(r, strings.TrimSuffix(p, querySuffix))
+	case strings.HasSuffix(p, analyzeMoveSuffix) && get:
+		return a.analyzeMove(r, strings.TrimSuffix(p, analyzeMoveSuffix))
+	case strings.HasSuffix(p, analyzeOrgSuffix) && get:
+		return a.analyzeOrgPolicies(r, strings.TrimSuffix(p, analyzeOrgSuffix))
+	case strings.HasSuffix(p, governedContainersSufx) && get:
+		return a.analyzeGovernedContainers(r, strings.TrimSuffix(p, governedContainersSufx))
+	case strings.HasSuffix(p, governedAssetsSuffix) && get:
+		return a.analyzeGovernedAssets(r, strings.TrimSuffix(p, governedAssetsSuffix))
 	}
 	return nil, apierror.NotFound("%s %s is not served", r.Method, r.URL.Path)
 }

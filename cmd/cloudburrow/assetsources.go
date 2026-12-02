@@ -45,6 +45,9 @@ type assetDeps struct {
 	run     *runService
 	kms     *kmsService
 	sql     func() *sqladmin.Server
+	// local is a served API's REST base, by its gcloud property
+	// (localAPIs), for the round 2 sources (assetsources2.go).
+	local func(api string) string
 }
 
 const discoveryBase = "https://www.googleapis.com/discovery/v1/apis/"
@@ -101,7 +104,8 @@ func registerAssetSources(r *assetinv.Registry, d assetDeps) {
 		r.Register(assetinv.Source{Service: "pubsub.googleapis.com", Types: []string{"pubsub.googleapis.com/Topic",
 			"pubsub.googleapis.com/Subscription", "pubsub.googleapis.com/Snapshot", "pubsub.googleapis.com/Schema"}, List: d.pubsubAssets})
 		r.Register(assetinv.Source{Service: "bigquery.googleapis.com", Types: []string{"bigquery.googleapis.com/Dataset",
-			"bigquery.googleapis.com/Table", "bigquery.googleapis.com/Routine"}, List: d.bigqueryAssets})
+			"bigquery.googleapis.com/Table", "bigquery.googleapis.com/Routine", "bigquery.googleapis.com/Model",
+			"bigquery.googleapis.com/RowAccessPolicy"}, List: d.bigqueryAssets})
 	}
 	r.Register(assetinv.Source{Service: "iam.googleapis.com", Types: []string{"iam.googleapis.com/ServiceAccount", "iam.googleapis.com/Role"},
 		List: d.iamAssets})
@@ -122,6 +126,7 @@ func registerAssetSources(r *assetinv.Registry, d assetDeps) {
 			"cloudkms.googleapis.com/CryptoKey", "cloudkms.googleapis.com/CryptoKeyVersion", "cloudkms.googleapis.com/ImportJob",
 			"cloudkms.googleapis.com/EkmConnection"}, List: d.kmsAssets})
 	}
+	registerRESTAssetSources(r, d)
 }
 
 // ---- Compute Engine ----
@@ -420,6 +425,9 @@ func (d assetDeps) bigqueryAssets(ctx context.Context, project string) []assetin
 	}
 	for _, ds := range list.Datasets {
 		id := ds.DatasetReference.DatasetID
+		if strings.HasPrefix(id, queryDatasetPrefix) {
+			continue // a queryAssets call's own tables, while it runs
+		}
 		var data map[string]any
 		if bigqueryREST(ctx, addr, http.MethodGet, "projects/"+p+"/datasets/"+url.PathEscape(id), nil, &data) != nil {
 			continue
@@ -438,7 +446,33 @@ func (d assetDeps) bigqueryAssets(ctx context.Context, project string) []assetin
 				if bigqueryREST(ctx, addr, http.MethodGet, "projects/"+p+"/datasets/"+url.PathEscape(id)+"/tables/"+url.PathEscape(t.TableReference.TableID), nil, &td) != nil {
 					continue
 				}
-				r := mk("Table", dsName+"/tables/"+t.TableReference.TableID, loc, td)
+				tName := dsName + "/tables/" + t.TableReference.TableID
+				r := mk("Table", tName, loc, td)
+				r.Parent, r.ParentType = "//bigquery.googleapis.com/"+dsName, "bigquery.googleapis.com/Dataset"
+				out = append(out, r)
+				// Its row access policies (#2366), each with its grantees
+				// as its policy, as getIamPolicy reads them.
+				var rap struct {
+					RowAccessPolicies []map[string]any `json:"rowAccessPolicies"`
+				}
+				if bigqueryREST(ctx, addr, http.MethodGet, "projects/"+p+"/datasets/"+url.PathEscape(id)+"/tables/"+url.PathEscape(t.TableReference.TableID)+"/rowAccessPolicies", nil, &rap) == nil {
+					for _, rp := range rap.RowAccessPolicies {
+						ref, _ := rp["rowAccessPolicyReference"].(map[string]any)
+						pr := mk("RowAccessPolicy", tName+"/rowAccessPolicies/"+astr(ref["policyId"]), loc, rp)
+						pr.Parent, pr.ParentType = "//bigquery.googleapis.com/"+tName, "bigquery.googleapis.com/Table"
+						out = append(out, pr)
+					}
+				}
+			}
+		}
+		var models struct {
+			Models []map[string]any `json:"models"`
+		}
+		if bigqueryREST(ctx, addr, http.MethodGet, "projects/"+p+"/datasets/"+url.PathEscape(id)+"/models?maxResults=1000", nil, &models) == nil {
+			for _, m := range models.Models {
+				ref, _ := m["modelReference"].(map[string]any)
+				r := mk("Model", dsName+"/models/"+astr(ref["modelId"]), loc, m)
+				r.IAMPolicy = nil // a model keeps no policy of its own
 				r.Parent, r.ParentType = "//bigquery.googleapis.com/"+dsName, "bigquery.googleapis.com/Dataset"
 				out = append(out, r)
 			}
