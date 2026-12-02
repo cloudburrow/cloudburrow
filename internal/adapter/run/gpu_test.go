@@ -50,8 +50,19 @@ func TestRunServiceGPU2209(t *testing.T) {
 		!strings.Contains(m, "requests:\n              cpu: \"10m\"\n              memory: \"256Mi\"") {
 		t.Errorf("manifest has no GPU limit:\n%s", m)
 	}
-	if strings.Contains(m, "nodeSelector") {
+	if strings.Contains(m, "\n      nodeSelector") || strings.Contains(m, "        nodeSelector:") {
 		t.Errorf("the node selector reached the pod (the cluster has one node):\n%s", m)
+	}
+	// The type and the zonal redundancy setting read back.
+	in := gpuService("nvidia-l4", limits, false)
+	off := true
+	in.Template.GpuZonalRedundancyDisabled = &off
+	k := ksvc{}
+	k.Spec.Template.Metadata.Annotations = map[string]string{annPodConfig: podConfigAnnotation(in.Template)}
+	back := &runpb.RevisionTemplate{}
+	readPodConfig(k.Spec.Template.Metadata.Annotations, back)
+	if back.GetNodeSelector().GetAccelerator() != "nvidia-l4" || !back.GetGpuZonalRedundancyDisabled() {
+		t.Errorf("read back = %v", back)
 	}
 }
 

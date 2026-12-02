@@ -111,11 +111,19 @@ func TestRemoteComputeServesACloudRunGPUService2209(t *testing.T) {
 		t.Errorf("the service reads back without its accelerator: %v", svc.GetTemplate())
 	}
 
-	// Its pod asks for the GPU.
-	limits, err := kubectl("get", "pods", "-A", "-l", "serving.knative.dev/configuration="+id, "-o",
-		`jsonpath={range .items[*].spec.containers[?(@.name=="user-container")]}{.resources.limits.nvidia\.com/gpu}{"\n"}{end}`)
+	// Its pod asks for the GPU: the only one in the cluster that does (the
+	// Knative Service's name is the adapter's scoped one, not the ID).
+	var limits string
+	for deadline := time.Now().Add(time.Minute); ; {
+		limits, err = kubectl("get", "pods", "-A", "-o",
+			`jsonpath={range .items[*].spec.containers[*]}{.resources.limits.nvidia\.com/gpu}{"\n"}{end}`)
+		if err == nil && strings.Contains(limits, "1") || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(2 * time.Second)
+	}
 	if err != nil || !strings.Contains(limits, "1") {
-		t.Fatalf("the revision's pod asks for no GPU: %v %q", err, limits)
+		t.Fatalf("no pod of the cluster asks for the GPU: %v %q", err, limits)
 	}
 
 	req, err := http.NewRequestWithContext(rctx, http.MethodGet, "http://"+ingressAddr+"/", nil)
