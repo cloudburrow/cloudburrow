@@ -49,8 +49,11 @@ type dataflowService struct {
 	// private answers the private services addresses on a job's VPC
 	// network (beamrun.Docker.Private); nil for none.
 	private func(project, network, subnetwork, region string) []beamrun.PrivateService
-	server  *grpctransport.Server
-	api     *dataflow.Server
+	// vpc attaches a job's workers to its network's VMs
+	// (beamrun.Docker.VPC, dataflowvpc.go); nil for none.
+	vpc    func(ctx context.Context, req beamrun.VPCRequest) (*beamrun.VPCAttachment, error)
+	server *grpctransport.Server
+	api    *dataflow.Server
 	// snapTmp is an ephemeral instance's snapshots directory, removed
 	// when it stops.
 	snapTmp string
@@ -125,6 +128,7 @@ func (s *dataflowService) Start(ctx context.Context) error {
 		RegistryToken: s.registryToken,
 		Snapshots:     snaps,
 		Private:       s.private,
+		VPC:           s.vpc,
 		Logf:          func(format string, args ...any) { fmt.Printf("cloudburrow: "+format+"\n", args...) }}
 	launcher := flexLauncher{d: s.docker}
 	opts := dataflow.Options{State: state, Engine: dataflowEngine{d: s.docker},
@@ -241,7 +245,8 @@ func (l flexLauncher) yamlPipelineText(ctx context.Context, args []string) strin
 func (l flexLauncher) Launch(ctx context.Context, f dataflow.FlexLaunch) error {
 	fl := beamrun.Flex{Project: f.Project, Location: f.Location, JobName: f.JobName, Image: f.Image, Args: f.Args,
 		TempLocation: f.TempLocation, StagingLocation: f.StagingLocation, MaxWorkers: f.MaxWorkers, Update: f.Update,
-		TransformNameMapping: f.TransformNameMapping, Network: f.Network, Subnetwork: f.Subnetwork}
+		TransformNameMapping: f.TransformNameMapping, Network: f.Network, Subnetwork: f.Subnetwork,
+		ServiceAccount: f.ServiceAccount}
 	if name, ok := beamrun.ProvidedFlexTemplate(f.Image); ok && l.provided != nil {
 		tpl, dir, found, err := l.provided.FlexTemplate(ctx, name)
 		if err != nil {
@@ -286,7 +291,8 @@ func (e dataflowEngine) Run(ctx context.Context, run dataflow.Run, r dataflow.Re
 	job := beamrun.Job{Project: run.Project, JobID: run.JobID, Name: run.Name, Streaming: run.Streaming,
 		PipelineURL: run.PipelineURL, Options: run.Options, SDK: run.SDK, SDKVersion: run.SDKVersion,
 		Workers: run.MaxWorkers, Drain: run.Drain, Snapshot: run.SnapshotID,
-		Network: run.Network, Subnetwork: run.Subnetwork, Region: run.Location}
+		Network: run.Network, Subnetwork: run.Subnetwork, Region: run.Location,
+		ServiceAccount: run.ServiceAccount}
 	// A Google-provided template's Python workers install its
 	// requirements' dependencies from the packages seeded for it.
 	if run.Labels["goog-dataflow-provided-template-name"] != "" && run.SDK == "Python" {

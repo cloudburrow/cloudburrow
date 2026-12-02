@@ -51,6 +51,13 @@ type Gateway struct {
 	// AllTraffic is egress ALL_TRAFFIC: what is not the network's also
 	// leaves through it, and so needs Cloud NAT to reach the internet.
 	AllTraffic bool
+	// Worker is a Dataflow job's workers' gateway (workergateways.go),
+	// not Cloud Run's: SetGateways keeps it, and Gateways leaves it out.
+	Worker bool
+	// ServiceAccount is the service account the gateway's clients run
+	// as (a Dataflow job's), which firewall rules' sourceServiceAccounts
+	// and targetServiceAccounts match.
+	ServiceAccount string
 }
 
 // GatewayState is a gateway as the Run side runs it: its address on the
@@ -82,6 +89,12 @@ func (s *Server) SetGateways(gws []Gateway) []GatewayState {
 	defer s.mu.Unlock()
 	old := s.gateways
 	s.gateways = map[string]*runGateway{}
+	// Dataflow jobs' gateways are not Cloud Run's to replace.
+	for k, g := range old {
+		if g.Worker {
+			s.gateways[k] = g
+		}
+	}
 	var out []GatewayState
 	for _, g := range gws {
 		if sub, ok := s.res[g.Subnetwork]; ok {
@@ -123,6 +136,9 @@ func (s *Server) Gateways() []GatewayState {
 	defer s.mu.Unlock()
 	var out []GatewayState
 	for _, g := range s.gateways {
+		if g.Worker {
+			continue
+		}
 		st := g.GatewayState
 		if p, ok := s.pods[gwRel(g.Key)]; ok && s.opts.Now().Sub(p.seen) < podFresh {
 			st.Pod = p.ip
@@ -176,7 +192,7 @@ func v4(v uint32) string {
 func (s *Server) gatewayVMNetsLocked() []vmNet {
 	var out []vmNet
 	for _, g := range s.gateways {
-		out = append(out, vmNet{rel: gwRel(g.Key), name: "gateway", network: g.Network, ip: g.IP, tags: g.Tags,
+		out = append(out, vmNet{rel: gwRel(g.Key), name: "gateway", network: g.Network, ip: g.IP, tags: g.Tags, sa: g.ServiceAccount,
 			running: true, project: strings.Split(g.Network, "/")[1], zone: g.Region + "-a", gateway: true})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].rel < out[j].rel })
@@ -212,6 +228,14 @@ func (s *Server) serveGatewayVPC(w http.ResponseWriter, r *http.Request, g *runG
 	s.mu.Lock()
 	inst := obj{"selfLink": gwRel(g.Key), "name": "gateway", "zone": g.Region + "-a", "status": stRunning, "_gateway": g.Key,
 		"networkInterfaces": []any{obj{"network": g.Network, "networkIP": g.IP, "accessConfigs": []any{}}}}
+	if g.Worker {
+		// A Dataflow job's workers' tags and account, which the network's
+		// egress rules that apply to them are chosen by.
+		inst["tags"] = obj{"items": strsToAny(g.Tags)}
+		if g.ServiceAccount != "" {
+			inst["serviceAccounts"] = []any{obj{"email": g.ServiceAccount}}
+		}
+	}
 	text, ok := s.vpcConfigLocked(inst, r.URL.Query().Get("pod"))
 	s.mu.Unlock()
 	if !ok {
@@ -263,8 +287,24 @@ func (s *Server) GatewayRanges(key string) []string {
 	if !ok {
 		return nil
 	}
-	reach := map[string]bool{g.Network: true}
-	for _, n := range s.peeredNetworksLocked(g.Network) {
+	return s.networkRangesLocked(g.Network)
+}
+
+// NetworkRanges are the IPv4 ranges a client on network reaches over it,
+// as GatewayRanges answers them for a gateway on it (a Dataflow job's
+// workers route them to their gateway, workergateways.go).
+func (s *Server) NetworkRanges(network string) []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, ok := s.res[network]; !ok {
+		return nil
+	}
+	return s.networkRangesLocked(network)
+}
+
+func (s *Server) networkRangesLocked(network string) []string {
+	reach := map[string]bool{network: true}
+	for _, n := range s.peeredNetworksLocked(network) {
 		reach[n] = true
 	}
 	var out []string

@@ -23,6 +23,10 @@ func (s *Server) startLocked(key string, r *jobRec) {
 		Options:     opts, SDK: lowerSDK(sdk), SDKVersion: ver, SDKName: sdk, MaxWorkers: maxWorkers(j),
 		SnapshotID: j.CreatedFromSnapshotId, Labels: maps.Clone(j.Labels)}
 	run.Network, run.Subnetwork = workerNetwork(j)
+	run.ServiceAccount = j.GetEnvironment().GetServiceAccountEmail()
+	if run.ServiceAccount == "" {
+		run.ServiceAccount = optString(opts, "serviceAccount", "service_account_email")
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	drain := make(chan struct{})
 	r.cancel, r.drain, r.drained, r.done = cancel, drain, false, make(chan struct{})

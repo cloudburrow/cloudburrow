@@ -511,3 +511,60 @@ func (s *Server) endpointHealthsLocked(neg string, e obj) []any {
 	}
 	return out
 }
+
+// firewallAllowsFromLocked is firewallAllowsLocked for a source that is
+// an address with network tags and a service account, which an ingress
+// rule's sourceTags and sourceServiceAccounts match as well as its
+// sourceRanges (https://docs.cloud.google.com/firewall/docs/firewalls:
+// a rule with both source ranges and source tags matches either).
+func (s *Server) firewallAllowsFromLocked(v vmNet, src string, tags []string, sa string, port int) bool {
+	ip := net.ParseIP(src)
+	var rules []fwRule
+	for _, o := range s.firewallsOfLocked(v.network) {
+		if str(o, "direction") == "EGRESS" || !appliesTo(o, v) {
+			continue
+		}
+		p, _ := o["priority"].(float64)
+		rules = append(rules, fwRule{o: o, prio: int(p), deny: len(sliceOf(o["denied"])) > 0})
+	}
+	sort.SliceStable(rules, func(i, j int) bool {
+		if rules[i].prio != rules[j].prio {
+			return rules[i].prio < rules[j].prio
+		}
+		return rules[i].deny && !rules[j].deny
+	})
+	inRanges := func(l []string, ip net.IP) bool {
+		if ip == nil {
+			return false
+		}
+		for _, r := range l {
+			if _, n, err := net.ParseCIDR(r); err == nil && n.Contains(ip) {
+				return true
+			}
+			if r == ip.String() {
+				return true
+			}
+		}
+		return false
+	}
+	for _, r := range rules {
+		matched := inRanges(strsAny(r.o["sourceRanges"]), ip) || anyIn(tags, strsAny(r.o["sourceTags"])) ||
+			(sa != "" && hasStr(strsAny(r.o["sourceServiceAccounts"]), sa))
+		if !matched {
+			continue
+		}
+		if dst := strsAny(r.o["destinationRanges"]); len(dst) > 0 && !inRanges(dst, net.ParseIP(v.ip)) {
+			continue
+		}
+		entries := sliceOf(r.o["allowed"])
+		if r.deny {
+			entries = sliceOf(r.o["denied"])
+		}
+		for _, e := range entries {
+			if protoPortMatch(objOf(e), port) {
+				return !r.deny
+			}
+		}
+	}
+	return false
+}

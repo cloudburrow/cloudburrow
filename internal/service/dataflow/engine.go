@@ -48,6 +48,10 @@ type Run struct {
 	// workers run on, as the job names them ("" both: the default
 	// network).
 	Network, Subnetwork string
+	// ServiceAccount is the job's worker service account
+	// (environment.serviceAccountEmail, or its serviceAccount pipeline
+	// option); "" the project's Compute Engine default service account.
+	ServiceAccount string
 	// Labels are the job's labels (a Google-provided template's job has
 	// goog-dataflow-provided-template-name).
 	Labels map[string]string

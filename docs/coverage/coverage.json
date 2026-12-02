@@ -17116,6 +17116,9 @@
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
+          "test/compat/dataflowvpc2266_test.go:120 TestDataflowProvidedKafkaToKafkaOnItsVPC",
+          "test/compat/dataflowvpc2266_test.go:173 TestDataflowProvidedKafkaToKafkaFirewallDenies",
+          "test/compat/dataflowvpc2266_test.go:261 TestPythonDataflowWorkersTakeConnections",
           "test/compat/iap2160_test.go:224 TestGcloudStartIAPTunnel",
           "test/compat/relayfirewall2180_test.go:43 TestRelayedConnectionsFollowTheEgressFirewall"
         ]
@@ -18352,7 +18355,8 @@
           "test/compat/compute_test.go:384 TestTerraformComputeNetworkAndSubnetwork",
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
-          "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient"
+          "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
+          "test/compat/dataflowvpc2266_test.go:120 TestDataflowProvidedKafkaToKafkaOnItsVPC"
         ]
       },
       {
@@ -19894,6 +19898,7 @@
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
+          "test/compat/dataflowvpc2266_test.go:120 TestDataflowProvidedKafkaToKafkaOnItsVPC",
           "test/compat/vpcipv6_2140_test.go:45 TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140"
         ]
       },
@@ -25501,9 +25506,9 @@
           "test/compat/dataflowjdbc2215_test.go:144 TestDataflowProvidedJdbcToBigQuery",
           "test/compat/dataflowjms2266_test.go:169 TestGcloudDataflowProvidedPubSubToJmsAndMqtt",
           "test/compat/dataflowjms2266_test.go:248 TestDataflowProvidedJmsToPubSub",
-          "test/compat/dataflowkafka2266_test.go:167 TestDataflowProvidedKafkaToBigQuery",
-          "test/compat/dataflowkafka2266_test.go:212 TestDataflowProvidedKafkaToKafka",
-          "test/compat/dataflowkafka2266_test.go:276 TestGcloudDataflowProvidedKafkaToGCS",
+          "test/compat/dataflowkafka2266_test.go:225 TestDataflowProvidedKafkaToBigQuery",
+          "test/compat/dataflowkafka2266_test.go:270 TestDataflowProvidedKafkaToKafka",
+          "test/compat/dataflowkafka2266_test.go:334 TestGcloudDataflowProvidedKafkaToGCS",
           "test/compat/dataflowparquet2215_test.go:38 TestDataflowProvidedBigQueryToParquet",
           "test/compat/dataflowprovidedbigtablecs2281_test.go:175 TestDataflowProvidedBigtableChangeStreamsToBigQuery",
           "test/compat/dataflowprovidedbigtablecs2281_test.go:232 TestDataflowProvidedBigtableChangeStreamsToGCS",
@@ -25518,6 +25523,8 @@
           "test/compat/dataflowprovidedstreams2256_test.go:208 TestDataflowProvidedSpannerChangeStreamsToBigQuery",
           "test/compat/dataflowprovidedstreams2256_test.go:261 TestGcloudDataflowProvidedSpannerChangeStreamsToPubSub",
           "test/compat/dataflowprovidedxlang2256_test.go:29 TestGcloudDataflowProvidedXlangTextToBigQuery",
+          "test/compat/dataflowvpc2266_test.go:120 TestDataflowProvidedKafkaToKafkaOnItsVPC",
+          "test/compat/dataflowvpc2266_test.go:173 TestDataflowProvidedKafkaToKafkaFirewallDenies",
           "test/compat/dataflowyaml2255_test.go:80 TestGcloudDataflowYAMLRun",
           "test/compat/dataflowyaml2256_test.go:116 TestGcloudDataflowYAMLRunUserPackages",
           "test/compat/dataflowyaml2256_test.go:209 TestGcloudDataflowYAMLRunJavaProvider",
@@ -25550,6 +25557,7 @@
           "test/compat/dataflowgo2215_test.go:97 TestGoDataflowWordCount",
           "test/compat/dataflowjava2215_test.go:112 TestJavaDataflowWordCount",
           "test/compat/dataflowjavapubsub2215_test.go:30 TestJavaDataflowPubsub",
+          "test/compat/dataflowvpc2266_test.go:261 TestPythonDataflowWorkersTakeConnections",
           "test/compat/dataflowxlang2215_test.go:129 TestPythonDataflowBeamYAMLJavaProvider",
           "test/compat/dataflowxlang2215_test.go:77 TestPythonDataflowBigtableRead"
         ]

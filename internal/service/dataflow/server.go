@@ -93,6 +93,10 @@ type FlexLaunch struct {
 	// Network and Subnetwork are the launch environment's, the workers'
 	// VPC network and subnetwork.
 	Network, Subnetwork string
+	// ServiceAccount is the launch environment's serviceAccountEmail, the
+	// account the job's workers (and its launcher) run as; "" the
+	// default.
+	ServiceAccount string
 }
 
 // Options are the server's collaborators.
