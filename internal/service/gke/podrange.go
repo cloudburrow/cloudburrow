@@ -110,9 +110,9 @@ type NodeNetwork struct {
 }
 
 // AutopilotPool is the node pool an Autopilot cluster's node is reported
-// in, as Google names an Autopilot cluster's first pool (UNVERIFIED,
-// 2026-12-02: Google documents that it manages Autopilot's node pools,
-// not their names).
+// in, as Google names an Autopilot cluster's first pool
+// (UNVERIFIED, re-read 2026-12-02: Google documents that it manages
+// Autopilot's node pools, not their names).
 const AutopilotPool = "default-pool"
 
 // PoolNetwork is what a node pool's nodes are on the network: their

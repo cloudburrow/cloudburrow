@@ -32,7 +32,7 @@ import (
 // endpoint, with authorized networks enabled, answers only the blocks
 // listed: this machine's own connections come from 127.0.0.1, the
 // endpoint's address, so a block holding it lets them in (Google gives
-// no local equivalent; UNVERIFIED, 2026-12-02); with the private endpoint
+// no local equivalent; UNVERIFIED, re-read 2026-12-02); with the private endpoint
 // on (enablePrivateEndpoint) it answers nothing from this machine, and
 // the cluster's endpoint is the private one, as Google reports it.
 // CloudBurrow's own calls reach the API server on a port of their own,
@@ -73,8 +73,8 @@ func authorizedNetworks(c *containerpb.Cluster) *containerpb.MasterAuthorizedNet
 }
 
 // checkAuthorizedNetworks checks a config's blocks: IPv4 CIDR ranges, at
-// most maxAuthorizedBlocks (INVALID_ARGUMENT, wording UNVERIFIED,
-// 2026-12-02).
+// most maxAuthorizedBlocks (INVALID_ARGUMENT; the wording is
+// UNVERIFIED, re-read 2026-12-02).
 func checkAuthorizedNetworks(a *containerpb.MasterAuthorizedNetworksConfig) error {
 	if a == nil {
 		return nil
@@ -154,7 +154,7 @@ func (s *Server) prepareControlPlane(c *containerpb.Cluster, project, location s
 		// VPC Network Peering: GKE's peering of the network, named
 		// gke-nHASH-HASH-peer (the form GKE's peerings are seen with;
 		// Google documents only that peeringName is "the peering name in
-		// the customer VPC used by this cluster", UNVERIFIED, 2026-12-02).
+		// the customer VPC used by this cluster", UNVERIFIED, re-read 2026-12-02).
 		pc.PeeringName = "gke-n" + shortHash(c.GetId()) + shortHash("peer" + c.GetId())[:4] + "-" + shortHash(c.GetName())[:4] + "-peer"
 		return nil
 	}

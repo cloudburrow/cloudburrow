@@ -68,8 +68,8 @@ func masterRel(cluster string) string { return "gke-masters/" + cluster }
 
 // googlePeerNetwork is the network of Google's a cluster's peering is
 // with, as Google's peerings show it
-// (projects/gke-prod-REGION-HASH/global/networks/gke-nHASH-net; UNVERIFIED,
-// 2026-12-02: Google documents no form).
+// (projects/gke-prod-REGION-HASH/global/networks/gke-nHASH-net;
+// UNVERIFIED, re-read 2026-12-02: Google documents no form).
 func googlePeerNetwork(m *GKEMaster) string {
 	h := strings.TrimSuffix(strings.TrimPrefix(m.Peering, "gke-"), "-peer")
 	if i := strings.Index(h, "-"); i > 0 {

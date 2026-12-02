@@ -1021,7 +1021,15 @@ func (p gkeClustersProvider) CreateForm() (string, []console.Field) {
 		{Name: "externalCP", Label: "Access control plane using its external IP address", Type: "checkbox", Default: "true", Section: "Networking",
 			ShowWhen: "access=Private cluster"},
 		{Name: "masterRange", Label: "Control plane IP range", Type: "text", Section: "Networking", ShowWhen: "access=Private cluster",
-			Help: "A /28 that overlaps no range of the network, such as 172.16.0.32/28; GKE adds the -master firewall rule from it. Optional for Autopilot."},
+			Help: "A /28 that overlaps no range of the network, such as 172.16.0.32/28; GKE adds the -master firewall rule from it and peers the network with the control plane's. Without one the control plane is reached over Private Service Connect, at an address of the node subnet."},
+		// Google's control plane access settings (kubernetes-engine/docs/
+		// how-to/authorized-networks, read 2026-12-02, #2365 round 3).
+		{Name: "globalAccess", Label: "Enable control plane global access", Type: "checkbox", Section: "Networking", ShowWhen: "access=Private cluster",
+			Help: "The private endpoint answers the network's addresses in every region, not only the cluster's."},
+		{Name: "authNets", Label: "Enable control plane authorized networks", Type: "checkbox", Section: "Networking",
+			Help: "Only the listed ranges reach the control plane's external endpoint. Connections from this machine come from 127.0.0.1."},
+		{Name: "authCidrs", Label: "Authorized networks", Type: "text", Section: "Networking", ShowWhen: "authNets", Pattern: `^\s*([0-9.]+\/[0-9]+\s*(,\s*[0-9.]+\/[0-9]+\s*)*)?$`,
+			Help: "Comma-separated IPv4 ranges, at most 100, such as 127.0.0.1/32,10.0.0.0/8."},
 		{Name: "nodes", Label: "Number of nodes", Type: "text", Default: "3", Section: "Node pools: default-pool", ShowWhen: "mode=Standard", Pattern: `^[0-9]+$`},
 		{Name: "machine", Label: "Machine type", Type: "text", Default: "e2-medium", Section: "Node pools: default-pool", ShowWhen: "mode=Standard"},
 		{Name: "pools", Label: "More node pools", Type: console.GroupFieldType, Section: "Node pools", ShowWhen: "mode=Standard",

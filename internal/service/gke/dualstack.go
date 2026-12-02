@@ -20,7 +20,7 @@ import (
 
 // checkDualStack checks and completes a dual-stack cluster's
 // ipAllocationPolicy against its subnet: it must be VPC-native and its
-// subnet dual-stack (INVALID_ARGUMENT, wording UNVERIFIED, 2026-12-02).
+// subnet dual-stack (INVALID_ARGUMENT, wording UNVERIFIED, re-read 2026-12-02).
 func (s *Server) checkDualStack(c *containerpb.Cluster, project, location string) error {
 	ip := c.GetIpAllocationPolicy()
 	switch ip.GetStackType() {

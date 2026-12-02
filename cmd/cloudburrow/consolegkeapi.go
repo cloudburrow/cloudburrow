@@ -12,6 +12,7 @@ import (
 
 	"cloud.google.com/go/container/apiv1/containerpb"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/durationpb"
 
 	"github.com/cloudburrow/cloudburrow/internal/console"
@@ -154,8 +155,11 @@ func (p gkeClustersProvider) servedDetail(ctx context.Context, project string, c
 	if pc := c.GetPrivateClusterConfig(); pc.GetEnablePrivateNodes() {
 		networking.Properties = append(networking.Properties,
 			console.Property{Label: "Control plane address range", Value: unsetAs(pc.GetMasterIpv4CidrBlock(), "—")},
-			console.Property{Label: "Private endpoint", Value: unsetAs(pc.GetPrivateEndpoint(), "—")})
+			console.Property{Label: "Private endpoint", Value: unsetAs(pc.GetPrivateEndpoint(), "—")},
+			console.Property{Label: "Control plane global access", Value: gkeEnabledText(pc.GetMasterGlobalAccessConfig().GetEnabled())})
 	}
+	networking.Properties = append(networking.Properties, console.Property{Label: "Control plane authorized networks",
+		Value: gkeAuthorizedNetworksText(c.GetMasterAuthorizedNetworksConfig()), Action: "authnets", ActionText: "Edit control plane authorized networks"})
 	security := console.PropertyGroup{Heading: "Security", Properties: []console.Property{
 		{Label: "Legacy authorization", Value: gkeEnabledText(c.GetLegacyAbac().GetEnabled()), Action: "abac", ActionText: "Edit legacy authorization"},
 		gkeRotationProperty(p.rotation(project, c)),
@@ -320,6 +324,7 @@ func (p gkeClustersProvider) servedActions(ctx context.Context, project string, 
 		upgrade,
 		gkeMaintenanceAction(c),
 		gkeNetworkPolicyAction(c),
+		gkeAuthorizedNetworksAction(c),
 		gkeLegacyAbacAction(c),
 		gkeZonesAction(c),
 	}
@@ -383,6 +388,17 @@ func (p gkeClustersProvider) servedAct(ctx context.Context, project string, c *c
 		return p.moreSettingsAct(ctx, name, action, v)
 	case "netpolicy", "abac":
 		return p.settingsAct(ctx, name, c, action, v)
+	case "authnets":
+		u := &containerpb.ClusterUpdate{DesiredMasterAuthorizedNetworksConfig: gkeAuthorizedNetworks(v["enabled"] == "true" || v["enabled"] == "on", v["cidrs"])}
+		if c.GetPrivateClusterConfig().GetEnablePrivateNodes() {
+			on := v["global"] == "true" || v["global"] == "on"
+			u.DesiredMasterAuthorizedNetworksConfig.PrivateEndpointEnforcementEnabled = proto.Bool(v["enforce"] == "true" || v["enforce"] == "on")
+			if on != c.GetPrivateClusterConfig().GetMasterGlobalAccessConfig().GetEnabled() {
+				u.DesiredPrivateClusterConfig = &containerpb.PrivateClusterConfig{MasterGlobalAccessConfig: &containerpb.PrivateClusterMasterGlobalAccessConfig{Enabled: on}}
+			}
+		}
+		_, err := api.UpdateCluster(ctx, &containerpb.UpdateClusterRequest{Name: name, Update: u})
+		return gkeStatusErr(err)
 	case "maintenance":
 		mp, err := gkeParseMaintenance(v["window"], v["exclusions"])
 		if err != nil {
@@ -450,6 +466,12 @@ func (p gkeClustersProvider) servedCreate(ctx context.Context, project string, v
 		c.PrivateClusterConfig = &containerpb.PrivateClusterConfig{EnablePrivateNodes: true,
 			EnablePrivateEndpoint: v["externalCP"] != "true" && v["externalCP"] != "on",
 			MasterIpv4CidrBlock:   strings.TrimSpace(v["masterRange"])}
+		if v["globalAccess"] == "true" || v["globalAccess"] == "on" {
+			c.PrivateClusterConfig.MasterGlobalAccessConfig = &containerpb.PrivateClusterMasterGlobalAccessConfig{Enabled: true}
+		}
+	}
+	if v["authNets"] == "true" || v["authNets"] == "on" {
+		c.MasterAuthorizedNetworksConfig = gkeAuthorizedNetworks(true, v["authCidrs"])
 	}
 	if v["mode"] == "Standard" {
 		n, err := strconv.Atoi(strings.TrimSpace(v["nodes"]))

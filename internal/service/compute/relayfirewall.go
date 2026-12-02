@@ -327,7 +327,7 @@ func (s *Server) remoteInstanceLocked(self vmNet, addr netip.Addr) (inst, vpc ma
 // policy, "network:NETWORK/region:REGION/firewallPolicy:ID" for a regional
 // one and "TIER/firewallPolicy:ID" for a hierarchical one, TIER its
 // place from the organization (0) down, which the page calls the "folder
-// tier index" without an example (UNVERIFIED, 2026-12-02); policy rules
+// tier index" without an example (UNVERIFIED, re-read 2026-12-02); policy rules
 // have no logging metadata option, so the metadata is always written.
 func (s *Server) policyLogLocked(inst obj, self vmNet, st fwStage, rule obj, dir string, src, dst netip.AddrPort, proto string) *FirewallLogEntry {
 	if rule == nil || rule["enableLogging"] != true {
