@@ -1426,6 +1426,13 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			// service connection policies (#2141).
 			sqlAdminSrv.SetAutoConnector(sqlAutoConnections{svc: computeSvc})
 		}
+		// DatabaseInstance.tags are Resource Manager's tag bindings (#1524).
+		sqlAdminSrv.SetTagBinder(func() sqladmin.TagBinder {
+			if projectRegistry != nil {
+				return projectRegistry
+			}
+			return nil
+		})
 		// executeSql reads a user's password from Secret Manager (#1462).
 		if secretsSvc != nil {
 			sqlAdminSrv.SetSecretAccessor(buildSecretAccessor{svc: secretsSvc})
@@ -2023,6 +2030,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// account's tokens from the metadata server (#1963).
 		if computeEnabled(cfg) {
 			published["compute"], published["metadata"], published["compute-relay"] = true, true, true
+			// A VM's Cloud SQL connector reaches the Admin API, and its
+			// Private Service Connect endpoints' port 3307 the connector
+			// listener pods reach (#2348).
+			if sqlAdminSrv != nil {
+				published["sqladmin"], published["cloudsql-connector"] = true, true
+			}
 			// Its Ops Agent writes to Cloud Logging and Cloud Monitoring
 			// (#2139, computeopsagent.go), when they are served.
 			published["logging"], published["monitoring"] = true, true
@@ -2117,9 +2130,21 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// Pods have a connector listener of their own, on any port: the
 	// Service maps 3307 to it, so a Cloud SQL volume works even while
 	// another instance on this machine holds 3307.
-	if sqlAdminSrv != nil && hostComp != nil && runEnabled {
+	// A VM's too, through a Private Service Connect endpoint's port 3307
+	// (#2348).
+	if sqlAdminSrv != nil && hostComp != nil && (runEnabled || computeSvc != nil) {
 		sqlAdminSrv.ServeConnectorToPods(net.JoinHostPort(cfg.BindAddress, "0"), hostComp.ClusterIP)
-		runSvc.useCloudSQL(cloudSQLForPods(sqlAdminSrv, hostComp))
+		if runEnabled {
+			runSvc.useCloudSQL(cloudSQLForPods(sqlAdminSrv, hostComp))
+		}
+		if computeSvc != nil {
+			computeSvc.sqlConnector = func() string {
+				if sqlAdminSrv.ConnectorAddr() == "" {
+					return ""
+				}
+				return hostComp.ClusterIP()
+			}
+		}
 	}
 	// The console's terminal (#781) runs in a pod given the same addresses,
 	// read when the pod is made.

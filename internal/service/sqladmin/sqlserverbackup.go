@@ -170,6 +170,12 @@ func (s *Server) msOf(name string) (msServer, string, ServerFiles, Spec, error) 
 	}
 	c := s.writes.byName[name]
 	if c == nil {
+		// A read pool node's, by its name (#2345): its own server.
+		if m, server, spec, ok := s.msPoolNodeLocked(name); ok {
+			if files, fok := s.writes.prov.(ServerFiles); fok {
+				return m, server, files, spec, nil
+			}
+		}
 		return nil, "", nil, Spec{}, Errorf(http.StatusNotFound, "The Cloud SQL instance %s does not exist.", name)
 	}
 	m, ok := c.engine.(msServer)
@@ -179,6 +185,24 @@ func (s *Server) msOf(name string) (msServer, string, ServerFiles, Spec, error) 
 			"this server's provisioner cannot move files in and out of a SQL Server server")
 	}
 	return m, c.spec.ServerName(), files, c.spec, nil
+}
+
+// msPoolNodeLocked is SQL Server read pool node name's server, its
+// server's name and its spec (#2345). Called with emu held.
+func (s *Server) msPoolNodeLocked(name string) (msServer, string, Spec, bool) {
+	for pool, c := range s.writes.byName {
+		if !c.spec.ReadPool() || !strings.HasPrefix(name, pool+"-node-") {
+			continue
+		}
+		pe, _ := c.engine.(*poolEngine)
+		for i := 1; i <= c.spec.NodeCount && pe != nil; i++ {
+			if poolNodeName(pool, i) == name {
+				m, ok := pe.node(i).(msServer)
+				return m, poolNodeServer(c.spec.ServerName(), i), c.spec.nodeSpec(i), ok
+			}
+		}
+	}
+	return nil, "", Spec{}, false
 }
 
 // dumpTo takes t's backup into dir: its engine's dump, or, on SQL Server,

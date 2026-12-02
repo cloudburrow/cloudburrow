@@ -50,7 +50,13 @@ func (p *msProv) Engine(s Spec) Engine {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if e := p.engines[s.Name]; e != nil {
+	// A read pool's nodes are servers of their own (#2345), by the
+	// server's name.
+	key := s.Name
+	if s.PoolServer != "" {
+		key = s.ServerName()
+	}
+	if e := p.engines[key]; e != nil {
 		// The same server's fake, at the version it now runs.
 		e.mu.Lock()
 		e.version = s.DatabaseVersion
@@ -59,7 +65,7 @@ func (p *msProv) Engine(s Spec) Engine {
 	}
 	e := &msFake{prov: p, name: s.Name, server: s.ServerName(), version: s.DatabaseVersion, dbs: map[string]string{},
 		logins: []MSLogin{{Name: "sqlserver", PasswordHash: "0x0200AA", SID: "0x01" + fmt.Sprintf("%X", len(p.engines)+1), RootRole: true}}}
-	p.engines[s.Name] = e
+	p.engines[key] = e
 	return e
 }
 

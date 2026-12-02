@@ -173,6 +173,22 @@ type PrivateService struct {
 	// same port of the target: a Cloud SQL instance's managed connection
 	// pooler, on 6432 beside its server (#2141).
 	ExtraPorts []int
+	// Forwards are further ports of the endpoint sent on to another
+	// target: a Cloud SQL instance's port 3307, its server-side proxy,
+	// which the connectors dial on a Private Service Connect endpoint
+	// (#2348).
+	Forwards []PortForward
+	// DNSNames are names that resolve to the endpoint's address on its
+	// network: Cloud SQL's DNS automation records them for its automatic
+	// endpoints (#2348). Only an automated endpoint's are applied.
+	DNSNames []string
+}
+
+// PortForward is one port of an endpoint and where its connections go.
+type PortForward struct {
+	Port       int
+	TargetIP   string
+	TargetPort int
 }
 
 // obj is one resource, as its JSON is kept: link fields hold relative

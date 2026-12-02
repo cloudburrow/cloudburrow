@@ -437,7 +437,7 @@ COMPAT_CROSSSERVICE_TESTS="^Test((Gcloud|Terraform|GcloudAndTerraform)?Eventarc[
 
 # The sqlreplicas shard's tests, by name: every Cloud SQL test of high
 # availability, read replicas, blue-green deployments, external primaries,
-# switchover, demotion, failover and promotion; and Cloud SQL's networking
+# switchover, demotion, failover, promotion and read pools (#1524); and Cloud SQL's networking
 # with Compute Engine (#2141), SQL_COMPUTE here: private IP, Private
 # Service Connect endpoints, a VM reaching both, the Network Connectivity
 # API's service connection policies and the automatic endpoints made
@@ -450,7 +450,7 @@ COMPAT_SQL_NETWORK_TESTS='^Test(CloudSQLZonesPrivateIPAndPSCEndpoints|CloudSQLPr
 # (#2208), and Backup and DR's Compute Engine round trips (#1433, #2206,
 # #2321).
 COMPAT_SQL_HEAVY_TESTS='^Test(CloudSQLPasswordAuthentication|BackupDRComputeVMAndDiskRoundTrip|BackupDRRegionalDiskRoundTrip|BackupDRComputeCMEKVaultRoundTrip)$'
-COMPAT_SQL_REPLICA_TESTS='^Test[A-Za-z]*SQL[A-Za-z0-9]*(HighAvailability|Replica|BlueGreen|External|Switchover|Demote|Failover|Promote)|'"$COMPAT_SQL_NETWORK_TESTS"'|'"$COMPAT_SQL_HEAVY_TESTS"
+COMPAT_SQL_REPLICA_TESTS='^Test[A-Za-z]*SQL[A-Za-z0-9]*(HighAvailability|Replica|ReadPool|BlueGreen|External|Switchover|Demote|Failover|Promote)|'"$COMPAT_SQL_NETWORK_TESTS"'|'"$COMPAT_SQL_HEAVY_TESTS"
 # The alloydb shard's tests: AlloyDB's own, gcloud's and Terraform's, Backup
 # and DR's of AlloyDB, and Database Migration Service's, whose destinations
 # are this instance's Cloud SQL instances and AlloyDB clusters.

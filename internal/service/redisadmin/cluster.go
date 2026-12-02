@@ -1827,6 +1827,19 @@ func (c *clusters) reshapeNodes(ctx context.Context, name string, shards, replic
 	case replicas < snap.ReplicaCount:
 		removed, err = c.removeReplicas(ctx, &snap, int(replicas))
 	}
+	var users map[string][]any
+	if err == nil {
+		// An acl_policy changed in the same update (#1524) is on the
+		// nodes started for it, but not yet on the ones that were there.
+		c.mu.Lock()
+		users = c.aclUsers(&snap)
+		c.mu.Unlock()
+		if len(users) > 0 {
+			if serr := c.syncUsers(ctx, &snap, users, snap.Nodes); serr != nil {
+				err = fmt.Errorf("the nodes' ACL users did not change: %w", serr)
+			}
+		}
+	}
 	c.mu.Lock()
 	r.pendingShards, r.pendingReplicas = 0, -1
 	if err == nil {

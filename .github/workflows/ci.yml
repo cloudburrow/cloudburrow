@@ -1906,9 +1906,11 @@ jobs:
       # (#1421), in the shard that runs the Cloud SQL suite, sql (#1472): `make
       # cloud-sql-proxy` downloads the pinned release and checks it against
       # its SHA-256 before making it executable. The connector listens at
-      # the default 3307 there, the one port the proxy dials.
+      # the default 3307 there, the one port the proxy dials. And in
+      # sqlreplicas, where TestCloudSQLReadPoolConnectorPSC* runs it with
+      # --psc on a VM (#2348), through the endpoint's 3307.
       - name: Install the Cloud SQL Auth Proxy
-        if: matrix.shard == 'sql'
+        if: matrix.shard == 'sql' || matrix.shard == 'sqlreplicas'
         run: |
           echo "CLOUDBURROW_TEST_CLOUD_SQL_PROXY=$(make -s cloud-sql-proxy)" >> "$GITHUB_ENV"
 

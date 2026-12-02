@@ -923,6 +923,11 @@ restore MIGRATEs the keys to its primary. ACL policies (`google.cloud.memorystor
 `aclPolicies`, since #1578) are a Redis cluster's too: an instance's `acl_policy`, at create or
 through `UpdateInstance`, makes each rule a Valkey ACL user on every node; an update of the policy
 sets the new rules on every node of each attached instance (`internal/service/redisadmin/memorystoreacl.go`).
+Since #1524 `acl_policy` can change in the same `UpdateInstance` as `shard_count`, `replica_count` or
+`engine_version` (it was 501): the nodes a shape change starts begin with the policy's users, and
+once the shape has changed every node it kept is given them too (and loses the old policy's); an
+upgrade's new nodes start with them. Google's use-acl-policies page (read 2026-11-30) neither
+refuses nor describes the combination. A Redis cluster's shape change now does the same for every node it keeps.
 
 In-transit encryption (`SERVER_AUTHENTICATION`) and `IAM_AUTH` are a Redis cluster's (§8): a CA of
 the instance's own, which `GetCertificateAuthority` returns as `managedServerCa` (gRPC

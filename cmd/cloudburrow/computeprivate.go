@@ -152,8 +152,18 @@ func (s *computeService) serviceAttachment(link, consumer string) (compute.Priva
 		return compute.PrivateService{}, false, false
 	}
 	port := sqlEnginePort(ep.DatabaseVersion)
-	return compute.PrivateService{Name: "cloudsql " + ep.Instance, Port: port, TargetPort: port,
-		TargetIP: s.svcIPs.get(components.SQLInstancePrefix + ep.Server), ExtraPorts: poolerPorts(ep)}, accepted, true
+	ps := compute.PrivateService{Name: "cloudsql " + ep.Instance, Port: port, TargetPort: port,
+		TargetIP: s.svcIPs.get(components.SQLInstancePrefix + ep.Server), ExtraPorts: poolerPorts(ep),
+		DNSNames: ep.AutoDNSNames}
+	// Port 3307 is the server-side proxy's, which the connectors' PSC
+	// option dials (#2348): the connector listener pods reach, which
+	// picks the instance by the TLS server name.
+	if s.sqlConnector != nil {
+		if ip := s.sqlConnector(); ip != "" {
+			ps.Forwards = []compute.PortForward{{Port: sqladmin.ConnectorPort, TargetIP: ip, TargetPort: sqladmin.ConnectorPort}}
+		}
+	}
+	return ps, accepted, true
 }
 
 // poolerPorts are the ports an instance's private endpoints serve beside

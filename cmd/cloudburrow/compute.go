@@ -124,6 +124,11 @@ type computeService struct {
 	// memorystore is the Memorystore API, whose instances' service
 	// attachments forwarding rules target (#1578); nil without it.
 	memorystore func() *redisadmin.Server
+	// sqlConnector is the address pods dial Cloud SQL's connector
+	// listener at, port 3307 (the cloudburrow-host Service's cluster IP),
+	// or "": where a Private Service Connect endpoint's port 3307 goes
+	// (#2348). Set by up.
+	sqlConnector func() string
 	// nc is the Network Connectivity API (#2141), served on this port,
 	// and ncGRPC its gRPC server.
 	nc     *networkconnectivity.Server
