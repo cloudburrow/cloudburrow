@@ -49,6 +49,19 @@ func (a *admin) fresh(topic string) bool {
 	return ok && time.Since(t) < 30*time.Second
 }
 
+// missingFresh reports whether a topic this admin created in the last 30
+// seconds is missing from details.
+func (a *admin) missingFresh(details kadm.TopicDetails) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	for t, at := range a.created {
+		if _, ok := details[t]; !ok && time.Since(at) < 30*time.Second {
+			return true
+		}
+	}
+	return false
+}
+
 // retryFresh runs op, again every 200ms for up to ten seconds while it
 // fails with an unknown topic and the topic is fresh.
 func (a *admin) retryFresh(ctx context.Context, topic string, op func() error) error {
@@ -255,6 +268,17 @@ func (s *Server) ListTopics(ctx context.Context, req *mkpb.ListTopicsRequest) (*
 		return nil, err
 	}
 	details, err := a.adm.ListTopics(ctx)
+	// A broker that has not yet learnt of a topic this admin just created
+	// lists without it: ask again, for up to ten seconds, until every
+	// fresh topic is listed (#2358 round 3: seen on a loaded machine).
+	for attempt := 0; err == nil && attempt < 50 && a.missingFresh(details); attempt++ {
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+		details, err = a.adm.ListTopics(ctx)
+	}
 	if err != nil {
 		return nil, kafkaErr(err, req.GetParent())
 	}
@@ -511,6 +535,9 @@ func (s *Server) DeleteTopic(ctx context.Context, req *mkpb.DeleteTopicRequest) 
 	if err != nil {
 		return nil, kafkaErr(err, req.GetName())
 	}
+	a.mu.Lock()
+	delete(a.created, topic)
+	a.mu.Unlock()
 	return &emptypb.Empty{}, nil
 }
 
