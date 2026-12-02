@@ -198,8 +198,10 @@ connector (`tasks.max`, `INVALID_ARGUMENT`); their codes and wording are UNVERIF
 2026-12-01: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/troubleshooting/troubleshoot-kafka-connect>).
 
 A BigQuery Sink with Google's example configuration (StringConverter keys, JsonConverter values
-without schemas, `defaultDataset`) creates a table named after the topic in the instance's
-BigQuery and streams the records into it (`TestManagedKafkaBigQuerySink`).
+without schemas, `defaultDataset`) streams the records into the table named after the topic in the
+instance's BigQuery (`TestManagedKafkaBigQuerySink`). As Google's guide says, plain JSON takes its
+schema from the table, which must already exist, and `bigQueryPartitionDecorator=false`; records with an embedded schema can have the
+connector create it (`autoCreateTables`).
 
 The workers keep their configurations, offsets and statuses in Google's topics,
 `connect-configs-`, `connect-offsets-` and `connect-status-` followed by

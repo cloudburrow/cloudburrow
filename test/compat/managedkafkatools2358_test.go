@@ -319,6 +319,9 @@ resource "google_managed_kafka_cluster" "c" {
 %s    }
     ssl_principal_mapping_rules = %q
   }
+  rebalance_config {
+    mode = "NO_REBALANCE"
+  }
 }
 `, m.project, id, key, m.project, cas.String(), rules)
 	}

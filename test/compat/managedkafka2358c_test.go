@@ -362,9 +362,12 @@ func TestManagedKafkaMTLS(t *testing.T) {
 // TestManagedKafkaBigQuerySink (#2358 round 3): Google's BigQuery Sink
 // connector, its guide's configuration (StringConverter keys, JSON values
 // without schemas, defaultDataset), on a Connect cluster of three workers,
-// moves JSON records of a topic into a table of the instance's BigQuery,
-// which it creates (autoCreateTables, the guide's default), named after
-// the topic. The official BigQuery client reads them back. A connector of
+// moves JSON records of a topic into a table of the instance's BigQuery
+// named after the topic. Plain JSON is the guide's "table-based" mode: the
+// connector takes the schema from the table, which "must already exist",
+// so the test creates it first, and the guide's mode sets
+// bigQueryPartitionDecorator=false (create-bq-connector, read 2026-12-02). The
+// official BigQuery client reads the records back. A connector of
 // 201 tasks is refused: "A connector can have a maximum of 200 tasks."
 //
 // covers: google.cloud.managedkafka.v1.ManagedKafkaConnect/CreateConnectCluster, google.cloud.managedkafka.v1.ManagedKafkaConnect/CreateConnector, google.cloud.managedkafka.v1.ManagedKafkaConnect/GetConnector
@@ -391,6 +394,10 @@ func TestManagedKafkaBigQuerySink(t *testing.T) {
 		t.Fatalf("create the dataset: %v", err)
 	}
 	t.Cleanup(func() { _ = ds.DeleteWithContents(context.Background()) })
+	if err := ds.Table("orders_bq").Create(ctx, &bigquery.TableMetadata{Schema: bigquery.Schema{
+		{Name: "id", Type: bigquery.IntegerFieldType}, {Name: "item", Type: bigquery.StringFieldType}}}); err != nil {
+		t.Fatalf("create the table: %v", err)
+	}
 	parent := "projects/" + project + "/locations/us-central1"
 	ccName := parent + "/connectClusters/" + fmt.Sprintf("bq-connect-%d", suffix)
 	op, err := cc.CreateConnectCluster(ctx, &mkpb.CreateConnectClusterRequest{Parent: parent, ConnectClusterId: fmt.Sprintf("bq-connect-%d", suffix),
@@ -415,7 +422,7 @@ func TestManagedKafkaBigQuerySink(t *testing.T) {
 			"connector.class": "com.wepay.kafka.connect.bigquery.BigQuerySinkConnector",
 			"key.converter":   "org.apache.kafka.connect.storage.StringConverter",
 			"value.converter": "org.apache.kafka.connect.json.JsonConverter", "value.converter.schemas.enable": "false",
-			"defaultDataset": dataset}
+			"defaultDataset": dataset, "bigQueryPartitionDecorator": "false"}
 	}
 	_, err = cr.CreateConnector(ctx, &mkpb.CreateConnectorRequest{Parent: ccName, ConnectorId: "too-many", Connector: &mkpb.Connector{Configs: configs("201")}})
 	mkWant(t, "a connector of 201 tasks", err, codes.InvalidArgument)
