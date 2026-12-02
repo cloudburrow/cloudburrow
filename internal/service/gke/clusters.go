@@ -273,6 +273,15 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 	if err := s.checkDisk(); err != nil {
 		return nil, err
 	}
+	// The DNS provider (dnsconfig.go, #2350), checked against the
+	// network before the Server's lock: Cloud DNS takes its own.
+	dnsCfg, err := normalizeDNSConfig("cluster.network_config.dns_config", c.GetNetworkConfig().GetDnsConfig(), autopilot)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.checkDNSNetwork(dnsCfg, p.project, clusterNetworkName(c, p.project)); err != nil {
+		return nil, err
+	}
 
 	name := resourceName(p.project, p.location, c.Name)
 	s.mu.Lock()
@@ -346,6 +355,7 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 		}
 	}
 	c.NetworkConfig.Network, c.NetworkConfig.Subnetwork = relName(c.NetworkConfig.Network), relName(c.NetworkConfig.Subnetwork)
+	c.NetworkConfig.DnsConfig = dnsCfg
 	// The control plane's access: authorized networks, global access,
 	// GKE's peering or the Private Service Connect endpoint's subnet
 	// (controlplane.go, #2365).
@@ -602,6 +612,8 @@ var supportedUpdates = map[string]bool{
 	"desired_control_plane_endpoints_config":    true,
 	"desired_private_cluster_config":            true,
 	"desired_enable_private_endpoint":           true,
+	// Cloud DNS for GKE (dnsconfig.go, #2350 round 6).
+	"desired_dns_config": true,
 }
 
 // UpdateCluster applies a ClusterUpdate: versions (to one served), the
@@ -638,6 +650,13 @@ func (s *Server) UpdateCluster(ctx context.Context, req *containerpb.UpdateClust
 			return nil, err
 		}
 		return s.changeTelemetry(p, ch)
+	}
+	// The DNS provider (dnsconfig.go, #2350): its own change.
+	if dc := u.GetDesiredDnsConfig(); dc != nil {
+		if len(set) != 1 {
+			return nil, status.Error(codes.InvalidArgument, "desired_dns_config must be the only change of its update.")
+		}
+		return s.updateDNSConfig(p, dc)
 	}
 	// The zones, as gcloud's --node-locations sends them (#2100).
 	if len(u.GetDesiredLocations()) > 0 {
@@ -916,4 +935,20 @@ func (s *Server) ClusterAccess(name string) (Access, bool) {
 		return Access{}, false
 	}
 	return e.access, true
+}
+
+// clusterNetworkName is the relative name of the network c is made on, as
+// CreateCluster sets networkConfig.network.
+func clusterNetworkName(c *containerpb.Cluster, project string) string {
+	if n := c.GetNetworkConfig().GetNetwork(); n != "" {
+		return relName(n)
+	}
+	n := c.GetNetwork()
+	if n == "" {
+		n = "default"
+	}
+	if rel := relName(n); strings.HasPrefix(rel, "projects/") {
+		return rel
+	}
+	return "projects/" + project + "/global/networks/" + lastPathSeg(n)
 }

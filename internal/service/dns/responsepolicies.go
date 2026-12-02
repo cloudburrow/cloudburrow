@@ -32,6 +32,9 @@ type responsePolicyEntry struct {
 	Policy  *dnsv1.ResponsePolicy                `json:"policy"`
 	Project string                               `json:"project"`
 	Rules   map[string]*dnsv1.ResponsePolicyRule `json:"rules"`
+	// GKERules are the rules Cloud DNS for GKE keeps (gke.go): each
+	// one's cluster, by rule name.
+	GKERules map[string]string `json:"gkeRules,omitempty"`
 }
 
 func copyResponsePolicy(p *dnsv1.ResponsePolicy) *dnsv1.ResponsePolicy {
