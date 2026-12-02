@@ -348,6 +348,12 @@ func (d *Docker) LaunchFlex(ctx context.Context, f Flex) error {
 		}
 		vpcTarget = vpc.Target
 	}
+	// And the Firestore with MongoDB compatibility databases, whose
+	// hosts a template's launcher may dial before it submits the job
+	// (MongoDB to BigQuery reads a document for its table's schema).
+	if err := d.firestoreMongo(f.Project, dir, live); err != nil {
+		return err
+	}
 	relayIP, stop, err := d.jobNetwork(ctx, network, relay, dir, PythonImages["3.12"], label, live, vpcTarget, private...)
 	defer stop()
 	if err != nil {

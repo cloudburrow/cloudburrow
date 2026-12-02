@@ -8,6 +8,7 @@ package mql
 import (
 	"fmt"
 	"math"
+	"math/rand/v2"
 	"regexp"
 	"sort"
 	"strings"
@@ -148,6 +149,36 @@ func runStage(env *aggEnv, docs []bson.D, st bson.E) ([]bson.D, error) {
 			return docs[:int(n)], nil
 		}
 		return docs, nil
+	case "$sample":
+		// Google supports $sample (supported-features, read 2026-12-01);
+		// MongoDB's argument checks and codes.
+		spec, ok := st.Value.(bson.D)
+		if !ok {
+			return nil, merr(28745, "Location28745", "the $sample stage specification must be an object")
+		}
+		size, has := -1.0, false
+		for _, e := range spec {
+			if e.Key != "size" {
+				return nil, merr(28748, "Location28748", "unrecognized option to $sample: %s", e.Key)
+			}
+			n, ok := numberOf(e.Value)
+			if !ok {
+				return nil, merr(28746, "Location28746", "size argument to $sample must be a number")
+			}
+			if n < 0 {
+				return nil, merr(28747, "Location28747", "size argument to $sample must not be negative")
+			}
+			size, has = n, true
+		}
+		if !has {
+			return nil, merr(28749, "Location28749", "$sample stage must specify a size")
+		}
+		out := append([]bson.D(nil), docs...)
+		rand.Shuffle(len(out), func(i, j int) { out[i], out[j] = out[j], out[i] })
+		if int(size) < len(out) {
+			out = out[:int(size)]
+		}
+		return out, nil
 	case "$count":
 		name, ok := st.Value.(string)
 		if !ok || name == "" || strings.HasPrefix(name, "$") || strings.Contains(name, ".") {

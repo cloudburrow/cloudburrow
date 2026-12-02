@@ -383,9 +383,11 @@ COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms
 # average near 500 s, and to 23 with #2256 round 4's Elasticsearch, hidden
 # Kafka, Pub/Sub CDC and (default) Firestore tests (920 s more: 11,493 s
 # in 23 parts is 500 s each, the longest part the 555 s of
-# TestDataflowProvidedSpannerToGCSText alone).
+# TestDataflowProvidedSpannerToGCSText alone), and to 26 with #2266's
+# rounds 2 and 3 (VPC servers, Kafka, Redis sinks, MongoDB and ClickHouse
+# templates: 12,711 s in 26 parts is 489 s each).
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
-COMPAT_NIGHTLY_SHARD_PARTS="spark:26 dataflow:23"
+COMPAT_NIGHTLY_SHARD_PARTS="spark:26 dataflow:26"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
 # w a browser test on an instance of its own, x a step of the shard's), that
 # compat_part_items balances the parts by; scripts/compat-durations.sh
@@ -1112,9 +1114,13 @@ compat_shard() {
       # Firestore template copies a Native mode database's documents, and
       # finds its collection groups with a Datastore `__kind__` query
       # (TestDataflowProvidedFirestoreToFirestore).
+      # And Firestore with MongoDB compatibility (#2266): Google's MongoDB
+      # templates read and write a database at its UID.LOCATION.firestore.goog
+      # host (TestDataflowProvidedMongoDBToBigQuery and the other MongoDB
+      # tests), its endpoint's CA for the tests' own client.
       if [ "$1" = dataflow ]; then
         SERVICES+=,firestore
-        TEST_VARS+=,FIRESTORE
+        TEST_VARS+=,FIRESTORE,FIRESTORE_MONGODB,FIRESTORE_MONGODB_CA
       fi
       export CLOUDBURROW_TEST_SPARK=1
       # The dataflow shard (#2215), nightly-sql-ephemeral.yml's dataflow job,

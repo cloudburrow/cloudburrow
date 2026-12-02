@@ -4500,6 +4500,24 @@
         "updateFeed": "none",
         "skipDiscovery": "Frozen: 7.10.2 is the last Elasticsearch release under Apache-2.0 (7.11 and later are Elastic License/SSPL, and the OSS distribution ended), so there is no newer version to adopt."
       },
+      "clickhouseServer": {
+        "image": "clickhouse/clickhouse-server:25.8.33.6",
+        "version": "25.8.33.6",
+        "digest": "sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77",
+        "source": "https://hub.docker.com/r/clickhouse/clickhouse-server",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "license": "Apache-2.0 (ClickHouse; its statically linked server binary and the image's own configuration files are the only parts used); pulled at test time only, never vendored into the repository or shipped",
+        "redistribution": "not-redistributed",
+        "redistributionPlan": "Pulled from Docker Hub by digest by test/compat's ClickHouse template tests, which copy its /usr/bin/clickhouse and /etc/clickhouse-server into a debian-12 Compute Engine VM with gcloud compute scp; never by cloudburrow.",
+        "scope": "test-only",
+        "usedBy": "test/compat/dataflowclickhouse2266_test.go (#2266): the ClickHouse server on a VM of a Dataflow job's network that Google's BigQuery_to_ClickHouse and PubSub_to_ClickHouse templates write to; Google serves no ClickHouse",
+        "verification": "compat-tested",
+        "updateFeed": "none",
+        "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest (the multi-platform index's) with `docker buildx imagetools inspect clickhouse/clickhouse-server:<version>`; 25.8 is ClickHouse's LTS line."
+      },
       "activeMQClassic": {
         "image": "apache/activemq-classic:6.1.8",
         "version": "6.1.8",

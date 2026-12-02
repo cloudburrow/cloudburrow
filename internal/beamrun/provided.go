@@ -149,6 +149,22 @@ var ProvidedFlexNames = map[string]string{
 	"GCS_to_Elasticsearch_Xlang":      "v2/googlecloud-to-elasticsearch",
 	"BigQuery_to_Elasticsearch_Xlang": "v2/googlecloud-to-elasticsearch",
 	"PubSub_to_Elasticsearch_Xlang":   "v2/googlecloud-to-elasticsearch",
+	// MongoDB's templates (#2266), against Firestore with MongoDB
+	// compatibility: a job reaches its project's databases at their
+	// Google hosts (UID.LOCATION.firestore.goog), through its relay, over
+	// TLS (Docker.FirestoreMongo). The Xlang variant runs its Python UDF
+	// in a Python SDK harness beside the Java one.
+	"MongoDB_to_BigQuery":           "v2/googlecloud-and-mongodb",
+	"MongoDB_to_BigQuery_CDC":       "v2/googlecloud-and-mongodb",
+	"BigQuery_to_MongoDB":           "v2/googlecloud-and-mongodb",
+	"Cloud_PubSub_to_MongoDB":       "v2/googlecloud-and-mongodb",
+	"Cloud_PubSub_to_MongoDB_Xlang": "v2/googlecloud-and-mongodb",
+	"Mongodb_To_Mongodb":            "v2/mongodb-to-mongodb",
+	// ClickHouse's templates (#2266), which write to a server the job's
+	// workers (and, for the table's schema, its launcher) reach on their
+	// network: here a ClickHouse on a Compute Engine VM's internal IP.
+	"BigQuery_to_ClickHouse": "v2/googlecloud-to-clickhouse",
+	"PubSub_to_ClickHouse":   "v2/googlecloud-to-clickhouse",
 	// Google's YAML template, a Python program (yaml.go).
 	YAMLTemplateName: "python",
 }

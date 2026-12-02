@@ -129,7 +129,10 @@ func (s *dataflowService) Start(ctx context.Context) error {
 		Snapshots:     snaps,
 		Private:       s.private,
 		VPC:           s.vpc,
-		Logf:          func(format string, args ...any) { fmt.Printf("cloudburrow: "+format+"\n", args...) }}
+		// And the project's Firestore with MongoDB compatibility
+		// databases, at their Google hosts (dataflowmongo.go).
+		FirestoreMongo: s.firestoreMongo,
+		Logf:           func(format string, args ...any) { fmt.Printf("cloudburrow: "+format+"\n", args...) }}
 	launcher := flexLauncher{d: s.docker}
 	opts := dataflow.Options{State: state, Engine: dataflowEngine{d: s.docker},
 		Logf: func(format string, args ...any) { fmt.Printf("cloudburrow: "+format+"\n", args...) }}

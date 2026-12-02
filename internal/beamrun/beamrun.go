@@ -295,6 +295,12 @@ type Docker struct {
 	// job gives them, in region), which the job's workers reach and
 	// nothing else of the network; nil for none.
 	Private func(project, network, subnetwork, region string) []PrivateService
+	// FirestoreMongo answers the Firestore with MongoDB compatibility
+	// databases a job of project reaches (#2266): each database's host,
+	// UID.LOCATION.firestore.goog, which a MongoDB connection string names
+	// on Google, and the CA (PEM) of the instance's endpoint for them
+	// (CLOUDBURROW_FIRESTORE_MONGODB_CA_FILE's); nil for none.
+	FirestoreMongo func(project string) (hosts []string, caPEM []byte)
 	// VPC attaches a job's workers, or a Flex Template's launcher, to
 	// their VPC network's VMs (vpc.go); nil for none, and an error when
 	// the network has no subnetwork in the job's region.
@@ -462,6 +468,9 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 			return failed(err.Error())
 		}
 		vpcTarget = vpc.Target
+	}
+	if err := d.firestoreMongo(job.Project, dir, live); err != nil {
+		return failed(err.Error())
 	}
 	relayIP, stopNet, err := d.jobNetwork(ctx, network, relay, dir, image, label, live, vpcTarget, private...)
 	cleanup = append(cleanup, stopNet)
@@ -950,7 +959,7 @@ func (d *Docker) jobNetwork(ctx context.Context, network, relay, dir, image, lab
 	for _, h := range google {
 		tlsPorts[len(targets)] = true
 		sni[len(targets)] = h
-		targets = append(targets, live[googleHosts[h]])
+		targets = append(targets, googleHostTarget(live, h))
 		ports = append(ports, googleTLSPort)
 	}
 	for i, p := range private {
@@ -971,6 +980,9 @@ func (d *Docker) jobNetwork(ctx context.Context, network, relay, dir, image, lab
 			r := fmt.Sprintf("%d+tls@%s=%s", p, n, host[i])
 			if googleHTTPHosts[n] {
 				r += ";host"
+			} else if live[mongoHostKey+n] != "" {
+				// The instance's endpoint serves TLS only.
+				r += ";tls"
 			}
 			routes = append(routes, r)
 			continue
@@ -1245,6 +1257,50 @@ var googleHosts = map[string]string{
 	"datastore.googleapis.com":       "datastore",
 }
 
+// mongoHostKey prefixes, in a job's live addresses, each Firestore with
+// MongoDB compatibility host its containers resolve to the relay
+// (firestoreMongo): live[mongoHostKey+HOST] is the instance's endpoint.
+const mongoHostKey = "firestore-mongodb-host:"
+
+// firestoreMongo puts the Firestore with MongoDB compatibility databases
+// a job of project reaches in live (mongoHostKey), and the CA of the
+// instance's endpoint for them in dir's tls/upstream-ca.pem, which the
+// relay verifies the endpoint with. Google serves each database at
+// UID.LOCATION.firestore.goog:443, over TLS only
+// (mongodb-compatibility/docs/connect, read 2026-12-01), a public Google
+// endpoint a worker reaches as it reaches Google's APIs: here the job's
+// relay answers that name with the job's CA's certificate, as it answers
+// the googleHosts, and relays the connection to the instance's endpoint
+// over TLS again.
+func (d *Docker) firestoreMongo(project, dir string, live map[string]string) error {
+	if d.FirestoreMongo == nil || live["firestore-mongodb"] == "" {
+		return nil
+	}
+	hosts, ca := d.FirestoreMongo(project)
+	if len(hosts) == 0 || len(ca) == 0 {
+		return nil
+	}
+	if err := os.MkdirAll(filepath.Join(dir, "tls"), 0o755); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(dir, "tls", "upstream-ca.pem"), ca, 0o644); err != nil {
+		return err
+	}
+	for _, h := range hosts {
+		live[mongoHostKey+h] = live["firestore-mongodb"]
+	}
+	return nil
+}
+
+// googleHostTarget is the live address the relay answers Google host h
+// with.
+func googleHostTarget(live map[string]string, h string) string {
+	if svc, ok := googleHosts[h]; ok {
+		return live[svc]
+	}
+	return live[mongoHostKey+h]
+}
+
 // googleHTTPHosts are the googleHosts whose clients speak HTTP/1.1 to a
 // service that answers only its own names (internal/hostguard): the relay
 // sends their requests with the Host it dials.
@@ -1257,6 +1313,11 @@ func jobGoogleHosts(live map[string]string) []string {
 	var out []string
 	for h, svc := range googleHosts {
 		if live[svc] != "" {
+			out = append(out, h)
+		}
+	}
+	for k, a := range live {
+		if h, ok := strings.CutPrefix(k, mongoHostKey); ok && a != "" {
 			out = append(out, h)
 		}
 	}

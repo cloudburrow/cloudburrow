@@ -86,6 +86,13 @@ section and add its link at the bottom.
 
 ### Data and analytics
 
+- Dataflow's MongoDB templates (`MongoDB_to_BigQuery`, `MongoDB_to_BigQuery_CDC`,
+  `BigQuery_to_MongoDB`, `Cloud_PubSub_to_MongoDB` and `_Xlang`, `Mongodb_To_Mongodb`) run against
+  Firestore with MongoDB compatibility, which a job reaches at Google's
+  `UID.LOCATION.firestore.goog:443` host over TLS; ClickHouse's templates (`BigQuery_to_ClickHouse`,
+  `PubSub_to_ClickHouse`) write to a ClickHouse on the job's network; Pub/Sub to Redis's
+  `STREAMS_SINK` and `LOGGING_SINK` are tested. Firestore with MongoDB compatibility answers
+  `collStats` and the `$sample` stage (part of #2266).
 - BigQuery stateful continuous queries, exporting to Pub/Sub, Bigtable and Spanner (#2193).
 - Dataflow jobs, classic and Flex Templates, Google-provided templates, snapshots and the Jobs
   console with its Job graph, running Apache Beam pipelines (Python, Java, Go and Beam YAML) on a
@@ -172,6 +179,9 @@ section and add its link at the bottom.
 
 ### Fixed
 
+- A streaming Dataflow job whose input is bounded no longer drops the last batch of a
+  `GroupIntoBatches` in the global window when it ends: the runner expires the global window, running
+  the DoFn's `@OnWindowExpiration` (`Mongodb_To_Mongodb` wrote nothing; part of #2266).
 - The signed macOS binary no longer dies on its first Speech transcription, AMR decode, noise
   suppression or OCR: v0.10.0 was signed with the hardened runtime and no entitlements, so the
   kernel killed it (`SIGKILL (Code Signature Invalid)`) as soon as wazero ran the compiled

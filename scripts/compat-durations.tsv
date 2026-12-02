@@ -462,6 +462,14 @@ dataflow	c	TestPythonDataflowWorkersTakeConnections	130
 dataflow	c	TestPythonDataflowWordCount	140
 dataflow	c	TestTerraformDataflowFlexTemplateJob	78
 dataflow	c	TestTerraformDataflowJob	66
+dataflow	c	TestDataflowProvidedMongoDBToBigQuery	83
+dataflow	c	TestGcloudDataflowProvidedBigQueryToMongoDB	36
+dataflow	c	TestDataflowProvidedPubSubToMongoDB	94
+dataflow	c	TestGcloudDataflowProvidedMongoDBToMongoDB	60
+dataflow	c	TestDataflowProvidedPubSubToRedisStreams	37
+dataflow	c	TestGcloudDataflowProvidedPubSubToRedisLogs	45
+dataflow	c	TestGcloudDataflowProvidedBigQueryToClickHouse	90
+dataflow	c	TestDataflowProvidedPubSubToClickHouse	89
 emulators	b	TestBigQueryAnalysisRulesOnTheTablePage	2
 emulators	b	TestBigQueryAnalyticsHubEditThroughThePage	24
 emulators	b	TestBigQueryAnalyticsHubThroughThePage	11
