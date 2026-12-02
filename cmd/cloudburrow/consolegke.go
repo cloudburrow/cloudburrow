@@ -1013,6 +1013,15 @@ func (p gkeClustersProvider) CreateForm() (string, []console.Field) {
 			Unavailable: "Not available locally: fleets are the GKE Hub API's, which CloudBurrow does not serve."},
 		{Name: "network", Label: "Network", Type: "text", Default: "default", Section: "Networking"},
 		{Name: "subnet", Label: "Node subnet", Type: "text", Default: "default", Section: "Networking"},
+		// Google's private cluster settings (kubernetes-engine/docs/how-to/
+		// legacy/network-isolation, read 2026-12-02): the Private cluster
+		// radio, Access control plane using its external IP address, and
+		// Control plane IP range (#2365).
+		{Name: "access", Label: "IPv4 network access", Type: "radio", Options: []string{"Public cluster", "Private cluster"}, Default: "Public cluster", Section: "Networking"},
+		{Name: "externalCP", Label: "Access control plane using its external IP address", Type: "checkbox", Default: "true", Section: "Networking",
+			ShowWhen: "access=Private cluster"},
+		{Name: "masterRange", Label: "Control plane IP range", Type: "text", Section: "Networking", ShowWhen: "access=Private cluster",
+			Help: "A /28 that overlaps no range of the network, such as 172.16.0.32/28; GKE adds the -master firewall rule from it. Optional for Autopilot."},
 		{Name: "nodes", Label: "Number of nodes", Type: "text", Default: "3", Section: "Node pools: default-pool", ShowWhen: "mode=Standard", Pattern: `^[0-9]+$`},
 		{Name: "machine", Label: "Machine type", Type: "text", Default: "e2-medium", Section: "Node pools: default-pool", ShowWhen: "mode=Standard"},
 		{Name: "pools", Label: "More node pools", Type: console.GroupFieldType, Section: "Node pools", ShowWhen: "mode=Standard",

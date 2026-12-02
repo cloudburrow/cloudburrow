@@ -52,9 +52,25 @@ func (s *Server) clusterFirewalls() ClusterFirewalls {
 // any other ranges in use within the cluster's network", the API's
 // reference) is an IPv4 /28, for private nodes only, and overlaps neither
 // a subnet range of the cluster's network nor another cluster's control
-// plane or pod range. The messages are UNVERIFIED (2026-12-02); Google's
+// plane or pod range. The messages are UNVERIFIED (re-read 2026-12-02); Google's
 // own are not documented.
 func (s *Server) checkPrivateCluster(c *containerpb.Cluster, project string) error {
+	// networkConfig.default_enable_private_nodes is the newer field for
+	// privateClusterConfig's deprecated enable_private_nodes: either one
+	// makes the nodes private, and the cluster reports both (UNVERIFIED,
+	// re-read 2026-12-02: the reference marks the old field deprecated in favour
+	// of the new and says not whether Google mirrors them).
+	if c.GetNetworkConfig().GetDefaultEnablePrivateNodes() || c.GetPrivateClusterConfig().GetEnablePrivateNodes() {
+		if c.PrivateClusterConfig == nil {
+			c.PrivateClusterConfig = &containerpb.PrivateClusterConfig{}
+		}
+		c.PrivateClusterConfig.EnablePrivateNodes = true
+		if c.NetworkConfig == nil {
+			c.NetworkConfig = &containerpb.NetworkConfig{}
+		}
+		on := true
+		c.NetworkConfig.DefaultEnablePrivateNodes = &on
+	}
 	pc := c.GetPrivateClusterConfig()
 	cidr := pc.GetMasterIpv4CidrBlock()
 	if pc.GetEnablePrivateEndpoint() && !pc.GetEnablePrivateNodes() {
@@ -123,7 +139,7 @@ func (s *Server) checkPrivateCluster(c *containerpb.Cluster, project string) err
 }
 
 // privateEndpoint is the control plane's internal address in its /28,
-// the range's second host address (UNVERIFIED, 2026-12-02: Google takes
+// the range's second host address (UNVERIFIED, re-read 2026-12-02: Google takes
 // one address of the range and documents not which).
 func privateEndpoint(cidr string) string {
 	_, n, err := net.ParseCIDR(cidr)
@@ -132,4 +148,32 @@ func privateEndpoint(cidr string) string {
 	}
 	ip := n.IP.To4()
 	return net.IPv4(ip[0], ip[1], ip[2], ip[3]+2).String()
+}
+
+// setPrivateEndpoints fills a private cluster's endpoints: the deprecated
+// privateClusterConfig's and their successor,
+// controlPlaneEndpointsConfig.ipEndpointsConfig (enabled, the public
+// endpoint on unless the private endpoint is, and the private endpoint),
+// which clients such as Terraform's provider read instead.
+func setPrivateEndpoints(c *containerpb.Cluster, masterRange string) {
+	pc := c.PrivateClusterConfig
+	if masterRange != "" {
+		pc.PrivateEndpoint = privateEndpoint(masterRange)
+	}
+	if c.ControlPlaneEndpointsConfig == nil {
+		c.ControlPlaneEndpointsConfig = &containerpb.ControlPlaneEndpointsConfig{}
+	}
+	ip := c.ControlPlaneEndpointsConfig.IpEndpointsConfig
+	if ip == nil {
+		ip = &containerpb.ControlPlaneEndpointsConfig_IPEndpointsConfig{}
+		c.ControlPlaneEndpointsConfig.IpEndpointsConfig = ip
+	}
+	on, public := true, !pc.GetEnablePrivateEndpoint()
+	ip.Enabled, ip.EnablePublicEndpoint = &on, &public
+	ip.PrivateEndpoint = pc.PrivateEndpoint
+}
+
+// lastPathSeg is a reference's last path segment, its bare name.
+func lastPathSeg(ref string) string {
+	return ref[strings.LastIndex(ref, "/")+1:]
 }

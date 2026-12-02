@@ -93,6 +93,10 @@ type NodeNetwork struct {
 	NodeTag string
 	// Pools are the node pools, by name.
 	Pools map[string]PoolNetwork
+	// FirewallPrefix is gke-CLUSTER-HASH, the automatic firewall rules'
+	// names' prefix (firewalls.go); MasterRange the control plane's /28,
+	// for a private cluster.
+	FirewallPrefix, MasterRange string
 }
 
 // PoolNetwork is what a node pool's nodes are on the network: their
@@ -121,7 +125,8 @@ func (s *Server) NodeNetworks() []NodeNetwork {
 		}
 		nc := c.GetNetworkConfig()
 		nn := NodeNetwork{Kind: e.kind, Cluster: name, Project: e.project, Network: relName(nc.GetNetwork()), Subnetwork: relName(nc.GetSubnetwork()),
-			PodRange: c.GetClusterIpv4Cidr(), NodeTag: nodeTag(c), Pools: map[string]PoolNetwork{}}
+			PodRange: c.GetClusterIpv4Cidr(), NodeTag: nodeTag(c), Pools: map[string]PoolNetwork{},
+			FirewallPrefix: firewallPrefix(c), MasterRange: c.GetPrivateClusterConfig().GetMasterIpv4CidrBlock()}
 		for _, np := range c.GetNodePools() {
 			cfg := np.GetConfig()
 			sa := cfg.GetServiceAccount()

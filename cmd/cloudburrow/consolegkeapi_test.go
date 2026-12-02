@@ -245,3 +245,70 @@ func TestGKENodePoolsAndOperationsOnTheConsole(t *testing.T) {
 		t.Error("resizing an Autopilot pool succeeded")
 	}
 }
+
+// TestGKEPrivateClusterOnTheConsole (#2365): Create cluster's Private
+// cluster radio and Control plane IP range make a private cluster, whose
+// Details tab's Networking shows it with its range and private endpoint;
+// a public cluster's shows Private cluster Disabled and no range.
+func TestGKEPrivateClusterOnTheConsole(t *testing.T) {
+	ctx := context.Background()
+	api, err := gke.NewServer(&consoleGKEBackend{}, gke.Options{Instance: "cloudburrow-t", Versions: []gke.Version{{GKE: "1.36.4-gke.0", Image: "kindest/node:v1.36.4"}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer api.Close()
+	p := gkeClustersProvider{name: "cloudburrow-t", kubeconfig: "/nonexistent", svc: &gkeService{api: api}, gkeDir: t.TempDir()}
+	base := map[string]string{"mode": "Standard", "locationType": "Zonal", "zone": "us-central1-a", "channel": "Regular channel", "nodes": "1", "machine": "e2-medium"}
+	with := func(kv ...string) map[string]string {
+		v := map[string]string{}
+		for k, x := range base {
+			v[k] = x
+		}
+		for i := 0; i+1 < len(kv); i += 2 {
+			v[kv[i]] = kv[i+1]
+		}
+		return v
+	}
+	if _, err := p.Create(ctx, "pc", with("name", "priv", "access", "Private cluster", "externalCP", "true", "masterRange", "172.16.0.32/28")); err != nil {
+		t.Fatalf("Create private: %v", err)
+	}
+	if _, err := p.Create(ctx, "pc", with("name", "pub", "access", "Public cluster")); err != nil {
+		t.Fatalf("Create public: %v", err)
+	}
+	if _, err := p.Create(ctx, "pc", with("name", "bad", "access", "Private cluster", "masterRange", "172.16.0.0/24")); err == nil {
+		t.Error("a /24 control plane range was accepted")
+	}
+	props := func(name string) map[string]string {
+		deadline := time.Now().Add(5 * time.Second)
+		for time.Now().Before(deadline) {
+			c, _ := api.GetCluster(ctx, &containerpb.GetClusterRequest{Name: "projects/pc/locations/us-central1-a/clusters/" + name})
+			if c.GetStatus() == containerpb.Cluster_RUNNING {
+				break
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		d, err := p.Detail(ctx, "pc", []string{name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out := map[string]string{}
+		for _, s := range d.Sections {
+			for _, g := range s.Groups {
+				for _, pr := range g.Properties {
+					out[pr.Label] = pr.Value
+				}
+			}
+		}
+		return out
+	}
+	if got := props("priv"); got["Private cluster"] != "Enabled" || got["Control plane address range"] != "172.16.0.32/28" || got["Private endpoint"] != "172.16.0.34" {
+		t.Errorf("the private cluster's Networking: %v", got)
+	}
+	if got := props("pub"); got["Private cluster"] != "Disabled" || got["Control plane address range"] != "" {
+		t.Errorf("the public cluster's Networking: %v", got)
+	}
+	c, _ := api.GetCluster(ctx, &containerpb.GetClusterRequest{Name: "projects/pc/locations/us-central1-a/clusters/priv"})
+	if pc := c.GetPrivateClusterConfig(); !pc.GetEnablePrivateNodes() || pc.GetEnablePrivateEndpoint() {
+		t.Errorf("the private cluster's config: %v", pc)
+	}
+}

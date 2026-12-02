@@ -26,7 +26,7 @@ import "strings"
 // whether -inkubelet's nodes are a source tag or a range, nor whether
 // the two kubelet rules are still made past 1.26.4-gke.500 (which "use
 // the Kubelet authenticated port (10250) instead"): here they are made for
-// every cluster, -inkubelet's nodes by source tag (UNVERIFIED, 2026-12-02).
+// every cluster, -inkubelet's nodes by source tag (UNVERIFIED, re-read 2026-12-02).
 
 // GKEClusterFirewalls is a cluster as its automatic rules name it.
 type GKEClusterFirewalls struct {

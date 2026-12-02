@@ -114,10 +114,13 @@ type gkeVPCNodes struct {
 	// logged are the connections each node's log sets held at the last
 	// read (gkeLogConns' keys), so each is logged once.
 	logged map[string]map[string]bool
+	// rulesMade are the clusters whose automatic firewall rules this
+	// process has made sure of.
+	rulesMade map[string]bool
 }
 
 func (s *computeService) startGKENodes(ctx context.Context) {
-	e := &gkeVPCNodes{svc: s, last: map[string]string{}, at: map[string]time.Time{}, logged: map[string]map[string]bool{}}
+	e := &gkeVPCNodes{svc: s, last: map[string]string{}, at: map[string]time.Time{}, logged: map[string]map[string]bool{}, rulesMade: map[string]bool{}}
 	go func() {
 		t := time.NewTicker(3 * time.Second)
 		defer t.Stop()
@@ -166,6 +169,17 @@ func (e *gkeVPCNodes) sync(ctx context.Context) error {
 	}
 	var nodes []compute.GKENode
 	for _, nn := range g.API().NodeNetworks() {
+		if !e.rulesMade[nn.Cluster] {
+			// GKE's automatic rules (#2365, made with each cluster since)
+			// for a cluster made before them, whose nodes' pods would
+			// otherwise meet the implied deny between the nodes; once a
+			// process, so a rule deleted by hand comes back at a restart
+			// as Google says a changed GKE rule "might be reverted".
+			if _, err := api.SetGKEClusterFirewalls(compute.GKEClusterFirewalls{Network: nn.Network, Subnetwork: nn.Subnetwork,
+				Prefix: nn.FirewallPrefix, NodeTag: nn.NodeTag, PodRange: nn.PodRange, MasterRange: nn.MasterRange}); err == nil {
+				e.rulesMade[nn.Cluster] = true
+			}
+		}
 		ns, err := g.kind.NodeNets(ctx, nn.Kind)
 		if err != nil {
 			continue // a cluster being made or deleted

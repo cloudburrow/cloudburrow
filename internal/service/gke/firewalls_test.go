@@ -91,6 +91,24 @@ func TestClusterFirewallsAndPrivateClusters(t *testing.T) {
 	if pc.GetPrivateEndpoint() != "172.16.0.34" || pc.GetPublicEndpoint() != c.GetEndpoint() {
 		t.Errorf("privateClusterConfig %v", pc)
 	}
+	if ip := c.GetControlPlaneEndpointsConfig().GetIpEndpointsConfig(); !ip.GetEnabled() || !ip.GetEnablePublicEndpoint() ||
+		ip.GetPrivateEndpoint() != "172.16.0.34" || ip.GetPublicEndpoint() != c.GetEndpoint() {
+		t.Errorf("ipEndpointsConfig %v", ip)
+	}
+	// A network and subnetwork given as relative names, as Terraform
+	// sends them, are the cluster's networkConfig as they are.
+	op, err = s.CreateCluster(ctx, &containerpb.CreateClusterRequest{Parent: parent, Cluster: &containerpb.Cluster{Name: "paths", InitialNodeCount: 1,
+		Network: "projects/p/global/networks/vpc", Subnetwork: "projects/p/regions/us-central1/subnetworks/nodes"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	wait(t, s, "p", "us-central1-a", op)
+	pc2, _ := s.GetCluster(ctx, &containerpb.GetClusterRequest{Name: parent + "/clusters/paths"})
+	if nc := pc2.GetNetworkConfig(); nc.GetNetwork() != "projects/p/global/networks/vpc" || nc.GetSubnetwork() != "projects/p/regions/us-central1/subnetworks/nodes" {
+		t.Errorf("networkConfig from relative names: %v", nc)
+	}
+	op, _ = s.DeleteCluster(ctx, &containerpb.DeleteClusterRequest{Name: parent + "/clusters/paths"})
+	wait(t, s, "p", "us-central1-a", op)
 	_, err = create("again", &containerpb.PrivateClusterConfig{EnablePrivateNodes: true, MasterIpv4CidrBlock: "172.16.0.32/28"})
 	wantCode(t, "another cluster's range", err, codes.InvalidArgument)
 

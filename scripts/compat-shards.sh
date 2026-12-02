@@ -211,7 +211,7 @@ COMPAT_LOCALAI_SPEECH_TESTS="^Test($(echo "$COMPAT_LOCALAI_TEST_NAMES" | tr -s '
 # suite passed its 60m in main runs 45023269046 and 45047408927 (no test
 # hung: TestTerraformKMS had run 23 s and TestKMSDiagnoseCarriesNoKeyMaterial
 # 3 s), the Kubernetes Engine tests 2,440 s and then 2,828 s of it.
-COMPAT_GKE_TESTS='^Test(GKE[A-Za-z0-9_]*|GcloudContainer[A-Za-z0-9_]*|TerraformContainerClusterAndNodePool)$'
+COMPAT_GKE_TESTS='^Test(GKE[A-Za-z0-9_]*|GcloudContainer[A-Za-z0-9_]*|TerraformContainer(ClusterAndNodePool|PrivateCluster2365))$'
 
 # The gkeupgrade shard's tests (COMPAT_GKE_UPGRADE_TESTS), by name, which
 # the gke shard skips: Kubernetes Engine's upgrades, rollbacks and
@@ -421,6 +421,9 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # sql from 15 to 16, #1524 rounds 2 and 3's connector enforcement, IAM
 # group, cross-project restore and Backup and DR tests (384 s) taking its
 # parts to 492 s at 15 (461 s at 16).
+# Landing 180 (2026-12-02): #2365 round 2's GKE firewall, gcloud and
+# Terraform private cluster tests (520 s by their estimates) take gke's 12
+# parts to at most 386 s of tests, well inside 15 minutes; gke stays at 12.
 COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:6 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:16 sqlreplicas:12 alloydb:11 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:4"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:26 dataflow:29"

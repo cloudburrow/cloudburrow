@@ -328,12 +328,21 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 	if c.NetworkConfig == nil {
 		c.NetworkConfig = &containerpb.NetworkConfig{}
 	}
+	// network and subnetwork may be a name, a relative name or a URL
+	// (Terraform sends projects/P/global/networks/N).
 	if c.NetworkConfig.Network == "" {
-		c.NetworkConfig.Network = "projects/" + p.project + "/global/networks/" + c.Network
+		c.NetworkConfig.Network = relName(c.Network)
+		if !strings.HasPrefix(c.NetworkConfig.Network, "projects/") {
+			c.NetworkConfig.Network = "projects/" + p.project + "/global/networks/" + lastPathSeg(c.Network)
+		}
 	}
 	if c.NetworkConfig.Subnetwork == "" {
-		c.NetworkConfig.Subnetwork = "projects/" + p.project + "/regions/" + regionOf(p.location) + "/subnetworks/" + c.Subnetwork
+		c.NetworkConfig.Subnetwork = relName(c.Subnetwork)
+		if !strings.HasPrefix(c.NetworkConfig.Subnetwork, "projects/") {
+			c.NetworkConfig.Subnetwork = "projects/" + p.project + "/regions/" + regionOf(p.location) + "/subnetworks/" + lastPathSeg(c.Subnetwork)
+		}
 	}
+	c.NetworkConfig.Network, c.NetworkConfig.Subnetwork = relName(c.NetworkConfig.Network), relName(c.NetworkConfig.Subnetwork)
 	if c.ResourceLabels == nil {
 		c.ResourceLabels = map[string]string{}
 	}
@@ -354,8 +363,8 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 	podRange := c.GetClusterIpv4Cidr()
 	fwNetwork, fwSubnet := relName(c.NetworkConfig.Network), relName(c.NetworkConfig.Subnetwork)
 	fwPrefix, fwTag, masterRange := firewallPrefix(c), nodeTag(c), c.GetPrivateClusterConfig().GetMasterIpv4CidrBlock()
-	if c.GetPrivateClusterConfig().GetEnablePrivateNodes() && masterRange != "" {
-		c.PrivateClusterConfig.PrivateEndpoint = privateEndpoint(masterRange)
+	if c.GetPrivateClusterConfig().GetEnablePrivateNodes() {
+		setPrivateEndpoints(c, masterRange)
 	}
 	return s.startOpLocked(p, containerpb.Operation_CREATE_CLUSTER, c.SelfLink, e, func(ctx context.Context) error {
 		// GKE's automatic firewall rules in the cluster's network
@@ -400,8 +409,11 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 		}
 		c.Status = containerpb.Cluster_RUNNING
 		c.Endpoint = e.access.Endpoint
-		if pc := c.PrivateClusterConfig; pc != nil && !pc.GetEnablePrivateEndpoint() {
+		if pc := c.PrivateClusterConfig; pc != nil && pc.GetEnablePrivateNodes() && !pc.GetEnablePrivateEndpoint() {
 			pc.PublicEndpoint = e.access.Endpoint
+			if ip := c.GetControlPlaneEndpointsConfig().GetIpEndpointsConfig(); ip != nil {
+				ip.PublicEndpoint = e.access.Endpoint
+			}
 		}
 		c.MasterAuth.ClusterCaCertificate = e.access.CACert
 		if issue {
