@@ -225,3 +225,28 @@ func TestBaseMatchesDependencies(t *testing.T) {
 		t.Errorf("Base = %s; dependencies.json has %s", Base, want)
 	}
 }
+
+// A build without the archive says so (#2392): the error names make build,
+// which fetches it, and the fetch script; ArchivePath is where the fetch
+// script and make spanner-binaries write it; FetchCommand is the command,
+// for the pinned release's repository.
+func TestWithoutTheArchiveSaysHowToFetchIt(t *testing.T) {
+	use(t, map[string][]byte{})
+	err := Check()["arm64"]
+	if !errors.Is(err, ErrNotEmbedded) || !strings.Contains(err.Error(), "make build, which fetches it") ||
+		!strings.Contains(err.Error(), "scripts/spanner-emulator-fetch.sh") || !strings.HasSuffix(err.Error(), "no linux/arm64 build of "+Version) {
+		t.Errorf("Check = %v", err)
+	}
+	if got, want := ArchivePath("arm64"), "internal/spannerimage/bin/spanner-emulator-"+Version+"-linux-arm64.tar.gz"; got != want {
+		t.Errorf("ArchivePath = %s, want %s", got, want)
+	}
+	if _, err := os.Stat(filepath.Join("..", "..", filepath.Dir(ArchivePath("arm64")), "README.md")); err != nil {
+		t.Errorf("ArchivePath is not in this package's bin: %v", err)
+	}
+	if got := FetchCommand("amd64"); got != "sh scripts/spanner-emulator-fetch.sh -arch amd64 -repo cloudburrow/cloudburrow" {
+		t.Errorf("FetchCommand = %s", got)
+	}
+	if _, err := os.Stat(filepath.Join("..", "..", "scripts", "spanner-emulator-fetch.sh")); err != nil {
+		t.Error(err)
+	}
+}

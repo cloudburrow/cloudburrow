@@ -30,6 +30,7 @@ import (
 	"google.golang.org/grpc/status"
 
 	"github.com/cloudburrow/cloudburrow/internal/byoc"
+	"github.com/cloudburrow/cloudburrow/internal/emulatorbuild"
 	"github.com/cloudburrow/cloudburrow/internal/hfmodels"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
 	"github.com/cloudburrow/cloudburrow/internal/modelgarden"
@@ -2294,6 +2295,9 @@ type Server struct {
 	// computeSrc is where the instance's compute runs (#2209); nil is this
 	// machine's Docker.
 	computeSrc ComputeSource
+	// emulatorBuilds reports which emulator builds the instance runs
+	// (#2392); nil when the console is not attached to an instance.
+	emulatorBuilds func() []emulatorbuild.Build
 
 	// cloud is bring your own cloud (#2209): Settings > Compute and
 	// Compute capacity; nil offers no page. cloudAuth checks the admin
@@ -2382,6 +2386,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/operations", s.handleOperations)
 	mux.HandleFunc("GET /api/instance", s.handleInstance)
 	mux.HandleFunc("GET /api/instance/compute", s.handleCompute)
+	mux.HandleFunc("GET /api/instance/emulators", s.handleEmulatorBuilds)
 	mux.HandleFunc("POST /api/instance/compute/reconnect", s.handleComputeReconnect)
 	mux.HandleFunc("POST /api/instance/save", s.handleStateSave)
 	mux.HandleFunc("POST /api/instance/load", s.handleStateLoad)

@@ -68,8 +68,9 @@ bigquery-binaries:
 # Google's emulator v1.5.58 and the GoogleSQL it builds, with the patches in
 # third_party/spanner-emulator, for SPANNER_ARCH (default: the Docker
 # server's), into internal/spannerimage/bin; the next go build embeds it.
-# Not part of make build: GoogleSQL alone takes over an hour on 8 Docker
-# CPUs, and a CLI without it runs Google's image, with a warning. BAZEL_JOBS
+# Not part of make build, which fetches the published build instead
+# (make spanner-emulator): GoogleSQL alone takes over an hour on 8 Docker
+# CPUs. BAZEL_JOBS
 # (default 4) bounds the compilers' memory; an interrupted build resumes.
 # SPANNER_PATCH_TESTS=1 also runs the patches' C++ regression tests.
 SPANNER_ARCH ?= $(shell docker version --format '{{.Server.Arch}}' 2>/dev/null)
@@ -106,9 +107,23 @@ bigquery-patch-tests:
 		awk '$$1 == "start" { s[$$2] = 1 } $$1 == "end" { delete s[$$2] } END { for (n in s) print "\t" n }' build/googlesqlite-test-trace.txt; \
 		exit 1; }
 
-## build: Build the binary into bin/, with the Linux storage server and BigQuery emulator embedded
+## spanner-emulator: Put the pinned patched Spanner emulator the CLI embeds in place, fetching it (#2392)
+# make build's step: without the archive in internal/spannerimage/bin, `up`
+# runs Google's stock emulator, so make build fetches the build
+# third_party/spanner-emulator/prebuilt.json pins for SPANNER_ARCH
+# (scripts/spanner-emulator-fetch.sh, needs gh signed in) or fails naming
+# the command. SPANNER_EMULATOR=optional builds without it, with a warning;
+# it is the default in GitHub Actions, whose jobs put the archive in place
+# themselves (ci.yml's build job, release.yml) or run without it.
+SPANNER_EMULATOR ?= $(if $(GITHUB_ACTIONS),optional,fetch)
+SPANNER_REPO     ?= cloudburrow/cloudburrow
+.PHONY: spanner-emulator
+spanner-emulator:
+	sh scripts/spanner-emulator-ensure.sh -arch "$(SPANNER_ARCH)" -mode $(SPANNER_EMULATOR) -repo $(SPANNER_REPO)
+
+## build: Build the binary into bin/, with the Linux storage server, the BigQuery emulator and the patched Spanner emulator embedded
 .PHONY: build
-build: storage-binaries logging-agent-binaries bigquery-binaries
+build: storage-binaries logging-agent-binaries bigquery-binaries spanner-emulator
 	@mkdir -p $(BIN_DIR)
 	go build -trimpath -ldflags "$(LDFLAGS)" -o $(BIN_DIR)/$(BINARY) ./cmd/$(BINARY)
 	@echo "built $(BIN_DIR)/$(BINARY) ($(VERSION))"
@@ -148,7 +163,7 @@ TOKENIZERS_SHA256_linux-amd64 := 72556cdca798dd4ea7cdaba308e5f0d68a8cb93b67c96ed
 TOKENIZERS_SHA256_linux-arm64 := e96545ad05930c26f51f63d932ee6d3bbd32bbed149e102c5290d587a2293067
 TOKENIZERS_LIB_DIR ?= $(BIN_DIR)/tokenizers/$(TOKENIZERS_VERSION)/$(TOKENIZERS_PLATFORM)
 .PHONY: build-onnx
-build-onnx: storage-binaries logging-agent-binaries bigquery-binaries onnx-compile
+build-onnx: storage-binaries logging-agent-binaries bigquery-binaries spanner-emulator onnx-compile
 	@echo "built $(BIN_DIR)/$(BINARY)-onnx ($(VERSION)); run it with ONNXRUNTIME_LIB=/path/to/libonnxruntime"
 
 # ONNX_PKGS are the packages the onnx tag changes: those with a file under
@@ -194,7 +209,7 @@ $(BIN_DIR)/tokenizers/$(TOKENIZERS_VERSION)/%/libtokenizers.a:
 
 ## install: Install the binary into GOBIN
 .PHONY: install
-install: storage-binaries logging-agent-binaries bigquery-binaries
+install: storage-binaries logging-agent-binaries bigquery-binaries spanner-emulator
 	go install -trimpath -ldflags "$(LDFLAGS)" ./cmd/$(BINARY)
 
 ## compat-python: Run the official Python SDK suite against a running instance (CLOUDBURROW_ARGS names it)

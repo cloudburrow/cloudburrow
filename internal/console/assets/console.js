@@ -14120,6 +14120,7 @@ async function renderInstance(view) {
   };
   setChildren(view, header(),
     instanceComputeCard(refused),
+    instanceEmulatorsCard(),
     instanceSaveCard(info, refused),
     instanceLoadCard(info, instance, refused),
     instanceResetCard(info, refused),
@@ -14373,6 +14374,57 @@ function instanceComputeCard(refused) {
     error,
     el("div", { class: "form-actions" }, button),
     result);
+}
+
+// instanceEmulatorsCard says which build of each emulator CloudBurrow
+// builds an image for this instance runs (#2392): CloudBurrow's patched
+// build, or Google's stock image when the CLI embeds none, with the
+// archive that is missing and the command that fetches it, as
+// cloudburrow status says. It needs no admin token.
+function instanceEmulatorsCard() {
+  const body = el("div", { id: "instance-emulators-body" }, el("p", { class: "muted", text: "Loading…" }));
+  const names = { spanner: "Spanner", bigquery: "BigQuery" };
+  const fill = (data) => {
+    const builds = data.emulators || [];
+    if (!data.attached) {
+      setChildren(body, el("p", { class: "muted", id: "instance-emulators-none", text: "This console is not attached to a running instance." }));
+      return;
+    }
+    if (!builds.length) {
+      setChildren(body, el("p", { class: "muted", id: "instance-emulators-none",
+        text: "No emulator built from an embedded archive runs on this instance (Spanner and BigQuery are not enabled, or are still starting)." }));
+      return;
+    }
+    setChildren(body, el("dl", { class: "info-fields", id: "instance-emulators-details" },
+      ...builds.flatMap((b) => {
+        const stock = b.build === "stock";
+        const value = stock
+          ? el("dd", { id: `instance-emulator-${b.service}`, "data-build": "stock" },
+              el("strong", { text: `Stock: Google's image ${b.image}` }),
+              el("p", { class: "form-error", role: "alert", id: `instance-emulator-${b.service}-warning`,
+                text: `Not CloudBurrow's patched build: this CLI embeds no usable ${b.archive}${b.reason ? ` (${b.reason})` : ""}. ${b.breaks || ""}` }),
+              el("p", {}, "Fix: install a release CLI, or in a CloudBurrow checkout run ",
+                el("code", { id: `instance-emulator-${b.service}-fetch`, text: b.fetch || "" }),
+                " and rebuild, then restart the instance."))
+          : el("dd", { id: `instance-emulator-${b.service}`, "data-build": "patched",
+              text: `Patched ${b.version}${b.arch ? ` (linux/${b.arch})` : ""}, image ${b.image}` });
+        return [el("dt", { text: names[b.service] || b.service }), value];
+      })));
+  };
+  (async () => {
+    try {
+      const res = await fetch("/api/instance/emulators", { headers: { Accept: "application/json" } });
+      if (!res.ok) throw new Error(`/api/instance/emulators responded ${res.status}`);
+      fill(await res.json());
+    } catch (err) {
+      setChildren(body, el("p", { class: "form-error", text: `Which emulator builds run is unknown: ${err.message}` }));
+    }
+  })();
+  return el("section", { class: "card", id: "instance-emulators-card", "aria-labelledby": "instance-emulators-title" },
+    el("h2", { id: "instance-emulators-title", text: "Emulator builds" }),
+    el("p", { text: "Which build of each emulator CloudBurrow builds an image for this instance runs: CloudBurrow's patched build, " +
+      "or Google's stock image when this CLI embeds none, as cloudburrow status reports it." }),
+    body);
 }
 
 // instanceResult is a card's outcome line.
