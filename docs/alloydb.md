@@ -53,7 +53,7 @@ one of two engines (#2207):
   PostgreSQL 14 whatever you accepted). The server keeps Omni's own `shared_preload_libraries`
   (`g_stats,google_columnar_engine,google_job_scheduler,google_ml_integration,google_storage`, as
   each image's published build steps set them), adding Query insights' `pg_stat_statements` and
-  `auto_explain` and any `shared_preload_libraries` flag after them, so System insights and Query
+  `auto_explain` after them (`shared_preload_libraries` is system-managed, not a flag, #2311), so System insights and Query
   insights read an Omni server as they do a PostgreSQL one, and AlloyDB's engine features are there: the columnar engine, the `google_ml_integration` extension
   and model endpoint management, `alloydb_scann`, the query plan cache and the index advisor. Their
   flags (`google_columnar_engine.*`, `google_db_advisor.enabled`, `google_ml_integration.*`) take
@@ -631,6 +631,36 @@ postgis.net/docs/manual-3.6/postgis_installation.html): how AlloyDB lets a membe
 `CREATE EXTENSION`, but it says nothing about database ownership or the script's `ALTER
 DATABASE`, and PostGIS's install page does not give the privileges either. AlloyDB may instead
 make alloydbsuperuser the owner of its databases; CloudBurrow takes the narrower route.
+
+**Only the page's extensions (round 4).** The page "lists all of the extensions supported by
+AlloyDB" (re-read 2026-12-02, "Last updated 2026-12-01"). The extensions image's last layer
+(`components.alloyDBPageOnlyRun`) removes the control file and scripts of every extension it does
+not list, so `pg_available_extensions` has the page's extensions alone (with
+`parameterized_views` and `vector_assist`, which Google's own AlloyDB pages tell you to create,
+#2317), and `CREATE EXTENSION` of any other answers PostgreSQL's "extension "…" is not
+available". Removed: the contrib modules the page leaves out (`dict_xsyn`, `file_fdw`,
+`pg_surgery`, `seg` and `xml2`; `adminpack` and `old_snapshot` on 14 to 16, `pg_walinspect` on 15
+and later, `pg_logicalinspect` on 18), the procedural languages `plperl`, `plperlu`,
+`plpython3u`, `pltcl` and `pltclu` and their `hstore`, `jsonb`, `ltree` and `bool` transforms
+(and 14's `plpython2u` ones), and pglogical's `pglogical_origin`. Their libraries stay: they cannot be created without a control
+file. `pgaudit` is listed once `alloydb.enable_pgaudit` is set (its image, #2278), and
+`oracle_fdw` only on your acceptance of Oracle's terms (#2316). UNVERIFIED (re-read 2026-12-02):
+that AlloyDB's own `pg_available_extensions` leaves out what it does not support, and the
+wording of its refusal; Google shows neither.
+
+`shared_preload_libraries` is not a flag here. Both the extensions page ("setting
+shared_preload_libraries directly isn't supported because it's a system-managed flag") and the
+flags page ("Requests to set system-managed flags are rejected", re-read 2026-12-02) say so, so
+`CreateInstance` and `UpdateInstance` answer `INVALID_ARGUMENT`, "database flag
+"shared_preload_libraries" is system-managed and can't be modified directly" (wording and code
+UNVERIFIED, re-read 2026-12-02 at docs.cloud.google.com/alloydb/docs/reference/database-flags). An extension that needs preloading has its `alloydb.enable_*` flag.
+`pg_prewarm` works by hand (`pg_prewarm()`), and its automatic prewarming is off on every server:
+"You can't enable or configure automatic prewarming features". pg_prewarm defines
+`pg_prewarm.autoprewarm` only when it is preloaded, and a session that merely loads it could start
+the prewarming worker with `autoprewarm_start_worker()`, so every server preloads `pg_prewarm` with
+`pg_prewarm.autoprewarm=off` (not a flag either): no worker starts with the server, and
+`autoprewarm_start_worker()` answers "autoprewarm is disabled". UNVERIFIED (re-read 2026-12-02 at
+docs.cloud.google.com/alloydb/docs/reference/extensions): how AlloyDB itself keeps it off.
 
 Not built: `oracle_fdw` 1.2 unless you accept Oracle Instant Client's terms
 ([below](#oracle_fdw-on-your-acceptance-of-oracle-instant-clients-terms-2316)); otherwise

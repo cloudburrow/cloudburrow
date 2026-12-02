@@ -12,8 +12,8 @@ import (
 // and EXPLAIN line.
 func TestAlloyDBTQF2354(t *testing.T) {
 	if !strings.Contains(AlloyDBExtDockerfile, "ARG ALLOYDB_TQF=") || !strings.Contains(AlloyDBExtDockerfile, "-lpq") ||
-		!strings.HasSuffix(strings.TrimSpace(AlloyDBExtDockerfile), "fi") {
-		t.Error("the Dockerfile's last RUN builds alloydb_tqf against libpq")
+		!strings.HasSuffix(strings.TrimSuffix(AlloyDBExtDockerfile, alloyDBPageOnlyRun), alloyDBTQFRun) {
+		t.Error("the Dockerfile's RUN before the page-only layer (#2311) builds alloydb_tqf against libpq")
 	}
 	for v, want := range map[string]bool{"POSTGRES_14": false, "POSTGRES_15": false, "POSTGRES_16": false, "POSTGRES_17": true, "POSTGRES_18": true} {
 		_, args, ok := AlloyDBExtBuild(v)
