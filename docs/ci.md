@@ -255,7 +255,9 @@ not fit is split:
     still stop it and check the stop. Each count keeps
     the fullest part within about 11.5 minutes, or the shard's longest single test where that alone
     is more. Each `go test`, and each walk-through phase, gets what is left of 12 minutes from the
-    moment the part's tests were chosen (`PART_DEADLINE`).
+    moment the part's tools, images and models are in place (`PART_DEADLINE`, set by "Start the
+    part's clock"), and never more than 13.5 minutes from the job's first step (`JOB_DEADLINE`), so
+    a slow download takes nothing from the tests and the job still ends inside 15.
   - The free-disk step removes the runner's unused toolchains only when under 60 GiB are free. The
     removal took 50 to 110 seconds, and runners have come with 81 GiB free.
   - Every test runs in exactly one part of its shard (`TestCompatPartsSplitEachShardOnce`).
@@ -278,8 +280,8 @@ still too full. Give only runs since #2274: earlier runs time the split tests be
 **The LiteRT-LM image.** Building it takes 40 to 57 minutes, so no `ci.yml` job builds it. The
 `localai` and `localaispeech` parts restore it from the Actions cache. On a cache miss they take
 the latest release's runtime image (`ghcr.io/cloudburrow/litert-lm:<tag>`, built by `release.yml`
-from the same `deploy/litert-lm`) if that directory is unchanged since the release, and the first
-`localai` part saves it to the cache. If the directory has changed, the parts fail and name
+from the same `deploy/litert-lm`) if that directory is unchanged since the release, and on main the
+first `localai` part saves it to the cache. If the directory has changed, the parts fail and name
 `litert-lm-image.yml`. That workflow builds the image and saves the cache. It runs when
 `deploy/litert-lm` changes on main, can be run by hand, and nothing waits on it. It may run
 past 15 minutes, because no merge or release waits on it.
@@ -442,6 +444,35 @@ LiteRT-LM build take hours, as does `litert-lm-image.yml`, which builds the same
 cache. So do the other nightly workflows (`upgrade.yml`, `offline.yml`, `arm64.yml`) and `functions.yml`. No merge
 waits on any of them.
 
+### The Actions cache budget
+
+A repository's Actions caches share 10 GB, and past it GitHub evicts the least recently used. On
+2026-12-01 9.6 GB were held, 5.6 GB of them setup-go's six caches. setup-go saved 0.4 to 1.6 GB
+of module and build cache for each ref, OS and Go version, from whichever job of any workflow
+finished first (main's Linux one was the `modules` job's), and a landing branch whose `go.sum`
+changed saved another 2.6 GB of its own. That evicted the local AI generation model (2.1 GB), the LiteRT-LM
+image, the instance's models and ISO's conformance files, and the `localai` and `localaispeech`
+parts then fetched the model from Hugging Face inside their deadline and timed out (main run
+46564651587, Landing 173 run 46579391478). So:
+
+- **One Go cache.** Every `setup-go` in every workflow has `cache: false`. Each job that used it
+  restores `~/go/pkg/mod/cache/download` instead (`go-mod-<hash of go.sum>`, else the newest
+  `go-mod-` entry): the module zips, about 0.6 GB, which `go` checks against `go.sum` as it
+  extracts them. Only `ci.yml`'s `check` job (ubuntu-latest, Go 1.27) saves it, on main, after
+  `make vet` has fetched every module a package imports. The build cache is not kept: what
+  setup-go restored was mostly the `modules` job's, which compiles little of the repository, so
+  the jobs were already sized for a cold build.
+- **Saved from main, restored everywhere.** The generation model (`localai-models`), the
+  LiteRT-LM image, the instance's models, ISO's conformance files and the vulnerability scanner
+  are saved only by main's runs (`github.ref == 'refs/heads/main'`), under keys of their pins, and
+  restored on every ref: a run on another branch reads main's. A landing or pull request never
+  saves a copy of its own.
+- **Expected footprint.** About 4.5 GB on main: the model 2.1, the instance's models 0.8, the
+  BigQuery emulator's patch-test cache 0.8 (pushes to main only), Go's module downloads about 0.6,
+  the scanner 0.2, and the emulator binaries, LiteRT-LM image and ISO's files under 0.1 each. A
+  branch adds at most the emulator binaries (80 MB) when it changes their inputs. Check it with
+  `gh cache list -R cloudburrow/cloudburrow --limit 200 --json key,sizeInBytes,ref`.
+
 ### The upgrade test
 
 `.github/workflows/upgrade.yml` ("Upgrade test", #1714) runs the end-to-end upgrade test,
@@ -566,7 +597,9 @@ does the work, for ci.yml and `scripts/verify-local.sh` alike:
 ### The localaispeech shard
 
 The compat job's `localaispeech` shard runs on the `localai` shard's instance again (the same
-`make build-onnx` CLI, models and LiteRT-LM image, which only `localai` saves to the caches). It
+`make build-onnx` CLI, models and LiteRT-LM image, which only `localai` and `localai-models` save
+to the caches, from main). It needs the generation model too:
+`TestSpeechRecognitionFeatures1799Languages` translates a transcript with it. It
 runs only `COMPAT_LOCALAI_SPEECH_TESTS`, the local AI tests that transcribe with whisper.cpp
 (Speech-to-Text's and BigQuery's `ML.TRANSCRIBE`), which the `localai` shard skips: they took 3,360 s
 of its 6,765 s suite in main run 45047408927, before Landing 167's six new local AI tests.
@@ -591,11 +624,16 @@ Its instance is the `make build-onnx` CLI, started with `--local-ai-model` and
   the pinned Hugging Face revision; public and ungated, so no sign-in and no token) and, on Linux
   amd64, `localai.onnxRuntime` (`libonnxruntime.so` from Microsoft's PyPI wheel), checks each file's
   size and SHA-256 from `dependencies.json`, and prints `CLOUDBURROW_LOCALAI_MODEL` and
-  `ONNXRUNTIME_LIB`. Cached keyed by those pins alone.
+  `ONNXRUNTIME_LIB`. Cached keyed by those pins alone. The `localai-models` job looks the cache up
+  beside the build jobs. On a miss it fetches the files once, saves the cache on main, and hands
+  them to the run's parts as an artifact on any ref, so no part fetches 2.6 GB from Hugging Face
+  inside its own 15 minutes (8 seconds to 5 minutes; main run 46564651587's `localaispeech` 2/10
+  ran out of time after one).
 - **The instance's own models**, which `up` and the tests fetch into `<state-dir>/models`, each
   verified by its pin in `internal/localai`: EmbeddingGemma's and EmbeddingGemma 2's community ONNX
-  conversions, whisper.cpp's, Tesseract's and MediaPipe's. Cached keyed by those files, and saved
-  after the suite whatever its result.
+  conversions, whisper.cpp's, Tesseract's and MediaPipe's. Cached keyed by those files, restored
+  from the newest set when they change (the instance fetches only a file that no longer matches
+  its pin), and saved after the suite whatever its result, on main.
 
 The shard is part of the compat job, so it gates `ci-green` and, through main's push run, the
 scheduled release, like every other shard. Run it locally with
