@@ -440,7 +440,7 @@ func (s *Server) CreateZone(project string, mz *dnsv1.ManagedZone) (*dnsv1.Manag
 		Visibility: mz.Visibility, PrivateVisibilityConfig: mz.PrivateVisibilityConfig, Id: newID(), CreationTime: s.stamp(),
 		CloudLoggingConfig:     &dnsv1.ManagedZoneCloudLoggingConfig{Kind: "dns#managedZoneCloudLoggingConfig"},
 		ServiceDirectoryConfig: sdc,
-		ForwardingConfig:   mz.ForwardingConfig, PeeringConfig: mz.PeeringConfig,
+		ForwardingConfig:       mz.ForwardingConfig, PeeringConfig: mz.PeeringConfig,
 	}
 	if mz.CloudLoggingConfig != nil {
 		out.CloudLoggingConfig.EnableLogging = mz.CloudLoggingConfig.EnableLogging

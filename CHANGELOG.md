@@ -63,6 +63,11 @@ section and add its link at the bottom.
 - Cloud DNS (part of #2350): managed zones, record sets and changes served by a local DNS server
   that VMs and GKE pods resolve private zones through, in the API, gcloud, Terraform and the
   console.
+- Cloud DNS round 2 (part of #2350): forwarding and peering zones, DNS server policies (inbound
+  forwarding, alternative name servers, query logging) and response policies with their rules, in
+  the API, gcloud, Terraform and the console's DNS server policies and Response policies tabs; VMs,
+  GKE pods and Cloud Run services resolve in the VPC's order, and a private forwarding target is
+  reached at its own address.
 - Service Directory (part of #2357): v1 and v1beta1 namespaces, services and endpoints with IAM
   policies and ResolveService, Cloud DNS Service Directory zones, gcloud, Terraform and the console.
 - Dataflow jobs' workers run on the job's VPC network (`network`, `subnetwork`), reached through the
@@ -73,6 +78,21 @@ section and add its link at the bottom.
 
 ### Databases
 
+- Spanner for PostgreSQL databases: roles (`CREATE ROLE`, `DROP ROLE`, `GRANT`, `REVOKE`) and
+  placements (`CREATE PLACEMENT ... WITH (...)`, `DROP PLACEMENT`, `PLACEMENT KEY` columns), on
+  the patched emulator release `1.5.58-cb.b9016d8b27b1` (#2343, #2346).
+- Cloud SQL (part of #1524): `settings.connectorEnforcement` `REQUIRED`, REGIONAL read replicas and
+  their failover, switchover with a REGIONAL primary, cross-project read replicas and
+  point-in-time restore, IAM groups' database roles, and a replica of a replica of the server
+  `cloudburrow up` runs; `geminiConfig` is ignored, as all its fields are output only. The console
+  offers Allow only Cloud SQL connectors and a replica's Zonal availability.
+- Memorystore (part of #1524): token auth turned on by `UpdateCluster` and `UpdateInstance`, with
+  the console's Edit auth mode; Memorystore for Valkey migrates into a CLUSTER_DISABLED instance
+  with in-transit encryption, and a source that asks for AUTH fails at once. Memorystore for Redis
+  Cluster lists its automatic Private Service Connect connection in `cluster_endpoints` under
+  `psc_auto_connection` (part of #1578).
+- Backup and DR (part of #1524): management servers and `serviceConfig.initialize` (Google's
+  default vault and backup plans), from the API, gcloud, Terraform and the console's Overview.
 - Cloud SQL and AlloyDB check passwords on every sign-in and refuse a wrong one, as Google does;
   Cloud SQL Studio and AlloyDB Studio sign in with a password or IAM database authentication, and
   `gcloud sql connect` and the Cloud SQL Auth Proxy are tested end to end (#2208).
@@ -209,9 +229,17 @@ section and add its link at the bottom.
   provided templates (part of #2256).
 - Managed Service for Apache Kafka (part of #2358): clusters, topics, consumer groups and a local
   broker, with the console.
+- Managed Service for Apache Kafka round 2 (part of #2358): Kafka ACLs enforced by the brokers,
+  Managed Kafka Connect clusters and connectors (MirrorMaker 2, Pub/Sub source and sink, Cloud
+  Storage sink) on real workers, the cluster sizing rule, service-account-key SASL/PLAIN, sessions
+  that end with their access token, and operations kept across a restart.
 - Cloud Asset Inventory (part of #2361): list, history, search, export and feeds over the instance's
   resources and IAM policies, with gcloud, Terraform and the console's Overview, Resource and IAM
   Policy tabs.
+- Cloud Asset Inventory round 2 (#2366): sources for 23 more products, `QueryAssets` on BigQuery,
+  `BatchGetEffectiveIamPolicies`, `AnalyzeMove`, `AnalyzeOrgPolicies`,
+  `AnalyzeOrgPolicyGovernedContainers` and `AnalyzeOrgPolicyGovernedAssets`, `cloudasset.*`
+  permissions enforced, and the console's tabs for them.
 - Dataproc secondary workers run as `CLUSTER-sw-N`, a group of their own (part of #2351), and every
   node keeps its address and name while stopped, HA masters included (#2296).
 
@@ -246,6 +274,9 @@ section and add its link at the bottom.
   timestamps and covariates (#2292).
 - Agent Platform Vector Search (part of #2360): indexes, index endpoints, deployments, upserts,
   imports and queries.
+- Agent Platform Vector Search private endpoints and customer-managed keys (#2364): index
+  endpoints on a VPC network or Private Service Connect, queried from the network's VMs, indexes
+  sealed with a Cloud KMS key, and the SDK's `find_neighbors` on public endpoints.
 - Agent Platform Pipelines run Google Cloud Pipeline Components' Dataflow components on the
   instance's Dataflow (part of #2362).
 
