@@ -50,6 +50,10 @@ func (s *Server) serveBatch(w http.ResponseWriter, r *http.Request) {
 		req := httptest.NewRequest(inner.Method, path+"?"+u.RawQuery, bytes.NewReader(body))
 		req.Host = r.Host
 		req.Header = inner.Header
+		if req.Header.Get("Authorization") == "" && r.Header.Get("Authorization") != "" {
+			// A part without credentials is the batch's caller's.
+			req.Header.Set("Authorization", r.Header.Get("Authorization"))
+		}
 		rec := httptest.NewRecorder()
 		s.ServeHTTP(rec, req)
 		h := textproto.MIMEHeader{}

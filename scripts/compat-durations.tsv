@@ -190,15 +190,29 @@
 # TestGKEPodsResolveCloudDNSPrivateZones2350 60 s with its Service Directory
 # zone, TestServiceDirectoryMeetsWCAG2357 9 s,
 # TestServiceDirectoryThroughTheBrowser2357 1.4 s (its Go client tests are
-# under 2 s).
-# TestBqSchemalessTable2368 (45) and TestTerraformBigQuerySchemalessTable2368 (35) are estimates
 # (#2368): 20 s and 25 s on a Mac, scaled as the other bq and Terraform BigQuery tests' rows.
-# The spark rows (2026-12-02) are each test's longest passing time in nightly runs
-# 46295556857, 46316992350 and 46804332705 (the shard in 26 parts) where that is over
-# the row: 32 rows were low, the browser tests' most (TestBigQueryStudioConnectToARuntimeThroughThePage
-# 26 for 139 s, TestBigQueryStudioNotebookRuntimeThroughThePage 27 for 140), so spark 11/26 and
 # 21/26 of 46804332705 planned 347 and 369 s and reached their 13-minute deadline in the
+# 26 for 139 s, TestBigQueryStudioNotebookRuntimeThroughThePage 27 for 140), so spark 11/26 and
+# 46295556857, 46316992350 and 46804332705 (the shard in 26 parts) where that is over
+# Service Directory round 3 (#2357), on a Mac beside two other instances:
+# TestBqSchemalessTable2368 (45) and TestTerraformBigQuerySchemalessTable2368 (35) are estimates
+# TestIAMEnforcementGcloudForwardingRuleServiceDirectory2357 5 s (given 15,
+# TestIAMEnforcementServiceDirectoryRegistrations2357 and
+# TestInternalLBAndPSCEndpointCarryVMTraffic2140's do),
+# TestInternalLBRegisteredInServiceDirectoryFromAVM2357 22 s (given 180,
+# TestPSCEndpointsRegisteredInServiceDirectory2357 is under 2 s.
+# TestServiceDirectoryLocationsOverGRPC2357 are under 2 s.
+# TestServiceDirectoryRegistrationsThroughTheBrowser2357 (given 10);
+# TestTerraformDNS's 220 for its provider's start),
+# TestTerraformForwardingRuleServiceDirectory2357 18 s (given
+# The spark rows (2026-12-02) are each test's longest passing time in nightly runs
+# about three times, for gcloud's start in the tools container on CI);
+# as its VM boots and resolves on CI's runners as
 # browser step. Rows over their runs' times are kept.
+# other instances: TestGcloudForwardingRuleServiceDirectory2357 14 s,
+# the row: 32 rows were low, the browser tests' most (TestBigQueryStudioConnectToARuntimeThroughThePage
+# under 2 s).
+# under 2 s). Service Directory round 2 (#2357), on a Mac beside three
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -1026,6 +1040,7 @@ iam	c	TestIAMEnforcementRunAdmin	3
 iam	c	TestIAMEnforcementRunInvoke	18
 iam	c	TestIAMEnforcementStorageCMEK	5
 iam	c	TestIAMEnforcementTerraform	24
+iam	c	TestIAMEnforcementGcloudForwardingRuleServiceDirectory2357	15
 iam	c	TestIAMEnforcementVertexAIRunIdentity	4
 iam	c	TestIAMEnforcementWorkbench	2
 iam	c	TestIAMEnforcementWorkbenchProxyBearer	191
@@ -1633,6 +1648,7 @@ served	c	TestGcloudComputeWorkloadPolicies	55
 served	c	TestGcloudDNS	150
 served	c	TestGcloudServiceDirectory	60
 served	c	TestGcloudDNSPolicies2350	52
+served	c	TestGcloudForwardingRuleServiceDirectory2357	40
 served	c	TestGcloudFilestore	41
 served	c	TestGcloudKMS	58
 served	c	TestGcloudKMSDeleteKeyRing	4
@@ -1730,6 +1746,7 @@ served	c	TestTerraformComputeWorkloadPolicyGroup	27
 served	c	TestTerraformDNS	220
 served	c	TestTerraformServiceDirectory	220
 served	c	TestTerraformDNSPolicies2350	120
+served	c	TestTerraformForwardingRuleServiceDirectory2357	220
 served	c	TestTerraformFilestore	95
 served	c	TestTerraformIdentityAwareProxy	21
 served	c	TestTerraformKMS	32
@@ -2367,6 +2384,7 @@ vpcvms	b	TestCloudDNSMeetsWCAG2350	42
 vpcvms	b	TestCloudDNSThroughTheBrowser2350	4
 vpcvms	b	TestServiceDirectoryMeetsWCAG2357	18
 vpcvms	b	TestServiceDirectoryThroughTheBrowser2357	4
+vpcvms	b	TestServiceDirectoryRegistrationsThroughTheBrowser2357	10
 vpcvms	b	TestCloudRouterAndNATMeetWCAG2140	13
 vpcvms	b	TestCloudRouterAndNATThroughTheBrowser	2
 vpcvms	b	TestComputeA1Screens	12
@@ -2417,6 +2435,7 @@ vpcvms	c	TestIAPAttributePropagationThroughTheGoClient	8
 vpcvms	c	TestIAPWorkforceOIDCSignInThroughTheGoClient	6
 vpcvms	c	TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140	114
 vpcvms	c	TestInternalLBAndPSCEndpointCarryVMTraffic2140	164
+vpcvms	c	TestInternalLBRegisteredInServiceDirectoryFromAVM2357	180
 vpcvms	c	TestRegionalAndInternalIPv6ForwardingRules2140	75
 vpcvms	c	TestRelayedConnectionsFollowTheEgressFirewall	145
 vpcvms	c	TestTerraformFirewallPolicies2359	54

@@ -18,7 +18,7 @@ func TestConsolePrivateServiceConnect2140(t *testing.T) {
 	const project = "psc-console"
 	eps := computePSCEndpointsProvider{screen}
 	pub := computePSCPublishedProvider{screen}
-	if got := vpcFieldNames(eps.CreateFormFor(ctx, project)); got != "target,targetService,name,network,region,subnetwork,allowPscGlobalAccess,ipAddress,serviceDirectoryRegion" {
+	if got := vpcFieldNames(eps.CreateFormFor(ctx, project)); got != "target,targetService,name,network,region,subnetwork,allowPscGlobalAccess,ipAddress,serviceDirectoryRegion,serviceDirectoryNamespace" {
 		t.Fatalf("Connect endpoint fields = %s", got)
 	}
 	if _, err := eps.Create(ctx, project, map[string]string{"target": "all-apis", "name": "googleapis1", "network": "default", "ipAddress": "10.255.255.254"}); err != nil {
