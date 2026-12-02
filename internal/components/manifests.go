@@ -109,6 +109,9 @@ type Backend struct {
 	// denies all but DNS. It is enforced only by a CNI that implements
 	// NetworkPolicy, which kind's default does not.
 	EgressTo []string
+	// PodLabels are labels the pod carries beside app and owned, which a
+	// NetworkPolicy's peers can select (#1524).
+	PodLabels map[string]string
 	// EgressPorts, with EgressTo, are TCP ports the pod may also reach at
 	// any address: the cloudburrow-host Service's ports, whose endpoint is
 	// the developer's machine, which no pod selector names (#1532).

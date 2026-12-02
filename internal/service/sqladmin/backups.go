@@ -647,6 +647,13 @@ func engineOf(version string) string { return strings.SplitN(version, "_", 2)[0]
 // cloneInstance is instances.clone: a new instance with the source's
 // settings, into which the source's databases, dumped now, are loaded.
 func (s *Server) cloneInstance(r *http.Request, base, project string, e Engine) (any, error) {
+	return s.cloneInstanceWith(r, base, project, e, nil)
+}
+
+// cloneInstanceWith is cloneInstance, with adjust, when set, changing the
+// target's spec (made from the source's) before its networking is given:
+// pointInTimeRestore's target in another project (#1524).
+func (s *Server) cloneInstanceWith(r *http.Request, base, project string, e Engine, adjust func(*Spec) error) (any, error) {
 	if s.writes == nil {
 		return nil, s.noWrites("instances.clone")
 	}
@@ -729,6 +736,12 @@ func (s *Server) cloneInstance(r *http.Request, base, project string, e Engine) 
 	}
 	// A clone has its own private IP on the source's network (#2141).
 	spec.PrivateIP = ""
+	if adjust != nil {
+		if err := adjust(&spec); err != nil {
+			s.emu.Unlock()
+			return nil, err
+		}
+	}
 	if err := s.assignNetworkingLocked(&spec); err != nil {
 		s.emu.Unlock()
 		return nil, err

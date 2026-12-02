@@ -57,6 +57,11 @@ type Postgres struct {
 	// PoolerHostAddr, when set, is the host address of the instance's
 	// managed connection pooler, "" while it has none (#2141).
 	PoolerHostAddr func() string
+	// PublicHostAddr and PublicPoolerHostAddr, when set, are the host
+	// addresses a direct client dials, in front of HostAddr and
+	// PoolerHostAddr, which are CloudBurrow's own: the gate that refuses
+	// direct clients while the instance requires the connectors (#1524).
+	PublicHostAddr, PublicPoolerHostAddr func() string
 	// AdminUser and AdminPassword are CloudBurrow's management role
 	// (#2208, components.PGAdminUser), which the Admin API signs in as
 	// and then acts as User; UserPassword is User's own, used when there
@@ -78,6 +83,17 @@ func (p *Postgres) PoolerAddr() string {
 func (p *Postgres) Instance() string        { return p.Name }
 func (p *Postgres) DatabaseVersion() string { return p.Version }
 func (p *Postgres) Addr() string            { return p.HostAddr() }
+
+// PublicAddr is the address a direct client dials (#1524).
+func (p *Postgres) PublicAddr() string { return orHost(p.PublicHostAddr) }
+
+// PublicPoolerAddr is the pooler's address a direct client dials.
+func (p *Postgres) PublicPoolerAddr() string {
+	if p.PublicPoolerHostAddr == nil {
+		return p.PoolerAddr()
+	}
+	return orHost(p.PublicPoolerHostAddr)
+}
 
 func (p *Postgres) conn(ctx context.Context) (*pgx.Conn, error) { return p.connDB(ctx, p.Database) }
 
@@ -453,6 +469,9 @@ type MySQL struct {
 	// password, which no user knows; "" is RootPassword, as before.
 	AdminPassword string
 	HostAddr      func() string
+	// PublicHostAddr, when set, is the address a direct client dials, in
+	// front of HostAddr, CloudBurrow's own (#1524).
+	PublicHostAddr func() string
 }
 
 // MySQLAdminUser is CloudBurrow's own account on a created MySQL
@@ -519,6 +538,9 @@ func (m *MySQL) admin() string {
 func (m *MySQL) Instance() string        { return m.Name }
 func (m *MySQL) DatabaseVersion() string { return m.Version }
 func (m *MySQL) Addr() string            { return m.HostAddr() }
+
+// PublicAddr is the address a direct client dials (#1524).
+func (m *MySQL) PublicAddr() string { return orHost(m.PublicHostAddr) }
 
 func (m *MySQL) db() (*sql.DB, error) {
 	addr := m.HostAddr()

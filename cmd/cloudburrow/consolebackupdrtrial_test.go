@@ -20,7 +20,7 @@ func TestConsoleBackupDRListActions(t *testing.T) {
 	p := backupDRProvider{bdr: srv}
 	ctx := context.Background()
 	const project = "bdr-console"
-	if acts := bdrActionIDs(bdrOverviewProvider{api: p}.ListActions(ctx, project)); acts != "protected,trial,subscribetrial,endtrial,compliance" {
+	if acts := bdrActionIDs(bdrOverviewProvider{api: p}.ListActions(ctx, project)); acts != "protected,trial,subscribetrial,endtrial,compliance,msshow,mscreate,msdelete,defaultplan" {
 		t.Fatalf("list actions: %s", acts)
 	}
 	if _, err := p.Create(ctx, project, map[string]string{"id": "vault-1", "region": "us-central1", "retentionDays": "1"}); err != nil {
@@ -114,5 +114,42 @@ func TestConsoleBackupDRFindProtectedUnderFolders(t *testing.T) {
 	}
 	if _, err := p.ActAtResult(ctx, "bdr-console", nil, "protected", map[string]string{"location": "us-central1", "scope": "folders/404"}); err == nil {
 		t.Error("a folder that does not exist was accepted")
+	}
+}
+
+// TestConsoleBackupDRManagementServerAndDefaultPlan1524 (#1524): the
+// Overview's Set up management server, Show management server and Delete
+// management server, and Apply default backup plan (serviceConfig.initialize).
+func TestConsoleBackupDRManagementServerAndDefaultPlan1524(t *testing.T) {
+	srv := backupdr.NewServer("127.0.0.1:0", &fakeBackupDRSQL{runs: map[string]bool{}}, "")
+	p := backupDRProvider{bdr: srv}
+	ctx := context.Background()
+	const project = "bdr-ms"
+	l, err := p.ActAtResult(ctx, project, nil, "mscreate", map[string]string{"id": "ms1", "location": "us-central1", "network": "default"})
+	if err != nil || len(l.Items) != 1 || l.Items[0].Name != "ms1" || l.Items[0].Fields["Network"] != "projects/bdr-ms/global/networks/default" ||
+		l.Items[0].Status != "READY" {
+		t.Fatalf("set up: %v %+v", err, l)
+	}
+	if _, err := p.ActAtResult(ctx, project, nil, "mscreate", map[string]string{"id": "ms2", "location": "us-east1"}); err == nil ||
+		!strings.Contains(err.Error(), "single management console") {
+		t.Errorf("a second one: %v", err)
+	}
+	if l, err := p.ActAtResult(ctx, project, nil, "msshow", map[string]string{"location": "-"}); err != nil || len(l.Items) != 1 {
+		t.Errorf("show: %v %+v", err, l)
+	}
+	if l, err := p.ActAtResult(ctx, project, nil, "msshow", map[string]string{"location": "us-east1"}); err != nil || len(l.Items) != 0 {
+		t.Errorf("show: %v %+v", err, l)
+	}
+	if l, err := p.ActAtResult(ctx, project, nil, "msdelete", map[string]string{"id": "ms1", "location": "us-central1"}); err != nil || len(l.Items) != 0 {
+		t.Errorf("delete: %v %+v", err, l)
+	}
+	l, err = p.ActAtResult(ctx, project, nil, "defaultplan", map[string]string{"type": "sqladmin.googleapis.com/Instance", "location": "us",
+		"planlocation": "us-central1", "edition": "ENTERPRISE"})
+	if err != nil || len(l.Items) != 1 || l.Items[0].Name != "projects/bdr-ms/locations/us-central1/backupPlans/default-csql-instance-e-plan-us-central1-bv-us" {
+		t.Fatalf("default plan: %v %+v", err, l)
+	}
+	if _, err := p.ActAtResult(ctx, project, nil, "defaultplan", map[string]string{"type": "sqladmin.googleapis.com/Instance", "location": "us-central1"}); err == nil ||
+		!strings.Contains(err.Error(), "edition") {
+		t.Errorf("Cloud SQL without an edition: %v", err)
 	}
 }

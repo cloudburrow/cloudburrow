@@ -51,6 +51,12 @@ type Target struct {
 	// (guard.go, #725). It is for ports that carry HTTP a browser could
 	// send: raw TCP and gRPC-only ports stay a plain tunnel.
 	Guarded bool
+	// Gated puts a TCP gate in front of a raw tunnel (gate.go, #1524):
+	// kubectl listens on a loopback port nothing publishes, and the host
+	// address copies each connection to it unless the Forwarder's Refuse
+	// says no. InternalAddr is kubectl's own address, which the gate never
+	// refuses. It is not combined with Guarded.
+	Gated bool
 	// Loopback6, for an unguarded tunnel bound to 127.0.0.1, also listens
 	// on [::1] at the same port: a Memorystore cluster node announces ::1
 	// to the clients its tunnel brings in (#1614).
@@ -60,6 +66,21 @@ type Target struct {
 // InClusterHost returns the DNS name a pod uses to reach this Service.
 func (t Target) InClusterHost() string {
 	return fmt.Sprintf("%s.%s.svc.cluster.local", t.Name, t.Namespace)
+}
+
+// InternalAddr is the address CloudBurrow's own clients dial: kubectl's
+// own behind a Gated tunnel's gate, which never refuses them, and the host
+// address otherwise; "" before Start.
+func (f *Forwarder) InternalAddr() string {
+	if !f.target.Gated {
+		return f.HostAddr()
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.hostPort == 0 || f.kubePort == 0 {
+		return ""
+	}
+	return net.JoinHostPort(kubeBind, strconv.Itoa(f.kubePort))
 }
 
 // InClusterAddr returns host:port for in-cluster clients.
@@ -93,6 +114,7 @@ type Forwarder struct {
 	// port-forward binds, on random ports from the same ephemeral range).
 	held  net.Listener
 	guard *guardProxy
+	gate  *tcpGate
 	done  chan struct{}
 	// cancelSupervisor stops the goroutine that re-establishes the tunnel,
 	// and supervisorDone is closed when it has stopped: Stop waits for it,
@@ -126,7 +148,14 @@ type Forwarder struct {
 	// handler it returns serves the request in place of the backend. bq
 	// sends BigQuery Data Transfer calls to BigQuery's address (#1948).
 	Local func(*http.Request) http.Handler
+	// Refuse, when set before Start, is asked as each connection reaches
+	// a Gated tunnel's host address: true closes it at once.
+	Refuse func() bool
 }
+
+// proxied is whether kubectl listens behind a proxy of CloudBurrow's
+// (a guard or a gate) rather than on the host port itself.
+func (f *Forwarder) proxied() bool { return f.target.Guarded || f.target.Gated }
 
 // New returns a Forwarder for one target.
 //
@@ -146,7 +175,7 @@ func New(target Target, kubeconfig, bindAddr string) *Forwarder {
 			f.hostPort, f.held = p, l
 		}
 	}
-	if target.Guarded {
+	if target.Guarded || target.Gated {
 		// Always loopback, whatever the bind: only the proxy dials it.
 		if p, err := freePort(kubeBind); err == nil {
 			f.kubePort = p
@@ -267,6 +296,21 @@ func (f *Forwarder) Start(ctx context.Context) error {
 		f.guard = g
 		f.mu.Unlock()
 	}
+	if f.target.Gated {
+		f.mu.Lock()
+		public := net.JoinHostPort(f.bindAddr, strconv.Itoa(f.hostPort))
+		held := f.held // the gate serves on the reservation itself
+		f.held = nil
+		f.mu.Unlock()
+		g, err := startGate(public, held, f.kubeAddr, f.Refuse)
+		if err != nil {
+			f.stopProcess(context.Background())
+			return fmt.Errorf("%w: listen on %s: %w", ErrForwardFailed, public, err)
+		}
+		f.mu.Lock()
+		f.gate = g
+		f.mu.Unlock()
+	}
 	f.mu.Lock()
 	bound := f.pod
 	f.mu.Unlock()
@@ -310,7 +354,7 @@ func (f *Forwarder) launch(ctx context.Context, requirePod bool) error {
 	// kubectl listens where the tunnel is published, or, behind a guard,
 	// on its own loopback port.
 	listenAddr, listenPort := f.bindAddr, hostPort
-	if f.target.Guarded {
+	if f.proxied() {
 		if kubePort == 0 {
 			p, err := freePort(kubeBind)
 			if err != nil {
@@ -329,11 +373,11 @@ func (f *Forwarder) launch(ctx context.Context, requirePod bool) error {
 	}
 	spec := fmt.Sprintf("%d:%d", listenPort, remote)
 	errOut := &syncBuffer{}
-	if !f.target.Guarded {
+	if !f.proxied() {
 		f.release() // kubectl binds the host port itself
 	}
 	kubeAddr := listenAddr
-	if f.target.Loopback6 && !f.target.Guarded && listenAddr == "127.0.0.1" {
+	if f.target.Loopback6 && !f.proxied() && listenAddr == "127.0.0.1" {
 		kubeAddr = "127.0.0.1,::1"
 	}
 	proc, err := f.kube.PortForward(kubeAddr, resource, spec, io.Discard, errOut)
@@ -389,7 +433,7 @@ func (f *Forwarder) launch(ctx context.Context, requirePod bool) error {
 // reads the port on each request (kubeAddr). A published hostPort is kept:
 // clients were told it.
 func (f *Forwarder) repickRefusedKubePort(errOut *syncBuffer) {
-	if !f.target.Guarded {
+	if !f.proxied() {
 		return
 	}
 	if _, refused := errOut.listenRefused(); !refused {
@@ -771,10 +815,11 @@ func (f *Forwarder) Stop(ctx context.Context) error {
 	}
 	err := f.stopProcess(ctx)
 	f.mu.Lock()
-	g := f.guard
-	f.guard = nil
+	g, gate := f.guard, f.gate
+	f.guard, f.gate = nil, nil
 	f.mu.Unlock()
 	g.close()
+	gate.close()
 	return err
 }
 
