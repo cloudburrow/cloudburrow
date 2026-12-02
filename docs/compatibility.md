@@ -3317,6 +3317,26 @@ search, as Google's supported asset types page notes (read 2026-12-02). Round 4 
 DNS's `ResourceRecordSet`, `ResponsePolicy` and `ResponsePolicyRule`, and Backup and DR's
 `ManagementServer`; Dataform's folders and team folders are read through its query methods.
 
+Kubernetes objects (#2395): each running Kubernetes Engine cluster's Kubernetes objects under
+Google's Kubernetes asset types (`k8s.io/Namespace`, `Node`, `Pod`, `Service`, `Secret` and the
+rest, `apps.k8s.io`, `batch.k8s.io`, `rbac.authorization.k8s.io`, `networking.k8s.io`,
+`extensions.k8s.io/Ingress`, `policy.k8s.io`, `storage.k8s.io`, `admissionregistration.k8s.io`,
+`autoscaling.k8s.io` and, where its CRDs are installed, the Gateway API) and names
+(`//container.googleapis.com/projects/P/locations/L/clusters/C/k8s/namespaces/NS/pods/POD`), their
+data the object the cluster's API returns, read through the cluster's own endpoint and certificate
+from a watch per cluster and type that the first request for the type starts, never a listing per
+request; their relationships with their namespaces, clusters and Compute Engine instances, each way
+(18 types, `NODE_TO_CLUSTER`, `NAMESPACE_TO_CLUSTER` and `NODE_TO_COMPUTE_INSTANCE` in the search
+too), and a Kubernetes Engine node's instance as a `compute.googleapis.com/Instance` asset. A
+`Secret` is never searched and carries no values. **Verified** by `TestGKEAsset2395KubernetesObjects`
+(official Go clients: `ListAssets` RESOURCE and RELATIONSHIP, `SearchAllResources` with the
+relationships read mask and queries, `BatchGetAssetsHistory` of a deleted namespace),
+`TestGcloudContainerAsset2395` (`gcloud asset list`, `search-all-resources`, `get-history`) and
+`TestTerraformContainerAsset2395` (`google_cloud_asset_search_all_resources`) in the gke shard, and
+`TestCloudAsset2395KubernetesExportAndFeeds` (export to Cloud Storage, RESOURCE and RELATIONSHIP,
+and a RELATIONSHIP feed to Pub/Sub) in crossservice. The choices Google does not document are in
+[cloudasset.md](cloudasset.md#kubernetes-objects).
+
 **Verified** by tests that create each resource through its product's official Go client, find it
 with `ListAssets`, `SearchAllResources` and `QueryAssets`, then update and delete it and read both
 changes in `BatchGetAssetsHistory` and a Pub/Sub feed: `TestCloudAsset2366Sources` (IAM keys, pools
