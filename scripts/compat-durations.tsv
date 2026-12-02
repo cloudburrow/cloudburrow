@@ -1181,6 +1181,7 @@ memorystore	c	TestMemorystoreValkeyUpgradeKeepsWrites	34
 memorystore	c	TestMemorystoreVersionsAndUpgrade	25
 memorystore	c	TestMemorystoreZoneDistribution	52
 memorystore	c	TestPinnedToolsGainNoUnmappedEndpoint	6
+memorystore	c	TestRedisClusterAutoAndUserEndpoints1578	90
 memorystore	c	TestRedisClusterAutomaticFailover	33
 memorystore	c	TestRedisClusterCrossClusterReplication	71
 memorystore	c	TestRedisClusterRescheduleMaintenance	53
@@ -1192,8 +1193,10 @@ memorystore	c	TestTerraformMemorystoreACLPolicy	14
 memorystore	c	TestTerraformMemorystoreAutomatedBackups	41
 memorystore	c	TestTerraformMemorystoreInTransitEncryption	41
 memorystore	c	TestTerraformMemorystoreInstance	66
+memorystore	c	TestTerraformMemorystoreUserCreatedEndpoints	61
 memorystore	c	TestTerraformRedisCluster	65
 memorystore	c	TestTerraformRedisClusterACLPolicy	17
+memorystore	c	TestTerraformRedisClusterUserCreatedConnections	55
 memorystore	c	TestTerraformRedisCustomerManagedKey	43
 memorystore	c	TestTerraformRedisInTransitEncryption	32
 memorystore	c	TestTerraformRedisInTransitEncryptionBefore60	32
@@ -1407,6 +1410,7 @@ run	c	TestTerraformDataSources	20
 run	c	TestTerraformDataSourcesBatch10	27
 run	c	TestTerraformDataformRepository	15
 run	c	TestTerraformDeveloperConnect	21
+run	c	TestTerraformDeveloperConnectAccountConnector	42
 run	c	TestTerraformLocationsIntercepted	10
 run	c	TestTerraformRefusesHardCodedDataSources	12
 run	c	TestTerraformRegionalSecret	30
