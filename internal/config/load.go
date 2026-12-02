@@ -240,6 +240,8 @@ type rawFlags struct {
 	filestore        int
 	dataflow         int
 	dataMigration    int
+	managedKafka     int
+	managedKafkaBkr  int
 	onnx             int
 	tfconvert        int
 	spark            int
@@ -345,6 +347,8 @@ func newFlagSet(out io.Writer) (*flag.FlagSet, *rawFlags) {
 	fs.IntVar(&r.filestore, "port-filestore", 0, "Filestore API host port (0 = OS-assigned; default 9071)")
 	fs.IntVar(&r.dataflow, "port-dataflow", 0, "Dataflow API host port (0 = OS-assigned; default 9074)")
 	fs.IntVar(&r.dataMigration, "port-datamigration", 0, "Database Migration Service API host port (0 = OS-assigned; default 9076)")
+	fs.IntVar(&r.managedKafka, "port-managedkafka", 0, "Managed Service for Apache Kafka API host port (0 = OS-assigned; default 9078)")
+	fs.IntVar(&r.managedKafkaBkr, "port-managedkafka-broker", 0, "Managed Service for Apache Kafka clusters' SASL_SSL listener host port (0 = OS-assigned; default 9092)")
 	fs.IntVar(&r.onnx, "port-onnx", 0, "ONNX runner host port, for BigQuery ML's imported ONNX models in the onnx build (0 = OS-assigned; default 9025)")
 	fs.IntVar(&r.spark, "port-spark", 0, "Spark procedure runner host port, for BigQuery's stored procedures for Apache Spark (0 = OS-assigned; default 9049)")
 	fs.IntVar(&r.tfconvert, "port-tfconvert", 0, "TensorFlow SavedModel converter host port, for BigQuery ML's imported TENSORFLOW models (0 = OS-assigned; default 9027)")
@@ -610,6 +614,8 @@ func applyEnv(cfg *Config, getenv func(string) string) error {
 		{"PORT_FILESTORE", &cfg.Endpoints.Filestore},
 		{"PORT_DATAFLOW", &cfg.Endpoints.Dataflow},
 		{"PORT_DATAMIGRATION", &cfg.Endpoints.DataMigration},
+		{"PORT_MANAGEDKAFKA", &cfg.Endpoints.ManagedKafka},
+		{"PORT_MANAGEDKAFKA_BROKER", &cfg.Endpoints.ManagedKafkaBroker},
 		{"PORT_ONNX", &cfg.Endpoints.ONNX},
 		{"PORT_TFCONVERT", &cfg.Endpoints.TFConvert},
 		{"PORT_SPARK", &cfg.Endpoints.Spark},
@@ -840,6 +846,8 @@ func applyFlags(cfg *Config, raw *rawFlags, set map[string]bool) {
 		{"port-filestore", raw.filestore, &cfg.Endpoints.Filestore},
 		{"port-dataflow", raw.dataflow, &cfg.Endpoints.Dataflow},
 		{"port-datamigration", raw.dataMigration, &cfg.Endpoints.DataMigration},
+		{"port-managedkafka", raw.managedKafka, &cfg.Endpoints.ManagedKafka},
+		{"port-managedkafka-broker", raw.managedKafkaBkr, &cfg.Endpoints.ManagedKafkaBroker},
 		{"port-onnx", raw.onnx, &cfg.Endpoints.ONNX},
 		{"port-tfconvert", raw.tfconvert, &cfg.Endpoints.TFConvert},
 		{"port-spark", raw.spark, &cfg.Endpoints.Spark},

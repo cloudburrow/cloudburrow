@@ -550,6 +550,16 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// the instance's Cloud SQL instances and AlloyDB clusters, given below
 	// once they exist, and it is registered after them.
 	dataMigrationSvc := newDataMigrationService(cfg)
+	// Managed Service for Apache Kafka (#2358), in process; its clusters'
+	// brokers run in the cluster, so it is registered after it.
+	managedKafkaSvc := newManagedKafkaService(cfg)
+	if managedKafkaSvc != nil {
+		managedKafkaSvc.creds = creds
+		if computeSvc != nil {
+			managedKafkaSvc.compute = computeSvc.API
+		}
+	}
+	managedKafkaSvc.register(coord)
 	if gkeSvc != nil && runSvc != nil && runSvc.events != nil {
 		// Eventarc's GKE destinations (#1877) reach its clusters' services.
 		runSvc.events.gke = gkeSvc.clusterAccess
@@ -807,6 +817,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		filestore:        filestoreSvc,
 		dataflow:         dataflowSvc,
 		dataMigration:    dataMigrationSvc,
+		managedKafka:     managedKafkaSvc,
 		trace:            traceSvc,
 		gke:              gkeSvc,
 		monitoring:       monitoringSvc,
@@ -916,6 +927,13 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		appHubSvc.calls = callEvents(recorder, requestMetrics, "apphub")
 		appHubSvc.interpose = append(appHubSvc.interpose, grpctransport.LogInterceptor(logger, "apphub"), faults.Interceptor("apphub"))
 		appHubSvc.requests = requestEvents(recorder, requestMetrics, "apphub")
+	}
+	if managedKafkaSvc != nil {
+		managedKafkaSvc.tracing = tracing
+		managedKafkaSvc.calls = callEvents(recorder, requestMetrics, "managedkafka")
+		managedKafkaSvc.interpose = append(managedKafkaSvc.interpose, grpctransport.LogInterceptor(logger, "managedkafka"), faults.Interceptor("managedkafka"))
+		managedKafkaSvc.requests = requestEvents(recorder, requestMetrics, "managedkafka")
+		managedKafkaSvc.logf = func(format string, args ...any) { logger.Info(fmt.Sprintf(format, args...)) }
 	}
 	if dataMigrationSvc != nil {
 		dataMigrationSvc.tracing = tracing
@@ -1106,6 +1124,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// policies of its applications.
 	useIAMEnforcementAppHub(iamEnforcer, appHubSvc)
 	useIAMEnforcementDataMigration(iamEnforcer, dataMigrationSvc)
+	// Managed Service for Apache Kafka's clients' connections (#2358):
+	// managedkafka.clusters.connect, checked at the front.
+	if managedKafkaSvc != nil {
+		managedKafkaSvc.enforcer = iamEnforcer
+	}
 	// Log buckets' customer-managed keys (#1950).
 	if loggingSvc != nil {
 		keys := cmekKeys(kmsSvc, iamEnforcer)
@@ -1748,6 +1771,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		filestore:        filestoreSvc,
 		dataflow:         dataflowSvc,
 		dataMigration:    dataMigrationSvc,
+		managedKafka:     managedKafkaSvc,
 		trace:            traceSvc,
 		gke:              gkeSvc,
 		monitoring:       monitoringSvc,
@@ -1907,6 +1931,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		if a := dataMigrationSvc.Addr(); a != "" {
 			live["datamigration"] = a
+		}
+		if a := managedKafkaSvc.Addr(); a != "" {
+			live["managedkafka"] = a
+		}
+		if a := managedKafkaSvc.BrokersAddr(); a != "" {
+			live["managedkafka-broker"] = a
 		}
 		if a := traceSvc.Addr(); a != "" {
 			live["trace"] = a

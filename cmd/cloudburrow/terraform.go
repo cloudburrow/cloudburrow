@@ -206,6 +206,10 @@ var terraformEndpoints = []terraformEndpoint{
 	// Dataflow (#2215): google_dataflow_job applies, plans clean and
 	// destroys (cancels, or drains with on_delete) in TestTerraformDataflow.
 	{config.ServiceDataflow, "dataflow_custom_endpoint", "GOOGLE_DATAFLOW_CUSTOM_ENDPOINT", "/", true, ""},
+	// Managed Service for Apache Kafka (#2358):
+	// google_managed_kafka_cluster and _topic (neither beta-only)
+	// apply, plan clean, update and destroy in TestTerraformManagedKafka.
+	{config.ServiceManagedKafka, "managed_kafka_custom_endpoint", "GOOGLE_MANAGED_KAFKA_CUSTOM_ENDPOINT", "/v1/", true, ""},
 	// Cloud Monitoring (#1939): google_monitoring_metric_descriptor.
 	{config.ServiceMonitoring, "monitoring_custom_endpoint", "GOOGLE_MONITORING_CUSTOM_ENDPOINT", "/", true, ""},
 	// The Compute Engine API's VPC networking (#1936), on its own port,
@@ -467,6 +471,7 @@ func terraformSettings(cfg config.Config) ([]terraformURL, []config.Service) {
 		config.ServiceCompute:          cfg.Endpoints.Compute,
 		config.ServiceFilestore:        cfg.Endpoints.Filestore,
 		config.ServiceDataflow:         cfg.Endpoints.Dataflow,
+		config.ServiceManagedKafka:     cfg.Endpoints.ManagedKafka,
 		config.ServiceDataproc:         cfg.Endpoints.Dataproc,
 		config.ServiceWorkflows:        cfg.Endpoints.Workflows,
 		config.ServiceParameterManager: cfg.Endpoints.ParameterManager,

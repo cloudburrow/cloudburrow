@@ -2421,7 +2421,7 @@ jobs:
           # serve (#700, #854, #1472, #1568), and in served and vpcvms for
           # Compute Engine's and Kubernetes Engine's.
           case "$SHARD" in
-            storage|served|vpcvms|run|crossservice|emulators|memorystore|sql|localai|remotehosts) printf '%s\n' "${CB[@]}" > "$RUNNER_TEMP/cb-args" ;;
+            storage|served|vpcvms|run|crossservice|emulators|memorystore|sql|localai|managedkafka|remotehosts) printf '%s\n' "${CB[@]}" > "$RUNNER_TEMP/cb-args" ;;
           esac
           if [ "$SHARD" = storage ] && [ "$PART_FIRST" = true ]; then
             # The official Python clients against the same instance (#287),
@@ -2589,7 +2589,7 @@ jobs:
       # Every test selected for the shard must pass: go test
       # exits 0 on a skip, and each skips without its variables or its screen.
       - name: Console in a headless browser
-        if: steps.part.outputs.browser == 'true' && (matrix.shard == 'storage' || matrix.shard == 'served' || matrix.shard == 'vpcvms' || matrix.shard == 'run' || matrix.shard == 'crossservice' || matrix.shard == 'emulators' || matrix.shard == 'memorystore' || matrix.shard == 'sql' || matrix.shard == 'localai' || matrix.shard == 'remotehosts')
+        if: steps.part.outputs.browser == 'true' && (matrix.shard == 'storage' || matrix.shard == 'served' || matrix.shard == 'vpcvms' || matrix.shard == 'run' || matrix.shard == 'crossservice' || matrix.shard == 'emulators' || matrix.shard == 'memorystore' || matrix.shard == 'sql' || matrix.shard == 'localai' || matrix.shard == 'managedkafka' || matrix.shard == 'remotehosts')
         env:
           SAMPLE: ${{ steps.part.outputs.sample }}
         run: |
@@ -2780,7 +2780,7 @@ jobs:
           echo "== browser ($SHARD): $(grep -c -- '^--- PASS' browser.log) console tests passed in $("$CHROME" --version)"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: failure() && (matrix.shard == 'storage' || matrix.shard == 'served' || matrix.shard == 'vpcvms' || matrix.shard == 'run' || matrix.shard == 'crossservice' || matrix.shard == 'emulators' || matrix.shard == 'memorystore' || matrix.shard == 'sql' || matrix.shard == 'localai' || matrix.shard == 'remotehosts')
+        if: failure() && (matrix.shard == 'storage' || matrix.shard == 'served' || matrix.shard == 'vpcvms' || matrix.shard == 'run' || matrix.shard == 'crossservice' || matrix.shard == 'emulators' || matrix.shard == 'memorystore' || matrix.shard == 'sql' || matrix.shard == 'localai' || matrix.shard == 'managedkafka' || matrix.shard == 'remotehosts')
         with:
           name: browser-screenshots-${{ matrix.shard }}-${{ matrix.part }}
           # And a failed BYOC walk-through's own (remotehosts, #2259):
@@ -2874,7 +2874,7 @@ jobs:
           lists=$RUNNER_TEMP/test-binaries
           grep '^Test' "$lists/compat.list" | sort > all.txt
           missing=
-          for shard in storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics iam localai localaispeech alloydbai bqforecast mgtimesfm mgtimesfm1 remotehosts; do
+          for shard in storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics iam localai localaispeech alloydbai bqforecast mgtimesfm mgtimesfm1 managedkafka remotehosts; do
             parts=$(compat_parts "$shard")
             : > "ran-$shard.txt"
             : > "browser-$shard.txt"

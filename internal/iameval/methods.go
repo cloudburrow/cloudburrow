@@ -632,3 +632,22 @@ var ParameterManager = &Service{
 			permission, resource, true)
 	},
 }
+
+// ManagedKafka is Managed Service for Apache Kafka's table (#2358): its
+// clients' connection to a cluster, managedkafka.clusters.connect, which
+// roles/managedkafka.client grants on the project ("Authenticate to
+// Managed Kafka", https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/authentication-kafka,
+// read 2026-12-01). The front checks it itself (Enforcer.Authorize); the
+// API's own methods are not enforced yet, so the table is not in Services.
+// The denial's wording is Secret Manager's (UNVERIFIED: Google's page
+// gives none). Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/access-control.
+var ManagedKafka = &Service{
+	Name: "managedkafka.googleapis.com",
+	Types: map[string]string{"clusters": "managedkafka.googleapis.com/Cluster", "topics": "managedkafka.googleapis.com/Topic",
+		"consumerGroups": "managedkafka.googleapis.com/ConsumerGroup"},
+	Methods: map[string]Method{},
+	Deny: func(permission, resource string) error {
+		return grpcDenied(fmt.Sprintf("Permission '%s' denied for resource '%s' (or it may not exist).", permission, resource),
+			permission, resource, true)
+	},
+}

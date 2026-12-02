@@ -49,7 +49,7 @@ Do not edit these files by hand.
 | [Service Usage API (v1)](serviceusage.md) | 10 | 10 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [API Keys API (v2)](apikeys.md) | 9 | 9 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Firebase Rules API (v1)](firebaserules.md) | 11 | 11 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [Compute Engine API (v1): VPC networking](compute.md) | 586 | 277 | 0 | 54 | 255 | 0 | 0 | 0 |
+| [Compute Engine API (v1): VPC networking](compute.md) | 586 | 266 | 0 | 64 | 256 | 0 | 0 | 0 |
 | [Network Connectivity API (v1)](networkconnectivity.md) | 62 | 18 | 0 | 44 | 0 | 0 | 0 | 0 |
 | [Cloud Storage companion APIs (Batch Operations, Insights, Transfer v1)](storagejobs.md) | 50 | 50 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Backup and DR Service API (v1)](backupdr.md) | 61 | 47 | 0 | 14 | 0 | 0 | 0 | 0 |
@@ -58,15 +58,15 @@ Do not edit these files by hand.
 | [Cloud Billing API and Budget API (v1)](billing.md) | 18 | 18 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Site Verification API (v1)](siteverification.md) | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Observability API (v1)](observability.md) | 45 | 45 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [Cloud DNS API (v1)](dns.md) | 51 | 17 | 0 | 34 | 0 | 0 | 0 | 0 |
 | [Workload Identity Federation (IAM v1 pools, STS v1)](workloadidentity.md) | 88 | 63 | 0 | 25 | 0 | 0 | 0 | 0 |
 | [Certificate Authority Service (v1)](privateca.md) | 29 | 29 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Parameter Manager (v1)](parametermanager.md) | 22 | 22 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [Dataform (v1)](dataform.md) | 74 | 74 | 0 | 0 | 0 | 0 | 0 | 4 |
+| [Dataform (v1)](dataform.md) | 74 | 74 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Dataform (v1beta1)](dataformv1beta1.md) | 81 | 81 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Dataproc (v1): clusters, jobs, workflow templates, autoscaling policies and Serverless for Apache Spark](dataproc.md) | 44 | 44 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Dataflow (v1b3): jobs, messages, metrics, snapshots and templates](dataflow.md) | 18 | 18 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [Database Migration Service (v1)](datamigration.md) | 41 | 40 | 0 | 1 | 0 | 0 | 0 | 0 |
+| [Database Migration Service (v1)](datamigration.md) | 41 | 38 | 0 | 2 | 1 | 0 | 0 | 0 |
+| [Managed Service for Apache Kafka (v1)](managedkafka.md) | 35 | 14 | 0 | 21 | 0 | 0 | 0 | 1 |
 | [App Hub (v1)](apphub.md) | 31 | 31 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [AlloyDB for PostgreSQL (v1)](alloydb.md) | 37 | 37 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Filestore (v1)](filestore.md) | 18 | 18 | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -76,8 +76,6 @@ Do not edit these files by hand.
 | [Certificate Manager (v1)](certificatemanager.md) | 30 | 28 | 0 | 0 | 2 | 0 | 0 | 0 |
 | [Network Security (v1)](networksecurity.md) | 63 | 54 | 0 | 0 | 9 | 0 | 0 | 0 |
 | [Network Services (v1)](networkservices.md) | 83 | 15 | 0 | 68 | 0 | 0 | 0 | 0 |
-| [Service Directory (v1)](servicedirectory.md) | 19 | 19 | 0 | 0 | 0 | 0 | 0 | 0 |
-| [Service Directory (v1beta1)](servicedirectoryv1beta1.md) | 19 | 19 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Identity-Aware Proxy (v1)](iap.md) | 19 | 13 | 0 | 0 | 6 | 0 | 0 | 0 |
 | [Workflows and Workflow Executions (v1)](workflows.md) | 10 | 10 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Kubernetes Engine API (v1)](gke.md) | 37 | 37 | 0 | 0 | 0 | 0 | 0 | 0 |

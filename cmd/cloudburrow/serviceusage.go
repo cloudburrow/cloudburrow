@@ -87,6 +87,7 @@ var serviceUsageAPIs = []struct {
 	{config.ServiceFilestore, serviceusage.API{Name: "file.googleapis.com", Title: "Cloud Filestore API"}},
 	{config.ServiceDataflow, serviceusage.API{Name: "dataflow.googleapis.com", Title: "Dataflow API"}},
 	{config.ServiceDataMigration, serviceusage.API{Name: "datamigration.googleapis.com", Title: "Database Migration API"}},
+	{config.ServiceManagedKafka, serviceusage.API{Name: "managedkafka.googleapis.com", Title: "Managed Service for Apache Kafka API"}},
 	{config.ServiceTrace, serviceusage.API{Name: "cloudtrace.googleapis.com", Title: "Cloud Trace API"}},
 	{config.ServiceTrace, serviceusage.API{Name: "telemetry.googleapis.com", Title: "Telemetry API"}},
 }

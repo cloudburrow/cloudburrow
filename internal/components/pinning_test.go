@@ -27,7 +27,7 @@ func TestComponentImagesArePinnedByDigest(t *testing.T) {
 		"CloudSQLPostgres96Image": CloudSQLPostgres96Image, "CloudSQLPostgres10Image": CloudSQLPostgres10Image,
 		"CloudSQLPostgres11Image": CloudSQLPostgres11Image, "CloudSQLPostgres12Image": CloudSQLPostgres12Image,
 		"XtraBackup80Image": XtraBackup80Image, "XtraBackup24Image": XtraBackup24Image,
-		"PgBouncerImage": PgBouncerImage,
+		"PgBouncerImage": PgBouncerImage, "ManagedKafkaImage": ManagedKafkaImage,
 	} {
 		_, digest, ok := strings.Cut(image, "@sha256:")
 		if !ok || len(digest) != 64 {

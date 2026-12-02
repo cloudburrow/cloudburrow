@@ -113,6 +113,7 @@ var compatSections = map[string]string{
 	"servicedirectory":        "## Service Directory — `google.cloud.servicedirectory.v1`",
 	"servicedirectoryv1beta1": "## Service Directory v1beta1 — `google.cloud.servicedirectory.v1beta1`",
 	"workflows":               "## Workflows — `google.cloud.workflows.v1` and `google.cloud.workflows.executions.v1`",
+	"managedkafka":            "## Managed Service for Apache Kafka — `google.cloud.managedkafka.v1`",
 	// The Kubernetes Engine API (#1913), named by gRPC method.
 	"gke": "## Kubernetes Engine API — `google.container.v1`",
 	// BigQuery sharing (#1960), named by gRPC method.

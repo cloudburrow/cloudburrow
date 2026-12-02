@@ -3321,6 +3321,24 @@
         "verification": "compat-tested",
         "updateFeed": "docker-hub-tags",
         "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest with `docker buildx imagetools inspect`."
+      },
+      "managedKafkaBroker": {
+        "$comment": "Apache Kafka, the brokers of Managed Service for Apache Kafka clusters (#2358), in KRaft mode, three per cluster. NOT a Google-published component: Google publishes no Kafka server to run locally (the service is hosted only).",
+        "image": "apache/kafka:4.1.1",
+        "version": "4.1.1",
+        "digest": "sha256:0bc1bb2478f45b6cea78864df86acdc11e8df2c5172477819a4d12942cbe5d40",
+        "source": "https://hub.docker.com/r/apache/kafka, built from https://github.com/apache/kafka/tree/trunk/docker",
+        "license": "Apache-2.0 (Apache Kafka); the image also carries Alpine Linux and its packages and an Eclipse Temurin JRE (GPL-2.0 with the Classpath Exception), run unmodified",
+        "redistribution": "not-redistributed",
+        "redistributionPlan": "Pulled from Docker Hub by digest by the cluster's node at run time, only when a Managed Service for Apache Kafka cluster is created; never vendored into the repository or shipped.",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "provides": "Real Apache Kafka brokers, reached through CloudBurrow's SASL_SSL front. NOT the managedkafka.googleapis.com API, which CloudBurrow serves itself.",
+        "verification": "compat-tested",
+        "updateFeed": "docker-hub-tags",
+        "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest (the multi-platform index's) with `docker buildx imagetools inspect apache/kafka:<version>`."
       }
     },
     "toolchain": {

@@ -756,6 +756,22 @@ func envVars(cfg config.Config, project, adcPath string) []envVar {
 			envVar{cliEndpointVar("datamigration"), dm,
 				"Database Migration Service v1, gRPC and JSON, plaintext; read by no client library: pass it to option.WithEndpoint"})
 	}
+	// Managed Service for Apache Kafka (#2358): gcloud managed-kafka and
+	// the Go client; its clusters' SASL_SSL listener, and the CA it is
+	// signed by.
+	if managedKafkaEnabled(cfg) && cfg.Endpoints.ManagedKafka != 0 {
+		mk := addr(cfg.Endpoints.ManagedKafka)
+		vars = append(vars,
+			envVar{"CLOUDSDK_API_ENDPOINT_OVERRIDES_MANAGEDKAFKA", "http://" + mk + "/", "read by gcloud; gcloud managed-kafka"},
+			envVar{cliEndpointVar("managedkafka"), mk,
+				"Managed Service for Apache Kafka v1, gRPC and JSON, plaintext; read by no client library: pass it to option.WithEndpoint"})
+		if cfg.Endpoints.ManagedKafkaBroker != 0 {
+			vars = append(vars,
+				envVar{"CLOUDBURROW_MANAGEDKAFKA_BROKERS", addr(cfg.Endpoints.ManagedKafkaBroker),
+					"the clusters' SASL_SSL listener; map bootstrap.CLUSTER.REGION.managedkafka.PROJECT.cloud.goog and its broker-N names to it"},
+				envVar{"CLOUDBURROW_MANAGEDKAFKA_CA_FILE", managedKafkaCAFile(cfg), "the CA the listener's certificates are signed by; ssl.truststore for Kafka clients"})
+		}
+	}
 	// Filestore (#2192): the Go client and gcloud filestore (file).
 	if filestoreEnabled(cfg) && cfg.Endpoints.Filestore != 0 {
 		fs := addr(cfg.Endpoints.Filestore)
@@ -1041,6 +1057,8 @@ func withLivePorts(cfg config.Config, live map[string]string) config.Config {
 		"filestore":              &e.Filestore,
 		"dataflow":               &e.Dataflow,
 		"datamigration":          &e.DataMigration,
+		"managedkafka":           &e.ManagedKafka,
+		"managedkafka-broker":    &e.ManagedKafkaBroker,
 		"trace":                  &e.Trace,
 		// The local AI endpoint, which serves Vertex AI's Model Registry
 		// and Endpoints (#1940) to gcloud-setup and terraform, and Document

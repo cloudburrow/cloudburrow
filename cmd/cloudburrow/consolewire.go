@@ -128,6 +128,9 @@ type consoleDeps struct {
 	// dataMigration is Database Migration Service (#2252), nil unless
 	// enabled.
 	dataMigration *dataMigrationService
+	// managedKafka is Managed Service for Apache Kafka (#2358), nil unless
+	// enabled.
+	managedKafka *managedKafkaService
 	// trace is Cloud Trace (#2118), nil unless enabled.
 	trace *traceService
 	// gke is the Kubernetes Engine API (#1913), nil unless enabled.
@@ -428,6 +431,10 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 	// Filestore (#2192), in process: Instances, Backups, Snapshots.
 	if enabled[config.ServiceFilestore] && d.filestore != nil {
 		providers = append(providers, filestoreProvider{svc: d.filestore}, filestoreBackupsProvider{svc: d.filestore}, filestoreSnapshotsProvider{svc: d.filestore})
+	}
+	// Managed Service for Apache Kafka (#2358), in process: Clusters.
+	if enabled[config.ServiceManagedKafka] && d.managedKafka != nil {
+		providers = append(providers, managedKafkaProvider{svc: d.managedKafka})
 	}
 	// Dataflow (#2215), in process: Jobs, Snapshots.
 	if enabled[config.ServiceDataflow] && d.dataflow != nil {
@@ -992,6 +999,7 @@ var serviceTitles = map[config.Service]string{
 	config.ServiceDataproc:         "Serverless for Apache Spark",
 	config.ServiceAppHub:           "App Hub",
 	config.ServiceDataMigration:    "Database Migration Service",
+	config.ServiceManagedKafka:     "Managed Service for Apache Kafka",
 	config.ServiceAlloyDB:          "AlloyDB",
 	config.ServiceFilestore:        "Filestore",
 	config.ServiceDataflow:         "Dataflow",
