@@ -144,6 +144,10 @@ func TestConnectorConfigs(t *testing.T) {
 		{"debezium", map[string]string{"connector.class": classPostgres}, codes.Unimplemented},
 		{"custom", map[string]string{"connector.class": "com.example.Mine"}, codes.InvalidArgument},
 		{"no class", map[string]string{}, codes.InvalidArgument},
+		// Google's 200 tasks a connector (round 3).
+		{"200 tasks", map[string]string{"connector.class": classMirrorHeartbeat, "source.cluster.alias": "s", "target.cluster.alias": "t", "source.cluster.bootstrap.servers": "a:9092", "target.cluster.bootstrap.servers": "b:9092", "tasks.max": "200"}, codes.OK},
+		{"201 tasks", map[string]string{"connector.class": classMirrorHeartbeat, "source.cluster.alias": "s", "target.cluster.alias": "t", "source.cluster.bootstrap.servers": "a:9092", "target.cluster.bootstrap.servers": "b:9092", "tasks.max": "201"}, codes.InvalidArgument},
+		{"no tasks", map[string]string{"connector.class": classMirrorHeartbeat, "source.cluster.alias": "s", "target.cluster.alias": "t", "source.cluster.bootstrap.servers": "a:9092", "target.cluster.bootstrap.servers": "b:9092", "tasks.max": "0"}, codes.InvalidArgument},
 	}
 	for _, tc := range cases {
 		if got := status.Code(checkConnectorConfigs(tc.c)); got != tc.want {
@@ -239,5 +243,23 @@ func TestTaskRetryDisabled(t *testing.T) {
 	}
 	if !taskRetryDisabled(p) {
 		t.Error("taskRetryDisabled set through the overlay reads as unset")
+	}
+}
+
+// TestConnectNames (#2358 round 3): Google's internal topic names and three
+// workers, worker 0 the API's.
+func TestConnectNames(t *testing.T) {
+	t.Parallel()
+	c := ConnectSpec{Server: "kc-x", GroupID: "g", TopicSuffix: "p-us-central1-c-u", Workers: ConnectWorkers}
+	if c.Topic("configs") != "connect-configs-p-us-central1-c-u" || c.Topic("status") != "connect-status-p-us-central1-c-u" {
+		t.Errorf("topics: %s, %s", c.Topic("configs"), c.Topic("status"))
+	}
+	if c.Count() != 3 || c.WorkerName(0) != "kc-x" || c.WorkerName(2) != "kc-x-w2" {
+		t.Errorf("workers: %d, %s, %s", c.Count(), c.WorkerName(0), c.WorkerName(2))
+	}
+	// A round 2 state file's Connect cluster: one worker, its topics.
+	old := ConnectSpec{Server: "kc-y", GroupID: "g"}
+	if old.Count() != 1 || old.Topic("offsets") != "__managed_kafka_connect_g_offsets" {
+		t.Errorf("round 2: %d, %s", old.Count(), old.Topic("offsets"))
 	}
 }

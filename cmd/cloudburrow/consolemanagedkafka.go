@@ -146,7 +146,7 @@ func managedKafkaEncryptionFields() []console.Field {
 			Options:      []string{"GOOGLE", "CMEK"},
 			OptionLabels: map[string]string{"GOOGLE": "Google-managed encryption key", "CMEK": "Cloud KMS key"}},
 		{Name: "kmsKey", Label: "Select a customer-managed key", Type: "text", Section: "Encryption", ShowWhen: "encryption=CMEK",
-			Pattern: `^projects/[^/]+/locations/[^/]+/keyRings/[^/]+/cryptoKeys/[^/]+$`,
+			Pattern: `^projects/[^\/]+/locations/[^\/]+/keyRings/[^\/]+/cryptoKeys/[^\/]+$`,
 			Help:    "projects/PROJECT/locations/REGION/keyRings/RING/cryptoKeys/KEY, in the cluster's region. The service agent service-PROJECT_NUMBER@gcp-sa-managedkafka.iam.gserviceaccount.com needs Cloud KMS CryptoKey Encrypter/Decrypter on it."},
 	}
 }
@@ -167,7 +167,7 @@ func managedKafkaMTLSFields(tc *mkpb.TlsConfig, section string) []console.Field 
 	return []console.Field{
 		{Name: "caPools", Label: "CA pools", Type: console.GroupFieldType, Section: section, AddLabel: "Add CA Pool", Default: pools,
 			Group: []console.Field{{Name: "caPool", Label: "CA pool", Type: "text", Required: true,
-				Pattern: `^projects/[^/]+/locations/[^/]+/caPools/[^/]+$`, Help: "projects/PROJECT_ID/locations/LOCATION/caPools/POOL_ID"}},
+				Pattern: `^projects/[^\/]+/locations/[^\/]+/caPools/[^\/]+$`, Help: "projects/PROJECT_ID/locations/LOCATION/caPools/POOL_ID"}},
 			Help: "Up to 10 Certificate Authority Service CA pools whose certificates clients authenticate with, at port 9192."},
 		{Name: "mappingRules", Label: "SSL principal mapping rules", Type: "text", Section: section, Default: tc.GetSslPrincipalMappingRules(),
 			Help: "Kafka's ssl.principal.mapping.rules, such as RULE:^.*[Cc][Nn]=([a-zA-Z0-9.-]*).*$/$1/L,DEFAULT. Setting or changing them restarts the brokers one at a time."},
