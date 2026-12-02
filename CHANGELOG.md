@@ -50,6 +50,26 @@ section and add its link at the bottom.
 - Managed instance groups' `stopInstances` and `suspendInstances` move VMs from `targetSize` to
   `targetStoppedSize` and `targetSuspendedSize`, and `startInstances` and `resumeInstances` move
   them back, as Google's v1 API documents; only running VMs can be stopped or suspended (#2275).
+- Compute Engine firewall policies (part of #2359): hierarchical, global and regional network
+  firewall policies with their rules and associations, enforced on VMs' traffic with the VPC
+  firewall rules in Google's order, in the API, gcloud, Terraform and the console.
+- GKE nodes and pods run on their cluster's VPC network under its firewall rules and firewall
+  policies (part of #2365).
+- Stateful managed instance groups (part of #2319): `statefulPolicy`, per-instance configs (`list`,
+  `update`, `patch`, `deletePerInstanceConfigs`) and `createInstances`, zonal and regional; a
+  recreated VM keeps its preserved disks and addresses.
+- A managed instance group's standby pool VM that is still being made is no longer counted among its
+  running VMs, and the pool's lifecycle shows in the console (#2314).
+- Cloud DNS (part of #2350): managed zones, record sets and changes served by a local DNS server
+  that VMs and GKE pods resolve private zones through, in the API, gcloud, Terraform and the
+  console.
+- Service Directory (part of #2357): v1 and v1beta1 namespaces, services and endpoints with IAM
+  policies and ResolveService, Cloud DNS Service Directory zones, gcloud, Terraform and the console.
+- Dataflow jobs' workers run on the job's VPC network (`network`, `subnetwork`), reached through the
+  job's gateway under the network's firewall rules (part of #2266).
+- App Hub discovers Cloud Load Balancing's resources (part of #2363).
+- Bring your own cloud (part of #2209): the least-privilege AWS IAM policy and Azure custom role
+  CloudBurrow needs ship with it.
 
 ### Databases
 
@@ -83,6 +103,28 @@ section and add its link at the bottom.
   Migrate on the Cloud SQL and AlloyDB pages (#2252); existing destination instances and
   clusters, MySQL sources without GTIDs, verified SSL, SSH tunnels, object selection and MySQL dump
   flags (part of #2257).
+- Cloud SQL for SQL Server (part of #1916): Cloud SQL Studio and `executeSql`, striped and encrypted
+  BAK imports and exports, and TDE certificates. Microsoft's EULA is accepted by you at
+  provisioning.
+- Cloud SQL read pools (part of #1524, #2345): `READ_POOL_INSTANCE` with node counts, nodes and
+  autoscaling, Private Service Connect, managed connection pooling and switchover; the connectors'
+  and the Auth Proxy's Private Service Connect option and PSC names for read pool nodes and the
+  write endpoint (part of #2348).
+- Database Migration Service (part of #2257): IAM authentication, Private Service Connect, REGIONAL
+  profiles, `generateSshScript`, failback, MySQL PHYSICAL migrations from a Percona XtraBackup
+  backup, and promoting or restarting some databases into Cloud SQL.
+- AlloyDB extensions (part of #2311, #2315, #2317): PostgreSQL 14's btree_gist, pageinspect and
+  pg_stat_statements; plv8 and rdkit; alloydb_scann, google_columnar_engine, google_db_advisor,
+  bigquery_fdw, google_plan_management, parameterized secure views and external_search_fdw.
+- AlloyDB oracle_fdw as an end-user opt-in: built only once you accept Oracle Instant Client's terms
+  (part of #2316).
+- AlloyDB transparent query forwarding (part of #2354), advanced query insights and Active queries
+  (part of #2353), and replication, version and connection metrics in insights (part of #2261).
+- Spanner Studio's Explorer: search, indexes and keys, placements, named schemas' sequences, change
+  streams and models, Models and Roles (part of #2304, #2342); saved queries are the project's and
+  managed from every database Studio (part of #2347).
+- Memorystore user-registered Private Service Connect connections, with Terraform tests (part of
+  #1578).
 
 ### Data and analytics
 
@@ -120,6 +162,20 @@ section and add its link at the bottom.
   its other calls as before (part of #2256).
 - Real JupyterLab in Vertex AI Workbench instances, Colab Enterprise runtimes and Dataproc
   Component Gateway, with Google's JupyterLab plugins (#2198).
+- BigQuery partition decorators: every documented form, and writes to a partition by name (part of
+  #1458).
+- BigQuery differential privacy queries over two privacy policy views (part of #1589).
+- BigQuery TimesFM 3.0, multivariate `AI.FORECAST` and TabFM `AI.EVALUATE` as an end-user opt-in
+  (part of #2295).
+- Dataflow templates: Firestore to Firestore, the hidden templates and the streaming cross-language
+  provided templates (part of #2256).
+- Managed Service for Apache Kafka (part of #2358): clusters, topics, consumer groups and a local
+  broker, with the console.
+- Cloud Asset Inventory (part of #2361): list, history, search, export and feeds over the instance's
+  resources and IAM policies, with gcloud, Terraform and the console's Overview, Resource and IAM
+  Policy tabs.
+- Dataproc secondary workers run as `CLUSTER-sw-N`, a group of their own (part of #2351), and every
+  node keeps its address and name while stopped, HA masters included (#2296).
 
 ### Agent Platform
 
@@ -150,6 +206,10 @@ section and add its link at the bottom.
   `timesfm2`) from the API and the console's **Deploy on Agent Platform** pane, serving TimesFM 2.0
   and 1.0 from Google's PyTorch checkpoints, and every TimesFM endpoint takes the container's `freq`,
   timestamps and covariates (#2292).
+- Agent Platform Vector Search (part of #2360): indexes, index endpoints, deployments, upserts,
+  imports and queries.
+- Agent Platform Pipelines run Google Cloud Pipeline Components' Dataflow components on the
+  instance's Dataflow (part of #2362).
 
 ### Developer tools
 
@@ -177,6 +237,9 @@ section and add its link at the bottom.
   8.10.0 it posts to a literal `iam.googleapis.com`, which the wrapper still refuses unless
   `--intercept-hardcoded` serves it from the Resource Manager port. Its lists are empty for now:
   the instance serves no permission's launch stage, which the provider filters on (#1578).
+- Pub/Sub push subscriptions send OIDC tokens and unwrap payloads, checking the service agent and
+  the account at delivery (part of #2341).
+- The console's Cloud Storage bucket Requester pays and Edit website configuration (part of #1868).
 
 ### Fixed
 
@@ -240,6 +303,10 @@ section and add its link at the bottom.
 - A console resource page, such as a Backup and DR data source's, shows its heading only once the
   resource has loaded, as Google's console does; while it loads the page shows the breadcrumb and
   a loading indicator, so a page still loading no longer looks like the loaded one.
+- `cloudburrow gcloud-setup` writes an authorized_user credential, so gcloud's IAP tunnel makes no
+  Regional Access Boundary lookup (#2303).
+- Spanner `PLAN` and `PROFILE`: a `USING` join seeks on its keys like the `ON` form, and a `USING`
+  column after RIGHT and FULL joins is the merged one (#2340).
 
 ## [0.7.0] - 2026-11-25
 
