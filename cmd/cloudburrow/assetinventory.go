@@ -276,7 +276,7 @@ func (a iamAnalysis) containerAncestors(name string) []string {
 
 // snapshot is the scope's resources now, each with its ancestors, and
 // records them in the history: each project's and container's as one
-// snapshot, complete when want keeps every type.
+// snapshot, complete for each type want keeps.
 func (a iamAnalysis) snapshot(ctx context.Context, s assetScope, want *assetinv.TypeFilter) ([]assetinv.Resource, error) {
 	inv := a.out.inventory()
 	hist, err := a.history()
@@ -295,7 +295,11 @@ func (a iamAnalysis) snapshot(ctx context.Context, s assetScope, want *assetinv.
 			}
 			as = append(as, x)
 		}
-		if err := hist.Record(key, as, now, want.Empty()); err != nil {
+		// The snapshot holds every asset of each type the request keeps,
+		// and so records their deletions: a request filtered to some
+		// types (a history read of one asset) need not read every
+		// service to keep its types' history whole.
+		if err := hist.Record(key, as, now, want.Matches); err != nil {
 			return apierror.Internal(err, "record the asset history")
 		}
 		out = append(out, rs...)
@@ -645,6 +649,7 @@ func (a iamAnalysis) assetsHistory(r *http.Request, parent string) (any, error) 
 	}
 	now := time.Now().UTC()
 	start, end := time.Time{}, now
+	endNow := q.Get("readTimeWindow.endTime") == ""
 	if v := q.Get("readTimeWindow.startTime"); v != "" {
 		t, err := time.Parse(time.RFC3339Nano, v)
 		if err != nil {
@@ -670,14 +675,43 @@ func (a iamAnalysis) assetsHistory(r *http.Request, parent string) (any, error) 
 	if len(names) == 0 {
 		return resp, nil
 	}
-	// The present is recorded first.
-	if _, err := a.snapshot(r.Context(), s, nil); err != nil {
+	// The present is recorded first: the requested assets' types only,
+	// which records their changes and deletions as a full snapshot does
+	// without reading every service in scope (main CI 46893405408: a full
+	// snapshot of the crossservice instance outlasted the client's
+	// deadline). A name the history has never held is looked for in its
+	// service's types, then, still not found, in every type.
+	hist, err := a.history()
+	if err != nil {
 		return nil, err
 	}
-	hist, _ := a.history()
+	for i, n := range names {
+		names[i] = canonicalAssetName(a, n)
+	}
+	want, err := historyTypes(hist, names)
+	if err != nil {
+		return nil, apierror.Internal(err, "read the asset history")
+	}
+	if _, err := a.snapshot(r.Context(), s, want); err != nil {
+		return nil, err
+	}
+	if !want.Empty() {
+		for _, n := range names {
+			if t, err := hist.Type(n); err == nil && t == "" {
+				if _, err := a.snapshot(r.Context(), s, nil); err != nil {
+					return nil, err
+				}
+				break
+			}
+		}
+	}
+	if endNow {
+		// No end_time is now: after the snapshot, so a version it
+		// starts is in the window.
+		end = time.Now().UTC()
+	}
 	var rels map[string]bool
 	for _, n := range names {
-		n = canonicalAssetName(a, n)
 		vs, err := hist.Versions(n)
 		if err != nil {
 			return nil, apierror.Internal(err, "read the asset history")
@@ -714,6 +748,30 @@ func (a iamAnalysis) assetsHistory(r *http.Request, parent string) (any, error) 
 	}
 	_ = rels
 	return resp, nil
+}
+
+// historyTypes are the asset types a snapshot for names takes: each
+// recorded name's own type, and every type of the service of a name the
+// history has not held (//pubsub.googleapis.com/... is
+// pubsub.googleapis.com's); nil, every type, for a name with no service.
+func historyTypes(hist *assetinv.History, names []string) (*assetinv.TypeFilter, error) {
+	var types, services []string
+	for _, n := range names {
+		t, err := hist.Type(n)
+		if err != nil {
+			return nil, err
+		}
+		if t != "" {
+			types = append(types, t)
+			continue
+		}
+		host, _, ok := strings.Cut(strings.TrimPrefix(n, "//"), "/")
+		if !strings.HasPrefix(n, "//") || !ok || host == "" {
+			return nil, nil
+		}
+		services = append(services, host)
+	}
+	return assetinv.ForTypes(types, services), nil
 }
 
 // ---- searchAllResources ----
