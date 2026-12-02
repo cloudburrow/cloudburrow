@@ -2501,6 +2501,10 @@ svg.bq-chart { display: block; border: 1px solid var(--border); border-radius: v
 .spanner-explorer summary { cursor: pointer; display: flex; align-items: center; gap: 4px; }
 .spanner-explorer .bq-menu { position: absolute; }
 .spanner-explorer-table summary { justify-content: space-between; }
+.spanner-explorer-search { width: 100%; box-sizing: border-box; margin: 0 0 8px; }
+.spanner-explorer-table .spanner-explorer-group { margin-left: 12px; }
+#saved-query-view { margin-top: 16px; }
+#saved-query-view textarea { width: 100%; box-sizing: border-box; }
 .spanner-editor { width: 100%; box-sizing: border-box; min-height: 160px; }
 .spanner-editor-tab { display: inline-flex; align-items: center; }
 .spanner-editor-actions { margin: 8px 0; }

@@ -19,8 +19,9 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
 )
 
-// cloudSQLSavedQueriesFile and alloyDBSavedQueriesFile are the Studios'
-// saved queries records in the instance directory.
+// cloudSQLSavedQueriesFile and alloyDBSavedQueriesFile are where the
+// Studios kept their saved queries before they were the project's
+// (databaseSavedQueriesFile, #2347).
 const (
 	cloudSQLSavedQueriesFile = "cloudsql-saved-queries.json"
 	alloyDBSavedQueriesFile  = "alloydb-saved-queries.json"

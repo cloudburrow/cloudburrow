@@ -443,7 +443,7 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 	// Overview, Backups, Users and Databases.
 	if enabled[config.ServiceAlloyDB] && d.alloyDB != nil {
 		providers = append(providers, alloyDBProvider{svc: d.alloyDB,
-			savedQueries: filepath.Join(d.cfg.InstanceDir(), alloyDBSavedQueriesFile),
+			savedQueries: filepath.Join(d.cfg.InstanceDir(), databaseSavedQueriesFile),
 			iamPrincipal: metadata.ServiceAccountEmail(d.cfg.DefaultProject()),
 			metrics:      monitoringAdmin{api: monitoringServerOf(d.monitoring)},
 			logs:         d.logging,
@@ -640,9 +640,9 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 		// Instances, clusters, app profiles and instance IAM, through the
 		// instance admin API the Bigtable front serves (#1358).
 		{config.ServiceBigtable, func(a string) console.Provider {
-			return bigtableInstancesProvider{endpoint: a, savedQueries: filepath.Join(d.cfg.InstanceDir(), bigtableSavedQueriesFile)}
+			return bigtableInstancesProvider{endpoint: a, savedQueries: filepath.Join(d.cfg.InstanceDir(), databaseSavedQueriesFile)}
 		}},
-		{config.ServiceSpanner, func(a string) console.Provider { return spannerProvider{endpoint: a} }},
+		{config.ServiceSpanner, func(a string) console.Provider { return spannerProvider{endpoint: a, stateDir: d.cfg.InstanceDir()} }},
 		{config.ServiceCloudSQL, func(a string) console.Provider {
 			creds, _ := loadOrCreatePostgresCredentials(d.cfg)
 			return cloudSQLProvider{endpoint: a, password: creds.Password}
@@ -712,7 +712,7 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 		instances := cloudSQLInstancesProvider{
 			endpoint: net.JoinHostPort(host, strconv.Itoa(d.cfg.Endpoints.SQLAdmin)), versions: versions, srv: d.sqlAdmin,
 			metrics:      monitoringAdmin{api: monitoringServerOf(d.monitoring)},
-			savedQueries: filepath.Join(d.cfg.InstanceDir(), cloudSQLSavedQueriesFile),
+			savedQueries: filepath.Join(d.cfg.InstanceDir(), databaseSavedQueriesFile),
 			iamPrincipal: metadata.ServiceAccountEmail(d.cfg.DefaultProject()),
 			migrate:      enabled[config.ServiceDataMigration] && d.dataMigration != nil}
 		if enabled[config.ServiceCompute] && d.compute != nil {
@@ -728,6 +728,10 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 	// The AI area is always listed and never operational, so its absence is
 	// explained rather than silently missing.
 	providers = append(providers, aiProvider{})
+	// The Saved queries page (#2347) is the project's, as Google's is: it
+	// is served whichever database Studios the instance runs, and lists
+	// every one's saved queries.
+	providers = append(providers, savedQueriesProvider{dir: d.cfg.InstanceDir()})
 	// Document AI and Speech-to-Text (#1930), on the local AI endpoint's
 	// DocumentProcessorService and Speech v2 (#1799), when it runs.
 	if d.localAI != nil {

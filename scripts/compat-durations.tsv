@@ -108,6 +108,10 @@
 # On a Mac (2026-12-01, no onnx build) they took 71.5 s, 60.9 s and 47.5 s, the
 # first three; LongRunning carries 2.5 times its Mac time, as the others do.
 # shard	kind	test	seconds
+# TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient and its
+# PostgreSQL twin (emulators, #2304) are their times on a Mac, 8 and 7.
+# The three #2342 Explorer browser tests are their times on a Mac, rounded up.
+# The two #2347 Saved queries browser tests are their times on a Mac (6 and 5 s) times 1.5.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -489,6 +493,7 @@ emulators	b	TestBigtableInstanceIAMConditions	2
 emulators	b	TestBigtableInstancePickerThroughTheBrowser	3
 emulators	b	TestBigtableLogicalViewAndSnapshotThroughTheBrowser	2
 emulators	b	TestBigtableRowKeySchema1900	2
+emulators	b	TestBigtableStudioManageQueries2347	9
 emulators	b	TestBigtableStudioSavedQueries1858	21
 emulators	b	TestBigtableTableIAMConditions	2
 emulators	b	TestBigtableTablesAndExplorerActions2027	16
@@ -525,6 +530,11 @@ emulators	b	TestSpannerConsoleParityPages	8
 emulators	b	TestSpannerCreateInstanceThroughTheListScreen	2
 emulators	b	TestSpannerEditInstanceAndDropProtectionThroughThePage	3
 emulators	b	TestSpannerEditionsThroughThePage	2
+emulators	b	TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient	8
+emulators	b	TestSpannerExplorerNamedSchemaPostgreSQLThroughTheAdminClient	7
+emulators	b	TestSpannerExplorerSearchKeysPlacementsAndSavedQueries	4
+emulators	b	TestSpannerExplorerSearchByKeyboardAndAudits	12
+emulators	b	TestSpannerExplorerKeysPostgreSQLThroughTheAdminClient	11
 emulators	b	TestSpannerInfoPanelLabelsAndUpgradeThroughThePage	12
 emulators	b	TestSpannerProtoColumnsThroughTheDataTab	13
 emulators	b	TestSpannerQueryPlanView	2
@@ -766,6 +776,7 @@ emulators	c	TestSpannerQueryPlans	3
 emulators	c	TestSpannerQueryPlansForEveryShape	5
 emulators	c	TestSpannerQueryPlansOfNamedSchemas	4
 emulators	c	TestSpannerStateDoesNotSurviveARestart	4
+emulators	c	TestSpannerPlacementsInformationSchema	1
 emulators	c	TestTerraformBigQueryAccess	13
 emulators	c	TestTerraformBigQueryAnalyticsHub	11
 emulators	c	TestTerraformBigQueryDataTransferConfig	13
@@ -1634,6 +1645,7 @@ sql	b	TestCloudSQLMySQLCreateQueryAndDropThroughThePage	9
 sql	b	TestCloudSQLPSCEndpointThroughTheBrowser	19
 sql	b	TestCloudSQLPoolingMetricsThroughThePage	83
 sql	b	TestCloudSQLReadWriteEditorsThroughThePage	6
+sql	b	TestCloudSQLSavedQueriesPageWithoutSpanner	8
 sql	b	TestCloudSQLStorageShrinkThroughThePage	29
 sql	b	TestCloudSQLStudioIAMSignIn	26
 sql	b	TestCloudSQLStudioThroughThePage	37
