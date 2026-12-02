@@ -22,6 +22,14 @@ package main
 // cancelled after five minutes; at most 10 run at once on an instance;
 // a script mixing DML, DDL and queries shows only the queries' results.
 //
+// SQL Server's (#1916, https://docs.cloud.google.com/sql/docs/sqlserver/manage-data-using-studio,
+// read 2026-12-01): the sign-in is built-in database authentication only;
+// the Explorer lists the database's schemas (dbo first among them) with
+// their tables, views, sequences, functions and stored procedures; a
+// script is one T-SQL batch, GO not being a statement; binary columns are
+// not displayed; at most 5 runs go at once on an instance under 10 GB of
+// memory (sqladmin.Server.StudioSQL).
+//
 // The sign-in is held here, never in the browser: signin answers a
 // session ID, and every other call names it. A session ends after an hour
 // unused, or with Sign out.
@@ -40,6 +48,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
 )
 
 // dbStudioRequest is a Studio call's body.
@@ -144,7 +154,7 @@ type dbStudioBackend struct {
 	options func(ctx context.Context, project, instance string) (map[string]any, error)
 	// run runs sql as l, l.role filled in.
 	run func(ctx context.Context, l *dbStudioLogin, sql string) ([]dbStudioResult, error)
-	// engine is instance's "POSTGRES" or "MYSQL".
+	// engine is instance's "POSTGRES", "MYSQL" or "SQLSERVER".
 	engine func(ctx context.Context, project, instance string) (string, error)
 	// iamPrincipal is the principal an IAM sign-in is made as: the
 	// console's own.
@@ -218,6 +228,15 @@ func (b dbStudioBackend) signIn(ctx context.Context, project string, req dbStudi
 		return nil, errors.New("select a database")
 	}
 	l := dbStudioLogin{product: b.product, project: project, instance: req.Instance, database: req.Database}
+	engine, err := b.engine(ctx, project, req.Instance)
+	if err != nil {
+		return nil, err
+	}
+	l.engine = engine
+	if req.IAM && engine == "SQLSERVER" {
+		return nil, errors.New("Cloud SQL Studio for SQL Server signs in with built-in database authentication only: " +
+			"Cloud SQL Studio doesn't support Active Directory authentication")
+	}
 	if req.IAM {
 		if b.iamPrincipal == "" {
 			return nil, errors.New("IAM database authentication signs in as the console's principal, and this console has none")
@@ -229,14 +248,12 @@ func (b dbStudioBackend) signIn(ctx context.Context, project string, req dbStudi
 		}
 		l.user, l.password = req.User, req.Password
 	}
-	engine, err := b.engine(ctx, project, req.Instance)
-	if err != nil {
-		return nil, err
-	}
-	l.engine = engine
 	probe := "SELECT current_user"
-	if engine == "MYSQL" {
+	switch engine {
+	case "MYSQL":
 		probe = "SELECT CURRENT_USER()"
+	case "SQLSERVER":
+		probe = "SELECT SUSER_SNAME()"
 	}
 	if _, err := b.run(ctx, &l, probe); err != nil {
 		return nil, err
@@ -265,8 +282,12 @@ func (b dbStudioBackend) runScript(ctx context.Context, l *dbStudioLogin, sql st
 		return map[string]any{"error": err.Error(), "elapsed": elapsed}, nil
 	}
 	var queries []dbStudioResult
+	binary := false
 	for _, r := range results {
 		if len(r.Columns) > 0 {
+			if l.engine == "SQLSERVER" {
+				binary = hideSQLServerBinary(&r) || binary
+			}
 			queries = append(queries, r)
 		}
 	}
@@ -297,8 +318,40 @@ func (b dbStudioBackend) runScript(ctx context.Context, l *dbStudioLogin, sql st
 	out["results"] = queries
 	if truncated {
 		out["message"] = "The response is larger than 10 MB and was truncated: these are partial results."
+	} else if binary {
+		out["message"] = dbStudioBinaryNote
 	}
 	return out, nil
+}
+
+// dbStudioBinaryNote is Google's guidance for SQL Server's binary columns,
+// which Cloud SQL Studio does not display
+// (https://docs.cloud.google.com/sql/docs/sqlserver/manage-data-using-studio,
+// read 2026-12-01). UNVERIFIED: how Google's page shows such a column; here
+// its cells are empty and this note is shown.
+const dbStudioBinaryNote = "Binary columns can't be displayed: convert them, for example with CONVERT(NVARCHAR(4000), my_binary_column, 1)."
+
+// hideSQLServerBinary empties r's binary columns' cells, reporting whether
+// it had any.
+func hideSQLServerBinary(r *dbStudioResult) bool {
+	var cols []int
+	for i, t := range r.Types {
+		if sqladmin.IsSQLServerBinaryType(t) {
+			cols = append(cols, i)
+		}
+	}
+	if len(cols) == 0 {
+		return false
+	}
+	for _, row := range r.Rows {
+		for _, i := range cols {
+			if i < len(row) && row[i] != nil {
+				empty := ""
+				row[i] = &empty
+			}
+		}
+	}
+	return true
 }
 
 // dbStudioExplorer is the Explorer's tree.
@@ -343,12 +396,32 @@ SELECT DATABASE(), TABLE_NAME, COLUMN_NAME, COLUMN_TYPE FROM information_schema.
 SELECT DISTINCT DATABASE(), TABLE_NAME, INDEX_NAME FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() ORDER BY TABLE_NAME, INDEX_NAME;
 SELECT DATABASE(), ROUTINE_NAME, ROUTINE_TYPE FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA = DATABASE() ORDER BY ROUTINE_NAME`
 
+// dbStudioSQLServerCatalog is a SQL Server database's catalogue: its
+// schemas but the system ones (sys, INFORMATION_SCHEMA, guest) and the
+// fixed database roles' (schema_id 16384 and up), its tables, views and
+// sequences, their columns, their indexes and keys (named indexes: a
+// primary key or unique constraint is one), and its functions and
+// procedures, none shipped with SQL Server.
+const dbStudioSQLServerCatalog = `SELECT name FROM sys.schemas WHERE schema_id < 16384 AND name NOT IN ('sys', 'INFORMATION_SCHEMA', 'guest') ORDER BY name;
+SELECT SCHEMA_NAME(o.schema_id), o.name, CASE o.type WHEN 'V' THEN 'v' WHEN 'SO' THEN 'S' ELSE 'r' END FROM sys.objects o
+ WHERE o.type IN ('U', 'V', 'SO') AND o.is_ms_shipped = 0 ORDER BY 1, 2;
+SELECT c.TABLE_SCHEMA, c.TABLE_NAME, c.COLUMN_NAME, c.DATA_TYPE FROM INFORMATION_SCHEMA.COLUMNS c
+ JOIN sys.objects o ON o.object_id = OBJECT_ID(QUOTENAME(c.TABLE_SCHEMA) + '.' + QUOTENAME(c.TABLE_NAME)) WHERE o.is_ms_shipped = 0
+ ORDER BY c.TABLE_SCHEMA, c.TABLE_NAME, c.ORDINAL_POSITION;
+SELECT SCHEMA_NAME(o.schema_id), o.name, i.name FROM sys.indexes i JOIN sys.objects o ON o.object_id = i.object_id
+ WHERE i.name IS NOT NULL AND o.is_ms_shipped = 0 AND o.type IN ('U', 'V') ORDER BY 1, 2, 3;
+SELECT ROUTINE_SCHEMA, ROUTINE_NAME, ROUTINE_TYPE FROM INFORMATION_SCHEMA.ROUTINES
+ WHERE OBJECTPROPERTY(OBJECT_ID(QUOTENAME(ROUTINE_SCHEMA) + '.' + QUOTENAME(ROUTINE_NAME)), 'IsMSShipped') = 0 ORDER BY 1, 2`
+
 // explorer reads the database's catalogue as the signed-in user, so it
 // lists what that user can see.
 func (b dbStudioBackend) explorer(ctx context.Context, l *dbStudioLogin) (*dbStudioExplorer, error) {
 	catalog := dbStudioPostgresCatalog
-	if l.engine == "MYSQL" {
+	switch l.engine {
+	case "MYSQL":
 		catalog = dbStudioMySQLCatalog
+	case "SQLSERVER":
+		catalog = dbStudioSQLServerCatalog
 	}
 	res, err := b.run(ctx, l, catalog)
 	if err != nil {

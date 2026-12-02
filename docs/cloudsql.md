@@ -110,7 +110,7 @@ _, err := svc.Databases.Insert(project, "postgres", &sqladmin.Database{Name: "or
 
 What answers 501, saying why: `pointInTimeRestore` and `restoreBackup` with `backupdrBackup` unless the instance runs `--services backupdr` ([backupdr.md](backupdr.md), #1433), SQL Server
 versions and `MYSQL_5_7` and `MYSQL_5_6` on a node that cannot run linux/amd64 images, SQL Server's
-customer-managed keys, striped and encrypted BAK files and TDE certificates (see [Cloud SQL for SQL Server](#cloud-sql-for-sql-server)), BAK and TDE imports and exports on a PostgreSQL or MySQL instance (SQL Server's files; a SQL Server instance imports and exports BAK files, #1916),
+customer-managed keys (see [Cloud SQL for SQL Server](#cloud-sql-for-sql-server)), BAK and TDE imports and exports on a PostgreSQL or MySQL instance (SQL Server's files; a SQL Server instance imports and exports BAK files, striped and encrypted ones too, and TDE certificates, #1916),
 and promoting or switching over to a PostgreSQL read replica upgraded on its own before its primary is upgraded (#1524); read
 replicas, high availability and point-in-time recovery on PostgreSQL 9.6 to 11 are served since #1524, with
 `recovery.conf` and `pg_ctl promote`. A legacy failover replica
@@ -1560,7 +1560,8 @@ or copied. Google's documented limits hold: results over 10 MB are truncated wit
 results, a query runs at most 5 minutes, at most 10 at once on an instance, a script mixing
 statements shows only its queries' results, and MySQL's `root` and empty passwords are refused
 ([Cloud SQL Studio](https://cloud.google.com/sql/docs/mysql/manage-data-using-studio)). SQL
-Server instances are not served. Verified by `TestCloudSQLStudioThroughThePage` (browser, on
+Server instances' Studio is served since #1916: see [Cloud SQL Studio for SQL
+Server](#cloud-sql-studio-for-sql-server-1916). Verified by `TestCloudSQLStudioThroughThePage` (browser, on
 PostgreSQL and MySQL, each signed in as a user `users.insert` made; on PostgreSQL that user
 creates and owns its own database, as PostgreSQL 15 and later let only a database's owner create
 in its public schema), `TestCloudSQLStudioIAMSignIn` (browser: a `CLOUD_IAM_USER` is no built-in
@@ -1929,13 +1930,93 @@ is 501 saying why. Under emulation it runs unsupported by Microsoft, and slower.
   Cloud SQL for SQL Server"; bcp runs against the instance from a client, through the Auth Proxy)
   are 400. A differential export, or a full one that is a differential base, from a read replica
   is 400.
+- **Striped BAK files**
+  ([import-export-bak](https://docs.cloud.google.com/sql/docs/sqlserver/import-export/import-export-bak),
+  read 2026-12-01): a striped export (`bakExportOptions.striped`, or `stripeCount` from 1 to 64; 65
+  is 400) is one `BACKUP DATABASE ... TO DISK = ..., DISK = ...` across the stripes, written to the
+  folder the `uri` names, which must be empty (the operation fails otherwise). With no
+  `stripeCount`, "an optimal number of stripes is set automatically": here one per vCPU of the
+  tier, at least 2 (UNVERIFIED: Google does not say how it chooses). The files are named
+  `DATABASE_stripe_NN_of_MM.bak` (UNVERIFIED: Google does not document the names). A striped import
+  (`bakImportOptions.striped`) restores every file in the folder its `uri` names as one stripe set;
+  a folder with a stripe missing fails as SQL Server fails it ("The media set has N media
+  families...").
+- **TDE certificates** ([use-tde](https://docs.cloud.google.com/sql/docs/sqlserver/use-tde), read
+  2026-12-01): an import of `fileType` `TDE` (`tdeImportOptions`: `name`, `certificatePath`,
+  `privateKeyPath`, `privateKeyPassword`) is an `UPDATE` operation that creates the certificate in
+  `master` as `gcloud_tde_user_NAME_GUID`, with the database master key made first if there is none;
+  at most ten imported certificates; refused on a read replica ("You can't directly import external
+  TDE certificates to replica instances"). An export of `fileType` `TDE` (`tdeExportOptions`) needs
+  the certificate's full name, as `SELECT name FROM sys.certificates` lists it, and writes it with
+  `BACKUP CERTIFICATE ... WITH PRIVATE KEY`, the key encrypted by the password given, to the two
+  files, which must not exist. The password is never answered in the operation. Each server has
+  `msdb.dbo.gcloudsql_drop_tde_user_certificate @certificate_name`, which drops an imported
+  certificate no database uses, and refuses Cloud SQL's own and one in use (UNVERIFIED: the
+  procedure's parameter name and its messages, which Google does not publish).
+- **Encrypted BAK imports** (`bakImportOptions.encryptionOptions`: `certPath`, `pvkPath`,
+  `pvkPassword`, `keepEncrypted`): the backup's certificate is created in `master` before `RESTORE`
+  reads the file. With `keepEncrypted` the certificate stays as an imported one and the database
+  stays encrypted; without it "the imported backup will be decrypted, and the TDE certificate won't
+  be saved on the server": encryption is turned off, its scan awaited, the database encryption key
+  dropped, then the certificate. An import without `keepEncrypted` that leaves the database
+  restoring (`noRecovery`) is 400, as it cannot be decrypted until it is online (UNVERIFIED: Google
+  does not document this case).
 - The console: Create instance's point-in-time recovery and Zonal availability, Create read
   replica (with *Cascadable replica* and the licence checkbox), Promote, Stop and Start
-  replication, Failover, Upgrade, Export of a transaction log with its start and end, and Import of
-  a SQL file.
+  replication, Failover, Upgrade, Export of a transaction log with its start and end, a striped
+  export (Striped export, Number of stripes) and a TDE certificate (Format *TDE certificate*), and
+  Import of a SQL file, a striped or encrypted BAK file (The backup is encrypted, its certificate,
+  private key, password and Keep the database encrypted) and a TDE certificate.
 
-501, saying why: demotion, blue-green deployments, source representation instances, customer-managed
-keys, striped BAK files, encrypted BAK imports and exports, and TDE certificates (`fileType` `TDE`).
+Striped and encrypted BAK files and TDE certificates are checked against a stand-in server by unit
+tests (`TestSQLServerStripedBAK`, `TestSQLServerTDECertificates`, `TestSQLServerEncryptedBAKImport`,
+`TestSQLServerTDEStatements`); UNVERIFIED against SQL Server itself, which no CloudBurrow test runs
+without the user's acceptance of Microsoft's licence.
+
+501, saying why: demotion, blue-green deployments, source representation instances and
+customer-managed keys.
+
+### Cloud SQL Studio for SQL Server (#1916)
+
+[Google's page](https://docs.cloud.google.com/sql/docs/sqlserver/manage-data-using-studio), read
+2026-12-01. A SQL Server instance's **Cloud SQL Studio** tab is the same Studio as PostgreSQL's and
+MySQL's, with SQL Server's rules:
+
+- **Sign-in**: the database, then **Built-in database authentication** with a user (`sqlserver` or
+  one `users.insert` made) and its password, which SQL Server checks: a wrong one shows its own
+  "Login failed for user 'app'.". There is no IAM database authentication ("Cloud SQL Studio doesn't
+  support Active Directory authentication"): the dialog does not offer it, and a Studio or
+  `executeSql` request with an IAM sign-in (`autoIamAuthn`) is refused before it reaches the server.
+  The statements run as that user's SQL login, never as `sa`.
+- **Explorer**: the database's schemas (`dbo` open; `sys`, `INFORMATION_SCHEMA`, `guest` and the
+  fixed database roles' schemas left out), each with its tables (columns, indexes and keys), views,
+  sequences, functions and stored procedures, as the signed-in user can see them, read from
+  `sys.schemas`, `sys.objects`, `sys.indexes` and `INFORMATION_SCHEMA`. View actions write T-SQL:
+  `SELECT TOP (1000)` with `[bracketed]` names, `INSERT`, `UPDATE`, `DELETE`, `DROP`, and `EXEC` for a
+  stored procedure.
+- **Runs**: a script is one T-SQL batch, run on a new session, as SQL Server runs a batch: "The GO
+  command isn't supported" (it is `sqlcmd`'s separator, not T-SQL, so SQL Server answers it as it
+  answers any batch with `GO`); only the result sets are shown, PRINT and informational messages are
+  not; the first error is shown, statements before it having run. Binary columns (`binary`,
+  `varbinary`, `image`, `rowversion`) are not displayed, as Google documents, and the results say so
+  with Google's `CONVERT(NVARCHAR(4000), my_binary_column, 1)` advice (UNVERIFIED: how Google's page
+  draws such a column; here its cells are empty). At most 5 runs go at once on an instance with less
+  than 10 GB of memory and 10 at 10 GB or more ("At most 'x' concurrent queries may be run on this
+  instance. Try again later."), 10 MB and five minutes as on the other engines.
+- **`instances.executeSql`** (the Data API) runs on a SQL Server instance with `dataApiAccess`
+  `ALLOW_DATA_API` the same way, each statement without rows answered "(N rows affected)", values
+  as SQL Server writes them as text (binary as `0x` and its hex digits, times as style 121,
+  `uniqueidentifier` in its usual form, `bit` as 0 or 1). UNVERIFIED: the 400 wording for
+  `autoIamAuthn` on SQL Server, which Google does not document.
+
+Checked against a stand-in that speaks SQL Server's wire protocol (TDS 7.4 with the TLS handshake
+inside PRELOGIN, LOGIN7 with SQL authentication, result sets, errors and row counts) through
+Microsoft's go-mssqldb with the instance's real connection settings (`TestSQLServerRunSQL`,
+`TestStudioSQLServer`), the console backend against a fake server (`TestDBStudioSQLServer`), and the
+page in headless Chrome against a stand-in Studio (`TestCloudSQLStudioSQLServerThroughThePage`, in the
+sql shard, WCAG 2.1 AA). **UNVERIFIED end to end**: no test has run the Studio against Microsoft's
+SQL Server image, which runs only for a user who accepts its licence; the Explorer's catalogue
+queries in particular have run only against the stand-in.
 
 ### Running the SQL Server tests
 

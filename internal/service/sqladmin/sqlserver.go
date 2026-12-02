@@ -296,19 +296,23 @@ func (m *SQLServer) DatabaseVersion() string { return m.Version }
 func (m *SQLServer) Addr() string            { return m.HostAddr() }
 
 func (m *SQLServer) db() (*sql.DB, error) {
-	host, port, err := net.SplitHostPort(m.HostAddr())
-	if err != nil {
-		return nil, Errorf(http.StatusServiceUnavailable, "the SQL Server tunnel is not up")
-	}
-	// Each image has its own self-signed certificate; the tunnel is on
-	// loopback.
-	q := url.Values{"database": {"master"}, "encrypt": {"true"}, "TrustServerCertificate": {"true"}, "dial timeout": {"5"}}
-	u := &url.URL{Scheme: "sqlserver", User: url.UserPassword("sa", m.SAPassword), Host: net.JoinHostPort(host, port), RawQuery: q.Encode()}
-	c, err := mssql.NewConnector(u.String())
+	c, err := m.connector("sa", m.SAPassword, "master")
 	if err != nil {
 		return nil, err
 	}
 	return sql.OpenDB(c), nil
+}
+
+// connector signs in to database as user with password, over TLS (each
+// image has its own self-signed certificate; the tunnel is on loopback).
+func (m *SQLServer) connector(user, password, database string) (*mssql.Connector, error) {
+	host, port, err := net.SplitHostPort(m.HostAddr())
+	if err != nil {
+		return nil, Errorf(http.StatusServiceUnavailable, "the SQL Server tunnel is not up")
+	}
+	q := url.Values{"database": {database}, "encrypt": {"true"}, "TrustServerCertificate": {"true"}, "dial timeout": {"5"}}
+	u := &url.URL{Scheme: "sqlserver", User: url.UserPassword(user, password), Host: net.JoinHostPort(host, port), RawQuery: q.Encode()}
+	return mssql.NewConnector(u.String())
 }
 
 func msError(err error) error {
@@ -530,7 +534,8 @@ func (m *SQLServer) DeleteUser(ctx context.Context, u User) error {
 
 // SetupStatements are what a SQL Server instance's server is given once it
 // serves, each time it starts: Cloud SQL's CustomerDbRootRole and its
-// sqlserver user with rootPassword, and the instance's database flags.
+// sqlserver user with rootPassword, msdb's TDE certificate procedure, and
+// the instance's database flags.
 func SetupStatements(rootPassword string, flags []Flag) ([]string, error) {
 	role := msIdent(SQLServerRootRole)
 	stmts := []string{
@@ -543,6 +548,8 @@ func SetupStatements(rootPassword string, flags []Flag) ([]string, error) {
 				msString(rootPassword)+" ELSE ALTER LOGIN [sqlserver] WITH PASSWORD = "+msString(rootPassword),
 			"IF IS_SRVROLEMEMBER("+msString(SQLServerRootRole)+", N'sqlserver') = 0 ALTER SERVER ROLE "+role+" ADD MEMBER [sqlserver]")
 	}
+	// msdb.dbo.gcloudsql_drop_tde_user_certificate (sqlservertde.go).
+	stmts = append(stmts, msTDEProcStatements()...)
 	fs, err := flagStatements(flags)
 	if err != nil {
 		return nil, err

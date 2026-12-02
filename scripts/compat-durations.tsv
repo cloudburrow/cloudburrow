@@ -1650,6 +1650,7 @@ sql	b	TestCloudSQLReadWriteEditorsThroughThePage	6
 sql	b	TestCloudSQLSavedQueriesPageWithoutSpanner	8
 sql	b	TestCloudSQLStorageShrinkThroughThePage	29
 sql	b	TestCloudSQLStudioIAMSignIn	26
+sql	b	TestCloudSQLStudioSQLServerThroughThePage	12
 sql	b	TestCloudSQLStudioThroughThePage	37
 sql	b	TestCloudSQLZonesNetworkingBackupsAndCharts	59
 sql	b	TestConnectionPoliciesThroughTheBrowser	14

@@ -52,12 +52,12 @@ func (p cloudSQLInstancesProvider) studio() dbStudioBackend {
 				return "", errors.New("the Cloud SQL Admin API is not running in this process")
 			}
 			switch e := p.srv.StudioEngine(project, instance); e {
-			case "POSTGRES", "MYSQL":
+			case "POSTGRES", "MYSQL", "SQLSERVER":
 				return e, nil
 			case "":
 				return "", fmt.Errorf("the Cloud SQL instance %s does not exist in project %s", instance, project)
 			default:
-				return "", fmt.Errorf("Cloud SQL Studio for %s instances is not served here (#2208): its server runs statements only on PostgreSQL and MySQL", e)
+				return "", fmt.Errorf("Cloud SQL Studio for %s instances is not served here (#2208): its server runs statements only on PostgreSQL, MySQL and SQL Server", e)
 			}
 		},
 		options: func(ctx context.Context, project, instance string) (map[string]any, error) {
@@ -95,11 +95,20 @@ func (p cloudSQLInstancesProvider) studio() dbStudioBackend {
 				users = append(users, map[string]string{"name": u.Name, "type": t})
 			}
 			engine := "POSTGRES"
-			if mysql {
+			switch {
+			case mysql:
 				engine = "MYSQL"
+			case sqladmin.IsSQLServer(in.DatabaseVersion):
+				engine = "SQLSERVER"
 			}
-			return map[string]any{"engine": engine, "databases": names, "users": users, "state": in.State,
-				"version": in.DatabaseVersion}, nil
+			out := map[string]any{"engine": engine, "databases": names, "users": users, "state": in.State,
+				"version": in.DatabaseVersion}
+			if engine == "SQLSERVER" {
+				// "Cloud SQL Studio doesn't support Active Directory
+				// authentication": the dialog offers the built-in sign-in only.
+				out["builtInOnly"] = true
+			}
+			return out, nil
 		},
 		run: func(ctx context.Context, l *dbStudioLogin, sql string) ([]dbStudioResult, error) {
 			if p.srv == nil {
