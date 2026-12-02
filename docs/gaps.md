@@ -32,9 +32,9 @@ tracks it; a closed issue is named only where it says what was built.
 | Cloud Asset Inventory | 4 | 1 | 1 | 2 | 0 |
 | IAM custom roles | 9 | 0 | 0 | 9 | 0 |
 | Vertex AI | 10 | 2 | 4 | 4 | 0 |
-| BigQuery | 29 | 2 | 7 | 20 | 0 |
+| BigQuery | 30 | 2 | 7 | 21 | 0 |
 | Spanner, Bigtable, Firestore, Datastore | 9 | 1 | 4 | 3 | 1 |
-| Cloud SQL, Memorystore | 8 | 3 | 2 | 3 | 0 |
+| Cloud SQL, Memorystore | 13 | 6 | 3 | 4 | 0 |
 | Functions, credentials, tooling | 1 | 0 | 1 | 0 | 0 |
 | App Hub | 5 | 0 | 2 | 3 | 0 |
 | AlloyDB for PostgreSQL | 25 | 9 | 8 | 8 | 0 |
@@ -48,7 +48,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Console | 15 | 3 | 9 | 3 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 1 | 0 | 0 | 0 | 1 |
-| **Total** | **189** | **46** | **58** | **78** | **7** |
+| **Total** | **193** | **45** | **58** | **83** | **7** |
 
 ## Cloud Storage
 

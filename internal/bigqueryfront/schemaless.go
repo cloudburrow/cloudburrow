@@ -45,7 +45,7 @@ func externalSchemaMissing(raw []byte) string {
 	if format == "" {
 		format = "CSV"
 	}
-	// UNVERIFIED (2026-12-01): BigQuery's wording of this refusal is not
+	// UNVERIFIED (re-read 2026-12-01): BigQuery's wording of this refusal is not
 	// documented; the rule is the reference's.
 	return "An external table in " + format + " needs a schema, or autodetect: the schema is required for CSV " +
 		"and JSON formats if autodetect is not on."

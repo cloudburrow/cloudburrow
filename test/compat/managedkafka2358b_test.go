@@ -90,8 +90,8 @@ func mkProduce(ctx context.Context, cl *kgo.Client, topic, value string) error {
 //     lists the topics with Apache Kafka's own CLI.
 //
 // covers: google.cloud.managedkafka.v1.ManagedKafka/CreateAcl, google.cloud.managedkafka.v1.ManagedKafka/GetAcl, google.cloud.managedkafka.v1.ManagedKafka/ListAcls, google.cloud.managedkafka.v1.ManagedKafka/UpdateAcl, google.cloud.managedkafka.v1.ManagedKafka/DeleteAcl, google.cloud.managedkafka.v1.ManagedKafka/AddAclEntry, google.cloud.managedkafka.v1.ManagedKafka/RemoveAclEntry
-// unverified: google.cloud.managedkafka.v1.ManagedKafka/CreateAcl ALREADY_EXISTS: an ACL whose pattern has entries
-// unverified: google.cloud.managedkafka.v1.ManagedKafka/UpdateAcl ABORTED: a stale etag
+// unverified: google.cloud.managedkafka.v1.ManagedKafka/CreateAcl ALREADY_EXISTS: an ACL whose pattern has entries (docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-acls/update-kafka-acls)
+// unverified: google.cloud.managedkafka.v1.ManagedKafka/UpdateAcl ABORTED: a stale etag (docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-acls/update-kafka-acls)
 // unverified: google.cloud.managedkafka.v1.ManagedKafka/AddAclEntry ALREADY_EXISTS: an entry the ACL has
 // Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-acls/update-kafka-acls.
 func TestManagedKafkaAclsAndAuth(t *testing.T) {

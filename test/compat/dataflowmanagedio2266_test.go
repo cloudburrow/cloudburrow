@@ -100,7 +100,7 @@ func TestDataflowProvidedManagedIOBigQueryQuery(t *testing.T) {
 // so a KAFKA or ICEBERG source or sink fails the launch, before any job
 // runs, with Beam's error that no transform of the connector's identifier
 // is on the classpath, as the image built from the same module does
-// (gaps.md, UNVERIFIED against Google's image 2026-12-01).
+// (gaps.md, UNVERIFIED against Google's image, re-read 2026-12-01).
 func TestDataflowProvidedManagedIOConnectorsNotBuilt(t *testing.T) {
 	e := newProvidedEnv(t, "mion", EnvBigQuery)
 	bq, bqp := bigqueryClient(t, e.h)

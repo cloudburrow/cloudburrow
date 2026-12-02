@@ -272,10 +272,10 @@ COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetw
   InternalLBAndPSCEndpointCarryVMTraffic2140 VMIdentityThroughALoadBalancerAndSecureWebProxy
   CloudNATTranslatesVMTraffic2140 CloudNATEndpointIndependentMappingAndDynamicPorts2140
   SharedVPCThroughTheGoClient2140 SharedVPCIndividualSubnetsThroughTheGoClient2140
-  IAPAttributePropagationThroughTheGoClient IAPWorkforceOIDCSignInThroughTheGoClient CloudDNSPrivateZonesFromVMs2350
+  IAPAttributePropagationThroughTheGoClient IAPWorkforceOIDCSignInThroughTheGoClient
+  CloudDNSPrivateZonesFromVMs2350 CloudDNSRound2FromVMs2350
   FirewallPoliciesThroughTheGoClient2359 FirewallPoliciesEnforcedOnVMs2359 GcloudFirewallPolicies2359
   TerraformFirewallPolicies2359"
-  CloudDNSPrivateZonesFromVMs2350 CloudDNSRound2FromVMs2350"
 COMPAT_VPC_VM_TESTS="^Test($(echo "$COMPAT_VPC_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 
 # The nightly spark shard's tests (COMPAT_SPARK_TESTS): BigQuery's Spark
@@ -406,10 +406,6 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # tests: 20 and 16 parts' 7 and 8.5 ran past that deadline in run
 # 46214741398. Dataflow went to 21 parts with #2256's Firestore to
 # Firestore and hidden-template tests (580 s more), which keep its parts'
-# average near 500 s.
-# minutes), with every test's weight refreshed from that run. vpcvms went
-# from 4 parts to 5 with Cloud DNS round 2's VM test and the policy tabs'
-# WCAG time (#2350): about 678 s of tests a part at 4, 542 s at 5.
 # average near 500 s, and to 23 with #2256 round 4's Elasticsearch, hidden
 # Kafka, Pub/Sub CDC and (default) Firestore tests (920 s more: 11,493 s
 # in 23 parts is 500 s each, the longest part the 555 s of
@@ -418,7 +414,14 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # templates: 12,711 s in 26 parts is 489 s each), and to 29 with #2266
 # round 4's migration, HBase, Managed I/O, secure Kafka and Redis TLS
 # tests (1,359 s more: 14,070 s in 29 parts is 485 s each).
-COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:15 sqlreplicas:12 alloydb:11 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:4"
+# Landing 179 (2026-12-02), by compat_part_items over compat-durations.tsv:
+# vpcvms from 5 parts to 6, Cloud DNS round 2's VM test (#2350) beside
+# #2359's firewall policy tests taking its parts to 613 s of tests at 5
+# (511 s at 6; at 7 the first part's three pinned items alone are 490 s);
+# sql from 15 to 16, #1524 rounds 2 and 3's connector enforcement, IAM
+# group, cross-project restore and Backup and DR tests (384 s) taking its
+# parts to 492 s at 15 (461 s at 16).
+COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:6 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:16 sqlreplicas:12 alloydb:11 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:4"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:26 dataflow:29"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
@@ -669,7 +672,6 @@ COMPAT_BROWSER_VPCVMS_TEST_NAMES="ComputeA1Screens ComputeA1ScreensMeetWCAG
   RouterNamedSetsThroughTheBrowser2140d RouterRoutePoliciesAndNamedSetsMeetWCAG2140d
   PrivateNATMeetsWCAG2140 PrivateNATThroughTheBrowser2140
   ServerlessVPCAccessMeetsWCAG2140 ServerlessVPCAccessThroughTheBrowser2140
-  CloudDNSMeetsWCAG2350 CloudDNSThroughTheBrowser2350
   ServiceDirectoryMeetsWCAG2357 ServiceDirectoryThroughTheBrowser2357
   CloudDNSMeetsWCAG2350 CloudDNSThroughTheBrowser2350 CloudDNSPoliciesThroughTheBrowser2350
   FirewallRuleLogsThroughTheBrowser
