@@ -47,3 +47,20 @@ func TestSpannerPlanOwnTimes(t *testing.T) {
 		t.Errorf("Query summary %+v, want Remote calls 1", st)
 	}
 }
+
+// TestSpannerPlanSeekCountAndOptimizerVersion (#2029): a Scan's "Seek
+// Count" is the Iterator information's Seek count, and the query
+// statistics' optimizer_version the Explanation tab's "Query optimizer
+// version".
+func TestSpannerPlanSeekCountAndOptimizerVersion(t *testing.T) {
+	es, _ := structpb.NewStruct(map[string]any{"rows": map[string]any{"total": "1", "unit": "rows"},
+		"Seek Count":        map[string]any{"total": "1", "unit": "times"},
+		"execution_summary": map[string]any{"num_executions": "1"}})
+	nodes := spannerPlan(&sppb.QueryPlan{PlanNodes: []*sppb.PlanNode{{Index: 0, Kind: sppb.PlanNode_RELATIONAL, DisplayName: "Scan", ExecutionStats: es}}})
+	if nodes[0].Stats.SeekCount != "1" {
+		t.Errorf("Seek count %q, want 1", nodes[0].Stats.SeekCount)
+	}
+	if st := spannerStats(map[string]any{"rows_returned": "1", "optimizer_version": "8"}); st == nil || st.OptimizerVersion != "8" {
+		t.Errorf("Query summary %+v, want optimizer version 8", st)
+	}
+}

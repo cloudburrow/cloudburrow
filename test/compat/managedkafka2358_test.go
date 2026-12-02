@@ -214,9 +214,9 @@ func mkOAuth(t *testing.T) (sasl.Mechanism, string, oauth2.TokenSource) {
 // both transports, before anything is provisioned: at least 3 vCPUs, at
 // least 3 GiB, 1 to 8 GiB per vCPU; one to ten subnets of the cluster's
 // region; a cluster ID of 1 to 63 lowercase letters, digits and hyphens;
-// a request ID that is a UUID; and what is not built yet, 501.
+// a request ID that is a UUID; mTLS, not built yet, 501.
 //
-// covers: google.cloud.managedkafka.v1.ManagedKafka/CreateCluster, google.cloud.managedkafka.v1.ManagedKafka/GetCluster, google.cloud.managedkafka.v1.ManagedKafka/ListClusters, google.cloud.managedkafka.v1.ManagedKafka/ListAcls (unimplemented)
+// covers: google.cloud.managedkafka.v1.ManagedKafka/CreateCluster, google.cloud.managedkafka.v1.ManagedKafka/GetCluster, google.cloud.managedkafka.v1.ManagedKafka/ListClusters, google.cloud.managedkafka.v1.ManagedKafka/ListAcls
 // unverified: google.cloud.managedkafka.v1.ManagedKafka/CreateCluster INVALID_ARGUMENT: the limits' wording
 // Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/create-cluster.
 func TestManagedKafkaValidation(t *testing.T) {
@@ -271,9 +271,9 @@ func TestManagedKafkaValidation(t *testing.T) {
 					t.Errorf("a refused cluster was kept: %v", cl)
 				}
 			}
-			// ACLs and Connect are round 2: 501.
+			// ACLs of a cluster that does not exist.
 			_, err = c.ListAcls(ctx, &mkpb.ListAclsRequest{Parent: parent + "/clusters/none"}).Next()
-			mkWant(t, "ListAcls", err, codes.Unimplemented)
+			mkWant(t, "ListAcls of no cluster", err, codes.NotFound)
 		})
 	}
 }

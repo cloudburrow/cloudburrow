@@ -17,13 +17,19 @@
 # target ends ";host" (LISTEN+tls@NAME=HOST:PORT;host) sends each HTTP/1.1
 # request with the Host it dials, HOST:PORT: the instance's services
 # answer only their own names (internal/hostguard), not a Google host's.
+# A route whose target ends ";tls" dials HOST:PORT over TLS, verified with
+# /cb/tls/upstream-ca.pem: Firestore with MongoDB compatibility's
+# endpoint, which serves TLS only (#2266).
 import asyncio
+import os
 import socket
 import ssl
 import sys
 
 ROUTES = {}
 TLS_ROUTES = {}
+# The relay's certificates: the job's directory's tls/, mounted at /cb.
+TLS_DIR = os.environ.get("CB_RELAY_TLS_DIR", "/cb/tls")
 
 
 def listen_addr(listen):
@@ -41,7 +47,7 @@ for arg in sys.argv[1:]:
     listen, _, sni = listen.partition("@")
     if listen.endswith("+tls"):
         by_name = TLS_ROUTES.setdefault(listen_addr(listen[:-len("+tls")]), {})
-        by_name[sni or None] = (socket.gethostbyname(host), int(port), flag == "host")
+        by_name[sni or None] = (socket.gethostbyname(host), int(port), flag == "host", flag == "tls")
     else:
         ROUTES[listen_addr(listen)] = (socket.gethostbyname(host), int(port))
 
@@ -58,11 +64,28 @@ def sni_callback(obj, name, ctx):
     return None
 
 
+UPSTREAM = None
+
+
+def upstream_context():
+    """The context a ";tls" route dials its target with: the instance's
+    endpoint, by an address its certificate need not name (the host's,
+    as the default bridge reaches it), so its CA is checked, not its
+    name."""
+    global UPSTREAM
+    if UPSTREAM is None:
+        ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.check_hostname = False
+        ctx.load_verify_locations(os.path.join(TLS_DIR, "upstream-ca.pem"))
+        UPSTREAM = ctx
+    return UPSTREAM
+
+
 def tls_context():
     global TLS
     if TLS is None:
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        ctx.load_cert_chain("/cb/tls/cert.pem", "/cb/tls/key.pem")
+        ctx.load_cert_chain(os.path.join(TLS_DIR, "cert.pem"), os.path.join(TLS_DIR, "key.pem"))
         ctx.set_alpn_protocols(["h2"])
         ctx.sni_callback = sni_callback
         TLS = ctx
@@ -210,7 +233,10 @@ async def tls_relay(first, reader, writer, targets):
         rewrite = None
         if target[2] and tls.selected_alpn_protocol() != "h2":
             rewrite = HostRewriter("%s:%d" % (target[0], target[1]))
-        r, w = await asyncio.open_connection(target[0], target[1])
+        if target[3]:
+            r, w = await asyncio.open_connection(target[0], target[1], ssl=upstream_context())
+        else:
+            r, w = await asyncio.open_connection(target[0], target[1])
     except Exception:
         SNI.pop(id(tls), None)
         writer.close()

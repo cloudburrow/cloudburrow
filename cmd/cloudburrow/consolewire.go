@@ -434,9 +434,10 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 	if enabled[config.ServiceFilestore] && d.filestore != nil {
 		providers = append(providers, filestoreProvider{svc: d.filestore}, filestoreBackupsProvider{svc: d.filestore}, filestoreSnapshotsProvider{svc: d.filestore})
 	}
-	// Managed Service for Apache Kafka (#2358), in process: Clusters.
+	// Managed Service for Apache Kafka (#2358), in process: Clusters,
+	// Connect clusters.
 	if enabled[config.ServiceManagedKafka] && d.managedKafka != nil {
-		providers = append(providers, managedKafkaProvider{svc: d.managedKafka})
+		providers = append(providers, managedKafkaProvider{svc: d.managedKafka}, managedKafkaConnectProvider{svc: d.managedKafka})
 	}
 	// Dataflow (#2215), in process: Jobs, Snapshots.
 	if enabled[config.ServiceDataflow] && d.dataflow != nil {
@@ -541,7 +542,7 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 			// Serverless VPC Access (#2140), on the same port.
 			vpcAccessProvider{screen},
 			// Cloud DNS (#2350), on the same port (consoleclouddns2350.go).
-			cloudDNSProvider{screen},
+			cloudDNSProvider{screen}, cloudDNSPoliciesProvider{screen}, cloudDNSResponsePoliciesProvider{screen},
 			// Service Directory (#2357), on the same port
 			// (consoleservicedirectory2357.go).
 			serviceDirectoryServicesProvider{sdScreen{screen}}, serviceDirectoryNamespacesProvider{sdScreen{screen}},

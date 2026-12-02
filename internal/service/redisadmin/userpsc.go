@@ -185,6 +185,9 @@ func (s *Server) PSCAttachment(link string) (service string, port int, ok bool) 
 type pscIn struct {
 	auto bool
 	conn userConn
+	// network and project are an automatically registered connection's
+	// (psc_auto_connection's), as asked.
+	network, project string
 }
 
 // checkUserEndpoints checks the user-registered connections asked (each
@@ -366,7 +369,8 @@ func clusterPSCIn(eps []*clusterpb.ClusterEndpoint) [][]pscIn {
 		for _, cn := range e.GetConnections() {
 			pc := cn.GetPscConnection()
 			if pc == nil {
-				group = append(group, pscIn{auto: true})
+				pa := cn.GetPscAutoConnection()
+				group = append(group, pscIn{auto: true, network: pa.GetNetwork(), project: pa.GetProjectId()})
 				continue
 			}
 			group = append(group, pscIn{conn: userConn{ID: pc.GetPscConnectionId(), IP: pc.GetAddress(), Rule: pc.GetForwardingRule(),
@@ -381,4 +385,109 @@ func clusterPSCIn(eps []*clusterpb.ClusterEndpoint) [][]pscIn {
 // connections.
 func errUserConnections(kind, name string) error {
 	return apierror.FailedPrecondition("%s %s has user-registered Private Service Connect connections: delete and deregister them first", kind, name)
+}
+
+// A Redis cluster's automatically registered connections in
+// cluster_endpoints (#1578). Google's guide
+// (https://docs.cloud.google.com/memorystore/docs/cluster/multiple-vpcs-automatically-registered-psc-connection,
+// read 2026-12-01) lists them in describe's clusterEndpoints under
+// pscAutoConnection, beside the user-registered ones under pscConnection;
+// gcloud's add-cluster-endpoints and remove-cluster-endpoints
+// (googlecloudsdk/command_lib/redis/psc_update_util.py, gcloud 594.0.1)
+// send back every endpoint the cluster has, so they round-trip; the
+// Terraform provider's google_redis_cluster_user_created_connections
+// (8.12.0) sends only its user-registered ones, and none on destroy. The
+// API reference
+// (https://docs.cloud.google.com/memorystore/docs/cluster/reference/rest/v1/projects.locations.clusters,
+// read 2026-12-01) marks a PscAutoConnection's project_id and network
+// Required and everything else output only, and pscConfigs "Currently,
+// only one PscConfig is supported".
+//
+// Here an automatically registered connection is a psc_configs network's:
+// one endpoint per network, its discovery connection the one
+// psc_connections lists. On update an endpoint of psc_auto_connection
+// entries must name one of those networks (the refusal is UNVERIFIED,
+// re-read 2026-12-01: Google's pages name none), and leaving it out keeps it, as
+// psc_configs manages it. On create, psc_auto_connection entries name the
+// networks as psc_configs does (UNVERIFIED, re-read 2026-12-01: Google documents
+// creating with psc_configs only), and a psc_connection is refused, as
+// it targets a service attachment that exists only once the cluster
+// does.
+
+// clusterAutoEndpoint is the cluster endpoint of the automatically
+// registered connection pc.
+func clusterAutoEndpoint(pc *clusterpb.PscConnection, atts []pscAttachment) *clusterpb.ClusterEndpoint {
+	for _, a := range atts {
+		if a.Kind == clusterpb.ConnectionType_CONNECTION_TYPE_DISCOVERY.String() {
+			pc.ServiceAttachment = a.Link
+		}
+	}
+	return &clusterpb.ClusterEndpoint{Connections: []*clusterpb.ConnectionDetail{{
+		Connection: &clusterpb.ConnectionDetail_PscAutoConnection{PscAutoConnection: &clusterpb.PscAutoConnection{
+			PscConnectionId: pc.GetPscConnectionId(), Address: pc.GetAddress(), ForwardingRule: pc.GetForwardingRule(),
+			ProjectId: pc.GetProjectId(), Network: pc.GetNetwork(), ServiceAttachment: pc.GetServiceAttachment(),
+			PscConnectionStatus: pc.GetPscConnectionStatus(), ConnectionType: pc.GetConnectionType()}}}}}
+}
+
+// sameNetwork reports whether networks a and b are one, by relative name.
+func sameNetwork(a, b string) bool { return relName(a) == relName(b) }
+
+// checkAutoEndpoints checks the psc_auto_connection entries of an update
+// of cluster_endpoints against the networks automatically registered.
+func checkAutoEndpoints(eps [][]pscIn, autoNets []string) error {
+	for i, ep := range eps {
+		for j, cn := range ep {
+			if !cn.auto {
+				continue
+			}
+			at := fmt.Sprintf("cluster_endpoints[%d].connections[%d].psc_auto_connection", i, j)
+			if cn.network == "" || cn.project == "" {
+				return apierror.InvalidArgument("%s needs project_id and network", at)
+			}
+			found := false
+			for _, n := range autoNets {
+				found = found || sameNetwork(n, cn.network)
+			}
+			if !found {
+				return apierror.InvalidArgument("%s.network %q is not a network of the cluster's psc_configs: automatically registered connections are made from psc_configs; connect another network with user-registered connections (psc_connection)", at, cn.network)
+			}
+		}
+	}
+	return nil
+}
+
+// createAutoEndpoints adds the networks of the psc_auto_connection
+// entries of a create's cluster_endpoints to nets (psc_configs'), and
+// refuses a user-registered connection there.
+func createAutoEndpoints(eps [][]pscIn, nets []string) ([]string, error) {
+	for i, ep := range eps {
+		for j, cn := range ep {
+			at := fmt.Sprintf("cluster_endpoints[%d].connections[%d]", i, j)
+			if !cn.auto {
+				return nil, apierror.InvalidArgument("%s.psc_connection: a user-registered connection targets one of the cluster's service attachments, so it is registered by updating cluster_endpoints once the cluster is created", at)
+			}
+			if cn.network == "" || cn.project == "" {
+				return nil, apierror.InvalidArgument("%s.psc_auto_connection needs project_id and network", at)
+			}
+			found := false
+			for _, n := range nets {
+				found = found || sameNetwork(n, cn.network)
+			}
+			if !found {
+				nets = append(nets, relName(cn.network))
+			}
+		}
+	}
+	return nets, checkOnePSCConfig(nets)
+}
+
+// checkOnePSCConfig refuses more than one automatically registered
+// network: "Currently, only one PscConfig is supported" (the API
+// reference's pscConfigs, read 2026-12-01; the refusal's text is
+// UNVERIFIED, re-read 2026-12-01).
+func checkOnePSCConfig(nets []string) error {
+	if len(nets) > 1 {
+		return apierror.InvalidArgument("only one PscConfig is supported, not %d (psc_configs and cluster_endpoints' psc_auto_connection networks); connect more networks with user-registered connections (psc_connection)", len(nets))
+	}
+	return nil
 }

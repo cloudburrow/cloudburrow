@@ -4,6 +4,7 @@ package browser
 
 import (
 	"fmt"
+	"math"
 	"net/http"
 	"net/url"
 	"strings"
@@ -279,10 +280,19 @@ func (p *tab) clickExpr(expr string) {
 	deadline := time.Now().Add(30 * time.Second)
 	for {
 		p.waitForWithin(ready, max(time.Until(deadline), time.Second))
-		var at *struct{ X, Y float64 }
+		// Aimed twice, a few frames apart, and clicked only where the node
+		// stayed: a side panel slides in (.modal.is-side, 24px over 200ms),
+		// and a point taken mid-slide was off a radio button by the time
+		// the click arrived, so Create dataset's Region was never chosen
+		// (main CI 46831933133).
+		var at, again *struct{ X, Y float64 }
 		p.eval(aim, &at)
 		if at != nil {
-			p.run(chromedp.MouseClickXY(at.X, at.Y))
+			time.Sleep(50 * time.Millisecond)
+			p.eval(aim, &again)
+		}
+		if at != nil && again != nil && math.Abs(at.X-again.X) < 0.5 && math.Abs(at.Y-again.Y) < 0.5 {
+			p.run(chromedp.MouseClickXY(again.X, again.Y))
 			return
 		}
 		if time.Now().After(deadline) {

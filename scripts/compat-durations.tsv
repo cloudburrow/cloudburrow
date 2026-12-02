@@ -168,6 +168,8 @@
 # TestGKEFirewallPoliciesOnNodesAndPods2365 (#2365, gke) took 61 s on a Mac
 # (2026-12-01, the VM image loaded); it carries 160, about the 2.5 times the
 # VM tests carry. Re-time it from the first run.
+# #1524 round 2 (2026-12-01): the ten Cloud SQL tests of connector enforcement, REGIONAL and cross-project replicas, cross-project point-in-time restore and IAM group roles carry twice their time on a Mac (verify-local style, one run), as an estimate of a CI runner's, until a CI run gives theirs.
+# #1524 round 3 (2026-12-01): TestBackupDRManagementServersAndInitialize1524, TestCloudSQLReplicaOfReplicaOfUpsServer1524, TestMemorystoreValkeyMigrationIntoTLS1524 and TestBackupDRManagementServerAndDefaultPlanThroughThePage1524 carry twice their time on a Mac (37, 71, 56 and 3 s, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # shard	kind	test	seconds
 # TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient and its
 # PostgreSQL twin (emulators, #2304) are their times on a Mac, 8 and 7.
@@ -177,13 +179,20 @@
 # instances beside them, about twice their time there: TestGcloudDNS 74 s,
 # TestTerraformDNS 35 s (217 s with its provider slow to start),
 # TestCloudDNSPrivateZonesFromVMs2350 244 s, TestGKEPodsResolveCloudDNSPrivateZones2350
-# 69 s, TestCloudDNSMeetsWCAG2350 8 s. The Service Directory tests (#2357)
+# 69 s, TestCloudDNSMeetsWCAG2350 8 s. Round 2 the same way: TestGcloudDNSPolicies2350
+# 26 s, TestTerraformDNSPolicies2350 52 s (given 120, google-beta downloaded too),
+# TestCloudDNSRound2FromVMs2350 73 s, TestCloudRunResolvesPrivateZones2350 74 s
+# (crossservice), TestCloudDNSMeetsWCAG2350 21 s with the policy tabs;
+# TestCloudDNSPoliciesThroughTheBrowser2350 (1 s) and
+# TestCloudDNSPoliciesThroughTheGoClient2350 are under 2 s. The Service Directory tests (#2357)
 # likewise: TestGcloudServiceDirectory 15 s, TestTerraformServiceDirectory
 # 46 s (given TestTerraformDNS's 220 for its provider's start),
 # TestGKEPodsResolveCloudDNSPrivateZones2350 60 s with its Service Directory
 # zone, TestServiceDirectoryMeetsWCAG2357 9 s,
 # TestServiceDirectoryThroughTheBrowser2357 1.4 s (its Go client tests are
 # under 2 s).
+# TestBqSchemalessTable2368 (45) and TestTerraformBigQuerySchemalessTable2368 (35) are estimates
+# (#2368): 20 s and 25 s on a Mac, scaled as the other bq and Terraform BigQuery tests' rows.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -355,6 +364,7 @@ crossservice	b	TestSpeechRecognizersThroughThePage	3
 crossservice	b	TestStoragePickerMeetsWCAG	9
 crossservice	b	TestStoragePickerThroughDocumentAIAndSpeech	20
 crossservice	b	TestVectorSearchThroughThePages	30
+crossservice	b	TestVectorSearchPrivateEndpointThroughThePages	15
 crossservice	b	TestVertexAIDatasetsThroughThePages	31
 crossservice	b	TestVertexAIMetadataThroughThePages	32
 crossservice	b	TestVertexAIPipelineRunGraphThroughThePages	14
@@ -370,13 +380,14 @@ crossservice	c	TestArtifactRegistryCleanupPolicies	240
 crossservice	c	TestCloudAsset2361CloudSQLAndRun	30
 crossservice	c	TestCloudAsset2361ComputeEngine	90
 crossservice	c	TestCloudAsset2361ExportToBigQuery	8
-crossservice	c	TestCloudAsset2361InventoryAcrossServices	18
+crossservice	c	TestCloudAsset2361InventoryAcrossServices	36
 crossservice	c	TestCloudAsset2361KubernetesEngine	120
 crossservice	c	TestCloudAsset2366MoreSources	3
 crossservice	c	TestCloudAsset2366QueryAssets	5
 crossservice	c	TestCloudAsset2366Sources	70
 crossservice	c	TestCloudAssetAnalyzeIamPolicyLongrunningBigQuery	7
 crossservice	c	TestCloudAssetAnalyzeIamPolicyServiceResources	6
+crossservice	c	TestCloudRunResolvesPrivateZones2350	150
 crossservice	c	TestComputeImageImportFromAVirtualDiskThroughTheGoClient	452
 crossservice	c	TestComputeImageImportFromCloudStorageThroughTheGoClient	267
 crossservice	c	TestEventarcAdvancedBusToCloudRun	35
@@ -493,21 +504,27 @@ dataflow	c	TestDataflowProvidedBigtableChangeStreamsToGCS	210
 dataflow	c	TestDataflowProvidedBulkCompressAndDecompress	190
 dataflow	c	TestDataflowProvidedFirestoreToBigQuery	100
 dataflow	c	TestDataflowProvidedFirestoreToFirestore	120
+dataflow	c	TestDataflowProvidedFirestoreToFirestoreDefault	90
 dataflow	c	TestDataflowProvidedFlexModules	420
 dataflow	c	TestDataflowProvidedFlexTemplates	281
 dataflow	c	TestDataflowProvidedFlexTemplatesMore	148
 dataflow	c	TestDataflowProvidedFlexTemplatesV2	414
 dataflow	c	TestDataflowProvidedGCSTextToBigQuery	120
 dataflow	c	TestDataflowProvidedGCSTextToPubSub	130
-dataflow	c	TestDataflowProvidedJdbcToBigQuery	300
+dataflow	c	TestDataflowProvidedGCSToElasticsearch	180
+dataflow	c	TestDataflowProvidedHiddenKafkaToBigQuery	110
+dataflow	c	TestDataflowProvidedJdbcToBigQuery	260
 dataflow	c	TestDataflowProvidedJmsToPubSub	70
 dataflow	c	TestDataflowProvidedKafkaToBigQuery	91
 dataflow	c	TestDataflowProvidedKafkaToKafka	106
 dataflow	c	TestDataflowProvidedKafkaToKafkaFirewallDenies	134
 dataflow	c	TestDataflowProvidedKafkaToKafkaOnItsVPC	420
+dataflow	c	TestDataflowProvidedPubSubCDCToBigQuery	90
 dataflow	c	TestDataflowProvidedPubSubSubscriptionToBigQuery	150
 dataflow	c	TestDataflowProvidedPubSubToBigQueryAuto	150
+dataflow	c	TestDataflowProvidedPubSubToElasticsearch	150
 dataflow	c	TestDataflowProvidedPubSubToGCSText	170
+dataflow	c	TestDataflowProvidedPubSubToKafka	100
 dataflow	c	TestDataflowProvidedPubSubToRedis	150
 dataflow	c	TestDataflowProvidedPubSubTopicToBigQuery	180
 dataflow	c	TestDataflowProvidedSpanner	288
@@ -519,8 +536,10 @@ dataflow	c	TestDataflowProvidedXlangPubSubProtoToBigQuery	250
 dataflow	c	TestDataflowProvidedXlangPubSubToBigQuery	280
 dataflow	c	TestDataflowSnapshots	104
 dataflow	c	TestGcloudDataflow	77
+dataflow	c	TestGcloudDataflowProvidedBigQueryToElasticsearch	130
 dataflow	c	TestGcloudDataflowProvidedBigtableChangeStreamsToPubSub	210
 dataflow	c	TestGcloudDataflowProvidedFirestoreToFirestore	90
+dataflow	c	TestGcloudDataflowProvidedHiddenKafkaToGCS	110
 dataflow	c	TestGcloudDataflowProvidedKafkaToGCS	67
 dataflow	c	TestGcloudDataflowProvidedPubSubToJmsAndMqtt	169
 dataflow	c	TestGcloudDataflowProvidedPubSubToRedis	45
@@ -551,6 +570,23 @@ dataflow	c	TestPythonDataflowWorkersTakeConnections	130
 dataflow	c	TestPythonDataflowWordCount	140
 dataflow	c	TestTerraformDataflowFlexTemplateJob	78
 dataflow	c	TestTerraformDataflowJob	66
+dataflow	c	TestDataflowProvidedMongoDBToBigQuery	83
+dataflow	c	TestGcloudDataflowProvidedBigQueryToMongoDB	36
+dataflow	c	TestDataflowProvidedPubSubToMongoDB	94
+dataflow	c	TestGcloudDataflowProvidedMongoDBToMongoDB	60
+dataflow	c	TestDataflowProvidedPubSubToRedisStreams	37
+dataflow	c	TestGcloudDataflowProvidedPubSubToRedisLogs	45
+dataflow	c	TestGcloudDataflowProvidedBigQueryToClickHouse	90
+dataflow	c	TestDataflowProvidedPubSubToClickHouse	89
+dataflow	c	TestDataflowProvidedManagedIOBigQueryToBigQuery	42
+dataflow	c	TestDataflowProvidedManagedIOBigQueryQuery	52
+dataflow	c	TestDataflowProvidedManagedIOConnectorsNotBuilt	50
+dataflow	c	TestDataflowProvidedSourceDbToSpannerMySQL	142
+dataflow	c	TestGcloudDataflowProvidedSourceDbToSpannerPostgres	57
+dataflow	c	TestDataflowProvidedSpannerToSourceDb	95
+dataflow	c	TestDataflowProvidedBigtableChangeStreamsToHBase	392
+dataflow	c	TestDataflowProvidedKafkaToBigQuerySecure	364
+dataflow	c	TestDataflowProvidedPubSubToRedisSSLUntrustedCA	165
 emulators	b	TestBigQueryAnalysisRulesOnTheTablePage	2
 emulators	b	TestBigQueryAnalyticsHubEditThroughThePage	24
 emulators	b	TestBigQueryAnalyticsHubThroughThePage	11
@@ -648,6 +684,7 @@ emulators	b	TestSpannerSchemaAndPartitionsThroughThePage	4
 emulators	b	TestSpannerStudioGraphInNamedSchema	1
 emulators	b	TestSpannerStudioGraphQueryPlans	2
 emulators	b	TestSpannerStudioNamedSchemaObjects	3
+emulators	b	TestSpannerStudioOptimizerOptions2369	5
 emulators	b	TestSpannerStudioRunOptionsAndQueryStatistics	2
 emulators	c	TestAPodDialingTheBigQueryServiceGetsTheFrontWithoutCloudRun	83
 emulators	c	TestAPodsFirestoreCallsReachMetricsAndTheRequestLog	81
@@ -800,6 +837,7 @@ emulators	c	TestBqCopySnapshotCloneAndRestore	57
 emulators	c	TestBqIcebergNestedTypesAndRefusedTypes	10
 emulators	c	TestBqIgnoresTheOverrideWithoutNouseGoogleAuth	3
 emulators	c	TestBqRunsAScriptWithControlFlow	45
+emulators	c	TestBqSchemalessTable2368	45
 emulators	c	TestBqTableFunctionTableParameter	56
 emulators	c	TestBqThroughTheAPIFlag	61
 emulators	c	TestBqThroughTheExportedOverride	57
@@ -853,6 +891,7 @@ emulators	c	TestGcloudSpannerEditions	8
 emulators	c	TestGcloudSpannerExecuteSQLQueryModes	3
 emulators	c	TestGcloudSpannerIAM	2
 emulators	c	TestGcloudSpannerInstances	3
+emulators	c	TestGcloudSpannerOptimizerOptions2369	45
 emulators	c	TestHarnessGuards	4
 emulators	c	TestHostEndpointSurvivesABackendRestart	4
 emulators	c	TestIAMDeletedServiceAccountInConnectionPolicies	2
@@ -879,6 +918,8 @@ emulators	c	TestSpannerFrontRestartKeepsItsState	3
 emulators	c	TestSpannerGraphQueryPlansOfEveryPattern	12
 emulators	c	TestSpannerGraphQueryPlansOfEveryStatement	12
 emulators	c	TestSpannerGraphsInNamedSchemas	2
+emulators	c	TestSpannerOptimizerOptions2369	3
+emulators	c	TestSpannerQueryOptimizerVersion	3
 emulators	c	TestSpannerQueryPlans	3
 emulators	c	TestSpannerQueryPlansForEveryShape	5
 emulators	c	TestSpannerQueryPlansOfNamedSchemas	4
@@ -892,6 +933,7 @@ emulators	c	TestTerraformBigQueryDatasetIAM	32
 emulators	c	TestTerraformBigQueryIAM	35
 emulators	c	TestTerraformBigQueryListsAndServiceAccount	17
 emulators	c	TestTerraformBigQueryPartitionedTableAndJob	14
+emulators	c	TestTerraformBigQuerySchemalessTable2368	35
 emulators	c	TestTerraformBigQueryTableDropColumnHardCoded	11
 emulators	c	TestTerraformBigQueryTableDropColumnIntercepted	17
 emulators	c	TestTerraformBigtableAppProfileAndIAM	41
@@ -1084,11 +1126,17 @@ localaispeech	c	TestSpeechV1Channels2131Diarization	150
 localaispeech	c	TestSpeechV1Channels2131LongRunning	150
 localaispeech	c	TestSpeechV1Channels2131Recognize	180
 localaispeech	c	TestSpeechV1Channels2131Streaming	120
-managedkafka	b	TestManagedKafkaThroughThePage	100
-managedkafka	c	TestGcloudManagedKafka	70
+managedkafka	b	TestManagedKafkaConnectThroughThePage	240
+managedkafka	b	TestManagedKafkaThroughThePage	60
+managedkafka	c	TestGcloudManagedKafka	100
+managedkafka	c	TestGcloudManagedKafkaAclsAndConnect	90
+managedkafka	c	TestManagedKafkaAclsAndAuth	100
 managedkafka	c	TestManagedKafkaAssetInventory	65
-managedkafka	c	TestManagedKafkaClusterTopicsAndGroups	80
+managedkafka	c	TestManagedKafkaClusterTopicsAndGroups	140
+managedkafka	c	TestManagedKafkaConnect	110
+managedkafka	c	TestManagedKafkaResize	170
 managedkafka	c	TestTerraformManagedKafka	130
+managedkafka	c	TestTerraformManagedKafkaAclsAndConnect	140
 memorystore	b	TestCreateImageFromCloudStorageFileMeetsWCAG	12
 memorystore	b	TestCreateImageFromCloudStorageFileThroughTheBrowser	19
 memorystore	b	TestMemorystoreClusterAndValkeyMaintenanceThroughThePage	83
@@ -1101,6 +1149,7 @@ memorystore	b	TestMemorystoreReleaseAndClockThroughThePage	91
 memorystore	b	TestMemorystoreRotateServerCAThroughThePage	45
 memorystore	b	TestMemorystoreScreensMeetWCAG	20
 memorystore	b	TestMemorystoreTokenAuthBackupsAndACLThroughThePage	57
+memorystore	b	TestMemorystoreTurnOnTokenAuthThroughThePage1524	35
 memorystore	b	TestMemorystoreValkeyChooseVersion91	11
 memorystore	b	TestMemorystoreValkeyMigrationThroughThePage	96
 memorystore	b	TestMemorystoreValkeySecondaryThroughThePage	58
@@ -1117,6 +1166,7 @@ memorystore	c	TestGcloudMemorystore1557	195
 memorystore	c	TestGcloudMemorystore1563	40
 memorystore	c	TestGcloudMemorystoreInTransitEncryption	40
 memorystore	c	TestGcloudMemorystoreTokenAuthBackups	72
+memorystore	c	TestGcloudMemorystoreTurnOnTokenAuth1524	40
 memorystore	c	TestGcloudMemorystoreValkey	42
 memorystore	c	TestGcloudRedis	18
 memorystore	c	TestGcloudRedisCluster	42
@@ -1151,6 +1201,7 @@ memorystore	c	TestMemorystoreRedisClusterHostAndPodClients	27
 memorystore	c	TestMemorystoreRedisClusterInTransitEncryption	27
 memorystore	c	TestMemorystoreRedisClusterNodeTypes1524	120
 memorystore	c	TestMemorystoreRedisClusterTokenAuthBackups	39
+memorystore	c	TestMemorystoreRedisClusterTurnOnTokenAuth1524	30
 memorystore	c	TestMemorystoreRescheduleMaintenance	28
 memorystore	c	TestMemorystoreReservedIPRanges	22
 memorystore	c	TestMemorystoreStandardTierFailover	36
@@ -1173,16 +1224,19 @@ memorystore	c	TestMemorystoreValkeyInTransitEncryption	37
 memorystore	c	TestMemorystoreValkeyInstance	70
 memorystore	c	TestMemorystoreValkeyKmsKey	33
 memorystore	c	TestMemorystoreValkeyMigration	30
+memorystore	c	TestMemorystoreValkeyMigrationIntoTLS1524	112
 memorystore	c	TestMemorystoreValkeyNodeTypes1524	120
 memorystore	c	TestMemorystoreValkeyReaderAndFailover	31
 memorystore	c	TestMemorystoreValkeyServerCA	31
 memorystore	c	TestMemorystoreValkeyTokenAuthBackups	49
+memorystore	c	TestMemorystoreValkeyTurnOnTokenAuth1524	32
 memorystore	c	TestMemorystoreValkeyUpgrade80To91	40
 memorystore	c	TestMemorystoreValkeyUpgrade90To91	36
 memorystore	c	TestMemorystoreValkeyUpgradeKeepsWrites	34
 memorystore	c	TestMemorystoreVersionsAndUpgrade	25
 memorystore	c	TestMemorystoreZoneDistribution	52
 memorystore	c	TestPinnedToolsGainNoUnmappedEndpoint	6
+memorystore	c	TestRedisClusterAutoAndUserEndpoints1578	90
 memorystore	c	TestRedisClusterAutomaticFailover	33
 memorystore	c	TestRedisClusterCrossClusterReplication	71
 memorystore	c	TestRedisClusterRescheduleMaintenance	53
@@ -1194,8 +1248,10 @@ memorystore	c	TestTerraformMemorystoreACLPolicy	14
 memorystore	c	TestTerraformMemorystoreAutomatedBackups	41
 memorystore	c	TestTerraformMemorystoreInTransitEncryption	41
 memorystore	c	TestTerraformMemorystoreInstance	66
+memorystore	c	TestTerraformMemorystoreUserCreatedEndpoints	61
 memorystore	c	TestTerraformRedisCluster	65
 memorystore	c	TestTerraformRedisClusterACLPolicy	17
+memorystore	c	TestTerraformRedisClusterUserCreatedConnections	55
 memorystore	c	TestTerraformRedisCustomerManagedKey	43
 memorystore	c	TestTerraformRedisInTransitEncryption	32
 memorystore	c	TestTerraformRedisInTransitEncryptionBefore60	32
@@ -1334,6 +1390,7 @@ run	c	TestFunctionsFields	2
 run	c	TestFunctionsV1API	3
 run	c	TestFunctionsV1Fields	2
 run	c	TestGcloudAIVectorSearch	30
+run	c	TestGcloudAIVectorSearchPrivateEndpoints	45
 run	c	TestGcloudAppHub	86
 run	c	TestGcloudAppHubLoadBalancers2363	60
 run	c	TestGcloudArtifactsDockerImages	59
@@ -1409,6 +1466,7 @@ run	c	TestTerraformDataSources	20
 run	c	TestTerraformDataSourcesBatch10	27
 run	c	TestTerraformDataformRepository	15
 run	c	TestTerraformDeveloperConnect	21
+run	c	TestTerraformDeveloperConnectAccountConnector	42
 run	c	TestTerraformLocationsIntercepted	10
 run	c	TestTerraformRefusesHardCodedDataSources	12
 run	c	TestTerraformRegionalSecret	30
@@ -1424,10 +1482,13 @@ run	c	TestTerraformSecureSourceManagerBranchRuleAndHook	14
 run	c	TestTerraformSecureSourceManagerIAM	41
 run	c	TestTerraformTasksQueueHTTPTarget	14
 run	c	TestTerraformVertexAIVectorSearch	45
+run	c	TestTerraformVertexAIVectorSearchPrivate	75
 run	c	TestTerraformWorkbenchInstance	48
 run	c	TestTerraformWorkflowsWorkflow	14
 run	c	TestV1FunctionVersionsAndV2ListPaging	6
 run	c	TestVectorSearch	5
+run	c	TestVectorSearchCMEK	15
+run	c	TestVectorSearchPrivateEndpointsFromAVM	120
 run	c	TestWorkbenchInstances	240
 run	c	TestWorkbenchJupyterLab	179
 run	c	TestWorkbenchJupyterLabBearerAndIdentity	152
@@ -1565,6 +1626,7 @@ served	c	TestGcloudComputeRegionalDisks	97
 served	c	TestGcloudComputeWorkloadPolicies	55
 served	c	TestGcloudDNS	150
 served	c	TestGcloudServiceDirectory	60
+served	c	TestGcloudDNSPolicies2350	52
 served	c	TestGcloudFilestore	41
 served	c	TestGcloudKMS	58
 served	c	TestGcloudKMSDeleteKeyRing	4
@@ -1661,6 +1723,7 @@ served	c	TestTerraformComputeRegionDiskHyperdiskHA	84
 served	c	TestTerraformComputeWorkloadPolicyGroup	27
 served	c	TestTerraformDNS	220
 served	c	TestTerraformServiceDirectory	220
+served	c	TestTerraformDNSPolicies2350	120
 served	c	TestTerraformFilestore	95
 served	c	TestTerraformIdentityAwareProxy	21
 served	c	TestTerraformKMS	32
@@ -1764,6 +1827,7 @@ sql	b	TestBackupDRAlloyDBRestoresThroughThePages	69
 sql	b	TestBackupDRComputeRestoresThroughThePages	268
 sql	b	TestBackupDRConsoleRound2ThroughThePages	69
 sql	b	TestBackupDRDeletesThroughThePage	11
+sql	b	TestBackupDRManagementServerAndDefaultPlanThroughThePage1524	6
 sql	b	TestBackupDRMultiRegionLockAndJobsThroughThePages	8
 sql	b	TestBackupDRProtectedTrialAndComplianceThroughThePage	38
 sql	b	TestBackupDRRestoreToANewInstanceAndJobsThroughThePages	31
@@ -1810,6 +1874,7 @@ sql	c	TestBackupDRAlloyDBRoundTrip	40
 sql	c	TestBackupDRCloudSQLRestore	76
 sql	c	TestBackupDRFetchUnderFolders	21
 sql	c	TestBackupDRJobLogsStoredBytesAndOnDemandRetention	13
+sql	c	TestBackupDRManagementServersAndInitialize1524	74
 sql	c	TestBackupDRRestoreToANewInstance	129
 sql	c	TestBackupDRUpdatesAndViews	12
 sql	c	TestBackupDRVaultEncryptionConfig	4
@@ -1890,11 +1955,16 @@ sql	c	TestTerraformSQLOldPostgresVersion	38
 sql	c	TestTerraformSQLPostgres12Upgrade	61
 sql	c	TestTerraformSQLProvisionScript	38
 sql	c	TestTerraformSQLSourceRepresentation	9
+sql	c	TestCloudSQLIAMGroupDatabaseRoles1524	56
+sql	c	TestGcloudSQLConnectorEnforcement1524	33
+sql	c	TestTerraformSQLConnectorEnforcement1524	93
+sql	c	TestCloudSQLCrossProjectPointInTimeRestore1524	122
 sqlreplicas	c	TestBackupDRComputeCMEKVaultRoundTrip	200
 sqlreplicas	c	TestBackupDRComputeVMAndDiskRoundTrip	265
 sqlreplicas	c	TestBackupDRRegionalDiskRoundTrip	213
 sqlreplicas	c	TestCloudSQLBlueGreenDeployment	79
 sqlreplicas	c	TestCloudSQLBlueGreenDeploymentHA	150
+sqlreplicas	c	TestCloudSQLCascadingAndCrossRegionReplicas	76
 sqlreplicas	c	TestCloudSQLConnectionPoolingMetrics	133
 sqlreplicas	c	TestCloudSQLDemote	82
 sqlreplicas	c	TestCloudSQLDemotePostgres	31
@@ -1913,25 +1983,37 @@ sqlreplicas	c	TestCloudSQLMySQLRootDeletedReplica	47
 sqlreplicas	c	TestCloudSQLPSCAutoConnections	11
 sqlreplicas	c	TestCloudSQLPasswordAuthentication	241
 sqlreplicas	c	TestCloudSQLPrivateIPAndPSCReachableFromAVM	200
+sqlreplicas	c	TestCloudSQLReadPoolAutoscaling	120
 sqlreplicas	c	TestCloudSQLReadPoolConnectorPSCMySQL	80
 sqlreplicas	c	TestCloudSQLReadPoolConnectorPSCPostgres	110
 sqlreplicas	c	TestCloudSQLReadPoolManagedConnectionPooling	40
 sqlreplicas	c	TestCloudSQLReadPoolPrivateServiceConnect	105
 sqlreplicas	c	TestCloudSQLReadPoolSwitchover	65
+sqlreplicas	c	TestCloudSQLReadPools	210
 sqlreplicas	c	TestCloudSQLReadReplicas	71
+sqlreplicas	c	TestCloudSQLReadReplicasBeforePostgres12	49
+sqlreplicas	c	TestCloudSQLReplicaOfReplicaOfUpsServer1524	142
 sqlreplicas	c	TestCloudSQLReplicaOfUpsServer	31
 sqlreplicas	c	TestCloudSQLSwitchover	58
 sqlreplicas	c	TestCloudSQLSwitchoverPostgres	65
+sqlreplicas	c	TestCloudSQLUpgradeWithReplicas	100
 sqlreplicas	c	TestCloudSQLZonesPrivateIPAndPSCEndpoints	31
 sqlreplicas	c	TestConsoleCloudSQLHighAvailabilityPostgres11	34
 sqlreplicas	c	TestConsoleCloudSQLReadReplica	21
 sqlreplicas	c	TestConsoleCloudSQLReadReplicaPostgres96	24
 sqlreplicas	c	TestGcloudSQLExternalPostgresOffline	87
 sqlreplicas	c	TestGcloudSQLHighAvailability	91
+sqlreplicas	c	TestGcloudSQLReadPools	38
 sqlreplicas	c	TestGcloudSQLReadReplica	88
 sqlreplicas	c	TestGcloudSQLSwitchover	109
 sqlreplicas	c	TestTerraformSQLHighAvailability	130
 sqlreplicas	c	TestTerraformSQLSSLCertAndReplica	96
+sqlreplicas	c	TestCloudSQLConnectorEnforcementAndReplica1524	172
+sqlreplicas	c	TestCloudSQLCrossProjectReplica1524	34
+sqlreplicas	c	TestCloudSQLRegionalReadReplicaFailover1524	223
+sqlreplicas	c	TestCloudSQLSwitchoverRegionalPrimary1524	176
+sqlreplicas	c	TestGcloudSQLRegionalReplica1524	98
+sqlreplicas	c	TestTerraformSQLRegionalReplica1524	132
 storage	b	TestAPIKeysCreateACopyAndServiceAccount	8
 storage	b	TestAPIKeysThroughTheCredentialsPage	3
 storage	b	TestAPIsConsole2030ScreensMeetWCAG	46
@@ -2275,7 +2357,7 @@ vpcvms	b	TestCertificateManagerThroughTheBrowser2160	3
 vpcvms	b	TestCloudArmorRound3ThroughTheBrowser2160	4
 vpcvms	b	TestCloudArmorThroughTheBrowser2160	2
 vpcvms	b	TestCloudCDNThroughTheBrowser2160	3
-vpcvms	b	TestCloudDNSMeetsWCAG2350	16
+vpcvms	b	TestCloudDNSMeetsWCAG2350	42
 vpcvms	b	TestCloudDNSThroughTheBrowser2350	4
 vpcvms	b	TestServiceDirectoryMeetsWCAG2357	18
 vpcvms	b	TestServiceDirectoryThroughTheBrowser2357	4
@@ -2315,6 +2397,7 @@ vpcvms	b	TestShieldedVMConsole2181	64
 vpcvms	b	TestShieldedVMConsole2181MeetsWCAG	11
 vpcvms	b	TestTrustConfigsAndClientAuthenticationThroughTheBrowser2160	2
 vpcvms	c	TestCloudDNSPrivateZonesFromVMs2350	490
+vpcvms	c	TestCloudDNSRound2FromVMs2350	150
 vpcvms	c	TestCloudNATEndpointIndependentMappingAndDynamicPorts2140	223
 vpcvms	c	TestCloudNATGivesVMsWithoutExternalIPsEgress	59
 vpcvms	c	TestCloudNATTranslatesVMTraffic2140	143

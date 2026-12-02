@@ -26,6 +26,16 @@ import (
 // which only CloudBurrow's admin plane knows (requirepass, masterauth for
 // the replicas, AUTH on MIGRATE), so a client without a token is refused
 // (NOAUTH, or WRONGPASS for a wrong one).
+//
+// As Google's manage-basic-auth pages (Redis Cluster and Valkey, read
+// 2026-12-01) document it: turning token auth on, at creation or by an
+// update of authorization_mode, makes the `default` user with a token
+// generated for it, which a client sends alone (AUTH <token>); the
+// default user cannot be deleted; creating a user generates its first
+// token; a user has at most two tokens and keeps at least one; a cluster
+// or instance has at most 1,000 users; and token auth, once on, cannot be
+// turned off or changed. The default user here keeps the cluster's own
+// password beside its tokens, for CloudBurrow's admin plane.
 
 // tokenUser is a token auth user, as it is kept.
 type tokenUser struct {
@@ -79,6 +89,9 @@ func (c *clusters) aclUsersOf(r *clusterRecord) map[string][]any {
 	out := map[string][]any{}
 	for u, tu := range r.TokenUsers {
 		rule := []any{"reset", "on"}
+		if u == defaultUser {
+			rule = []any{"on", "resetpass", ">" + r.AdminPassword}
+		}
 		for _, t := range tu.Tokens {
 			rule = append(rule, ">"+t.Token)
 		}
@@ -192,8 +205,43 @@ func authTokenName(owner, user, id string) string {
 	return tokenUserName(owner, user) + "/authTokens/" + id
 }
 
-// addTokenUser adds user to r. Call with mu held.
+// defaultUser is the token auth user token auth makes, whose token a
+// client sends without a username.
+const defaultUser = "default"
+
+// Google's documented limits (manage-basic-auth, read 2026-12-01).
+const (
+	maxTokenUsers     = 1000
+	maxTokensPerUser  = 2
+	tokenAuthFixedWhy = "token auth cannot be turned off or changed once it is on"
+)
+
+// newTokenUser is a user as it is made: with its first token generated.
+func (c *clusters) newTokenUser() *tokenUser {
+	now := c.now()
+	return &tokenUser{Created: now, Tokens: []authToken{{ID: newUID()[:16], Token: newUID() + newUID(), Created: now}}}
+}
+
+// withDefaultUser gives r, whose authorization mode is now token auth, the
+// default user with a generated token, unless it has it. Call with mu
+// held, or on a record not yet kept.
+func (c *clusters) withDefaultUser(r *clusterRecord) {
+	if _, ok := r.TokenUsers[defaultUser]; ok {
+		return
+	}
+	users := map[string]*tokenUser{}
+	for k, v := range r.TokenUsers {
+		users[k] = v
+	}
+	users[defaultUser] = c.newTokenUser()
+	r.TokenUsers = users
+}
+
+// addTokenUser adds user to r, with its first token. Call with mu held.
 func (c *clusters) addTokenUser(r *clusterRecord, user string, resp func() proto.Message) (*longrunningpb.Operation, error) {
+	if user == defaultUser && r.tokenAuth() {
+		return nil, apierror.AlreadyExists("Resource '%s' already exists", tokenUserName(r.Name, user))
+	}
 	if err := checkACLUser("token_auth_user", user); err != nil {
 		return nil, err
 	}
@@ -204,11 +252,15 @@ func (c *clusters) addTokenUser(r *clusterRecord, user string, resp func() proto
 		if _, ok := c.policyUsers(r)[user]; ok {
 			return apierror.AlreadyExists("user %q is a user of the cluster's ACL policy", user)
 		}
+		if len(r.TokenUsers) >= maxTokenUsers {
+			// UNVERIFIED (re-read 2026-12-01): Google documents the limit, not its error.
+			return apierror.FailedPrecondition("%s already has %d token auth users, the most it can have", r.Name, maxTokenUsers)
+		}
 		users := map[string]*tokenUser{}
 		for k, v := range r.TokenUsers {
 			users[k] = v
 		}
-		users[user] = &tokenUser{Created: c.now()}
+		users[user] = c.newTokenUser()
 		r.TokenUsers = users
 		return nil
 	}, resp)
@@ -220,6 +272,11 @@ func (c *clusters) deleteTokenUser(r *clusterRecord, user string, force bool, re
 	tu, ok := r.TokenUsers[user]
 	if !ok {
 		return nil, apierror.NotFound("Resource '%s' was not found", tokenUserName(r.Name, user))
+	}
+	if user == defaultUser {
+		// UNVERIFIED (re-read 2026-12-01): "You can't delete the default user", with no error given.
+		return nil, apierror.FailedPrecondition("token auth user %s cannot be deleted: the default user is kept while token auth is on",
+			tokenUserName(r.Name, user))
 	}
 	if len(tu.Tokens) > 0 && !force {
 		return nil, apierror.FailedPrecondition("token auth user %s has auth tokens: delete them first, or set force", tokenUserName(r.Name, user))
@@ -252,6 +309,11 @@ func (c *clusters) addAuthToken(r *clusterRecord, user, id string, resp func() p
 			return nil, apierror.AlreadyExists("Resource '%s' already exists", authTokenName(r.Name, user, id))
 		}
 	}
+	if len(tu.Tokens) >= maxTokensPerUser {
+		// UNVERIFIED (re-read 2026-12-01): "If a user has two tokens, you must delete one before creating another", no error given.
+		return nil, apierror.FailedPrecondition("token auth user %s already has %d auth tokens: delete one before adding another",
+			tokenUserName(r.Name, user), maxTokensPerUser)
+	}
 	return c.changeUsers(r, "addAuthToken", true, func() error {
 		next := &tokenUser{Created: tu.Created, Tokens: append(append([]authToken(nil), tu.Tokens...),
 			authToken{ID: id, Token: newUID() + newUID(), Created: c.now()})}
@@ -276,6 +338,11 @@ func (c *clusters) deleteAuthToken(r *clusterRecord, user, id string, resp func(
 	}
 	if !found {
 		return nil, apierror.NotFound("Resource '%s' was not found", authTokenName(r.Name, user, id))
+	}
+	if len(tu.Tokens) == 1 {
+		// UNVERIFIED (re-read 2026-12-01): "If this is the only authentication token for the user, then you can't delete it", no error given.
+		return nil, apierror.FailedPrecondition("auth token %s is the user's only token: add another before deleting it",
+			authTokenName(r.Name, user, id))
 	}
 	return c.changeUsers(r, "deleteAuthToken", false, func() error {
 		next := &tokenUser{Created: tu.Created}

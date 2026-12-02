@@ -54,14 +54,15 @@ import (
 // CloudBurrow instance (a Memorystore for Redis instance, a node of a
 // Valkey instance or Redis cluster) is named by the host address its
 // clients use, which is reached inside the cluster at its own address;
-// any other address is replicated from as it is. A source with AUTH is
-// not served: self_managed_source has no credentials (rechecked against
-// googleapis' memorystore/v1 proto, #1563), as Google's guide asks for
-// AUTH and TLS to be turned off on the source. Migration into CLUSTER mode
-// keeps its 501: Google's replicates each source shard into the target's
-// shard of the same slots, continuously until FinishMigration, which a
-// cluster-mode node cannot do (it refuses REPLICAOF); a keyspace scan
-// would copy the keys once and lose the writes made during the migration.
+// any other address is replicated from as it is. A source with AUTH
+// fails the migration FAILED_PRECONDITION at once (#1524, sourceOpen):
+// self_managed_source has no credentials (rechecked against googleapis'
+// memorystore/v1 and the Go client through v1.9.0, 2026-12-01), as
+// Google's guide asks for AUTH and TLS to be turned off on the source. A
+// CLUSTER_DISABLED instance with in-transit encryption migrates since
+// #1524, its primary replicating the plain-TCP source with
+// tls-replication off for that link (migrationTLS); CLUSTER mode with it
+// is still 501. Migration into CLUSTER mode is crossclustermigration.go's.
 //
 // An engine_version update to a later version (VALKEY_7_2, VALKEY_8_0,
 // VALKEY_9_0, VALKEY_9_1) is a rolling upgrade (#1563): new nodes of the new version's
@@ -355,6 +356,43 @@ func (c *clusters) linkTo(ctx context.Context, r *clusterRecord, host string, po
 		info, err := cl.Do(ctx, "INFO", "replication")
 		return err == nil && clusterInfoField(fmt.Sprint(info), "master_link_status") == "up"
 	})
+}
+
+// sourceOpen checks a migration's source takes the instance's
+// connections without credentials: self_managed_source carries none
+// (googleapis' memorystore/v1 and the Go client through v1.9.0, re-read
+// 2026-12-01), and Google's guide says "If you enabled authentication and
+// Transport Layer Security (TLS) on the source nodes, then deactivate
+// them" (https://docs.cloud.google.com/memorystore/docs/valkey/migrate-workloads).
+// A source that asks for AUTH fails the migration, which is rolled back.
+// The refusal's wording is UNVERIFIED (re-read 2026-12-01): Google quotes
+// none.
+func (c *clusters) sourceOpen(ctx context.Context, addr string) error {
+	cl := c.dial(addr, "", "")
+	defer cl.Close()
+	_, err := cl.Do(ctx, "PING")
+	if err != nil && (strings.Contains(err.Error(), "NOAUTH") || strings.Contains(strings.ToLower(err.Error()), "authentication required")) {
+		return apierror.FailedPrecondition("the source at %s requires AUTH: turn authentication off on the source nodes before migrating, "+
+			"as Memorystore's migration guide asks (self_managed_source has no credentials)", addr)
+	}
+	return nil
+}
+
+// migrationTLS turns tls-replication on r's primary node off while it
+// replicates a migration's source, which serves plain TCP, and on again
+// after; an instance without in-transit encryption is left as it is. Only
+// the node's own link to its primary changes: its replicas still reach it
+// over TLS.
+func (c *clusters) migrationTLS(ctx context.Context, r *clusterRecord, on bool) error {
+	n := r.firstPrimary()
+	if r.TransitCA == "" || n == nil || n.addr == "" {
+		return nil
+	}
+	v := "no"
+	if on {
+		v = "yes"
+	}
+	return c.do(ctx, r, n, "CONFIG", "SET", "tls-replication", v)
 }
 
 // unlink makes r's primary node a primary again.
@@ -798,6 +836,16 @@ func (s *MemorystoreServer) StartMigration(ctx context.Context, req *memorystore
 	if !networkAttachmentRE.MatchString(src.GetNetworkAttachment()) {
 		return nil, apierror.InvalidArgument("self_managed_source.network_attachment must be projects/{project}/regions/{region}/networkAttachments/{network_attachment}, not %q", src.GetNetworkAttachment())
 	}
+	// "It must be in the same project as the Memorystore instance" and "in
+	// the same region" (SelfManagedSource.network_attachment). The
+	// refusal's wording is UNVERIFIED (re-read 2026-12-01).
+	if im := instanceRE.FindStringSubmatch(req.GetName()); im != nil {
+		parts := strings.Split(src.GetNetworkAttachment(), "/")
+		if parts[1] != im[1] || parts[3] != im[2] {
+			return nil, apierror.InvalidArgument("self_managed_source.network_attachment %s must be in the instance's project and region, projects/%s/regions/%s",
+				src.GetNetworkAttachment(), im[1], im[2])
+		}
+	}
 	if _, err := s.instances(); err != nil {
 		return nil, err
 	}
@@ -812,8 +860,11 @@ func (s *MemorystoreServer) StartMigration(ctx context.Context, req *memorystore
 		return nil, apierror.FailedPrecondition("instance %s is already migrating", r.Name)
 	case r.cirRole() != memorystorepb.CrossInstanceReplicationConfig_NONE.String():
 		return nil, apierror.FailedPrecondition("instance %s is in cross-instance replication: detach it first", r.Name)
-	case r.TransitCA != "":
-		return nil, apierror.Unimplemented("migration into an instance with in-transit encryption is not served here: its primary would replicate the source over TLS")
+	case r.TransitCA != "" && !r.standalone():
+		// CLUSTER_DISABLED with in-transit encryption is served since #1524;
+		// CLUSTER mode with it is not yet verified, so it stays 501.
+		return nil, apierror.Unimplemented("migration into a CLUSTER mode instance with in-transit encryption is not served here yet " +
+			"(a CLUSTER_DISABLED one is)")
 	}
 	if _, pending := c.busy[r.Name]; pending || r.state != clusterpb.Cluster_ACTIVE {
 		return nil, apierror.FailedPrecondition("instance %s is %s or has an operation in progress", r.Name, r.state)
@@ -829,10 +880,17 @@ func (s *MemorystoreServer) StartMigration(ctx context.Context, req *memorystore
 	return s.api.launch(op, func() {
 		ctx, cancel := context.WithTimeout(c.bg, clusterWait)
 		defer cancel()
-		var err error
-		if snap.standalone() {
-			err = c.linkTo(ctx, &snap, host, port, "")
-		} else {
+		err := c.sourceOpen(ctx, net.JoinHostPort(vf.Migration.IP, strconv.Itoa(int(vf.Migration.Port))))
+		switch {
+		case err != nil:
+		case snap.standalone():
+			// The source speaks plain TCP, as Google's guide has in-transit
+			// encryption off on it; an instance with in-transit encryption
+			// (#1524) replicates it so, its own replicas still over TLS.
+			if err = c.migrationTLS(ctx, &snap, false); err == nil {
+				err = c.linkTo(ctx, &snap, host, port, "")
+			}
+		default:
 			// CLUSTER mode: each source shard feeds the instance's
 			// shard of the same slots (crossclustermigration.go).
 			// The source is read at the address its clients use.
@@ -844,6 +902,7 @@ func (s *MemorystoreServer) StartMigration(ctx context.Context, req *memorystore
 			vf.Migration.State = memorystorepb.MigrationConfig_ROLLED_BACK.String()
 			if snap.standalone() {
 				_ = c.unlink(ctx, &snap)
+				_ = c.migrationTLS(ctx, &snap, true)
 			} else {
 				c.mu.Unlock()
 				c.crossClusterUnlink(snap.Name)
@@ -904,6 +963,9 @@ func (s *MemorystoreServer) FinishMigration(ctx context.Context, req *memorystor
 		default:
 			if err == nil {
 				err = c.unlink(ctx, &snap)
+			}
+			if err == nil {
+				err = c.migrationTLS(ctx, &snap, true)
 			}
 		}
 		c.mu.Lock()

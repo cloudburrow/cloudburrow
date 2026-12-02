@@ -122,6 +122,9 @@ func (r *Registry) Types() []string {
 // SourceTimeout bounds one source's listing of one project.
 const SourceTimeout = 30 * time.Second
 
+// sourceParallelism is how many sources read their services at once.
+const sourceParallelism = 8
+
 // Project is a project's resources from every source whose types want
 // keeps (nil keeps every type), sorted by name, each derived.
 func (r *Registry) Project(ctx context.Context, project string, want func(assetType string) bool) []Resource {
@@ -153,9 +156,6 @@ func (r *Registry) ContainerStatus(ctx context.Context, container string, want f
 		return s.Container(ctx, container)
 	}, "")
 }
-
-// sourceParallelism is how many sources read their services at once.
-const sourceParallelism = 8
 
 func (r *Registry) collect(ctx context.Context, want func(assetType string) bool,
 	list func(context.Context, Source) ([]Resource, error), project string) ([]Resource, map[string]bool) {

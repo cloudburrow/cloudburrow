@@ -279,7 +279,7 @@ const VPC_ADDRESS_TABS = ["/networking/addresses/list", "/networking/addresses/i
 // Google's path, /net-services/psc/list/consumers.
 const PSC_TABS = ["/net-services/psc/list/consumers", "/net-services/psc/published", "/net-services/psc/list/policies"];
 // Cloud DNS's tabs (#2350): Zones, DNS server policies and Response
-// policies, the last two a later round. The tabs' paths are UNVERIFIED
+// policies (round 2). The tabs' paths are UNVERIFIED
 // (re-read 2026-11-30: https://docs.cloud.google.com/dns/docs/zones).
 const DNS_TABS = ["/net-services/dns/zones", "/net-services/dns/policies", "/net-services/dns/response-policies"];
 // Service Directory's tabs (#2357, service-directory/docs/configuring-service-directory):
@@ -711,6 +711,8 @@ const ROUTES = [
   // with its Configurations, Brokers, Topics and Consumer groups.
   { path: "/managedkafka/clusters", service: "managedkafka", icon: "managedkafka", title: "Clusters", kind: "Cluster",
     section: "Integration services", product: "managedkafka", productTitle: "Managed Service for Apache Kafka" },
+  { path: "/managedkafka/connect-clusters", service: "managedkafka-connect", icon: "managedkafka", title: "Connect clusters", kind: "Connect cluster",
+    section: "Integration services", product: "managedkafka", productTitle: "Managed Service for Apache Kafka" },
   { path: "/tasks/queues",  service: "tasks",  title: "Cloud Tasks", navTitle: "Queues", kind: "Queue",
     section: "Integration services" },
   { path: "/scheduler/jobs", service: "scheduler", title: "Cloud Scheduler", navTitle: "Jobs", kind: "Job",
@@ -870,12 +872,10 @@ const ROUTES = [
   // its zones and a zone's record sets.
   { path: "/net-services/dns/zones", service: "netservices-dns-zones", icon: "vpc", title: "Cloud DNS", tabTitle: "Zones", kind: "Zone",
     pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
-  { path: "/net-services/dns/policies", screen: "unavailable", icon: "vpc", title: "Cloud DNS", tabTitle: "DNS server policies",
-    navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services",
-    unavailable: "DNS server policies (inbound forwarding, alternative name servers and query logging) are a later round of Cloud DNS (#2350): their API answers 501 Not Implemented. Zones and record sets are served." },
-  { path: "/net-services/dns/response-policies", screen: "unavailable", icon: "vpc", title: "Cloud DNS", tabTitle: "Response policies",
-    navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services",
-    unavailable: "Response policies are a later round of Cloud DNS (#2350): their API answers 501 Not Implemented. Zones and record sets are served." },
+  { path: "/net-services/dns/policies", service: "netservices-dns-policies", icon: "vpc", title: "Cloud DNS", tabTitle: "DNS server policies", kind: "Policy",
+    navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
+  { path: "/net-services/dns/response-policies", service: "netservices-dns-response-policies", icon: "vpc", title: "Cloud DNS", tabTitle: "Response policies", kind: "Response policy",
+    navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
   // Service Directory (#2357): Network services' Service Directory page,
   // its Services tab (Register Service) and Namespaces tab (Create
   // namespace); a namespace's page lists its services, a service's its
@@ -31348,6 +31348,10 @@ function spannerExplanation(r) {
         .flatMap(([k, n, v]) => [el("dt", { text: k }), el("dd", {}, el("button", { type: "button", class: "link-button",
           "aria-label": `${k}: ${spannerOpName(n)}`, text: `${v(n)} (${spannerOpName(n)})`, onclick: () => select(n) }))])) : null,
     timeline(),
+    // Manage the query optimizer (read 2026-12-01): "In the Spanner Studio
+    // Explanation tab, you should see a message similar to 'Query
+    // optimizer version: 9'"
+    st.optimizerVersion ? el("p", { class: "spanner-optimizer-version", id: "spanner-optimizer-version", text: `Query optimizer version: ${st.optimizerVersion}` }) : null,
     r.planNote ? el("p", { class: "unavailable", id: "spanner-plan-note", text: r.planNote }) : null);
   const iterator = (n) => {
     const m = n.meta || {};
@@ -31369,9 +31373,10 @@ function spannerExplanation(r) {
     if (vars.length) props.push(["Variable assignment", vars.join(", ")]);
     const s = n.stats;
     // the execution statistics Google's operator pages list: every
-    // operator's, a scan's Scanned rows, a distributed operator's Remote
-    // calls
-    const stats = s ? [...(s.scanned ? [["Scanned rows", s.scanned]] : []), ...(s.remoteCalls ? [["Remote calls", s.remoteCalls]] : []),
+    // operator's, a scan's Scanned rows and Seek count, a distributed
+    // operator's Remote calls
+    const stats = s ? [...(s.scanned ? [["Scanned rows", s.scanned]] : []), ...(s.seekCount ? [["Seek count", s.seekCount]] : []),
+      ...(s.remoteCalls ? [["Remote calls", s.remoteCalls]] : []),
       ["Latency", spannerMs(s.latency)], ["Cumulative latency", spannerMs(s.cumLatency)],
       ["CPU time", spannerMs(s.cpu)], ["Cumulative CPU time", spannerMs(s.cumCpu)],
       ["Rows returned", s.rows], ["Number of executions", s.executions]] : [];

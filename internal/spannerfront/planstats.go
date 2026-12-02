@@ -421,6 +421,7 @@ func applyExecutionStats(p *builtPlan, st *planStats, start, end time.Time) int6
 		cums[o] = d
 		return d
 	}
+	remote := mapSideOfDistributedApply(p.root)
 	for o, n := range p.byOp {
 		cum := cumOf(o)
 		summary := map[string]any{"num_executions": strconv.FormatInt(st.execs[o], 10)}
@@ -441,6 +442,9 @@ func applyExecutionStats(p *builtPlan, st *planStats, start, end time.Time) int6
 			}
 			m["scanned_rows"] = statValue(strconv.FormatInt(read, 10), "rows")
 			m["filtered_rows"] = statValue(strconv.FormatInt(max(read-st.rows[o], 0), 10), "rows")
+			if seeks(o) && !remote[o] {
+				m["Seek Count"] = statValue(strconv.FormatInt(st.execs[o], 10), "times")
+			}
 			scanned += read
 		} else if o.scan && o.meta["scan_type"] != "BatchScan" {
 			// a spool scan reads the rows it returns
@@ -461,15 +465,85 @@ func applyExecutionStats(p *builtPlan, st *planStats, start, end time.Time) int6
 	return scanned
 }
 
+// Seek Count (#2029). Google's leaf operators page (query-operators-leaf,
+// read 2026-12-01) lists "Seek count" among a Scan's execution statistics:
+// "The number of look-ups or seeks performed by this Scan Operator", and
+// none for a Filter scan. Spanner's PROFILE captures (planscan.go) key it
+// "Seek Count", {total, unit: "times"}, on a Scan with a Seek Condition
+// (1 for one execution), and on no full scan. A Scan here seeks once per
+// execution: its Seek Condition bounds one key range, from the query's
+// literals and parameters or, on the map side of an apply, the input row's
+// values, so its Seek Count is its executions.
+// UNVERIFIED (docs re-read 2026-12-01 <https://docs.cloud.google.com/spanner/docs/query-operators-leaf>):
+// whether Spanner counts an IN list on the key as one look-up or one per
+// value; here it is one. In both captures the scans on the map
+// side of a Distributed Cross Apply carry no Seek Count, though they have a
+// Seek Condition (their counts are per-execution aggregates, with mean and
+// std_deviation, which no page documents), so neither do they here.
+
+// seeks says whether a Table or Index Scan has a Seek Condition.
+func seeks(o *planOp) bool {
+	for _, l := range o.kids {
+		if l.rel == nil && l.typ == "Seek Condition" {
+			return true
+		}
+	}
+	return false
+}
+
+// mapSideOfDistributedApply is every operator under the Map side of a
+// Distributed Cross Apply (or Distributed Outer Apply) in the plan.
+func mapSideOfDistributedApply(root *planOp) map[*planOp]bool {
+	out := map[*planOp]bool{}
+	seen := map[*planOp]bool{}
+	var walk func(o *planOp, remote bool)
+	var walkScalar func(sc *planScalar, remote bool)
+	walk = func(o *planOp, remote bool) {
+		if o == nil || seen[o] && !remote || out[o] {
+			return
+		}
+		seen[o] = true
+		if remote {
+			out[o] = true
+		}
+		dist := strings.HasPrefix(o.name, "Distributed ") && strings.HasSuffix(o.name, " Apply")
+		for _, l := range o.kids {
+			r := remote || dist && l.typ == "Map"
+			if l.rel != nil {
+				walk(l.rel, r)
+			}
+			if l.sc != nil {
+				walkScalar(l.sc, r)
+			}
+		}
+	}
+	walkScalar = func(sc *planScalar, remote bool) {
+		for _, l := range sc.kids {
+			if l.rel != nil {
+				walk(l.rel, remote)
+			}
+			if l.sc != nil {
+				walkScalar(l.sc, remote)
+			}
+		}
+	}
+	walk(root, false)
+	return out
+}
+
 // epochMicros is a time as Spanner's execution summaries write it.
 func epochMicros(t time.Time) string {
 	return fmt.Sprintf("%d.%06d", t.Unix(), t.Nanosecond()/1000)
 }
 
 // queryStats are the query's statistics.
-func queryStats(req *spannerpb.ExecuteSqlRequest, p *builtPlan, elapsed, engine time.Duration, returned, scanned int64, withScanned bool) *structpb.Struct {
+func queryStats(req *spannerpb.ExecuteSqlRequest, eff optimizerInEffect, p *builtPlan, elapsed, engine time.Duration, returned, scanned int64, withScanned bool) *structpb.Struct {
+	text := req.GetSql()
+	if eff.sql != "" {
+		text = eff.sql
+	}
 	m := map[string]any{
-		"query_text":               req.GetSql(),
+		"query_text":               text,
 		"elapsed_time":             msecs(elapsed) + " msecs",
 		"cpu_time":                 msecs(min(engine, elapsed)) + " msecs",
 		"rows_returned":            strconv.FormatInt(returned, 10),
@@ -479,6 +553,20 @@ func queryStats(req *spannerpb.ExecuteSqlRequest, p *builtPlan, elapsed, engine 
 		// on the engine's single split
 		"is_graph_query":      strconv.FormatBool(p.graph),
 		"remote_server_calls": "0/0",
+	}
+	// the optimizer version in effect (optimizer2369.go: the statement
+	// hint's, the query option's, the database option's or the default);
+	// the request was checked before it ran
+	if eff.version != "" {
+		m["optimizer_version"] = eff.version
+	} else if v, err := optimizerVersion(req); err == nil {
+		m["optimizer_version"] = v
+	}
+	// and the statistics package in effect, when the database has one:
+	// Spanner's PROFILE statistics carry it as optimizer_statistics_package,
+	// UNVERIFIED (docs re-read 2026-12-01 <https://docs.cloud.google.com/spanner/docs/query-optimizer/manage-query-optimizer>: PROFILE shows the version, the package's key not given)
+	if eff.pkg != "" {
+		m["optimizer_statistics_package"] = eff.pkg
 	}
 	if withScanned {
 		m["rows_scanned"] = strconv.FormatInt(scanned, 10)
@@ -633,5 +721,5 @@ func (s *Instances) servePlanned(ctx context.Context, req *spannerpb.ExecuteSqlR
 		}
 	}
 	return &spannerpb.ResultSetStats{QueryPlan: &spannerpb.QueryPlan{PlanNodes: p.nodes}, RowCount: estats.GetRowCount(),
-		QueryStats: queryStats(req, p, elapsed, engineElapsed(estats), returned, scanned, true)}, nil
+		QueryStats: queryStats(req, optimizerOrNone(ctx), p, elapsed, engineElapsed(estats), returned, scanned, true)}, nil
 }

@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -69,5 +70,29 @@ func TestVPCAssetWritten(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "py", "cbvpc.py")); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestFlexWorkerOptions (#2266 round 4): the launch environment's
+// machineType, numWorkers, workerZone and workerRegion reach the program
+// as its SDK's runner options, as Google's launcher gives them; unset
+// ones are not given.
+func TestFlexWorkerOptions(t *testing.T) {
+	f := Flex{Project: "p", Location: "us-central1", JobName: "j", MachineType: "n1-standard-4", NumWorkers: 2,
+		WorkerZone: "us-central1-a", WorkerRegion: "us-central1"}
+	for _, want := range []string{"--workerMachineType=n1-standard-4", "--numWorkers=2", "--workerZone=us-central1-a", "--workerRegion=us-central1"} {
+		if !slices.Contains(f.javaOptions(), want) {
+			t.Errorf("javaOptions = %v; want %s", f.javaOptions(), want)
+		}
+	}
+	for _, want := range []string{"--machine_type=n1-standard-4", "--num_workers=2", "--worker_zone=us-central1-a", "--worker_region=us-central1"} {
+		if !slices.Contains(f.pythonOptions(), want) {
+			t.Errorf("pythonOptions = %v; want %s", f.pythonOptions(), want)
+		}
+	}
+	for _, o := range append(Flex{JobName: "j"}.javaOptions(), Flex{JobName: "j"}.pythonOptions()...) {
+		if strings.Contains(o, "achine") || strings.Contains(o, "orker") {
+			t.Errorf("an unset worker option is given: %s", o)
+		}
 	}
 }

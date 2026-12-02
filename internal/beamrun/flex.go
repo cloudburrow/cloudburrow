@@ -63,6 +63,12 @@ type Flex struct {
 	// runner's option, so its job runs as it, and the account the
 	// launcher runs as on the network.
 	ServiceAccount string
+	// MachineType, NumWorkers, WorkerZone and WorkerRegion are the
+	// launch environment's, given to the program as its runner's options
+	// as Google's launcher gives them (the workers here are one local
+	// Flink cluster, which records them).
+	MachineType, WorkerZone, WorkerRegion string
+	NumWorkers                            int32
 	// Provided, when set, is the Google-provided Flex Template f.Image
 	// stands for (ProvidedFlexImage), and ProvidedDir its module's build:
 	// the launcher runs its main class on that build, in the Java SDK
@@ -111,6 +117,18 @@ func (f Flex) pythonOptions() []string {
 	if f.ServiceAccount != "" {
 		o = append(o, "--service_account_email="+f.ServiceAccount)
 	}
+	if f.MachineType != "" {
+		o = append(o, "--machine_type="+f.MachineType)
+	}
+	if f.NumWorkers > 0 {
+		o = append(o, fmt.Sprintf("--num_workers=%d", f.NumWorkers))
+	}
+	if f.WorkerZone != "" {
+		o = append(o, "--worker_zone="+f.WorkerZone)
+	}
+	if f.WorkerRegion != "" {
+		o = append(o, "--worker_region="+f.WorkerRegion)
+	}
 	return o
 }
 
@@ -140,6 +158,18 @@ func (f Flex) javaOptions() []string {
 	}
 	if f.ServiceAccount != "" {
 		o = append(o, "--serviceAccount="+f.ServiceAccount)
+	}
+	if f.MachineType != "" {
+		o = append(o, "--workerMachineType="+f.MachineType)
+	}
+	if f.NumWorkers > 0 {
+		o = append(o, fmt.Sprintf("--numWorkers=%d", f.NumWorkers))
+	}
+	if f.WorkerZone != "" {
+		o = append(o, "--workerZone="+f.WorkerZone)
+	}
+	if f.WorkerRegion != "" {
+		o = append(o, "--workerRegion="+f.WorkerRegion)
 	}
 	return o
 }
@@ -347,6 +377,12 @@ func (d *Docker) LaunchFlex(ctx context.Context, f Flex) error {
 			return err
 		}
 		vpcTarget = vpc.Target
+	}
+	// And the Firestore with MongoDB compatibility databases, whose
+	// hosts a template's launcher may dial before it submits the job
+	// (MongoDB to BigQuery reads a document for its table's schema).
+	if err := d.firestoreMongo(f.Project, dir, live); err != nil {
+		return err
 	}
 	relayIP, stop, err := d.jobNetwork(ctx, network, relay, dir, PythonImages["3.12"], label, live, vpcTarget, private...)
 	defer stop()

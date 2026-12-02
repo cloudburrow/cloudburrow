@@ -41,7 +41,13 @@ func TestCloudAsset2361ComputeEngine(t *testing.T) {
 	rmEndpoint := h.Endpoint(EnvResourceManager)
 	shardEndpoint(h, "CLOUDBURROW_TEST_RUN_COMPUTE", EnvCompute)
 	h.Endpoint(EnvMetadata)
-	ctx := h.Context()
+	// The VM's insert completes once it runs, and a part's first VM also
+	// loads the guest image into the cluster: in main CI 46831933133 its
+	// SSH tunnel was up 50 s into the test, and with the network and
+	// firewall before it h.Context()'s 60 s ran out. As every compat test
+	// that boots a VM, a context that a boot fits in.
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	t.Cleanup(cancel)
 	f := newAssetFixture(t, h, rmEndpoint, "acp-")
 	num := assetProjectNumber(t, h, rmEndpoint, f.project)
 	c := assetClient(t, h, rmEndpoint)

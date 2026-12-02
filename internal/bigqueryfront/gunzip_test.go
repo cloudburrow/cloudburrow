@@ -57,3 +57,28 @@ func TestExtractFilesCollapseSlashes(t *testing.T) {
 		t.Errorf("collapseObjectSlashes = %s", got)
 	}
 }
+
+// A POST with X-HTTP-Method-Override (the Java clients' PATCH, #2256)
+// reaches the front as a request of that method, without the header; a
+// POST without it, and another method with it, are unchanged.
+func TestMethodOverride(t *testing.T) {
+	var method, header string
+	h := methodOverride(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		method, header = r.Method, r.Header.Get("X-HTTP-Method-Override")
+	}))
+	for _, c := range []struct{ method, override, want, wantHeader string }{
+		{http.MethodPost, "PATCH", http.MethodPatch, ""},
+		{http.MethodPost, " patch ", http.MethodPatch, ""},
+		{http.MethodPost, "", http.MethodPost, ""},
+		{http.MethodGet, "PATCH", http.MethodGet, "PATCH"},
+	} {
+		r := httptest.NewRequest(c.method, "/bigquery/v2/projects/p/datasets/d/tables/t", nil)
+		if c.override != "" {
+			r.Header.Set("X-HTTP-Method-Override", c.override)
+		}
+		h.ServeHTTP(httptest.NewRecorder(), r)
+		if method != c.want || header != c.wantHeader {
+			t.Errorf("%s with override %q: %s, header %q; want %s, %q", c.method, c.override, method, header, c.want, c.wantHeader)
+		}
+	}
+}
