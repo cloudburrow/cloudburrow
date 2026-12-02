@@ -558,6 +558,19 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if computeSvc != nil {
 			managedKafkaSvc.compute = computeSvc.API
 		}
+		// Managed Kafka Connect's workers reach the instance's Pub/Sub,
+		// Cloud Storage and BigQuery through the Google API relay.
+		managedKafkaSvc.backend = func(service string) string {
+			if f := forwarderFor(forwarders, service); f != nil {
+				return f.HostAddr()
+			}
+			return ""
+		}
+		if secretsSvc != nil {
+			managedKafkaSvc.secrets = func(ctx context.Context, version string) ([]byte, error) {
+				return buildSecretAccessor{svc: secretsSvc}.AccessSecretVersion(ctx, version)
+			}
+		}
 	}
 	managedKafkaSvc.register(coord)
 	if gkeSvc != nil && runSvc != nil && runSvc.events != nil {
@@ -1959,7 +1972,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			live["managedkafka"] = a
 		}
 		if a := managedKafkaSvc.BrokersAddr(); a != "" {
-			live["managedkafka-broker"] = a
+			live[managedKafkaBrokerService] = a
+		}
+		if a := managedKafkaSvc.RelayAddr(); a != "" {
+			live[managedKafkaRelayService] = a
 		}
 		if a := traceSvc.Addr(); a != "" {
 			live["trace"] = a
@@ -2055,7 +2071,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// push subscriptions' OIDC tokens there (#2341), and asks its
 	// organization policies and, with enforcement on, its IAM checks.
 	if runEnabled || serviceEnabled(cfg, config.ServiceBigQuery) || serviceEnabled(cfg, config.ServiceStorage) ||
-		serviceEnabled(cfg, config.ServicePubSub) || pubsubKMS || firestoreKMS(cfg) || spannerKMS(cfg) || memorystoreCMEK(cfg) || computeEnabled(cfg) || gkeLogs || alloyDBSvc != nil {
+		serviceEnabled(cfg, config.ServicePubSub) || pubsubKMS || firestoreKMS(cfg) || spannerKMS(cfg) || memorystoreCMEK(cfg) || computeEnabled(cfg) || gkeLogs || alloyDBSvc != nil ||
+		managedKafkaSvc != nil {
 		// The Cloud SQL Admin API and its connector are published for Cloud
 		// SQL volumes (#1346): the Auth Proxy a revision runs reaches both.
 		published := map[string]bool{"run": true, "tasks": true, "secretmanager": true, "kms": true,
@@ -2108,6 +2125,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if alloyDBSvc != nil {
 			published[alloyDBMLService] = true
 		}
+		// Pods reach Managed Service for Apache Kafka clusters at their
+		// bootstrap addresses, and Managed Kafka Connect's workers reach
+		// Google's API names and the metadata server (#2358).
+		if managedKafkaSvc != nil {
+			published[managedKafkaBrokerService], published[managedKafkaRelayService], published["metadata"] = true, true, true
+		}
 		hostComp = newClusterHost(cfg, stdout, func() map[string]string {
 			out := map[string]string{}
 			for k, v := range liveEndpoints() {
@@ -2118,6 +2141,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			return out
 		})
 		coord.Register(hostComp)
+		if managedKafkaSvc != nil {
+			managedKafkaSvc.host = func() *clusterHost { return hostComp }
+		}
 		if runEnabled {
 			// A revision's and a task's output in Cloud Logging, as Google
 			// writes it (#1298), while Logging is served too.

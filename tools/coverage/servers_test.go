@@ -172,7 +172,7 @@ func TestTheRegistryMatchesTheServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	mkpb.RegisterManagedKafkaServer(srv, mk)
-	mkpb.RegisterManagedKafkaConnectServer(srv, mkpb.UnimplementedManagedKafkaConnectServer{})
+	mkpb.RegisterManagedKafkaConnectServer(srv, mk.Connect())
 	// App Hub alone (#2110): its mixins are other services' rows.
 	ah, err := apphub.NewServer("", apphub.Options{})
 	if err != nil {

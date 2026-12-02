@@ -143,6 +143,14 @@ type Backend struct {
 	// memory request and limit, Kubernetes quantities such as "512Mi".
 	// Empty leaves the request at 64Mi and sets no limit.
 	MemoryRequest, MemoryLimit string
+	// CPULimit, when set, is the backend container's CPU limit, a
+	// Kubernetes quantity such as "1500m": a Managed Service for Apache
+	// Kafka broker's share of its cluster's vCPUs (#2358).
+	CPULimit string
+	// HostAliases are /etc/hosts entries of the pod: a Managed Kafka
+	// Connect worker's Google API names, which resolve to the
+	// cloudburrow-host Service's relay (#2358).
+	HostAliases []HostAlias
 	// ShmSize, when set, mounts a memory volume of that size (a
 	// Kubernetes quantity) at the backend container's /dev/shm, as
 	// `docker run --shm-size` sizes it: an AlloyDB Omni server's columnar
@@ -156,6 +164,12 @@ type Backend struct {
 	// Sealed, when set, keeps the backend's files sealed on its volume
 	// (#2113): see Sealed.
 	Sealed *Sealed
+}
+
+// HostAlias is a pod's /etc/hosts entry: IP for each of Hostnames.
+type HostAlias struct {
+	IP        string
+	Hostnames []string
 }
 
 // Sealed runs a backend's process under a keeper that keeps its files
@@ -645,6 +659,12 @@ spec:
 		fmt.Fprintf(&sb, "      annotations:\n        kubectl.kubernetes.io/default-container: %s\n", b.Name)
 	}
 	sb.WriteString("    spec:\n")
+	if len(b.HostAliases) > 0 {
+		sb.WriteString("      hostAliases:\n")
+		for _, a := range b.HostAliases {
+			fmt.Fprintf(&sb, "        - ip: %q\n          hostnames: [%s]\n", a.IP, quoteList(a.Hostnames))
+		}
+	}
 	if b.supervised() || b.Sealed != nil {
 		sb.WriteString("      initContainers:\n")
 	}
@@ -757,8 +777,14 @@ spec:
 		request = "64Mi"
 	}
 	fmt.Fprintf(&sb, "          resources:\n            requests:\n              cpu: 50m\n              memory: %s\n", request)
-	if b.MemoryLimit != "" {
-		fmt.Fprintf(&sb, "            limits:\n              memory: %s\n", b.MemoryLimit)
+	if b.MemoryLimit != "" || b.CPULimit != "" {
+		sb.WriteString("            limits:\n")
+		if b.CPULimit != "" {
+			fmt.Fprintf(&sb, "              cpu: %s\n", b.CPULimit)
+		}
+		if b.MemoryLimit != "" {
+			fmt.Fprintf(&sb, "              memory: %s\n", b.MemoryLimit)
+		}
 	}
 	// The data volume is the backend's alone: its mount is written before
 	// the front's container starts, so it can never land under the front

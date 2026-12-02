@@ -145,6 +145,32 @@ func TestServiceAccountRecursiveIsJSON(t *testing.T) {
 	}
 }
 
+// The Java auth library (1.40) reads every account with
+// service-accounts/?recursive=true before a ComputeEngineCredentials refresh
+// and parses the JSON, keyed by alias and email, as GCE answers it (#2358).
+func TestServiceAccountsRecursiveIsJSON(t *testing.T) {
+	t.Parallel()
+	c, _ := testCreds(t)
+	srv := serve(t, c)
+
+	code, body, hdr := getMeta(t, srv, "/computeMetadata/v1/instance/service-accounts/?recursive=true")
+	if code != http.StatusOK || !strings.HasPrefix(hdr.Get("Content-Type"), "application/json") {
+		t.Fatalf("GET service-accounts/?recursive=true = %d, %s", code, hdr.Get("Content-Type"))
+	}
+	var got map[string]struct {
+		Email string `json:"email"`
+	}
+	if err := json.Unmarshal([]byte(body), &got); err != nil {
+		t.Fatalf("not JSON: %v: %q", err, body)
+	}
+	if got["default"].Email != c.Email || got[c.Email].Email != c.Email {
+		t.Errorf("GET service-accounts/?recursive=true = %+v", got)
+	}
+	if code, body, _ := getMeta(t, srv, "/computeMetadata/v1/instance/service-accounts/"); code != http.StatusOK || strings.HasPrefix(body, "{") {
+		t.Errorf("GET service-accounts/ = %d, %q, want the listing", code, body)
+	}
+}
+
 // Clients parse the last path segment out of the zone, so a bare zone name
 // breaks them.
 func TestZoneIsFullyQualified(t *testing.T) {

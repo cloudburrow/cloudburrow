@@ -174,3 +174,14 @@ func (c *Credentials) TokenAccount(tok string, now time.Time) (string, bool) {
 // Member is an email's IAM principal: serviceAccount: for a service
 // account, user: for anyone else.
 func Member(email string) string { return member(email) }
+
+// TokenExpiry is when a live access token this instance minted expires.
+func (c *Credentials) TokenExpiry(tok string, now time.Time) (time.Time, bool) {
+	h := TokenHash(tok)
+	for _, t := range c.LiveTokens(now) {
+		if t.Hash == h {
+			return t.Expires, true
+		}
+	}
+	return time.Time{}, false
+}

@@ -43,6 +43,15 @@ func (p *fakeProvisioner) Provision(_ context.Context, spec Spec) ([]string, str
 	return p.addrs, "4.1.1", nil
 }
 
+func (p *fakeProvisioner) Roll(_ context.Context, spec Spec, n int) (string, error) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if n < len(p.addrs) {
+		return p.addrs[n], nil
+	}
+	return "127.0.0.1:1", nil
+}
+
 func (p *fakeProvisioner) Remove(_ context.Context, spec Spec) error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -56,6 +65,7 @@ func newTestServer(t *testing.T, p Provisioner) *Server {
 	if err != nil {
 		t.Fatal(err)
 	}
+	s.fakeBrokers = true
 	t.Cleanup(s.Close)
 	return s
 }
@@ -272,7 +282,7 @@ type frontFixture struct {
 	apiVers []byte
 }
 
-func newFrontFixture(t *testing.T) *frontFixture {
+func newFrontFixture(t *testing.T, fxOpts ...func(*FrontOptions)) *frontFixture {
 	t.Helper()
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -307,15 +317,34 @@ func newFrontFixture(t *testing.T) *frontFixture {
 	s := newTestServer(t, &fakeProvisioner{addrs: []string{addr, addr, addr}})
 	c := createAndWait(t, s, "c1")
 	fx.domain = Domain(c.GetName())
-	f, err := NewFront(s, "127.0.0.1:0", FrontOptions{Dir: t.TempDir(), Authorize: func(_ context.Context, cluster, token string) (string, error) {
-		if cluster != c.GetName() || token != "good-token" {
-			return "", errors.New("the access token is not valid or has expired")
+	opts := FrontOptions{Dir: t.TempDir(), Authorize: func(_ context.Context, cluster, token string) (string, time.Time, error) {
+		if cluster != c.GetName() {
+			return "", time.Time{}, errors.New("the access token is not valid or has expired")
 		}
-		return "dev@p.iam.gserviceaccount.com", nil
-	}})
+		switch token {
+		case "good-token":
+			return "dev@p.iam.gserviceaccount.com", time.Now().Add(time.Hour), nil
+		case "short-token":
+			// Expires in a second: the session ends with it.
+			return "dev@p.iam.gserviceaccount.com", time.Now().Add(time.Second), nil
+		case "other-token":
+			return "x@y.com", time.Now().Add(time.Hour), nil
+		}
+		return "", time.Time{}, errors.New("the access token is not valid or has expired")
+	}, AuthorizeKey: func(_ context.Context, cluster string, key []byte) (string, error) {
+		if strings.Contains(string(key), `"private_key_id":"good"`) {
+			return "dev@p.iam.gserviceaccount.com", nil
+		}
+		return "", errors.New("the key is not a live key of this instance")
+	}}
+	for _, o := range fxOpts {
+		o(&opts)
+	}
+	f, err := NewFront(s, "127.0.0.1:0", opts)
 	if err != nil {
 		t.Fatal(err)
 	}
+	f.signIn = func(*session, string, string) error { return nil }
 	t.Cleanup(func() { _ = f.Close() })
 	fx.front = f
 	fx.pool = x509.NewCertPool()
@@ -416,7 +445,9 @@ func TestFrontAuthenticates(t *testing.T) {
 		{"OAUTHBEARER, another's sub", "OAUTHBEARER", oauthMessage(googleTokenFor("x@y.com", "good-token")), errSASLAuthenticationFailed},
 		{"OAUTHBEARER, a plain JWT", "OAUTHBEARER", oauthMessage("a.b"), errSASLAuthenticationFailed},
 		{"PLAIN, another's name", "PLAIN", []byte("\x00x@y.com\x00good-token"), errSASLAuthenticationFailed},
-		{"PLAIN, a key file", "PLAIN", []byte("\x00" + email + "\x00" + base64.StdEncoding.EncodeToString([]byte(`{"type":"service_account"}`))), errSASLAuthenticationFailed},
+		{"PLAIN, a key", "PLAIN", []byte("\x00" + email + "\x00" + base64.StdEncoding.EncodeToString([]byte(`{"type":"service_account","private_key_id":"good"}`))), 0},
+		{"PLAIN, another's key", "PLAIN", []byte("\x00x@y.com\x00" + base64.StdEncoding.EncodeToString([]byte(`{"type":"service_account","private_key_id":"good"}`))), errSASLAuthenticationFailed},
+		{"PLAIN, a revoked key", "PLAIN", []byte("\x00" + email + "\x00" + base64.StdEncoding.EncodeToString([]byte(`{"type":"service_account","private_key_id":"gone"}`))), errSASLAuthenticationFailed},
 	}
 	for i, tc := range cases {
 		host := "bootstrap." + fx.domain
@@ -556,5 +587,128 @@ func TestSplitMask(t *testing.T) {
 	got := strings.Join(splitMask(`partitionCount,configs["retention.ms"],configs["a,b"]`), "|")
 	if got != `partitionCount|configs["retention.ms"]|configs["a,b"]` {
 		t.Errorf("splitMask = %s", got)
+	}
+}
+
+// authenticateFull authenticates c and answers SaslAuthenticate's
+// response.
+func authenticateFull(t *testing.T, c net.Conn, corr int32, mechanism string, auth []byte) *kmsg.SASLAuthenticateResponse {
+	t.Helper()
+	hs := kmsg.NewPtrSASLHandshakeRequest()
+	hs.Version = 1
+	hs.Mechanism = mechanism
+	if err := writeFrame(c, request(17, 1, corr, false, hs.AppendTo(nil))); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := readFrame(c, 1<<20); err != nil {
+		t.Fatalf("SaslHandshake: %v", err)
+	}
+	ar := kmsg.NewPtrSASLAuthenticateRequest()
+	ar.Version = 2
+	ar.SASLAuthBytes = auth
+	if err := writeFrame(c, request(36, 2, corr+1, true, ar.AppendTo(nil))); err != nil {
+		t.Fatal(err)
+	}
+	b, err := readFrame(c, 1<<20)
+	if err != nil {
+		t.Fatalf("SaslAuthenticate: %v", err)
+	}
+	resp := kmsg.NewPtrSASLAuthenticateResponse()
+	resp.Version = 2
+	if err := resp.ReadFrom(b[5:]); err != nil {
+		t.Fatalf("SaslAuthenticate's response: %v", err)
+	}
+	return resp
+}
+
+// A session lasts until its token expires (and at most MaxSession); the
+// client re-authenticates on the same connection, as the same principal,
+// or the front closes it.
+func TestFrontSessionLifetime(t *testing.T) {
+	t.Parallel()
+	fx := newFrontFixture(t, func(o *FrontOptions) { o.MaxSession = 3 * time.Second })
+	const email = "dev@p.iam.gserviceaccount.com"
+	dial := func() net.Conn {
+		c, err := fx.dial(t, "bootstrap."+fx.domain)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = c.Close() })
+		return c
+	}
+	eof := func(name string, c net.Conn) {
+		t.Helper()
+		_ = c.SetReadDeadline(time.Now().Add(5 * time.Second))
+		if _, err := c.Read(make([]byte, 1)); !errors.Is(err, io.EOF) {
+			t.Errorf("%s: read %v, want EOF", name, err)
+		}
+	}
+	// A token that expires in a second: the lifetime says so, and the
+	// session is closed when it is up.
+	c := dial()
+	resp := authenticateFull(t, c, 1, "PLAIN", []byte("\x00"+email+"\x00short-token"))
+	if resp.ErrorCode != 0 || resp.SessionLifetimeMillis <= 0 || resp.SessionLifetimeMillis > 1000 {
+		t.Fatalf("short token: %d, lifetime %d", resp.ErrorCode, resp.SessionLifetimeMillis)
+	}
+	eof("an expired session", c)
+
+	// A good token: the lifetime is MaxSession; re-authentication on the
+	// connection keeps it open past it.
+	c = dial()
+	resp = authenticateFull(t, c, 1, "PLAIN", []byte("\x00"+email+"\x00good-token"))
+	if resp.ErrorCode != 0 || resp.SessionLifetimeMillis < 2500 || resp.SessionLifetimeMillis > 3000 {
+		t.Fatalf("good token: %d, lifetime %d", resp.ErrorCode, resp.SessionLifetimeMillis)
+	}
+	time.Sleep(2 * time.Second)
+	resp = authenticateFull(t, c, 3, "OAUTHBEARER", oauthMessage(googleTokenFor(email, "good-token")))
+	if resp.ErrorCode != 0 {
+		t.Fatalf("re-authentication: %d", resp.ErrorCode)
+	}
+	time.Sleep(2 * time.Second) // past the first lifetime
+	if err := writeFrame(c, request(3, 12, 9, true, []byte{1, 0})); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case b := <-fx.got:
+		if binary.BigEndian.Uint16(b) != 3 {
+			t.Errorf("the broker got %x", b)
+		}
+	case <-time.After(5 * time.Second):
+		t.Error("after re-authentication, nothing reached the broker")
+	}
+
+	// Re-authentication as another principal ends the session.
+	c = dial()
+	if resp := authenticateFull(t, c, 1, "PLAIN", []byte("\x00"+email+"\x00good-token")); resp.ErrorCode != 0 {
+		t.Fatal(resp.ErrorCode)
+	}
+	if resp := authenticateFull(t, c, 3, "PLAIN", []byte("\x00x@y.com\x00other-token")); resp.ErrorCode != errSASLAuthenticationFailed {
+		t.Errorf("re-authentication as another: %d", resp.ErrorCode)
+	}
+	eof("re-authenticated as another", c)
+}
+
+func TestExpectsResponse(t *testing.T) {
+	t.Parallel()
+	produce := func(version int16, acks int16) []byte {
+		var body []byte
+		if version >= 9 {
+			body = append(body, 0) // null compact transactional id
+		} else {
+			body = binary.BigEndian.AppendUint16(body, 0xffff)
+		}
+		body = binary.BigEndian.AppendUint16(body, uint16(acks))
+		return request(0, version, 1, version >= 9, body)
+	}
+	for _, v := range []int16{3, 8, 9, 11} {
+		if expectsResponse(produce(v, 0)) {
+			t.Errorf("Produce v%d acks=0 expects a response", v)
+		}
+		if !expectsResponse(produce(v, -1)) {
+			t.Errorf("Produce v%d acks=all expects none", v)
+		}
+	}
+	if !expectsResponse(request(3, 12, 1, true, []byte{1, 0})) {
+		t.Error("Metadata expects none")
 	}
 }

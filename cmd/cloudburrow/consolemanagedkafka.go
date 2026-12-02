@@ -17,12 +17,14 @@ import (
 )
 
 // The console's Managed Service for Apache Kafka pages (#2358), Google's
-// menu in its order: Clusters (Connect clusters is round 2, as its API).
+// menu in its order: Clusters, Connect clusters (consolemanagedkafkaconnect.go).
 // Clusters: a project's clusters in every region (status, region, vCPUs,
 // memory, labels); Create with Google's fields (cluster name, region,
 // vCPUs, memory, subnets, rebalancing, labels); a cluster's page with its
 // Configurations (the bootstrap address, the brokers), Topics and
-// Consumer groups tabs, and Edit, Create topic and Delete. A topic's page
+// Consumer groups tabs, an ACLs tab (round 2: each resource pattern's
+// entries, Create ACL, and on an ACL's page Add entry, Remove entry and
+// Delete), and Edit, Create topic and Delete. A topic's page
 // (partitions, replication factor, configurations) offers Edit and Delete;
 // a consumer group's (its offsets by topic and partition) Delete. Console
 // names are REGION/CLUSTER; a topic is REGION/CLUSTER/topics/TOPIC.
@@ -265,9 +267,25 @@ func (p managedKafkaProvider) Detail(ctx context.Context, project string, path [
 		topics.Prompt = "Topics are listed once the cluster is Active."
 		cgs.Prompt = "Consumer groups are listed once the cluster is Active."
 	}
-	topics.Total, cgs.Total = len(topics.Items), len(cgs.Items)
+	acls := console.Listing{Columns: []string{"Resource type", "Resource name", "Pattern type", "Entries"}, NameColumn: "ACL", Noun: "ACLs"}
+	if c.GetState() == mkpb.Cluster_ACTIVE && info.Serving {
+		if resp, err := s.ListAcls(ctx, &mkpb.ListAclsRequest{Parent: c.GetName(), PageSize: 1000}); err != nil {
+			acls.Unavailable = consoleErr(err)
+		} else {
+			for _, a := range resp.GetAcls() {
+				id := strings.TrimPrefix(a.GetName(), c.GetName()+"/acls/")
+				acls.Items = append(acls.Items, console.Resource{Name: id, Opens: []string{path[0], "acls", id}, Fields: map[string]string{
+					"Resource type": a.GetResourceType(), "Resource name": a.GetResourceName(), "Pattern type": a.GetPatternType(),
+					"Entries": strconv.Itoa(len(a.GetAclEntries()))}})
+			}
+		}
+	} else {
+		acls.Prompt = "ACLs are listed once the cluster is Active."
+	}
+	topics.Total, cgs.Total, acls.Total = len(topics.Items), len(cgs.Items), len(acls.Items)
 	sections = append(sections, console.Section{ID: "topics", Label: "Topics", Listing: topics},
-		console.Section{ID: "consumerGroups", Label: "Consumer groups", Listing: cgs})
+		console.Section{ID: "consumerGroups", Label: "Consumer groups", Listing: cgs},
+		console.Section{ID: "acls", Label: "ACLs", Listing: acls})
 	return console.Detail{Summary: []console.Property{{Label: "Status", Value: st}, {Label: "Bootstrap URL", Value: bootstrap}},
 		Sections: sections}, nil
 }
@@ -342,6 +360,24 @@ func (p managedKafkaProvider) childDetail(ctx context.Context, project string, p
 		}
 		offsets.Total = len(offsets.Items)
 		return console.Detail{Sections: []console.Section{{ID: "offsets", Label: "Offsets", Listing: offsets}}}, nil
+	case "acls":
+		a, err := s.GetAcl(ctx, &mkpb.GetAclRequest{Name: cn + "/acls/" + path[2]})
+		if err != nil {
+			return console.Detail{Unavailable: "cannot read the ACL: " + consoleErr(err)}, nil
+		}
+		entries := console.Listing{Columns: []string{"Principal", "Permission", "Operation", "Host"}, NameColumn: "Entry", Noun: "entries"}
+		for i, e := range a.GetAclEntries() {
+			entries.Items = append(entries.Items, console.Resource{Name: strconv.Itoa(i + 1), Fields: map[string]string{
+				"Principal": e.GetPrincipal(), "Permission": e.GetPermissionType(), "Operation": e.GetOperation(), "Host": e.GetHost()}})
+		}
+		entries.Total = len(entries.Items)
+		return console.Detail{Summary: []console.Property{{Label: "Resource type", Value: a.GetResourceType()}},
+			Sections: []console.Section{
+				{ID: "overview", Label: "Overview", Kind: console.KindProperties, Groups: []console.PropertyGroup{{Heading: "ACL", Properties: []console.Property{
+					{Label: "ACL path", Value: path[2]}, {Label: "Cluster", Value: lastSegment(cn)},
+					{Label: "Resource type", Value: a.GetResourceType()}, {Label: "Resource name", Value: a.GetResourceName()},
+					{Label: "Pattern type", Value: a.GetPatternType()}, {Label: "Etag", Value: a.GetEtag()}}}}},
+				{ID: "entries", Label: "ACL entries", Listing: entries}}}, nil
 	}
 	return console.DeeperThan(1, path), nil
 }
@@ -366,6 +402,13 @@ func (p managedKafkaProvider) DetailActions(ctx context.Context, project string,
 					Help: "Partitions can be added, not removed."},
 				{Name: "configs", Label: "Configurations", Type: "map", Default: console.FormatMap(t.GetConfigs()),
 					Help: "Kafka topic configurations, such as cleanup.policy or retention.ms; one left out returns to the cluster's default."}}}, del}
+		case "acls":
+			del.ConfirmWord = ""
+			del.Confirm = "Every entry of the ACL is deleted: its resources fall back to every authenticated principal unless another ACL matches them."
+			return []console.Action{
+				{ID: "add-entry", Label: "Add entry", Title: "Add an ACL entry", Submit: "Add", Fields: managedKafkaEntryFields()},
+				{ID: "remove-entry", Label: "Remove entry", Title: "Remove an ACL entry", Submit: "Remove", Fields: managedKafkaEntryFields()},
+				del}
 		case "consumerGroups":
 			del.Confirm = "The consumer group's committed offsets are deleted. A group with active members cannot be deleted."
 			return []console.Action{{ID: "offset", Label: "Set offset", Title: "Set a partition's committed offset", Submit: "Save", Fields: []console.Field{
@@ -402,9 +445,30 @@ func (p managedKafkaProvider) DetailActions(ctx context.Context, project string,
 			{Name: "replication", Label: "Replication factor", Type: "number", Required: true, Default: "3",
 				Help: "At most the cluster's three brokers."},
 			{Name: "configs", Label: "Configurations", Type: "map"}}},
+		{ID: "acl", Label: "Create ACL", Title: "Create an ACL", Submit: "Create", Unavailable: busy, Fields: append([]console.Field{
+			{Name: "aclId", Label: "ACL path", Type: "text", Required: true, Default: "allTopics",
+				Help: "The resource pattern: cluster, topic/NAME, topicPrefixed/PREFIX, consumerGroup/NAME, consumerGroupPrefixed/PREFIX, transactionalId/NAME, transactionalIdPrefixed/PREFIX, allTopics, allConsumerGroups or allTransactionalIds."}},
+			managedKafkaEntryFields()...)},
 		{ID: "delete", Label: "Delete", Destructive: true, Leaves: true, ConfirmWord: lastSegment(c.GetName()), Unavailable: busy,
 			Confirm: "The cluster, its brokers, topics and messages are deleted."},
 	}
+}
+
+// managedKafkaEntryFields are an ACL entry's, as Google's console asks.
+func managedKafkaEntryFields() []console.Field {
+	ops := []string{"ALL", "READ", "WRITE", "CREATE", "DELETE", "ALTER", "DESCRIBE", "CLUSTER_ACTION", "DESCRIBE_CONFIGS", "ALTER_CONFIGS", "IDEMPOTENT_WRITE"}
+	return []console.Field{
+		{Name: "principal", Label: "Principal", Type: "text", Required: true, Default: "User:",
+			Help: "User: and a Google Cloud account, such as User:client@PROJECT.iam.gserviceaccount.com, or User:* for every authenticated principal."},
+		{Name: "permission", Label: "Permission", Type: "radio", Default: "ALLOW", Options: []string{"ALLOW", "DENY"},
+			OptionLabels: map[string]string{"ALLOW": "Allow", "DENY": "Deny"}},
+		{Name: "operation", Label: "Operation", Type: "select", Default: "ALL", Options: ops},
+	}
+}
+
+func managedKafkaEntry(values map[string]string) *mkpb.AclEntry {
+	return &mkpb.AclEntry{Principal: strings.TrimSpace(values["principal"]), PermissionType: values["permission"],
+		Operation: values["operation"], Host: "*"}
 }
 
 func (p managedKafkaProvider) ActAt(ctx context.Context, project string, path []string, action string, values map[string]string) error {
@@ -454,6 +518,15 @@ func (p managedKafkaProvider) ActAt(ctx context.Context, project string, path []
 		case "consumerGroups/delete":
 			_, err := s.DeleteConsumerGroup(ctx, &mkpb.DeleteConsumerGroupRequest{Name: cn + "/consumerGroups/" + path[2]})
 			return err
+		case "acls/add-entry":
+			_, err := s.AddAclEntry(ctx, &mkpb.AddAclEntryRequest{Acl: cn + "/acls/" + path[2], AclEntry: managedKafkaEntry(values)})
+			return err
+		case "acls/remove-entry":
+			_, err := s.RemoveAclEntry(ctx, &mkpb.RemoveAclEntryRequest{Acl: cn + "/acls/" + path[2], AclEntry: managedKafkaEntry(values)})
+			return err
+		case "acls/delete":
+			_, err := s.DeleteAcl(ctx, &mkpb.DeleteAclRequest{Name: cn + "/acls/" + path[2]})
+			return err
 		}
 		return fmt.Errorf("unknown action %q", action)
 	}
@@ -495,6 +568,10 @@ func (p managedKafkaProvider) ActAt(ctx context.Context, project string, path []
 		}
 		_, err = s.CreateTopic(ctx, &mkpb.CreateTopicRequest{Parent: cn, TopicId: strings.TrimSpace(values["topicId"]),
 			Topic: &mkpb.Topic{PartitionCount: int32(n), ReplicationFactor: int32(rf), Configs: cfg}})
+		return err
+	case "acl":
+		_, err := s.CreateAcl(ctx, &mkpb.CreateAclRequest{Parent: cn, AclId: strings.TrimSpace(values["aclId"]),
+			Acl: &mkpb.Acl{AclEntries: []*mkpb.AclEntry{managedKafkaEntry(values)}}})
 		return err
 	case "delete":
 		_, err := s.DeleteCluster(ctx, &mkpb.DeleteClusterRequest{Name: cn})

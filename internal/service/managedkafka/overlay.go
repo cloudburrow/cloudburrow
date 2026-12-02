@@ -1,6 +1,7 @@
 package managedkafka
 
 import (
+	mkpb "cloud.google.com/go/managedkafka/apiv1/managedkafkapb"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/descriptorpb"
@@ -14,13 +15,15 @@ import (
 // cloud.google.com/go/managedkafka v1.3.1 alike): Cluster.bootstrapAddress,
 // kafkaVersion, brokerDetails and updateOptions, and GetCluster's view.
 // The JSON API serves them through an overlay (rest.Overlay, #1788); gRPC
-// clients see the proto as published.
+// clients see the proto as published. Round 2 adds TaskRetryPolicy's
+// taskRetryDisabled, which gcloud's connectors create and update send.
 const (
 	fieldBootstrapAddress = "bootstrap_address"
 	fieldKafkaVersion     = "kafka_version"
 	fieldBrokerDetails    = "broker_details"
 	fieldUpdateOptions    = "update_options"
 	fieldView             = "view"
+	fieldTaskRetryOff     = "task_retry_disabled"
 
 	// The overlay's own field numbers (Google's are unpublished).
 	numBootstrapAddress = 1001
@@ -28,6 +31,7 @@ const (
 	numBrokerDetails    = 1003
 	numUpdateOptions    = 1004
 	numView             = 1001
+	numTaskRetryOff     = 1001
 
 	// ClusterView's values.
 	clusterViewBasic = 1
@@ -89,7 +93,10 @@ func addDiscoveryFields(f *descriptorpb.FileDescriptorProto) {
 						field("allow_broker_downscale_on_cluster_upscale", "allowBrokerDownscaleOnClusterUpscale", 1, descriptorpb.FieldDescriptorProto_TYPE_BOOL, ""),
 					}})
 			}
-			return
+		case "TaskRetryPolicy":
+			if !has[fieldTaskRetryOff] {
+				m.Field = append(m.Field, field(fieldTaskRetryOff, "taskRetryDisabled", numTaskRetryOff, descriptorpb.FieldDescriptorProto_TYPE_BOOL, ""))
+			}
 		case "GetClusterRequest":
 			if !has[fieldView] {
 				m.Field = append(m.Field, field(fieldView, "view", numView, descriptorpb.FieldDescriptorProto_TYPE_ENUM, ".google.cloud.managedkafka.v1.ClusterView"))
@@ -100,7 +107,6 @@ func addDiscoveryFields(f *descriptorpb.FileDescriptorProto) {
 						{Name: proto.String("CLUSTER_VIEW_FULL"), Number: proto.Int32(clusterViewFull)},
 					}})
 			}
-			return
 		}
 	}
 }
@@ -144,4 +150,14 @@ func withDiscoveryFields(c proto.Message, full bool, version string, rackOf []st
 		}
 	}
 	_ = overlay.Back(d, c)
+}
+
+// taskRetryDisabled is a task restart policy's taskRetryDisabled, as the
+// JSON API set it: no failed task is restarted.
+func taskRetryDisabled(p *mkpb.TaskRetryPolicy) bool {
+	if p == nil {
+		return false
+	}
+	v, ok := overlay.Get(p, fieldTaskRetryOff)
+	return ok && v.Bool()
 }
