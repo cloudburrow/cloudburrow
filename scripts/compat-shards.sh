@@ -254,6 +254,8 @@ COMPAT_GKE_UPGRADE_TESTS="^Test($(echo "$COMPAT_GKE_UPGRADE_TEST_NAMES" | tr -s 
 # minute, no VM) makes its workforce pool through Resource Manager too.
 # Firewall policies (#2359) make their folders, projects and secure tags
 # through Resource Manager too, and two VMs whose guests enforce them.
+# Cloud VPN's HA and Classic tests (#2383) boot a VM on each of two
+# networks and carry their traffic through the tunnels' endpoints.
 COMPAT_COMPUTE_VM_TEST_NAMES="ComputeRegionalDisksThroughTheGoClient ComputeVMsThroughTheGoClient
   ComputeLabelsSchedulingAndExternalIPsThroughTheGoClient ComputeRollingUpdatesThroughTheGoClient2139
   TerraformComputeInstance ComputeRegionalGroupsThroughTheGoClient GcloudComputeInstances
@@ -275,7 +277,8 @@ COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetw
   IAPAttributePropagationThroughTheGoClient IAPWorkforceOIDCSignInThroughTheGoClient
   CloudDNSPrivateZonesFromVMs2350 CloudDNSRound2FromVMs2350
   FirewallPoliciesThroughTheGoClient2359 FirewallPoliciesEnforcedOnVMs2359 GcloudFirewallPolicies2359
-  TerraformFirewallPolicies2359"
+  TerraformFirewallPolicies2359 HAVPNCarriesVMTrafficThroughTheGoClient2383
+  ClassicVPNThroughTheGoClient2383"
 COMPAT_VPC_VM_TESTS="^Test($(echo "$COMPAT_VPC_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 
 # The nightly spark shard's tests (COMPAT_SPARK_TESTS): BigQuery's Spark
@@ -431,7 +434,12 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # runner's 4.7 minutes of pulls, start and tools setup (spark 11/26). At 30
 # none plans over 428 s; the compat-only parts are one test each over 420 s
 # (TestDataprocClusters 601, TestDataprocHDFS 551, TestDataprocYARNHighAvailability 485).
-COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:6 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:16 sqlreplicas:12 alloydb:11 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:4"
+# vpcvms from 6 parts to 8 (2026-12-02, #2383): Cloud VPN's HA and Classic
+# tests (300 and 150 s, twice their first run's time on a Mac with the GoBGP
+# image to build) and its two browser tests took its parts to 596 s at 6
+# and 510 at 7; at 8 they plan 441 s, and the first 490 for its one pinned
+# item. served's VPN gcloud and Terraform tests add 6 s to its parts.
+COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:8 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:16 sqlreplicas:12 alloydb:11 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:4"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:29"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
@@ -694,7 +702,8 @@ COMPAT_BROWSER_VPCVMS_TEST_NAMES="ComputeA1Screens ComputeA1ScreensMeetWCAG
   BackendAuthenticationThroughTheBrowser2160 CustomAuthorizationPolicyThroughTheBrowser2160
   NetworkSecurityRound4MeetsWCAG2160 RoutingRuleMapsThroughTheBrowser2160
   SecureWebProxyThroughTheBrowser2160 SecureWebProxyMeetsWCAG2160
-  FirewallPoliciesThroughTheBrowser2359"
+  FirewallPoliciesThroughTheBrowser2359
+  VPNAndInterconnectThroughTheBrowser2383 VPNAndInterconnectMeetWCAG2383"
 COMPAT_BROWSER_VPCVMS_SHARD_TESTS="^Test($(echo "$COMPAT_BROWSER_VPCVMS_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 # Compute Engine's regional disks, disk performance, keys and snapshot
 # schedules, instance schedules and group workload policies (#2206) need

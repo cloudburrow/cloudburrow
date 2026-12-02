@@ -17068,8 +17068,8 @@
     "Title": "Compute Engine API (v1): VPC networking",
     "counts": {
       "Implemented": 255,
-      "Unimplemented": 59,
-      "Verified": 329
+      "Unimplemented": 63,
+      "Verified": 371
     },
     "rows": [
       {
@@ -17107,7 +17107,8 @@
           "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
           "test/compat/iamenforcementround13_1879_test.go:223 TestIAMEnforcementComputeRound13",
-          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints"
+          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
+          "test/compat/vpn2383_test.go:288 TestClassicVPNThroughTheGoClient2383"
         ]
       },
       {
@@ -17523,6 +17524,48 @@
         ]
       },
       {
+        "method": "compute.externalVpnGateways.delete",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:562 TestGcloudVPNAndInterconnect2383"
+        ]
+      },
+      {
+        "method": "compute.externalVpnGateways.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:562 TestGcloudVPNAndInterconnect2383"
+        ]
+      },
+      {
+        "method": "compute.externalVpnGateways.insert",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:562 TestGcloudVPNAndInterconnect2383"
+        ]
+      },
+      {
+        "method": "compute.externalVpnGateways.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:764 TestVPNAndInterconnectListsAndLabelsThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.externalVpnGateways.setLabels",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:764 TestVPNAndInterconnectListsAndLabelsThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.externalVpnGateways.testIamPermissions",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:764 TestVPNAndInterconnectListsAndLabelsThroughTheGoClient2383"
+        ]
+      },
+      {
         "method": "compute.firewallPolicies.addAssociation",
         "status": "Verified",
         "tests": [
@@ -17750,7 +17793,8 @@
           "test/compat/lbipv6rules2140_test.go:33 TestRegionalAndInternalIPv6ForwardingRules2140",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
           "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
-          "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
+          "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140",
+          "test/compat/vpn2383_test.go:288 TestClassicVPNThroughTheGoClient2383"
         ]
       },
       {
@@ -18778,6 +18822,138 @@
         "tests": [
           "test/compat/shieldedvm2179_test.go:134 TestShieldedVMHTTPSMetadataServer2179"
         ]
+      },
+      {
+        "method": "compute.interconnectAttachments.aggregatedList",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:764 TestVPNAndInterconnectListsAndLabelsThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.interconnectAttachments.delete",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:420 TestInterconnectPartnerAttachmentThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.interconnectAttachments.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:420 TestInterconnectPartnerAttachmentThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.interconnectAttachments.insert",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:420 TestInterconnectPartnerAttachmentThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.interconnectAttachments.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:764 TestVPNAndInterconnectListsAndLabelsThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.interconnectAttachments.patch",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:420 TestInterconnectPartnerAttachmentThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.interconnectAttachments.setLabels",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:764 TestVPNAndInterconnectListsAndLabelsThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.interconnectLocations.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:420 TestInterconnectPartnerAttachmentThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.interconnectLocations.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:420 TestInterconnectPartnerAttachmentThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.interconnectRemoteLocations.get",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.interconnectRemoteLocations.list",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.interconnects.delete",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:420 TestInterconnectPartnerAttachmentThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.interconnects.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:420 TestInterconnectPartnerAttachmentThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.interconnects.getDiagnostics",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:420 TestInterconnectPartnerAttachmentThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.interconnects.getMacsecConfig",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.interconnects.insert",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:420 TestInterconnectPartnerAttachmentThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.interconnects.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:764 TestVPNAndInterconnectListsAndLabelsThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.interconnects.patch",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:764 TestVPNAndInterconnectListsAndLabelsThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.interconnects.setLabels",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:764 TestVPNAndInterconnectListsAndLabelsThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.interconnects.setName",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
       },
       {
         "method": "compute.machineImages.delete",
@@ -20373,7 +20549,8 @@
         "tests": [
           "test/compat/routerbgp2140_test.go:37 TestCloudRouterBGPWithARouterApplianceVM2140",
           "test/compat/routers2140_test.go:211 TestCloudNATGivesVMsWithoutExternalIPsEgress",
-          "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient"
+          "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient",
+          "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383"
         ]
       },
       {
@@ -20416,7 +20593,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudnateim2140_test.go:35 TestCloudNATEndpointIndependentMappingAndDynamicPorts2140",
-          "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient"
+          "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient",
+          "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383"
         ]
       },
       {
@@ -20461,7 +20639,8 @@
         "method": "compute.routes.delete",
         "status": "Verified",
         "tests": [
-          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient"
+          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
+          "test/compat/vpn2383_test.go:288 TestClassicVPNThroughTheGoClient2383"
         ]
       },
       {
@@ -20475,7 +20654,8 @@
         "method": "compute.routes.insert",
         "status": "Verified",
         "tests": [
-          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient"
+          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
+          "test/compat/vpn2383_test.go:288 TestClassicVPNThroughTheGoClient2383"
         ]
       },
       {
@@ -21170,6 +21350,48 @@
         "note": "no official-SDK test proves it yet"
       },
       {
+        "method": "compute.targetVpnGateways.aggregatedList",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:764 TestVPNAndInterconnectListsAndLabelsThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.targetVpnGateways.delete",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:288 TestClassicVPNThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.targetVpnGateways.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:288 TestClassicVPNThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.targetVpnGateways.insert",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:288 TestClassicVPNThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.targetVpnGateways.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:764 TestVPNAndInterconnectListsAndLabelsThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.targetVpnGateways.setLabels",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:764 TestVPNAndInterconnectListsAndLabelsThroughTheGoClient2383"
+        ]
+      },
+      {
         "method": "compute.urlMaps.aggregatedList",
         "status": "Implemented",
         "note": "no official-SDK test proves it yet"
@@ -21227,6 +21449,104 @@
         "status": "Verified",
         "tests": [
           "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "compute.vpnGateways.aggregatedList",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:764 TestVPNAndInterconnectListsAndLabelsThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.vpnGateways.delete",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.vpnGateways.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.vpnGateways.getStatus",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.vpnGateways.insert",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.vpnGateways.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:764 TestVPNAndInterconnectListsAndLabelsThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.vpnGateways.setLabels",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:764 TestVPNAndInterconnectListsAndLabelsThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.vpnGateways.testIamPermissions",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:764 TestVPNAndInterconnectListsAndLabelsThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.vpnTunnels.aggregatedList",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:764 TestVPNAndInterconnectListsAndLabelsThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.vpnTunnels.delete",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.vpnTunnels.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.vpnTunnels.insert",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.vpnTunnels.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:50 TestHAVPNCarriesVMTrafficThroughTheGoClient2383"
+        ]
+      },
+      {
+        "method": "compute.vpnTunnels.setLabels",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vpn2383_test.go:764 TestVPNAndInterconnectListsAndLabelsThroughTheGoClient2383"
         ]
       },
       {

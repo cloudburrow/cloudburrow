@@ -404,7 +404,7 @@ func (s *Server) checkInterfaces(project, region, network, router string, l []an
 				return nil, invalid("Invalid value for field '%s.linkedVpnTunnel': '%s'. The VPN tunnel must be in the router's region and network.", f, lt)
 			}
 			if rt := str(to, "router"); rt != "" && rt != routerRel(project, region, router) {
-				// UNVERIFIED wording (2026-12-02).
+				// UNVERIFIED wording (re-read 2026-12-02).
 				return nil, invalid("Invalid value for field '%s.linkedVpnTunnel': '%s'. The VPN tunnel uses router '%s'.", f, lt, lastSeg(rt))
 			}
 			o["linkedVpnTunnel"] = tr
@@ -564,7 +564,7 @@ func (s *Server) checkPeers(project, region, network string, asn float64, ifaces
 		}
 		if str(o, "peerIpAddress") == "" && str(iface, "linkedVpnTunnel") != "" && ipRange != nil && maskBits(ipRange) == 30 {
 			// A VPN tunnel's peer at the /30's other address, as Google
-			// sets it when none is given (#2383; UNVERIFIED, 2026-12-02).
+			// sets it when none is given (#2383; UNVERIFIED, re-read 2026-12-02).
 			if own := net.ParseIP(str(o, "ipAddress")).To4(); own != nil {
 				base, other := ip4(ipRange.IP), ip4(ipRange.IP)+1
 				if ip4(own) == base+1 {
@@ -1482,7 +1482,7 @@ func routerUsesSubnet(r obj, sub string) bool {
 // interface of the region's routers holds, as Google chooses one when
 // none is given (network-connectivity/docs/router/how-to/
 // configure-bgp-sessions-vpn, read 2026-12-02; which /30 Google picks is
-// UNVERIFIED).
+// UNVERIFIED, re-read 2026-12-02).
 func (s *Server) autoInterfaceRangesLocked(project, region, router string, ifaces []any) error {
 	used := map[uint32]bool{}
 	mark := func(ir string) {

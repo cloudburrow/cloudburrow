@@ -47,7 +47,7 @@ type interconnectLocation struct {
 // interconnectLocations are the facilities an Interconnect connection can
 // be ordered in here. The names follow Google's (metro code, edge
 // availability zone, facility number); the catalog is a local stand-in
-// for Google's, whose full list and facility details are UNVERIFIED
+// for Google's, whose full list and facility details are UNVERIFIED (re-read 2026-12-02)
 // (2026-12-02): `gcloud compute interconnects locations list` on Google
 // is the reference.
 var interconnectLocations = []interconnectLocation{
@@ -120,7 +120,7 @@ func buildInterconnect(s *Server, x lbCtx, b, old obj) (obj, error) {
 		}
 		for _, k := range []string{"location", "linkType", "interconnectType", "customerName"} {
 			if v := str(b, k); v != "" && v != str(old, k) {
-				// UNVERIFIED wording (2026-12-02).
+				// UNVERIFIED wording (re-read 2026-12-02).
 				return nil, invalid("Invalid value for field 'resource.%s': '%s'. It cannot be changed.", k, v)
 			}
 		}
@@ -232,7 +232,7 @@ func (s *Server) attachmentAddrsLocked(region string, candidates []string, lengt
 			}
 		}
 	}
-	// UNVERIFIED wording (2026-12-02).
+	// UNVERIFIED wording (re-read 2026-12-02).
 	return "", "", invalid("Invalid value for field 'resource.candidateSubnets': no free /%d is left in the candidate subnets.", length)
 }
 
@@ -383,7 +383,7 @@ func buildAttachment(s *Server, x lbCtx, b, old obj) (obj, error) {
 		}
 		parts := strings.Split(key, "/")
 		if cust == "" || len(parts) != 3 {
-			// UNVERIFIED wording (2026-12-02).
+			// UNVERIFIED wording (re-read 2026-12-02).
 			return nil, invalid("Invalid value for field 'resource.pairingKey': '%s'. No VLAN attachment has this pairing key.", key)
 		}
 		ca := s.res[cust]
@@ -466,7 +466,7 @@ func patchAttachment(s *Server, x lbCtx, b, old obj) (obj, error) {
 	}
 	for _, k := range []string{"type", "router", "interconnect", "pairingKey", "vlanTag8021q", "edgeAvailabilityDomain"} {
 		if v, ok := b[k]; ok && v != nil && fmt.Sprint(v) != fmt.Sprint(old[k]) {
-			// UNVERIFIED wording (2026-12-02).
+			// UNVERIFIED wording (re-read 2026-12-02).
 			return nil, invalid("Invalid value for field 'resource.%s': it cannot be changed after the attachment is made.", k)
 		}
 	}
@@ -508,7 +508,7 @@ func patchAttachment(s *Server, x lbCtx, b, old obj) (obj, error) {
 // attachRouterLocked gives a Layer 3 Partner attachment's Cloud Router
 // the interface and BGP peer Google configures for it
 // (how-to/partner/activating-connections: "Google automatically
-// configures the BGP session"; their auto-ia- names are UNVERIFIED,
+// configures the BGP session"; their auto-ia- names are UNVERIFIED (re-read 2026-12-02),
 // 2026-12-02), managed by the attachment.
 func (s *Server) attachRouterLocked(rel string, a obj) {
 	r, ok := s.res[str(a, "router")]
@@ -540,7 +540,7 @@ func (s *Server) attachRouterLocked(rel string, a obj) {
 }
 
 // attachmentDeleted ends the other side of a Partner attachment (its
-// state DEFUNCT; UNVERIFIED, 2026-12-02) and takes the interfaces and BGP
+// state DEFUNCT; UNVERIFIED, re-read 2026-12-02) and takes the interfaces and BGP
 // peers its attachment manages off the router.
 func attachmentDeleted(s *Server, o obj) {
 	rel := str(o, "selfLink")

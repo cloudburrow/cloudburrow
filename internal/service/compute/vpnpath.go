@@ -42,7 +42,7 @@ import (
 
 // Google's detailedStatus messages (how-to/checking-vpn-status, read
 // 2026-12-02), and CloudBurrow's own for the states that page gives none
-// (UNVERIFIED wording, 2026-12-02).
+// (UNVERIFIED wording, re-read 2026-12-02).
 const (
 	detailAllocating  = "Allocating resources. VPN tunnel will start soon."
 	detailEstablished = "Tunnel is up and running."

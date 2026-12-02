@@ -136,7 +136,7 @@ func (s *Server) insertRoute(project string, b obj) (obj, error) {
 		// A Classic VPN tunnel of the route's network (#2383): HA VPN
 		// supports dynamic (BGP) routing only
 		// (network-connectivity/docs/vpn/concepts/topologies, read
-		// 2026-12-02). The wording of both refusals is UNVERIFIED.
+		// 2026-12-02). The wording of both refusals is UNVERIFIED (re-read 2026-12-02).
 		tr := Rel(str(b, "nextHopVpnTunnel"), project)
 		to, ok := s.res[tr]
 		if !ok || !strings.Contains(tr, "/vpnTunnels/") {

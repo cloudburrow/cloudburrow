@@ -40,7 +40,7 @@ import (
 // enforced per project and region: VPN_GATEWAYS (HA), TARGET_VPN_GATEWAYS
 // (Classic) and VPN_TUNNELS (both kinds together), and EXTERNAL_VPN_GATEWAYS
 // per project. Google publishes no default values (the console's Quotas
-// page shows them), so the limits below are UNVERIFIED (2026-12-02).
+// page shows them), so the limits below are UNVERIFIED (re-read 2026-12-02).
 const (
 	quotaVPNGateways         = 15
 	quotaTargetVPNGateways   = 15
@@ -305,7 +305,7 @@ func buildExternalVPNGateway(s *Server, x lbCtx, b, old obj) (obj, error) {
 	}
 	l := sliceOf(b["interfaces"])
 	if len(l) != want {
-		// UNVERIFIED wording (2026-12-02).
+		// UNVERIFIED wording (re-read 2026-12-02).
 		return nil, invalid("Invalid value for field 'resource.interfaces': an external VPN gateway of redundancy type %s has exactly %d interface(s), got %d.", rt, want, len(l))
 	}
 	var ifs []any
@@ -437,7 +437,7 @@ func ruleHasPort(r obj, port int) bool {
 // --- VPN tunnels -------------------------------------------------------------
 
 // secretHash is a shared secret's sharedSecretHash. Google's hash
-// function is not documented (UNVERIFIED, 2026-12-02); this one is
+// function is not documented (UNVERIFIED, re-read 2026-12-02); this one is
 // SHA-256, base64.
 func secretHash(secret string) string {
 	h := sha256.Sum256([]byte(secret))
@@ -479,7 +479,7 @@ func buildVPNTunnel(s *Server, x lbCtx, b, old obj) (obj, error) {
 		network = str(gw, "network")
 		for _, k := range []string{"peerIp", "localTrafficSelector", "remoteTrafficSelector"} {
 			if b[k] != nil && !(k != "peerIp" && len(sliceOf(b[k])) == 0) {
-				// UNVERIFIED wording (2026-12-02): the reference says peerIp
+				// UNVERIFIED wording (re-read 2026-12-02): the reference says peerIp
 				// is settable only for Classic VPN tunnels and the traffic
 				// selectors are output only for HA VPN.
 				return nil, invalid("Invalid value for field 'resource.%s': %s is set only on a Classic VPN tunnel.", k, k)
@@ -567,7 +567,7 @@ func buildVPNTunnel(s *Server, x lbCtx, b, old obj) (obj, error) {
 			l := strsAny(b[k])
 			if len(l) == 0 {
 				// A route-based tunnel's selectors (UNVERIFIED default,
-				// 2026-12-02: gcloud sends 0.0.0.0/0).
+				// re-read 2026-12-02: gcloud sends 0.0.0.0/0).
 				l = []string{"0.0.0.0/0"}
 			}
 			for i, c := range l {

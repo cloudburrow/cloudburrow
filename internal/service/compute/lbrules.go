@@ -137,7 +137,7 @@ func (s *Server) ruleTargetLocked(x lbCtx, scheme string, b obj) (target, bs str
 		if str(b, "IPAddress") == "" {
 			// Its three rules share the gateway's reserved static address
 			// (vpn/docs/how-to/creating-static-vpns; UNVERIFIED wording,
-			// 2026-12-02).
+			// re-read 2026-12-02).
 			return "", "", required("resource.IPAddress")
 		}
 		return rel, "", nil

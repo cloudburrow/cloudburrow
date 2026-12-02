@@ -1650,6 +1650,7 @@ served	c	TestGcloudMonitoring	9
 served	c	TestGcloudObservability2117	8
 served	c	TestGcloudObservabilityScopes	3
 served	c	TestGcloudPrivateCA	13
+served	c	TestGcloudVPNAndInterconnect2383	76
 served	c	TestHarnessGuards	4
 served	c	TestIAPBrowserSignInThroughAGoClient	5
 served	c	TestIAPGuardsALoadBalancerThroughTheGoClient	5
@@ -1728,6 +1729,7 @@ served	c	TestTerraformDNS	220
 served	c	TestTerraformServiceDirectory	220
 served	c	TestTerraformDNSPolicies2350	120
 served	c	TestTerraformFilestore	95
+served	c	TestTerraformHAVPN2383	40
 served	c	TestTerraformIdentityAwareProxy	21
 served	c	TestTerraformKMS	32
 served	c	TestTerraformKMSDataSourcesBatch11	40
@@ -2396,6 +2398,9 @@ vpcvms	b	TestSharedVPCShareSubnetsMeetsWCAG2140	6
 vpcvms	b	TestShieldedVMConsole2181	64
 vpcvms	b	TestShieldedVMConsole2181MeetsWCAG	11
 vpcvms	b	TestTrustConfigsAndClientAuthenticationThroughTheBrowser2160	2
+vpcvms	b	TestVPNAndInterconnectMeetWCAG2383	30
+vpcvms	b	TestVPNAndInterconnectThroughTheBrowser2383	30
+vpcvms	c	TestClassicVPNThroughTheGoClient2383	150
 vpcvms	c	TestCloudDNSPrivateZonesFromVMs2350	490
 vpcvms	c	TestCloudDNSRound2FromVMs2350	150
 vpcvms	c	TestCloudNATEndpointIndependentMappingAndDynamicPorts2140	223
@@ -2407,6 +2412,7 @@ vpcvms	c	TestComputeVMNetworkingThroughTheGoClient	169
 vpcvms	c	TestFirewallPoliciesEnforcedOnVMs2359	160
 vpcvms	c	TestGcloudFirewallPolicies2359	58
 vpcvms	c	TestGcloudStartIAPTunnel	82
+vpcvms	c	TestHAVPNCarriesVMTrafficThroughTheGoClient2383	300
 vpcvms	c	TestIAPAttributePropagationThroughTheGoClient	8
 vpcvms	c	TestIAPWorkforceOIDCSignInThroughTheGoClient	6
 vpcvms	c	TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140	114

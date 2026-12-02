@@ -521,6 +521,9 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 			computeSubnetsProvider{screen}, computePeeringProvider{screen},
 			// Cloud Router and Cloud NAT (#2140).
 			computeRoutersProvider{screen}, computeNATProvider{screen}, computeSharedVPCProvider{screen},
+			// Cloud VPN and Cloud Interconnect (#2383, consolevpn2383.go).
+			computeVPNTunnelsProvider{screen}, computeVPNGatewaysProvider{screen}, computePeerVPNGatewaysProvider{screen},
+			computeInterconnectsProvider{screen}, computeAttachmentsProvider{screen},
 			computePSCEndpointsProvider{screen}, computePSCPublishedProvider{screen},
 			// Private Service Connect's Connection Policies tab (#2141).
 			ncPoliciesProvider{screen},
