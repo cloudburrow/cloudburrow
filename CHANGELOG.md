@@ -118,6 +118,11 @@ section and add its link at the bottom.
   rows in `SPANNER_SYS.SUPPORTED_OPTIMIZER_VERSIONS`, and statistics packages (`ANALYZE`,
   `INFORMATION_SCHEMA.SPANNER_STATISTICS`, `ALTER STATISTICS ... SET OPTIONS (allow_gc = ...)`),
   with the hint, query option and database option taking precedence in that order (#2369).
+- Spanner Studio's query plan visualizer gains the rest of Google's tools: Run selected, connectors as
+  thick as the rows they pass (the count on hover), a zoom control, the execution plan mini-map,
+  machine groups in the Query execution timeline that highlight their part of the plan, and
+  `PROTO:` to view a plan saved with Download JSON again. Spanner's query modes are verified through
+  Google's `database/sql` driver (go-sql-spanner) too (part of #2029).
 - Cloud SQL IAM group authentication: `CLOUD_IAM_GROUP` users on PostgreSQL and MySQL 8.0+, whose
   Cloud Identity group members sign in with their own tokens and get their accounts and roles
   from the groups (part of #1524).

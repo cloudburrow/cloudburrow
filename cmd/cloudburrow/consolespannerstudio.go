@@ -812,10 +812,15 @@ func (p spannerProvider) StudioCall(ctx context.Context, project, call string, b
 		}
 		cat.Roles = roles
 		return cat, nil
-	case "run":
+	case "run", "explain":
+		// a plan pasted after PROTO: is drawn, not run (#2029)
+		if text, ok := spannerProtoText(req.SQL); ok {
+			return spannerStudioProtoPlan(text)
+		}
+		if call == "explain" {
+			return spannerStudioExplain(ctx, c, req.SQL)
+		}
 		return p.spannerStudioRun(ctx, dbAdmin, c, dbName, req)
-	case "explain":
-		return spannerStudioExplain(ctx, c, req.SQL)
 	}
 	return nil, fmt.Errorf("unknown Spanner Studio call %q", call)
 }
