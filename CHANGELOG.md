@@ -102,6 +102,23 @@ section and add its link at the bottom.
   Text Files on Cloud Storage to BigQuery with a Python UDF (`GCS_Text_to_BigQuery_Xlang`); a
   streaming Dataflow job whose reads have all ended finishes, and BigQuery's insertAll takes
   `"AUTO"` for a TIMESTAMP as the insert time (part of #2256).
+- Google's streaming Dataflow templates with Python UDFs: Pub/Sub to BigQuery, Pub/Sub Proto to
+  BigQuery and Cloud Storage Text to BigQuery (Stream) (`PubSub_to_BigQuery_Xlang`,
+  `PubSub_Proto_to_BigQuery_Xlang`, `Stream_GCS_Text_to_BigQuery_Xlang`) (part of #2256).
+- Google's Elasticsearch Dataflow templates (Cloud Storage, BigQuery and Pub/Sub to Elasticsearch,
+  each also with a Python UDF), against Elasticsearch on a Compute Engine VM of the job's network,
+  and the templates Google hides from its console: Kafka to BigQuery, Kafka to Cloud Storage,
+  Pub/Sub to Kafka, JDBC to Pub/Sub Auto and Pub/Sub CDC to BigQuery, launched at their paths.
+  Firestore to Firestore copies from and to the `(default)` database: its Datastore `__kind__`
+  query answers the Firestore collections and the Datastore kinds both. BigQuery's front now
+  takes a POST with `X-HTTP-Method-Override` as the method it names, as Google does: a Java
+  client's `tables.patch` that added columns changed only the table's metadata, and inserts of
+  the new columns failed (part of #2256).
+- Google's Firestore to Firestore Dataflow template (`Cloud_Firestore_to_Firestore`), and the
+  templates Google stages but hides from its console: Firestore (Datastore mode) to BigQuery, with
+  a JavaScript or a Python UDF, and Pub/Sub to BigQuery Auto. The Datastore API now answers a
+  Native mode database's `__kind__` query with its collection IDs, as Google's does, and refuses
+  its other calls as before (part of #2256).
 - Real JupyterLab in Vertex AI Workbench instances, Colab Enterprise runtimes and Dataproc
   Component Gateway, with Google's JupyterLab plugins (#2198).
 

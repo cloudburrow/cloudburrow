@@ -170,7 +170,13 @@ not fit is split:
   compile the compat package (3 to 6) before its first test. Now the `build` job makes the CLI, on
   both Go versions, and uploads Linux Go 1.27's as `cloudburrow-cli`. `build-onnx` makes the
   `-tags onnx` CLI for `localai` and `localaispeech` (`make onnx-binary`; `onnx.yml` still vets it).
-  `test-binaries` compiles `compat.test` and `browser.test` (`go test -c`) and their test lists.
+  `test-binaries` compiles `compat.test` and `browser.test` (`go test -c`) and their test lists,
+  and the tools container's shim and sink, which `compat.test`'s `TestMain` otherwise compiled in
+  every part with no build cache (`CLOUDBURROW_TEST_TOOLS_PREBUILT`). `TestMain` prints the time of
+  each step of its setup ("compat: ..." lines) and takes that time from `-timeout`: `testing` starts
+  the timeout's alarm only after `TestMain`'s setup, so a 3.7-minute setup on a slow runner (main
+  run 46636109120, `gke` 4/9) had moved the part's deadline past the job's 15 minutes, and the
+  job was cancelled with no stack of the test it was in.
   The jobs run those binaries through `.github/scripts/test-bin.sh`, which runs one as `go test`
   runs its package: from its directory, with `-run`, `-timeout` and the rest as `-test.*` flags.
   `make -o build compat-node` and `compat-python` use the downloaded CLI without rebuilding it.

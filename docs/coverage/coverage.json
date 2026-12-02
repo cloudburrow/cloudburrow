@@ -12214,6 +12214,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/consoledocs_test.go:289 TestConsoleDatastoreEntityCreateEditDelete",
+          "test/compat/dataflowprovidedfirestore2256_test.go:117 TestDataflowProvidedFirestoreToFirestore",
+          "test/compat/dataflowprovidedfirestore2256_test.go:202 TestDataflowProvidedFirestoreToFirestoreDefault",
           "test/compat/datastoredatabases1885_test.go:49 TestDatastoreNamedDatabasesKeepTheirEntitiesApart",
           "test/compat/datastoregql_test.go:84 TestDatastoreExplain",
           "test/compat/datastoregqlkeys1885_test.go:30 TestDatastoreNamedDatabaseKeysInGQLCursorsAndErrors",
@@ -25501,22 +25503,35 @@
         "method": "google.dataflow.v1beta3.FlexTemplatesService/LaunchFlexTemplate",
         "status": "Verified",
         "tests": [
+          "test/compat/dataflowelasticsearch2256_test.go:118 TestDataflowProvidedGCSToElasticsearch",
+          "test/compat/dataflowelasticsearch2256_test.go:157 TestGcloudDataflowProvidedBigQueryToElasticsearch",
+          "test/compat/dataflowelasticsearch2256_test.go:214 TestDataflowProvidedPubSubToElasticsearch",
           "test/compat/dataflowflex2215_test.go:142 TestPythonDataflowFlexTemplate",
           "test/compat/dataflowflexpkg2215_test.go:183 TestPythonDataflowFlexTemplatePackages",
           "test/compat/dataflowflexpkg2215_test.go:275 TestJavaDataflowFlexTemplate",
-          "test/compat/dataflowjdbc2215_test.go:144 TestDataflowProvidedJdbcToBigQuery",
+          "test/compat/dataflowjdbc2215_test.go:146 TestDataflowProvidedJdbcToBigQuery",
           "test/compat/dataflowjms2266_test.go:169 TestGcloudDataflowProvidedPubSubToJmsAndMqtt",
           "test/compat/dataflowjms2266_test.go:248 TestDataflowProvidedJmsToPubSub",
-          "test/compat/dataflowkafka2266_test.go:225 TestDataflowProvidedKafkaToBigQuery",
-          "test/compat/dataflowkafka2266_test.go:270 TestDataflowProvidedKafkaToKafka",
-          "test/compat/dataflowkafka2266_test.go:334 TestGcloudDataflowProvidedKafkaToGCS",
+          "test/compat/dataflowkafka2266_test.go:227 TestDataflowProvidedKafkaToBigQuery",
+          "test/compat/dataflowkafka2266_test.go:272 TestDataflowProvidedKafkaToKafka",
+          "test/compat/dataflowkafka2266_test.go:336 TestGcloudDataflowProvidedKafkaToGCS",
+          "test/compat/dataflowkafkahidden2256_test.go:133 TestDataflowProvidedPubSubToKafka",
+          "test/compat/dataflowkafkahidden2256_test.go:58 TestDataflowProvidedHiddenKafkaToBigQuery",
+          "test/compat/dataflowkafkahidden2256_test.go:96 TestGcloudDataflowProvidedHiddenKafkaToGCS",
           "test/compat/dataflowparquet2215_test.go:38 TestDataflowProvidedBigQueryToParquet",
           "test/compat/dataflowprovidedbigtablecs2281_test.go:175 TestDataflowProvidedBigtableChangeStreamsToBigQuery",
           "test/compat/dataflowprovidedbigtablecs2281_test.go:232 TestDataflowProvidedBigtableChangeStreamsToGCS",
           "test/compat/dataflowprovidedbigtablecs2281_test.go:296 TestGcloudDataflowProvidedBigtableChangeStreamsToPubSub",
+          "test/compat/dataflowprovidedcdc2256_test.go:22 TestDataflowProvidedPubSubCDCToBigQuery",
+          "test/compat/dataflowprovidedfirestore2256_test.go:117 TestDataflowProvidedFirestoreToFirestore",
+          "test/compat/dataflowprovidedfirestore2256_test.go:163 TestGcloudDataflowProvidedFirestoreToFirestore",
+          "test/compat/dataflowprovidedfirestore2256_test.go:202 TestDataflowProvidedFirestoreToFirestoreDefault",
           "test/compat/dataflowprovidedflex2215_test.go:38 TestDataflowProvidedFlexTemplates",
           "test/compat/dataflowprovidedflexmore2215_test.go:39 TestDataflowProvidedFlexTemplatesMore",
           "test/compat/dataflowprovidedflexv2255_test.go:49 TestDataflowProvidedFlexTemplatesV2",
+          "test/compat/dataflowprovidedhidden2256_test.go:111 TestDataflowProvidedXlangFirestoreToBigQuery",
+          "test/compat/dataflowprovidedhidden2256_test.go:133 TestDataflowProvidedPubSubToBigQueryAuto",
+          "test/compat/dataflowprovidedhidden2256_test.go:77 TestDataflowProvidedFirestoreToBigQuery",
           "test/compat/dataflowprovidedmodules2255_test.go:87 TestDataflowProvidedFlexModules",
           "test/compat/dataflowprovidedredis2266_test.go:118 TestDataflowProvidedPubSubToRedis",
           "test/compat/dataflowprovidedredis2266_test.go:196 TestGcloudDataflowProvidedPubSubToRedis",
@@ -25524,6 +25539,9 @@
           "test/compat/dataflowprovidedstreams2256_test.go:208 TestDataflowProvidedSpannerChangeStreamsToBigQuery",
           "test/compat/dataflowprovidedstreams2256_test.go:261 TestGcloudDataflowProvidedSpannerChangeStreamsToPubSub",
           "test/compat/dataflowprovidedxlang2256_test.go:29 TestGcloudDataflowProvidedXlangTextToBigQuery",
+          "test/compat/dataflowprovidedxlangstream2256_test.go:156 TestDataflowProvidedXlangPubSubToBigQuery",
+          "test/compat/dataflowprovidedxlangstream2256_test.go:191 TestDataflowProvidedXlangPubSubProtoToBigQuery",
+          "test/compat/dataflowprovidedxlangstream2256_test.go:243 TestGcloudDataflowProvidedXlangStreamTextToBigQuery",
           "test/compat/dataflowvpc2266_test.go:120 TestDataflowProvidedKafkaToKafkaOnItsVPC",
           "test/compat/dataflowvpc2266_test.go:173 TestDataflowProvidedKafkaToKafkaFirewallDenies",
           "test/compat/dataflowyaml2255_test.go:80 TestGcloudDataflowYAMLRun",
@@ -25669,7 +25687,7 @@
         "method": "google.dataflow.v1beta3.TemplatesService/LaunchTemplate",
         "status": "Verified",
         "tests": [
-          "test/compat/dataflowjdbc2215_test.go:144 TestDataflowProvidedJdbcToBigQuery",
+          "test/compat/dataflowjdbc2215_test.go:146 TestDataflowProvidedJdbcToBigQuery",
           "test/compat/dataflowprovided2215_test.go:176 TestDataflowProvidedWordCount",
           "test/compat/dataflowprovided2215_test.go:208 TestDataflowProvidedGCSTextToBigQuery",
           "test/compat/dataflowprovided2215_test.go:245 TestDataflowProvidedPubSubSubscriptionToBigQuery",
@@ -25728,7 +25746,7 @@
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
           "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
         ]
       },
@@ -25759,7 +25777,7 @@
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
           "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
         ]
       },
@@ -25777,7 +25795,7 @@
           "test/compat/datamigration2257_test.go:488 TestDataMigrationPostgresVerifiedSSLForwardSSH",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK"
+          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK"
         ]
       },
       {
@@ -25806,7 +25824,7 @@
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
           "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
         ]
       },
@@ -25854,7 +25872,7 @@
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK"
+          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK"
         ]
       },
       {
@@ -25942,7 +25960,7 @@
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
           "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
         ]
       },
@@ -25950,7 +25968,7 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/RestartMigrationJob",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
         ]
       },
@@ -28433,7 +28451,7 @@
         "method": "google.container.v1.ClusterManager/CancelOperation",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkerollback_test.go:128 TestGKERollbackNodePoolUpgrade"
         ]
       },
@@ -28473,8 +28491,8 @@
         "method": "google.container.v1.ClusterManager/CreateCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:312 TestGcloudContainerClusters",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:322 TestGcloudContainerClusters",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -28482,7 +28500,7 @@
         "method": "google.container.v1.ClusterManager/CreateNodePool",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkekubelet_test.go:64 TestGKENodeKubeletConfig",
           "test/compat/gkezones_test.go:205 TestGKENodeLabelsAndTaints",
           "test/compat/gkezones_test.go:59 TestGKENodeZones",
@@ -28493,8 +28511,8 @@
         "method": "google.container.v1.ClusterManager/DeleteCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:312 TestGcloudContainerClusters",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:322 TestGcloudContainerClusters",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -28502,7 +28520,7 @@
         "method": "google.container.v1.ClusterManager/DeleteNodePool",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -28526,8 +28544,8 @@
         "method": "google.container.v1.ClusterManager/GetCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:312 TestGcloudContainerClusters",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:322 TestGcloudContainerClusters",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -28542,7 +28560,7 @@
         "method": "google.container.v1.ClusterManager/GetNodePool",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -28550,8 +28568,8 @@
         "method": "google.container.v1.ClusterManager/GetOperation",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:312 TestGcloudContainerClusters",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:322 TestGcloudContainerClusters",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -28559,7 +28577,7 @@
         "method": "google.container.v1.ClusterManager/GetServerConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -28567,22 +28585,22 @@
         "method": "google.container.v1.ClusterManager/ListClusters",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:312 TestGcloudContainerClusters"
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:322 TestGcloudContainerClusters"
         ]
       },
       {
         "method": "google.container.v1.ClusterManager/ListNodePools",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations"
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations"
         ]
       },
       {
         "method": "google.container.v1.ClusterManager/ListOperations",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations"
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations"
         ]
       },
       {
@@ -28611,7 +28629,7 @@
         "method": "google.container.v1.ClusterManager/SetLabels",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -28690,7 +28708,7 @@
         "method": "google.container.v1.ClusterManager/SetNodePoolSize",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkezones_test.go:59 TestGKENodeZones",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
@@ -28707,7 +28725,7 @@
         "method": "google.container.v1.ClusterManager/UpdateCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkeprom_test.go:47 TestGKEMetricPackagesAndManagedPrometheus"
         ]
       },
@@ -28722,7 +28740,7 @@
         "method": "google.container.v1.ClusterManager/UpdateNodePool",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkebluegreen_test.go:87 TestGKEBlueGreenCompleteNodePoolUpgrade",
           "test/compat/gkekubelet_test.go:64 TestGKENodeKubeletConfig",
           "test/compat/gkezones_test.go:205 TestGKENodeLabelsAndTaints"

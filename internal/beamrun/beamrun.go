@@ -1234,12 +1234,22 @@ var googleHosts = map[string]string{
 	// clients built at the default endpoints.
 	"bigquery.googleapis.com": "bigquery",
 	"pubsub.googleapis.com":   "pubsub",
+	// Beam's FirestoreIO dials its firestoreHost (FirestoreOptions,
+	// default batch-firestore.googleapis.com:443) over gRPC, and
+	// DatastoreIO, given no localhost, batch-datastore.googleapis.com
+	// with the Datastore client's REST protobuf calls (V1DatastoreFactory):
+	// Google's Firestore to Firestore template uses both (#2256).
+	"batch-firestore.googleapis.com": "firestore",
+	"firestore.googleapis.com":       "firestore",
+	"batch-datastore.googleapis.com": "datastore",
+	"datastore.googleapis.com":       "datastore",
 }
 
 // googleHTTPHosts are the googleHosts whose clients speak HTTP/1.1 to a
 // service that answers only its own names (internal/hostguard): the relay
 // sends their requests with the Host it dials.
-var googleHTTPHosts = map[string]bool{"storage.googleapis.com": true, "bigquery.googleapis.com": true}
+var googleHTTPHosts = map[string]bool{"storage.googleapis.com": true, "bigquery.googleapis.com": true,
+	"batch-datastore.googleapis.com": true, "datastore.googleapis.com": true}
 
 // jobGoogleHosts are the googleHosts whose service the instance serves
 // (live), sorted.

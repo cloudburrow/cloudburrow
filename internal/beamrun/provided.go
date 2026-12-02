@@ -114,8 +114,59 @@ var ProvidedFlexNames = map[string]string{
 	"Mqtt_to_PubSub": "v2/mqtt-to-pubsub",
 	// #2256: an Xlang template, with a Python UDF (xlang.go).
 	"GCS_Text_to_BigQuery_Xlang": "v2/googlecloud-to-googlecloud",
+	// And the streaming Xlang templates, whose Python UDF runs in a
+	// Python SDK harness beside the Java one for as long as the job runs.
+	"PubSub_to_BigQuery_Xlang":          "v2/googlecloud-to-googlecloud",
+	"PubSub_Proto_to_BigQuery_Xlang":    "v2/googlecloud-to-googlecloud",
+	"Stream_GCS_Text_to_BigQuery_Xlang": "v2/googlecloud-to-googlecloud",
+	// Firestore to Firestore, whose default path finds the source
+	// database's collection groups with a Datastore `__kind__` query
+	// (internal/queryfront's kinds.go).
+	"Cloud_Firestore_to_Firestore": "v2/googlecloud-to-googlecloud",
+	// Templates Google marks hidden ("hidden from the UI", their
+	// @Template's hidden), which Google's plugin still stages at their
+	// paths: launched by path, their metadata keeps "hidden": true, and
+	// the console's template list leaves them out, as Google's does.
+	"Firestore_to_BigQuery_Flex":  "v2/googlecloud-to-googlecloud",
+	"Firestore_to_BigQuery_Xlang": "v2/googlecloud-to-googlecloud",
+	"PubSub_to_BigQuery_Auto":     "v2/googlecloud-to-googlecloud",
+	"PubSub_CDC_to_BigQuery":      "v2/googlecloud-to-googlecloud",
+	// And the hidden Kafka templates, which read and write a broker on a
+	// VM of the job's network like Kafka_to_BigQuery_Flex's, and
+	// Jdbc_to_PubSub_Auto, which reads a Cloud SQL private IP like
+	// Jdbc_to_PubSub (#2256).
+	"Kafka_to_BigQuery":   "v2/googlecloud-and-kafka",
+	"Kafka_to_GCS":        "v2/googlecloud-and-kafka",
+	"PubSub_to_Kafka":     "v2/googlecloud-and-kafka",
+	"Jdbc_to_PubSub_Auto": "v2/jdbc-and-googlecloud",
+	// Elasticsearch's templates (#2256), which index into a cluster the
+	// job's workers reach on their network: here an Elasticsearch on a
+	// Compute Engine VM's internal IP. The Xlang variants run their
+	// Python UDFs in a Python SDK harness beside the Java one.
+	"GCS_to_Elasticsearch":            "v2/googlecloud-to-elasticsearch",
+	"BigQuery_to_Elasticsearch":       "v2/googlecloud-to-elasticsearch",
+	"PubSub_to_Elasticsearch_Flex":    "v2/googlecloud-to-elasticsearch",
+	"GCS_to_Elasticsearch_Xlang":      "v2/googlecloud-to-elasticsearch",
+	"BigQuery_to_Elasticsearch_Xlang": "v2/googlecloud-to-elasticsearch",
+	"PubSub_to_Elasticsearch_Xlang":   "v2/googlecloud-to-elasticsearch",
 	// Google's YAML template, a Python program (yaml.go).
 	YAMLTemplateName: "python",
+}
+
+// ProvidedHidden is the ProvidedFlexNames Google marks hidden (their
+// @Template's hidden, "hidden from the UI"): their metadata says so, and
+// the console's template menu leaves them out, as Google's does; they
+// launch by path.
+var ProvidedHidden = map[string]bool{
+	"Firestore_to_BigQuery_Flex":  true,
+	"Firestore_to_BigQuery_Xlang": true,
+	"PubSub_to_BigQuery_Auto":     true,
+	"PubSub_CDC_to_BigQuery":      true,
+	"Kafka_to_BigQuery":           true,
+	"Kafka_to_GCS":                true,
+	"PubSub_to_Kafka":             true,
+	"Jdbc_to_PubSub_Auto":         true,
+	"Pubsub_to_Jms":               true,
 }
 
 // providedModule is the DataflowTemplates module name is built in: v1 for

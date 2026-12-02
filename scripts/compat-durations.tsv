@@ -27,6 +27,15 @@
 # TestDataformPipelineConfig (run) is an estimate, 420: a notebook runtime
 # image build alone took 4.4 minutes beside its part's other tests (run
 # 46314075305), where it failed at 240 s.
+# The gke rows were checked against ci.yml runs 46522003107, 46565219898,
+# 46579391478 and 46636109120: every test's time there is at most its row
+# but TestGKELogsRestartSetup's (66) and
+# TestGKEMetricPackagesAndManagedPrometheus's (234), which are those runs'
+# longest. TestGKEClustersNodePoolsAndOperations stays 106 (90 to 104 s in
+# the first three): 46636109120's gke 4/9 ran it past 288 s on a runner
+# that took 3.6 minutes to start the instance and 3.7 for compat.test's
+# setup (40 s and under a minute in every other part), which the job's 15
+# minutes then stopped; that is the runner's time, not the test's.
 # The nightly spark and dataflow shards' rows (#2276) are their longest
 # in nightly-sql-ephemeral.yml runs 46162008268, 46038209387 and
 # 45737772345, when each part built its own Dataflow templates and Ranger
@@ -43,7 +52,9 @@
 # mgtimesfm, mgtimesfm1, the Bigtable change streams' dataflow tests,
 # TestTerraformDataprocClusterJobAndBatch in spark, #1524's Memorystore
 # node types and Cloud SQL roles, #1868's IAP and Dataform tests, and
-# Landing 172's TestGcloudDataflowProvidedXlangTextToBigQuery) are
+# Landing 172's TestGcloudDataflowProvidedXlangTextToBigQuery, #2256's
+# streaming Xlang tests; Landing 175's #2256 Firestore to Firestore and
+# hidden-template tests) are
 # estimates until a run measures them: their branches' local times
 # (landing notes, 2026-11-29) times 1.5, or a like test's time.
 # TestBigQueryPartitionTruncateKeepsStreamingBuffer and
@@ -385,32 +396,48 @@ dataflow	c	TestDataflowProvidedBigQueryToTFRecord	71
 dataflow	c	TestDataflowProvidedBigtableChangeStreamsToBigQuery	210
 dataflow	c	TestDataflowProvidedBigtableChangeStreamsToGCS	210
 dataflow	c	TestDataflowProvidedBulkCompressAndDecompress	190
+dataflow	c	TestDataflowProvidedFirestoreToBigQuery	100
+dataflow	c	TestDataflowProvidedFirestoreToFirestore	120
+dataflow	c	TestDataflowProvidedFirestoreToFirestoreDefault	90
 dataflow	c	TestDataflowProvidedFlexModules	420
 dataflow	c	TestDataflowProvidedFlexTemplates	281
 dataflow	c	TestDataflowProvidedFlexTemplatesMore	148
 dataflow	c	TestDataflowProvidedFlexTemplatesV2	414
 dataflow	c	TestDataflowProvidedGCSTextToBigQuery	120
 dataflow	c	TestDataflowProvidedGCSTextToPubSub	130
-dataflow	c	TestDataflowProvidedJdbcToBigQuery	300
+dataflow	c	TestDataflowProvidedGCSToElasticsearch	180
+dataflow	c	TestDataflowProvidedHiddenKafkaToBigQuery	110
+dataflow	c	TestDataflowProvidedJdbcToBigQuery	260
 dataflow	c	TestDataflowProvidedJmsToPubSub	70
 dataflow	c	TestDataflowProvidedKafkaToBigQuery	91
 dataflow	c	TestDataflowProvidedKafkaToKafka	106
 dataflow	c	TestDataflowProvidedKafkaToKafkaFirewallDenies	134
 dataflow	c	TestDataflowProvidedKafkaToKafkaOnItsVPC	420
+dataflow	c	TestDataflowProvidedPubSubCDCToBigQuery	90
 dataflow	c	TestDataflowProvidedPubSubSubscriptionToBigQuery	150
+dataflow	c	TestDataflowProvidedPubSubToBigQueryAuto	150
+dataflow	c	TestDataflowProvidedPubSubToElasticsearch	150
 dataflow	c	TestDataflowProvidedPubSubToGCSText	170
+dataflow	c	TestDataflowProvidedPubSubToKafka	100
 dataflow	c	TestDataflowProvidedPubSubToRedis	150
 dataflow	c	TestDataflowProvidedPubSubTopicToBigQuery	180
 dataflow	c	TestDataflowProvidedSpanner	288
 dataflow	c	TestDataflowProvidedSpannerToGCSText	555
 dataflow	c	TestDataflowProvidedTemplateMetadata	60
 dataflow	c	TestDataflowProvidedWordCount	120
+dataflow	c	TestDataflowProvidedXlangFirestoreToBigQuery	120
+dataflow	c	TestDataflowProvidedXlangPubSubProtoToBigQuery	250
+dataflow	c	TestDataflowProvidedXlangPubSubToBigQuery	280
 dataflow	c	TestDataflowSnapshots	104
 dataflow	c	TestGcloudDataflow	77
+dataflow	c	TestGcloudDataflowProvidedBigQueryToElasticsearch	130
 dataflow	c	TestGcloudDataflowProvidedBigtableChangeStreamsToPubSub	210
+dataflow	c	TestGcloudDataflowProvidedFirestoreToFirestore	90
+dataflow	c	TestGcloudDataflowProvidedHiddenKafkaToGCS	110
 dataflow	c	TestGcloudDataflowProvidedKafkaToGCS	67
 dataflow	c	TestGcloudDataflowProvidedPubSubToJmsAndMqtt	169
 dataflow	c	TestGcloudDataflowProvidedPubSubToRedis	45
+dataflow	c	TestGcloudDataflowProvidedXlangStreamTextToBigQuery	250
 dataflow	c	TestGcloudDataflowProvidedXlangTextToBigQuery	200
 dataflow	c	TestGcloudDataflowYAMLRun	480
 dataflow	c	TestGcloudDataflowYAMLRunJavaProvider	480
@@ -802,8 +829,8 @@ gke	c	TestGKEFilestoreMountFromAPod	239
 gke	c	TestGKEFilestoreMultishareClass	171
 gke	c	TestGKELoggingAndMonitoring	279
 gke	c	TestGKELogsAcrossRestart	6
-gke	c	TestGKELogsRestartSetup	58
-gke	c	TestGKEMetricPackagesAndManagedPrometheus	232
+gke	c	TestGKELogsRestartSetup	66
+gke	c	TestGKEMetricPackagesAndManagedPrometheus	234
 gke	c	TestGKENodeKubeletConfig	90
 gke	c	TestGKENodeLabelsAndTaints	142
 gke	c	TestGKENodeZones	167

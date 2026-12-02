@@ -46,6 +46,9 @@ type Datastore struct {
 	// versions, if not nil, records every commit and serves the reads
 	// at an earlier time (KeepVersions, #1967).
 	versions *datastoreversions.Log
+	// native, if not nil, says which named databases are Native mode
+	// ones, whose `__kind__` query the front answers (kinds.go, #2256).
+	native NativeDatabases
 }
 
 // KeepVersions has the front record every commit in v and answer the
@@ -96,12 +99,12 @@ func (d *Datastore) Claims(r *http.Request) bool {
 		return true
 	}
 	if isGRPC(r) {
-		return r.URL.Path == datastoreAggregation || (r.URL.Path == datastoreRunQuery && asksExplain(r))
+		return r.URL.Path == datastoreAggregation || (r.URL.Path == datastoreRunQuery && (asksExplain(r) || d.asksDefaultKinds(r)))
 	}
 	if r.Method != http.MethodPost {
 		return false
 	}
-	return datastoreAggregationREST.MatchString(r.URL.Path) || (datastoreRunQueryREST.MatchString(r.URL.Path) && asksExplain(r))
+	return datastoreAggregationREST.MatchString(r.URL.Path) || (datastoreRunQueryREST.MatchString(r.URL.Path) && (asksExplain(r) || d.asksDefaultKinds(r)))
 }
 
 // ServeHTTP answers a call Claims claimed.

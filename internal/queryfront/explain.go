@@ -46,6 +46,17 @@ var datastoreRunQueryREST = regexp.MustCompile(`^/v1/projects/([^/:]+):runQuery$
 // RunQuery request the front answers: with explain_options, or with a
 // filter the emulator does not serve (operators.go).
 func asksExplain(r *http.Request) bool {
+	req := peekRunQuery(r)
+	if req == nil {
+		return false
+	}
+	return req.GetExplainOptions() != nil || needsOperators(req.GetQuery()) ||
+		(req.GetGqlQuery() != nil && gqlNeedsOperators(req.GetGqlQuery().GetQueryString()))
+}
+
+// peekRunQuery reads r's body, puts it back, and answers the RunQuery
+// request in it, or nil.
+func peekRunQuery(r *http.Request) *pb.RunQueryRequest {
 	orig := r.Body
 	b, err := io.ReadAll(io.LimitReader(orig, 64<<20))
 	// What was read goes back in front of what was not, so a body past the
@@ -55,33 +66,35 @@ func asksExplain(r *http.Request) bool {
 		io.Closer
 	}{io.MultiReader(bytes.NewReader(b), orig), orig}
 	if err != nil {
-		return false
+		return nil
 	}
 	req := &pb.RunQueryRequest{}
 	if isGRPC(r) {
 		// One uncompressed gRPC message: a flag byte, a length, the message.
 		if len(b) < 5 || b[0] != 0 {
-			return false
+			return nil
 		}
 		n := binary.BigEndian.Uint32(b[1:5])
 		if uint64(len(b)-5) < uint64(n) || proto.Unmarshal(b[5:5+n], req) != nil {
-			return false
+			return nil
 		}
 	} else if strings.HasPrefix(r.Header.Get("Content-Type"), "application/x-protobuf") {
 		// The Java client's REST calls are protobuf.
 		if proto.Unmarshal(b, req) != nil {
-			return false
+			return nil
 		}
 	} else if err := (protojson.UnmarshalOptions{DiscardUnknown: true}).Unmarshal(b, req); err != nil {
-		return false
+		return nil
 	}
-	return req.GetExplainOptions() != nil || needsOperators(req.GetQuery()) ||
-		(req.GetGqlQuery() != nil && gqlNeedsOperators(req.GetGqlQuery().GetQueryString()))
+	return req
 }
 
 // RunQuery answers a query with explain_options, and any query in a named
 // database (databases.go); the front claims no other.
 func (d *Datastore) RunQuery(ctx context.Context, req *pb.RunQueryRequest) (*pb.RunQueryResponse, error) {
+	if resp, ok, err := d.nativeRunQuery(ctx, req); ok {
+		return resp, err
+	}
 	if d.versions != nil {
 		// A read at an earlier time reads a snapshot of the
 		// database then (#1967).
