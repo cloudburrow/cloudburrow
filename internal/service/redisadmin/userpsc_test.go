@@ -139,3 +139,62 @@ func TestUserRegisteredPSCConnections(t *testing.T) {
 		t.Error("another instance's attachment was dropped")
 	}
 }
+
+// TestClusterAutoEndpoints1578: a Redis cluster's automatically registered
+// connections are listed in cluster_endpoints under psc_auto_connection
+// before the user-registered ones, round-trip through an update, and
+// name its psc_configs network only.
+func TestClusterAutoEndpoints1578(t *testing.T) {
+	net := "projects/p/global/networks/default"
+	rc := &clusterRecord{Name: "projects/p/locations/us-central1/clusters/c1", UID: "0123456789abcdef", ShardCount: 1,
+		PscConfigs: []string{net}, Nodes: []*clusterNode{{Server: "rc-0", Primary: true, port: 30002, addr: "10.0.0.5:6379"}}}
+	rc.UserEndpoints = [][]userConn{{{ID: "7", IP: "10.1.0.2", Rule: "projects/p/regions/us-central1/forwardingRules/u",
+		Project: "p", Network: "projects/p/global/networks/other", Attachment: "projects/p/regions/us-central1/serviceAttachments/c1-rc-0",
+		Kind: clusterpb.ConnectionType_CONNECTION_TYPE_DISCOVERY.String()}}}
+	cc := &clusters{byName: map[string]*clusterRecord{}}
+	out := cc.render(rc)
+	eps := out.GetClusterEndpoints()
+	if len(eps) != 2 || len(eps[0].GetConnections()) != 1 || eps[1].GetConnections()[0].GetPscConnection().GetPscConnectionId() != "7" {
+		t.Fatalf("cluster_endpoints = %v", eps)
+	}
+	pa := eps[0].GetConnections()[0].GetPscAutoConnection()
+	pc := out.GetPscConnections()[0]
+	if pa == nil || pa.GetNetwork() != net || pa.GetProjectId() != "p" || pa.GetAddress() != "10.0.0.5" ||
+		pa.GetPscConnectionId() != pc.GetPscConnectionId() || pa.GetForwardingRule() != pc.GetForwardingRule() ||
+		pa.GetServiceAttachment() != "projects/p/regions/us-central1/serviceAttachments/c1-rc-0" ||
+		pa.GetConnectionType() != clusterpb.ConnectionType_CONNECTION_TYPE_DISCOVERY ||
+		pa.GetPscConnectionStatus() != clusterpb.PscConnectionStatus_PSC_CONNECTION_STATUS_ACTIVE {
+		t.Errorf("psc_auto_connection = %v (psc_connections %v)", pa, pc)
+	}
+
+	// What gcloud sends back, and what Terraform sends.
+	back := clusterPSCIn(eps)
+	if err := checkAutoEndpoints(back, rc.PscConfigs); err != nil {
+		t.Errorf("round trip: %v", err)
+	}
+	if err := checkAutoEndpoints(nil, rc.PscConfigs); err != nil {
+		t.Errorf("none: %v", err)
+	}
+	other := [][]pscIn{{{auto: true, network: "projects/p/global/networks/other", project: "p"}}}
+	if err := checkAutoEndpoints(other, rc.PscConfigs); err == nil || !strings.Contains(err.Error(), "psc_configs") {
+		t.Errorf("another network: %v", err)
+	}
+	if err := checkAutoEndpoints([][]pscIn{{{auto: true}}}, rc.PscConfigs); err == nil {
+		t.Error("an empty connection was taken")
+	}
+
+	// Create.
+	nets, err := createAutoEndpoints([][]pscIn{{{auto: true, network: "https://www.googleapis.com/compute/v1/" + net, project: "p"}}}, nil)
+	if err != nil || len(nets) != 1 || nets[0] != net {
+		t.Errorf("create from psc_auto_connection: %v, %v", nets, err)
+	}
+	if nets, err := createAutoEndpoints([][]pscIn{{{auto: true, network: net, project: "p"}}}, []string{net}); err != nil || len(nets) != 1 {
+		t.Errorf("create with both forms of one network: %v, %v", nets, err)
+	}
+	if _, err := createAutoEndpoints(other, []string{net}); err == nil {
+		t.Error("two networks were taken")
+	}
+	if _, err := createAutoEndpoints([][]pscIn{{{conn: userConn{ID: "1"}}}}, nil); err == nil {
+		t.Error("a user-registered connection was taken on create")
+	}
+}

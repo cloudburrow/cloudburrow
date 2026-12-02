@@ -442,12 +442,12 @@ func (s *Server) prepareExternalReplica(b instanceBody, rep *SourceRep, spec *Sp
 	short := strings.SplitN(host, ".", 2)[0]
 	s.emu.RLock()
 	for _, e := range s.engines {
-		if e.Addr() == rep.OnPremises.HostPort || (short == upService && port == enginePort && strings.HasPrefix(e.DatabaseVersion(), enginePrefix)) {
+		if e.Addr() == rep.OnPremises.HostPort || publicAddr(e) == rep.OnPremises.HostPort || (short == upService && port == enginePort && strings.HasPrefix(e.DatabaseVersion(), enginePrefix)) {
 			ext.Instance, ext.InstanceUp = e.Instance(), true
 		}
 	}
 	for n, c := range s.writes.byName {
-		if c.engine.Addr() == rep.OnPremises.HostPort || (short == instanceServicePrefix+c.spec.ServerName() && port == enginePort) {
+		if c.engine.Addr() == rep.OnPremises.HostPort || publicAddr(c.engine) == rep.OnPremises.HostPort || (short == instanceServicePrefix+c.spec.ServerName() && port == enginePort) {
 			ext.Instance, ext.InstanceUp = n, false
 		}
 	}

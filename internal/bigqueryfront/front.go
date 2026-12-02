@@ -648,7 +648,7 @@ func Wrap(next http.Handler, opts ...Option) http.Handler {
 	// (continuousjob.go, #2193).
 	var whole http.Handler
 	defer func() { cqRegistry.rest = whole }()
-	whole = gunzipRequests(iamChecks.handler(engine, async.handler(known.client(withRequestReads(jobErrors(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { // #1581, errorcodes.go; #1582, engineerrors.go
+	whole = methodOverride(gunzipRequests(iamChecks.handler(engine, async.handler(known.client(withRequestReads(jobErrors(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { // #1581, errorcodes.go; #1582, engineerrors.go
 		buffers.syncPending(next, r) // #1513: the clock a restarted front kept
 		// The files of the tables for Apache Iceberg whose rows the
 		// request changed are written before it is answered; a failure is
@@ -672,8 +672,31 @@ func Wrap(next http.Handler, opts ...Option) http.Handler {
 		if !serveJobLocations(w, r, next, settings, func(w http.ResponseWriter) { inner.ServeHTTP(w, r) }) {
 			inner.ServeHTTP(w, r)
 		}
-	}), next, settings, failed))))))
+	}), next, settings, failed)))))))
 	return whole
+}
+
+// methodOverride serves a POST that names another method in its
+// X-HTTP-Method-Override header as a request of that method, as Google's
+// APIs do (cloud.google.com/apis/docs/http, "HTTP method override"): the
+// Java clients' google-http-client sends every PATCH so (its
+// HttpURLConnection has no PATCH), and the emulator honours the header
+// (its methodOverrideMiddleware) while the front routed on the POST, so a
+// Java tables.patch skipped the front's checks and carried out none of
+// them: one adding columns changed the table's metadata and not the
+// engine's table, whose inserts of the new columns then failed "Column
+// ... is not present" (#2256, PubSub_CDC_to_BigQuery's BigQueryMapper).
+func methodOverride(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if m := strings.ToUpper(strings.TrimSpace(r.Header.Get("X-HTTP-Method-Override"))); r.Method == http.MethodPost && m != "" {
+			r2 := r.Clone(r.Context())
+			r2.Method = m
+			r2.Header.Del("X-HTTP-Method-Override")
+			next.ServeHTTP(w, r2)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // gunzipRequests serves a request whose body is gzip-compressed
@@ -1060,6 +1083,10 @@ func (f front) insertTableChecked(w http.ResponseWriter, r *http.Request, datase
 			id = body.TableReference.TableID
 		}
 		if msg := checkTableID(id); msg != "" {
+			writeError(w, http.StatusBadRequest, "invalid", msg)
+			return
+		}
+		if msg := externalSchemaMissing(raw); msg != "" { // #2368, schemaless.go
 			writeError(w, http.StatusBadRequest, "invalid", msg)
 			return
 		}

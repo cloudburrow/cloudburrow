@@ -24,8 +24,9 @@ import (
 // returned, and but for the Filter scan, coupled with its scan, Latency
 // and CPU time; the Highest row count chip; the Query summary (Total
 // elapsed time, CPU time, Rows returned, Rows scanned, Remote calls) and
-// Prominent operators; a card's Iterator information with the execution
-// statistics Google's operator pages list (Scanned rows, Latency,
+// Prominent operators, and "Query optimizer version: 8"; a card's Iterator information with the execution
+// statistics Google's operator pages list (Scanned rows, a seek's Seek
+// count, Latency,
 // Cumulative latency, CPU time, Cumulative CPU time, Rows returned, Number
 // of executions; a Distributed union's Remote calls); Expanded and
 // Compact; and Download JSON. Explain (PLAN mode) of a query through an
@@ -118,6 +119,10 @@ func TestSpannerQueryPlanView(t *testing.T) {
 	if summary["Rows returned"] != "3" || summary["Rows scanned"] != "3" || summary["Remote calls"] != "0" {
 		t.Errorf("the Query summary is %v; want 3 rows returned, 3 scanned and 0 remote calls", summary)
 	}
+	// Manage the query optimizer (read 2026-12-01): the Explanation tab
+	// shows "Query optimizer version: 9"; a query that sets none runs with
+	// the default, 8
+	p.waitFor(`(document.querySelector("#spanner-optimizer-version") || {}).textContent === "Query optimizer version: 8"`)
 	// a card's Iterator information: the Table scan's, then the
 	// Distributed union's
 	iterStats := func(card string) map[string]string {
@@ -135,6 +140,9 @@ func TestSpannerQueryPlanView(t *testing.T) {
 	}
 	if ts["Scanned rows"] != "3" || ts["Rows returned"] != "3" || ts["Number of executions"] != "1" {
 		t.Errorf("the Table scan's Iterator information is %v; want 3 scanned, 3 returned, 1 execution", ts)
+	}
+	if _, ok := ts["Seek count"]; ok {
+		t.Errorf("the full Table scan's Iterator information is %v; want no Seek count", ts)
 	}
 	if du := iterStats("Distributed union"); du["Remote calls"] != "0" || du["Cumulative latency"] == "" {
 		t.Errorf("the Distributed union's Iterator information is %v; want Remote calls 0 and its Cumulative latency", du)
@@ -158,6 +166,16 @@ func TestSpannerQueryPlanView(t *testing.T) {
 	p.eval(`(() => { [...document.querySelectorAll(".spanner-plan-card")].find((c) => c.textContent.includes("Index scan")).click(); return true })()`, nil)
 	p.waitFor(`(document.querySelector("#spanner-iterator-info") || {}).textContent?.includes("Seek condition")`)
 	p.waitFor(`document.querySelector("#spanner-iterator-info").textContent.includes("$LastName = 'Smith'")`)
+
+	// Run a seek on the key: its Table scan's Seek count (query-operators-leaf:
+	// "The number of look-ups or seeks performed by this Scan Operator").
+	setSQL("SELECT LastName FROM Singers WHERE SingerId = 1")
+	p.run(chromedp.Click(chromedp.CSS(`#spanner-run`)))
+	p.run(chromedp.Click(chromedp.CSS(`#spanner-tab-explanation`)))
+	p.waitFor(`[...document.querySelectorAll(".spanner-plan-card")].some((c) => c.textContent.includes("Table scan") && c.textContent.includes("Rows returned: 1"))`)
+	if sk := iterStats("Table scan"); sk["Seek count"] != "1" || sk["Scanned rows"] != "1" {
+		t.Errorf("the seeking Table scan's Iterator information is %v; want Seek count 1 and 1 scanned", sk)
+	}
 
 	// A set operation and a sample, which the first planner refused:
 	// INTERSECT's Union all of Union inputs under a Hash aggregate and a

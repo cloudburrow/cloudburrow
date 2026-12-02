@@ -1,0 +1,197 @@
+CloudBurrow patch 115 to github.com/goccy/bigquery-emulator v0.8.1
+(cloudburrow/cloudburrow#2368). Applies after patch 0114.
+
+A table made by tables.insert with no schema had its metadata and no
+engine table: tablesInsertHandler made the engine table only when the
+request had a schema. tables.get and tables.list showed it, but
+tables.delete, DROP TABLE and datasets.delete with deleteContents
+answered "no such table", tabledata.list and every query of it "Table
+not found", and a schema given later by tables.patch or tables.update
+had no engine table to go to. On BigQuery such a table is a table of no
+columns, and deletes as any other.
+
+- tablesInsertHandler makes the engine table of a table with no schema
+  too, of no columns but the engine's own pseudo-columns;
+- DeleteTables drops a table IF EXISTS, so a table made with no schema
+  before this patch, its metadata alone, is deleted too;
+- tabledata.list of a table of no columns lists no rows, totalRows 0,
+  where its SELECT * "would expand to zero columns".
+
+Regression test TestSchemalessTable.
+
+Licence: a modification of goccy/bigquery-emulator, which is under the MIT
+License, Copyright (c) 2022 Masaaki Goshima
+(third_party/bigquery-emulator/licenses/bigquery-emulator.LICENSE). This
+patch is offered under the same MIT License, Copyright (c) 2026 The
+CloudBurrow Authors.
+
+--- a/internal/contentdata/repository.go
++++ b/internal/contentdata/repository.go
+@@ -1141,7 +1141,10 @@
+ 			return err
+ 		}
+ 		logger.Logger(ctx).Debug("delete table", zap.String("table", tablePath))
+-		stmt := "DROP TABLE"
++		// CloudBurrow patch (cloudburrow/cloudburrow#2368): IF EXISTS, as
++		// a table made with no schema before patch 0115 has its metadata
++		// alone, and the metadata just deleted is what says the table is.
++		stmt := "DROP TABLE IF EXISTS"
+ 		if table.IsView {
+ 			stmt = "DROP VIEW"
+ 		}
+--- a/server/handler.go
++++ b/server/handler.go
+@@ -3184,6 +3184,13 @@
+ }
+ 
+ func (h *tabledataListHandler) Handle(ctx context.Context, r *tabledataListRequest) (*internaltypes.TableDataList, error) {
++	// CloudBurrow patch (cloudburrow/cloudburrow#2368): a table of no
++	// columns has no rows to list, where its SELECT * "would expand to
++	// zero columns"; BigQuery lists it with totalRows 0.
++	if content, err := r.table.Content(); err == nil && content.Type != string(ViewTableType) &&
++		(content.Schema == nil || len(content.Schema.Fields) == 0) {
++		return &internaltypes.TableDataList{Rows: []*internaltypes.TableRow{}, TotalRows: 0}, nil
++	}
+ 	conn, err := r.server.connMgr.Connection(ctx, r.project.ID, r.dataset.ID)
+ 	if err != nil {
+ 		return nil, fmt.Errorf("failed to get connection: %w", err)
+@@ -3474,8 +3481,20 @@
+ 	if serverErr != nil {
+ 		return nil, serverErr
+ 	}
+-	if !isView && r.table.Schema != nil {
+-		if err := r.server.contentRepo.CreateTable(ctx, tx, r.table); err != nil {
++	if !isView {
++		// CloudBurrow patch (cloudburrow/cloudburrow#2368): a table made
++		// with no schema is a table, as on BigQuery, and has its engine
++		// table too, of no columns but the engine's pseudo-columns. It was
++		// left out, so the table was listed and read but tables.delete
++		// and DROP TABLE answered "no such table", a query of it "Table
++		// not found", and a schema given later had no table to go to.
++		content := r.table
++		if content.Schema == nil {
++			copied := *r.table
++			copied.Schema = &bigqueryv2.TableSchema{}
++			content = &copied
++		}
++		if err := r.server.contentRepo.CreateTable(ctx, tx, content); err != nil {
+ 			return nil, errInternalError(err.Error())
+ 		}
+ 	}
+--- /dev/null
++++ b/server/cloudburrow_schemaless_table_test.go
+@@ -0,0 +1,114 @@
++package server_test
++
++import (
++	"bytes"
++	"context"
++	"fmt"
++	"io"
++	"net/http"
++	"strings"
++	"testing"
++	"time"
++
++	"github.com/goccy/bigquery-emulator/server"
++	"github.com/goccy/bigquery-emulator/types"
++)
++
++// TestSchemalessTable is a CloudBurrow regression test
++// (cloudburrow/cloudburrow#2368): a table made by tables.insert with no
++// schema is listed and read, lists no rows, counts 0 rows, refuses
++// SELECT * as BigQuery's analyzer does, and is deleted by tables.delete,
++// by DROP TABLE and with its dataset. Without the patch it had no engine
++// table: tabledata.list and every query answered "Table not found", and
++// each deletion "no such table".
++func TestSchemalessTable(t *testing.T) {
++	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
++	defer cancel()
++	bqServer, err := server.New(server.TempStorage)
++	if err != nil {
++		t.Fatal(err)
++	}
++	if err := bqServer.Load(server.StructSource(types.NewProject("test"))); err != nil {
++		t.Fatal(err)
++	}
++	testServer := bqServer.TestServer()
++	defer func() {
++		testServer.Close()
++		bqServer.Stop(ctx)
++	}()
++	do := func(method, path, body string) (int, string) {
++		t.Helper()
++		var r io.Reader
++		if body != "" {
++			r = bytes.NewReader([]byte(body))
++		}
++		req, _ := http.NewRequestWithContext(ctx, method, testServer.URL+"/bigquery/v2/projects/test/"+path, r)
++		req.Header.Set("Content-Type", "application/json")
++		resp, err := http.DefaultClient.Do(req)
++		if err != nil {
++			t.Fatal(err)
++		}
++		defer resp.Body.Close()
++		b, _ := io.ReadAll(resp.Body)
++		return resp.StatusCode, string(b)
++	}
++	must := func(method, path, body string) string {
++		t.Helper()
++		st, b := do(method, path, body)
++		if st != http.StatusOK && st != http.StatusNoContent {
++			t.Fatalf("%s %s = %d %s", method, path, st, b)
++		}
++		return b
++	}
++	query := func(sql string) (int, string) {
++		t.Helper()
++		return do(http.MethodPost, "queries", fmt.Sprintf(`{"query":%q,"useLegacySql":false}`, sql))
++	}
++	insert := func(dataset, table string) {
++		t.Helper()
++		must(http.MethodPost, "datasets/"+dataset+"/tables",
++			fmt.Sprintf(`{"tableReference":{"projectId":"test","datasetId":%q,"tableId":%q}}`, dataset, table))
++	}
++	must(http.MethodPost, "datasets", `{"datasetReference":{"projectId":"test","datasetId":"d"}}`)
++	insert("d", "t")
++	if b := must(http.MethodGet, "datasets/d/tables/t", ""); !strings.Contains(b, `"type":"TABLE"`) {
++		t.Errorf("tables.get = %s, want a TABLE", b)
++	}
++	if b := must(http.MethodGet, "datasets/d/tables", ""); !strings.Contains(b, `"tableId":"t"`) {
++		t.Errorf("tables.list = %s, want t", b)
++	}
++	if b := must(http.MethodGet, "datasets/d/tables/t/data", ""); !strings.Contains(b, `"totalRows":"0"`) {
++		t.Errorf("tabledata.list = %s, want totalRows 0", b)
++	}
++	if st, b := query("SELECT COUNT(*) AS n FROM d.t"); st != http.StatusOK || !strings.Contains(b, `"v":"0"`) {
++		t.Errorf("SELECT COUNT(*) = %d %s, want 0", st, b)
++	}
++	if st, b := query("SELECT * FROM d.t"); st != http.StatusBadRequest || !strings.Contains(b, "zero columns") {
++		t.Errorf("SELECT * = %d %s, want 400 SELECT * would expand to zero columns", st, b)
++	}
++	must(http.MethodDelete, "datasets/d/tables/t", "")
++	if st, b := do(http.MethodGet, "datasets/d/tables/t", ""); st != http.StatusNotFound {
++		t.Errorf("tables.get after tables.delete = %d %s, want 404", st, b)
++	}
++	// A table of the same name made again, with a schema, is a new table.
++	must(http.MethodPost, "datasets/d/tables",
++		`{"tableReference":{"projectId":"test","datasetId":"d","tableId":"t"},"schema":{"fields":[{"name":"x","type":"INTEGER"}]}}`)
++	if st, b := query("INSERT INTO d.t (x) VALUES (7)"); st != http.StatusOK {
++		t.Fatalf("INSERT = %d %s", st, b)
++	}
++	if st, b := query("SELECT x FROM d.t"); st != http.StatusOK || !strings.Contains(b, `"v":"7"`) {
++		t.Errorf("SELECT x = %d %s, want 7", st, b)
++	}
++	insert("d", "dropped")
++	if st, b := query("DROP TABLE d.dropped"); st != http.StatusOK {
++		t.Errorf("DROP TABLE = %d %s", st, b)
++	}
++	if st, b := do(http.MethodGet, "datasets/d/tables/dropped", ""); st != http.StatusNotFound {
++		t.Errorf("tables.get after DROP TABLE = %d %s, want 404", st, b)
++	}
++	insert("d", "with_dataset")
++	must(http.MethodDelete, "datasets/d?deleteContents=true", "")
++	if st, b := do(http.MethodGet, "datasets/d", ""); st != http.StatusNotFound {
++		t.Errorf("datasets.get after datasets.delete = %d %s, want 404", st, b)
++	}
++}

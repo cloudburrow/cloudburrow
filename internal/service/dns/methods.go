@@ -14,6 +14,12 @@ func MethodStatuses() map[string]bool {
 		"dns.projects.get",
 		"dns.resourceRecordSets.create", "dns.resourceRecordSets.delete", "dns.resourceRecordSets.get",
 		"dns.resourceRecordSets.list", "dns.resourceRecordSets.patch",
+		// Round 2.
+		"dns.policies.create", "dns.policies.delete", "dns.policies.get", "dns.policies.list", "dns.policies.patch", "dns.policies.update",
+		"dns.responsePolicies.create", "dns.responsePolicies.delete", "dns.responsePolicies.get", "dns.responsePolicies.list",
+		"dns.responsePolicies.patch", "dns.responsePolicies.update",
+		"dns.responsePolicyRules.create", "dns.responsePolicyRules.delete", "dns.responsePolicyRules.get",
+		"dns.responsePolicyRules.list", "dns.responsePolicyRules.patch", "dns.responsePolicyRules.update",
 	} {
 		out[id] = true
 	}
@@ -24,11 +30,6 @@ func MethodStatuses() map[string]bool {
 		"dns.operations.cancel", "dns.operations.delete", "dns.operations.get", "dns.operations.list",
 		"dns.outboundEndpoints.create", "dns.outboundEndpoints.delete", "dns.outboundEndpoints.get",
 		"dns.outboundEndpoints.list", "dns.outboundEndpoints.patch",
-		"dns.policies.create", "dns.policies.delete", "dns.policies.get", "dns.policies.list", "dns.policies.patch", "dns.policies.update",
-		"dns.responsePolicies.create", "dns.responsePolicies.delete", "dns.responsePolicies.get", "dns.responsePolicies.list",
-		"dns.responsePolicies.patch", "dns.responsePolicies.update",
-		"dns.responsePolicyRules.create", "dns.responsePolicyRules.delete", "dns.responsePolicyRules.get",
-		"dns.responsePolicyRules.list", "dns.responsePolicyRules.patch", "dns.responsePolicyRules.update",
 	} {
 		out[id] = false
 	}

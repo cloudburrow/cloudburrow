@@ -328,6 +328,18 @@ func (s *Server) serviceAccounts(w http.ResponseWriter, r *http.Request) {
 	email := s.accountOf(r)
 
 	if rest == "" {
+		// ?recursive=true is every account's attributes as JSON, keyed by
+		// "default" and the email, as GCE answers it; the Java auth library
+		// (1.40) reads it before a ComputeEngineCredentials refresh (#2358).
+		if r.URL.Query().Get("recursive") == "true" {
+			acct := map[string]any{
+				"aliases": []string{"default"},
+				"email":   email,
+				"scopes":  []string{"https://www.googleapis.com/auth/cloud-platform"},
+			}
+			writeJSON(w, map[string]any{"default": acct, email: acct})
+			return
+		}
 		s.text(w, "default/\n"+email+"/\n")
 		return
 	}

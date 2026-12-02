@@ -15,13 +15,22 @@ import (
 // Why the methods that need something CloudBurrow does not run are
 // refused, each naming what is missing.
 const (
-	managementServerWhy = "a management server is the Backup and DR appliance's console: a Google-managed VM " +
-		"on Compute Engine reached over VPC peering with your network, and CloudBurrow runs no such appliance nor " +
-		"Google-managed networking; backup vaults and plans protect Cloud SQL instances and Compute Engine VMs and disks " +
-		"without one (docs/backupdr.md)"
-	applianceWhy = "this is the backup/recovery appliance's and agent's protocol for workloads on Compute Engine " +
-		"(the appliance streams a backup in and finalizes it); CloudBurrow runs no appliance (vaulted Compute Engine backups need none), " +
-		"and a Cloud SQL data source's backups are taken by the Cloud SQL Admin API (docs/backupdr.md)"
+	// applianceWhy (re-read 2026-12-01): the reference marks initiateBackup,
+	// finalizeBackup, abandonBackup and fetchAccessToken "Internal only",
+	// and none of the six is in googleapis' public backupdr/v1 protos;
+	// fetchAccessToken hands an appliance "the downscoped token" for a
+	// readLocation and writeLocation whose storage protocol Google does not
+	// document, and the appliance itself is a Google-built image deployed
+	// only by the console's setup wizard or Google's Terraform module
+	// ("Creating backup/recovery appliances using gcloud CLI is not
+	// supported"), whose data path (iSCSI, NFS) is documented in fragments
+	// only. No local appliance could speak it as Google's does.
+	applianceWhy = "this is the Backup and DR backup/recovery appliance's internal protocol (the reference marks initiateBackup, " +
+		"finalizeBackup, abandonBackup and fetchAccessToken \"Internal only\", and none of the six methods is in the public " +
+		"backupdr/v1 protos): an appliance writes a backup's generations to a storage location with a downscoped token whose " +
+		"protocol Google does not document, and the appliance is a Google-built image deployed only by Google's console wizard or " +
+		"Terraform module, so CloudBurrow runs none; backup vaults and plans protect Cloud SQL, Compute Engine, AlloyDB and " +
+		"Filestore without one (docs/backupdr.md)"
 	hierarchyWhy = "fetching resource backup configs for a folder or an organization answers every project under it, " +
 		"and this Backup and DR Service was started without Resource Manager's folders and organization (`up` " +
 		"wires them in), so it cannot tell which projects are under one; fetch each project's with " +
@@ -29,9 +38,6 @@ const (
 	inventoryWhy = "resource backup configs inventory every resource of a project (Compute Engine instances and " +
 		"disks, Cloud Storage buckets, Cloud SQL instances) through Cloud Asset Inventory, which CloudBurrow does not " +
 		"run; a Cloud SQL instance's protection is its backup plan association and data source (docs/backupdr.md)"
-	initializeWhy = "initializing the service creates Google's default backup vault and backup plan for the resource " +
-		"type, whose names, rules and retention Google chooses and does not document; create them with " +
-		"backupVaults.create and backupPlans.create (docs/backupdr.md)"
 )
 
 // --- revisions --------------------------------------------------------

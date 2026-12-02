@@ -50,6 +50,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/aipfilter"
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/locations"
+	"github.com/cloudburrow/cloudburrow/internal/resource"
 )
 
 // clusterUpdating is Cluster.State UPDATING, which the discovery document
@@ -85,8 +86,31 @@ type Spec struct {
 	// KafkaClusterID is the brokers' cluster.id (a base64 UUID), kept so
 	// a restart forms the same cluster over the same data.
 	KafkaClusterID string
-	// Racks are each broker's zone (broker.rack).
+	// Racks are each broker's zone (broker.rack), one per broker.
 	Racks []string
+	// Brokers is how many brokers the cluster runs, Google's count for its
+	// vCPUs (BrokerCount); 0 is Brokers, a state file of round 1.
+	Brokers int `json:",omitempty"`
+	// VCPUMillis and MemoryBytes are each broker's share of the cluster's
+	// capacity, as Google divides it: LocalSize sizes the containers.
+	VCPUMillis  int64 `json:",omitempty"`
+	MemoryBytes int64 `json:",omitempty"`
+	// AdminSecret is the brokers' admin user's password
+	// (components.KafkaAdminUser): the API's own admin client.
+	AdminSecret string `json:",omitempty"`
+	// Agent is the project's Managed Kafka service agent, a super user of
+	// the brokers, and AgentSecret its SCRAM password, which Managed Kafka
+	// Connect's workers sign in with.
+	Agent       string `json:",omitempty"`
+	AgentSecret string `json:",omitempty"`
+}
+
+// Count is how many brokers the cluster runs.
+func (s Spec) Count() int {
+	if s.Brokers <= 0 {
+		return Brokers
+	}
+	return s.Brokers
 }
 
 // BrokerName is broker n's server name.
@@ -102,6 +126,10 @@ type Provisioner interface {
 	// each broker's client listener, in broker order, and the Kafka
 	// version they run.
 	Provision(ctx context.Context, spec Spec) (addrs []string, version string, err error)
+	// Roll (re)starts broker n alone at spec's size, a broker added to the
+	// cluster or one resized, and returns its client listener's host
+	// address once it serves.
+	Roll(ctx context.Context, spec Spec, n int) (addr string, err error)
 	// Remove stops the brokers and deletes their data.
 	Remove(ctx context.Context, spec Spec) error
 }
@@ -118,8 +146,17 @@ type Options struct {
 	// Subnets checks a cluster's subnets exist (Compute Engine); nil
 	// checks their form only.
 	Subnets SubnetLookup
+	// ConnectProvisioner runs Managed Kafka Connect's workers; nil answers
+	// CreateConnectCluster UNIMPLEMENTED.
+	ConnectProvisioner ConnectProvisioner
+	// Secrets reads the secret versions a Connect cluster mounts; nil
+	// refuses secret_paths.
+	Secrets SecretLookup
 	// State is the file the clusters are kept in; "" keeps them in memory.
 	State string
+	// FakeBrokers says the Provisioner's brokers are stand-ins (tests):
+	// no logins are made on them.
+	FakeBrokers bool
 	// Now is the clock; nil is time.Now.
 	Now func() time.Time
 }
@@ -137,14 +174,24 @@ type Server struct {
 	clusters map[string]*clusterRecord // by resource name
 	ops      map[string]*opRecord
 	busy     map[string]string // resource name -> operation
+	connectState
+	// fakeBrokers skips the brokers' logins (unit tests' fake brokers).
+	fakeBrokers bool
+	// logins are the SCRAM passwords the front signs principals in to
+	// each cluster's brokers with: cluster -> email -> password.
+	logins map[string]map[string]string
 	// listeners are told when a cluster's brokers are ready or gone, by
 	// the front.
 	listeners []func(name string, spec *Spec, addrs []string)
 }
 
 type clusterRecord struct {
-	C              *mkpb.Cluster
-	Spec           Spec
+	C    *mkpb.Cluster
+	Spec Spec
+	// Pending and PendingSpec are the cluster and its brokers an update
+	// in progress makes, kept so a restart finishes it.
+	Pending        *mkpb.Cluster
+	PendingSpec    *Spec
 	KafkaVersion   string
 	BootstrapAddrs []string // host addresses of the brokers, while they serve
 	admin          *admin
@@ -162,7 +209,9 @@ type opRecord struct {
 func NewServer(opts Options) (*Server, error) {
 	bg, stop := context.WithCancel(context.Background())
 	s := &Server{opts: opts, bg: bg, stop: stop, clusters: map[string]*clusterRecord{},
-		ops: map[string]*opRecord{}, busy: map[string]string{}}
+		ops: map[string]*opRecord{}, busy: map[string]string{}, logins: map[string]map[string]string{}}
+	s.initConnect()
+	s.fakeBrokers = opts.FakeBrokers
 	if opts.State != "" {
 		if err := s.load(); err != nil {
 			stop()
@@ -173,18 +222,13 @@ func NewServer(opts Options) (*Server, error) {
 }
 
 // Register adds the APIs to a gRPC server or the JSON transcoder: the
-// ManagedKafka service, ManagedKafkaConnect (UNIMPLEMENTED in this round),
+// ManagedKafka service, ManagedKafkaConnect,
 // Operations and Locations.
 func (s *Server) Register(g grpc.ServiceRegistrar) {
 	mkpb.RegisterManagedKafkaServer(g, s)
-	mkpb.RegisterManagedKafkaConnectServer(g, &connectServer{})
+	mkpb.RegisterManagedKafkaConnectServer(g, &connectServer{s: s})
 	longrunningpb.RegisterOperationsServer(g, &operationsServer{s: s})
 	locations.Register(g, &locationsServer{})
-}
-
-// connectServer is Kafka Connect, which a later round of #2358 builds.
-type connectServer struct {
-	mkpb.UnimplementedManagedKafkaConnectServer
 }
 
 // Close stops the operations in progress and closes the admin clients.
@@ -295,13 +339,17 @@ func newKafkaClusterID() string {
 	return base64.RawURLEncoding.EncodeToString(b[:])
 }
 
-// racks are the zones of a region the brokers are placed in.
-func racks(region string) []string {
+// racks are the zones of a region n brokers are placed in, round the
+// zones: "with a maximum difference of one" between them (brokers).
+func racks(region string, n int) []string {
 	zs := locations.Zones(region)
+	if len(zs) > 3 {
+		zs = zs[:3]
+	}
 	if len(zs) == 0 {
 		zs = []string{region + "-a", region + "-b", region + "-c"}
 	}
-	out := make([]string, Brokers)
+	out := make([]string, n)
 	for i := range out {
 		out[i] = zs[i%len(zs)]
 	}
@@ -586,7 +634,9 @@ func (s *Server) CreateCluster(ctx context.Context, req *mkpb.CreateClusterReque
 	}
 	f := false
 	cl.SatisfiesPzi, cl.SatisfiesPzs = &f, &f
-	spec := Spec{Cluster: name, Server: ServerName(name), Domain: Domain(name), KafkaClusterID: newKafkaClusterID(), Racks: racks(m[2])}
+	spec := sized(Spec{Cluster: name, Server: ServerName(name), Domain: Domain(name), KafkaClusterID: newKafkaClusterID(),
+		AdminSecret: newSecret(), Agent: serviceAgent(m[1]), AgentSecret: newSecret()}, c.GetCapacityConfig())
+	spec.Racks = racks(m[2], spec.Count())
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -632,7 +682,24 @@ func (s *Server) provision(ctx context.Context, spec Spec) (provisioned, error) 
 	if err != nil {
 		return provisioned{}, apierror.Internal(err, "start the cluster's brokers: %v", err)
 	}
+	if s.fakeBrokers {
+		return provisioned{addrs, version}, nil
+	}
+	// The service agent's SCRAM login, which Managed Kafka Connect's
+	// workers sign in with.
+	a := newAdmin(spec, addrs)
+	defer a.close()
+	if err := a.upsertSCRAM(ctx, spec.Agent, spec.AgentSecret); err != nil {
+		return provisioned{}, apierror.Internal(err, "sign the service agent in to the brokers: %v", err)
+	}
 	return provisioned{addrs, version}, nil
+}
+
+// newSecret is a random password.
+func newSecret() string {
+	var b [24]byte
+	_, _ = rand.Read(b[:])
+	return base64.RawURLEncoding.EncodeToString(b[:])
 }
 
 // servingLocked records a cluster's brokers as serving at p.
@@ -645,7 +712,10 @@ func (s *Server) servingLocked(r *clusterRecord, p provisioned) {
 	s.notifyLocked(r.C.GetName(), r.Spec, append([]string(nil), p.addrs...))
 }
 
-// Restore runs every kept cluster's brokers again, in the background.
+// Restore runs every kept cluster's brokers again, in the background, and
+// finishes the operations a restart cut short: a create completes once
+// the brokers serve, an update once they run at its size, a delete once
+// they are gone.
 func (s *Server) Restore() {
 	if s.opts.Provisioner == nil {
 		return
@@ -654,10 +724,38 @@ func (s *Server) Restore() {
 	defer s.mu.Unlock()
 	for name, r := range s.clusters {
 		name, spec := name, r.Spec
+		op := s.pendingOpLocked(name)
+		verb := ""
+		if op != nil {
+			md := &mkpb.OperationMetadata{}
+			_ = op.Op.GetMetadata().UnmarshalTo(md)
+			verb = md.GetVerb()
+		}
+		if verb == "update" && r.PendingSpec != nil {
+			spec = *r.PendingSpec
+		}
 		s.work.Add(1)
 		go func() {
 			defer s.work.Done()
+			if verb == "delete" {
+				err := s.opts.Provisioner.Remove(s.bg, spec)
+				s.mu.Lock()
+				defer s.mu.Unlock()
+				if err != nil {
+					if r, ok := s.clusters[name]; ok {
+						r.C.State = mkpb.Cluster_ACTIVE
+					}
+					s.completeLocked(op, nil, apierror.Internal(err, "remove the cluster's brokers: %v", err))
+					return
+				}
+				delete(s.clusters, name)
+				s.completeLocked(op, &emptypb.Empty{}, nil)
+				return
+			}
 			p, err := s.provision(s.bg, spec)
+			if s.bg.Err() != nil {
+				return // stopping: still pending
+			}
 			s.mu.Lock()
 			defer s.mu.Unlock()
 			r, ok := s.clusters[name]
@@ -666,15 +764,37 @@ func (s *Server) Restore() {
 			}
 			if err != nil {
 				r.startErr = err.Error()
+				switch verb {
+				case "create":
+					delete(s.clusters, name)
+					s.completeLocked(op, nil, err)
+				case "update":
+					r.Pending, r.PendingSpec = nil, nil
+					r.C.State = mkpb.Cluster_ACTIVE
+					s.completeLocked(op, nil, err)
+				}
 				return
+			}
+			if verb == "update" && r.Pending != nil {
+				r.Pending.State = mkpb.Cluster_ACTIVE
+				r.Pending.UpdateTime = timestamppb.New(s.now())
+				r.Pending.CreateTime = r.C.CreateTime
+				r.C, r.Spec = r.Pending, spec
+				r.Pending, r.PendingSpec = nil, nil
 			}
 			s.servingLocked(r, p)
 			if r.C.State == mkpb.Cluster_CREATING || r.C.State == clusterUpdating {
 				r.C.State = mkpb.Cluster_ACTIVE
-				_ = s.saveLocked()
+				r.C.UpdateTime = timestamppb.New(s.now())
 			}
+			if op != nil {
+				s.completeLocked(op, r.view(), nil)
+				return
+			}
+			_ = s.saveLocked()
 		}()
 	}
+	s.restoreConnectLocked()
 }
 
 // Servers are every kept cluster's broker server names, which a caller
@@ -684,7 +804,7 @@ func (s *Server) Servers() []string {
 	defer s.mu.Unlock()
 	var out []string
 	for _, r := range s.clusters {
-		for i := 0; i < Brokers; i++ {
+		for i := 0; i < r.Spec.Count(); i++ {
 			out = append(out, r.Spec.BrokerName(i))
 		}
 	}
@@ -698,6 +818,10 @@ var updatable = map[string]bool{
 	"rebalance_config": true, "rebalance_config.mode": true,
 	"gcp_config": true, "gcp_config.access_config": true, "gcp_config.access_config.network_configs": true,
 	"tls_config": true, "tls_config.trust_config": true, "tls_config.trust_config.cas_configs": true, "tls_config.ssl_principal_mapping_rules": true,
+	// update_options is the update's own option, not a field of the
+	// cluster (allowDownscale reads it): gcloud's
+	// --allow-broker-downscale-on-cluster-upscale names it in the mask.
+	"update_options": true, "update_options.allow_broker_downscale_on_cluster_upscale": true,
 }
 
 // snake is a mask path in snake_case.
@@ -814,22 +938,119 @@ func (s *Server) UpdateCluster(ctx context.Context, req *mkpb.UpdateClusterReque
 	if err := s.busyLocked(in.GetName()); err != nil {
 		return nil, err
 	}
+	if err := checkResize(r.C.GetCapacityConfig(), next.GetCapacityConfig(), r.Spec.Count(), allowDownscale(in)); err != nil {
+		return nil, err
+	}
+	nextSpec := sized(r.Spec, next.GetCapacityConfig())
+	nextSpec.Racks = racks(m[2], nextSpec.Count())
+	resize := nextSpec.Count() != r.Spec.Count() || nextSpec.VCPUMillis != r.Spec.VCPUMillis || nextSpec.MemoryBytes != r.Spec.MemoryBytes
 	r.C.State = clusterUpdating
+	r.Pending = next
+	r.PendingSpec = &nextSpec
 	name := r.C.GetName()
-	return s.startOpLocked(m[0][:strings.Index(m[0], "/clusters/")], name, "update", func(context.Context) (any, error) {
-		return nil, nil
+	oldCount := r.Spec.Count()
+	rebalance := next.GetRebalanceConfig().GetMode() == mkpb.RebalanceConfig_AUTO_REBALANCE_ON_SCALE_UP
+	return s.startOpLocked(m[0][:strings.Index(m[0], "/clusters/")], name, "update", func(ctx context.Context) (any, error) {
+		if !resize || s.opts.Provisioner == nil {
+			return nil, nil
+		}
+		return nil, s.roll(ctx, name, nextSpec, oldCount, rebalance)
 	}, func(_ any, err error) proto.Message {
 		r, ok := s.clusters[name]
 		if !ok {
+			return nil
+		}
+		r.Pending, r.PendingSpec = nil, nil
+		if err != nil {
+			r.C.State = mkpb.Cluster_ACTIVE
+			_ = s.saveLocked()
 			return nil
 		}
 		next.State = mkpb.Cluster_ACTIVE
 		next.UpdateTime = timestamppb.New(s.now())
 		next.CreateTime = r.C.CreateTime
 		r.C = next
+		r.Spec = nextSpec
 		_ = s.saveLocked()
 		return r.view()
 	}), nil
+}
+
+// allowDownscale is the request's
+// update_options.allow_broker_downscale_on_cluster_upscale, which the JSON
+// API sets (overlay.go).
+func allowDownscale(c *mkpb.Cluster) bool {
+	v, ok := overlay.Get(c, fieldUpdateOptions)
+	if !ok || !v.Message().IsValid() {
+		return false
+	}
+	m := v.Message()
+	f := m.Descriptor().Fields().ByName("allow_broker_downscale_on_cluster_upscale")
+	return f != nil && m.Get(f).Bool()
+}
+
+// roll resizes a cluster's brokers to spec, one at a time as Google
+// restarts them: the brokers but the controller, then the controller
+// (broker 0), then the brokers the new size adds. Each must be back in
+// every partition's in-sync replicas before the next goes down. With
+// AUTO_REBALANCE_ON_SCALE_UP, added brokers are given their share of the
+// partitions.
+func (s *Server) roll(ctx context.Context, name string, spec Spec, oldCount int, rebalance bool) error {
+	order := make([]int, 0, spec.Count())
+	for i := 1; i < oldCount; i++ {
+		order = append(order, i)
+	}
+	order = append(order, 0)
+	for i := oldCount; i < spec.Count(); i++ {
+		order = append(order, i)
+	}
+	for _, n := range order {
+		addr, err := s.opts.Provisioner.Roll(ctx, spec, n)
+		if err != nil {
+			return apierror.Internal(err, "restart broker %d: %v", n, err)
+		}
+		s.mu.Lock()
+		r, ok := s.clusters[name]
+		if !ok {
+			s.mu.Unlock()
+			return apierror.NotFound("Resource '%s' was not found", name)
+		}
+		addrs := append([]string(nil), r.BootstrapAddrs...)
+		for len(addrs) <= n {
+			addrs = append(addrs, "")
+		}
+		addrs[n] = addr
+		ready := true
+		for _, a := range addrs {
+			ready = ready && a != ""
+		}
+		var a *admin
+		if ready {
+			sp := r.Spec
+			sp.Brokers = len(addrs)
+			sp.Racks = spec.Racks[:len(addrs)]
+			r.Spec = sp
+			s.servingLocked(r, provisioned{addrs, r.KafkaVersion})
+			a = r.admin
+		}
+		s.mu.Unlock()
+		if a != nil && !s.fakeBrokers {
+			if err := a.waitInSync(ctx); err != nil {
+				return apierror.Internal(err, "broker %d did not rejoin the in-sync replicas: %v", n, err)
+			}
+		}
+	}
+	if rebalance && spec.Count() > oldCount && !s.fakeBrokers {
+		s.mu.Lock()
+		a := s.clusters[name].admin
+		s.mu.Unlock()
+		if a != nil {
+			if err := a.rebalance(ctx, spec.Count()); err != nil {
+				return apierror.Internal(err, "rebalance the partitions: %v", err)
+			}
+		}
+	}
+	return nil
 }
 
 // DeleteCluster deletes a cluster, its brokers and their data, in an
@@ -879,8 +1100,32 @@ func (s *Server) DeleteCluster(_ context.Context, req *mkpb.DeleteClusterRequest
 
 // startOpLocked records a running operation on target and runs work in
 // the background; finish, called with s.mu held, records the outcome and
-// answers the operation's response. s.mu is held.
+// answers the operation's response. s.mu is held. The operation is kept
+// in the state file from now on, so a restart answers it, and finishes it
+// (Restore).
 func (s *Server) startOpLocked(location, target, verb string, work func(ctx context.Context) (any, error), finish func(res any, err error) proto.Message) *longrunningpb.Operation {
+	rec := s.newOpLocked(location, target, verb)
+	_ = s.saveLocked()
+	s.work.Add(1)
+	go func() {
+		defer s.work.Done()
+		ctx, cancel := context.WithTimeout(s.bg, 30*time.Minute)
+		res, err := work(ctx)
+		cancel()
+		if s.bg.Err() != nil {
+			// The instance is stopping: the operation stays pending in the
+			// state file, and Restore finishes it when the instance starts.
+			return
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.completeLocked(rec, finish(res, err), err)
+	}()
+	return proto.Clone(rec.Op).(*longrunningpb.Operation)
+}
+
+// newOpLocked records a running operation on target.
+func (s *Server) newOpLocked(location, target, verb string) *opRecord {
 	var rnd [6]byte
 	_, _ = rand.Read(rnd[:])
 	now := s.now()
@@ -890,33 +1135,80 @@ func (s *Server) startOpLocked(location, target, verb string, work func(ctx cont
 	rec := &opRecord{Op: &longrunningpb.Operation{Name: name, Metadata: mdAny}, done: make(chan struct{})}
 	s.ops[name] = rec
 	s.busy[target] = name
-	s.work.Add(1)
-	go func() {
-		defer s.work.Done()
-		ctx, cancel := context.WithTimeout(s.bg, 15*time.Minute)
-		res, err := work(ctx)
-		cancel()
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		out := finish(res, err)
-		delete(s.busy, target)
-		md.EndTime = timestamppb.New(s.now())
-		rec.Op.Metadata, _ = anypb.New(md)
-		rec.Op.Done = true
-		if err != nil {
-			e := apierror.From(err)
-			rec.Op.Result = &longrunningpb.Operation_Error{Error: &rpcstatus.Status{Code: int32(e.Code), Message: e.Message}}
-		} else {
-			if out == nil {
-				out = &emptypb.Empty{}
-			}
-			a, _ := anypb.New(out)
-			rec.Op.Result = &longrunningpb.Operation_Response{Response: a}
+	return rec
+}
+
+// completeLocked records an operation's outcome: out its response, or err.
+func (s *Server) completeLocked(rec *opRecord, out proto.Message, err error) {
+	md := &mkpb.OperationMetadata{}
+	_ = rec.Op.GetMetadata().UnmarshalTo(md)
+	if s.busy[md.GetTarget()] == rec.Op.GetName() {
+		delete(s.busy, md.GetTarget())
+	}
+	md.EndTime = timestamppb.New(s.now())
+	rec.Op.Metadata, _ = anypb.New(md)
+	rec.Op.Done = true
+	if err != nil {
+		e := apierror.From(err)
+		rec.Op.Result = &longrunningpb.Operation_Error{Error: &rpcstatus.Status{Code: int32(e.Code), Message: e.Message}}
+	} else {
+		if out == nil {
+			out = &emptypb.Empty{}
 		}
-		_ = s.saveLocked()
+		a, _ := anypb.New(out)
+		rec.Op.Result = &longrunningpb.Operation_Response{Response: a}
+	}
+	s.pruneOpsLocked()
+	_ = s.saveLocked()
+	select {
+	case <-rec.done:
+	default:
 		close(rec.done)
-	}()
-	return proto.Clone(rec.Op).(*longrunningpb.Operation)
+	}
+}
+
+// keptOps bounds the finished operations kept: the newest.
+const keptOps = 500
+
+func (s *Server) pruneOpsLocked() {
+	if len(s.ops) <= keptOps {
+		return
+	}
+	var done []string
+	for n, r := range s.ops {
+		if r.Op.GetDone() {
+			done = append(done, n)
+		}
+	}
+	// Names carry their creation time in milliseconds: oldest first
+	// within a location, which is close enough to drop the oldest.
+	sort.Slice(done, func(i, j int) bool { return opTime(done[i]) < opTime(done[j]) })
+	for _, n := range done {
+		if len(s.ops) <= keptOps {
+			return
+		}
+		delete(s.ops, n)
+	}
+}
+
+// opTime is the creation time in an operation's name.
+func opTime(name string) string {
+	id := name[strings.LastIndex(name, "/")+1:]
+	parts := strings.Split(id, "-")
+	if len(parts) < 2 {
+		return ""
+	}
+	return fmt.Sprintf("%020s", parts[1])
+}
+
+// pendingOpLocked is the operation still running on target that a restart
+// cut short, or nil.
+func (s *Server) pendingOpLocked(target string) *opRecord {
+	name, ok := s.busy[target]
+	if !ok {
+		return nil
+	}
+	return s.ops[name]
 }
 
 // busyLocked refuses a change to a cluster another operation is changing.
@@ -945,11 +1237,19 @@ func (s *Server) WaitDone(ctx context.Context, name string) {
 // kept is the state file's form.
 type kept struct {
 	Clusters []keptCluster `json:"clusters"`
+	// Operations are every kept operation, done or running (#2358 round
+	// 2: Google keeps them across its own restarts).
+	Operations []json.RawMessage `json:"operations,omitempty"`
+	// ConnectClusters and Connectors are Managed Kafka Connect's.
+	ConnectClusters []keptConnectCluster `json:"connectClusters,omitempty"`
+	Connectors      []json.RawMessage    `json:"connectors,omitempty"`
 }
 
 type keptCluster struct {
-	Cluster json.RawMessage `json:"cluster"`
-	Spec    Spec            `json:"spec"`
+	Cluster     json.RawMessage `json:"cluster"`
+	Spec        Spec            `json:"spec"`
+	Pending     json.RawMessage `json:"pending,omitempty"`
+	PendingSpec *Spec           `json:"pendingSpec,omitempty"`
 }
 
 func (s *Server) load() error {
@@ -964,18 +1264,54 @@ func (s *Server) load() error {
 	if err := json.Unmarshal(b, &k); err != nil {
 		return fmt.Errorf("%s: %w", s.opts.State, err)
 	}
+	for _, raw := range k.Operations {
+		op := &longrunningpb.Operation{}
+		if err := protojson.Unmarshal(raw, op); err != nil {
+			return fmt.Errorf("%s: %w", s.opts.State, err)
+		}
+		rec := &opRecord{Op: op, done: make(chan struct{})}
+		if op.GetDone() {
+			close(rec.done)
+		} else {
+			md := &mkpb.OperationMetadata{}
+			_ = op.GetMetadata().UnmarshalTo(md)
+			// Restore finishes it.
+			s.busy[md.GetTarget()] = op.GetName()
+		}
+		s.ops[op.GetName()] = rec
+	}
 	for _, kc := range k.Clusters {
 		c := &mkpb.Cluster{}
 		if err := protojson.Unmarshal(kc.Cluster, c); err != nil {
 			return fmt.Errorf("%s: %w", s.opts.State, err)
 		}
-		if c.State == mkpb.Cluster_DELETING {
-			// Its deletion was cut short: finish it on Restore.
+		r := &clusterRecord{C: c, Spec: kc.Spec, PendingSpec: kc.PendingSpec}
+		if len(kc.Pending) > 0 {
+			r.Pending = &mkpb.Cluster{}
+			if err := protojson.Unmarshal(kc.Pending, r.Pending); err != nil {
+				return fmt.Errorf("%s: %w", s.opts.State, err)
+			}
+		}
+		// A cluster kept by round 1 has no SASL logins: its brokers are
+		// given them when Restore runs them again.
+		if r.Spec.AdminSecret == "" {
+			r.Spec.AdminSecret, r.Spec.AgentSecret = newSecret(), newSecret()
+		}
+		if r.Spec.Agent == "" {
+			if m := clusterRE.FindStringSubmatch(c.GetName()); m != nil {
+				r.Spec.Agent = serviceAgent(m[1])
+			}
+		}
+		if r.Spec.VCPUMillis == 0 {
+			r.Spec = sized(r.Spec, c.GetCapacityConfig())
+		}
+		if c.State == mkpb.Cluster_DELETING && s.pendingOpLocked(c.GetName()) == nil {
+			// Its deletion was cut short before its operation was kept.
 			c.State = mkpb.Cluster_ACTIVE
 		}
-		s.clusters[c.GetName()] = &clusterRecord{C: c, Spec: kc.Spec}
+		s.clusters[c.GetName()] = r
 	}
-	return nil
+	return s.loadConnect(k)
 }
 
 func (s *Server) saveLocked() error {
@@ -994,7 +1330,28 @@ func (s *Server) saveLocked() error {
 		if err != nil {
 			return err
 		}
-		k.Clusters = append(k.Clusters, keptCluster{Cluster: b, Spec: r.Spec})
+		kc := keptCluster{Cluster: b, Spec: r.Spec, PendingSpec: r.PendingSpec}
+		if r.Pending != nil {
+			if kc.Pending, err = protojson.Marshal(r.Pending); err != nil {
+				return err
+			}
+		}
+		k.Clusters = append(k.Clusters, kc)
+	}
+	opNames := make([]string, 0, len(s.ops))
+	for n := range s.ops {
+		opNames = append(opNames, n)
+	}
+	sort.Strings(opNames)
+	for _, n := range opNames {
+		b, err := protojson.Marshal(s.ops[n].Op)
+		if err != nil {
+			return err
+		}
+		k.Operations = append(k.Operations, b)
+	}
+	if err := s.saveConnectLocked(&k); err != nil {
+		return err
 	}
 	b, err := json.MarshalIndent(k, "", "  ")
 	if err != nil {
@@ -1036,4 +1393,12 @@ func (s *Server) ResetProject(ctx context.Context, project string) error {
 		}
 	}
 	return err
+}
+
+// serviceAgent is the Managed Kafka Service Agent of project,
+// service-NUMBER@gcp-sa-managedkafka.iam.gserviceaccount.com, as Service
+// Usage's generateServiceIdentity names it (serviceusage.ServiceAgent; a
+// service package does not import another's, docs/architecture.md §3).
+func serviceAgent(project string) string {
+	return fmt.Sprintf("service-%d@gcp-sa-managedkafka.iam.gserviceaccount.com", resource.ProjectNumber(project))
 }

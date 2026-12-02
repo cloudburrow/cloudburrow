@@ -123,6 +123,18 @@ func TestCloudSQLFieldsNeverSilentlyDropped(t *testing.T) {
 		DiskEncryptionConfiguration: &sqladmin.DiskEncryptionConfiguration{KmsKeyName: key + "x"}}).Do()
 	wantHTTP(t, "a key change", err, http.StatusBadRequest)
 
+	// geminiConfig (#1524): every field of GeminiInstanceConfig is output
+	// only, so a patch carrying it is taken and changes nothing, as on
+	// Cloud SQL, rather than 501.
+	op, err = svc.Instances.Patch(project, name, &sqladmin.DatabaseInstance{GeminiConfig: &sqladmin.GeminiInstanceConfig{Entitled: true}}).Do()
+	if err != nil {
+		t.Fatalf("patch with geminiConfig: %v", err)
+	}
+	waitSQLOp(t, svc, project, op)
+	if in, err := svc.Instances.Get(project, name).Do(); err != nil || (in.GeminiConfig != nil && in.GeminiConfig.Entitled) {
+		t.Errorf("after a patch with geminiConfig.entitled: %v %+v, want it ignored", err, in.GeminiConfig)
+	}
+
 	version(kmspb.CryptoKeyVersion_DISABLED)
 	if in, err = svc.Instances.Get(project, name).Do(); err != nil || in.State != "SUSPENDED" ||
 		len(in.SuspensionReason) != 1 || in.SuspensionReason[0] != "KMS_KEY_ISSUE" {

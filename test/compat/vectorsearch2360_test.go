@@ -76,8 +76,8 @@ func vsMetadata(t *testing.T, m map[string]any) *structpb.Value {
 // delete folder removes and adds datapoints; the deployed index's
 // resources and the endpoint's display name change. A streaming brute-force
 // index takes UpsertDatapoints (dense, sparse, restricts) and
-// RemoveDatapoints, searched at once, with a hybrid query. A VPC or Private
-// Service Connect endpoint is UNIMPLEMENTED; the documented refusals hold.
+// RemoveDatapoints, searched at once, with a hybrid query. The documented
+// refusals hold.
 func TestVectorSearch(t *testing.T) {
 	h := New(t)
 	endpoint := runShardEndpoint(h, envRunLocalAI, EnvPrediction)
@@ -168,13 +168,15 @@ func TestVectorSearch(t *testing.T) {
 		t.Errorf("a tree-AH index without approximateNeighborsCount = %v, want InvalidArgument", err)
 	}
 
-	// A public endpoint; VPC and Private Service Connect are refused.
+	// A public endpoint; one both public and on a network is refused
+	// (the private ones are TestVectorSearchPrivateEndpointsFromAVM's).
 	for name, e := range map[string]*aiplatformpb.IndexEndpoint{
-		"VPC": {DisplayName: "vpc", Network: "projects/1/global/networks/default"},
-		"PSC": {DisplayName: "psc", PrivateServiceConnectConfig: &aiplatformpb.PrivateServiceConnectConfig{EnablePrivateServiceConnect: true}},
+		"public and VPC": {DisplayName: "vpc", PublicEndpointEnabled: true, Network: "projects/1/global/networks/default"},
+		"VPC and PSC": {DisplayName: "psc", Network: "projects/1/global/networks/default",
+			PrivateServiceConnectConfig: &aiplatformpb.PrivateServiceConnectConfig{EnablePrivateServiceConnect: true}},
 	} {
-		if _, err := ec.CreateIndexEndpoint(ctx, &aiplatformpb.CreateIndexEndpointRequest{Parent: parent, IndexEndpoint: e}); status.Code(err) != codes.Unimplemented {
-			t.Errorf("a %s index endpoint = %v, want Unimplemented", name, err)
+		if _, err := ec.CreateIndexEndpoint(ctx, &aiplatformpb.CreateIndexEndpointRequest{Parent: parent, IndexEndpoint: e}); status.Code(err) != codes.InvalidArgument {
+			t.Errorf("a %s index endpoint = %v, want InvalidArgument", name, err)
 		}
 	}
 	eop, err := ec.CreateIndexEndpoint(ctx, &aiplatformpb.CreateIndexEndpointRequest{Parent: parent, IndexEndpoint: &aiplatformpb.IndexEndpoint{
@@ -430,7 +432,9 @@ func TestVectorSearch(t *testing.T) {
 // gcloud-setup` writes, with egress to Google blocked.
 func TestGcloudAIVectorSearch(t *testing.T) {
 	h := New(t)
-	endpoint := runShardEndpoint(h, envRunLocalAI, EnvPrediction)
+	// Exported as PREDICTION too, which the gcloud session's aiplatform
+	// override reads (the run shard exports RUN_LOCALAI alone).
+	endpoint := shardEndpoint(h, envRunLocalAI, EnvPrediction)
 	shardEndpoint(h, "CLOUDBURROW_TEST_RUN_STORAGE", EnvStorage)
 	gcs := dataformStorage(t, h)
 	g := newGcloudSession(t, h)
@@ -680,10 +684,11 @@ output "domain" {
 // create_tree_ah_index from a Cloud Storage folder and one with
 // create_brute_force_index for streaming, upserts and removes datapoints,
 // update_embeddings the batch index, creates a public
-// MatchingEngineIndexEndpoint, deploys both, and queries through the
-// SDK's v1beta1 MatchServiceClient at the instance (the SDK's own
-// find_neighbors dials publicEndpointDomainName, which no local DNS
-// answers: docs/vectorsearch.md), then undeploys and deletes everything.
+// MatchingEngineIndexEndpoint, deploys both, and queries with the SDK's
+// own find_neighbors (a filter, return_full_datapoint) and
+// read_index_datapoints (#2364; aiplatform.init's api_endpoint sends them
+// to the instance) and its v1beta1 MatchServiceClient, then undeploys and
+// deletes everything.
 func TestPythonAIPlatformVectorSearch(t *testing.T) {
 	h := New(t)
 	endpoint := runShardEndpoint(h, envRunLocalAI, EnvPrediction)
@@ -734,6 +739,10 @@ func TestPythonAIPlatformVectorSearch(t *testing.T) {
 		AfterUpdate                     []string `json:"after_update"`
 		Read                            []string
 		Deleted                         bool
+		SDKNearest                      []string  `json:"sdk_nearest"`
+		SDKFiltered                     []string  `json:"sdk_filtered"`
+		SDKFullVector                   []float64 `json:"sdk_full_vector"`
+		SDKRead                         []string  `json:"sdk_read"`
 	}
 	line := ""
 	for _, l := range strings.Split(string(out), "\n") {
@@ -762,6 +771,12 @@ func TestPythonAIPlatformVectorSearch(t *testing.T) {
 	check("after update_embeddings", res.AfterUpdate, "a", "c", "b")
 	check("the streaming index after upsert and remove", res.Streamed, "s2")
 	check("read_index_datapoints", res.Read, "a")
+	check("the SDK's find_neighbors", res.SDKNearest, "a", "b")
+	check("the SDK's find_neighbors with a filter", res.SDKFiltered, "b")
+	check("the SDK's read_index_datapoints", res.SDKRead, "b")
+	if len(res.SDKFullVector) != 2 || res.SDKFullVector[1] != 1 {
+		t.Errorf("find_neighbors' return_full_datapoint vector = %v, want [0 1]", res.SDKFullVector)
+	}
 	if !res.Deleted {
 		t.Error("the flow did not delete its resources")
 	}

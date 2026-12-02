@@ -10,7 +10,8 @@
       "patches/cloud-spanner-emulator/0001-apply-cloudburrow-googlesql-patch.patch",
       "patches/cloud-spanner-emulator/0002-graph-predicates-and-cheapest-path.patch",
       "patches/cloud-spanner-emulator/0003-graph-regression-tests.patch",
-      "patches/cloud-spanner-emulator/0004-graphs-in-named-schemas.patch"
+      "patches/cloud-spanner-emulator/0004-graphs-in-named-schemas.patch",
+      "patches/cloud-spanner-emulator/0005-postgresql-roles-and-placements.patch"
     ]
   },
   "googlesql": {

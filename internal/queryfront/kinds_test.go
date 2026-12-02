@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	pb "cloud.google.com/go/datastore/apiv1/datastorepb"
+	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/types/known/wrapperspb"
@@ -116,13 +117,85 @@ func TestNativeKindQuery(t *testing.T) {
 		t.Fatalf("__Stat_Kind__ query: ok %v, %v", ok, err)
 	}
 
-	// A Datastore mode or the default database is not answered here.
-	for _, db := range []string{"other", "", "(default)"} {
-		if _, ok, _ := d.nativeRunQuery(ctx, kindReq(db, &pb.Query{})); ok {
-			t.Fatalf("database %q answered as Native mode", db)
+	// A Datastore mode database is not answered here, nor a query of
+	// the default database but its kind query (TestDefaultKindQuery).
+	if _, ok, _ := d.nativeRunQuery(ctx, kindReq("other", &pb.Query{})); ok {
+		t.Fatal("database other answered as Native mode")
+	}
+	for _, db := range []string{"", "(default)"} {
+		if _, ok, _ := d.nativeRunQuery(ctx, kindReq(db, &pb.Query{Kind: []*pb.KindExpression{{Name: "users"}}})); ok {
+			t.Fatalf("database %q's users query answered here", db)
 		}
 	}
 	if len(f.asked) == 0 || f.asked[0] != "projects/p/databases/src" {
 		t.Fatalf("kinds asked for %v", f.asked)
+	}
+}
+
+// fakeEmulator answers the Datastore emulator's own kind query, a page at
+// a time.
+type fakeEmulator struct {
+	pb.DatastoreClient
+	kinds []string
+	calls int
+}
+
+func (f *fakeEmulator) RunQuery(_ context.Context, req *pb.RunQueryRequest, _ ...grpc.CallOption) (*pb.RunQueryResponse, error) {
+	f.calls++
+	q := req.GetQuery()
+	if len(q.GetKind()) != 1 || q.GetKind()[0].GetName() != "__kind__" || req.GetPartitionId().GetNamespaceId() != "" {
+		return nil, status.Error(codes.InvalidArgument, "not the kind query")
+	}
+	start := 0
+	if c := q.GetStartCursor(); len(c) > 0 {
+		start = int(c[0])
+	}
+	end := min(start+1, len(f.kinds))
+	b := &pb.QueryResultBatch{MoreResults: pb.QueryResultBatch_NOT_FINISHED, EndCursor: []byte{byte(end)}}
+	if end == len(f.kinds) {
+		b.MoreResults = pb.QueryResultBatch_NO_MORE_RESULTS
+	}
+	for _, k := range f.kinds[start:end] {
+		b.EntityResults = append(b.EntityResults, &pb.EntityResult{Entity: &pb.Entity{Key: &pb.Key{
+			Path: []*pb.Key_PathElement{{Kind: "__kind__", IdType: &pb.Key_PathElement_Name{Name: k}}}}}})
+	}
+	return &pb.RunQueryResponse{Batch: b}, nil
+}
+
+// TestDefaultKindQuery (#2256): the (default) database's `__kind__` query
+// lists its Firestore documents' collection IDs and its Datastore
+// entities' kinds together, with the kind query's filters and paging; in
+// another namespace, in a transaction or at a read time it goes to the
+// emulator as before.
+func TestDefaultKindQuery(t *testing.T) {
+	f := &fakeNative{native: map[string][]string{"projects/p/databases/(default)": {"messages", "users"}}}
+	emu := &fakeEmulator{kinds: []string{"Fruit", "users"}}
+	d := &Datastore{native: f, client: emu}
+	ctx := context.Background()
+	for _, db := range []string{"", "(default)"} {
+		resp, ok, err := d.nativeRunQuery(ctx, kindReq(db, &pb.Query{}))
+		if !ok || err != nil {
+			t.Fatalf("database %q: ok %v, %v", db, ok, err)
+		}
+		if got := kindNames(t, resp); got != "Fruit,messages,users" {
+			t.Fatalf("database %q's kinds %q", db, got)
+		}
+	}
+	resp, _, err := d.nativeRunQuery(ctx, kindReq("", &pb.Query{Limit: wrapperspb.Int32(2)}))
+	if got := kindNames(t, resp); err != nil || got != "Fruit,messages" || resp.GetBatch().GetMoreResults() != pb.QueryResultBatch_MORE_RESULTS_AFTER_LIMIT {
+		t.Fatalf("first page %q %v", got, err)
+	}
+	resp, _, _ = d.nativeRunQuery(ctx, kindReq("", &pb.Query{Limit: wrapperspb.Int32(2), StartCursor: resp.GetBatch().GetEndCursor()}))
+	if got := kindNames(t, resp); got != "users" {
+		t.Fatalf("second page %q", got)
+	}
+	for name, req := range map[string]*pb.RunQueryRequest{
+		"namespace":   {ProjectId: "p", PartitionId: &pb.PartitionId{ProjectId: "p", NamespaceId: "ns"}},
+		"transaction": {ProjectId: "p", ReadOptions: &pb.ReadOptions{ConsistencyType: &pb.ReadOptions_Transaction{Transaction: []byte("t")}}},
+	} {
+		req.QueryType = &pb.RunQueryRequest_Query{Query: &pb.Query{Kind: []*pb.KindExpression{{Name: "__kind__"}}}}
+		if _, ok, _ := d.nativeRunQuery(ctx, req); ok {
+			t.Fatalf("the %s kind query was answered here", name)
+		}
 	}
 }

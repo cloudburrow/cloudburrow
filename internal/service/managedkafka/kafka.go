@@ -3,10 +3,12 @@ package managedkafka
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"regexp"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
 	mkpb "cloud.google.com/go/managedkafka/apiv1/managedkafkapb"
@@ -14,11 +16,13 @@ import (
 	"github.com/twmb/franz-go/pkg/kerr"
 	"github.com/twmb/franz-go/pkg/kgo"
 	"github.com/twmb/franz-go/pkg/kmsg"
+	"github.com/twmb/franz-go/pkg/sasl/plain"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/types/known/emptypb"
 
 	"github.com/cloudburrow/cloudburrow/internal/aipfilter"
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
+	"github.com/cloudburrow/cloudburrow/internal/components"
 )
 
 // Topics and consumer groups are the brokers' own: every call reads or
@@ -30,6 +34,35 @@ import (
 type admin struct {
 	cl  *kgo.Client
 	adm *kadm.Client
+
+	mu      sync.Mutex
+	created map[string]time.Time // topics this admin created, by when
+}
+
+// fresh reports whether topic was created in the last 30 seconds: each
+// broker learns of a topic from the controller's metadata log, and under
+// load one may not have it yet when the next call reaches it.
+func (a *admin) fresh(topic string) bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	t, ok := a.created[topic]
+	return ok && time.Since(t) < 30*time.Second
+}
+
+// retryFresh runs op, again every 200ms for up to ten seconds while it
+// fails with an unknown topic and the topic is fresh.
+func (a *admin) retryFresh(ctx context.Context, topic string, op func() error) error {
+	for attempt := 0; ; attempt++ {
+		err := op()
+		if attempt >= 50 || !a.fresh(topic) || !(errors.Is(err, kerr.UnknownTopicOrPartition) || errors.Is(err, kerr.UnknownTopicID)) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 }
 
 // newAdmin is an admin client of the brokers at addrs (their host
@@ -43,6 +76,7 @@ func newAdmin(spec Spec, addrs []string) *admin {
 	}
 	d := &net.Dialer{Timeout: 10 * time.Second}
 	cl, err := kgo.NewClient(kgo.SeedBrokers(addrs[0]), kgo.ClientID("cloudburrow-managedkafka"),
+		kgo.SASL(plain.Auth{User: components.KafkaAdminUser, Pass: spec.AdminSecret}.AsMechanism()),
 		kgo.Dialer(func(ctx context.Context, network, host string) (net.Conn, error) {
 			if h, _, err := net.SplitHostPort(host); err == nil {
 				if a, ok := byHost[h]; ok {
@@ -60,6 +94,40 @@ func newAdmin(spec Spec, addrs []string) *admin {
 }
 
 func (a *admin) close() { a.cl.Close() }
+
+// upsertSCRAM sets user's SCRAM-SHA-512 password, which the brokers apply
+// through their metadata log, and waits until they know it.
+func (a *admin) upsertSCRAM(ctx context.Context, user, password string) error {
+	deadline := time.Now().Add(90 * time.Second)
+	for {
+		rs, err := a.adm.AlterUserSCRAMs(ctx, nil, []kadm.UpsertSCRAM{{User: user, Mechanism: kadm.ScramSha512,
+			Iterations: scramIterations, Password: password}})
+		if err == nil {
+			err = rs.Error()
+		}
+		if err == nil {
+			ds, derr := a.adm.DescribeUserSCRAMs(ctx, user)
+			if derr == nil && ds[user].Err == nil && len(ds[user].CredInfos) > 0 {
+				return nil
+			}
+			err = derr
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			if err == nil {
+				err = errors.New("the brokers do not list the login yet")
+			}
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(500 * time.Millisecond):
+		}
+	}
+}
+
+// scramIterations is Kafka's least for SCRAM-SHA-512.
+const scramIterations = 4096
 
 var (
 	topicRE = regexp.MustCompile(`^(projects/[^/]+/locations/[^/]+/clusters/[^/]+)/topics/([^/]+)$`)
@@ -136,6 +204,18 @@ func (a *admin) overrides(ctx context.Context, topics ...string) (map[string]map
 		return out, nil
 	}
 	rcs, err := a.adm.DescribeTopicConfigs(ctx, topics...)
+	// A topic just created may be unknown to the broker asked (fresh).
+	for attempt := 0; attempt < 50 && len(topics) == 1 && a.fresh(topics[0]); attempt++ {
+		if err == nil && (len(rcs) == 0 || !errors.Is(rcs[0].Err, kerr.UnknownTopicOrPartition)) {
+			break
+		}
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+		rcs, err = a.adm.DescribeTopicConfigs(ctx, topics...)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -214,13 +294,27 @@ func (s *Server) GetTopic(ctx context.Context, req *mkpb.GetTopicRequest) (*mkpb
 }
 
 func (a *admin) topic(ctx context.Context, cluster, topic, name string) (*mkpb.Topic, error) {
-	details, err := a.adm.ListTopics(ctx, topic)
-	if err != nil {
-		return nil, kafkaErr(err, name)
-	}
-	d, ok := details[topic]
-	if !ok {
-		return nil, apierror.NotFound("Resource '%s' was not found", name)
+	var d kadm.TopicDetail
+	for attempt := 0; ; attempt++ {
+		details, err := a.adm.ListTopics(ctx, topic)
+		if err != nil {
+			return nil, kafkaErr(err, name)
+		}
+		var ok bool
+		d, ok = details[topic]
+		missing := !ok || errors.Is(d.Err, kerr.UnknownTopicOrPartition)
+		if missing && attempt < 50 && a.fresh(topic) {
+			select {
+			case <-ctx.Done():
+				return nil, ctx.Err()
+			case <-time.After(200 * time.Millisecond):
+			}
+			continue
+		}
+		if !ok {
+			return nil, apierror.NotFound("Resource '%s' was not found", name)
+		}
+		break
 	}
 	if d.Err != nil {
 		return nil, kafkaErr(d.Err, name)
@@ -262,6 +356,15 @@ func (s *Server) CreateTopic(ctx context.Context, req *mkpb.CreateTopicRequest) 
 	if _, err := a.adm.CreateTopic(ctx, t.GetPartitionCount(), int16(t.GetReplicationFactor()), cfg, id); err != nil {
 		return nil, kafkaErr(err, name)
 	}
+	// The controller answers before every broker's metadata has the
+	// topic; Google's CreateTopic returns a topic the next call finds.
+	a.mu.Lock()
+	if a.created == nil {
+		a.created = map[string]time.Time{}
+	}
+	a.created[id] = time.Now()
+	a.mu.Unlock()
+	a.waitTopic(ctx, id)
 	configs := t.GetConfigs()
 	if len(configs) == 0 {
 		configs = nil
@@ -325,10 +428,13 @@ func (s *Server) UpdateTopic(ctx context.Context, req *mkpb.UpdateTopicRequest) 
 		case n < cur.GetPartitionCount():
 			return nil, apierror.InvalidArgument("topic.partition_count can only be increased, not from %d to %d", cur.GetPartitionCount(), n)
 		case n > cur.GetPartitionCount():
-			rs, err := a.adm.UpdatePartitions(ctx, int(n), topic)
-			if err == nil {
-				err = rs.Error()
-			}
+			err := a.retryFresh(ctx, topic, func() error {
+				rs, err := a.adm.UpdatePartitions(ctx, int(n), topic)
+				if err == nil {
+					err = rs.Error()
+				}
+				return err
+			})
 			if err != nil {
 				return nil, kafkaErr(err, in.GetName())
 			}
@@ -354,15 +460,17 @@ func (s *Server) UpdateTopic(ctx context.Context, req *mkpb.UpdateTopicRequest) 
 		}
 	}
 	if len(alter) > 0 {
-		rs, err := a.adm.AlterTopicConfigs(ctx, alter, topic)
-		if err == nil {
-			for _, r := range rs {
-				if r.Err != nil {
-					err = r.Err
-					break
+		err := a.retryFresh(ctx, topic, func() error {
+			rs, err := a.adm.AlterTopicConfigs(ctx, alter, topic)
+			if err == nil {
+				for _, r := range rs {
+					if r.Err != nil {
+						return r.Err
+					}
 				}
 			}
-		}
+			return err
+		})
 		if err != nil {
 			return nil, kafkaErr(err, in.GetName())
 		}
@@ -591,4 +699,102 @@ func (s *Server) DeleteConsumerGroup(ctx context.Context, req *mkpb.DeleteConsum
 		return nil, kafkaErr(err, req.GetName())
 	}
 	return &emptypb.Empty{}, nil
+}
+
+// waitInSync waits until every partition, the internal topics' too, has
+// all its replicas in sync: a restarted broker has caught up.
+func (a *admin) waitInSync(ctx context.Context) error {
+	deadline := time.Now().Add(5 * time.Minute)
+	var last error
+	for {
+		details, err := a.adm.ListTopicsWithInternal(ctx)
+		if err == nil {
+			err = details.Error()
+		}
+		if err == nil {
+			behind := 0
+			for _, t := range details {
+				for _, p := range t.Partitions {
+					if len(p.ISR) < len(p.Replicas) || p.Leader < 0 {
+						behind++
+					}
+				}
+			}
+			if behind == 0 {
+				return nil
+			}
+			err = fmt.Errorf("%d partitions are under-replicated", behind)
+		}
+		last = err
+		if time.Now().After(deadline) {
+			return last
+		}
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+// rebalance spreads every topic's partitions over brokers 0..n-1, each
+// partition's replicas on consecutive brokers from a rotating start, as
+// Google rebalances a cluster scaled up with AUTO_REBALANCE_ON_SCALE_UP.
+func (a *admin) rebalance(ctx context.Context, n int) error {
+	details, err := a.adm.ListTopics(ctx)
+	if err != nil {
+		return err
+	}
+	req := kadm.AlterPartitionAssignmentsReq{}
+	next := 0
+	for _, topic := range details.Names() {
+		d := details[topic]
+		for p := int32(0); p < int32(len(d.Partitions)); p++ {
+			rf := len(d.Partitions[p].Replicas)
+			if rf == 0 || rf > n {
+				continue
+			}
+			replicas := make([]int32, rf)
+			for i := range replicas {
+				replicas[i] = int32((next + i) % n)
+			}
+			next++
+			req.Assign(topic, p, replicas)
+		}
+	}
+	if len(req) == 0 {
+		return nil
+	}
+	rs, err := a.adm.AlterPartitionAssignments(ctx, req)
+	if err != nil {
+		return err
+	}
+	return rs.Error()
+}
+
+// waitTopic waits, at most ten seconds, until the brokers' metadata lists
+// topic with a leader for every partition.
+func (a *admin) waitTopic(ctx context.Context, topic string) {
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		td, err := a.adm.ListTopics(ctx, topic)
+		if err == nil {
+			if d, ok := td[topic]; ok && d.Err == nil && len(d.Partitions) > 0 {
+				ready := true
+				for _, p := range d.Partitions {
+					if p.Leader < 0 || p.Err != nil {
+						ready = false
+					}
+				}
+				if ready {
+					return
+				}
+			}
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 }

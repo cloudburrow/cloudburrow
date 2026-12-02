@@ -10,6 +10,7 @@ import (
 	"io"
 	"math/big"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"regexp"
 	"sort"
@@ -182,6 +183,10 @@ func (a iamAnalysis) serveAsset(w http.ResponseWriter, r *http.Request) {
 	p := strings.TrimPrefix(r.URL.Path, "/v1/")
 	var err error
 	var out any
+	if err := a.authorizeAsset(r, p); err != nil {
+		iameval.WriteJSONStatus(w, err)
+		return
+	}
 	switch {
 	case isInventoryPath(r.URL.Path) && !strings.Contains(p, savedQueriesPart):
 		out, err = a.serveInventory(r, p)
@@ -1451,6 +1456,36 @@ func consoleAssetRequest(ctx context.Context, project, call string, body json.Ra
 		return mk(http.MethodPost, "/v1/"+scope+savedQueriesPart+"?savedQueryId="+url.QueryEscape(in.ID), b), nil
 	case "saved-delete":
 		return mk(http.MethodDelete, "/v1/"+in.Name, nil), nil
+	case "asset-api":
+		// The Asset Inventory page's feeds, export, asset list and query
+		// tabs and the Policy Analyzer's saved query editing (#2366): one
+		// Cloud Asset method, by its REST path under /v1/.
+		var call struct {
+			Method string          `json:"method"`
+			Path   string          `json:"path"`
+			Query  url.Values      `json:"query"`
+			Body   json.RawMessage `json:"body"`
+		}
+		if err := json.Unmarshal(body, &call); err != nil {
+			return nil, fmt.Errorf("malformed request: %v", err)
+		}
+		switch call.Method {
+		case http.MethodGet, http.MethodPost, http.MethodPatch, http.MethodDelete:
+		default:
+			return nil, fmt.Errorf("no such method %q", call.Method)
+		}
+		u := "/v1/" + strings.TrimPrefix(call.Path, "/")
+		if strings.Contains(call.Path, "..") || !isAssetPath(httptest.NewRequest(http.MethodGet, u, nil)) {
+			return nil, fmt.Errorf("%s is not a Cloud Asset method", call.Path)
+		}
+		if len(call.Query) > 0 {
+			u += "?" + call.Query.Encode()
+		}
+		var b []byte
+		if len(call.Body) > 0 && string(call.Body) != "null" {
+			b = call.Body
+		}
+		return mk(call.Method, u, b), nil
 	case "asset-search", "asset-iam-search", "asset-history":
 		// The Asset Inventory page (#2361).
 		var inv consoleInventory

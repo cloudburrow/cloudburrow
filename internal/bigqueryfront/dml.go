@@ -347,6 +347,10 @@ func (f front) runQuery(w http.ResponseWriter, r *http.Request, q queryOptions, 
 		f.dryRunScript(w, r, q, insert)
 		return
 	}
+	if insert && (q.UseLegacySQL == nil || !*q.UseLegacySQL) && dryRun(r, insert) { // #2266, dryschema.go
+		f.dryRunSchema(w, r, q)
+		return
+	}
 	if q.UseLegacySQL != nil && *q.UseLegacySQL || dryRun(r, insert) {
 		f.serveQuery(w, r, q, insert)
 		return

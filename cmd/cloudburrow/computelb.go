@@ -8,8 +8,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/egress"
@@ -185,3 +187,83 @@ func (d *execDatagrams) Close() error {
 	d.cancel()
 	return nil
 }
+
+// tcpRelayScript relays one TCP connection from inside an instance to
+// ARGV[0]:ARGV[1], an address of its own: stdin to the socket and the
+// socket to stdout, until the socket closes. perl-base, as udpRelayScript.
+const tcpRelayScript = `use IO::Socket::INET; use IO::Select; binmode STDIN; binmode STDOUT; $|=1;
+my $s=IO::Socket::INET->new(PeerAddr=>$ARGV[0],PeerPort=>$ARGV[1],Proto=>"tcp",Timeout=>3) or die "connect: $!";
+binmode $s; my $sel=IO::Select->new(\*STDIN,$s);
+while(my @r=$sel->can_read){for my $h(@r){my $d; my $n=sysread($h,$d,65536);
+ if(!$n){exit 0 if $h==$s; $sel->remove(\*STDIN); shutdown($s,1); next}
+ if($h==$s){syswrite(STDOUT,$d) or exit 0} else {syswrite($s,$d) or exit 0}}}`
+
+// InstanceDial connects to addr (host:port), an address of the running
+// instance vm's own, from inside it, through kubectl exec into its pod:
+// unlike InstanceAddr's tunnel, it reaches a server that listens on the
+// instance's interface address alone (compute.InstanceDialer).
+func (l *computeLB) InstanceDial(ctx context.Context, vm compute.VMSpec, addr string) (net.Conn, error) {
+	host, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	bg, cancel := context.WithCancel(ctx)
+	in, out, wait, err := k8s.New(l.cfg.KubeconfigPath(), "", l.vms.ns()).Duplex(bg, "exec", "-i", vm.Key, "-c", "vm",
+		"--", "perl", "-e", tcpRelayScript, host, port)
+	if err != nil {
+		cancel()
+		return nil, err
+	}
+	go func() { _ = wait() }()
+	return &execConn{in: in, out: out, cancel: cancel, remote: addr}, nil
+}
+
+// execConn is a TCP connection carried over an exec's stdin and stdout.
+// A deadline closes it.
+type execConn struct {
+	in     io.WriteCloser
+	out    io.ReadCloser
+	cancel context.CancelFunc
+	remote string
+	mu     sync.Mutex
+	timer  *time.Timer
+}
+
+func (c *execConn) Read(b []byte) (int, error)  { return c.out.Read(b) }
+func (c *execConn) Write(b []byte) (int, error) { return c.in.Write(b) }
+
+func (c *execConn) Close() error {
+	c.mu.Lock()
+	if c.timer != nil {
+		c.timer.Stop()
+	}
+	c.mu.Unlock()
+	_ = c.in.Close()
+	c.cancel()
+	return nil
+}
+
+func (c *execConn) LocalAddr() net.Addr  { return execAddr("exec") }
+func (c *execConn) RemoteAddr() net.Addr { return execAddr(c.remote) }
+
+func (c *execConn) SetDeadline(t time.Time) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.timer != nil {
+		c.timer.Stop()
+		c.timer = nil
+	}
+	if !t.IsZero() {
+		c.timer = time.AfterFunc(time.Until(t), func() { _ = c.in.Close(); c.cancel() })
+	}
+	return nil
+}
+
+func (c *execConn) SetReadDeadline(t time.Time) error  { return c.SetDeadline(t) }
+func (c *execConn) SetWriteDeadline(t time.Time) error { return c.SetDeadline(t) }
+
+// execAddr is an execConn's address.
+type execAddr string
+
+func (a execAddr) Network() string { return "tcp" }
+func (a execAddr) String() string  { return string(a) }

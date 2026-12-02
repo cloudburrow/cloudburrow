@@ -70,7 +70,8 @@
         "patches/bigquery-emulator/0103-keep-query-priority.patch",
         "patches/bigquery-emulator/0110-change-table-reads-take-the-write-lock.patch",
         "patches/bigquery-emulator/0113-dataset-delete-in-one-pass.patch",
-        "patches/bigquery-emulator/0114-temp-database-speed.patch"
+        "patches/bigquery-emulator/0114-temp-database-speed.patch",
+        "patches/bigquery-emulator/0115-schemaless-table.patch"
       ]
     },
     {

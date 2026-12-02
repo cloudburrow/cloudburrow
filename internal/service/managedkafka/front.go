@@ -23,7 +23,6 @@ package managedkafka
 // password is not built yet.
 
 import (
-	"bufio"
 	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
@@ -45,8 +44,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/twmb/franz-go/pkg/kmsg"
 )
 
 // SASLPort is the port Google's bootstrap address names (gcloud's
@@ -60,15 +57,32 @@ const (
 )
 
 // Authorizer checks an access token may connect to cluster
-// (managedkafka.clusters.connect) and answers the principal's email.
-type Authorizer func(ctx context.Context, cluster, token string) (email string, err error)
+// (managedkafka.clusters.connect) and answers the principal's email and
+// when the token expires.
+type Authorizer func(ctx context.Context, cluster, token string) (email string, expires time.Time, err error)
+
+// KeyAuthorizer checks a service account key (its JSON) is one the
+// instance issued, live, whose account may connect to cluster, and
+// answers the account's email.
+type KeyAuthorizer func(ctx context.Context, cluster string, keyJSON []byte) (email string, err error)
+
+// MaxSession is how long a session lasts before the client must
+// re-authenticate: Google's brokers "require clients to re-authenticate
+// every 30 minutes, enforced by the connections.max.reauth.ms broker
+// property" (troubleshooting/troubleshoot-clusters, read 2026-12-01).
+const MaxSession = 30 * time.Minute
 
 // FrontOptions configure the front.
 type FrontOptions struct {
 	// Dir keeps the CA (CAFile); "" makes one in memory.
 	Dir string
-	// Authorize checks each client's credentials.
+	// Authorize checks an access token.
 	Authorize Authorizer
+	// AuthorizeKey checks a service account key, PLAIN's other password.
+	AuthorizeKey KeyAuthorizer
+	// MaxSession bounds a session (MaxSession when 0); a token's expiry
+	// ends it sooner.
+	MaxSession time.Duration
 	// Logf logs what a connection does wrong; nil logs nothing.
 	Logf func(format string, args ...any)
 }
@@ -77,6 +91,9 @@ type FrontOptions struct {
 type Front struct {
 	ln   net.Listener
 	opts FrontOptions
+	srv  *Server
+	// signIn signs a session in to the broker; nil is SCRAM (tests set it).
+	signIn func(ss *session, addr, email string) error
 
 	ca     *x509.Certificate
 	caKey  *ecdsa.PrivateKey
@@ -95,7 +112,7 @@ type route struct {
 
 // NewFront listens on addr and serves s's clusters there.
 func NewFront(s *Server, addr string, opts FrontOptions) (*Front, error) {
-	f := &Front{opts: opts, routes: map[string]route{}, certs: map[string]*tls.Certificate{}, conns: map[net.Conn]struct{}{}}
+	f := &Front{opts: opts, srv: s, routes: map[string]route{}, certs: map[string]*tls.Certificate{}, conns: map[net.Conn]struct{}{}}
 	if err := f.loadCA(time.Now()); err != nil {
 		return nil, fmt.Errorf("the Managed Service for Apache Kafka CA: %w", err)
 	}
@@ -175,46 +192,6 @@ func (f *Front) track(c net.Conn, on bool) bool {
 	}
 	delete(f.conns, c)
 	return true
-}
-
-// handle serves one client connection: TLS, the SASL handshake, then the
-// broker.
-func (f *Front) handle(raw net.Conn) {
-	if !f.track(raw, true) {
-		_ = raw.Close()
-		return
-	}
-	defer f.track(raw, false)
-	defer raw.Close()
-	conn := tls.Server(raw, &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: f.certificate})
-	_ = conn.SetDeadline(time.Now().Add(30 * time.Second))
-	if err := conn.Handshake(); err != nil {
-		// Plaintext Kafka, or a name the front does not serve.
-		f.logf("managedkafka: %s: TLS: %v", raw.RemoteAddr(), err)
-		return
-	}
-	f.mu.Lock()
-	rt, ok := f.routes[strings.ToLower(conn.ConnectionState().ServerName)]
-	f.mu.Unlock()
-	if !ok {
-		return
-	}
-	up, err := net.DialTimeout("tcp", rt.addr, 10*time.Second)
-	if err != nil {
-		f.logf("managedkafka: %s: broker %s: %v", rt.cluster, rt.addr, err)
-		return
-	}
-	defer up.Close()
-	in := bufio.NewReader(conn)
-	if !f.authenticate(conn, in, up, rt.cluster) {
-		return
-	}
-	_ = conn.SetDeadline(time.Time{})
-	done := make(chan struct{}, 2)
-	go func() { _, _ = io.Copy(up, in); _ = up.(*net.TCPConn).CloseWrite(); done <- struct{}{} }()
-	go func() { _, _ = io.Copy(conn, up); _ = conn.CloseWrite(); done <- struct{}{} }()
-	<-done
-	<-done
 }
 
 // maxPreAuthFrame bounds a request before authentication, as Kafka's
@@ -313,144 +290,6 @@ const (
 	mechanismPlain              = "PLAIN"
 )
 
-// authenticate runs the connection's requests until it has authenticated
-// (true) or failed (false). ApiVersions goes to the broker.
-func (f *Front) authenticate(conn net.Conn, in *bufio.Reader, up net.Conn, cluster string) bool {
-	mechanism := ""
-	for {
-		frame, err := readFrame(in, maxPreAuthFrame)
-		if err != nil {
-			return false
-		}
-		h, err := parseHeader(frame, requestFlexible)
-		if err != nil {
-			return false
-		}
-		switch h.key {
-		case 18: // ApiVersions, before and between the SASL requests.
-			if writeFrame(up, frame) != nil {
-				return false
-			}
-			resp, err := readFrame(up, 1<<20)
-			if err != nil || writeFrame(conn, resp) != nil {
-				return false
-			}
-		case 17: // SaslHandshake
-			req := kmsg.NewPtrSASLHandshakeRequest()
-			req.Version = h.version
-			if h.version > 1 || req.ReadFrom(h.body) != nil {
-				return false
-			}
-			resp := kmsg.NewPtrSASLHandshakeResponse()
-			resp.Version = h.version
-			resp.SupportedMechanisms = []string{mechanismOAuthBearer, mechanismPlain}
-			switch strings.ToUpper(req.Mechanism) {
-			case mechanismOAuthBearer, mechanismPlain:
-				mechanism = strings.ToUpper(req.Mechanism)
-			default:
-				resp.ErrorCode = errUnsupportedSASLMechanism
-			}
-			if respond(conn, h.corr, false, resp.AppendTo(nil)) != nil || resp.ErrorCode != 0 {
-				return false
-			}
-			if h.version == 0 {
-				// SaslHandshake v0: the token follows as a bare frame, and
-				// the answer is a bare frame, empty on success.
-				tok, err := readFrame(in, maxPreAuthFrame)
-				if err != nil {
-					return false
-				}
-				if _, err := f.check(mechanism, tok, cluster); err != nil {
-					f.logf("managedkafka: %s: %s: %v", cluster, mechanism, err)
-					return false
-				}
-				return writeFrame(conn, nil) == nil
-			}
-		case 36: // SaslAuthenticate
-			req := kmsg.NewPtrSASLAuthenticateRequest()
-			req.Version = h.version
-			flexible := h.version >= 2
-			if h.version > 2 || req.ReadFrom(h.body) != nil {
-				return false
-			}
-			resp := kmsg.NewPtrSASLAuthenticateResponse()
-			resp.Version = h.version
-			var authErr error
-			if mechanism == "" {
-				resp.ErrorCode = errIllegalSASLState
-				authErr = errors.New("SaslAuthenticate before SaslHandshake")
-			} else if _, authErr = f.check(mechanism, req.SASLAuthBytes, cluster); authErr != nil {
-				resp.ErrorCode = errSASLAuthenticationFailed
-			}
-			if authErr != nil {
-				msg := authErr.Error()
-				resp.ErrorMessage = &msg
-				f.logf("managedkafka: %s: %s: %v", cluster, mechanism, authErr)
-			}
-			if respond(conn, h.corr, flexible, resp.AppendTo(nil)) != nil {
-				return false
-			}
-			return authErr == nil
-		default:
-			// Anything else before authentication: the broker of a SASL
-			// listener closes the connection.
-			return false
-		}
-	}
-}
-
-// check authenticates one SASL exchange and answers the principal.
-// UNVERIFIED wording of the failures: Google publishes none. Docs
-// re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/authentication-kafka.
-func (f *Front) check(mechanism string, auth []byte, cluster string) (string, error) {
-	var user, token string
-	switch mechanism {
-	case mechanismPlain:
-		parts := strings.Split(string(auth), "\x00")
-		if len(parts) != 3 || parts[1] == "" || parts[2] == "" {
-			return "", errors.New("Authentication failed: malformed PLAIN credentials")
-		}
-		user, token = parts[1], parts[2]
-		if keyJSON(token) {
-			return "", errors.New("Authentication failed: a service account key as the PLAIN password is not built yet in CloudBurrow (#2358); use an access token")
-		}
-	case mechanismOAuthBearer:
-		tok, err := bearerOf(auth)
-		if err != nil {
-			return "", fmt.Errorf("Authentication failed: %v", err)
-		}
-		user, token, err = googleToken(tok)
-		if err != nil {
-			return "", fmt.Errorf("Authentication failed: %v", err)
-		}
-	default:
-		return "", errors.New("Authentication failed: no SASL mechanism")
-	}
-	if f.opts.Authorize == nil {
-		return "", errors.New("Authentication failed: this instance checks no credentials")
-	}
-	email, err := f.opts.Authorize(context.Background(), cluster, token)
-	if err != nil {
-		return "", fmt.Errorf("Authentication failed: %v", err)
-	}
-	if !strings.EqualFold(email, user) {
-		return "", fmt.Errorf("Authentication failed: the username %q is not the principal of the access token", user)
-	}
-	return email, nil
-}
-
-// keyJSON is whether a PLAIN password is a base64 service account key.
-func keyJSON(p string) bool {
-	b, err := base64.StdEncoding.DecodeString(p)
-	if err != nil {
-		return false
-	}
-	var k struct {
-		Type string `json:"type"`
-	}
-	return json.Unmarshal(b, &k) == nil && k.Type == "service_account"
-}
-
 // bearerOf is the token of an OAUTHBEARER client's first message (RFC
 // 7628): "n,,\x01auth=Bearer TOKEN\x01...\x01\x01".
 func bearerOf(msg []byte) (string, error) {
@@ -536,18 +375,23 @@ func (f *Front) certificate(hello *tls.ClientHelloInfo) (*tls.Certificate, error
 // issue makes a cluster's server certificate: *.DOMAIN, which is
 // bootstrap.DOMAIN and every broker-N.DOMAIN.
 func (f *Front) issue(domain string, now time.Time) (*tls.Certificate, error) {
+	return f.issueNames([]string{"*." + domain}, now)
+}
+
+// issueNames makes a server certificate for names, signed by the CA.
+func (f *Front) issueNames(names []string, now time.Time) (*tls.Certificate, error) {
 	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 	if err != nil {
 		return nil, err
 	}
 	tmpl := &x509.Certificate{
 		SerialNumber: serial(),
-		Subject:      pkix.Name{Organization: []string{"CloudBurrow"}, CommonName: "*." + domain},
+		Subject:      pkix.Name{Organization: []string{"CloudBurrow"}, CommonName: names[0]},
 		NotBefore:    now.Add(-time.Hour),
 		NotAfter:     now.Add(90 * 24 * time.Hour),
 		KeyUsage:     x509.KeyUsageDigitalSignature,
 		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
-		DNSNames:     []string{"*." + domain},
+		DNSNames:     names,
 	}
 	der, err := x509.CreateCertificate(rand.Reader, tmpl, f.ca, &k.PublicKey, f.caKey)
 	if err != nil {
@@ -630,4 +474,10 @@ func (f *Front) loadCA(now time.Time) error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(f.opts.Dir, CAFile), f.caPEM, 0o600)
+}
+
+// tlsServer is the client's TLS connection: the cluster's certificate by
+// the name it asks for.
+func tlsServer(f *Front, raw net.Conn) *tls.Conn {
+	return tls.Server(raw, &tls.Config{MinVersion: tls.VersionTLS12, GetCertificate: f.certificate})
 }

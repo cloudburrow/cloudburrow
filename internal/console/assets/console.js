@@ -279,7 +279,7 @@ const VPC_ADDRESS_TABS = ["/networking/addresses/list", "/networking/addresses/i
 // Google's path, /net-services/psc/list/consumers.
 const PSC_TABS = ["/net-services/psc/list/consumers", "/net-services/psc/published", "/net-services/psc/list/policies"];
 // Cloud DNS's tabs (#2350): Zones, DNS server policies and Response
-// policies, the last two a later round. The tabs' paths are UNVERIFIED
+// policies (round 2). The tabs' paths are UNVERIFIED
 // (re-read 2026-11-30: https://docs.cloud.google.com/dns/docs/zones).
 const DNS_TABS = ["/net-services/dns/zones", "/net-services/dns/policies", "/net-services/dns/response-policies"];
 // Service Directory's tabs (#2357, service-directory/docs/configuring-service-directory):
@@ -711,6 +711,8 @@ const ROUTES = [
   // with its Configurations, Brokers, Topics and Consumer groups.
   { path: "/managedkafka/clusters", service: "managedkafka", icon: "managedkafka", title: "Clusters", kind: "Cluster",
     section: "Integration services", product: "managedkafka", productTitle: "Managed Service for Apache Kafka" },
+  { path: "/managedkafka/connect-clusters", service: "managedkafka-connect", icon: "managedkafka", title: "Connect clusters", kind: "Connect cluster",
+    section: "Integration services", product: "managedkafka", productTitle: "Managed Service for Apache Kafka" },
   { path: "/tasks/queues",  service: "tasks",  title: "Cloud Tasks", navTitle: "Queues", kind: "Queue",
     section: "Integration services" },
   { path: "/scheduler/jobs", service: "scheduler", title: "Cloud Scheduler", navTitle: "Jobs", kind: "Job",
@@ -870,12 +872,10 @@ const ROUTES = [
   // its zones and a zone's record sets.
   { path: "/net-services/dns/zones", service: "netservices-dns-zones", icon: "vpc", title: "Cloud DNS", tabTitle: "Zones", kind: "Zone",
     pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
-  { path: "/net-services/dns/policies", screen: "unavailable", icon: "vpc", title: "Cloud DNS", tabTitle: "DNS server policies",
-    navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services",
-    unavailable: "DNS server policies (inbound forwarding, alternative name servers and query logging) are a later round of Cloud DNS (#2350): their API answers 501 Not Implemented. Zones and record sets are served." },
-  { path: "/net-services/dns/response-policies", screen: "unavailable", icon: "vpc", title: "Cloud DNS", tabTitle: "Response policies",
-    navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services",
-    unavailable: "Response policies are a later round of Cloud DNS (#2350): their API answers 501 Not Implemented. Zones and record sets are served." },
+  { path: "/net-services/dns/policies", service: "netservices-dns-policies", icon: "vpc", title: "Cloud DNS", tabTitle: "DNS server policies", kind: "Policy",
+    navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
+  { path: "/net-services/dns/response-policies", service: "netservices-dns-response-policies", icon: "vpc", title: "Cloud DNS", tabTitle: "Response policies", kind: "Response policy",
+    navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
   // Service Directory (#2357): Network services' Service Directory page,
   // its Services tab (Register Service) and Namespaces tab (Create
   // namespace); a namespace's page lists its services, a service's its
@@ -29816,6 +29816,49 @@ function renderIAMAnalyzer(view) {
                 setChildren(results, el("h2", { text: "Query results" }), table("analyze-table", r.mainAnalysis));
               } catch (err) { fail(err); }
             } }),
+            // Edit (#2366): GetSavedQuery's current query, its
+            // description and labels changed through UpdateSavedQuery.
+            el("button", { type: "button", class: "link", text: "Edit", "aria-label": `Edit ${q.name.split("/").pop()}`, onclick: async () => {
+              const id = q.name.split("/").pop();
+              let cur;
+              try { cur = await iamCall("asset-api", { method: "GET", path: q.name }); } catch (err) { fail(err); return; }
+              const desc = el("input", { id: "saved-edit-description", value: cur.description || "" });
+              const labels = el("input", { id: "saved-edit-labels", class: "mono",
+                value: Object.entries(cur.labels || {}).map(([k, v]) => `${k}=${v}`).join(", "), placeholder: "key=value, key=value" });
+              const err = el("p", { class: "form-error", role: "alert", hidden: true });
+              const save = el("button", { type: "submit", class: "primary", id: "saved-edit-save", text: "Save" });
+              const form = el("form", { class: "card", id: "saved-edit-form", novalidate: true, onsubmit: async (e) => {
+                e.preventDefault();
+                err.hidden = true;
+                const lb = {};
+                for (const kv of labels.value.split(",").map((x) => x.trim()).filter(Boolean)) {
+                  const [k, ...v] = kv.split("=");
+                  lb[k.trim()] = v.join("=").trim();
+                }
+                setBusy(save, true);
+                try {
+                  await iamCall("asset-api", { method: "PATCH", path: q.name, query: { updateMask: ["description,labels"] },
+                    body: { name: q.name, description: desc.value, labels: lb } });
+                  notify(`Saved query ${id} updated`);
+                  loadSaved();
+                } catch (ex) {
+                  err.textContent = ex.message;
+                  err.hidden = false;
+                  setBusy(save, false);
+                }
+              } },
+                el("h2", { text: `Edit saved query ${id}` }),
+                el("div", { class: "field" }, el("label", { for: "saved-edit-description", text: "Description" }), desc),
+                el("div", { class: "field" }, el("label", { for: "saved-edit-labels", text: "Labels" }), labels),
+                el("pre", { class: "mono code-block", id: "saved-edit-query", "aria-label": "Query", text: JSON.stringify((cur.content || {}).iamPolicyAnalysisQuery || {}, null, 2) }),
+                err,
+                el("div", { class: "form-actions" }, save,
+                  el("button", { type: "button", class: "secondary", text: "Cancel", onclick: () => form.remove() })));
+              const old = document.getElementById("saved-edit-form");
+              if (old) old.remove();
+              savedPanel.append(form);
+              desc.focus();
+            } }),
             el("button", { type: "button", class: "link", text: "Delete", "aria-label": `Delete ${q.name.split("/").pop()}`, onclick: async (ev) => {
               ev.currentTarget.disabled = true;
               try {
@@ -29831,6 +29874,59 @@ function renderIAMAnalyzer(view) {
       setChildren(savedPanel, el("p", { class: "form-error", role: "alert", text: err.message }));
     }
   };
+  // Organization policies (#2366): Google's Analyze organization policies
+  // queries, over analyzeOrgPolicies, analyzeOrgPolicyGovernedContainers
+  // and analyzeOrgPolicyGovernedAssets of an organization and constraint.
+  const opOrg = el("input", { id: "orgpol-org", class: "mono", value: "organizations/100000000001" });
+  const opConstraint = el("input", { id: "orgpol-constraint", class: "mono", placeholder: "constraints/iam.disableServiceAccountKeyCreation" });
+  const opKind = el("select", { id: "orgpol-kind" }, el("option", { value: "analyzeOrgPolicies", text: "Policies" }),
+    el("option", { value: "analyzeOrgPolicyGovernedContainers", text: "Governed containers" }),
+    el("option", { value: "analyzeOrgPolicyGovernedAssets", text: "Governed assets" }));
+  const opFilter = el("input", { id: "orgpol-filter", class: "mono", placeholder: "consolidated_policy.rules.enforce=true" });
+  const opError = el("p", { class: "form-error", role: "alert", hidden: true });
+  const opResults = el("div", { id: "orgpol-results", "aria-live": "polite" });
+  const opRun = el("button", { type: "submit", class: "primary", id: "orgpol-run", text: "Analyze" });
+  const opField = (id, label, input) => el("div", { class: "field" }, el("label", { for: id, text: label }), input);
+  const ruleText = (p) => ((p || {}).rules || []).map((r) => r.enforce !== undefined ? `enforce: ${r.enforce}`
+    : r.allowAll ? "allow all" : r.denyAll ? "deny all" : r.values ? JSON.stringify(r.values) : JSON.stringify(r)).join("; ");
+  const orgPanel = el("div", { id: "analyzer-orgpolicies", role: "tabpanel", "aria-labelledby": "analyzer-tab-orgpolicies", hidden: true },
+    el("form", { class: "card", id: "orgpol-form", novalidate: true, onsubmit: async (e) => {
+      e.preventDefault();
+      opError.hidden = true;
+      setBusy(opRun, true);
+      try {
+        const q = { constraint: [opConstraint.value.trim()], pageSize: ["200"] };
+        if (opFilter.value.trim()) q.filter = [opFilter.value.trim()];
+        const r = await iamCall("asset-api", { method: "GET", path: `${opOrg.value.trim()}:${opKind.value}`, query: q });
+        let head, rows;
+        if (opKind.value === "analyzeOrgPolicies") {
+          head = ["Attached to", "Effective policy", "Policies"];
+          rows = (r.orgPolicyResults || []).map((x) => [x.consolidatedPolicy.attachedResource, ruleText(x.consolidatedPolicy), String((x.policyBundle || []).length)]);
+        } else if (opKind.value === "analyzeOrgPolicyGovernedContainers") {
+          head = ["Container", "Parent", "Effective policy"];
+          rows = (r.governedContainers || []).map((x) => [x.fullResourceName, x.parent, ruleText(x.consolidatedPolicy)]);
+        } else {
+          head = ["Asset", "Asset type", "Effective policy"];
+          rows = (r.governedAssets || []).map((x) => {
+            const g = x.governedResource || x.governedIamPolicy || {};
+            return [g.fullResourceName || g.attachedResource, g.assetType, ruleText(x.consolidatedPolicy)];
+          });
+        }
+        setChildren(opResults, rows.length ? el("table", { class: "table", id: "orgpol-table" },
+          el("caption", { class: "visually-hidden", text: "Organization policy analysis" }),
+          el("thead", {}, el("tr", {}, ...head.map((h) => el("th", { scope: "col", text: h })))),
+          el("tbody", {}, ...rows.map((cells) => el("tr", {}, ...cells.map((c) => el("td", { class: "mono", text: c || "" }))))))
+          : el("p", { class: "unavailable", id: "orgpol-empty", text: "Nothing matches." }));
+        announce(`${rows.length} results`);
+      } catch (ex) {
+        setChildren(opResults);
+        opError.textContent = ex.message;
+        opError.hidden = false;
+      } finally { setBusy(opRun, false); }
+    } },
+      opField("orgpol-org", "Organization", opOrg), opField("orgpol-constraint", "Constraint", opConstraint),
+      opField("orgpol-kind", "Analysis", opKind), opField("orgpol-filter", "Filter", opFilter), opRun),
+    opError, opResults);
   const tabs = {};
   const select = (which) => {
     for (const [k, t] of Object.entries(tabs)) {
@@ -29840,13 +29936,16 @@ function renderIAMAnalyzer(view) {
     }
     analyzePanel.hidden = which !== "analyze";
     savedPanel.hidden = which !== "saved";
+    orgPanel.hidden = which !== "orgpolicies";
     if (which === "saved") loadSaved();
   };
   tabs.analyze = el("button", { type: "button", class: "tab", role: "tab", id: "analyzer-tab-analyze", "aria-controls": "analyzer-analyze", text: "Analyze policies", onclick: () => select("analyze") });
   tabs.saved = el("button", { type: "button", class: "tab", role: "tab", id: "analyzer-tab-saved", "aria-controls": "analyzer-saved", text: "Saved queries", onclick: () => select("saved") });
+  tabs.orgpolicies = el("button", { type: "button", class: "tab", role: "tab", id: "analyzer-tab-orgpolicies", "aria-controls": "analyzer-orgpolicies",
+    text: "Organization policies", onclick: () => select("orgpolicies") });
   setChildren(view, pageHeader("Policy Analyzer", ""), note,
-    el("div", { class: "tab-strip", role: "tablist", "aria-label": "Policy Analyzer tabs" }, tabs.analyze, tabs.saved),
-    analyzePanel, savedPanel);
+    el("div", { class: "tab-strip", role: "tablist", "aria-label": "Policy Analyzer tabs" }, tabs.analyze, tabs.saved, tabs.orgpolicies),
+    analyzePanel, savedPanel, orgPanel);
   select("analyze");
   iamEnforcementNote(note);
   announce("Policy Analyzer");
@@ -29858,7 +29957,8 @@ function renderIAMAnalyzer(view) {
 // batchGetAssetsHistory: Google's Overview (the scope's resources by type
 // and location), Resource (search with Google's query syntax, filtered by
 // resource type, a resource's details and change history) and IAM Policy
-// (the scope's allow policies, searched) tabs.
+// (the scope's allow policies, searched) tabs; and since #2366 Assets
+// (ListAssets), Feeds, Export and Query (queryAssets).
 function renderAssetInventory(view) {
   const project = currentProject();
   let scope = project ? `projects/${project}` : "";
@@ -30033,6 +30133,352 @@ function renderAssetInventory(view) {
       el("div", { class: "filter-bar" }, iamQuery, el("button", { type: "submit", class: "primary", id: "asset-iam-search", text: "Search" }))),
     iamError, iamResults);
 
+  // The tabs of round 2 (#2366): Assets (ListAssets by content type at a
+  // read time), Feeds (create, list, view, edit and delete), Export (to
+  // Cloud Storage or BigQuery, its operation followed to the end) and
+  // Query (queryAssets' SQL over the inventory), each over the Cloud Asset
+  // method of its name.
+  const assetApi = (method, path, query = {}, body) => {
+    const q = {};
+    for (const [k, v] of Object.entries(query)) {
+      if (v === undefined || v === "" || (Array.isArray(v) && !v.length)) continue;
+      q[k] = Array.isArray(v) ? v.map(String) : [String(v)];
+    }
+    return iamCall("asset-api", { method, path, query: q, body });
+  };
+  const csv = (v) => v.split(",").map((x) => x.trim()).filter(Boolean);
+  const field = (id, label, input, hint) => el("div", { class: "field" },
+    el("label", { for: id, text: label }), input, hint ? el("p", { class: "hint", text: hint }) : null);
+  const contentSelect = (id, withNone) => el("select", { id },
+    ...(withNone ? [el("option", { value: "", text: "None (names and types only)" })] : []),
+    ...["RESOURCE", "IAM_POLICY", "ORG_POLICY", "RELATIONSHIP", "ACCESS_POLICY", "OS_INVENTORY"].map((c) => el("option", { value: c, text: c })));
+  const pre = (v) => el("pre", { class: "mono code-block", text: JSON.stringify(v, null, 2) });
+
+  // Assets: ListAssets.
+  const listCT = contentSelect("asset-list-content", true);
+  const listTypes = el("input", { id: "asset-list-types", class: "mono", placeholder: "storage.googleapis.com/Bucket, compute.googleapis.com.*" });
+  const listTime = el("input", { id: "asset-list-readtime", class: "mono", placeholder: "Now, or 2026-11-30T12:00:00Z" });
+  const listError = el("p", { class: "form-error", role: "alert", hidden: true });
+  const listResults = el("div", { id: "asset-list-results", "aria-live": "polite" });
+  const listDetail = el("div", { id: "asset-list-detail" });
+  const listMore = el("button", { type: "button", id: "asset-list-more", text: "Load more", hidden: true });
+  let listSeq = 0, listToken = "";
+  const runList = async (append) => {
+    const seq = ++listSeq;
+    listError.hidden = true;
+    if (!append) { listToken = ""; setChildren(listDetail); setChildren(listResults, loadingState(5, { what: "assets" })); }
+    try {
+      const r = await assetApi("GET", `${scope}/assets`, { contentType: listCT.value, assetTypes: csv(listTypes.value),
+        readTime: listTime.value.trim(), pageSize: 100, pageToken: append ? listToken : "" });
+      if (seq !== listSeq) return;
+      const rows = (r.assets || []).map((a) => el("tr", { "data-name": a.name },
+        el("td", {}, el("button", { type: "button", class: "link", text: a.name, "aria-label": `Asset ${a.name}`,
+          onclick: () => setChildren(listDetail, el("div", { class: "card", id: "asset-list-detail-card" }, el("h2", { text: typeLabel(a.name) }), pre(a))) })),
+        el("td", { class: "mono", text: a.assetType }),
+        el("td", { text: a.updateTime || "" })));
+      listToken = r.nextPageToken || "";
+      listMore.hidden = !listToken;
+      const body = append ? document.querySelector("#asset-list-table tbody") : null;
+      if (body) rows.forEach((tr) => body.append(tr));
+      else setChildren(listResults, rows.length ? el("table", { class: "table", id: "asset-list-table" },
+        el("caption", { text: `Assets at ${r.readTime || "now"}` }),
+        el("thead", {}, el("tr", {}, ...["Name", "Asset type", "Updated"].map((h) => el("th", { scope: "col", text: h })))),
+        el("tbody", {}, ...rows)) : empty("asset-list-empty", "No assets in this scope match."));
+      announce(`${rows.length} assets`);
+    } catch (err) {
+      if (seq !== listSeq) return;
+      setChildren(listResults);
+      listError.textContent = err.message;
+      listError.hidden = false;
+    }
+  };
+  listMore.addEventListener("click", () => runList(true));
+  panels.assets = el("div", { id: "asset-assets", role: "tabpanel", "aria-labelledby": "asset-tab-assets", hidden: true },
+    el("form", { class: "card", id: "asset-list-form", novalidate: true, onsubmit: (e) => { e.preventDefault(); runList(false); } },
+      field("asset-list-content", "Content type", listCT),
+      field("asset-list-types", "Asset types", listTypes, "Comma-separated asset types or regular expressions; empty for every type."),
+      field("asset-list-readtime", "Read time", listTime, "RFC 3339; up to 35 days back. Empty reads now."),
+      el("button", { type: "submit", class: "primary", id: "asset-list-run", text: "List assets" })),
+    listError, listResults, listMore, listDetail);
+
+  // Feeds: list, create, view, edit, delete.
+  const feedError = el("p", { class: "form-error", role: "alert", hidden: true });
+  const feedList = el("div", { id: "asset-feeds-list", "aria-live": "polite" });
+  const feedForm = el("div", { id: "asset-feed-editor" });
+  const feedDetail = el("div", { id: "asset-feed-detail" });
+  let feedSeq = 0;
+  const feedID = (f) => f.name.split("/").pop();
+  const openFeedForm = (feed) => {
+    const editing = !!feed;
+    const id = el("input", { id: "feed-id", class: "mono", value: editing ? feedID(feed) : "", disabled: editing ? "disabled" : undefined, required: true });
+    const ct = contentSelect("feed-content", true);
+    ct.value = (feed && feed.contentType) || "";
+    const types = el("input", { id: "feed-types", class: "mono", value: ((feed && feed.assetTypes) || []).join(", ") });
+    const names = el("input", { id: "feed-names", class: "mono", value: ((feed && feed.assetNames) || []).join(", ") });
+    const topic = el("input", { id: "feed-topic", class: "mono", required: true,
+      value: (((feed || {}).feedOutputConfig || {}).pubsubDestination || {}).topic || (project ? `projects/${project}/topics/` : "") });
+    const cond = el("input", { id: "feed-condition", class: "mono", value: ((feed || {}).condition || {}).expression || "",
+      placeholder: "temporal_asset.deleted == true" });
+    const condTitle = el("input", { id: "feed-condition-title", value: ((feed || {}).condition || {}).title || "" });
+    const err = el("p", { class: "form-error", role: "alert", hidden: true });
+    const save = el("button", { type: "submit", class: "primary", id: "feed-save", text: editing ? "Save" : "Create" });
+    setChildren(feedForm, el("form", { class: "card", id: "asset-feed-form", novalidate: true, onsubmit: async (e) => {
+      e.preventDefault();
+      err.hidden = true;
+      const f = { assetTypes: csv(types.value), assetNames: csv(names.value), feedOutputConfig: { pubsubDestination: { topic: topic.value.trim() } } };
+      if (ct.value) f.contentType = ct.value;
+      if (cond.value.trim()) f.condition = { expression: cond.value.trim(), title: condTitle.value.trim() || undefined };
+      setBusy(save, true);
+      try {
+        if (editing) {
+          f.name = feed.name;
+          await assetApi("PATCH", feed.name, {}, { feed: f, updateMask: "assetNames,assetTypes,contentType,feedOutputConfig,condition" });
+          notify(`Saved feed ${feedID(feed)}`);
+        } else {
+          await assetApi("POST", `${scope}/feeds`, {}, { feedId: id.value.trim(), feed: f });
+          notify(`Created feed ${id.value.trim()}`);
+        }
+        setChildren(feedForm);
+        loadFeeds();
+      } catch (ex) {
+        err.textContent = ex.message;
+        err.hidden = false;
+      } finally { setBusy(save, false); }
+    } },
+      el("h2", { text: editing ? `Edit feed ${feedID(feed)}` : "Create feed" }),
+      field("feed-id", "Feed ID", id),
+      field("feed-content", "Content type", ct),
+      field("feed-types", "Asset types", types, "Comma-separated; a feed needs asset types or asset names."),
+      field("feed-names", "Asset names", names, "Comma-separated full resource names."),
+      field("feed-topic", "Pub/Sub topic", topic, "projects/PROJECT_ID/topics/TOPIC_ID"),
+      field("feed-condition", "Condition (CEL)", cond),
+      field("feed-condition-title", "Condition title", condTitle),
+      err,
+      el("div", { class: "form-actions" }, save,
+        el("button", { type: "button", class: "secondary", id: "feed-cancel", text: "Cancel", onclick: () => setChildren(feedForm) }))));
+    id.focus();
+  };
+  const loadFeeds = async () => {
+    const seq = ++feedSeq;
+    feedError.hidden = true;
+    setChildren(feedList, loadingState(3, { what: "feeds" }));
+    try {
+      const r = await assetApi("GET", `${scope}/feeds`);
+      if (seq !== feedSeq) return;
+      const fs = r.feeds || [];
+      setChildren(feedList, fs.length ? el("table", { class: "table", id: "asset-feeds-table" },
+        el("caption", { class: "visually-hidden", text: "Feeds" }),
+        el("thead", {}, el("tr", {}, ...["Feed ID", "Content type", "Asset types", "Asset names", "Topic", "Condition", "Actions"].map((h) => el("th", { scope: "col", text: h })))),
+        el("tbody", {}, ...fs.map((f) => el("tr", { "data-name": f.name },
+          el("td", { class: "mono", text: feedID(f) }),
+          el("td", { text: f.contentType || "" }),
+          el("td", { class: "mono", text: (f.assetTypes || []).join(", ") }),
+          el("td", { class: "mono", text: (f.assetNames || []).join(", ") }),
+          el("td", { class: "mono", text: ((f.feedOutputConfig || {}).pubsubDestination || {}).topic || "" }),
+          el("td", { class: "mono", text: (f.condition || {}).expression || "" }),
+          el("td", {},
+            el("button", { type: "button", class: "link", text: "View", "aria-label": `View ${feedID(f)}`, onclick: async () => {
+              try { setChildren(feedDetail, el("div", { class: "card", id: "asset-feed-view" }, el("h2", { text: feedID(f) }), pre(await assetApi("GET", f.name)))); }
+              catch (ex) { notify(ex.message, "error"); }
+            } }),
+            el("button", { type: "button", class: "link", text: "Edit", "aria-label": `Edit ${feedID(f)}`, onclick: () => openFeedForm(f) }),
+            el("button", { type: "button", class: "link", text: "Delete", "aria-label": `Delete ${feedID(f)}`, onclick: () => confirmDestructive({
+              title: `Delete feed ${feedID(f)}?`, detail: `It stops publishing to ${((f.feedOutputConfig || {}).pubsubDestination || {}).topic || "its topic"}.`,
+              confirmWord: feedID(f), onConfirm: async () => {
+                await assetApi("DELETE", f.name);
+                notify(`Deleted feed ${feedID(f)}`);
+                setChildren(feedDetail);
+                loadFeeds();
+              } }) })))))) : empty("asset-feeds-empty", "No feeds in this scope."));
+    } catch (err) {
+      if (seq !== feedSeq) return;
+      setChildren(feedList);
+      feedError.textContent = err.message;
+      feedError.hidden = false;
+    }
+  };
+  panels.feeds = el("div", { id: "asset-feeds", role: "tabpanel", "aria-labelledby": "asset-tab-feeds", hidden: true },
+    el("div", { class: "card-actions" }, el("button", { type: "button", class: "primary", id: "asset-feed-create", text: "Create feed", onclick: () => openFeedForm(null) })),
+    feedForm, feedError, feedList, feedDetail);
+
+  // Export: exportAssets, its operation followed to the end.
+  const exCT = contentSelect("asset-export-content", true);
+  const exTypes = el("input", { id: "asset-export-types", class: "mono" });
+  const exTime = el("input", { id: "asset-export-readtime", class: "mono", placeholder: "Now, or 2026-11-30T12:00:00Z" });
+  const exDest = el("select", { id: "asset-export-destination" }, el("option", { value: "gcs", text: "Cloud Storage" }), el("option", { value: "bq", text: "BigQuery" }));
+  const exURI = el("input", { id: "asset-export-uri", class: "mono", placeholder: "gs://BUCKET/OBJECT" });
+  const exPrefix = el("input", { id: "asset-export-uri-prefix", class: "mono", placeholder: "gs://BUCKET/PREFIX" });
+  const exDataset = el("input", { id: "asset-export-dataset", class: "mono", placeholder: "projects/PROJECT_ID/datasets/DATASET_ID" });
+  const exTable = el("input", { id: "asset-export-table", class: "mono" });
+  const exForce = el("input", { type: "checkbox", id: "asset-export-force" });
+  const exSeparate = el("input", { type: "checkbox", id: "asset-export-separate" });
+  const exPartition = el("select", { id: "asset-export-partition" }, ...["", "READ_TIME", "REQUEST_TIME"].map((v) => el("option", { value: v, text: v || "No partitioning" })));
+  const gcsFields = el("div", { id: "asset-export-gcs" }, field("asset-export-uri", "Object URI", exURI), field("asset-export-uri-prefix", "Or URI prefix", exPrefix));
+  const bqFields = el("div", { id: "asset-export-bq", hidden: true }, field("asset-export-dataset", "Dataset", exDataset), field("asset-export-table", "Table", exTable),
+    el("label", { class: "checkbox" }, exForce, el("span", { text: "Overwrite the table (force)" })),
+    el("label", { class: "checkbox" }, exSeparate, el("span", { text: "A table per asset type" })),
+    field("asset-export-partition", "Partition by", exPartition));
+  exDest.addEventListener("change", () => { gcsFields.hidden = exDest.value !== "gcs"; bqFields.hidden = exDest.value !== "bq"; });
+  const exError = el("p", { class: "form-error", role: "alert", hidden: true });
+  const exStatus = el("div", { id: "asset-export-status", "aria-live": "polite" });
+  const exRun = el("button", { type: "submit", class: "primary", id: "asset-export-run", text: "Export" });
+  panels.export = el("div", { id: "asset-export", role: "tabpanel", "aria-labelledby": "asset-tab-export", hidden: true },
+    el("form", { class: "card", id: "asset-export-form", novalidate: true, onsubmit: async (e) => {
+      e.preventDefault();
+      exError.hidden = true;
+      const body = { assetTypes: csv(exTypes.value), outputConfig: {} };
+      if (exCT.value) body.contentType = exCT.value;
+      if (exTime.value.trim()) body.readTime = exTime.value.trim();
+      if (exDest.value === "gcs") body.outputConfig.gcsDestination = exPrefix.value.trim() ? { uriPrefix: exPrefix.value.trim() } : { uri: exURI.value.trim() };
+      else {
+        body.outputConfig.bigqueryDestination = { dataset: exDataset.value.trim(), table: exTable.value.trim(), force: exForce.checked,
+          separateTablesPerAssetType: exSeparate.checked };
+        if (exPartition.value) body.outputConfig.bigqueryDestination.partitionSpec = { partitionKey: exPartition.value };
+      }
+      setBusy(exRun, true);
+      try {
+        let op = await assetApi("POST", `${scope}:exportAssets`, {}, body);
+        setChildren(exStatus, el("p", { id: "asset-export-op", text: `Operation ${op.name}: running` }));
+        for (let i = 0; !op.done && i < 600; i++) {
+          await new Promise((res) => setTimeout(res, 1000));
+          op = await assetApi("GET", op.name);
+        }
+        setChildren(exStatus, el("div", { class: "card", id: "asset-export-result" },
+          el("h2", { text: op.error ? "Export failed" : op.done ? "Export done" : "Export still running" }),
+          op.error ? el("p", { class: "form-error", role: "alert", text: op.error.message }) : pre(op.response || op.metadata || {})));
+        announce(op.error ? "Export failed" : "Export done");
+      } catch (ex) {
+        exError.textContent = ex.message;
+        exError.hidden = false;
+      } finally { setBusy(exRun, false); }
+    } },
+      field("asset-export-content", "Content type", exCT),
+      field("asset-export-types", "Asset types", exTypes, "Comma-separated; empty for every type."),
+      field("asset-export-readtime", "Read time", exTime),
+      field("asset-export-destination", "Destination", exDest), gcsFields, bqFields, exRun),
+    exError, exStatus);
+
+  // Query: queryAssets.
+  const qStmt = el("textarea", { id: "asset-sql", class: "mono", rows: 6, "aria-label": "SQL statement",
+    text: "SELECT name, assetType FROM STANDARD_METADATA LIMIT 100" });
+  const qTime = el("input", { id: "asset-sql-readtime", class: "mono", placeholder: "Now, or 2026-11-30T12:00:00Z" });
+  const qDataset = el("input", { id: "asset-sql-dataset", class: "mono", placeholder: "projects/PROJECT_ID/datasets/DATASET_ID" });
+  const qTable = el("input", { id: "asset-sql-table", class: "mono" });
+  const qDisp = el("select", { id: "asset-sql-disposition" }, ...["WRITE_EMPTY", "WRITE_TRUNCATE", "WRITE_APPEND"].map((v) => el("option", { value: v, text: v })));
+  const qError = el("p", { class: "form-error", role: "alert", hidden: true });
+  const qResults = el("div", { id: "asset-sql-results", "aria-live": "polite" });
+  const qMore = el("button", { type: "button", id: "asset-sql-more", text: "Load more", hidden: true });
+  const qRun = el("button", { type: "submit", class: "primary", id: "asset-sql-run", text: "Run" });
+  let qJob = "", qToken = "", qSchema = [];
+  const cell = (v) => v === null || v === undefined ? "" : typeof v === "object" ? JSON.stringify(v) : String(v);
+  const showRows = (r, append) => {
+    const res = r.queryResult || {};
+    if (!append) qSchema = ((res.schema || {}).fields || []).map((f) => f.field);
+    qJob = r.jobReference || "";
+    qToken = res.nextPageToken || "";
+    qMore.hidden = !qToken;
+    const trs = (res.rows || []).map((row) => el("tr", {}, ...((row.f || []).map((c) => el("td", { class: "mono", text: cell(c.v) })))));
+    const body = append ? document.querySelector("#asset-sql-table tbody") : null;
+    if (body) { trs.forEach((tr) => body.append(tr)); return; }
+    if (r.outputConfig) {
+      setChildren(qResults, el("p", { id: "asset-sql-written", text: `Written to ${((r.outputConfig || {}).bigqueryDestination || {}).table}` }));
+      return;
+    }
+    setChildren(qResults, el("p", { class: "subtitle", id: "asset-sql-total", text: `${res.totalRows || 0} rows` }),
+      el("table", { class: "table", id: "asset-sql-table" }, el("caption", { class: "visually-hidden", text: "Query results" }),
+        el("thead", {}, el("tr", {}, ...qSchema.map((h) => el("th", { scope: "col", text: h })))), el("tbody", {}, ...trs)));
+  };
+  qMore.addEventListener("click", async () => {
+    try { showRows(await assetApi("POST", `${scope}:queryAssets`, {}, { jobReference: qJob, pageToken: qToken, pageSize: 100 }), true); }
+    catch (ex) { qError.textContent = ex.message; qError.hidden = false; }
+  });
+  panels.query = el("div", { id: "asset-query-tab", role: "tabpanel", "aria-labelledby": "asset-tab-query", hidden: true },
+    el("form", { class: "card", id: "asset-sql-form", novalidate: true, onsubmit: async (e) => {
+      e.preventDefault();
+      qError.hidden = true;
+      const body = { statement: qStmt.value, pageSize: 100 };
+      if (qTime.value.trim()) body.readTime = qTime.value.trim();
+      if (qDataset.value.trim()) body.outputConfig = { bigqueryDestination: { dataset: qDataset.value.trim(), table: qTable.value.trim(), writeDisposition: qDisp.value } };
+      setBusy(qRun, true);
+      setChildren(qResults, loadingState(4, { what: "results" }));
+      try { showRows(await assetApi("POST", `${scope}:queryAssets`, {}, body), false); announce("Query done"); }
+      catch (ex) { setChildren(qResults); qError.textContent = ex.message; qError.hidden = false; }
+      finally { setBusy(qRun, false); }
+    } },
+      field("asset-sql", "SQL", qStmt, "GoogleSQL over STANDARD_METADATA, IAM_POLICY and a table per asset type (compute_googleapis_com_Instance)."),
+      field("asset-sql-readtime", "Read time", qTime),
+      el("details", {}, el("summary", { text: "Save results to BigQuery" }),
+        field("asset-sql-dataset", "Dataset", qDataset), field("asset-sql-table", "Table", qTable), field("asset-sql-disposition", "Write disposition", qDisp)),
+      qRun),
+    qError, qResults, qMore);
+
+  // Effective policies: batchGetEffectiveIamPolicies, each named
+  // resource's allow policies from itself up to the scope.
+  const effNames = el("textarea", { id: "asset-effective-names", class: "mono", rows: 3,
+    placeholder: "//cloudresourcemanager.googleapis.com/projects/PROJECT_ID, one full resource name per line" });
+  const effError = el("p", { class: "form-error", role: "alert", hidden: true });
+  const effResults = el("div", { id: "asset-effective-results", "aria-live": "polite" });
+  const effRun = el("button", { type: "submit", class: "primary", id: "asset-effective-run", text: "Get policies" });
+  panels.effective = el("div", { id: "asset-effective", role: "tabpanel", "aria-labelledby": "asset-tab-effective", hidden: true },
+    el("form", { class: "card", id: "asset-effective-form", novalidate: true, onsubmit: async (e) => {
+      e.preventDefault();
+      effError.hidden = true;
+      setBusy(effRun, true);
+      try {
+        const r = await assetApi("GET", `${scope}/effectiveIamPolicies:batchGet`, { names: effNames.value.split(/\n|,/).map((x) => x.trim()).filter(Boolean) });
+        const rows = [];
+        for (const res of r.policyResults || []) {
+          for (const pi of res.policies || []) {
+            for (const b of (pi.policy || {}).bindings || []) {
+              rows.push(el("tr", {}, el("td", { class: "mono", text: res.fullResourceName }), el("td", { class: "mono", text: pi.attachedResource }),
+                el("td", { class: "mono", text: b.role }), el("td", { class: "mono", text: (b.members || []).join(", ") })));
+            }
+          }
+        }
+        setChildren(effResults, rows.length ? el("table", { class: "table", id: "asset-effective-table" },
+          el("caption", { class: "visually-hidden", text: "Effective IAM policies" }),
+          el("thead", {}, el("tr", {}, ...["Resource", "Attached to", "Role", "Principals"].map((h) => el("th", { scope: "col", text: h })))),
+          el("tbody", {}, ...rows)) : empty("asset-effective-empty", "No allow policies apply within this scope."));
+      } catch (ex) {
+        setChildren(effResults);
+        effError.textContent = ex.message;
+        effError.hidden = false;
+      } finally { setBusy(effRun, false); }
+    } }, field("asset-effective-names", "Full resource names", effNames, "Up to 20."), effRun),
+    effError, effResults);
+
+  // Move analysis: analyzeMove of the toolbar's project.
+  const mvDest = el("input", { id: "asset-move-destination", class: "mono", placeholder: "folders/NUMBER or organizations/NUMBER" });
+  const mvView = el("select", { id: "asset-move-view" }, el("option", { value: "FULL", text: "Blockers and warnings" }), el("option", { value: "BASIC", text: "Blockers only" }));
+  const mvError = el("p", { class: "form-error", role: "alert", hidden: true });
+  const mvResults = el("div", { id: "asset-move-results", "aria-live": "polite" });
+  const mvRun = el("button", { type: "submit", class: "primary", id: "asset-move-run", text: "Analyze move" });
+  panels.move = el("div", { id: "asset-move", role: "tabpanel", "aria-labelledby": "asset-tab-move", hidden: true },
+    el("form", { class: "card", id: "asset-move-form", novalidate: true, onsubmit: async (e) => {
+      e.preventDefault();
+      mvError.hidden = true;
+      setBusy(mvRun, true);
+      try {
+        const r = await assetApi("GET", `${project ? `projects/${project}` : scope}:analyzeMove`, { destinationParent: mvDest.value.trim(), view: mvView.value });
+        const rows = [];
+        for (const m of r.moveAnalysis || []) {
+          for (const [kind, list] of [["Blocker", (m.analysis || {}).blockers], ["Warning", (m.analysis || {}).warnings]]) {
+            for (const x of list || []) rows.push(el("tr", {}, el("td", { text: m.displayName }), el("td", { text: kind }), el("td", { text: x.detail || "" })));
+          }
+        }
+        setChildren(mvResults, rows.length ? el("table", { class: "table", id: "asset-move-table" },
+          el("caption", { class: "visually-hidden", text: "Move analysis" }),
+          el("thead", {}, el("tr", {}, ...["Service", "Kind", "Detail"].map((h) => el("th", { scope: "col", text: h })))),
+          el("tbody", {}, ...rows)) : empty("asset-move-empty", "Nothing blocks the move and nothing changes."));
+      } catch (ex) {
+        setChildren(mvResults);
+        mvError.textContent = ex.message;
+        mvError.hidden = false;
+      } finally { setBusy(mvRun, false); }
+    } }, el("p", { class: "hint", text: `Moves the toolbar's project${project ? ` (${project})` : ""}.` }),
+      field("asset-move-destination", "Destination", mvDest), field("asset-move-view", "Analysis", mvView), mvRun),
+    mvError, mvResults);
+
   const loaded = {};
   const select = (which) => {
     for (const [k, t] of Object.entries(tabs)) {
@@ -30046,9 +30492,12 @@ function renderAssetInventory(view) {
       if (which === "overview") loadOverview();
       if (which === "resource") runSearch(false);
       if (which === "iam") runIAM();
+      if (which === "assets") runList(false);
+      if (which === "feeds") loadFeeds();
     }
   };
-  for (const [k, label] of [["overview", "Overview"], ["resource", "Resource"], ["iam", "IAM Policy"]]) {
+  for (const [k, label] of [["overview", "Overview"], ["resource", "Resource"], ["iam", "IAM Policy"],
+    ["assets", "Assets"], ["feeds", "Feeds"], ["export", "Export"], ["query", "Query"], ["effective", "Effective policies"], ["move", "Move analysis"]]) {
     tabs[k] = el("button", { type: "button", class: "tab", role: "tab", id: `asset-tab-${k}`, "aria-controls": panels[k].id, text: label, onclick: () => select(k) });
   }
   scopeApply.addEventListener("click", () => {
@@ -30061,12 +30510,12 @@ function renderAssetInventory(view) {
   });
   setChildren(view, pageHeader("Asset Inventory", ""),
     el("div", { class: "filter-bar", id: "asset-scope-bar" }, el("label", { for: "asset-scope", text: "Scope" }), scopeInput, scopeApply),
-    el("div", { class: "tab-strip", role: "tablist", "aria-label": "Asset Inventory tabs" }, tabs.overview, tabs.resource, tabs.iam),
-    panels.overview, panels.resource, panels.iam);
+    el("div", { class: "tab-strip", role: "tablist", "aria-label": "Asset Inventory tabs" }, ...Object.values(tabs)),
+    ...Object.values(panels));
   // ?tab=resource&query=... opens a tab with a search, as Google's links do.
   const params = new URLSearchParams(location.search);
   if (params.get("query")) query.value = params.get("query");
-  select(["resource", "iam"].includes(params.get("tab")) ? params.get("tab") : "overview");
+  select(["resource", "iam", "assets", "feeds", "export", "query", "effective", "move"].includes(params.get("tab")) ? params.get("tab") : "overview");
   announce("Asset Inventory");
 }
 
@@ -30899,6 +31348,10 @@ function spannerExplanation(r) {
         .flatMap(([k, n, v]) => [el("dt", { text: k }), el("dd", {}, el("button", { type: "button", class: "link-button",
           "aria-label": `${k}: ${spannerOpName(n)}`, text: `${v(n)} (${spannerOpName(n)})`, onclick: () => select(n) }))])) : null,
     timeline(),
+    // Manage the query optimizer (read 2026-12-01): "In the Spanner Studio
+    // Explanation tab, you should see a message similar to 'Query
+    // optimizer version: 9'"
+    st.optimizerVersion ? el("p", { class: "spanner-optimizer-version", id: "spanner-optimizer-version", text: `Query optimizer version: ${st.optimizerVersion}` }) : null,
     r.planNote ? el("p", { class: "unavailable", id: "spanner-plan-note", text: r.planNote }) : null);
   const iterator = (n) => {
     const m = n.meta || {};
@@ -30920,9 +31373,10 @@ function spannerExplanation(r) {
     if (vars.length) props.push(["Variable assignment", vars.join(", ")]);
     const s = n.stats;
     // the execution statistics Google's operator pages list: every
-    // operator's, a scan's Scanned rows, a distributed operator's Remote
-    // calls
-    const stats = s ? [...(s.scanned ? [["Scanned rows", s.scanned]] : []), ...(s.remoteCalls ? [["Remote calls", s.remoteCalls]] : []),
+    // operator's, a scan's Scanned rows and Seek count, a distributed
+    // operator's Remote calls
+    const stats = s ? [...(s.scanned ? [["Scanned rows", s.scanned]] : []), ...(s.seekCount ? [["Seek count", s.seekCount]] : []),
+      ...(s.remoteCalls ? [["Remote calls", s.remoteCalls]] : []),
       ["Latency", spannerMs(s.latency)], ["Cumulative latency", spannerMs(s.cumLatency)],
       ["CPU time", spannerMs(s.cpu)], ["Cumulative CPU time", spannerMs(s.cumCpu)],
       ["Rows returned", s.rows], ["Number of executions", s.executions]] : [];

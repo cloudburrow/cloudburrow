@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -29,8 +30,14 @@ import (
 // without one), with the token, as GetAuthToken returns it.
 func tokenSection(users map[string][]string) console.Section {
 	l := console.Listing{Columns: []string{"User", "Token"}, NameColumn: "Token auth user / token", Noun: "tokens",
-		Note: "Clients log in as AUTH <user> <token>; a client without a token is refused."}
-	for u, toks := range users {
+		Note: "The default user logs in as AUTH <token>, every other user as AUTH <user> <token>; a client without a token is refused."}
+	names := make([]string, 0, len(users))
+	for u := range users {
+		names = append(names, u)
+	}
+	sort.Strings(names)
+	for _, u := range names {
+		toks := users[u]
 		if len(toks) == 0 {
 			l.Items = append(l.Items, console.Resource{Name: u, Status: "ACTIVE", Fields: map[string]string{"User": u, "Token": "—"}})
 		}
@@ -52,6 +59,14 @@ func backupSection(rows []console.Resource) console.Section {
 // memorystoreAuthActions are the page's actions: token auth's when on.
 func memorystoreAuthActions(tokenAuth bool, cluster bool) []console.Action {
 	var out []console.Action
+	if !tokenAuth {
+		// Google's Security card: Edit next to Auth Mode, Token Auth,
+		// Update (#1524). Token auth cannot be turned off again.
+		out = append(out, console.Action{ID: "token-auth-on", Label: "Edit auth mode",
+			Fields: []console.Field{{Name: "authMode", Label: "Auth Mode", Type: "select", Required: true, Options: []string{"Token Auth"}, Default: "Token Auth",
+				Help: "Makes the default user and its token. Existing connections stay; new connections must AUTH with a token."}},
+			Confirm: "Turning on token auth might cause downtime for applications that create new connections without a token. You can't turn it off or change it later."})
+	}
 	if tokenAuth {
 		user := console.Field{Name: "user", Label: "Username", Type: "text", Required: true, Pattern: `^[a-zA-Z0-9][a-zA-Z0-9_.\-]{0,63}$`}
 		out = append(out,
@@ -210,6 +225,9 @@ func (p redisClusterProvider) ActAt(ctx context.Context, project string, path []
 	}
 	var op interface{ GetName() string }
 	switch action {
+	case "token-auth-on":
+		op, err = api.UpdateCluster(ctx, &clusterpb.UpdateClusterRequest{UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"authorization_mode"}},
+			Cluster: &clusterpb.Cluster{Name: name, AuthorizationMode: clusterpb.AuthorizationMode_AUTH_MODE_TOKEN_AUTH}})
 	case "add-token-user":
 		op, err = api.AddTokenAuthUser(ctx, &clusterpb.AddTokenAuthUserRequest{Cluster: name, TokenAuthUser: strings.TrimSpace(values["user"])})
 	case "add-token":
@@ -374,6 +392,9 @@ func (p valkeyProvider) ActAt(ctx context.Context, project string, path []string
 		return waitRedisOp(ctx, srv, rop.GetName())
 	}
 	switch action {
+	case "token-auth-on":
+		op, err = api.UpdateInstance(ctx, &memorystorepb.UpdateInstanceRequest{UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"authorization_mode"}},
+			Instance: &memorystorepb.Instance{Name: name, AuthorizationMode: memorystorepb.Instance_TOKEN_AUTH}})
 	case "add-token-user":
 		op, err = api.AddTokenAuthUser(ctx, &memorystorepb.AddTokenAuthUserRequest{Instance: name, TokenAuthUser: strings.TrimSpace(values["user"])})
 	case "add-token":

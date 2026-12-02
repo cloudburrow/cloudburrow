@@ -134,10 +134,10 @@ func TestConsoleServiceDirectory2357(t *testing.T) {
 			nsField = f
 		}
 	}
-	if strings.Join(nsField.Options, ",") != "projects/sd-2357/locations/us-east1/namespaces/shop" || nsField.ShowWhen != "zoneType=private&zoneOption=servicedirectory" {
+	if strings.Join(nsField.Options, ",") != "projects/sd-2357/locations/us-east1/namespaces/shop" || nsField.ShowWhen != "zoneType=private&privateKind=servicedirectory" {
 		t.Fatalf("the zone form's namespace: %+v", nsField)
 	}
-	if _, err := dp.Create(ctx, project, map[string]string{"zoneType": "private", "zoneOption": "servicedirectory", "namespace": nsField.Options[0],
+	if _, err := dp.Create(ctx, project, map[string]string{"zoneType": "private", "privateKind": "servicedirectory", "namespace": nsField.Options[0],
 		"name": "sdzone", "dnsName": "shop.internal", "networks": "default"}); err != nil {
 		t.Fatal(err)
 	}

@@ -391,9 +391,11 @@ func (s *Server) endpointSnapshot() endpoints {
 				ep.PoolerPort = PoolerPort
 			}
 			if c.engine != nil {
-				ep.HostAddr = c.engine.Addr()
-				if p, ok := c.engine.(interface{ PoolerAddr() string }); ok && ep.PoolerPort != 0 {
-					ep.PoolerHostAddr = p.PoolerAddr()
+				// A Dataflow job's connection to the private IP is a direct
+				// client's (#1524).
+				ep.HostAddr = publicAddr(c.engine)
+				if ep.PoolerPort != 0 {
+					ep.PoolerHostAddr = publicPoolerAddr(c.engine)
 				}
 			}
 			if sp.PrivateIP != "" {

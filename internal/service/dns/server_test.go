@@ -29,7 +29,7 @@ func testNetworks(url, project string) (string, bool) {
 	if i := strings.Index(url, "projects/"); i >= 0 {
 		p = strings.Split(url[i+len("projects/"):], "/")[0]
 	}
-	if name != "net-a" && name != "net-b" {
+	if name != "net-a" && name != "net-b" && name != "net-c" && name != "net-d" {
 		return "", false
 	}
 	return "projects/" + p + "/global/networks/" + name, true
@@ -109,8 +109,10 @@ func TestManagedZonesThroughTheClient(t *testing.T) {
 		{"no DNS name", &dnsv1.ManagedZone{Name: "nodns", Description: ""}, 400, "required"},
 		{"unknown network", &dnsv1.ManagedZone{Name: "priv", DnsName: "corp.internal.", Visibility: "private", Description: "",
 			PrivateVisibilityConfig: &dnsv1.ManagedZonePrivateVisibilityConfig{Networks: []*dnsv1.ManagedZonePrivateVisibilityConfigNetwork{{NetworkUrl: "projects/p1/global/networks/nope"}}}}, 400, "invalid"},
-		{"forwarding", &dnsv1.ManagedZone{Name: "fwd", DnsName: "fwd.internal.", Visibility: "private", Description: "",
-			ForwardingConfig: &dnsv1.ManagedZoneForwardingConfig{}}, 501, "notImplemented"},
+		{"forwarding without targets", &dnsv1.ManagedZone{Name: "fwd", DnsName: "fwd.internal.", Visibility: "private", Description: "",
+			ForwardingConfig: &dnsv1.ManagedZoneForwardingConfig{}}, 400, "required"},
+		{"reverse lookup", &dnsv1.ManagedZone{Name: "rev", DnsName: "10.in-addr.arpa.", Visibility: "private", Description: "",
+			ReverseLookupConfig: &dnsv1.ManagedZoneReverseLookupConfig{}}, 501, "notImplemented"},
 		{"bad label", &dnsv1.ManagedZone{Name: "lbl", DnsName: "l.com.", Description: "", Labels: map[string]string{"Env": "x"}}, 400, "invalid"},
 	} {
 		_, err := svc.ManagedZones.Create(project, c.mz).Do()
@@ -299,7 +301,7 @@ func TestLaterRoundsAnswer501(t *testing.T) {
 	s, _ := newTestServer(t, "")
 	ts := httptest.NewServer(NewRESTHandler(s, nil))
 	defer ts.Close()
-	for _, p := range []string{"policies", "responsePolicies", "managedZones/z/dnsKeys"} {
+	for _, p := range []string{"locations", "managedZones/z/dnsKeys"} {
 		resp, err := http.Get(ts.URL + Prefix + "projects/p1/" + p)
 		if err != nil {
 			t.Fatal(err)
