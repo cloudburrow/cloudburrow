@@ -165,6 +165,11 @@
 # TestGcloudFirewallPolicies2359 29 s, TestTerraformFirewallPolicies2359 27 s;
 # TestFirewallPoliciesThroughTheGoClient2359 took 0.2 s and is left out;
 # TestFirewallPoliciesThroughTheBrowser2359 7.5 s. Re-time them from the first run.
+# #2359's second round (2026-12-02, a Mac, twice carried):
+# TestFirewallPolicyContextsTagsLogsAndLBOnVMs2359 143 s (three VMs, two peered
+# networks and an internal Application Load Balancer);
+# TestFirewallPolicyRuleFieldsThroughTheGoClient2359 0.1 s and
+# TestIAMEnforcementFirewallPolicies2359 0.3 s are left out.
 # TestGKEFirewallPoliciesOnNodesAndPods2365 (#2365, gke) took 61 s on a Mac
 # (2026-12-01, the VM image loaded); it carries 160, about the 2.5 times the
 # VM tests carry. Re-time it from the first run.
@@ -2407,6 +2412,7 @@ vpcvms	c	TestCloudNATTranslatesVMTraffic2140	143
 vpcvms	c	TestCloudRouterBGPWithARouterApplianceVM2140	240
 vpcvms	c	TestComputeIPv6ThroughTheGoClient	179
 vpcvms	c	TestComputeVMNetworkingThroughTheGoClient	169
+vpcvms	c	TestFirewallPolicyContextsTagsLogsAndLBOnVMs2359	286
 vpcvms	c	TestFirewallPoliciesEnforcedOnVMs2359	160
 vpcvms	c	TestGcloudFirewallPolicies2359	58
 vpcvms	c	TestGcloudStartIAPTunnel	82

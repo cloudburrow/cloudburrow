@@ -840,6 +840,29 @@ func TestGcloudFirewallPolicies2359(t *testing.T) {
 		t.Errorf("list:\n%s", got)
 	}
 
+	// Network contexts, logging and an internal managed load balancer
+	// target (#2359).
+	gc("compute", "network-firewall-policies", "rules", "create", "1001", "--firewall-policy="+pol, "--global-firewall-policy",
+		"--action=allow", "--direction=INGRESS", "--src-ip-ranges=10.0.0.0/8", "--src-network-context=VPC_NETWORKS", "--src-networks=projects/"+p+"/global/networks/"+net,
+		"--enable-logging", "--layer4-configs=tcp:22", pr)
+	if got := gc("compute", "network-firewall-policies", "rules", "describe", "1001", "--firewall-policy="+pol, "--global-firewall-policy",
+		"--format=value(match.srcNetworkContext,match.srcNetworks,enableLogging)", pr); !strings.Contains(got, "VPC_NETWORKS") || !strings.Contains(got, net) ||
+		!strings.Contains(got, "True") {
+		t.Errorf("a network context rule: %q", got)
+	}
+	gc("compute", "network-firewall-policies", "rules", "create", "1002", "--firewall-policy="+pol, "--global-firewall-policy",
+		"--action=deny", "--direction=EGRESS", "--dest-network-context=INTERNET", "--layer4-configs=tcp:25", pr)
+	if out, err := run("compute", "network-firewall-policies", "rules", "create", "1003", "--firewall-policy="+pol, "--global-firewall-policy",
+		"--action=allow", "--direction=INGRESS", "--src-network-context=INTRA_VPC", "--layer4-configs=tcp:22", pr); err == nil {
+		t.Errorf("INTRA_VPC with no other source was accepted:\n%s", out)
+	}
+	gc("compute", "network-firewall-policies", "rules", "create", "1004", "--firewall-policy="+pol, "--global-firewall-policy",
+		"--action=deny", "--direction=INGRESS", "--src-ip-ranges=10.9.0.0/16", "--target-type=INTERNAL_MANAGED_LB", "--layer4-configs=tcp", pr)
+	if got := gc("compute", "network-firewall-policies", "rules", "describe", "1004", "--firewall-policy="+pol, "--global-firewall-policy",
+		"--format=value(targetType)", pr); strings.TrimSpace(got) != "INTERNAL_MANAGED_LB" {
+		t.Errorf("an INTERNAL_MANAGED_LB rule: %q", got)
+	}
+
 	gc("compute", "network-firewall-policies", "create", rpol, "--region="+region, pr)
 	gc("compute", "network-firewall-policies", "rules", "create", "500", "--firewall-policy="+rpol, "--firewall-policy-region="+region,
 		"--action=goto_next", "--direction=EGRESS", "--dest-ip-ranges=192.0.2.0/24", "--layer4-configs=all", pr)
@@ -923,6 +946,37 @@ resource "google_compute_network_firewall_policy_rule" "g" {
     }
   }
 }
+resource "google_compute_network_firewall_policy_rule" "ctx" {
+  project         = %[1]q
+  firewall_policy = google_compute_network_firewall_policy.g.name
+  priority        = 1001
+  action          = "allow"
+  direction       = "INGRESS"
+  enable_logging  = true
+  match {
+    src_ip_ranges       = ["10.0.0.0/8"]
+    src_network_context = "VPC_NETWORKS"
+    src_networks        = [google_compute_network.n.id]
+    layer4_configs {
+      ip_protocol = "tcp"
+      ports       = ["22"]
+    }
+  }
+}
+resource "google_compute_network_firewall_policy_rule" "egress" {
+  project         = %[1]q
+  firewall_policy = google_compute_network_firewall_policy.g.name
+  priority        = 1002
+  action          = "deny"
+  direction       = "EGRESS"
+  match {
+    dest_network_context = "INTERNET"
+    layer4_configs {
+      ip_protocol = "tcp"
+      ports       = ["25"]
+    }
+  }
+}
 resource "google_compute_network_firewall_policy_association" "g" {
   project           = %[1]q
   name              = "%[2]s-ga"
@@ -1002,6 +1056,14 @@ resource "google_compute_network_firewall_policy_with_rules" "w" {
 	r, err := gfp.GetRule(ctx, &computepb.GetRuleNetworkFirewallPolicyRequest{Project: m.project, FirewallPolicy: name + "-g", Priority: proto.Int32(1000)})
 	if err != nil || r.GetAction() != "deny" {
 		t.Fatalf("the rule Terraform made: %v, %v", r, err)
+	}
+	if r, err := gfp.GetRule(ctx, &computepb.GetRuleNetworkFirewallPolicyRequest{Project: m.project, FirewallPolicy: name + "-g", Priority: proto.Int32(1001)}); err != nil ||
+		r.GetMatch().GetSrcNetworkContext() != "VPC_NETWORKS" || len(r.GetMatch().GetSrcNetworks()) != 1 || !r.GetEnableLogging() {
+		t.Errorf("the network context rule Terraform made: %v, %v", r, err)
+	}
+	if r, err := gfp.GetRule(ctx, &computepb.GetRuleNetworkFirewallPolicyRequest{Project: m.project, FirewallPolicy: name + "-g", Priority: proto.Int32(1002)}); err != nil ||
+		r.GetMatch().GetDestNetworkContext() != "INTERNET" {
+		t.Errorf("the destination context rule Terraform made: %v, %v", r, err)
 	}
 	if w, err := gfp.Get(ctx, &computepb.GetNetworkFirewallPolicyRequest{Project: m.project, FirewallPolicy: name + "-w"}); err != nil || len(w.GetRules()) != 5 {
 		t.Errorf("the policy with rules: %v, %v", w, err)

@@ -202,8 +202,8 @@ func (s *Server) Policy(rel string) *iampolicy.Stored {
 	return storedPolicy(o)
 }
 
-// PolicyResourceNames are the project's instances, disks, snapshots and
-// subnetworks, by relative name, sorted.
+// PolicyResourceNames are the project's instances, disks, snapshots,
+// subnetworks and network firewall policies, by relative name, sorted.
 func (s *Server) PolicyResourceNames(project string) []string {
 	prefix := "projects/" + project + "/"
 	s.mu.Lock()
@@ -216,8 +216,8 @@ func (s *Server) PolicyResourceNames(project string) []string {
 		}
 		p := strings.Split(rest, "/")
 		switch {
-		case len(p) == 3 && p[0] == "global" && p[1] == "snapshots",
-			len(p) == 4 && p[0] == "regions" && (p[2] == "subnetworks" || p[2] == "disks"),
+		case len(p) == 3 && p[0] == "global" && (p[1] == "snapshots" || p[1] == "firewallPolicies"),
+			len(p) == 4 && p[0] == "regions" && (p[2] == "subnetworks" || p[2] == "disks" || p[2] == "firewallPolicies"),
 			len(p) == 4 && p[0] == "zones" && (p[2] == "instances" || p[2] == "disks"):
 			out = append(out, k)
 		}
@@ -225,3 +225,44 @@ func (s *Server) PolicyResourceNames(project string) []string {
 	sort.Strings(out)
 	return out
 }
+
+// FirewallPolicyParent is a hierarchical firewall policy's parent
+// ("organizations/N" or "folders/N"), whose ancestry's allow policies
+// apply to it (#2359); "" for an unknown policy. rel is
+// "locations/global/firewallPolicies/ID" or a method's path under it.
+func (s *Server) FirewallPolicyParent(rel string) string {
+	rest, ok := strings.CutPrefix(rel, orgPolicyPrefix)
+	if !ok {
+		return ""
+	}
+	id, _, _ := strings.Cut(rest, "/")
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if o, ok := s.res[orgPolicyPrefix+id]; ok {
+		return str(o, "parent")
+	}
+	return ""
+}
+
+// FirewallPolicyAssociationTarget is the attachmentTarget of the
+// association name of the firewall policy rel (hierarchical or network),
+// as a relative name ("organizations/N", "folders/N",
+// "projects/P/global/networks/N"); "" for none.
+func (s *Server) FirewallPolicyAssociationTarget(rel, name string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	o, ok := s.res[rel]
+	if !ok {
+		return ""
+	}
+	for _, a := range listOf(o["associations"]) {
+		if m := objOf(a); str(m, "name") == name {
+			return fpTargetRel(str(m, "attachmentTarget"))
+		}
+	}
+	return ""
+}
+
+// FirewallPolicyTargetRel is an association's attachmentTarget (a full or
+// partial URL, "folders/N", "organizations/N") as a relative name.
+func FirewallPolicyTargetRel(target string) string { return fpTargetRel(target) }

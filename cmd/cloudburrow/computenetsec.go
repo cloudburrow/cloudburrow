@@ -87,6 +87,16 @@ func (c computeNetSec) FirewallAddressGroupItems(name string) ([]string, bool) {
 	return c.ns.FirewallAddressGroupItems(name)
 }
 
+// FirewallAddressGroupCapacity is an address group's capacity, which
+// counts in a firewall policy rule's attribute count (#2359,
+// compute.FirewallAddressGroupCapacities).
+func (c computeNetSec) FirewallAddressGroupCapacity(name string) (int, bool) {
+	if c.ns == nil {
+		return 0, false
+	}
+	return c.ns.FirewallAddressGroupCapacity(name)
+}
+
 // BackendAuthConfig is a backend authentication config with its trust
 // config and client certificate resolved (compute.BackendAuthentication).
 func (c computeNetSec) BackendAuthConfig(name string) (compute.BackendAuthConfig, bool) {

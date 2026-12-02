@@ -381,8 +381,12 @@ func (r *Registry) createTagKey(in *rmpb.TagKey, re string, validateOnly bool) (
 	if err := validateDescription(in.GetDescription()); err != nil {
 		return nil, err
 	}
-	if in.GetPurpose() == rmpb.Purpose_GCE_FIREWALL && in.GetPurposeData()["network"] == "" {
-		return nil, apierror.InvalidArgument("purpose GCE_FIREWALL requires purpose_data network")
+	// A firewall tag is of one network (purpose_data network) or, with
+	// organization=auto, of every network of the organization (#2359:
+	// firewall/docs/tags-firewalls-overview, re-read 2026-12-02, "the
+	// purpose-data attribute ... organization=auto").
+	if pd := in.GetPurposeData(); in.GetPurpose() == rmpb.Purpose_GCE_FIREWALL && pd["network"] == "" && pd["organization"] != "auto" {
+		return nil, apierror.InvalidArgument("purpose GCE_FIREWALL requires purpose_data network or organization=auto")
 	}
 	r.mu.Lock()
 	defer r.unlock()

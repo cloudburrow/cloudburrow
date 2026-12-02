@@ -6607,6 +6607,7 @@
           "test/compat/bigquerysparkprocs2104_test.go:125 TestBigQuerySparkStoredProcedures",
           "test/compat/consoleloggingviews_test.go:58 TestConsoleLogsExplorerThroughView",
           "test/compat/dataproc2156_test.go:85 TestDataprocServerlessBatches",
+          "test/compat/fwpolicies2359b_test.go:265 TestFirewallPolicyContextsTagsLogsAndLBOnVMs2359",
           "test/compat/gcloudschedulerlogging_test.go:79 TestGcloudLogging",
           "test/compat/logging1521_test.go:63 TestLoggingInterceptingSinks",
           "test/compat/logging1595_test.go:27 TestLoggingOldTimestampsFollowEachBucketsRetention",
@@ -17067,9 +17068,9 @@
     "Key": "compute",
     "Title": "Compute Engine API (v1): VPC networking",
     "counts": {
-      "Implemented": 255,
-      "Unimplemented": 59,
-      "Verified": 329
+      "Implemented": 254,
+      "Unimplemented": 56,
+      "Verified": 333
     },
     "rows": [
       {
@@ -17527,7 +17528,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359",
+          "test/compat/iamenforcementfwp2359_test.go:30 TestIAMEnforcementFirewallPolicies2359"
         ]
       },
       {
@@ -17536,7 +17538,9 @@
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
           "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359",
+          "test/compat/fwpolicies2359b_test.go:45 TestFirewallPolicyRuleFieldsThroughTheGoClient2359",
+          "test/compat/iamenforcementfwp2359_test.go:30 TestIAMEnforcementFirewallPolicies2359"
         ]
       },
       {
@@ -17551,7 +17555,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359"
         ]
       },
       {
@@ -17559,7 +17563,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359",
+          "test/compat/iamenforcementfwp2359_test.go:30 TestIAMEnforcementFirewallPolicies2359"
         ]
       },
       {
@@ -17571,15 +17576,17 @@
       },
       {
         "method": "compute.firewallPolicies.getIamPolicy",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359b_test.go:45 TestFirewallPolicyRuleFieldsThroughTheGoClient2359"
+        ]
       },
       {
         "method": "compute.firewallPolicies.getRule",
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359"
         ]
       },
       {
@@ -17588,7 +17595,7 @@
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
           "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359"
         ]
       },
       {
@@ -17596,7 +17603,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
+          "test/compat/iamenforcementfwp2359_test.go:30 TestIAMEnforcementFirewallPolicies2359"
         ]
       },
       {
@@ -17643,13 +17651,19 @@
       },
       {
         "method": "compute.firewallPolicies.setIamPolicy",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359b_test.go:45 TestFirewallPolicyRuleFieldsThroughTheGoClient2359",
+          "test/compat/iamenforcementfwp2359_test.go:30 TestIAMEnforcementFirewallPolicies2359"
+        ]
       },
       {
         "method": "compute.firewallPolicies.testIamPermissions",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359b_test.go:45 TestFirewallPolicyRuleFieldsThroughTheGoClient2359",
+          "test/compat/iamenforcementfwp2359_test.go:30 TestIAMEnforcementFirewallPolicies2359"
+        ]
       },
       {
         "method": "compute.firewalls.delete",
@@ -18926,7 +18940,8 @@
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
           "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359",
+          "test/compat/iamenforcementfwp2359_test.go:30 TestIAMEnforcementFirewallPolicies2359"
         ]
       },
       {
@@ -18940,7 +18955,9 @@
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
           "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359",
+          "test/compat/fwpolicies2359b_test.go:265 TestFirewallPolicyContextsTagsLogsAndLBOnVMs2359",
+          "test/compat/fwpolicies2359b_test.go:45 TestFirewallPolicyRuleFieldsThroughTheGoClient2359"
         ]
       },
       {
@@ -18962,7 +18979,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359"
         ]
       },
       {
@@ -18970,7 +18987,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359"
         ]
       },
       {
@@ -18978,7 +18995,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359"
         ]
       },
       {
@@ -18998,7 +19015,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359",
+          "test/compat/fwpolicies2359b_test.go:45 TestFirewallPolicyRuleFieldsThroughTheGoClient2359"
         ]
       },
       {
@@ -19007,7 +19025,8 @@
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
           "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359",
+          "test/compat/fwpolicies2359b_test.go:45 TestFirewallPolicyRuleFieldsThroughTheGoClient2359"
         ]
       },
       {
@@ -19022,7 +19041,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359"
         ]
       },
       {
@@ -19042,7 +19061,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359"
         ]
       },
       {
@@ -19055,7 +19074,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359"
         ]
       },
       {
@@ -19074,8 +19093,10 @@
       },
       {
         "method": "compute.networks.addPeering",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359b_test.go:265 TestFirewallPolicyContextsTagsLogsAndLBOnVMs2359"
+        ]
       },
       {
         "method": "compute.networks.cancelRequestRemovePeering",
@@ -19837,7 +19858,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359"
         ]
       },
       {
@@ -19846,7 +19867,7 @@
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
           "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359"
         ]
       },
       {
@@ -19904,7 +19925,7 @@
         "tests": [
           "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
           "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
-          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+          "test/compat/fwpolicies2359_test.go:900 TestTerraformFirewallPolicies2359"
         ]
       },
       {
@@ -23328,7 +23349,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudquotas2030_test.go:83 TestCloudQuotasLifecycle",
-          "test/compat/cloudquotasparents2102_test.go:147 TestCloudQuotasOrganizationPreferenceIsEnforced"
+          "test/compat/cloudquotasparents2102_test.go:147 TestCloudQuotasOrganizationPreferenceIsEnforced",
+          "test/compat/fwpolicies2359b_test.go:45 TestFirewallPolicyRuleFieldsThroughTheGoClient2359"
         ]
       },
       {
