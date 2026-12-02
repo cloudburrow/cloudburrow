@@ -376,7 +376,14 @@ func (s *Server) maintenanceTick(now time.Time) {
 
 // runMaintenance performs name's event, due at now: skipped in a deny
 // period or on a stopped instance, otherwise a restart of its server in
-// a MAINTENANCE operation, the instance MAINTENANCE meanwhile.
+// a MAINTENANCE operation, the instance MAINTENANCE meanwhile. A
+// primary's read replicas and read pools are maintained first, each in a
+// MAINTENANCE operation of its own, in the primary's window: "Cloud SQL
+// always maintains read replicas before the primary instance", "If the
+// primary instance has a maintenance window, read replicas observe the
+// same maintenance window" (postgres/maintenance, read 2026-12-02), and
+// "A read pool receives maintenance before its primary instance, similar
+// to read replicas" (sqlserver/about-read-pools, read 2026-12-02) (#2345).
 func (s *Server) runMaintenance(name string, now time.Time) {
 	s.emu.Lock()
 	c := s.writes.byName[name]
@@ -391,21 +398,48 @@ func (s *Server) runMaintenance(name string, now time.Time) {
 	if p := s.writes.byName[spec.MasterInstanceName]; spec.MasterInstanceName != "" && p != nil && denied(p.spec, now) {
 		skip = true
 	}
-	if !skip {
-		c.state = "MAINTENANCE"
+	var replicas []string
+	if !skip && spec.MasterInstanceName == "" {
+		for _, rn := range s.replicaNamesLocked(spec.Project, name) {
+			if rc := s.writes.byName[rn]; rc != nil && rc.state == "RUNNABLE" && !rc.scaling && !rc.repairing && !rc.spec.Stopped() {
+				replicas = append(replicas, rn)
+			}
+		}
 	}
 	_ = s.saveLocked()
 	s.emu.Unlock()
 	if skip {
 		return
 	}
+	for _, rn := range replicas {
+		s.maintain(rn, now)
+	}
+	s.maintain(name, now)
+}
+
+// maintain restarts name's servers, every node of a read pool's, in a
+// MAINTENANCE operation, the instance MAINTENANCE meanwhile.
+func (s *Server) maintain(name string, now time.Time) {
+	s.emu.Lock()
+	c := s.writes.byName[name]
+	if c == nil || c.state != "RUNNABLE" || c.scaling || c.repairing {
+		s.emu.Unlock()
+		return
+	}
+	c.state = "MAINTENANCE"
+	spec := c.spec
+	s.emu.Unlock()
 	op := s.pending("http://"+s.Addr()+"/v1/", spec.Project, name, "MAINTENANCE")
 	// The server certificate, with AUTOMATIC_ROTATION_DURING_MAINTENANCE
 	// (certrotation.go): the restarted server's connections present the
 	// new one.
 	_, err := s.rotateDuringMaintenance(spec, now)
 	if err == nil {
-		ctx, cancel := context.WithTimeout(s.lifetime(), startTimeout)
+		timeout := startTimeout
+		if spec.ReadPool() {
+			timeout *= time.Duration(spec.NodeCount)
+		}
+		ctx, cancel := context.WithTimeout(s.lifetime(), timeout)
 		defer cancel()
 		err = s.restartServers(ctx, spec)
 	}

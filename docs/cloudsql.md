@@ -2228,6 +2228,34 @@ Cloud SQL Enterprise Plus read pools (#1524), as Google documents them
   mean asks for and in by one node at a time, each an `UPDATE` operation, no sooner than the cooldown
   after the last scale the same way on the retention clock (which `/cloudburrow/v1/clock:advance`
   moves, for tests).
+- **Operations** (#2345): a pool's create is a `CREATE_READ_POOL` operation, as create-read-pool's
+  REST response shows (read 2026-12-02); scaling, conversion and autoscaling are `UPDATE`, a repair
+  `REPAIR_READ_POOL`.
+- **Automatic repair** (#2345; "Automatic repair occurs when the instance is down" or "the replication
+  is broken", sqlserver/about-read-pools, read 2026-12-02): every 20 s CloudBurrow reads each node of a
+  RUNNABLE pool whose primary is RUNNABLE. A node whose server does not answer is down (it answers
+  `REPAIRING`); a PostgreSQL node in recovery with no streaming WAL receiver, or a MySQL node whose
+  replication I/O or SQL thread is stopped, has its replication broken. Found so three readings in a
+  row, the pool's faulty nodes are repaired in one `REPAIR_READ_POOL` operation: a node that is down is
+  started again with its data; one whose replication is broken is rebuilt from the primary (a SQL
+  Server node seeded again from its log chain). The pool stays RUNNABLE, its other nodes serving; a
+  patch or delete meanwhile is 409. How soon Google repairs, whether it restarts or rebuilds, and how it
+  sees a SQL Server node's broken log shipping (here only a SQL Server node that is down is repaired)
+  are UNVERIFIED (docs re-read 2026-12-02, none says).
+- **Maintenance** (#2345): a primary's maintenance event maintains its read pools and read replicas
+  first, each in a `MAINTENANCE` operation of its own that ends before the primary's begins, every node
+  of a pool restarted: "Cloud SQL always maintains read replicas before the primary instance", "If the
+  primary instance has a maintenance window, read replicas observe the same maintenance window"
+  (postgres/maintenance), and "A read pool receives maintenance before its primary instance, similar to
+  read replicas" (sqlserver/about-read-pools), read 2026-12-02. A deny period on the primary skips
+  them all.
+- **Audit log** (#2345): each autoscaling change writes "the system event audit log message associated
+  with method `cloudsql.instances.readPoolAutoScale`, which contains the old and new node count"
+  (read-pool-autoscaling, read 2026-12-02) to Cloud Logging, in
+  `cloudaudit.googleapis.com%2Fsystem_event` on the pool's `cloudsql_database`, service
+  `cloudsql.googleapis.com`. The counts' names (`metadata.oldNodeCount`, `metadata.newNodeCount`), the
+  `resourceName` (`projects/P/instances/I`) and the severity (`NOTICE`) are UNVERIFIED (re-read 2026-12-02:
+  no page shows the entry).
 - **Private Service Connect** on a pool (#2345; `settings.ipConfiguration.pscConfig` on its create or
   patch: `pscEnabled`, `allowedConsumerProjects`, `pscAutoConnections`): the pool answers its own
   `pscServiceAttachmentLink`, its read endpoint, and each node `nodes[].pscServiceAttachmentLink` and
@@ -2262,8 +2290,12 @@ Cloud SQL Enterprise Plus read pools (#1524), as Google documents them
   as #1916 serves them: seeded from the primary's databases and logins and restoring its log chain
   (`<pool>-node-NN` in the chain), not Google's Read Scale availability groups. The user accepts
   Microsoft's licence for the nodes' servers as for any SQL Server instance (`up --accept-mssql-eula`
-  or the request's header; 412 without). Checked only against the stand-in server by unit tests: no
-  CloudBurrow test runs SQL Server's image, so it is untested end to end (gaps.md).
+  or the request's header; 412 without, before the primary is looked up when the request names a SQL
+  Server `databaseVersion`, as create-read-pool's does). Checked only against the stand-in server by
+  unit tests, and the refusal by `TestCloudSQLServerReadPoolRefusedWithoutEULA`: no CloudBurrow test
+  runs SQL Server's image, so it is untested end to end (UNVERIFIED, re-read 2026-12-02: gaps.md).
+  `TestCloudSQLServerReadPool` runs it only for a person who accepts Microsoft's licence
+  (`CLOUDBURROW_ACCEPT_MSSQL_EULA=Y` for `up` and the test), and has never run.
   Cloud Monitoring and Query insights see each node by its node name.
 - The console: **Create read pool** on an Enterprise Plus primary, SQL Server's too (Read pool instance
   ID, Node count, Machine type, Read pool autoscaling, Enable Private Service Connect with its allowed
@@ -2277,11 +2309,16 @@ Cloud SQL Enterprise Plus read pools (#1524), as Google documents them
 
 Tests: `TestReadPoolsThroughTheGoClient`, `TestReadPoolAutoscaling`, `TestReadPoolPrivateServiceConnect`,
 `TestReadPoolManagedConnectionPooling`, `TestReadPoolNodeEndpointsServeThePooler`,
-`TestReadPoolAfterSwitchover`, `TestSwitchoverNotRefusedForAPool`, `TestSQLServerReadPool` (unit);
-`TestCloudSQLReadPools` (PostgreSQL 17 and MySQL 8.4), `TestCloudSQLReadPoolAutoscaling`,
-`TestGcloudSQLReadPools`, `TestCloudSQLReadPoolPrivateServiceConnect`,
-`TestCloudSQLReadPoolManagedConnectionPooling`, `TestCloudSQLReadPoolSwitchover` (compat, the
-sqlreplicas shard); `TestCloudSQLConsoleReadPool`, `TestCloudSQLConsoleReadPoolConnections` (browser).
+`TestReadPoolAfterSwitchover`, `TestSwitchoverNotRefusedForAPool`, `TestSQLServerReadPool`,
+`TestReadPoolRepair`, `TestMaintenanceOfReplicasAndPoolsFirst`, `TestSQLServerReadPoolEULAFirst`,
+`TestSQLAdminAuditEntry` (unit); `TestCloudSQLReadPools` (PostgreSQL 17 and MySQL 8.4),
+`TestCloudSQLReadPoolAutoscaling` (with its audit log entry), `TestGcloudSQLReadPools`,
+`TestTerraformSQLReadPool2345`, `TestCloudSQLReadPoolPrivateServiceConnect`,
+`TestCloudSQLReadPoolManagedConnectionPooling`, `TestCloudSQLReadPoolSwitchover`,
+`TestCloudSQLReadPoolRepair`, `TestCloudSQLReadPoolMaintenance`,
+`TestCloudSQLServerReadPoolRefusedWithoutEULA`, `TestCloudSQLServerReadPool` (licence opt-in only)
+(compat, the sqlreplicas shard); `TestCloudSQLConsoleReadPool`, `TestCloudSQLConsoleReadPoolConnections`,
+`TestCloudSQLConsoleReadPoolOperations` (browser).
 
 ## Managed connection pooling
 

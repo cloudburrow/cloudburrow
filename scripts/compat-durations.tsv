@@ -1910,6 +1910,7 @@ sql	b	TestCloudSQLAndBackupDRScreensMeetWCAG	46
 sql	b	TestCloudSQLConsoleBackupLocation	14
 sql	b	TestCloudSQLConsoleParity2141	30
 sql	b	TestCloudSQLConsoleReadPoolConnections	45
+sql	b	TestCloudSQLConsoleReadPoolOperations	25
 sql	b	TestCloudSQLConsoleRound3DialogsAndCreateGroups	44
 sql	b	TestCloudSQLConsoleStopStartConnectionsAndPasswordPolicy	56
 sql	b	TestCloudSQLConsoleUserPasswordPolicyAndRetainedPassword	30
@@ -2061,7 +2062,9 @@ sqlreplicas	c	TestCloudSQLReadPoolAutoscaling	120
 sqlreplicas	c	TestCloudSQLReadPoolConnectorPSCMySQL	90
 sqlreplicas	c	TestCloudSQLReadPoolConnectorPSCPostgres	120
 sqlreplicas	c	TestCloudSQLReadPoolManagedConnectionPooling	40
+sqlreplicas	c	TestCloudSQLReadPoolMaintenance	45
 sqlreplicas	c	TestCloudSQLReadPoolPrivateServiceConnect	105
+sqlreplicas	c	TestCloudSQLReadPoolRepair	140
 sqlreplicas	c	TestCloudSQLReadPoolSwitchover	65
 sqlreplicas	c	TestCloudSQLReadPools	210
 sqlreplicas	c	TestCloudSQLReadReplicas	71
@@ -2088,6 +2091,7 @@ sqlreplicas	c	TestCloudSQLRegionalReadReplicaFailover1524	223
 sqlreplicas	c	TestCloudSQLSwitchoverRegionalPrimary1524	176
 sqlreplicas	c	TestGcloudSQLRegionalReplica1524	98
 sqlreplicas	c	TestTerraformSQLRegionalReplica1524	132
+sqlreplicas	c	TestTerraformSQLReadPool2345	95
 storage	b	TestAPIKeysCreateACopyAndServiceAccount	8
 storage	b	TestAPIKeysThroughTheCredentialsPage	3
 storage	b	TestAPIsConsole2030ScreensMeetWCAG	46

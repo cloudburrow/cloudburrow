@@ -409,12 +409,22 @@ func TestReadPoolAutoscaling(t *testing.T) {
 		}
 		prov.mu.Unlock()
 	}
+	// Each change writes a system event audit log entry (#2345).
+	var amu sync.Mutex
+	var audits []AuditEvent
+	srv.SetAuditSink(func(e AuditEvent) { amu.Lock(); audits = append(audits, e); amu.Unlock() })
 	// 25 connections on one node, a target of 10: 3 nodes.
 	setConns(25)
 	srv.autoscaleTick(context.Background())
 	if n := nodes(); n != 3 {
 		t.Fatalf("after 25 connections on 1 node: %d nodes, want 3", n)
 	}
+	amu.Lock()
+	if len(audits) != 1 || audits[0].Method != "cloudsql.instances.readPoolAutoScale" || audits[0].Instance != "rp" ||
+		audits[0].Project != "proj" || audits[0].OldNodeCount != 1 || audits[0].NewNodeCount != 3 {
+		t.Errorf("the scale-out's audit entries: %+v", audits)
+	}
+	amu.Unlock()
 	ops, _ := svc.Operations.List("proj").Instance("rp").Do()
 	if len(ops.Items) == 0 || ops.Items[0].OperationType != "UPDATE" {
 		t.Errorf("the autoscaling operation: %+v", ops.Items)

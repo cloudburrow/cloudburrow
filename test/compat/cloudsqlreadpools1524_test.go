@@ -305,8 +305,10 @@ func TestCloudSQLReadPools(t *testing.T) {
 // official Go client and connector. 25 connections held open through the
 // read endpoint scale it out to 2 nodes by an UPDATE operation; with them
 // closed, and the scale-in cooldown passed (clock:advance, a CloudBurrow
-// extension), it scales in to 1.
-// covers: sql.instances.insert, sql.instances.get, sql.operations.list, sql.instances.delete
+// extension), it scales in to 1. The scale-out writes a system event
+// audit log entry of cloudsql.instances.readPoolAutoScale with the old and
+// new node counts, read with the official Logging client (#2345).
+// covers: sql.instances.insert, sql.instances.get, sql.operations.list, sql.instances.delete, google.logging.v2.LoggingServiceV2/ListLogEntries
 func TestCloudSQLReadPoolAutoscaling(t *testing.T) {
 	h := New(t)
 	if os.Getenv(EnvCloudSQL) == "" {
@@ -365,6 +367,9 @@ func TestCloudSQLReadPoolAutoscaling(t *testing.T) {
 	if len(ops.Items) == 0 || ops.Items[0].OperationType != "UPDATE" {
 		t.Errorf("the scale-out's operation: %+v", ops.Items)
 	}
+	// Its system event audit log entry (#2345), where Cloud Logging is
+	// served.
+	t.Run("AuditLog", func(t *testing.T) { wantReadPoolAutoScaleAudit(t, h.For(t), project, pool, 1, 2) })
 	for _, c := range held {
 		_ = c.Close()
 	}
