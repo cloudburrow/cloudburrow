@@ -199,6 +199,10 @@
 # 26 for 139 s, TestBigQueryStudioNotebookRuntimeThroughThePage 27 for 140), so spark 11/26 and
 # 21/26 of 46804332705 planned 347 and 369 s and reached their 13-minute deadline in the
 # browser step. Rows over their runs' times are kept.
+# iam x alone (240) is an estimate (#2393): the step starts a Spanner-only and then a
+# Bigtable-only instance with --iam-enforcement=on and runs one test on each (under 1 s each,
+# and 12 to 44 s to start on a Mac), against spark's dockeroff step's 90 s for one start,
+# test and stop on a runner.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -1032,6 +1036,7 @@ iam	c	TestIAMEnforcementWorkbench	2
 iam	c	TestIAMEnforcementWorkbenchProxyBearer	191
 iam	c	TestIAMEnforcementWorkforceIdentity	2
 iam	c	TestVMAccessScopesLimitTokens2179	154
+iam	x	alone	240
 localai	b	TestEmbeddingsPageEmbedsAnImage	55
 localai	b	TestEmbeddingsPageEmbedsAudioAndCloudStorage	10
 localai	b	TestEmbeddingsPageReadsAScannedPDFWithOCR	30

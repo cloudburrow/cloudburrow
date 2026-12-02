@@ -1801,6 +1801,7 @@ jobs:
             echo "sample=$sample"
             echo "browser=$browser"
             echo "standin=$(grep -qx standin "$d/x" && echo true || echo false)"
+            echo "iamalone=$(grep -qx alone "$d/x" && echo true || echo false)"
           } | tee -a "$GITHUB_OUTPUT"
           {
             echo "PART_DIR=$d"
@@ -2552,6 +2553,42 @@ jobs:
             echo "== restart probes retried: $(grep -h '^RETRIED:' restart.log | sed 's/RETRIED: //' | tr '\n' ' ')"
           fi
 
+      # The iam shard's alone step (#2393, scripts/compat-shards.sh): with
+      # --iam-enforcement=on, Spanner's and Bigtable's fronts were given
+      # the host's evaluator only beside BigQuery, Cloud Storage or Pub/Sub,
+      # and the shard's instance always serves Cloud Storage. Each runs here
+      # on an instance that serves it alone, one after the other, in a part
+      # of its own that starts no instance of the shard; each test must
+      # pass, not skip (it skips on any instance serving another of them).
+      - name: IAM enforcement on single-service instances
+        if: matrix.shard == 'iam' && steps.part.outputs.iamalone == 'true'
+        run: |
+          # shellcheck source=.github/scripts/test-bin.sh
+          . .github/scripts/test-bin.sh
+          left() { local s=$(( PART_DEADLINE - $(date +%s) )); [ "$s" -ge 60 ] || s=60; echo "${s}s"; }
+          # shellcheck source=scripts/compat-shards.sh
+          . scripts/compat-shards.sh
+          compat_shard "$SHARD"
+          set -o pipefail
+          : > iam-alone.log
+          for svc in spanner:SPANNER:TestIAMEnforcementSpannerAlone2393 bigtable:BIGTABLE:TestIAMEnforcementBigtableAlone2393; do
+            IFS=: read -r name var test <<< "$svc"
+            ONE=(--name "iam-$name" --state-dir "$RUNNER_TEMP/cb-alone" ${UP_FLAGS[@]+"${UP_FLAGS[@]}"}
+              --port-control 0 --services "$name")
+            echo "== $(date -u +%T) up --services $name ${UP_FLAGS[*]}"
+            ./bin/cloudburrow up --detach --detach-timeout 10m "${ONE[@]}"
+            ./bin/cloudburrow wait --timeout 1m "${ONE[@]}"
+            ./bin/cloudburrow env "${ONE[@]}" --format json > "env-$name.json"
+            # The variables every instance has, the service's, Resource
+            # Manager (every instance serves it) and the enforcement switch.
+            ONE_ENV=$(scripts/compat-env.sh --strict --only "CREDENTIALS,KUBECONFIG,CLUSTER,CONTROL,METADATA,CONSOLE,ADMIN_TOKEN,CLI,CLI_ARGS,$var,RESOURCEMANAGER,IAM_ENFORCEMENT" \
+              --env-json "env-$name.json" --cli "$PWD/bin/cloudburrow" -- "${ONE[@]}")
+            ( eval "$ONE_ENV"; test_bin "$COMPAT_TEST" test/compat -count=1 -timeout "$(left)" -v -run "^$test\$" ) | tee -a iam-alone.log || true
+            ./bin/cloudburrow stop "${ONE[@]}"
+            grep -q -- "^--- PASS: $test (" iam-alone.log ||
+              { echo "$test did not pass: $(grep -- "^--- [A-Z]*: $test (" iam-alone.log || echo 'no result')"; exit 1; }
+          done
+
       - name: Save the sample images
         if: always() && env.SAMPLE_IMAGE_STORED == '1' && steps.sample-cache.outputs.cache-hit != 'true'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -2809,6 +2846,7 @@ jobs:
             k8s.log
             node.log
             standin.log
+            iam-alone.log
             walk.log
           retention-days: 7
           if-no-files-found: ignore
