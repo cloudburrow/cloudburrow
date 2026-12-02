@@ -45,3 +45,23 @@ func TestGoogleExtensionFlags2317(t *testing.T) {
 		}
 	}
 }
+
+// vector_assist.enabled (#2317 round 4): no restart, PostgreSQL 17 and
+// later, as vector_assist is.
+func TestVectorAssistFlag2317(t *testing.T) {
+	f, ok := flagByName("vector_assist.enabled")
+	if !ok || f.restart {
+		t.Fatalf("vector_assist.enabled: %v, restart %v", ok, f.restart)
+	}
+	for _, pg := range []alloydbpb.DatabaseVersion{alloydbpb.DatabaseVersion_POSTGRES_17, alloydbpb.DatabaseVersion_POSTGRES_18} {
+		if err := checkFlags(map[string]string{"vector_assist.enabled": "off"}, pg); err != nil {
+			t.Errorf("%s: %v", pg, err)
+		}
+	}
+	if err := checkFlags(map[string]string{"vector_assist.enabled": "off"}, alloydbpb.DatabaseVersion_POSTGRES_16); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("POSTGRES_16: %v, want INVALID_ARGUMENT", err)
+	}
+	if err := checkFlags(map[string]string{"vector_assist.enabled": "maybe"}, alloydbpb.DatabaseVersion_POSTGRES_17); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("maybe: %v, want INVALID_ARGUMENT", err)
+	}
+}

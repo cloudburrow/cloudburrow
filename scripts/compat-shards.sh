@@ -448,6 +448,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # plane, Autopilot, dual-stack, gcloud and Terraform authorized networks
 # tests (900 s by their estimates) take gke's 12 parts to about 460 s of
 # tests each, still well inside 15 minutes; gke stays at 12.
+# #2317 round 4 (2026-12-02): alloydb stays at 11 parts
+# (TestAlloyDBExtensionsPostgres17 and 18 at 440 s, 14 to 16 at 280: at
+# most 582 s of tests, from 570) and sql at 16
+# (TestAlloyDBVectorSearchThroughThePage2317, 70 s: at most 466 s).
 COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:6 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:16 sqlreplicas:12 alloydb:11 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:4"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:29"
