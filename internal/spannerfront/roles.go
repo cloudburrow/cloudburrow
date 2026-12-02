@@ -302,6 +302,7 @@ func (s *Instances) dropRoles(database string) {
 		}
 	}
 	s.dropOptimizer(database)
+	s.dropLeasesLocked(database)
 }
 
 // roles are database's roles: Google's system roles and those created.
@@ -327,6 +328,23 @@ func (d databases) CreateDatabase(ctx context.Context, req *databasepb.CreateDat
 	}
 	if err := d.s.checkPlacementDDL(ctx, "CreateDatabase", req.GetParent(), req.GetExtraStatements()); err != nil {
 		return nil, err
+	}
+	// geo-partitioning's limits and read_lease_regions (placements2346.go)
+	if err := d.s.checkPlacementRules("CreateDatabase", req.GetParent(), nil, req.GetExtraStatements()); err != nil {
+		return nil, err
+	}
+	if err := d.s.checkLeases(ctx, "CreateDatabase", req.GetParent(), req.GetExtraStatements()); err != nil {
+		return nil, err
+	}
+	allExtra := req.GetExtraStatements()
+	if fwd, leases := takeLeases(allExtra); leases != nil {
+		req = proto.Clone(req).(*databasepb.CreateDatabaseRequest)
+		req.ExtraStatements = fwd
+		defer func() {
+			if m := createDatabaseRe.FindStringSubmatch(req.GetCreateStatement()); m != nil {
+				d.s.keepLeases(context.WithoutCancel(ctx), req.GetParent()+"/databases/"+m[1], leases, nil)
+			}
+		}()
 	}
 	if m := createDatabaseRe.FindStringSubmatch(req.GetCreateStatement()); m != nil {
 		db := &databasepb.Database{Name: req.GetParent() + "/databases/" + m[1]}
@@ -411,6 +429,29 @@ func (d databases) UpdateDatabaseDdl(ctx context.Context, req *databasepb.Update
 		if err := d.s.checkPlacementDDL(ctx, "UpdateDatabaseDdl", m[1], req.GetStatements()); err != nil {
 			return nil, err
 		}
+		// geo-partitioning's limits and read_lease_regions (placements2346.go)
+		if placementRelevant(req.GetStatements()) {
+			existing, err := d.s.emuDB.GetDatabaseDdl(ctx, &databasepb.GetDatabaseDdlRequest{Database: req.GetDatabase()})
+			if err != nil {
+				return nil, err
+			}
+			if err := d.s.checkPlacementRules("UpdateDatabaseDdl", req.GetDatabase(), existing.GetStatements(), req.GetStatements()); err != nil {
+				return nil, err
+			}
+			if err := d.s.checkLeases(ctx, "UpdateDatabaseDdl", m[1], req.GetStatements()); err != nil {
+				return nil, err
+			}
+		}
+	}
+	d.s.placementTables.forget(req.GetDatabase())
+	defer d.s.placementTables.forget(req.GetDatabase())
+	all := req.GetStatements()
+	if fwd, leases := takeLeases(all); leases != nil || hasDropPlacement(all) {
+		if leases != nil {
+			req = proto.Clone(req).(*databasepb.UpdateDatabaseDdlRequest)
+			req.Statements = fwd
+		}
+		defer func() { d.s.keepLeases(context.WithoutCancel(ctx), req.GetDatabase(), leases, all) }()
 	}
 	pg := d.s.isPG(ctx, req.GetDatabase())
 	if err := d.s.checkRoles(req.GetDatabase(), req.GetStatements(), pg); err != nil {
@@ -441,6 +482,7 @@ func (d databases) GetDatabaseDdl(ctx context.Context, req *databasepb.GetDataba
 	if o := d.s.optimizerOf(req.GetDatabase(), false); o != nil && (o.Version != 0 || o.Package != "") {
 		resp.Statements = optimizerDDL(req.GetDatabase(), d.s.isPGDatabase(ctx, req.GetDatabase()), o, resp.Statements)
 	}
+	resp.Statements = d.s.withLeases(req.GetDatabase(), d.s.isPGDatabase(ctx, req.GetDatabase()), resp.Statements)
 	resp.Statements = append(resp.Statements, d.s.roleDDL(req.GetDatabase())...)
 	return resp, nil
 }

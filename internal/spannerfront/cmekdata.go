@@ -91,7 +91,20 @@ func (d cacheData) ExecuteBatchDml(ctx context.Context, req *spannerpb.ExecuteBa
 	if out != nil {
 		req = out
 	}
-	return d.s.data.ExecuteBatchDml(ctx, req)
+	// the placement table rules (placementdml2346.go)
+	sqls := make([]string, 0, len(req.GetStatements()))
+	for _, st := range req.GetStatements() {
+		sqls = append(sqls, st.GetSql())
+	}
+	note, err := d.s.checkPlacementStatements(ctx, req.GetSession(), req.GetTransaction(), sqls)
+	if err != nil {
+		return nil, err
+	}
+	resp, err := d.s.data.ExecuteBatchDml(ctx, req)
+	if err == nil && len(resp.GetResultSets()) > 0 {
+		note(resp.GetResultSets()[0].GetMetadata().GetTransaction().GetId())
+	}
+	return resp, err
 }
 
 func (d cacheData) Read(ctx context.Context, req *spannerpb.ReadRequest) (*spannerpb.ResultSet, error) {
@@ -105,7 +118,12 @@ func (d cacheData) BeginTransaction(ctx context.Context, req *spannerpb.BeginTra
 	if err := d.check(ctx, req.GetSession()); err != nil {
 		return nil, err
 	}
-	return d.s.data.BeginTransaction(ctx, req)
+	tx, err := d.s.data.BeginTransaction(ctx, req)
+	if err == nil {
+		// its mode, for the placement table rules (placementdml2346.go)
+		d.s.noteBegin(req.GetOptions(), tx)
+	}
+	return tx, err
 }
 
 func (d cacheData) Commit(ctx context.Context, req *spannerpb.CommitRequest) (*spannerpb.CommitResponse, error) {

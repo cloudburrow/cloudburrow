@@ -138,14 +138,20 @@ func TestCreateInstancePartitionNeedsEnterprisePlus(t *testing.T) {
 	_, c := serve(t)
 	ctx := context.Background()
 	for id, ed := range map[string]instancepb.Instance_Edition{"std": instancepb.Instance_STANDARD, "ent": instancepb.Instance_ENTERPRISE, "plus": instancepb.Instance_ENTERPRISE_PLUS} {
+		// a multi-region instance needs Enterprise Plus, and so does a
+		// partition's default instance partition (placements2346.go)
+		config := "projects/p/instanceConfigs/regional-us-central1"
+		if ed == instancepb.Instance_ENTERPRISE_PLUS {
+			config = "projects/p/instanceConfigs/nam3"
+		}
 		if _, err := c.CreateInstance(ctx, &instancepb.CreateInstanceRequest{Parent: "projects/p", InstanceId: id,
-			Instance: &instancepb.Instance{Config: "projects/p/instanceConfigs/regional-us-central1", DisplayName: "instance " + id, NodeCount: 1, Edition: ed}}); err != nil {
+			Instance: &instancepb.Instance{Config: config, DisplayName: "instance " + id, NodeCount: 1, Edition: ed}}); err != nil {
 			t.Fatalf("CreateInstance %s: %v", id, err)
 		}
 	}
 	part := func(id string) error {
 		_, err := c.CreateInstancePartition(ctx, &instancepb.CreateInstancePartitionRequest{Parent: "projects/p/instances/" + id, InstancePartitionId: "p1",
-			InstancePartition: &instancepb.InstancePartition{Config: "projects/p/instanceConfigs/regional-us-central1", DisplayName: "partition",
+			InstancePartition: &instancepb.InstancePartition{Config: "projects/p/instanceConfigs/eur3", DisplayName: "partition",
 				ComputeCapacity: &instancepb.InstancePartition_NodeCount{NodeCount: 1}}})
 		return err
 	}

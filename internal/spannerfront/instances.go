@@ -101,6 +101,14 @@ type Instances struct {
 	// optimizers are each database's optimizer options and statistics
 	// packages (optimizer2369.go).
 	optimizers map[string]*dbOptimizer
+	// leases are each database's placements' read_lease_regions, by
+	// placement name in lower case (placements2346.go).
+	leases map[string]map[string]string
+	// txns are the read-write transactions' placement statements
+	// (placementdml2346.go); placementTables each database's placement
+	// tables, cached.
+	txns            placementTxns
+	placementTables placementTableCache
 	// emuOpNames are the emulator's database operations, for listing.
 	emuOpNames []string
 	// configs are the custom instance configurations (configs.go), and
@@ -142,7 +150,7 @@ func newWith(emulator string, opts ...grpc.ServerOption) (*Instances, error) {
 		emuOps: longrunningpb.NewOperationsClient(conn), data: spannerpb.NewSpannerClient(conn), now: func() time.Time { return time.Now().UTC() },
 		changes: map[string]*change{}, ops: map[string]*longrunningpb.Operation{}, protected: map[string]bool{}, policies: map[string]*iampolicy.Stored{},
 		backups: map[string]*backup{}, restored: map[string]*databasepb.RestoreInfo{}, schedules: map[string]*schedule{},
-		roleStmts: map[string][]string{}, optimizers: map[string]*dbOptimizer{}, configs: map[string]*instancepb.InstanceConfig{}, partitions: map[string]*partitionChange{},
+		roleStmts: map[string][]string{}, optimizers: map[string]*dbOptimizer{}, leases: map[string]map[string]string{}, configs: map[string]*instancepb.InstanceConfig{}, partitions: map[string]*partitionChange{},
 		splitPoints: map[string][]*databasepb.SplitPoints{}, dbKeys: map[string]*dbKey{}}
 	s.grpc = grpchttp.NewServer(append([]grpc.ServerOption{grpc.ChainUnaryInterceptor(s.persistAfter)}, opts...)...)
 	instancepb.RegisterInstanceAdminServer(s.grpc, s)
@@ -184,9 +192,10 @@ func (s *Instances) Claims(r *http.Request) bool {
 		if r.URL.Path == getOperation || r.URL.Path == fetchCacheUpdate {
 			return true
 		}
-		if m, ok := strings.CutPrefix(r.URL.Path, dataService); ok && (m == "ExecuteSql" || m == "ExecuteStreamingSql" || m == "ExecuteBatchDml" || m == "PartitionQuery") {
-			// For the query mode (querymode.go) and the optimizer hints
-			// (optimizer2369.go).
+		if m, ok := strings.CutPrefix(r.URL.Path, dataService); ok && (m == "ExecuteSql" || m == "ExecuteStreamingSql" || m == "ExecuteBatchDml" || m == "PartitionQuery" || m == "BeginTransaction") {
+			// For the query mode (querymode.go), the optimizer hints
+			// (optimizer2369.go) and the placement table rules
+			// (placementdml2346.go).
 			return true
 		}
 		if m, ok := strings.CutPrefix(r.URL.Path, dataService); ok && keyedDataMethods[m] {
@@ -198,7 +207,7 @@ func (s *Instances) Claims(r *http.Request) bool {
 		m, ok := strings.CutPrefix(r.URL.Path, instanceService)
 		return ok && (claimed[m] || iamMethods[m])
 	}
-	if claimsRESTQuery(r) || claimsRESTHinted(r) {
+	if claimsRESTQuery(r) || claimsRESTHinted(r) || s.claimsRESTPlacement(r) {
 		return true
 	}
 	if restDataDatabase(r) != "" {
@@ -244,11 +253,11 @@ func (s *Instances) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.grpc.ServeHTTP(w, r)
 		return
 	}
-	if restExecuteSQL.MatchString(r.URL.Path) && claimsRESTQuery(r) {
+	if restExecuteSQL.MatchString(r.URL.Path) && (claimsRESTQuery(r) || s.claimsRESTPlacement(r)) {
 		s.serveRESTQuery(w, r)
 		return
 	}
-	if claimsRESTHinted(r) {
+	if claimsRESTHinted(r) || s.claimsRESTPlacement(r) {
 		s.serveRESTHinted(w, r)
 		return
 	}

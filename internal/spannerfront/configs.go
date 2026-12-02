@@ -417,6 +417,10 @@ func (s *Instances) CreateInstancePartition(ctx context.Context, req *instancepb
 	if ed := s.edition(req.GetParent()); editionRank(ed) < editionRank(instancepb.Instance_ENTERPRISE_PLUS) {
 		return nil, featureNeeds("CreateInstancePartition", "geo-partitioning", instancepb.Instance_ENTERPRISE_PLUS, ed)
 	}
+	// geo-partitioning's limits (placements2346.go)
+	if err := s.checkNewPartition(ctx, req); err != nil {
+		return nil, err
+	}
 	return s.emu.CreateInstancePartition(ctx, req)
 }
 
@@ -445,6 +449,13 @@ func (s *Instances) ListInstancePartitions(ctx context.Context, req *instancepb.
 }
 
 func (s *Instances) DeleteInstancePartition(ctx context.Context, req *instancepb.DeleteInstancePartitionRequest) (*emptypb.Empty, error) {
+	// "An instance partition can't be deleted while it is used by any
+	// placement" (placements2346.go).
+	if used, err := s.partitionInUse(ctx, req.GetName()); err != nil {
+		return nil, err
+	} else if used != "" {
+		return nil, status.Errorf(codes.FailedPrecondition, "DeleteInstancePartition: instance partition %s is in use by placement %s: move its data and drop the placement first.", req.GetName(), used)
+	}
 	resp, err := s.emu.DeleteInstancePartition(ctx, req)
 	if err != nil {
 		return nil, err
@@ -505,8 +516,10 @@ func (s *Instances) UpdateInstancePartition(ctx context.Context, req *instancepb
 		case *instancepb.InstancePartition_ProcessingUnits:
 			pu = c.ProcessingUnits
 		}
-		if pu <= 0 || (pu < 1000 && pu%100 != 0) || (pu >= 1000 && pu%1000 != 0) {
-			return nil, status.Errorf(codes.InvalidArgument, "Invalid %s request: processing_units must be a positive multiple of 100 below 1000, and a multiple of 1000 from 1000.", method)
+		// "For each instance partition, the compute capacity must be at
+		// least one node (1000 processing units)" (placements2346.go).
+		if pu < minPartitionUnits || pu%1000 != 0 {
+			return nil, status.Errorf(codes.InvalidArgument, "Invalid %s request: an instance partition's compute capacity must be at least one node (1000 processing units), in multiples of 1000; got %d processing units.", method, pu)
 		}
 	}
 	start := s.now()

@@ -71,7 +71,16 @@ func (d cacheData) ExecuteSql(ctx context.Context, req *spannerpb.ExecuteSqlRequ
 	if err := d.check(ctx, req.GetSession()); err != nil {
 		return nil, err
 	}
-	return d.execute(ctx, req)
+	// the placement table rules (placementdml2346.go)
+	note, err := d.s.checkPlacementStatements(ctx, req.GetSession(), req.GetTransaction(), []string{req.GetSql()})
+	if err != nil {
+		return nil, err
+	}
+	rs, err := d.execute(ctx, req)
+	if err == nil {
+		note(rs.GetMetadata().GetTransaction().GetId())
+	}
+	return rs, err
 }
 
 // execute answers ExecuteSql once its caller is checked.
@@ -128,7 +137,19 @@ func (d cacheData) ExecuteStreamingSql(req *spannerpb.ExecuteSqlRequest, stream 
 	if err := d.check(stream.Context(), req.GetSession()); err != nil {
 		return err
 	}
-	return d.executeStreaming(stream.Context(), req, stream.Send)
+	// the placement table rules (placementdml2346.go)
+	note, err := d.s.checkPlacementStatements(stream.Context(), req.GetSession(), req.GetTransaction(), []string{req.GetSql()})
+	if err != nil {
+		return err
+	}
+	first := true
+	return d.executeStreaming(stream.Context(), req, func(m *spannerpb.PartialResultSet) error {
+		if first {
+			first = false
+			note(m.GetMetadata().GetTransaction().GetId())
+		}
+		return stream.Send(m)
+	})
 }
 
 // executeStreaming answers ExecuteStreamingSql once its caller is checked.
@@ -296,6 +317,12 @@ func (s *Instances) serveRESTQuery(w http.ResponseWriter, r *http.Request) {
 		writeError(w, err)
 		return
 	}
+	// the placement table rules (placementdml2346.go)
+	note, err := s.checkPlacementStatements(ctx, req.GetSession(), req.GetTransaction(), []string{req.GetSql()})
+	if err != nil {
+		writeError(w, err)
+		return
+	}
 	var out []byte
 	if m[2] == "executeSql" {
 		rs, err := d.execute(ctx, req)
@@ -303,6 +330,7 @@ func (s *Instances) serveRESTQuery(w http.ResponseWriter, r *http.Request) {
 			writeError(w, err)
 			return
 		}
+		note(rs.GetMetadata().GetTransaction().GetId())
 		out, err = protojson.Marshal(rs)
 		if err != nil {
 			writeError(w, status.Errorf(codes.Internal, "encoding the response: %v", err))
@@ -311,6 +339,9 @@ func (s *Instances) serveRESTQuery(w http.ResponseWriter, r *http.Request) {
 	} else {
 		parts := []json.RawMessage{}
 		err := d.executeStreaming(ctx, req, func(prs *spannerpb.PartialResultSet) error {
+			if len(parts) == 0 {
+				note(prs.GetMetadata().GetTransaction().GetId())
+			}
 			j, err := protojson.Marshal(prs)
 			if err != nil {
 				return status.Errorf(codes.Internal, "encoding the response: %v", err)
