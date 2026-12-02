@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"os/exec"
 	"strings"
 	"testing"
@@ -192,6 +193,7 @@ type siteStatus struct {
 	Hosts []struct {
 		Name      string `json:"name"`
 		Container string `json:"container"`
+		Netns     string `json:"netns"`
 		State     string `json:"state"`
 	} `json:"hostStatus"`
 	Routes []string `json:"routes"`
@@ -235,14 +237,15 @@ func (l *onPremLab) startSite() siteStatus {
 	})
 }
 
-// host runs cmd on the site's host name (its container), with bash.
+// host runs cmd on the site's host name (a network namespace of the
+// site's router container), with bash.
 func (l *onPremLab) host(st siteStatus, name, cmd string) (string, error) {
 	l.t.Helper()
 	for _, h := range st.Hosts {
 		if h.Name == name {
 			ctx, cancel := context.WithTimeout(l.ctx, 30*time.Second)
 			defer cancel()
-			out, err := exec.CommandContext(ctx, "docker", "exec", h.Container, "bash", "-c", cmd).CombinedOutput()
+			out, err := exec.CommandContext(ctx, "docker", "exec", h.Container, "ip", "netns", "exec", h.Netns, "bash", "-c", cmd).CombinedOutput()
 			return string(out), err
 		}
 	}
@@ -492,14 +495,14 @@ func TestCloudDNSOverVPNToAnOnPremSite2383(t *testing.T) {
 			"insideIp": "169.254.88.2/30", "bgpPeerIp": "169.254.88.1", "bgpPeerAsn": 64521}},
 		"hosts": []map[string]any{{"name": "ns", "ip": "192.168.88.53"}}}
 	st := l.startSite()
-	var ns string
+	var ns, nsNetns string
 	for _, hs := range st.Hosts {
-		ns = hs.Container
+		ns, nsNetns = hs.Container, hs.Netns
 	}
 	if b, err := exec.CommandContext(ctx, "docker", "cp", dnsd, ns+":/usr/local/bin/dnsd").CombinedOutput(); err != nil {
 		t.Fatalf("copy dnsd to the site: %v %s", err, b)
 	}
-	if b, err := exec.CommandContext(ctx, "docker", "exec", "-d", ns, "bash", "-c", "dnsd -ip 10.99.88.1 > /tmp/dnsd.log 2>&1").CombinedOutput(); err != nil {
+	if b, err := exec.CommandContext(ctx, "docker", "exec", "-d", ns, "ip", "netns", "exec", nsNetns, "bash", "-c", "dnsd -ip 10.99.88.1 > /tmp/dnsd.log 2>&1").CombinedOutput(); err != nil {
 		t.Fatalf("start dnsd: %v %s", err, b)
 	}
 	tn := l.network + "-0"
@@ -569,5 +572,217 @@ func TestCloudDNSOverVPNToAnOnPremSite2383(t *testing.T) {
 	// A name the private zone lacks is not answered with its record.
 	if out, _ := l.host(st, "ns", "dnsd -dig nothing."+priv+" -server "+entry+" 2>&1 || true"); strings.Contains(out, "10.88.1.99") {
 		t.Errorf("a name the private zone lacks: %q", out)
+	}
+}
+
+// onPremSiteFor is a one-tunnel site behind public, answering the HA VPN
+// interface gwIP with secret, BGP at inside.2 (asn) to the router at
+// inside.1 (routerASN).
+func onPremSiteFor(name, public, lan, gwIP, secret, inside string, asn, routerASN int) map[string]any {
+	return map[string]any{"name": name, "interfaces": []string{public}, "network": lan, "asn": asn,
+		"tunnels": []map[string]any{{"name": "t0", "peerIp": gwIP, "sharedSecret": secret,
+			"insideIp": inside + ".2/30", "bgpPeerIp": inside + ".1", "bgpPeerAsn": routerASN}}}
+}
+
+// covers: compute.externalVpnGateways.insert, compute.vpnTunnels.insert, compute.routers.patch, compute.routers.getRouterStatus
+//
+// TestGcloudHAVPNToAnOnPremSite2383 (#2383, round 2), gcloud's compute
+// commands as creating-ha-vpn runs them toward a peer VPN gateway:
+// vpn-gateways create, external-vpn-gateways create with the on-premises
+// site's address, vpn-tunnels create to it, routers add-interface and
+// add-bgp-peer; the site's router answers, so the tunnel is ESTABLISHED
+// and get-status shows the session UP with the site's range learned.
+func TestGcloudHAVPNToAnOnPremSite2383(t *testing.T) {
+	h := New(t)
+	computeOpts(t, h) // skips without CLOUDBURROW_TEST_COMPUTE
+	control := h.Endpoint(EnvControl)
+	gcloud := gcloudBinary(t)
+	cli := os.Getenv(EnvCLI)
+	if cli == "" {
+		t.Skipf("%s is not set", EnvCLI)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	t.Cleanup(cancel)
+	gdir := t.TempDir()
+	cfg := gcloudSetup(t, cli, gdir)
+	run := func(args ...string) (string, error) {
+		cmd := exec.Command(gcloud, append(args, "--quiet")...)
+		cmd.Env = append(gcloudTargetEnv(toolEnv()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+cfg)
+		b, err := cmd.CombinedOutput()
+		return string(b), err
+	}
+	gc := func(args ...string) string {
+		t.Helper()
+		out, err := run(args...)
+		if err != nil {
+			t.Fatalf("gcloud %s: %v\n%s", strings.Join(args, " "), err, out)
+		}
+		return out
+	}
+	pr, rg := "--project="+h.Project(), "--region=us-central1"
+	n := fmt.Sprintf("gop-%d", time.Now().UnixNano()%1e6)
+	t.Cleanup(func() {
+		_, _ = run("compute", "routers", "remove-bgp-peer", n, "--peer-name=peer-0", rg, pr)
+		_, _ = run("compute", "routers", "remove-interface", n, "--interface-name=if-0", rg, pr)
+		_, _ = run("compute", "vpn-tunnels", "delete", n, rg, pr)
+		_, _ = run("compute", "routers", "delete", n, rg, pr)
+		_, _ = run("compute", "vpn-gateways", "delete", n, rg, pr)
+		_, _ = run("compute", "external-vpn-gateways", "delete", n, pr)
+		_, _ = run("compute", "networks", "subnets", "delete", n, rg, pr)
+		_, _ = run("compute", "networks", "delete", n, pr)
+	})
+	gc("compute", "networks", "create", n, "--subnet-mode=custom", pr)
+	gc("compute", "networks", "subnets", "create", n, "--network="+n, "--range=10.90.1.0/24", rg, pr)
+	gc("compute", "vpn-gateways", "create", n, "--network="+n, rg, pr)
+	gwIP := strings.TrimSpace(gc("compute", "vpn-gateways", "describe", n, rg, "--format=value(vpnInterfaces[0].ipAddress)", pr))
+	gc("compute", "external-vpn-gateways", "create", n, "--interfaces=0=198.51.100.90", pr)
+	gc("compute", "routers", "create", n, "--network="+n, "--asn=64530", rg, pr)
+	l := &onPremLab{t: t, ctx: ctx, control: control,
+		site: onPremSiteFor(n, "198.51.100.90", "192.168.90.0/24", gwIP, "gcloud-op-secret", "169.254.90", 65090, 64530)}
+	l.startSite()
+	gc("compute", "vpn-tunnels", "create", n, "--vpn-gateway="+n, "--interface=0", "--peer-external-gateway="+n,
+		"--peer-external-gateway-interface=0", "--ike-version=2", "--shared-secret=gcloud-op-secret", "--router="+n, rg, pr)
+	gc("compute", "routers", "add-interface", n, "--interface-name=if-0", "--ip-address=169.254.90.1", "--mask-length=30", "--vpn-tunnel="+n, rg, pr)
+	gc("compute", "routers", "add-bgp-peer", n, "--peer-name=peer-0", "--interface=if-0", "--peer-ip-address=169.254.90.2", "--peer-asn=65090", rg, pr)
+	var got string
+	for deadline := time.Now().Add(6 * time.Minute); ; time.Sleep(5 * time.Second) {
+		got = gc("compute", "vpn-tunnels", "describe", n, rg, "--format=value(status)", pr)
+		if strings.Contains(got, "ESTABLISHED") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("vpn-tunnels describe: %q; the site: %s", got, l.siteJSON())
+		}
+	}
+	for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(5 * time.Second) {
+		got = gc("compute", "routers", "get-status", n, rg, "--format=value(result.bgpPeerStatus[0].status,result.bestRoutes[0].destRange)", pr)
+		if strings.Contains(got, "UP") && strings.Contains(got, "192.168.90.0/24") {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("routers get-status: %q; the site: %s", got, l.siteJSON())
+		}
+	}
+}
+
+// TestTerraformHAVPNToAnOnPremSite2383 (#2383, round 2), the Google
+// provider's resources as its google_compute_ha_vpn_gateway example has
+// them toward a peer gateway: a network and subnet, an HA VPN gateway, a
+// router, a google_compute_external_vpn_gateway with the on-premises
+// site's address, a tunnel to it, the router's interface and BGP peer.
+// The site's router answers: the tunnel is ESTABLISHED and the session UP
+// with the site's range learned; a second plan is empty; destroy removes
+// them.
+func TestTerraformHAVPNToAnOnPremSite2383(t *testing.T) {
+	h := New(t)
+	opts := computeOpts(t, h) // skips without CLOUDBURROW_TEST_COMPUTE
+	control := h.Endpoint(EnvControl)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	t.Cleanup(cancel)
+	tuns, _ := computeapi.NewVpnTunnelsRESTClient(ctx, opts...)
+	routers, _ := computeapi.NewRoutersRESTClient(ctx, opts...)
+	gws, _ := computeapi.NewVpnGatewaysRESTClient(ctx, opts...)
+	m := newTFModule(t)
+	name := fmt.Sprintf("tfop-%d", time.Now().UnixNano()%1e6)
+	m.write(fmt.Sprintf(`
+resource "google_compute_network" "n" {
+  project                 = %[1]q
+  name                    = %[2]q
+  auto_create_subnetworks = false
+}
+resource "google_compute_subnetwork" "s" {
+  project       = %[1]q
+  region        = "us-central1"
+  name          = %[2]q
+  network       = google_compute_network.n.id
+  ip_cidr_range = "10.91.1.0/24"
+}
+resource "google_compute_ha_vpn_gateway" "g" {
+  project = %[1]q
+  region  = "us-central1"
+  name    = %[2]q
+  network = google_compute_network.n.id
+}
+resource "google_compute_external_vpn_gateway" "e" {
+  project         = %[1]q
+  name            = %[2]q
+  redundancy_type = "SINGLE_IP_INTERNALLY_REDUNDANT"
+  interface {
+    id         = 0
+    ip_address = "198.51.100.91"
+  }
+}
+resource "google_compute_router" "r" {
+  project = %[1]q
+  region  = "us-central1"
+  name    = %[2]q
+  network = google_compute_network.n.name
+  bgp {
+    asn = 64531
+  }
+}
+resource "google_compute_vpn_tunnel" "t" {
+  project                         = %[1]q
+  region                          = "us-central1"
+  name                            = %[2]q
+  vpn_gateway                     = google_compute_ha_vpn_gateway.g.id
+  vpn_gateway_interface           = 0
+  peer_external_gateway           = google_compute_external_vpn_gateway.e.id
+  peer_external_gateway_interface = 0
+  shared_secret                   = "terraform-op-secret"
+  router                          = google_compute_router.r.id
+}
+resource "google_compute_router_interface" "i" {
+  project    = %[1]q
+  region     = "us-central1"
+  name       = "if-0"
+  router     = google_compute_router.r.name
+  ip_range   = "169.254.91.1/30"
+  vpn_tunnel = google_compute_vpn_tunnel.t.name
+}
+resource "google_compute_router_peer" "p" {
+  project                   = %[1]q
+  region                    = "us-central1"
+  name                      = "peer-0"
+  router                    = google_compute_router.r.name
+  peer_ip_address           = "169.254.91.2"
+  peer_asn                  = 65091
+  advertised_route_priority = 100
+  interface                 = google_compute_router_interface.i.name
+}
+`, m.project, name))
+	m.must("init", "-input=false", "-no-color")
+	m.apply()
+	g, err := gws.Get(ctx, &computepb.GetVpnGatewayRequest{Project: m.project, Region: "us-central1", VpnGateway: name})
+	if err != nil || len(g.GetVpnInterfaces()) == 0 {
+		t.Fatalf("the gateway Terraform made: %v %v", g, err)
+	}
+	l := &onPremLab{t: t, ctx: ctx, control: control, p: m.project, region: "us-central1", tuns: tuns,
+		site: onPremSiteFor(name, "198.51.100.91", "192.168.91.0/24", g.GetVpnInterfaces()[0].GetIpAddress(), "terraform-op-secret", "169.254.91", 65091, 64531)}
+	l.startSite()
+	l.waitTunnel(name, "ESTABLISHED", 6*time.Minute)
+	for deadline := time.Now().Add(4 * time.Minute); ; time.Sleep(5 * time.Second) {
+		rs, err := routers.GetRouterStatus(ctx, &computepb.GetRouterStatusRouterRequest{Project: m.project, Region: "us-central1", Router: name})
+		if err != nil {
+			t.Fatal(err)
+		}
+		up, learned := false, false
+		for _, ps := range rs.GetResult().GetBgpPeerStatus() {
+			up = up || ps.GetStatus() == "UP"
+		}
+		for _, b := range rs.GetResult().GetBestRoutes() {
+			learned = learned || b.GetDestRange() == "192.168.91.0/24"
+		}
+		if up && learned {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the session with the site: %v; the site: %s", rs, l.siteJSON())
+		}
+	}
+	m.planClean()
+	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
+	if _, err := tuns.Get(ctx, &computepb.GetVpnTunnelRequest{Project: m.project, Region: "us-central1", VpnTunnel: name}); err == nil {
+		t.Fatal("the tunnel outlived destroy")
 	}
 }

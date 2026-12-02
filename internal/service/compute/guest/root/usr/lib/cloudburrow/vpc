@@ -297,7 +297,13 @@ ipsec() {
   fi
   tlocal=$(val ipsec)
   if ! ip link show vpn0 >/dev/null 2>&1; then
-    log "waiting for cbvpnd's vpn0"
+    # cbvpnd makes it once it has read its configuration: the loop calls
+    # this again every pass.
+    [ "$1" = quiet ] || log "waiting for cbvpnd's vpn0"
+    return 0
+  fi
+  if [ "$1" = quiet ] && ip -4 addr show dev vpn0 | grep -q " inet $tlocal " &&
+     sed -n 's/^tunroute //p' "$RUN/conf" | cmp -s - "$RUN/tunroutes" 2>/dev/null; then
     return 0
   fi
   ip link set vpn0 up
@@ -419,5 +425,8 @@ while true; do
   fi
   # The applied configuration's relays, restarted if one has exited.
   [ -n "$last" ] && relays
+  # An IPsec tunnel's vpn0, which cbvpnd makes (again when it restarts):
+  # its address and routes.
+  [ -n "$last" ] && [ -n "$(val ipsec)" ] && ipsec quiet
   sleep 2
 done

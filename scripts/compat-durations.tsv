@@ -210,6 +210,15 @@
 # TestInternalLBAndPSCEndpointCarryVMTraffic2140's do),
 # TestServiceDirectoryRegistrationsThroughTheBrowser2357 (given 10);
 # TestPSCEndpointsRegisteredInServiceDirectory2357 is under 2 s.
+# TestCloudDNSPrivateZonesFromVMs2350 re-pinned 2026-12-02 (#2383 round 2) from its 490 s
+# estimate (244 s on a busy Mac, doubled), which alone filled vpcvms part 1 past 480 s: CI
+# main run 46863935392 (vpcvms 1/6, job 143420448527) ran it in 111.5 s; 150 keeps a third
+# over that, as the shard's other VM tests' rows do.
+# Cloud VPN round 2 (#2383), measured locally 2026-12-02 against one instance (the GoBGP and
+# on-premises router images already built): TestHAVPNToAnOnPremSiteThroughTheGoClient2383
+# 74 and 114 s (given 230), TestCloudDNSOverVPNToAnOnPremSite2383 103 and 174 s (given 280),
+# TestGcloudHAVPNToAnOnPremSite2383 40 s (given 80), TestTerraformHAVPNToAnOnPremSite2383
+# 42 s (given 85), TestOnPremSitesThroughTheBrowser2383 5 s (given 30, as the VPN pages').
 # Round 5 (#2350), measured locally 2026-12-02: TestCloudDNSRound5FromVMs2350 109 s (given 220,
 # twice, for CI's runners), TestGcloudDNSRound5 8 s (given 15), TestTerraformDNSCrossProject2350
 # 18 s (given 40), TestIAMEnforcementDNSCrossProject2350 under 1 s (given 5, iam).
@@ -2429,6 +2438,7 @@ vpcvms	b	TestOrganizationAddressGroupsThroughTheBrowser2160	2
 vpcvms	b	TestPrivateNATMeetsWCAG2140	6
 vpcvms	b	TestPrivateServiceConnectAndSharedVPCMeetWCAG2140	12
 vpcvms	b	TestPrivateServiceConnectAndSharedVPCThroughTheBrowser2140	2
+vpcvms	b	TestOnPremSitesThroughTheBrowser2383	30
 vpcvms	b	TestRouterNamedSetsThroughTheBrowser2140d	2
 vpcvms	b	TestRouterRoutePoliciesAndNamedSetsMeetWCAG2140d	14
 vpcvms	b	TestRoutingRuleMapsThroughTheBrowser2160	2
@@ -2442,7 +2452,8 @@ vpcvms	b	TestTrustConfigsAndClientAuthenticationThroughTheBrowser2160	2
 vpcvms	b	TestVPNAndInterconnectMeetWCAG2383	30
 vpcvms	b	TestVPNAndInterconnectThroughTheBrowser2383	30
 vpcvms	c	TestClassicVPNThroughTheGoClient2383	150
-vpcvms	c	TestCloudDNSPrivateZonesFromVMs2350	490
+vpcvms	c	TestCloudDNSOverVPNToAnOnPremSite2383	280
+vpcvms	c	TestCloudDNSPrivateZonesFromVMs2350	150
 vpcvms	c	TestCloudDNSRound2FromVMs2350	150
 vpcvms	c	TestCloudDNSRound3FromVMs2350	95
 vpcvms	c	TestCloudDNSRound4FromVMs2350	150
@@ -2456,8 +2467,10 @@ vpcvms	c	TestComputeVMNetworkingThroughTheGoClient	169
 vpcvms	c	TestFirewallPoliciesEnforcedOnVMs2359	160
 vpcvms	c	TestGcloudDNSRound5	15
 vpcvms	c	TestGcloudFirewallPolicies2359	58
+vpcvms	c	TestGcloudHAVPNToAnOnPremSite2383	80
 vpcvms	c	TestGcloudStartIAPTunnel	82
 vpcvms	c	TestHAVPNCarriesVMTrafficThroughTheGoClient2383	300
+vpcvms	c	TestHAVPNToAnOnPremSiteThroughTheGoClient2383	230
 vpcvms	c	TestIAPAttributePropagationThroughTheGoClient	8
 vpcvms	c	TestIAPWorkforceOIDCSignInThroughTheGoClient	6
 vpcvms	c	TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140	114
@@ -2467,4 +2480,5 @@ vpcvms	c	TestRegionalAndInternalIPv6ForwardingRules2140	75
 vpcvms	c	TestRelayedConnectionsFollowTheEgressFirewall	145
 vpcvms	c	TestTerraformDNSCrossProject2350	40
 vpcvms	c	TestTerraformFirewallPolicies2359	54
+vpcvms	c	TestTerraformHAVPNToAnOnPremSite2383	85
 vpcvms	c	TestVMIdentityThroughALoadBalancerAndSecureWebProxy	72

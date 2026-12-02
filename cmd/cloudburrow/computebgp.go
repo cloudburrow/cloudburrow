@@ -541,7 +541,11 @@ func parseNeighbors(neighborJSON string) []compute.BGPNeighbor {
 // endpointDial connects, from inside tunnel's endpoint pod and from
 // source (an address the endpoint holds on its loopback), to addr: Cloud
 // DNS's query to a forwarding target on an on-premises network, which
-// leaves through vpn0 and the tunnel (#2383, round 2, vpnipsec.go).
+// leaves through vpn0 and the tunnel (#2383, round 2, vpnipsec.go). The
+// connection carries DNS messages framed as over TCP (RFC 1035 4.2.2);
+// each goes to the target as a UDP datagram, as Cloud DNS forwards, so a
+// target whose answer cannot come back still sees the query (a TCP
+// handshake would not complete).
 func (s *computeService) endpointDial(ctx context.Context, tunnel, source, addr string) (net.Conn, error) {
 	api, vms := s.API(), s.vms
 	if api == nil || vms == nil {
@@ -562,7 +566,7 @@ func (s *computeService) endpointDial(ctx context.Context, tunnel, source, addr 
 	}
 	bg, cancel := context.WithCancel(ctx)
 	in, out, wait, err := k8s.New(vms.cfg.KubeconfigPath(), "", vms.ns()).Duplex(bg, "exec", "-i", pod, "-c", "vpc",
-		"--", "perl", "-e", tcpRelayFromScript, host, port, source)
+		"--", "perl", "-e", dnsUDPRelayFromScript, host, port, source)
 	if err != nil {
 		cancel()
 		return nil, err
@@ -571,10 +575,14 @@ func (s *computeService) endpointDial(ctx context.Context, tunnel, source, addr 
 	return &execConn{in: in, out: out, cancel: cancel, remote: addr}, nil
 }
 
-// tcpRelayFromScript is tcpRelayScript from the address ARGV[2].
-const tcpRelayFromScript = `use IO::Socket::INET; use IO::Select; binmode STDIN; binmode STDOUT; $|=1;
-my $s=IO::Socket::INET->new(PeerAddr=>$ARGV[0],PeerPort=>$ARGV[1],LocalAddr=>$ARGV[2],Proto=>"tcp",Timeout=>5) or die "connect: $!";
-binmode $s; my $sel=IO::Select->new(\*STDIN,$s);
-while(my @r=$sel->can_read){for my $h(@r){my $d; my $n=sysread($h,$d,65536);
- if(!$n){exit 0 if $h==$s; $sel->remove(\*STDIN); shutdown($s,1); next}
- if($h==$s){syswrite(STDOUT,$d) or exit 0} else {syswrite($s,$d) or exit 0}}}`
+// dnsUDPRelayFromScript reads DNS messages framed with their 2-byte
+// length from stdin, sends each to ARGV[0]:ARGV[1] over UDP from the
+// address ARGV[2], and writes the datagrams that come back, framed, to
+// stdout; it ends when stdin does.
+const dnsUDPRelayFromScript = `use IO::Socket::INET; use IO::Select; binmode STDIN; binmode STDOUT; $|=1;
+my $s=IO::Socket::INET->new(PeerAddr=>$ARGV[0],PeerPort=>$ARGV[1],LocalAddr=>$ARGV[2],Proto=>"udp") or die "socket: $!";
+my $sel=IO::Select->new(\*STDIN,$s); my $buf="";
+while(my @r=$sel->can_read){for my $h(@r){
+ if($h==$s){my $d; defined(recv($s,$d,65535,0)) or next; syswrite(STDOUT,pack("n",length $d).$d) or exit 0; next}
+ my $d; my $n=sysread(STDIN,$d,65536); exit 0 if !$n; $buf.=$d;
+ while(length($buf)>=2){my $l=unpack("n",$buf); last if length($buf)<2+$l; send($s,substr($buf,2,$l),0); $buf=substr($buf,2+$l)}}}`

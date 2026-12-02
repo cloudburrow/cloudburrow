@@ -74,7 +74,7 @@ func (onPremSitesProvider) CreateSubmit() string { return "Create" }
 
 func (onPremSitesProvider) CreateForm() (string, []console.Field) {
 	return "Create on-premises site", []console.Field{
-		{Name: "name", Label: "Name", Type: "text", Required: true, Pattern: `^[a-z]([-a-z0-9]{0,30}[a-z0-9])?$`,
+		{Name: "name", Label: "Name", Type: "text", Required: true, Pattern: `^[a-z]([a-z0-9\-]{0,30}[a-z0-9])?$`,
 			Help: "Lowercase letters, numbers and hyphens, starting with a letter; at most 32 characters."},
 		{Name: "interfaces", Label: "Public IP addresses", Type: "text", Required: true,
 			Help: "The addresses the site's VPN router claims, comma-separated: a peer VPN gateway's interfaces name them."},
@@ -200,9 +200,9 @@ func (p onPremSitesProvider) Detail(ctx context.Context, project string, path []
 		routes.Items = append(routes.Items, console.Resource{Name: r, Fields: map[string]string{"Route": r}})
 	}
 	routes.Total = len(routes.Items)
-	hosts := console.Listing{Columns: []string{"Address", "Container", "Status"}, Noun: "hosts"}
+	hosts := console.Listing{Columns: []string{"Address", "Network namespace", "Status"}, Noun: "hosts"}
 	for _, h := range st.HostState {
-		hosts.Items = append(hosts.Items, console.Resource{Name: h.Name, Fields: map[string]string{"Address": h.IP, "Container": h.Container, "Status": h.State}})
+		hosts.Items = append(hosts.Items, console.Resource{Name: h.Name, Fields: map[string]string{"Address": h.IP, "Network namespace": h.Netns, "Status": h.State}})
 	}
 	hosts.Total = len(hosts.Items)
 	return console.Detail{Title: st.Name, Heading: "On-premises site details",

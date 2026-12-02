@@ -30,18 +30,22 @@ import (
 // Google Cloud, whose VPN router the customer runs; here a site is that
 // network and its router, made by CloudBurrow:
 //
-//   - the site's network: a Docker network of its own (--internal: it
-//     reaches nothing but through its router), with its range;
-//   - its router: a container on that network and on the kind cluster's,
-//     running cbvpnd (internal/ipsec), which answers the Cloud VPN
-//     tunnels' IKEv2 and carries their packets in ESP, and GoBGP's gobgpd,
-//     which speaks BGP with the Cloud Routers over the tunnels and
-//     advertises the site's ranges; the routes it learns are put in its
-//     kernel, through the tunnels' TUN devices, by the loop below. Its
-//     table forwards between the site's network and the tunnels, nothing
-//     else, so nothing of the site leaves the machine;
-//   - its hosts: containers on the site's network whose default route is
-//     the router.
+//   - its router: a container on the kind cluster's network running
+//     cbvpnd (internal/ipsec), which answers the Cloud VPN tunnels' IKEv2
+//     and carries their packets in ESP, and GoBGP's gobgpd, which speaks
+//     BGP with the Cloud Routers over the tunnels and advertises the
+//     site's ranges; the routes it learns are put in its kernel, through
+//     the tunnels' TUN devices, by the loop below;
+//   - the site's network: lan0, a bridge inside the router container
+//     holding the router's address in the site's range, and its hosts,
+//     network namespaces of that container on lan0 (a veth each), whose
+//     default route is the router. A Docker network would not do: Docker
+//     drops a routed packet on an --internal network (its DOCKER-INTERNAL
+//     chain refuses addresses outside the subnet), and any other network
+//     reaches the internet. The router's table forwards between lan0 and
+//     the tunnels, nothing else, and lan0 has no other way out, so nothing
+//     of the site leaves the machine. The router is privileged, as the
+//     tunnel endpoints' pods are: it makes the hosts' namespaces.
 //
 // A site's interfaces are public addresses it claims: an external VPN
 // gateway (or a Classic tunnel's peerIp) naming one reaches this router,
@@ -123,7 +127,6 @@ type OnPremSiteStatus struct {
 	// kind network (where the tunnel endpoints reach it).
 	Container string               `json:"container,omitempty"`
 	Address   string               `json:"address,omitempty"`
-	DockerNet string               `json:"dockerNetwork,omitempty"`
 	Tunnel    []OnPremTunnelStatus `json:"tunnelStatus,omitempty"`
 	HostState []OnPremHostStatus   `json:"hostStatus,omitempty"`
 	// Routes are the routes the router has through the tunnels, each
@@ -139,11 +142,13 @@ type OnPremTunnelStatus struct {
 	Learned []string `json:"learned,omitempty"`
 }
 
-// OnPremHostStatus is a host's container.
+// OnPremHostStatus is a host: a network namespace of the router's
+// container (`docker exec CONTAINER ip netns exec NAME ...` runs in it).
 type OnPremHostStatus struct {
 	Name      string `json:"name"`
 	IP        string `json:"ip"`
 	Container string `json:"container"`
+	Netns     string `json:"netns"`
 	State     string `json:"state"`
 }
 
@@ -269,7 +274,7 @@ func newOnPremSites(svc *computeService, file string) *onPremSites {
 			if json.Unmarshal(raw, &specs) == nil {
 				for _, sp := range specs {
 					if sp.validate() == nil {
-						m.sites[sp.Name] = &onPremSite{spec: sp, status: OnPremSiteStatus{OnPremSiteSpec: sp, State: "PROVISIONING"}}
+						m.sites[sp.Name] = &onPremSite{spec: sp, status: provisioningSite(sp)}
 					}
 				}
 			}
@@ -336,7 +341,7 @@ func (m *onPremSites) put(sp OnPremSiteSpec) (OnPremSiteStatus, error) {
 			return OnPremSiteStatus{}, fmt.Errorf("network %s overlaps site %s's %s", sp.Network, o.spec.Name, o.spec.Network)
 		}
 	}
-	s := &onPremSite{spec: sp, status: OnPremSiteStatus{OnPremSiteSpec: sp, State: "PROVISIONING"}}
+	s := &onPremSite{spec: sp, status: provisioningSite(sp)}
 	if old, ok := m.sites[sp.Name]; ok {
 		s.status = old.status
 		s.status.OnPremSiteSpec = sp
@@ -436,15 +441,11 @@ func (m *onPremSites) sync(ctx context.Context) {
 	}
 }
 
-// sweep removes the containers and networks of sites that are gone, and
-// hosts a site no longer has.
+// sweep removes the routers of sites that are gone.
 func (m *onPremSites) sweep(ctx context.Context, specs []OnPremSiteSpec) {
 	want := map[string]bool{}
 	for _, sp := range specs {
 		want[m.containerName(sp.Name)] = true
-		for _, h := range sp.Hosts {
-			want[m.containerName(sp.Name)+"-"+h.Name] = true
-		}
 	}
 	filter := []string{"--filter", "label=" + dockergc.Label(m.instance()), "--filter", "label=" + onPremLabel}
 	out, err := m.docker(ctx, append([]string{"ps", "-a", "--format", "{{.Names}}"}, filter...)...)
@@ -454,15 +455,6 @@ func (m *onPremSites) sweep(ctx context.Context, specs []OnPremSiteSpec) {
 	for _, n := range strings.Fields(out) {
 		if !want[n] {
 			_, _ = m.docker(ctx, "rm", "-f", "-v", n)
-		}
-	}
-	nets, err := m.docker(ctx, append([]string{"network", "ls", "--format", "{{.Name}}"}, filter...)...)
-	if err != nil {
-		return
-	}
-	for _, n := range strings.Fields(nets) {
-		if !want[n] {
-			_, _ = m.docker(ctx, "network", "rm", n)
 		}
 	}
 }
@@ -539,7 +531,8 @@ func (m *onPremSites) clusterNetwork(ctx context.Context) (string, error) {
 
 // syncSite makes site sp's parts and reads its router.
 func (m *onPremSites) syncSite(ctx context.Context, sp OnPremSiteSpec) OnPremSiteStatus {
-	st := OnPremSiteStatus{OnPremSiteSpec: sp, State: "PROVISIONING", Container: m.containerName(sp.Name), DockerNet: m.containerName(sp.Name)}
+	st := provisioningSite(sp)
+	st.Container = m.containerName(sp.Name)
 	fail := func(err error) OnPremSiteStatus {
 		st.State, st.Error = "ERROR", err.Error()
 		return st
@@ -553,13 +546,6 @@ func (m *onPremSites) syncSite(ctx context.Context, sp OnPremSiteSpec) OnPremSit
 		return fail(err)
 	}
 	labels := append(dockergc.LabelArgs(m.instance()), "--label", onPremLabel+"="+sp.Name)
-	// The site's network.
-	if _, err := m.docker(ctx, "network", "inspect", st.DockerNet); err != nil {
-		args := append([]string{"network", "create", "--internal", "--driver", "bridge", "--subnet", sp.Network}, labels...)
-		if _, err := m.docker(ctx, append(args, st.DockerNet)...); err != nil {
-			return fail(fmt.Errorf("make the site's network %s: %w", sp.Network, err))
-		}
-	}
 	// The router, made again when its configuration changed.
 	hash := specHash(sp)
 	cur, err := m.docker(ctx, "inspect", "--format", "{{index .Config.Labels \""+onPremConfigLabel+"\"}} {{.State.Running}}", st.Container)
@@ -580,19 +566,10 @@ func (m *onPremSites) syncSite(ctx context.Context, sp OnPremSiteSpec) OnPremSit
 		return fail(err)
 	}
 	st.Address = strings.TrimSpace(addr)
-	// The hosts.
-	for _, h := range sp.Hosts {
-		hs := OnPremHostStatus{Name: h.Name, IP: h.IP, Container: st.Container + "-" + h.Name, State: "PROVISIONING"}
-		if err := m.ensureHost(ctx, sp, h, img, hs.Container, labels); err != nil {
-			hs.State = "ERROR: " + err.Error()
-		} else {
-			hs.State = "RUNNING"
-		}
-		st.HostState = append(st.HostState, hs)
-	}
 	// The router's tunnels, sessions and routes.
 	if err := m.readRouter(ctx, sp, &st); err != nil {
-		st.Error = err.Error()
+		pending := provisioningSite(sp)
+		st.Tunnel, st.HostState, st.Error = pending.Tunnel, pending.HostState, err.Error()
 	}
 	st.State = "RUNNING"
 	return st
@@ -624,6 +601,7 @@ func routerFiles(sp OnPremSiteSpec) map[string]string {
 	}
 	nft := "table inet onprem {\n  chain forward {\n    type filter hook forward priority filter; policy drop;\n" +
 		"    oifname \"vpn*\" tcp flags syn / syn,rst tcp option maxseg size set rt mtu\n" +
+		"    iifname \"lan0\" oifname \"lan0\" accept\n" +
 		"    iifname \"vpn*\" ip daddr " + sp.Network + " accept\n" +
 		"    ip saddr " + sp.Network + " oifname \"vpn*\" accept\n" +
 		"    counter drop comment \"the site's router forwards between its network and its tunnels only\"\n  }\n}\n"
@@ -632,8 +610,24 @@ func routerFiles(sp OnPremSiteSpec) map[string]string {
 # Cloud VPN tunnels; gobgpd speaks BGP over them and advertises the site.
 mkdir -p /run/cbvpn /run/onprem
 nft -f /etc/onprem/site.nft
-for c in all default; do echo 0 > /proc/sys/net/ipv4/conf/$c/rp_filter; done
-echo 1 > /proc/sys/net/ipv4/ip_forward
+# The site's network: lan0, and a network namespace per host on it.
+ip link add lan0 type bridge
+ip addr add "$(cat /etc/onprem/lan)" dev lan0
+ip link set lan0 up
+len=${LAN_LEN}
+i=0
+while read -r name ip; do
+  [ -n "$name" ] || continue
+  ip netns add "$name"
+  ip link add "h$i" type veth peer name eth0 netns "$name"
+  ip link set "h$i" master lan0 up
+  ip -n "$name" link set lo up
+  ip -n "$name" addr add "$ip/$len" dev eth0
+  ip -n "$name" link set eth0 up
+  ip -n "$name" route add default via "${ROUTER}"
+  ip netns exec "$name" unshare -u sh -c "hostname '$name'; exec sh /etc/onprem/host-$name.sh" > "/run/onprem/host-$name.log" 2>&1 &
+  i=$((i + 1))
+done < /etc/onprem/hosts
 cbvpnd -config /etc/onprem/cbvpn.json -state /run/cbvpn/state.json &
 gobgpd -f /etc/onprem/gobgpd.toml -t toml --api-hosts 127.0.0.1:50051 &
 until gobgp global >/dev/null 2>&1; do sleep 1; done
@@ -642,8 +636,19 @@ while read -r p; do
 done < /etc/onprem/advertise
 wait
 `
-	return map[string]string{"cbvpn.json": string(vpn), "gobgpd.toml": bgp.String(), "site.nft": nft, "run.sh": run,
-		"advertise": strings.Join(sp.Advertise, "\n") + "\n"}
+	pfx := netip.MustParsePrefix(sp.Network)
+	run = strings.NewReplacer("${LAN_LEN}", strconv.Itoa(pfx.Bits()), "${ROUTER}", sp.Router).Replace(run)
+	files := map[string]string{"cbvpn.json": string(vpn), "gobgpd.toml": bgp.String(), "site.nft": nft, "run.sh": run,
+		"advertise": strings.Join(sp.Advertise, "\n") + "\n", "lan": sp.Router + "/" + strconv.Itoa(pfx.Bits()) + "\n"}
+	var hosts strings.Builder
+	for _, h := range sp.Hosts {
+		fmt.Fprintf(&hosts, "%s %s\n", h.Name, h.IP)
+		// The host's command, then it stays up: its namespace is kept by
+		// this process.
+		files["host-"+h.Name+".sh"] = orTrue(h.Command) + "\nexec sleep infinity\n"
+	}
+	files["hosts"] = hosts.String()
+	return files
 }
 
 // makeRouter creates the router's container on the kind network, copies
@@ -651,7 +656,9 @@ wait
 func (m *onPremSites) makeRouter(ctx context.Context, sp OnPremSiteSpec, img, kindNet, hash string, labels []string) error {
 	name := m.containerName(sp.Name)
 	args := append([]string{"create", "--name", name, "--hostname", sp.Name + "-router", "--network", kindNet,
-		"--cap-add", "NET_ADMIN", "--device", "/dev/net/tun", "--label", onPremConfigLabel + "=" + hash,
+		"--privileged", "--label", onPremConfigLabel + "=" + hash,
+		// A container's /proc/sys is read-only: its sysctls are set here.
+		"--sysctl", "net.ipv4.ip_forward=1", "--sysctl", "net.ipv4.conf.all.rp_filter=0", "--sysctl", "net.ipv4.conf.default.rp_filter=0",
 		"--entrypoint", "/bin/sh"}, labels...)
 	if _, err := m.docker(ctx, append(args, img, "/etc/onprem/run.sh")...); err != nil {
 		return fmt.Errorf("make the site's router: %w", err)
@@ -673,37 +680,10 @@ func (m *onPremSites) makeRouter(ctx context.Context, sp OnPremSiteSpec, img, ki
 	if _, err := m.docker(ctx, "cp", cfg, name+":/etc/"); err != nil {
 		return fmt.Errorf("configure the site's router: %w", err)
 	}
-	if _, err := m.docker(ctx, "network", "connect", "--ip", sp.Router, m.containerName(sp.Name), name); err != nil {
-		return fmt.Errorf("connect the router to the site's network: %w", err)
-	}
 	if _, err := m.docker(ctx, "start", name); err != nil {
 		return fmt.Errorf("start the site's router: %w", err)
 	}
 	return nil
-}
-
-// ensureHost runs host h, its default route through the router.
-func (m *onPremSites) ensureHost(ctx context.Context, sp OnPremSiteSpec, h OnPremHostSpec, img, name string, labels []string) error {
-	hash := specHash(OnPremSiteSpec{Name: sp.Name, Router: sp.Router, Network: sp.Network, Hosts: []OnPremHostSpec{h}})
-	cur, err := m.docker(ctx, "inspect", "--format", "{{index .Config.Labels \""+onPremConfigLabel+"\"}} {{.State.Running}}", name)
-	if err == nil {
-		if strings.TrimSpace(cur) == hash+" true" {
-			return nil
-		}
-		_, _ = m.docker(ctx, "rm", "-f", "-v", name)
-	}
-	script := "ip route replace default via " + sp.Router + " && { " + orTrue(h.Command) + "; } ; exec sleep infinity"
-	args := append([]string{"run", "-d", "--name", name, "--hostname", h.Name, "--network", m.containerName(sp.Name), "--ip", h.IP,
-		"--cap-add", "NET_ADMIN", "--label", onPremConfigLabel + "=" + hash, "--entrypoint", "/bin/sh"}, labels...)
-	_, err = m.docker(ctx, append(args, img, "-c", script)...)
-	return err
-}
-
-func orTrue(cmd string) string {
-	if strings.TrimSpace(cmd) == "" {
-		return "true"
-	}
-	return cmd
 }
 
 // readRouter reads the router's tunnels (cbvpnd's state) and sessions
@@ -712,11 +692,22 @@ func orTrue(cmd string) string {
 // and per static route of an ESTABLISHED tunnel, with the tunnels' inside
 // addresses on their devices.
 func (m *onPremSites) readRouter(ctx context.Context, sp OnPremSiteSpec, st *OnPremSiteStatus) error {
+	st.Tunnel, st.HostState = nil, nil
 	name := m.containerName(sp.Name)
 	raw, err := m.docker(ctx, "exec", name, "cat", "/run/cbvpn/state.json")
 	var vs ipsec.State
 	if err == nil {
 		_ = json.Unmarshal([]byte(raw), &vs)
+	}
+	nsOut, _ := m.docker(ctx, "exec", name, "ip", "netns", "list")
+	for _, h := range sp.Hosts {
+		hs := OnPremHostStatus{Name: h.Name, IP: h.IP, Container: name, Netns: h.Name, State: "PROVISIONING"}
+		for _, l := range strings.Split(nsOut, "\n") {
+			if f := strings.Fields(l); len(f) > 0 && f[0] == h.Name {
+				hs.State = "RUNNING"
+			}
+		}
+		st.HostState = append(st.HostState, hs)
 	}
 	sessions := map[string]compute.BGPNeighbor{}
 	if nj, err := m.docker(ctx, "exec", name, "gobgp", "neighbor", "-j"); err == nil {
@@ -884,4 +875,24 @@ func writeOnPremJSON(w http.ResponseWriter, code int, v any) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 	_ = json.NewEncoder(w).Encode(v)
+}
+
+func orTrue(cmd string) string {
+	if strings.TrimSpace(cmd) == "" {
+		return "true"
+	}
+	return cmd
+}
+
+// provisioningSite is sp's status before its router answers: every tunnel
+// and host PROVISIONING.
+func provisioningSite(sp OnPremSiteSpec) OnPremSiteStatus {
+	st := OnPremSiteStatus{OnPremSiteSpec: sp, State: "PROVISIONING"}
+	for i, t := range sp.Tunnels {
+		st.Tunnel = append(st.Tunnel, OnPremTunnelStatus{Name: t.Name, Device: tunnelDevice(i), TunnelState: ipsec.TunnelState{Status: "PROVISIONING"}})
+	}
+	for _, h := range sp.Hosts {
+		st.HostState = append(st.HostState, OnPremHostStatus{Name: h.Name, IP: h.IP, Netns: h.Name, State: "PROVISIONING"})
+	}
+	return st
 }
