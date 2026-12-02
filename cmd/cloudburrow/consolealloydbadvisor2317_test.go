@@ -11,7 +11,7 @@ import (
 func TestConsoleAlloyDBIndexAdvisorSettings2317(t *testing.T) {
 	in := &alloydbpb.Instance{Name: "projects/p/locations/l/clusters/c/instances/primary",
 		DatabaseFlags: map[string]string{"work_mem": "8192", "google_db_advisor.auto_advisor_schedule": "'EVERY 2 DAYS'"}}
-	a := alloyDBEditInsightsAction(in)
+	a := alloyDBEditInsightsAction(&alloydbpb.Cluster{DatabaseVersion: alloydbpb.DatabaseVersion_POSTGRES_16}, in)
 	got := map[string]string{}
 	for _, f := range a.Fields {
 		got[f.Name] = f.Default

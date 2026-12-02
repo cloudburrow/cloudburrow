@@ -4903,7 +4903,10 @@ async function renderDetail(view, route, resourcePath) {
     if ((section.tabs || []).length) {
       const subs = section.tabs;
       const subWanted = new URLSearchParams(location.search).get("subtab");
-      let sub = Math.max(0, subs.findIndex((t) => t.id === subWanted));
+      // A tab inside one of these tabs (#2353: an AlloyDB instance's
+      // Query insights dimensions) keeps its parent chosen on reload.
+      let sub = Math.max(0, subs.findIndex((t) => t.id === subWanted ||
+        (t.tabs || []).some((inner) => inner.id === subWanted)));
       const subPanel = el("div", { class: "tab-panel sub-tab-panel", id: `subpanel-${section.id}`, role: "tabpanel" });
       const subTabs = subs.map((t, i) => el("button", {
         class: "tab" + (i === sub ? " is-selected" : ""), role: "tab", id: `subtab-${t.id}`,
@@ -5117,6 +5120,13 @@ async function renderDetail(view, route, resourcePath) {
         return setChildren(into, note, list.serverFilter.error ? null
           : emptyState(`No ${noun} match`, list.note || "Clear the search to see them all."));
       }
+    }
+    // Auto-refresh (#2353): AlloyDB's Active queries view reloads every
+    // 60 seconds until it is turned off, which the page remembers while
+    // it stays open.
+    if (list.refreshSeconds) {
+      const bar = autoRefreshSwitch(section, list.refreshSeconds, reload);
+      note = note ? el("div", {}, note, bar) : bar;
     }
     // A tab's own summary cards over its rows: a key's Usage tracking
     // tab draws its key usage summary over the protected resources (#2053).
@@ -5756,7 +5766,7 @@ function openActionForm(route, segments, action, onDone, title = null, host = nu
         title: risk.confirmTitle || `${action.label}?`,
         detail: risk.confirm,
         confirmWord: name,
-        confirmLabel: "Confirm",
+        confirmLabel: risk.confirmButton || "Confirm",
         consequence: "",
         style: "confirm",
         onConfirm: async () => {
@@ -7427,6 +7437,37 @@ function barChart(prop) {
 
 // listingSummary draws a listing's summary groups as the same property cards
 // a resource page uses.
+// AUTO_REFRESH is the section whose table reloads on its own, and its
+// timer; AUTO_REFRESH_OFF the sections whose Auto-refresh was turned off.
+let AUTO_REFRESH = null;
+const AUTO_REFRESH_OFF = new Set();
+
+// autoRefreshSwitch is a listing section's Auto-refresh (#2353), on at
+// first: every seconds, while the section is still on the page, it is
+// reloaded.
+function autoRefreshSwitch(section, seconds, reload) {
+  if (AUTO_REFRESH) clearInterval(AUTO_REFRESH.timer);
+  AUTO_REFRESH = null;
+  const id = `auto-refresh-${section.id}`;
+  const box = el("input", { type: "checkbox", id, class: "auto-refresh" });
+  box.checked = !AUTO_REFRESH_OFF.has(section.id);
+  const start = () => {
+    if (AUTO_REFRESH) clearInterval(AUTO_REFRESH.timer);
+    const timer = setInterval(() => {
+      if (!document.body.contains(box)) { clearInterval(timer); return; }
+      if (!document.hidden && box.checked && reload) reload();
+    }, seconds * 1000);
+    AUTO_REFRESH = { section: section.id, timer };
+  };
+  box.addEventListener("change", () => {
+    if (box.checked) { AUTO_REFRESH_OFF.delete(section.id); start(); }
+    else { AUTO_REFRESH_OFF.add(section.id); if (AUTO_REFRESH) clearInterval(AUTO_REFRESH.timer); AUTO_REFRESH = null; }
+  });
+  if (box.checked) start();
+  return el("div", { class: "auto-refresh-bar" },
+    el("label", { for: id }, box, ` Auto-refresh (every ${seconds} seconds)`));
+}
+
 function listingSummary(data) {
   return (data.summary || []).filter((g) => (g.properties || []).length).map((group) =>
     el("div", { class: "card properties listing-summary" },

@@ -123,23 +123,29 @@ func TestConsoleAlloyDBParity2251Round2(t *testing.T) {
 
 // Query insights' Edit is Google's: Query lengths 256 to 4500, Query plan
 // sampling with its Maximum sampling rate, Store client IP addresses and
-// Store application tags, ending in Update instance.
+// Store application tags, ending in Update instance; since #2353 under
+// Enable advanced query insights features for AlloyDB, whose own settings
+// show only while it is checked.
 func TestConsoleAlloyDBQueryInsightsEdit2251(t *testing.T) {
 	in := &alloydbpb.Instance{Name: "projects/p/locations/l/clusters/c/instances/primary", InstanceType: alloydbpb.Instance_PRIMARY}
-	a := alloyDBEditInsightsAction(in)
+	a := alloyDBEditInsightsAction(&alloydbpb.Cluster{DatabaseVersion: alloydbpb.DatabaseVersion_POSTGRES_16}, in)
 	if a.ID != "edit-query-insights-primary" || a.Label != "Edit" || a.Submit != "Update instance" {
 		t.Fatalf("Edit = %+v", a)
 	}
-	labels := []string{}
+	labels, defaults := []string{}, map[string]string{}
 	for _, f := range a.Fields[1:] {
+		if strings.HasPrefix(f.ShowWhen, "advanced") {
+			continue
+		}
 		labels = append(labels, f.Label)
+		defaults[f.Name] = f.Default
 	}
-	if got := strings.Join(labels, "|"); got != "Query lengths|Query plan sampling|Maximum sampling rate|Store client IP addresses|Store application tags|"+
-		"Enable index advisor|Enable recommendations|Refresh frequency (hours)" {
+	if got := strings.Join(labels, "|"); got != "Enable advanced query insights features for AlloyDB|Store client IP addresses|Store application tags|"+
+		"Query lengths|Query plan sampling|Maximum sampling rate|Enable index advisor|Enable recommendations|Refresh frequency (hours)" {
 		t.Errorf("fields = %s", got)
 	}
-	if a.Fields[1].Default != "1024" || a.Fields[2].Default != "true" || a.Fields[3].Default != "5" {
-		t.Errorf("defaults = %+v", a.Fields)
+	if defaults["queryStringLength"] != "1024" || defaults["planSampling"] != "true" || defaults["queryPlansPerMinute"] != "5" || defaults["advanced"] != "false" {
+		t.Errorf("defaults = %v", defaults)
 	}
 }
 

@@ -363,7 +363,23 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # ordinary runner (1.5 before its first test) and leaves about 8 for a
 # slower one. compat.test now times its setup and charges it to -timeout,
 # so a part that still runs long fails with its stacks before the 15.
-COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:10 alloydbmetrics:3 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5"
+# #2261's replication tests: alloydbmetrics from 3 parts to 4
+# (TestAlloyDBReplicationMetrics2261, 340 s, took its fullest part to
+# 460 s of tests; 4 plan at most 375 s, its autoscaling test alone), and
+# sql from 14 to 15 (TestAlloyDBReplicationStatusThroughThePage2261,
+# 330 s, took its parts from about 432 s to 458; 15 plan at most 427 s).
+# #2353's advanced query insights: alloydb from 10 parts to 11
+# (TestTerraformAlloyDBObservability2353, 120 s, and TestGcloudAlloyDB's
+# observability flags took its parts from 493 s of tests to 516; 11 plan
+# at most 466 s); alloydbmetrics from 4 to 5
+# (TestAlloyDBAdvancedQueryInsights2353, 400 s, took its parts to 460 s;
+# 5 plan at most 400 s); sql stays at 15
+# (TestAlloyDBAdvancedInsightsThroughThePage2353, 90 s: at most 434 s).
+# #2354's transparent query forwarding: alloydbmetrics stays at 5 parts
+# (TestAlloyDBQueryForwarding2354, 120 s, joins the lightest: at most
+# 400 s, the autoscaling test alone) and sql at 15
+# (TestAlloyDBQueryForwardingThroughThePage2354, 160 s: at most 445 s).
+COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:15 sqlreplicas:10 alloydb:11 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5"
 # The nightly shards (#2276), nightly-sql-ephemeral.yml's, held to the
 # same 15 minutes: its sql, sqlreplicas and alloydb jobs split each shard
 # as ci.yml does (COMPAT_SHARD_PARTS, on an ephemeral instance), and the
@@ -462,8 +478,11 @@ COMPAT_SQL_ALLOYDB_TESTS='^Test(AlloyDB|GcloudAlloyDB|TerraformAlloyDB|BackupDRA
 # model endpoints on the runner, with its node/mlintegration metrics:
 # the three about 420 s, the shard about 500 s on an M-series Mac. And
 # pgAudit on the default version, PostgreSQL 18 (#2291), which builds
-# pgAudit 18.0's image.
-COMPAT_SQL_ALLOYDB_METRICS_TESTS='^TestAlloyDB((PgAudit|ReadPoolAutoscaling)2278|MLIntegration2285|PgAudit18Default2291)$'
+# pgAudit 18.0's image. And the replication metrics (#2261): a primary, a
+# read pool and a secondary cluster's instance, three servers. And
+# advanced query insights (#2353): a PostgreSQL 16 primary restarted twice
+# and a secondary cluster.
+COMPAT_SQL_ALLOYDB_METRICS_TESTS='^TestAlloyDB((PgAudit|ReadPoolAutoscaling)2278|MLIntegration2285|PgAudit18Default2291|ReplicationMetrics2261|AdvancedQueryInsights2353|QueryForwarding2354)$'
 # And alloydbai (#2287), an instance of the localai shard's build and
 # models with AlloyDB and Cloud Monitoring, for google_ml_integration's
 # calls of Agent Platform models, which CloudBurrow answers from that

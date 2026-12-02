@@ -563,7 +563,11 @@ func terraformProviderBlockAuth(cfg config.Config, name string, override bool, s
 	}
 	for _, e := range set {
 		if name == "google" || has[e.attr] {
-			fmt.Fprintf(&b, "  %s = %q\n", e.attr, e.url)
+			url := e.url
+			if beta, ok := terraformBetaPaths[e.attr]; ok && name == "google-beta" {
+				url = strings.TrimSuffix(url, beta[0]) + beta[1]
+			}
+			fmt.Fprintf(&b, "  %s = %q\n", e.attr, url)
 		}
 	}
 	for _, r := range terraformRefusals(cfg, set) {
@@ -619,6 +623,15 @@ func refusalBase(cfg config.Config) string {
 		port = 1
 	}
 	return "http://" + net.JoinHostPort(cfg.BindAddress, strconv.Itoa(port))
+}
+
+// terraformBetaPaths are the endpoints whose google-beta base path is
+// another API version than google's, as {google's path, google-beta's}:
+// AlloyDB's is v1beta (alloydb.googleapis.com/v1beta/), whose Instance has
+// fields v1's does not (observability_config.track_client_address and
+// assistive_experiences_enabled, #2353), which v1's JSON refuses.
+var terraformBetaPaths = map[string][2]string{
+	"alloydb_custom_endpoint": {"/v1/", "/v1beta/"},
 }
 
 var googleBetaReference = regexp.MustCompile(`google-beta`)

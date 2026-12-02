@@ -145,7 +145,7 @@ func TestOracleFDWAcceptancePlumbedToTheBuild(t *testing.T) {
 		t.Errorf("the server's image: %s %s, want %s", b.Image, b.PullPolicy, want)
 	}
 	// Its preloads are the PostGIS image's: oracle_fdw needs none.
-	if got := alloyDBPreloads(b.Args); got != "pg_stat_statements,pg_textsearch,alloydb_extensions,pg_squeeze,auto_explain" {
+	if got := alloyDBPreloads(b.Args); got != "pg_stat_statements,pg_textsearch,alloydb_extensions,pg_squeeze,alloydb_tqf,auto_explain" {
 		t.Errorf("preloads %s", got)
 	}
 

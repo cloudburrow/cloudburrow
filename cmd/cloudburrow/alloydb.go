@@ -508,8 +508,17 @@ func (e *alloyDBEngine) backend(spec alloydb.ServerSpec) components.Backend {
 	// errors come from (#2253, alloydb.TelemetryArgs), on either engine:
 	// an Omni server's preloads keep Omni's own first (AlloyDBOmniBackend).
 	b.Args = alloydb.TelemetryArgs(b.Args)
+	// Its primary's pg_stat_replication names the server (#2261): its WAL
+	// receiver streams as its cluster_name, its base backup as its name.
+	b.Args = alloydb.StandbyArgs(b.Args, spec.Server)
+	if spec.ActivityQuerySize > 0 {
+		// Advanced query insights' query length (#2353): the Active
+		// queries view's texts are pg_stat_activity's.
+		b.Args = append(b.Args, "-c", fmt.Sprintf("track_activity_query_size=%d", spec.ActivityQuerySize))
+	}
 	if spec.ReplicaOf != "" {
-		b = components.CloudSQLReplicaBackend(b, false, components.SQLReplicaSource{Host: spec.ReplicaOf, Epoch: int(spec.Epoch)})
+		b = components.CloudSQLReplicaBackend(b, false, components.SQLReplicaSource{Host: spec.ReplicaOf, Epoch: int(spec.Epoch),
+			AppName: spec.Server})
 	}
 	if spec.Pooler != nil {
 		// Managed connection pooling: PgBouncer beside the server, as

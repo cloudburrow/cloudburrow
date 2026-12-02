@@ -1123,6 +1123,133 @@ summed, CPU utilization's mean and maximum, the least available memory, the most
 `postgres/instances` counting the nodes up and down one by one. System insights draws Node CPU
 usage and Node database availability once per node, named by its ID.
 
+Replication (#2261): every server runs with its own name as `cluster_name`, which a standby's WAL
+receiver streams as, and a node being built takes its base backup under that name too, so its
+primary's `pg_stat_replication` names each standby's server. The primary (or a secondary cluster's
+instance, for its own read pools) publishes `instance/postgres/replication/replicas`, its read
+pools' nodes by WAL sender state (`startup`, `catchup`, `streaming`, `backup`, `stopping`) and
+`replica_instance_id`, which a read pool's System insights view draws as Google's "Nodes and
+replication status", a chart a state; and, for each secondary cluster's instance streaming from
+it, `replication/maximum_secondary_lag` (its `replay_lag`) and `network_lag` (its `flush_lag`),
+labelled with the secondary's project, location, cluster and instance, its `application_name`
+(the secondary's server name) and `client_addr`. Every instance has `instance/postgresql/version`,
+a STRING gauge of its cluster's `database_version`, and `instance/postgres/average_connections`,
+its connections over its serving nodes; each node has `node/postgres/written_tuples_count`.
+Transparent query forwarding's `node/postgres/workload/distributed/tqf_query_count` is
+[its own section's](#transparent-query-forwarding-2354).
+
+## Advanced query insights (#2353)
+
+An instance's `observability_config` is advanced query insights, as Google documents them (docs
+re-read 2026-12-01: <https://docs.cloud.google.com/alloydb/docs/using-advanced-query-insights>,
+<https://docs.cloud.google.com/alloydb/docs/monitor-active-queries>):
+
+- **Fields and defaults.** A config given is stamped with Google's defaults for what it leaves
+  unset: `enabled` false, `preserve_comments` (Store query comments) false, `track_wait_events`
+  (Wait event analysis) true, `track_wait_event_types` (output only) true,
+  `max_query_string_length` (Query lengths) 10240, `record_application_tags` false,
+  `query_plans_per_minute` (Query plan sampling) 20 (the docs' default; the proto comment says
+  200), `track_active_queries` (Active query analysis) false. An instance that never set one has
+  none (UNVERIFIED, docs re-read 2026-12-01). A query length outside 1024 to 100000 bytes, or plans outside 0 to 200, is
+  INVALID_ARGUMENT; turning them on for a secondary cluster's instance is FAILED_PRECONDITION
+  (Google: "you can't enable advanced query insights on secondary clusters"; codes and messages
+  UNVERIFIED, docs re-read 2026-12-01). An update mask may name the whole config or a field of it
+  (`observability_config.preserve_comments`).
+- **Restart.** Turning them on or off, or a new query length while on, restarts a PostgreSQL 17
+  or earlier instance (`MAINTENANCE`, then `READY`), as Google's does; PostgreSQL 18 and later do
+  not restart. Each server runs with `track_activity_query_size` at the query length while on
+  (PostgreSQL's 1024 while off), so `pg_stat_activity` keeps that much of each query. A
+  PostgreSQL 18 instance, which does not restart, takes a new length at its next restart:
+  PostgreSQL itself only reads it at start; until then the texts shown are cut to the length.
+- **What they change.** While on, they replace standard Query insights' query length, plan
+  sampling and application tags (`query_insights_config`'s are kept, and used again once off).
+  Query texts lose their comments unless Store query comments is on; constants are shown as
+  `$n`. Wait event analysis off leaves wait events out of the load. The standard Query insights
+  metrics are still published; Google documents no Cloud Monitoring metric of advanced query
+  insights' own, and none is published.
+- **Dashboard.** The telemetry collector's one-second `pg_stat_activity` samples (#2253) are
+  kept per minute for the last hour by database, user, query, wait event type and wait event (CPU
+  when a backend waits on nothing), each sample one second of load. Query insights' view of the
+  instance becomes Google's Database load chart by Query, Wait event type, Wait event, Database
+  or User (the top ten, or the top nine and Others when there are more, beside CPU capacity) and
+  its Top dimensions by database load table with Google's columns for each (Queries: Avg Exec
+  Time (ms), Total execution time (ms), Rows Returned, Times Called, %load by chart dimension;
+  Wait event types and Wait events: Avg and Total time spent in wait (ms) and their count;
+  Database and User: Avg and Total time spent in the database or user (ms)). Turning advanced
+  query insights on resets the dashboard, as Google's does.
+- **Active queries** (`track_active_queries`). Read from `pg_stat_activity` on each of the
+  instance's nodes when the page is drawn: the scorecards Connections by connection state,
+  Connections by wait event type (CPU for an active connection waiting on nothing) and
+  Transaction durations (buckets `< 1 s` to `> 10 min`, UNVERIFIED, docs re-read 2026-12-01: Google names none);
+  the Longest running transactions table, the top 50 `active` and `idle in transaction`
+  transactions longest first, in Google's columns (Query duration 0 when idle in transaction);
+  each transaction's blocked processes (`pg_blocking_pids`) under it, up to three levels deep,
+  marked waiting and blocking; Database and User filters, and Node ID for a read pool; Auto-refresh
+  every 60 seconds; and a row's Terminate connection, confirmed, which runs
+  `pg_terminate_backend` on that node and, as Google's, says nothing when it fails. CloudBurrow's
+  own connections (its admin user and its insights sampler) are not listed and cannot be
+  terminated.
+- **Tools.** gcloud's `alloydb instances update --[no-]observability-config-enabled` and its
+  `--observability-config-*` flags; Terraform's `observability_config` block, which only
+  `hashicorp/google-beta` has, which `cloudburrow terraform` points at v1beta, google-beta's own base
+  path (v1's JSON refuses v1beta's fields), as it points google at v1
+  (`TestTerraformAlloyDBObservability2353`).
+
+Not built: the Edit dialog's Enable index advisor (AlloyDB's index advisor, with
+`google_db_advisor`, #2317), v1beta's `track_client_address` and `assistive_experiences_enabled`
+(kept as given through v1beta, but acted on by nothing), and dashboard ranges longer than the last hour.
+
+## Transparent query forwarding (#2354)
+
+A PostgreSQL 17 or 18 cluster's primary forwards eligible read-only queries to its read pools, as
+Google documents transparent query forwarding (Preview; docs read 2026-12-01:
+<https://docs.cloud.google.com/alloydb/docs/transparent-query-forwarding>). CloudBurrow's
+`alloydb_tqf` library, built into the 17 and 18 extensions images and preloaded on their servers,
+does the forwarding inside PostgreSQL:
+
+- **Setting.** `alloydb.enable_query_forwarding`, a boolean, off by default, no restart: `SET
+  alloydb.enable_query_forwarding = TRUE;` for a session, `ALTER DATABASE app SET
+  alloydb.enable_query_forwarding = ON;` for a database's new connections. A value that is not a
+  boolean is PostgreSQL's `parameter "alloydb.enable_query_forwarding" requires a Boolean value`
+  (22023). It is no database flag (Google's flags reference does not list it). On 14 to 16 there is
+  no library: the name is a placeholder, as any `alloydb.*` name is, and nothing is forwarded.
+- **Where to.** Only the primary forwards, only to the serving nodes of its own cluster's read
+  pools (never a secondary cluster, never the standby); the telemetry collector keeps the list
+  every few seconds, so a read pool created, scaled, stopped or deleted counts within seconds. A
+  query goes to the node with the fewest active client connections among those with fewer than
+  their vCPUs ("underutilized"); with none, the primary runs it.
+- **Eligible.** A read-only `SELECT` with no row-level lock; no temporary, unlogged or catalog
+  tables; no volatile, user-defined or SQL-language function or procedure, no `nextval()` and no
+  SQL value function (`CURRENT_DATE`, `LOCALTIME`, `USER`, `CURRENT_SCHEMA`...); every result
+  column's type has binary send and receive functions; the forwarding overhead small beside the
+  query's cost, so index lookups stay on the primary. Inside a transaction block ("limited
+  support") only a `READ COMMITTED` transaction that has written nothing yet forwards. Only the
+  simple query protocol's queries are forwarded (a prepared or extended-protocol statement runs on
+  the primary), and only a built-in user's: an IAM user's sessions through the connectors are
+  marked and not forwarded ("IAM-based authentication isn't supported").
+- **EXPLAIN.** An eligible query's plan, with the setting on, ends with `Query Forwarding:
+  Eligible. (overhead=1250.02)`; an ineligible one's has no such line. The overhead is 1250 plus
+  two `cpu_tuple_cost` a row returned, and a query is eligible when it is at most a tenth of the
+  plan's total cost (UNVERIFIED, docs re-read 2026-12-01: Google publishes neither; its example's 1250.02 for one row is
+  what the formula gives). On PostgreSQL 18 the JSON, YAML and XML formats carry it as `Query
+  Forwarding`; PostgreSQL 17 has no hook for those formats, so only the text format shows it.
+- **Read-your-writes.** Before running a query on a node the primary flushes its WAL and waits up
+  to 500 ms for the node to have replayed it, so a session sees its own writes; a node behind
+  longer, gone or failing is a fallback to the primary. The node runs the statement in the
+  client's role and settings and returns its rows in binary.
+- **Metric.** `node/postgres/workload/distributed/tqf_query_count` (DELTA INT64, `status`
+  `completed`, `fallback` or `disqualified`) on the primary's node: each top-level `SELECT` run
+  with the setting on is one of them. Google's page names an internal CUMULATIVE metric
+  (`internal/database/postgresql/workload/distributed/tqf_query_count`); the public metrics list's
+  DELTA one is served.
+- **Console.** Google's console has no control of its own: AlloyDB Studio and `ExecuteSql` run
+  the statements in one session over the simple protocol, so `SET` and `EXPLAIN` show the line
+  and the query is forwarded; Metrics explorer has TQF query count under the Instance node
+  resource (`TestAlloyDBQueryForwardingThroughThePage2354`).
+
+`TestAlloyDBQueryForwarding2354` (alloydbmetrics shard) checks all of it through the official
+AlloyDB and Cloud Monitoring clients and the Go connector, on PostgreSQL 17.
+
 ## Customer-managed encryption keys (#2313)
 
 A cluster's `encryption_config.kms_key_name` is a key of this instance's Cloud KMS (`--services

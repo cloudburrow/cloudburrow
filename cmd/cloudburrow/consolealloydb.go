@@ -502,6 +502,15 @@ func consoleBytes(n int64) string {
 }
 
 func (p alloyDBProvider) DetailActions(ctx context.Context, project string, path []string) []console.Action {
+	if len(path) == 5 && path[1] == "active" {
+		// An Active queries row's Terminate connection (#2353):
+		// [cluster, "active", instance, node, pid].
+		pid, err := strconv.ParseInt(path[4], 10, 32)
+		if err != nil {
+			return nil
+		}
+		return []console.Action{alloyDBTerminateAction(alloydb.ActiveProcess{PID: int32(pid), NodeID: path[3]})}
+	}
 	if len(path) == 3 && path[1] == "instances" {
 		// An instance row's actions menu (#2251).
 		s, c, err := p.cluster(ctx, project, path[0])
@@ -657,16 +666,16 @@ func (p alloyDBProvider) DetailActions(ctx context.Context, project string, path
 			{Name: "superuser", Label: "Grant alloydbsuperuser", Type: "checkbox"}}},
 		{ID: "delete", Label: "Delete cluster", Destructive: true, Leaves: true, Confirm: "The cluster and all its instances are deleted. Its backups are kept."},
 		alloyDBUpgradeAction(c, upgrading), alloyDBCancelUpgrade(upgrading), alloyDBMaintenanceAction(c),
-	}, append(alloyDBDataProtectionActions(c), alloyDBInsightsActions(ins)...)...)
+	}, append(alloyDBDataProtectionActions(c), alloyDBInsightsActions(c, ins)...)...)
 }
 
 // alloyDBInsightsActions are Query insights' Edits, one an instance:
 // each drawn at the top of its instance's Query insights tab, so Linked
 // here, not a button beside the page's title.
-func alloyDBInsightsActions(ins []*alloydbpb.Instance) []console.Action {
+func alloyDBInsightsActions(c *alloydbpb.Cluster, ins []*alloydbpb.Instance) []console.Action {
 	out := make([]console.Action, 0, len(ins))
 	for _, in := range ins {
-		a := alloyDBEditInsightsAction(in)
+		a := alloyDBEditInsightsAction(c, in)
 		a.Linked = true
 		out = append(out, a)
 	}
@@ -674,6 +683,16 @@ func alloyDBInsightsActions(ins []*alloydbpb.Instance) []console.Action {
 }
 
 func (p alloyDBProvider) ActAt(ctx context.Context, project string, path []string, action string, values map[string]string) error {
+	if len(path) == 5 && path[1] == "active" {
+		if action != "terminate-connection" {
+			return fmt.Errorf("unknown action %q", action)
+		}
+		s, c, err := p.cluster(ctx, project, path[0])
+		if err != nil {
+			return err
+		}
+		return p.terminateConnection(ctx, s, c, path)
+	}
 	if len(path) < 1 || len(path) > 3 || len(path) == 3 && path[1] != "instances" {
 		return fmt.Errorf("no cluster")
 	}

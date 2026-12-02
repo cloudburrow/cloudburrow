@@ -221,6 +221,11 @@ type Listing struct {
 	// ChildNoun is the plural word for the rows' Children, which names
 	// each row's expand arrow ("Show replications of orders").
 	ChildNoun string `json:"childNoun,omitempty"`
+	// RefreshSeconds, when set, draws an Auto-refresh switch over the
+	// table, on at first, that reloads it every so many seconds: AlloyDB's
+	// Active queries view refreshes every 60 seconds unless Auto-refresh
+	// is turned off (#2353).
+	RefreshSeconds int `json:"refreshSeconds,omitempty"`
 	// AlwaysStatus declares that this listing has a status column even when no
 	// row currently carries one.
 	//
@@ -514,6 +519,10 @@ type Field struct {
 	// Cloud KMS's Disable autokey asks after Submit (#2053).
 	ConfirmValue string `json:"confirmValue,omitempty"`
 	ConfirmTitle string `json:"confirmTitle,omitempty"`
+	// ConfirmButton is that prompt's button where Google's is not
+	// Confirm: AlloyDB's "Changes require restart" ends in Confirm and
+	// restart (#2353).
+	ConfirmButton string `json:"confirmButton,omitempty"`
 	// Options are the values a "select" field offers, in order; its value is
 	// one of them. A bucket notification's topic is chosen from the
 	// project's topics this way (#791), so the form cannot name one that

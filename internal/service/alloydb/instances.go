@@ -113,6 +113,9 @@ func (s *Server) createInstance(req *alloydbpb.CreateInstanceRequest) (*longrunn
 	if err := checkInsights(in.GetQueryInsightsConfig()); err != nil {
 		return nil, err
 	}
+	if err := checkObservability(in, c); err != nil {
+		return nil, err
+	}
 	if err := checkMachine(in); err != nil {
 		return nil, err
 	}
@@ -264,6 +267,7 @@ func (s *Server) stampInstance(name string, in *alloydbpb.Instance, c *alloydbpb
 	}
 	s.stampAddresses(in, c)
 	stampPooling(in)
+	stampObservability(in)
 	in.Etag = etag()
 }
 
@@ -392,6 +396,9 @@ func (s *Server) specOf(in *alloydbpb.Instance) (ServerSpec, error) {
 		spec.PITR = s.pitrOn(c)
 	}
 	spec.Pooler = poolerOf(in)
+	// Advanced query insights' query length, for the Active queries
+	// view's texts (#2353).
+	spec.ActivityQuerySize = ActivityQuerySize(in)
 	if err := s.applyKey(&spec, m[1]); err != nil {
 		return spec, err
 	}
@@ -513,7 +520,13 @@ func (s *Server) UpdateInstance(ctx context.Context, req *alloydbpb.UpdateInstan
 		if !ok {
 			return nil, apierror.InvalidArgument("update_mask path %q is not a field UpdateInstance can change", p)
 		}
-		if top == "machine_config" && strings.Contains(p, ".") {
+		if top == "observability_config" && strings.Contains(p, ".") {
+			// One of advanced query insights' settings (#2353):
+			// observability_config.enabled keeps the others.
+			if err := setObservabilityField(next, src, strings.TrimPrefix(p, "observability_config.")); err != nil {
+				return nil, err
+			}
+		} else if top == "machine_config" && strings.Contains(p, ".") {
 			if next.MachineConfig == nil {
 				next.MachineConfig = &alloydbpb.Instance_MachineConfig{}
 			}
@@ -541,6 +554,9 @@ func (s *Server) UpdateInstance(ctx context.Context, req *alloydbpb.UpdateInstan
 	if err := checkInsights(next.GetQueryInsightsConfig()); err != nil {
 		return nil, err
 	}
+	if err := checkObservability(next, s.clusters[m[1]]); err != nil {
+		return nil, err
+	}
 	if err := checkMachine(next); err != nil {
 		return nil, err
 	}
@@ -548,7 +564,14 @@ func (s *Server) UpdateInstance(ctx context.Context, req *alloydbpb.UpdateInstan
 		return nil, err
 	}
 	stampPooling(next)
+	stampObservability(next)
 	c := s.clusters[m[1]]
+	// Advanced query insights turned on or off, or their query length
+	// changed, restart a PostgreSQL 17 or earlier cluster's instance
+	// (#2353).
+	if observabilityRestarts(cur, next, c.GetDatabaseVersion()) {
+		restart = true
+	}
 	if err := checkFlags(next.GetDatabaseFlags(), c.GetDatabaseVersion()); err != nil {
 		return nil, err
 	}
