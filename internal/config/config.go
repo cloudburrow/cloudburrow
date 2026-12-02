@@ -968,6 +968,9 @@ type Source struct {
 	// AcceptTabFMTerms were set: "flag" or "env", "" when they were not.
 	TimesFMTerms string
 	TabFMTerms   string
+	// OracleTerms is how AlloyDB.AcceptOracleInstantClientTerms was set:
+	// "flag", "env" or "file", "" when it was not.
+	OracleTerms string
 }
 
 // AlloyDBSettings are AlloyDB for PostgreSQL's settings.
@@ -982,6 +985,16 @@ type AlloyDBSettings struct {
 	// found in the working directory, which a repository can ship and the
 	// developer has not necessarily read. Source.OmniTerms says which.
 	AcceptOmniTerms bool `json:"acceptOmniTerms,omitempty"`
+	// AcceptOracleInstantClientTerms is the user's acceptance of Oracle's
+	// licence terms for Oracle Instant Client (OracleInstantClientTermsURL)
+	// for the AlloyDB clusters this instance creates, whose servers then
+	// run an image that downloads Instant Client and builds oracle_fdw
+	// with it (#2316): set by `up --accept-oracle-instant-client-terms`,
+	// CLOUDBURROW_ACCEPT_ORACLE_INSTANT_CLIENT_TERMS=Y, or
+	// alloydb.acceptOracleInstantClientTerms in a configuration file the
+	// user named; never by default, and never by a discovered
+	// ./cloudburrow.json. Source.OracleTerms says which.
+	AcceptOracleInstantClientTerms bool `json:"acceptOracleInstantClientTerms,omitempty"`
 	// KeyCheckInterval is how often the clusters' customer-managed keys
 	// are checked (#2313): 0 is Google's, about every five minutes (`up
 	// --alloydb-key-check-interval`); tests set it shorter.
@@ -1003,6 +1016,10 @@ const (
 
 // OmniTermsURL is Google's AlloyDB Omni licence terms.
 const OmniTermsURL = "https://cloud.google.com/terms/alloydb-omni-marketplace-terms"
+
+// OracleInstantClientTermsURL is Oracle's licence terms for Oracle Instant
+// Client, which its download pages link.
+const OracleInstantClientTermsURL = "https://www.oracle.com/downloads/licenses/instant-client-lic.html"
 
 // DefaultNodeImage is the pinned Kubernetes node image. It is duplicated from
 // dependencies.json, which remains the source of truth; TestPinsMatchTheInventory

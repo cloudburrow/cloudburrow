@@ -206,6 +206,17 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 	if err := recordOmniTerms(s.cfg, terms); err != nil {
 		s.logf("AlloyDB: recording the AlloyDB Omni terms' acceptance: %v", err)
 	}
+	// Oracle Instant Client's terms (#2316), when the user accepted them
+	// for every new cluster: those clusters' servers get oracle_fdw.
+	oracle := oracleTermsOf(s.cfg, time.Now().UTC().Format(time.RFC3339))
+	api.AcceptOracleTerms(oracle)
+	if err := recordOracleTerms(s.cfg, oracle); err != nil {
+		s.logf("AlloyDB: recording the Oracle Instant Client terms' acceptance: %v", err)
+	}
+	if oracle != nil {
+		s.logf("AlloyDB: new clusters' PostgreSQL servers get oracle_fdw %s, built with Oracle Instant Client downloaded under its terms (%s), accepted by %s via %s",
+			components.AlloyDBOracleFDWVersion, alloydb.OracleTermsURL, oracle.AcceptedBy, oracle.Via)
+	}
 	if terms != nil {
 		// AlloyDB's default version, POSTGRES_18, has no Omni image
 		// (#2291): a cluster that names no version runs PostgreSQL 18.
@@ -399,6 +410,16 @@ type alloyDBEngine struct {
 	// alloyDBLoad).
 	buildPostGIS func(ctx context.Context, version, base string) (string, error)
 	loadImage    func(ctx context.Context, tag string) error
+	// oracle are the oracle_fdw images built (#2316), by the image each is
+	// built over, oracleImages those images, and oracleFailed the bases
+	// whose build failed; buildOracle runs the build that downloads Oracle
+	// Instant Client (nil: alloyDBBuild), only for a server whose cluster
+	// records the user's acceptance of its terms; oracleMu guards them.
+	oracle       map[string]string
+	oracleImages map[string]bool
+	oracleFailed map[string]bool
+	oracleMu     sync.Mutex
+	buildOracle  func(ctx context.Context, tag string, args []string, dockerfile string) error
 	// growers stop the watches that grow the open encrypted volumes, by
 	// server (#2313).
 	growers map[string]func()
@@ -467,6 +488,9 @@ func (e *alloyDBEngine) backend(spec alloydb.ServerSpec) components.Backend {
 	}
 	// google_ml_integration (#2285), over pgAudit's image when it runs that.
 	b = e.withML(b, spec)
+	// oracle_fdw (#2316), over whichever of those it runs, only under the
+	// user's acceptance of Oracle Instant Client's terms.
+	b = e.withOracleFDW(b, spec)
 	if spec.PITR {
 		if len(b.Args) == 0 {
 			b.Args = []string{"postgres"}
@@ -656,6 +680,7 @@ func (e *alloyDBEngine) Start(ctx context.Context, spec alloydb.ServerSpec) erro
 	if e.mlGateway != "" {
 		e.ensureML(ctx, spec)
 	}
+	e.ensureOracleFDW(ctx, spec)
 	// A server of a cluster with a customer-managed key runs on its
 	// encrypted volume, opened on the node first (#2313).
 	mnt, err := e.openVolume(ctx, spec)

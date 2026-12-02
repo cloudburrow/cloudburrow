@@ -118,6 +118,9 @@
 # (sql browser), #2257 round 4, are estimates, 60, 300, 130 and 100: 16-29 s, 147 s
 # (its MySQL REGIONAL destination's standby made twice), 63 s (one Compute
 # Engine VM booted) and 38 s on a Mac, about twice that on CI's runners.
+# TestAlloyDBOracleFDWRefusedWithoutAcceptance (alloydb, #2316) is an
+# estimate, 45: a POSTGRES_16 cluster and its primary on the shard's built
+# images, as TestAlloyDBOmniRefusedWithoutAcceptance's, plus a connection.
 # shard	kind	test	seconds
 # TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient and its
 # PostgreSQL twin (emulators, #2304) are their times on a Mac, 8 and 7.
@@ -154,6 +157,7 @@ alloydb	c	TestAlloyDBExtensionsPostgres18	300
 alloydb	c	TestAlloyDBInstanceOperations	51
 alloydb	c	TestAlloyDBInstancesConnectorAndBackups	73
 alloydb	c	TestAlloyDBOmniRefusedWithoutAcceptance	12
+alloydb	c	TestAlloyDBOracleFDWRefusedWithoutAcceptance	45
 alloydb	c	TestAlloyDBPasswordAuthentication	18
 alloydb	c	TestAlloyDBReadPoolNodes2277	70
 alloydb	c	TestAlloyDBSecondaryClusters	41

@@ -109,6 +109,9 @@ func Load(opts Options) (Config, error) {
 		if cfg.AlloyDB.AcceptOmniTerms {
 			cfg.Source.OmniTerms = "file"
 		}
+		if cfg.AlloyDB.AcceptOracleInstantClientTerms {
+			cfg.Source.OracleTerms = "file"
+		}
 	}
 
 	// Environment.
@@ -196,6 +199,7 @@ type rawFlags struct {
 	acceptTimesFM    bool
 	acceptTabFM      bool
 	tabfmVersion     string
+	acceptOracle     bool
 	adbKeyCheck      time.Duration
 	adbVolumeMiB     int
 	appEngineURL     string
@@ -395,6 +399,7 @@ func newFlagSet(out io.Writer) (*flag.FlagSet, *rawFlags) {
 		"(also CLOUDBURROW_ACCEPT_TABFM_NONCOMMERCIAL_TERMS=Y)")
 	fs.StringVar(&r.tabfmVersion, "tabfm-version", "", "the TabFM checkpoint BigQuery's AI.EVALUATE TabFM form runs on once its licence is accepted: 1.1.0 (default) or 1.0.0 (also CLOUDBURROW_TABFM_VERSION)")
 	fs.BoolVar(&r.acceptOmniTerms, "accept-alloydb-omni-terms", false, "accept Google's AlloyDB Omni licence terms ("+OmniTermsURL+") yourself, for the AlloyDB clusters this instance creates: their instances then run Google's AlloyDB Omni image instead of PostgreSQL; who accepted and when is recorded with each cluster (also CLOUDBURROW_ACCEPT_ALLOYDB_OMNI_TERMS=Y)")
+	fs.BoolVar(&r.acceptOracle, "accept-oracle-instant-client-terms", false, "accept Oracle's licence terms for Oracle Instant Client ("+OracleInstantClientTermsURL+") yourself, for the AlloyDB clusters this instance creates: their PostgreSQL servers then run an image that downloads Instant Client and builds oracle_fdw 1.2 with it; who accepted and when is recorded with each cluster (also CLOUDBURROW_ACCEPT_ORACLE_INSTANT_CLIENT_TERMS=Y)")
 	fs.BoolVar(&r.cbHostSteps, "cloudbuild-host-steps", false, "let Cloud Build run steps other than docker build, docker push and pack, for builds submitted from this machine's loopback only; each runs as a container with the host's Docker socket, which gives it control of the host (unsafe)")
 	fs.BoolVar(&r.allowUnconfined, "allow-unconfined-containers", false, "let the Dataproc DOCKER optional component run each node's Docker daemon with seccomp, AppArmor and the /proc and /sys masks unconfined, which weakens the isolation between those containers and this machine (unsafe; also CLOUDBURROW_ALLOW_UNCONFINED_CONTAINERS=true)")
 	fs.StringVar(&r.appEngineURL, "appengine-url", "", "base URL of a local HTTP server standing in for the App Engine app, such as http://localhost:8080: Cloud Tasks and Cloud Scheduler deliver App Engine targets there (default: none, and every App Engine attempt fails 404)")
@@ -502,6 +507,11 @@ func refuseFileExposure(cfg *Config, path string, explicit bool, keys map[string
 		return fmt.Errorf("config file %s, found in the working directory, sets alloydb.acceptOmniTerms; "+
 			"a discovered file cannot accept Google's AlloyDB Omni licence terms (%s) on your behalf (#2207): pass "+
 			"--accept-alloydb-omni-terms (or %sACCEPT_ALLOYDB_OMNI_TERMS=Y, or name the file with --config), and remove the key", path, OmniTermsURL, EnvPrefix)
+	}
+	if !explicit && cfg.AlloyDB.AcceptOracleInstantClientTerms {
+		return fmt.Errorf("config file %s, found in the working directory, sets alloydb.acceptOracleInstantClientTerms; "+
+			"a discovered file cannot accept Oracle's licence terms for Oracle Instant Client (%s) on your behalf (#2316): pass "+
+			"--accept-oracle-instant-client-terms (or %sACCEPT_ORACLE_INSTANT_CLIENT_TERMS=Y, or name the file with --config), and remove the key", path, OracleInstantClientTermsURL, EnvPrefix)
 	}
 	if !explicit && cfg.CloudBuildHostSteps {
 		return fmt.Errorf("config file %s, found in the working directory, sets cloudbuildHostSteps; "+
@@ -743,6 +753,13 @@ func applyEnv(cfg *Config, getenv func(string) string) error {
 		}
 		cfg.AlloyDB.AcceptOmniTerms, cfg.Source.OmniTerms = true, "env"
 	}
+	// Oracle's Instant Client terms (#2316): exactly Y, as Google's.
+	if v := getenv(EnvPrefix + "ACCEPT_ORACLE_INSTANT_CLIENT_TERMS"); v != "" {
+		if v != "Y" {
+			return fmt.Errorf("%sACCEPT_ORACLE_INSTANT_CLIENT_TERMS: must be Y, which accepts Oracle's licence terms for Oracle Instant Client (%s) (got %q)", EnvPrefix, OracleInstantClientTermsURL, v)
+		}
+		cfg.AlloyDB.AcceptOracleInstantClientTerms, cfg.Source.OracleTerms = true, "env"
+	}
 	if v := getenv(EnvPrefix + "CLOUDBUILD_HOST_STEPS"); v != "" {
 		b, err := strconv.ParseBool(v)
 		if err != nil {
@@ -943,6 +960,13 @@ func applyFlags(cfg *Config, raw *rawFlags, set map[string]bool) {
 		cfg.AcceptTabFMTerms, cfg.Source.TabFMTerms = raw.acceptTabFM, ""
 		if raw.acceptTabFM {
 			cfg.Source.TabFMTerms = "flag"
+		}
+	}
+	if set["accept-oracle-instant-client-terms"] {
+		cfg.AlloyDB.AcceptOracleInstantClientTerms = raw.acceptOracle
+		cfg.Source.OracleTerms = ""
+		if raw.acceptOracle {
+			cfg.Source.OracleTerms = "flag"
 		}
 	}
 	if set["accept-mssql-eula"] {

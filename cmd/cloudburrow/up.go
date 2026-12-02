@@ -2497,6 +2497,10 @@ func runStatus(args []string, stdout, stderr io.Writer) error {
 	for _, l := range gatedTermsLines(readGatedTerms(cfg)) {
 		fmt.Fprintln(stdout, l)
 	}
+	// Oracle Instant Client's terms (#2316): who accepted them, when, how.
+	for _, l := range oracleTermsLines(runningOracleTerms(readOracleTermsStatus(cfg), info, live)) {
+		fmt.Fprintln(stdout, l)
+	}
 	fmt.Fprintln(stdout, "\nservice persistence:")
 	for _, s := range cfg.EnabledServices() {
 		note := "survives restart in persistent mode"

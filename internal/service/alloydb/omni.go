@@ -164,10 +164,16 @@ func (s *Server) OmniOf(cluster string) *OmniAcceptance {
 type headersKey struct{}
 
 // WithRequestHeaders carries h's opt-in headers to the API's methods, as
-// the JSON API does with each request's.
+// the JSON API does with each request's, after those ctx carries already
+// (the console's two checkboxes are two calls).
 func WithRequestHeaders(ctx context.Context, h http.Header) context.Context {
 	m := map[string]string{}
-	for _, k := range []string{OmniTermsHeader, EngineHeader} {
+	if old, ok := ctx.Value(headersKey{}).(map[string]string); ok {
+		for k, v := range old {
+			m[k] = v
+		}
+	}
+	for _, k := range []string{OmniTermsHeader, EngineHeader, OracleTermsHeader} {
 		if v := h.Get(k); v != "" {
 			m[k] = v
 		}

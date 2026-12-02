@@ -80,6 +80,10 @@ type statusReport struct {
 	// models BigQuery's TimesFM 3.0 and TabFM forms run on, when and how
 	// (#2295), by licence key (timesfm, tabfm).
 	GatedModelTerms map[string]*modelgarden.TermsAcceptance `json:"bigquery_model_terms,omitempty"`
+	// OracleTerms is who accepted Oracle Instant Client's terms, when and
+	// how (#2316): for every new cluster at `up`, and per cluster whose
+	// servers have oracle_fdw.
+	OracleTerms *oracleTermsStatus `json:"alloydb_oracle_instant_client_terms,omitempty"`
 }
 
 type statusCluster struct {
@@ -180,6 +184,7 @@ func buildStatusReport(cfg config.Config, live *liveState, clusterState, kuberne
 		OmniTerms:       omniTermsReportOf(runningOmniTerms(readOmniTermsStatus(cfg), info, live != nil)),
 		GatedModelTerms: readGatedTerms(cfg),
 		Bind:            cfg.BindAddress,
+		OracleTerms:     oracleTermsReportOf(runningOracleTerms(readOracleTermsStatus(cfg), info, live != nil)),
 		Cluster: statusCluster{Name: cfg.ClusterName(), State: clusterState, Kubernetes: kubernetes,
 			Pinned: statusPinned{NodeImage: cfg.Cluster.NodeImage, Knative: components.KnativeVersion}},
 	}
