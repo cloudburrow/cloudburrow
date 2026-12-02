@@ -158,6 +158,17 @@
 # PostgreSQL twin (emulators, #2304) are their times on a Mac, 8 and 7.
 # The three #2342 Explorer browser tests are their times on a Mac, rounded up.
 # The two #2347 Saved queries browser tests are their times on a Mac (6 and 5 s) times 1.5.
+# The Cloud DNS tests (#2350) are estimates from a Mac running other
+# instances beside them, about twice their time there: TestGcloudDNS 74 s,
+# TestTerraformDNS 35 s (217 s with its provider slow to start),
+# TestCloudDNSPrivateZonesFromVMs2350 244 s, TestGKEPodsResolveCloudDNSPrivateZones2350
+# 69 s, TestCloudDNSMeetsWCAG2350 8 s. The Service Directory tests (#2357)
+# likewise: TestGcloudServiceDirectory 15 s, TestTerraformServiceDirectory
+# 46 s (given TestTerraformDNS's 220 for its provider's start),
+# TestGKEPodsResolveCloudDNSPrivateZones2350 60 s with its Service Directory
+# zone, TestServiceDirectoryMeetsWCAG2357 9 s,
+# TestServiceDirectoryThroughTheBrowser2357 1.4 s (its Go client tests are
+# under 2 s).
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -891,6 +902,7 @@ gke	c	TestGKEMetricPackagesAndManagedPrometheus	234
 gke	c	TestGKENodeKubeletConfig	90
 gke	c	TestGKENodeLabelsAndTaints	142
 gke	c	TestGKENodeZones	167
+gke	c	TestGKEPodsResolveCloudDNSPrivateZones2350	160
 gke	c	TestGcloudContainerClusterLoggingAndMonitoring	117
 gke	c	TestGcloudContainerClusterSettings	227
 gke	c	TestGcloudContainerClusters	95
@@ -1505,6 +1517,8 @@ served	c	TestGcloudComputeMIGStateful2319	90
 served	c	TestGcloudComputeNetworks	65
 served	c	TestGcloudComputeRegionalDisks	97
 served	c	TestGcloudComputeWorkloadPolicies	55
+served	c	TestGcloudDNS	150
+served	c	TestGcloudServiceDirectory	60
 served	c	TestGcloudFilestore	41
 served	c	TestGcloudKMS	58
 served	c	TestGcloudKMSDeleteKeyRing	4
@@ -1599,6 +1613,8 @@ served	c	TestTerraformComputeNetworkAndSubnetwork	62
 served	c	TestTerraformComputeRegionDisk	73
 served	c	TestTerraformComputeRegionDiskHyperdiskHA	84
 served	c	TestTerraformComputeWorkloadPolicyGroup	27
+served	c	TestTerraformDNS	220
+served	c	TestTerraformServiceDirectory	220
 served	c	TestTerraformFilestore	95
 served	c	TestTerraformIdentityAwareProxy	21
 served	c	TestTerraformKMS	32
@@ -2201,6 +2217,10 @@ vpcvms	b	TestCertificateManagerThroughTheBrowser2160	3
 vpcvms	b	TestCloudArmorRound3ThroughTheBrowser2160	4
 vpcvms	b	TestCloudArmorThroughTheBrowser2160	2
 vpcvms	b	TestCloudCDNThroughTheBrowser2160	3
+vpcvms	b	TestCloudDNSMeetsWCAG2350	16
+vpcvms	b	TestCloudDNSThroughTheBrowser2350	4
+vpcvms	b	TestServiceDirectoryMeetsWCAG2357	18
+vpcvms	b	TestServiceDirectoryThroughTheBrowser2357	4
 vpcvms	b	TestCloudRouterAndNATMeetWCAG2140	13
 vpcvms	b	TestCloudRouterAndNATThroughTheBrowser	2
 vpcvms	b	TestComputeA1Screens	12
@@ -2235,6 +2255,7 @@ vpcvms	b	TestSharedVPCShareSubnetsMeetsWCAG2140	6
 vpcvms	b	TestShieldedVMConsole2181	64
 vpcvms	b	TestShieldedVMConsole2181MeetsWCAG	11
 vpcvms	b	TestTrustConfigsAndClientAuthenticationThroughTheBrowser2160	2
+vpcvms	c	TestCloudDNSPrivateZonesFromVMs2350	490
 vpcvms	c	TestCloudNATEndpointIndependentMappingAndDynamicPorts2140	223
 vpcvms	c	TestCloudNATGivesVMsWithoutExternalIPsEgress	59
 vpcvms	c	TestCloudNATTranslatesVMTraffic2140	143

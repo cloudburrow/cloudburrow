@@ -112,6 +112,8 @@ Flags:
     	BigQuery Storage Read API gRPC host port (0 = OS-assigned; default 9015)
   -port-bigtable int
     	Bigtable emulator host port (0 = OS-assigned; default 9012)
+  -port-clouddns int
+    	Cloud DNS's DNS server host port, UDP and TCP, with compute (0 = OS-assigned; default 9077)
   -port-cloudsql int
     	Cloud SQL for PostgreSQL host port (0 = OS-assigned; default 9019)
   -port-cloudsql-mysql int

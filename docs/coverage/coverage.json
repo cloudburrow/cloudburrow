@@ -22882,6 +22882,305 @@
     ]
   },
   {
+    "Key": "dns",
+    "Title": "Cloud DNS API (v1)",
+    "counts": {
+      "Unimplemented": 34,
+      "Verified": 17
+    },
+    "rows": [
+      {
+        "method": "dns.changes.create",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.changes.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.changes.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.dnsKeys.get",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): DNSSEC (#2350's later round): CloudBurrow's zones are unsigned, so there are no DNS keys; answers 501"
+      },
+      {
+        "method": "dns.dnsKeys.list",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): DNSSEC (#2350's later round): CloudBurrow's zones are unsigned, so there are no DNS keys; answers 501"
+      },
+      {
+        "method": "dns.locations.get",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+      },
+      {
+        "method": "dns.locations.list",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+      },
+      {
+        "method": "dns.managedZoneOperations.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.managedZoneOperations.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.managedZones.create",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.managedZones.delete",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.managedZones.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.managedZones.getIamPolicy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): IAM on managed zones (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.managedZones.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.managedZones.patch",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.managedZones.setIamPolicy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): IAM on managed zones (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.managedZones.testIamPermissions",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): IAM on managed zones (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.managedZones.update",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.operations.cancel",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+      },
+      {
+        "method": "dns.operations.delete",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+      },
+      {
+        "method": "dns.operations.get",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+      },
+      {
+        "method": "dns.operations.list",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+      },
+      {
+        "method": "dns.outboundEndpoints.create",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+      },
+      {
+        "method": "dns.outboundEndpoints.delete",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+      },
+      {
+        "method": "dns.outboundEndpoints.get",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+      },
+      {
+        "method": "dns.outboundEndpoints.list",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+      },
+      {
+        "method": "dns.outboundEndpoints.patch",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+      },
+      {
+        "method": "dns.policies.create",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): DNS server policies (#2350's later round: inbound forwarding, alternative name servers, logging); answers 501"
+      },
+      {
+        "method": "dns.policies.delete",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): DNS server policies (#2350's later round: inbound forwarding, alternative name servers, logging); answers 501"
+      },
+      {
+        "method": "dns.policies.get",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): DNS server policies (#2350's later round: inbound forwarding, alternative name servers, logging); answers 501"
+      },
+      {
+        "method": "dns.policies.list",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): DNS server policies (#2350's later round: inbound forwarding, alternative name servers, logging); answers 501"
+      },
+      {
+        "method": "dns.policies.patch",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): DNS server policies (#2350's later round: inbound forwarding, alternative name servers, logging); answers 501"
+      },
+      {
+        "method": "dns.policies.update",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): DNS server policies (#2350's later round: inbound forwarding, alternative name servers, logging); answers 501"
+      },
+      {
+        "method": "dns.projects.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.resourceRecordSets.create",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.resourceRecordSets.delete",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.resourceRecordSets.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.resourceRecordSets.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.resourceRecordSets.patch",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.responsePolicies.create",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.responsePolicies.delete",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.responsePolicies.get",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.responsePolicies.list",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.responsePolicies.patch",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.responsePolicies.update",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.responsePolicyRules.create",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.responsePolicyRules.delete",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.responsePolicyRules.get",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.responsePolicyRules.list",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.responsePolicyRules.patch",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.responsePolicyRules.update",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+      }
+    ]
+  },
+  {
     "Key": "workloadidentity",
     "Title": "Workload Identity Federation (IAM v1 pools, STS v1)",
     "counts": {
@@ -28166,6 +28465,290 @@
         "method": "google.cloud.networkservices.v1.NetworkServices/UpdateWasmPlugin",
         "status": "Unimplemented",
         "note": "returns UNIMPLEMENTED (in-process check)"
+      }
+    ]
+  },
+  {
+    "Key": "servicedirectory",
+    "Title": "Service Directory (v1)",
+    "counts": {
+      "Verified": 19
+    },
+    "rows": [
+      {
+        "method": "google.cloud.servicedirectory.v1.LookupService/ResolveService",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/CreateEndpoint",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/CreateNamespace",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/CreateService",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/DeleteEndpoint",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/DeleteNamespace",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/DeleteService",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/GetEndpoint",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/GetIamPolicy",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/GetNamespace",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/GetService",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/ListEndpoints",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/ListNamespaces",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/ListServices",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/SetIamPolicy",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/TestIamPermissions",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/UpdateEndpoint",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/UpdateNamespace",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/UpdateService",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      }
+    ]
+  },
+  {
+    "Key": "servicedirectoryv1beta1",
+    "Title": "Service Directory (v1beta1)",
+    "counts": {
+      "Verified": 19
+    },
+    "rows": [
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.LookupService/ResolveService",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/CreateEndpoint",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/CreateNamespace",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/CreateService",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/DeleteEndpoint",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/DeleteNamespace",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/DeleteService",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/GetEndpoint",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/GetIamPolicy",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/GetNamespace",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/GetService",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/ListEndpoints",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/ListNamespaces",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/ListServices",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/SetIamPolicy",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/TestIamPermissions",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/UpdateEndpoint",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/UpdateNamespace",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/UpdateService",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
       }
     ]
   },

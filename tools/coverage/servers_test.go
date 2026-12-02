@@ -77,6 +77,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/resourcemanager"
 	"github.com/cloudburrow/cloudburrow/internal/service/scheduler"
 	"github.com/cloudburrow/cloudburrow/internal/service/secrets"
+	"github.com/cloudburrow/cloudburrow/internal/service/servicedirectory"
 	"github.com/cloudburrow/cloudburrow/internal/service/tasks"
 	"github.com/cloudburrow/cloudburrow/internal/service/trace"
 	"github.com/cloudburrow/cloudburrow/internal/service/vertexai"
@@ -226,6 +227,13 @@ func TestTheRegistryMatchesTheServers(t *testing.T) {
 		t.Fatal(err)
 	}
 	iapSrv.Register(srv)
+	// Service Directory alone (#2357): its Locations mixin is another
+	// service's row.
+	sdSrv, err := servicedirectory.New(servicedirectory.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sdSrv.RegisterAPI(srv)
 	gkeSrv, err := gke.NewServer(nil, gke.Options{Versions: []gke.Version{{GKE: "1.36.4-gke.0", Image: "kindest/node:v1.36.4"}}})
 	if err != nil {
 		t.Fatal(err)
@@ -349,6 +357,9 @@ func TestTheRegistryMatchesTheServers(t *testing.T) {
 			strings.HasPrefix(m, "cloudidentity.") || strings.HasPrefix(m, "compute.") || strings.HasPrefix(m, "siteVerification.") ||
 			// The Observability API's (#2117) is logging.ObservabilityMethodStatuses.
 			strings.HasPrefix(m, "observability.") ||
+			// Cloud DNS's (#2350) is dns.MethodStatuses, its 501s checked
+			// through the official client by TestEveryUnservedMethodIs501.
+			strings.HasPrefix(m, "dns.") ||
 			strings.HasPrefix(m, "storagebatchoperations.") ||
 			strings.HasPrefix(m, "storageinsights.") || strings.HasPrefix(m, "storagetransfer.") ||
 			// Workload Identity Federation's (#1941) is

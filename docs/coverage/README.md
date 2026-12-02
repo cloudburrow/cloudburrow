@@ -58,6 +58,7 @@ Do not edit these files by hand.
 | [Cloud Billing API and Budget API (v1)](billing.md) | 18 | 18 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Site Verification API (v1)](siteverification.md) | 7 | 7 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Observability API (v1)](observability.md) | 45 | 45 | 0 | 0 | 0 | 0 | 0 | 0 |
+| [Cloud DNS API (v1)](dns.md) | 51 | 17 | 0 | 34 | 0 | 0 | 0 | 0 |
 | [Workload Identity Federation (IAM v1 pools, STS v1)](workloadidentity.md) | 88 | 63 | 0 | 25 | 0 | 0 | 0 | 0 |
 | [Certificate Authority Service (v1)](privateca.md) | 29 | 29 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Parameter Manager (v1)](parametermanager.md) | 22 | 22 | 0 | 0 | 0 | 0 | 0 | 0 |
@@ -75,6 +76,8 @@ Do not edit these files by hand.
 | [Certificate Manager (v1)](certificatemanager.md) | 30 | 28 | 0 | 0 | 2 | 0 | 0 | 0 |
 | [Network Security (v1)](networksecurity.md) | 63 | 54 | 0 | 0 | 9 | 0 | 0 | 0 |
 | [Network Services (v1)](networkservices.md) | 83 | 15 | 0 | 68 | 0 | 0 | 0 | 0 |
+| [Service Directory (v1)](servicedirectory.md) | 19 | 19 | 0 | 0 | 0 | 0 | 0 | 0 |
+| [Service Directory (v1beta1)](servicedirectoryv1beta1.md) | 19 | 19 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Identity-Aware Proxy (v1)](iap.md) | 19 | 13 | 0 | 0 | 6 | 0 | 0 | 0 |
 | [Workflows and Workflow Executions (v1)](workflows.md) | 10 | 10 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Kubernetes Engine API (v1)](gke.md) | 37 | 37 | 0 | 0 | 0 | 0 | 0 | 0 |

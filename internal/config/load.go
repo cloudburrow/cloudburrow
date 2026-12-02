@@ -232,6 +232,7 @@ type rawFlags struct {
 	firebaseRules    int
 	workflows        int
 	parameterManager int
+	cloudDNS         int
 	dataform         int
 	dataproc         int
 	appHub           int
@@ -336,6 +337,7 @@ func newFlagSet(out io.Writer) (*flag.FlagSet, *rawFlags) {
 	fs.IntVar(&r.firebaseRules, "port-firebaserules", 0, "Firebase Rules API host port, served with Firestore (0 = OS-assigned; default 9043)")
 	fs.IntVar(&r.workflows, "port-workflows", 0, "Workflows and Workflow Executions API host port (0 = OS-assigned; default 9038)")
 	fs.IntVar(&r.parameterManager, "port-parametermanager", 0, "Parameter Manager API host port (0 = OS-assigned; default 9047)")
+	fs.IntVar(&r.cloudDNS, "port-clouddns", 0, "Cloud DNS's DNS server host port, UDP and TCP, with compute (0 = OS-assigned; default 9077)")
 	fs.IntVar(&r.dataform, "port-dataform", 0, "Dataform API host port (0 = OS-assigned; default 9058)")
 	fs.IntVar(&r.dataproc, "port-dataproc", 0, "Dataproc API (Serverless for Apache Spark) host port (0 = OS-assigned; default 9066)")
 	fs.IntVar(&r.appHub, "port-apphub", 0, "App Hub API host port (0 = OS-assigned; default 9048)")
@@ -600,6 +602,7 @@ func applyEnv(cfg *Config, getenv func(string) string) error {
 		{"PORT_FIREBASERULES", &cfg.Endpoints.FirebaseRules},
 		{"PORT_WORKFLOWS", &cfg.Endpoints.Workflows},
 		{"PORT_PARAMETERMANAGER", &cfg.Endpoints.ParameterManager},
+		{"PORT_CLOUDDNS", &cfg.Endpoints.CloudDNS},
 		{"PORT_DATAFORM", &cfg.Endpoints.Dataform},
 		{"PORT_DATAPROC", &cfg.Endpoints.Dataproc},
 		{"PORT_APPHUB", &cfg.Endpoints.AppHub},
@@ -829,6 +832,7 @@ func applyFlags(cfg *Config, raw *rawFlags, set map[string]bool) {
 		{"port-firebaserules", raw.firebaseRules, &cfg.Endpoints.FirebaseRules},
 		{"port-workflows", raw.workflows, &cfg.Endpoints.Workflows},
 		{"port-parametermanager", raw.parameterManager, &cfg.Endpoints.ParameterManager},
+		{"port-clouddns", raw.cloudDNS, &cfg.Endpoints.CloudDNS},
 		{"port-dataform", raw.dataform, &cfg.Endpoints.Dataform},
 		{"port-dataproc", raw.dataproc, &cfg.Endpoints.Dataproc},
 		{"port-apphub", raw.appHub, &cfg.Endpoints.AppHub},

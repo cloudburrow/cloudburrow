@@ -439,6 +439,12 @@ type Endpoints struct {
 	// (parametermanager.googleapis.com, #2054): gRPC and JSON on one port,
 	// global and regional parameters alike.
 	ParameterManager int `json:"parameterManager"`
+	// CloudDNS is the host port of Cloud DNS's own DNS server (#2350), UDP
+	// and TCP: its public zones answered authoritatively (dig @127.0.0.1
+	// -p PORT), and its private zones to the clusters' CoreDNS. The API
+	// itself, dns.googleapis.com, is on the Compute Engine port, beside
+	// the other networking APIs. Bound only with Compute Engine served.
+	CloudDNS int `json:"cloudDNS"`
 	// Dataform is the host port of Dataform (dataform.googleapis.com,
 	// #2105): gRPC and JSON on one port.
 	Dataform int `json:"dataform"`
@@ -555,6 +561,7 @@ func (e *Endpoints) fields() []endpointField {
 		{"analyticshub", &e.AnalyticsHub},
 		{"workflows", &e.Workflows},
 		{"parametermanager", &e.ParameterManager},
+		{"clouddns", &e.CloudDNS},
 		{"dataform", &e.Dataform},
 		{"dataproc", &e.Dataproc},
 		{"apphub", &e.AppHub},
@@ -1154,6 +1161,9 @@ func Default() Config {
 			// Database Migration Service (#2252): 9075 is left to open
 			// branches.
 			DataMigration: 9076,
+			// Cloud DNS's DNS server (#2350): 9077 is free on main and on
+			// every open branch (2026-11-30).
+			CloudDNS: 9077,
 			// The Spark procedure runner (#2104): the next free port after
 			// App Hub's 9048.
 			Spark: 9049,

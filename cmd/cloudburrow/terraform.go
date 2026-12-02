@@ -359,6 +359,16 @@ var terraformEndpoints = []terraformEndpoint{
 	{config.ServiceCompute, "network_services_custom_endpoint", "GOOGLE_NETWORK_SERVICES_CUSTOM_ENDPOINT", "/v1/", true, ""},
 	{config.ServiceCompute, "iap_custom_endpoint", "GOOGLE_IAP_CUSTOM_ENDPOINT", "/v1/", true, ""},
 	{config.ServiceCompute, "vpc_access_custom_endpoint", "GOOGLE_VPC_ACCESS_CUSTOM_ENDPOINT", "/v1/", true, ""},
+	// Cloud DNS (#2350), on the Compute port under /dns/v1/ as the
+	// provider's base path has it: google_dns_managed_zone and
+	// google_dns_record_set apply, read back, plan clean, update and
+	// destroy in TestTerraformDNS.
+	{config.ServiceCompute, "dns_custom_endpoint", "GOOGLE_DNS_CUSTOM_ENDPOINT", "/dns/v1/", true, ""},
+	// Service Directory (#2357), on the Compute port under
+	// /servicedirectory/v1/: google_service_directory_namespace, _service,
+	// _endpoint and the namespace and service IAM resources, in
+	// TestTerraformServiceDirectory.
+	{config.ServiceCompute, "service_directory_custom_endpoint", "GOOGLE_SERVICE_DIRECTORY_CUSTOM_ENDPOINT", "/servicedirectory/v1/", true, ""},
 	// Dataproc (#2156, #2162), on its own port, JSON under /v1/ as gcloud's
 	// override is: google_dataproc_autoscaling_policy,
 	// _workflow_template and _session_template in

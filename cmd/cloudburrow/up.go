@@ -1068,6 +1068,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	iamEnforced7{privateCA: privateCASvc, gke: gkeSvc, compute: computeSvc, run: runSvc}.use(iamEnforcer)
 	iamEnforced8{compute: computeSvc}.use(iamEnforcer)
 	computeSvc.useIAP(iamEnforcer, creds)
+	// Service Directory's calls (#2357), on the Compute Engine port.
+	computeSvc.useServiceDirectoryIAM(iamEnforcer)
 	iamEnforced13{memorystore: memorystoreAdminSvc, gke: gkeSvc}.use(iamEnforcer)
 	useIAMEnforcement12Source(iamEnforcer, runSvc)
 	useIAMEnforcement12DataTransfer(iamEnforcer, dataTransfer)
@@ -1917,6 +1919,12 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		}
 		if a := computeSvc.Addr(); a != "" {
 			live["compute"] = a
+		}
+		// Cloud DNS's DNS server (#2350).
+		if computeSvc != nil {
+			if a := computeSvc.cloudDNS.Addr(); a != "" {
+				live["clouddns"] = a
+			}
 		}
 		// The relay VMs reach load balancers and gateways through with
 		// their identity (#2160, internal/vmrelay).

@@ -149,6 +149,7 @@ Set by `scripts/compat-env.sh` from a running instance:
 | `CLOUDBURROW_TEST_SQLADMIN` | `CLOUDBURROW_SQLADMIN_ENDPOINT` | the Cloud SQL Admin API (#1301), with either Cloud SQL service |
 | `CLOUDBURROW_TEST_BACKUPDR` | `CLOUDBURROW_BACKUPDR_ENDPOINT` | the Backup and DR Service (#1433), `--services backupdr` with either Cloud SQL service; gcloud backup-dr and Terraform's `google_backup_dr_*` |
 | `CLOUDBURROW_TEST_COMPUTE` | `CLOUDBURROW_COMPUTE_ENDPOINT` | the Compute Engine API's VPC networking (#1936), `--services compute`; JSON under `/compute/v1/`, in process |
+| `CLOUDBURROW_TEST_CLOUDDNS` | `CLOUDBURROW_CLOUDDNS_SERVER` | Cloud DNS's own DNS server (#2350), UDP and TCP, `--services compute`: public zones answered authoritatively (`dig @HOST -p PORT`); the API is on `CLOUDBURROW_TEST_COMPUTE` under `/dns/v1/` |
 | `CLOUDBURROW_TEST_GKE` | `CLOUDBURROW_GKE_ENDPOINT` | the Kubernetes Engine API (#1913), `--services gke`; gRPC and JSON on one port; its clusters are kind clusters, so it needs Docker, kind and kubectl |
 | `CLOUDBURROW_TEST_DATATRANSFER` | `CLOUDBURROW_DATATRANSFER_ENDPOINT` | the BigQuery Data Transfer Service (#1948), served with `bigquery`; gRPC and JSON on one port |
 | `CLOUDBURROW_TEST_FIREBASERULES` | `CLOUDBURROW_FIREBASERULES_ENDPOINT` | the Firebase Rules API v1 (#2048), served with `firestore`; JSON, and Terraform's `google_firebaserules_ruleset` and `_release` |
