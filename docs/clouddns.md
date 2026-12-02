@@ -81,6 +81,30 @@ Round 3:
   Service Directory namespace's services and endpoints (A, AAAA and SRV), and takes no records of
   its own. See [servicedirectory.md](servicedirectory.md#dns).
 
+- Round 5 (#2350):
+  - Cross-project bindings under `--iam-enforcement=on`, as dns/docs/zones/cross-project-binding,
+    .../peering-zones and dns/docs/access-control describe them. A zone's, server policy's or
+    response policy's create or update needs, beside its method's own permission:
+    `dns.networks.bindPrivateDNSZone`, `bindPrivateDNSPolicy` or `bindDNSResponsePolicy` (and
+    `dns.gkeClusters.bindPrivateDNSZone` or `bindDNSResponsePolicy`) on each bound network's or
+    cluster's project. A peering zone needs `dns.networks.targetWithPeeringZone` on its target
+    network's project; DNS Peer (`roles/dns.peer`) holds only that. A Service Directory zone needs
+    `servicedirectory.namespaces.associatePrivateZone` on its namespace. So a service project's
+    zone on a Shared VPC host project's network needs a role in the host project. A denial is
+    `403` naming the permission.
+  - A private zone may not be bound to a network of a project in another organization (`400`).
+  - Inbound forwarding entry points (the `DNS_RESOLVER` addresses of a policy with
+    `enableInboundForwarding`) answer the network's VMs on port 53, over UDP and TCP. A VM needs
+    an external IP address or a subnet with Private Google Access. The network's firewall rules do
+    not apply, as on Google. The host is not in the network (Google reaches entry points from
+    on-premises only over Cloud VPN or Interconnect, #2383), so it queries each network's
+    listener on the policy's In use by tab.
+  - DNS64 is tested end to end: an IPv6-only VM gets `64:ff9b::/96` answers for names with only
+    A records; a dual-stack VM of the same policy does not.
+  - Cloud Asset Inventory lists record sets
+    (`//dns.googleapis.com/projects/NUMBER/locations/global/managedZones/ZONE_ID/rrsets/NAME/TYPE`),
+    response policies and their rules (#2366).
+    The name format is UNVERIFIED (re-read 2026-12-02: https://cloud.google.com/asset-inventory/docs/resource-name-format).
 
 What is still open is in [gaps.md](gaps.md#cloud-dns).
 

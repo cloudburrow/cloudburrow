@@ -440,6 +440,12 @@ func TestGcloudDNSRound3(t *testing.T) {
 // error, run returns it.
 func dnsGcloud(t *testing.T, h *Harness) (gc func(args ...string) string, run func(args ...string) (string, error), work string) {
 	t.Helper()
+	return dnsGcloudIn(t, h, h.Project())
+}
+
+// dnsGcloudIn is dnsGcloud in project.
+func dnsGcloudIn(t *testing.T, h *Harness, project string) (gc func(args ...string) string, run func(args ...string) (string, error), work string) {
+	t.Helper()
 	gcloud := gcloudBinary(t)
 	cli := os.Getenv(EnvCLI)
 	if cli == "" {
@@ -449,7 +455,7 @@ func dnsGcloud(t *testing.T, h *Harness) (gc func(args ...string) string, run fu
 	name := gcloudSetup(t, cli, gdir)
 	work = t.TempDir()
 	run = func(args ...string) (string, error) {
-		cmd := exec.Command(gcloud, append(args, "--project", h.Project(), "--quiet")...)
+		cmd := exec.Command(gcloud, append(args, "--project", project, "--quiet")...)
 		cmd.Dir = work
 		cmd.Env = append(gcloudTargetEnv(toolEnv()), "CLOUDSDK_CONFIG="+gdir, "CLOUDSDK_ACTIVE_CONFIG_NAME="+name)
 		b, err := cmd.CombinedOutput()

@@ -304,24 +304,69 @@ func invSecretsTasksScheduler(t *testing.T, h *Harness, ctx context.Context, e i
 
 func invDNS(t *testing.T, h *Harness, ctx context.Context, e invEnv) *invMade {
 	svc := dnsClient(e.t, h)
-	z, err := svc.ManagedZones.Create(e.project, &dnsv1.ManagedZone{Name: "inv-zone", DnsName: "inv-" + e.project + ".example.com.",
+	dn := "inv-" + e.project + ".example.com."
+	z, err := svc.ManagedZones.Create(e.project, &dnsv1.ManagedZone{Name: "inv-zone", DnsName: dn,
 		Description: "before"}).Context(ctx).Do()
 	if err != nil {
 		t.Fatalf("ManagedZones.Create: %v", err)
 	}
-	e.later(func() { _ = svc.ManagedZones.Delete(e.project, "inv-zone").Do() })
+	e.later(func() { dnsDeleteZone(svc, e.project, "inv-zone") })
+	// A record set, a response policy and its rule (#2350, round 5).
+	www := "www." + dn
+	if _, err := svc.ResourceRecordSets.Create(e.project, "inv-zone", &dnsv1.ResourceRecordSet{Name: www, Type: "A", Ttl: 300,
+		Rrdatas: []string{"192.0.2.10"}}).Context(ctx).Do(); err != nil {
+		t.Fatalf("ResourceRecordSets.Create: %v", err)
+	}
+	if _, err := svc.ResponsePolicies.Create(e.project, &dnsv1.ResponsePolicy{ResponsePolicyName: "inv-rp", Description: "before"}).Context(ctx).Do(); err != nil {
+		t.Fatalf("ResponsePolicies.Create: %v", err)
+	}
+	e.later(func() {
+		_ = svc.ResponsePolicyRules.Delete(e.project, "inv-rp", "blocked").Do()
+		_ = svc.ResponsePolicies.Delete(e.project, "inv-rp").Do()
+	})
+	if _, err := svc.ResponsePolicyRules.Create(e.project, "inv-rp", &dnsv1.ResponsePolicyRule{RuleName: "blocked", DnsName: "blocked.example.com.",
+		LocalData: &dnsv1.ResponsePolicyRuleLocalData{LocalDatas: []*dnsv1.ResourceRecordSet{{Name: "blocked.example.com.", Type: "A", Ttl: 60,
+			Rrdatas: []string{"192.0.2.99"}}}}}).Context(ctx).Do(); err != nil {
+		t.Fatalf("ResponsePolicyRules.Create: %v", err)
+	}
 	n := "//dns.googleapis.com/projects/" + e.project + "/managedZones/" + strconv.FormatUint(z.Id, 10)
+	g := "//dns.googleapis.com/projects/" + e.number + "/locations/global/"
+	rr := g + "managedZones/" + strconv.FormatUint(z.Id, 10) + "/rrsets/" + www + "/A"
+	rp := g + "responsePolicies/inv-rp"
+	rule := rp + "/rules/blocked"
 	return &invMade{
-		assets: []invAsset{{n, "dns.googleapis.com/ManagedZone", false}},
+		assets: []invAsset{{n, "dns.googleapis.com/ManagedZone", false}, {rr, "dns.googleapis.com/ResourceRecordSet", false},
+			{rp, "dns.googleapis.com/ResponsePolicy", false}, {rule, "dns.googleapis.com/ResponsePolicyRule", false}},
 		update: func(ctx context.Context) error {
-			_, err := svc.ManagedZones.Patch(e.project, "inv-zone", &dnsv1.ManagedZone{Description: "after"}).Context(ctx).Do()
+			if _, err := svc.ManagedZones.Patch(e.project, "inv-zone", &dnsv1.ManagedZone{Description: "after"}).Context(ctx).Do(); err != nil {
+				return err
+			}
+			if _, err := svc.ResourceRecordSets.Patch(e.project, "inv-zone", www, "A", &dnsv1.ResourceRecordSet{Name: www, Type: "A", Ttl: 600,
+				Rrdatas: []string{"192.0.2.11"}}).Context(ctx).Do(); err != nil {
+				return err
+			}
+			if _, err := svc.ResponsePolicies.Patch(e.project, "inv-rp", &dnsv1.ResponsePolicy{Description: "after"}).Context(ctx).Do(); err != nil {
+				return err
+			}
+			_, err := svc.ResponsePolicyRules.Patch(e.project, "inv-rp", "blocked", &dnsv1.ResponsePolicyRule{DnsName: "blocked.example.com.",
+				LocalData: &dnsv1.ResponsePolicyRuleLocalData{LocalDatas: []*dnsv1.ResourceRecordSet{{Name: "blocked.example.com.", Type: "A", Ttl: 60,
+					Rrdatas: []string{"192.0.2.98"}}}}}).Context(ctx).Do()
 			return err
 		},
-		updated: []string{n},
+		updated: []string{n, rr, rp, rule},
 		remove: func(ctx context.Context) error {
+			if _, err := svc.ResourceRecordSets.Delete(e.project, "inv-zone", www, "A").Context(ctx).Do(); err != nil {
+				return err
+			}
+			if err := svc.ResponsePolicyRules.Delete(e.project, "inv-rp", "blocked").Context(ctx).Do(); err != nil {
+				return err
+			}
+			if err := svc.ResponsePolicies.Delete(e.project, "inv-rp").Context(ctx).Do(); err != nil {
+				return err
+			}
 			return svc.ManagedZones.Delete(e.project, "inv-zone").Context(ctx).Do()
 		},
-		removed: []string{n},
+		removed: []string{n, rr, rp, rule},
 	}
 }
 

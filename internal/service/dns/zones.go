@@ -328,6 +328,9 @@ func (s *Server) checkVisibility(field, project string, mz *dnsv1.ManagedZone) e
 		if seen[rel] {
 			return invalidValue(f, n.NetworkUrl)
 		}
+		if err := s.checkSameOrganization(f, project, rel); err != nil {
+			return err
+		}
 		seen[rel] = true
 		n.NetworkUrl = computeURL + rel
 		n.Kind = "dns#managedZonePrivateVisibilityConfigNetwork"

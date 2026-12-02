@@ -77,7 +77,7 @@ type cloudDNS struct {
 // startCloudDNS makes the API and starts the DNS server and the loop that
 // keeps the clusters' CoreDNS in step with the private zones.
 func startCloudDNS(ctx context.Context, cfg config.Config, state string, api *compute.Server, sd *servicedirectory.Server, gkeAPI func() *gke.Server,
-	reach func(string) string, logw io.Writer) (*cloudDNS, error) {
+	reach func(string) string, logw io.Writer, org func(project string) (string, bool)) (*cloudDNS, error) {
 	c := &cloudDNS{cfg: cfg, compute: api, gke: gkeAPI, reach: reach, logw: logw,
 		gkeClusters: &cluster.GKE{Dir: gkeDir(cfg)}, kick: make(chan struct{}, 1), applied: map[string]string{}}
 	srv, err := dns.New(dns.Options{State: state,
@@ -112,6 +112,8 @@ func startCloudDNS(ctx context.Context, cfg config.Config, state string, api *co
 		},
 		// Service Directory zones (#2357).
 		ServiceDirectory: sdDirectory{s: sd},
+		// Cross-project binding's same organization (#2350, round 5).
+		Organization: org,
 	})
 	if err != nil {
 		return nil, err
@@ -143,6 +145,18 @@ func startCloudDNS(ctx context.Context, cfg config.Config, state string, api *co
 		// Cloud DNS answers the VMs' internal names (internal.go of the
 		// dns package): their /etc/hosts keeps their own.
 		api.SetInternalDNS(true)
+		// A VM's queries to its network's inbound entry points reach the
+		// network's listener through the VM relay (#2350, round 5).
+		res := c.resolver
+		api.UseDNSEntryPoints(func(network string) string {
+			addr := res.InboundAddrs()[network]
+			if h, p, err := net.SplitHostPort(addr); err == nil {
+				if ip := net.ParseIP(h); ip != nil && ip.IsUnspecified() {
+					return net.JoinHostPort("127.0.0.1", p)
+				}
+			}
+			return addr
+		})
 		go c.loop(ctx)
 		go c.health.loop(ctx)
 		go c.autoLoop(ctx)

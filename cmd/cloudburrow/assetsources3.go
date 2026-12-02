@@ -20,8 +20,8 @@ import (
 // Engine's firewall policies its source's (assetsources.go).
 //
 // The types a product serves no collection for answer 404 or 501 and
-// contribute nothing until it does: Cloud DNS's server policies (#2350's
-// later round), Managed Kafka's Connect clusters (#2358's), Dataform's
+// contribute nothing until it does: Managed Kafka's Connect clusters
+// (#2358's), Dataform's
 // folders and team folders and the Vertex AI collections not listed in
 // docs/compatibility.md.
 
@@ -38,6 +38,51 @@ func idName(coll string) func(item map[string]any, parent, _ string) string {
 		}
 		return parent + "/" + coll + "/" + id
 	}
+}
+
+// Cloud DNS's record sets, response policies and their rules (#2350,
+// round 5) are named under locations/global, the project by number:
+// //dns.googleapis.com/projects/PROJECT_NUMBER/locations/LOCATION/managedZones/ZONE_NUMBER/rrsets/RESOURCE_RECORD_SET,
+// .../responsePolicies/RESPONSE_POLICY and .../rules/RULE, where the
+// managed zone and server policy keep projects/PROJECT_ID/... (Google's
+// resource name format, read 2026-12-02). A record set's
+// RESOURCE_RECORD_SET is its name and type, NAME/TYPE, as Cloud DNS v2's
+// rrsets/{name}/{type} path has it, and LOCATION is global (UNVERIFIED,
+// re-read 2026-12-02: the format page names neither).
+
+// rrsetName is a record set's REST name under its zone parent:
+// projects/P/managedZones/ZONE_ID/rrsets/NAME/TYPE.
+func rrsetName(item map[string]any, parent, _ string) string {
+	name, typ := astr(item["name"]), astr(item["type"])
+	if name == "" || typ == "" {
+		return ""
+	}
+	return parent + "/rrsets/" + name + "/" + typ
+}
+
+// fieldName names an item by its field under parent's coll.
+func fieldName(coll, field string) func(item map[string]any, parent, _ string) string {
+	return func(item map[string]any, parent, _ string) string {
+		v := astr(item[field])
+		if v == "" {
+			return ""
+		}
+		return parent + "/" + coll + "/" + v
+	}
+}
+
+// dnsGlobal is a Cloud DNS REST name (projects/P/...) as Google's
+// resource name: projects/P/locations/global/....
+func dnsGlobal(name string) string {
+	rest, ok := strings.CutPrefix(name, "projects/")
+	if !ok {
+		return name
+	}
+	project, tail, ok := strings.Cut(rest, "/")
+	if !ok {
+		return name
+	}
+	return "projects/" + project + "/locations/global/" + tail
 }
 
 // vertexCollections are Vertex AI's asset types, each under
@@ -162,8 +207,17 @@ var restAssetSources3 = []restSource{
 	}},
 	{API: "dns", Host: "dns.googleapis.com", Version: "v1", Prefix: "/dns", Top: []restCollection{
 		{Type: "dns.googleapis.com/ManagedZone", Path: "managedZones", Items: "managedZones", Discovery: "ManagedZone", Global: true,
-			NameOf: idName("managedZones")},
+			NameOf: idName("managedZones"), Children: []restCollection{
+				// A zone's record sets (#2350, round 5), listed under the
+				// zone's ID, which the v1 API takes for its name.
+				{Type: "dns.googleapis.com/ResourceRecordSet", Path: "rrsets", Items: "rrsets", Discovery: "ResourceRecordSet",
+					ByNumber: true, NameOf: rrsetName, AssetName: dnsGlobal}}},
 		{Type: "dns.googleapis.com/Policy", Path: "policies", Items: "policies", Discovery: "Policy", Global: true, NameOf: idName("policies")},
+		// Response policies and their rules (#2350, round 5), by name.
+		{Type: "dns.googleapis.com/ResponsePolicy", Path: "responsePolicies", Items: "responsePolicies", Discovery: "ResponsePolicy",
+			ByNumber: true, NameOf: fieldName("responsePolicies", "responsePolicyName"), AssetName: dnsGlobal, Children: []restCollection{
+				{Type: "dns.googleapis.com/ResponsePolicyRule", Path: "rules", Items: "responsePolicyRules", Discovery: "ResponsePolicyRule",
+					ByNumber: true, NameOf: fieldName("rules", "ruleName"), AssetName: dnsGlobal}}},
 	}},
 	{API: "servicedirectory", Host: "servicedirectory.googleapis.com", Version: "v1", Prefix: "/servicedirectory", Top: []restCollection{
 		{Type: "servicedirectory.googleapis.com/Namespace", Path: "locations/{loc}/namespaces", Items: "namespaces", Discovery: "Namespace",

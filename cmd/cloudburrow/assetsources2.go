@@ -45,6 +45,11 @@ type restCollection struct {
 	// Dataflow job, a Dataproc cluster); parent is the collection's
 	// parent and loc its location.
 	NameOf func(item map[string]any, parent, loc string) string
+	// AssetName, when set, is the asset's name for an item whose REST
+	// name (NameOf's, which its children are listed under) differs from
+	// Google's resource name format: Cloud DNS's record sets and
+	// response policies, named under locations/global (#2350, round 5).
+	AssetName func(name string) string
 	// Policy is whether the type keeps an allow policy of its own, read
 	// through the enforcer's or the in-cluster product's getter.
 	Policy bool
@@ -375,13 +380,16 @@ func (l *restLister) wrap(ctx context.Context, project, parent, parentFull, loc 
 			continue
 		}
 		assetName := name
+		if c.AssetName != nil {
+			assetName = c.AssetName(name)
+		}
 		if c.ByNumber {
-			assetName = projectByNumber(name, project)
+			assetName = projectByNumber(assetName, project)
 		}
 		full := "//" + l.s.Host + "/" + assetName
 		if !c.NotOwned {
 			r := assetinv.Resource{Name: full, AssetType: c.Type, Data: item, Version: version, DiscoveryName: c.Discovery,
-				DiscoveryURI: discoveryURI(l.discoveryAPI(), version), Location: restLocation(name, loc, c.Global),
+				DiscoveryURI: discoveryURI(l.discoveryAPI(), version), Location: restLocation(assetName, loc, c.Global),
 				Parent: parentFull}
 			if parentFull != "" {
 				r.ParentType = parentType(l.s, parentFull)
