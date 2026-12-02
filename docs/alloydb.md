@@ -964,7 +964,7 @@ calls and the `NOT_FOUND` as the node's series; and the server's pod reaches the
 443. `TestOmniRelayServesTheOfficialClients2290` checks the same against a stand-in endpoint, and
 the error counts.
 
-UNVERIFIED (2026-12-02; Google's Omni pages above, re-read 2026-12-02, do not say, and no test runs
+UNVERIFIED (re-read 2026-12-02; Google's Omni pages above, re-read 2026-12-02, do not say, and no test runs
 Omni, whose terms only the end user accepts): that Omni's ML agent reads the key from that path with
 the settings on the command line, trusts the CA through those variables, dials these names at port
 443 and sends these requests (REST or gRPC, `v1` or `v1beta1`) to them; and the `model_type` and

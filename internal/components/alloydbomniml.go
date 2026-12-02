@@ -37,7 +37,7 @@ type AlloyDBOmniML struct {
 // owned by postgres, as Google's steps make it) and the CA in
 // AlloyDBOmniMLDir, the CA as the TLS libraries' trust (SSL_CERT_FILE,
 // CURL_CA_BUNDLE, GRPC_DEFAULT_SSL_ROOTS_FILE_PATH), and Google's two
-// settings. UNVERIFIED (2026-12-02): which trust store Omni's agent reads;
+// settings. UNVERIFIED (re-read 2026-12-02): which trust store Omni's agent reads;
 // no test runs Omni.
 func WithAlloyDBOmniML(b Backend, ml AlloyDBOmniML) Backend {
 	if ml.RelayIP == "" || len(ml.Key) == 0 {

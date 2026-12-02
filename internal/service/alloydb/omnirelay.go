@@ -58,7 +58,7 @@ import (
 //   - counts each call as the server's node/mlintegration/model_call_count
 //     and model_error_count, the model gateway's counts.
 //
-// UNVERIFIED (2026-12-02): no test runs Omni (its licence terms are the
+// UNVERIFIED (re-read 2026-12-02): no test runs Omni (its licence terms are the
 // end user's to accept), so that Omni's agent takes this key, trusts the
 // CA it is given, dials these names and sends these requests is not
 // verified; the official Go clients stand in for it in the tests.
@@ -714,7 +714,7 @@ var omniPreregistered = map[string]string{
 // omniModelType is model_type's value for a call: a pre-registered
 // model's type, else the type its method and name say (generation is an
 // llm, :rank a reranker, an *embedding* model's :predict an embedding),
-// else generic. UNVERIFIED (2026-12-02): what Omni's agent labels a call
+// else generic. UNVERIFIED (re-read 2026-12-02): what Omni's agent labels a call
 // with, which Google does not show.
 func omniModelType(res, verb string) string {
 	m := modelLabel(res)
