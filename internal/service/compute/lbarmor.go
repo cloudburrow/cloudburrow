@@ -86,7 +86,13 @@ func buildSecurityPolicy(s *Server, x lbCtx, b, old obj) (obj, error) {
 	if typ != "CLOUD_ARMOR" && b["adaptiveProtectionConfig"] != nil {
 		return nil, invalid("Invalid value for field 'resource.adaptiveProtectionConfig': ''. Adaptive Protection is available only for backend security policies.")
 	}
-	if ao := objOf(b["advancedOptionsConfig"]); ao != nil || typ == "CLOUD_ARMOR" {
+	// A backend security policy's advancedOptionsConfig defaults when it
+	// is global (hashicorp/google's google_compute_security_policy has it
+	// Optional and Computed); a regional one returns it only when it was
+	// set (google_compute_region_security_policy has it Optional, not
+	// Computed, 8.12.0, read 2026-12-02, so a default would show as a
+	// change on every plan) (#1578).
+	if ao := objOf(b["advancedOptionsConfig"]); ao != nil || (typ == "CLOUD_ARMOR" && x.region == "") {
 		adv := obj{}
 		jp, err := oneOf("resource.advancedOptionsConfig.jsonParsing", str(ao, "jsonParsing"), "DISABLED", "DISABLED", "STANDARD", "STANDARD_WITH_GRAPHQL")
 		if err != nil {

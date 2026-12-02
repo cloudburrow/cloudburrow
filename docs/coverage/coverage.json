@@ -17067,9 +17067,9 @@
     "Key": "compute",
     "Title": "Compute Engine API (v1): VPC networking",
     "counts": {
-      "Implemented": 255,
+      "Implemented": 176,
       "Unimplemented": 59,
-      "Verified": 329
+      "Verified": 408
     },
     "rows": [
       {
@@ -17086,7 +17086,8 @@
         "tests": [
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
           "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
-          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints"
+          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
+          "test/compat/terraform_vpc1578_test.go:392 TestTerraformComputeRouterAndNAT"
         ]
       },
       {
@@ -17096,7 +17097,8 @@
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
           "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
-          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319",
+          "test/compat/terraform_vpc1578_test.go:392 TestTerraformComputeRouterAndNAT"
         ]
       },
       {
@@ -17107,7 +17109,8 @@
           "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
           "test/compat/iamenforcementround13_1879_test.go:223 TestIAMEnforcementComputeRound13",
-          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints"
+          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
+          "test/compat/terraform_vpc1578_test.go:392 TestTerraformComputeRouterAndNAT"
         ]
       },
       {
@@ -17186,8 +17189,10 @@
       },
       {
         "method": "compute.backendBuckets.addSignedUrlKey",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.backendBuckets.aggregatedList",
@@ -17196,18 +17201,24 @@
       },
       {
         "method": "compute.backendBuckets.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.backendBuckets.deleteSignedUrlKey",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.backendBuckets.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.backendBuckets.getIamPolicy",
@@ -17216,8 +17227,10 @@
       },
       {
         "method": "compute.backendBuckets.insert",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.backendBuckets.list",
@@ -17231,8 +17244,10 @@
       },
       {
         "method": "compute.backendBuckets.patch",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.backendBuckets.setEdgeSecurityPolicy",
@@ -17251,8 +17266,10 @@
       },
       {
         "method": "compute.backendBuckets.update",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.backendServices.addSignedUrlKey",
@@ -17658,7 +17675,8 @@
           "test/compat/compute_test.go:299 TestGcloudComputeNetworks",
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
-          "test/compat/relayfirewall2180_test.go:43 TestRelayedConnectionsFollowTheEgressFirewall"
+          "test/compat/relayfirewall2180_test.go:43 TestRelayedConnectionsFollowTheEgressFirewall",
+          "test/compat/terraform_vpc1578_test.go:75 TestTerraformComputeFirewallRouteAndPeering"
         ]
       },
       {
@@ -17666,7 +17684,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
-          "test/compat/relayfirewall2180_test.go:43 TestRelayedConnectionsFollowTheEgressFirewall"
+          "test/compat/relayfirewall2180_test.go:43 TestRelayedConnectionsFollowTheEgressFirewall",
+          "test/compat/terraform_vpc1578_test.go:75 TestTerraformComputeFirewallRouteAndPeering"
         ]
       },
       {
@@ -17681,7 +17700,8 @@
           "test/compat/dataflowvpc2266_test.go:173 TestDataflowProvidedKafkaToKafkaFirewallDenies",
           "test/compat/dataflowvpc2266_test.go:261 TestPythonDataflowWorkersTakeConnections",
           "test/compat/iap2160_test.go:224 TestGcloudStartIAPTunnel",
-          "test/compat/relayfirewall2180_test.go:43 TestRelayedConnectionsFollowTheEgressFirewall"
+          "test/compat/relayfirewall2180_test.go:43 TestRelayedConnectionsFollowTheEgressFirewall",
+          "test/compat/terraform_vpc1578_test.go:75 TestTerraformComputeFirewallRouteAndPeering"
         ]
       },
       {
@@ -17697,7 +17717,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
-          "test/compat/iamenforcementround13_1879_test.go:223 TestIAMEnforcementComputeRound13"
+          "test/compat/iamenforcementround13_1879_test.go:223 TestIAMEnforcementComputeRound13",
+          "test/compat/terraform_vpc1578_test.go:75 TestTerraformComputeFirewallRouteAndPeering"
         ]
       },
       {
@@ -17788,6 +17809,7 @@
         "tests": [
           "test/compat/compute_test.go:299 TestGcloudComputeNetworks",
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:75 TestTerraformComputeFirewallRouteAndPeering",
           "test/compat/vpcipv6_2140_test.go:45 TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140"
         ]
       },
@@ -17796,6 +17818,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:75 TestTerraformComputeFirewallRouteAndPeering",
           "test/compat/vpcipv6_2140_test.go:45 TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140"
         ]
       },
@@ -17805,6 +17828,7 @@
         "tests": [
           "test/compat/compute_test.go:299 TestGcloudComputeNetworks",
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:75 TestTerraformComputeFirewallRouteAndPeering",
           "test/compat/vpcipv6_2140_test.go:45 TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140"
         ]
       },
@@ -17834,6 +17858,7 @@
         "tests": [
           "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer",
           "test/compat/vpcipv6_2140_test.go:45 TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140"
         ]
       },
@@ -17843,6 +17868,7 @@
         "tests": [
           "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer",
           "test/compat/vpcipv6_2140_test.go:45 TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140"
         ]
       },
@@ -17852,6 +17878,7 @@
         "tests": [
           "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer",
           "test/compat/vpcipv6_2140_test.go:45 TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140"
         ]
       },
@@ -17873,7 +17900,8 @@
         "method": "compute.globalForwardingRules.setLabels",
         "status": "Verified",
         "tests": [
-          "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140"
+          "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
         ]
       },
       {
@@ -17885,28 +17913,38 @@
       },
       {
         "method": "compute.globalNetworkEndpointGroups.attachNetworkEndpoints",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.globalNetworkEndpointGroups.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.globalNetworkEndpointGroups.detachNetworkEndpoints",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.globalNetworkEndpointGroups.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.globalNetworkEndpointGroups.insert",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.globalNetworkEndpointGroups.list",
@@ -17915,8 +17953,10 @@
       },
       {
         "method": "compute.globalNetworkEndpointGroups.listNetworkEndpoints",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.globalOperations.aggregatedList",
@@ -17999,18 +18039,24 @@
       },
       {
         "method": "compute.httpHealthChecks.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.httpHealthChecks.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.httpHealthChecks.insert",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.httpHealthChecks.list",
@@ -18019,8 +18065,10 @@
       },
       {
         "method": "compute.httpHealthChecks.patch",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.httpHealthChecks.testIamPermissions",
@@ -18034,18 +18082,24 @@
       },
       {
         "method": "compute.httpsHealthChecks.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.httpsHealthChecks.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.httpsHealthChecks.insert",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.httpsHealthChecks.list",
@@ -18054,8 +18108,10 @@
       },
       {
         "method": "compute.httpsHealthChecks.patch",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.httpsHealthChecks.testIamPermissions",
@@ -18361,28 +18417,34 @@
       },
       {
         "method": "compute.instanceGroups.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.instanceGroups.get",
         "status": "Verified",
         "tests": [
           "test/compat/computemigstandby2283_test.go:40 TestComputeMIGStandbyPool2283",
-          "test/compat/computemigstandbylifecycle2314_test.go:57 TestComputeMIGStandbyLifecycle2314"
+          "test/compat/computemigstandbylifecycle2314_test.go:57 TestComputeMIGStandbyLifecycle2314",
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
         ]
       },
       {
         "method": "compute.instanceGroups.insert",
         "status": "Verified",
         "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups",
           "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
       {
         "method": "compute.instanceGroups.list",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.instanceGroups.listInstances",
@@ -18400,7 +18462,8 @@
         "method": "compute.instanceGroups.setNamedPorts",
         "status": "Verified",
         "tests": [
-          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient"
+          "test/compat/computegroups2139_test.go:71 TestComputeRegionalGroupsThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
         ]
       },
       {
@@ -18880,29 +18943,37 @@
         "method": "compute.networkEndpointGroups.attachNetworkEndpoints",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2160_test.go:198 TestCloudArmorBlocksRequestsThroughTheGoClient"
+          "test/compat/computelb2160_test.go:198 TestCloudArmorBlocksRequestsThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
         ]
       },
       {
         "method": "compute.networkEndpointGroups.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.networkEndpointGroups.detachNetworkEndpoints",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.networkEndpointGroups.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.networkEndpointGroups.insert",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2160_test.go:198 TestCloudArmorBlocksRequestsThroughTheGoClient"
+          "test/compat/computelb2160_test.go:198 TestCloudArmorBlocksRequestsThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
         ]
       },
       {
@@ -18912,8 +18983,10 @@
       },
       {
         "method": "compute.networkEndpointGroups.listNetworkEndpoints",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.networkEndpointGroups.testIamPermissions",
@@ -19074,8 +19147,10 @@
       },
       {
         "method": "compute.networks.addPeering",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:75 TestTerraformComputeFirewallRouteAndPeering"
+        ]
       },
       {
         "method": "compute.networks.cancelRequestRemovePeering",
@@ -19097,7 +19172,8 @@
         "tests": [
           "test/compat/compute_test.go:384 TestTerraformComputeNetworkAndSubnetwork",
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
-          "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient"
+          "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:75 TestTerraformComputeFirewallRouteAndPeering"
         ]
       },
       {
@@ -19124,7 +19200,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/compute_test.go:299 TestGcloudComputeNetworks",
-          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient"
+          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:75 TestTerraformComputeFirewallRouteAndPeering"
         ]
       },
       {
@@ -19142,8 +19219,10 @@
       },
       {
         "method": "compute.networks.removePeering",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:75 TestTerraformComputeFirewallRouteAndPeering"
+        ]
       },
       {
         "method": "compute.networks.requestRemovePeering",
@@ -19157,8 +19236,10 @@
       },
       {
         "method": "compute.networks.updatePeering",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:75 TestTerraformComputeFirewallRouteAndPeering"
+        ]
       },
       {
         "method": "compute.projects.disableXpnHost",
@@ -19192,7 +19273,8 @@
         "method": "compute.projects.get",
         "status": "Verified",
         "tests": [
-          "test/compat/computevmstools_test.go:30 TestGcloudComputeInstances"
+          "test/compat/computevmstools_test.go:30 TestGcloudComputeInstances",
+          "test/compat/terraform_vpc1578_test.go:75 TestTerraformComputeFirewallRouteAndPeering"
         ]
       },
       {
@@ -19237,7 +19319,8 @@
         "method": "compute.projects.setCommonInstanceMetadata",
         "status": "Verified",
         "tests": [
-          "test/compat/computevmstools_test.go:30 TestGcloudComputeInstances"
+          "test/compat/computevmstools_test.go:30 TestGcloudComputeInstances",
+          "test/compat/terraform_vpc1578_test.go:75 TestTerraformComputeFirewallRouteAndPeering"
         ]
       },
       {
@@ -19793,33 +19876,40 @@
       },
       {
         "method": "compute.regionNetworkEndpointGroups.attachNetworkEndpoints",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.regionNetworkEndpointGroups.delete",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient"
+          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
         ]
       },
       {
         "method": "compute.regionNetworkEndpointGroups.detachNetworkEndpoints",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.regionNetworkEndpointGroups.get",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient"
+          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
         ]
       },
       {
         "method": "compute.regionNetworkEndpointGroups.insert",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient"
+          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
         ]
       },
       {
@@ -19829,8 +19919,10 @@
       },
       {
         "method": "compute.regionNetworkEndpointGroups.listNetworkEndpoints",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.regionNetworkFirewallPolicies.addAssociation",
@@ -19992,28 +20084,38 @@
       },
       {
         "method": "compute.regionSecurityPolicies.addRule",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.regionSecurityPolicies.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.regionSecurityPolicies.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.regionSecurityPolicies.getRule",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.regionSecurityPolicies.insert",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.regionSecurityPolicies.list",
@@ -20027,13 +20129,17 @@
       },
       {
         "method": "compute.regionSecurityPolicies.patchRule",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.regionSecurityPolicies.removeRule",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.regionSecurityPolicies.setLabels",
@@ -20042,18 +20148,24 @@
       },
       {
         "method": "compute.regionSslCertificates.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.regionSslCertificates.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.regionSslCertificates.insert",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.regionSslCertificates.list",
@@ -20062,13 +20174,17 @@
       },
       {
         "method": "compute.regionSslPolicies.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.regionSslPolicies.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.regionSslPolicies.getIamPolicy",
@@ -20077,8 +20193,10 @@
       },
       {
         "method": "compute.regionSslPolicies.insert",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.regionSslPolicies.list",
@@ -20092,8 +20210,10 @@
       },
       {
         "method": "compute.regionSslPolicies.patch",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.regionSslPolicies.setIamPolicy",
@@ -20132,18 +20252,24 @@
       },
       {
         "method": "compute.regionTargetHttpsProxies.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.regionTargetHttpsProxies.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.regionTargetHttpsProxies.insert",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.regionTargetHttpsProxies.list",
@@ -20167,18 +20293,24 @@
       },
       {
         "method": "compute.regionTargetTcpProxies.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.regionTargetTcpProxies.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.regionTargetTcpProxies.insert",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.regionTargetTcpProxies.list",
@@ -20231,7 +20363,8 @@
         "method": "compute.regions.list",
         "status": "Verified",
         "tests": [
-          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient"
+          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:75 TestTerraformComputeFirewallRouteAndPeering"
         ]
       },
       {
@@ -20314,7 +20447,8 @@
           "test/compat/cloudnateim2140_test.go:35 TestCloudNATEndpointIndependentMappingAndDynamicPorts2140",
           "test/compat/routerbgp2140_test.go:37 TestCloudRouterBGPWithARouterApplianceVM2140",
           "test/compat/routers2140_test.go:211 TestCloudNATGivesVMsWithoutExternalIPsEgress",
-          "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient"
+          "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:392 TestTerraformComputeRouterAndNAT"
         ]
       },
       {
@@ -20334,7 +20468,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudnateim2140_test.go:35 TestCloudNATEndpointIndependentMappingAndDynamicPorts2140",
-          "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient"
+          "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:392 TestTerraformComputeRouterAndNAT"
         ]
       },
       {
@@ -20373,7 +20508,8 @@
         "tests": [
           "test/compat/routerbgp2140_test.go:37 TestCloudRouterBGPWithARouterApplianceVM2140",
           "test/compat/routers2140_test.go:211 TestCloudNATGivesVMsWithoutExternalIPsEgress",
-          "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient"
+          "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:392 TestTerraformComputeRouterAndNAT"
         ]
       },
       {
@@ -20384,14 +20520,16 @@
           "test/compat/cloudnateim2140_test.go:35 TestCloudNATEndpointIndependentMappingAndDynamicPorts2140",
           "test/compat/routerbgp2140_test.go:37 TestCloudRouterBGPWithARouterApplianceVM2140",
           "test/compat/routers2140_test.go:211 TestCloudNATGivesVMsWithoutExternalIPsEgress",
-          "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient"
+          "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:392 TestTerraformComputeRouterAndNAT"
         ]
       },
       {
         "method": "compute.routers.list",
         "status": "Verified",
         "tests": [
-          "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient"
+          "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:392 TestTerraformComputeRouterAndNAT"
         ]
       },
       {
@@ -20416,7 +20554,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudnateim2140_test.go:35 TestCloudNATEndpointIndependentMappingAndDynamicPorts2140",
-          "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient"
+          "test/compat/routers2140_test.go:34 TestCloudRouterAndNATThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:392 TestTerraformComputeRouterAndNAT"
         ]
       },
       {
@@ -20461,21 +20600,24 @@
         "method": "compute.routes.delete",
         "status": "Verified",
         "tests": [
-          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient"
+          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:75 TestTerraformComputeFirewallRouteAndPeering"
         ]
       },
       {
         "method": "compute.routes.get",
         "status": "Verified",
         "tests": [
-          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient"
+          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:75 TestTerraformComputeFirewallRouteAndPeering"
         ]
       },
       {
         "method": "compute.routes.insert",
         "status": "Verified",
         "tests": [
-          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient"
+          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:75 TestTerraformComputeFirewallRouteAndPeering"
         ]
       },
       {
@@ -20494,7 +20636,8 @@
         "method": "compute.securityPolicies.addRule",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2160_test.go:198 TestCloudArmorBlocksRequestsThroughTheGoClient"
+          "test/compat/computelb2160_test.go:198 TestCloudArmorBlocksRequestsThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
         ]
       },
       {
@@ -20506,28 +20649,32 @@
         "method": "compute.securityPolicies.delete",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2160_test.go:198 TestCloudArmorBlocksRequestsThroughTheGoClient"
+          "test/compat/computelb2160_test.go:198 TestCloudArmorBlocksRequestsThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
         ]
       },
       {
         "method": "compute.securityPolicies.get",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2160_test.go:198 TestCloudArmorBlocksRequestsThroughTheGoClient"
+          "test/compat/computelb2160_test.go:198 TestCloudArmorBlocksRequestsThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
         ]
       },
       {
         "method": "compute.securityPolicies.getRule",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2160_test.go:198 TestCloudArmorBlocksRequestsThroughTheGoClient"
+          "test/compat/computelb2160_test.go:198 TestCloudArmorBlocksRequestsThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
         ]
       },
       {
         "method": "compute.securityPolicies.insert",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2160_test.go:198 TestCloudArmorBlocksRequestsThroughTheGoClient"
+          "test/compat/computelb2160_test.go:198 TestCloudArmorBlocksRequestsThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
         ]
       },
       {
@@ -20553,14 +20700,16 @@
         "method": "compute.securityPolicies.patchRule",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2160_test.go:198 TestCloudArmorBlocksRequestsThroughTheGoClient"
+          "test/compat/computelb2160_test.go:198 TestCloudArmorBlocksRequestsThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
         ]
       },
       {
         "method": "compute.securityPolicies.removeRule",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2160_test.go:198 TestCloudArmorBlocksRequestsThroughTheGoClient"
+          "test/compat/computelb2160_test.go:198 TestCloudArmorBlocksRequestsThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
         ]
       },
       {
@@ -20682,18 +20831,24 @@
       },
       {
         "method": "compute.sslCertificates.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.sslCertificates.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.sslCertificates.insert",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.sslCertificates.list",
@@ -20707,13 +20862,17 @@
       },
       {
         "method": "compute.sslPolicies.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.sslPolicies.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.sslPolicies.getIamPolicy",
@@ -20722,8 +20881,10 @@
       },
       {
         "method": "compute.sslPolicies.insert",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.sslPolicies.list",
@@ -20737,8 +20898,10 @@
       },
       {
         "method": "compute.sslPolicies.patch",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.sslPolicies.setIamPolicy",
@@ -20808,7 +20971,8 @@
         "method": "compute.subnetworks.list",
         "status": "Verified",
         "tests": [
-          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient"
+          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:75 TestTerraformComputeFirewallRouteAndPeering"
         ]
       },
       {
@@ -20856,19 +21020,23 @@
         "method": "compute.targetGrpcProxies.delete",
         "status": "Verified",
         "tests": [
-          "test/compat/custommetrics2160_test.go:113 TestDeltaXDSThroughTheGoClient"
+          "test/compat/custommetrics2160_test.go:113 TestDeltaXDSThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
         ]
       },
       {
         "method": "compute.targetGrpcProxies.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.targetGrpcProxies.insert",
         "status": "Verified",
         "tests": [
-          "test/compat/custommetrics2160_test.go:113 TestDeltaXDSThroughTheGoClient"
+          "test/compat/custommetrics2160_test.go:113 TestDeltaXDSThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
         ]
       },
       {
@@ -20890,21 +21058,24 @@
         "method": "compute.targetHttpProxies.delete",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient"
+          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
         ]
       },
       {
         "method": "compute.targetHttpProxies.get",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient"
+          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
         ]
       },
       {
         "method": "compute.targetHttpProxies.insert",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient"
+          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
         ]
       },
       {
@@ -20929,18 +21100,24 @@
       },
       {
         "method": "compute.targetHttpsProxies.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.targetHttpsProxies.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.targetHttpsProxies.insert",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.targetHttpsProxies.list",
@@ -20961,8 +21138,10 @@
       },
       {
         "method": "compute.targetHttpsProxies.setQuicOverride",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.targetHttpsProxies.setSslCertificates",
@@ -20971,8 +21150,10 @@
       },
       {
         "method": "compute.targetHttpsProxies.setSslPolicy",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.targetHttpsProxies.setUrlMap",
@@ -21016,8 +21197,10 @@
       },
       {
         "method": "compute.targetPools.addHealthCheck",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.targetPools.addInstance",
@@ -21031,13 +21214,17 @@
       },
       {
         "method": "compute.targetPools.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.targetPools.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.targetPools.getHealth",
@@ -21046,8 +21233,10 @@
       },
       {
         "method": "compute.targetPools.insert",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.targetPools.list",
@@ -21056,8 +21245,10 @@
       },
       {
         "method": "compute.targetPools.removeHealthCheck",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:1069 TestTerraformComputeRegionalProxiesAndGroups"
+        ]
       },
       {
         "method": "compute.targetPools.removeInstance",
@@ -21081,18 +21272,24 @@
       },
       {
         "method": "compute.targetSslProxies.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.targetSslProxies.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.targetSslProxies.insert",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.targetSslProxies.list",
@@ -21111,8 +21308,10 @@
       },
       {
         "method": "compute.targetSslProxies.setProxyHeader",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.targetSslProxies.setSslCertificates",
@@ -21136,18 +21335,24 @@
       },
       {
         "method": "compute.targetTcpProxies.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.targetTcpProxies.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.targetTcpProxies.insert",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.targetTcpProxies.list",
@@ -21178,21 +21383,24 @@
         "method": "compute.urlMaps.delete",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient"
+          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
         ]
       },
       {
         "method": "compute.urlMaps.get",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient"
+          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
         ]
       },
       {
         "method": "compute.urlMaps.insert",
         "status": "Verified",
         "tests": [
-          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient"
+          "test/compat/computelb2153_test.go:50 TestComputeExternalHTTPLoadBalancerThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
         ]
       },
       {
@@ -21219,8 +21427,10 @@
       },
       {
         "method": "compute.urlMaps.update",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/terraform_vpc1578_test.go:643 TestTerraformComputeGlobalLoadBalancer"
+        ]
       },
       {
         "method": "compute.urlMaps.validate",
@@ -21263,7 +21473,8 @@
         "method": "compute.zones.list",
         "status": "Verified",
         "tests": [
-          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient"
+          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
+          "test/compat/terraform_vpc1578_test.go:75 TestTerraformComputeFirewallRouteAndPeering"
         ]
       }
     ]

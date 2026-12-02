@@ -435,7 +435,11 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # 1, 7 and 10 of 11 ran out of their test time. The alloydb rows, raised to
 # the longest times of that run and 46831933133, add to 6,730 s, 612 s a
 # part at 11; at 16 none plans over 441 s.
-COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:6 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:16 sqlreplicas:12 alloydb:16 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:4"
+# served from 15 parts to 19 (#1578 round 8, 2026-12-02): its four Compute
+# Engine Terraform tests (551 s) took its parts from 549 s of tests at 15,
+# already past the about 480 s a part may hold, to 585 s; at 18 the longest
+# plans 488 s, at 19 462 s (compat_part_items over compat-durations.tsv).
+COMPAT_SHARD_PARTS="storage:13 served:19 gke:12 gkeupgrade:6 computevms:7 vpcvms:6 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:16 sqlreplicas:12 alloydb:16 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:4"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:29"
 # The measured seconds of each test, by shard and kind (c compat, b browser,

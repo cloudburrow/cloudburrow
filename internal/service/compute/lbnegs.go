@@ -98,6 +98,17 @@ func buildNEG(s *Server, x lbCtx, b, old obj) (obj, error) {
 		if err := network(true); err != nil {
 			return nil, err
 		}
+	case "INTERNET_FQDN_PORT", "INTERNET_IP_PORT":
+		// A regional internet NEG belongs to a network, the default one
+		// when none is given (the API reference's network field, and
+		// hashicorp/google's google_compute_region_network_endpoint_group,
+		// whose network is Computed: "Uses \"default\" project network if
+		// unspecified", read 2026-12-02); a global one has none (#1578).
+		if x.region != "" {
+			if err := network(true); err != nil {
+				return nil, err
+			}
+		}
 	case "SERVERLESS":
 		n := 0
 		for _, k := range []string{"cloudRun", "cloudFunction", "appEngine", "serverlessDeployment"} {

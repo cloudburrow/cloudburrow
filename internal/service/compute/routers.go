@@ -216,6 +216,15 @@ func (s *Server) checkRouter(project, region string, b, old obj) (obj, error) {
 	if l := sliceOf(b["md5AuthenticationKeys"]); len(l) > 0 {
 		var keys []any
 		for i, e := range l {
+			// A null element is no key. hashicorp/google's
+			// google_compute_router_peer appends one to the router's keys
+			// on every update of a peer without MD5 authentication
+			// (resourceComputeRouterBgpPeerPatchUpdateEncoder, 8.12.0, read
+			// 2026-12-02), which its own update tests run against Google,
+			// so Google does not refuse it (#1578).
+			if e == nil {
+				continue
+			}
 			m, _ := e.(map[string]any)
 			f := "resource.md5AuthenticationKeys[" + strconv.Itoa(i) + "]"
 			if err := checkName(f+".name", str(m, "name")); err != nil {
@@ -231,7 +240,9 @@ func (s *Server) checkRouter(project, region string, b, old obj) (obj, error) {
 			// The key is write-only: Google never returns it.
 			keys = append(keys, obj{"name": str(m, "name"), "_key": k})
 		}
-		r["md5AuthenticationKeys"] = keys
+		if len(keys) > 0 {
+			r["md5AuthenticationKeys"] = keys
+		}
 	}
 	var asn float64
 	if bgp, ok := b["bgp"].(map[string]any); ok && len(bgp) > 0 {

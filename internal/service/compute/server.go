@@ -566,7 +566,11 @@ var linkKeys = map[string]bool{"selfLink": true, "network": true, "subnetwork": 
 	// Workload policies on managed instance groups (#2206).
 	"workloadPolicy": true,
 	// Firewall policies' associations and rules (#2359).
-	"attachmentTarget": true, "targetResources": true}
+	"attachmentTarget": true, "targetResources": true,
+	// A Cloud NAT gateway's addresses: "A list of URLs of the IP resources"
+	// (the API reference's Router.nats[].natIps), which hashicorp/google's
+	// google_compute_router_nat_address compares as given (#1578).
+	"natIps": true, "drainNatIps": true}
 
 // renderNested makes the link fields of objects inside lists and objects
 // absolute (an instance's disks and network interfaces).
@@ -610,13 +614,13 @@ func render(o obj, base string) obj {
 					out[k] = abs(t, googleBase)
 					continue
 				}
-				out[k] = abs(t, base)
+				out[k] = abs(t, linkBase(k, t, base))
 				continue
 			case []any:
 				l := make([]any, len(t))
 				for i, e := range t {
 					if es, ok := e.(string); ok {
-						l[i] = abs(es, base)
+						l[i] = abs(es, linkBase(k, es, base))
 					} else {
 						l[i] = e
 					}
@@ -642,6 +646,30 @@ func render(o obj, base string) obj {
 
 // googleBase is the base of Google's own Compute Engine links.
 const googleBase = "https://www.googleapis.com/compute/v1/"
+
+// linkBase is the base a link field k's value rel is made absolute under:
+// base, the endpoint that was called, but Google's own for the load
+// balancers' service links (a URL map's defaultService and service, a
+// weighted backend's, a mirror policy's and a forwarding rule's
+// backendService) and for any link to a backend bucket. Google names
+// every link under www.googleapis.com, and hashicorp/google's URL map and
+// forwarding rule expanders keep a link only when it starts with
+// "https://": any other value it reads back from the state is taken for a
+// global backend service's name (expandComputeUrlMapPathMatcherPathRuleService
+// and its siblings, expandComputeForwardingRuleBackendService, 8.12.0,
+// read 2026-12-02), so a backend bucket's link, or a regional backend
+// service's, under this instance's http:// endpoint became
+// global/backendServices/NAME on the next update, and NOT_FOUND (#1578).
+// Every caller reads these links by their path (Rel), as the console does.
+func linkBase(k, rel, base string) string {
+	switch {
+	case k == "defaultService" || k == "service" || k == "backendService":
+		return googleBase
+	case strings.Contains(rel, "/global/backendBuckets/"):
+		return googleBase
+	}
+	return base
+}
 
 // imageProjectLink reports whether rel names an image of a public image
 // project.
