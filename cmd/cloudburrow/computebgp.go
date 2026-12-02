@@ -286,7 +286,7 @@ func (b *routerSpeakers) speak(ctx context.Context, pod string, sp compute.BGPSp
 	have := localPrefixes(rib)
 	for _, p := range sp.Advertise {
 		if !have[p] {
-			if _, err := b.gobgp(ctx, pod, "global", "rib", "add", "-a", "ipv4", p, "nexthop", sp.IP); err != nil {
+			if _, err := b.gobgp(ctx, pod, "global", "rib", "add", "-a", "ipv4", p, "nexthop", sp.BGPAddr()); err != nil {
 				return compute.BGPState{}, fmt.Errorf("advertise %s from %s: %w", p, pod, err)
 			}
 		}

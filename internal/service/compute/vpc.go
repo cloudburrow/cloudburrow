@@ -271,6 +271,16 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 			table = workerGatewayNFT(self, members, peerPods, s.firewallsOfLocked(self.network))
 		}
 		hook = "prerouting"
+	} else if vpn, _ := inst["_vpn"].(string); self.speaker && vpn != "" {
+		// A Cloud VPN tunnel's endpoint (#2383, vpnpath.go).
+		var lines string
+		if sp, ok := s.speakerOfKeyLocked(vpn); ok {
+			lines, table = s.vpnEndpointConfigLocked(sp, peerPods)
+		} else {
+			table = vpnEndpointNFT(peerPods, "")
+		}
+		b.WriteString(lines)
+		hook = ""
 	} else if self.speaker {
 		table = speakerNFT(peerPods)
 	} else {

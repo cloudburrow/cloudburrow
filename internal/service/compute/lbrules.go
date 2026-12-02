@@ -123,7 +123,24 @@ func (s *Server) ruleTargetLocked(x lbCtx, scheme string, b obj) (target, bs str
 		}
 		return rel, "", nil
 	case "targetVpnGateways":
-		return "", "", unimplemented("Classic VPN is not served (#2153)")
+		// Classic VPN's ESP, UDP 500 and UDP 4500 rules (#2383, vpn.go):
+		// regional, EXTERNAL, of the gateway's region.
+		if _, ok := s.res[rel]; !ok {
+			return "", "", notFound(rel)
+		}
+		if x.region == "" || regionOfScope(scopeOf(rel)) != x.region {
+			return "", "", invalid("Invalid value for field 'resource.target': '%s'. The target VPN gateway must be in the forwarding rule's region.", t)
+		}
+		if scheme != "EXTERNAL" {
+			return "", "", invalid("Invalid value for field 'resource.loadBalancingScheme': '%s'. A target VPN gateway's forwarding rule is EXTERNAL.", scheme)
+		}
+		if str(b, "IPAddress") == "" {
+			// Its three rules share the gateway's reserved static address
+			// (vpn/docs/how-to/creating-static-vpns; UNVERIFIED wording,
+			// 2026-12-02).
+			return "", "", required("resource.IPAddress")
+		}
+		return rel, "", nil
 	}
 	to, ok := s.res[rel]
 	if !ok {

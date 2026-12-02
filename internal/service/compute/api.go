@@ -338,6 +338,11 @@ func (s *Server) doLocked(c call) (obj, error) {
 		case "forwardingRules":
 			// Private Service Connect endpoints for Google APIs (#2140).
 			return s.forwardingRules(c, "")
+		case "interconnectLocations":
+			// Cloud Interconnect's facilities (#2383, interconnect.go).
+			if n <= 3 {
+				return s.interconnectLocationsCall(c)
+			}
 		case "operations":
 			return s.operation(c, rel)
 		case "snapshots":
