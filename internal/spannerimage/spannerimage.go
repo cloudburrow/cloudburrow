@@ -44,7 +44,7 @@ const Upstream = "1.5.58"
 // PatchHash is the first 12 hex digits of the SHA-256 of the patches'
 // bytes, concatenated in sources.json's order (emulator's, then
 // GoogleSQL's), as the build script computes it.
-const PatchHash = "cb3159a51e9f"
+const PatchHash = "b9016d8b27b1"
 
 // Version names a build: the upstream release and the patches.
 const Version = Upstream + "-cb." + PatchHash

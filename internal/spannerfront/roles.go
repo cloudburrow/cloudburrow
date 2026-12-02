@@ -17,13 +17,22 @@ import (
 // Database roles and the database operations (#1498).
 //
 // The emulator accepts CREATE ROLE, DROP ROLE, GRANT and REVOKE and keeps
-// none of them (measured: GetDatabaseDdl omits them). The front passes
-// CreateDatabase and UpdateDatabaseDdl to the emulator and keeps, per
-// database, the role statements the emulator accepted: GetDatabaseDdl
-// answers with them after the emulator's own, as Google's does,
-// ListDatabaseRoles lists the roles with Google's system roles, and a backup
-// carries them. Roles are not enforced, as the emulator does not enforce
-// fine-grained access control (ADR-0006).
+// none of them (measured: GetDatabaseDdl omits them). Since CloudBurrow's
+// emulator patch 0005 (#2343) it accepts them in a PostgreSQL-dialect
+// database too, which Google documents (CREATE ROLE, GRANT, REVOKE in the
+// PostgreSQL data definition language). The front passes CreateDatabase and
+// UpdateDatabaseDdl to the emulator and keeps, per database, the role
+// statements the emulator accepted: GetDatabaseDdl answers with them after
+// the emulator's own, as Google's does, ListDatabaseRoles lists the roles
+// with Google's system roles, and a backup carries them. Roles are not
+// enforced, as the emulator does not enforce fine-grained access control
+// (ADR-0006).
+//
+// The privileges are kept as Google describes them: a REVOKE takes back
+// what a GRANT gave, so a GRANT whose privileges were all revoked is no
+// longer in the DDL, nor the REVOKE that emptied it; "You can't drop a
+// database role if it has any privileges granted to it", and "Dropping a
+// role automatically revokes its membership in other roles" (DROP ROLE).
 //
 // The two calls' operations, which the emulator answers by name alone, are
 // kept by name for ListDatabaseOperations.
@@ -32,39 +41,249 @@ var (
 	roleStmt   = regexp.MustCompile(`(?is)^\s*(CREATE|DROP)\s+ROLE\s+([` + "`" + `"]?)(\w+)([` + "`" + `"]?)\s*$`)
 	grantStmt  = regexp.MustCompile(`(?is)^\s*(GRANT|REVOKE)\s`)
 	systemRole = []string{"public", "spanner_info_reader", "spanner_sys_reader"}
+	// privilegeGrant is GRANT privileges ON objects TO grantees (REVOKE ...
+	// FROM); membershipGrant is GRANT [ROLE] roles TO [ROLE] grantees.
+	privilegeGrant  = regexp.MustCompile(`(?is)^\s*(GRANT|REVOKE)\s+(.*?)\s+ON\s+(.*)\s+(?:TO|FROM)\s+(.*?)\s*;?\s*$`)
+	membershipGrant = regexp.MustCompile(`(?is)^\s*(GRANT|REVOKE)\s+(.*)\s+(?:TO|FROM)\s+(.*?)\s*;?\s*$`)
+	// objectKind is the kind of object a privilege is on, which the
+	// object list starts with.
+	objectKind = regexp.MustCompile(`(?is)^\s*(ALL\s+(?:TABLES|SEQUENCES|FUNCTIONS|ROUTINES|CHANGE\s+STREAMS)\s+IN\s+SCHEMA|TABLE\s+FUNCTION|CHANGE\s+STREAM|TABLE|VIEW|SEQUENCE|SCHEMA|FUNCTION|ROUTINE|MODEL)\s+`)
+	spaces     = regexp.MustCompile(`\s+`)
 )
 
-// trackRoles keeps the role statements of stmts, which the emulator
-// accepted for database.
-func (s *Instances) trackRoles(database string, stmts []string) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
+// roleIdent is a role or object name as the database keeps it: quotes are
+// removed, and PostgreSQL folds an unquoted name to lower case.
+func roleIdent(name string, pg bool) string {
+	name = strings.TrimSpace(name)
+	if len(name) >= 2 && (name[0] == '"' || name[0] == '`') && name[len(name)-1] == name[0] {
+		return name[1 : len(name)-1]
+	}
+	if pg {
+		return strings.ToLower(name)
+	}
+	return name
+}
+
+// splitCommas splits s at the commas outside parentheses.
+func splitCommas(s string) []string {
+	var out []string
+	depth, from := 0, 0
+	for i, c := range s {
+		switch c {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		case ',':
+			if depth == 0 {
+				out = append(out, strings.TrimSpace(s[from:i]))
+				from = i + 1
+			}
+		}
+	}
+	return append(out, strings.TrimSpace(s[from:]))
+}
+
+// grantees are the roles a GRANT's TO (a REVOKE's FROM) list names.
+func grantees(list string, pg bool) []string {
+	var out []string
+	for _, g := range splitCommas(list) {
+		g = regexp.MustCompile(`(?i)^(ROLE|GROUP)\s+`).ReplaceAllString(g, "")
+		if g != "" {
+			out = append(out, roleIdent(g, pg))
+		}
+	}
+	return out
+}
+
+// grantFacts are the privileges (privilege|kind:object|grantee) or
+// memberships (member:role|grantee) a GRANT or REVOKE statement names, its
+// grantees, and whether it is a GRANT.
+func grantFacts(st string, pg bool) (facts []string, to []string, grant bool, ok bool) {
+	if m := privilegeGrant.FindStringSubmatch(st); m != nil {
+		kind := ""
+		objs := m[3]
+		if k := objectKind.FindStringSubmatch(objs); k != nil {
+			kind = strings.ToUpper(spaces.ReplaceAllString(k[1], " "))
+			objs = objs[len(k[0]):]
+		}
+		if kind == "" || kind == "VIEW" {
+			kind = "TABLE"
+		}
+		to = grantees(m[4], pg)
+		for _, priv := range splitCommas(m[2]) {
+			priv = strings.ToUpper(spaces.ReplaceAllString(priv, ""))
+			for _, obj := range splitCommas(objs) {
+				for _, g := range to {
+					facts = append(facts, priv+"|"+kind+":"+roleIdent(obj, pg)+"|"+g)
+				}
+			}
+		}
+		return facts, to, strings.EqualFold(m[1], "GRANT"), true
+	}
+	if m := membershipGrant.FindStringSubmatch(st); m != nil {
+		to = grantees(m[3], pg)
+		for _, r := range grantees(m[2], pg) {
+			for _, g := range to {
+				facts = append(facts, "member:"+r+"|"+g)
+			}
+		}
+		return facts, to, strings.EqualFold(m[1], "GRANT"), true
+	}
+	return nil, nil, false, false
+}
+
+// normalRole is a CREATE or DROP ROLE statement with its role's name as the
+// database keeps it (PostgreSQL folds an unquoted name to lower case), and
+// the name.
+func normalRole(st string, pg bool) (string, string) {
+	m := roleStmt.FindStringSubmatch(st)
+	if m == nil {
+		return st, ""
+	}
+	if pg && m[2] == "" {
+		name := strings.ToLower(m[3])
+		return strings.ToUpper(m[1]) + " ROLE " + name, name
+	}
+	return st, m[3]
+}
+
+// applyRoles is stmts, role statements, applied to kept: the statements
+// kept after them, or the refusal of a DROP ROLE whose role still has
+// privileges.
+func applyRoles(kept, stmts []string, pg bool) ([]string, error) {
+	kept = append([]string(nil), kept...)
 	for _, st := range stmts {
 		st = strings.TrimSpace(st)
-		if m := roleStmt.FindStringSubmatch(st); m != nil {
-			role := m[3]
-			if strings.EqualFold(m[1], "CREATE") {
-				s.roleStmts[database] = append(s.roleStmts[database], st)
+		if roleStmt.MatchString(st) {
+			norm, role := normalRole(st, pg)
+			if strings.EqualFold(roleStmt.FindStringSubmatch(st)[1], "CREATE") {
+				kept = append(kept, norm)
 				continue
 			}
-			// DROP ROLE: forget the role's CREATE and its grants.
-			var kept []string
-			for _, old := range s.roleStmts[database] {
-				if c := roleStmt.FindStringSubmatch(old); c != nil && c[3] == role {
-					continue
+			// DROP ROLE: refused while the role has privileges; its CREATE
+			// and its memberships go.
+			for fact := range liveFacts(kept, pg) {
+				if !strings.HasPrefix(fact, "member:") && strings.HasSuffix(fact, "|"+role) {
+					// UNVERIFIED (re-read 2026-11-30,
+					// https://docs.cloud.google.com/spanner/docs/configure-fgac):
+					// Google documents the refusal, not its code or message.
+					return nil, status.Errorf(codes.FailedPrecondition,
+						"Role %s can't be dropped because it has privileges granted to it. Revoke them first.", role)
 				}
-				if grantStmt.MatchString(old) && regexp.MustCompile(`(?i)\bROLE\s+[`+"`"+`"]?`+regexp.QuoteMeta(role)+`\b`).MatchString(old) {
-					continue
-				}
-				kept = append(kept, old)
 			}
-			s.roleStmts[database] = kept
+			var out []string
+			for _, old := range kept {
+				if _, r := normalRole(old, pg); r == role && roleStmt.MatchString(old) {
+					continue
+				}
+				if facts, _, _, ok := grantFacts(old, pg); ok && len(facts) > 0 && strings.HasPrefix(facts[0], "member:") {
+					mentions := false
+					for _, f := range facts {
+						if strings.HasPrefix(f, "member:"+role+"|") || strings.HasSuffix(f, "|"+role) {
+							mentions = true
+						}
+					}
+					if mentions {
+						continue
+					}
+				}
+				out = append(out, old)
+			}
+			kept = out
 			continue
 		}
 		if grantStmt.MatchString(st) {
-			s.roleStmts[database] = append(s.roleStmts[database], st)
+			kept = append(kept, st)
 		}
 	}
+	return pruneRevoked(kept, pg), nil
+}
+
+// liveFacts are the privileges and memberships kept grants give.
+func liveFacts(kept []string, pg bool) map[string]bool {
+	live := map[string]bool{}
+	for _, st := range kept {
+		facts, _, grant, ok := grantFacts(st, pg)
+		if !ok {
+			continue
+		}
+		for _, f := range facts {
+			if grant {
+				live[f] = true
+			} else {
+				delete(live, f)
+			}
+		}
+	}
+	return live
+}
+
+// pruneRevoked drops from kept each GRANT none of whose privileges is left
+// and each REVOKE that revoked only from those.
+func pruneRevoked(kept []string, pg bool) []string {
+	live := liveFacts(kept, pg)
+	shown := map[string]bool{} // facts of the GRANTs kept
+	keep := make([]bool, len(kept))
+	for i, st := range kept {
+		facts, _, grant, ok := grantFacts(st, pg)
+		if !ok || !grantStmt.MatchString(st) {
+			keep[i] = true
+			continue
+		}
+		if grant {
+			for _, f := range facts {
+				if live[f] {
+					keep[i] = true
+				}
+			}
+			if keep[i] {
+				for _, f := range facts {
+					shown[f] = true
+				}
+			}
+		}
+	}
+	for i, st := range kept {
+		facts, _, grant, ok := grantFacts(st, pg)
+		if !ok || grant || !grantStmt.MatchString(st) {
+			continue
+		}
+		for _, f := range facts {
+			if shown[f] {
+				keep[i] = true
+			}
+		}
+	}
+	var out []string
+	for i, st := range kept {
+		if keep[i] {
+			out = append(out, st)
+		}
+	}
+	return out
+}
+
+// checkRoles refuses stmts if a DROP ROLE in them is refused.
+func (s *Instances) checkRoles(database string, stmts []string, pg bool) error {
+	_, err := applyRoles(s.roleDDL(database), stmts, pg)
+	return err
+}
+
+// trackRoles keeps the role statements of stmts, which the emulator
+// accepted for database.
+func (s *Instances) trackRoles(database string, stmts []string, pg bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if kept, err := applyRoles(s.roleStmts[database], stmts, pg); err == nil {
+		s.roleStmts[database] = kept
+	}
+}
+
+// isPG is whether database is a PostgreSQL-dialect database.
+func (s *Instances) isPG(ctx context.Context, database string) bool {
+	db, err := s.emuDB.GetDatabase(ctx, &databasepb.GetDatabaseRequest{Name: database})
+	return err == nil && db.GetDatabaseDialect() == databasepb.DatabaseDialect_POSTGRESQL
 }
 
 // roleDDL is database's role statements, in the order they were run.
@@ -103,6 +322,9 @@ var createDatabaseRe = regexp.MustCompile("(?is)^\\s*CREATE\\s+DATABASE\\s+[`\"]
 
 func (d databases) CreateDatabase(ctx context.Context, req *databasepb.CreateDatabaseRequest) (*longrunningpb.Operation, error) {
 	if err := d.s.checkEditionDDL("CreateDatabase", req.GetParent(), req.GetExtraStatements()); err != nil {
+		return nil, err
+	}
+	if err := d.s.checkPlacementDDL(ctx, "CreateDatabase", req.GetParent(), req.GetExtraStatements()); err != nil {
 		return nil, err
 	}
 	if m := createDatabaseRe.FindStringSubmatch(req.GetCreateStatement()); m != nil {
@@ -146,7 +368,7 @@ func (d databases) CreateDatabase(ctx context.Context, req *databasepb.CreateDat
 	d.s.trackEmuOp(op.GetName())
 	if m := createDatabaseRe.FindStringSubmatch(req.GetCreateStatement()); m != nil {
 		d.s.dropRoles(req.GetParent() + "/databases/" + m[1])
-		d.s.trackRoles(req.GetParent()+"/databases/"+m[1], req.GetExtraStatements())
+		d.s.trackRoles(req.GetParent()+"/databases/"+m[1], req.GetExtraStatements(), req.GetDatabaseDialect() == databasepb.DatabaseDialect_POSTGRESQL)
 		// AUTOMATIC's default backup schedule (editions.go, #1949).
 		if op.GetError() == nil {
 			d.s.addDefaultSchedule(req.GetParent() + "/databases/" + m[1])
@@ -160,6 +382,13 @@ func (d databases) UpdateDatabaseDdl(ctx context.Context, req *databasepb.Update
 		if err := d.s.checkEditionDDL("UpdateDatabaseDdl", m[1], req.GetStatements()); err != nil {
 			return nil, err
 		}
+		if err := d.s.checkPlacementDDL(ctx, "UpdateDatabaseDdl", m[1], req.GetStatements()); err != nil {
+			return nil, err
+		}
+	}
+	pg := d.s.isPG(ctx, req.GetDatabase())
+	if err := d.s.checkRoles(req.GetDatabase(), req.GetStatements(), pg); err != nil {
+		return nil, err
 	}
 	op, err := d.s.emuDB.UpdateDatabaseDdl(ctx, req)
 	if err != nil {
@@ -167,7 +396,7 @@ func (d databases) UpdateDatabaseDdl(ctx context.Context, req *databasepb.Update
 	}
 	d.s.trackEmuOp(op.GetName())
 	if op.GetError() == nil {
-		d.s.trackRoles(req.GetDatabase(), req.GetStatements())
+		d.s.trackRoles(req.GetDatabase(), req.GetStatements(), pg)
 	}
 	return op, nil
 }
