@@ -39,7 +39,8 @@ func (p cloudDNSPoliciesProvider) dns() *dns.Server {
 }
 
 const cloudDNSPolicyNote = "A policy's alternative DNS servers take every query of its networks' VMs, pods and Cloud Run services. " +
-	"Inbound query forwarding reserves an address in each subnet (purpose DNS_RESOLVER); on this machine each network's entry point is a listener, shown under In use by. " +
+	"Inbound query forwarding reserves an address in each subnet (purpose DNS_RESOLVER), which the network's VMs with an external IP or Private Google Access query on port 53; " +
+	"this machine, which no Cloud VPN tunnel or Interconnect attachment connects to the network, queries the network's local listener, shown under In use by. " +
 	"Logs go to Cloud Logging's dns.googleapis.com/dns_queries."
 
 func dnsPolicyColumns() []string {

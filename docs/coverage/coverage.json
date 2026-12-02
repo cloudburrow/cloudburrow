@@ -597,7 +597,7 @@
         "method": "google.cloud.run.v2.Jobs/CreateJob",
         "status": "Verified",
         "tests": [
-          "test/compat/dns2350d_test.go:747 TestCloudRunJobResolvesPrivateZones2350",
+          "test/compat/dns2350d_test.go:753 TestCloudRunJobResolvesPrivateZones2350",
           "test/compat/orgpolicycustom1895_test.go:185 TestOrgPolicyCustomConstraintsRunJobsWorkerPools",
           "test/compat/runcloudsql_test.go:141 TestRunJobCloudSQLVolume",
           "test/compat/rungcsfuse_test.go:49 TestRunCloudStorageFUSEVolumes",
@@ -658,7 +658,7 @@
         "method": "google.cloud.run.v2.Jobs/RunJob",
         "status": "Verified",
         "tests": [
-          "test/compat/dns2350d_test.go:747 TestCloudRunJobResolvesPrivateZones2350",
+          "test/compat/dns2350d_test.go:753 TestCloudRunJobResolvesPrivateZones2350",
           "test/compat/runcloudsql_test.go:141 TestRunJobCloudSQLVolume",
           "test/compat/rungcsfuse_test.go:49 TestRunCloudStorageFUSEVolumes",
           "test/compat/runjobs_test.go:73 TestRunJobLifecycle",
@@ -16967,7 +16967,8 @@
         "method": "compute.addresses.list",
         "status": "Verified",
         "tests": [
-          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient"
+          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
+          "test/compat/dns2350f_test.go:34 TestCloudDNSRound5FromVMs2350"
         ]
       },
       {
@@ -23918,9 +23919,11 @@
         "status": "Verified",
         "tests": [
           "test/compat/dns2350c_test.go:81 TestCloudDNSRound2FromVMs2350",
-          "test/compat/dns2350d_test.go:601 TestCloudDNSRound3FromVMs2350",
+          "test/compat/dns2350d_test.go:607 TestCloudDNSRound3FromVMs2350",
           "test/compat/dns2350e_test.go:151 TestCloudDNSRound4FromVMs2350",
           "test/compat/dns2350e_test.go:34 TestCertificateManagerDNSAuthorizationCNAME2350",
+          "test/compat/dns2350f_test.go:202 TestGcloudDNSRound5",
+          "test/compat/dns2350f_test.go:34 TestCloudDNSRound5FromVMs2350",
           "test/compat/dns_test.go:96 TestCloudDNSThroughTheGoClient"
         ]
       },
@@ -24048,7 +24051,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350",
-          "test/compat/dns2350c_test.go:81 TestCloudDNSRound2FromVMs2350"
+          "test/compat/dns2350c_test.go:81 TestCloudDNSRound2FromVMs2350",
+          "test/compat/dns2350f_test.go:34 TestCloudDNSRound5FromVMs2350"
         ]
       },
       {
@@ -24098,7 +24102,9 @@
         "method": "dns.resourceRecordSets.create",
         "status": "Verified",
         "tests": [
-          "test/compat/dns2350d_test.go:601 TestCloudDNSRound3FromVMs2350",
+          "test/compat/dns2350d_test.go:607 TestCloudDNSRound3FromVMs2350",
+          "test/compat/dns2350f_test.go:202 TestGcloudDNSRound5",
+          "test/compat/dns2350f_test.go:34 TestCloudDNSRound5FromVMs2350",
           "test/compat/dns_test.go:96 TestCloudDNSThroughTheGoClient"
         ]
       },
@@ -24135,7 +24141,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350",
-          "test/compat/dns2350c_test.go:81 TestCloudDNSRound2FromVMs2350"
+          "test/compat/dns2350c_test.go:81 TestCloudDNSRound2FromVMs2350",
+          "test/compat/dns2350f_test.go:202 TestGcloudDNSRound5"
         ]
       },
       {
@@ -24178,7 +24185,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/dns2350b_test.go:60 TestCloudDNSPoliciesThroughTheGoClient2350",
-          "test/compat/dns2350c_test.go:81 TestCloudDNSRound2FromVMs2350"
+          "test/compat/dns2350c_test.go:81 TestCloudDNSRound2FromVMs2350",
+          "test/compat/dns2350f_test.go:202 TestGcloudDNSRound5"
         ]
       },
       {

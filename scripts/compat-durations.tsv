@@ -208,6 +208,9 @@
 # TestInternalLBAndPSCEndpointCarryVMTraffic2140's do),
 # TestServiceDirectoryRegistrationsThroughTheBrowser2357 (given 10);
 # TestPSCEndpointsRegisteredInServiceDirectory2357 is under 2 s.
+# Round 5 (#2350), measured locally 2026-12-02: TestCloudDNSRound5FromVMs2350 109 s (given 220,
+# twice, for CI's runners), TestGcloudDNSRound5 8 s (given 15), TestTerraformDNSCrossProject2350
+# 18 s (given 40), TestIAMEnforcementDNSCrossProject2350 under 1 s (given 5, iam).
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -985,6 +988,7 @@ iam	c	TestIAMEnforcementBigQueryMLRemote	11
 iam	c	TestIAMEnforcementBilling	2
 iam	c	TestIAMEnforcementComputeFields	2
 iam	c	TestIAMEnforcementDNS2350	5
+iam	c	TestIAMEnforcementDNSCrossProject2350	5
 iam	c	TestIAMEnforcementDataformStrictActAs	3
 iam	c	TestIAMEnforcementFirestoreClientSDKRules	2
 iam	c	TestIAMEnforcementFunctionsAdmin	2
@@ -2357,6 +2361,7 @@ vpcvms	c	TestCloudDNSPrivateZonesFromVMs2350	490
 vpcvms	c	TestCloudDNSRound2FromVMs2350	150
 vpcvms	c	TestCloudDNSRound3FromVMs2350	95
 vpcvms	c	TestCloudDNSRound4FromVMs2350	150
+vpcvms	c	TestCloudDNSRound5FromVMs2350	220
 vpcvms	c	TestCloudNATEndpointIndependentMappingAndDynamicPorts2140	223
 vpcvms	c	TestCloudNATGivesVMsWithoutExternalIPsEgress	59
 vpcvms	c	TestCloudNATTranslatesVMTraffic2140	143
@@ -2364,6 +2369,7 @@ vpcvms	c	TestCloudRouterBGPWithARouterApplianceVM2140	240
 vpcvms	c	TestComputeIPv6ThroughTheGoClient	179
 vpcvms	c	TestComputeVMNetworkingThroughTheGoClient	169
 vpcvms	c	TestFirewallPoliciesEnforcedOnVMs2359	160
+vpcvms	c	TestGcloudDNSRound5	15
 vpcvms	c	TestGcloudFirewallPolicies2359	58
 vpcvms	c	TestGcloudStartIAPTunnel	82
 vpcvms	c	TestIAPAttributePropagationThroughTheGoClient	8
@@ -2373,5 +2379,6 @@ vpcvms	c	TestInternalLBAndPSCEndpointCarryVMTraffic2140	164
 vpcvms	c	TestInternalLBRegisteredInServiceDirectoryFromAVM2357	180
 vpcvms	c	TestRegionalAndInternalIPv6ForwardingRules2140	75
 vpcvms	c	TestRelayedConnectionsFollowTheEgressFirewall	145
+vpcvms	c	TestTerraformDNSCrossProject2350	40
 vpcvms	c	TestTerraformFirewallPolicies2359	54
 vpcvms	c	TestVMIdentityThroughALoadBalancerAndSecureWebProxy	72

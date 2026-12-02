@@ -134,6 +134,12 @@ func (s *Server) relayVIPsLocked(self vmNet, reach map[string]bool) []relayVIP {
 			}
 		}
 	}
+	// Cloud DNS's inbound entry points of its own network (#2350, round
+	// 5), over UDP and TCP.
+	for _, a := range s.dnsEntryPointsLocked(self.network) {
+		add(netip.AddrPortFrom(a, 53), false)
+		add(netip.AddrPortFrom(a, 53), true)
+	}
 	sort.Slice(vips, func(i, j int) bool {
 		if c := vips[i].dst.Compare(vips[j].dst); c != 0 {
 			return c < 0
@@ -338,6 +344,13 @@ func (s *Server) relayResolve(h vmrelay.Header) (netip.AddrPort, func(net.Conn) 
 						gwNet = n
 					}
 				}
+			}
+		}
+	}
+	if rule == "" && gwNet == "" && h.Dst.Port() == 53 {
+		for _, a := range s.dnsEntryPointsLocked(self.network) {
+			if a == h.Dst.Addr() {
+				return s.relayDNSEntryPointLocked(inst, self, h)
 			}
 		}
 	}

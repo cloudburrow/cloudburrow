@@ -92,6 +92,11 @@ type Options struct {
 	// Service Directory zone answers from (#2357); nil refuses such zones
 	// 501.
 	ServiceDirectory ServiceDirectory
+	// Organization is the organization a project is in ("" for a
+	// project with none), ok false for a project the instance does not
+	// keep: cross-project binding's "same organization" (bind.go). Nil
+	// checks nothing.
+	Organization func(project string) (org string, ok bool)
 }
 
 // Server is the Cloud DNS API.

@@ -27,9 +27,10 @@ func main() {
 	dig := flag.String("dig", "", "a name to query, then exit")
 	qtype := flag.String("type", "A", "the query's type with -dig")
 	server := flag.String("server", "", "the server -dig asks; the first nameserver of /etc/resolv.conf when empty")
+	tcp := flag.Bool("tcp", false, "-dig asks over TCP")
 	flag.Parse()
 	if *dig != "" {
-		os.Exit(query(*dig, *qtype, *server))
+		os.Exit(query(*dig, *qtype, *server, *tcp))
 	}
 	answer := net.ParseIP(*ip).To4()
 	h := mdns.HandlerFunc(func(w mdns.ResponseWriter, r *mdns.Msg) {
@@ -67,7 +68,7 @@ func main() {
 	log.Fatal(<-done)
 }
 
-func query(name, typ, server string) int {
+func query(name, typ, server string, tcp bool) int {
 	t, ok := mdns.StringToType[strings.ToUpper(typ)]
 	if !ok {
 		fmt.Fprintln(os.Stderr, "unknown type", typ)
@@ -89,7 +90,11 @@ func query(name, typ, server string) int {
 	}
 	m := new(mdns.Msg)
 	m.SetQuestion(mdns.Fqdn(name), t)
-	r, _, err := new(mdns.Client).Exchange(m, server)
+	c := new(mdns.Client)
+	if tcp {
+		c.Net = "tcp"
+	}
+	r, _, err := c.Exchange(m, server)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, err)
 		return 1

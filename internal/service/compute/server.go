@@ -295,6 +295,9 @@ type Server struct {
 	relay *vmrelay.Server
 	// relayAt is the relay's in-cluster address (UseRelayAddress).
 	relayAt func() string
+	// dnsInbound is Cloud DNS's inbound listener of a network
+	// (UseDNSEntryPoints, clouddns5.go).
+	dnsInbound func(network string) string
 	// fwDenied is when each denied relayed 5-tuple was last logged
 	// (relayfirewall.go).
 	fwDenied map[string]time.Time
