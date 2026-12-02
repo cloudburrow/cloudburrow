@@ -91,7 +91,9 @@ func alloyDBOmniCluster(ctx context.Context, t *testing.T, c *alloydb.AlloyDBAdm
 // the AlloyDB Omni terms, CreateCluster asking for Omni (the engine
 // header), over gRPC and REST, is FAILED_PRECONDITION saying how to
 // accept, and makes no cluster; a cluster that does not ask runs
-// PostgreSQL, as before: its primary has none of Omni's extensions.
+// PostgreSQL, as before: its primary's AlloyDB extensions are CloudBurrow's
+// own builds (google_ml_integration 1.6.5, alloydb_scann 0.1.3,
+// google_columnar_engine 10.6), not Omni's.
 func TestAlloyDBOmniRefusedWithoutAcceptance(t *testing.T) {
 	h := New(t)
 	clients := alloyDBClients(t, h)
@@ -133,16 +135,16 @@ func TestAlloyDBOmniRefusedWithoutAcceptance(t *testing.T) {
 	c := clients["grpc"]
 	primary := alloyDBOmniCluster(ctx, t, c, loc, network, fmt.Sprintf("omni-pg-%d", suffix), alloydbpb.DatabaseVersion_POSTGRES_16,
 		map[string]string{"google_columnar_engine.enabled": "on"})
-	// Omni's own engine extensions are absent; google_ml_integration is
-	// there, as CloudBurrow's build of it on PostgreSQL since #2285
-	// (docs/alloydb.md), not Omni's.
-	if n := alloyDBSQL(ctx, t, c, primary, "burrow-pw", "SELECT count(*)::text FROM pg_available_extensions "+
-		"WHERE name IN ('google_columnar_engine', 'alloydb_scann')"); n != "0" {
-		t.Errorf("the PostgreSQL fallback has %s of Omni's extensions", n)
-	}
-	if v := alloyDBSQL(ctx, t, c, primary, "burrow-pw", "SELECT coalesce(max(default_version), '') FROM pg_available_extensions "+
-		"WHERE name = 'google_ml_integration'"); v != "1.6.5" {
-		t.Errorf("the PostgreSQL fallback's google_ml_integration is %q, want CloudBurrow's 1.6.5", v)
+	// The fallback is not Omni: its AlloyDB extensions are CloudBurrow's
+	// own builds on PostgreSQL, at the versions docs/alloydb.md lists for
+	// 16: google_ml_integration since #2285, and alloydb_scann and
+	// google_columnar_engine since #2317 (41395985a; this check wanted
+	// them absent until main CI 46831933133, alloydb 4/11).
+	for ext, want := range map[string]string{"google_ml_integration": "1.6.5", "alloydb_scann": "0.1.3", "google_columnar_engine": "10.6"} {
+		if v := alloyDBSQL(ctx, t, c, primary, "burrow-pw", "SELECT coalesce(max(default_version), '') FROM pg_available_extensions "+
+			"WHERE name = '"+ext+"'"); v != want {
+			t.Errorf("the PostgreSQL fallback's %s is %q, want CloudBurrow's %s", ext, v, want)
+		}
 	}
 }
 

@@ -348,7 +348,7 @@ func (s *Server) PSCInstance(link string) (PSCPublisher, bool) {
 	if !ok {
 		return PSCPublisher{}, false
 	}
-	return PSCPublisher{Project: a.project, Instance: a.ep.Instance, DNSName: dnsName(a.project, a.ep.Instance) + ".",
+	return PSCPublisher{Project: a.project, Instance: a.ep.Instance, DNSName: a.dnsName,
 		DatabaseVersion: a.ep.DatabaseVersion}, true
 }
 
@@ -356,6 +356,10 @@ type pscAttachment struct {
 	ep      PrivateEndpoint
 	allowed []string
 	project string
+	// dnsName is the instance's (or the read pool node's) dnsName, with
+	// its trailing dot: its Private Service Connect name (#2348), which
+	// a Database Migration Service profile's host must be (#2257).
+	dnsName string
 }
 
 type endpoints struct {
@@ -441,15 +445,17 @@ func (s *Server) endpointSnapshot() endpoints {
 					ep.AutoDNSNames = []string{auto}
 				}
 				ep.AutoDNSNames = append(ep.AutoDNSNames, writeNames[sp.Name]...)
-				out.psc[pscServiceAttachment(sp)] = pscAttachment{ep: ep, allowed: allowed, project: sp.Project}
+				legacy, _ := pscNames(sp)
+				out.psc[pscServiceAttachment(sp)] = pscAttachment{ep: ep, allowed: allowed, project: sp.Project, dnsName: legacy + "."}
 				// A read pool's nodes each publish their own (#2345), with
 				// their own automated names (#2348).
 				for i, nep := range nodes {
 					nep.Network, nep.IP = "", ""
-					if _, auto := pscNames(poolNodeSpec(sp, i+1)); auto != "" {
+					legacy, auto := pscNames(poolNodeSpec(sp, i+1))
+					if auto != "" {
 						nep.AutoDNSNames = []string{auto}
 					}
-					out.psc[poolNodeAttachment(sp, i+1)] = pscAttachment{ep: nep, allowed: allowed, project: sp.Project}
+					out.psc[poolNodeAttachment(sp, i+1)] = pscAttachment{ep: nep, allowed: allowed, project: sp.Project, dnsName: legacy + "."}
 				}
 			}
 		}

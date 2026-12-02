@@ -1006,8 +1006,14 @@ func (st *telemetryState) observeRecord(rec []string, admin string) (LogLine, bo
 		// (#2278), while alloydb.enable_pgaudit is on (off, the server
 		// keeps pgaudit loaded, components.AlloyDBPgAuditSet, and its
 		// records are dropped); CloudBurrow's own sessions (the server's
-		// socket) are not audited, as AlloyDB's own are not.
-		if rec[csvFrom] != "[local]" && strings.EqualFold(st.instance.Flags["alloydb.enable_pgaudit"], "on") {
+		// socket) are not audited, as AlloyDB's own are not. Nor are the
+		// emulator's background workers (ScaNN index maintenance, the
+		// columnar engine's scheduler, #2317), which run SQL with no
+		// client connection, so no connection_from, user or database:
+		// pgaudit records them, but they are not the customer's
+		// statements (main CI 46831933133: TestAlloyDBPgAudit2278 read the
+		// maintenance worker's probe as entries with no user or database).
+		if rec[csvFrom] != "[local]" && rec[csvFrom] != "" && strings.EqualFold(st.instance.Flags["alloydb.enable_pgaudit"], "on") {
 			mi := st.instance
 			node := ""
 			for i, srv := range mi.Servers {

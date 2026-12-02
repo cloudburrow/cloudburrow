@@ -434,14 +434,13 @@ func TestPrivateZonesAnswerOnlyTheirNetworksAndClusters(t *testing.T) {
 		m.SetRcode(r, mdns.RcodeNameError)
 		_ = w.WriteMsg(m)
 	})}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	upPC, ln, err := listenUDPAndTCP("127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
 	up.Listener = ln
 	go func() { _ = up.ActivateAndServe() }()
 	t.Cleanup(func() { _ = up.Shutdown() })
-	upPC, _ := net.ListenPacket("udp", ln.Addr().String())
 	upU := &mdns.Server{PacketConn: upPC, Handler: up.Handler}
 	go func() { _ = upU.ActivateAndServe() }()
 	t.Cleanup(func() { _ = upU.Shutdown() })

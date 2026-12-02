@@ -2,7 +2,9 @@ package assetinv
 
 import (
 	"context"
+	"fmt"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 
@@ -264,5 +266,51 @@ func TestRegistry(t *testing.T) {
 	}
 	if got := r.Project(context.Background(), "p", func(t string) bool { return t == "compute.googleapis.com/Disk" }); len(got) != 0 {
 		t.Errorf("a filtered type was listed: %v", got)
+	}
+}
+
+// The sources read their services at once, sourceParallelism at a time
+// (main CI 46831933133): the first sourceParallelism sources each wait
+// until all of them are reading, which one at a time never are, and every
+// source's resources are listed, sorted, whatever order they finish in.
+func TestRegistryReadsSourcesAtOnce(t *testing.T) {
+	var r Registry
+	var mu sync.Mutex
+	active, most := 0, 0
+	all := make(chan struct{})
+	var once sync.Once
+	for i := 0; i < 2*sourceParallelism; i++ {
+		name := fmt.Sprintf("//storage.googleapis.com/b-%02d", i)
+		r.Register(Source{Service: "x", Types: []string{"storage.googleapis.com/Bucket"}, List: func(ctx context.Context, _ string) []Resource {
+			mu.Lock()
+			active++
+			most = max(most, active)
+			if active == sourceParallelism {
+				once.Do(func() { close(all) })
+			}
+			mu.Unlock()
+			defer func() { mu.Lock(); active--; mu.Unlock() }()
+			if i < sourceParallelism {
+				select {
+				case <-all:
+				case <-ctx.Done():
+				}
+			}
+			return []Resource{{Name: name, AssetType: "storage.googleapis.com/Bucket"}}
+		}})
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	got := r.Project(ctx, "p", nil)
+	if ctx.Err() != nil || most != sourceParallelism {
+		t.Fatalf("at most %d sources read at once (%v), want %d", most, ctx.Err(), sourceParallelism)
+	}
+	if len(got) != 2*sourceParallelism {
+		t.Fatalf("Project listed %d resources, want %d", len(got), 2*sourceParallelism)
+	}
+	for i, res := range got {
+		if want := fmt.Sprintf("//storage.googleapis.com/b-%02d", i); res.Name != want {
+			t.Errorf("resource %d = %s, want %s", i, res.Name, want)
+		}
 	}
 }

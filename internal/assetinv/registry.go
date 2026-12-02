@@ -112,14 +112,23 @@ func (r *Registry) Types() []string {
 // SourceTimeout bounds one source's listing of one project.
 const SourceTimeout = 30 * time.Second
 
+// sourceParallelism is how many sources read their services at once.
+const sourceParallelism = 8
+
 // Project is a project's resources from every source whose types want
 // keeps (nil keeps every type), sorted by name, each derived.
 func (r *Registry) Project(ctx context.Context, project string, want func(assetType string) bool) []Resource {
 	r.mu.RLock()
 	srcs := append([]Source(nil), r.sources...)
 	r.mu.RUnlock()
-	var out []Resource
-	for _, s := range srcs {
+	// The sources read their services at once, a few at a time: each
+	// waits on its own service, and one after another the many sources
+	// of #2366 took seconds a call (main CI 46831933133's asset tests ran
+	// out of their minute). The result is in source order, as before.
+	listed := make([][]Resource, len(srcs))
+	sem := make(chan struct{}, sourceParallelism)
+	var wg sync.WaitGroup
+	for i, s := range srcs {
 		if want != nil {
 			any := false
 			for _, t := range s.Types {
@@ -132,8 +141,20 @@ func (r *Registry) Project(ctx context.Context, project string, want func(assetT
 				continue
 			}
 		}
-		lctx, cancel := context.WithTimeout(ctx, SourceTimeout)
-		for _, res := range s.List(lctx, project) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			sem <- struct{}{}
+			defer func() { <-sem }()
+			lctx, cancel := context.WithTimeout(ctx, SourceTimeout)
+			defer cancel()
+			listed[i] = s.List(lctx, project)
+		}()
+	}
+	wg.Wait()
+	var out []Resource
+	for _, rs := range listed {
+		for _, res := range rs {
 			if want != nil && !want(res.AssetType) {
 				continue
 			}
@@ -142,7 +163,6 @@ func (r *Registry) Project(ctx context.Context, project string, want func(assetT
 			}
 			out = append(out, Derive(res))
 		}
-		cancel()
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
 	return out

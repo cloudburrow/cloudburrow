@@ -128,6 +128,12 @@ func TestPSCConnectSettingsAndDNSNames(t *testing.T) {
 		if (auto == "" && len(ep.AutoDNSNames) != 0) || (auto != "" && (len(ep.AutoDNSNames) != 1 || ep.AutoDNSNames[0] != auto)) {
 			t.Errorf("%s: the endpoint's DNS records %v, want %q", c.name, ep.AutoDNSNames, auto)
 		}
+		// The attachment's publisher, as Database Migration Service reads
+		// it (#2257), has the instance's own dnsName, a profile's host
+		// (main CI 46831933133: it had the pre-#2348 name).
+		if pub, ok := srv.PSCInstance(in.PscServiceAttachmentLink); !ok || pub.DNSName != in.DnsName || pub.Instance != c.name {
+			t.Errorf("%s: the attachment's publisher %+v, %v; want dnsName %s", c.name, pub, ok, in.DnsName)
+		}
 		// The listener knows the instance by each name.
 		for _, n := range []string{auto, legacy, legacy + "."} {
 			if n == "" {

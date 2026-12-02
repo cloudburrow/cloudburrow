@@ -8,6 +8,7 @@ import (
 func auditRec(msg string) []string {
 	rec := make([]string, csvColumns)
 	rec[csvSeverity], rec[csvMessage], rec[csvDatabase], rec[csvUser], rec[csvPID] = "LOG", msg, "finance", "alice", "2209692"
+	rec[csvFrom], rec[csvBackend] = "10.0.0.7:5544", "client backend"
 	return rec
 }
 
@@ -51,7 +52,8 @@ func TestParseAudit2278(t *testing.T) {
 
 // TestObserveAuditRecord2278: with alloydb.enable_pgaudit on, an audit
 // record is counted and kept for the sink, not postgres.log; off, it is
-// dropped; the server's own socket sessions are not audited.
+// dropped; the server's own socket sessions are not audited, nor are
+// background workers' statements (no connection, user or database).
 func TestObserveAuditRecord2278(t *testing.T) {
 	mi := MetricInstance{Name: "projects/p/locations/l/clusters/c/instances/i", Project: "p", Instance: "i", Server: "s",
 		Servers: []string{"s"}, NodeIDs: []string{"n0"}, Flags: map[string]string{"alloydb.enable_pgaudit": "on"}}
@@ -67,9 +69,15 @@ func TestObserveAuditRecord2278(t *testing.T) {
 	local := append([]string{}, rec...)
 	local[csvFrom] = "[local]"
 	st.observeRecord(local, "cbadmin")
+	worker := auditRec(`AUDIT: SESSION,1,1,READ,SELECT,,,SELECT to_regproc('scann_internal.maintenance_due'),<not logged>`)
+	worker[csvTime], worker[csvFrom], worker[csvUser], worker[csvDatabase], worker[csvBackend] =
+		rec[csvTime], "", "", "", "ScaNN index maintenance worker"
+	if _, ok := st.observeRecord(worker, "cbadmin"); ok {
+		t.Error("a background worker's audit record went to postgres.log")
+	}
 	st.instance.Flags["alloydb.enable_pgaudit"] = "off"
 	st.observeRecord(rec, "cbadmin")
 	if len(st.audits) != 1 || st.auditEntries != 1 {
-		t.Errorf("own and pgaudit-off records were kept: %d", len(st.audits))
+		t.Errorf("own, background worker and pgaudit-off records were kept: %+v", st.audits)
 	}
 }

@@ -310,11 +310,7 @@ func nxdomainUpstream(t *testing.T) string {
 		m.SetRcode(r, mdns.RcodeNameError)
 		_ = w.WriteMsg(m)
 	})
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	pc, err := net.ListenPacket("udp", ln.Addr().String())
+	pc, ln, err := listenUDPAndTCP("127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}

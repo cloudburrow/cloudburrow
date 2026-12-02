@@ -103,14 +103,8 @@ func (s *Server) NewResolver(opts ResolverOptions) *Resolver {
 
 // Start listens on UDP and TCP.
 func (r *Resolver) Start() error {
-	pc, err := net.ListenPacket("udp", r.opts.Addr)
+	pc, ln, err := listenUDPAndTCP(r.opts.Addr)
 	if err != nil {
-		return fmt.Errorf("cloud dns: %w", err)
-	}
-	// TCP on the same port UDP took, when it was OS-assigned.
-	ln, err := net.Listen("tcp", pc.LocalAddr().String())
-	if err != nil {
-		_ = pc.Close()
 		return fmt.Errorf("cloud dns: %w", err)
 	}
 	h := mdns.HandlerFunc(r.ServeDNS)
@@ -123,6 +117,43 @@ func (r *Resolver) Start() error {
 	go func() { _ = udp.ActivateAndServe() }()
 	go func() { _ = tcp.ActivateAndServe() }()
 	return nil
+}
+
+// osAssignedTries bounds listenUDPAndTCP's attempts at a port free for
+// both UDP and TCP.
+const osAssignedTries = 20
+
+// listenPacket is net.ListenPacket; a test makes it hand out a port whose
+// TCP side is taken.
+var listenPacket = net.ListenPacket
+
+// listenUDPAndTCP listens on addr over UDP and TCP, on one port. An
+// OS-assigned port (port 0) is the UDP socket's, and TCP then takes the same
+// number; the two protocols' ports are separate, so another process may
+// hold it over TCP, and a fresh UDP port is tried instead (two of cli-1's
+// unit tests failed "bind: address already in use", main CI 46831933133).
+// The resolver, inbound forwarding's listeners and the tests' upstreams
+// all listen through it.
+func listenUDPAndTCP(addr string) (net.PacketConn, net.Listener, error) {
+	_, port, err := net.SplitHostPort(addr)
+	tries := 1
+	if err == nil && port == "0" {
+		tries = osAssignedTries
+	}
+	for i := 0; ; i++ {
+		pc, err := listenPacket("udp", addr)
+		if err != nil {
+			return nil, nil, err
+		}
+		ln, err := net.Listen("tcp", pc.LocalAddr().String())
+		if err == nil {
+			return pc, ln, nil
+		}
+		_ = pc.Close()
+		if i+1 >= tries {
+			return nil, nil, err
+		}
+	}
 }
 
 // Addr is the bound address, host:port.
@@ -715,13 +746,8 @@ func (r *Resolver) listenInbound(network string) (*inboundListener, error) {
 	if host == "" {
 		host = "127.0.0.1"
 	}
-	pc, err := net.ListenPacket("udp", net.JoinHostPort(host, "0"))
+	pc, ln, err := listenUDPAndTCP(net.JoinHostPort(host, "0"))
 	if err != nil {
-		return nil, err
-	}
-	ln, err := net.Listen("tcp", pc.LocalAddr().String())
-	if err != nil {
-		_ = pc.Close()
 		return nil, err
 	}
 	id := &identity{private: true, network: network, project: projectOf(network), source: "inbound-forwarding"}
