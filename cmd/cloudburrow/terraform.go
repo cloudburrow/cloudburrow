@@ -206,6 +206,11 @@ var terraformEndpoints = []terraformEndpoint{
 	// Dataflow (#2215): google_dataflow_job applies, plans clean and
 	// destroys (cancels, or drains with on_delete) in TestTerraformDataflow.
 	{config.ServiceDataflow, "dataflow_custom_endpoint", "GOOGLE_DATAFLOW_CUSTOM_ENDPOINT", "/", true, ""},
+	// Database Migration Service (#2257 round 6):
+	// google_database_migration_service_private_connection with a
+	// psc_interface_config applies, plans clean and destroys in
+	// TestDataMigrationPSCInterfaceTerraform.
+	{config.ServiceDataMigration, "database_migration_service_custom_endpoint", "GOOGLE_DATABASE_MIGRATION_SERVICE_CUSTOM_ENDPOINT", "/v1/", true, ""},
 	// Managed Service for Apache Kafka (#2358):
 	// google_managed_kafka_cluster and _topic (neither beta-only)
 	// apply, plan clean, update and destroy in TestTerraformManagedKafka.
@@ -478,6 +483,7 @@ func terraformSettings(cfg config.Config) ([]terraformURL, []config.Service) {
 		config.ServiceFilestore:        cfg.Endpoints.Filestore,
 		config.ServiceDataflow:         cfg.Endpoints.Dataflow,
 		config.ServiceManagedKafka:     cfg.Endpoints.ManagedKafka,
+		config.ServiceDataMigration:    cfg.Endpoints.DataMigration,
 		config.ServiceDataproc:         cfg.Endpoints.Dataproc,
 		config.ServiceWorkflows:        cfg.Endpoints.Workflows,
 		config.ServiceParameterManager: cfg.Endpoints.ParameterManager,

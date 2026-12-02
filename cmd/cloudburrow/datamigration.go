@@ -30,6 +30,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/iameval"
 	"github.com/cloudburrow/cloudburrow/internal/lifecycle"
 	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
+	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/datamigration"
 	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
 	"github.com/cloudburrow/cloudburrow/internal/telemetry"
@@ -55,6 +56,9 @@ type dataMigrationService struct {
 	sql *sqladmin.Server
 	// alloy is AlloyDB, nil without it.
 	alloy *alloyDBService
+	// compute is Compute Engine (its network attachments, #2257), nil
+	// without it.
+	compute func() *compute.Server
 
 	server *grpctransport.Server
 	api    *datamigration.Server
@@ -106,6 +110,24 @@ func (s *dataMigrationService) Start(ctx context.Context) error {
 	b := &dmsBackend{cfg: s.cfg, sql: s.sql, alloy: s.alloy}
 	opts := datamigration.Options{Backend: b, CloudSQL: s.sql != nil, AlloyDB: s.alloy != nil, StaticIPs: b.staticIPs,
 		ServiceAttachment: b.serviceAttachment, ScriptEnv: b.scriptEnv}
+	if s.compute != nil {
+		// Private Service Connect interfaces (#2257 round 6): a private
+		// connection connects to the consumer's network attachment.
+		get := s.compute
+		opts.NetworkAttachment = func(link, producer, key string) (string, error) {
+			c := get()
+			if c == nil {
+				return "", errors.New("Compute Engine has not started")
+			}
+			conn, err := c.ConnectNetworkAttachment(link, producer, key, true, 1)
+			return conn.IP, err
+		}
+		opts.ReleaseNetworkAttachment = func(link, key string) {
+			if c := get(); c != nil {
+				_ = c.DisconnectNetworkAttachment(link, key)
+			}
+		}
+	}
 	api, err := datamigration.NewServer(state, opts)
 	if err != nil {
 		return err

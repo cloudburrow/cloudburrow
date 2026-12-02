@@ -15,6 +15,7 @@ import (
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 
 	"github.com/cloudburrow/cloudburrow/internal/console"
+	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/datamigration"
 )
 
@@ -1161,7 +1162,7 @@ func (p dmsPrivateProvider) List(ctx context.Context, project string) (console.L
 	if err != nil {
 		return console.Listing{}, err
 	}
-	l := console.Listing{Columns: []string{"Display name", "VPC network", "IP range", "Region", "Status", "Created"},
+	l := console.Listing{Columns: []string{"Display name", "Connectivity method", "VPC network", "IP range", "Region", "Status", "Created"},
 		NameColumn: "Configuration ID", Noun: "private connectivity configurations"}
 	if project == "" {
 		l.Prompt = "Database Migration Service lists a project's private connectivity configurations. Choose one in the toolbar."
@@ -1173,8 +1174,14 @@ func (p dmsPrivateProvider) List(ctx context.Context, project string) (console.L
 			return console.Listing{}, err
 		}
 		for _, pc := range resp.GetPrivateConnections() {
+			method, vpc, rng := "VPC peering", pc.GetVpcPeeringConfig().GetVpcName(), pc.GetVpcPeeringConfig().GetSubnet()
+			if att := datamigration.NetworkAttachmentOf(pc); att != "" {
+				// #2257 round 6: a Private Service Connect interface's
+				// network attachment.
+				method, vpc, rng = "PSC interfaces", p.attachmentNetwork(att), att
+			}
 			l.Items = append(l.Items, console.Resource{Name: pc.GetName(), Status: pc.GetState().String(), Fields: map[string]string{
-				"Display name": kmsOrDash(pc.GetDisplayName()), "VPC network": pc.GetVpcPeeringConfig().GetVpcName(), "IP range": pc.GetVpcPeeringConfig().GetSubnet(),
+				"Display name": kmsOrDash(pc.GetDisplayName()), "Connectivity method": method, "VPC network": kmsOrDash(vpc), "IP range": kmsOrDash(rng),
 				"Region": kmsLocation(pc.GetName()), "Status": pc.GetState().String(), "Created": kmsTime(pc.GetCreateTime())}})
 		}
 	}
@@ -1183,13 +1190,66 @@ func (p dmsPrivateProvider) List(ctx context.Context, project string) (console.L
 }
 
 func (dmsPrivateProvider) CreateForm() (string, []console.Field) {
-	return "Create configuration", []console.Field{
+	return "Create configuration", dmsPrivateFields(nil)
+}
+
+// dmsPrivateFields are Create configuration's fields: the name, ID and
+// region, and the Connectivity method, VPC peering (a VPC network and a
+// free /29) or PSC interfaces (#2257 round 6: a network attachment of
+// the region, attachments listing the project's as region/name).
+func dmsPrivateFields(attachments []string) []console.Field {
+	att := console.Field{Name: "networkAttachment", Label: "Network attachment", Type: "select", ShowWhen: "method=psc", Options: attachments,
+		Help: "A network attachment in the configuration's region. Database Migration Service adds its tenant project to the attachment's accepted projects."}
+	if attachments == nil {
+		att.Type, att.Help = "text", "projects/PROJECT/regions/REGION/networkAttachments/NAME"
+	}
+	return []console.Field{
 		{Name: "displayName", Label: "Configuration name", Type: "text"},
 		{Name: "id", Label: "Configuration ID", Type: "text", Required: true, Pattern: `^[a-z]([a-z0-9\-]{0,61}[a-z0-9])?$`},
 		{Name: "region", Label: "Region", Type: "select", Required: true, Options: datamigration.Locations(), Default: "us-central1"},
-		{Name: "vpc", Label: "VPC network", Type: "text", Required: true, Help: "projects/PROJECT/global/networks/NETWORK"},
-		{Name: "subnet", Label: "Allocated IP range", Type: "text", Required: true, Help: "A free /29 range, such as 10.20.0.0/29."},
+		{Name: "method", Label: "Connectivity method", Type: "radio", Options: []string{"peering", "psc"}, Default: "peering",
+			OptionLabels: map[string]string{"peering": "VPC peering", "psc": "PSC interfaces"}},
+		{Name: "vpc", Label: "VPC network", Type: "text", ShowWhen: "method=peering", Help: "projects/PROJECT/global/networks/NETWORK"},
+		{Name: "subnet", Label: "Allocated IP range", Type: "text", ShowWhen: "method=peering", Help: "A free /29 range, such as 10.20.0.0/29."},
+		att,
 	}
+}
+
+// CreateFormFor lists the project's network attachments when Compute
+// Engine is served.
+func (p dmsPrivateProvider) CreateFormFor(ctx context.Context, project string) []console.Field {
+	c := p.computeAPI()
+	if c == nil || project == "" {
+		return dmsPrivateFields(nil)
+	}
+	m, err := c.Call("GET", project, "aggregated/networkAttachments", nil, nil)
+	if err != nil {
+		return dmsPrivateFields(nil)
+	}
+	out := []string{}
+	for _, a := range aggregatedItems(m, "networkAttachments") {
+		out = append(out, pscRel(vpcStr(a, "selfLink")))
+	}
+	sort.Strings(out)
+	return dmsPrivateFields(out)
+}
+
+func (p dmsPrivateProvider) computeAPI() *compute.Server {
+	if p.svc == nil || p.svc.compute == nil {
+		return nil
+	}
+	return p.svc.compute()
+}
+
+// attachmentNetwork is a network attachment's VPC network, "" when
+// Compute Engine does not know it.
+func (p dmsPrivateProvider) attachmentNetwork(link string) string {
+	if c := p.computeAPI(); c != nil {
+		if nw, ok := c.NetworkAttachmentExists(link); ok {
+			return nw
+		}
+	}
+	return ""
 }
 
 func (p dmsPrivateProvider) Create(ctx context.Context, project string, v map[string]string) (string, error) {
@@ -1204,6 +1264,17 @@ func (p dmsPrivateProvider) Create(ctx context.Context, project string, v map[st
 	id := strings.TrimSpace(v["id"])
 	pc := &dmspb.PrivateConnection{DisplayName: v["displayName"], Connectivity: &dmspb.PrivateConnection_VpcPeeringConfig{
 		VpcPeeringConfig: &dmspb.VpcPeeringConfig{VpcName: strings.TrimSpace(v["vpc"]), Subnet: strings.TrimSpace(v["subnet"])}}}
+	if v["method"] == "psc" {
+		att := strings.TrimSpace(v["networkAttachment"])
+		if att == "" {
+			return "", fmt.Errorf("Network attachment: choose a network attachment")
+		}
+		if err := datamigration.SetNetworkAttachment(pc, att); err != nil {
+			return "", err
+		}
+	} else if strings.TrimSpace(v["vpc"]) == "" || strings.TrimSpace(v["subnet"]) == "" {
+		return "", fmt.Errorf("VPC peering needs a VPC network and an allocated IP range")
+	}
 	if err := dmsWait(s)(s.CreatePrivateConnection(ctx, &dmspb.CreatePrivateConnectionRequest{Parent: parent, PrivateConnectionId: id, PrivateConnection: pc})); err != nil {
 		return "", err
 	}

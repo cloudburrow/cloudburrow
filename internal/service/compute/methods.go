@@ -416,6 +416,16 @@ var Methods = []Method{
 	{"compute.serviceAttachments.patch", true},
 	{"compute.serviceAttachments.setIamPolicy", false},
 	{"compute.serviceAttachments.testIamPermissions", false},
+	// Network attachments (#2257, networkattachments.go).
+	{"compute.networkAttachments.aggregatedList", true},
+	{"compute.networkAttachments.delete", true},
+	{"compute.networkAttachments.get", true},
+	{"compute.networkAttachments.getIamPolicy", false},
+	{"compute.networkAttachments.insert", true},
+	{"compute.networkAttachments.list", true},
+	{"compute.networkAttachments.patch", true},
+	{"compute.networkAttachments.setIamPolicy", false},
+	{"compute.networkAttachments.testIamPermissions", false},
 }
 
 // MethodStatuses is Methods by ID.

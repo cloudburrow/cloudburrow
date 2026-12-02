@@ -267,6 +267,8 @@ func (s *Server) usedInSubnetLocked(sub string) map[string]string {
 		}
 	}
 	s.gkeReservedInLocked(sub, used)
+	// Private Service Connect interfaces' addresses (#2257).
+	s.attachmentEndpointsInLocked(sub, used)
 	return used
 }
 

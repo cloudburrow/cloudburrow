@@ -108,6 +108,18 @@ func addFields(f *descriptorpb.FileDescriptorProto) {
 				"OBJECTS_SELECTION_TYPE_UNSPECIFIED", "ALL_OBJECTS", "SPECIFIED_OBJECTS")}},
 			&descriptorpb.DescriptorProto{Name: proto.String("MigrationJobObjectsConfig"), Field: []*descriptorpb.FieldDescriptorProto{
 				overlayField("source_objects_config", "sourceObjectsConfig", 1, tMsg, pkg+"SourceObjectsConfig"),
+			}},
+			// A private connection's Private Service Connect interface
+			// (#2257 round 6): pscInterfaceConfig.networkAttachment, and
+			// gcloud's reserved public IP addresses (reservedPublicIpConfig,
+			// refused), as the REST reference and the discovery document
+			// have them (read 2026-12-02).
+			&descriptorpb.DescriptorProto{Name: proto.String("PscInterfaceConfig"), Field: []*descriptorpb.FieldDescriptorProto{
+				overlayField("network_attachment", "networkAttachment", 1, tStr, ""),
+			}},
+			&descriptorpb.DescriptorProto{Name: proto.String("ReservedPublicIpConfig"), Field: []*descriptorpb.FieldDescriptorProto{
+				overlayField("nat_ips_count", "natIpsCount", 1, tI32, ""),
+				repeated(overlayField("egress_public_ips", "egressPublicIps", 2, tStr, "")),
 			}})
 		// SQL Server homogeneous migrations (#2257, sqlserver.go): the
 		// connection profile's sqlserver and the job's
@@ -160,11 +172,24 @@ func addFields(f *descriptorpb.FileDescriptorProto) {
 			}})
 	}
 	add("ConnectionProfile", overlayField("role", "role", 1001, tStr, ""),
-		overlayField("sqlserver", "sqlserver", 1002, tMsg, pkg+"SqlServerConnectionProfile"))
+		overlayField("sqlserver", "sqlserver", 1002, tMsg, pkg+"SqlServerConnectionProfile"),
+		overlayField("satisfies_pzs", "satisfiesPzs", 1003, tBool, ""),
+		overlayField("satisfies_pzi", "satisfiesPzi", 1004, tBool, ""))
+	// "Output only. Reserved for future use." (the REST reference, read
+	// 2026-12-02): never set here.
+	add("MigrationJob", overlayField("satisfies_pzs", "satisfiesPzs", 1101, tBool, ""),
+		overlayField("satisfies_pzi", "satisfiesPzi", 1102, tBool, ""))
+	add("PrivateConnection", overlayField("psc_interface_config", "pscInterfaceConfig", 1001, tMsg, pkg+"PscInterfaceConfig"),
+		overlayField("reserved_public_ip_config", "reservedPublicIpConfig", 1002, tMsg, pkg+"ReservedPublicIpConfig"),
+		overlayField("satisfies_pzs", "satisfiesPzs", 1003, tBool, ""),
+		overlayField("satisfies_pzi", "satisfiesPzi", 1004, tBool, ""))
 	// Request fields Google's v1 has and clouddmspb v1.16.1 lacks, which
 	// gcloud sends (its generated datamigration_v1 messages): resume's
 	// skipValidation, promote's failback, restart's restartFailedObjects.
 	add("ResumeMigrationJobRequest", overlayField("skip_validation", "skipValidation", 1001, tBool, ""))
+	// "For PSC Interface only - get the tenant project before creating the
+	// resource" (the discovery document's validateOnly, 2026-12-02).
+	add("CreatePrivateConnectionRequest", overlayField("validate_only", "validateOnly", 1001, tBool, ""))
 	add("PromoteMigrationJobRequest", overlayField("failback", "failback", 1001, tBool, ""),
 		overlayField("objects_filter", "objectsFilter", 1002, tMsg, pkg+"MigrationJobObjectsConfig"))
 	add("RestartMigrationJobRequest", overlayField("restart_failed_objects", "restartFailedObjects", 1001, tBool, ""),

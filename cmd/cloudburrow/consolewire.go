@@ -521,7 +521,7 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 			computeSubnetsProvider{screen}, computePeeringProvider{screen},
 			// Cloud Router and Cloud NAT (#2140).
 			computeRoutersProvider{screen}, computeNATProvider{screen}, computeSharedVPCProvider{screen},
-			computePSCEndpointsProvider{screen}, computePSCPublishedProvider{screen},
+			computePSCEndpointsProvider{screen}, computePSCPublishedProvider{screen}, computeNetworkAttachmentsProvider{screen},
 			// Private Service Connect's Connection Policies tab (#2141).
 			ncPoliciesProvider{screen},
 			// Cloud Load Balancing (#2153, consolecomputelb2153.go).
