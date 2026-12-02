@@ -61,8 +61,11 @@ import (
 // Google's guide asks for AUTH and TLS to be turned off on the source. A
 // CLUSTER_DISABLED instance with in-transit encryption migrates since
 // #1524, its primary replicating the plain-TCP source with
-// tls-replication off for that link (migrationTLS); CLUSTER mode with it
-// is still 501. Migration into CLUSTER mode is crossclustermigration.go's.
+// tls-replication off for that link (migrationTLS); a CLUSTER mode one
+// too (#1524, 2026-12-02): its shards are fed by CloudBurrow's replication
+// links, which read the plain-TCP source and write to the instance's
+// primaries over TLS with the instance's CA, as cross-region secondaries'
+// links do. Migration into CLUSTER mode is crossclustermigration.go's.
 //
 // An engine_version update to a later version (VALKEY_7_2, VALKEY_8_0,
 // VALKEY_9_0, VALKEY_9_1) is a rolling upgrade (#1563): new nodes of the new version's
@@ -860,11 +863,6 @@ func (s *MemorystoreServer) StartMigration(ctx context.Context, req *memorystore
 		return nil, apierror.FailedPrecondition("instance %s is already migrating", r.Name)
 	case r.cirRole() != memorystorepb.CrossInstanceReplicationConfig_NONE.String():
 		return nil, apierror.FailedPrecondition("instance %s is in cross-instance replication: detach it first", r.Name)
-	case r.TransitCA != "" && !r.standalone():
-		// CLUSTER_DISABLED with in-transit encryption is served since #1524;
-		// CLUSTER mode with it is not yet verified, so it stays 501.
-		return nil, apierror.Unimplemented("migration into a CLUSTER mode instance with in-transit encryption is not served here yet " +
-			"(a CLUSTER_DISABLED one is)")
 	}
 	if _, pending := c.busy[r.Name]; pending || r.state != clusterpb.Cluster_ACTIVE {
 		return nil, apierror.FailedPrecondition("instance %s is %s or has an operation in progress", r.Name, r.state)

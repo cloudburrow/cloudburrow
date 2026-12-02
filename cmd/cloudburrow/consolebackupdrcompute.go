@@ -235,8 +235,47 @@ func (p bdrVaultedProvider) computeRestoreAction(ctx context.Context, project st
 			Options: mts, Default: lastSegment(str(nested(s.ds, "dataSourceGcpResource", "computeInstanceDatasourceProperties"), "machineType")),
 			ShowWhen: "scope=instance", Help: "Pre-filled with the backed up instance's."})
 	}
+	// Encryption (#1524): the source disk's key by default, Google-managed
+	// (clearOverridesFieldMask) or another customer-managed key, as the
+	// restore pages offer (compute-instance-restore, disk-restore).
+	fields = append(fields,
+		console.Field{Name: "encryption", Label: "Encryption", Type: "radio", Section: "Encryption", Default: "source",
+			Options: []string{"source", "google", "cmek"}, OptionLabels: map[string]string{
+				"source": "Same as the source disk", "google": "Google-managed encryption key", "cmek": "Customer-managed encryption key (CMEK)"},
+			Help: "A restored disk uses its source disk's key unless you choose another."},
+		console.Field{Name: "kmsKeyName", Label: "Customer-managed encryption key", Type: "text", Section: "Encryption", ShowWhen: "encryption=cmek",
+			Help: "projects/PROJECT/locations/LOCATION/keyRings/RING/cryptoKeys/KEY, in the restored disks' region."})
 	return console.Action{ID: "restore", Label: "Restore", Submit: "Restore", Steps: "continue", Fields: fields,
 		Confirm: "A new " + strings.ToLower(bdrTypeLabel(typ)) + " is made from the backup; the source is not changed."}
+}
+
+// restoreEncryption sets the restore body's keys from the console's
+// Encryption choice: props are the restore's properties, field their name
+// in the body, devices a VM's disks by device name (nil for a disk).
+func restoreEncryption(v map[string]string, body, props map[string]any, field string, devices []string) error {
+	key := strings.TrimSpace(v["kmsKeyName"])
+	switch v["encryption"] {
+	case "google":
+		path := "diskRestoreProperties.disk_encryption_key"
+		if field == "computeInstanceRestoreProperties" {
+			path = "computeInstanceRestoreProperties.disks.*.disk_encryption_key"
+		}
+		body["clearOverridesFieldMask"] = path
+	case "cmek":
+		if key == "" {
+			return errors.New("choose the customer-managed encryption key")
+		}
+		if field != "computeInstanceRestoreProperties" {
+			props["diskEncryptionKey"] = map[string]any{"kmsKeyName": key}
+			return nil
+		}
+		var disks []any
+		for _, d := range devices {
+			disks = append(disks, map[string]any{"deviceName": d, "diskEncryptionKey": map[string]any{"kmsKeyName": key}})
+		}
+		props["disks"] = disks
+	}
+	return nil
 }
 
 // computeZonesOf are every served zone, zone's own first: a restore may
@@ -297,6 +336,23 @@ func (p bdrVaultedProvider) restoreCompute(ctx context.Context, s bdrSource, v m
 	default:
 		body = map[string]any{"diskTargetEnvironment": map[string]any{"project": v["project"], "zone": v["zone"]},
 			"diskRestoreProperties": map[string]any{"name": v["name"]}}
+	}
+	field := "diskRestoreProperties"
+	var devices []string
+	if _, ok := body["computeInstanceRestoreProperties"]; ok {
+		field = "computeInstanceRestoreProperties"
+		if out, err := p.api.get(ctx, str(s.ds, "name")+"/backups/"+v["backup"]); err == nil {
+			l, _ := nested(out, "computeInstanceBackupProperties")["disk"].([]any)
+			for _, e := range l {
+				if m, ok := e.(map[string]any); ok && str(m, "deviceName") != "" {
+					devices = append(devices, str(m, "deviceName"))
+				}
+			}
+		}
+	}
+	props, _ := body[field].(map[string]any)
+	if err := restoreEncryption(v, body, props, field, devices); err != nil {
+		return err
 	}
 	_, err := p.api.call(ctx, p.api.bdr, http.MethodPost, "/v1/"+str(s.ds, "name")+"/backups/"+v["backup"]+":restore", body)
 	return err

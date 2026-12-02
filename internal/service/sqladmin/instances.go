@@ -1259,13 +1259,6 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 		s.emu.Unlock()
 		return nil, replicaNeverErr()
 	}
-	if next.Regional() && next.External != nil && !c.spec.Regional() {
-		// A REGIONAL replica of a source representation instance (#2257)
-		// is created so and stays so; a REGIONAL read replica of a Cloud
-		// SQL instance (#1524) may be made so by a patch.
-		s.emu.Unlock()
-		return nil, regionalExternalReplicaErr()
-	}
 	// Turning high availability on adds the standby, and off removes it
 	// (#1408); either is a change the provisioner applies.
 	haChange := next.Regional() != c.spec.Regional()
@@ -1630,6 +1623,15 @@ func (s *Server) createdJSON(ctx context.Context, base string, c *created) (map[
 		}
 	}
 	bc["kind"], bc["enabled"] = "sql#backupConfiguration", spec.BackupEnabled
+	// transactionalLogStorageState is output only (#1524): a MySQL or
+	// PostgreSQL instance with point-in-time recovery keeps its log on the
+	// server's volume beside its data (cmd/cloudburrow/sqlpitr.go), Cloud
+	// SQL's DISK; without it the state is unset ("PITR is disabled",
+	// configure-pitr, re-read 2026-12-02).
+	delete(bc, "transactionalLogStorageState")
+	if spec.PITREnabled() && !IsSQLServer(spec.DatabaseVersion) {
+		bc["transactionalLogStorageState"] = "DISK"
+	}
 	if _, ok := bc["transactionLogRetentionDays"]; !ok {
 		bc["transactionLogRetentionDays"] = transactionLogDays(spec)
 	}

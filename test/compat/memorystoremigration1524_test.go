@@ -115,3 +115,83 @@ func TestMemorystoreValkeyMigrationIntoTLS1524(t *testing.T) {
 		t.Errorf("after the failed migration: state %v, migration_config %v (%v)", got.GetState(), got.GetMigrationConfig(), err)
 	}
 }
+
+// covers: google.cloud.memorystore.v1.Memorystore/StartMigration, google.cloud.memorystore.v1.Memorystore/FinishMigration
+//
+// TestMemorystoreValkeyClusterModeMigrationIntoTLS1524 (#1524), with
+// cloud.google.com/go/memorystore/apiv1 and go-redis's ClusterClient over
+// TLS: a CLUSTER mode instance with in-transit encryption
+// (SERVER_AUTHENTICATION), 501 before, migrates from a plain-TCP 2-shard
+// source: StartMigration completes with REPLICATION_ESTABLISHED, the
+// source's keys, old and new, reach the instance over TLS while its own
+// writes are refused, and FinishMigration makes it ACTIVE, MIGRATED and
+// writable over TLS, with every key the source took before it.
+func TestMemorystoreValkeyClusterModeMigrationIntoTLS1524(t *testing.T) {
+	h := New(t)
+	c, project := valkeyAdminClient(t, h)
+	ctx, cancel := context.WithTimeout(context.Background(), 12*time.Minute)
+	defer cancel()
+	sfx := time.Now().UnixNano() % 1e7
+	src := valkeyClusterMode(t, ctx, c, project, fmt.Sprintf("cmigt-src-%d", sfx), 2, nil)
+	dst := valkeyClusterMode(t, ctx, c, project, fmt.Sprintf("cmigt-dst-%d", sfx), 2, func(in *memorystorepb.Instance) {
+		in.TransitEncryptionMode = memorystorepb.Instance_SERVER_AUTHENTICATION
+	})
+	sc := crrClusterClient(t, src)
+	tc := trustCA(t, valkeyCA(t, ctx, c, dst))
+	e := dst.GetDiscoveryEndpoints()
+	if len(e) == 0 {
+		t.Fatalf("instance %s has no discovery endpoint", dst.GetName())
+	}
+	dc := redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{net.JoinHostPort(e[0].GetAddress(), strconv.Itoa(int(e[0].GetPort())))},
+		TLSConfig: tc, MaxRetries: -1})
+	defer dc.Close()
+	for i := 0; i < 20; i++ {
+		if err := sc.Set(ctx, fmt.Sprintf("old-%d", i), strconv.Itoa(i), 0).Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ep := src.GetDiscoveryEndpoints()[0]
+	op, err := c.StartMigration(ctx, &memorystorepb.StartMigrationRequest{Name: dst.GetName(),
+		Source: &memorystorepb.StartMigrationRequest_SelfManagedSource{SelfManagedSource: &memorystorepb.SelfManagedSource{
+			IpAddress: ep.GetAddress(), Port: ep.GetPort(), NetworkAttachment: "projects/" + project + "/regions/us-central1/networkAttachments/mig"}}})
+	if err != nil {
+		t.Fatalf("StartMigration into a CLUSTER mode instance with in-transit encryption: %v", err)
+	}
+	inst, err := waitLRO(ctx, op)
+	if err != nil {
+		t.Fatalf("StartMigration operation: %v", err)
+	}
+	if inst.GetState() != memorystorepb.Instance_MIGRATING || inst.GetMigrationConfig().GetState() != memorystorepb.MigrationConfig_REPLICATION_ESTABLISHED {
+		t.Errorf("migrating: state %v, migration_config %v", inst.GetState(), inst.GetMigrationConfig())
+	}
+	for i := 0; i < 20; i++ {
+		clusterEventually(t, ctx, dc, fmt.Sprintf("old-%d", i), strconv.Itoa(i))
+	}
+	for i := 0; i < 10; i++ {
+		if err := sc.Set(ctx, fmt.Sprintf("new-%d", i), strconv.Itoa(i), 0).Err(); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clusterEventually(t, ctx, dc, "new-9", "9")
+	if err := dc.Set(ctx, "x", "y", 0).Err(); err == nil {
+		t.Error("SET over TLS on the migration's target succeeded, want it refused")
+	}
+	fop, err := c.FinishMigration(ctx, &memorystorepb.FinishMigrationRequest{Name: dst.GetName()})
+	if err != nil {
+		t.Fatalf("FinishMigration: %v", err)
+	}
+	if inst, err = waitLRO(ctx, fop); err != nil {
+		t.Fatalf("FinishMigration operation: %v", err)
+	}
+	if inst.GetState() != memorystorepb.Instance_ACTIVE || inst.GetMigrationConfig().GetState() != memorystorepb.MigrationConfig_MIGRATED {
+		t.Errorf("migrated: state %v, migration_config %v", inst.GetState(), inst.GetMigrationConfig())
+	}
+	for i := 0; i < 10; i++ {
+		if v, err := dc.Get(ctx, fmt.Sprintf("new-%d", i)).Result(); v != strconv.Itoa(i) {
+			t.Errorf("GET new-%d over TLS after FinishMigration = %q, %v", i, v, err)
+		}
+	}
+	if err := dc.Set(ctx, "mine", "3", 0).Err(); err != nil {
+		t.Errorf("SET over TLS after the migration: %v", err)
+	}
+}
