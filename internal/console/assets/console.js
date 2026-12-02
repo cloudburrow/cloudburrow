@@ -5952,14 +5952,30 @@ function openActionForm(route, segments, action, onDone, title = null, host = nu
     announce(`${heading} form`);
     return;
   }
-  dialog.append(el("form", { class: "modal-body", novalidate: true, onsubmit: submit },
+  const form = el("form", { class: "modal-body", novalidate: true, onsubmit: submit },
     // Google's title where it is not the action's label (Action.Title,
     // #1860): Cloud SQL's Create database opens "New database".
     el("h2", { id: "action-title", text: action.title || (segments.length ? `${action.label} for ${name}` : action.label) }),
     error,
     ...actionSteps.nodes,
-    el("div", { class: "modal-actions" }, cancel, primary)));
+    el("div", { class: "modal-actions" }, cancel, primary));
+  dialog.append(form);
+  followSubmitCount(form, primary, action.submitCount);
   fields.focusFirst();
+}
+
+// followSubmitCount keeps a submit label on how many of the form's
+// checkboxes named count.prefix… are checked (Action.SubmitCount, #2299):
+// Dataform's New commit ends in "Commit All changes" with no file
+// selected, else "Commit X changes".
+function followSubmitCount(form, button, count) {
+  if (!count) return;
+  const label = () => {
+    const n = [...form.querySelectorAll('input[type="checkbox"]')].filter((b) => (b.id || "").startsWith("f-" + count.prefix) && b.checked).length;
+    button.textContent = n === 0 ? count.none : n === 1 ? count.one : count.many.replace("%d", String(n));
+  };
+  form.addEventListener("change", label);
+  label();
 }
 
 // actionThen is an Action.Then route with each {field} replaced by the
@@ -8775,15 +8791,25 @@ function buildCreateForm(spec) {
   for (const entry of entries) {
     const f = entry.field;
     if (!(f.optionsWhen || []).length || entry.control.tagName !== "SELECT") continue;
+    // The first fill keeps the field's default when the options it
+    // gets offer it: Edit Git connection's Default remote branch name
+    // opens on the repository's branch, though the field's own options
+    // (Another branch alone) did not hold it (#2299).
+    let first = true;
     const refresh = () => {
       const match = f.optionsWhen.find((o) => holds(o.when));
       const options = (match ? match.options : f.options) || [];
-      const before = entry.control.value;
+      const before = first && f.default !== undefined && options.includes(f.default) ? f.default : entry.control.value;
+      first = false;
       const now = [...entry.control.options].map((o) => o.value);
-      if (now.length === options.length && now.every((v, i) => v === options[i])) return;
+      if (now.length === options.length && now.every((v, i) => v === options[i])) {
+        if (entry.control.value !== before) { entry.control.value = before; entry.control.dispatchEvent(new Event("change")); }
+        return;
+      }
+      const was = entry.control.value;
       setChildren(entry.control, ...options.map((o) => el("option", { value: o, text: (f.optionLabels || {})[o] || o || "None" })));
       entry.control.value = options.includes(before) ? before : (options.includes(f.default) ? f.default : (options[0] || ""));
-      if (entry.control.value !== before) entry.control.dispatchEvent(new Event("change"));
+      if (entry.control.value !== was) { entry.control.dispatchEvent(new Event("change")); return; }
     };
     const names = new Set(f.optionsWhen.flatMap((o) => o.when.split("&").map((t) => t.split("=")[0])));
     for (const n of names) {
@@ -9012,7 +9038,12 @@ function buildCreateForm(spec) {
     ? [el("section", { class: "form-section" },
         el("h3", { class: "form-section-title", text: g.name }),
         ...formTabs(g.name, g.entries))]
-    : g.entries.map((e) => e.slot).filter(Boolean));
+    // A form without sections still draws its subsections' fieldsets
+    // (#2299: Dataform's New commit lists the uncommitted files under
+    // their note).
+    : g.entries.some((e) => e.field.subsection) && !g.entries.some((e) => e.field.tab)
+      ? formTabs("", g.entries)
+      : g.entries.map((e) => e.slot).filter(Boolean));
 
   // Stated once, not once per field: the marker means nothing until something
   // says what it means.
@@ -9038,7 +9069,9 @@ function buildCreateForm(spec) {
     // no-op, which left focus on the page behind the dialog, where its
     // Escape handler never hears the key (#700, measured in #765's CI).
     focusFirst() {
-      const e = entries.find((x) => !x.control.disabled);
+      // A field hidden by its showWhen cannot take focus: Connect with
+      // Git's URL while Developer Connect is the protocol (#2299).
+      const e = entries.find((x) => !x.control.disabled && !(x.node && x.node.closest && x.node.closest("[hidden]")));
       if (e) { (e.focus || (() => e.control.focus()))(); return; }
       // Every field immutable, as a GKE cluster's Connect shows only its
       // command (#1857): focus the dialog's first button, so focus is in

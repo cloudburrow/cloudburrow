@@ -10,6 +10,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1074,12 +1075,37 @@ func (s *Server) CommitWorkspaceChanges(ctx context.Context, req *dfpb.CommitWor
 		paths = append(paths, c)
 	}
 	defer s.lock(dir)()
+	// A pull that met a conflict leaves a merge in progress
+	// (dataform/docs/version-control: "Resolve merge conflicts": edit the
+	// file, then commit). Git takes no partial commit during a merge, so
+	// the chosen paths are staged and the merge's index is committed: the
+	// pull's clean changes with them. A file still in conflict and not
+	// chosen stops it, before anything is staged.
+	merging := false
+	if _, err := gitCmd(ctx, dir, nil, "rev-parse", "-q", "--verify", "MERGE_HEAD"); err == nil {
+		merging = true
+		if len(paths) > 0 {
+			out, err := gitCmd(ctx, dir, nil, "diff", "--name-only", "--diff-filter=U", "-z")
+			if err != nil {
+				return nil, gitFailure(err)
+			}
+			var left []string
+			for _, u := range strings.Split(strings.Trim(out, "\x00"), "\x00") {
+				if u != "" && !slices.ContainsFunc(paths, func(p string) bool { return u == p || strings.HasPrefix(u, strings.TrimSuffix(p, "/")+"/") }) {
+					left = append(left, u)
+				}
+			}
+			if len(left) > 0 {
+				return nil, apierror.FailedPrecondition("the merge still has conflicts in %s: commit those files as well, or every change", strings.Join(left, ", "))
+			}
+		}
+	}
 	args := append([]string{"add", "-A", "--"}, paths...)
 	if _, err := gitCmd(ctx, dir, nil, args...); err != nil {
 		return nil, gitFailure(err)
 	}
 	commit := []string{"commit", "-q", "-m", commitMessage(req.GetCommitMessage())}
-	if len(paths) > 0 {
+	if len(paths) > 0 && !merging {
 		commit = append(append(commit, "--"), paths...)
 	}
 	if _, err := gitCmd(ctx, dir, identity(a.GetName(), a.GetEmailAddress()), commit...); err != nil {

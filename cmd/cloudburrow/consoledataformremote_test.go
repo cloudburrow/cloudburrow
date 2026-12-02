@@ -146,7 +146,7 @@ func TestConsoleDataformRemoteBranches(t *testing.T) {
 	if f == nil || f.Type != "select" || f.Default != "dev" || !slices.Equal(f.Options, []string{"dev", "main", ""}) || f.OptionLabels[""] != "Another branch…" {
 		t.Fatalf("Edit Git connection's Default remote branch name: %+v", f)
 	}
-	if o := field(acts, "connectgit", "otherBranch"); o == nil || o.ShowWhen != "!branch" || !o.Required {
+	if o := field(acts, "connectgit", "otherBranch"); o == nil || o.ShowWhen != "auth=https|ssh|account&!branch" || !o.Required {
 		t.Errorf("Another branch's Branch name: %+v", o)
 	}
 
