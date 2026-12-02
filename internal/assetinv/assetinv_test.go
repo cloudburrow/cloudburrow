@@ -66,6 +66,7 @@ func TestQueryMatches(t *testing.T) {
 		"state:(RUNNING OR STOPPED)": true,
 		"important":                  true,
 		"Impor*":                     true,
+
 		"Important location:(us-west1 OR global)": false,
 		"createTime=1609459200":                   true,
 		"createTime=2021-01-01":                   true,
