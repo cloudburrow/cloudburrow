@@ -249,7 +249,8 @@ func (l flexLauncher) Launch(ctx context.Context, f dataflow.FlexLaunch) error {
 	fl := beamrun.Flex{Project: f.Project, Location: f.Location, JobName: f.JobName, Image: f.Image, Args: f.Args,
 		TempLocation: f.TempLocation, StagingLocation: f.StagingLocation, MaxWorkers: f.MaxWorkers, Update: f.Update,
 		TransformNameMapping: f.TransformNameMapping, Network: f.Network, Subnetwork: f.Subnetwork,
-		ServiceAccount: f.ServiceAccount}
+		ServiceAccount: f.ServiceAccount, MachineType: f.MachineType, NumWorkers: f.NumWorkers, WorkerZone: f.WorkerZone,
+		WorkerRegion: f.WorkerRegion}
 	if name, ok := beamrun.ProvidedFlexTemplate(f.Image); ok && l.provided != nil {
 		tpl, dir, found, err := l.provided.FlexTemplate(ctx, name)
 		if err != nil {

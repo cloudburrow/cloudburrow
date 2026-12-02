@@ -340,3 +340,15 @@ func rootfsAt(archive, root string) string {
 		" && sudo mount -t proc proc " + root + "/proc && sudo mount --rbind /sys " + root + "/sys && sudo mount --rbind /dev " + root + "/dev" +
 		" && sudo cp /etc/hosts /etc/resolv.conf " + root + "/etc/"
 }
+
+// fetch copies the file name of the VM's home directory to the test's
+// temporary directory with `gcloud compute scp`, and answers its path.
+func (v *vmServer) fetch(t *testing.T, name string) string {
+	t.Helper()
+	dst := filepath.Join(t.TempDir(), name)
+	args := []string{"compute", "scp", v.vm + ":" + name, dst, "--scp-flag=-P " + v.sshPort, "--scp-flag=-o HostName=" + v.sshHost}
+	if out, err := v.gcloud(append(args, v.sshFlags...)...); err != nil {
+		t.Fatalf("gcloud compute scp %s: %v\n%s", name, err, lastLines(out, 20))
+	}
+	return dst
+}

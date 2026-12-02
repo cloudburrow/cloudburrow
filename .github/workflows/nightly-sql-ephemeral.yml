@@ -415,7 +415,7 @@ jobs:
       matrix:
         # beamrun.ProvidedModules (tools/prebuild dataflow-modules); a
         # test/repo test holds the two to the same list.
-        module: [python, v1, v2/googlecloud-and-jms, v2/googlecloud-and-kafka, v2/googlecloud-and-mongodb, v2/googlecloud-to-clickhouse, v2/googlecloud-to-elasticsearch, v2/googlecloud-to-googlecloud, v2/jdbc-and-googlecloud, v2/mongodb-to-mongodb, v2/mqtt-to-pubsub, v2/mysql-to-googlecloud, v2/postgresql-to-googlecloud, v2/pubsub-to-redis, v2/streaming-data-generator]
+        module: [python, v1, v2/bigtable-changestreams-to-hbase, v2/gcs-spanner-dv, v2/googlecloud-and-jms, v2/googlecloud-and-kafka, v2/googlecloud-and-mongodb, v2/googlecloud-to-clickhouse, v2/googlecloud-to-elasticsearch, v2/googlecloud-to-googlecloud, v2/jdbc-and-googlecloud, v2/managed-io-to-managed-io, v2/mongodb-to-mongodb, v2/mqtt-to-pubsub, v2/mysql-to-googlecloud, v2/postgresql-to-googlecloud, v2/pubsub-to-redis, v2/sourcedb-to-spanner, v2/spanner-to-sourcedb, v2/streaming-data-generator]
     env:
       MODULE: ${{ matrix.module }}
     steps:

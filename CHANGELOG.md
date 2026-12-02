@@ -86,6 +86,18 @@ section and add its link at the bottom.
 
 ### Data and analytics
 
+- More Google-provided Dataflow templates (part of #2266): `Sourcedb_to_Spanner_Flex` (Cloud SQL
+  for MySQL and PostgreSQL into Spanner, with its Avro files) and `Avro_to_Spanner_Data_Validator`
+  (its validation tables in BigQuery); `Spanner_to_SourceDb` (reverse replication through a Spanner
+  change stream into Cloud SQL for MySQL); `Bigtable_Change_Streams_to_HBase` (an HBase on a Compute
+  Engine VM); and `Managed_IO_to_Managed_IO` with its BIGQUERY source and sink (its KAFKA and ICEBERG
+  connectors are not on the classpath of the template's module at the release built, so they fail
+  the launch as they would on an image built from it). Flex Template launches pass the environment's
+  `machineType`, `numWorkers`, `workerZone` and `workerRegion` to the template (the migration
+  templates refuse fewer than 4 vCPUs, as Google's do). The Kafka templates' TLS and SASL_SCRAM_512
+  authentication run, their passwords read from Secret Manager at its Google host; SASL_PLAIN, and
+  Pub/Sub to Redis's `sslEnabled` against a Memorystore instance's own CA, fail as on Google (the
+  templates trust the JVM's default CAs only).
 - Dataflow's MongoDB templates (`MongoDB_to_BigQuery`, `MongoDB_to_BigQuery_CDC`,
   `BigQuery_to_MongoDB`, `Cloud_PubSub_to_MongoDB` and `_Xlang`, `Mongodb_To_Mongodb`) run against
   Firestore with MongoDB compatibility, which a job reaches at Google's
@@ -179,6 +191,12 @@ section and add its link at the bottom.
 
 ### Fixed
 
+- A Dataflow job's Java SDK harnesses no longer share one set of pipeline options in the job's
+  worker pool: the harness of a stage that ended shut down the executor the others' I/O used
+  (`RejectedExecutionException` in BigQueryIO's streaming inserts;
+  `Avro_to_Spanner_Data_Validator` failed; part of #2266).
+- A BigQuery query job's dry run gives the result's schema (`statistics.query.schema`), which Beam's
+  BigQueryIO reads before a query's pipeline runs (part of #2266).
 - A streaming Dataflow job whose input is bounded no longer drops the last batch of a
   `GroupIntoBatches` in the global window when it ends: the runner expires the global window, running
   the DoFn's `@OnWindowExpiration` (`Mongodb_To_Mongodb` wrote nothing; part of #2266).

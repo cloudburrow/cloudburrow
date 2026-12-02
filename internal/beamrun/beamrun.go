@@ -63,7 +63,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/hostrelay"
 )
 
-//go:embed assets/relay.py assets/py/cblaunch.py assets/py/cbio.py assets/py/sitecustomize.py assets/py/cbfnproxy.py assets/py/cbnet.py assets/py/cbvpc.py assets/py/cbboot.sh assets/java/pool.sh assets/java/CbCredentialFactory.java assets/java/GreedyPCollectionFusers.java assets/java/FlinkBatchPortablePipelineTranslator.java assets/java/ExecutableStageDoFnOperator.java assets/java/FlinkStreamingPortablePipelineTranslator.java assets/java/CbJobJars.java assets/yaml/cb_stage_names.py
+//go:embed assets/relay.py assets/py/cblaunch.py assets/py/cbio.py assets/py/sitecustomize.py assets/py/cbfnproxy.py assets/py/cbnet.py assets/py/cbvpc.py assets/py/cbboot.sh assets/java/pool.sh assets/java/CbCredentialFactory.java assets/java/CbWorkerService.java assets/java/GreedyPCollectionFusers.java assets/java/FlinkBatchPortablePipelineTranslator.java assets/java/ExecutableStageDoFnOperator.java assets/java/FlinkStreamingPortablePipelineTranslator.java assets/java/CbJobJars.java assets/yaml/cb_stage_names.py
 var assets embed.FS
 
 // The pinned images (dependencies.json components.dataflow).
@@ -1255,6 +1255,10 @@ var googleHosts = map[string]string{
 	"firestore.googleapis.com":       "firestore",
 	"batch-datastore.googleapis.com": "datastore",
 	"datastore.googleapis.com":       "datastore",
+	// The Kafka templates read their SASL credentials and key store
+	// passwords from Secret Manager (SecretManagerUtils.getSecret, a
+	// SecretManagerServiceClient at its default endpoint, gRPC; #2266).
+	"secretmanager.googleapis.com": "secretmanager",
 }
 
 // mongoHostKey prefixes, in a job's live addresses, each Firestore with
@@ -1395,7 +1399,7 @@ func writeRelayTLS(dir string, names ...string) error {
 }
 
 func writeAssets(dir string) error {
-	for _, name := range []string{"relay.py", "py/cblaunch.py", "py/cbio.py", "py/sitecustomize.py", "py/cbfnproxy.py", "py/cbnet.py", "py/cbvpc.py", "py/cbboot.sh", "java/pool.sh", "java/CbCredentialFactory.java", "java/GreedyPCollectionFusers.java", "java/FlinkBatchPortablePipelineTranslator.java", "java/ExecutableStageDoFnOperator.java", "java/FlinkStreamingPortablePipelineTranslator.java", "java/CbJobJars.java"} {
+	for _, name := range []string{"relay.py", "py/cblaunch.py", "py/cbio.py", "py/sitecustomize.py", "py/cbfnproxy.py", "py/cbnet.py", "py/cbvpc.py", "py/cbboot.sh", "java/pool.sh", "java/CbCredentialFactory.java", "java/CbWorkerService.java", "java/GreedyPCollectionFusers.java", "java/FlinkBatchPortablePipelineTranslator.java", "java/ExecutableStageDoFnOperator.java", "java/FlinkStreamingPortablePipelineTranslator.java", "java/CbJobJars.java"} {
 		b, err := assets.ReadFile("assets/" + name)
 		if err != nil {
 			return err

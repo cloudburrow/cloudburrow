@@ -165,6 +165,18 @@ var ProvidedFlexNames = map[string]string{
 	// network: here a ClickHouse on a Compute Engine VM's internal IP.
 	"BigQuery_to_ClickHouse": "v2/googlecloud-to-clickhouse",
 	"PubSub_to_ClickHouse":   "v2/googlecloud-to-clickhouse",
+	// #2266 round 4: Spanner migration's templates, which read and write
+	// Cloud SQL for MySQL and PostgreSQL at their private IPs and Spanner
+	// through the job's relay (batch-spanner.googleapis.com), and Spanner
+	// to SourceDb's reverse replication from a change stream.
+	"Sourcedb_to_Spanner_Flex":       "v2/sourcedb-to-spanner",
+	"Spanner_to_SourceDb":            "v2/spanner-to-sourcedb",
+	"Avro_to_Spanner_Data_Validator": "v2/gcs-spanner-dv",
+	// Bigtable change streams to an HBase cluster on a VM of the job's
+	// network (its ZooKeeper quorum and region server).
+	"Bigtable_Change_Streams_to_HBase": "v2/bigtable-changestreams-to-hbase",
+	// Managed I/O between the connectors CloudBurrow serves.
+	"Managed_IO_to_Managed_IO": "v2/managed-io-to-managed-io",
 	// Google's YAML template, a Python program (yaml.go).
 	YAMLTemplateName: "python",
 }

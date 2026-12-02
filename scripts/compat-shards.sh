@@ -385,9 +385,11 @@ COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms
 # in 23 parts is 500 s each, the longest part the 555 s of
 # TestDataflowProvidedSpannerToGCSText alone), and to 26 with #2266's
 # rounds 2 and 3 (VPC servers, Kafka, Redis sinks, MongoDB and ClickHouse
-# templates: 12,711 s in 26 parts is 489 s each).
+# templates: 12,711 s in 26 parts is 489 s each), and to 29 with #2266
+# round 4's migration, HBase, Managed I/O, secure Kafka and Redis TLS
+# tests (1,359 s more: 14,070 s in 29 parts is 485 s each).
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
-COMPAT_NIGHTLY_SHARD_PARTS="spark:26 dataflow:26"
+COMPAT_NIGHTLY_SHARD_PARTS="spark:26 dataflow:29"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
 # w a browser test on an instance of its own, x a step of the shard's), that
 # compat_part_items balances the parts by; scripts/compat-durations.sh
@@ -1121,6 +1123,14 @@ compat_shard() {
       if [ "$1" = dataflow ]; then
         SERVICES+=,firestore
         TEST_VARS+=,FIRESTORE,FIRESTORE_MONGODB,FIRESTORE_MONGODB_CA
+      fi
+      # And Secret Manager on the dataflow shard (#2266 round 4): Google's
+      # Kafka templates read their TLS and SASL_SCRAM_512 passwords from it,
+      # at its Google host through the job's relay
+      # (TestDataflowProvidedKafkaToBigQuerySecure).
+      if [ "$1" = dataflow ]; then
+        SERVICES+=,secretmanager
+        TEST_VARS+=,SECRETS
       fi
       export CLOUDBURROW_TEST_SPARK=1
       # The dataflow shard (#2215), nightly-sql-ephemeral.yml's dataflow job,

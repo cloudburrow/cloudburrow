@@ -4518,6 +4518,20 @@
         "updateFeed": "none",
         "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest (the multi-platform index's) with `docker buildx imagetools inspect clickhouse/clickhouse-server:<version>`; 25.8 is ClickHouse's LTS line."
       },
+      "hbase": {
+        "url": "https://archive.apache.org/dist/hbase/2.6.7/hbase-2.6.7-hadoop3-bin.tar.gz",
+        "version": "2.6.7-hadoop3",
+        "sha512": "2e0835a3ed8e5a9114f5d878deafb2f7a6b1c8386ba422d1a307fcc5551d452dc7da468729a43acf75dcfe0b20424cb48f72ed424dfd15f81b1b3624454ed82d",
+        "source": "https://archive.apache.org/dist/hbase/2.6.7/",
+        "license": "Apache-2.0 (Apache HBase's binary release); downloaded at test time only, never vendored into the repository or shipped",
+        "redistribution": "not-redistributed",
+        "redistributionPlan": "Downloaded by test/compat's HBase template test, checked against Apache's published SHA-512, and copied into a debian-12 Compute Engine VM with gcloud compute scp; never by cloudburrow.",
+        "scope": "test-only",
+        "usedBy": "test/compat/dataflowhbase2266_test.go (#2266): the HBase (ZooKeeper, master, region server, REST) on a VM of a Dataflow job's network that Google's Bigtable_Change_Streams_to_HBase template writes to; 2.6.7-hadoop3 is the template's HBase client version",
+        "verification": "compat-tested",
+        "updateFeed": "none",
+        "skipDiscovery": "Apache dist listing; depcheck only discovers GitHub-sourced components. Keep it at the template's hbase.client.version (DataflowTemplates' pom) and take the SHA-512 from the .sha512 file beside the release."
+      },
       "activeMQClassic": {
         "image": "apache/activemq-classic:6.1.8",
         "version": "6.1.8",
