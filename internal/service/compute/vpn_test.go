@@ -1,6 +1,8 @@
 package compute
 
 import (
+	"encoding/base64"
+	"encoding/json"
 	"net"
 	"net/http"
 	"strings"
@@ -228,11 +230,28 @@ func TestHAVPNBetweenTwoNetworks(t *testing.T) {
 	}
 	f.endpoint(b0rel, "10.244.2.20")
 	ca = f.endpoint(a0rel, "10.244.1.10")
-	if !strings.Contains(ca, " 10.244.2.20 169.254.0.1/30 169.254.0.2\n") || !strings.Contains(ca, `ip saddr 10.244.2.20 udp dport 4500 accept`) {
-		t.Fatalf("a0's endpoint with its peer running:\n%s", ca)
+	// IKEv2 (round 2, vpnipsec.go): cbvpnd's configuration, a0 (the lower
+	// name) initiating to b0's pod with the gateways' interface addresses
+	// as identities.
+	ga = f.must("GET", reg+"/vpnGateways/ga", nil)
+	gb := f.must("GET", reg+"/vpnGateways/gb", nil)
+	ipA, ipB := str(objOf(sliceOf(ga["vpnInterfaces"])[0]), "ipAddress"), str(objOf(sliceOf(gb["vpnInterfaces"])[0]), "ipAddress")
+	conf := ipsecConfOf(t, ca)
+	if !strings.Contains(ca, "ipsec 169.254.0.1/30\n") || !strings.Contains(ca, "ipsecpeer 10.244.2.20\n") ||
+		!strings.Contains(ca, `ip saddr 10.244.2.20 udp dport { 500, 4500 } accept`) || strings.Contains(ca, "\ntunnel ") ||
+		!conf.Initiator || conf.Remote != "10.244.2.20" || conf.LocalID != ipA || conf.RemoteID != ipB || conf.PSK != "secret-1" || conf.Device != "vpn0" {
+		t.Fatalf("a0's endpoint with its peer running: %+v\n%s", conf, ca)
 	}
+	if cb := ipsecConfOf(t, f.endpoint(b0rel, "10.244.2.20")); cb.Initiator || cb.Remote != "" || cb.LocalID != ipB || cb.RemoteID != ipA {
+		t.Fatalf("b0 answers: %+v", cb)
+	}
+	if st, d := status("a0"); st != "FIRST_HANDSHAKE" || d != detailHandshake {
+		t.Fatalf("both endpoints run, IKE not done: %s %q", st, d)
+	}
+	f.s.SetIKEState(a0rel, IKEState{Status: "ESTABLISHED"})
+	f.s.SetIKEState(b0rel, IKEState{Status: "ESTABLISHED"})
 	if st, d := status("a0"); st != "ESTABLISHED" || d != detailEstablished {
-		t.Fatalf("both endpoints run: %s %q", st, d)
+		t.Fatalf("both daemons have their SAs: %s %q", st, d)
 	}
 	if st, _ := status("a1"); st != "ALLOCATING_RESOURCES" {
 		t.Fatalf("a1's endpoints do not run: %s", st)
@@ -286,6 +305,24 @@ func TestHAVPNBetweenTwoNetworks(t *testing.T) {
 	if c := f.code("POST", reg+"/vpnGateways", obj{"name": "over", "network": "global/networks/net-a"}); c != http.StatusForbidden {
 		t.Fatalf("over the quota: %d", c)
 	}
+}
+
+// ipsecConfOf is the cbvpnd configuration in an endpoint's guest
+// configuration.
+func ipsecConfOf(t *testing.T, conf string) ikeTunnelConfig {
+	t.Helper()
+	for _, l := range strings.Split(conf, "\n") {
+		if b64, ok := strings.CutPrefix(l, "ipsecconf "); ok {
+			raw, err := base64.StdEncoding.DecodeString(b64)
+			var c struct{ Tunnels []ikeTunnelConfig }
+			if err != nil || json.Unmarshal(raw, &c) != nil || len(c.Tunnels) != 1 {
+				t.Fatalf("ipsecconf %q: %v", b64, err)
+			}
+			return c.Tunnels[0]
+		}
+	}
+	t.Fatalf("no ipsecconf in:\n%s", conf)
+	return ikeTunnelConfig{}
 }
 
 // TestExternalAndClassicVPN (#2383): external VPN gateways' redundancy
@@ -348,6 +385,12 @@ func TestExternalAndClassicVPN(t *testing.T) {
 	cbrel := "projects/" + f.p + "/" + reg + "/vpnTunnels/cb"
 	f.endpoint(carel, "10.244.1.11")
 	f.endpoint(cbrel, "10.244.2.21")
+	if c := ipsecConfOf(t, f.endpoint(carel, "10.244.1.11")); !c.Initiator || c.LocalID != ips["a"] || c.RemoteID != ips["b"] ||
+		len(c.LocalTS) != 1 || c.LocalTS[0] != "0.0.0.0/0" {
+		t.Fatalf("ca's daemon: %+v", c)
+	}
+	f.s.SetIKEState(carel, IKEState{Status: "ESTABLISHED"})
+	f.s.SetIKEState(cbrel, IKEState{Status: "ESTABLISHED"})
 	if o := f.must("GET", reg+"/vpnTunnels/ca", nil); o["status"] != "ESTABLISHED" {
 		t.Fatalf("a Classic pair running: %v", o)
 	}
@@ -466,5 +509,102 @@ func TestInterconnectPartnerFlow(t *testing.T) {
 	locs := f.must("GET", "global/interconnectLocations", nil)
 	if len(sliceOf(locs["items"])) != len(interconnectLocations) {
 		t.Fatalf("locations: %v", locs)
+	}
+}
+
+// TestTunnelsToAnOnPremSite (#2383, round 2): an HA tunnel to an external
+// gateway whose interface is an on-premises site's has an endpoint that
+// initiates IKEv2 to the site's router with its interface's address as
+// identity; its status is its daemon's; it carries what the router learned
+// over it, and a Cloud DNS forwarding target on the site's network is
+// reached through it once ESTABLISHED; an IKEv1 tunnel to the site stays
+// FIRST_HANDSHAKE; cipherSuite becomes the daemon's proposals.
+func TestTunnelsToAnOnPremSite(t *testing.T) {
+	f := newVPNFixture(t)
+	reg := "regions/" + f.region
+	site := OnPremSite{Name: "branch", PublicIPs: []string{"198.51.100.10", "198.51.100.11"}}
+	f.s.UseOnPremSites(func() []OnPremSite { return []OnPremSite{site} })
+	f.must("POST", "global/externalVpnGateways", obj{"name": "e", "redundancyType": "TWO_IPS_REDUNDANCY",
+		"interfaces": []any{obj{"id": 0.0, "ipAddress": "198.51.100.10"}, obj{"id": 1.0, "ipAddress": "198.51.100.11"}}})
+	f.must("POST", reg+"/vpnGateways", obj{"name": "ga", "network": "global/networks/net-a"})
+	ga := f.must("GET", reg+"/vpnGateways/ga", nil)
+	tun := func(name string, iface float64, ike float64, cs obj) {
+		b := obj{"name": name, "vpnGateway": reg + "/vpnGateways/ga", "vpnGatewayInterface": iface, "peerExternalGateway": "global/externalVpnGateways/e",
+			"peerExternalGatewayInterface": iface, "sharedSecret": "s3cret", "ikeVersion": ike, "router": reg + "/routers/r-a"}
+		if cs != nil {
+			b["cipherSuite"] = cs
+		}
+		f.must("POST", reg+"/vpnTunnels", b)
+	}
+	tun("t0", 0, 2, nil)
+	tun("t1", 1, 1, nil)
+	rel := func(n string) string { return "projects/" + f.p + "/" + reg + "/vpnTunnels/" + n }
+	f.must("PATCH", reg+"/routers/r-a", obj{
+		"interfaces": []any{obj{"name": "if0", "linkedVpnTunnel": reg + "/vpnTunnels/t0", "ipRange": "169.254.10.1/30"}},
+		"bgpPeers":   []any{obj{"name": "p0", "interfaceName": "if0", "peerIpAddress": "169.254.10.2", "peerAsn": 65010.0}}})
+	var sp BGPSpeaker
+	for _, x := range f.s.BGPSpeakers() {
+		if x.Key == rel("t0") {
+			sp = x
+		}
+	}
+	if sp.Site != "branch" || !sp.IPsec || sp.Local != "169.254.10.1/30" || !strings.Contains(sp.Config, "on-premises site branch") {
+		t.Fatalf("t0's endpoint: %+v", sp)
+	}
+	// The site is not running: nothing to initiate to.
+	c := ipsecConfOf(t, f.endpoint(rel("t0"), "10.244.1.12"))
+	if !c.Initiator || c.Remote != "" || c.RemoteID != "198.51.100.10" || c.LocalID != str(objOf(sliceOf(ga["vpnInterfaces"])[0]), "ipAddress") {
+		t.Fatalf("t0's daemon, the site stopped: %+v", c)
+	}
+	site.Addr = "172.18.0.40"
+	conf := f.endpoint(rel("t0"), "10.244.1.12")
+	if c := ipsecConfOf(t, conf); c.Remote != "172.18.0.40" || !strings.Contains(conf, "ipsecpeer 172.18.0.40\n") ||
+		!strings.Contains(conf, "localaddr "+tunnelDNSSource(rel("t0"))+"/32\n") || !dnsSourceNet.Contains(net.ParseIP(tunnelDNSSource(rel("t0")))) {
+		t.Fatalf("t0's endpoint, the site running:\n%s", conf)
+	}
+	status := func(n string) string { return str(f.must("GET", reg+"/vpnTunnels/"+n, nil), "status") }
+	if st := status("t0"); st != "FIRST_HANDSHAKE" {
+		t.Fatalf("before the daemon reports: %s", st)
+	}
+	f.s.SetIKEState(rel("t0"), IKEState{Status: "AUTHORIZATION_ERROR"})
+	if o := f.must("GET", reg+"/vpnTunnels/t0", nil); o["status"] != "AUTHORIZATION_ERROR" || o["detailedStatus"] != detailAuth {
+		t.Fatalf("the site refused the secret: %v", o)
+	}
+	f.s.SetIKEState(rel("t0"), IKEState{Status: "ESTABLISHED"})
+	if st := status("t0"); st != "ESTABLISHED" {
+		t.Fatalf("the daemon has its SAs: %s", st)
+	}
+	// IKEv1: the site's router speaks IKEv2 only.
+	f.endpoint(rel("t1"), "10.244.1.13")
+	f.s.SetIKEState(rel("t1"), IKEState{Status: "ESTABLISHED"})
+	if st := status("t1"); st != "FIRST_HANDSHAKE" {
+		t.Fatalf("an IKEv1 tunnel to the site: %s", st)
+	}
+	// What the router learns over t0 is carried by it; a forwarding
+	// target there is reached through it.
+	f.s.SetBGPState(rel("t0"), BGPState{Neighbors: []BGPNeighbor{{Address: "169.254.10.2", State: 6, Up: f.s.opts.Now().Add(-time.Minute),
+		Learned: []BGPRoute{{Prefix: "192.168.50.0/24", NextHop: "169.254.10.2", ASPath: []uint32{65010}}}}}})
+	if conf := f.endpoint(rel("t0"), "10.244.1.12"); !strings.Contains(conf, "tunroute 192.168.50.0/24\n") {
+		t.Fatalf("t0's routes:\n%s", conf)
+	}
+	f.s.mu.Lock()
+	k, ok := f.s.vpnSiteTargetLocked("projects/"+f.p+"/global/networks/net-a", "192.168.50.53")
+	_, other := f.s.vpnSiteTargetLocked("projects/"+f.p+"/global/networks/net-a", "192.168.60.53")
+	f.s.mu.Unlock()
+	if !ok || k != rel("t0") || other {
+		t.Fatalf("the forwarding target's tunnel: %s %v %v", k, ok, other)
+	}
+	// cipherSuite: Google's names become the daemon's proposals.
+	if p := ikeProposals(obj{"phase1": obj{"encryption": []any{"AES-GCM-16-256", "AES-CBC-128"}, "prf": []any{"PRF-HMAC-SHA2-256"}, "dh": []any{"Group-14"}}}); strings.Join(p, ",") != "aes256gcm16-prfsha256-modp2048,aes128-sha256-modp2048" {
+		t.Fatalf("phase1 proposals: %v", p)
+	}
+	if p := ikeProposals(obj{"phase1": obj{"dh": []any{"Group-2"}}}); len(p) != 1 || p[0] != "unserved-cipher-suite" {
+		t.Fatalf("an unserved group: %v", p)
+	}
+	if p := espProposals(obj{"phase2": obj{"encryption": []any{"AES-CBC-256", "AES-GCM-16-128"}}}); strings.Join(p, ",") != "aes256-sha256,aes128gcm16" {
+		t.Fatalf("phase2 proposals: %v", p)
+	}
+	if ikeProposals(nil) != nil || espProposals(obj{}) != nil {
+		t.Fatal("no cipherSuite: the daemon's defaults")
 	}
 }

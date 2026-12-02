@@ -67,6 +67,10 @@ type BGPSpeaker struct {
 	// its prefix (Local), and NextHop, the BGP address the endpoint speaks
 	// from and advertises as its next hop (Local's address).
 	Tunnel, PeerTunnel, Local, NextHop string
+	// IPsec is set on an IKEv2 tunnel's endpoint, which runs cbvpnd
+	// (vpnipsec.go), and Site on one whose peer is an on-premises site.
+	IPsec bool
+	Site  string
 }
 
 // BGPAddr is the address sp speaks BGP from: a tunnel endpoint's vpn0

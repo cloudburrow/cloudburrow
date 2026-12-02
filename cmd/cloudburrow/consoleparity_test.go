@@ -2935,6 +2935,13 @@ var parityRows = []parityRow{
 		Screen:   "/instance", Offers: "Instance: Save state (download), Load state (upload, confirmed by the instance's name), " +
 			"Reset (every service or those chosen, optionally one project, with Reseed, confirmed by the scope), Seed (upload, If not exists)",
 		Tests: []string{"TestConsoleInstanceActsThroughTheAdminAPI", "TestConsoleStateSaveResetLoadRestores", "TestInstanceResetConfirmedByTypingTheScope"}},
+	{Resource: "On-premises sites",
+		Commands: []string{"onprem"},
+		Routes:   []string{"GET /admin/onprem/sites", "GET /admin/onprem/sites/{name}", "PUT /admin/onprem/sites/{name}", "DELETE /admin/onprem/sites/{name}"},
+		Screen:   "/onprem-sites", Offers: "On-premises sites (#2383, Management tools): each site with its status, public IP addresses, network range, router and its tunnels' status and BGP sessions; " +
+			"Create on-premises site (name, public IP addresses, network range, router ASN, advertised ranges, tunnels with BGP or static ranges, hosts); a site's page with its Details, " +
+			"Tunnels (status, Cloud VPN interface, BGP session, learned routes, IKE and ESP proposals, packets), Routes and Hosts; Delete. A host's command is the CLI's only",
+		Tests: []string{"TestConsoleOnPremSites2383", "TestOnPremSitesThroughTheBrowser2383"}},
 	{Resource: "Local mail sink",
 		Screen: "/mail", Offers: "Mail (#2214, Management tools and Settings and utilities): the local mail sink's SMTP address, its messages newest first " +
 			"(Subject, From, To, Sent by, Received), a message's headers, text and original, Delete and Delete all; Cloud Monitoring's email channels " +
@@ -3681,6 +3688,9 @@ func adminRoutes(t *testing.T) map[string]bool {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The on-premises sites' routes (#2383), served beside the admin API's
+	// behind its token (admin.API.Authorized).
+	files = append(files, "onprem.go")
 	re := regexp.MustCompile(`HandleFunc\("([A-Z]+ /admin/[^"]*)"`)
 	out := map[string]bool{}
 	for _, f := range files {

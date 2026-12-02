@@ -26,6 +26,11 @@ func (a *API) RequireToken(token string) {
 
 // authorized wraps a handler so a request without the token is refused
 // before the handler runs, with 401 and a body that says where the token is.
+// Authorized is h behind the admin token check, for routes another
+// package serves on the control port beside the admin API's (the
+// on-premises sites of cmd/cloudburrow/onprem.go, #2383).
+func (a *API) Authorized(h http.HandlerFunc) http.HandlerFunc { return a.authorized(h) }
+
 func (a *API) authorized(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		a.mu.Lock()

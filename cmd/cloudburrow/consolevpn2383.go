@@ -629,7 +629,8 @@ func (computePeerVPNGatewaysProvider) Title() string { return "VPN" }
 
 func (p computePeerVPNGatewaysProvider) List(ctx context.Context, project string) (console.Listing, error) {
 	listing := console.Listing{Columns: []string{"Interfaces", "IP addresses"}, Noun: "peer VPN gateways",
-		Note: "A peer VPN gateway is outside Google Cloud; nothing on this machine answers for one, so a tunnel to it stays in First handshake."}
+		Note: "A peer VPN gateway is outside Google Cloud. A tunnel to one whose interface is an on-premises site's (Management tools > On-premises sites) " +
+			"reaches that site's VPN router on this machine; to any other it stays in First handshake."}
 	if p.api() == nil {
 		return listing, errors.New(computeNotStarted)
 	}

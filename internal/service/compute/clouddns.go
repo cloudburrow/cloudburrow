@@ -95,6 +95,13 @@ func (s *Server) DNSTargetDialFrom(ctx context.Context, network, ip, source stri
 		// VM of the peer network, which routes 35.199.192.0/19 back.
 		if pnw, ok := s.vpnTargetNetworkLocked(Rel(network, ""), ip); ok {
 			network = pnw
+		} else if tunnel, ok := s.vpnSiteTargetLocked(Rel(network, ""), ip); ok && source == DNSForwardingSource {
+			// On an on-premises network across an IPsec tunnel (round 2,
+			// vpnipsec.go): from the tunnel's endpoint, whose answer
+			// comes back only if the site routes 35.199.192.0/19 through
+			// a tunnel of the network.
+			s.mu.Unlock()
+			return s.dialSiteTarget(ctx, tunnel, ip)
 		}
 	}
 	for _, rel := range rels {
