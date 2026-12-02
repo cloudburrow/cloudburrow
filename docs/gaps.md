@@ -36,7 +36,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Spanner, Bigtable, Firestore, Datastore | 9 | 1 | 4 | 3 | 1 |
 | Cloud SQL, Memorystore | 8 | 3 | 2 | 3 | 0 |
 | Functions, credentials, tooling | 1 | 0 | 1 | 0 | 0 |
-| App Hub | 6 | 1 | 2 | 3 | 0 |
+| App Hub | 5 | 0 | 2 | 3 | 0 |
 | AlloyDB for PostgreSQL | 15 | 5 | 6 | 4 | 0 |
 | AlloyDB for PostgreSQL | 21 | 8 | 7 | 6 | 0 |
 | Filestore | 6 | 1 | 4 | 1 | 0 |
@@ -55,6 +55,7 @@ tracks it; a closed issue is named only where it says what was built.
 | **Total** | **144** | **27** | **46** | **64** | **7** |
 | **Total** | **142** | **22** | **47** | **66** | **7** |
 | **Total** | **141** | **24** | **46** | **64** | **7** |
+| **Total** | **135** | **20** | **45** | **63** | **7** |
 
 ## Cloud Storage
 
@@ -388,12 +389,13 @@ app-enabled folders' management projects, discovery of every supported type this
 (Cloud Run, Kubernetes Engine and its in-cluster objects, Pub/Sub, Cloud Storage, BigQuery,
 Bigtable, Spanner, Firestore, Cloud SQL, Memorystore, Secret Manager, Cloud Tasks, Workflows, Cloud
 Run functions, Eventarc, log buckets, Vertex AI endpoints and models, Cloud Build private pools,
-Dataform repositories and Service Usage), applications, services, workloads and attributes,
+Dataform repositories and Service Usage, and Cloud Load Balancing's global and regional forwarding
+rules and backend services, service attachments, and the instance groups behind them as workloads,
+#2153 and #2363), applications, services, workloads and attributes,
 LogEntry `apphub` on entries.list and in every Logging filter, and the console's App Hub pages.
 
 | Gap | Why open | Size |
 |---|---|---|
-| Compute Engine forwarding rules, backend services, service attachments and instance groups are not discovered: Compute Engine's load balancing is not served here (#2153) | not built yet | L |
 | Compute Engine regional disks (#2206) are served ([compatibility.md](compatibility.md#compute-engine-vpc-networking--computegoogleapiscom-v1)), with Hyperdisk Balanced High Availability's limits, `disks.update` of every documented field, customer-managed and customer-supplied encryption keys with the disk's data encrypted at rest, `updateKmsKey`, snapshot schedules, instance schedules, placement and workload policies and `instances.addResourcePolicies` since round 4. Since round 5 a disk with a key is a dm-crypt image the node's kernel opens, ciphertext on its volume while a VM runs too (verified in round 6: `TestComputeDiskVolumeIsCiphertextWhileTheVMWrites`). Since round 6 managed instance groups take workload policies (`resourcePolicies.workloadPolicy`). Left: placement is reported, not physical (every VM runs on this machine); a group with a workload policy is kept at zero VMs, because the machine series Google supports with workload policies (A4X Max, A4X, A4, A3, H4D, TPUs) need GPUs, TPUs or 192 vCPUs this machine doesn't have, and their machine types are not served; licenses are those of the served images plus Ubuntu Pro 24.04, and license codes are derived numbers; Google's exact error text is now used for the CSEK missing-key refusal (`'…' is protected with a customer supplied encryption key, but none was provided.`), an instance schedule more often than hourly, a resource policy in use, and a workload policy changed on a group with VMs or cleared (quoted from Google's API responses in public client issues and the Terraform provider's tests, searched 2026-11-24); it is unverified for the replica-zone, asynchronous replication, consistency group, multi-writer, update-mask, license, guest OS feature, Cloud KMS location, snapshot schedule, the other instance schedule refusals (another region, a second schedule, the 1,000-VM limit, cron syntax, neither schedule), the CSEK wrong-key (`customerEncryptionKeyIsIncorrect`), suspend and `updateKmsKey` refusals, the workload policy field refusals and compact-placement-on-a-running-VM refusals (Google's pages, API reference, error catalog, gcloud and the Terraform provider's tests quote none), which keep the "Invalid value for field" form | no emulator support | S |
 | Cloud Scheduler jobs, and the other supported types the page gives no URI (`firebaseapphosting.googleapis.com/Backend`, `networking.istio.io/VirtualService`, agent registry types and the like), are not discovered: supported-resources lists no URI to name them by (re-read 2026-11-22) | not documented by Google | S |
 | LogEntry `apphubDestination` and `apphubSource` are never set: Google documents them for "edge"-like logs such as VPC Flow Logs, which this instance does not produce | no emulator support | M |
