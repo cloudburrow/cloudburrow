@@ -28,6 +28,9 @@
 # TestAlloyDBReplicationStatusThroughThePage2261 (sql) are estimates, 340
 # and 330: 171 s and 165 s on an M-series Mac (2026-12-01), about twice
 # that on CI's runners.
+# #2261's fourth round's are estimates (2026-12-02), about twice their times
+# on an M-series Mac: TestAlloyDBPoolMetrics2261 (alloydbmetrics) 360
+# (176 s) and TestAlloyDBPoolMetricsThroughThePage2261 (sql) 120 (56 s).
 # #2354's tests are estimates, about twice their times on an M-series Mac
 # (2026-12-01) with the images built: TestAlloyDBQueryForwarding2354
 # (alloydbmetrics) 120 (36 s) and TestAlloyDBQueryForwardingThroughThePage2354
@@ -265,6 +268,7 @@ alloydbmetrics	c	TestAlloyDBMLIntegration2285	140
 alloydbmetrics	c	TestAlloyDBPgAudit18Default2291	120
 alloydbmetrics	c	TestAlloyDBQueryForwarding2354	120
 alloydbmetrics	c	TestAlloyDBPgAudit2278	225
+alloydbmetrics	c	TestAlloyDBPoolMetrics2261	360
 alloydbmetrics	c	TestAlloyDBReadPoolAutoscaling2278	375
 alloydbmetrics	c	TestAlloyDBReplicationMetrics2261	340
 bqforecast	c	TestBigQueryAIForecast2293	180
@@ -1822,6 +1826,7 @@ sql	b	TestAlloyDBInsightsThroughThePage2251	158
 sql	b	TestAlloyDBOmniTermsCheckboxThroughThePage	38
 sql	b	TestAlloyDBParityThroughThePage2251	86
 sql	b	TestAlloyDBReplicationAndTransfersThroughThePage	81
+sql	b	TestAlloyDBPoolMetricsThroughThePage2261	120
 sql	b	TestAlloyDBReplicationStatusThroughThePage2261	330
 sql	b	TestAlloyDBStudioThroughThePage	26
 sql	b	TestAlloyDBThroughThePage	59

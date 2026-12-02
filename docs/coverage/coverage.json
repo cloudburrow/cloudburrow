@@ -28470,6 +28470,7 @@
           "test/compat/alloydbmetrics2278_test.go:313 TestAlloyDBReadPoolAutoscaling2278",
           "test/compat/alloydbml2285_test.go:157 TestAlloyDBMLIntegration2285",
           "test/compat/alloydbpg18default2291_test.go:193 TestAlloyDBUpgradePaths2291",
+          "test/compat/alloydbpoolmetrics2261_test.go:41 TestAlloyDBPoolMetrics2261",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
           "test/compat/alloydbreplication_test.go:451 TestAlloyDBConnectionPoolingAndAddresses",
           "test/compat/terraform_alloydbobservability2353_test.go:26 TestTerraformAlloyDBObservability2353"
@@ -31320,6 +31321,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydbinsights2261_test.go:43 TestAlloyDBInsightsExecutions2261",
+          "test/compat/alloydbpoolmetrics2261_test.go:41 TestAlloyDBPoolMetrics2261",
           "test/compat/alloydbreplmetrics2261_test.go:44 TestAlloyDBReplicationMetrics2261",
           "test/compat/alloydbtqf2354_test.go:97 TestAlloyDBQueryForwarding2354",
           "test/compat/logging2021_test.go:34 TestMonitoringSinkVolumeAndIngestion",
@@ -31362,6 +31364,7 @@
           "test/compat/alloydbmetrics2278_test.go:101 TestAlloyDBPgAudit2278",
           "test/compat/alloydbmetrics2278_test.go:313 TestAlloyDBReadPoolAutoscaling2278",
           "test/compat/alloydbml2285_test.go:157 TestAlloyDBMLIntegration2285",
+          "test/compat/alloydbpoolmetrics2261_test.go:41 TestAlloyDBPoolMetrics2261",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
           "test/compat/alloydbreplmetrics2261_test.go:44 TestAlloyDBReplicationMetrics2261",
           "test/compat/alloydbtqf2354_test.go:97 TestAlloyDBQueryForwarding2354",

@@ -202,6 +202,9 @@ type AlloyDBInstance struct {
 	// HasServer (#2261): its read pools' nodes and its secondaries'
 	// instances.
 	Standbys []AlloyDBStandby
+	// Pools are its managed connection poolers' figures now, by pooler and
+	// database (#2261); none when it pools no connections.
+	Pools []AlloyDBPool
 }
 
 // AlloyDBCluster is one cluster's readings at one sample: its primary's
@@ -534,6 +537,8 @@ func (b *AlloyDBBuiltin) sampleOneLocked(in AlloyDBInstance, key string, primari
 			b.queriesLocked(in, prev, span)
 		}
 	}
+	// Managed connection pooling (#2261).
+	b.poolsLocked(in, at)
 	if withPrev {
 		b.telemetryLocked(in, prev, res, span)
 		in.Executions = b.executionsLocked(in, prev, span)

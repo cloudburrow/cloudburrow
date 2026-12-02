@@ -431,7 +431,12 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # runner's 4.7 minutes of pulls, start and tools setup (spark 11/26). At 30
 # none plans over 428 s; the compat-only parts are one test each over 420 s
 # (TestDataprocClusters 601, TestDataprocHDFS 551, TestDataprocYARNHighAvailability 485).
-COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:6 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:16 sqlreplicas:12 alloydb:11 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:4"
+# #2261's fourth round (2026-12-02): alloydbmetrics from 5 parts to 6
+# (TestAlloyDBPoolMetrics2261, 360 s, 176 s on an M-series Mac, took its
+# fullest part to 480 s of tests; 6 plan at most 400 s,
+# TestAlloyDBAdvancedQueryInsights2353 alone); sql stays at 16
+# (TestAlloyDBPoolMetricsThroughThePage2261, 120 s: at most 470 s).
+COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:6 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:16 sqlreplicas:12 alloydb:11 alloydbmetrics:6 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:4"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:29"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
@@ -534,7 +539,7 @@ COMPAT_SQL_ALLOYDB_TESTS='^Test(AlloyDB|GcloudAlloyDB|TerraformAlloyDB|BackupDRA
 # read pool and a secondary cluster's instance, three servers. And
 # advanced query insights (#2353): a PostgreSQL 16 primary restarted twice
 # and a secondary cluster.
-COMPAT_SQL_ALLOYDB_METRICS_TESTS='^TestAlloyDB((PgAudit|ReadPoolAutoscaling)2278|MLIntegration2285|PgAudit18Default2291|ReplicationMetrics2261|AdvancedQueryInsights2353|QueryForwarding2354)$'
+COMPAT_SQL_ALLOYDB_METRICS_TESTS='^TestAlloyDB((PgAudit|ReadPoolAutoscaling)2278|MLIntegration2285|PgAudit18Default2291|(Replication|Pool)Metrics2261|AdvancedQueryInsights2353|QueryForwarding2354)$'
 # And alloydbai (#2287), an instance of the localai shard's build and
 # models with AlloyDB and Cloud Monitoring, for google_ml_integration's
 # calls of Agent Platform models, which CloudBurrow answers from that

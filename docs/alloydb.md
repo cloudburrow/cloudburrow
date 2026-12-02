@@ -924,6 +924,22 @@ Proxy are pooled too, in a pool of their own. Google's pooling flags (`pool_mode
 ranges and become PgBouncer's settings; `pooler_count` is the machine's vCPUs / 4, at least one.
 Changing the configuration restarts the instance. A secondary instance is not pooled.
 
+Its metrics (#2261), as Google's "Monitor managed connection pooling" lists them (docs re-read
+2026-12-02: <https://docs.cloud.google.com/alloydb/docs/configure-managed-connection-pooling>), on the
+`alloydb.googleapis.com/Database` resource, each GAUGE labelled with its `pooler`, and seen in
+Metrics explorer: `database/conn_pool/client_connections` (`status` `ACTIVE`, `WAITING`: PgBouncer's
+`SHOW POOLS` `cl_active` and `cl_waiting`, summed over the database's pools),
+`server_connections` (`ACTIVE`, `IDLE`: `sv_active`, and `sv_idle` plus `sv_used`), `num_pools`
+(the database's rows in `SHOW POOLS`, a pool a user) and `client_connections_avg_wait_time`
+(`SHOW STATS` `avg_wait_time`, microseconds, over PgBouncer's last 60-second stats period). Each
+node runs two poolers, the direct clients' (`pooler` `2i` for node `i`) and the connectors' and
+Auth Proxy's (`2i+1`); a database appears once a client has used it through that pooler.
+UNVERIFIED (re-read 2026-12-02: <https://docs.cloud.google.com/alloydb/docs/configure-managed-connection-pooling>), because Google does not show them: how Google numbers its poolers (its
+page says each keeps its figures in a database `alloydb_mcp_stats_{pooler_id}`), and the case of
+the `status` values (Google's descriptions list them in capitals). Not built: the pooler's own
+statistics console on port 6432 (`SHOW STATS`, `SHOW POOLS`, `SHOW CLIENTS` in the
+`alloydb_mcp_stats_{pooler_id}` databases, #2386).
+
 ## Connecting
 
 `GetConnectionInfo` gives every instance this host's address (or none, with its PSC DNS name, in a
@@ -1136,7 +1152,8 @@ labelled with the secondary's project, location, cluster and instance, its `appl
 a STRING gauge of its cluster's `database_version`, and `instance/postgres/average_connections`,
 its connections over its serving nodes; each node has `node/postgres/written_tuples_count`.
 Transparent query forwarding's `node/postgres/workload/distributed/tqf_query_count` is
-[its own section's](#transparent-query-forwarding-2354).
+[its own section's](#transparent-query-forwarding-2354), and managed connection pooling's
+`database/conn_pool/*` [its](#managed-connection-pooling).
 
 ## Advanced query insights (#2353)
 
