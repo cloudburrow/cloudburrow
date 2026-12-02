@@ -108,6 +108,7 @@
 # On a Mac (2026-12-01, no onnx build) they took 71.5 s, 60.9 s and 47.5 s, the
 # first three; LongRunning carries 2.5 times its Mac time, as the others do.
 # #1524 round 2 (2026-12-01): the ten Cloud SQL tests of connector enforcement, REGIONAL and cross-project replicas, cross-project point-in-time restore and IAM group roles carry twice their time on a Mac (verify-local style, one run), as an estimate of a CI runner's, until a CI run gives theirs.
+# #1524 round 3 (2026-12-01): TestBackupDRManagementServersAndInitialize1524, TestCloudSQLReplicaOfReplicaOfUpsServer1524, TestMemorystoreValkeyMigrationIntoTLS1524 and TestBackupDRManagementServerAndDefaultPlanThroughThePage1524 carry twice their time on a Mac (37, 71, 56 and 3 s, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -1052,6 +1053,7 @@ memorystore	c	TestMemorystoreValkeyInTransitEncryption	37
 memorystore	c	TestMemorystoreValkeyInstance	70
 memorystore	c	TestMemorystoreValkeyKmsKey	33
 memorystore	c	TestMemorystoreValkeyMigration	30
+memorystore	c	TestMemorystoreValkeyMigrationIntoTLS1524	112
 memorystore	c	TestMemorystoreValkeyNodeTypes1524	120
 memorystore	c	TestMemorystoreValkeyReaderAndFailover	31
 memorystore	c	TestMemorystoreValkeyServerCA	31
@@ -1620,6 +1622,7 @@ sql	b	TestBackupDRAlloyDBRestoresThroughThePages	69
 sql	b	TestBackupDRComputeRestoresThroughThePages	268
 sql	b	TestBackupDRConsoleRound2ThroughThePages	69
 sql	b	TestBackupDRDeletesThroughThePage	11
+sql	b	TestBackupDRManagementServerAndDefaultPlanThroughThePage1524	6
 sql	b	TestBackupDRMultiRegionLockAndJobsThroughThePages	8
 sql	b	TestBackupDRProtectedTrialAndComplianceThroughThePage	38
 sql	b	TestBackupDRRestoreToANewInstanceAndJobsThroughThePages	31
@@ -1661,6 +1664,7 @@ sql	c	TestBackupDRAlloyDBRoundTrip	40
 sql	c	TestBackupDRCloudSQLRestore	76
 sql	c	TestBackupDRFetchUnderFolders	21
 sql	c	TestBackupDRJobLogsStoredBytesAndOnDemandRetention	13
+sql	c	TestBackupDRManagementServersAndInitialize1524	74
 sql	c	TestBackupDRRestoreToANewInstance	129
 sql	c	TestBackupDRUpdatesAndViews	12
 sql	c	TestBackupDRVaultEncryptionConfig	4
@@ -1768,6 +1772,7 @@ sqlreplicas	c	TestCloudSQLPSCAutoConnections	11
 sqlreplicas	c	TestCloudSQLPasswordAuthentication	241
 sqlreplicas	c	TestCloudSQLPrivateIPAndPSCReachableFromAVM	200
 sqlreplicas	c	TestCloudSQLReadReplicas	71
+sqlreplicas	c	TestCloudSQLReplicaOfReplicaOfUpsServer1524	142
 sqlreplicas	c	TestCloudSQLReplicaOfUpsServer	31
 sqlreplicas	c	TestCloudSQLSwitchover	58
 sqlreplicas	c	TestCloudSQLSwitchoverPostgres	65

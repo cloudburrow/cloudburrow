@@ -35,6 +35,7 @@ func (p *tab) listAction(id string, values map[string]string) string {
 	p.run(chromedp.Click(chromedp.CSS(`.modal.is-open button[type="submit"]`)))
 	// A confirmation, when the action asks for one, opens over the form.
 	p.waitFor(`document.querySelector(".modal #confirm-input") !== null || document.querySelector("#action-result-table") !== null ||
+		document.querySelector("#action-result-note") !== null ||
 		[...document.querySelectorAll(".modal.is-open .form-error")].some((e) => !e.hidden && e.textContent)`)
 	var word string
 	p.eval(`(() => { const t = document.querySelector("#confirm-title"); if (!document.querySelector(".modal #confirm-input") || !t) return "";
@@ -42,7 +43,8 @@ func (p *tab) listAction(id string, values map[string]string) string {
 	if word != "" {
 		p.confirmByName(word)
 	}
-	p.waitFor(`document.querySelector("#action-result-table") !== null ||
+	// An answer of no rows is its note alone (Delete management server's).
+	p.waitFor(`document.querySelector("#action-result-table") !== null || document.querySelector("#action-result-note") !== null ||
 		[...document.querySelectorAll(".modal .form-error")].some((e) => !e.hidden && e.textContent)`)
 	var res struct{ Rows, Error string }
 	p.eval(`(() => { const t = document.querySelector("#action-result-table");

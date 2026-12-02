@@ -305,10 +305,6 @@ func (s *Server) prepareReplica(ctx context.Context, project string, b instanceB
 	// it replicates from that replica, as Cloud SQL's do.
 	cascading := pc != nil && pc.spec.MasterInstanceName != ""
 	if cascading {
-		if pc.spec.MasterUp {
-			return unimplemented("a replica of "+master, "a replica of a replica of a server `cloudburrow up` runs is not built; "+
-				"create the replicas from an instance created with instances.insert")
-		}
 		if d := s.replicaDepthLocked(mproj, master); d >= maxReplicaDepth {
 			return Errorf(http.StatusBadRequest, "Invalid request: %s is already at level %d of its replication chain; "+
 				"Cloud SQL allows at most %d levels of cascading replicas.", master, d, maxReplicaDepth)
@@ -326,6 +322,9 @@ func (s *Server) prepareReplica(ctx context.Context, project string, b instanceB
 	}
 	spec.MasterInstanceName = master
 	spec.MasterUp = pc == nil
+	// A replica of a replica of `up`'s server (#1524) has that server's
+	// data and users, as its primary does.
+	spec.UpData = pc != nil && pc.spec.UpUsers()
 	spec.MasterProject = ""
 	if pc != nil && mproj != project {
 		spec.MasterProject = mproj

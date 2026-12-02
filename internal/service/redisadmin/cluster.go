@@ -448,7 +448,14 @@ func (c *clusters) finish(op string, response proto.Message, err error) {
 		}
 	}
 	if err != nil {
-		_ = ops.Fail(op, &apierror.Error{Code: codes.Internal, Message: err.Error(), Cause: err})
+		// An API error inside (a FAILED_PRECONDITION the work found, #1524)
+		// keeps its code; anything else is INTERNAL.
+		code := codes.Internal
+		var ae *apierror.Error
+		if errors.As(err, &ae) {
+			code = ae.Code
+		}
+		_ = ops.Fail(op, &apierror.Error{Code: code, Message: err.Error(), Cause: err})
 		return
 	}
 	_ = ops.Succeed(op, response)

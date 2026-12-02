@@ -460,9 +460,16 @@ request), or **refused** with 400 or 501 naming it. A field the discovery docume
 | `connectionName`, `ipAddresses`, `state`, `gceZone`, `serverCaCert`, `selfLink` and the other output fields | Ignored, as Cloud SQL ignores them. |
 | `users`: `databaseRoles` | Served on PostgreSQL and MySQL 8.0 and later (#1524): `users.insert`'s `databaseRoles` makes the user a member of those roles instead of `cloudsqlsuperuser`; `users.update`'s `databaseRoles[]` and `revokeExistingRoles` query parameters (what `gcloud sql users assign-roles` sends) add roles, or replace every role the user has. A user created without roles is a member of `cloudsqlsuperuser` (on PostgreSQL with `CREATEDB` and `CREATEROLE`), which the instance makes the first time; `users.list` does not list it. On MySQL it holds every privilege with the grant option, `SUPER` and `FILE` included, which Google's withholds (a built-in user had them before roles too). Backups, standbys, replicas and upgrades copy role accounts before the users that name them. A role that does not exist, a system role, roles beside `passwordPolicy`, and roles on MySQL 5.7 or 5.6 are 400 (texts UNVERIFIED, re-read 2026-11-29: https://docs.cloud.google.com/sql/docs/postgres/create-manage-users, https://docs.cloud.google.com/sql/docs/mysql/create-manage-users, which give none). Roles are not returned by `users.get`, as Google documents none. IAM users and groups take them the same way: a `CLOUD_IAM_GROUP` user's roles, by `users.insert`, `users.update` and `gcloud sql users assign-roles --type=CLOUD_IAM_GROUP`, are what its members sign in with (`TestCloudSQLIAMGroupDatabaseRoles1524`). Google's console assigns no database roles, so neither does this one. `serverRoles` and `sqlserverUserDetails` are 400 (SQL Server). `passwordPolicy` and `dualPasswordType` are served (#2009). |
 | `databases`: `sqlserverDatabaseDetails` | 400 (SQL Server). |
-| `backupRuns.insert`: `backupKind` `PHYSICAL` | 501: a backup is a logical dump. `location` is taken (see Backup locations); `diskEncryptionConfiguration` is 400 (a backup inherits its instance's), `timeZone` 400 (SQL Server). |
+| `backupRuns.insert`: `backupKind` `PHYSICAL` | 501: a backup is a logical dump, and Google documents only the enum value ("Physical backups"). It does not say what one holds, which engines take one, how one is asked for (no gcloud flag) or how one restores (re-read 2026-12-01: the backupRuns reference and the backup pages), so there is nothing to build it to. `location` is taken (see Backup locations); `diskEncryptionConfiguration` is 400 (a backup inherits its instance's), `timeZone` 400 (SQL Server). |
 
 ### Customer-managed encryption keys (#1538)
+
+`diskEncryptionConfiguration.confidentialMode` is 501, and can't be built locally. Google's
+description, re-read 2026-12-01: it "Enables Confidential Mode for the instance's Hyperdisk
+Balanced volumes. Only supported for zonal C4A instances currently". In Confidential Mode the
+volume's key is held by the confidential VM's hardware. The server here runs on no C4A machine and
+no confidential VM, so nothing could protect its volume that way. Google also documents no gcloud
+flag, tier list or error for it.
 
 `diskEncryptionConfiguration.kmsKeyName` on `instances.insert` (Terraform's `encryption_key_name`,
 the console's **Customer-managed encryption key**) is a CryptoKey of this instance's Cloud KMS, so it
@@ -567,7 +574,9 @@ replicates by GTID from the replica, which logs what it applies (`log_replica_up
 `cloudsqlreplica` user is created there with the binary log off for the session, so the
 replica gains no GTID of its own. Promoting a replica that has replicas makes it a primary
 they go on replicating from (PostgreSQL's standbys follow the new timeline), as Cloud SQL
-documents. A replica of a replica of a server `up` runs is 501.
+documents. A replica of a replica of a server `up` runs is served since #1524 (501 before): it has that
+server's data and users, its superuser `cloudburrow` included, as the replica it streams from does, and keeps
+them when it is promoted (`TestCloudSQLReplicaOfReplicaOfUpsServer1524`).
 
 A replica's `region` may differ from its primary's: a **cross-region replica**. It answers
 that `region`, `gceZone` (`{region}-a`) and connection name (`{project}:{region}:{name}`),

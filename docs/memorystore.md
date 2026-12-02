@@ -888,10 +888,26 @@ its offset reaches the source's (unless `force`), stops replicating, and the ins
 and `MIGRATED`. A source that is a server of this CloudBurrow instance (a Memorystore for Redis
 instance, a node of a Valkey instance or Redis cluster) is named by the host address its clients
 use and reached at its in-cluster address; any other address is replicated from as it is.
-`network_attachment` is checked and kept. A source with AUTH is not served:
-`self_managed_source` has no credentials (rechecked in googleapis' `memorystore/v1` proto,
-#1563), and Google's guide has AUTH and TLS turned off on the source. A target with in-transit
-encryption is 501 (with the reason).
+`network_attachment` is checked and kept. Since #1524 it must be in the instance's project and
+region, as `SelfManagedSource` requires; another is `INVALID_ARGUMENT`, whose wording is
+UNVERIFIED (re-read 2026-12-01).
+
+A target with in-transit encryption (`SERVER_AUTHENTICATION`) migrates too, since #1524 (501
+before). Google's guide sets no condition on the target's encryption (re-read 2026-12-01). Its
+primary replicates the plain-TCP source with `tls-replication` off for that link alone, its own
+replicas still replicate it over TLS, and the setting is back on once the migration finishes or
+rolls back (`TestMemorystoreValkeyMigrationIntoTLS1524`). A `CLUSTER` mode target with in-transit
+encryption is still 501: it has not been verified yet.
+
+A source with AUTH can't be migrated from:
+- `self_managed_source` has no field for credentials (googleapis' `memorystore/v1` and the Go
+  client through v1.9.0, re-read 2026-12-01).
+- Google's guide says "If you enabled authentication and Transport Layer Security (TLS) on the
+  source nodes, then deactivate them".
+
+So since #1524, a source that asks for AUTH fails the operation at once with
+`FAILED_PRECONDITION`, naming that step, and the instance is `ACTIVE` again with
+`migration_config.state` `ROLLED_BACK`. The wording is UNVERIFIED (re-read 2026-12-01).
 
 Into a `CLUSTER` mode instance (#1577), as Google's
 [Migrate workloads](https://docs.cloud.google.com/memorystore/docs/valkey/migrate-workloads) guide

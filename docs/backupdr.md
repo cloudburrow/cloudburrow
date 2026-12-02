@@ -242,13 +242,20 @@ Each answers 501 UNIMPLEMENTED with the reason:
   service is FAILED_PRECONDITION, naming `--services`.)
 - **Restore settings Compute Engine here does not serve**: `clearOverridesFieldMask`, and restore properties such as customer-managed disk keys, storage
   pools, provisioned IOPS, reservations, confidential VMs and GPUs.
-- **Management servers** (`managementServers.*`): a management server is a Google-managed backup
-  and recovery appliance VM on Compute Engine, reached over VPC peering.
 - **The appliance protocol** (`dataSources.initiateBackup`, `finalizeBackup`, `abandonBackup`,
-  `fetchAccessToken`, `setInternalStatus`, `remove`): what an appliance's agents call.
-- **`serviceConfig.initialize`**: it creates Google's default vault and plan, whose names, rules
-  and retention Google does not document; create them with `backupVaults.create` and
-  `backupPlans.create`.
+  `fetchAccessToken`, `setInternalStatus`, `remove`): what a backup/recovery appliance calls. It
+  cannot be built locally, for these reasons (re-read 2026-12-01):
+  - The reference marks `initiateBackup`, `finalizeBackup`, `abandonBackup` and `fetchAccessToken`
+    "Internal only", and none of the six methods is in googleapis' public `backupdr/v1` protos.
+  - `fetchAccessToken` hands the appliance "the downscoped token" for a `readLocation` and
+    `writeLocation`. Google does not document the storage protocol behind those locations, so no
+    local appliance could write a backup's generations there as Google's does.
+  - The appliance is a Google-built image. Only Google's console wizard or its Terraform module
+    deploys it ("Creating backup/recovery appliances using gcloud CLI is not supported"), and
+    Google does not distribute it.
+  - Its host agents' data path (iSCSI and NFS) is documented only in fragments.
+
+  Backup vaults and plans protect Cloud SQL, Compute Engine, AlloyDB and Filestore without one.
 
 IAM is not enforced on any of it, as elsewhere (ADR-0004).
 
@@ -341,6 +348,73 @@ IAM is not enforced on any of it, as elsewhere (ADR-0004).
 The console's Backup and DR page has them as its own actions: **Find protected resources** (a
 region, a filter and an order), **Show trial**, **Subscribe to trial**, **End trial** and **Check
 Assured Workloads**.
+
+## Management servers and default backup plans (#1524)
+
+**Management servers** (`managementServers.create`, `get`, `list`, `delete`, `getIamPolicy`,
+`setIamPolicy`, `testIamPermissions`) are served as the v1 reference describes them (re-read
+2026-12-01):
+
+- `managementServerId` is required.
+- `requestId` must be a UUID other than the zero UUID.
+- `type` is `BACKUP_RESTORE`.
+- `networks` is optional, at most one ("only a single network is supported"), and peered by
+  `PRIVATE_SERVICE_ACCESS`, the only mode. With Compute Engine served, the network must exist.
+- `description` is 2048 characters or less.
+- A management server is `READY` once created. Create and delete return done operations.
+- `list` takes a region or `-`.
+- The IAM policy is stored with an etag. A stale etag is `ABORTED`, and nothing is enforced
+  (ADR-0004).
+
+A project has one management server ("Each Backup and DR deployment includes a single appliance
+management console"), so a second one is `ALREADY_EXISTS`. It is created in a region, so a
+multi-region is `INVALID_ARGUMENT`. Google quotes neither refusal, so both and their wording are
+UNVERIFIED (re-read 2026-12-01).
+
+What is not run is the management console itself: Google's AGM web UI and API, on a
+Google-managed VM, which Google does not distribute. The record's `managementUri` names this
+service's `/agm/` paths, which answer 501 with that reason. `oauth2ClientId` and `baProxyUri`,
+which only the console and its appliances use, are left out.
+
+**`serviceConfig.initialize`** creates the default backup vault and backup plan of a resource
+type and answers their names (`backupVaultName`, `backupPlanName`):
+
+- The request's location is the vault's location.
+- `backupPlanLocation` is required for a multi-region vault and must be a region inside it.
+  Otherwise the plan is in the vault's region.
+- `cloudSqlInstanceInitializationConfig.edition` is required for Cloud SQL.
+- `validateOnly` creates nothing.
+
+The plans are those of Google's "Default backup plan" page (re-read 2026-12-01):
+- **Names:** `default-compute-instance-plan-REGION`, `default-filestore-plan-REGION`,
+  `default-alloydb-plan-REGION`, `default-csql-instance-ep-plan-REGION` and
+  `default-csql-instance-e-plan-REGION`. A Cloud SQL plan whose vault is a multi-region one adds
+  `-bv-MULTI_REGION`.
+- **Schedule:** a daily backup between 00:00 and 06:00 in the region's time zone.
+- **Retention:** 14 days, or 8 for Cloud SQL and AlloyDB.
+- **Vault:** its minimum enforced retention is one day, unlocked. Compute Engine, Filestore and
+  AlloyDB use a regional vault.
+
+Initializing again answers the vault and plan already made.
+
+These are UNVERIFIED (re-read 2026-12-01), because Google's pages don't give them:
+- the vault's name, `default-backup-vault-LOCATION`;
+- the rule's ID, `default-daily-rule`;
+- each region's time zone;
+- answering again instead of refusing;
+- AlloyDB's retention: the page gives both 14 and 8 days;
+- every refusal's wording.
+
+Google's page also says both that the default plan "cannot be modified after creation" and that
+users "can change the schedule in the backup plan". Here it is an ordinary plan, patched like any
+other.
+
+The console's Overview has **Set up management server**, **Show management server**, **Delete
+management server** and **Apply default backup plan**.
+`TestBackupDRManagementServersAndInitialize1524` covers the official client, gcloud's
+`backup-dr management-servers` and `service-config init`, and Terraform's
+`google_backup_dr_management_server` and `google_backup_dr_service_config`.
+`TestBackupDRManagementServerAndDefaultPlanThroughThePage1524` covers the console.
 
 ## gcloud and Terraform
 

@@ -57,6 +57,10 @@ type Spec struct {
 	// primary's replication user's, never answered.
 	MasterInstanceName string `json:"masterInstanceName,omitempty"`
 	MasterUp           bool   `json:"masterUp,omitempty"`
+	// UpData is whether the instance's data, and so its users, are those
+	// of a server `up` runs though its primary is not that server: a
+	// replica of a replica of it (#1524), or that replica promoted.
+	UpData bool `json:"upData,omitempty"`
 	// MasterProject is the primary's project when it is not the
 	// replica's: a cross-project replica (#1524).
 	MasterProject       string `json:"masterProject,omitempty"`
@@ -182,6 +186,11 @@ var regionRE = regexp.MustCompile(`^[a-z]+(-[a-z]+)+[0-9]+$`)
 
 // MySQL reports whether the spec is a MySQL instance.
 func (s Spec) MySQL() bool { return strings.HasPrefix(s.DatabaseVersion, "MYSQL_") }
+
+// UpUsers is whether the instance's data, users and superuser included,
+// are a server `up` runs: a replica of it, a replica of such a replica,
+// and either promoted.
+func (s Spec) UpUsers() bool { return s.MasterUp || s.UpData }
 
 // Provisioner runs created instances' servers.
 type Provisioner interface {

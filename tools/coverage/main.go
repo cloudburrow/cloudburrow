@@ -512,9 +512,9 @@ func cloudidentityMethods() []string {
 // delete are served since #1462, resourceBackupConfigs.list (Cloud SQL
 // instances) since #1501, resourceBackupConfigs.fetch (a project's, a
 // folder's and the organization's), trials and msComplianceMetadata since
-// #1536; management servers, the appliance's data source methods and
-// serviceConfig.initialize answer 501 naming what they need
-// (reasons.json says why).
+// #1536, management servers and serviceConfig.initialize since #1524; the
+// appliance's data source methods answer 501 naming why they cannot be
+// built (reasons.json says why).
 var backupdrStatuses = map[string]bool{
 	"backupdr.folders.locations.resourceBackupConfigs.fetch":                            true,
 	"backupdr.organizations.locations.resourceBackupConfigs.fetch":                      true,
@@ -560,21 +560,21 @@ var backupdrStatuses = map[string]bool{
 	"backupdr.projects.locations.get":                                                   true,
 	"backupdr.projects.locations.getTrial":                                              true,
 	"backupdr.projects.locations.list":                                                  true,
-	"backupdr.projects.locations.managementServers.create":                              false,
-	"backupdr.projects.locations.managementServers.delete":                              false,
-	"backupdr.projects.locations.managementServers.get":                                 false,
-	"backupdr.projects.locations.managementServers.getIamPolicy":                        false,
-	"backupdr.projects.locations.managementServers.list":                                false,
+	"backupdr.projects.locations.managementServers.create":                              true,
+	"backupdr.projects.locations.managementServers.delete":                              true,
+	"backupdr.projects.locations.managementServers.get":                                 true,
+	"backupdr.projects.locations.managementServers.getIamPolicy":                        true,
+	"backupdr.projects.locations.managementServers.list":                                true,
 	"backupdr.projects.locations.managementServers.msComplianceMetadata":                true,
-	"backupdr.projects.locations.managementServers.setIamPolicy":                        false,
-	"backupdr.projects.locations.managementServers.testIamPermissions":                  false,
+	"backupdr.projects.locations.managementServers.setIamPolicy":                        true,
+	"backupdr.projects.locations.managementServers.testIamPermissions":                  true,
 	"backupdr.projects.locations.operations.cancel":                                     true,
 	"backupdr.projects.locations.operations.delete":                                     true,
 	"backupdr.projects.locations.operations.get":                                        true,
 	"backupdr.projects.locations.operations.list":                                       true,
 	"backupdr.projects.locations.resourceBackupConfigs.fetch":                           true,
 	"backupdr.projects.locations.resourceBackupConfigs.list":                            true,
-	"backupdr.projects.locations.serviceConfig.initialize":                              false,
+	"backupdr.projects.locations.serviceConfig.initialize":                              true,
 	"backupdr.projects.locations.trial.end":                                             true,
 	"backupdr.projects.locations.trial.subscribe":                                       true,
 }

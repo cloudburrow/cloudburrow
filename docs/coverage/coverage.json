@@ -9128,7 +9128,8 @@
         "tests": [
           "test/compat/gcloudmemorystore1557_test.go:27 TestGcloudMemorystore1557",
           "test/compat/memorystore1557_test.go:396 TestMemorystoreValkeyMigration",
-          "test/compat/memorystore1577_test.go:437 TestMemorystoreValkeyClusterModeMigration"
+          "test/compat/memorystore1577_test.go:437 TestMemorystoreValkeyClusterModeMigration",
+          "test/compat/memorystoremigration1524_test.go:33 TestMemorystoreValkeyMigrationIntoTLS1524"
         ]
       },
       {
@@ -9286,7 +9287,8 @@
           "test/compat/gcloudmemorystore1557_test.go:27 TestGcloudMemorystore1557",
           "test/compat/memorystore1557_test.go:396 TestMemorystoreValkeyMigration",
           "test/compat/memorystore1563_test.go:203 TestMemorystoreValkeyClusterUpgradeKeepsWrites",
-          "test/compat/memorystore1577_test.go:437 TestMemorystoreValkeyClusterModeMigration"
+          "test/compat/memorystore1577_test.go:437 TestMemorystoreValkeyClusterModeMigration",
+          "test/compat/memorystoremigration1524_test.go:33 TestMemorystoreValkeyMigrationIntoTLS1524"
         ]
       },
       {
@@ -15710,6 +15712,7 @@
           "test/compat/cloudsqlswitchover_test.go:196 TestGcloudSQLSwitchover",
           "test/compat/cloudsqlswitchover_test.go:31 TestCloudSQLSwitchover",
           "test/compat/cloudsqlswitchoverpg_test.go:35 TestCloudSQLSwitchoverPostgres",
+          "test/compat/cloudsqlupcascade1524_test.go:27 TestCloudSQLReplicaOfReplicaOfUpsServer1524",
           "test/compat/cloudsqlversions_test.go:118 TestCloudSQLDatabaseVersions",
           "test/compat/cloudsqlversions_test.go:305 TestCloudSQLCascadingAndCrossRegionReplicas",
           "test/compat/cloudsqlversions_test.go:419 TestGcloudSQLDatabaseVersions",
@@ -15839,6 +15842,7 @@
           "test/compat/cloudsqlswitchover_test.go:196 TestGcloudSQLSwitchover",
           "test/compat/cloudsqlswitchover_test.go:31 TestCloudSQLSwitchover",
           "test/compat/cloudsqlswitchoverpg_test.go:35 TestCloudSQLSwitchoverPostgres",
+          "test/compat/cloudsqlupcascade1524_test.go:27 TestCloudSQLReplicaOfReplicaOfUpsServer1524",
           "test/compat/cloudsqlversions_test.go:118 TestCloudSQLDatabaseVersions",
           "test/compat/cloudsqlversions_test.go:212 TestCloudSQLMajorVersionUpgrade",
           "test/compat/cloudsqlversions_test.go:305 TestCloudSQLCascadingAndCrossRegionReplicas",
@@ -15929,6 +15933,7 @@
           "test/compat/cloudsqlswitchover_test.go:196 TestGcloudSQLSwitchover",
           "test/compat/cloudsqlswitchover_test.go:31 TestCloudSQLSwitchover",
           "test/compat/cloudsqlswitchoverpg_test.go:35 TestCloudSQLSwitchoverPostgres",
+          "test/compat/cloudsqlupcascade1524_test.go:27 TestCloudSQLReplicaOfReplicaOfUpsServer1524",
           "test/compat/cloudsqluserpolicy2009_test.go:41 TestCloudSQLUserPasswordPolicy",
           "test/compat/cloudsqlversions_test.go:118 TestCloudSQLDatabaseVersions",
           "test/compat/cloudsqlversions_test.go:212 TestCloudSQLMajorVersionUpgrade",
@@ -16048,6 +16053,7 @@
           "test/compat/cloudsqlreplicaupgrade_test.go:114 TestCloudSQLPostgresOldVersionsAndRefusals",
           "test/compat/cloudsqlswitchover_test.go:31 TestCloudSQLSwitchover",
           "test/compat/cloudsqlswitchoverpg_test.go:35 TestCloudSQLSwitchoverPostgres",
+          "test/compat/cloudsqlupcascade1524_test.go:27 TestCloudSQLReplicaOfReplicaOfUpsServer1524",
           "test/compat/cloudsqlversions_test.go:305 TestCloudSQLCascadingAndCrossRegionReplicas",
           "test/compat/consolecloudsqlinstances_test.go:237 TestConsoleCloudSQLReadReplicaPostgres96"
         ]
@@ -21211,8 +21217,8 @@
     "Key": "backupdr",
     "Title": "Backup and DR Service API (v1)",
     "counts": {
-      "Unimplemented": 14,
-      "Verified": 47
+      "Unimplemented": 6,
+      "Verified": 55
     },
     "rows": [
       {
@@ -21407,9 +21413,9 @@
         "method": "backupdr.projects.locations.backupVaults.dataSources.abandonBackup",
         "status": "Unimplemented",
         "tests": [
-          "test/compat/backupdr1462_test.go:236 TestBackupDRRefusals"
+          "test/compat/backupdr1462_test.go:235 TestBackupDRRefusals"
         ],
-        "note": "returns UNIMPLEMENTED (in-process check): the backup/recovery appliance's and agent's protocol for Compute Engine workloads (the appliance streams a backup in and finalizes it); CloudBurrow runs no appliance (vaulted Compute Engine backups need none), and a Cloud SQL data source's backups are taken by the Cloud SQL Admin API"
+        "note": "returns UNIMPLEMENTED (in-process check): the Backup and DR backup/recovery appliance's internal protocol: the reference marks initiateBackup, finalizeBackup, abandonBackup and fetchAccessToken \"Internal only\" and none of the six methods is in the public backupdr/v1 protos; an appliance writes a backup's generations with a downscoped token whose storage protocol Google does not document, and the appliance is a Google-built image deployed only by Google's console wizard or Terraform module, so CloudBurrow runs none (re-read 2026-12-01); backup vaults and plans protect Cloud SQL, Compute Engine, AlloyDB and Filestore without one"
       },
       {
         "method": "backupdr.projects.locations.backupVaults.dataSources.backups.delete",
@@ -21469,17 +21475,17 @@
         "method": "backupdr.projects.locations.backupVaults.dataSources.fetchAccessToken",
         "status": "Unimplemented",
         "tests": [
-          "test/compat/backupdr1462_test.go:236 TestBackupDRRefusals"
+          "test/compat/backupdr1462_test.go:235 TestBackupDRRefusals"
         ],
-        "note": "returns UNIMPLEMENTED (in-process check): the backup/recovery appliance's and agent's protocol for Compute Engine workloads (the appliance streams a backup in and finalizes it); CloudBurrow runs no appliance (vaulted Compute Engine backups need none), and a Cloud SQL data source's backups are taken by the Cloud SQL Admin API"
+        "note": "returns UNIMPLEMENTED (in-process check): the Backup and DR backup/recovery appliance's internal protocol: the reference marks initiateBackup, finalizeBackup, abandonBackup and fetchAccessToken \"Internal only\" and none of the six methods is in the public backupdr/v1 protos; an appliance writes a backup's generations with a downscoped token whose storage protocol Google does not document, and the appliance is a Google-built image deployed only by Google's console wizard or Terraform module, so CloudBurrow runs none (re-read 2026-12-01); backup vaults and plans protect Cloud SQL, Compute Engine, AlloyDB and Filestore without one"
       },
       {
         "method": "backupdr.projects.locations.backupVaults.dataSources.finalizeBackup",
         "status": "Unimplemented",
         "tests": [
-          "test/compat/backupdr1462_test.go:236 TestBackupDRRefusals"
+          "test/compat/backupdr1462_test.go:235 TestBackupDRRefusals"
         ],
-        "note": "returns UNIMPLEMENTED (in-process check): the backup/recovery appliance's and agent's protocol for Compute Engine workloads (the appliance streams a backup in and finalizes it); CloudBurrow runs no appliance (vaulted Compute Engine backups need none), and a Cloud SQL data source's backups are taken by the Cloud SQL Admin API"
+        "note": "returns UNIMPLEMENTED (in-process check): the Backup and DR backup/recovery appliance's internal protocol: the reference marks initiateBackup, finalizeBackup, abandonBackup and fetchAccessToken \"Internal only\" and none of the six methods is in the public backupdr/v1 protos; an appliance writes a backup's generations with a downscoped token whose storage protocol Google does not document, and the appliance is a Google-built image deployed only by Google's console wizard or Terraform module, so CloudBurrow runs none (re-read 2026-12-01); backup vaults and plans protect Cloud SQL, Compute Engine, AlloyDB and Filestore without one"
       },
       {
         "method": "backupdr.projects.locations.backupVaults.dataSources.get",
@@ -21497,9 +21503,9 @@
         "method": "backupdr.projects.locations.backupVaults.dataSources.initiateBackup",
         "status": "Unimplemented",
         "tests": [
-          "test/compat/backupdr1462_test.go:236 TestBackupDRRefusals"
+          "test/compat/backupdr1462_test.go:235 TestBackupDRRefusals"
         ],
-        "note": "returns UNIMPLEMENTED (in-process check): the backup/recovery appliance's and agent's protocol for Compute Engine workloads (the appliance streams a backup in and finalizes it); CloudBurrow runs no appliance (vaulted Compute Engine backups need none), and a Cloud SQL data source's backups are taken by the Cloud SQL Admin API"
+        "note": "returns UNIMPLEMENTED (in-process check): the Backup and DR backup/recovery appliance's internal protocol: the reference marks initiateBackup, finalizeBackup, abandonBackup and fetchAccessToken \"Internal only\" and none of the six methods is in the public backupdr/v1 protos; an appliance writes a backup's generations with a downscoped token whose storage protocol Google does not document, and the appliance is a Google-built image deployed only by Google's console wizard or Terraform module, so CloudBurrow runs none (re-read 2026-12-01); backup vaults and plans protect Cloud SQL, Compute Engine, AlloyDB and Filestore without one"
       },
       {
         "method": "backupdr.projects.locations.backupVaults.dataSources.list",
@@ -21521,17 +21527,17 @@
         "method": "backupdr.projects.locations.backupVaults.dataSources.remove",
         "status": "Unimplemented",
         "tests": [
-          "test/compat/backupdr1462_test.go:236 TestBackupDRRefusals"
+          "test/compat/backupdr1462_test.go:235 TestBackupDRRefusals"
         ],
-        "note": "returns UNIMPLEMENTED (in-process check): removes a data source made by a backup appliance (the reference: external clients never delete one); CloudBurrow runs no appliance, and a Cloud SQL data source goes with its backup plan association"
+        "note": "returns UNIMPLEMENTED (in-process check): the Backup and DR backup/recovery appliance's internal protocol: the reference marks initiateBackup, finalizeBackup, abandonBackup and fetchAccessToken \"Internal only\" and none of the six methods is in the public backupdr/v1 protos; an appliance writes a backup's generations with a downscoped token whose storage protocol Google does not document, and the appliance is a Google-built image deployed only by Google's console wizard or Terraform module, so CloudBurrow runs none (re-read 2026-12-01); backup vaults and plans protect Cloud SQL, Compute Engine, AlloyDB and Filestore without one"
       },
       {
         "method": "backupdr.projects.locations.backupVaults.dataSources.setInternalStatus",
         "status": "Unimplemented",
         "tests": [
-          "test/compat/backupdr1462_test.go:236 TestBackupDRRefusals"
+          "test/compat/backupdr1462_test.go:235 TestBackupDRRefusals"
         ],
-        "note": "returns UNIMPLEMENTED (in-process check): an appliance's report of a Compute Engine data source's internal state; CloudBurrow runs no appliance (vaulted Compute Engine backups need none), and a Cloud SQL data source's state is its association's"
+        "note": "returns UNIMPLEMENTED (in-process check): the Backup and DR backup/recovery appliance's internal protocol: the reference marks initiateBackup, finalizeBackup, abandonBackup and fetchAccessToken \"Internal only\" and none of the six methods is in the public backupdr/v1 protos; an appliance writes a backup's generations with a downscoped token whose storage protocol Google does not document, and the appliance is a Google-built image deployed only by Google's console wizard or Terraform module, so CloudBurrow runs none (re-read 2026-12-01); backup vaults and plans protect Cloud SQL, Compute Engine, AlloyDB and Filestore without one"
       },
       {
         "method": "backupdr.projects.locations.backupVaults.delete",
@@ -21644,43 +21650,38 @@
       },
       {
         "method": "backupdr.projects.locations.managementServers.create",
-        "status": "Unimplemented",
+        "status": "Verified",
         "tests": [
-          "test/compat/backupdr1462_test.go:236 TestBackupDRRefusals"
-        ],
-        "note": "returns UNIMPLEMENTED (in-process check): a management server is the Backup and DR appliance's console, a Google-managed VM on Compute Engine reached over VPC peering with your network; CloudBurrow runs no such appliance, so none can exist, and backup vaults and plans protect Cloud SQL instances and Compute Engine VMs and disks without one"
+          "test/compat/backupdrmgmt1524_test.go:33 TestBackupDRManagementServersAndInitialize1524"
+        ]
       },
       {
         "method": "backupdr.projects.locations.managementServers.delete",
-        "status": "Unimplemented",
+        "status": "Verified",
         "tests": [
-          "test/compat/backupdr1462_test.go:236 TestBackupDRRefusals"
-        ],
-        "note": "returns UNIMPLEMENTED (in-process check): a management server is the Backup and DR appliance's console, a Google-managed VM on Compute Engine reached over VPC peering with your network; CloudBurrow runs no such appliance, so none can exist, and backup vaults and plans protect Cloud SQL instances and Compute Engine VMs and disks without one"
+          "test/compat/backupdrmgmt1524_test.go:33 TestBackupDRManagementServersAndInitialize1524"
+        ]
       },
       {
         "method": "backupdr.projects.locations.managementServers.get",
-        "status": "Unimplemented",
+        "status": "Verified",
         "tests": [
-          "test/compat/backupdr1462_test.go:236 TestBackupDRRefusals"
-        ],
-        "note": "returns UNIMPLEMENTED (in-process check): a management server is the Backup and DR appliance's console, a Google-managed VM on Compute Engine reached over VPC peering with your network; CloudBurrow runs no such appliance, so none can exist, and backup vaults and plans protect Cloud SQL instances and Compute Engine VMs and disks without one"
+          "test/compat/backupdrmgmt1524_test.go:33 TestBackupDRManagementServersAndInitialize1524"
+        ]
       },
       {
         "method": "backupdr.projects.locations.managementServers.getIamPolicy",
-        "status": "Unimplemented",
+        "status": "Verified",
         "tests": [
-          "test/compat/backupdr1462_test.go:236 TestBackupDRRefusals"
-        ],
-        "note": "returns UNIMPLEMENTED (in-process check): a management server is the Backup and DR appliance's console, a Google-managed VM on Compute Engine reached over VPC peering with your network; CloudBurrow runs no such appliance, so none can exist, and backup vaults and plans protect Cloud SQL instances and Compute Engine VMs and disks without one"
+          "test/compat/backupdrmgmt1524_test.go:33 TestBackupDRManagementServersAndInitialize1524"
+        ]
       },
       {
         "method": "backupdr.projects.locations.managementServers.list",
-        "status": "Unimplemented",
+        "status": "Verified",
         "tests": [
-          "test/compat/backupdr1462_test.go:236 TestBackupDRRefusals"
-        ],
-        "note": "returns UNIMPLEMENTED (in-process check): a management server is the Backup and DR appliance's console, a Google-managed VM on Compute Engine reached over VPC peering with your network; CloudBurrow runs no such appliance, so none can exist, and backup vaults and plans protect Cloud SQL instances and Compute Engine VMs and disks without one"
+          "test/compat/backupdrmgmt1524_test.go:33 TestBackupDRManagementServersAndInitialize1524"
+        ]
       },
       {
         "method": "backupdr.projects.locations.managementServers.msComplianceMetadata",
@@ -21691,19 +21692,17 @@
       },
       {
         "method": "backupdr.projects.locations.managementServers.setIamPolicy",
-        "status": "Unimplemented",
+        "status": "Verified",
         "tests": [
-          "test/compat/backupdr1462_test.go:236 TestBackupDRRefusals"
-        ],
-        "note": "returns UNIMPLEMENTED (in-process check): a management server is the Backup and DR appliance's console, a Google-managed VM on Compute Engine reached over VPC peering with your network; CloudBurrow runs no such appliance, so none can exist, and backup vaults and plans protect Cloud SQL instances and Compute Engine VMs and disks without one"
+          "test/compat/backupdrmgmt1524_test.go:33 TestBackupDRManagementServersAndInitialize1524"
+        ]
       },
       {
         "method": "backupdr.projects.locations.managementServers.testIamPermissions",
-        "status": "Unimplemented",
+        "status": "Verified",
         "tests": [
-          "test/compat/backupdr1462_test.go:236 TestBackupDRRefusals"
-        ],
-        "note": "returns UNIMPLEMENTED (in-process check): a management server is the Backup and DR appliance's console, a Google-managed VM on Compute Engine reached over VPC peering with your network; CloudBurrow runs no such appliance, so none can exist, and backup vaults and plans protect Cloud SQL instances and Compute Engine VMs and disks without one"
+          "test/compat/backupdrmgmt1524_test.go:33 TestBackupDRManagementServersAndInitialize1524"
+        ]
       },
       {
         "method": "backupdr.projects.locations.operations.cancel",
@@ -21757,11 +21756,10 @@
       },
       {
         "method": "backupdr.projects.locations.serviceConfig.initialize",
-        "status": "Unimplemented",
+        "status": "Verified",
         "tests": [
-          "test/compat/backupdr1462_test.go:236 TestBackupDRRefusals"
-        ],
-        "note": "returns UNIMPLEMENTED (in-process check): creates Google's default backup vault and backup plan for the resource type, whose names, rules and retention Google chooses and does not document; create them with backupVaults.create and backupPlans.create"
+          "test/compat/backupdrmgmt1524_test.go:33 TestBackupDRManagementServersAndInitialize1524"
+        ]
       },
       {
         "method": "backupdr.projects.locations.trial.end",

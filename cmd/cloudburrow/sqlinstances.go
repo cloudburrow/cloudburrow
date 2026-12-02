@@ -264,7 +264,7 @@ func (p *sqlProvisioner) Engine(spec sqladmin.Spec) sqladmin.Engine {
 			HostAddr: p.hostAddr(spec.ServerName()), PublicHostAddr: p.publicAddr(spec.ServerName())}
 	}
 	user := "postgres"
-	if spec.MasterUp && !spec.AwaitingPrimary {
+	if spec.UpUsers() && !spec.AwaitingPrimary {
 		// A replica of `up`'s server has its data, and its superuser.
 		user = components.CloudSQLUser
 	}
