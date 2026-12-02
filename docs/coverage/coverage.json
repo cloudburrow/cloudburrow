@@ -27603,8 +27603,8 @@
         "tests": [
           "test/compat/managedkafka2358_test.go:223 TestManagedKafkaValidation",
           "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+          "test/compat/managedkafkatools2358_test.go:175 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka"
         ],
         "unverified": [
           {
@@ -27619,8 +27619,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+          "test/compat/managedkafkatools2358_test.go:175 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka"
         ]
       },
       {
@@ -27637,8 +27637,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+          "test/compat/managedkafkatools2358_test.go:175 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka"
         ]
       },
       {
@@ -27646,7 +27646,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka"
         ]
       },
       {
@@ -27654,8 +27654,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+          "test/compat/managedkafkatools2358_test.go:175 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka"
         ]
       },
       {
@@ -27673,8 +27673,8 @@
         "tests": [
           "test/compat/managedkafka2358_test.go:223 TestManagedKafkaValidation",
           "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+          "test/compat/managedkafkatools2358_test.go:175 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka"
         ]
       },
       {
@@ -27682,7 +27682,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka"
         ]
       },
       {
@@ -27690,8 +27690,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+          "test/compat/managedkafkatools2358_test.go:175 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka"
         ]
       },
       {
@@ -27709,7 +27709,7 @@
         "tests": [
           "test/compat/managedkafka2358_test.go:223 TestManagedKafkaValidation",
           "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka"
         ]
       },
       {
@@ -27717,7 +27717,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka"
         ]
       },
       {
@@ -27725,7 +27725,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka"
         ]
       },
       {
@@ -27758,8 +27758,8 @@
         "tests": [
           "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
           "test/compat/managedkafka2358b_test.go:600 TestManagedKafkaResize",
-          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+          "test/compat/managedkafkatools2358_test.go:175 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka"
         ],
         "unverified": [
           {
@@ -27774,7 +27774,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka"
         ]
       },
       {
@@ -27782,8 +27782,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+          "test/compat/managedkafkatools2358_test.go:175 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:59 TestGcloudManagedKafka"
         ]
       },
       {
