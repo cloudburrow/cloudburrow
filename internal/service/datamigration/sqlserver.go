@@ -856,6 +856,18 @@ func (s *Server) ssRun(jc jobContext) {
 	})
 }
 
+// ssStarting reports whether state is one a start, restart or resume
+// holds the job in while it starts the runner: transition sets RUNNING
+// only once its step (ssBegin, which starts the runner) returns, so the
+// runner's first steps may see it and must wait, not stop.
+func ssStarting(state dmspb.MigrationJob_State) bool {
+	switch state {
+	case dmspb.MigrationJob_STARTING, dmspb.MigrationJob_RESTARTING, dmspb.MigrationJob_RESUMING:
+		return true
+	}
+	return false
+}
+
 // ssStep restores what is new for each database and updates the job's
 // phase; it reports whether the runner is done.
 func (s *Server) ssStep(ctx context.Context, jc jobContext) bool {
@@ -876,7 +888,7 @@ func (s *Server) ssStep(ctx context.Context, jc jobContext) bool {
 	s.mu.Lock()
 	j := s.jobs[jc.name]
 	if j == nil || j.State != dmspb.MigrationJob_RUNNING || j.Phase == dmspb.MigrationJob_PROMOTE_IN_PROGRESS {
-		done := j == nil || j.State != dmspb.MigrationJob_RUNNING
+		done := j == nil || (j.State != dmspb.MigrationJob_RUNNING && !ssStarting(j.State))
 		s.mu.Unlock()
 		return done
 	}
@@ -1033,7 +1045,7 @@ func (s *Server) ssSettle(ctx context.Context, jc jobContext, promoteWhenReady b
 	defer s.mu.Unlock()
 	j := s.jobs[jc.name]
 	if j == nil || j.State != dmspb.MigrationJob_RUNNING || j.Phase == dmspb.MigrationJob_PROMOTE_IN_PROGRESS {
-		return j == nil || j.State != dmspb.MigrationJob_RUNNING
+		return j == nil || (j.State != dmspb.MigrationJob_RUNNING && !ssStarting(j.State))
 	}
 	phase, promoted, total := s.ssPhaseLocked(jc.name)
 	if total > 0 && promoted == total {
