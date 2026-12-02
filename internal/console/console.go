@@ -2020,6 +2020,11 @@ type Action struct {
 	// the row the action made, which the console opens when it is done:
 	// Create repository goes on to the new repository's page.
 	Opens string `json:"opens,omitempty"`
+	// Column, on a list row's action, draws the row's value in that column
+	// as a link performing the action, instead of an item of the row's
+	// menu, as Google's Buckets list has the Requester pays column's On or
+	// Off open the window that turns it on or off (#1868).
+	Column string `json:"column,omitempty"`
 }
 
 // PathActor is a provider with actions on the resources inside a resource.

@@ -3782,7 +3782,7 @@ function renderTableInto(view, header, data, noun, reload, route, opts = {}) {
   const dataColumns = () => allDataColumns().filter((c) => chooser
     ? !chooser.hidden().has(c) : !(data.optionalColumns || []).includes(c));
   const hasActions = () =>
-    data.items.some((i) => (i.actions || []).some((a) => !a.panel) || i.object || i.panel) || caps.delete;
+    data.items.some((i) => (i.actions || []).some((a) => !a.panel && !a.column) || i.object || i.panel) || caps.delete;
   // Declared by the provider, or inferred from the rows that happen to be
   // present. Inference alone made the column come and go as the data
   // changed, taking any sort applied to it with it.
@@ -3980,7 +3980,7 @@ function renderTableInto(view, header, data, noun, reload, route, opts = {}) {
     }
     const actions = [
       ...(caps.editRowFirst ? edit : []),
-      ...(item.actions || []).filter((a) => !a.button && !a.panel).map((a) => ({
+      ...(item.actions || []).filter((a) => !a.button && !a.panel && !a.column).map((a) => ({
         key: a.id, label: a.label, destructive: a.destructive,
         // An action the row cannot take here is drawn disabled with its
         // reason, as on a page (#1857: a node pool's Upgrade).
@@ -4106,7 +4106,17 @@ function renderTableInto(view, header, data, noun, reload, route, opts = {}) {
           ? el("a", { href: detailHref(route, item.name), text: item.name })
           : document.createTextNode(item.name));
       for (const c of ordered()) {
-        cells.push(c === nameColumn() ? nameCell : el("td", { text: (item.fields || {})[c] || "—" }));
+        // A value that is a link performing the row's action (Action.Column,
+        // #1868): the Buckets list's Requester pays On or Off opens the
+        // window that turns it on or off.
+        const cellAction = c === nameColumn() ? null : (item.actions || []).find((a) => a.column === c);
+        const value = (item.fields || {})[c] || "—";
+        cells.push(c === nameColumn() ? nameCell : cellAction
+          ? el("td", {}, el("button", { type: "button", class: "link-button is-inline row-cell-action", text: value,
+              disabled: busy ? "disabled" : null, "aria-label": `${c}: ${value}. ${cellAction.label} for ${item.name}`,
+              onclick: () => runAction(route, rowTarget(item), cellAction, refresh, rowBusy(item.name),
+                (item.actsOn || []).length ? item.name : null) }))
+          : el("td", { text: value }));
       }
       if (hasActions()) cells.push(rowActionsCell(item));
       const row = el("tr", {

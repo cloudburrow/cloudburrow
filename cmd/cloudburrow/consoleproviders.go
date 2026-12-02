@@ -3609,7 +3609,12 @@ func (p storageProvider) Detail(ctx context.Context, project string, path []stri
 			// Configuration, Switch to on Permissions, Edit object
 			// versioning on Protection.
 			config, protection := bucketConfigSection(meta), protectionSection(meta)
-			config.Actions = append(config.Actions, editAutoclassAction(meta))
+			config.Actions = append(config.Actions, editAutoclassAction(meta), websiteAction(meta))
+			// Requester pays' Turn on or Turn off is the link beside its
+			// value (#1868), not a button.
+			rp := requesterPaysAction(meta)
+			rp.Linked = true
+			actions = append(actions, rp)
 			if !meta.hierarchical() {
 				protection.Actions = append([]console.Action{editVersioningAction(meta)}, protection.Actions...)
 			}
@@ -3815,6 +3820,7 @@ func bucketConfigSection(b bucketMeta) console.Section {
 		console.Property{Label: "Hard delete pause", Value: hardDeletePause},
 		console.Property{Label: "Default event-based hold", Value: yesNo(b.DefaultEventBasedHold)})
 
+	mainPage, notFoundPage := b.websiteText()
 	labels := make([]console.Property, 0, len(b.Labels))
 	for k, v := range b.Labels {
 		if v == "" {
@@ -3847,9 +3853,17 @@ func bucketConfigSection(b bucketMeta) console.Section {
 				{Label: "Metageneration", Value: b.Metageneration},
 			}},
 			{Heading: "Labels", Properties: labels},
+			// Requester pays and the website configuration, stored only
+			// (#1868).
+			{Heading: "Requester pays and website", Properties: []console.Property{
+				{Label: "Requester pays", Value: b.requesterPaysText(), Action: "requesterpays", ActionText: requesterPaysAction(b).Label},
+				{Label: "Index (main) page suffix", Value: mainPage},
+				{Label: "Error (404 not found) page", Value: notFoundPage},
+			}},
 			ipFilterGroup(b.IPFilter),
 		},
-		Note: "Edit bucket changes these through buckets.patch, and Edit IP filtering the IP filtering; the location cannot be changed. " +
+		Note: "Edit bucket changes these through buckets.patch, Edit IP filtering the IP filtering, and Turn on or Turn off and Edit website configuration " +
+			"requester pays and the website (stored only: nothing is billed and no website is served); the location cannot be changed. " +
 			"A managed folder needs uniform bucket-level access.",
 	}
 }
