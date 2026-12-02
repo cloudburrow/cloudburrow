@@ -393,6 +393,10 @@ type spannerQueryStats struct {
 	// RemoteCalls is the Query summary's Remote calls: the first count of
 	// remote_server_calls ("0/0").
 	RemoteCalls string `json:"remoteCalls,omitempty"`
+	// OptimizerVersion is optimizer_version, which the Explanation tab
+	// shows as "Query optimizer version: 9" (Manage the query optimizer,
+	// read 2026-12-01).
+	OptimizerVersion string `json:"optimizerVersion,omitempty"`
 }
 
 // spannerPlan is a plan's nodes as the Explanation tab draws them.
@@ -416,7 +420,7 @@ func spannerPlan(plan *sppb.QueryPlan) []spannerPlanNode {
 				return v["total"].GetStringValue()
 			}
 			node.Stats = &spannerNodeStats{Rows: total("rows"), CumLatency: total("latency"), CumCPU: total("cpu_time"),
-				Scanned: total("scanned_rows"), RemoteCalls: total("remote_calls"),
+				Scanned: total("scanned_rows"), RemoteCalls: total("remote_calls"), SeekCount: total("Seek Count"),
 				Executions: es["execution_summary"].GetStructValue().GetFields()["num_executions"].GetStringValue()}
 		}
 		out = append(out, node)
@@ -484,7 +488,8 @@ func spannerStats(m map[string]any) *spannerQueryStats {
 		return ""
 	}
 	st := &spannerQueryStats{RowsReturned: str("rows_returned"), ElapsedTime: str("elapsed_time"),
-		CPUTime: str("cpu_time"), RowsScanned: str("rows_scanned"), PlanCreation: str("query_plan_creation_time")}
+		CPUTime: str("cpu_time"), RowsScanned: str("rows_scanned"), PlanCreation: str("query_plan_creation_time"),
+		OptimizerVersion: str("optimizer_version")}
 	if rc := str("remote_server_calls"); rc != "" {
 		st.RemoteCalls, _, _ = strings.Cut(rc, "/")
 	}
@@ -522,6 +527,10 @@ type spannerNodeStats struct {
 	Scanned     string `json:"scanned,omitempty"`
 	RemoteCalls string `json:"remoteCalls,omitempty"`
 	Executions  string `json:"executions,omitempty"`
+	// SeekCount is a Scan's Seek count (query-operators-leaf: "The number
+	// of look-ups or seeks performed by this Scan Operator"), Spanner's
+	// "Seek Count" execution statistic.
+	SeekCount string `json:"seekCount,omitempty"`
 }
 
 // StudioCall implements console.Studio for Spanner Studio.

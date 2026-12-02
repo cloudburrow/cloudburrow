@@ -30453,6 +30453,10 @@ function spannerExplanation(r) {
         .flatMap(([k, n, v]) => [el("dt", { text: k }), el("dd", {}, el("button", { type: "button", class: "link-button",
           "aria-label": `${k}: ${spannerOpName(n)}`, text: `${v(n)} (${spannerOpName(n)})`, onclick: () => select(n) }))])) : null,
     timeline(),
+    // Manage the query optimizer (read 2026-12-01): "In the Spanner Studio
+    // Explanation tab, you should see a message similar to 'Query
+    // optimizer version: 9'"
+    st.optimizerVersion ? el("p", { class: "spanner-optimizer-version", id: "spanner-optimizer-version", text: `Query optimizer version: ${st.optimizerVersion}` }) : null,
     r.planNote ? el("p", { class: "unavailable", id: "spanner-plan-note", text: r.planNote }) : null);
   const iterator = (n) => {
     const m = n.meta || {};
@@ -30474,9 +30478,10 @@ function spannerExplanation(r) {
     if (vars.length) props.push(["Variable assignment", vars.join(", ")]);
     const s = n.stats;
     // the execution statistics Google's operator pages list: every
-    // operator's, a scan's Scanned rows, a distributed operator's Remote
-    // calls
-    const stats = s ? [...(s.scanned ? [["Scanned rows", s.scanned]] : []), ...(s.remoteCalls ? [["Remote calls", s.remoteCalls]] : []),
+    // operator's, a scan's Scanned rows and Seek count, a distributed
+    // operator's Remote calls
+    const stats = s ? [...(s.scanned ? [["Scanned rows", s.scanned]] : []), ...(s.seekCount ? [["Seek count", s.seekCount]] : []),
+      ...(s.remoteCalls ? [["Remote calls", s.remoteCalls]] : []),
       ["Latency", spannerMs(s.latency)], ["Cumulative latency", spannerMs(s.cumLatency)],
       ["CPU time", spannerMs(s.cpu)], ["Cumulative CPU time", spannerMs(s.cumCpu)],
       ["Rows returned", s.rows], ["Number of executions", s.executions]] : [];

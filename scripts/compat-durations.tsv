@@ -740,6 +740,7 @@ emulators	c	TestSpannerFrontRestartKeepsItsState	3
 emulators	c	TestSpannerGraphQueryPlansOfEveryPattern	12
 emulators	c	TestSpannerGraphQueryPlansOfEveryStatement	12
 emulators	c	TestSpannerGraphsInNamedSchemas	2
+emulators	c	TestSpannerQueryOptimizerVersion	3
 emulators	c	TestSpannerQueryPlans	3
 emulators	c	TestSpannerQueryPlansForEveryShape	5
 emulators	c	TestSpannerQueryPlansOfNamedSchemas	4

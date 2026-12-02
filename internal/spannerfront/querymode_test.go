@@ -30,6 +30,9 @@ func TestClaimsRESTQuery(t *testing.T) {
 		`{"sql": "SELECT 1", "queryMode": "PROFILE"}`:    true,
 		`{"sql": "SELECT 1", "queryMode": "WITH_STATS"}`: true,
 		`{"sql": "SELECT 1", "queryMode": 1}`:            true,
+		// an optimizer version the front checks (optimizer.go)
+		`{"sql": "SELECT 1", "queryOptions": {"optimizerVersion": "10"}}`:         true,
+		`{"sql": "SELECT 1", "queryOptions": {"optimizerStatisticsPackage": ""}}`: false,
 	} {
 		r := httptest.NewRequest("POST", path, strings.NewReader(body))
 		if got := claimsRESTQuery(r); got != want {

@@ -75,6 +75,9 @@ func (d cacheData) ExecuteSql(ctx context.Context, req *spannerpb.ExecuteSqlRequ
 
 // execute answers ExecuteSql once its caller is checked.
 func (d cacheData) execute(ctx context.Context, req *spannerpb.ExecuteSqlRequest) (*spannerpb.ResultSet, error) {
+	if _, err := optimizerVersion(req); err != nil {
+		return nil, err
+	}
 	if planModes[req.GetQueryMode()] {
 		var rs *spannerpb.ResultSet
 		stats, err := d.s.servePlanned(ctx, req, func(r *spannerpb.ExecuteSqlRequest, began *spannerpb.Transaction) (*spannerpb.ResultSetStats, []byte, error) {
@@ -124,6 +127,9 @@ func (d cacheData) ExecuteStreamingSql(req *spannerpb.ExecuteSqlRequest, stream 
 
 // executeStreaming answers ExecuteStreamingSql once its caller is checked.
 func (d cacheData) executeStreaming(ctx context.Context, req *spannerpb.ExecuteSqlRequest, send func(*spannerpb.PartialResultSet) error) error {
+	if _, err := optimizerVersion(req); err != nil {
+		return err
+	}
 	if planModes[req.GetQueryMode()] {
 		var last *spannerpb.PartialResultSet
 		stats, err := d.s.servePlanned(ctx, req, func(r *spannerpb.ExecuteSqlRequest, began *spannerpb.Transaction) (*spannerpb.ResultSetStats, []byte, error) {
@@ -209,38 +215,47 @@ func (d cacheData) executeStreaming(ctx context.Context, req *spannerpb.ExecuteS
 
 // restQueryMode is the query mode of a REST executeSql or
 // executeStreamingSql call, read from its body, which is put back for
-// whoever answers the call; ok is false for any other call.
-func restQueryMode(r *http.Request) (spannerpb.ExecuteSqlRequest_QueryMode, bool) {
+// whoever answers the call, and whether the call sets an optimizer
+// version; ok is false for any other call.
+func restQueryMode(r *http.Request) (mode spannerpb.ExecuteSqlRequest_QueryMode, optimizer, ok bool) {
 	if r.Method != http.MethodPost || !restExecuteSQL.MatchString(r.URL.Path) || r.Body == nil {
-		return 0, false
+		return 0, false, false
 	}
 	b, err := io.ReadAll(r.Body)
 	r.Body = io.NopCloser(bytes.NewReader(b))
 	if err != nil {
-		return 0, false
+		return 0, false, false
 	}
 	var body struct {
-		QueryMode json.RawMessage `json:"queryMode"`
+		QueryMode    json.RawMessage `json:"queryMode"`
+		QueryOptions struct {
+			OptimizerVersion string `json:"optimizerVersion"`
+		} `json:"queryOptions"`
 	}
-	if json.Unmarshal(b, &body) != nil || len(body.QueryMode) == 0 {
-		return spannerpb.ExecuteSqlRequest_NORMAL, true
+	if json.Unmarshal(b, &body) != nil {
+		return spannerpb.ExecuteSqlRequest_NORMAL, false, true
+	}
+	optimizer = body.QueryOptions.OptimizerVersion != ""
+	if len(body.QueryMode) == 0 {
+		return spannerpb.ExecuteSqlRequest_NORMAL, optimizer, true
 	}
 	var name string
 	if json.Unmarshal(body.QueryMode, &name) == nil {
-		return spannerpb.ExecuteSqlRequest_QueryMode(spannerpb.ExecuteSqlRequest_QueryMode_value[name]), true
+		return spannerpb.ExecuteSqlRequest_QueryMode(spannerpb.ExecuteSqlRequest_QueryMode_value[name]), optimizer, true
 	}
 	var n int32
 	if json.Unmarshal(body.QueryMode, &n) == nil {
-		return spannerpb.ExecuteSqlRequest_QueryMode(n), true
+		return spannerpb.ExecuteSqlRequest_QueryMode(n), optimizer, true
 	}
-	return spannerpb.ExecuteSqlRequest_NORMAL, true
+	return spannerpb.ExecuteSqlRequest_NORMAL, optimizer, true
 }
 
 // claimsRESTQuery says whether the front answers a REST query call: one
-// in a mode with a plan, or WITH_STATS.
+// in a mode with a plan, or WITH_STATS, or one that sets an optimizer
+// version, which the front checks (optimizer.go).
 func claimsRESTQuery(r *http.Request) bool {
-	m, ok := restQueryMode(r)
-	return ok && (planModes[m] || m == spannerpb.ExecuteSqlRequest_WITH_STATS)
+	m, optimizer, ok := restQueryMode(r)
+	return ok && (planModes[m] || m == spannerpb.ExecuteSqlRequest_WITH_STATS || optimizer)
 }
 
 // serveRESTQuery answers a REST query call claimsRESTQuery claimed, as the

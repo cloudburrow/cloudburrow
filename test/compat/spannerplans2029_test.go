@@ -266,14 +266,18 @@ func (p planView) seeking() []*sppb.PlanNode {
 // returns: an operator's latency and cpu_time are cumulative, never below a
 // relational child's; a Table or Index Scan's filtered_rows are its
 // scanned_rows less its rows; the root's execution summary has its start
-// and end timestamps; the query statistics have is_graph_query and
-// remote_server_calls.
+// and end timestamps; the query statistics have is_graph_query,
+// remote_server_calls and optimizer_version (the default 8 for a query that
+// sets none). A Table or Index Scan with a Seek Condition has a Seek Count,
+// its executions, unless it is on the map side of a Distributed Cross
+// Apply; a full scan has none (#2029's seventh branch, planstats.go).
 func profiledAsSpanner(t *testing.T, what string, p planView, qs map[string]any) {
 	t.Helper()
 	ms := func(n *sppb.PlanNode, k string) float64 {
 		f, _ := strconv.ParseFloat(n.GetExecutionStats().GetFields()[k].GetStructValue().GetFields()["total"].GetStringValue(), 64)
 		return f
 	}
+	remote := p.mapSideOfDistributedApply()
 	for _, n := range p.nodes {
 		if n.GetKind() != sppb.PlanNode_RELATIONAL || n.GetExecutionStats() == nil {
 			continue
@@ -289,6 +293,13 @@ func profiledAsSpanner(t *testing.T, what string, p planView, qs map[string]any)
 			}
 		}
 		if st := md(n, "scan_type"); n.GetDisplayName() == "Scan" && (st == "TableScan" || st == "IndexScan") {
+			_, has := n.GetExecutionStats().GetFields()["Seek Count"]
+			want := p.linkTypes(n)["Seek Condition"] && !remote[n.GetIndex()]
+			execs := n.GetExecutionStats().GetFields()["execution_summary"].GetStructValue().GetFields()["num_executions"].GetStringValue()
+			if has != want || has && strconv.FormatInt(statInt(n, "Seek Count"), 10) != execs {
+				t.Errorf("%s: Scan %d (%s): Seek Count %v (present %v), executions %s; want it present %v, its executions", what, n.GetIndex(),
+					md(n, "scan_target"), n.GetExecutionStats().GetFields()["Seek Count"].AsInterface(), has, execs, want)
+			}
 			if statInt(n, "filtered_rows") != statInt(n, "scanned_rows")-statInt(n, "rows") || n.GetExecutionStats().GetFields()["filtered_rows"] == nil {
 				t.Errorf("%s: Scan %d: rows %d, scanned_rows %d, filtered_rows %d", what, n.GetIndex(), statInt(n, "rows"), statInt(n, "scanned_rows"), statInt(n, "filtered_rows"))
 			}
@@ -303,6 +314,33 @@ func profiledAsSpanner(t *testing.T, what string, p planView, qs map[string]any)
 	if qs["remote_server_calls"] != "0/0" || (qs["is_graph_query"] != "true" && qs["is_graph_query"] != "false") {
 		t.Errorf("%s: query_stats remote_server_calls %v, is_graph_query %v", what, qs["remote_server_calls"], qs["is_graph_query"])
 	}
+	if qs["optimizer_version"] != "8" {
+		t.Errorf("%s: query_stats optimizer_version %v, want Spanner's default 8", what, qs["optimizer_version"])
+	}
+}
+
+// mapSideOfDistributedApply are the indexes of the nodes under the Map
+// side of a Distributed Cross Apply (or Outer Apply).
+func (p planView) mapSideOfDistributedApply() map[int32]bool {
+	out := map[int32]bool{}
+	var walk func(i int32, remote bool)
+	walk = func(i int32, remote bool) {
+		if out[i] {
+			return
+		}
+		if remote {
+			out[i] = true
+		}
+		n := p.nodes[i]
+		dist := strings.HasPrefix(n.GetDisplayName(), "Distributed ") && strings.HasSuffix(n.GetDisplayName(), " Apply")
+		for _, l := range n.GetChildLinks() {
+			walk(l.GetChildIndex(), remote || dist && l.GetType() == "Map")
+		}
+	}
+	if len(p.nodes) > 0 {
+		walk(0, false)
+	}
+	return out
 }
 
 func statInt(n *sppb.PlanNode, k string) int64 {
