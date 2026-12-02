@@ -266,7 +266,7 @@ COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetw
   InternalLBAndPSCEndpointCarryVMTraffic2140 VMIdentityThroughALoadBalancerAndSecureWebProxy
   CloudNATTranslatesVMTraffic2140 CloudNATEndpointIndependentMappingAndDynamicPorts2140
   SharedVPCThroughTheGoClient2140 SharedVPCIndividualSubnetsThroughTheGoClient2140
-  CloudDNSPrivateZonesFromVMs2350"
+  CloudDNSPrivateZonesFromVMs2350 CloudDNSRound2FromVMs2350"
 COMPAT_VPC_VM_TESTS="^Test($(echo "$COMPAT_VPC_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 
 # The nightly spark shard's tests (COMPAT_SPARK_TESTS): BigQuery's Spark
@@ -310,8 +310,10 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # gkeupgrade from 5 to 6, sqlreplicas from 8 to 10, run from 17 to 20,
 # crossservice from 18 to 21 and emulators from 11 to 13 (their fullest
 # part is one long test, but their other parts had reached 12.5 to 13.1
-# minutes), with every test's weight refreshed from that run.
-COMPAT_SHARD_PARTS="storage:11 served:13 gke:9 gkeupgrade:6 computevms:7 vpcvms:4 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:4 acceptance:1 iam:2 localai:9 localaispeech:10 remotehosts:5"
+# minutes), with every test's weight refreshed from that run. vpcvms went
+# from 4 parts to 5 with Cloud DNS round 2's VM test and the policy tabs'
+# WCAG time (#2350): about 678 s of tests a part at 4, 542 s at 5.
+COMPAT_SHARD_PARTS="storage:11 served:13 gke:9 gkeupgrade:6 computevms:7 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:4 acceptance:1 iam:2 localai:9 localaispeech:10 remotehosts:5"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
 # w a browser test on an instance of its own, x a step of the shard's), that
 # compat_part_items balances the parts by; scripts/compat-durations.sh
@@ -342,7 +344,9 @@ COMPAT_DURATIONS=${COMPAT_DURATIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pw
 # And Compute Engine with Cloud Storage or Cloud Run (#2245): image import
 # from a Cloud Storage tarball and a virtual disk, booted as VMs, and Cloud
 # Run's Serverless VPC Access connectors and Direct VPC egress to VMs
-# (TestRun*2140), as COMPUTE; and the Vertex AI Pipelines jobs,
+# (TestRun*2140), as COMPUTE, and a Cloud Run service resolving a VM by a
+# Cloud DNS private zone's name through its Direct VPC egress (#2350,
+# TestCloudRunResolvesPrivateZones2350); and the Vertex AI Pipelines jobs,
 # schedules (#2173) and resolver and limits (#2205), whose tasks run in the pipeline task image ci.yml
 # pulls for this shard, on the Vertex AI endpoint Cloud Run starts.
 # And Cloud Run's own tests (TestRun*) with gcloud's and Terraform's of
@@ -361,7 +365,8 @@ COMPAT_CROSSSERVICE_TEST_NAMES="ArtifactRegistryCleanupPolicies
   StorageInsightsActivityViews StorageInsightsDatasetConfigChecks
   StorageInsightsLinkedDataset TerraformStorageInsightsDatasetConfig
   ComputeImageImportFromCloudStorageThroughTheGoClient ComputeImageImportFromAVirtualDiskThroughTheGoClient
-  VertexAIPipelineJobs VertexAIPipelineSchedules VertexAIPipelineResolverAndLimits"
+  VertexAIPipelineJobs VertexAIPipelineSchedules VertexAIPipelineResolverAndLimits
+  CloudRunResolvesPrivateZones2350"
 COMPAT_CROSSSERVICE_TESTS="^Test((Gcloud|Terraform|GcloudAndTerraform)?Eventarc[A-Za-z0-9_]*|((Gcloud|Terraform)(Run|CloudRun|CloudFunctions)|Run)[A-Za-z0-9_]*|$(echo "$COMPAT_CROSSSERVICE_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 
 # The sqlreplicas shard's tests, by name: every Cloud SQL test of high
@@ -485,7 +490,7 @@ COMPAT_BROWSER_VPCVMS_TEST_NAMES="ComputeA1Screens ComputeA1ScreensMeetWCAG
   RouterNamedSetsThroughTheBrowser2140d RouterRoutePoliciesAndNamedSetsMeetWCAG2140d
   PrivateNATMeetsWCAG2140 PrivateNATThroughTheBrowser2140
   ServerlessVPCAccessMeetsWCAG2140 ServerlessVPCAccessThroughTheBrowser2140
-  CloudDNSMeetsWCAG2350 CloudDNSThroughTheBrowser2350
+  CloudDNSMeetsWCAG2350 CloudDNSThroughTheBrowser2350 CloudDNSPoliciesThroughTheBrowser2350
   FirewallRuleLogsThroughTheBrowser
   LoadBalancerEditThroughTheBrowser2160 CloudArmorThroughTheBrowser2160 CloudArmorRound3ThroughTheBrowser2160
   CloudCDNThroughTheBrowser2160 IAPThroughTheBrowser2160 IAPTCPThroughTheBrowser2160 IAPBrowserSignIn2160

@@ -25,7 +25,12 @@
 # instances beside them, about twice their time there: TestGcloudDNS 74 s,
 # TestTerraformDNS 35 s (217 s with its provider slow to start),
 # TestCloudDNSPrivateZonesFromVMs2350 244 s, TestGKEPodsResolveCloudDNSPrivateZones2350
-# 69 s, TestCloudDNSMeetsWCAG2350 8 s.
+# 69 s, TestCloudDNSMeetsWCAG2350 8 s. Round 2 the same way: TestGcloudDNSPolicies2350
+# 26 s, TestTerraformDNSPolicies2350 52 s (given 120, google-beta downloaded too),
+# TestCloudDNSRound2FromVMs2350 73 s, TestCloudRunResolvesPrivateZones2350 74 s
+# (crossservice), TestCloudDNSMeetsWCAG2350 21 s with the policy tabs;
+# TestCloudDNSPoliciesThroughTheBrowser2350 (1 s) and
+# TestCloudDNSPoliciesThroughTheGoClient2350 are under 2 s.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -169,6 +174,7 @@ crossservice	b	TestWorkflowsThroughTheBrowser	3
 crossservice	c	TestArtifactRegistryCleanupPolicies	240
 crossservice	c	TestCloudAssetAnalyzeIamPolicyLongrunningBigQuery	7
 crossservice	c	TestCloudAssetAnalyzeIamPolicyServiceResources	6
+crossservice	c	TestCloudRunResolvesPrivateZones2350	150
 crossservice	c	TestComputeImageImportFromAVirtualDiskThroughTheGoClient	452
 crossservice	c	TestComputeImageImportFromCloudStorageThroughTheGoClient	267
 crossservice	c	TestEventarcAdvancedBusToCloudRun	35
@@ -1236,6 +1242,7 @@ served	c	TestGcloudComputeNetworks	65
 served	c	TestGcloudComputeRegionalDisks	97
 served	c	TestGcloudComputeWorkloadPolicies	55
 served	c	TestGcloudDNS	150
+served	c	TestGcloudDNSPolicies2350	52
 served	c	TestGcloudFilestore	41
 served	c	TestGcloudKMS	58
 served	c	TestGcloudKMSDeleteKeyRing	4
@@ -1331,6 +1338,7 @@ served	c	TestTerraformComputeRegionDisk	73
 served	c	TestTerraformComputeRegionDiskHyperdiskHA	84
 served	c	TestTerraformComputeWorkloadPolicyGroup	27
 served	c	TestTerraformDNS	220
+served	c	TestTerraformDNSPolicies2350	120
 served	c	TestTerraformFilestore	95
 served	c	TestTerraformIdentityAwareProxy	21
 served	c	TestTerraformKMS	32
@@ -1844,7 +1852,7 @@ vpcvms	b	TestCertificateManagerThroughTheBrowser2160	3
 vpcvms	b	TestCloudArmorRound3ThroughTheBrowser2160	4
 vpcvms	b	TestCloudArmorThroughTheBrowser2160	2
 vpcvms	b	TestCloudCDNThroughTheBrowser2160	3
-vpcvms	b	TestCloudDNSMeetsWCAG2350	16
+vpcvms	b	TestCloudDNSMeetsWCAG2350	42
 vpcvms	b	TestCloudDNSThroughTheBrowser2350	4
 vpcvms	b	TestCloudRouterAndNATMeetWCAG2140	13
 vpcvms	b	TestCloudRouterAndNATThroughTheBrowser	2
@@ -1880,6 +1888,7 @@ vpcvms	b	TestShieldedVMConsole2181	64
 vpcvms	b	TestShieldedVMConsole2181MeetsWCAG	11
 vpcvms	b	TestTrustConfigsAndClientAuthenticationThroughTheBrowser2160	2
 vpcvms	c	TestCloudDNSPrivateZonesFromVMs2350	490
+vpcvms	c	TestCloudDNSRound2FromVMs2350	150
 vpcvms	c	TestCloudNATEndpointIndependentMappingAndDynamicPorts2140	223
 vpcvms	c	TestCloudNATGivesVMsWithoutExternalIPsEgress	59
 vpcvms	c	TestCloudNATTranslatesVMTraffic2140	143

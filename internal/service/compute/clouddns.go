@@ -108,6 +108,12 @@ func (s *Server) DNSTargetDial(ctx context.Context, network, ip string) (net.Con
 	if s.opts.LB == nil {
 		return nil, errors.New("instances' ports are not reachable here")
 	}
+	// To the target's own address, as Google sends it: a DNS server may
+	// listen on its interface's address alone, which the load balancers'
+	// tunnel to the instance's loopback would not reach.
+	if d, ok := s.opts.LB.(InstanceDialer); ok {
+		return d.InstanceDial(ctx, ep.vm, net.JoinHostPort(ip, "53"))
+	}
 	for {
 		addr, err := s.opts.LB.InstanceAddr(ctx, ep.vm, 53)
 		if err == nil {
@@ -120,6 +126,13 @@ func (s *Server) DNSTargetDial(ctx context.Context, network, ip string) (net.Con
 		case <-time.After(300 * time.Millisecond):
 		}
 	}
+}
+
+// InstanceDialer is LBBackends that also connects, over TCP, from inside
+// a running instance to an address of its own (host:port): a Cloud DNS
+// private forwarding target is reached at the VM's address.
+type InstanceDialer interface {
+	InstanceDial(ctx context.Context, vm VMSpec, addr string) (net.Conn, error)
 }
 
 // DNSResolverAddress is a server policy's inbound forwarding entry point:

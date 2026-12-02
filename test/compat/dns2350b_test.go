@@ -342,7 +342,7 @@ func TestGcloudDNSPolicies2350(t *testing.T) {
 	gc("dns", "response-policies", "rules", "create", "r1", "--response-policy", rp, "--dns-name", "*.googleapis.com.",
 		"--local-data", "name=*.googleapis.com.,type=A,ttl=300,rrdatas=199.36.153.4")
 	gc("dns", "response-policies", "rules", "create", "r2", "--response-policy", rp, "--dns-name", "www.googleapis.com.", "--behavior", "bypassResponsePolicy")
-	if out := gc("dns", "response-policies", "rules", "list", "--response-policy", rp, "--format=value(ruleName)"); !strings.Contains(out, "r1") || !strings.Contains(out, "r2") {
+	if out := gc("dns", "response-policies", "rules", "list", rp, "--format=value(ruleName)"); !strings.Contains(out, "r1") || !strings.Contains(out, "r2") {
 		t.Errorf("rules list: %q", out)
 	}
 	if r, err := svc.ResponsePolicyRules.Get(p, rp, "r1").Do(); err != nil || r.LocalData == nil || r.LocalData.LocalDatas[0].Rrdatas[0] != "199.36.153.4" {
@@ -392,6 +392,13 @@ func TestTerraformDNSPolicies2350(t *testing.T) {
 	sfx := dnsSuffix()
 	conf := func(logging bool, ip string) string {
 		return fmt.Sprintf(`
+terraform {
+  required_providers {
+    google      = { source = "hashicorp/google", version = %[5]q }
+    google-beta = { source = "hashicorp/google-beta", version = %[5]q }
+  }
+}
+
 resource "google_compute_network" "n" {
   project                 = %[1]q
   name                    = "tf-dnspol-%[2]s"
@@ -440,7 +447,9 @@ resource "google_dns_response_policy_rule" "r" {
   }
 }
 
+# behavior (passthru) is google-beta's alone.
 resource "google_dns_response_policy_rule" "pass" {
+  provider        = google-beta
   project         = %[1]q
   response_policy = google_dns_response_policy.rp.response_policy_name
   rule_name       = "pass"
@@ -481,9 +490,15 @@ resource "google_dns_managed_zone" "peer" {
     }
   }
 }
-`, m.project, sfx, logging, ip)
+`, m.project, sfx, logging, ip, googleProviderVersion)
 	}
-	m.write(conf(true, "192.0.2.1"))
+	// Its own required_providers, with google-beta: m.write would add a second.
+	write := func(body string) {
+		if err := os.WriteFile(filepath.Join(m.dir, "main.tf"), []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(conf(true, "192.0.2.1"))
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
 	if pol, err := svc.Policies.Get(m.project, "tf-pol-"+sfx).Do(); err != nil || !pol.EnableLogging || len(pol.AlternativeNameServerConfig.TargetNameServers) != 2 {
@@ -492,6 +507,9 @@ resource "google_dns_managed_zone" "peer" {
 	if r, err := svc.ResponsePolicyRules.Get(m.project, "tf-rp-"+sfx, "r").Do(); err != nil || r.LocalData.LocalDatas[0].Rrdatas[0] != "192.0.2.1" {
 		t.Fatalf("the rule Terraform made: %+v %v", r, err)
 	}
+	if r, err := svc.ResponsePolicyRules.Get(m.project, "tf-rp-"+sfx, "pass").Do(); err != nil || r.Behavior != "bypassResponsePolicy" {
+		t.Fatalf("the passthru rule Terraform made: %+v %v", r, err)
+	}
 	if z, err := svc.ManagedZones.Get(m.project, "tf-fwd-"+sfx).Do(); err != nil || z.ForwardingConfig == nil {
 		t.Fatalf("the forwarding zone Terraform made: %+v %v", z, err)
 	}
@@ -499,7 +517,7 @@ resource "google_dns_managed_zone" "peer" {
 		t.Fatalf("the peering zone Terraform made: %+v %v", z, err)
 	}
 	m.planClean()
-	m.write(conf(false, "192.0.2.2"))
+	write(conf(false, "192.0.2.2"))
 	m.apply()
 	if pol, _ := svc.Policies.Get(m.project, "tf-pol-"+sfx).Do(); pol == nil || pol.EnableLogging {
 		t.Fatalf("the policy after the update: %+v", pol)

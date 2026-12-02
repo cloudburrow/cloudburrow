@@ -84,7 +84,9 @@ resolver, in Google's order (dns/docs/zones/zones-overview):
 A forwarding target or alternative name server in an RFC 1918 range, or with
 `forwardingPath: private`, is reached through the VPC network: the running VM of the network
 with that address, over TCP on port 53, once the network's firewall rules allow
-`35.199.192.0/19` in on the port. Other targets are asked directly from the host.
+`35.199.192.0/19` in on the port. The query reaches the target's own address from inside that VM,
+so a DNS server that listens on its interface's address alone answers. Other targets are asked
+directly from the host.
 
 The instance's cluster runs the VMs. Each Kubernetes Engine cluster is a kind cluster of its own.
 Each of these clusters' CoreDNS gets one server block per name Cloud DNS may answer for its pods
