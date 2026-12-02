@@ -189,6 +189,13 @@ type Server struct {
 	mu sync.Mutex
 	// kms is Cloud KMS, for disks' customer-managed keys (#2206).
 	kms KeyService
+	// sd is Service Directory, where forwarding rules register (#2357,
+	// sdregister.go); nil registers nothing.
+	sd ServiceDirectory
+	// afterUnlock are what a call left to do once s.mu is released
+	// (Cloud DNS's zones, which read this server's networks): Do runs
+	// them.
+	afterUnlock []func()
 	// openKeys are the unwrapped data keys of encrypted disks and
 	// snapshots this process has opened, by wrapped key (diskkeys.go);
 	// never saved.

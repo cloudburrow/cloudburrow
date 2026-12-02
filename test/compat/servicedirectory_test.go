@@ -272,8 +272,8 @@ func TestServiceDirectoryThroughTheGoClient(t *testing.T) {
 
 // TestServiceDirectoryV1Beta1ThroughTheGoClient (#2357): the v1beta1
 // client, over gRPC, reads and writes the same records as v1, with
-// metadata for annotations and create and update times; a workload's
-// policy is 501.
+// metadata for annotations and create and update times; a workload,
+// which no API makes, has no policy (NOT_FOUND).
 // covers: google.cloud.servicedirectory.v1beta1.RegistrationService/CreateNamespace, google.cloud.servicedirectory.v1beta1.RegistrationService/GetNamespace, google.cloud.servicedirectory.v1beta1.RegistrationService/ListNamespaces, google.cloud.servicedirectory.v1beta1.RegistrationService/UpdateNamespace, google.cloud.servicedirectory.v1beta1.RegistrationService/DeleteNamespace, google.cloud.servicedirectory.v1beta1.RegistrationService/CreateService, google.cloud.servicedirectory.v1beta1.RegistrationService/GetService, google.cloud.servicedirectory.v1beta1.RegistrationService/ListServices, google.cloud.servicedirectory.v1beta1.RegistrationService/UpdateService, google.cloud.servicedirectory.v1beta1.RegistrationService/DeleteService, google.cloud.servicedirectory.v1beta1.RegistrationService/CreateEndpoint, google.cloud.servicedirectory.v1beta1.RegistrationService/GetEndpoint, google.cloud.servicedirectory.v1beta1.RegistrationService/ListEndpoints, google.cloud.servicedirectory.v1beta1.RegistrationService/UpdateEndpoint, google.cloud.servicedirectory.v1beta1.RegistrationService/DeleteEndpoint, google.cloud.servicedirectory.v1beta1.RegistrationService/GetIamPolicy, google.cloud.servicedirectory.v1beta1.RegistrationService/SetIamPolicy, google.cloud.servicedirectory.v1beta1.RegistrationService/TestIamPermissions, google.cloud.servicedirectory.v1beta1.LookupService/ResolveService
 func TestServiceDirectoryV1Beta1ThroughTheGoClient(t *testing.T) {
 	h := New(t)
@@ -351,7 +351,7 @@ func TestServiceDirectoryV1Beta1ThroughTheGoClient(t *testing.T) {
 	if got, err := v1.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: svc.GetName()}); err != nil || len(got.GetBindings()) != 1 {
 		t.Errorf("v1 reads v1beta1's policy: %v %v", got, err)
 	}
-	if _, err := reg.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: ns + "/workloads/w"}); status.Code(err) != codes.Unimplemented {
+	if _, err := reg.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: ns + "/workloads/w"}); status.Code(err) != codes.NotFound {
 		t.Errorf("a workload's policy: %v", err)
 	}
 	if _, err := reg.TestIamPermissions(ctx, &iampb.TestIamPermissionsRequest{Resource: ns, Permissions: []string{"servicedirectory.namespaces.get"}}); err != nil {
@@ -541,7 +541,6 @@ func TestTerraformServiceDirectory(t *testing.T) {
 	h := New(t)
 	reg := sdClients(t, h)["grpc"].reg
 	dns := dnsClient(t, h)
-	ctx := h.Context()
 	m := newTFModule(t)
 	sfx := sdSuffix()
 	number := strconv.FormatInt(resource.ProjectNumber(m.project), 10)
@@ -623,18 +622,18 @@ resource "google_dns_managed_zone" "sd" {
 	m.must("init", "-input=false", "-no-color")
 	m.apply()
 	ns := "projects/" + m.project + "/locations/us-central1/namespaces/tf-ns-" + sfx
-	if n, err := reg.GetNamespace(ctx, &sdpb.GetNamespaceRequest{Name: ns}); err != nil || n.GetLabels()["team"] != "a" {
+	if n, err := reg.GetNamespace(h.Context(), &sdpb.GetNamespaceRequest{Name: ns}); err != nil || n.GetLabels()["team"] != "a" {
 		t.Fatalf("the namespace Terraform made: %v %v", n, err)
 	}
-	if v, err := reg.GetService(ctx, &sdpb.GetServiceRequest{Name: ns + "/services/web"}); err != nil || v.GetAnnotations()["protocol"] != "https" {
+	if v, err := reg.GetService(h.Context(), &sdpb.GetServiceRequest{Name: ns + "/services/web"}); err != nil || v.GetAnnotations()["protocol"] != "https" {
 		t.Fatalf("the service Terraform made: %v %v", v, err)
 	}
-	e, err := reg.GetEndpoint(ctx, &sdpb.GetEndpointRequest{Name: ns + "/services/web/endpoints/e1"})
+	e, err := reg.GetEndpoint(h.Context(), &sdpb.GetEndpointRequest{Name: ns + "/services/web/endpoints/e1"})
 	if err != nil || e.GetPort() != 443 || e.GetNetwork() != "projects/"+number+"/locations/global/networks/tf-sdnet-"+sfx {
 		t.Fatalf("the endpoint Terraform made: %v %v", e, err)
 	}
 	for res, member := range map[string]string{ns: "user:viewer@example.com", ns + "/services/web": "user:editor@example.com"} {
-		pol, err := reg.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: res})
+		pol, err := reg.GetIamPolicy(h.Context(), &iampb.GetIamPolicyRequest{Resource: res})
 		if err != nil || len(pol.GetBindings()) != 1 || pol.GetBindings()[0].GetMembers()[0] != member {
 			t.Errorf("the policy of %s: %v %v", res, pol, err)
 		}
@@ -646,15 +645,15 @@ resource "google_dns_managed_zone" "sd" {
 	m.planClean()
 	write(conf(8443, "b"))
 	m.apply()
-	if e, err := reg.GetEndpoint(ctx, &sdpb.GetEndpointRequest{Name: ns + "/services/web/endpoints/e1"}); err != nil || e.GetPort() != 8443 {
+	if e, err := reg.GetEndpoint(h.Context(), &sdpb.GetEndpointRequest{Name: ns + "/services/web/endpoints/e1"}); err != nil || e.GetPort() != 8443 {
 		t.Errorf("the endpoint after the update: %v %v", e, err)
 	}
-	if n, err := reg.GetNamespace(ctx, &sdpb.GetNamespaceRequest{Name: ns}); err != nil || n.GetLabels()["team"] != "b" {
+	if n, err := reg.GetNamespace(h.Context(), &sdpb.GetNamespaceRequest{Name: ns}); err != nil || n.GetLabels()["team"] != "b" {
 		t.Errorf("the namespace after the update: %v %v", n, err)
 	}
 	m.planClean()
 	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
-	if _, err := reg.GetNamespace(ctx, &sdpb.GetNamespaceRequest{Name: ns}); status.Code(err) != codes.NotFound {
+	if _, err := reg.GetNamespace(h.Context(), &sdpb.GetNamespaceRequest{Name: ns}); status.Code(err) != codes.NotFound {
 		t.Errorf("the namespace after destroy: %v", err)
 	}
 }

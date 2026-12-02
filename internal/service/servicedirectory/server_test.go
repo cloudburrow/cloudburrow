@@ -307,7 +307,7 @@ func TestIAM(t *testing.T) {
 	if _, err := a.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: ns + "/services/none"}); code(err) != codes.NotFound {
 		t.Errorf("a missing service's policy: %v", err)
 	}
-	if _, err := a.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: ns + "/workloads/w"}); code(err) != codes.Unimplemented {
+	if _, err := a.GetIamPolicy(ctx, &iampb.GetIamPolicyRequest{Resource: ns + "/workloads/w"}); code(err) != codes.NotFound {
 		t.Errorf("a workload's policy: %v", err)
 	}
 	r, err := a.TestIamPermissions(ctx, &iampb.TestIamPermissionsRequest{Resource: ns, Permissions: []string{"servicedirectory.namespaces.get"}})
