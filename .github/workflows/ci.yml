@@ -656,16 +656,27 @@ jobs:
           if-no-files-found: error
           overwrite: true
 
-  # make build on macOS, after the Linux Go 1.27 build: its CLI around that
-  # build's embedded binaries, which build-embedded-macos makes on macOS.
-  build-macos:
-    name: build (macos-latest, go 1.27)
+  # The build cache of the CLI's dependencies outside this module, compiled
+  # as make build compiles them (go build -trimpath), in
+  # scripts/race-warm.sh's groups, one job a group, for build-macos. Its
+  # make build compiled in 2.7 minutes when setup-go restored a build
+  # cache holding them (run 46636109120) and ran past the job's 15 minutes
+  # when it restored an empty one (run 46597544467: setup-go's cache is
+  # shared by every macOS job and saved by whichever ends first, so what
+  # it holds varies from run to run; 8 to 12 minutes in the others). As
+  # race-warm does for race-binaries, every run compiles these cold, the
+  # groups side by side, beside the Linux build build-macos waits for, and
+  # each job's build cache goes to build-macos as an artifact.
+  build-warm-macos:
+    name: build cache (macos-latest, go 1.27, ${{ matrix.part }} of 3)
     if: github.event_name != 'merge_group' && github.event_name != 'pull_request'
     runs-on: macos-latest
     timeout-minutes: 15
-    needs: [bigquery-emulator, build]
-    env:
-      BQENGINE_FLAGS: -prebuilt
+    strategy:
+      fail-fast: false
+      matrix:
+        # scripts/race-warm.sh's RACE_WARM_PARTS (test/repo checks).
+        part: [1, 2, 3]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -681,6 +692,75 @@ jobs:
           path: ~/go/pkg/mod/cache/download
           key: go-mod-${{ hashFiles('go.sum') }}
           restore-keys: go-mod-
+      - name: Go's build cache directory
+        id: gopaths
+        run: echo "build=$(go env GOCACHE)" >> "$GITHUB_OUTPUT"
+      - name: go build -trimpath (scripts/race-warm.sh pkgs ${{ matrix.part }})
+        run: |
+          scripts/race-warm.sh pkgs ${{ matrix.part }} > "$RUNNER_TEMP/build-warm.txt"
+          wc -l < "$RUNNER_TEMP/build-warm.txt"
+          xargs go build -trimpath < "$RUNNER_TEMP/build-warm.txt"
+      - name: Pack the build cache
+        env:
+          GOCACHE_DIR: ${{ steps.gopaths.outputs.build }}
+        run: |
+          tar -cf - -C "$GOCACHE_DIR" . | zstd -T0 -3 -q -o "$RUNNER_TEMP/build-warm.tar.zst"
+          ls -l "$RUNNER_TEMP/build-warm.tar.zst"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: build-warm-macos-latest-go1.27-${{ matrix.part }}
+          path: ${{ runner.temp }}/build-warm.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  # make build on macOS, after the Linux Go 1.27 build: its CLI around that
+  # build's embedded binaries, which build-embedded-macos makes on macOS,
+  # from build-warm-macos's build cache of its dependencies, so what is
+  # left to compile is this module's packages.
+  build-macos:
+    name: build (macos-latest, go 1.27)
+    if: github.event_name != 'merge_group' && github.event_name != 'pull_request'
+    runs-on: macos-latest
+    timeout-minutes: 15
+    needs: [bigquery-emulator, build, build-warm-macos]
+    env:
+      BQENGINE_FLAGS: -prebuilt
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Not setup-go's cache: see build-warm-macos.
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          check-latest: false
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: build-warm-macos-latest-go1.27-*
+          path: ${{ runner.temp }}/build-warm
+      # As race-binaries merges race-warm's: Go's build cache is
+      # content-addressed, so the same file from two of them is the same
+      # file.
+      - name: Merge the build-warm build caches
+        run: |
+          cache=$(go env GOCACHE)
+          mkdir -p "$cache"
+          n=0
+          for f in "$RUNNER_TEMP"/build-warm/*/build-warm.tar.zst; do
+            zstd -dc -q "$f" | tar -xf - -C "$cache"
+            n=$((n + 1))
+          done
+          [ "$n" = 3 ] || { echo "merged $n build-warm caches; want 3"; exit 1; }
+          du -sh "$cache"
       # The emulator binaries the bigquery-emulator job built, each checked
       # against the sums it reported, for make build (#1087).
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -2718,7 +2798,7 @@ jobs:
   # failure, so a broken main is a single thing to watch.
   report-main-failure:
     name: report main failure
-    needs: [bigquery-emulator, bigquery-emulator-patches, check, unit, race-warm, race-binaries, unit-cli, build, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, compat, compat-coverage]
+    needs: [bigquery-emulator, bigquery-emulator-patches, check, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, compat, compat-coverage]
     if: failure() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -2748,7 +2828,7 @@ jobs:
   # And a green main closes that issue, so it never outlives the problem.
   report-main-recovered:
     name: report main recovered
-    needs: [bigquery-emulator, bigquery-emulator-patches, check, unit, race-warm, race-binaries, unit-cli, build, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, compat, compat-coverage]
+    needs: [bigquery-emulator, bigquery-emulator-patches, check, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, build-onnx, builtin-storage, cross, modules, integration, compat, compat-coverage]
     if: success() && github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -2776,7 +2856,7 @@ jobs:
     name: ci-green
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, unit, race-warm, race-binaries, unit-cli, build, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-images, cross, integration, localai-models, compat, compat-coverage]
+    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-images, cross, integration, localai-models, compat, compat-coverage]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:
