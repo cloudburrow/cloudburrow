@@ -16640,9 +16640,9 @@
     "Key": "compute",
     "Title": "Compute Engine API (v1): VPC networking",
     "counts": {
-      "Implemented": 256,
-      "Unimplemented": 64,
-      "Verified": 266
+      "Implemented": 255,
+      "Unimplemented": 54,
+      "Verified": 277
     },
     "rows": [
       {
@@ -16667,7 +16667,8 @@
         "tests": [
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
           "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
-          "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient"
+          "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
         ]
       },
       {
@@ -16999,6 +17000,7 @@
         "tests": [
           "test/compat/backupdrcompute_test.go:57 TestBackupDRComputeVMAndDiskRoundTrip",
           "test/compat/computediskciphertext_test.go:51 TestComputeDiskVolumeIsCiphertextWhileTheVMWrites",
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
           "test/compat/computevmstools_test.go:178 TestTerraformComputeInstance"
         ]
@@ -17578,7 +17580,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/computemigabandon2319_test.go:242 TestGcloudComputeMIGAbandonInstances2319",
-          "test/compat/computemigabandon2319_test.go:44 TestComputeMIGAbandonInstances2319"
+          "test/compat/computemigabandon2319_test.go:44 TestComputeMIGAbandonInstances2319",
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
         ]
       },
       {
@@ -17590,13 +17593,17 @@
         "method": "compute.instanceGroupManagers.applyUpdatesToInstances",
         "status": "Verified",
         "tests": [
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319",
           "test/compat/computeupdates2139_test.go:28 TestComputeRollingUpdatesThroughTheGoClient2139"
         ]
       },
       {
         "method": "compute.instanceGroupManagers.createInstances",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigstateful2319_test.go:371 TestGcloudComputeMIGStateful2319",
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
+        ]
       },
       {
         "method": "compute.instanceGroupManagers.delete",
@@ -17613,13 +17620,17 @@
         "method": "compute.instanceGroupManagers.deleteInstances",
         "status": "Verified",
         "tests": [
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319",
           "test/compat/connectiondraining2226_test.go:61 TestComputeConnectionDraining2226"
         ]
       },
       {
         "method": "compute.instanceGroupManagers.deletePerInstanceConfigs",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigstateful2319_test.go:371 TestGcloudComputeMIGStateful2319",
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
+        ]
       },
       {
         "method": "compute.instanceGroupManagers.get",
@@ -17645,6 +17656,7 @@
           "test/compat/computemigrepairzone2275_test.go:39 TestComputeMIGRepairZone2275",
           "test/compat/computemigstandby2283_test.go:276 TestTerraformComputeMIGStandbyPool2283",
           "test/compat/computemigstandby2283_test.go:40 TestComputeMIGStandbyPool2283",
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
       },
@@ -17670,14 +17682,18 @@
           "test/compat/computemigretry2220_test.go:77 TestComputeMIGCreationRetries2220",
           "test/compat/computemigstandby2283_test.go:276 TestTerraformComputeMIGStandbyPool2283",
           "test/compat/computemigstandby2283_test.go:40 TestComputeMIGStandbyPool2283",
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319",
           "test/compat/computeupdates2139_test.go:28 TestComputeRollingUpdatesThroughTheGoClient2139",
           "test/compat/connectiondraining2226_test.go:61 TestComputeConnectionDraining2226"
         ]
       },
       {
         "method": "compute.instanceGroupManagers.listPerInstanceConfigs",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigstateful2319_test.go:371 TestGcloudComputeMIGStateful2319",
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
+        ]
       },
       {
         "method": "compute.instanceGroupManagers.patch",
@@ -17694,13 +17710,18 @@
       },
       {
         "method": "compute.instanceGroupManagers.patchPerInstanceConfigs",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigstateful2319_test.go:371 TestGcloudComputeMIGStateful2319",
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
+        ]
       },
       {
         "method": "compute.instanceGroupManagers.recreateInstances",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
+        ]
       },
       {
         "method": "compute.instanceGroupManagers.resize",
@@ -17748,8 +17769,11 @@
       },
       {
         "method": "compute.instanceGroupManagers.updatePerInstanceConfigs",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigstateful2319_test.go:371 TestGcloudComputeMIGStateful2319",
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
+        ]
       },
       {
         "method": "compute.instanceGroups.addInstances",
@@ -18810,8 +18834,10 @@
       },
       {
         "method": "compute.regionInstanceGroupManagers.createInstances",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
+        ]
       },
       {
         "method": "compute.regionInstanceGroupManagers.delete",
@@ -18833,8 +18859,10 @@
       },
       {
         "method": "compute.regionInstanceGroupManagers.deletePerInstanceConfigs",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
+        ]
       },
       {
         "method": "compute.regionInstanceGroupManagers.get",
@@ -18883,8 +18911,10 @@
       },
       {
         "method": "compute.regionInstanceGroupManagers.listPerInstanceConfigs",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
+        ]
       },
       {
         "method": "compute.regionInstanceGroupManagers.patch",
@@ -18899,8 +18929,10 @@
       },
       {
         "method": "compute.regionInstanceGroupManagers.patchPerInstanceConfigs",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
+        ]
       },
       {
         "method": "compute.regionInstanceGroupManagers.recreateInstances",
@@ -18960,8 +18992,10 @@
       },
       {
         "method": "compute.regionInstanceGroupManagers.updatePerInstanceConfigs",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
+        ]
       },
       {
         "method": "compute.regionInstanceGroups.get",

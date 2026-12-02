@@ -555,6 +555,14 @@ func render(o obj, base string) obj {
 		if strings.HasPrefix(k, "_") {
 			continue // kept, never returned
 		}
+		if k == "address" {
+			// A stateful IP's address (#2319): an Address link, unlike an
+			// Address's own address.
+			if t, ok := v.(string); ok && strings.HasPrefix(t, "projects/") && strings.Contains(t, "/addresses/") {
+				out[k] = abs(t, base)
+				continue
+			}
+		}
 		if linkKeys[k] {
 			switch t := v.(type) {
 			case string:
