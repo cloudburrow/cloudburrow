@@ -29,7 +29,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Cloud KMS | 5 | 0 | 1 | 3 | 1 |
 | Secret Manager | 1 | 0 | 0 | 0 | 1 |
 | Resource Manager | 2 | 0 | 0 | 2 | 0 |
-| Cloud Asset Inventory | 4 | 1 | 1 | 2 | 0 |
+| Cloud Asset Inventory | 5 | 2 | 1 | 2 | 0 |
 | IAM custom roles | 9 | 0 | 0 | 9 | 0 |
 | Vertex AI | 10 | 2 | 5 | 3 | 0 |
 | BigQuery | 29 | 2 | 7 | 20 | 0 |
@@ -48,7 +48,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Console | 15 | 3 | 9 | 3 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 1 | 0 | 0 | 0 | 1 |
-| **Total** | **189** | **46** | **58** | **78** | **7** |
+| **Total** | **189** | **45** | **58** | **79** | **7** |
 
 ## Cloud Storage
 
@@ -202,11 +202,19 @@ Run `Execution`, Cloud KMS `KeyHandle` and BigQuery `Model` and `RowAccessPolicy
 `BatchGetEffectiveIamPolicies`, `AnalyzeMove` and the three organization policy analyses;
 enforcement of the `cloudasset.*` permissions; and the console's Assets, Feeds, Export, Query,
 Effective policies and Move analysis tabs, Policy Analyzer's Organization policies tab and saved
-query editing (#2366).
+query editing (#2366). Round 3 (#2366): the sources of IAM's service account keys and workload
+identity pools and providers, Resource Manager's tag bindings and liens, Cloud Run's domain
+mappings, Cloud Logging's links, saved and recent queries and settings, Cloud DNS's managed zones and
+policies, Service Directory, Compute Engine's network and hierarchical firewall policies, Backup and
+DR, Developer Connect, Dataform, Managed Kafka and Vertex AI; Google's per-type API notes (a lien
+not listed, exported or fed, a tag binding and a Connect cluster not searched); names by project
+number where Google's format has it; and updates and deletions in the history and feeds from every
+source, a failing source deleting nothing.
 
 | Gap | Why open | Size |
 |---|---|---|
-| Asset types of served products with no inventory source yet: Cloud Run `DomainMapping`, IAM `ServiceAccountKey` and workload and workforce identity pools, Resource Manager `TagBinding` and `Lien`, Backup and DR, Developer Connect, Dataform, Vertex AI and Cloud Logging's other types (#2366). They are absent from every inventory method. | not built yet | M |
+| Asset types of served products with no inventory source yet: IAM's workforce pools and providers, Cloud DNS's `ResourceRecordSet` and `ResponsePolicy` (response policies answer 501 until #2350's next round), and Backup and DR's `ManagementServer` (501 on main) (#2366). They are absent from every inventory method. | not built yet | M |
+| Sources with no official-client test yet, listed by unit tests only (UNVERIFIED, 2026-12-02): Developer Connect; Dataform's other types; Vertex AI's types other than `Dataset`; Cloud Logging's `Link`, `RecentQuery`, `LogView` and `LogMetric`; Backup and DR's types other than `BackupVault`; Managed Kafka's `ConnectCluster` and Cloud DNS's `Policy` (501 on main); and round 2's Bigtable, Firestore, Memorystore, Dataflow, AlloyDB, Filestore, Cloud Functions, Cloud Build, Database Migration, Secure Source Manager, Cloud Run `Execution`, Cloud KMS `KeyHandle` and BigQuery `Model` and `RowAccessPolicy`. Dataproc's `AutoscalingPolicy` has `TestDataprocAssetInventory`, which runs only in the nightly spark shard and has not run yet (#2366). | not built yet | M |
 | ACCESS_POLICY content returns 501 (Access Context Manager is not served), and so does OS_INVENTORY (VM Manager is not served), also as `QueryAssets` tables (#2366) | no emulator support | L |
 | `QueryAssets`' table columns, `AnalyzeMove`'s catalogue of blockers and warnings, the constraint default's place in an organization policy bundle, the asset types each canned constraint governs, and the `cloudasset.*` denial's wording: Google publishes none of them (UNVERIFIED, re-read 2026-12-01) (#2366) | not documented by Google | S |
 | The feed ID rule (letters, digits, `-` and `_`, at most 100, a letter or digit first) and the welcome message's text: Google documents only "a unique asset feed identifier" and "a welcome message in the format of a string" (UNVERIFIED, re-read 2026-12-01) (#2366) | not documented by Google | S |

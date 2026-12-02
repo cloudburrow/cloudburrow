@@ -441,6 +441,13 @@ COMPAT_DURATIONS=${COMPAT_DURATIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pw
 # Manager, Cloud Tasks, Cloud Scheduler and Cloud Logging
 # (TestCloudAsset2366MoreSources), which no other shard serves together;
 # its analyses need Resource Manager alone and run in the storage shard.
+# Round 3's (#2366) sources, each made through its own client and found by
+# listAssets, searchAllResources and queryAssets, its updates and deletions
+# in the history and a feed (TestCloudAsset2366Sources), across IAM,
+# Resource Manager's tags and liens, Logging, Secret Manager, Cloud Tasks,
+# Cloud Scheduler, Cloud DNS, Service Directory, firewall policies,
+# Dataform, Cloud Run, Workflows, App Hub, Cloud Monitoring, Artifact
+# Registry, Eventarc and Vertex AI, which only this shard serves together.
 # And Compute Engine with Cloud Storage or Cloud Run (#2245): image import
 # from a Cloud Storage tarball and a virtual disk, booted as VMs, and Cloud
 # Run's Serverless VPC Access connectors and Direct VPC egress to VMs
@@ -456,7 +463,7 @@ COMPAT_CROSSSERVICE_TEST_NAMES="ArtifactRegistryCleanupPolicies
   CloudAssetAnalyzeIamPolicyLongrunningBigQuery CloudAssetAnalyzeIamPolicyServiceResources
   CloudAsset2361InventoryAcrossServices CloudAsset2361ExportToBigQuery CloudAsset2361ComputeEngine
   CloudAsset2361CloudSQLAndRun CloudAsset2361KubernetesEngine
-  CloudAsset2366QueryAssets CloudAsset2366MoreSources GcloudAsset2366Query
+  CloudAsset2366QueryAssets CloudAsset2366MoreSources GcloudAsset2366Query CloudAsset2366Sources
   FirestoreDocumentMetrics FirestoreStreamMetrics GcloudKMSInventory
   KMSInventoryCountsCMEKResources TasksQueueMetricsInCloudMonitoring
   GcloudPubSubTopicStoragePolicyUpdate GcloudStorageInsightsDatasetConfigs
@@ -1232,9 +1239,12 @@ compat_shard() {
       COMPAT_TIMEOUT=30m ;;
     managedkafka)
       # Managed Service for Apache Kafka (#2358, COMPAT_MANAGED_KAFKA_TESTS):
-      # its API, the brokers' SASL_SSL front and its CA, and Terraform.
+      # its API, the brokers' SASL_SSL front and its CA, and Terraform; and
+      # Resource Manager, for Cloud Asset Inventory's clusters
+      # (TestManagedKafkaAssetInventory, #2366): COMPAT_RUN keeps every
+      # other suite it would select out.
       SERVICES=managedkafka
-      TEST_VARS+=,MANAGEDKAFKA,MANAGEDKAFKA_BROKERS,MANAGEDKAFKA_CA,TOFU
+      TEST_VARS+=,MANAGEDKAFKA,MANAGEDKAFKA_BROKERS,MANAGEDKAFKA_CA,TOFU,RESOURCEMANAGER
       COMPAT_RUN=$COMPAT_MANAGED_KAFKA_TESTS
       COMPAT_TIMEOUT=14m ;;
     bqforecast)

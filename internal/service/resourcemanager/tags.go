@@ -982,6 +982,49 @@ func (r *Registry) TagBindingsUnder(prefix string) ([]*rmpb.TagBinding, error) {
 	return out, nil
 }
 
+// TagBindingsOf lists the bindings Cloud Asset Inventory reports under
+// container (#2366): for projects/{id} the bindings on the project and
+// on every other service's resource in it ("//{service}/projects/{id or
+// number}/..."), for a folder or the organization those on it; sorted
+// by name.
+func (r *Registry) TagBindingsOf(container string) ([]*rmpb.TagBinding, error) {
+	r.mu.Lock()
+	defer r.unlock()
+	all, err := listProtos(r, tagBindingPrefix, func() *rmpb.TagBinding { return &rmpb.TagBinding{} })
+	if err != nil {
+		return nil, err
+	}
+	var self string
+	var project Project
+	if strings.HasPrefix(container, "projects/") {
+		if project, err = r.resolveProjectLocked(container); err != nil {
+			return nil, err
+		}
+		self = CRMPrefix + V3Name(project.ProjectID)
+	} else if self, err = r.canonicalTargetLocked(CRMPrefix + container); err != nil {
+		return nil, err
+	}
+	var out []*rmpb.TagBinding
+	for _, b := range all {
+		bt, err := r.canonicalTargetLocked(b.GetParent())
+		if err != nil {
+			continue
+		}
+		if bt == self {
+			out = append(out, b)
+			continue
+		}
+		if project.ProjectID == "" || strings.HasPrefix(bt, CRMPrefix) {
+			continue
+		}
+		if p, ok := r.owningProjectLocked(bt); ok && p.ProjectID == project.ProjectID {
+			out = append(out, b)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].GetName() < out[j].GetName() })
+	return out, nil
+}
+
 // DeleteTagBinding detaches a value.
 func (r *Registry) DeleteTagBinding(name string) error {
 	parent, value, err := ParseTagBindingName(name)

@@ -73,6 +73,13 @@ const (
 	logKey      = "cloudasset/history/log/"
 )
 
+// versionKey is an asset's versions key. A name may hold an escaped
+// slash (a tag binding's, #2366), which the store refuses in a key:
+// its percent signs are escaped, so the key never holds one.
+func versionKey(name string) string {
+	return versionsKey + strings.ReplaceAll(name, "%", "%25")
+}
+
 func hashOf(a *assetpb.Asset) (string, []byte, error) {
 	c := proto.Clone(a).(*assetpb.Asset)
 	c.UpdateTime = nil
@@ -86,7 +93,7 @@ func hashOf(a *assetpb.Asset) (string, []byte, error) {
 
 func (h *History) get(name string) (record, error) {
 	var r record
-	b, err := h.St.Get(versionsKey + name)
+	b, err := h.St.Get(versionKey(name))
 	if errors.Is(err, store.ErrNotFound) {
 		return r, nil
 	}
@@ -97,9 +104,12 @@ func (h *History) get(name string) (record, error) {
 }
 
 // Record takes a snapshot of scope (projects/ID, or "hierarchy") at at.
-// complete is whether assets are all of the scope's: only a complete
-// snapshot ends the versions of the assets it no longer has.
-func (h *History) Record(scope string, assets []*assetpb.Asset, at time.Time, complete bool) error {
+// covers is whether assets hold every asset of a type the scope has: the
+// snapshot ends the versions of the assets it no longer has only for the
+// types it covers, so a request filtered to some types records the
+// deletions of those types, and a source that failed to read its service
+// (#2366) deletes nothing. A nil covers covers no type.
+func (h *History) Record(scope string, assets []*assetpb.Asset, at time.Time, covers func(assetType string) bool) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	at = at.UTC()
@@ -136,7 +146,7 @@ func (h *History) Record(scope string, assets []*assetpb.Asset, at time.Time, co
 		}
 		r.Versions = append(prune(r.Versions, at), Version{Start: at, Asset: json.RawMessage(Canonical(b)), Hash: hash})
 		rb, _ := json.Marshal(r)
-		ops = append(ops, store.Op{Kind: store.OpPut, Key: versionsKey + a.GetName(), Value: rb})
+		ops = append(ops, store.Op{Kind: store.OpPut, Key: versionKey(a.GetName()), Value: rb})
 		addLog(a.GetName())
 	}
 	var idx []string
@@ -150,30 +160,34 @@ func (h *History) Record(scope string, assets []*assetpb.Asset, at time.Time, co
 	for n := range present {
 		next[n] = true
 	}
-	if complete {
+	if covers != nil {
 		for _, n := range idx {
 			if present[n] {
 				continue
 			}
-			delete(next, n)
 			r, err := h.get(n)
 			if err != nil {
 				return err
 			}
 			last := len(r.Versions) - 1
 			if last < 0 || r.Versions[last].Deleted {
+				delete(next, n)
 				continue
 			}
-			r.Versions[last].End = at
 			prior, err := r.Versions[last].Decode()
 			if err != nil {
 				return err
 			}
+			if !covers(prior.GetAssetType()) {
+				continue
+			}
+			delete(next, n)
+			r.Versions[last].End = at
 			gone := &assetpb.Asset{Name: prior.GetName(), AssetType: prior.GetAssetType(), Ancestors: prior.GetAncestors(), UpdateTime: timestamppb.New(at)}
 			b, _ := protojson.Marshal(gone)
 			r.Versions = append(prune(r.Versions, at), Version{Start: at, Deleted: true, Asset: json.RawMessage(Canonical(b)), Hash: "deleted"})
 			rb, _ := json.Marshal(r)
-			ops = append(ops, store.Op{Kind: store.OpPut, Key: versionsKey + n, Value: rb})
+			ops = append(ops, store.Op{Kind: store.OpPut, Key: versionKey(n), Value: rb})
 			addLog(n)
 		}
 	}
@@ -240,7 +254,7 @@ func (h *History) Names() ([]string, error) {
 	}
 	out := make([]string, 0, len(keys))
 	for _, k := range keys {
-		out = append(out, strings.TrimPrefix(k, versionsKey))
+		out = append(out, strings.ReplaceAll(strings.TrimPrefix(k, versionsKey), "%25", "%"))
 	}
 	return out, nil
 }
