@@ -122,6 +122,10 @@
 # 360 each: 223 s to 227 s on an M-series Mac, the five side by side, each
 # building its version's extensions image (the 22 more extensions, about
 # 3 minutes; 13 s to 20 s once built), plus CI's slower runners.
+# Round 4's page-only subtest (#2311, 2026-12-02) adds under 1 s to each on
+# the Mac, so they stay 360. TestAlloyDBExtensionsListThroughThePage2311
+# (sql) is an estimate, 120: 104 s on the Mac with the version's images
+# already built (CI's alloydb-images job builds them before the shard).
 # TestAlloyDBCMEK, TestAlloyDBCMEKVolumeGrows, TestBackupDRAlloyDBCMEKVault
 # and TestGcloudAlloyDBCMEK (alloydb, #2313) and TestAlloyDBCMEKThroughThePage
 # (sql) are estimates, 88, 80, 35, 10 and 10: #2313's branch's weights,
@@ -1811,6 +1815,7 @@ spark	x	hdfsrestart	230
 sql	b	TestAlloyDBAdvancedInsightsThroughThePage2353	90
 sql	b	TestAlloyDBQueryForwardingThroughThePage2354	160
 sql	b	TestAlloyDBCMEKThroughThePage	10
+sql	b	TestAlloyDBExtensionsListThroughThePage2311	120
 sql	b	TestAlloyDBInsightsRound3ThroughThePage2253	182
 sql	b	TestAlloyDBInsightsThroughThePage2251	158
 sql	b	TestAlloyDBOmniTermsCheckboxThroughThePage	38
