@@ -204,3 +204,49 @@ func TestKeptPortsComeFromTheTop(t *testing.T) {
 		t.Fatalf("Pick after Free(%d) = %d, %v", kept, p, err)
 	}
 }
+
+// ListenKept takes the port a resource had before when it is free, else
+// one from the top of the range; Usage shows what is handed out, and a
+// closed listener's port is gone from it (#2376).
+func TestListenKeptAndUsage(t *testing.T) {
+	t.Cleanup(Reset)
+	r := freeBlock(t, 6)
+	Configure(r, []int{r.Lo})
+	ln, err := ListenKept("127.0.0.1", r.Lo+2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if port(t, ln) != r.Lo+2 {
+		t.Errorf("ListenKept(%d) bound %d", r.Lo+2, port(t, ln))
+	}
+	u := Usage()
+	if u.Range != r.String() || u.Size != 6 || u.Fixed != 1 || len(u.InUse) != 1 || u.InUse[0] != r.Lo+2 || u.Free != 4 {
+		t.Errorf("Usage = %+v", u)
+	}
+	// The port is in use: another ListenKept for it takes the top.
+	ln2, err := ListenKept("127.0.0.1", r.Lo+2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if port(t, ln2) != r.Hi {
+		t.Errorf("ListenKept of a port in use bound %d; want the top, %d", port(t, ln2), r.Hi)
+	}
+	// A fixed port is never taken back.
+	ln3, err := ListenKept("127.0.0.1", r.Lo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if port(t, ln3) == r.Lo {
+		t.Error("ListenKept took a fixed port")
+	}
+	for _, l := range []net.Listener{ln, ln2, ln3} {
+		_ = l.Close()
+	}
+	if u := Usage(); len(u.InUse) != 0 || u.Free != 5 {
+		t.Errorf("after Close, Usage = %+v; want nothing in use", u)
+	}
+	Reset()
+	if u := Usage(); u.Range != "" || len(u.InUse) != 0 {
+		t.Errorf("unconfigured, Usage = %+v", u)
+	}
+}

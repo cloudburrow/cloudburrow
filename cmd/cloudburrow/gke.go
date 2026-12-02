@@ -256,6 +256,8 @@ func (s *gkeService) Start(ctx context.Context) error {
 		state = filepath.Join(s.cfg.InstanceDir(), "gke.json")
 	}
 	s.kind = &cluster.GKE{Dir: gkeDir(s.cfg)}
+	// The clusters kept from before keep their host ports (#2376).
+	s.kind.ClaimPorts()
 	api, err := gke.NewServer(gkeBackend{g: s.kind}, gke.Options{
 		Instance:     s.cfg.ClusterName(),
 		State:        state,

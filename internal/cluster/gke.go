@@ -17,6 +17,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // GKE makes the local clusters behind the Kubernetes Engine API (#1913):
@@ -93,6 +95,9 @@ func (g *GKE) Create(ctx context.Context, kind, image string, standard bool) (GK
 	g.podMu.Lock()
 	pods := g.podRanges[kind]
 	g.podMu.Unlock()
+	// A configuration left by an earlier attempt gives its ports back
+	// first (#2376).
+	portrange.FreeAll(ConfigPorts(filepath.Join(g.Dir, kind)))
 	cfg, err := WriteConfigPods(filepath.Join(g.Dir, kind), []PortMapping{{HostPort: 0, NodePort: spareAPIPort}}, pods)
 	if err != nil {
 		return GKEAccess{}, err
@@ -469,7 +474,33 @@ func (g *GKE) Delete(ctx context.Context, kind string) error {
 	if err := c.Delete(ctx); err != nil && !errors.Is(err, ErrAbsent) {
 		return err
 	}
-	return os.RemoveAll(filepath.Join(g.Dir, kind))
+	// The host ports its kind configuration took from the instance's
+	// range go back to it (#2376), with the configuration.
+	dir := filepath.Join(g.Dir, kind)
+	ports := ConfigPorts(dir)
+	if err := os.RemoveAll(dir); err != nil {
+		return err
+	}
+	portrange.FreeAll(ports)
+	return nil
+}
+
+// ClaimPorts marks the host ports of every cluster's kind configuration
+// in Dir as the instance's range's (#2376): a persistent instance's
+// clusters keep theirs across a restart, so nothing else of the instance
+// is handed one, and Delete gives them back.
+func (g *GKE) ClaimPorts() {
+	entries, err := os.ReadDir(g.Dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.IsDir() && strings.HasPrefix(e.Name(), OwnerPrefix) {
+			for _, p := range ConfigPorts(filepath.Join(g.Dir, e.Name())) {
+				portrange.Claim(p)
+			}
+		}
+	}
 }
 
 // FreeBytes is the free space of the file system Dir is on.

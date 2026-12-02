@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/cloudburrow/cloudburrow/internal/portrange"
@@ -157,6 +159,7 @@ func confineMappings(mappings []PortMapping) ([]PortMapping, int, error) {
 		return mappings, 0, nil
 	}
 	out := append([]PortMapping(nil), mappings...)
+	var picked []int
 	for i := range out {
 		if out[i].HostPort != 0 {
 			continue
@@ -167,13 +170,34 @@ func confineMappings(mappings []PortMapping) ([]PortMapping, int, error) {
 		}
 		p, err := portrange.Pick(listen)
 		if err != nil {
+			portrange.FreeAll(picked)
 			return nil, 0, fmt.Errorf("a host port for node port %d: %w", out[i].NodePort, err)
 		}
 		out[i].HostPort = p
+		picked = append(picked, p)
 	}
 	api, err := portrange.Pick("127.0.0.1")
 	if err != nil {
+		portrange.FreeAll(picked)
 		return nil, 0, fmt.Errorf("a host port for the cluster's API server: %w", err)
 	}
 	return out, api, nil
+}
+
+var configPortRE = regexp.MustCompile(`(?m)^\s*(?:apiServerPort|hostPort): (\d+)\s*$`)
+
+// ConfigPorts are the host ports the kind configuration in dir publishes:
+// its API server's and every mapping's; nil when there is none.
+func ConfigPorts(dir string) []int {
+	b, err := os.ReadFile(filepath.Join(dir, ConfigFileName))
+	if err != nil {
+		return nil
+	}
+	var out []int
+	for _, m := range configPortRE.FindAllStringSubmatch(string(b), -1) {
+		if p, err := strconv.Atoi(m[1]); err == nil && p > 0 {
+			out = append(out, p)
+		}
+	}
+	return out
 }

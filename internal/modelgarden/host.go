@@ -330,6 +330,18 @@ func (m *Manager) runHost(ctx context.Context, project, location string, p Prepa
 	if err != nil {
 		return apierror.Internal(err, "choosing a port for the model server: %v", err)
 	}
+	// The port is the deployment's until stopHost gives it back (#2376);
+	// one a run before left (a restart's Run) goes back first.
+	m.mu.Lock()
+	if m.hostPorts == nil {
+		m.hostPorts = map[string]int{}
+	}
+	old, had := m.hostPorts[name]
+	m.hostPorts[name] = port
+	m.mu.Unlock()
+	if had {
+		portrange.Free(old)
+	}
 	path, args, env := HostCommand(model.Engine, bin, dir, model, port, contextLen)
 	m.mu.Lock()
 	model.Args = append([]string{path}, args...)
@@ -384,10 +396,16 @@ func (m *Manager) stopHost(ctx context.Context, name, epID string, forget bool) 
 	m.mu.Lock()
 	proc := m.procs[name]
 	delete(m.procs, name)
+	port, had := m.hostPorts[name]
+	delete(m.hostPorts, name)
 	m.mu.Unlock()
 	var err error
 	if proc != nil {
 		err = proc.Stop(ctx)
+	}
+	// The server is gone, so its port goes back to the range (#2376).
+	if had {
+		portrange.Free(port)
 	}
 	if !forget {
 		return err

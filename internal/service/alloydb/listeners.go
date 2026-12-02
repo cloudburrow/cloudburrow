@@ -94,6 +94,12 @@ func (s *Server) ServeConnector(addr string) (*Connector, error) {
 	if err != nil {
 		return nil, err
 	}
+	return s.ServeConnectorOn(ln), nil
+}
+
+// ServeConnectorOn is ServeConnector on a listener already bound: one
+// from the instance's port range (#2376).
+func (s *Server) ServeConnectorOn(ln net.Listener) *Connector {
 	_, p, _ := net.SplitHostPort(ln.Addr().String())
 	port, _ := strconv.Atoi(p)
 	c := &Connector{s: s, shared: ln, own: map[string][]net.Listener{}}
@@ -121,7 +127,7 @@ func (s *Server) ServeConnector(addr string) (*Connector, error) {
 			s.logf("alloydb: listening at instance address %s: %v", ip, err)
 		}
 	}
-	return c, nil
+	return c
 }
 
 // Addr is the shared listener's address.

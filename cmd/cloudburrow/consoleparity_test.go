@@ -2888,6 +2888,10 @@ var parityRows = []parityRow{
 		Screen:   "/instance", Offers: "Instance: Save state (download), Load state (upload, confirmed by the instance's name), " +
 			"Reset (every service or those chosen, optionally one project, with Reseed, confirmed by the scope), Seed (upload, If not exists)",
 		Tests: []string{"TestConsoleInstanceActsThroughTheAdminAPI", "TestConsoleStateSaveResetLoadRestores", "TestInstanceResetConfirmedByTypingTheScope"}},
+	{Resource: "Port range",
+		Routes: []string{"GET /admin/ports"},
+		Screen: "/instance", Offers: "Instance > Port range (#2376): the instance's port range, how many of its ports are handed out and free, how many are left out as fixed, and the ports in use; with no range, that the OS chooses",
+		Tests: []string{"TestInstanceInfoShowsThePortRange", "TestEveryListenerIsInThePortRange"}},
 	{Resource: "Local mail sink",
 		Screen: "/mail", Offers: "Mail (#2214, Management tools and Settings and utilities): the local mail sink's SMTP address, its messages newest first " +
 			"(Subject, From, To, Sent by, Received), a message's headers, text and original, Delete and Delete all; Cloud Monitoring's email channels " +

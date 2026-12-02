@@ -10,7 +10,7 @@ server-side proxy on port 5433. `env` exports:
 |---|---|
 | `CLOUDBURROW_ALLOYDB_ENDPOINT` | the client libraries' `WithEndpoint` (`http://` + it for REST), and the connectors' admin API endpoint |
 | `CLOUDSDK_API_ENDPOINT_OVERRIDES_ALLOYDB` | `gcloud alloydb` |
-| `CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT` | only when another instance holds port 5433: the address the connectors' listener took instead |
+| `CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT` | only when the connectors' listener is not on port 5433 (`--alloydb-connector` named another port, the instance has a port range, or another instance holds 5433): its address, for a dialer that redirects |
 | `CLOUDBURROW_ALLOYDB_TLS_ENDPOINT` | the same API over TLS, for the Java and Python connectors, which open only TLS channels |
 | `CLOUDBURROW_ALLOYDB_CA_FILE` | the certificate authority of the TLS endpoint and of the clusters' servers, PEM |
 
@@ -966,6 +966,22 @@ a connection reaches the one instance of the client certificate's cluster with n
 own, else the cluster's primary; a read pool is then reached by its PSC DNS name (`WithPSC()`),
 under `alloydb-psc.localhost`, which resolves to this host: give the cluster
 `psc_config.psc_enabled`.
+
+**Where the connectors' listener binds** (#2376). The connectors dial port 5433, a constant in
+each, at the address `GetConnectionInfo` reports. By default the listener binds
+`<bind address>:5433`, and when another instance holds that, a free port of the same address.
+`--alloydb-connector host:port` (`CLOUDBURROW_ALLOYDB_CONNECTOR`, `alloydbConnector` in the
+configuration file) names its address outright, as `--cloudsql-connector` does Cloud SQL's, and
+`GetConnectionInfo` then reports its host: a second instance on Linux takes
+`--alloydb-connector 127.0.0.2:5433`, which the connectors reach with no redirect. An instance
+with a port range (`--port-base` or `--port-range`, see
+[configuration.md](configuration.md#confining-an-instance-to-a-port-range)) and no
+`--alloydb-connector` takes a port of its range instead of 5433, the same one again after a
+restart while it is free, and records it (`alloydb-connector.json`). Whenever the port is not 5433
+`env` exports the address as `CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT`, and an application beside the
+instance redirects the connectors' dial to it: `alloydbconn.WithDialFunc` in Go, as Cloud SQL's
+([cloudsql.md](cloudsql.md#running-two-instances-with-the-connectors)). An instance's own address
+(above) listens on the same port as the shared listener.
 
 A direct connection on 5432 or 6432 negotiates TLS as PostgreSQL does (an `SSLRequest`, or
 PostgreSQL 17's direct TLS) with a certificate the cluster's CA signs for the address. A plaintext

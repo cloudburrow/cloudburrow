@@ -9,6 +9,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/cloudburrow/cloudburrow/internal/hostmount"
 	"github.com/cloudburrow/cloudburrow/internal/portrange"
@@ -61,12 +62,41 @@ func (d DockerCLI) Run(ctx context.Context, s RunSpec) error {
 		return err
 	}
 	args = append(args, model.Args()...)
-	// The host port from the instance's range, when it has one (#2376).
-	_, _, err = portrange.RunPublishing("127.0.0.1", []string{strconv.Itoa(s.Port)}, func(publish []string) (string, error) {
+	// The host port from the instance's range, when it has one (#2376),
+	// kept until Remove gives it back. A container of the name that is
+	// still recorded (Run again without Remove) gives its port back first.
+	releasePublished(s.Name)
+	ports, _, err := portrange.RunPublishing("127.0.0.1", []string{strconv.Itoa(s.Port)}, func(publish []string) (string, error) {
 		a := append(append([]string(nil), args...), "-p", publish[0], s.Image)
 		return d.out(ctx, append(a, s.Args...)...)
 	}, func() { _ = d.Remove(context.Background(), s.Name) })
+	if err == nil {
+		recordPublished(s.Name, ports)
+	}
 	return err
+}
+
+// published are the range ports each engine container publishes, by
+// container name, until Remove (#2376): a deployment that is undeployed,
+// or fails, gives its port back to the instance's range.
+var (
+	publishedMu sync.Mutex
+	published   = map[string][]int{}
+)
+
+func recordPublished(name string, ports []int) {
+	publishedMu.Lock()
+	defer publishedMu.Unlock()
+	published[name] = ports
+}
+
+// releasePublished frees the ports name's container published.
+func releasePublished(name string) {
+	publishedMu.Lock()
+	ports := published[name]
+	delete(published, name)
+	publishedMu.Unlock()
+	portrange.FreeAll(ports)
 }
 
 // HostPort is the host port a container port is published on.
@@ -108,7 +138,10 @@ func (d DockerCLI) Stop(ctx context.Context, name string) error {
 func (d DockerCLI) Remove(ctx context.Context, name string) error {
 	_, err := d.out(ctx, "rm", "-f", "-v", name)
 	if err != nil && strings.Contains(err.Error(), "No such container") {
-		return nil
+		err = nil
+	}
+	if err == nil {
+		releasePublished(name)
 	}
 	return err
 }

@@ -32,6 +32,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -189,6 +190,24 @@ func ReserveKept(host string) (int, net.Listener, error) {
 	return p, ln.(net.Listener), nil
 }
 
+// ListenKept is ReserveKept's listener for a port a resource keeps across
+// restarts that the process records itself (the AlloyDB connectors'
+// listener, #2376): prev, the port it had before, when that is in the
+// range, not handed out and free to bind, so an application's redirect
+// to it still holds after a restart; else a port ReserveKept chooses. The
+// port returns to the range when the listener is closed.
+func ListenKept(host string, prev int) (net.Listener, error) {
+	if prev > 0 && Claim(prev) {
+		ln, err := net.Listen("tcp", net.JoinHostPort(host, strconv.Itoa(prev)))
+		if err == nil {
+			return &listener{Listener: ln, port: prev}, nil
+		}
+		Free(prev)
+	}
+	_, ln, err := ReserveKept(host)
+	return ln, err
+}
+
 // Claim marks p, a port something of this process binds as a fixed port
 // (a restored resource's tunnel), as in use, so the range does not hand it
 // out to anything else until Free. It reports whether it did: false for a
@@ -334,4 +353,43 @@ func (c *packetConn) Close() error {
 	err := c.PacketConn.Close()
 	c.once.Do(func() { Free(c.port) })
 	return err
+}
+
+// Use is the range and what of it is handed out now (Usage).
+type Use struct {
+	// Range is "LO-HI", or "" when none is configured.
+	Range string `json:"range"`
+	// Size is the number of ports in the range; Fixed of them are the
+	// instance's fixed ports (or others' layouts), never handed out.
+	Size  int `json:"size"`
+	Fixed int `json:"fixed"`
+	// InUse are the ports handed out and not yet freed, ascending.
+	InUse []int `json:"inUse"`
+	// Free is Size less Fixed and len(InUse): what is left to hand out,
+	// before ports other processes hold.
+	Free int `json:"free"`
+}
+
+// Usage reports the range and the ports of it handed out now.
+func Usage() Use {
+	global.mu.Lock()
+	defer global.mu.Unlock()
+	u := Use{InUse: []int{}}
+	if global.r == (Range{}) {
+		return u
+	}
+	u.Range, u.Size = global.r.String(), global.r.Size()
+	for p := range global.fixed {
+		if global.r.Contains(p) {
+			u.Fixed++
+		}
+	}
+	for p := range global.used {
+		if global.r.Contains(p) && !global.fixed[p] {
+			u.InUse = append(u.InUse, p)
+		}
+	}
+	slices.Sort(u.InUse)
+	u.Free = u.Size - u.Fixed - len(u.InUse)
+	return u
 }

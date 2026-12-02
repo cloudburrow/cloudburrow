@@ -12,9 +12,9 @@ import (
 // it has one (config.ListenerRange): from then on each endpoint set to 0
 // and every internal listener — the local mail sink, the tunnels' kubectl
 // ports, the helpers' published container ports, the kind node's API
-// server — takes a port from it, never one of the instance's fixed ports,
-// which are left out whether or not their service is enabled, so turning
-// one on later finds its port free.
+// server, the AlloyDB connectors' listener — takes a port from it, never
+// one of the instance's fixed ports, which are left out whether or not
+// their service is enabled, so turning one on later finds its port free.
 func confinePorts(cfg config.Config) {
 	r, ok := cfg.ListenerRange()
 	if !ok {
@@ -23,8 +23,11 @@ func confinePorts(cfg config.Config) {
 	portrange.Configure(r, fixedPorts(cfg))
 }
 
-// fixedPorts are the instance's fixed host ports: every endpoint's, and the
-// Cloud SQL connectors' listener.
+// fixedPorts are the ports the range leaves out: the instance's fixed
+// host ports (every endpoint's, and the Cloud SQL and an explicit AlloyDB
+// connector listener's), and, in a range derived from --port-base, the
+// layouts of instances 100, 200, ... ports above it
+// (config.LayoutPortsAbove).
 func fixedPorts(cfg config.Config) []int {
 	var out []int
 	for _, np := range cfg.Endpoints.Named() {
@@ -32,10 +35,12 @@ func fixedPorts(cfg config.Config) []int {
 			out = append(out, np.Port)
 		}
 	}
-	if _, p, err := net.SplitHostPort(cfg.CloudSQLConnectorAddr()); err == nil {
-		if n, err := strconv.Atoi(p); err == nil && n > 0 {
-			out = append(out, n)
+	for _, a := range []string{cfg.CloudSQLConnectorAddr(), cfg.AlloyDBConnector} {
+		if _, p, err := net.SplitHostPort(a); err == nil {
+			if n, err := strconv.Atoi(p); err == nil && n > 0 {
+				out = append(out, n)
+			}
 		}
 	}
-	return out
+	return append(out, cfg.LayoutPortsAbove()...)
 }

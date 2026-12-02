@@ -2,9 +2,12 @@ package admin
 
 import (
 	"encoding/json"
+	"math/rand/v2"
 	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // TestInstanceInfoSaysWhatResetSeedAndStateAccept (#801): GET /admin/instance
@@ -88,5 +91,47 @@ func TestInstanceInfoNeedsTheToken(t *testing.T) {
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("GET /admin/instance without the token = %d, want 401", resp.StatusCode)
+	}
+}
+
+// GET /admin/instance and GET /admin/ports carry the instance's port range
+// and the ports of it handed out (#2376), which the console's Instance page
+// shows.
+func TestInstanceInfoShowsThePortRange(t *testing.T) {
+	t.Cleanup(portrange.Reset)
+	portrange.Reset()
+	a, _, _ := stateAPI()
+	srv := serve(a)
+	defer srv.Close()
+	get := func(path string, v any) {
+		t.Helper()
+		resp, err := http.Get(srv.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		if err := json.NewDecoder(resp.Body).Decode(v); err != nil || resp.StatusCode != http.StatusOK {
+			t.Fatalf("GET %s = %d: %v", path, resp.StatusCode, err)
+		}
+	}
+	var info InstanceInfo
+	get("/admin/instance", &info)
+	if info.Ports.Range != "" || info.Ports.InUse == nil {
+		t.Errorf("with no range, ports = %+v", info.Ports)
+	}
+	r := portrange.Range{Lo: 20000 + rand.IntN(11000)}
+	r.Hi = r.Lo + 9
+	portrange.Configure(r, []int{r.Lo})
+	p, err := portrange.Pick("127.0.0.1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	get("/admin/instance", &info)
+	var ports portrange.Use
+	get("/admin/ports", &ports)
+	for _, u := range []portrange.Use{info.Ports, ports} {
+		if u.Range != r.String() || u.Size != 10 || u.Fixed != 1 || len(u.InUse) != 1 || u.InUse[0] != p || u.Free != 8 {
+			t.Errorf("ports = %+v; want %s with %d handed out", u, r, p)
+		}
 	}
 }
