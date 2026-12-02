@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // ErrForwardFailed means the tunnel could not be established.
@@ -61,6 +62,14 @@ type Target struct {
 	// on [::1] at the same port: a Memorystore cluster node announces ::1
 	// to the clients its tunnel brings in (#1614).
 	Loopback6 bool
+	// Every tunnel is a proxy of CloudBurrow's in front of kubectl (#2376):
+	// the guard (Guarded), the gate that may refuse (Gated), or, for every
+	// other tunnel, a gate that never does. kubectl listens on its own
+	// loopback port (kubePort), which a restart may move, while the host
+	// port is bound once, by the proxy, for the tunnel's whole life: a
+	// kubectl that bound the host port itself had it released to it at
+	// every launch and restart, and PR #2370's footprint run lost one so
+	// ("listen tcp 127.0.0.1:41279: bind: address already in use").
 }
 
 // InClusterHost returns the DNS name a pod uses to reach this Service.
@@ -100,9 +109,9 @@ type Forwarder struct {
 	// proc is the running kubectl port-forward.
 	proc     k8s.Process
 	hostPort int
-	// kubePort is where kubectl itself listens on 127.0.0.1 when the
-	// tunnel is Guarded, and guard is the proxy on hostPort in front of it.
-	// Unguarded, kubectl listens on hostPort and both are unused.
+	// kubePort is where kubectl itself listens on 127.0.0.1, and guard
+	// or gate is the proxy on hostPort in front of it (gate6 on [::1] for
+	// Loopback6).
 	kubePort int
 	// held is the listener that keeps a host port New chose free until
 	// the tunnel binds it (release): closed at once, as freePort's are,
@@ -115,7 +124,10 @@ type Forwarder struct {
 	held  net.Listener
 	guard *guardProxy
 	gate  *tcpGate
-	done  chan struct{}
+	gate6 *tcpGate
+	// claimed is whether the fixed host port was claimed in the range.
+	claimed bool
+	done    chan struct{}
 	// cancelSupervisor stops the goroutine that re-establishes the tunnel,
 	// and supervisorDone is closed when it has stopped: Stop waits for it,
 	// so nothing of a stopped tunnel runs on after Stop returns.
@@ -153,10 +165,6 @@ type Forwarder struct {
 	Refuse func() bool
 }
 
-// proxied is whether kubectl listens behind a proxy of CloudBurrow's
-// (a guard or a gate) rather than on the host port itself.
-func (f *Forwarder) proxied() bool { return f.target.Guarded || f.target.Gated }
-
 // New returns a Forwarder for one target.
 //
 // When HostPort is 0 a free port is reserved immediately rather than at Start.
@@ -170,18 +178,52 @@ func New(target Target, kubeconfig, bindAddr string) *Forwarder {
 	}
 	f := &Forwarder{target: target, bindAddr: bindAddr, kube: k8s.New(kubeconfig, "", target.Namespace)}
 	f.hostPort = target.HostPort
+	f.claim()
 	if f.hostPort == 0 {
 		if p, l, err := reservePort(bindAddr); err == nil {
 			f.hostPort, f.held = p, l
 		}
 	}
-	if target.Guarded || target.Gated {
-		// Always loopback, whatever the bind: only the proxy dials it.
-		if p, err := freePort(kubeBind); err == nil {
-			f.kubePort = p
-		}
+	// Always loopback, whatever the bind: only the proxy dials it.
+	if p, err := freePort(kubeBind); err == nil {
+		f.kubePort = p
 	}
 	return f
+}
+
+// Adopt takes over the host port another Forwarder reserved (New with
+// HostPort 0), with its listener, for a tunnel to that port: the port
+// passes from one to the other without ever being free, where releasing
+// it for this one to bind left a moment in which another process could
+// (#2376). A no-op when from holds nothing or holds another port.
+func (f *Forwarder) Adopt(from *Forwarder) {
+	from.mu.Lock()
+	held, port := from.held, from.hostPort
+	if held != nil && port == f.target.HostPort {
+		from.held = nil
+	}
+	from.mu.Unlock()
+	if held == nil || port != f.target.HostPort {
+		return
+	}
+	f.mu.Lock()
+	old := f.held
+	f.held = held
+	f.mu.Unlock()
+	if old != nil {
+		_ = old.Close()
+	}
+}
+
+// claim keeps a fixed host port in the instance's range from being handed
+// to anything else while the tunnel has it: a resource's port, restored
+// from its state by a later `up` (portrange.Claim; Stop frees it).
+func (f *Forwarder) claim() {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.target.HostPort != 0 && !f.claimed {
+		f.claimed = portrange.Claim(f.target.HostPort)
+	}
 }
 
 // kubeBind is where kubectl listens behind a guarded tunnel.
@@ -240,6 +282,7 @@ func (f *Forwarder) InClusterAddr() string { return f.target.InClusterAddr() }
 // it re-establishes, and counts a tunnel as up only once a connection
 // through it is carried, not merely accepted.
 func (f *Forwarder) Start(ctx context.Context) error {
+	f.claim() // again, after a Stop
 	// A pod first, waiting a little for one to be Ready: a tunnel bound to
 	// the Service cannot be watched, so a pod restart behind it is noticed
 	// only by a failed connection (#526). The Service is the fallback when
@@ -282,12 +325,15 @@ func (f *Forwarder) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// The proxy serves on the reservation itself, when there is one: the
+	// host port passes to it without a moment in which it is free.
+	f.mu.Lock()
+	public := net.JoinHostPort(f.bindAddr, strconv.Itoa(f.hostPort))
+	held := f.held
+	f.held = nil
+	f.mu.Unlock()
 	if f.target.Guarded {
-		f.mu.Lock()
-		public := net.JoinHostPort(f.bindAddr, strconv.Itoa(f.hostPort))
-		f.mu.Unlock()
-		f.release() // the guard binds the host port
-		g, err := startObservedGuardFunc(public, f.kubeAddr, f.logf, f.Observe, f.Local)
+		g, err := startObservedGuardFunc(public, held, f.kubeAddr, f.logf, f.Observe, f.Local)
 		if err != nil {
 			f.stopProcess(context.Background())
 			return fmt.Errorf("%w: listen on %s: %w", ErrForwardFailed, public, err)
@@ -295,20 +341,27 @@ func (f *Forwarder) Start(ctx context.Context) error {
 		f.mu.Lock()
 		f.guard = g
 		f.mu.Unlock()
-	}
-	if f.target.Gated {
-		f.mu.Lock()
-		public := net.JoinHostPort(f.bindAddr, strconv.Itoa(f.hostPort))
-		held := f.held // the gate serves on the reservation itself
-		f.held = nil
-		f.mu.Unlock()
-		g, err := startGate(public, held, f.kubeAddr, f.Refuse)
+	} else {
+		var refuse func() bool
+		if f.target.Gated {
+			refuse = f.Refuse
+		}
+		g, err := startGate(public, held, f.kubeAddr, refuse)
 		if err != nil {
 			f.stopProcess(context.Background())
 			return fmt.Errorf("%w: listen on %s: %w", ErrForwardFailed, public, err)
 		}
+		var g6 *tcpGate
+		if f.target.Loopback6 && f.bindAddr == "127.0.0.1" {
+			public6 := net.JoinHostPort("::1", strconv.Itoa(f.hostPort))
+			// As kubectl's own "127.0.0.1,::1" did, a host without [::1]
+			// keeps the IPv4 listener.
+			if g6, err = startGate(public6, nil, f.kubeAddr, refuse); err != nil {
+				f.logf("tunnel %s: no listener on %s: %v", f.Name(), public6, err)
+			}
+		}
 		f.mu.Lock()
-		f.gate = g
+		f.gate, f.gate6 = g, g6
 		f.mu.Unlock()
 	}
 	f.mu.Lock()
@@ -345,25 +398,24 @@ func (f *Forwarder) launch(ctx context.Context, requirePod bool) error {
 	hostPort, kubePort := f.hostPort, f.kubePort
 	f.mu.Unlock()
 	if hostPort == 0 {
-		p, err := freePort(f.bindAddr)
+		p, l, err := reservePort(f.bindAddr)
 		if err != nil {
 			return fmt.Errorf("%w: reserve host port: %w", ErrForwardFailed, err)
 		}
 		hostPort = p
+		f.mu.Lock()
+		f.held = l
+		f.mu.Unlock()
 	}
-	// kubectl listens where the tunnel is published, or, behind a guard,
-	// on its own loopback port.
-	listenAddr, listenPort := f.bindAddr, hostPort
-	if f.proxied() {
-		if kubePort == 0 {
-			p, err := freePort(kubeBind)
-			if err != nil {
-				return fmt.Errorf("%w: reserve kubectl port: %w", ErrForwardFailed, err)
-			}
-			kubePort = p
+	// kubectl listens on its own loopback port, behind the proxy.
+	if kubePort == 0 {
+		p, err := freePort(kubeBind)
+		if err != nil {
+			return fmt.Errorf("%w: reserve kubectl port: %w", ErrForwardFailed, err)
 		}
-		listenAddr, listenPort = kubeBind, kubePort
+		kubePort = p
 	}
+	listenAddr, listenPort := kubeBind, kubePort
 
 	// A Ready pod that is not being deleted, never one on its way out
 	// (#381); the Service only at first start, when none can be resolved.
@@ -373,14 +425,7 @@ func (f *Forwarder) launch(ctx context.Context, requirePod bool) error {
 	}
 	spec := fmt.Sprintf("%d:%d", listenPort, remote)
 	errOut := &syncBuffer{}
-	if !f.proxied() {
-		f.release() // kubectl binds the host port itself
-	}
-	kubeAddr := listenAddr
-	if f.target.Loopback6 && !f.proxied() && listenAddr == "127.0.0.1" {
-		kubeAddr = "127.0.0.1,::1"
-	}
-	proc, err := f.kube.PortForward(kubeAddr, resource, spec, io.Discard, errOut)
+	proc, err := f.kube.PortForward(listenAddr, resource, spec, io.Discard, errOut)
 	if err != nil {
 		return fmt.Errorf("%w: start kubectl port-forward: %w", ErrForwardFailed, err)
 	}
@@ -433,9 +478,6 @@ func (f *Forwarder) launch(ctx context.Context, requirePod bool) error {
 // reads the port on each request (kubeAddr). A published hostPort is kept:
 // clients were told it.
 func (f *Forwarder) repickRefusedKubePort(errOut *syncBuffer) {
-	if !f.proxied() {
-		return
-	}
 	if _, refused := errOut.listenRefused(); !refused {
 		return
 	}
@@ -447,6 +489,9 @@ func (f *Forwarder) repickRefusedKubePort(errOut *syncBuffer) {
 	old := f.kubePort
 	f.kubePort = p
 	f.mu.Unlock()
+	// Back to the range: another process holds it now, and the allocator
+	// tries a port before handing it out again.
+	portrange.Free(old)
 	f.logf("tunnel %s: kubectl could not listen on %d; using %d", f.Name(), old, p)
 }
 
@@ -815,11 +860,23 @@ func (f *Forwarder) Stop(ctx context.Context) error {
 	}
 	err := f.stopProcess(ctx)
 	f.mu.Lock()
-	g, gate := f.guard, f.gate
-	f.guard, f.gate = nil, nil
+	g, gate, gate6 := f.guard, f.gate, f.gate6
+	f.guard, f.gate, f.gate6 = nil, nil, nil
+	// kubectl is gone, so its port goes back to the range; a Start after
+	// this one picks another. The host port goes back as its listener
+	// closes, unless it is a fixed one.
+	kubePort := f.kubePort
+	f.kubePort = 0
+	claimed := f.claimed
+	f.claimed = false
 	f.mu.Unlock()
+	portrange.Free(kubePort)
+	if claimed {
+		portrange.Free(f.target.HostPort)
+	}
 	g.close()
 	gate.close()
+	gate6.close()
 	return err
 }
 
@@ -845,36 +902,13 @@ func (f *Forwarder) stopProcess(ctx context.Context) error {
 	return nil
 }
 
-// freePort asks the OS for an unused port on the bind address, one no
-// other freePort call of this process has handed out.
-//
-// The port is reserved and released at once, and kubectl binds it later,
-// so the OS is free to hand the same port to the next caller in between.
-// On main's CI run 44326182935 it did: the Datastore and BigQuery tunnels
-// were given one kubectl port. Whichever kubectl bound it first carried
-// both tunnels' traffic, and the other's kubectl failed "unable to listen
-// on any of the requested ports" on every one of its 700 restarts. BigQuery
-// answered 404 "Not Found" (the Datastore emulator's answer to its paths)
-// until the Datastore tunnel restarted and BigQuery's kubectl took the port,
-// and from then on Datastore's gRPC reached the BigQuery engine ("frame
-// header looked like an HTTP/1.1 header"). A port is never handed out twice.
-func freePort(bindAddr string) (int, error) {
-	handedOut.mu.Lock()
-	defer handedOut.mu.Unlock()
-	for range 64 {
-		l, err := net.Listen("tcp", net.JoinHostPort(bindAddr, "0"))
-		if err != nil {
-			return 0, err
-		}
-		p := l.Addr().(*net.TCPAddr).Port
-		_ = l.Close()
-		if !handedOut.ports[p] {
-			handedOut.ports[p] = true
-			return p, nil
-		}
-	}
-	return 0, fmt.Errorf("no port on %s that this process has not handed out already", bindAddr)
-}
+// freePort is a port for kubectl to bind on bindAddr (portrange.Pick):
+// from the instance's range when it has one, else the OS's choice, and
+// never one handed out already and not freed: two tunnels given one
+// kubectl port carried each other's traffic (main CI run 44326182935: a
+// Datastore client's "frame too large, note that the frame header looked
+// like an HTTP/1.1 header").
+func freePort(bindAddr string) (int, error) { return portrange.Pick(bindAddr) }
 
 // Release frees the host port New chose and holds, for a caller that took
 // the Forwarder only to reserve a port (HostAddr) and binds it through
@@ -895,32 +929,12 @@ func (f *Forwarder) release() {
 	}
 }
 
-// reservePort is freePort with the port still held: the listener is
-// returned open, for the caller to close when it binds the port.
-func reservePort(bindAddr string) (int, net.Listener, error) {
-	handedOut.mu.Lock()
-	defer handedOut.mu.Unlock()
-	for range 64 {
-		l, err := net.Listen("tcp", net.JoinHostPort(bindAddr, "0"))
-		if err != nil {
-			return 0, nil, err
-		}
-		p := l.Addr().(*net.TCPAddr).Port
-		if !handedOut.ports[p] {
-			handedOut.ports[p] = true
-			return p, l, nil
-		}
-		_ = l.Close()
-	}
-	return 0, nil, fmt.Errorf("no port on %s that this process has not handed out already", bindAddr)
-}
-
-// handedOut is every port freePort has returned. Keyed by port alone: a
-// tunnel on 0.0.0.0 and one on 127.0.0.1 collide on one port too.
-var handedOut = struct {
-	mu    sync.Mutex
-	ports map[int]bool
-}{ports: map[int]bool{}}
+// reservePort is a port bound on bindAddr, from the instance's range when
+// it has one: the listener is returned open, and is what the tunnel's
+// proxy serves on. A resource's tunnel keeps its port across restarts of
+// the instance, so it is taken from the top of the range
+// (portrange.ReserveKept).
+func reservePort(bindAddr string) (int, net.Listener, error) { return portrange.ReserveKept(bindAddr) }
 
 // listenRefused reports kubectl's own words for a port it could not bind.
 func (s *syncBuffer) listenRefused() (string, bool) {

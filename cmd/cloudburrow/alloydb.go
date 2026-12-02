@@ -32,6 +32,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/lifecycle"
 	"github.com/cloudburrow/cloudburrow/internal/metadata"
 	"github.com/cloudburrow/cloudburrow/internal/netfwd"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
 	"github.com/cloudburrow/cloudburrow/internal/service/logging"
 	"github.com/cloudburrow/cloudburrow/internal/service/resourcemanager"
@@ -169,6 +170,11 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 	if net.ParseIP(s.cfg.BindAddress) == nil || net.ParseIP(s.cfg.BindAddress).IsUnspecified() {
 		opts.ConnectorHost = "127.0.0.1"
 	}
+	// --alloydb-connector's host is the address GetConnectionInfo reports,
+	// as --cloudsql-connector's is connect.get's (#2376).
+	if h, _, err := net.SplitHostPort(s.cfg.AlloyDBConnector); err == nil {
+		opts.ConnectorHost = h
+	}
 	if s.storage != nil {
 		opts.Transfers = alloyDBTransfers{e: s.engine}
 		opts.Objects = alloyDBObjects{f: storageSourceFetcher{cfg: s.cfg, client: &http.Client{Timeout: 10 * time.Minute}, addr: s.storage}}
@@ -248,22 +254,7 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 	if err := s.server.Start(ctx); err != nil {
 		return err
 	}
-	// The connectors dial port 5433, a constant in each. When another
-	// instance holds it, the listener takes a free port on the same host,
-	// recorded for `env` as CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT: an
-	// application beside this instance then redirects the connectors'
-	// dial with WithDialFunc, as the Cloud SQL connectors' does (#1364).
-	addr := net.JoinHostPort(opts.ConnectorHost, strconv.Itoa(alloydb.ConnectorPort))
-	c, err := api.ServeConnector(addr)
-	if err != nil {
-		moved := net.JoinHostPort(opts.ConnectorHost, "0")
-		if c, err = api.ServeConnector(moved); err != nil {
-			s.logf("AlloyDB connectors: cannot listen on %s (%v); the API serves without them", addr, err)
-		} else {
-			s.logf("AlloyDB connectors: port %d is taken; listening on %s", alloydb.ConnectorPort, c.Addr())
-		}
-	}
-	s.connector = c
+	s.connector = s.serveConnector(api, opts.ConnectorHost)
 	recordAlloyDBConnector(s.cfg, s.ConnectorAddr())
 	if front, err := serveAlloyDBTLS(s.cfg, api, opts.ConnectorHost, s.server.Addr()); err != nil {
 		s.logf("AlloyDB: the admin API's TLS endpoint: %v", err)
@@ -311,6 +302,51 @@ func (s *alloyDBService) Start(ctx context.Context) error {
 	// The customer-managed keys, checked as Google checks them (#2313).
 	go api.RunKeyChecks(s.stop)
 	return nil
+}
+
+// serveConnector starts the connectors' listener (#2191) on host.
+//
+// The connectors dial port 5433, a constant in each, at the address
+// GetConnectionInfo reports. --alloydb-connector names the listener's
+// address outright (#2376). Without it, an instance with a port range
+// takes a port from the range, the one it had before when it is still
+// free (it is recorded); one without listens on 5433, and when another
+// instance holds that, on a free port. A port other than 5433 is
+// recorded for `env` as CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT: an
+// application beside this instance then redirects the connectors' dial
+// with WithDialFunc, as the Cloud SQL connectors' does (#1364).
+func (s *alloyDBService) serveConnector(api *alloydb.Server, host string) *alloydb.Connector {
+	if a := s.cfg.AlloyDBConnector; a != "" {
+		c, err := api.ServeConnector(a)
+		if err != nil {
+			s.logf("AlloyDB connectors: cannot listen on %s (--alloydb-connector) (%v); the API serves without them", a, err)
+			return nil
+		}
+		return c
+	}
+	if _, ok := s.cfg.ListenerRange(); ok {
+		prev := 0
+		if h, p, err := net.SplitHostPort(recordedAlloyDBConnector(s.cfg)); err == nil && h == host {
+			prev, _ = strconv.Atoi(p)
+		}
+		ln, err := portrange.ListenKept(host, prev)
+		if err != nil {
+			s.logf("AlloyDB connectors: %v; the API serves without them", err)
+			return nil
+		}
+		return api.ServeConnectorOn(ln)
+	}
+	addr := net.JoinHostPort(host, strconv.Itoa(alloydb.ConnectorPort))
+	c, err := api.ServeConnector(addr)
+	if err != nil {
+		moved := net.JoinHostPort(host, "0")
+		if c, err = api.ServeConnector(moved); err != nil {
+			s.logf("AlloyDB connectors: cannot listen on %s (%v); the API serves without them", addr, err)
+			return nil
+		}
+		s.logf("AlloyDB connectors: port %d is taken; listening on %s", alloydb.ConnectorPort, c.Addr())
+	}
+	return c
 }
 
 // alloyDBLogWriter writes the servers' log lines to Cloud Logging as

@@ -46,6 +46,7 @@ import (
 	"cloud.google.com/go/alloydb/connectors/apiv1alpha/connectorspb"
 
 	"github.com/cloudburrow/cloudburrow/internal/pgwire"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // DirectPort is the port an instance serves PostgreSQL on at its address.
@@ -89,10 +90,16 @@ type Connector struct {
 // ServeConnector listens on addr (host:5433) for the connectors, and at
 // the recorded instances' own addresses, until Close.
 func (s *Server) ServeConnector(addr string) (*Connector, error) {
-	ln, err := net.Listen("tcp", addr)
+	ln, err := portrange.Listen("tcp", addr)
 	if err != nil {
 		return nil, err
 	}
+	return s.ServeConnectorOn(ln), nil
+}
+
+// ServeConnectorOn is ServeConnector on a listener already bound: one
+// from the instance's port range (#2376).
+func (s *Server) ServeConnectorOn(ln net.Listener) *Connector {
 	_, p, _ := net.SplitHostPort(ln.Addr().String())
 	port, _ := strconv.Atoi(p)
 	c := &Connector{s: s, shared: ln, own: map[string][]net.Listener{}}
@@ -120,7 +127,7 @@ func (s *Server) ServeConnector(addr string) (*Connector, error) {
 			s.logf("alloydb: listening at instance address %s: %v", ip, err)
 		}
 	}
-	return c, nil
+	return c
 }
 
 // Addr is the shared listener's address.
@@ -158,7 +165,7 @@ func (c *Connector) listenAt(ip string) error {
 	if _, ok := c.own[ip]; ok {
 		return nil
 	}
-	first, err := net.Listen("tcp", net.JoinHostPort(ip, strconv.Itoa(c.ports[kindConnector])))
+	first, err := portrange.Listen("tcp", net.JoinHostPort(ip, strconv.Itoa(c.ports[kindConnector])))
 	if err != nil {
 		return err
 	}
@@ -166,7 +173,7 @@ func (c *Connector) listenAt(ip string) error {
 	c.wg.Add(1)
 	go c.accept(first, kindConnector, ip)
 	for _, k := range []listenKind{kindDirect, kindPooler} {
-		ln, err := net.Listen("tcp", net.JoinHostPort(ip, strconv.Itoa(c.ports[k])))
+		ln, err := portrange.Listen("tcp", net.JoinHostPort(ip, strconv.Itoa(c.ports[k])))
 		if err != nil {
 			c.s.logf("alloydb: instance address %s serves no connections on port %d: %v", ip, c.ports[k], err)
 			continue

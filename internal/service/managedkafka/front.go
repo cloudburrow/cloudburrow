@@ -44,6 +44,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // SASLPort is the port Google's bootstrap address names (gcloud's
@@ -117,7 +119,7 @@ func NewFront(s *Server, addr string, opts FrontOptions) (*Front, error) {
 	if err := f.loadCA(time.Now()); err != nil {
 		return nil, fmt.Errorf("the Managed Service for Apache Kafka CA: %w", err)
 	}
-	ln, err := net.Listen("tcp", addr)
+	ln, err := portrange.Listen("tcp", addr)
 	if err != nil {
 		return nil, err
 	}

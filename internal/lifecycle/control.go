@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // ReadinessSource reports what actually initialised. *Coordinator implements it.
@@ -93,9 +94,7 @@ func (s *ControlServer) Start(ctx context.Context) error {
 	for _, fn := range extra {
 		fn(mux)
 	}
-
-	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", net.JoinHostPort("127.0.0.1", fmt.Sprint(s.port)))
+	ln, err := portrange.ListenContext(ctx, "tcp", net.JoinHostPort("127.0.0.1", fmt.Sprint(s.port)))
 	if err != nil {
 		return fmt.Errorf("bind control port %d: %w", s.port, err)
 	}

@@ -3,6 +3,8 @@ package admin
 import (
 	"net/http"
 	"sort"
+
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // GET /admin/instance (#801): what reset, seed and the state archive accept
@@ -24,6 +26,10 @@ type InstanceInfo struct {
 	// State is the manifest an export would begin with now: every service,
 	// captured or not, and why not.
 	State Manifest `json:"state"`
+	// Ports is the instance's port range and the ports of it handed out
+	// now (#2376), as GET /admin/ports reports them; its range is "" when
+	// the instance has none and the OS chooses.
+	Ports portrange.Use `json:"ports"`
 }
 
 // ResetTarget is one component a reset may name.
@@ -36,7 +42,7 @@ type ResetTarget struct {
 
 // Info reports what reset, seed and the state archive accept.
 func (a *API) Info() InstanceInfo {
-	out := InstanceInfo{Reset: []ResetTarget{}, Reseed: []string{}, Seed: []string{}, State: a.manifest()}
+	out := InstanceInfo{Reset: []ResetTarget{}, Reseed: []string{}, Seed: []string{}, State: a.manifest(), Ports: portrange.Usage()}
 	for _, r := range a.resets {
 		_, scoped := r.(ProjectResetter)
 		out.Reset = append(out.Reset, ResetTarget{Name: r.Name(), ByProject: scoped})

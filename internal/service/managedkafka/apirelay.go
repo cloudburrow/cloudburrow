@@ -36,6 +36,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // GoogleAPINames are the names the relay answers for.
@@ -65,7 +67,7 @@ func NewAPIRelay(f *Front, addr string, backend func(string) string) (*APIRelay,
 	if err != nil {
 		return nil, err
 	}
-	ln, err := net.Listen("tcp", addr)
+	ln, err := portrange.Listen("tcp", addr)
 	if err != nil {
 		return nil, err
 	}

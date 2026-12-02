@@ -20,6 +20,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
 	"github.com/cloudburrow/cloudburrow/internal/grpchttp"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/sysparams"
 	"golang.org/x/net/http2"
 	"golang.org/x/net/http2/h2c"
@@ -216,9 +217,8 @@ func (s *Server) Start(ctx context.Context) error {
 	s.mu.Unlock()
 
 	if ln == nil {
-		var lc net.ListenConfig
 		var err error
-		if ln, err = lc.Listen(ctx, "tcp", s.addr); err != nil {
+		if ln, err = portrange.ListenContext(ctx, "tcp", s.addr); err != nil {
 			return fmt.Errorf("bind gRPC %s: %w", s.addr, err)
 		}
 	}

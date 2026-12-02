@@ -4,6 +4,8 @@ import (
 	"io"
 	"net"
 	"sync"
+
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // endpoint is a host address an instance's clients connect to that stays
@@ -25,7 +27,7 @@ type endpoint struct {
 
 // listen opens an endpoint on host, on a port the OS assigns.
 func listen(host string) (*endpoint, error) {
-	ln, err := net.Listen("tcp", net.JoinHostPort(host, "0"))
+	ln, err := portrange.Listen("tcp", net.JoinHostPort(host, "0"))
 	if err != nil {
 		return nil, err
 	}

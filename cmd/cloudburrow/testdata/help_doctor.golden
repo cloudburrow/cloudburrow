@@ -15,6 +15,8 @@ Flags:
     	permit binding a non-loopback address (unsafe)
   -allow-unconfined-containers
     	let the Dataproc DOCKER optional component run each node's Docker daemon with seccomp, AppArmor and the /proc and /sys masks unconfined, which weakens the isolation between those containers and this machine (unsafe; also CLOUDBURROW_ALLOW_UNCONFINED_CONTAINERS=true)
+  -alloydb-connector string
+    	host:port the AlloyDB connectors' TLS listener binds; they dial port 5433, so a second instance takes another loopback address (default: bind address, port 5433; with a port range, a port from it)
   -alloydb-key-check-interval duration
     	how often AlloyDB clusters' customer-managed keys are checked (default 5m, about as often as Google's); shorter only for tests
   -alloydb-volume-initial-mib int
@@ -155,6 +157,8 @@ Flags:
     	Certificate Authority Service API host port (0 = OS-assigned; default 9028)
   -port-pubsub int
     	Pub/Sub host port (0 = OS-assigned)
+  -port-range string
+    	LO-HI: every port the instance chooses itself (each --port-* set to 0, the local mail sink, the tunnels' and helpers' internal ports, the kind node's API server) comes from this range, and every fixed port must lie in it (default: with --port-base, base to base+999, leaving out the layouts of instances 100, 200, ... ports above; without, the OS chooses)
   -port-resourcemanager int
     	Resource Manager v3 Projects API host port (0 = OS-assigned; default 9007)
   -port-run int

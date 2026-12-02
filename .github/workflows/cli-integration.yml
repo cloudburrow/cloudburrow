@@ -1,8 +1,10 @@
 # The cmd/cloudburrow integration tests (#685): `up` starts, becomes ready and
 # stops cleanly (TestUpStartsBecomesReadyAndStopsCleanly), says nothing is
-# running before it is (TestUpDoesNotClaimServicesAreRunning), and two
+# running before it is (TestUpDoesNotClaimServicesAreRunning), two
 # instances run side by side with a port base (#584,
-# TestTwoInstancesRunSideBySideWithAPortBase). Each creates kind clusters.
+# TestTwoInstancesRunSideBySideWithAPortBase), and an instance listens only
+# in its port range (#2376, TestEveryListenerIsInThePortRange). Each
+# creates kind clusters.
 #
 # On pushes to main only, never on a pull request or a merge group: runners are
 # what the merge queue waits on, and this is its own workflow, not a job in
@@ -199,7 +201,12 @@ jobs:
   # below (test/repo's TestCLIIntegrationShardsRunEveryTestOnce), so a test
   # added there fails that check until it is given one. Shards by measured
   # seconds (main runs 46104074028 to 46411428972): the first 175 to 210,
-  # the second 185 to 205, each with about 2 minutes of setup.
+  # the second 185 to 205, each with about 2 minutes of setup. The first
+  # also runs TestEveryListenerIsInThePortRange (#2376): one storage,
+  # Pub/Sub, AlloyDB and Kubernetes Engine instance up and its sockets
+  # listed, then a Kubernetes Engine cluster (one more kind cluster)
+  # created and deleted; 71 s on a Mac, so about 150 on a runner, taking it
+  # to about 360 s of tests, 8 minutes in all.
   shard:
     name: cmd/cloudburrow integration (${{ matrix.shard }})
     runs-on: ubuntu-latest
@@ -210,7 +217,7 @@ jobs:
       matrix:
         include:
           - shard: 1
-            tests: TestStopLeavesNoInstanceImages TestCancelledBatchLeavesNoContainers
+            tests: TestStopLeavesNoInstanceImages TestCancelledBatchLeavesNoContainers TestEveryListenerIsInThePortRange
           - shard: 2
             tests: TestTwoInstancesRunSideBySideWithAPortBase TestUpStartsBecomesReadyAndStopsCleanly TestUpDoesNotClaimServicesAreRunning
     steps:
@@ -229,6 +236,8 @@ jobs:
         run: |
           curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl"
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
+          # TestEveryListenerIsInThePortRange lists the instance's sockets.
+          command -v lsof >/dev/null || { sudo apt-get update -q && sudo apt-get install -yq lsof; }
 
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:

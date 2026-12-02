@@ -663,7 +663,9 @@ video decoder images, which `prefetch` builds for offline use and every instance
 | `--appengine-url` | `CLOUDBURROW_APPENGINE_URL` | `appEngineUrl` | none | Base URL (`http://` or `https://`) of a local HTTP server standing in for the App Engine app, such as `http://localhost:8080` (#1506). Cloud Tasks (`appEngineHttpRequest`) and Cloud Scheduler (`appEngineHttpTarget`) deliver an App Engine target's request there, at its `relative_uri`, with the `Host` its `AppEngineRouting` computes (`service.project.appspot.com`, ...) and the headers Google documents (`X-AppEngine-QueueName`, `X-AppEngine-TaskName`, ..., `X-CloudScheduler`). There is no App Engine runtime: whatever serves that URL is the app, for every service and version. Unset, every App Engine attempt fails HTTP 404 (`NOT_FOUND`), as for an app that does not exist. |
 | `--compute` | `CLOUDBURROW_COMPUTE` | `compute` | empty (this machine's Docker) | Where the instance's Docker runs (#2209): empty for this machine's, or `ssh://[user@]host[:port]` for a remote Linux host. Its kind cluster and every container CloudBurrow starts run there, reached over one supervised SSH connection with CloudBurrow's own key (made under `<state-dir>/<name>/remote/`, mode `0600`, and installed once with your ssh agent and config); the CLI, console, metadata server and every endpoint stay here, the host's published ports are forwarded back to this machine's loopback, and workloads reach this machine's listeners through reverse forwards. `up` records the host in the instance directory (`compute-host.json`), so `status`, `stop`, `reset`, `delete` and `doctor` reach it without the flag; another host than the recorded one is refused until `delete`. A discovered `./cloudburrow.json` cannot set it. The host needs Docker usable by the account, cgroup v2 and sshd's `GatewayPorts clientspecified`; `doctor` checks each. See [remote-compute.md](remote-compute.md). |
 | `--cloudsql-connector` | `CLOUDBURROW_CLOUDSQL_CONNECTOR` | `cloudsqlConnector` | `<bind address>:3307` | `host:port` the Cloud SQL connectors' TLS listener binds (#1364); `connect.get` reports its host as the instance's address. The connectors dial that address at port `3307`, a constant in each, so `--port-base` does not move it. A second instance with `cloudsql` or `cloudsql-mysql` takes another loopback address on Linux (`127.0.0.2:3307`), or on macOS another port, which the application's dialer must redirect to. Loopback only, unless `--allow-remote`. See [cloudsql.md](cloudsql.md#running-two-instances-with-the-connectors). |
+| `--alloydb-connector` | `CLOUDBURROW_ALLOYDB_CONNECTOR` | `alloydbConnector` | `<bind address>:5433`; with a port range, a port of it | `host:port` the AlloyDB connectors' TLS listener (the server-side proxy) binds (#2376); `GetConnectionInfo` reports its host as the instances' address. The connectors dial that address at port `5433`, a constant in each. Unset, an instance with a port range (`--port-base` or `--port-range`) takes a port of its range instead, the same one again after a restart while it is free, and one without listens on `5433`, or on a free port when another instance holds it. Whenever the port is not `5433`, `env` exports the address as `CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT` for a dialer that redirects. A second instance on Linux takes `127.0.0.2:5433`, which needs no redirect. Loopback only, unless `--allow-remote`. See [alloydb.md](alloydb.md#connecting). |
 | `--port-base` | `CLOUDBURROW_PORT_BASE` | `portBase` | `0` (the defaults, from `9000`) | Moves every fixed default port so the layout starts here: control at the base, each `900x`/`901x` port the same distance above it, ingress at base+80, console at base+90. A port set explicitly by flag, environment or `endpoints.*` is not moved; an OS-assigned one (`0`, and Local AI's by default) stays OS-assigned. `1024`–`65445`; keep the block below the OS's ephemeral port range (Linux `32768`, macOS `49152`), which `doctor` and `up` warn about. See [Running two instances](#running-two-instances). |
+| `--port-range` | `CLOUDBURROW_PORT_RANGE` | `portRange` | with `--port-base`, base to base+999, leaving out the layouts of instances 100, 200, ... 900 ports above; without, unset | `LO-HI`: the range every port the instance chooses for itself comes from (#2376) — each `--port-*` set to `0`, the local mail sink, the Local AI endpoint, the tunnels' `kubectl port-forward` ports, the helpers' published container ports (Dataproc's relays, Model Garden's engines, Workbench's relay, the build registry), the relays and in-process listeners of VMs, load balancers and Cloud DNS, the AlloyDB connectors' listener, and the kind nodes' API servers (the instance's, and each Kubernetes Engine cluster's) — never one of the instance's fixed ports, and never one already handed out. Every fixed port must lie in it, or validation names the endpoint. Unset and without `--port-base` these are the OS's choice, as before. When the range has no free port left, the listener that needed one fails with `no free port left in the instance's port range`; widen it. See [Confining an instance to a port range](#confining-an-instance-to-a-port-range). |
 | `--port-control` | `CLOUDBURROW_PORT_CONTROL` | `endpoints.control` | `9000` | Health, readiness and admin. Always loopback. |
 | `--port-storage` | `CLOUDBURROW_PORT_STORAGE` | `endpoints.storage` | `9001` | Cloud Storage host endpoint. |
 | `--port-pubsub` | `CLOUDBURROW_PORT_PUBSUB` | `endpoints.pubsub` | `9002` | Pub/Sub host endpoint. |
@@ -832,6 +834,50 @@ A trace that passes through one of these breaks at that hop.
 **Any port may be set to `0`** to request an OS-assigned port. Several may be `0` at once —
 they are not treated as duplicates.
 
+### Confining an instance to a port range
+
+Besides its fixed ports, an instance listens on ports it chooses itself: each `--port-*` set to `0`,
+and its internal listeners — the local mail sink, a `kubectl port-forward` behind every tunnel, the
+relays Dataproc, Workbench and Model Garden publish from Docker, the kind nodes' API servers (the
+instance's and each Kubernetes Engine cluster's), the AlloyDB connectors' listener. With
+`--port-base` they come from base to base+999 (#2376); `--port-range LO-HI` sets the range
+explicitly, and is how an instance at the default layout is confined (`--port-range 9000-9999`).
+One allocator in `up` hands every one of them out, so none collides with another or with a fixed
+port, and a port goes back to the range when its listener closes or the resource that took it is
+deleted: a Cloud SQL or Memorystore instance's tunnel, a Kubernetes Engine cluster's kind
+configuration, a Model Garden deployment's engine or host server. A tunnel's host port is bound
+once, by the proxy in front of `kubectl`, for the tunnel's whole life: `kubectl` listens on a port
+of its own behind it, and a restart that finds that port taken moves to another one of the range,
+so the host port clients were given is never free between restarts.
+
+**Why base to base+999.** The layout's 55 fixed ports leave 45 spare in the base's own block of
+100. Measured (#2376): an instance with 18 services enabled (the defaults and `firestore`,
+`bigtable`, `spanner`, `cloudsql`, `bigquery`, `memorystore`, `scheduler`, `logging`, `kms`,
+`monitoring`, `compute`, `alloydb`, `gke`) takes 20 ports of its range at start, before it creates
+anything; with every service, a `kubectl` port for each tunnel, more. Each Cloud SQL or Memorystore
+instance then takes 2 (its tunnel's kept host port and `kubectl`'s), a Kubernetes Engine cluster 2
+(its API server's and the spare port a rotation moves to), a Model Garden deployment 1, a VM or load
+balancer one per forwarded port. Two Memorystore instances and a Cloud SQL instance took that
+instance from 20 to 26, and deleting them brought it back to 20, so the block of 100 ran out after
+a dozen databases or caches. The nine blocks above it hold 45 spare ports each as well, and the
+range leaves out of them exactly the ports an instance 100, 200, ... 900 ports higher puts its fixed
+ports on, so instances side by side at the documented spacing never take each other's ports: 450
+ports in all, enough for a couple of hundred databases, caches and clusters. Instances 100 apart
+share the spare ports of the blocks they both cover, the higher one from its own base up and each
+one's kept ports from the top of its range down; a port the other holds is skipped. GET
+`/admin/ports` on the control port (with the admin token), and the console's **Instance > Port
+range**, show the range, the ports handed out and how many are left. When none is left, the
+listener that needed one fails with `no free port left in the instance's port range ... widen it
+with --port-range`.
+
+Outside the range stay only the ports a setting names: the Cloud SQL connectors' `3307`
+(`--cloudsql-connector`), an explicit `--alloydb-connector`, and an explicit `--port-*`. Without
+`--port-base` or `--port-range` the self-chosen ports are the OS's, as before, and the AlloyDB
+connectors' listener binds `5433`. `TestEveryListenerIsInThePortRange` starts an instance with
+`--port-base` and AlloyDB and fails on any listening socket of its processes, or published port of
+its kind nodes, outside the range; then it creates and deletes a Kubernetes Engine cluster and fails
+unless the ports handed out are the same set after as before.
+
 ### Running two instances
 
 A second instance needs its own name **and** its own ports. The name gives it its own cluster,
@@ -855,8 +901,8 @@ takes a local port from it for every outgoing connection, and on Linux a port he
 be listened on, so a port free when `up` checks it can be gone when a tunnel binds it: at
 `--port-base 40200` the Bigtable tunnel's `40212` was, and its `kubectl port-forward` failed with
 `unable to listen on any of the requested ports`. `doctor` and `up` warn, naming each port in the
-range; a base of at most `32677` on Linux (`49061` on macOS) keeps the whole block, up to base+90,
-clear of it. Every tunnel and in-process endpoint has its own offset from the base, so two never
+range; a base of at most `32677` on Linux (`49061` on macOS) keeps the whole layout, up to base+90,
+clear of it, and one of at most `31768` (`48152`) keeps the port range, up to base+999, clear too. Every tunnel and in-process endpoint has its own offset from the base, so two never
 share a port (`TestEveryForwardGetsADistinctHostPort`).
 
 Before creating anything, `up` checks every fixed port it is about to bind — the always-on

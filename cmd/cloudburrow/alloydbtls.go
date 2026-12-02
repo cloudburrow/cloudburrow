@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/config"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
 )
 
@@ -58,7 +59,7 @@ type alloyDBTLSFront struct {
 // serveAlloyDBTLS listens on host, at a port the system picks, and relays
 // each TLS connection's stream to upstream, the plaintext API.
 func serveAlloyDBTLS(cfg config.Config, api *alloydb.Server, host, upstream string) (*alloyDBTLSFront, error) {
-	ln, err := net.Listen("tcp", net.JoinHostPort(host, "0"))
+	ln, err := portrange.Listen("tcp", net.JoinHostPort(host, "0"))
 	if err != nil {
 		return nil, err
 	}

@@ -77,8 +77,8 @@ done
 case "$port_base" in
   ''|*[!0-9]*) echo "verify-local: --port-base must be a number" >&2; exit 2 ;;
 esac
-if [ "$port_base" -lt 1024 ] || [ "$port_base" -gt 65000 ]; then
-  echo "verify-local: --port-base $port_base is outside 1024-65000" >&2; exit 2
+if [ "$port_base" -lt 1024 ] || [ "$port_base" -gt 64536 ]; then
+  echo "verify-local: --port-base $port_base is outside 1024-64536 (its port range runs to base+999)" >&2; exit 2
 fi
 if [ "$port_base" -gt 8900 ] && [ "$port_base" -lt 9200 ]; then
   echo "verify-local: --port-base $port_base overlaps a default instance's 9000-9090 layout" >&2; exit 2
@@ -307,7 +307,10 @@ run_shard() {
   # The hooks write where RUNNER_TEMP names; here, the shard's own directory.
   export RUNNER_TEMP="$WORK/$shard"
   mkdir -p "$RUNNER_TEMP"
-  local CB=(--name "$name" --state-dir "$STATE" ${FIXTURES[@]+"${FIXTURES[@]}"} --port-base "$port_base"
+  # --port-range: every port the instance chooses itself, its control
+  # port and the other 0s below among them, comes from the block (#2376);
+  # a thousand ports, for the resources a shard creates.
+  local CB=(--name "$name" --state-dir "$STATE" ${FIXTURES[@]+"${FIXTURES[@]}"} --port-base "$port_base" --port-range "$port_base-$((port_base + 999))"
     --port-control 0 --port-storage 0 --port-pubsub 0 --port-run 0 --port-memorystore 0 --port-cloudsql-mysql 0 --port-cloudsql 0
     --services "$SERVICES" ${UP_FLAGS[@]+"${UP_FLAGS[@]}"})
   local RUNTIME="$STATE/$name/up.json" UPLOG="$STATE/$name/up.log" PID

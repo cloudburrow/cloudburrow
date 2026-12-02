@@ -38,6 +38,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/beamrun"
 	"github.com/cloudburrow/cloudburrow/internal/k8s"
 	"github.com/cloudburrow/cloudburrow/internal/netfwd"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 )
@@ -141,7 +142,7 @@ func dataflowVPC(cs *computeService) func(ctx context.Context, req beamrun.VPCRe
 		if bind == "" {
 			bind = "127.0.0.1"
 		}
-		l, err := net.Listen("tcp", net.JoinHostPort(bind, "0"))
+		l, err := portrange.Listen("tcp", net.JoinHostPort(bind, "0"))
 		if err != nil {
 			return nil, err
 		}

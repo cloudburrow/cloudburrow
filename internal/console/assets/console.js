@@ -14126,11 +14126,37 @@ async function renderInstance(view) {
     instanceLoadCard(info, instance, refused),
     instanceResetCard(info, refused),
     instanceSeedCard(info, refused),
+    instancePortsCard(info),
     await instanceClocksCard());
   if (location.hash === "#clocks") {
     const card = document.getElementById("instance-clocks-card");
     if (card) card.scrollIntoView();
   }
+}
+
+// instancePortsCard is the instance's port range (#2376), from
+// /admin/instance's ports, as GET /admin/ports reports it: the range every
+// port the instance chooses itself comes from, how many of it are handed
+// out and how many are left, and the ports in use.
+function instancePortsCard(info) {
+  const p = info.ports || {};
+  const inUse = p.inUse || [];
+  const body = p.range
+    ? [
+      el("p", { id: "instance-ports-summary", text: `Range ${p.range}: ${inUse.length} handed out, ${p.free} free. ` +
+        `${p.fixed} of its ${p.size} ports are left out: the instance's fixed ports, and where instances 100, 200, ... ports ` +
+        "above put theirs." }),
+      inUse.length ? el("p", {}, el("span", { text: "In use: " }), el("code", { id: "instance-ports-in-use", text: inUse.join(", ") })) : null,
+      el("p", { class: "form-help", text: "When none is left, the listener that needed one fails naming --port-range; widen it with --port-range LO-HI." }),
+    ]
+    : [el("p", { id: "instance-ports-summary", class: "muted",
+      text: "This instance has no port range: the ports it chooses itself are the OS's. Start it with --port-base or --port-range to confine them." })];
+  return el("section", { class: "card", id: "instance-ports-card", "aria-labelledby": "instance-ports-title" },
+    el("h2", { id: "instance-ports-title", text: "Port range" }),
+    el("p", { text: "Every port the instance chooses itself (each --port-* set to 0, the tunnels' kubectl ports, the helpers' published " +
+      "ports, the kind nodes' API servers, the AlloyDB connectors' listener) comes from this range, and goes back to it when the " +
+      "resource that took it is deleted." }),
+    ...body);
 }
 
 // instanceClocksCard is CloudBurrow's clock:advance calls (#2214), by the

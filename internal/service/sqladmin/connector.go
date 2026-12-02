@@ -47,6 +47,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // ConnectorPort is the port the connectors dial. It is a constant in every
@@ -374,7 +376,7 @@ func (c *connector) start(s *Server) {
 		return
 	}
 	if c.podAddr != "" {
-		if ln, err := net.Listen("tcp", c.podAddr); err == nil {
+		if ln, err := portrange.Listen("tcp", c.podAddr); err == nil {
 			c.podLn = ln
 			go c.accept(s, ln)
 		}
@@ -382,7 +384,7 @@ func (c *connector) start(s *Server) {
 	if c.unavailable != "" {
 		return
 	}
-	ln, err := net.Listen("tcp", c.addr)
+	ln, err := portrange.Listen("tcp", c.addr)
 	if err != nil {
 		c.unavailable = bindError(c.addr, err)
 		return

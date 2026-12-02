@@ -23,6 +23,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
 )
 
@@ -616,6 +617,64 @@ func MaxPortBase() int {
 	return 65535 - (top - DefaultPortBase)
 }
 
+// PortBlock is the number of ports a port base's layout block spans: the
+// layout's fixed ports (base to base+92) and the spare ports between and
+// above them, up to base+99. Instances side by side take blocks this far
+// apart (suggestPortBase).
+const PortBlock = 100
+
+// DefaultRangeSpan is how many ports, from the base, an instance started
+// with --port-base and no --port-range chooses its own ports from (#2376):
+// base to base+999, ten layout blocks. The first block alone has 45 spare
+// ports, which an instance with every service enabled uses up at start
+// (each tunnel's kubectl takes one) before it creates anything; each
+// Cloud SQL or Memorystore instance then takes two more. In the nine
+// blocks above, the ports where an instance 100, 200, ... 900 ports
+// higher would put its fixed ports are left out (LayoutPortsAbove), so
+// instances side by side keep working: 450 ports in all.
+const DefaultRangeSpan = 10 * PortBlock
+
+// ListenerRange is the range the instance's own port choices come from
+// (#2376): PortRange when set, else base to base+DefaultRangeSpan-1; ok
+// is false when neither is set, and the OS chooses, as it always did. An
+// invalid PortRange is Validate's to report; here it counts as unset.
+func (c Config) ListenerRange() (portrange.Range, bool) {
+	if c.PortRange != "" {
+		r, err := portrange.Parse(c.PortRange)
+		return r, err == nil
+	}
+	if c.PortBase != 0 {
+		return portrange.Range{Lo: c.PortBase, Hi: min(c.PortBase+DefaultRangeSpan-1, 65535)}, true
+	}
+	return portrange.Range{}, false
+}
+
+// LayoutPortsAbove are the fixed ports of the default layout moved to
+// each base a multiple of PortBlock above c's, inside c's default range
+// (base+100 to base+DefaultRangeSpan-1): the ports instances side by side
+// at --port-base base+100, base+200, ... bind, which this instance's own
+// choices leave out. Nil with an explicit PortRange (its owner chose it)
+// or without a PortBase.
+func (c Config) LayoutPortsAbove() []int {
+	if c.PortRange != "" || c.PortBase == 0 {
+		return nil
+	}
+	var out []int
+	d := Default().Endpoints
+	for _, f := range d.fields() {
+		off := *f.port - DefaultPortBase
+		if *f.port <= 0 || off < 0 {
+			continue
+		}
+		for k := 1; k < DefaultRangeSpan/PortBlock; k++ {
+			if p := c.PortBase + k*PortBlock + off; p <= 65535 {
+				out = append(out, p)
+			}
+		}
+	}
+	return out
+}
+
 // withPortBase moves every fixed port by base-DefaultPortBase. A port of 0
 // (OS-assigned) and a negative one (disabled) stay as they are: the base
 // moves where fixed ports go, it does not fix a port that was not.
@@ -822,6 +881,15 @@ type Config struct {
 	// file's endpoints, by environment or by flag — is not moved.
 	PortBase int `json:"portBase,omitempty"`
 
+	// PortRange, "LO-HI", is the range every port the instance chooses for
+	// itself comes from (#2376): each endpoint set to 0, and its internal
+	// listeners — the local mail sink, the tunnels' kubectl ports, the
+	// helpers' published container ports, the kind node's API server, the
+	// AlloyDB connectors' listener. Every fixed endpoint must lie in it.
+	// Empty means, with a PortBase, base to base+999 (DefaultRangeSpan)
+	// and, without one, the OS's choice, as before. See ListenerRange.
+	PortRange string `json:"portRange,omitempty"`
+
 	// CloudSQLConnector is the host:port the Cloud SQL connectors' TLS
 	// listener binds (#1364), and whose host connect.get reports as the
 	// instance's address. Empty means bindAddress:3307. The connectors dial
@@ -831,6 +899,15 @@ type Config struct {
 	// root, another port that the application's dialer must redirect to
 	// (docs/cloudsql.md).
 	CloudSQLConnector string `json:"cloudsqlConnector,omitempty"`
+
+	// AlloyDBConnector is the host:port the AlloyDB connectors' TLS
+	// listener (the server-side proxy, #2191) binds, and whose host
+	// GetConnectionInfo reports as the instances' address. Empty means
+	// bindAddress:5433, the port the connectors dial, or, when the
+	// instance has a port range (ListenerRange), a port from it (#2376),
+	// which only a dialer that redirects reaches
+	// (CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT).
+	AlloyDBConnector string `json:"alloydbConnector,omitempty"`
 
 	// Compute is where the instance's Docker runs (#2209): empty for this
 	// machine's, or ssh://[user@]host[:port] for a remote Linux host, whose
@@ -1547,6 +1624,23 @@ func (c *Config) Validate() error {
 		}
 	}
 
+	// The AlloyDB connector listener (#2376), as Cloud SQL's.
+	if c.AlloyDBConnector != "" {
+		host, port, err := net.SplitHostPort(c.AlloyDBConnector)
+		hip := net.ParseIP(host)
+		n, perr := strconv.Atoi(port)
+		switch {
+		case err != nil || perr != nil || n < 1 || n > 65535:
+			add("alloydbConnector", c.AlloyDBConnector, "must be host:port, with a port between 1 and 65535 (default: bindAddress:5433, or a port of the instance's port range)")
+		case hip == nil:
+			add("alloydbConnector", c.AlloyDBConnector, "must be an IP address literal, not a hostname")
+		case !hip.IsLoopback() && !c.AllowRemote:
+			add("alloydbConnector", c.AlloyDBConnector,
+				"binds a non-loopback address, which exposes an unauthenticated emulator "+
+					"to the network; pass --allow-remote to confirm")
+		}
+	}
+
 	// Port base. Checked on its own so a base that runs off the end of the
 	// port range is reported once, by name, rather than as a list of
 	// endpoints the user never set.
@@ -1555,6 +1649,21 @@ func (c *Config) Validate() error {
 			"must be 0 (the defaults, from %d) or between %d and %d, so every port it lays out "+
 				"(up to base+%d) stays below 65536", DefaultPortBase, MinPortBase, MaxPortBase(),
 			65535-MaxPortBase()))
+	}
+
+	// Port range (#2376): well formed, and holding every fixed port, so
+	// an instance confined to it is confined whole.
+	if c.PortRange != "" {
+		if r, err := portrange.Parse(c.PortRange); err != nil {
+			add("portRange", c.PortRange, err.Error())
+		} else {
+			for _, np := range c.Endpoints.Named() {
+				if np.Port > 0 && !r.Contains(np.Port) {
+					add("endpoints."+np.Name, fmt.Sprint(np.Port), fmt.Sprintf(
+						"is outside portRange %s; every fixed port must lie in it (set --port-base inside the range, or the port)", r))
+				}
+			}
+		}
 	}
 
 	// Endpoints. 0 means "let the OS choose", so only non-zero ports are

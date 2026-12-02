@@ -11,6 +11,8 @@ import (
 	"time"
 
 	mdns "github.com/miekg/dns"
+
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // The private zones' path (#2350). A VM or a Kubernetes Engine pod asks
@@ -141,9 +143,10 @@ func (r *Resolver) Start() error {
 // both UDP and TCP.
 const osAssignedTries = 20
 
-// listenPacket is net.ListenPacket; a test makes it hand out a port whose
+// listenPacket is portrange.ListenPacket (an OS-assigned port comes from
+// the instance's port range, #2376); a test makes it hand out a port whose
 // TCP side is taken.
-var listenPacket = net.ListenPacket
+var listenPacket = portrange.ListenPacket
 
 // listenUDPAndTCP listens on addr over UDP and TCP, on one port. An
 // OS-assigned port (port 0) is the UDP socket's, and TCP then takes the same
@@ -163,7 +166,7 @@ func listenUDPAndTCP(addr string) (net.PacketConn, net.Listener, error) {
 		if err != nil {
 			return nil, nil, err
 		}
-		ln, err := net.Listen("tcp", pc.LocalAddr().String())
+		ln, err := portrange.Listen("tcp", pc.LocalAddr().String())
 		if err == nil {
 			return pc, ln, nil
 		}

@@ -76,6 +76,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
+	// Before anything listens: every port this process chooses for itself
+	// from here on is in the instance's range (#2376).
+	confinePorts(cfg)
 
 	if info, ok := running(cfg); ok {
 		return fmt.Errorf("instance %q is %w (pid %d, control http://%s); "+

@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/sysparams"
 )
 
@@ -248,7 +249,7 @@ func (s *Server) Name() string { return "sqladmin" }
 
 // Start binds the listener and serves in the background.
 func (s *Server) Start(context.Context) error {
-	ln, err := net.Listen("tcp", s.addr)
+	ln, err := portrange.Listen("tcp", s.addr)
 	if err != nil {
 		return fmt.Errorf("sqladmin: listen on %s: %w", s.addr, err)
 	}
