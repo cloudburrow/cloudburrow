@@ -145,64 +145,76 @@ cat("rows", count(df), "\n")
 cat("groups", nrow(collect(count(groupBy(df, "y")))), "\n")
 `
 
-// TestDataprocClusters (#2162): Dataproc on Compute Engine's clusters, as
-// https://docs.cloud.google.com/dataproc/docs/guides/create-cluster and the
-// v1 reference document them, through the official
-// cloud.google.com/go/dataproc/v2 clients over gRPC and REST, each cluster
-// Apache Spark's standalone master and workers in containers: an
-// autoscaling policy is created, read and listed; a cluster on image 2.2
-// with 2 workers and the component gateway is created by a long-running
-// operation (ClusterOperationMetadata CREATE) and is RUNNING with its
-// UUID, its staging and temp buckets, its instance names and Dataproc's
-// labels; a duplicate is ALREADY_EXISTS and a name of capitals
-// INVALID_ARGUMENT; get and a filtered list over REST; its Spark History
-// Server answers at its component gateway URL. A PySpark job runs on it
-// with its arguments, DONE, its driver output in Cloud Storage at
-// driverOutputResourceUri, its Spark application's tracking URL the
-// History Server's page of it; a SparkR job runs as an operation; a failing
-// job ends ERROR with the driver's error; a running job is cancelled,
-// CANCELLED; a Hive job is UNIMPLEMENTED (no
-// YARN or Hive). The cluster is resized to 3 workers over REST, stopped,
-// started, diagnosed (a tarball in the staging bucket) and deleted.
-//
-// covers: google.cloud.dataproc.v1.ClusterController/CreateCluster, google.cloud.dataproc.v1.ClusterController/GetCluster, google.cloud.dataproc.v1.ClusterController/ListClusters, google.cloud.dataproc.v1.ClusterController/UpdateCluster, google.cloud.dataproc.v1.ClusterController/StopCluster, google.cloud.dataproc.v1.ClusterController/StartCluster, google.cloud.dataproc.v1.ClusterController/DiagnoseCluster, google.cloud.dataproc.v1.ClusterController/DeleteCluster, google.cloud.dataproc.v1.JobController/SubmitJob, google.cloud.dataproc.v1.JobController/SubmitJobAsOperation, google.cloud.dataproc.v1.JobController/GetJob, google.cloud.dataproc.v1.JobController/ListJobs, google.cloud.dataproc.v1.JobController/UpdateJob, google.cloud.dataproc.v1.JobController/CancelJob, google.cloud.dataproc.v1.JobController/DeleteJob, google.cloud.dataproc.v1.AutoscalingPolicyService/CreateAutoscalingPolicy, google.cloud.dataproc.v1.AutoscalingPolicyService/GetAutoscalingPolicy, google.cloud.dataproc.v1.AutoscalingPolicyService/ListAutoscalingPolicies, google.cloud.dataproc.v1.AutoscalingPolicyService/UpdateAutoscalingPolicy, google.cloud.dataproc.v1.AutoscalingPolicyService/DeleteAutoscalingPolicy
-func TestDataprocClusters(t *testing.T) {
-	h, addr, project := dataprocEnv(t)
-	ctx, cancel := context.WithTimeout(context.Background(), 45*time.Minute)
-	defer cancel()
+// dataprocClusterClients are a cluster test's official Dataproc clients,
+// over gRPC and REST, and its bucket, all closed when the test ends.
+type dataprocClusterClients struct {
+	cc, cr *dataproc.ClusterControllerClient
+	jc, jr *dataproc.JobControllerClient
+	sc     *storage.Client
+	bh     *storage.BucketHandle
+}
+
+func newDataprocClusterClients(t *testing.T, ctx context.Context, h *Harness, addr string) *dataprocClusterClients {
+	t.Helper()
 	grpcOpts := append(dataprocGRPC(), option.WithEndpoint(addr))
 	restOpts := []option.ClientOption{option.WithEndpoint("http://" + addr), option.WithoutAuthentication()}
-	cc, err := dataproc.NewClusterControllerClient(ctx, grpcOpts...)
-	if err != nil {
+	var d dataprocClusterClients
+	var err error
+	if d.cc, err = dataproc.NewClusterControllerClient(ctx, grpcOpts...); err != nil {
 		t.Fatal(err)
 	}
-	defer cc.Close()
-	cr, err := dataproc.NewClusterControllerRESTClient(ctx, restOpts...)
-	if err != nil {
+	t.Cleanup(func() { _ = d.cc.Close() })
+	if d.cr, err = dataproc.NewClusterControllerRESTClient(ctx, restOpts...); err != nil {
 		t.Fatal(err)
 	}
-	defer cr.Close()
-	jc, err := dataproc.NewJobControllerClient(ctx, grpcOpts...)
-	if err != nil {
+	t.Cleanup(func() { _ = d.cr.Close() })
+	if d.jc, err = dataproc.NewJobControllerClient(ctx, grpcOpts...); err != nil {
 		t.Fatal(err)
 	}
-	defer jc.Close()
-	jr, err := dataproc.NewJobControllerRESTClient(ctx, restOpts...)
-	if err != nil {
+	t.Cleanup(func() { _ = d.jc.Close() })
+	if d.jr, err = dataproc.NewJobControllerRESTClient(ctx, restOpts...); err != nil {
 		t.Fatal(err)
 	}
-	defer jr.Close()
-	pc, err := dataproc.NewAutoscalingPolicyClient(ctx, grpcOpts...)
+	t.Cleanup(func() { _ = d.jr.Close() })
+	d.sc = storageClient(t, h)
+	d.bh = bucket(t, h, d.sc)
+	return &d
+}
+
+// dataprocComputeCluster is the cluster TestDataprocClusters,
+// TestDataprocClusterStopStart, TestDataprocClusterJobs and
+// TestDataprocClusterJobsCancel each make: image 2.2, 2 workers and the
+// component gateway.
+func dataprocComputeCluster(project, name string) *dataprocpb.Cluster {
+	return &dataprocpb.Cluster{
+		ProjectId: project, ClusterName: name, Labels: map[string]string{"suite": "compat"},
+		Config: &dataprocpb.ClusterConfig{
+			SoftwareConfig: &dataprocpb.SoftwareConfig{ImageVersion: "2.2", Properties: map[string]string{"spark:spark.executor.memory": "1g"}},
+			WorkerConfig:   &dataprocpb.InstanceGroupConfig{NumInstances: 2},
+			EndpointConfig: &dataprocpb.EndpointConfig{EnableHttpPortAccess: true}}}
+}
+
+// TestDataprocAutoscalingPolicies (#2162, split from TestDataprocClusters
+// for the 15-minute rule, #2276): Dataproc's autoscaling policies, as
+// https://docs.cloud.google.com/dataproc/docs/concepts/configuring-clusters/autoscaling
+// and the v1 reference document them, through the official
+// cloud.google.com/go/dataproc/v2 client over gRPC: a policy is created,
+// updated, read and listed, and deleted; a scale up factor of 2 is
+// INVALID_ARGUMENT.
+//
+// covers: google.cloud.dataproc.v1.AutoscalingPolicyService/CreateAutoscalingPolicy, google.cloud.dataproc.v1.AutoscalingPolicyService/GetAutoscalingPolicy, google.cloud.dataproc.v1.AutoscalingPolicyService/ListAutoscalingPolicies, google.cloud.dataproc.v1.AutoscalingPolicyService/UpdateAutoscalingPolicy, google.cloud.dataproc.v1.AutoscalingPolicyService/DeleteAutoscalingPolicy
+func TestDataprocAutoscalingPolicies(t *testing.T) {
+	h, addr, project := dataprocEnv(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+	defer cancel()
+	pc, err := dataproc.NewAutoscalingPolicyClient(ctx, append(dataprocGRPC(), option.WithEndpoint(addr))...)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer pc.Close()
-	sc := storageClient(t, h)
-	bh := bucket(t, h, sc)
 	const region = "us-central1"
 	suffix := dataprocSuffix(h, 30)
 
-	// An autoscaling policy.
 	parent := "projects/" + project + "/regions/" + region
 	pol, err := pc.CreateAutoscalingPolicy(ctx, &dataprocpb.CreateAutoscalingPolicyRequest{Parent: parent, Policy: &dataprocpb.AutoscalingPolicy{
 		Id: "pol-" + suffix, WorkerConfig: &dataprocpb.InstanceGroupAutoscalingPolicyConfig{MinInstances: 2, MaxInstances: 4},
@@ -246,26 +258,49 @@ func TestDataprocClusters(t *testing.T) {
 	if !listed {
 		t.Error("ListAutoscalingPolicies does not list the policy")
 	}
+	if err := pc.DeleteAutoscalingPolicy(ctx, &dataprocpb.DeleteAutoscalingPolicyRequest{Name: pol.Name}); err != nil {
+		t.Errorf("DeleteAutoscalingPolicy: %v", err)
+	}
+}
+
+// TestDataprocClusters (#2162): Dataproc on Compute Engine's clusters, as
+// https://docs.cloud.google.com/dataproc/docs/guides/create-cluster and the
+// v1 reference document them, through the official
+// cloud.google.com/go/dataproc/v2 clients over gRPC and REST, each cluster
+// Apache Spark's standalone master and workers in containers: a cluster on
+// image 2.2 with 2 workers and the component gateway is created by a
+// long-running operation (ClusterOperationMetadata CREATE) and is RUNNING
+// with its UUID, its staging and temp buckets, its instance names and
+// Dataproc's labels; a duplicate is ALREADY_EXISTS and a name of capitals
+// INVALID_ARGUMENT; get and a filtered list over REST; its Spark History
+// Server answers at its component gateway URL. The cluster is resized to 3
+// workers over REST, diagnosed (a tarball in the staging bucket) and
+// deleted. Its stop and start are TestDataprocClusterStopStart's, its jobs
+// TestDataprocClusterJobs' and TestDataprocClusterJobsCancel's, and its
+// autoscaling policies TestDataprocAutoscalingPolicies', each a test of its
+// own since #2276 (one test took up to 601 s of a nightly part's 13
+// minutes).
+//
+// covers: google.cloud.dataproc.v1.ClusterController/CreateCluster, google.cloud.dataproc.v1.ClusterController/GetCluster, google.cloud.dataproc.v1.ClusterController/ListClusters, google.cloud.dataproc.v1.ClusterController/UpdateCluster, google.cloud.dataproc.v1.ClusterController/DiagnoseCluster, google.cloud.dataproc.v1.ClusterController/DeleteCluster
+func TestDataprocClusters(t *testing.T) {
+	h, addr, project := dataprocEnv(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	d := newDataprocClusterClients(t, ctx, h, addr)
+	cc, cr, sc := d.cc, d.cr, d.sc
+	const region = "us-central1"
+	suffix := dataprocSuffix(h, 30)
 
 	// The cluster.
 	name := "cc-" + suffix
 	if _, err := cr.CreateCluster(ctx, &dataprocpb.CreateClusterRequest{ProjectId: project, Region: region, Cluster: &dataprocpb.Cluster{ProjectId: project, ClusterName: "Capitals"}}); status.Code(err) != codes.InvalidArgument {
 		t.Errorf("a cluster name of capitals: %v", err)
 	}
-	op, err := cc.CreateCluster(ctx, &dataprocpb.CreateClusterRequest{ProjectId: project, Region: region, Cluster: &dataprocpb.Cluster{
-		ProjectId: project, ClusterName: name, Labels: map[string]string{"suite": "compat"},
-		Config: &dataprocpb.ClusterConfig{
-			SoftwareConfig: &dataprocpb.SoftwareConfig{ImageVersion: "2.2", Properties: map[string]string{"spark:spark.executor.memory": "1g"}},
-			WorkerConfig:   &dataprocpb.InstanceGroupConfig{NumInstances: 2},
-			EndpointConfig: &dataprocpb.EndpointConfig{EnableHttpPortAccess: true}}}})
+	op, err := cc.CreateCluster(ctx, &dataprocpb.CreateClusterRequest{ProjectId: project, Region: region, Cluster: dataprocComputeCluster(project, name)})
 	if err != nil {
 		t.Fatalf("CreateCluster: %v", err)
 	}
-	t.Cleanup(func() {
-		if dop, err := cc.DeleteCluster(h.Context(), &dataprocpb.DeleteClusterRequest{ProjectId: project, Region: region, ClusterName: name}); err == nil {
-			_ = dop.Wait(h.Context())
-		}
-	})
+	t.Cleanup(func() { dataprocDeleteCluster(t, cc, project, region, name) })
 	if md, err := op.Metadata(); err != nil || md.GetClusterName() != name || md.GetOperationType() != "CREATE" {
 		t.Errorf("ClusterOperationMetadata: %v %v", md, err)
 	}
@@ -308,6 +343,102 @@ func TestDataprocClusters(t *testing.T) {
 		t.Errorf("the Spark History Server at %s: %v %.200s", history, err, body)
 	}
 
+	// Resize and diagnose.
+	uop, err := cr.UpdateCluster(ctx, &dataprocpb.UpdateClusterRequest{ProjectId: project, Region: region, ClusterName: name,
+		Cluster:    &dataprocpb.Cluster{Config: &dataprocpb.ClusterConfig{WorkerConfig: &dataprocpb.InstanceGroupConfig{NumInstances: 3}}},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"config.worker_config.num_instances"}}})
+	if err != nil {
+		t.Fatalf("UpdateCluster: %v", err)
+	}
+	if u, err := uop.Wait(ctx); err != nil || u.GetConfig().GetWorkerConfig().GetNumInstances() != 3 || len(u.GetConfig().GetWorkerConfig().GetInstanceNames()) != 3 {
+		t.Errorf("the resized cluster: %v %v", u, err)
+	}
+	dop, err := cc.DiagnoseCluster(ctx, &dataprocpb.DiagnoseClusterRequest{ProjectId: project, Region: region, ClusterName: name})
+	if err != nil {
+		t.Fatalf("DiagnoseCluster: %v", err)
+	}
+	dr, err := dop.Wait(ctx)
+	if err != nil || !strings.HasPrefix(dr.GetOutputUri(), "gs://"+c.Config.GetConfigBucket()+"/") {
+		t.Errorf("DiagnoseClusterResults: %v %v", dr, err)
+	} else if tarball := dataprocGSText(t, ctx, sc, dr.OutputUri); len(tarball) < 100 || tarball[0] != 0x1f {
+		t.Errorf("the diagnostic tarball at %s is %d bytes", dr.OutputUri, len(tarball))
+	}
+
+	del, err := cc.DeleteCluster(ctx, &dataprocpb.DeleteClusterRequest{ProjectId: project, Region: region, ClusterName: name})
+	if err != nil {
+		t.Fatalf("DeleteCluster: %v", err)
+	}
+	if err := del.Wait(ctx); err != nil {
+		t.Errorf("the delete operation: %v", err)
+	}
+	if _, err := cc.GetCluster(ctx, &dataprocpb.GetClusterRequest{ProjectId: project, Region: region, ClusterName: name}); status.Code(err) != codes.NotFound {
+		t.Errorf("the deleted cluster: %v", err)
+	}
+}
+
+// TestDataprocClusterStopStart (#2162, split from TestDataprocClusters for
+// the 15-minute rule, #2276): a Dataproc on Compute Engine cluster of its
+// own (TestDataprocClusters') is stopped, STOPPED, and started again,
+// RUNNING, each by a long-running operation, as
+// https://docs.cloud.google.com/dataproc/docs/guides/dataproc-start-stop
+// documents it, through the official cloud.google.com/go/dataproc/v2 client
+// over gRPC.
+//
+// covers: google.cloud.dataproc.v1.ClusterController/StopCluster, google.cloud.dataproc.v1.ClusterController/StartCluster
+func TestDataprocClusterStopStart(t *testing.T) {
+	h, addr, project := dataprocEnv(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	cc, err := dataproc.NewClusterControllerClient(ctx, append(dataprocGRPC(), option.WithEndpoint(addr))...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Closed after the cluster's cleanup deletes it.
+	t.Cleanup(func() { _ = cc.Close() })
+	const region = "us-central1"
+	name := "cs-" + dataprocSuffix(h, 30)
+	dataprocClusterUp(t, ctx, h, cc, project, region, dataprocComputeCluster(project, name))
+
+	sop, err := cc.StopCluster(ctx, &dataprocpb.StopClusterRequest{ProjectId: project, Region: region, ClusterName: name})
+	if err != nil {
+		t.Fatalf("StopCluster: %v", err)
+	}
+	if s, err := sop.Wait(ctx); err != nil || s.GetStatus().GetState() != dataprocpb.ClusterStatus_STOPPED {
+		t.Errorf("the stopped cluster: %v %v", s, err)
+	}
+	stop, err := cc.StartCluster(ctx, &dataprocpb.StartClusterRequest{ProjectId: project, Region: region, ClusterName: name})
+	if err != nil {
+		t.Fatalf("StartCluster: %v", err)
+	}
+	if s, err := stop.Wait(ctx); err != nil || s.GetStatus().GetState() != dataprocpb.ClusterStatus_RUNNING {
+		t.Errorf("the started cluster: %v %v", s, err)
+	}
+}
+
+// TestDataprocClusterJobs (#2162, split from TestDataprocClusters for the
+// 15-minute rule, #2276): jobs on a Dataproc on Compute Engine cluster, as
+// https://docs.cloud.google.com/dataproc/docs/guides/submit-job and the v1
+// reference document them, through the official
+// cloud.google.com/go/dataproc/v2 clients over gRPC and REST, on a cluster
+// of its own (TestDataprocClusters'): a PySpark job runs with its
+// arguments, DONE, its driver output in Cloud Storage at
+// driverOutputResourceUri, its Spark application's tracking URL the History
+// Server's page of it; it is listed by cluster and filter over REST, its
+// labels updated, and it is deleted; a failing job ends ERROR with the
+// driver's error.
+//
+// covers: google.cloud.dataproc.v1.JobController/SubmitJob, google.cloud.dataproc.v1.JobController/GetJob, google.cloud.dataproc.v1.JobController/ListJobs, google.cloud.dataproc.v1.JobController/UpdateJob, google.cloud.dataproc.v1.JobController/DeleteJob
+func TestDataprocClusterJobs(t *testing.T) {
+	h, addr, project := dataprocEnv(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	d := newDataprocClusterClients(t, ctx, h, addr)
+	jc, jr, sc, bh := d.jc, d.jr, d.sc, d.bh
+	const region = "us-central1"
+	suffix := dataprocSuffix(h, 30)
+	name := "cj-" + suffix
+	c := dataprocClusterUp(t, ctx, h, d.cc, project, region, dataprocComputeCluster(project, name))
+
 	// A PySpark job.
 	pi := dataprocPut(t, ctx, bh, "pi.py", dataprocPi)
 	jobID := "pi-" + suffix
@@ -332,7 +463,7 @@ func TestDataprocClusters(t *testing.T) {
 	} else if body, err := dataprocGet(ctx, apps[0].TrackingUrl); err != nil || !strings.Contains(body, "pi") {
 		t.Errorf("the application's page at %s: %v", apps[0].TrackingUrl, err)
 	}
-	found = false
+	found := false
 	for it := jr.ListJobs(ctx, &dataprocpb.ListJobsRequest{ProjectId: project, Region: region, ClusterName: name, Filter: "status.state = NON_ACTIVE AND labels.suite = compat"}); ; {
 		x, err := it.Next()
 		if err == iterator.Done {
@@ -351,6 +482,41 @@ func TestDataprocClusters(t *testing.T) {
 		t.Errorf("UpdateJob: %v %v", up, err)
 	}
 
+	// A failing job.
+	bad, err := jc.SubmitJob(ctx, &dataprocpb.SubmitJobRequest{ProjectId: project, Region: region, Job: &dataprocpb.Job{
+		Placement: &dataprocpb.JobPlacement{ClusterName: name},
+		TypeJob:   &dataprocpb.Job_PysparkJob{PysparkJob: &dataprocpb.PySparkJob{MainPythonFileUri: dataprocPut(t, ctx, bh, "fail.py", "raise ValueError('compat kaboom')\n")}}}})
+	if err != nil {
+		t.Fatalf("SubmitJob: %v", err)
+	}
+	if bad, err = dataprocWaitJob(ctx, jc, project, region, bad.GetReference().GetJobId()); err != nil || bad.GetStatus().GetState() != dataprocpb.JobStatus_ERROR {
+		t.Errorf("the failing job: %v %v", bad, err)
+	}
+	if err := jc.DeleteJob(ctx, &dataprocpb.DeleteJobRequest{ProjectId: project, Region: region, JobId: jobID}); err != nil {
+		t.Errorf("DeleteJob: %v", err)
+	}
+}
+
+// TestDataprocClusterJobsCancel (#2162, split from TestDataprocClusters for
+// the 15-minute rule, #2276): more jobs on a Dataproc on Compute Engine
+// cluster of its own (TestDataprocClusters'), through the official
+// cloud.google.com/go/dataproc/v2 clients over gRPC and REST: a SparkR job
+// runs as an operation (SubmitJobAsOperation), DONE with its output; a
+// running job is cancelled, CANCEL_PENDING or CANCEL_STARTED, then
+// CANCELLED; a Hive job is accepted (TestDataprocHadoopHivePigJobs runs
+// Hive jobs to the end).
+//
+// covers: google.cloud.dataproc.v1.JobController/SubmitJobAsOperation, google.cloud.dataproc.v1.JobController/CancelJob, google.cloud.dataproc.v1.JobController/GetJob
+func TestDataprocClusterJobsCancel(t *testing.T) {
+	h, addr, project := dataprocEnv(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Minute)
+	defer cancel()
+	d := newDataprocClusterClients(t, ctx, h, addr)
+	jc, jr, sc, bh := d.jc, d.jr, d.sc, d.bh
+	const region = "us-central1"
+	name := "ck-" + dataprocSuffix(h, 30)
+	dataprocClusterUp(t, ctx, h, d.cc, project, region, dataprocComputeCluster(project, name))
+
 	// A SparkR job, as an operation.
 	rop, err := jr.SubmitJobAsOperation(ctx, &dataprocpb.SubmitJobRequest{ProjectId: project, Region: region, Job: &dataprocpb.Job{
 		Placement: &dataprocpb.JobPlacement{ClusterName: name},
@@ -365,16 +531,6 @@ func TestDataprocClusters(t *testing.T) {
 		t.Errorf("SparkR driver output: %q", out)
 	}
 
-	// A failing job, and a job type this instance does not run.
-	bad, err := jc.SubmitJob(ctx, &dataprocpb.SubmitJobRequest{ProjectId: project, Region: region, Job: &dataprocpb.Job{
-		Placement: &dataprocpb.JobPlacement{ClusterName: name},
-		TypeJob:   &dataprocpb.Job_PysparkJob{PysparkJob: &dataprocpb.PySparkJob{MainPythonFileUri: dataprocPut(t, ctx, bh, "fail.py", "raise ValueError('compat kaboom')\n")}}}})
-	if err != nil {
-		t.Fatalf("SubmitJob: %v", err)
-	}
-	if bad, err = dataprocWaitJob(ctx, jc, project, region, bad.GetReference().GetJobId()); err != nil || bad.GetStatus().GetState() != dataprocpb.JobStatus_ERROR {
-		t.Errorf("the failing job: %v %v", bad, err)
-	}
 	// A long job, cancelled while it runs: CANCEL_PENDING or CANCEL_STARTED,
 	// then CANCELLED.
 	slow, err := jc.SubmitJob(ctx, &dataprocpb.SubmitJobRequest{ProjectId: project, Region: region, Job: &dataprocpb.Job{
@@ -404,58 +560,6 @@ func TestDataprocClusters(t *testing.T) {
 		TypeJob:   &dataprocpb.Job_HiveJob{HiveJob: &dataprocpb.HiveJob{Queries: &dataprocpb.HiveJob_QueryList{QueryList: &dataprocpb.QueryList{Queries: []string{"SHOW TABLES"}}}}}}}); err != nil {
 		// Served (TestDataprocHadoopHivePigJobs runs Hive jobs).
 		t.Errorf("a Hive job: %v", err)
-	}
-	if err := jc.DeleteJob(ctx, &dataprocpb.DeleteJobRequest{ProjectId: project, Region: region, JobId: jobID}); err != nil {
-		t.Errorf("DeleteJob: %v", err)
-	}
-
-	// Resize, stop, start, diagnose.
-	uop, err := cr.UpdateCluster(ctx, &dataprocpb.UpdateClusterRequest{ProjectId: project, Region: region, ClusterName: name,
-		Cluster:    &dataprocpb.Cluster{Config: &dataprocpb.ClusterConfig{WorkerConfig: &dataprocpb.InstanceGroupConfig{NumInstances: 3}}},
-		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"config.worker_config.num_instances"}}})
-	if err != nil {
-		t.Fatalf("UpdateCluster: %v", err)
-	}
-	if u, err := uop.Wait(ctx); err != nil || u.GetConfig().GetWorkerConfig().GetNumInstances() != 3 || len(u.GetConfig().GetWorkerConfig().GetInstanceNames()) != 3 {
-		t.Errorf("the resized cluster: %v %v", u, err)
-	}
-	sop, err := cc.StopCluster(ctx, &dataprocpb.StopClusterRequest{ProjectId: project, Region: region, ClusterName: name})
-	if err != nil {
-		t.Fatalf("StopCluster: %v", err)
-	}
-	if s, err := sop.Wait(ctx); err != nil || s.GetStatus().GetState() != dataprocpb.ClusterStatus_STOPPED {
-		t.Errorf("the stopped cluster: %v %v", s, err)
-	}
-	stop, err := cc.StartCluster(ctx, &dataprocpb.StartClusterRequest{ProjectId: project, Region: region, ClusterName: name})
-	if err != nil {
-		t.Fatalf("StartCluster: %v", err)
-	}
-	if s, err := stop.Wait(ctx); err != nil || s.GetStatus().GetState() != dataprocpb.ClusterStatus_RUNNING {
-		t.Errorf("the started cluster: %v %v", s, err)
-	}
-	dop, err := cc.DiagnoseCluster(ctx, &dataprocpb.DiagnoseClusterRequest{ProjectId: project, Region: region, ClusterName: name})
-	if err != nil {
-		t.Fatalf("DiagnoseCluster: %v", err)
-	}
-	dr, err := dop.Wait(ctx)
-	if err != nil || !strings.HasPrefix(dr.GetOutputUri(), "gs://"+c.Config.GetConfigBucket()+"/") {
-		t.Errorf("DiagnoseClusterResults: %v %v", dr, err)
-	} else if tarball := dataprocGSText(t, ctx, sc, dr.OutputUri); len(tarball) < 100 || tarball[0] != 0x1f {
-		t.Errorf("the diagnostic tarball at %s is %d bytes", dr.OutputUri, len(tarball))
-	}
-
-	del, err := cc.DeleteCluster(ctx, &dataprocpb.DeleteClusterRequest{ProjectId: project, Region: region, ClusterName: name})
-	if err != nil {
-		t.Fatalf("DeleteCluster: %v", err)
-	}
-	if err := del.Wait(ctx); err != nil {
-		t.Errorf("the delete operation: %v", err)
-	}
-	if _, err := cc.GetCluster(ctx, &dataprocpb.GetClusterRequest{ProjectId: project, Region: region, ClusterName: name}); status.Code(err) != codes.NotFound {
-		t.Errorf("the deleted cluster: %v", err)
-	}
-	if err := pc.DeleteAutoscalingPolicy(ctx, &dataprocpb.DeleteAutoscalingPolicyRequest{Name: pol.Name}); err != nil {
-		t.Errorf("DeleteAutoscalingPolicy: %v", err)
 	}
 }
 

@@ -26555,7 +26555,7 @@
         "method": "google.cloud.dataproc.v1.AutoscalingPolicyService/CreateAutoscalingPolicy",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
+          "test/compat/dataproc2162_test.go:206 TestDataprocAutoscalingPolicies",
           "test/compat/terraform_compute1578_test.go:875 TestTerraformDataprocTemplatesAndPolicy"
         ]
       },
@@ -26563,7 +26563,7 @@
         "method": "google.cloud.dataproc.v1.AutoscalingPolicyService/DeleteAutoscalingPolicy",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
+          "test/compat/dataproc2162_test.go:206 TestDataprocAutoscalingPolicies",
           "test/compat/terraform_compute1578_test.go:875 TestTerraformDataprocTemplatesAndPolicy"
         ]
       },
@@ -26571,7 +26571,7 @@
         "method": "google.cloud.dataproc.v1.AutoscalingPolicyService/GetAutoscalingPolicy",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
+          "test/compat/dataproc2162_test.go:206 TestDataprocAutoscalingPolicies",
           "test/compat/terraform_compute1578_test.go:875 TestTerraformDataprocTemplatesAndPolicy"
         ]
       },
@@ -26579,14 +26579,14 @@
         "method": "google.cloud.dataproc.v1.AutoscalingPolicyService/ListAutoscalingPolicies",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:169 TestDataprocClusters"
+          "test/compat/dataproc2162_test.go:206 TestDataprocAutoscalingPolicies"
         ]
       },
       {
         "method": "google.cloud.dataproc.v1.AutoscalingPolicyService/UpdateAutoscalingPolicy",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
+          "test/compat/dataproc2162_test.go:206 TestDataprocAutoscalingPolicies",
           "test/compat/terraform_compute1578_test.go:875 TestTerraformDataprocTemplatesAndPolicy"
         ]
       },
@@ -26595,7 +26595,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataproc2156_test.go:85 TestDataprocServerlessBatches",
-          "test/compat/dataproc2162_test.go:621 TestDataprocJupyterNotebookAndSparkR",
+          "test/compat/dataproc2162_test.go:725 TestDataprocJupyterNotebookAndSparkR",
           "test/compat/dataproc2162c_test.go:254 TestDataprocNotebookMagics",
           "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
         ]
@@ -26613,7 +26613,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataproc2156_test.go:85 TestDataprocServerlessBatches",
-          "test/compat/dataproc2162_test.go:621 TestDataprocJupyterNotebookAndSparkR",
+          "test/compat/dataproc2162_test.go:725 TestDataprocJupyterNotebookAndSparkR",
           "test/compat/dataproc2162c_test.go:254 TestDataprocNotebookMagics",
           "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
         ]
@@ -26629,7 +26629,7 @@
         "method": "google.cloud.dataproc.v1.ClusterController/CreateCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
+          "test/compat/dataproc2162_test.go:285 TestDataprocClusters",
           "test/compat/dataproc2162b_test.go:334 TestDataprocOptionalComponents",
           "test/compat/dataproc2162c_test.go:145 TestDataprocTableFormatsIceberg30",
           "test/compat/dataproc2162c_test.go:167 TestDataprocTableFormatsHudi",
@@ -26658,7 +26658,7 @@
         "method": "google.cloud.dataproc.v1.ClusterController/DeleteCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
+          "test/compat/dataproc2162_test.go:285 TestDataprocClusters",
           "test/compat/dataproc2186_test.go:33 TestDataprocHDFS",
           "test/compat/dataproc2188_test.go:333 TestDataprocHDFSAcrossRestart",
           "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
@@ -26668,14 +26668,14 @@
         "method": "google.cloud.dataproc.v1.ClusterController/DiagnoseCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:169 TestDataprocClusters"
+          "test/compat/dataproc2162_test.go:285 TestDataprocClusters"
         ]
       },
       {
         "method": "google.cloud.dataproc.v1.ClusterController/GetCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
+          "test/compat/dataproc2162_test.go:285 TestDataprocClusters",
           "test/compat/dataproc2162b_test.go:334 TestDataprocOptionalComponents",
           "test/compat/dataproc2162c_test.go:337 TestDataprocZeppelin",
           "test/compat/dataproc2162c_test.go:343 TestDataprocZeppelin30",
@@ -26689,14 +26689,14 @@
         "method": "google.cloud.dataproc.v1.ClusterController/ListClusters",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:169 TestDataprocClusters"
+          "test/compat/dataproc2162_test.go:285 TestDataprocClusters"
         ]
       },
       {
         "method": "google.cloud.dataproc.v1.ClusterController/StartCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
+          "test/compat/dataproc2162_test.go:388 TestDataprocClusterStopStart",
           "test/compat/dataproc2186_test.go:33 TestDataprocHDFS"
         ]
       },
@@ -26704,7 +26704,7 @@
         "method": "google.cloud.dataproc.v1.ClusterController/StopCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
+          "test/compat/dataproc2162_test.go:388 TestDataprocClusterStopStart",
           "test/compat/dataproc2186_test.go:33 TestDataprocHDFS"
         ]
       },
@@ -26712,7 +26712,7 @@
         "method": "google.cloud.dataproc.v1.ClusterController/UpdateCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
+          "test/compat/dataproc2162_test.go:285 TestDataprocClusters",
           "test/compat/dataproc2186_test.go:33 TestDataprocHDFS",
           "test/compat/dataproc2296b_test.go:33 TestDataprocStoppedNodeKeepsAddress",
           "test/compat/dataproc2351_test.go:31 TestDataprocSecondaryWorkerNames",
@@ -26723,14 +26723,14 @@
         "method": "google.cloud.dataproc.v1.JobController/CancelJob",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:169 TestDataprocClusters"
+          "test/compat/dataproc2162_test.go:510 TestDataprocClusterJobsCancel"
         ]
       },
       {
         "method": "google.cloud.dataproc.v1.JobController/DeleteJob",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
+          "test/compat/dataproc2162_test.go:431 TestDataprocClusterJobs",
           "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
         ]
       },
@@ -26738,7 +26738,8 @@
         "method": "google.cloud.dataproc.v1.JobController/GetJob",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
+          "test/compat/dataproc2162_test.go:431 TestDataprocClusterJobs",
+          "test/compat/dataproc2162_test.go:510 TestDataprocClusterJobsCancel",
           "test/compat/dataproc2162b_test.go:119 TestDataprocHadoopHivePigJobs",
           "test/compat/dataproc2162d_test.go:46 TestDataprocSparkAndHiveOnYarn",
           "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability",
@@ -26749,14 +26750,14 @@
         "method": "google.cloud.dataproc.v1.JobController/ListJobs",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:169 TestDataprocClusters"
+          "test/compat/dataproc2162_test.go:431 TestDataprocClusterJobs"
         ]
       },
       {
         "method": "google.cloud.dataproc.v1.JobController/SubmitJob",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
+          "test/compat/dataproc2162_test.go:431 TestDataprocClusterJobs",
           "test/compat/dataproc2162b_test.go:119 TestDataprocHadoopHivePigJobs",
           "test/compat/dataproc2162c_test.go:145 TestDataprocTableFormatsIceberg30",
           "test/compat/dataproc2162c_test.go:167 TestDataprocTableFormatsHudi",
@@ -26781,14 +26782,14 @@
         "method": "google.cloud.dataproc.v1.JobController/SubmitJobAsOperation",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:169 TestDataprocClusters"
+          "test/compat/dataproc2162_test.go:510 TestDataprocClusterJobsCancel"
         ]
       },
       {
         "method": "google.cloud.dataproc.v1.JobController/UpdateJob",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:169 TestDataprocClusters"
+          "test/compat/dataproc2162_test.go:431 TestDataprocClusterJobs"
         ]
       },
       {
@@ -26818,7 +26819,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataproc2156_test.go:417 TestDataprocServerlessSessions",
-          "test/compat/dataproc2162_test.go:621 TestDataprocJupyterNotebookAndSparkR"
+          "test/compat/dataproc2162_test.go:725 TestDataprocJupyterNotebookAndSparkR"
         ]
       },
       {
@@ -26848,7 +26849,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataproc2156_test.go:417 TestDataprocServerlessSessions",
-          "test/compat/dataproc2162_test.go:621 TestDataprocJupyterNotebookAndSparkR"
+          "test/compat/dataproc2162_test.go:725 TestDataprocJupyterNotebookAndSparkR"
         ]
       },
       {
@@ -26895,7 +26896,7 @@
         "method": "google.cloud.dataproc.v1.WorkflowTemplateService/CreateWorkflowTemplate",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:476 TestDataprocWorkflowTemplates",
+          "test/compat/dataproc2162_test.go:580 TestDataprocWorkflowTemplates",
           "test/compat/terraform_compute1578_test.go:875 TestTerraformDataprocTemplatesAndPolicy"
         ]
       },
@@ -26903,7 +26904,7 @@
         "method": "google.cloud.dataproc.v1.WorkflowTemplateService/DeleteWorkflowTemplate",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:476 TestDataprocWorkflowTemplates",
+          "test/compat/dataproc2162_test.go:580 TestDataprocWorkflowTemplates",
           "test/compat/terraform_compute1578_test.go:875 TestTerraformDataprocTemplatesAndPolicy"
         ]
       },
@@ -26911,7 +26912,7 @@
         "method": "google.cloud.dataproc.v1.WorkflowTemplateService/GetWorkflowTemplate",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:476 TestDataprocWorkflowTemplates",
+          "test/compat/dataproc2162_test.go:580 TestDataprocWorkflowTemplates",
           "test/compat/terraform_compute1578_test.go:875 TestTerraformDataprocTemplatesAndPolicy"
         ]
       },
@@ -26919,28 +26920,28 @@
         "method": "google.cloud.dataproc.v1.WorkflowTemplateService/InstantiateInlineWorkflowTemplate",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:476 TestDataprocWorkflowTemplates"
+          "test/compat/dataproc2162_test.go:580 TestDataprocWorkflowTemplates"
         ]
       },
       {
         "method": "google.cloud.dataproc.v1.WorkflowTemplateService/InstantiateWorkflowTemplate",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:476 TestDataprocWorkflowTemplates"
+          "test/compat/dataproc2162_test.go:580 TestDataprocWorkflowTemplates"
         ]
       },
       {
         "method": "google.cloud.dataproc.v1.WorkflowTemplateService/ListWorkflowTemplates",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:476 TestDataprocWorkflowTemplates"
+          "test/compat/dataproc2162_test.go:580 TestDataprocWorkflowTemplates"
         ]
       },
       {
         "method": "google.cloud.dataproc.v1.WorkflowTemplateService/UpdateWorkflowTemplate",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162_test.go:476 TestDataprocWorkflowTemplates"
+          "test/compat/dataproc2162_test.go:580 TestDataprocWorkflowTemplates"
         ]
       }
     ]

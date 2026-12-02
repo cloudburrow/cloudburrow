@@ -199,6 +199,14 @@
 # 26 for 139 s, TestBigQueryStudioNotebookRuntimeThroughThePage 27 for 140), so spark 11/26 and
 # 21/26 of 46804332705 planned 347 and 369 s and reached their 13-minute deadline in the
 # browser step. Rows over their runs' times are kept.
+# TestDataprocClusters (255 to 601 s in those runs, one test) is split in five
+# for the 15-minute rule (#2276), each cluster test on a cluster of its own;
+# the rows are estimates, about twice each test's longest of two or three
+# runs on an M-series Mac (2026-12-02, where the one test took 194 s):
+# TestDataprocClusters 185 (55 and 92 s; create, get, list, resize,
+# diagnose, delete), TestDataprocClusterStopStart 260 (115 to 130 s),
+# TestDataprocClusterJobs 240 (82 to 119 s) and TestDataprocClusterJobsCancel
+# 170 (71 to 85 s); TestDataprocAutoscalingPolicies, under 2 s, has no row.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -1782,7 +1790,10 @@ spark	c	TestBigQuerySparkProcedureRuntimesAndTypes	27
 spark	c	TestBigQuerySparkProcedureStagingAndCMEK	20
 spark	c	TestBigQuerySparkStoredProcedures	37
 spark	c	TestBqSparkStoredProcedure	66
-spark	c	TestDataprocClusters	601
+spark	c	TestDataprocClusterJobs	240
+spark	c	TestDataprocClusterJobsCancel	170
+spark	c	TestDataprocClusterStopStart	260
+spark	c	TestDataprocClusters	185
 spark	c	TestDataprocDockerComponent	168
 spark	c	TestDataprocDriverNodeGroups	213
 spark	c	TestDataprocHDFS	551
