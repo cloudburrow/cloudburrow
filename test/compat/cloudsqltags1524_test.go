@@ -89,7 +89,10 @@ func TestCloudSQLInstanceTags1524(t *testing.T) {
 	if os.Getenv(EnvSQLAdmin) == "" || os.Getenv(EnvCloudSQL) == "" {
 		t.Skip("needs --services cloudsql")
 	}
-	h.Endpoint(EnvResourceManager)
+	// Resource Manager as the sql shard's SQL_RESOURCEMANAGER: RESOURCEMANAGER
+	// alone is exported only by the storage and iam shards, which serve no
+	// Cloud SQL, so these ran in no shard (main CI 46893405408).
+	shardEndpoint(h, envSQLResourceManager, EnvResourceManager)
 	svc := sqlAdminService(t, h)
 	project := h.Project()
 	c := newTagClients(t, h)
@@ -174,7 +177,10 @@ func TestGcloudSQLInstanceTags1524(t *testing.T) {
 	if os.Getenv(EnvCloudSQL) == "" {
 		t.Skip("needs --services cloudsql")
 	}
-	h.Endpoint(EnvResourceManager)
+	// Resource Manager as the sql shard's SQL_RESOURCEMANAGER: RESOURCEMANAGER
+	// alone is exported only by the storage and iam shards, which serve no
+	// Cloud SQL, so these ran in no shard (main CI 46893405408).
+	shardEndpoint(h, envSQLResourceManager, EnvResourceManager)
 	c := newTagClients(t, h)
 	g := newGcloudSession(t, h)
 	env, team := regionalTagValues(t, h, c)
