@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -42,10 +41,8 @@ func TestPrefetchThenUpOfflineWithNoEgress(t *testing.T) {
 	if os.Getenv("CLOUDBURROW_TEST_OFFLINE") == "" {
 		t.Skip("downloads about 2 GiB; set CLOUDBURROW_TEST_OFFLINE=1 to run")
 	}
-	bin := filepath.Join(t.TempDir(), "cloudburrow")
-	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("go build: %v\n%s", err, out)
-	}
+	// CLOUDBURROW_TEST_CLI, offline.yml's cli job's build, or built here.
+	bin := integrationCLI(t)
 	suffix := time.Now().UnixNano() % 1e6
 	name := fmt.Sprintf("off-%d", suffix)
 	// A block wholly below Linux's ephemeral range (32768–60999): at

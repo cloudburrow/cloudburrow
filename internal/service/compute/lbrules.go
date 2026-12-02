@@ -499,7 +499,7 @@ func (s *Server) ruleAddressLocked(x lbCtx, b, o obj, internal bool, ports []int
 	if err := s.regionalInternal(x.project, x.region, obj{"subnetwork": sub}, tmp, "", ""); err != nil {
 		return err
 	}
-	if str(tmp, "network") != str(o, "network") {
+	if addressNetwork(tmp) != str(o, "network") {
 		return invalid("Invalid value for field 'resource.subnetwork': '%s'. The subnetwork is not in network '%s'.", sub, lastSeg(str(o, "network")))
 	}
 	o["IPAddress"], o["subnetwork"] = tmp["address"], tmp["subnetwork"]

@@ -93,7 +93,10 @@ func (s *Server) checkJob(project, location string, j *dmspb.MigrationJob) error
 			j.GetDestination(), c.GetSettings().GetSourceId(), j.GetSource())
 	}
 	if j.GetConversionWorkspace().GetName() != "" || j.GetFilter() != "" {
-		return unimplemented("migration_job.conversion_workspace and filter", "conversion workspaces are not served (docs/gaps.md)")
+		// A conversion workspace (served since #2257) migrates a
+		// heterogeneous source, Oracle or SQL Server, which is not run.
+		return unimplemented("migration_job.conversion_workspace and filter",
+			"a conversion workspace's migration job is a heterogeneous migration from Oracle or SQL Server, whose sources are not run (docs/gaps.md)")
 	}
 	if err := checkDump(j, src.GetMysql() != nil); err != nil {
 		return err
@@ -101,8 +104,8 @@ func (s *Server) checkJob(project, location string, j *dmspb.MigrationJob) error
 	if j.GetDumpPath() != "" && !s.opts.CloudSQL {
 		return failedPrecondition("a migration from a dump file needs Cloud SQL")
 	}
-	if dt := str(j, "dump_type"); dt == "PHYSICAL" {
-		return unimplemented("migration_job.dump_type PHYSICAL", "the copy is logical: a Percona XtraBackup dump is restored by Cloud SQL's own startExternalSync, not through Database Migration Service (docs/gaps.md)")
+	if err := checkDumpType(j, src, dst); err != nil {
+		return err
 	}
 	if err := checkObjects(j); err != nil {
 		return err
@@ -248,7 +251,7 @@ func (s *Server) UpdateMigrationJob(_ context.Context, req *dmspb.UpdateMigratio
 			next.PerformanceConfig = in.GetPerformanceConfig()
 		case "type", "source", "destination", "static_ip_connectivity", "staticIpConnectivity",
 			"vpc_peering_connectivity", "vpcPeeringConnectivity", "reverse_ssh_connectivity", "reverseSshConnectivity",
-			"dump_path", "dumpPath", "dump_flags", "dumpFlags", "objects_config", "objectsConfig":
+			"dump_path", "dumpPath", "dump_flags", "dumpFlags", "objects_config", "objectsConfig", "dump_type", "dumpType":
 			if !editable {
 				return nil, failedPrecondition("migration job %s is %s: %s can be changed before it starts", cur.GetName(), cur.State, p)
 			}
@@ -265,6 +268,8 @@ func (s *Server) UpdateMigrationJob(_ context.Context, req *dmspb.UpdateMigratio
 				next.DumpFlags = in.GetDumpFlags()
 			case "objects_config", "objectsConfig":
 				copyOverlay(next, in, "objects_config")
+			case "dump_type", "dumpType":
+				copyOverlay(next, in, "dump_type")
 			default:
 				next.Connectivity = in.GetConnectivity()
 			}
@@ -291,6 +296,9 @@ type jobContext struct {
 	target     Target
 	// demoted is an existing destination demoteDestination demoted.
 	demoted bool
+	// only are the databases a restart's objectsFilter copies again
+	// (#2257); nil is every database the job migrates.
+	only []string
 }
 
 func (s *Server) contextLocked(j *dmspb.MigrationJob) (jobContext, error) {
@@ -551,16 +559,20 @@ func (s *Server) run(jc jobContext) {
 // copyJob runs the full dump and waits for it to finish; a one-time job's
 // destination is then promoted, as it replicates nothing after.
 func (s *Server) copyJob(ctx context.Context, jc jobContext) error {
-	dbs, err := s.sourceDatabases(ctx, jc)
+	dbs, err := s.migrating(ctx, jc)
 	if err != nil {
 		return err
+	}
+	if jc.only != nil {
+		dbs = jc.only
 	}
 	continuous := jc.job.GetType() == dmspb.MigrationJob_CONTINUOUS
 	flags, err := dumpFlagsOf(jc.job)
 	if err != nil {
 		return err
 	}
-	m := Migration{Databases: dbs, Continuous: continuous, DumpPath: jc.job.GetDumpPath(), DumpFlags: flags}
+	m := Migration{Databases: dbs, Continuous: continuous, DumpPath: jc.job.GetDumpPath(), DumpFlags: flags, Partial: jc.only != nil,
+		Physical: physical(jc.job)}
 	if err := s.opts.Backend.Migrate(ctx, jc.target, jc.src, m); err != nil {
 		return fmt.Errorf("the full dump: %w", err)
 	}
@@ -706,17 +718,44 @@ func (s *Server) ResumeMigrationJob(_ context.Context, req *dmspb.ResumeMigratio
 
 func (s *Server) PromoteMigrationJob(_ context.Context, req *dmspb.PromoteMigrationJobRequest) (*longrunningpb.Operation, error) {
 	if boolField(req, "failback") {
-		// A failback promotes the source back after a reverse migration,
-		// which is not run (docs/gaps.md).
-		return nil, unimplemented("promote with failback", "reverse (failback) migrations are not run")
+		// Promote's failback (#2257), as Google documents it
+		// (https://docs.cloud.google.com/database-migration/docs/sqlserver/dag-migration-guide,
+		// read 2026-12-01): "--failback is valid only when the migration
+		// job is in the FAILBACK phase", which only a SQL Server
+		// Distributed Availability Group job enters once promoted; passing
+		// it in another phase "fails validation with a FAILED_PRECONDITION
+		// error and leaves the migration job running". The jobs served here
+		// (MySQL and PostgreSQL) never enter the FAILBACK phase.
+		s.mu.Lock()
+		j, err := s.jobLocked(req.GetName())
+		s.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		// UNVERIFIED (docs re-read 2026-12-01:
+		// https://docs.cloud.google.com/database-migration/docs/sqlserver/dag-migration-guide):
+		// the wording; Google documents the code only.
+		return nil, failedPrecondition("migration job %s is in its %s phase: failback is valid only when the migration job is in the FAILBACK phase",
+			j.GetName(), j.Phase)
+	}
+	filter, partial, err := filterOf(req)
+	if err != nil {
+		return nil, err
 	}
 	s.mu.Lock()
 	j, err := s.jobLocked(req.GetName())
+	if err == nil && partial {
+		err = s.checkFilterTarget(j, "promote")
+	}
 	if err == nil && j.Phase != dmspb.MigrationJob_CDC {
 		err = failedPrecondition("migration job %s is in its %s phase: a job is promoted in its CDC phase", j.GetName(), j.Phase)
 	}
 	if err == nil && j.GetType() != dmspb.MigrationJob_CONTINUOUS {
 		err = failedPrecondition("migration job %s is ONE_TIME: only a continuous job is promoted", j.GetName())
+	}
+	var prevState dmspb.MigrationJob_State
+	if j != nil {
+		prevState = j.State
 	}
 	s.mu.Unlock()
 	if err != nil {
@@ -725,11 +764,36 @@ func (s *Server) PromoteMigrationJob(_ context.Context, req *dmspb.PromoteMigrat
 	allowed := []dmspb.MigrationJob_State{dmspb.MigrationJob_RUNNING, dmspb.MigrationJob_STOPPED, dmspb.MigrationJob_FAILED}
 	return s.transition(req.GetName(), "promote", allowed, dmspb.MigrationJob_RUNNING, dmspb.MigrationJob_PROMOTE_IN_PROGRESS,
 		func(ctx context.Context, jc jobContext) (dmspb.MigrationJob_State, dmspb.MigrationJob_Phase, error) {
-			dbs, err := s.sourceDatabases(ctx, jc)
+			dbs, err := s.migrating(ctx, jc)
 			if err != nil {
 				return dmspb.MigrationJob_FAILED, 0, err
 			}
-			if err := s.promoteTarget(ctx, jc, dbs); err != nil {
+			if partial {
+				s.mu.Lock()
+				promoted := s.promotedLocked(jc.name)
+				s.mu.Unlock()
+				if err := pickDatabases(jc.name, filter, dbs, promoted); err != nil {
+					return dmspb.MigrationJob_STATE_UNSPECIFIED, 0, err
+				}
+				if err := s.promoteSequences(ctx, jc, filter); err != nil {
+					return dmspb.MigrationJob_FAILED, 0, err
+				}
+				if err := s.opts.Backend.PromoteDatabases(ctx, jc.target, filter); err != nil {
+					return dmspb.MigrationJob_FAILED, 0, err
+				}
+				s.mu.Lock()
+				s.markPromotedLocked(jc.name, filter)
+				s.mu.Unlock()
+				if len(filter) < len(dbs) {
+					// The job's other databases go on replicating.
+					return prevState, dmspb.MigrationJob_CDC, nil
+				}
+				// The last databases: the destination is promoted, a
+				// Cloud SQL replica becoming standalone (promoteReplica).
+				if err := s.opts.Backend.Promote(ctx, jc.target); err != nil {
+					return dmspb.MigrationJob_FAILED, 0, err
+				}
+			} else if err := s.promoteTarget(ctx, jc, dbs); err != nil {
 				return dmspb.MigrationJob_FAILED, 0, err
 			}
 			s.mu.Lock()
@@ -745,34 +809,86 @@ func (s *Server) PromoteMigrationJob(_ context.Context, req *dmspb.PromoteMigrat
 // sequences are first set to the source's values, which logical
 // replication does not carry.
 func (s *Server) promoteTarget(ctx context.Context, jc jobContext, dbs []string) error {
-	if !jc.target.MySQL() {
-		for _, db := range dbs {
-			rows, err := s.opts.Backend.QuerySource(ctx, jc.target, jc.src, db,
-				`SELECT format('%I.%I', schemaname, sequencename), last_value FROM pg_sequences WHERE last_value IS NOT NULL ORDER BY 1`)
-			if err != nil {
-				return fmt.Errorf("read the source's sequences in %s: %w", db, err)
+	if err := s.promoteSequences(ctx, jc, dbs); err != nil {
+		return err
+	}
+	return s.opts.Backend.Promote(ctx, jc.target)
+}
+
+// promoteSequences sets a PostgreSQL target's sequences in dbs to the
+// source's values.
+func (s *Server) promoteSequences(ctx context.Context, jc jobContext, dbs []string) error {
+	if jc.target.MySQL() {
+		return nil
+	}
+	for _, db := range dbs {
+		rows, err := s.opts.Backend.QuerySource(ctx, jc.target, jc.src, db,
+			`SELECT format('%I.%I', schemaname, sequencename), last_value FROM pg_sequences WHERE last_value IS NOT NULL ORDER BY 1`)
+		if err != nil {
+			return fmt.Errorf("read the source's sequences in %s: %w", db, err)
+		}
+		for _, r := range rows {
+			if len(r) != 2 {
+				continue
 			}
-			for _, r := range rows {
-				if len(r) != 2 {
-					continue
-				}
-				stmt := fmt.Sprintf("SELECT setval(%s, %s, true)", quoteLiteral(r[0]), quoteLiteral(r[1]))
-				if _, err := s.opts.Backend.QueryTarget(ctx, jc.target, db, stmt+"::bigint"); err != nil {
-					return fmt.Errorf("set the sequence %s in %s: %w", r[0], db, err)
-				}
+			stmt := fmt.Sprintf("SELECT setval(%s, %s, true)", quoteLiteral(r[0]), quoteLiteral(r[1]))
+			if _, err := s.opts.Backend.QueryTarget(ctx, jc.target, db, stmt+"::bigint"); err != nil {
+				return fmt.Errorf("set the sequence %s in %s: %w", r[0], db, err)
 			}
 		}
 	}
-	return s.opts.Backend.Promote(ctx, jc.target)
+	return nil
 }
 
 func quoteLiteral(v string) string { return "'" + strings.ReplaceAll(v, "'", "''") + "'" }
 
 func (s *Server) RestartMigrationJob(_ context.Context, req *dmspb.RestartMigrationJobRequest) (*longrunningpb.Operation, error) {
 	skip := req.GetSkipValidation()
+	filter, partial, err := filterOf(req)
+	if err != nil {
+		return nil, err
+	}
+	if partial {
+		s.mu.Lock()
+		j, err := s.jobLocked(req.GetName())
+		if err == nil {
+			err = s.checkFilterTarget(j, "restart")
+		}
+		if err == nil && j.State == dmspb.MigrationJob_RUNNING && j.Phase == dmspb.MigrationJob_FULL_DUMP {
+			// UNVERIFIED (docs re-read 2026-11-30:
+			// https://docs.cloud.google.com/database-migration/docs/postgres/migration-job-actions):
+			// Google documents no refusal; the job's full dump is still
+			// running for its other databases.
+			err = failedPrecondition("migration job %s is in its FULL_DUMP phase: some of its databases are restarted once the full dump is done, or after it is stopped", j.GetName())
+		}
+		s.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+	}
 	allowed := []dmspb.MigrationJob_State{dmspb.MigrationJob_STOPPED, dmspb.MigrationJob_FAILED, dmspb.MigrationJob_RUNNING}
 	return s.transition(req.GetName(), "restart", allowed, dmspb.MigrationJob_RESTARTING, 0,
 		func(ctx context.Context, jc jobContext) (dmspb.MigrationJob_State, dmspb.MigrationJob_Phase, error) {
+			if partial {
+				// "Restarting the migration wipes all data from any
+				// destination databases that are impacted": the selected
+				// ones are dropped and copied again, the others go on.
+				dbs, err := s.migrating(ctx, jc)
+				if err != nil {
+					return dmspb.MigrationJob_FAILED, 0, err
+				}
+				s.mu.Lock()
+				promoted := s.promotedLocked(jc.name)
+				s.mu.Unlock()
+				if err := pickDatabases(jc.name, filter, dbs, promoted); err != nil {
+					return dmspb.MigrationJob_STATE_UNSPECIFIED, 0, err
+				}
+				if err := s.opts.Backend.ResetDatabases(ctx, jc.target, filter); err != nil {
+					return dmspb.MigrationJob_FAILED, 0, err
+				}
+				jc.only = filter
+				return s.begin(ctx, jc, skip)
+			}
 			s.stopRunner(jc.name)
 			// "It resets the destination and restarts from scratch."
 			if err := s.resetTarget(ctx, jc); err != nil {
@@ -790,7 +906,7 @@ func (s *Server) resetTarget(ctx context.Context, jc jobContext) error {
 		// An existing destination is never deleted: its migration is
 		// undone (its replication ended, the migrated databases dropped)
 		// and it is demoted again.
-		dbs, err := s.sourceDatabases(ctx, jc)
+		dbs, err := s.migrating(ctx, jc)
 		if err != nil {
 			return err
 		}
@@ -823,7 +939,7 @@ func (s *Server) resetTarget(ctx context.Context, jc jobContext) error {
 		s.mu.Unlock()
 		return nil
 	}
-	dbs, err := s.sourceDatabases(ctx, jc)
+	dbs, err := s.migrating(ctx, jc)
 	if err != nil {
 		return err
 	}
@@ -921,14 +1037,9 @@ func (s *Server) DeleteMigrationJob(_ context.Context, req *dmspb.DeleteMigratio
 	return clone(op), nil
 }
 
-func (s *Server) GenerateSshScript(context.Context, *dmspb.GenerateSshScriptRequest) (*dmspb.SshScript, error) {
-	return nil, unimplemented("migrationJobs.generateSshScript",
-		"Google does not publish the script it writes; a job's reverseSshConnectivity to a bastion set up by hand is served (docs/gaps.md)")
-}
-
 func (s *Server) GenerateTcpProxyScript(context.Context, *dmspb.GenerateTcpProxyScriptRequest) (*dmspb.TcpProxyScript, error) {
 	return nil, unimplemented("migrationJobs.generateTcpProxyScript",
-		"the script creates a Compute Engine container VM (a Google-published proxy image) in front of a Private Service Connect source; neither the image nor the script's contents are published (docs/gaps.md)")
+		"Google's script creates the proxy VM with `gcloud compute instances create-with-container` from its proxy image, which it does not publish, and this instance's Compute Engine runs no container VMs (docs/gaps.md)")
 }
 
 // Resume picks up the jobs a previous run left: one in its full dump
@@ -964,7 +1075,7 @@ func (s *Server) Resume() {
 		s.mu.Unlock()
 		s.background(func() {
 			defer cancel()
-			dbs, err := s.sourceDatabases(ctx, jc)
+			dbs, err := s.migrating(ctx, jc)
 			for err == nil && !jc.target.MySQL() && jc.job.GetType() == dmspb.MigrationJob_CONTINUOUS {
 				var done bool
 				if done, err = s.copied(ctx, jc.target, dbs); done || err != nil {

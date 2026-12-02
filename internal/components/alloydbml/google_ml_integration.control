@@ -1,0 +1,9 @@
+# CloudBurrow's google_ml_integration (#2285): AlloyDB AI's model endpoint
+# management, embeddings, predictions and AI functions, over CloudBurrow's
+# local model gateway. Trusted, as AlloyDB's alloydbsuperuser creates it.
+comment = 'Google Machine Learning integration extension'
+default_version = '1.6.5'
+module_pathname = '$libdir/google_ml_integration'
+relocatable = false
+superuser = true
+trusted = true

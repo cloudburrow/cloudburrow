@@ -19,7 +19,8 @@ type VMBackend interface {
 	DeleteDisk(ctx context.Context, d DiskSpec) error
 	// ResizeDisk grows a disk to d.SizeGb.
 	ResizeDisk(ctx context.Context, d DiskSpec) error
-	// Snapshot copies a disk's contents into a snapshot's storage.
+	// Snapshot copies a disk's contents into a snapshot's storage, sealed
+	// with d.SnapshotDataKey when set, else with d.DataKey when set.
 	Snapshot(ctx context.Context, d DiskSpec, snapshotKey string) error
 	// CopyDisk makes dst's contents a copy of src's, what dst held before
 	// removed: a clone (sourceDisk) and Asynchronous Replication to a
@@ -76,6 +77,10 @@ type DiskSpec struct {
 	// SourceDataKey is the data key the source's storage (a snapshot, or
 	// CopyDisk's src) is encrypted with, nil when it is not.
 	SourceDataKey []byte
+	// SnapshotDataKey, for Snapshot, is the data key the snapshot's
+	// storage is sealed with when it is not DataKey: a Backup and DR
+	// vault's snapshot, sealed under the vault's key (#2321).
+	SnapshotDataKey []byte
 	// Open is set when another running instance has the disk open (a
 	// multi-writer disk): SealDisk then leaves it as it is.
 	Open bool

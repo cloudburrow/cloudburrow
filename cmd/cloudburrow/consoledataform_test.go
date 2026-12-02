@@ -13,7 +13,9 @@ import (
 // TestConsoleDataform (#2105): Create repository makes the repository the
 // form describes; its page has Google's tabs; Create development workspace,
 // Create file, the file's Edit (Save), the uncommitted changes, Commit and
-// Push reach the repository's git; Create release configuration and
+// Push reach the repository's git, after which the workspace is up to date
+// and offers neither Push nor Pull, and a second workspace behind it
+// offers Pull, which brings the commit (#2299); Create release configuration and
 // Create workflow configuration keep their schedules; Settings and Delete
 // change and remove the repository. Compile needs Dataform core's
 // container, which the browser test reaches.
@@ -82,6 +84,10 @@ func TestConsoleDataform(t *testing.T) {
 	if code := workflowsSection(d, "code"); code == nil || !strings.Contains(code.Text, "select 2") || code.Language != "sql" {
 		t.Errorf("file page: %+v", d)
 	}
+	if err := p.ActAt(ctx, "cp", []string{repo}, "createworkspace", map[string]string{"workspaceId": "second"}); err != nil {
+		t.Fatal(err)
+	}
+	second := []string{repo, "workspaces", "second"}
 	if err := p.ActAt(ctx, "cp", ws, "commit", map[string]string{"message": "first", "authorName": "A", "authorEmail": "a@example.com"}); err != nil {
 		t.Fatal(err)
 	}
@@ -92,8 +98,27 @@ func TestConsoleDataform(t *testing.T) {
 	if ch := workflowsSection(d, "changes"); len(ch.Listing.Items) != 0 || !strings.Contains(ch.Listing.Note, "0 ahead") {
 		t.Errorf("after commit and push: %+v", ch.Listing)
 	}
-	if err := p.ActAt(ctx, "cp", ws, "pull", nil); err != nil {
+	// In sync, Google's console offers neither Push nor Pull and reads
+	// "Workspace is up to date" (#2299); a pull is refused.
+	if acts := dataformActionIDs(p.DetailActions(ctx, "cp", ws)); acts["push"] || acts["pull"] {
+		t.Errorf("an up-to-date workspace offers Push %v, Pull %v", acts["push"], acts["pull"])
+	}
+	if !strings.Contains(dataformSummary(d, "Git"), "Workspace is up to date") {
+		t.Errorf("an up-to-date workspace's Git reads %q", dataformSummary(d, "Git"))
+	}
+	if err := p.ActAt(ctx, "cp", ws, "pull", nil); err == nil {
+		t.Error("Pull of an up-to-date workspace was performed")
+	}
+	// The second workspace, made before the push, is behind it: Pull is
+	// offered and brings it.
+	if acts := dataformActionIDs(p.DetailActions(ctx, "cp", second)); !acts["pull"] || acts["push"] {
+		t.Errorf("a workspace behind its branch offers Pull %v, Push %v; want Pull only", acts["pull"], acts["push"])
+	}
+	if err := p.ActAt(ctx, "cp", second, "pull", nil); err != nil {
 		t.Fatal(err)
+	}
+	if d, _ := p.Detail(ctx, "cp", second); !strings.Contains(listingNames(workflowsSection(d, "files").Listing), "definitions/first.sqlx") {
+		t.Errorf("after Pull the second workspace's files: %+v", workflowsSection(d, "files").Listing)
 	}
 
 	if err := p.ActAt(ctx, "cp", []string{repo}, "createrelease", map[string]string{"releaseId": "prod", "gitCommitish": "main",
@@ -155,6 +180,25 @@ func dataformProperty(d console.Detail, label string) string {
 					return p.Value
 				}
 			}
+		}
+	}
+	return ""
+}
+
+// dataformActionIDs are the IDs of the actions a page offers.
+func dataformActionIDs(acts []console.Action) map[string]bool {
+	ids := map[string]bool{}
+	for _, a := range acts {
+		ids[a.ID] = true
+	}
+	return ids
+}
+
+// dataformSummary is the value of the page's summary property label.
+func dataformSummary(d console.Detail, label string) string {
+	for _, p := range d.Summary {
+		if p.Label == label {
+			return p.Value
 		}
 	}
 	return ""

@@ -325,9 +325,22 @@ func (f front) mlFunctions(w http.ResponseWriter, r *http.Request, q queryOption
 		f.failBeforeRun(w, r, q, insert, "_cloudburrow", code, rowError{Reason: reason, Message: msg})
 		return true
 	}
+	// AI.FORECAST, AI.DETECT_ANOMALIES and AI.EVALUATE, on the instance's
+	// TimesFM (aiforecast.go, #2293).
+	if text, code, msg = f.rewriteAITimesFM(r, q, text); code != 0 {
+		reason := map[int]string{400: "invalidQuery", 403: "accessDenied", 404: "notFound", 500: "internalError", 501: "notImplemented", 503: "backendError"}[code]
+		if code == tfFailJob {
+			code, reason = 400, "invalid"
+		} else if code == 501 || code == 500 || code == 503 {
+			writeError(w, code, reason, msg)
+			return true
+		}
+		f.failBeforeRun(w, r, q, insert, "_cloudburrow", code, rowError{Reason: reason, Message: msg})
+		return true
+	}
 	if fn := aiFunction(text); fn != "" {
 		why := "not one of BigQuery's AI functions CloudBurrow serves: AI.GENERATE, AI.GENERATE_BOOL, AI.GENERATE_INT, AI.GENERATE_DOUBLE, AI.GENERATE_TEXT, " +
-			"AI.GENERATE_TABLE, AI.GENERATE_EMBEDDING, AI.EMBED, AI.SIMILARITY, AI.IF, AI.SCORE, AI.CLASSIFY, AI.AGG, AI.SEARCH and AI.COUNT_TOKENS run on the instance's local Vertex AI (#1765, #1771, #1772, #1777, #1778, #1962)"
+			"AI.GENERATE_TABLE, AI.GENERATE_EMBEDDING, AI.EMBED, AI.SIMILARITY, AI.IF, AI.SCORE, AI.CLASSIFY, AI.AGG, AI.SEARCH and AI.COUNT_TOKENS run on the instance's local Vertex AI (#1765, #1771, #1772, #1777, #1778, #1962), and AI.FORECAST, AI.DETECT_ANOMALIES and AI.EVALUATE on its TimesFM (#2293)"
 		writeError(w, http.StatusNotImplemented, "notImplemented", "Not implemented here: "+fn+": "+why+". Nothing was run.")
 		return true
 	}

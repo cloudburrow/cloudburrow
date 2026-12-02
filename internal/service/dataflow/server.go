@@ -93,6 +93,10 @@ type FlexLaunch struct {
 	// Network and Subnetwork are the launch environment's, the workers'
 	// VPC network and subnetwork.
 	Network, Subnetwork string
+	// ServiceAccount is the launch environment's serviceAccountEmail, the
+	// account the job's workers (and its launcher) run as; "" the
+	// default.
+	ServiceAccount string
 }
 
 // Options are the server's collaborators.
@@ -411,4 +415,14 @@ func terminal(st dataflowpb.JobState) bool {
 // filter and holding its name.
 func active(st dataflowpb.JobState) bool {
 	return st != dataflowpb.JobState_JOB_STATE_UNKNOWN && !terminal(st)
+}
+
+// holdsName is whether a job in st holds its name, which Dataflow keeps
+// unique among a project's and region's active jobs: an active one, or a
+// STOPPED one, which by JobState's definition "has not yet started to
+// run" (JobState's docs call DONE, FAILED, CANCELLED, UPDATED and DRAINED
+// terminal, not STOPPED). terminal still counts STOPPED, as ListJobs's
+// TERMINATED filter names it among its "example terminated states".
+func holdsName(st dataflowpb.JobState) bool {
+	return active(st) || st == dataflowpb.JobState_JOB_STATE_STOPPED
 }

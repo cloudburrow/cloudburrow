@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -94,7 +95,7 @@ func (s *Server) remoteOf(ctx context.Context, name string) (remote, error) {
 	if err := s.checkRemoteURL(gr.GetUrl()); err != nil {
 		return remote{}, err
 	}
-	rm := remote{url: gr.GetUrl(), branch: gr.GetDefaultBranch()}
+	rm := remote{url: gr.GetUrl(), branch: effectiveDefaultBranch(gr)}
 	s.mu.Lock()
 	connector := s.connectors[name]
 	s.mu.Unlock()
@@ -814,8 +815,8 @@ func (s *Server) QueryDirectoryContents(_ context.Context, req *dfpb.QueryDirect
 }
 
 // SearchFiles lists the workspace's files and directories whose path
-// matches the filter: path:"text" (contains) or path="text" (equals), or
-// everything when it is empty.
+// matches the filter: path:"text" (contains) or path="text" (equals, with
+// * a wildcard), or everything when it is empty.
 func (s *Server) SearchFiles(_ context.Context, req *dfpb.SearchFilesRequest) (*dfpb.SearchFilesResponse, error) {
 	root, _, _, err := s.wsPath(req.GetWorkspace(), "", true)
 	if err != nil {
@@ -833,7 +834,17 @@ func (s *Server) SearchFiles(_ context.Context, req *dfpb.SearchFilesRequest) (*
 		if op == "" {
 			return nil, apierror.InvalidArgument("filter %q: only path:\"...\" and path=\"...\" are supported", f)
 		}
-		if op == "=" {
+		if op == "=" && strings.Contains(want, "*") {
+			// AIP-160's wildcard: path="*.sqlx" is every path ending in
+			// .sqlx, as Google's SearchFiles reference has it (read
+			// 2026-11-29); * matches any run of characters, / included.
+			parts := strings.Split(want, "*")
+			for i, part := range parts {
+				parts[i] = regexp.QuoteMeta(part)
+			}
+			re := regexp.MustCompile("^" + strings.Join(parts, ".*") + "$")
+			match = re.MatchString
+		} else if op == "=" {
 			match = func(p string) bool { return p == want }
 		} else {
 			match = func(p string) bool { return strings.Contains(p, want) }
@@ -897,10 +908,22 @@ func (s *Server) wsGit(ctx context.Context, name string) (dir string, rm remote,
 	return dir, rm, unlock, nil
 }
 
+// checkRemoteBranch refuses a remote_branch git cannot name; empty is the
+// workspace's branch (the repository's default branch).
+func checkRemoteBranch(b string) error {
+	if b == "" {
+		return nil
+	}
+	return checkBranchName("remote_branch", b)
+}
+
 func (s *Server) PullGitCommits(ctx context.Context, req *dfpb.PullGitCommitsRequest) (*dfpb.PullGitCommitsResponse, error) {
 	a := req.GetAuthor()
 	if a.GetName() == "" || a.GetEmailAddress() == "" {
 		return nil, apierror.InvalidArgument("author name and email_address are required")
+	}
+	if err := checkRemoteBranch(req.GetRemoteBranch()); err != nil {
+		return nil, err
 	}
 	dir, rm, unlock, err := s.wsGit(ctx, req.GetName())
 	if err != nil {
@@ -928,6 +951,9 @@ func (s *Server) PullGitCommits(ctx context.Context, req *dfpb.PullGitCommitsReq
 }
 
 func (s *Server) PushGitCommits(ctx context.Context, req *dfpb.PushGitCommitsRequest) (*dfpb.PushGitCommitsResponse, error) {
+	if err := checkRemoteBranch(req.GetRemoteBranch()); err != nil {
+		return nil, err
+	}
 	dir, rm, unlock, err := s.wsGit(ctx, req.GetName())
 	if err != nil {
 		return nil, err
@@ -989,6 +1015,9 @@ func (s *Server) FetchFileGitStatuses(ctx context.Context, req *dfpb.FetchFileGi
 }
 
 func (s *Server) FetchGitAheadBehind(ctx context.Context, req *dfpb.FetchGitAheadBehindRequest) (*dfpb.FetchGitAheadBehindResponse, error) {
+	if err := checkRemoteBranch(req.GetRemoteBranch()); err != nil {
+		return nil, err
+	}
 	dir, rm, unlock, err := s.wsGit(ctx, req.GetName())
 	if err != nil {
 		return nil, err

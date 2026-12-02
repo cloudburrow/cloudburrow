@@ -27,7 +27,7 @@ const (
 var gardenCollections = []string{collectionGoogle, collectionPartner, collectionOpen, collectionHF}
 
 var gardenTasks = []string{"Generation", "Embedding", "Image generation", "Video generation",
-	"Speech recognition", "Classification"}
+	"Speech recognition", "Classification", "Forecasting"}
 
 var gardenModels = []GardenModel{
 	{ID: "gemini-3-pro", Name: "Gemini 3 Pro", Provider: "Google", Collection: collectionGoogle,
@@ -74,6 +74,11 @@ var gardenModels = []GardenModel{
 		Tasks: []string{"Embedding"}, Licence: "Gemma Terms of Use",
 		Summary: "A 300M-parameter open embedding model. Locally: the ONNX conversion on ONNX Runtime.",
 		Docs:    gardenHome, Local: localai.EmbeddingGemmaONNXID},
+	{ID: "timesfm", Name: "TimesFM", Provider: "Google", Collection: collectionOpen,
+		Tasks: []string{"Forecasting"}, Licence: "Apache 2.0",
+		Summary: "Google Research's pretrained time-series foundation model for forecasting. Deploys TimesFM 2.0, 1.0 or 2.5 " +
+			"to an endpoint; AlloyDB's ai.forecast calls it.",
+		Docs: consoleCard + "google/model-garden/timesfm", Publisher: "publishers/google/models/timesfm"},
 	{ID: "medgemma", Name: "MedGemma", Provider: "Google", Collection: collectionOpen,
 		Tasks: []string{"Generation"}, Licence: "Health AI Developer Foundations terms",
 		Summary: "Gemma variants for medical text and image comprehension.",

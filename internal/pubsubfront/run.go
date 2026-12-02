@@ -37,6 +37,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	storage := fs.String("storage", "", "base URL of the instance's Cloud Storage, which Cloud Storage subscriptions write to (#1874); empty: not served")
 	kms := fs.String("kms", "", "base URL of the instance's Cloud KMS, which CMEK topics' keys are checked against (#1874); empty: not served")
 	resourceManager := fs.String("resourcemanager", "", "http://host:port of the host's Resource Manager, asked for organization policies whatever --iam-check (what `up` passes, #1890)")
+	pushTokenKey := fs.String("push-token-key", "", "the key the host's push token endpoint at --resourcemanager is called with, "+
+		"so pushes of a subscription with an OIDC token carry one (#2341); empty: such pushes fail")
 	iamCheck := fs.String("iam-check", "", "http://host:port of the host's IAM evaluator, which checks each call's caller when set (what `up --iam-enforcement=on` passes, #1879)")
 	if err := fs.Parse(args); err != nil {
 		return ErrUsage
@@ -63,6 +65,9 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// Fault rules (#2113) are the host's, applied here.
 		faultgate.Use(&faultgate.Remote{Base: *resourceManager})
 		defer faultgate.Use(nil)
+	}
+	if *resourceManager != "" && *pushTokenKey != "" {
+		f.UsePushTokens(*resourceManager, *pushTokenKey)
 	}
 	if *iamCheck != "" {
 		f.UseIAMCheck(&iamcheck.Client{Base: *iamCheck})

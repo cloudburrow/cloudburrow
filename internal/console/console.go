@@ -21,6 +21,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
 	"strings"
 	"sync"
 	"time"
@@ -220,6 +221,11 @@ type Listing struct {
 	// ChildNoun is the plural word for the rows' Children, which names
 	// each row's expand arrow ("Show replications of orders").
 	ChildNoun string `json:"childNoun,omitempty"`
+	// RefreshSeconds, when set, draws an Auto-refresh switch over the
+	// table, on at first, that reloads it every so many seconds: AlloyDB's
+	// Active queries view refreshes every 60 seconds unless Auto-refresh
+	// is turned off (#2353).
+	RefreshSeconds int `json:"refreshSeconds,omitempty"`
 	// AlwaysStatus declares that this listing has a status column even when no
 	// row currently carries one.
 	//
@@ -382,6 +388,46 @@ type ServerFilter struct {
 	Help string `json:"help,omitempty"`
 	// Error is the backend's refusal of Value; the rows are then empty.
 	Error string `json:"error,omitempty"`
+	// Label names the box; empty is "Filter". A section's box (a
+	// listing in a Detail's Sections) is labelled as Google labels it:
+	// Dataform's Files pane searches with "Type to search" (#1868).
+	Label string `json:"label,omitempty"`
+}
+
+// sectionFilterPrefix starts the query parameter that carries one detail
+// section's server filter: sfilter.files=TEXT is the Files section's.
+const sectionFilterPrefix = "sfilter."
+
+type sectionFiltersKey struct{}
+
+// withSectionFilters keeps a detail request's section filters, one per
+// section ID, for the provider's Detail to read with SectionFilter.
+func withSectionFilters(ctx context.Context, q url.Values) context.Context {
+	m := map[string]string{}
+	for k, v := range q {
+		if id, ok := strings.CutPrefix(k, sectionFilterPrefix); ok && id != "" && len(v) > 0 {
+			m[id] = strings.TrimSpace(v[0])
+		}
+	}
+	if len(m) == 0 {
+		return ctx
+	}
+	return context.WithValue(ctx, sectionFiltersKey{}, m)
+}
+
+// WithSectionFilter is ctx carrying value as section id's server filter,
+// as a detail request with sfilter.ID=value does.
+func WithSectionFilter(ctx context.Context, id, value string) context.Context {
+	return withSectionFilters(ctx, url.Values{sectionFilterPrefix + id: {value}})
+}
+
+// SectionFilter is the server filter the page sent for the detail
+// section id, empty for none (#1868). A section that reads it sets its
+// listing's ServerFilter, which draws the section's filter box; the
+// page sends the box's text back as sfilter.ID.
+func SectionFilter(ctx context.Context, id string) string {
+	m, _ := ctx.Value(sectionFiltersKey{}).(map[string]string)
+	return m[id]
 }
 
 // FilterLister is a provider whose list screen takes a filter the service
@@ -473,6 +519,10 @@ type Field struct {
 	// Cloud KMS's Disable autokey asks after Submit (#2053).
 	ConfirmValue string `json:"confirmValue,omitempty"`
 	ConfirmTitle string `json:"confirmTitle,omitempty"`
+	// ConfirmButton is that prompt's button where Google's is not
+	// Confirm: AlloyDB's "Changes require restart" ends in Confirm and
+	// restart (#2353).
+	ConfirmButton string `json:"confirmButton,omitempty"`
 	// Options are the values a "select" field offers, in order; its value is
 	// one of them. A bucket notification's topic is chosen from the
 	// project's topics this way (#791), so the form cannot name one that
@@ -593,7 +643,8 @@ type Field struct {
 	// VisibleWhen shows the field only while each named field of the same
 	// form holds the given value ("true"/"false" for a checkbox); a hidden
 	// field is neither checked nor submitted. Cloud SQL's Database version
-	// lists the chosen engine's versions only (#1860).
+	// lists the chosen engine's versions only (#1860). "a|b" holds for
+	// either value (#2319).
 	VisibleWhen map[string]string `json:"visibleWhen,omitempty"`
 	// OptionsBy and OptionsFor, on a select, list only the options
 	// OptionsFor gives for the value the field OptionsBy names holds, the
@@ -1979,6 +2030,11 @@ type Action struct {
 	// the row the action made, which the console opens when it is done:
 	// Create repository goes on to the new repository's page.
 	Opens string `json:"opens,omitempty"`
+	// Column, on a list row's action, draws the row's value in that column
+	// as a link performing the action, instead of an item of the row's
+	// menu, as Google's Buckets list has the Requester pays column's On or
+	// Off open the window that turns it on or off (#1868).
+	Column string `json:"column,omitempty"`
 }
 
 // PathActor is a provider with actions on the resources inside a resource.
@@ -3839,6 +3895,7 @@ func (s *Server) handleDetail(w http.ResponseWriter, r *http.Request) {
 
 	ctx, cancel := context.WithTimeout(r.Context(), readBudget)
 	defer cancel()
+	ctx = withSectionFilters(ctx, r.URL.Query())
 
 	detail, err := driller.Detail(ctx, r.URL.Query().Get("project"), path)
 	if err != nil {

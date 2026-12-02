@@ -467,7 +467,7 @@ func Wrap(next http.Handler, opts ...Option) http.Handler {
 				configs: configs, jobs: own, records: records, functions: functions, views: views, ids: ids, policies: policies,
 				listJobs: listJobs, iam: iam, buffers: buffers, settings: settings, jobsTable: jobRows, newest: newest, open: open,
 				resourceManager: o.resourceManager, tables: tables, linked: linked, hubs: hubs, icebergs: icebergs, dropped: dropped, models: models,
-				onnx: o.onnx, tfconvert: o.tfconvert, spark: o.spark, vertexai: o.vertexai, connections: connections, numbers: numbers, objects: objects,
+				onnx: o.onnx, tfconvert: o.tfconvert, spark: o.spark, vertexai: o.vertexai, timesfm: o.timesfm, connections: connections, numbers: numbers, objects: objects,
 				cdcStreams: o.cdcStreams, reservations: reservations, sinks: o.sinks}
 			if j[3] == "jobs" {
 				f.withDefaultJobKey(w, r, func(w http.ResponseWriter) { f.insertJob(w, r) }) // #1456, defaultjobkey.go
@@ -601,7 +601,7 @@ func Wrap(next http.Handler, opts ...Option) http.Handler {
 			f.insertTable(w, r, dataset, table, true)
 		case r.Method == http.MethodGet && m[4] != "" && m[5] == "" && f.serveObjectTableGet(w, r, dataset, table): // #1783, objecttables.go
 		case r.Method == http.MethodGet && m[4] != "" && m[5] == "":
-			f.withModified(w, r, dataset, table, func(w http.ResponseWriter) { f.getTable(w, r, dataset, table) }) // #1014, #1002, #2105
+			f.withModified(w, r, dataset, table, func(w http.ResponseWriter) { f.getTablePrivacy(w, r, dataset, table) }) // #1014, #1002, #2105, #1589 privacybudget.go
 		case r.Method == http.MethodGet && m[3] != "" && m[4] == "" && strings.HasSuffix(r.URL.EscapedPath(), "/tables"):
 			if !f.objects.any() {
 				f.listTables(w, r, dataset) // #1002, snapshots.go
@@ -803,6 +803,10 @@ type front struct {
 	// vertexai is the instance's local Vertex AI endpoint (http://host:port),
 	// which remote models run on (modelremote.go, #1760), or "".
 	vertexai string
+	// timesfm is the instance's TimesFM broker (http://host:port), which
+	// AI.FORECAST, AI.DETECT_ANOMALIES and AI.EVALUATE run on
+	// (aiforecast.go, #2293), or "".
+	timesfm string
 	// connections and numbers are the Connection API's connections and
 	// the project numbers that key them (connections.go), which a remote
 	// model names.
@@ -871,6 +875,9 @@ type options struct {
 	// vertexai is the local Vertex AI endpoint remote models run on, or ""
 	// (modelremote.go, #1760).
 	vertexai string
+	// timesfm is the instance's TimesFM broker the TimesFM functions run
+	// on, or "" (aiforecast.go, #2293).
+	timesfm string
 	// sinks are the instance's Pub/Sub, Bigtable and Spanner, which
 	// continuous queries export to (continuousexport.go, #2193).
 	sinks continuousSinks
@@ -1037,6 +1044,12 @@ func (f front) insertTableChecked(w http.ResponseWriter, r *http.Request, datase
 		return
 	}
 	raw = legacyTableTypes(r, raw, body.Schema) // #1034, typenames.go
+	raw = withoutBudgetRemaining(r, raw)        // #1589, privacybudget.go
+	// #1589, privacypolicy.go: one privacy method, never switched on a view.
+	if msg := f.restPolicyRefusal(r, dataset, table, raw, update); msg != "" {
+		writeError(w, http.StatusBadRequest, "invalid", msg)
+		return
+	}
 	if !update && body.View == nil && body.MaterializedView == nil {
 		raw = f.defaultTableKey(r, dataset, raw)       // #1417, projectdefaults.go
 		raw = f.defaultTableCollation(r, dataset, raw) // #1459, collation.go
@@ -1208,9 +1221,18 @@ func (f front) insertAll(w http.ResponseWriter, r *http.Request, dataset, table 
 			writeError(w, code, reasonOf(code, "invalid"), msg)
 			return
 		}
-		writeError(w, http.StatusNotImplemented, "notImplemented", "Not implemented here: tabledata.insertAll into the "+
-			"partition "+name+" of a table partitioned by a column. BigQuery documents streaming to a partition "+
-			"decorator for a daily ingestion-time partitioned table only (docs/compatibility.md). Nothing was inserted.")
+		// "Streaming using a partition decorator is only supported for
+		// daily partitioned tables", where it overrides the "date
+		// inference" of an ingestion-time partitioned table
+		// (streaming-data-into-bigquery); a row of a table partitioned by
+		// a column or an integer range is in the partition its column
+		// gives, and a decorator of one is refused (#1458). UNVERIFIED
+		// (docs re-read 2026-11-30: the page, the tabledata.insertAll
+		// reference and managing-partitioned-table-data say nothing of a
+		// decorator of such a table): the status, reason and message are
+		// those users report BigQuery answering, not documented ones.
+		writeError(w, http.StatusBadRequest, "invalid", "Streaming to metadata partition of column based partitioning table "+
+			name+" is disallowed.")
 		return
 	}
 

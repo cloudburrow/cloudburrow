@@ -286,11 +286,12 @@ func (s *Server) managedLocked(mgr string) []string {
 	return out
 }
 
-// liveManagedLocked are a manager's VMs less those it is deleting.
+// liveManagedLocked are a manager's VMs less those it is deleting or
+// abandoning (#2319).
 func (s *Server) liveManagedLocked(mgr string) []string {
 	var out []string
 	for _, vm := range s.managedLocked(mgr) {
-		if s.res[vm]["_deleting"] != true {
+		if s.res[vm]["_deleting"] != true && !abandoning(s.res[vm]) {
 			out = append(out, vm)
 		}
 	}
@@ -391,6 +392,13 @@ func (s *Server) instanceGroupManagers(c call, l igLoc) (obj, error) {
 		return s.listErrorsLocked(c, m)
 	case post && verb == "applyUpdatesToInstances":
 		return s.applyUpdatesLocked(c, l, rel, m)
+	case post && verb == "abandonInstances":
+		return s.abandonInstancesLocked(c, l, rel, m)
+	case post && (verb == "listPerInstanceConfigs" || verb == "updatePerInstanceConfigs" || verb == "patchPerInstanceConfigs" || verb == "deletePerInstanceConfigs"):
+		// Stateful groups' per-instance configs (#2319, migstateful.go).
+		return s.perInstanceConfigsLocked(c, l, rel, m, verb)
+	case post && verb == "createInstances":
+		return s.createInstancesLocked(c, l, rel, m)
 	case n == 4 && del:
 		for _, vm := range s.managedLocked(rel) {
 			if o := s.res[vm]; o["deletionProtection"] == true {
@@ -403,6 +411,8 @@ func (s *Server) instanceGroupManagers(c call, l igLoc) (obj, error) {
 				return nil, err
 			}
 		}
+		// What a deleted group reserved and keeps (NEVER) stays; its
+		// configs go with it (#2319).
 		delete(s.res, str(m, "instanceGroup"))
 		delete(s.res, rel)
 		return s.done(c.project, l.scope, "delete", rel, m["id"])
@@ -434,6 +444,10 @@ func (s *Server) instanceGroupManagers(c call, l igLoc) (obj, error) {
 		if r := lastSeg(str(s.res[t], "region")); r != "" && r != l.region {
 			return nil, invalid("Invalid value for field 'resource.instanceTemplate': '%s'. A regional instance template makes VMs of its region only.", str(c.body, "instanceTemplate"))
 		}
+		// A stateful disk must stay the template's (#2319).
+		if err := s.checkStatefulGroupLocked(rel, objOf(m["statefulPolicy"]), false, []string{t}, objOf(m["updatePolicy"]), l.regional()); err != nil {
+			return nil, err
+		}
 		if workloadPolicyOf(m) != "" {
 			if err := s.checkWorkloadTemplatesLocked(l.project, l.region, []string{t}, int(m["targetSize"].(float64))); err != nil {
 				return nil, err
@@ -448,13 +462,20 @@ func (s *Server) instanceGroupManagers(c call, l igLoc) (obj, error) {
 		for _, vm := range s.managedLocked(rel) {
 			o := s.res[vm]
 			mi := obj{"instance": vm, "id": o["id"], "name": o["name"], "instanceStatus": str(o, "status"),
-				"currentAction": s.currentActionLocked(vm, o), "targetStatus": targetStatusOf(s.poolMemberLocked(m, vm)),
+				"currentAction": s.memberActionLocked(m, vm, o), "targetStatus": s.targetStatusLocked(m, vm, o),
 				"version": obj{"instanceTemplate": instanceTemplateOf(o)}}
 			if la := lastAttemptOf(pendingEntry(m, vm)); la != nil {
 				mi["lastAttempt"] = la
 			}
 			if ih := s.instanceHealthLocked(m, vm); ih != nil {
 				mi["instanceHealth"] = ih
+			}
+			// Stateful groups (#2319).
+			if ps := s.preservedFromPolicyLocked(m, vm); len(ps) > 0 {
+				mi["preservedStateFromPolicy"] = ps
+			}
+			if ps := s.appliedConfig(m, vm); nonEmptyState(ps) {
+				mi["preservedStateFromConfig"] = deepCopy(normState(ps))
 			}
 			items = append(items, mi)
 		}
@@ -469,7 +490,7 @@ func (s *Server) instanceGroupManagers(c call, l igLoc) (obj, error) {
 		sort.Strings(pending)
 		for _, vm := range pending {
 			mi := pendingManagedInstance(vm, pendingEntry(m, vm))
-			mi["targetStatus"] = targetStatusOf(s.poolMemberLocked(m, vm))
+			mi["targetStatus"] = s.targetStatusLocked(m, vm, nil)
 			items = append(items, mi)
 		}
 		if items == nil {
@@ -598,8 +619,11 @@ func (s *Server) baseActionLocked(vm string, o obj) string {
 	}
 	switch {
 	case o["_drain"] != nil:
-		// Draining before its manager deletes or recreates it (#2226).
+		// Draining before its manager deletes, recreates or abandons
+		// it (#2226, #2319).
 		return str(drainOf(o), "action")
+	case abandoning(o):
+		return "ABANDONING"
 	case o["_deleting"] == true:
 		return "DELETING"
 	case str(o, "_mgrAction") != "":
@@ -618,7 +642,10 @@ var servedGroupVerbs = map[string]bool{"addInstances": true, "removeInstances": 
 
 var servedManagerVerbs = map[string]bool{"resize": true, "setInstanceTemplate": true, "listManagedInstances": true,
 	"recreateInstances": true, "deleteInstances": true, "startInstances": true, "stopInstances": true,
-	"suspendInstances": true, "resumeInstances": true, "applyUpdatesToInstances": true}
+	"suspendInstances": true, "resumeInstances": true, "applyUpdatesToInstances": true, "abandonInstances": true,
+	// Stateful groups (#2319).
+	"listPerInstanceConfigs": true, "updatePerInstanceConfigs": true, "patchPerInstanceConfigs": true, "deletePerInstanceConfigs": true,
+	"createInstances": true}
 
 func instanceTemplateOf(o obj) string {
 	for _, it := range listOf(vmMetadataItems(o)) {
@@ -759,6 +786,19 @@ func (s *Server) insertManager(c call, l igLoc) (obj, error) {
 	if len(healing) > 0 {
 		m["autoHealingPolicies"] = healing
 	}
+	// Stateful groups (#2319).
+	if v, ok := b["statefulPolicy"]; ok {
+		sp, err := mergeStatefulPolicy(nil, v)
+		if err != nil {
+			return nil, err
+		}
+		if err := s.checkStatefulGroupLocked(rel, sp, false, []string{t}, objOf(m["updatePolicy"]), l.regional()); err != nil {
+			return nil, err
+		}
+		if sp != nil {
+			m["statefulPolicy"] = sp
+		}
+	}
 	g := obj{"kind": "compute#instanceGroup", "id": newID(), "name": name, locKey: locVal, "selfLink": group,
 		"creationTimestamp": s.stamp(), "size": size, "fingerprint": newFingerprint(), "_manager": rel}
 	if _, ok := b["namedPorts"]; ok {
@@ -874,13 +914,20 @@ func (s *Server) insertManagedVMFromLocked(project, zone, rel string, m obj, nam
 	items := listOf(md["items"])
 	items = append(items, map[string]any{"key": "created-by", "value": rel}, map[string]any{"key": "instance-template", "value": tpl})
 	md["items"] = items
+	body := obj{"name": name, "metadata": md}
+	// The state it is preserved with (#2319, migstateful.go).
+	vmRel := zoneRel(project, zone, "instances", name)
+	if err := s.statefulBodyLocked(m, vmRel, tpl, body); err != nil {
+		return "", err
+	}
 	op, err := s.insertInstance(call{method: http.MethodPost, project: project, parts: []string{"zones", zone, "instances"},
-		query: map[string][]string{"sourceInstanceTemplate": {tpl}}, body: obj{"name": name, "metadata": md}}, zone)
+		query: map[string][]string{"sourceInstanceTemplate": {tpl}}, body: body}, zone)
 	if err != nil {
 		return "", err
 	}
-	if o := s.res[zoneRel(project, zone, "instances", name)]; o != nil {
+	if o := s.res[vmRel]; o != nil {
 		mgrAction(o, "CREATING")
+		s.statefulMadeLocked(m, vmRel)
 	}
 	return str(op, "selfLink"), nil
 }
@@ -890,6 +937,7 @@ func (s *Server) insertManagedVMFromLocked(project, zone, rel string, m obj, nam
 func (s *Server) removeMemberLocked(project string, m obj, vm string) error {
 	dropPendingLocked(m, vm)
 	if _, ok := s.res[vm]; !ok {
+		dropStateLocked(m, vm) // its config goes with it (#2319)
 		return nil
 	}
 	return s.deleteManagedLocked(project, vm)
@@ -909,6 +957,9 @@ func (s *Server) deleteManagedLocked(project, vm string) error {
 // deleteManagedNowLocked deletes one of a manager's VMs at once.
 func (s *Server) deleteManagedNowLocked(project, vm string) error {
 	o := s.res[vm]
+	// Deleted for good: its stateful disks and IPs follow their autoDelete,
+	// its config goes (#2319).
+	s.permanentDeleteLocked(s.res[managerOfVM(o)], vm, o)
 	if _, err := s.deleteInstance(project, "zones/"+lastSeg(str(o, "zone")), vm, o); err != nil {
 		return err
 	}
@@ -1017,11 +1068,16 @@ func (s *Server) refreshManagerLocked(m obj) {
 	live := 0
 	for _, vm := range vms {
 		o := s.res[vm]
-		a := s.currentActionLocked(vm, o)
+		a := s.memberActionLocked(m, vm, o)
 		if a != "NONE" {
 			stable = false
 		}
-		if a != "DELETING" {
+		// Not stable till each VM reaches its targetStatus (#2314): a
+		// pool VM not yet stopped or suspended.
+		if t := s.targetStatusLocked(m, vm, o); (t == "STOPPED" || t == "SUSPENDED") && !atTargetStatus(str(o, "status"), t) {
+			stable = false
+		}
+		if a != "DELETING" && a != "ABANDONING" {
 			live++
 		}
 		if k := key[a]; k != "" {
@@ -1065,7 +1121,11 @@ func (s *Server) refreshManagerLocked(m obj) {
 			stable = false
 		}
 	}
-	st := obj{"isStable": stable, "versionTarget": obj{"isReached": reached}, "allInstancesConfig": obj{"effective": true}}
+	if configsBusy(m) {
+		stable = false // applying a per-instance config (#2319)
+	}
+	st := obj{"isStable": stable, "versionTarget": obj{"isReached": reached}, "allInstancesConfig": obj{"effective": true},
+		"stateful": obj{"hasStatefulConfig": hasStatefulConfigLocked(m), "perInstanceConfigs": obj{"allEffective": allConfigsEffective(m)}}}
 	if a := s.autoscalerOfLocked(rel); a != nil {
 		st["autoscaler"] = str(a, "selfLink")
 	}
@@ -1096,7 +1156,9 @@ func (s *Server) recreateManagedFromLocked(project, mgr string, m obj, vm string
 // recreateManagedFromNowLocked re-creates a managed VM from template tpl
 // at once.
 func (s *Server) recreateManagedFromNowLocked(project, mgr string, m obj, vm string, o obj, tpl string) error {
-	if instanceTemplateOf(o) == tpl {
+	// A stateful VM is made again by its name, its preserved state
+	// reattached, its stateless disks made again (#2319).
+	if instanceTemplateOf(o) == tpl && !statefulVMLocked(m, vm) {
 		if _, err := s.recreateLocked(project, "zones/"+lastSeg(str(o, "zone")), vm, o); err != nil {
 			return err
 		}
@@ -1120,6 +1182,11 @@ func (s *Server) remakeManagedLocked(project, mgr string, m obj, vm string, o ob
 // remakeManagedNowLocked is remakeManagedLocked at once.
 func (s *Server) remakeManagedNowLocked(project, mgr string, m obj, vm string, o obj, tpl string) error {
 	zone, name := lastSeg(str(o, "zone")), str(o, "name")
+	if m != nil {
+		// Its stateful disks are not deleted with it (#2319).
+		s.syncDiskAutoDeleteLocked(m, vm, o)
+		markApplyingLocked(m, vm)
+	}
 	op, err := s.deleteInstance(project, "zones/"+zone, vm, o)
 	if err != nil {
 		return err

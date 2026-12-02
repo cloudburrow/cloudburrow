@@ -120,7 +120,6 @@ func refusedValues(why string, ok ...string) fieldRule {
 const (
 	databaseCenterWhy = "Database Center is not served: no instance metadata is sent anywhere"
 	maintenanceWhy    = "no Google-managed maintenance is ever done here: an instance's server is the image's version, and it has no maintenance versions"
-	readPoolWhy       = "read pools (READ_POOL_INSTANCE, Enterprise Plus) are not served; create read replicas with masterInstanceName"
 )
 
 // instanceFields are DatabaseInstance's properties, as instances.insert,
@@ -158,12 +157,14 @@ var instanceFields = map[string]fieldRule{
 	"databaseCenterIntegration": refusedValues(databaseCenterWhy, "DATABASE_CENTER_INTEGRATION_UNSPECIFIED", "DISABLED"),
 	"geminiConfig":              refused501("Gemini in Databases is not served"),
 	"maintenanceVersion":        refused501(maintenanceWhy),
-	"nodeCount":                 refused501(readPoolWhy),
+	// A read pool's nodes (#1524): readpool.go.
+	"nodeCount": kept,
 	// A MySQL primary's DR replica (#1614): switchover.go.
 	"replicationCluster": kept,
 	"switchTransactionLogsToCloudStorageEnabled": refused501("point-in-time recovery logs are kept with the instance's backups, " +
 		"not on its data disk, so there is nothing to switch"),
-	"tags": refused501("tag bindings are not made for Cloud SQL instances"),
+	// Resource Manager's tag bindings, made by instances.insert (tags.go, #1524).
+	"tags": kept,
 }
 
 // settingsFields are Settings' properties.
@@ -203,7 +204,8 @@ var settingsFields = map[string]fieldRule{
 	"enableGoogleMlIntegration": refused501("the server has no Vertex AI integration (google_ml_integration)"),
 	// passwordValidationPolicy is checked by users.insert and update (#1876).
 	"passwordValidationPolicy": kept,
-	"readPoolAutoScaleConfig":  refused501(readPoolWhy),
+	// A read pool's autoscaling (#1524): readpool.go.
+	"readPoolAutoScaleConfig": kept,
 }
 
 // userFields are User's properties, as users.insert and update take them.
@@ -211,7 +213,7 @@ var userFields = map[string]fieldRule{
 	"name": kept, "host": kept, "password": kept, "type": kept,
 	"etag": output, "kind": output, "instance": output, "project": output, "iamStatus": output,
 	"iamEmail":             kept, // checked by users.insert (#1944)
-	"databaseRoles":        refused501("users are created without role memberships; GRANT them with executeSql or a client"),
+	"databaseRoles":        kept, // users.insert's; users.update's are query parameters (dbroles.go, #1524)
 	"dualPasswordType":     kept, // MySQL's RETAIN CURRENT PASSWORD, checked by users.update (#2009)
 	"passwordPolicy":       kept, // the user's own policy, checked by users.insert and update (#2009)
 	"serverRoles":          sqlServerOnly(),

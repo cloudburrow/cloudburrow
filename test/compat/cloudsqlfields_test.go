@@ -63,8 +63,9 @@ func wantSQLRefusal(t *testing.T, what string, err error, field string) {
 // restarts. Fields CloudBurrow does not apply are refused by name: a
 // settings.connectorEnforcement REQUIRED, databaseCenterIntegrationEnabled
 // or databaseCenterIntegration ENABLED (#1700), a
-// SQL Server setting, a database role on users.insert and a PHYSICAL
-// backup run.
+// SQL Server setting, a database role that does not exist on
+// users.insert (roles are served since #1524: TestCloudSQLDatabaseRoles1524)
+// and a PHYSICAL backup run.
 // covers: sql.instances.insert, sql.instances.get, sql.instances.patch, sql.instances.restart, sql.instances.delete, sql.connect.get, sql.users.insert, sql.backupRuns.insert, google.cloud.kms.v1.KeyManagementService/UpdateCryptoKeyVersion
 func TestCloudSQLFieldsNeverSilentlyDropped(t *testing.T) {
 	h := New(t)
@@ -92,8 +93,8 @@ func TestCloudSQLFieldsNeverSilentlyDropped(t *testing.T) {
 		_, err := svc.Instances.Insert(project, in).Do()
 		wantSQLRefusal(t, "insert with "+what, err, what)
 	}
-	_, err := svc.Users.Insert(project, "postgres", &sqladmin.User{Name: "roles-" + suffix, DatabaseRoles: []string{"pg_read_all_data"}}).Do()
-	wantSQLRefusal(t, "users.insert with databaseRoles", err, "databaseRoles")
+	_, err := svc.Users.Insert(project, "postgres", &sqladmin.User{Name: "roles-" + suffix, DatabaseRoles: []string{"no_such_role_" + suffix}}).Do()
+	wantSQLRefusal(t, "users.insert with a role that does not exist", err, "no_such_role_"+suffix)
 	_, err = svc.BackupRuns.Insert(project, "postgres", &sqladmin.BackupRun{BackupKind: "PHYSICAL"}).Do()
 	wantSQLRefusal(t, "backupRuns.insert of a PHYSICAL backup", err, "backupKind")
 

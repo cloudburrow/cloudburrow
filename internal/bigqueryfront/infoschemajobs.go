@@ -954,7 +954,7 @@ func timeTravelBytesExpr(fields []field, hours int64) string {
 // logical bytes, and fail-safe the deleted and replaced rows' of the seven
 // days after the window ("deleted or changed data retained after the
 // time-travel window", not in total; the engine keeps them,
-// partitionlastwrites.go). UNVERIFIED, docs re-read 2026-11-17: estimates,
+// partitionlastwrites.go). UNVERIFIED, docs re-read 2026-11-29: estimates,
 // not BigQuery's compressed sizes
 // (https://docs.cloud.google.com/bigquery/docs/information-schema-table-storage).
 func physicalBytes(s storageSizes) []string {

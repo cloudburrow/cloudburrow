@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -45,14 +46,10 @@ const failSafeHours = 7 * 24
 // no change table, or an engine before googlesqlite patch 0090).
 func (f front) keptWrites(r *http.Request, project, dataset, table string, partitionTime bool) string {
 	path := quotePath([]string{project, dataset, table + keptTableSuffix})
-	cols := "*"
-	if partitionTime {
-		cols = "*, _PARTITIONTIME"
-	}
-	if _, msg := f.scalar(r, "SELECT COUNT(*) FROM (SELECT "+cols+" FROM "+path+" WHERE FALSE)"); msg != "" {
+	if _, msg := f.scalar(r, writesProbe(path, partitionTime)); msg != "" {
 		return ""
 	}
-	return "(SELECT " + cols + " FROM " + path + ")"
+	return "(SELECT " + writesColumns(partitionTime) + " FROM " + path + ")"
 }
 
 // allWrites is the subquery (pid, t, k) of every write record of table the
@@ -60,10 +57,16 @@ func (f front) keptWrites(r *http.Request, project, dataset, table string, parti
 // the row written (pid, an expression of the table's columns), the time
 // and the _CHANGE_TYPE; or "" when it holds none.
 func (f front) allWrites(r *http.Request, project, dataset, table string, pm partitionMeta, pid string) string {
+	return f.allWritesWith(r, project, dataset, table, pm, pid, "")
+}
+
+// allWritesWith is allWrites with the columns extra (", expr AS name"),
+// expressions of the row written, after k.
+func (f front) allWritesWith(r *http.Request, project, dataset, table string, pm partitionMeta, pid, extra string) string {
 	var parts []string
 	for _, src := range []string{f.changeWrites(r, project, dataset, table, pm.ingestion()), f.keptWrites(r, project, dataset, table, pm.ingestion())} {
 		if src != "" {
-			parts = append(parts, "SELECT "+pid+" AS pid, _CHANGE_TIMESTAMP AS t, _CHANGE_TYPE AS k FROM "+src)
+			parts = append(parts, "SELECT "+pid+" AS pid, _CHANGE_TIMESTAMP AS t, _CHANGE_TYPE AS k"+extra+" FROM "+src)
 		}
 	}
 	if len(parts) == 0 {
@@ -100,15 +103,30 @@ func (f front) keptCompact(r *http.Request, project, dataset, table string, pm p
 	if kept == "" {
 		return
 	}
-	path := quotePath([]string{project, dataset, table + keptTableSuffix})
-	before := f.now().Add(-time.Duration(hours+failSafeHours) * time.Hour).UnixMicro()
-	old := fmt.Sprintf("googlesqlite_change_micros < %d", before)
-	ranked := "(SELECT rowid AS cloudburrow_order, googlesqlite_change_micros AS cloudburrow_micros, ROW_NUMBER() OVER (PARTITION BY " + pid +
-		" ORDER BY googlesqlite_change_micros DESC, rowid DESC) AS cloudburrow_rank FROM " + path + ")"
-	if n, ok := f.scalarInt(r, "SELECT COUNT(*) FROM "+ranked+" WHERE cloudburrow_rank > 1 AND cloudburrow_micros < "+strconv.FormatInt(before, 10)); !ok || n == 0 {
+	path, ranked, count, before := f.keptCompactQuery(r, project, dataset, table, pm, pid, hours)
+	if n, ok := f.scalarInt(r, count); !ok || n == 0 {
 		return
 	}
+	old := fmt.Sprintf("googlesqlite_change_micros < %d", before)
 	_ = f.runDML(r, "DELETE FROM "+path+" WHERE "+old+" AND rowid IN (SELECT cloudburrow_order FROM "+ranked+" WHERE cloudburrow_rank > 1)")
+}
+
+// keptCompactQuery is, of keptCompact, the kept table's path, its records
+// ranked, the query counting those it deletes, and the time before which
+// they are (microseconds), by the front's clock (nowOf).
+func (f front) keptCompactQuery(r *http.Request, project, dataset, table string, pm partitionMeta, pid string, hours int64) (path, ranked, count string, before int64) {
+	path = quotePath([]string{project, dataset, table + keptTableSuffix})
+	before = f.nowOf(r).Add(-time.Duration(hours+failSafeHours) * time.Hour).UnixMicro()
+	// __UNPARTITIONED__ keeps the latest record of each row it held
+	// (unpartitionedTiers, below).
+	by := pid
+	if key := rowKeyExpr(pm); key != "" {
+		by += ", IF(" + pid + " = '__UNPARTITIONED__', " + key + ", NULL)"
+	}
+	ranked = "(SELECT rowid AS cloudburrow_order, googlesqlite_change_micros AS cloudburrow_micros, ROW_NUMBER() OVER (PARTITION BY " + by +
+		" ORDER BY googlesqlite_change_micros DESC, rowid DESC) AS cloudburrow_rank FROM " + path + ")"
+	count = "SELECT COUNT(*) FROM " + ranked + " WHERE cloudburrow_rank > 1 AND cloudburrow_micros < " + strconv.FormatInt(before, 10)
+	return path, ranked, count, before
 }
 
 // tierBytes are TABLE_STORAGE's active_logical_bytes and
@@ -138,7 +156,88 @@ func (f front) tierBytes(r *http.Request, project, dataset, table string, pm par
 	if msg != "" || got[2] > 0 {
 		return "NULL", "NULL"
 	}
+	// __UNPARTITIONED__'s rows by their own last writes, when it holds
+	// both tiers (unpartitionedTiers): its partition's last write made all
+	// of it active.
+	if tiers, ok := f.unpartitionedTiers(r, project, dataset, table, pm, pid, bytes); ok {
+		got[0] -= tiers[1].bytes
+		got[1] += tiers[1].bytes
+	}
 	return strconv.FormatInt(got[0], 10), strconv.FormatInt(got[1], 10)
+}
+
+// The __UNPARTITIONED__ partition of a table partitioned by a column or an
+// integer range when it holds both active and long-term data (#1458).
+//
+// BigQuery: a query of PARTITIONS has "one row for each partition. The
+// exception is when there is a combination of long-term and active storage
+// tier data in the __UNPARTITIONED__ partition. In that case, the view
+// returns two rows for the __UNPARTITIONED__ partition, one for each
+// storage tier"; a partition "not modified for 90 consecutive days" is
+// long-term storage
+// (https://docs.cloud.google.com/bigquery/docs/information-schema-partitions,
+// read 2026-11-29). Which of __UNPARTITIONED__'s rows are long-term the
+// page does not say; CloudBurrow takes each row's own last write, the
+// latest insert or update record the engine holds of a row of its values
+// (the n-th of identical rows the n-th latest), long-term when 90 days
+// old (UNVERIFIED, docs re-read 2026-11-29: the page names no rule for
+// the rows of one partition). Each tier's row has its rows, logical bytes
+// and latest write. A row with no record left (one let go of before
+// googlesqlite patch 0090, or the older of identical rows the kept table
+// compacted) leaves the partition one row, as before. An ingestion-time
+// partitioned table's __UNPARTITIONED__ is its streaming buffer, minutes
+// old.
+
+// tierPart is one storage tier's part of __UNPARTITIONED__.
+type tierPart struct {
+	tier              string
+	rows, bytes, last int64 // last: the latest write, in microseconds
+}
+
+// rowKeyExpr is the SQL of a row's values as one STRING, of a table with
+// pm partitioned by a column or an integer range, or "" for another.
+func rowKeyExpr(pm partitionMeta) string {
+	if pm.ingestion() || pm.TimePartitioning == nil && pm.RangePartitioning == nil || len(pm.Schema.Fields) == 0 {
+		return ""
+	}
+	cols := make([]string, len(pm.Schema.Fields))
+	for i, fl := range pm.Schema.Fields {
+		cols[i] = quoteName(fl.Name)
+	}
+	return "TO_JSON_STRING(STRUCT(" + strings.Join(cols, ", ") + "))"
+}
+
+// unpartitionedTiers returns the ACTIVE and LONG_TERM parts of table's
+// __UNPARTITIONED__ (above), pid its partition_id expression and bytes a
+// row's logical bytes, when it holds rows of both whose writes the engine
+// holds every one of.
+func (f front) unpartitionedTiers(r *http.Request, project, dataset, table string, pm partitionMeta, pid, bytes string) ([2]tierPart, bool) {
+	var out [2]tierPart
+	key := rowKeyExpr(pm)
+	if key == "" || bytes == "" {
+		return out, false
+	}
+	all := f.allWritesWith(r, project, dataset, table, pm, pid, ", "+key+" AS cloudburrow_key")
+	if all == "" {
+		return out, false
+	}
+	path := quotePath([]string{project, dataset, table})
+	cut := "TIMESTAMP_MICROS(" + strconv.FormatInt(f.now().Add(-90*24*time.Hour).UnixMicro(), 10) + ")"
+	rows := "(SELECT cloudburrow_key, cloudburrow_b, ROW_NUMBER() OVER (PARTITION BY cloudburrow_key ORDER BY cloudburrow_b) AS cloudburrow_n FROM " +
+		"(SELECT " + key + " AS cloudburrow_key, " + bytes + " AS cloudburrow_b FROM " + path + " WHERE " + pid + " = '__UNPARTITIONED__'))"
+	writes := "(SELECT cloudburrow_key, t, ROW_NUMBER() OVER (PARTITION BY cloudburrow_key ORDER BY t DESC) AS cloudburrow_n FROM " + all +
+		" WHERE pid = '__UNPARTITIONED__' AND k != 'DELETE')"
+	got, msg := f.scalars(r, "SELECT COUNTIF(w.t > "+cut+"), IFNULL(SUM(IF(w.t > "+cut+", p.cloudburrow_b, 0)), 0), "+
+		"IFNULL(UNIX_MICROS(MAX(IF(w.t > "+cut+", w.t, NULL))), 0), COUNTIF(w.t <= "+cut+"), "+
+		"IFNULL(SUM(IF(w.t <= "+cut+", p.cloudburrow_b, 0)), 0), IFNULL(UNIX_MICROS(MAX(IF(w.t <= "+cut+", w.t, NULL))), 0), "+
+		"COUNTIF(w.t IS NULL) FROM "+rows+" AS p LEFT JOIN "+writes+" AS w ON p.cloudburrow_key = w.cloudburrow_key AND "+
+		"p.cloudburrow_n = w.cloudburrow_n", 7)
+	if msg != "" || got[6] > 0 || got[0] == 0 || got[3] == 0 {
+		return out, false
+	}
+	out[0] = tierPart{tier: "ACTIVE", rows: got[0], bytes: got[1], last: got[2]}
+	out[1] = tierPart{tier: "LONG_TERM", rows: got[3], bytes: got[4], last: got[5]}
+	return out, true
 }
 
 // failSafeBytesExpr is the SQL, over allWrites, of the logical bytes of a

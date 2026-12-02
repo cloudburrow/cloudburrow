@@ -57,6 +57,14 @@ func flexImage(t *testing.T, h *Harness, ctx context.Context) (image, bucket str
 		}
 	})
 
+	// The Beam SDK's image, pulled by its pinned digest unless the host has
+	// it: a test that ran a Python pipeline on this host before has, but
+	// this test may be the first (a nightly part of its own, #2276).
+	if exec.CommandContext(ctx, "docker", "image", "inspect", beamPythonImage).Run() != nil {
+		if out, err := exec.CommandContext(ctx, "docker", "pull", "--quiet", beamPythonImage).CombinedOutput(); err != nil {
+			t.Fatalf("docker pull %s: %v\n%s", beamPythonImage, err, out)
+		}
+	}
 	saved := filepath.Join(t.TempDir(), "sdk.tar")
 	if out, err := exec.CommandContext(ctx, "docker", "save", "-o", saved, beamPythonImage).CombinedOutput(); err != nil {
 		t.Fatalf("docker save %s: %v\n%s", beamPythonImage, err, out)

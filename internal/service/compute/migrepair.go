@@ -238,7 +238,7 @@ func (s *Server) repairLocked() bool {
 func (s *Server) deletedOutsideLocked(vm string, o obj, opRel string) {
 	rel := managerOfVM(o)
 	m, ok := s.res[rel]
-	if !ok || o["_deleting"] == true || !repairsFailed(m) || pendingEntry(m, vm) != nil {
+	if !ok || o["_deleting"] == true || abandoning(o) || !repairsFailed(m) || pendingEntry(m, vm) != nil {
 		return
 	}
 	zone, name, tpl := lastSeg(str(o, "zone")), str(o, "name"), s.repairTemplateLocked(rel, m, vm, o)
@@ -305,6 +305,9 @@ func (s *Server) changeRepairZoneLocked(m obj, vm string, e obj) {
 	}
 	if _, exists := s.res[vm]; exists {
 		return
+	}
+	if s.zonePinnedLocked(m, vm) {
+		return // its stateful disks are of its zone (#2319)
 	}
 	project, name, cur := projectOfRel(vm), str(e, "name"), str(e, "zone")
 	tried := strsAny(e["triedZones"])

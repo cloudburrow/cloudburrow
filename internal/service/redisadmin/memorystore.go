@@ -69,13 +69,28 @@ const DefaultValkeyVersion = "VALKEY_9_1"
 // before engine versions were (#1557) keeps: Valkey 8.1.
 const redisClusterEngineVersion = "VALKEY_8_0"
 
-// valkeyNodeSizes are the GB a node of each node_type holds, as Memorystore
-// for Valkey documents (node specification).
+// valkeyNodeSizes are the GB a node of each node_type holds (its total
+// node capacity), as Memorystore for Valkey's node specification
+// (https://docs.cloud.google.com/memorystore/docs/valkey/instance-node-specification,
+// re-read 2026-11-29) gives them, every node type it lists (#1524).
 var valkeyNodeSizes = map[memorystorepb.Instance_NodeType]float64{
 	memorystorepb.Instance_SHARED_CORE_NANO: 1.4,
+	memorystorepb.Instance_CUSTOM_PICO:      1.25,
+	memorystorepb.Instance_CUSTOM_MICRO:     2.5,
+	memorystorepb.Instance_CUSTOM_MINI:      3.75,
 	memorystorepb.Instance_STANDARD_SMALL:   6.5,
 	memorystorepb.Instance_HIGHMEM_MEDIUM:   13,
+	memorystorepb.Instance_HIGHCPU_MEDIUM:   13,
+	memorystorepb.Instance_STANDARD_LARGE:   26,
 	memorystorepb.Instance_HIGHMEM_XLARGE:   58,
+	memorystorepb.Instance_HIGHMEM_2XLARGE:  110,
+}
+
+// clusterDisabledOnly are the node types the node specification says
+// "support Cluster Mode Disabled instances only": custom-pico,
+// custom-micro and custom-mini.
+var clusterDisabledOnly = map[memorystorepb.Instance_NodeType]bool{
+	memorystorepb.Instance_CUSTOM_PICO: true, memorystorepb.Instance_CUSTOM_MICRO: true, memorystorepb.Instance_CUSTOM_MINI: true,
 }
 
 // valkeyFields are what a Valkey instance has beyond a Redis cluster's
@@ -414,10 +429,13 @@ func renderValkeyBase(r *clusterRecord) *memorystorepb.Instance {
 			out.Endpoints = append(out.Endpoints, ie)
 		}
 	}
-	for j, cn := range conns {
+	// The discovery attachment and the backend's internal one in CLUSTER
+	// mode, the primary's and the reader's in CLUSTER_DISABLED mode
+	// (userpsc.go, #1578).
+	for _, a := range attachmentsOf(r) {
 		out.PscAttachmentDetails = append(out.PscAttachmentDetails, &memorystorepb.PscAttachmentDetail{
-			ServiceAttachment: fmt.Sprintf("projects/%s/regions/%s/serviceAttachments/%s-%d", m[1], m[2], m[3], j),
-			ConnectionType:    cn.kind,
+			ServiceAttachment: a.Link,
+			ConnectionType:    memorystorepb.ConnectionType(memorystorepb.ConnectionType_value[a.Kind]),
 		})
 	}
 	return out
@@ -561,14 +579,18 @@ func checkEngineVersion(v string) error {
 	return apierror.InvalidArgument("engine_version %q is not a Memorystore for Valkey engine version", v)
 }
 
-func checkValkeyNodeType(nt memorystorepb.Instance_NodeType) error {
-	if _, ok := valkeyNodeSizes[nt]; ok {
-		return nil
+// checkValkeyNodeType checks node type nt for an instance in mode. The
+// text of the refusal of a custom node type in CLUSTER mode is
+// UNVERIFIED (re-read 2026-11-29: the node specification gives the limit,
+// not Google's error).
+func checkValkeyNodeType(mode memorystorepb.Instance_Mode, nt memorystorepb.Instance_NodeType) error {
+	if _, ok := valkeyNodeSizes[nt]; !ok {
+		return apierror.InvalidArgument("node_type %s is not a Memorystore for Valkey node type", nt)
 	}
-	if _, known := memorystorepb.Instance_NodeType_name[int32(nt)]; known && nt != memorystorepb.Instance_NODE_TYPE_UNSPECIFIED {
-		return apierror.Unimplemented("node_type %s is not served here: CloudBurrow sizes SHARED_CORE_NANO, STANDARD_SMALL, HIGHMEM_MEDIUM and HIGHMEM_XLARGE nodes", nt)
+	if clusterDisabledOnly[nt] && mode != memorystorepb.Instance_CLUSTER_DISABLED {
+		return apierror.InvalidArgument("node_type %s supports Cluster Mode Disabled instances only: set mode CLUSTER_DISABLED", nt)
 	}
-	return apierror.InvalidArgument("node_type %s is not a Memorystore for Valkey node type", nt)
+	return nil
 }
 
 // networks reads the PSC auto connections asked for, from endpoints (and
@@ -590,7 +612,8 @@ func networks(in *memorystorepb.Instance) ([]valkeyNetwork, bool, error) {
 	for _, e := range in.GetEndpoints() {
 		for _, cn := range e.GetConnections() {
 			if cn.GetPscConnection() != nil {
-				return nil, false, apierror.Unimplemented("user-created PSC connections (endpoints.connections.psc_connection) are not served here: use psc_auto_connection")
+				// User-registered (userpsc.go), read by valkeyPSCIn.
+				continue
 			}
 			if err := add(cn.GetPscAutoConnection()); err != nil {
 				return nil, false, err
@@ -658,7 +681,7 @@ func (s *MemorystoreServer) CreateInstance(ctx context.Context, req *memorystore
 	if nt == memorystorepb.Instance_NODE_TYPE_UNSPECIFIED {
 		nt = memorystorepb.Instance_HIGHMEM_MEDIUM
 	}
-	if err := checkValkeyNodeType(nt); err != nil {
+	if err := checkValkeyNodeType(mode, nt); err != nil {
 		return nil, err
 	}
 	version := in.GetEngineVersion()
@@ -709,6 +732,18 @@ func (s *MemorystoreServer) CreateInstance(ctx context.Context, req *memorystore
 	nets, asEndpoints, err := networks(in)
 	if err != nil {
 		return nil, err
+	}
+	for _, ep := range valkeyPSCIn(in.GetEndpoints()) {
+		for _, cn := range ep {
+			if !cn.auto {
+				// Their target is a service attachment of the instance,
+				// which exists once it is created (userpsc.go). The
+				// error is UNVERIFIED (re-read 2026-11-30:
+				// https://docs.cloud.google.com/memorystore/docs/valkey/multiple-vpcs-user-registered-psc-connection
+				// registers only after create).
+				return nil, apierror.InvalidArgument("endpoints.connections.psc_connection: a user-registered connection targets one of the instance's service attachments, so it is registered by updating endpoints once the instance is created")
+			}
+		}
 	}
 	for _, n := range nets {
 		if err := s.api.checkPSCNetworks("psc_auto_connections.network", n.Network); err != nil {
@@ -930,7 +965,7 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 		}
 	}
 	if set["node_type"] {
-		if err := checkValkeyNodeType(in.GetNodeType()); err != nil {
+		if err := checkValkeyNodeType(mode, in.GetNodeType()); err != nil {
 			return nil, err
 		}
 		vf.NodeType = in.GetNodeType().String()
@@ -968,6 +1003,9 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 	if set["endpoints"] {
 		nets, _, err := networks(&memorystorepb.Instance{Endpoints: in.GetEndpoints()})
 		if err != nil {
+			return nil, err
+		}
+		if next.UserEndpoints, err = c.checkUserEndpoints(r, valkeyPSCIn(in.GetEndpoints()), len(nets), "endpoints"); err != nil {
 			return nil, err
 		}
 		vf.Networks, vf.Endpoints = nets, true
@@ -1024,9 +1062,9 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 	}
 	vf.Updated = c.now()
 	reshape := next.ShardCount != r.ShardCount || next.ReplicaCount != r.ReplicaCount
-	if syncACL && (reshape || upgradeTo != "") {
-		return nil, apierror.Unimplemented("acl_policy and the instance's shape or engine_version cannot be changed in one update")
-	}
+	// An acl_policy changed with the shape or engine_version (#1524) is
+	// set by the shape change on every node it keeps (reshapeNodes), and
+	// by an upgrade on the new nodes, which start with the policy's users.
 	shards, replicas := next.ShardCount, next.ReplicaCount
 	next.ShardCount, next.ReplicaCount = r.ShardCount, r.ReplicaCount // until the nodes are
 	if err := c.save(&next); err != nil {
@@ -1061,7 +1099,7 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 			c.finish(op, out, err)
 		})
 	}
-	if syncACL {
+	if syncACL && !reshape {
 		// The policy's users on every node, and the users of the policy
 		// it replaced removed (aclpolicy.go), then done.
 		c.busy[r.Name] = op
@@ -1119,6 +1157,9 @@ func (s *MemorystoreServer) DeleteInstance(ctx context.Context, req *memorystore
 	if len(c.secondariesOf(r.Name)) > 0 {
 		return nil, apierror.FailedPrecondition("instance %s is the primary of cross-instance replication: detach its secondary instances first", r.Name)
 	}
+	if len(r.UserEndpoints) > 0 {
+		return nil, errUserConnections("instance", r.Name)
+	}
 	if r.cirRole() == memorystorepb.CrossInstanceReplicationConfig_SECONDARY.String() && r.cir().Primary != nil {
 		if p := c.byName[r.cir().Primary.Name]; p != nil {
 			var rest []*clusterRecord
@@ -1141,6 +1182,7 @@ func (s *MemorystoreServer) DeleteInstance(ctx context.Context, req *memorystore
 		c.mu.Lock()
 		delete(c.busy, name)
 		delete(c.byName, name)
+		c.api.dropAttachments(name)
 		var err error
 		if c.db != nil {
 			if derr := c.db.Delete(valkeyPrefix + clusterKey(name)); derr != nil && !errors.Is(derr, store.ErrNotFound) {

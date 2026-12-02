@@ -77,8 +77,12 @@ Round 3:
   its queries from the first endpoint's address: the target network's firewall rules must allow
   that address in on port 53, not `35.199.192.0/19`.
 - Cloud Run jobs with VPC egress resolve their network's private zones, as services do.
+- Service Directory zones (#2357): a private zone with `serviceDirectoryConfig` answers from its
+  Service Directory namespace's services and endpoints (A, AAAA and SRV), and takes no records of
+  its own. See [servicedirectory.md](servicedirectory.md#dns).
 
-Service Directory zones are #2357's. What is still open is in [gaps.md](gaps.md#cloud-dns).
+
+What is still open is in [gaps.md](gaps.md#cloud-dns).
 
 ## Resolution
 

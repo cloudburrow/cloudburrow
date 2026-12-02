@@ -56,6 +56,7 @@ func dmsCtx(t *testing.T) context.Context {
 type dmsSource struct {
 	name, ip string
 	mysql    bool
+	local    string // the port published on 127.0.0.1, if any
 }
 
 func startDMSSource(t *testing.T, mysql bool) *dmsSource {
@@ -652,10 +653,11 @@ func TestDataMigrationMySQLToCloudSQL(t *testing.T) {
 }
 
 // TestDataMigrationUnserved (#2252): what Database Migration Service
-// does not run answers UNIMPLEMENTED: an Oracle source and the SSH
-// script (conversion workspaces are served since #2257); fetchStaticIps answers the address the
+// does not run answers UNIMPLEMENTED: an Oracle source and the TCP
+// proxy script (conversion workspaces and the SSH script are served since
+// #2257); fetchStaticIps answers the address the
 // destinations connect from.
-// covers: google.cloud.clouddms.v1.DataMigrationService/FetchStaticIps, google.cloud.clouddms.v1.DataMigrationService/CreatePrivateConnection, google.cloud.clouddms.v1.DataMigrationService/GetPrivateConnection, google.cloud.clouddms.v1.DataMigrationService/ListPrivateConnections, google.cloud.clouddms.v1.DataMigrationService/DeletePrivateConnection
+// covers: google.cloud.clouddms.v1.DataMigrationService/FetchStaticIps, google.cloud.clouddms.v1.DataMigrationService/GenerateTcpProxyScript (unimplemented), google.cloud.clouddms.v1.DataMigrationService/CreatePrivateConnection, google.cloud.clouddms.v1.DataMigrationService/GetPrivateConnection, google.cloud.clouddms.v1.DataMigrationService/ListPrivateConnections, google.cloud.clouddms.v1.DataMigrationService/DeletePrivateConnection
 func TestDataMigrationUnserved(t *testing.T) {
 	h := New(t)
 	c := dmsClient(t, h)
@@ -666,8 +668,11 @@ func TestDataMigrationUnserved(t *testing.T) {
 			Host: "ora", Port: 1521, Username: "u", Password: "p", DatabaseService: "ORCL"}}}}); status.Code(err) != codes.Unimplemented {
 		t.Errorf("an Oracle profile: %v", err)
 	}
-	if _, err := c.GenerateSshScript(ctx, &dmspb.GenerateSshScriptRequest{MigrationJob: parent + "/migrationJobs/none", Vm: "bastion"}); status.Code(err) != codes.Unimplemented {
-		t.Errorf("generateSshScript: %v", err)
+	// generateSshScript is served since #2257; the TCP proxy's script is
+	// not (its proxy image is Google's and unpublished).
+	if _, err := c.GenerateTcpProxyScript(ctx, &dmspb.GenerateTcpProxyScriptRequest{MigrationJob: parent + "/migrationJobs/none", VmName: "proxy",
+		VmMachineType: "e2-micro", VmSubnet: "default"}); status.Code(err) != codes.Unimplemented {
+		t.Errorf("generateTcpProxyScript: %v", err)
 	}
 	ips, err := c.FetchStaticIps(ctx, &dmspb.FetchStaticIpsRequest{Name: parent}).Next()
 	if err != nil || ips == "" {

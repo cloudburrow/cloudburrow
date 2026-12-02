@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/cloudburrow/cloudburrow/internal/console"
@@ -30,7 +32,10 @@ func (iapProvider) Title() string { return "Identity-Aware Proxy" }
 const iapNote = "IAP is enforced by the load balancers' proxy on this machine: a request through a backend service with IAP on needs an identity token this instance issued " +
 	"(gcloud auth print-identity-token, the metadata server, or IAM Credentials' generateIdToken) in Authorization or Proxy-Authorization, of a principal with IAP-secured Web App User on the resource; " +
 	"the backend then gets Google's x-goog-iap-jwt-assertion and x-goog-authenticated-user-email headers. " +
-	"A browser without IAP's session is sent to this instance's sign-in page (Google's is accounts.google.com), never to Google."
+	"A browser without IAP's session is sent to this instance's sign-in page (Google's is accounts.google.com), never to Google. " +
+	"With Workforce Identity Federation in the resource's IAP settings (identitySources, set with gcloud iap settings set as on Google), a browser signs in through the workforce pool's SAML or OIDC provider instead (OIDC: the code or implicit flow its webSsoConfig names, with extra attributes' groups). " +
+	"Settings' Attribute propagation passes the attributes it selects (the SAML attributes of a workforce sign-in, and user_email and timestamp) to the backend as x-goog-iap-attr-* headers, in the signed header's additional_claims and in the RCToken (Ingress-Authorization, with csmSettings' audience); " +
+	"a Google account's sign-in on this machine carries no SAML attributes."
 
 // iapResource is a backend service's IAP resource name: projects/P/iap_web/
 // compute/services/S, or compute-REGION for a regional one.
@@ -80,20 +85,30 @@ func (p iapProvider) List(ctx context.Context, project string) (console.Listing,
 		}
 		listing.Items = append(listing.Items, console.Resource{Name: path[1], Target: path, Selectable: true,
 			Fields:  map[string]string{"Type": "Backend service", "Scope": lbScopeText(path[0]), "IAP": map[bool]string{true: "On", false: "Off"}[on], "Status": status},
-			Actions: p.rowActions(o), Info: []console.InfoTab{{ID: "permissions", Label: "Principals", Permissions: true}}})
+			Actions: p.rowActions(o, p.settings(ctx, project, path)), Info: []console.InfoTab{{ID: "permissions", Label: "Principals", Permissions: true}}})
 	}
 	listing.Total = len(listing.Items)
 	return listing, nil
 }
 
-func (p iapProvider) rowActions(o map[string]any) []console.Action {
+// settings are a resource's IapSettings, nil when they cannot be read:
+// the Settings panel opens on what is saved, as Google's does (#1868).
+func (p iapProvider) settings(ctx context.Context, project string, path []string) map[string]any {
+	s, err := p.v1(ctx, "GET", "/v1/"+iapResource(project, path)+":iapSettings", nil)
+	if err != nil {
+		return nil
+	}
+	return s
+}
+
+func (p iapProvider) rowActions(o, settings map[string]any) []console.Action {
 	toggle := console.Action{ID: "turnon", Label: "Turn on IAP", Title: "Turn on IAP", Submit: "Turn On", Button: true, ConfirmStyle: console.DeleteConfirmClick,
 		Confirm: "Requests to " + vpcStr(o, "name") + " then need an identity of a principal with IAP-secured Web App User; others are refused."}
 	if iapOn(o) {
 		toggle = console.Action{ID: "turnoff", Label: "Turn off IAP", Title: "Turn off IAP", Submit: "Turn Off", Button: true, ConfirmStyle: console.DeleteConfirmClick,
 			Confirm: "Anyone who can reach the load balancer can then reach " + vpcStr(o, "name") + "."}
 	}
-	return []console.Action{toggle, {ID: "settings", Label: "Settings", Title: "IAP settings", Submit: "Save", Fields: iapSettingsFields(nil)}}
+	return []console.Action{toggle, {ID: "settings", Label: "Settings", Title: "IAP settings", Submit: "Save", Fields: iapSettingsFields(settings)}}
 }
 
 func iapSettingsFields(s map[string]any) []console.Field {
@@ -101,13 +116,92 @@ func iapSettingsFields(s map[string]any) []console.Field {
 	cors := vmMap(acc, "corsSettings")
 	dom := vmMap(acc, "allowedDomainsSettings")
 	app := vmMap(s, "applicationSettings")
-	return []console.Field{
+	return append([]console.Field{
 		{Name: "allowHttpOptions", Label: "Allow HTTP OPTIONS requests (CORS preflight)", Type: "checkbox", Default: fmt.Sprint(cors["allowHttpOptions"] == true), Section: "Access settings"},
 		{Name: "allowedDomainsEnable", Label: "Restrict to allowed domains", Type: "checkbox", Default: fmt.Sprint(dom["enable"] == true), Section: "Access settings"},
 		{Name: "allowedDomains", Label: "Allowed domains", Type: "text", Default: strings.Join(vpcStrs(dom, "domains"), ", "), Section: "Access settings",
 			VisibleWhen: map[string]string{"allowedDomainsEnable": "true"}, Help: "Comma separated; a principal's email must be in one."},
 		{Name: "cookieDomain", Label: "Cookie domain", Type: "text", Default: vpcStr(app, "cookieDomain"), Section: "Application settings"},
+	}, iapAttributeFields(vmMap(app, "attributePropagationSettings"))...)
+}
+
+// iapCredentialTypes are attribute propagation's output credentials, in
+// the API's order (iap/docs/saml-attribute-propagation, read 2026-11-29:
+// "For Credential types to pass, select at least one"): the field name,
+// the API's value and the box's label. The labels are
+// UNVERIFIED (re-read 2026-11-29, iap/docs/saml-attribute-propagation):
+// the docs name only the enum values.
+var iapCredentialTypes = []struct{ field, value, label string }{
+	{"credHeader", "HEADER", "Header"},
+	{"credJWT", "JWT", "JWT"},
+	{"credRCToken", "RCTOKEN", "RCToken"},
+}
+
+// iapAttributeFields are the settings panel's Attribute propagation
+// (iap/docs/saml-attribute-propagation, read 2026-11-29): Enable attribute
+// propagation; the SAML Attributes, "attribute1, attribute2, attribute3"
+// or a custom expression; and the Credential types to pass.
+func iapAttributeFields(ap map[string]any) []console.Field {
+	on := map[string]string{"attrEnable": "true"}
+	creds := vpcStrs(ap, "outputCredentials")
+	fields := []console.Field{
+		{Name: "attrEnable", Label: "Enable attribute propagation", Type: "checkbox", Default: fmt.Sprint(ap["enable"] == true), Section: "Attribute propagation"},
+		{Name: "attrSaml", Label: "SAML Attributes", Type: "text", Default: iapAttributeText(vpcStr(ap, "expression")), Section: "Attribute propagation",
+			VisibleWhen: on, Help: "The attributes to propagate: attribute1, attribute2, attribute3; or a custom expression, such as " +
+				`attributes.saml_attributes.filter(attribute, attribute.name in ["attribute1", "attribute2"]). At most 45 attributes and 1,000 characters.`},
 	}
+	for _, c := range iapCredentialTypes {
+		fields = append(fields, console.Field{Name: c.field, Label: c.label, Type: "checkbox", Section: "Attribute propagation",
+			Subsection: "Credential types to pass", VisibleWhen: on, Default: fmt.Sprint(hasStrIn(creds, c.value))})
+	}
+	return fields
+}
+
+func hasStrIn(l []string, s string) bool {
+	for _, v := range l {
+		if v == s {
+			return true
+		}
+	}
+	return false
+}
+
+// iapAttributeListRE is the expression the SAML Attributes field makes of
+// a list of names, whose names the field shows again.
+var iapAttributeListRE = regexp.MustCompile(`^attributes\.saml_attributes\.filter\(attribute, attribute\.name in \[((?:"[^"]*"(?:, )?)*)\]\)$`)
+
+// iapAttributeText is the SAML Attributes field's text for an expression:
+// the names, when it is the filter the field makes of them, or the
+// expression itself.
+func iapAttributeText(expr string) string {
+	m := iapAttributeListRE.FindStringSubmatch(expr)
+	if m == nil {
+		return expr
+	}
+	var names []string
+	for _, q := range strings.Split(m[1], ", ") {
+		if n, err := strconv.Unquote(q); err == nil {
+			names = append(names, n)
+		}
+	}
+	return strings.Join(names, ", ")
+}
+
+// iapAttributeExpression is the expression for the SAML Attributes
+// field's text: a custom expression as it is (it names attributes.), or
+// the documented filter over the listed names.
+func iapAttributeExpression(text string) string {
+	text = strings.TrimSpace(text)
+	if text == "" || strings.Contains(text, "attributes.") {
+		return text
+	}
+	var quoted []string
+	for _, n := range strings.Split(text, ",") {
+		if n = strings.TrimSpace(n); n != "" {
+			quoted = append(quoted, strconv.Quote(n))
+		}
+	}
+	return "attributes.saml_attributes.filter(attribute, attribute.name in [" + strings.Join(quoted, ", ") + "])"
 }
 
 func (p iapProvider) backend(project string, path []string) (map[string]any, error) {
@@ -125,11 +219,7 @@ func (p iapProvider) DetailActions(ctx context.Context, project string, path []s
 	if err != nil {
 		return nil
 	}
-	acts := p.rowActions(o)
-	if s, err := p.v1(ctx, "GET", "/v1/"+iapResource(project, path)+":iapSettings", nil); err == nil {
-		acts[1].Fields = iapSettingsFields(s)
-	}
-	return acts
+	return p.rowActions(o, p.settings(ctx, project, path))
 }
 
 func (p iapProvider) ActAt(ctx context.Context, project string, path []string, action string, v map[string]string) error {
@@ -146,15 +236,56 @@ func (p iapProvider) ActAt(ctx context.Context, project string, path []string, a
 		for _, d := range vpcList(v["allowedDomains"]) {
 			domains = append(domains, d)
 		}
+		ap, err := p.attributePropagation(ctx, project, path, v)
+		if err != nil {
+			return err
+		}
 		body := map[string]any{"name": iapResource(project, path),
 			"accessSettings": map[string]any{"corsSettings": map[string]any{"allowHttpOptions": v["allowHttpOptions"] == "true"},
 				"allowedDomainsSettings": map[string]any{"enable": v["allowedDomainsEnable"] == "true", "domains": domains}},
-			"applicationSettings": map[string]any{"cookieDomain": strings.TrimSpace(v["cookieDomain"])}}
-		mask := "accessSettings.corsSettings.allowHttpOptions,accessSettings.allowedDomainsSettings,applicationSettings.cookieDomain"
-		_, err := p.v1(ctx, "PATCH", "/v1/"+iapResource(project, path)+":iapSettings?updateMask="+url.QueryEscape(mask), body)
+			"applicationSettings": map[string]any{"cookieDomain": strings.TrimSpace(v["cookieDomain"]), "attributePropagationSettings": ap}}
+		mask := "accessSettings.corsSettings.allowHttpOptions,accessSettings.allowedDomainsSettings,applicationSettings.cookieDomain," +
+			"applicationSettings.attributePropagationSettings"
+		_, err = p.v1(ctx, "PATCH", "/v1/"+iapResource(project, path)+":iapSettings?updateMask="+url.QueryEscape(mask), body)
 		return err
 	}
 	return fmt.Errorf("%s is not available here", action)
+}
+
+// attributePropagation is the settings' attributePropagationSettings from
+// the panel's Attribute propagation: when it is enabled, the expression is
+// checked first with ValidateIapAttributeExpression, as Google's panel
+// checks it before it saves, and a credential type is required ("select
+// at least one").
+func (p iapProvider) attributePropagation(ctx context.Context, project string, path []string, v map[string]string) (map[string]any, error) {
+	on := v["attrEnable"] == "true"
+	expr := iapAttributeExpression(v["attrSaml"])
+	var creds []any
+	for _, c := range iapCredentialTypes {
+		if v[c.field] == "true" {
+			creds = append(creds, c.value)
+		}
+	}
+	if !on {
+		ap := map[string]any{"enable": false}
+		if expr != "" {
+			ap["expression"] = expr
+		}
+		if len(creds) > 0 {
+			ap["outputCredentials"] = creds
+		}
+		return ap, nil
+	}
+	if expr == "" {
+		return nil, errors.New("SAML Attributes: enter the attributes to propagate, or a custom expression")
+	}
+	if len(creds) == 0 {
+		return nil, errors.New("Credential types to pass: select at least one")
+	}
+	if _, err := p.v1(ctx, "POST", "/v1/"+iapResource(project, path)+":validateAttributeExpression?expression="+url.QueryEscape(expr), nil); err != nil {
+		return nil, err
+	}
+	return map[string]any{"enable": true, "expression": expr, "outputCredentials": creds}, nil
 }
 
 // PolicyOn implements console.PolicyEditor: each HTTPS resource's IAP

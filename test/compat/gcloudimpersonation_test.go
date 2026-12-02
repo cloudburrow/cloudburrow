@@ -242,8 +242,9 @@ func TestGcloudImpersonationThroughEnv(t *testing.T) {
 // The second subtest turns credentials back on and adds the exported
 // override, as a gcloud-setup that supported impersonation would have to.
 // Since #1975 the configuration's auth/token_host is this instance's token
-// endpoint, so gcloud refreshes the fixture (its credential_file_override)
-// there, not at oauth2.googleapis.com, and sends nothing off the machine. It
+// endpoint, so gcloud refreshes its credential_file_override (an
+// authorized_user since #2303, answered for the fixture's account) there,
+// not at oauth2.googleapis.com, and sends nothing off the machine. It
 // then asks the IAM Credentials override, which refuses: the fixture's
 // account holds no roles/iam.serviceAccountTokenCreator on the account, so
 // generateAccessToken is PERMISSION_DENIED, as on Google.

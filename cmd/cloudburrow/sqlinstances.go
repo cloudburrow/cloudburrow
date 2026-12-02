@@ -267,7 +267,13 @@ func primaryHost(spec sqladmin.Spec) string {
 
 func (p *sqlProvisioner) backend(spec sqladmin.Spec) components.Backend {
 	if sqladmin.IsSQLServer(spec.DatabaseVersion) {
-		return sqlServerBackend(spec)
+		b := sqlServerBackend(spec)
+		if spec.PoolServer != "" {
+			// A SQL Server read pool node (#2345): its pool's read
+			// endpoint selects it, as any other node.
+			b.PodLabels = map[string]string{components.SQLReadPoolLabel: spec.PoolServer}
+		}
+		return b
 	}
 	var flags []components.SQLInstanceFlag
 	for _, f := range spec.Flags {
@@ -328,6 +334,10 @@ func (p *sqlProvisioner) backend(spec sqladmin.Spec) components.Backend {
 			// The restored copy has the source's accounts (#1570).
 			b.Args = append(append([]string{}, b.Args...), "--init-file=/var/lib/mysql/"+physicalInitFile)
 		}
+	}
+	if spec.PoolServer != "" {
+		// A read pool node (#1524): its pool's read endpoint selects it.
+		b.PodLabels = map[string]string{components.SQLReadPoolLabel: spec.PoolServer}
 	}
 	if !spec.MySQL() {
 		// Every TCP sign-in is checked by password (#2208): CloudBurrow's
@@ -529,6 +539,19 @@ func (p *sqlProvisioner) Start(ctx context.Context, spec sqladmin.Spec) error {
 	}
 	if err := p.rolloutDeployment(ctx, b.Name); err != nil {
 		return err
+	}
+	if spec.PoolServer != "" {
+		// The read pool's read endpoint (#1524): its Service selects every
+		// node's server, this one's from now on.
+		pooler := 0
+		if spec.PGPooling() {
+			// Each node's managed connection pooler, at the read endpoint
+			// too (#2345).
+			pooler = sqladmin.PoolerPort
+		}
+		if err := p.inst.Apply(ctx, components.SQLReadPoolService(spec.PoolServer, p.inst.Namespace, p.port(spec), pooler)); err != nil {
+			return fmt.Errorf("the read endpoint of read pool %s: %w", spec.Name, err)
+		}
 	}
 	if spec.MySQL() {
 		if err := p.mysqlSystemAccounts(ctx, b.Name, spec); err != nil {
@@ -870,7 +893,10 @@ for db in $dbs; do
       fi
     fi
   fi
-  dst -d "$db" -c "CREATE SUBSCRIPTION cloudsql_external_$n CONNECTION '$conn dbname=$db' PUBLICATION $pub WITH (slot_name = '${pub}_$n')"
+  # A restart of some databases (Database Migration Service's objectsFilter,
+  # #2257) names their subscriptions and slots apart from the others'.
+  sfx="${CLOUDSQL_SUB_PREFIX:-}$n"
+  dst -d "$db" -c "CREATE SUBSCRIPTION cloudsql_external_$sfx CONNECTION '$conn dbname=$db' PUBLICATION $pub WITH (slot_name = '${pub}_$sfx')"
 done
 touch "$marker"
 `

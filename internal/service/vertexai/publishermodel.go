@@ -29,6 +29,10 @@ func (g *modelGardenService) GetPublisherModel(ctx context.Context, req *aiplatf
 	if !ok {
 		return nil, grpcError(apierror.InvalidArgument("name %q is not publishers/{publisher}/models/{model}", req.GetName()))
 	}
+	if pub == "google" && modelgarden.PublisherVersions("publishers/google/models/"+id) != nil {
+		out, err := deployablePublisherModel(req.GetName())
+		return out, grpcError(err)
+	}
 	m, err := localai.Lookup(id)
 	if pub != "google" || err != nil || m.Runtime == "" || m.ID != id {
 		return nil, grpcError(apierror.NotFound("publisher model %q is not served by this instance; the served publisher models are %s",
@@ -112,6 +116,41 @@ func (g *modelGardenService) hfPublisherModel(ctx context.Context, name string) 
 						MachineSpec: &aiplatformpb.MachineSpec{MachineType: "local-cpu"}, MinReplicaCount: 1, MaxReplicaCount: 1}},
 			},
 			DeployGke: &aiplatformpb.PublisherModel_CallToAction_DeployGke{GkeYamlConfigs: plan.Configs},
+		},
+	}, nil
+}
+
+// deployablePublisherModel describes a Google model ModelGardenService.Deploy
+// takes by publisher_model_name (#2292): the version asked for (the
+// default with none) and its deploy action, the timesfm runtime that
+// serves its checkpoint.
+func deployablePublisherModel(name string) (*aiplatformpb.PublisherModel, error) {
+	c, _, err := modelgarden.ResolvePublisherModel(name)
+	if err != nil {
+		return nil, err
+	}
+	engine := modelgarden.EngineTimesFMV1
+	if c.TimesFM == "2.5" {
+		engine = modelgarden.EngineTimesFM
+	}
+	eng, _ := modelgarden.EngineByName(engine)
+	return &aiplatformpb.PublisherModel{
+		Name:                   c.Model,
+		VersionId:              c.Version,
+		OpenSourceCategory:     aiplatformpb.PublisherModel_GOOGLE_OWNED_OSS_WITH_GOOGLE_CHECKPOINT,
+		LaunchStage:            aiplatformpb.PublisherModel_GA,
+		VersionState:           aiplatformpb.PublisherModel_VERSION_STATE_STABLE,
+		Frameworks:             []string{"PyTorch"},
+		PublisherModelTemplate: "projects/{project}/locations/{location}/publishers/google/models/" + strings.TrimPrefix(c.Model, "publishers/google/models/"),
+		SupportedActions: &aiplatformpb.PublisherModel_CallToAction{
+			Deploy: &aiplatformpb.PublisherModel_CallToAction_Deploy{
+				Title: "Deploy " + c.Title, ModelDisplayName: strings.ReplaceAll(c.ResourceID, "/", "_") + "-one-click-deploy",
+				ContainerSpec: &aiplatformpb.ModelContainerSpec{ImageUri: eng.Image, HealthRoute: eng.HealthRoute,
+					PredictRoute: eng.PredictRoute, Ports: []*aiplatformpb.Port{{ContainerPort: 8080}}},
+				PredictionResources: &aiplatformpb.PublisherModel_CallToAction_Deploy_DedicatedResources{
+					DedicatedResources: &aiplatformpb.DedicatedResources{
+						MachineSpec: &aiplatformpb.MachineSpec{MachineType: modelgarden.CPUMachineType}, MinReplicaCount: 1, MaxReplicaCount: 1}},
+			},
 		},
 	}, nil
 }

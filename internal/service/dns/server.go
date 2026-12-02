@@ -26,7 +26,8 @@
 // reverse lookup zones and Compute Engine's internal names in the
 // resolution order (internal.go), IAM on zones (iam.go), DNS64, and the
 // v1 locations' outbound endpoints and operations (outbound.go). Service
-// Directory zones answer 501 notImplemented (#2357).
+// Directory zones answer from the instance's Service Directory (#2357,
+// servicedirectory.go).
 package dns
 
 import (
@@ -82,6 +83,10 @@ type Options struct {
 	// Regions are the regions the v1 locations list; nil uses Compute
 	// Engine's.
 	Regions func() []string
+	// ServiceDirectory is the instance's Service Directory, which a
+	// Service Directory zone answers from (#2357); nil refuses such zones
+	// 501.
+	ServiceDirectory ServiceDirectory
 }
 
 // Server is the Cloud DNS API.

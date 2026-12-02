@@ -64,7 +64,9 @@ case "$(mysql $MYSQL_LOCAL -N -B -e 'SELECT VERSION()')" in 5.6*) v56=1 ;; *) v5
 if [ -n "$v56" ]; then
   mysql $MYSQL_LOCAL -N -B -r -e "SELECT CONCAT('CREATE USER ', QUOTE(user), '@', QUOTE(host), IF(password = '', '', CONCAT(' IDENTIFIED BY PASSWORD ', QUOTE(password))), ';') FROM mysql.user WHERE $where"
 fi
-for u in $(mysql $MYSQL_LOCAL -N -B -e "SELECT CONCAT(QUOTE(user), '@', QUOTE(host)) FROM mysql.user WHERE $where"); do
+# Roles first (#1524): a user's grants and DEFAULT ROLE name them.
+ord=; [ "$(mysql $MYSQL_LOCAL -N -B -e "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'mysql' AND table_name = 'role_edges'")" != 1 ] || ord="ORDER BY CONCAT(user, '@', host) IN (SELECT CONCAT(FROM_USER, '@', FROM_HOST) FROM mysql.role_edges) DESC"
+for u in $(mysql $MYSQL_LOCAL -N -B -e "SELECT CONCAT(QUOTE(user), '@', QUOTE(host)) FROM mysql.user WHERE $where $ord"); do
   if [ -n "$v56" ]; then
     mysql $MYSQL_LOCAL -N -B -r -e "SHOW GRANTS FOR $u" | sed -E "s/ IDENTIFIED BY PASSWORD '[^']*'//" | sed 's/$/;/'
     continue

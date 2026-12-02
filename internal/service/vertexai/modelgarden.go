@@ -178,15 +178,22 @@ func (g *modelGardenService) Deploy(ctx context.Context, req *aiplatformpb.Deplo
 		return nil, grpcError(err)
 	}
 	mc, ec, dc := req.GetModelConfig(), req.GetEndpointConfig(), req.GetDeployConfig()
-	if req.GetPublisherModelName() != "" {
-		return nil, grpcError(apierror.Unimplemented("deploying publisher_model_name %q is not served: CloudBurrow deploys Hugging Face "+
-			"models (hugging_face_model_id) on vLLM and Text Embeddings Inference", req.GetPublisherModelName()))
+	hfID := req.GetHuggingFaceModelId()
+	var publisher modelgarden.PublisherCheckpoint
+	if name := req.GetPublisherModelName(); name != "" {
+		// Google's own models (#2292), and Model Garden's
+		// publishers/hf-{author}/models/{name}@001 for a Hugging Face one.
+		c, hf, err := modelgarden.ResolvePublisherModel(name)
+		if err != nil {
+			return nil, grpcError(err)
+		}
+		publisher, hfID = c, hf
 	}
 	if mc.GetContainerSpec() != nil {
 		return nil, grpcError(apierror.Unimplemented("model_config.container_spec is not served: the serving container is the one " +
 			"Model Garden picks for the model's task (vLLM or Text Embeddings Inference)"))
 	}
-	r := modelgarden.Request{Project: project, Location: location, HFModelID: req.GetHuggingFaceModelId(),
+	r := modelgarden.Request{Project: project, Location: location, HFModelID: hfID, Publisher: publisher,
 		AcceptEULA: mc.GetAcceptEula(), TokenSet: mc.GetHuggingFaceAccessToken() != "", HFToken: mc.GetHuggingFaceAccessToken(),
 		ModelDisplayName: mc.GetModelDisplayName(), ModelUserID: mc.GetModelUserId(),
 		EndpointDisplayName: ec.GetEndpointDisplayName(), EndpointUserID: ec.GetEndpointUserId(),
@@ -263,6 +270,35 @@ func (s *Server) DeployHF(ctx context.Context, project, location, hfID string, a
 	md := &aiplatformpb.DeployOperationMetadata{}
 	_ = o.GetMetadata().UnmarshalTo(md)
 	for _, e := range s.modelGarden().Endpoints(project, location) {
+		if e.Deployed != nil && e.Deployed.ModelID == md.GetModelId() {
+			return o.GetName(), e.Name(), nil
+		}
+	}
+	return o.GetName(), "", nil
+}
+
+// DeployPublisher runs Deploy for the console's Deploy on Agent Platform
+// pane (#2292): a Google model by publisher_model_name, with its model and
+// endpoint names ("" for Model Garden's generated ones) and Endpoint
+// access (shared is Public (Shared endpoint): dedicated_endpoint_disabled).
+func (s *Server) DeployPublisher(ctx context.Context, project, location, name, modelName, endpointName string, shared bool) (op, endpoint string, err error) {
+	m := s.modelGarden()
+	if m == nil {
+		return "", "", gardenUnavailable()
+	}
+	c, hf, err := modelgarden.ResolvePublisherModel(name)
+	if err != nil {
+		return "", "", err
+	}
+	r := modelgarden.Request{Project: project, Location: location, HFModelID: hf, Publisher: c,
+		ModelDisplayName: modelName, EndpointDisplayName: endpointName, DedicatedDisabled: shared}
+	o, err := (&modelGardenService{s: s}).deploy(ctx, m, "projects/"+project+"/locations/"+location, r)
+	if err != nil {
+		return "", "", err
+	}
+	md := &aiplatformpb.DeployOperationMetadata{}
+	_ = o.GetMetadata().UnmarshalTo(md)
+	for _, e := range m.Endpoints(project, location) {
 		if e.Deployed != nil && e.Deployed.ModelID == md.GetModelId() {
 			return o.GetName(), e.Name(), nil
 		}
@@ -458,7 +494,7 @@ func modelProto(m *modelgarden.Manager, x modelgarden.Model) *aiplatformpb.Model
 		SupportedDeploymentResourcesTypes: []aiplatformpb.Model_DeploymentResourcesType{aiplatformpb.Model_DEDICATED_RESOURCES},
 		ModelSourceInfo:                   &aiplatformpb.ModelSourceInfo{SourceType: aiplatformpb.ModelSourceInfo_MODEL_GARDEN},
 		BaseModelSource: &aiplatformpb.Model_BaseModelSource{Source: &aiplatformpb.Model_BaseModelSource_ModelGardenSource{
-			ModelGardenSource: &aiplatformpb.ModelGardenSource{PublicModelName: modelgarden.PublisherModel(x.HFModelID), VersionId: "001"}}},
+			ModelGardenSource: gardenSource(x)}},
 		Labels: map[string]string{}}
 	for _, e := range m.DeployedOn(x.Project, x.Location, x.ID) {
 		if e.Deployed.State == modelgarden.StateReady {
@@ -707,4 +743,13 @@ func (s *Server) serveREST(w http.ResponseWriter, r *http.Request, body []byte) 
 		r = r.WithContext(context.WithValue(r.Context(), processDocumentCaller{}, true))
 	}
 	s.restTranscoder().ServeHTTP(w, r)
+}
+
+// gardenSource is the Model Garden model a Model was deployed from: the
+// publisher model version (#2292) or the Hugging Face model's name.
+func gardenSource(x modelgarden.Model) *aiplatformpb.ModelGardenSource {
+	if model, version, ok := strings.Cut(x.Publisher, "@"); ok {
+		return &aiplatformpb.ModelGardenSource{PublicModelName: model, VersionId: version}
+	}
+	return &aiplatformpb.ModelGardenSource{PublicModelName: modelgarden.PublisherModel(x.HFModelID), VersionId: "001"}
 }

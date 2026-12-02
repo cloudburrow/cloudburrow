@@ -22,9 +22,9 @@ func (c *Cluster) driverNodeNetwork(job Job, driver string) ([]string, string) {
 	node := c.groupNodes[job.DriverNode]
 	c.mu.Unlock()
 	if job.DriverNode == "" || node == "" {
-		return []string{"--hostname", driver, "--network", c.network}, driver
+		return append([]string{"--hostname", driver, "--network", c.network}, c.nodeHosts()...), driver
 	}
-	return []string{"--network", "container:" + node}, job.DriverNode
+	return append([]string{"--network", "container:" + node}, c.hostsMount()...), job.DriverNode
 }
 
 // SetNodeGroup makes the node group id's nodes the instances named:
@@ -50,6 +50,7 @@ func (c *Cluster) SetNodeGroup(ctx context.Context, id string, instances []strin
 		}
 		_, _ = c.d.docker(context.Background(), "rm", "-f", "-v", c.groupNodes[inst])
 		delete(c.groupNodes, inst)
+		c.releaseNode(inst)
 	}
 	have := map[string]bool{}
 	for _, inst := range keep {
@@ -61,9 +62,15 @@ func (c *Cluster) SetNodeGroup(ctx context.Context, id string, instances []strin
 		}
 		name := c.master[:len(c.master)-2] + "-ng-" + strings.TrimPrefix(inst, c.spec.Name+"-")
 		args := []string{"run", "-d", "--name", name, "--hostname", inst, "--network-alias", inst, "--label", c.label,
-			"--label", "cloudburrow.dataproc.cluster=" + c.spec.ID, "--network", c.network,
-			"--entrypoint", "sleep", c.rt.Image, "infinity"}
+			"--label", "cloudburrow.dataproc.cluster=" + c.spec.ID, "--network", c.network}
+		args = append(args, nodeLabel(inst)...)
+		addr, err := c.allocNode(inst, -1)
+		if err != nil {
+			return err
+		}
+		args = append(append(args, addr...), "--entrypoint", "sleep", c.rt.Image, "infinity")
 		if out, err := c.d.docker(ctx, args...); err != nil {
+			c.releaseNode(inst)
 			return &Unavailable{Msg: "start the node group's node " + inst + ": " + out}
 		}
 		c.groupNodes[inst] = name

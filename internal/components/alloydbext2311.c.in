@@ -1,0 +1,235 @@
+/*
+ * alloydb_extensions: AlloyDB's rules for CREATE EXTENSION and LOAD on
+ * CloudBurrow's PostgreSQL engine (#2311). Only members of
+ * alloydbsuperuser create extensions; an extension whose flag is off is
+ * refused; a member may LOAD auto_explain and pg_hint_plan. A trusted
+ * extension also needs CREATE on the database, so every new database
+ * grants it to alloydbsuperuser (setupPrimary grants it on the existing
+ * ones).
+ *
+ * postgis_tiger_geocoder's control file says superuser = false, so its
+ * script runs as the member who creates it, not as the bootstrap
+ * superuser a trusted superuser extension switches to (as
+ * postgis_topology's does). The script's postgis_extension_AddToSearchPath
+ * runs ALTER DATABASE <current database> SET search_path, which needs the
+ * database's owner (#2320). While a member's CREATE or ALTER EXTENSION of
+ * postgis_tiger_geocoder runs its script, that one statement, on the
+ * current database and search_path alone, runs as the bootstrap
+ * superuser; every other ALTER DATABASE keeps PostgreSQL's owner check.
+ */
+#include "postgres.h"
+
+#include "access/xact.h"
+#include "catalog/pg_authid.h"
+#include "commands/dbcommands.h"
+#include "commands/extension.h"
+#include "executor/spi.h"
+#include "lib/stringinfo.h"
+#include "fmgr.h"
+#include "miscadmin.h"
+#include "nodes/parsenodes.h"
+#include "tcop/utility.h"
+#include "utils/acl.h"
+#include "utils/guc.h"
+
+PG_MODULE_MAGIC;
+
+void		_PG_init(void);
+
+static ProcessUtility_hook_type prev_utility = NULL;
+
+/* The extensions a flag must be on for, and their flags. */
+static const char *const flagged[][2] = {
+	{"anon", "alloydb.enable_anon"},
+	{"pg_bigm", "alloydb.enable_pg_bigm"},
+	{"pg_squeeze", "alloydb.enable_pg_squeeze"},
+	{"pg_wait_sampling", "alloydb.enable_pg_wait_sampling"},
+};
+
+/* The libraries a member may LOAD for its session. */
+static const char *const loadable[] = {"auto_explain", "pg_hint_plan"};
+
+static bool
+is_alloydb_superuser(void)
+{
+	Oid			role;
+
+	if (superuser())
+		return true;
+	role = get_role_oid("alloydbsuperuser", true);
+	return OidIsValid(role) && is_member_of_role(GetUserId(), role);
+}
+
+static void
+check_create_extension(CreateExtensionStmt *stmt)
+{
+	int			i;
+
+	if (!is_alloydb_superuser())
+		ereport(ERROR,
+				(errcode(ERRCODE_INSUFFICIENT_PRIVILEGE),
+				 errmsg("permission denied to create extension \"%s\"", stmt->extname),
+				 errhint("Only members of the alloydbsuperuser role can create extensions.")));
+	for (i = 0; i < lengthof(flagged); i++)
+	{
+		const char *on;
+
+		if (strcmp(stmt->extname, flagged[i][0]) != 0)
+			continue;
+		on = GetConfigOption(flagged[i][1], true, false);
+		if (on == NULL || pg_strcasecmp(on, "on") != 0)
+			ereport(ERROR,
+					(errcode(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+					 errmsg("extension \"%s\" is not enabled on this instance", stmt->extname),
+					 errhint("Set the database flag %s to on.", flagged[i][1])));
+	}
+}
+
+static bool
+member_load(LoadStmt *stmt)
+{
+	int			i;
+
+	if (superuser() || !is_alloydb_superuser())
+		return false;
+	for (i = 0; i < lengthof(loadable); i++)
+		if (strcmp(stmt->filename, loadable[i]) == 0)
+		{
+			load_file(stmt->filename, false);
+			return true;
+		}
+	return false;
+}
+
+/* grant_create gives alloydbsuperuser CREATE on database dbname. */
+static void
+grant_create(const char *dbname)
+{
+	GrantStmt  *g = makeNode(GrantStmt);
+	AccessPriv *p = makeNode(AccessPriv);
+	RoleSpec   *r = makeNode(RoleSpec);
+
+	if (!OidIsValid(get_role_oid("alloydbsuperuser", true)))
+		return;
+	p->priv_name = pstrdup("create");
+	r->roletype = ROLESPEC_CSTRING;
+	r->rolename = pstrdup("alloydbsuperuser");
+	r->location = -1;
+	g->is_grant = true;
+	g->targtype = ACL_TARGET_OBJECT;
+	g->objtype = OBJECT_DATABASE;
+	g->objects = list_make1(makeString(pstrdup(dbname)));
+	g->privileges = list_make1(p);
+	g->grantees = list_make1(r);
+	g->behavior = DROP_RESTRICT;
+	CommandCounterIncrement();
+	ExecuteGrantStmt(g);
+}
+
+/*
+ * tiger_expected is the search_path postgis_extension_AddToSearchPath
+ * sets on the current database: its own search_path (pg_db_role_setting),
+ * else search_path's default, with ", tiger" appended.
+ */
+static char *
+tiger_expected(void)
+{
+	StringInfoData sql;
+	MemoryContext cxt = CurrentMemoryContext;
+	char	   *cur = NULL;
+
+	initStringInfo(&sql);
+	appendStringInfo(&sql,
+					 "SELECT coalesce((SELECT regexp_replace(c, '^search_path=', '') "
+					 "FROM pg_catalog.pg_db_role_setting, unnest(setconfig) c "
+					 "WHERE setdatabase = %u AND setrole = 0 AND c LIKE 'search_path=%%'), "
+					 "(SELECT boot_val FROM pg_catalog.pg_settings WHERE name = 'search_path'))",
+					 MyDatabaseId);
+	SPI_connect();
+	if (SPI_execute(sql.data, true, 1) == SPI_OK_SELECT && SPI_processed == 1)
+	{
+		char	   *v = SPI_getvalue(SPI_tuptable->vals[0], SPI_tuptable->tupdesc, 1);
+
+		if (v != NULL)
+			cur = MemoryContextStrdup(cxt, psprintf("%s, tiger", v));
+	}
+	SPI_finish();
+	return cur != NULL ? cur : "";
+}
+
+/*
+ * tiger_search_path is whether stmt is postgis_tiger_geocoder's script's
+ * ALTER DATABASE SET search_path on the current database, run for a
+ * member of alloydbsuperuser who is not PostgreSQL's superuser.
+ */
+static bool
+tiger_search_path(AlterDatabaseSetStmt *stmt)
+{
+	char	   *ext;
+	char	   *db;
+
+	if (!creating_extension || superuser() || !is_alloydb_superuser())
+		return false;
+	if (stmt->setstmt == NULL || stmt->setstmt->kind != VAR_SET_VALUE ||
+		stmt->setstmt->name == NULL || strcmp(stmt->setstmt->name, "search_path") != 0)
+		return false;
+	ext = get_extension_name(CurrentExtensionObject);
+	if (ext == NULL || strcmp(ext, "postgis_tiger_geocoder") != 0)
+		return false;
+	db = get_database_name(MyDatabaseId);
+	if (db == NULL || strcmp(stmt->dbname, db) != 0)
+		return false;
+	return strcmp(ExtractSetVariableArgs(stmt->setstmt), tiger_expected()) == 0;
+}
+
+static void
+run_utility(PlannedStmt *pstmt, const char *queryString, bool readOnlyTree,
+			ProcessUtilityContext context, ParamListInfo params,
+			QueryEnvironment *queryEnv, DestReceiver *dest, QueryCompletion *qc)
+{
+	if (prev_utility)
+		prev_utility(pstmt, queryString, readOnlyTree, context, params, queryEnv, dest, qc);
+	else
+		standard_ProcessUtility(pstmt, queryString, readOnlyTree, context, params, queryEnv, dest, qc);
+}
+
+static void
+alloydb_utility(PlannedStmt *pstmt, const char *queryString, bool readOnlyTree,
+				ProcessUtilityContext context, ParamListInfo params,
+				QueryEnvironment *queryEnv, DestReceiver *dest, QueryCompletion *qc)
+{
+	Node	   *node = pstmt->utilityStmt;
+
+	if (IsA(node, CreateExtensionStmt))
+		check_create_extension((CreateExtensionStmt *) node);
+	else if (IsA(node, LoadStmt) && member_load((LoadStmt *) node))
+		return;
+	else if (IsA(node, AlterDatabaseSetStmt) && tiger_search_path((AlterDatabaseSetStmt *) node))
+	{
+		Oid			save_userid;
+		int			save_sec_context;
+
+		GetUserIdAndSecContext(&save_userid, &save_sec_context);
+		SetUserIdAndSecContext(BOOTSTRAP_SUPERUSERID, save_sec_context | SECURITY_LOCAL_USERID_CHANGE);
+		PG_TRY();
+		{
+			run_utility(pstmt, queryString, readOnlyTree, context, params, queryEnv, dest, qc);
+		}
+		PG_FINALLY();
+		{
+			SetUserIdAndSecContext(save_userid, save_sec_context);
+		}
+		PG_END_TRY();
+		return;
+	}
+	run_utility(pstmt, queryString, readOnlyTree, context, params, queryEnv, dest, qc);
+	if (IsA(node, CreatedbStmt))
+		grant_create(((CreatedbStmt *) node)->dbname);
+}
+
+void
+_PG_init(void)
+{
+	prev_utility = ProcessUtility_hook;
+	ProcessUtility_hook = alloydb_utility;
+}

@@ -12,25 +12,25 @@ name: Cloud SQL ephemeral nightly
 # report-red-runs.yml.
 #
 # The shards are the ones scripts/compat-shards.sh defines (compat_shard
-# sql, sqlreplicas and alloydb), each on an instance of its own, with the same setup
-# steps, -run/-skip patterns and go test -timeout as ci.yml's compat job
-# (#1813: the nightly ran sql's services without its COMPAT_SKIP, so the
-# replica tests sqlreplicas holds, about 28 minutes, ran too, and the suite
-# hit its 60m deadline in runs 44562270227 and 44766672852). The restart
-# probes are not run: they measure persistent mode first, which ci.yml
-# already does on every push to main. Nothing here reaches Google: the compat harness
-# runs gcloud and Terraform only in its tools container, on an internal Docker network
-# (#2174), as in ci.yml.
+# sql, sqlreplicas and alloydb), with the same setup steps and -run/-skip
+# patterns as ci.yml's compat job (#1813: the nightly ran sql's services
+# without its COMPAT_SKIP, so the replica tests sqlreplicas holds, about 28
+# minutes, ran too, and the suite hit its 60m deadline in runs 44562270227
+# and 44766672852). The restart probes are not run: they measure persistent
+# mode first, which ci.yml already does on every push to main. Nothing here
+# reaches Google: the compat harness runs gcloud and Terraform only in its
+# tools container, on an internal Docker network (#2174), as in ci.yml.
 #
 # The spark job runs BigQuery's stored procedures for Apache Spark (#2104)
 # and the Dataproc API's tests, which ci.yml's compat job leaves out (its
-# compat-coverage leaves COMPAT_SPARK_TESTS to this job, which fails unless
-# every one of them passed, #2245): the spark shard of
+# compat-coverage leaves COMPAT_SPARK_TESTS to this workflow, which fails
+# unless every one of them passed, #2245): the spark shard of
 # scripts/compat-shards.sh, with CLOUDBURROW_TEST_SPARK=1, on a persistent
 # instance. It pulls the pinned apache/spark images by digest first, and
-# keeps Google's BigQuery connector jars from Maven Central, which the CLI
-# fetches on the first CALL, in actions/cache, keyed by their pins. Then
-# its browser step (#2234) brings the instance up again and runs the console
+# is given the jars the CLI otherwise fetches from Maven Central on first
+# use (Google's connectors, the table formats'), which the spark-jars job
+# fetches once and keeps in actions/cache, keyed by their pins. Its
+# browser step (#2234) brings the instance up again and runs the console
 # tests only this shard's instance serves (compat_browser_select spark in
 # scripts/compat-shards.sh): Dataproc's pages and BigQuery Studio's notebook
 # runtime and Spark notebooks, in headless Chrome as ci.yml's browser step.
@@ -40,6 +40,28 @@ name: Cloud SQL ephemeral nightly
 # it: together they took the spark shard past its 150m. compat-coverage
 # leaves COMPAT_DATAFLOW_TESTS to it the same way, and it fails unless every
 # one of them passed.
+#
+# No job here runs longer than 15 minutes, its setup included (docs/ci.md,
+# "No job over 15 minutes", #2276): the five shards' single jobs took 44 to
+# 167 minutes (nightly run 46162008268, where the dataflow one reached go
+# test's 120m deadline). As in ci.yml, the CLI and the test binaries are
+# built once (build, test-binaries), and each shard's tests are split over
+# parts, one job a part (compat_part_items, from the times in
+# scripts/compat-durations.tsv): sql, sqlreplicas and alloydb as ci.yml
+# splits them (COMPAT_SHARD_PARTS), spark and dataflow as
+# COMPAT_NIGHTLY_SHARD_PARTS gives. What the instance otherwise builds on
+# the first use of a test and keeps is built once, in jobs of its own,
+# cached keyed by its pins, and given to the parts as artifacts: Google's
+# Dataflow templates (a Maven build of DataflowTemplates, one job per
+# module, dataflow-templates) and the Dataproc RANGER component's Admin
+# image (an Apache Ranger build, ranger-image), the Spark runner's jars
+# from Maven Central (spark-jars), and AlloyDB's server images,
+# as ci.yml builds them (alloydb-ext-images, alloydb-rdkit-1 to 3,
+# alloydb-images, with the steps of .github/actions), which every
+# sql-ephemeral part loads. nightly-coverage checks
+# that every part ran the split it was given and every test of each shard
+# ran in exactly one part, and job-durations that no job took longer than
+# 15 minutes.
 on:
   schedule:
     # 06:47 UTC, off the hour and clear of the other nightlies.
@@ -59,33 +81,726 @@ env:
   GOOGLE_CLOUD_PROJECT: ""
 
 jobs:
-  sql-ephemeral:
-    name: official SDK compatibility (${{ matrix.shard }}, ephemeral)
+  # The parts' matrices, every part of each job's shards, from
+  # scripts/compat-shards.sh's compat_matrix, so the parts are written down
+  # once.
+  matrix:
+    name: the parts
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [sql, sqlreplicas, alloydb]
-    # ci.yml's compat job's 90, plus a cold emulator build when its cache
-    # misses; go test's own 60m deadline fires first.
-    timeout-minutes: 105
-    env:
-      SHARD: ${{ matrix.shard }}
+    timeout-minutes: 5
+    outputs:
+      sql: ${{ steps.matrix.outputs.sql }}
+      spark: ${{ steps.matrix.outputs.spark }}
+      dataflow: ${{ steps.matrix.outputs.dataflow }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: matrix
+        run: |
+          # shellcheck source=scripts/compat-shards.sh
+          . scripts/compat-shards.sh
+          {
+            echo "sql=$(compat_matrix sql sqlreplicas alloydb)"
+            echo "spark=$(compat_matrix spark)"
+            echo "dataflow=$(compat_matrix dataflow)"
+          } | tee -a "$GITHUB_OUTPUT"
+
+  # The patched BigQuery emulator the CLI embeds (#1061), as ci.yml's
+  # bigquery-emulator job builds it, under ci.yml's cache key: a night whose
+  # emulator sources main has already built builds nothing.
+  bigquery-emulator:
+    name: build the BigQuery emulator
+    runs-on: ubuntu-latest
+    # 8.5 minutes cold, nothing on a cache hit.
+    timeout-minutes: 15
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: "1.27"
+          check-latest: false
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
       - id: go
         run: echo "version=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
-
-      # The embedded BigQuery emulator, from ci.yml's cache, read only and
-      # under ci.yml's key, as upgrade.yml and arm64.yml restore it: a night
-      # whose emulator sources main has already built builds nothing.
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: internal/bigqueryimage/bin/bigquery-emulator-*
           key: bigquery-emulator-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('tools/bqengine/*.go', 'third_party/bigquery-emulator/sources.json', 'third_party/bigquery-emulator/go.mod', 'third_party/bigquery-emulator/go.sum', 'third_party/bigquery-emulator/patches/**') }}
+      - name: Build the emulator (or keep the cached build)
+        run: make bigquery-binaries
+      - id: sums
+        name: Stage the binaries and their SHA-256 sums
+        run: |
+          mkdir -p "$RUNNER_TEMP/bigquery-emulator"
+          cp internal/bigqueryimage/bin/bigquery-emulator-* "$RUNNER_TEMP/bigquery-emulator/"
+          cd "$RUNNER_TEMP/bigquery-emulator"
+          sha256sum bigquery-emulator-* | tee SHA256SUMS
+          echo "sums=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bigquery-emulator
+          path: ${{ runner.temp }}/bigquery-emulator
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  # make build once, for every part (the CLI embeds the binaries `up` builds
+  # its images from, #514): each shard's job made its own, 6 to 16 minutes.
+  build:
+    name: build the CLI
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: bigquery-emulator
+    env:
+      BQENGINE_FLAGS: -prebuilt
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          check-latest: false
+      # The emulator binaries the bigquery-emulator job built, each checked
+      # against the sums it reported, as in ci.yml's build job.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bigquery-emulator
+          path: ${{ runner.temp }}/bigquery-emulator
+      - name: Check the emulator binaries and put them in place
+        env:
+          SUMS: ${{ needs.bigquery-emulator.outputs.sums }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/bigquery-emulator"
+          echo "$SUMS  SHA256SUMS" | sha256sum -c -
+          sha256sum -c SHA256SUMS
+          cp bigquery-emulator-* "$GITHUB_WORKSPACE/internal/bigqueryimage/bin/"
+      - run: make build
+      - run: ./bin/cloudburrow version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cloudburrow-cli
+          path: bin/cloudburrow
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  # The compat and browser test binaries and their lists, compiled once
+  # (.github/scripts/test-bin.sh runs them as go test would), as ci.yml's
+  # test-binaries job.
+  test-binaries:
+    name: build the test binaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          check-latest: false
+      - name: go test -c
+        run: |
+          mkdir -p "$RUNNER_TEMP/test-binaries"
+          go test -c -tags=compat -o "$RUNNER_TEMP/test-binaries/compat.test" ./test/compat
+          go test -c -tags=browser -o "$RUNNER_TEMP/test-binaries/browser.test" ./test/browser
+          "$RUNNER_TEMP/test-binaries/compat.test" -test.list '.*' > "$RUNNER_TEMP/test-binaries/compat.list"
+          "$RUNNER_TEMP/test-binaries/browser.test" -test.list '.*' > "$RUNNER_TEMP/test-binaries/browser.list"
+          wc -l "$RUNNER_TEMP"/test-binaries/*.list
+          # The tools container's shim and sink, which compat.test's
+          # TestMain otherwise compiles in every part, the standard library
+          # under them included, with no build cache, before the first test
+          # (CLOUDBURROW_TEST_TOOLS_PREBUILT, test/compat/toolscontainer_test.go).
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/test-binaries/toolshim" ./test/compat/testdata/tools/shim
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "$RUNNER_TEMP/test-binaries/sink" ./test/compat/testdata/egress/sink
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-binaries
+          path: ${{ runner.temp }}/test-binaries
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  # The Maven libraries of the Dataflow template modules whose cold build
+  # alone is longer than a job may be: v1's, cancelled at 15 minutes in
+  # nightly run 46214741398 (each v2 module's took 10 to 12), and its
+  # libraries alone took longer than that in run 46218672887. Fetched here
+  # (tools/prebuild dataflow-libraries: Maven's go-offline over the module,
+  # building nothing) into the builds' Maven repository in three stages,
+  # each going on from the last one's (restored by its key's -s prefix):
+  # the first two stop after 11 minutes (-for), keeping what they fetched,
+  # and the third must finish. All of them are kept in actions/cache by the
+  # same pins as the build, which v1's dataflow-templates job restores, so
+  # that its build reads Maven Central for little. Nothing is fetched when
+  # the build itself, or all the libraries, are cached.
+  dataflow-libraries-1:
+    name: fetch the Dataflow templates' libraries (v1, 1/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      MODULE: v1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: key
+        name: Key the module's build by its pins
+        run: |
+          slug=$(echo "$MODULE" | tr '/' '-')
+          pins=$( { sed -n '/^const (/,/^)/p' internal/beamrun/provided.go; grep -F -A1 'const mavenSkip' internal/beamrun/provided.go
+            grep -F 'mvn -B' internal/beamrun/provided.go; } | sha256sum | cut -c1-16)
+          {
+            echo "key=dataflow-templates-$slug-$pins"
+            echo "m2=dataflow-m2-$slug-$pins"
+          } | tee -a "$GITHUB_OUTPUT"
+      - id: built
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/dataflow-templates-${{ env.MODULE }}.tar
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+      # All of them (a stage's or an earlier night's), or the last stage's
+      # part of them.
+      - id: m2
+        if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/cb/dataflow-templates/m2
+          key: ${{ steps.key.outputs.m2 }}
+          restore-keys: ${{ steps.key.outputs.m2 }}-s
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        if: steps.built.outputs.cache-hit != 'true' && steps.m2.outputs.cache-hit != 'true'
+        with:
+          go-version: "1.27"
+          check-latest: false
+      - id: fetch
+        name: Fetch the module's libraries, for 11 minutes at most
+        if: steps.built.outputs.cache-hit != 'true' && steps.m2.outputs.cache-hit != 'true'
+        run: |
+          go run ./tools/prebuild dataflow-libraries -cache "$RUNNER_TEMP/cb" -module "$MODULE" -for 11m
+          du -sh "$RUNNER_TEMP/cb/dataflow-templates/m2"
+          if [ -e "$RUNNER_TEMP/cb/dataflow-templates/m2/.complete-$MODULE" ]; then echo "complete=true"; else echo "complete=false"; fi | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.fetch.outputs.complete == 'true'
+        with:
+          path: ${{ runner.temp }}/cb/dataflow-templates/m2
+          key: ${{ steps.key.outputs.m2 }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.fetch.outputs.complete == 'false'
+        with:
+          path: ${{ runner.temp }}/cb/dataflow-templates/m2
+          key: ${{ steps.key.outputs.m2 }}-s1-${{ github.run_id }}-${{ github.run_attempt }}
+
+  dataflow-libraries-2:
+    name: fetch the Dataflow templates' libraries (v1, 2/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [dataflow-libraries-1]
+    env:
+      MODULE: v1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: key
+        name: Key the module's build by its pins
+        run: |
+          slug=$(echo "$MODULE" | tr '/' '-')
+          pins=$( { sed -n '/^const (/,/^)/p' internal/beamrun/provided.go; grep -F -A1 'const mavenSkip' internal/beamrun/provided.go
+            grep -F 'mvn -B' internal/beamrun/provided.go; } | sha256sum | cut -c1-16)
+          {
+            echo "key=dataflow-templates-$slug-$pins"
+            echo "m2=dataflow-m2-$slug-$pins"
+          } | tee -a "$GITHUB_OUTPUT"
+      - id: built
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/dataflow-templates-${{ env.MODULE }}.tar
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+      # All of them (a stage's or an earlier night's), or the last stage's
+      # part of them.
+      - id: m2
+        if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/cb/dataflow-templates/m2
+          key: ${{ steps.key.outputs.m2 }}
+          restore-keys: ${{ steps.key.outputs.m2 }}-s
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        if: steps.built.outputs.cache-hit != 'true' && steps.m2.outputs.cache-hit != 'true'
+        with:
+          go-version: "1.27"
+          check-latest: false
+      - id: fetch
+        name: Fetch the module's libraries, for 11 minutes at most
+        if: steps.built.outputs.cache-hit != 'true' && steps.m2.outputs.cache-hit != 'true'
+        run: |
+          go run ./tools/prebuild dataflow-libraries -cache "$RUNNER_TEMP/cb" -module "$MODULE" -for 11m
+          du -sh "$RUNNER_TEMP/cb/dataflow-templates/m2"
+          if [ -e "$RUNNER_TEMP/cb/dataflow-templates/m2/.complete-$MODULE" ]; then echo "complete=true"; else echo "complete=false"; fi | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.fetch.outputs.complete == 'true'
+        with:
+          path: ${{ runner.temp }}/cb/dataflow-templates/m2
+          key: ${{ steps.key.outputs.m2 }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.fetch.outputs.complete == 'false'
+        with:
+          path: ${{ runner.temp }}/cb/dataflow-templates/m2
+          key: ${{ steps.key.outputs.m2 }}-s2-${{ github.run_id }}-${{ github.run_attempt }}
+
+  dataflow-libraries-3:
+    name: fetch the Dataflow templates' libraries (v1, 3/3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [dataflow-libraries-2]
+    env:
+      MODULE: v1
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: key
+        name: Key the module's build by its pins
+        run: |
+          slug=$(echo "$MODULE" | tr '/' '-')
+          pins=$( { sed -n '/^const (/,/^)/p' internal/beamrun/provided.go; grep -F -A1 'const mavenSkip' internal/beamrun/provided.go
+            grep -F 'mvn -B' internal/beamrun/provided.go; } | sha256sum | cut -c1-16)
+          {
+            echo "key=dataflow-templates-$slug-$pins"
+            echo "m2=dataflow-m2-$slug-$pins"
+          } | tee -a "$GITHUB_OUTPUT"
+      - id: built
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/dataflow-templates-${{ env.MODULE }}.tar
+          key: ${{ steps.key.outputs.key }}
+          lookup-only: true
+      # All of them (a stage's or an earlier night's), or the last stage's
+      # part of them.
+      - id: m2
+        if: steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/cb/dataflow-templates/m2
+          key: ${{ steps.key.outputs.m2 }}
+          restore-keys: ${{ steps.key.outputs.m2 }}-s
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        if: steps.built.outputs.cache-hit != 'true' && steps.m2.outputs.cache-hit != 'true'
+        with:
+          go-version: "1.27"
+          check-latest: false
+      - id: fetch
+        name: Fetch the module's libraries
+        if: steps.built.outputs.cache-hit != 'true' && steps.m2.outputs.cache-hit != 'true'
+        run: |
+          go run ./tools/prebuild dataflow-libraries -cache "$RUNNER_TEMP/cb" -module "$MODULE"
+          du -sh "$RUNNER_TEMP/cb/dataflow-templates/m2"
+          if [ -e "$RUNNER_TEMP/cb/dataflow-templates/m2/.complete-$MODULE" ]; then echo "complete=true"; else echo "complete=false"; fi | tee -a "$GITHUB_OUTPUT"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.fetch.outputs.complete == 'true'
+        with:
+          path: ${{ runner.temp }}/cb/dataflow-templates/m2
+          key: ${{ steps.key.outputs.m2 }}
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.fetch.outputs.complete == 'false'
+        with:
+          path: ${{ runner.temp }}/cb/dataflow-templates/m2
+          key: ${{ steps.key.outputs.m2 }}-s3-${{ github.run_id }}-${{ github.run_attempt }}
+
+  # Google's Dataflow templates (#2215), which the instance builds on the
+  # first launch of one of a module's templates: Maven in Docker over
+  # Google's DataflowTemplates sources at the pinned release
+  # (internal/beamrun/provided.go), into its state directory's
+  # dataflow-templates. Each test that was first to use a module paid for
+  # its build (TestDataflowProvidedTemplates, one test then, 962 to
+  # 1,206 s, most of it v1's; TestDataflowProvidedBigQueryToParquet 875 s),
+  # more than a part may take.
+  # Built here once a module, by tools/prebuild as that first launch builds
+  # it, kept in actions/cache keyed by the pins and the build's Maven
+  # commands (the python module's by yaml.go's packages too), so a night
+  # whose pins are unchanged builds nothing, and given to the dataflow parts
+  # as an artifact. One job a module, so that no build holds a job past 15
+  # minutes. The Maven repository (m2) is left out: a part never builds.
+  dataflow-templates:
+    name: build the Dataflow templates (${{ matrix.module }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [dataflow-libraries-3]
+    strategy:
+      fail-fast: false
+      matrix:
+        # beamrun.ProvidedModules (tools/prebuild dataflow-modules); a
+        # test/repo test holds the two to the same list.
+        module: [python, v1, v2/googlecloud-and-jms, v2/googlecloud-and-kafka, v2/googlecloud-to-googlecloud, v2/jdbc-and-googlecloud, v2/mqtt-to-pubsub, v2/mysql-to-googlecloud, v2/postgresql-to-googlecloud, v2/pubsub-to-redis, v2/streaming-data-generator]
+    env:
+      MODULE: ${{ matrix.module }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: key
+        name: Key the module's build by its pins
+        run: |
+          slug=$(echo "$MODULE" | tr '/' '-')
+          pins=$( { sed -n '/^const (/,/^)/p' internal/beamrun/provided.go; grep -F -A1 'const mavenSkip' internal/beamrun/provided.go
+            grep -F 'mvn -B' internal/beamrun/provided.go
+            if [ "$MODULE" = python ]; then cat internal/beamrun/yaml.go; fi; } | sha256sum | cut -c1-16)
+          {
+            echo "slug=$slug"
+            echo "key=dataflow-templates-$slug-$pins"
+            echo "m2=dataflow-m2-$slug-$pins"
+          } | tee -a "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/dataflow-templates-${{ steps.key.outputs.slug }}.tar
+          key: ${{ steps.key.outputs.key }}
+      # The libraries dataflow-libraries fetched, for a module it fetches
+      # for; a miss for the others.
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/cb/dataflow-templates/m2
+          key: ${{ steps.key.outputs.m2 }}
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          go-version: "1.27"
+          check-latest: false
+      - name: Build the module
+        if: steps.cache.outputs.cache-hit != 'true'
+        env:
+          SLUG: ${{ steps.key.outputs.slug }}
+        run: |
+          go run ./tools/prebuild dataflow-templates -cache "$RUNNER_TEMP/cb" -module "$MODULE"
+          tar -C "$RUNNER_TEMP/cb/dataflow-templates" --exclude=./m2 -cf "$RUNNER_TEMP/dataflow-templates-$SLUG.tar" .
+          tar -tf "$RUNNER_TEMP/dataflow-templates-$SLUG.tar" | cut -d/ -f2 | sort -u
+          ls -la "$RUNNER_TEMP/dataflow-templates-$SLUG.tar"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/dataflow-templates-${{ steps.key.outputs.slug }}.tar
+          key: ${{ steps.key.outputs.key }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dataflow-templates-${{ steps.key.outputs.slug }}
+          path: ${{ runner.temp }}/dataflow-templates-${{ steps.key.outputs.slug }}.tar
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
+  # The Dataproc RANGER component's Admin image (#2162), which the instance
+  # builds from the pinned Apache Ranger 2.8.0 source release on the first
+  # cluster with RANGER (internal/sparkproc/ranger): a Maven build, most of
+  # TestDataprocRangerComponent's 963 to 1,185 s when it was one test.
+  # Built here once by tools/prebuild, as that first cluster builds it, kept
+  # as a saved image in
+  # actions/cache keyed by its build context (the files its tag hashes), and
+  # given to the spark parts that run a Ranger test as an artifact.
+  ranger-image:
+    name: build the Ranger Admin image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/ranger-image.tar
+          key: dataproc-ranger-${{ hashFiles('internal/sparkproc/ranger/**') }}
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          go-version: "1.27"
+          check-latest: false
+      - name: Build the image
+        if: steps.cache.outputs.cache-hit != 'true'
+        # docker build's output streams here step by step; each attempt is
+        # stopped after sparkproc.RangerAttemptTimeout and retried, and
+        # -timeout fails the build, saying where it was, before the job's
+        # 15 minutes (#2338; run 46316992350 built it in 12m19s, printing
+        # nothing until it ended).
+        run: |
+          tag=$(go run ./tools/prebuild ranger -timeout 12m)
+          docker save -o "$RUNNER_TEMP/ranger-image.tar" "$tag"
+          ls -la "$RUNNER_TEMP/ranger-image.tar"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/ranger-image.tar
+          key: dataproc-ranger-${{ hashFiles('internal/sparkproc/ranger/**') }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ranger-image
+          path: ${{ runner.temp }}/ranger-image.tar
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
+  # The jars the Spark runner fetches from Maven Central on first use and
+  # keeps in <state-dir>/models/spark (cmd/cloudburrow/sparkrunner.go and
+  # dataprocecosystem.go): Google's BigQuery connector for each Spark, the
+  # Spark Connect server, Google's Cloud Storage connector for Hadoop
+  # (dataproc/) and the table formats' jars (dataproc/lake/), as
+  # dependencies.json pins them. Fetched here once, kept in actions/cache
+  # keyed by those pins, and given to every spark part as an artifact, in
+  # the CLI's layout; the CLI checks each SHA-256 anyway. When each part
+  # fetched its own, Maven Central answered 429 Too Many Requests to the
+  # parts starting together (run 46316992350, spark 14/26: the 4.0
+  # connector and the GCS connector, #2254), and the cache a part saved
+  # held only the one connector that part had fetched.
+  spark-jars:
+    name: fetch the Spark runner's jars
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: List the jars, each with its directory under models/spark
+        id: key
+        run: |
+          jq -r '.components.bigqueryml | to_entries[]
+            | select((.value.source // "") | test("^https://repo1\\.maven\\.org/maven2/.*\\.jar$"))
+            | (if (.key | startswith("sparkBigQueryConnector")) or (.key | startswith("dataprocConnectServer")) then "."
+               elif .key == "dataprocGcsConnector" then "dataproc"
+               elif (.key | startswith("dataprocLake")) then "dataproc/lake"
+               else empty end) as $dir
+            | [$dir, .value.source, .value.sha256] | @tsv' dependencies.json | sort > "$RUNNER_TEMP/spark-jars.tsv"
+          cat "$RUNNER_TEMP/spark-jars.tsv"
+          [ "$(wc -l < "$RUNNER_TEMP/spark-jars.tsv")" -ge 10 ] || { echo "dependencies.json names fewer Spark jars than expected"; exit 1; }
+          echo "hash=$(sha256sum < "$RUNNER_TEMP/spark-jars.tsv" | cut -c1-32)" >> "$GITHUB_OUTPUT"
+      - id: cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/spark-jars
+          key: spark-jars-${{ steps.key.outputs.hash }}
+      # Maven Central's 429s are waited out: curl retries every error,
+      # 15 s apart, honouring Retry-After.
+      - name: Fetch the jars
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          while IFS=$'\t' read -r dir url sum; do
+            mkdir -p "$RUNNER_TEMP/spark-jars/$dir"
+            f="$RUNNER_TEMP/spark-jars/$dir/${url##*/}"
+            curl --retry 10 --retry-all-errors --retry-delay 15 -fsSLo "$f" "$url"
+            echo "$sum  $f" | sha256sum -c -
+          done < "$RUNNER_TEMP/spark-jars.tsv"
+      - uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: steps.cache.outputs.cache-hit != 'true'
+        with:
+          path: ${{ runner.temp }}/spark-jars
+          key: spark-jars-${{ steps.key.outputs.hash }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: spark-jars
+          path: ${{ runner.temp }}/spark-jars
+          retention-days: 1
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+
+  # AlloyDB's server images (#2302, #2310, #2311, #2315), as ci.yml's
+  # alloydb-ext-images, alloydb-rdkit-1 to 3 and alloydb-images jobs build
+  # them, with the same steps (.github/actions/alloydb-ext-images,
+  # alloydb-rdkit and alloydb-images): every sql-ephemeral part's instance
+  # serves AlloyDB (sql's and sqlreplicas' instance is alloydb's), and its
+  # first PostgreSQL-engine server of a version would otherwise build that
+  # version's extensions, PostGIS and plv8 and rdkit images (and RDKit's
+  # libraries), past its tests' waits and its 13 minutes (Landing 173's
+  # ci.yml run 46579391478). A failed build fails the run: alloydb-images
+  # fails at once, naming alloydb-ext-images or the alloydb-rdkit steps, and
+  # the parts fail at once, naming alloydb-images.
+  alloydb-ext-images:
+    name: AlloyDB extensions images (PostgreSQL ${{ matrix.major }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        major: ["14", "15", "16", "17", "18"]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/alloydb-ext-images
+        with:
+          major: ${{ matrix.major }}
+
+  # RDKit's libraries (#2315), the same for every version, in steps that
+  # each continue the last one's image, each a job under 15 minutes, the
+  # first restoring them from the cache by their image's tag (ci.yml's
+  # alloydb-rdkit-1 to 3, with the same .github/actions/alloydb-rdkit).
+  alloydb-rdkit-1:
+    name: AlloyDB RDKit libraries (step 1)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: build
+        uses: ./.github/actions/alloydb-rdkit
+        with:
+          step: "1"
+          budget: 11m
+
+  alloydb-rdkit-2:
+    name: AlloyDB RDKit libraries (step 2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [alloydb-rdkit-1]
+    if: >-
+      !cancelled() && needs.alloydb-rdkit-1.result == 'success' && needs.alloydb-rdkit-1.outputs.done != 'true'
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: build
+        uses: ./.github/actions/alloydb-rdkit
+        with:
+          step: "2"
+          budget: 11m
+
+  alloydb-rdkit-3:
+    name: AlloyDB RDKit libraries (step 3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [alloydb-rdkit-1, alloydb-rdkit-2]
+    if: >-
+      !cancelled() && needs.alloydb-rdkit-2.result == 'success' && needs.alloydb-rdkit-2.outputs.done != 'true'
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: build
+        uses: ./.github/actions/alloydb-rdkit
+        with:
+          step: "3"
+
+  alloydb-images:
+    name: AlloyDB server images (PostgreSQL ${{ matrix.major }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3]
+    # It runs when alloydb-ext-images or an alloydb-rdkit step failed too,
+    # and fails at once, so that the sql-ephemeral parts fail naming it.
+    if: ${{ !cancelled() && needs.alloydb-ext-images.result != 'skipped' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        major: ["14", "15", "16", "17", "18"]
+    steps:
+      - name: Require the extensions images
+        if: needs.alloydb-ext-images.result != 'success'
+        env:
+          RESULT: ${{ needs.alloydb-ext-images.result }}
+        run: |
+          echo "::error title=alloydb-ext-images::the alloydb-ext-images job ($RESULT) built no extensions images, which this job builds the PostGIS images over; re-run alloydb-ext-images (AlloyDB extensions images (PostgreSQL N)) and this job"
+          exit 1
+      - name: Require RDKit's libraries
+        if: >-
+          needs.alloydb-rdkit-1.outputs.done != 'true' && needs.alloydb-rdkit-2.outputs.done != 'true' &&
+          needs.alloydb-rdkit-3.outputs.done != 'true'
+        env:
+          RESULTS: ${{ needs.alloydb-rdkit-1.result }} ${{ needs.alloydb-rdkit-2.result }} ${{ needs.alloydb-rdkit-3.result }}
+        run: |
+          echo "::error title=alloydb-rdkit::no alloydb-rdkit step (results: $RESULTS) built RDKit's libraries, which this job builds the plv8 and rdkit images with; re-run the AlloyDB RDKit libraries steps and this job"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/alloydb-images
+        with:
+          major: ${{ matrix.major }}
+
+  sql-ephemeral:
+    name: official SDK compatibility (${{ matrix.shard }} ${{ matrix.part }}/${{ matrix.parts }}, ephemeral)
+    runs-on: ubuntu-latest
+    # 15, as every job here. A part's tests are about 7 minutes (ci.yml's
+    # split of the shard, which counts its browser tests too, which this
+    # workflow does not run); go test's timeouts come from PART_DEADLINE,
+    # 13 minutes after the part's tests are chosen, so a hung test fails
+    # with its stack before the job's limit.
+    timeout-minutes: 15
+    # AlloyDB's server images (alloydb-images), as ci.yml's compat job: a
+    # failed alloydb-images job stops the parts whose instance serves
+    # AlloyDB at once ("Require AlloyDB's server images"), naming it.
+    needs: [matrix, build, test-binaries, alloydb-images]
+    if: >-
+      !cancelled() && needs.matrix.result == 'success' && needs.build.result == 'success' &&
+      needs.test-binaries.result == 'success' &&
+      (needs.alloydb-images.result == 'success' || needs.alloydb-images.result == 'failure')
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.matrix.outputs.sql) }}
+    env:
+      SHARD: ${{ matrix.shard }}
+      PART: ${{ matrix.part }}
+      PARTS: ${{ matrix.parts }}
+    steps:
+      # The parts whose instance serves AlloyDB (every shard here: sql's
+      # and sqlreplicas' instance is alloydb's) run AlloyDB's servers on the
+      # images the alloydb-images job built; without them a part fails
+      # here, naming the job, rather than build them past its 15 minutes.
+      # TestAlloyDBImagesFailLoudly holds this list to
+      # scripts/compat-shards.sh's SERVICES.
+      - name: Require AlloyDB's server images
+        if: (startsWith(matrix.shard, 'alloydb') || matrix.shard == 'sql' || matrix.shard == 'sqlreplicas') && needs.alloydb-images.result != 'success'
+        env:
+          RESULT: ${{ needs.alloydb-images.result }}
+        run: |
+          echo "::error title=alloydb-images::the alloydb-images job ($RESULT) built no AlloyDB server images, which the $SHARD parts load instead of building them; re-run alloydb-images (AlloyDB server images (PostgreSQL N)) and this part"
+          exit 1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cloudburrow-cli
+          path: bin
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-binaries
+          path: ${{ runner.temp }}/test-binaries
+      - name: Put the binaries in place
+        run: |
+          chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test
+          ./bin/cloudburrow version
+          {
+            echo "COMPAT_TEST=$RUNNER_TEMP/test-binaries/compat.test"
+            echo "CLOUDBURROW_TEST_TOOLS_PREBUILT=$RUNNER_TEMP/test-binaries"
+          } >> "$GITHUB_ENV"
+
+      # This part's share of the shard (compat_part_items), ci.yml's split:
+      # its compat tests (c). nightly-coverage checks the parts' logs
+      # against the same split.
+      - name: Choose this part's tests
+        id: part
+        run: |
+          # shellcheck source=scripts/compat-shards.sh
+          . scripts/compat-shards.sh
+          d="$RUNNER_TEMP/part"
+          mkdir -p "$d"
+          compat_part_items "$SHARD" "$PART" "$PARTS" "$RUNNER_TEMP/test-binaries/compat.list" "$RUNNER_TEMP/test-binaries/browser.list" > "$d/items"
+          awk -F '\t' '$1 == "c" { print $2 }' "$d/items" > "$d/c"
+          echo "== part $PART of $PARTS of $SHARD (ephemeral): $(wc -l < "$d/c") compat tests"
+          cat "$d/items"
+          cp "$d/items" part-items.tsv
+          # Whether the part's instance serves AlloyDB, from the shard's
+          # SERVICES, as ci.yml's part step decides it.
+          alloydb=false
+          if compat_shard "$SHARD" >/dev/null && case ",$SERVICES," in *,alloydb,*) true ;; *) false ;; esac; then alloydb=true; fi
+          echo "alloydb=$alloydb" | tee -a "$GITHUB_OUTPUT"
+          {
+            echo "PART_DIR=$d"
+            echo "PART_DEADLINE=$(( $(date +%s) + 13 * 60 ))"
+          } >> "$GITHUB_ENV"
+
+      # AlloyDB's server images the alloydb-images job built, which the
+      # instance then loads into its cluster rather than building them
+      # (about 35 s; ci.yml's compat parts run the same action).
+      - name: Load AlloyDB's server images
+        if: steps.part.outputs.alloydb == 'true'
+        uses: ./.github/actions/load-alloydb-images
 
       - name: Install kubectl
         run: |
@@ -95,6 +810,7 @@ jobs:
       # Google's Cloud SQL Auth Proxy for TestCloudSQLAuthProxyBinary, as in
       # ci.yml: the pinned release, checked against its SHA-256.
       - name: Install the Cloud SQL Auth Proxy
+        if: matrix.shard == 'sql'
         run: |
           echo "CLOUDBURROW_TEST_CLOUD_SQL_PROXY=$(make -s cloud-sql-proxy)" >> "$GITHUB_ENV"
 
@@ -103,11 +819,13 @@ jobs:
           install_only: true
           version: v0.33.0
 
-      - name: Start an ephemeral instance and run the Cloud SQL suite
+      - name: Start an ephemeral instance and run the part's Cloud SQL tests
         run: |
-          # make build, not go build: the CLI embeds the binaries `up` builds
-          # its images from (#514).
-          make build
+          # The compat package's test binary, run as go test runs it, and
+          # each go test's timeout: what is left of the part's 13 minutes.
+          # shellcheck source=.github/scripts/test-bin.sh
+          . .github/scripts/test-bin.sh
+          left() { local s=$(( PART_DEADLINE - $(date +%s) )); [ "$s" -ge 60 ] || s=60; echo "${s}s"; }
           # The shard's services, fixtures and compat-env.sh variables, from
           # the file ci.yml and scripts/verify-local.sh read (#705).
           # shellcheck source=scripts/compat-shards.sh
@@ -141,28 +859,37 @@ jobs:
           # shellcheck source=.github/scripts/retry-flaky.sh
           . .github/scripts/retry-flaky.sh
           set +e
-          # COMPAT_RUN and COMPAT_SKIP, from compat_shard: sql skips the
-          # replica tests, which sqlreplicas runs alone, and the AlloyDB and
-          # Database Migration Service tests, which alloydb runs, as in ci.yml.
-          SELECT_RUN=(); [ -n "$COMPAT_RUN" ] && SELECT_RUN=(-run "$COMPAT_RUN")
-          [ -n "$COMPAT_SKIP" ] && SELECT_RUN+=(-skip "$COMPAT_SKIP")
-          go test -tags=compat -timeout "$COMPAT_TIMEOUT" -v ${SELECT_RUN[@]+"${SELECT_RUN[@]}"} ./test/compat/... | tee compat.log
-          rc=$?
+          # The part's share of what COMPAT_RUN and COMPAT_SKIP select, by
+          # name: sql skips the replica tests, which sqlreplicas runs alone,
+          # and the AlloyDB and Database Migration Service tests, which
+          # alloydb runs, as in ci.yml.
+          : > compat.log
+          rc=0
+          if [ -s "$PART_DIR/c" ]; then
+            test_bin "$COMPAT_TEST" test/compat -timeout "$(left)" -v -run "^($(paste -sd'|' "$PART_DIR/c"))\$" | tee compat.log
+            rc=$?
+          fi
           set -e
           if [ "$rc" -ne 0 ]; then
-            retry_flaky compat.log go test -tags=compat -count=1 -timeout 10m -v ./test/compat/... ||
+            retry_flaky compat.log test_bin "$COMPAT_TEST" test/compat -count=1 -timeout "$(left)" -v ||
               { echo "compat failed"; exit 1; }
           fi
-          echo "== compat summary ($SHARD, ephemeral): $(grep -c -- '--- PASS' compat.log) passed, $(grep -c -- '--- SKIP' compat.log) skipped, retried: $(grep -h '^RETRIED:' compat.log | sed 's/RETRIED: //' | tr '\n' ' ')"
+          # Every test of the part reported a result: one the binary never
+          # reached (a panic, the timeout) is named, not missed.
+          missing=$(while read -r t; do grep -q -- "^--- [A-Z]*: $t (" compat.log || echo "$t"; done < "$PART_DIR/c")
+          [ -z "$missing" ] || { echo "compat tests of this part with no result: $(echo "$missing" | paste -sd' ' -)"; exit 1; }
+          echo "== compat summary ($SHARD $PART/$PARTS, ephemeral): $(grep -c -- '--- PASS' compat.log) passed, $(grep -c -- '--- SKIP' compat.log) skipped, retried: $(grep -h '^RETRIED:' compat.log | sed 's/RETRIED: //' | tr '\n' ' ')"
           grep -- '--- SKIP' compat.log || true
           # The tests #1740 found failing only in this mode must have run and
-          # passed, not skipped, each in the shard that runs it.
+          # passed, not skipped, in the part that runs each (nightly-coverage
+          # checks that one did).
           case "$SHARD" in
             sqlreplicas) MUST_PASS="TestCloudSQLDemoteSkipReplicationSetup TestCloudSQLDemotePostgres TestCloudSQLExternalPostgresPrimary TestCloudSQLExternalMySQLPhysical" ;;
             sql) MUST_PASS="TestCloudSQLInstanceWrites" ;;
             *) MUST_PASS="" ;;
           esac
           for t in $MUST_PASS; do
+            grep -qx -- "$t" "$PART_DIR/c" || continue
             grep -q -- "^--- PASS: $t (" compat.log ||
               { echo "$t did not pass: $(grep -- "^--- [A-Z]*: $t (" compat.log || echo 'no result')"; exit 1; }
           done
@@ -171,9 +898,10 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: compat-log-${{ matrix.shard }}-ephemeral
+          name: compat-log-${{ matrix.shard }}-ephemeral-${{ matrix.part }}
           path: |
             compat.log
+            part-items.tsv
             ${{ runner.temp }}/cb/ci/up.log
           retention-days: 7
           if-no-files-found: ignore
@@ -188,7 +916,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: compat-diagnostics-${{ matrix.shard }}-ephemeral
+          name: compat-diagnostics-${{ matrix.shard }}-ephemeral-${{ matrix.part }}
           path: diagnostics
           retention-days: 7
           if-no-files-found: ignore
@@ -201,39 +929,96 @@ jobs:
           for c in $(kind get clusters 2>/dev/null); do kind delete cluster --name "$c" || true; done
 
   spark:
-    name: official SDK compatibility (spark)
+    name: official SDK compatibility (spark ${{ matrix.part }}/${{ matrix.parts }})
     runs-on: ubuntu-latest
-    # The shard's 150m go test deadline, plus the build and the pulls, and
-    # the browser step's 90m (#2234).
-    timeout-minutes: 270
+    # 15, as every job here: the shard's 150m suite and its browser step's
+    # 90m in one job took 167 minutes in nightly run 46162008268. A part's
+    # tests are about 5.5 minutes, beside the pulls and the instance's
+    # starts (about 3.5);
+    # go test's timeouts come from PART_DEADLINE, 13 minutes after the
+    # part's tests are chosen.
+    timeout-minutes: 15
+    needs: [matrix, build, test-binaries, ranger-image, spark-jars]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.matrix.outputs.spark) }}
     env:
       SHARD: spark
+      PART: ${{ matrix.part }}
+      PARTS: ${{ matrix.parts }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: "1.27"
-      - id: go
-        run: echo "version=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: internal/bigqueryimage/bin/bigquery-emulator-*
-          key: bigquery-emulator-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('tools/bqengine/*.go', 'third_party/bigquery-emulator/sources.json', 'third_party/bigquery-emulator/go.mod', 'third_party/bigquery-emulator/go.sum', 'third_party/bigquery-emulator/patches/**') }}
-
-      # Google's BigQuery connector for Spark, one jar per Spark, where the
-      # CLI keeps it (<state-dir>/models/spark), keyed by the pins in
-      # cmd/cloudburrow/sparkrunner.go; the CLI checks each SHA-256 anyway.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          path: ${{ runner.temp }}/cb/models/spark/spark-*-bigquery-*.jar
-          key: spark-bigquery-connectors-${{ hashFiles('cmd/cloudburrow/sparkrunner.go') }}
+          name: cloudburrow-cli
+          path: bin
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-binaries
+          path: ${{ runner.temp }}/test-binaries
+      - name: Put the binaries in place
+        run: |
+          chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test
+          ./bin/cloudburrow version
+          {
+            echo "COMPAT_TEST=$RUNNER_TEMP/test-binaries/compat.test"
+            echo "BROWSER_TEST=$RUNNER_TEMP/test-binaries/browser.test"
+            echo "CLOUDBURROW_TEST_TOOLS_PREBUILT=$RUNNER_TEMP/test-binaries"
+          } >> "$GITHUB_ENV"
+
+      # This part's share of the shard (compat_part_items): its compat tests
+      # (c), its browser tests (b), and the shard's two steps (x,
+      # hdfsrestart and dockeroff), each in exactly one part.
+      # nightly-coverage checks the parts' logs against the same split.
+      - name: Choose this part's tests
+        id: part
+        run: |
+          # shellcheck source=scripts/compat-shards.sh
+          . scripts/compat-shards.sh
+          d="$RUNNER_TEMP/part"
+          mkdir -p "$d"
+          compat_part_items "$SHARD" "$PART" "$PARTS" "$RUNNER_TEMP/test-binaries/compat.list" "$RUNNER_TEMP/test-binaries/browser.list" > "$d/items"
+          for k in c b w x; do awk -F '\t' -v k="$k" '$1 == k { print $2 }' "$d/items" > "$d/$k"; done
+          [ ! -s "$d/w" ] || { echo "the spark shard has no browser test on an instance of its own: $(paste -sd' ' "$d/w")"; exit 1; }
+          echo "== part $PART of $PARTS of $SHARD: $(wc -l < "$d/c") compat tests, $(wc -l < "$d/b") browser tests, steps: $(paste -sd' ' "$d/x")"
+          cat "$d/items"
+          cp "$d/items" part-items.tsv
+          {
+            echo "browser=$([ -s "$d/b" ] && echo true || echo false)"
+            # The clusters with RANGER (COMPAT_RANGER_TESTS) run the Admin
+            # image ranger-image built.
+            echo "ranger=$(cut -f2 "$d/items" | grep -qE "$COMPAT_RANGER_TESTS" && echo true || echo false)"
+          } | tee -a "$GITHUB_OUTPUT"
+          {
+            echo "PART_DIR=$d"
+            echo "PART_DEADLINE=$(( $(date +%s) + 13 * 60 ))"
+          } >> "$GITHUB_ENV"
+
+      # The jars spark-jars fetched (or kept), where the CLI keeps them
+      # (<state-dir>/models/spark), so that no part asks Maven Central.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: spark-jars
+          path: ${{ runner.temp }}/cb/models/spark
 
       # The apache/spark images (about 1.5 GB each) beside the kind cluster.
-      - name: Free disk for the Spark images
+      # A part's images fit the runner's 81 GB free (run 46214741398), so
+      # the disk is not cleared as the whole shard's one job did: that took
+      # 80 to 150 s of a part's 15 minutes.
+      - name: Raise the inotify limits
         run: |
-          df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift
           df -h /
           # TestDataprocOnGKE's Kubernetes Engine cluster (#2245) adds node
           # containers beside the instance's and the Dataproc clusters':
@@ -255,16 +1040,33 @@ jobs:
         run: |
           images=$(grep -oE 'apache/spark@sha256:[0-9a-f]{64}' cmd/cloudburrow/sparkrunner.go | sort -u)
           [ -n "$images" ] || { echo "no apache/spark pin in cmd/cloudburrow/sparkrunner.go"; exit 1; }
-          for i in $images; do docker pull --quiet "$i"; done
+          # At once: one at a time took 75 to 105 s of a part.
+          echo "$images" | xargs -P 6 -n 1 docker pull --quiet
+
+      # The Ranger Admin image ranger-image built (or kept), for a part that
+      # runs a Ranger test: the CLI finds it by its tag and builds nothing.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.part.outputs.ranger == 'true'
+        with:
+          name: ranger-image
+          path: ${{ runner.temp }}/ranger-image
+      - name: Load the Ranger Admin image
+        if: steps.part.outputs.ranger == 'true'
+        run: |
+          docker load -i "$RUNNER_TEMP/ranger-image/ranger-image.tar"
+          rm -f "$RUNNER_TEMP/ranger-image/ranger-image.tar"
+          docker image ls 'cloudburrow/dataproc-ranger'
 
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
           install_only: true
           version: v0.33.0
 
-      - name: Start an instance and run the Spark procedure suite
+      - name: Start an instance and run the part's Spark tests
         run: |
-          make build
+          # shellcheck source=.github/scripts/test-bin.sh
+          . .github/scripts/test-bin.sh
+          left() { local s=$(( PART_DEADLINE - $(date +%s) )); [ "$s" -ge 60 ] || s=60; echo "${s}s"; }
           # shellcheck source=scripts/compat-shards.sh
           . scripts/compat-shards.sh
           compat_shard "$SHARD"
@@ -274,73 +1076,76 @@ jobs:
             --services "$SERVICES")
           # The browser step brings the same instance up again.
           printf '%s\n' "${CB[@]}" > "$RUNNER_TEMP/cb-args"
-          ./bin/cloudburrow up --detach --detach-timeout 10m "${CB[@]}"
-          ./bin/cloudburrow wait --timeout 1m "${CB[@]}"
-          ./bin/cloudburrow env "${CB[@]}" --format json > env.json
-          COMPAT_ENV=$(scripts/compat-env.sh --strict --only "$TEST_VARS" --env-json env.json \
-            --cli "$PWD/bin/cloudburrow" --gcloud tools-container --tofu tools-container -- "${CB[@]}")
-          eval "$COMPAT_ENV"
-
+          instance_env() {  # <flags...>: the compat variables of the instance they name
+            ./bin/cloudburrow env "$@" --format json > env.json
+            COMPAT_ENV=$(scripts/compat-env.sh --strict --only "$TEST_VARS" --env-json env.json \
+              --cli "$PWD/bin/cloudburrow" --gcloud tools-container --tofu tools-container -- "$@")
+            eval "$COMPAT_ENV"
+          }
+          # Every test named must have run and passed, not skipped.
+          passed() {  # <log> <test...>
+            local log=$1 t bad=; shift
+            for t in "$@"; do
+              grep -q -- "^--- PASS: $t (" "$log" ||
+                { echo "$t did not pass: $(grep -- "^--- [A-Z]*: $t (" "$log" || echo 'no result')"; bad=1; }
+            done
+            [ -z "$bad" ]
+          }
           set -o pipefail
-          set +e
-          go test -tags=compat -timeout "$COMPAT_TIMEOUT" -v -run "$COMPAT_RUN" ./test/compat/... | tee compat.log
-          rc=$?
-          set -e
-          echo "== compat summary (spark): $(grep -c -- '--- PASS' compat.log) passed, $(grep -c -- '--- SKIP' compat.log) skipped"
-          [ "$rc" -eq 0 ] || { echo "compat failed"; exit 1; }
-          # A Dataproc cluster's HDFS across the instance's stop and up
-          # (#2188): the setup leaves a cluster with a file in HDFS, and
-          # the probe reads it once the restarted instance has started the
-          # cluster again.
-          CLOUDBURROW_TEST_DATAPROC_HDFS_SETUP=1 go test -tags=compat -count=1 -timeout 30m -v \
-            -run '^TestDataprocHDFSRestartSetup$' ./test/compat/ | tee hdfs-restart.log
-          ./bin/cloudburrow stop "${CB[@]}"
-          ./bin/cloudburrow up --detach --detach-timeout 10m "${CB[@]}"
-          ./bin/cloudburrow wait --timeout 1m "${CB[@]}"
-          ./bin/cloudburrow env "${CB[@]}" --format json > env.json
-          COMPAT_ENV=$(scripts/compat-env.sh --strict --only "$TEST_VARS" --env-json env.json \
-            --cli "$PWD/bin/cloudburrow" --gcloud tools-container --tofu tools-container -- "${CB[@]}")
-          eval "$COMPAT_ENV"
-          CLOUDBURROW_TEST_DATAPROC_HDFS_EXPECT=present go test -tags=compat -count=1 -timeout 30m -v \
-            -run '^TestDataprocHDFSAcrossRestart$' ./test/compat/ | tee -a hdfs-restart.log
-          for t in TestDataprocHDFSRestartSetup TestDataprocHDFSAcrossRestart; do
-            grep -q -- "^--- PASS: $t (" hdfs-restart.log || { echo "$t did not pass"; exit 1; }
-          done
-          ./bin/cloudburrow stop "${CB[@]}"
-          # The DOCKER component's refusal (#2162) on the same instance
-          # started without --allow-unconfined-containers, where
-          # TestDataprocDockerComponentOff runs rather than skips (#2245).
-          OFF=(--name ci --state-dir "$RUNNER_TEMP/cb" ${UP_FLAGS[@]+"${UP_FLAGS[@]}"}
-            --port-control 0 --port-storage 0 --port-pubsub 0 --port-run 0 --port-memorystore 0 --port-cloudsql-mysql 0 --port-cloudsql 0
-            --services "$SERVICES")
-          ./bin/cloudburrow up --detach --detach-timeout 10m "${OFF[@]}"
-          ./bin/cloudburrow wait --timeout 1m "${OFF[@]}"
-          ./bin/cloudburrow env "${OFF[@]}" --format json > env.json
-          COMPAT_ENV=$(scripts/compat-env.sh --strict --only "$TEST_VARS" --env-json env.json \
-            --cli "$PWD/bin/cloudburrow" --gcloud tools-container --tofu tools-container -- "${OFF[@]}")
-          eval "$COMPAT_ENV"
-          go test -tags=compat -count=1 -timeout 15m -v -run '^TestDataprocDockerComponentOff$' ./test/compat/ | tee docker-off.log
-          ./bin/cloudburrow stop "${OFF[@]}"
-          # Every test of the shard (COMPAT_SPARK_TESTS) must have run and
-          # passed in one of the three, not skipped: ci.yml's compat-coverage
-          # leaves them to this job (#2245).
-          go test -tags=compat -list "$COMPAT_SPARK_TESTS" ./test/compat/ | grep '^Test' > spark-tests.txt
-          [ -s spark-tests.txt ] || { echo "COMPAT_SPARK_TESTS lists no test"; exit 1; }
-          bad=
-          while read -r t; do
-            grep -qh -- "^--- PASS: $t (" compat.log hdfs-restart.log docker-off.log ||
-              { echo "$t did not pass: $(grep -h -- "^--- [A-Z]*: $t (" compat.log hdfs-restart.log docker-off.log || echo 'no result')"; bad=1; }
-          done < spark-tests.txt
-          [ -z "$bad" ] || exit 1
-          echo "== all $(wc -l < spark-tests.txt) spark shard tests passed"
+          : > compat.log
+          if [ -s "$PART_DIR/c" ] || grep -qx hdfsrestart "$PART_DIR/x"; then
+            ./bin/cloudburrow up --detach --detach-timeout 10m "${CB[@]}"
+            ./bin/cloudburrow wait --timeout 1m "${CB[@]}"
+            instance_env "${CB[@]}"
+            if [ -s "$PART_DIR/c" ]; then
+              test_bin "$COMPAT_TEST" test/compat -timeout "$(left)" -v -run "^($(paste -sd'|' "$PART_DIR/c"))\$" | tee compat.log || true
+              echo "== compat summary (spark $PART/$PARTS): $(grep -c -- '--- PASS' compat.log) passed, $(grep -c -- '--- SKIP' compat.log) skipped"
+              mapfile -t want < "$PART_DIR/c"
+              passed compat.log "${want[@]}" || { echo "compat failed"; exit 1; }
+            fi
+            if grep -qx hdfsrestart "$PART_DIR/x"; then
+              # A Dataproc cluster's HDFS across the instance's stop and up
+              # (#2188): the setup leaves a cluster with a file in HDFS, and
+              # the probe reads it once the restarted instance has started the
+              # cluster again.
+              CLOUDBURROW_TEST_DATAPROC_HDFS_SETUP=1 test_bin "$COMPAT_TEST" test/compat -count=1 -timeout "$(left)" -v \
+                -run '^TestDataprocHDFSRestartSetup$' | tee hdfs-restart.log || true
+              ./bin/cloudburrow stop "${CB[@]}"
+              ./bin/cloudburrow up --detach --detach-timeout 10m "${CB[@]}"
+              ./bin/cloudburrow wait --timeout 1m "${CB[@]}"
+              instance_env "${CB[@]}"
+              CLOUDBURROW_TEST_DATAPROC_HDFS_EXPECT=present test_bin "$COMPAT_TEST" test/compat -count=1 -timeout "$(left)" -v \
+                -run '^TestDataprocHDFSAcrossRestart$' | tee -a hdfs-restart.log || true
+              passed hdfs-restart.log TestDataprocHDFSRestartSetup TestDataprocHDFSAcrossRestart || exit 1
+            fi
+            ./bin/cloudburrow stop "${CB[@]}"
+          fi
+          if grep -qx dockeroff "$PART_DIR/x"; then
+            # The DOCKER component's refusal (#2162) on the same instance
+            # started without --allow-unconfined-containers, where
+            # TestDataprocDockerComponentOff runs rather than skips (#2245).
+            OFF=(--name ci --state-dir "$RUNNER_TEMP/cb" ${UP_FLAGS[@]+"${UP_FLAGS[@]}"}
+              --port-control 0 --port-storage 0 --port-pubsub 0 --port-run 0 --port-memorystore 0 --port-cloudsql-mysql 0 --port-cloudsql 0
+              --services "$SERVICES")
+            ./bin/cloudburrow up --detach --detach-timeout 10m "${OFF[@]}"
+            ./bin/cloudburrow wait --timeout 1m "${OFF[@]}"
+            instance_env "${OFF[@]}"
+            test_bin "$COMPAT_TEST" test/compat -count=1 -timeout "$(left)" -v -run '^TestDataprocDockerComponentOff$' | tee docker-off.log || true
+            ./bin/cloudburrow stop "${OFF[@]}"
+            passed docker-off.log TestDataprocDockerComponentOff || exit 1
+          fi
 
-      # The console tests only this instance serves (#2234), as ci.yml's
-      # browser step runs each shard's: from compat_browser_select, and every
-      # test it selects must pass (go test exits 0 on a skip, and each skips
-      # without its variables, its screen or its switch).
+      # The part's console tests only this instance serves (#2234), as
+      # ci.yml's browser step runs each part's: every test it was given
+      # must pass (go test exits 0 on a skip, and each skips without its
+      # variables, its screen or its switch).
       - name: Console in a headless browser
+        if: steps.part.outputs.browser == 'true'
         run: |
           set -o pipefail
+          # shellcheck source=.github/scripts/test-bin.sh
+          . .github/scripts/test-bin.sh
+          left() { local s=$(( PART_DEADLINE - $(date +%s) )); [ "$s" -ge 60 ] || s=60; echo "${s}s"; }
           # ubuntu-latest ships Google Chrome, as in ci.yml; only if an image
           # ever drops it, the same pinned Chrome for Testing from Google's
           # own distribution.
@@ -376,31 +1181,36 @@ jobs:
           compat_shard "$SHARD"
           # CLOUDBURROW_TEST_NOTEBOOK_RUNTIME, for the notebook runtime's tests.
           compat_browser_prepare "$SHARD"
-          compat_browser_select "$SHARD"
-          SELECT=(-skip "$BROWSER_SKIP"); [ -z "$BROWSER_RUN" ] || SELECT+=(-run "$BROWSER_RUN")
           rc=0
-          # 90m: nine Dataproc clusters, batches and sessions in the
-          # apache/spark images, a Kubernetes Engine cluster, and the notebook
-          # runtime's image, built with pip on the first Connect.
-          go test -tags=browser -count=1 -timeout 90m -v "${SELECT[@]}" ./test/browser/ | tee browser.log || rc=1
-          for t in $(go test -tags=browser -list '.*' ./test/browser/ | grep '^Test' | grep -E "${BROWSER_RUN:-^Test}" | grep -vE "$BROWSER_SKIP"); do
+          test_bin "$BROWSER_TEST" test/browser -count=1 -timeout "$(left)" -v -run "^($(paste -sd'|' "$PART_DIR/b"))\$" | tee browser.log || rc=1
+          while read -r t; do
             grep -q -- "^--- PASS: $t (" browser.log ||
               { echo "$t did not pass: $(grep -- "^--- [A-Z]*: $t (" browser.log || echo 'no result')"; rc=1; }
-          done
+          done < "$PART_DIR/b"
           ./bin/cloudburrow stop "${CB[@]}"
-          [ "$rc" = 0 ] || { echo "the console browser suite did not pass"; exit 1; }
-          echo "== browser ($SHARD): $(grep -c -- '^--- PASS' browser.log) console tests passed in $("$CHROME" --version)"
+          [ "$rc" = 0 ] || { echo "the console browser tests did not pass"; exit 1; }
+          echo "== browser ($SHARD $PART/$PARTS): $(grep -c -- '^--- PASS' browser.log) console tests passed in $("$CHROME" --version)"
+
+      # A jar the instance fetched from Maven Central all the same is one
+      # spark-jars does not give the parts (a pin outside dependencies.json,
+      # or a layout that moved): named, so the list is brought up to date.
+      - name: Name any jar a part fetched from Maven Central
+        if: always()
+        run: |
+          grep -h 'cloudburrow: fetching .*(https://repo1\.maven\.org/' "$RUNNER_TEMP"/cb/*/up.log 2>/dev/null | sort -u |
+            while IFS= read -r l; do echo "::warning title=spark-jars::spark part $PART fetched from Maven Central, which spark-jars should have given it: $l"; done || true
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: compat-log-spark
+          name: compat-log-spark-${{ matrix.part }}
           path: |
             compat.log
             hdfs-restart.log
-            browser.log
-            ${{ runner.temp }}/browser-screenshots
             docker-off.log
+            browser.log
+            part-items.tsv
+            ${{ runner.temp }}/browser-screenshots
             ${{ runner.temp }}/cb/ci/up.log
           retention-days: 7
           if-no-files-found: ignore
@@ -414,7 +1224,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: compat-diagnostics-spark
+          name: compat-diagnostics-spark-${{ matrix.part }}
           path: diagnostics
           retention-days: 7
           if-no-files-found: ignore
@@ -427,45 +1237,119 @@ jobs:
           for c in $(kind get clusters 2>/dev/null); do kind delete cluster --name "$c" || true; done
 
   dataflow:
-    name: official SDK compatibility (dataflow)
+    name: official SDK compatibility (dataflow ${{ matrix.part }}/${{ matrix.parts }})
     runs-on: ubuntu-latest
-    # The shard's 120m go test deadline, plus the build and the pulls.
-    timeout-minutes: 150
+    # 15, as every job here: the shard's single job reached go test's 120m
+    # deadline in nightly run 46162008268 (#2276). A part's tests are about
+    # 6.5 minutes; go test's timeouts come from PART_DEADLINE, 13 minutes
+    # after the part's tests are chosen.
+    timeout-minutes: 15
+    needs: [matrix, build, test-binaries, dataflow-templates]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.matrix.outputs.dataflow) }}
     env:
       SHARD: dataflow
+      PART: ${{ matrix.part }}
+      PARTS: ${{ matrix.parts }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: "1.27"
-      - id: go
-        run: echo "version=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
-
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: internal/bigqueryimage/bin/bigquery-emulator-*
-          key: bigquery-emulator-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('tools/bqengine/*.go', 'third_party/bigquery-emulator/sources.json', 'third_party/bigquery-emulator/go.mod', 'third_party/bigquery-emulator/go.sum', 'third_party/bigquery-emulator/patches/**') }}
-
-      # The Flink job server's, the Beam SDKs' and the Flex Templates' images.
-      - name: Free disk for the Beam images
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cloudburrow-cli
+          path: bin
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-binaries
+          path: ${{ runner.temp }}/test-binaries
+      - name: Put the binaries in place
         run: |
-          df -h /
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/.ghcup /usr/share/swift
-          df -h /
+          chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test
+          ./bin/cloudburrow version
+          {
+            echo "COMPAT_TEST=$RUNNER_TEMP/test-binaries/compat.test"
+            echo "CLOUDBURROW_TEST_TOOLS_PREBUILT=$RUNNER_TEMP/test-binaries"
+          } >> "$GITHUB_ENV"
+
+      # This part's share of the shard (compat_part_items): its compat tests
+      # (c). nightly-coverage checks the parts' logs against the same split.
+      - name: Choose this part's tests
+        id: part
+        run: |
+          # shellcheck source=scripts/compat-shards.sh
+          . scripts/compat-shards.sh
+          d="$RUNNER_TEMP/part"
+          mkdir -p "$d"
+          compat_part_items "$SHARD" "$PART" "$PARTS" "$RUNNER_TEMP/test-binaries/compat.list" "$RUNNER_TEMP/test-binaries/browser.list" > "$d/items"
+          awk -F '\t' '$1 == "c" { print $2 }' "$d/items" > "$d/c"
+          [ "$(wc -l < "$d/c")" = "$(wc -l < "$d/items")" ] || { echo "a dataflow part was given more than compat tests; the shard has no other"; exit 1; }
+          echo "== part $PART of $PARTS of $SHARD: $(wc -l < "$d/c") compat tests"
+          cat "$d/items"
+          cp "$d/items" part-items.tsv
+          # The tests that launch Google-provided templates (Dataflow's
+          # provided templates and gcloud dataflow yaml run's Yaml_Template)
+          # are given the builds.
+          echo "templates=$(grep -qE "$COMPAT_DATAFLOW_TEMPLATE_TESTS" "$d/c" && echo true || echo false)" | tee -a "$GITHUB_OUTPUT"
+          {
+            echo "PART_DIR=$d"
+            echo "PART_DEADLINE=$(( $(date +%s) + 13 * 60 ))"
+          } >> "$GITHUB_ENV"
+
+      # The Flink job server's, the Beam SDKs' and the Flex Templates'
+      # images fit a part's runner's 81 GB free; the disk is not cleared
+      # (80 to 150 s of a spark part in run 46214741398).
+      - name: Show the free disk
+        run: df -h /
 
       - name: Install kubectl
         run: |
           curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl"
           chmod +x kubectl && sudo mv kubectl /usr/local/bin/
 
+      # Every module's build of Google's DataflowTemplates, from the
+      # dataflow-templates jobs, where the instance keeps them (its state
+      # directory's dataflow-templates): the instance reads them and builds
+      # nothing.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.part.outputs.templates == 'true'
+        with:
+          pattern: dataflow-templates-*
+          path: ${{ runner.temp }}/dataflow-templates
+          merge-multiple: true
+      - name: Put the Dataflow templates' builds in place
+        if: steps.part.outputs.templates == 'true'
+        run: |
+          mkdir -p "$RUNNER_TEMP/cb/dataflow-templates"
+          for f in "$RUNNER_TEMP"/dataflow-templates/dataflow-templates-*.tar; do
+            tar -C "$RUNNER_TEMP/cb/dataflow-templates" -xf "$f"
+            rm -f "$f"
+          done
+          ls -la "$RUNNER_TEMP/cb/dataflow-templates"
+          n=$(find "$RUNNER_TEMP/cb/dataflow-templates" -mindepth 2 -maxdepth 2 -name ok | wc -l)
+          [ "$n" -ge 11 ] || { echo "only $n of the 11 modules' builds are here"; exit 1; }
+
       - uses: helm/kind-action@ea822c7bf1874f08e5a491df991c228edffc3376 # v1.15.2
         with:
           install_only: true
           version: v0.33.0
 
-      - name: Start an instance and run the Dataflow suite
+      - name: Start an instance and run the part's Dataflow tests
         run: |
-          make build
+          # shellcheck source=.github/scripts/test-bin.sh
+          . .github/scripts/test-bin.sh
+          left() { local s=$(( PART_DEADLINE - $(date +%s) )); [ "$s" -ge 60 ] || s=60; echo "${s}s"; }
           # shellcheck source=scripts/compat-shards.sh
           . scripts/compat-shards.sh
           compat_shard "$SHARD"
@@ -480,32 +1364,27 @@ jobs:
           eval "$COMPAT_ENV"
 
           set -o pipefail
-          set +e
-          go test -tags=compat -timeout "$COMPAT_TIMEOUT" -v -run "$COMPAT_RUN" ./test/compat/... | tee compat.log
-          rc=$?
-          set -e
-          echo "== compat summary (dataflow): $(grep -c -- '--- PASS' compat.log) passed, $(grep -c -- '--- SKIP' compat.log) skipped"
-          [ "$rc" -eq 0 ] || { echo "compat failed"; exit 1; }
+          : > compat.log
+          test_bin "$COMPAT_TEST" test/compat -timeout "$(left)" -v -run "^($(paste -sd'|' "$PART_DIR/c"))\$" | tee compat.log || true
+          echo "== compat summary (dataflow $PART/$PARTS): $(grep -c -- '--- PASS' compat.log) passed, $(grep -c -- '--- SKIP' compat.log) skipped"
           ./bin/cloudburrow stop "${CB[@]}"
-          # Every test of the shard (COMPAT_DATAFLOW_TESTS) must have run and
-          # passed, not skipped: ci.yml's compat-coverage leaves them to this
-          # job, as the spark job's (#2245).
-          go test -tags=compat -list "$COMPAT_DATAFLOW_TESTS" ./test/compat/ | grep '^Test' > dataflow-tests.txt
-          [ -s dataflow-tests.txt ] || { echo "COMPAT_DATAFLOW_TESTS lists no test"; exit 1; }
+          # Every test of the part must have run and passed, not skipped:
+          # ci.yml's compat-coverage leaves them to this job (#2245).
           bad=
           while read -r t; do
             grep -q -- "^--- PASS: $t (" compat.log ||
               { echo "$t did not pass: $(grep -- "^--- [A-Z]*: $t (" compat.log || echo 'no result')"; bad=1; }
-          done < dataflow-tests.txt
+          done < "$PART_DIR/c"
           [ -z "$bad" ] || exit 1
-          echo "== all $(wc -l < dataflow-tests.txt) dataflow shard tests passed"
+          echo "== all $(wc -l < "$PART_DIR/c") tests of the part passed"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: compat-log-dataflow
+          name: compat-log-dataflow-${{ matrix.part }}
           path: |
             compat.log
+            part-items.tsv
             ${{ runner.temp }}/cb/ci/up.log
           retention-days: 7
           if-no-files-found: ignore
@@ -519,7 +1398,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: compat-diagnostics-dataflow
+          name: compat-diagnostics-dataflow-${{ matrix.part }}
           path: diagnostics
           retention-days: 7
           if-no-files-found: ignore
@@ -530,3 +1409,114 @@ jobs:
           PID=$(jq -r .pid "$RUNNER_TEMP/cb/ci/up.json" 2>/dev/null || true)
           [ -n "$PID" ] && kill "$PID" 2>/dev/null || true
           for c in $(kind get clusters 2>/dev/null); do kind delete cluster --name "$c" || true; done
+
+  # Every part ran the split compat_part_items gives it, and every test of
+  # each shard ran in exactly one part: the parts' logs against the test
+  # binaries' lists. And what the single jobs checked of the whole shard:
+  # every spark and dataflow test (COMPAT_SPARK_TESTS, COMPAT_DATAFLOW_TESTS,
+  # which ci.yml's compat-coverage leaves to this workflow) and every
+  # console test of the spark shard passed, and the tests #1740 fixed passed
+  # on the ephemeral instance.
+  nightly-coverage:
+    name: every test ran in exactly one part
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [sql-ephemeral, spark, dataflow, test-binaries]
+    if: always() && needs.test-binaries.result == 'success'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-binaries
+          path: ${{ runner.temp }}/test-binaries
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: compat-log-*
+          path: logs
+      - name: Compare the parts' logs with the shards' tests
+        run: |
+          # shellcheck source=scripts/compat-shards.sh
+          . scripts/compat-shards.sh
+          lists=$RUNNER_TEMP/test-binaries
+          bad=
+          for shard in sql sqlreplicas alloydb $COMPAT_NIGHTLY_SHARDS; do
+            parts=$(compat_parts "$shard")
+            case "$shard" in sql|sqlreplicas|alloydb) art=$shard-ephemeral ;; *) art=$shard ;; esac
+            : > "seen-$shard.txt"
+            : > "passed-$shard.txt"
+            for part in $(seq 1 "$parts"); do
+              d=logs/compat-log-$art-$part
+              [ -d "$d" ] || { echo "no logs from part $part of $parts of the $shard shard"; bad=1; continue; }
+              compat_part_items "$shard" "$part" "$parts" "$lists/compat.list" "$lists/browser.list" > "want-$shard-$part.txt"
+              if ! cmp -s "want-$shard-$part.txt" "$(find "$d" -name part-items.tsv | head -1)"; then
+                echo "part $part of the $shard shard ran another split than compat_part_items gives:"
+                diff "want-$shard-$part.txt" "$(find "$d" -name part-items.tsv | head -1)" || true
+                bad=1
+              fi
+              # Top-level results only (a subtest's line is indented); any
+              # result, a skip too, means the part reached the test.
+              find "$d" -name '*.log' ! -name up.log -exec cat {} + > "all-$shard-$part.log"
+              { grep -oE -- '^--- (PASS|FAIL|SKIP): Test[A-Za-z0-9_]+' "all-$shard-$part.log" || true; } | awk '{print $3}' | sort -u > "seen-$shard-$part.txt"
+              { grep -oE -- '^--- PASS: Test[A-Za-z0-9_]+' "all-$shard-$part.log" || true; } | awk '{print $3}' >> "passed-$shard.txt"
+              # The part's compat tests (and its browser tests and steps'
+              # tests, which only the spark parts run) each have a result.
+              want=$(awk -F '\t' -v shard="$shard" '$1 == "c" || (shard == "spark" && $1 == "b") { print $2 }
+                $1 == "x" && $2 == "hdfsrestart" { print "TestDataprocHDFSRestartSetup"; print "TestDataprocHDFSAcrossRestart" }
+                $1 == "x" && $2 == "dockeroff" { print "TestDataprocDockerComponentOff" }' "want-$shard-$part.txt" | sort -u)
+              lost=$(printf '%s\n' "$want" | grep . | comm -23 - "seen-$shard-$part.txt" || true)
+              [ -z "$lost" ] || { echo "part $part of the $shard shard did not run: $(echo "$lost" | paste -sd' ' -)"; bad=1; }
+              # Nothing beyond its share.
+              extra=$(printf '%s\n' "$want" | grep . | comm -13 - "seen-$shard-$part.txt" || true)
+              [ -z "$extra" ] || { echo "part $part of the $shard shard ran tests it was not given: $(echo "$extra" | paste -sd' ' -)"; bad=1; }
+              cat "seen-$shard-$part.txt" >> "seen-$shard.txt"
+            done
+            twice=$(sort "seen-$shard.txt" | uniq -d)
+            [ -z "$twice" ] || { echo "tests run in more than one part of $shard: $(echo "$twice" | paste -sd' ' -)"; bad=1; }
+            sort -u -o "passed-$shard.txt" "passed-$shard.txt"
+            echo "== $shard: $(sort -u "seen-$shard.txt" | wc -l) tests in $parts parts, $(wc -l < "passed-$shard.txt") passed"
+          done
+          # Every test of the nightly shards' patterns, and every console
+          # test the spark shard selects, passed (not skipped) in a part.
+          must() {  # <shard> <test...>
+            local s=$1 t; shift
+            for t in "$@"; do grep -qx -- "$t" "passed-$s.txt" || { echo "$t did not pass in any part of $s"; bad=1; }; done
+          }
+          spark=$(grep -E "$COMPAT_SPARK_TESTS" "$lists/compat.list" || true)
+          dataflow=$(grep -E "$COMPAT_DATAFLOW_TESTS" "$lists/compat.list" || true)
+          compat_shard spark; compat_browser_select spark
+          console=$(grep '^Test' "$lists/browser.list" | grep -E "$BROWSER_RUN" | grep -vE "$BROWSER_SKIP" || true)
+          [ -n "$spark" ] && [ -n "$dataflow" ] && [ -n "$console" ] ||
+            { echo "COMPAT_SPARK_TESTS, COMPAT_DATAFLOW_TESTS or the spark shard's console tests list no test"; exit 1; }
+          # Test names, one a word.
+          # shellcheck disable=SC2086
+          must spark $spark $console
+          # shellcheck disable=SC2086
+          must dataflow $dataflow
+          # The tests #1740 found failing only in ephemeral mode.
+          must sql TestCloudSQLInstanceWrites
+          must sqlreplicas TestCloudSQLDemoteSkipReplicationSetup TestCloudSQLDemotePostgres TestCloudSQLExternalPostgresPrimary TestCloudSQLExternalMySQLPhysical
+          [ -z "$bad" ] || exit 1
+          echo "== all $(echo "$spark" | wc -l) spark, $(echo "$dataflow" | wc -l) dataflow and $(echo "$console" | wc -l) spark console tests passed, each in one part"
+
+  # No job of this run took longer than 15 minutes, as ci-green checks
+  # ci.yml's (scripts/ci-job-durations.sh): a part that grows past it fails
+  # the run by name.
+  job-durations:
+    name: no job took longer than 15 minutes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [matrix, bigquery-emulator, build, test-binaries, dataflow-libraries-1, dataflow-libraries-2, dataflow-libraries-3, dataflow-templates, ranger-image, spark-jars, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, sql-ephemeral, spark, dataflow, nightly-coverage]
+    if: always()
+    # actions: read, for the run's jobs and their times.
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/ci-job-durations.sh
+          sparse-checkout-cone-mode: false
+      - name: No job took longer than 15 minutes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/ci-job-durations.sh "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" 15

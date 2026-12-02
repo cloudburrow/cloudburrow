@@ -639,3 +639,42 @@ func TestUpdateSourceAddressFollowsTheUser(t *testing.T) {
 		t.Error("a refused update succeeded")
 	}
 }
+
+// TestMoveSourceRuleIsTheMovesOwn (#2297): a VM-to-VM move's rule
+// (cloudburrow-move) admits the other VM beside cloudburrow-ssh, survives
+// the user's address moving, and goes alone when the move ends.
+func TestMoveSourceRuleIsTheMovesOwn(t *testing.T) {
+	f := fake(t)
+	p := open(t, f)
+	m, err := p.Create(ctx(t), spec("target"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rules := func() map[string]string {
+		out := map[string]string{}
+		rs, _ := f.Resource(m.IDs["nsg"])["properties"].(map[string]any)["securityRules"].([]any)
+		for _, r := range rs {
+			rm := r.(map[string]any)
+			out[rm["name"].(string)] = rm["properties"].(map[string]any)["sourceAddressPrefix"].(string)
+		}
+		return out
+	}
+	if err := p.AdmitMoveSource(ctx(t), m, "192.0.2.50/32"); err != nil {
+		t.Fatal(err)
+	}
+	if r := rules(); r["cloudburrow-move"] != "192.0.2.50/32" || r["cloudburrow-ssh"] == "" {
+		t.Fatalf("rules %v", r)
+	}
+	if _, err := p.UpdateSourceAddress(ctx(t), m, "198.51.100.77/32"); err != nil {
+		t.Fatal(err)
+	}
+	if r := rules(); r["cloudburrow-move"] != "192.0.2.50/32" || r["cloudburrow-ssh"] != "198.51.100.77/32" {
+		t.Fatalf("after the user's address moved, rules %v", r)
+	}
+	if err := p.RevokeMoveSource(ctx(t), m); err != nil {
+		t.Fatal(err)
+	}
+	if r := rules(); len(r) != 1 || r["cloudburrow-ssh"] != "198.51.100.77/32" {
+		t.Fatalf("after the move, rules %v; want cloudburrow-ssh alone", r)
+	}
+}

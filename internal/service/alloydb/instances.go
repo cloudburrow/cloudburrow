@@ -86,6 +86,9 @@ func (s *Server) createInstance(req *alloydbpb.CreateInstanceRequest) (*longrunn
 		if n < 1 || n > maxReadPoolNodes {
 			return nil, apierror.InvalidArgument("read_pool_config.node_count must be between 1 and %d", maxReadPoolNodes)
 		}
+		if err := s.checkClusterPoolNodes(c.GetName(), name, n); err != nil {
+			return nil, err
+		}
 	case alloydbpb.Instance_SECONDARY:
 		if !secondary {
 			return nil, apierror.InvalidArgument("cluster %s is a PRIMARY cluster: a SECONDARY instance belongs to a SECONDARY cluster", c.GetName())
@@ -110,6 +113,9 @@ func (s *Server) createInstance(req *alloydbpb.CreateInstanceRequest) (*longrunn
 	if err := checkInsights(in.GetQueryInsightsConfig()); err != nil {
 		return nil, err
 	}
+	if err := checkObservability(in, c); err != nil {
+		return nil, err
+	}
 	if err := checkMachine(in); err != nil {
 		return nil, err
 	}
@@ -125,6 +131,17 @@ func (s *Server) createInstance(req *alloydbpb.CreateInstanceRequest) (*longrunn
 	if s.opts.Engine == nil {
 		return nil, apierror.FailedPrecondition("AlloyDB instances need the instance's cluster: start CloudBurrow with --services alloydb")
 	}
+	// The cluster's key must unwrap its data key, which the instance's
+	// volume is encrypted with, and a restored primary's data's (#2313).
+	if _, err := s.openNamed(c.GetName()); err != nil {
+		return nil, err
+	}
+	var restoreDEK []byte
+	if in.GetInstanceType() == alloydbpb.Instance_PRIMARY && s.restores[c.GetName()] != "" {
+		if restoreDEK, err = s.restoreKey(c.GetName()); err != nil {
+			return nil, err
+		}
+	}
 	if req.GetValidateOnly() {
 		return s.validateOnly(locationOf(name), "create", name), nil
 	}
@@ -134,16 +151,16 @@ func (s *Server) createInstance(req *alloydbpb.CreateInstanceRequest) (*longrunn
 	if err != nil {
 		return nil, err
 	}
-	spec, err := s.specOf(in)
+	specs, err := s.nodeSpecs(in)
 	if err != nil {
 		return nil, err
 	}
+	spec := specs[0]
 	cluster := c.GetName()
 	restore := s.restores[cluster]
 	isPrimary := in.GetInstanceType() == alloydbpb.Instance_PRIMARY
 	s.background(op.Name, func(ctx context.Context) error {
-		e := s.opts.Engine
-		if err := e.Start(ctx, spec); err != nil {
+		if err := s.startNodes(ctx, specs); err != nil {
 			return err
 		}
 		if !isPrimary {
@@ -154,7 +171,7 @@ func (s *Server) createInstance(req *alloydbpb.CreateInstanceRequest) (*longrunn
 			return err
 		}
 		if restore != "" {
-			if err := e.Load(ctx, spec.Server, restore); err != nil {
+			if err := s.loadDump(ctx, spec.Server, restore, restoreDEK); err != nil {
 				return fmt.Errorf("load the restored data: %w", err)
 			}
 		}
@@ -178,6 +195,8 @@ func (s *Server) createInstance(req *alloydbpb.CreateInstanceRequest) (*longrunn
 		in.UpdateTime = timestamppb.New(s.now())
 		if isPrimary && restore != "" {
 			delete(s.restores, cluster)
+			delete(s.dataKeys, restoreKeyName(cluster))
+			delete(s.vaultRestores, cluster)
 		}
 		return clone(in), nil
 	})
@@ -248,6 +267,7 @@ func (s *Server) stampInstance(name string, in *alloydbpb.Instance, c *alloydbpb
 	}
 	s.stampAddresses(in, c)
 	stampPooling(in)
+	stampObservability(in)
 	in.Etag = etag()
 }
 
@@ -297,7 +317,10 @@ func (s *Server) stampAddresses(in *alloydbpb.Instance, c *alloydbpb.Cluster) {
 		}
 	case alloydbpb.Instance_READ_POOL:
 		zones := []string{region + "-a", region + "-b", region + "-c"}
-		for i := int32(0); i < in.GetReadPoolConfig().GetNodeCount(); i++ {
+		// The nodes its autoscaler scaled it to (#2278), at least its
+		// node_count.
+		n := max(in.GetReadPoolConfig().GetNodeCount(), s.autoNodes(in))
+		for i := int32(0); i < n; i++ {
 			in.Nodes = append(in.Nodes, &alloydbpb.Instance_Node{ZoneId: zones[int(i)%len(zones)], Id: id(int(i)), Ip: host, State: "RUNNING"})
 		}
 	}
@@ -352,7 +375,8 @@ func (s *Server) specOf(in *alloydbpb.Instance) (ServerSpec, error) {
 		return ServerSpec{}, apierror.NotFound("cluster %s", m[1])
 	}
 	spec := ServerSpec{Server: serverName(in.GetName()), Version: c.GetDatabaseVersion().String(),
-		Flags: map[string]string{}, Password: s.passwords[m[1]], Omni: s.omniSpec(m[1])}
+		Flags: map[string]string{}, Password: s.passwords[m[1]], Omni: s.omniSpec(m[1]), OracleFDW: s.oracleSpec(m[1]), Project: m[2], Location: m[3],
+		CPUs: in.GetMachineConfig().GetCpuCount()}
 	for k, v := range in.GetDatabaseFlags() {
 		spec.Flags[k] = v
 	}
@@ -372,6 +396,12 @@ func (s *Server) specOf(in *alloydbpb.Instance) (ServerSpec, error) {
 		spec.PITR = s.pitrOn(c)
 	}
 	spec.Pooler = poolerOf(in)
+	// Advanced query insights' query length, for the Active queries
+	// view's texts (#2353).
+	spec.ActivityQuerySize = ActivityQuerySize(in)
+	if err := s.applyKey(&spec, m[1]); err != nil {
+		return spec, err
+	}
 	return spec, nil
 }
 
@@ -471,6 +501,9 @@ func (s *Server) UpdateInstance(ctx context.Context, req *alloydbpb.UpdateInstan
 	if src.GetEtag() != "" && src.GetEtag() != cur.GetEtag() {
 		return nil, apierror.Aborted("etag %q does not match the instance's", src.GetEtag())
 	}
+	if err := s.keyBlocks(m[1]); err != nil {
+		return nil, err
+	}
 	if cur.GetState() != alloydbpb.Instance_READY && cur.GetState() != alloydbpb.Instance_STOPPED {
 		return nil, apierror.FailedPrecondition("instance %s is %s; an update needs it READY", cur.GetName(), cur.GetState())
 	}
@@ -487,7 +520,13 @@ func (s *Server) UpdateInstance(ctx context.Context, req *alloydbpb.UpdateInstan
 		if !ok {
 			return nil, apierror.InvalidArgument("update_mask path %q is not a field UpdateInstance can change", p)
 		}
-		if top == "machine_config" && strings.Contains(p, ".") {
+		if top == "observability_config" && strings.Contains(p, ".") {
+			// One of advanced query insights' settings (#2353):
+			// observability_config.enabled keeps the others.
+			if err := setObservabilityField(next, src, strings.TrimPrefix(p, "observability_config.")); err != nil {
+				return nil, err
+			}
+		} else if top == "machine_config" && strings.Contains(p, ".") {
 			if next.MachineConfig == nil {
 				next.MachineConfig = &alloydbpb.Instance_MachineConfig{}
 			}
@@ -501,14 +540,21 @@ func (s *Server) UpdateInstance(ctx context.Context, req *alloydbpb.UpdateInstan
 		}
 	}
 	if next.GetInstanceType() == alloydbpb.Instance_READ_POOL {
-		if n := next.GetReadPoolConfig().GetNodeCount(); n < 1 || n > maxReadPoolNodes {
+		n := next.GetReadPoolConfig().GetNodeCount()
+		if n < 1 || n > maxReadPoolNodes {
 			return nil, apierror.InvalidArgument("read_pool_config.node_count must be between 1 and %d", maxReadPoolNodes)
+		}
+		if err := s.checkClusterPoolNodes(m[1], cur.GetName(), n); err != nil {
+			return nil, err
 		}
 	}
 	if next.GetMachineConfig().GetCpuCount() != cur.GetMachineConfig().GetCpuCount() && next.GetMachineConfig().GetMachineType() == cur.GetMachineConfig().GetMachineType() {
 		next.MachineConfig.MachineType = ""
 	}
 	if err := checkInsights(next.GetQueryInsightsConfig()); err != nil {
+		return nil, err
+	}
+	if err := checkObservability(next, s.clusters[m[1]]); err != nil {
 		return nil, err
 	}
 	if err := checkMachine(next); err != nil {
@@ -518,7 +564,14 @@ func (s *Server) UpdateInstance(ctx context.Context, req *alloydbpb.UpdateInstan
 		return nil, err
 	}
 	stampPooling(next)
+	stampObservability(next)
 	c := s.clusters[m[1]]
+	// Advanced query insights turned on or off, or their query length
+	// changed, restart a PostgreSQL 17 or earlier cluster's instance
+	// (#2353).
+	if observabilityRestarts(cur, next, c.GetDatabaseVersion()) {
+		restart = true
+	}
 	if err := checkFlags(next.GetDatabaseFlags(), c.GetDatabaseVersion()); err != nil {
 		return nil, err
 	}
@@ -542,29 +595,72 @@ func (s *Server) UpdateInstance(ctx context.Context, req *alloydbpb.UpdateInstan
 		return nil, err
 	}
 	name := cur.GetName()
-	if !restart && !stop && !start {
+	// A read pool's node_count scales it: the added nodes' servers start
+	// and the removed ones' are deleted, while the others serve on
+	// (nodes.go); a stopped instance's change applies when it starts.
+	was, now := nodeCount(cur), nodeCount(next)
+	scale := was != now && next.GetActivationPolicy() != alloydbpb.Instance_NEVER && !stop
+	if !restart && !stop && !start && !scale {
 		s.instances[name] = next
 		s.finishOp(op.Name, clone(next), nil)
 		return clone(s.ops[op.Name]), nil
 	}
 	prev := cur
+	specs, err := s.nodeSpecs(next)
+	if err != nil {
+		return nil, err
+	}
+	var removed []string
+	for i := now; i < was; i++ {
+		removed = append(removed, nodeServer(name, i))
+	}
+	all := serversOf(cur)
+	if !restart && !stop && !start {
+		// Scaling alone: the instance stays READY, reconciling.
+		next.Reconciling = true
+		s.instances[name] = next
+		added := specs[min(was, now):]
+		s.background(op.Name, func(ctx context.Context) error {
+			if s.opts.Engine == nil {
+				return nil
+			}
+			if err := s.startNodes(ctx, added); err != nil {
+				return err
+			}
+			return s.removeNodes(ctx, removed)
+		}, func(err error) (proto.Message, error) {
+			in, ok := s.instances[name]
+			if !ok {
+				return nil, err
+			}
+			in.Reconciling = false
+			if err != nil {
+				s.instances[name] = prev
+				return nil, err
+			}
+			return clone(in), nil
+		})
+		return op, nil
+	}
 	next.State = alloydbpb.Instance_MAINTENANCE
 	if stop {
 		next.State = alloydbpb.Instance_STOPPED
 	}
 	s.instances[name] = next
-	spec, err := s.specOf(next)
-	if err != nil {
-		return nil, err
-	}
 	s.background(op.Name, func(ctx context.Context) error {
 		if s.opts.Engine == nil {
 			return nil
 		}
 		if stop {
-			return s.opts.Engine.Stop(ctx, spec.Server)
+			if err := s.stopNodes(ctx, all); err != nil {
+				return err
+			}
+			return s.removeNodes(ctx, removed)
 		}
-		return s.opts.Engine.Start(ctx, spec)
+		if err := s.startNodes(ctx, specs); err != nil {
+			return err
+		}
+		return s.removeNodes(ctx, removed)
 	}, func(err error) (proto.Message, error) {
 		in, ok := s.instances[name]
 		if !ok {
@@ -621,12 +717,12 @@ func (s *Server) DeleteInstance(_ context.Context, req *alloydbpb.DeleteInstance
 	if err != nil {
 		return nil, err
 	}
-	name, srv := in.GetName(), serverName(in.GetName())
+	name, servers := in.GetName(), serversOf(in)
 	s.background(op.Name, func(ctx context.Context) error {
 		if s.opts.Engine == nil {
 			return nil
 		}
-		return s.opts.Engine.Remove(ctx, srv)
+		return s.removeNodes(ctx, servers)
 	}, func(err error) (proto.Message, error) {
 		if err != nil {
 			if in, ok := s.instances[name]; ok {
@@ -639,6 +735,7 @@ func (s *Server) DeleteInstance(_ context.Context, req *alloydbpb.DeleteInstance
 		}
 		delete(s.instances, name)
 		delete(s.epochs, name)
+		delete(s.autoscale, name)
 		return nil, nil
 	})
 	return op, nil
@@ -722,10 +819,11 @@ func (s *Server) waitOps(ctx context.Context, names []string) {
 	}
 }
 
-// restartLike runs a restart of an instance's server, for RestartInstance,
-// FailoverInstance and InjectFault; swap exchanges a REGIONAL primary's
-// nodes.
-func (s *Server) restartLike(verb, name, requestID string, validate, swap bool, check func(*alloydbpb.Instance) error) (*longrunningpb.Operation, error) {
+// restartLike runs a restart of an instance's servers, for
+// RestartInstance, FailoverInstance and InjectFault: those of the nodes
+// nodeIDs names, or every node's when none; swap exchanges a REGIONAL
+// primary's nodes.
+func (s *Server) restartLike(verb, name, requestID string, validate, swap bool, nodeIDs []string, check func(*alloydbpb.Instance) error) (*longrunningpb.Operation, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if op, ok := s.replay(requestID); ok {
@@ -751,12 +849,25 @@ func (s *Server) restartLike(verb, name, requestID string, validate, swap bool, 
 		return nil, err
 	}
 	in.State = alloydbpb.Instance_MAINTENANCE
-	srv := serverName(name)
+	servers := serversOf(in)
+	if len(nodeIDs) > 0 {
+		want := map[string]bool{}
+		for _, id := range nodeIDs {
+			want[id] = true
+		}
+		var some []string
+		for i, n := range in.GetNodes() {
+			if want[n.GetId()] && i < len(servers) {
+				some = append(some, servers[i])
+			}
+		}
+		servers = some
+	}
 	s.background(op.Name, func(ctx context.Context) error {
 		if s.opts.Engine == nil {
 			return nil
 		}
-		return s.opts.Engine.Restart(ctx, srv)
+		return s.restartNodes(ctx, servers)
 	}, func(err error) (proto.Message, error) {
 		in, ok := s.instances[name]
 		if !ok {
@@ -778,7 +889,7 @@ func (s *Server) restartLike(verb, name, requestID string, validate, swap bool, 
 }
 
 func (s *Server) RestartInstance(_ context.Context, req *alloydbpb.RestartInstanceRequest) (*longrunningpb.Operation, error) {
-	return s.restartLike("restart", req.GetName(), req.GetRequestId(), req.GetValidateOnly(), false, func(in *alloydbpb.Instance) error {
+	return s.restartLike("restart", req.GetName(), req.GetRequestId(), req.GetValidateOnly(), false, req.GetNodeIds(), func(in *alloydbpb.Instance) error {
 		ids := map[string]bool{}
 		for _, n := range append([]*alloydbpb.Instance_Node{in.GetWritableNode()}, in.GetNodes()...) {
 			ids[n.GetId()] = true
@@ -796,7 +907,7 @@ func (s *Server) RestartInstance(_ context.Context, req *alloydbpb.RestartInstan
 }
 
 func (s *Server) FailoverInstance(_ context.Context, req *alloydbpb.FailoverInstanceRequest) (*longrunningpb.Operation, error) {
-	return s.restartLike("failover", req.GetName(), req.GetRequestId(), req.GetValidateOnly(), true, func(in *alloydbpb.Instance) error {
+	return s.restartLike("failover", req.GetName(), req.GetRequestId(), req.GetValidateOnly(), true, nil, func(in *alloydbpb.Instance) error {
 		if in.GetInstanceType() != alloydbpb.Instance_PRIMARY || in.GetAvailabilityType() != alloydbpb.Instance_REGIONAL {
 			// UNVERIFIED: Google's message.
 			// (re-read 2026-11-23: docs.cloud.google.com/alloydb/docs/reference/rest.)
@@ -810,7 +921,7 @@ func (s *Server) InjectFault(_ context.Context, req *alloydbpb.InjectFaultReques
 	if req.GetFaultType() != alloydbpb.InjectFaultRequest_STOP_VM {
 		return nil, apierror.InvalidArgument("fault_type must be STOP_VM")
 	}
-	return s.restartLike("injectFault", req.GetName(), req.GetRequestId(), req.GetValidateOnly(), true, func(in *alloydbpb.Instance) error {
+	return s.restartLike("injectFault", req.GetName(), req.GetRequestId(), req.GetValidateOnly(), true, nil, func(in *alloydbpb.Instance) error {
 		if in.GetInstanceType() != alloydbpb.Instance_PRIMARY {
 			return apierror.FailedPrecondition("instance %s is not a primary instance", in.GetName())
 		}

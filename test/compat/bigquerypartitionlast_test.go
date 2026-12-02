@@ -25,9 +25,10 @@ import (
 //   - a dry run into a partition answers the query's statistics and schema
 //     and writes nothing;
 //   - tabledata.list of a partition takes a nested selectedFields (a.b);
-//   - CLONE, SNAPSHOT and RESTORE of a partition, and `$__UNPARTITIONED__`
-//     of an ingestion-time partitioned table as a destination, which
-//     BigQuery does not document, stay 501.
+//   - CLONE, SNAPSHOT and RESTORE of a partition, which BigQuery does not
+//     document, stay 501; `$__UNPARTITIONED__` of an ingestion-time
+//     partitioned table as a destination is refused 400 (#1458,
+//     UNVERIFIED, re-read 2026-11-30; it was 501).
 //
 // Measured first: each was 501.
 //
@@ -133,5 +134,5 @@ func TestBigQueryPartitionLast(t *testing.T) {
 	}
 	q = c.Query("SELECT 1 AS n")
 	q.Dst, q.WriteDisposition = ds.Table("pi$__UNPARTITIONED__"), bigquery.WriteAppend
-	wantAPIError(t, "query into pi$__UNPARTITIONED__", done(q.Run(ctx)), http.StatusNotImplemented, "")
+	wantAPIError(t, "query into pi$__UNPARTITIONED__", done(q.Run(ctx)), http.StatusBadRequest, "__UNPARTITIONED__")
 }

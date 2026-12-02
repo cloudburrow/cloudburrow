@@ -257,8 +257,41 @@ IAM is not enforced on any of it, as elsewhere (ADR-0004).
   checked by unwrapping the data key before each backup into the vault (`triggerBackup` and the
   scheduled ones) and each restore from it (`instances.restoreBackup` with `backupdrBackup`):
   while the key's version is disabled or destroyed both fail `FAILED_PRECONDITION` naming the key,
-  and they work again once it is enabled. The backups themselves are Cloud SQL backup runs, the
-  dumps the Cloud SQL Admin API keeps; they are not encrypted with the key. The console's Create
+  and they work again once it is enabled. What the key encrypts follows Google's table of
+  workloads (docs re-read 2026-11-30:
+  <https://docs.cloud.google.com/backup-disaster-recovery/docs/concepts/cmek>):
+  - **Compute Engine instance: "Backup vault CMEK"** (#2321), "regardless of the instance's disk
+    encryption status". Each disk's snapshot of a VM's backup gets a data key of its own, its
+    storage sealed with it (the dm-crypt image Compute Engine's encrypted disks use), and the data
+    key is wrapped by a key derived from the vault's data key, so only a restore given that key
+    (`backups.restore`, a new VM or one of its disks) opens it. While the vault's key cannot be
+    used, the backup and the restore are `FAILED_PRECONDITION` naming the key. Restored disks
+    are of Google default encryption (restore keys are not served, above).
+  - **Compute Engine disk: "The source disk encryption key"**: a disk's snapshot keeps its
+    disk's key, as a snapshot does, and "You must store these backups in a backup vault that is
+    not configured with CMEK": `backupPlans.create` for `compute.googleapis.com/Disk` or
+    `RegionDisk` in a vault with a key is 400 naming it (#2321; the wording is CloudBurrow's,
+    UNVERIFIED (docs re-read 2026-11-30: <https://docs.cloud.google.com/backup-disaster-recovery/docs/concepts/cmek>): Google quotes no error).
+  - **Cloud SQL: "The source instance's encryption key"**: the backups are Cloud SQL backup runs,
+    the dumps the Cloud SQL Admin API keeps, which inherit the instance's key
+    ([cloudsql.md](cloudsql.md#customer-managed-encryption-keys-1538)), not the vault's.
+  - **AlloyDB cluster: "Backup vault CMEK key"**: "AlloyDB cluster backups use the Backup and DR
+    backup vault key to encrypt the backup, rather than the source cluster key"
+    (<https://docs.cloud.google.com/backup-disaster-recovery/docs/cloud-console/alloydb/alloydb-backup>),
+    so its dump and users are sealed with a key derived from the vault's data key, and its restore
+    (`clusters.restore` with `backupdrBackupSource` or `backupdrPitrSource`) is
+    FAILED_PRECONDITION while the vault's key cannot be used
+    ([alloydb.md](alloydb.md#customer-managed-encryption-keys-2313)).
+  - **Filestore instance: "Backup vault CMEK"** (#2321): the backup's copy of the share is sealed
+    (AES-256-GCM chunks, a random salt per file and a key derived from the vault's data key), and
+    a restore (`instances.create` with `fileShares[].sourceBackupdrBackup`) is
+    FAILED_PRECONDITION, with no instance made, while the vault's key cannot be used: "you cannot
+    restore a backup if the Cloud KMS CryptoKey Encrypter/Decrypter ... role is revoked"
+    (<https://docs.cloud.google.com/backup-disaster-recovery/docs/cloud-console/filestore/filestore-instance-restore>).
+    The restored instance is of Google default encryption unless it names a `kmsKeyName`, as
+    that page says.
+
+  A vault without a key keeps Google default encryption for every workload. The console's Create
   backup vault has the key, and a vault's page shows it.
 - **`resourceBackupConfigs.list`** answers a `ResourceBackupConfig` for each Cloud SQL instance
   of the project in the location (`-` for every one): `targetResource`

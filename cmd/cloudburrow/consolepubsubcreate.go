@@ -136,7 +136,7 @@ func topicFromForm(project, name string, values map[string]string) (*pubsubpb.To
 // headings as Edit subscription.
 func subscriptionCreateFields() []console.Field {
 	const delivery, retries, deadLetter = "Delivery", "Retry policy", "Dead lettering"
-	return []console.Field{
+	fields := []console.Field{
 		{Name: "name", Label: "Subscription ID", Type: "text", Required: true,
 			Help:    "3-255 characters, starting with a letter.",
 			Pattern: `^[A-Za-z][A-Za-z0-9._~%+\-]{2,254}$`},
@@ -171,6 +171,8 @@ func subscriptionCreateFields() []console.Field {
 			Help: "5 to 100. After this many delivery attempts a message is published to the dead-letter topic."},
 		pubsubLabelsField("", "Labels", pubsubCreateLabelsHelp),
 	}
+	// With a push endpoint only, as subscriptionFromForm checks (#2341).
+	return insertFieldsAfter(fields, "pushAttributes", pushAuthFields("", delivery)...)
 }
 
 // subscriptionFromForm is the subscription Create subscription describes. A
@@ -203,9 +205,12 @@ func subscriptionFromForm(project, topic string, values map[string]string) (*pub
 	}
 	if ep := strings.TrimSpace(values["pushEndpoint"]); ep != "" {
 		sub.PushConfig = &pubsubpb.PushConfig{PushEndpoint: ep, Attributes: attrs}
+		applyPushAuth(sub.PushConfig, values)
 		if sub.EnableExactlyOnceDelivery {
 			errs = append(errs, errors.New(pubsubExactlyOncePush))
 		}
+	} else if pushAuthWithoutEndpoint(values) {
+		errs = append(errs, errPushAuthWithoutEndpoint)
 	} else if len(attrs) > 0 {
 		// As Edit subscription refuses them: the emulator would store the
 		// attributes on a pull subscription, which they do nothing for.

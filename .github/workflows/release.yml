@@ -106,6 +106,15 @@ jobs:
           # Exact patch, so the compiler that builds a release is recorded:
           # dependencies.json toolchain.goRelease (#695).
           go-version: "1.27.4"
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
 
       # A release must not ship something the checks would have rejected.
       - run: make check
@@ -323,8 +332,9 @@ jobs:
     name: build the BigQuery emulator
     needs: require-ci-green
     runs-on: ubuntu-latest
-    # Two ~200 MB Go builds, 8.5 minutes cold on ubuntu-latest.
-    timeout-minutes: 40
+    # Two ~200 MB Go builds, 8.5 minutes cold on ubuntu-latest (5.3 to 6.6
+    # in the last releases); 15, as no job may run longer (docs/ci.md).
+    timeout-minutes: 15
     outputs:
       sums: ${{ steps.sums.outputs.sums }}
     steps:
@@ -365,6 +375,7 @@ jobs:
   # one this checkout's sources.json and patches give: never a fallback to a
   # build of its own, a cache, or an unpinned file. It hands the build jobs
   # the same artifact, archive and SHA256SUMS-<arch>, the build job used to.
+  # ci.yml's build job fetches the same pinned amd64 archive (#2336).
   spanner-emulator:
     name: fetch the Spanner emulator linux/${{ matrix.arch }}
     needs: require-ci-green
@@ -377,58 +388,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ env.RELEASE_REF }}
+      # scripts/spanner-emulator-fetch.sh, which ci.yml's build job runs too
+      # (#2336): any status but 0, including 3 (no build pinned for these
+      # patches), fails the release.
       - name: Download the pinned archive and check it
         env:
           GH_TOKEN: ${{ github.token }}
-          ARCH: ${{ matrix.arch }}
-        run: |
-          set -euo pipefail
-          pin=third_party/spanner-emulator/prebuilt.json
-          version=$(bash scripts/spanner-emulator-binaries.sh -version)
-          pinned=$(jq -r .version "$pin")
-          tag=$(jq -r .release "$pin")
-          sum=$(jq -r --arg a "$ARCH" '.sha256[$a] // ""' "$pin")
-          if [ "$pinned" != "$version" ] || [ "$tag" != "spanner-emulator-$version" ]; then
-            echo "::error title=Spanner emulator not pinned::$pin pins $pinned ($tag), but this checkout's patches are $version: run spanner-emulator-publish.yml on this commit and copy its release's prebuilt.json over $pin"
-            exit 1
-          fi
-          if ! printf '%s' "$sum" | grep -Eqx '[0-9a-f]{64}'; then
-            echo "::error title=Spanner emulator not pinned::$pin pins no SHA-256 for linux/$ARCH: run spanner-emulator-publish.yml and copy its release's prebuilt.json over $pin"
-            exit 1
-          fi
-          archive="spanner-emulator-$version-linux-$ARCH.tar.gz"
-          mkdir -p "$RUNNER_TEMP/spanner-emulator"
-          cd "$RUNNER_TEMP/spanner-emulator"
-          if ! gh release download "$tag" --repo "$GITHUB_REPOSITORY" --pattern "$archive"; then
-            echo "::error title=Spanner emulator missing::$archive is not in the release $tag"
-            exit 1
-          fi
-          echo "$sum  $archive" > "SHA256SUMS-$ARCH"
-          if ! sha256sum -c "SHA256SUMS-$ARCH"; then
-            echo "::error title=Spanner emulator sum mismatch::$archive in $tag is not the build $pin pins ($sum)"
-            exit 1
-          fi
-          got=$(tar -tzf "$archive" | sort | paste -sd' ' -)
-          if [ "$got" != "emulator_main gateway_main licenses.txt.gz" ]; then
-            echo "::error::$archive holds $got, want emulator_main gateway_main licenses.txt.gz"
-            exit 1
-          fi
-          ls -l
-      # The amd64 build, under the key ci.yml's build job restores, so CI
-      # tests this build's inputs without building them (#2263; the same
-      # path and key as spanner-emulator.yml). A save under a key already
-      # cached does nothing; the release itself never reads the cache.
-      - name: Stage the amd64 archive for ci.yml
-        if: matrix.arch == 'amd64'
-        run: |
-          mkdir -p "$RUNNER_TEMP/spanner-emulator-linux-amd64"
-          cp "$RUNNER_TEMP"/spanner-emulator/spanner-emulator-*-linux-amd64.tar.gz "$RUNNER_TEMP"/spanner-emulator/SHA256SUMS-amd64 "$RUNNER_TEMP/spanner-emulator-linux-amd64/"
-      - name: Save the amd64 archive for ci.yml
-        if: matrix.arch == 'amd64'
-        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/spanner-emulator-linux-amd64
-          key: spanner-emulator-linux-amd64-${{ hashFiles('third_party/spanner-emulator/sources.json', 'third_party/spanner-emulator/Dockerfile.tail', 'third_party/spanner-emulator/patches/**', 'scripts/spanner-emulator-binaries.sh') }}
+        run: sh scripts/spanner-emulator-fetch.sh -arch "${{ matrix.arch }}" -out "$RUNNER_TEMP/spanner-emulator"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: spanner-emulator-linux-${{ matrix.arch }}
@@ -450,9 +416,10 @@ jobs:
       (needs.runtime-image-publish.result == 'success' ||
        (needs.runtime-image-publish.result == 'skipped' && !(startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.release_tag, 'v'))))
     runs-on: ubuntu-latest
-    # 20: the embedded BigQuery emulator is built once, and the Spanner
-    # emulator fetched once, by the jobs above (#1087, #2029, #2332).
-    timeout-minutes: 20
+    # The embedded BigQuery emulator is built once, and the Spanner emulator
+    # fetched once, by the jobs above (#1087, #2029, #2332): 3.8 to 12.4
+    # minutes in the last releases, the darwin builds the longest.
+    timeout-minutes: 15
     strategy:
       matrix:
         include:
@@ -470,6 +437,15 @@ jobs:
           # Exact patch, so the compiler that builds a release is recorded:
           # dependencies.json toolchain.goRelease (#695).
           go-version: "1.27.4"
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
 
       # The emulator the bigquery-emulator job built, each file checked
       # against the sums it reported (#1087).
@@ -616,7 +592,8 @@ jobs:
   # maintainer adds; without them (a fork, or before they are added) the job
   # passes with a notice and the release ships the unsigned archives. A dry
   # run signs too, so signing can be checked without publishing anything.
-  # It runs nothing from the source tree: only the already-built artifacts.
+  # It runs nothing from the source tree: only the already-built artifacts,
+  # and it reads one file from it, the CLI's entitlements.
   sign-macos:
     name: sign and notarize darwin
     needs: build
@@ -671,6 +648,16 @@ jobs:
           path: dist
           merge-multiple: true
 
+      # The CLI's entitlements, data only: nothing from the tree runs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ env.RELEASE_REF }}
+          path: src
+          sparse-checkout: deploy/macos
+          sparse-checkout-cone-mode: false
+          persist-credentials: false
+        if: steps.secrets.outputs.present == 'true'
+
       # A throwaway keychain holding only the Developer ID certificate, with
       # a random password nobody knows; codesign is the only tool allowed to
       # use the key. The .p12 is deleted as soon as it is imported.
@@ -719,6 +706,12 @@ jobs:
 
       # Hardened runtime and a secure timestamp are both required for
       # notarization. --force replaces the ad-hoc signature Go's linker adds.
+      # The CLI is signed with deploy/macos/cloudburrow.entitlements: the
+      # hardened runtime kills a process that runs wazero's compiled code
+      # (Speech's whisper.cpp, rnnoise and AMR, OCR's Tesseract) without
+      # com.apple.security.cs.allow-unsigned-executable-memory, which is
+      # how v0.10.0 died on its first transcription. The runner and its
+      # dylibs need no entitlements.
       - name: Sign the darwin binaries
         if: steps.secrets.outputs.present == 'true'
         env:
@@ -726,6 +719,8 @@ jobs:
         run: |
           set -eu
           keychain="${RUNNER_TEMP}/cloudburrow-signing.keychain-db"
+          entitlements=src/deploy/macos/cloudburrow.entitlements
+          plutil -lint "${entitlements}"
           mkdir -p work
           set --
           for archive in dist/cloudburrow_*_darwin_*.tar.gz; do
@@ -740,8 +735,16 @@ jobs:
           runner=""
           for r in work/cloudburrow_*_darwin_arm64/litert-lm/cloudburrow_generate; do [ -x "${r}" ] && runner="${r}"; done
           [ -n "${runner}" ] || { echo "::error::the darwin/arm64 archive has no litert-lm/cloudburrow_generate"; exit 1; }
-          for bin in work/*/litert-lm/*.dylib work/*/litert-lm/cloudburrow_generate work/*/cloudburrow; do
+          for bin in work/*/litert-lm/*.dylib work/*/litert-lm/cloudburrow_generate; do
             codesign --force --options runtime --timestamp --keychain "${keychain}" --sign "${IDENTITY}" "${bin}"
+          done
+          for bin in work/*/cloudburrow; do
+            codesign --force --options runtime --timestamp --entitlements "${entitlements}" --keychain "${keychain}" --sign "${IDENTITY}" "${bin}"
+            codesign -d --entitlements - --xml "${bin}" 2>/dev/null > "${RUNNER_TEMP}/entitlements.plist"
+            [ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.cs.allow-unsigned-executable-memory' "${RUNNER_TEMP}/entitlements.plist" 2>&1)" = true ] \
+              || { echo "::error::${bin} is signed without deploy/macos/cloudburrow.entitlements"; exit 1; }
+          done
+          for bin in work/*/litert-lm/*.dylib work/*/litert-lm/cloudburrow_generate work/*/cloudburrow; do
             codesign --verify --strict --verbose=2 "${bin}"
             details="$(codesign -dv --verbose=2 "${bin}" 2>&1)"
             echo "${details}"
@@ -752,6 +755,37 @@ jobs:
             echo "${details}" | grep -q 'flags=.*(runtime)' \
               || { echo "::error::${bin} is not signed with the hardened runtime"; exit 1; }
           done
+
+      # The signed CLIs run every embedded WebAssembly module through
+      # wazero's compiler, under the signature being shipped, before it is
+      # notarized. GitHub's macOS runners (VMs, SIP disabled) do not enforce
+      # the hardened runtime (probe run 46625383249), so there this shows the
+      # CLIs run their WebAssembly, not that the entitlement is present: the
+      # codesign -d checks in the signing step and after re-packaging hold
+      # that. A copy re-signed ad hoc without entitlements tells which kind
+      # of runner this is, and the step says so. amd64 runs under Rosetta.
+      - name: Run the signed CLIs' WebAssembly self-test
+        if: steps.secrets.outputs.present == 'true'
+        timeout-minutes: 5
+        run: |
+          set -eu
+          for bin in work/*_darwin_arm64/cloudburrow; do
+            "${bin}" selftest wasm
+            cp "${bin}" "${RUNNER_TEMP}/cb-bare"
+            codesign --force --options runtime --sign - "${RUNNER_TEMP}/cb-bare"
+            sip="$(csrutil status 2>&1)"
+            if "${RUNNER_TEMP}/cb-bare" selftest wasm > /dev/null; then
+              echo "::notice::this runner does not enforce the hardened runtime (${sip}): the self-test shows the signed CLI runs its WebAssembly; its entitlement is checked with codesign -d"
+            else
+              echo "this runner enforces the hardened runtime: an unentitled copy was killed (exit $?), the signed CLI ran"
+            fi
+            rm -f "${RUNNER_TEMP}/cb-bare"
+          done
+          if arch -x86_64 /usr/bin/true 2>/dev/null; then
+            for bin in work/*_darwin_amd64/cloudburrow; do arch -x86_64 "${bin}" selftest wasm; done
+          else
+            echo "::warning::Rosetta is not installed on this runner; the darwin/amd64 CLI's self-test did not run"
+          fi
 
       # notarytool takes a zip, not a tarball or a bare binary; one zip holds
       # both. A bare Mach-O cannot have its ticket stapled, so Gatekeeper
@@ -808,6 +842,23 @@ jobs:
             COPYFILE_DISABLE=1 tar --no-mac-metadata -czf "dist/${name}.tar.gz" -C work "${name}"
             (cd dist && shasum -a 256 "${name}.tar.gz" > "${name}.tar.gz.sha256" && cat "${name}.tar.gz.sha256")
           done
+          # What ships, read back from the archives: each CLI is signed with
+          # the hardened runtime and carries the entitlement wazero needs.
+          check="${RUNNER_TEMP}/cloudburrow-shipped"
+          for archive in dist/cloudburrow_*_darwin_*.tar.gz; do
+            rm -rf "${check}" && mkdir -p "${check}"
+            tar -xzf "${archive}" -C "${check}"
+            for bin in "${check}"/*/cloudburrow; do
+              codesign --verify --strict "${bin}"
+              codesign -dv "${bin}" 2>&1 | grep -q 'flags=0x[0-9a-f]*([a-z,]*runtime' \
+                || { echo "::error::${archive}'s CLI is not signed with the hardened runtime"; exit 1; }
+              codesign -d --entitlements - --xml "${bin}" 2>/dev/null > "${check}.plist"
+              [ "$(/usr/libexec/PlistBuddy -c 'Print :com.apple.security.cs.allow-unsigned-executable-memory' "${check}.plist" 2>&1)" = true ] \
+                || { echo "::error::${archive}'s CLI does not carry com.apple.security.cs.allow-unsigned-executable-memory"; exit 1; }
+              echo "${archive}: hardened runtime, allow-unsigned-executable-memory"
+            done
+          done
+          rm -rf "${check}" "${check}.plist"
           {
             echo "## macOS signing"
             echo
@@ -853,7 +904,8 @@ jobs:
     # without shipping anything.
     if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.release_tag, 'v')
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # Under a minute in the last releases.
+    timeout-minutes: 15
     # One of the two jobs with write access to the repository (promote is the
     # other), and it runs nothing from the source tree beyond the
     # already-built artifacts.
@@ -992,7 +1044,8 @@ jobs:
           - { os: macos-latest, platform: darwin/arm64, brew: true }
           - { os: macos-15-intel, platform: darwin/amd64, brew: true }
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # 0.8 to 3.7 minutes in the last releases.
+    timeout-minutes: 15
     permissions:
       contents: read
       # gh attestation verify reads the release's attestations.
@@ -1078,7 +1131,8 @@ jobs:
     needs: publish
     if: startsWith(github.ref, 'refs/tags/v') || startsWith(inputs.release_tag, 'v')
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    # About a minute in the last release.
+    timeout-minutes: 15
     permissions:
       contents: write
     steps:
@@ -1088,6 +1142,15 @@ jobs:
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: "1.27.4"
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
       - name: Stage the mirror, checking every file against its pin
         env:
           GH_TOKEN: ${{ github.token }}

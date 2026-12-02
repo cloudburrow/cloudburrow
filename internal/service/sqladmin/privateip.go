@@ -160,6 +160,9 @@ func (s *Server) assignNetworkingLocked(next *Spec) error {
 	if err := checkAutoConnections(*next); err != nil {
 		return err
 	}
+	if err := checkPSCAutoDNS(*next); err != nil {
+		return err
+	}
 	pn := next.privateNetwork()
 	if !next.publicIP() && pn == "" && !next.pscEnabled() {
 		// UNVERIFIED wording (re-read 2026-11-22:
@@ -170,12 +173,37 @@ func (s *Server) assignNetworkingLocked(next *Spec) error {
 		next.PrivateIP, next.PrivateNetwork = "", ""
 		return nil
 	}
+	ranges, names, err := s.privateRangesLocked(*next, pn)
+	if err != nil {
+		return err
+	}
+	if next.PrivateIP != "" && next.PrivateNetwork == pn {
+		if ip := net.ParseIP(next.PrivateIP); ip != nil {
+			for _, n := range names {
+				if ranges[n].Contains(ip) {
+					return nil
+				}
+			}
+		}
+	}
+	next.PrivateIP = ""
+	ip, err := s.freePrivateIPLocked(*next)
+	if err != nil {
+		return err
+	}
+	next.PrivateIP, next.PrivateNetwork = ip, pn
+	return nil
+}
+
+// privateRangesLocked are the allocated ranges spec's private IP on
+// network pn is taken from, by name, and their names in order.
+func (s *Server) privateRangesLocked(spec Spec, pn string) (map[string]*net.IPNet, []string, error) {
 	ranges := map[string]*net.IPNet{}
 	var nets Networks
 	if s.networks != nil {
 		nets = s.networks()
 	}
-	named, _ := next.ipConfig()["allocatedIpRange"].(string)
+	named, _ := spec.ipConfig()["allocatedIpRange"].(string)
 	switch {
 	case nets == nil:
 		ranges[""] = fallbackPrivateRange
@@ -191,28 +219,44 @@ func (s *Server) assignNetworkingLocked(next *Spec) error {
 		// failure is NETWORK_NOT_PEERED (configure-private-ip). The
 		// wording around it is UNVERIFIED (re-read 2026-11-22:
 		// https://docs.cloud.google.com/sql/docs/postgres/configure-private-ip).
-		return Errorf(http.StatusBadRequest, "Invalid request: Incorrect Service Networking config for instance: %s:%s:NETWORK_NOT_PEERED. "+
-			"Allocate an IP range for private services access on %s (a global address with purpose VPC_PEERING).", next.Project, next.Name, pn)
+		return nil, nil, Errorf(http.StatusBadRequest, "Invalid request: Incorrect Service Networking config for instance: %s:%s:NETWORK_NOT_PEERED. "+
+			"Allocate an IP range for private services access on %s (a global address with purpose VPC_PEERING).", spec.Project, spec.Name, pn)
 	}
 	names := make([]string, 0, len(ranges))
 	for n := range ranges {
 		names = append(names, n)
 	}
 	sort.Strings(names)
-	if next.PrivateIP != "" && next.PrivateNetwork == pn {
-		if ip := net.ParseIP(next.PrivateIP); ip != nil {
-			for _, n := range names {
-				if ranges[n].Contains(ip) {
-					return nil
-				}
-			}
-		}
+	return ranges, names, nil
+}
+
+// freePrivateIPLocked is the first free address (from .3, as Cloud SQL's
+// first instance in a range has) of spec's private ranges: one no other
+// instance, nor a read pool node (#1524), nor spec itself already has.
+// The caller holds s.emu.
+func (s *Server) freePrivateIPLocked(spec Spec) (string, error) {
+	pn := spec.privateNetwork()
+	ranges, names, err := s.privateRangesLocked(spec, pn)
+	if err != nil {
+		return "", err
 	}
 	used := map[string]bool{}
+	if spec.PrivateNetwork == pn && spec.PrivateIP != "" {
+		used[spec.PrivateIP] = true
+	}
+	for _, ip := range spec.NodeIPs {
+		used[ip] = true
+	}
 	if s.writes != nil {
 		for name, c := range s.writes.byName {
-			if name != next.Name && c.spec.PrivateNetwork == pn && c.spec.PrivateIP != "" {
+			if name == spec.Name || c.spec.PrivateNetwork != pn {
+				continue
+			}
+			if c.spec.PrivateIP != "" {
 				used[c.spec.PrivateIP] = true
+			}
+			for _, ip := range c.spec.NodeIPs {
+				used[ip] = true
 			}
 		}
 	}
@@ -225,12 +269,11 @@ func (s *Server) assignNetworkingLocked(next *Spec) error {
 			b := make(net.IP, 4)
 			binary.BigEndian.PutUint32(b, base+off)
 			if !used[b.String()] {
-				next.PrivateIP, next.PrivateNetwork = b.String(), pn
-				return nil
+				return b.String(), nil
 			}
 		}
 	}
-	return Errorf(http.StatusBadRequest, "Invalid request: Couldn't find free blocks in allocated IP ranges on %s.", pn)
+	return "", Errorf(http.StatusBadRequest, "Invalid request: Couldn't find free blocks in allocated IP ranges on %s.", pn)
 }
 
 // ipAddressesJSON is the instance's ipAddresses: PRIMARY unless
@@ -262,6 +305,12 @@ type PrivateEndpoint struct {
 	// a Dataflow job's private services relay sends the private IP's
 	// connections to (#2215).
 	HostAddr, PoolerHostAddr string
+	// AutoDNSNames are the names Private Service Connect's DNS automation
+	// records for the instance's automatic endpoints (#2348): "a
+	// per-instance DNS record in all networks configured with Private
+	// Service Connect auto-connections". Only a service attachment's
+	// endpoint has them.
+	AutoDNSNames []string
 }
 
 // PrivateEndpoints are every created instance's private IPs, for Compute
@@ -286,9 +335,27 @@ func (s *Server) PSCAttachment(link, consumer string) (ep PrivateEndpoint, accep
 	return a.ep, accepted, true
 }
 
+// PSCPublisher is the instance that publishes a service attachment.
+type PSCPublisher struct {
+	Project, Instance, DNSName, DatabaseVersion string
+}
+
+// PSCInstance resolves a Private Service Connect instance's service
+// attachment (pscServiceAttachmentLink) to the instance (#2257), for a
+// Database Migration Service destination profile that reaches it so.
+func (s *Server) PSCInstance(link string) (PSCPublisher, bool) {
+	a, ok := s.endpointSnapshot().psc[link]
+	if !ok {
+		return PSCPublisher{}, false
+	}
+	return PSCPublisher{Project: a.project, Instance: a.ep.Instance, DNSName: dnsName(a.project, a.ep.Instance) + ".",
+		DatabaseVersion: a.ep.DatabaseVersion}, true
+}
+
 type pscAttachment struct {
 	ep      PrivateEndpoint
 	allowed []string
+	project string
 }
 
 type endpoints struct {
@@ -310,6 +377,9 @@ func (s *Server) endpointSnapshot() endpoints {
 	var out endpoints
 	if s.writes != nil {
 		out.psc = map[string]pscAttachment{}
+		// The write endpoint names (#2348), recorded at their cluster
+		// primary's automatic endpoints.
+		writeNames := s.writeEndpointsLocked()
 		for _, c := range s.writes.byName {
 			sp := c.spec
 			if sp.Stopped() {
@@ -329,6 +399,29 @@ func (s *Server) endpointSnapshot() endpoints {
 			if sp.PrivateIP != "" {
 				out.private = append(out.private, ep)
 			}
+			// Each read pool node's own private IP reaches its server
+			// alone (#1524), and its pooler (#2345); the pool's, its read
+			// endpoint's Service.
+			var nodes []PrivateEndpoint
+			if pe, ok := c.engine.(*poolEngine); ok {
+				for i := 1; i <= sp.NodeCount; i++ {
+					nep := PrivateEndpoint{Network: sp.PrivateNetwork, Instance: sp.Name,
+						Server: poolNodeServer(sp.ServerName(), i), DatabaseVersion: sp.DatabaseVersion, PoolerPort: ep.PoolerPort}
+					if i-1 < len(sp.NodeIPs) {
+						nep.IP = sp.NodeIPs[i-1]
+					}
+					if ne := pe.node(i); ne != nil {
+						nep.HostAddr = ne.Addr()
+						if p, ok := ne.(interface{ PoolerAddr() string }); ok && nep.PoolerPort != 0 {
+							nep.PoolerHostAddr = p.PoolerAddr()
+						}
+					}
+					nodes = append(nodes, nep)
+					if nep.IP != "" {
+						out.private = append(out.private, nep)
+					}
+				}
+			}
 			if sp.pscEnabled() {
 				pc, _ := sp.ipConfig()["pscConfig"].(map[string]any)
 				var allowed []string
@@ -342,7 +435,20 @@ func (s *Server) endpointSnapshot() endpoints {
 				// instance asked for.
 				allowed = append(allowed, sp.autoConsumerProjects()...)
 				ep.Network, ep.IP = "", ""
-				out.psc[pscServiceAttachment(sp)] = pscAttachment{ep: ep, allowed: allowed}
+				if _, auto := pscNames(sp); auto != "" {
+					ep.AutoDNSNames = []string{auto}
+				}
+				ep.AutoDNSNames = append(ep.AutoDNSNames, writeNames[sp.Name]...)
+				out.psc[pscServiceAttachment(sp)] = pscAttachment{ep: ep, allowed: allowed, project: sp.Project}
+				// A read pool's nodes each publish their own (#2345), with
+				// their own automated names (#2348).
+				for i, nep := range nodes {
+					nep.Network, nep.IP = "", ""
+					if _, auto := pscNames(poolNodeSpec(sp, i+1)); auto != "" {
+						nep.AutoDNSNames = []string{auto}
+					}
+					out.psc[poolNodeAttachment(sp, i+1)] = pscAttachment{ep: nep, allowed: allowed, project: sp.Project}
+				}
 			}
 		}
 	}
@@ -358,6 +464,16 @@ func (s *Server) endpointSnapshot() endpoints {
 // attachment, projects/TENANT_PROJECT/regions/REGION/serviceAttachments/NAME
 // as the Admin API reference gives its form: the tenant project and the
 // name derived from the instance, stable across reads.
+// poolNodeAttachment is the service attachment of read pool spec's node
+// i (#2345): "The Private Service Connect (PSC) service attachment of the
+// read pool node" (PoolNodeConfig.pscServiceAttachmentLink), one per node
+// as each node is a server of its own, its name derived from the node's.
+func poolNodeAttachment(spec Spec, i int) string {
+	n := spec
+	n.Name = poolNodeName(spec.Name, i)
+	return pscServiceAttachment(n)
+}
+
 func pscServiceAttachment(spec Spec) string {
 	h := crc32.ChecksumIEEE([]byte(spec.Project + ":" + spec.Name))
 	return fmt.Sprintf("projects/%d/regions/%s/serviceAttachments/a-%08x-psc-service-attachment-%04x",

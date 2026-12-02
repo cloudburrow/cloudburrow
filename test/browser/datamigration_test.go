@@ -21,6 +21,17 @@ import (
 // database of 20 rows, and returns its address there.
 func dmsBrowserSource(t *testing.T) (ip string, exec1 func(stmt string)) {
 	t.Helper()
+	ip, run := dmsBrowserSourceDB(t)
+	return ip, func(stmt string) {
+		t.Helper()
+		run("shop", stmt)
+	}
+}
+
+// dmsBrowserSourceDB is dmsBrowserSource's source, with a statement run in
+// any of its databases (#2257).
+func dmsBrowserSourceDB(t *testing.T) (ip string, execIn func(db, stmt string)) {
+	t.Helper()
 	if _, err := exec.LookPath("docker"); err != nil {
 		t.Skip("needs docker")
 	}
@@ -59,9 +70,9 @@ func dmsBrowserSource(t *testing.T) (ip string, exec1 func(stmt string)) {
 			t.Fatal(err)
 		}
 	}
-	return strings.TrimSpace(string(out)), func(stmt string) {
+	return strings.TrimSpace(string(out)), func(db, stmt string) {
 		t.Helper()
-		if err := run("shop", stmt); err != nil {
+		if err := run(db, stmt); err != nil {
 			t.Fatal(err)
 		}
 	}

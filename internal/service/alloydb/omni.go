@@ -37,6 +37,20 @@ package alloydb
 // PostgreSQL 18 images are behind a registration form, and there is none
 // of 14. A POSTGRES_14 cluster therefore runs PostgreSQL 14 even with the
 // terms accepted, and an explicit Omni request for one is INVALID_ARGUMENT.
+//
+// The default version (#2291). AlloyDB's default is PostgreSQL 18
+// (DefaultVersion), which no Omni image serves here. Google's own default
+// for the Omni engine is its image's untagged reference, google/alloydbomni
+// (Docker Hub's latest tag), which is 16.14.0: latest and 16.14.0 are the
+// same image digest (hub.docker.com/v2/repositories/google/alloydbomni/
+// tags, read 2026-11-29); Omni's version policy names no default
+// (docs.cloud.google.com/alloydb/omni/docs/db-version-policies, re-read
+// 2026-11-29). So an explicit Omni request that names no version takes
+// OmniDefaultVersion, POSTGRES_16, Omni's default, rather than failing for
+// AlloyDB's 18. A request that does not ask for Omni explicitly takes
+// AlloyDB's default, POSTGRES_18, as Google's API answers it, even when
+// `up` accepted the terms: such a cluster runs PostgreSQL 18, as a
+// POSTGRES_14 one runs PostgreSQL 14, and `up` says so.
 
 import (
 	"context"
@@ -108,6 +122,17 @@ var omniVersions = map[alloydbpb.DatabaseVersion]bool{
 // OmniServes is whether Omni runs clusters of version.
 func OmniServes(version alloydbpb.DatabaseVersion) bool { return omniVersions[version] }
 
+// OmniDefaultVersion is the version of a new cluster that asks for the Omni
+// engine explicitly and names none: the major version of Google's
+// google/alloydbomni:latest, 16.14.0 (see the file comment, #2291).
+const OmniDefaultVersion = alloydbpb.DatabaseVersion_POSTGRES_16
+
+// explicitOmni is whether the request asks for the Omni engine explicitly:
+// EngineHeader: OMNI, or OmniTermsHeader: Y. omniFor checks the values.
+func explicitOmni(ctx context.Context) bool {
+	return strings.EqualFold(requestHeader(ctx, EngineHeader), EngineOmni) || requestHeader(ctx, OmniTermsHeader) == "Y"
+}
+
 // AcceptOmniTerms records the acceptance of the AlloyDB Omni terms for
 // every cluster this server creates from now on: `up
 // --accept-alloydb-omni-terms`, its environment variable or the named
@@ -139,10 +164,16 @@ func (s *Server) OmniOf(cluster string) *OmniAcceptance {
 type headersKey struct{}
 
 // WithRequestHeaders carries h's opt-in headers to the API's methods, as
-// the JSON API does with each request's.
+// the JSON API does with each request's, after those ctx carries already
+// (the console's two checkboxes are two calls).
 func WithRequestHeaders(ctx context.Context, h http.Header) context.Context {
 	m := map[string]string{}
-	for _, k := range []string{OmniTermsHeader, EngineHeader} {
+	if old, ok := ctx.Value(headersKey{}).(map[string]string); ok {
+		for k, v := range old {
+			m[k] = v
+		}
+	}
+	for _, k := range []string{OmniTermsHeader, EngineHeader, OracleTermsHeader} {
 		if v := h.Get(k); v != "" {
 			m[k] = v
 		}

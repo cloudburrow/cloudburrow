@@ -21,30 +21,36 @@ import (
 
 // The metric types the console reads.
 const (
-	AlloyDBLatencies        = AlloyDBPrefix + "database/postgresql/insights/aggregate/latencies"
-	AlloyDBQueryLatencies   = AlloyDBPrefix + "database/postgresql/insights/perquery/latencies"
-	AlloyDBQueryExecTime    = AlloyDBPrefix + "database/postgresql/insights/perquery/execution_time"
-	AlloyDBQueryIOTime      = AlloyDBPrefix + "database/postgresql/insights/perquery/io_time"
-	AlloyDBQueryLockTime    = AlloyDBPrefix + "database/postgresql/insights/perquery/lock_time"
-	AlloyDBQueryRowCount    = AlloyDBPrefix + "database/postgresql/insights/perquery/row_count"
-	AlloyDBQuerySharedBlks  = AlloyDBPrefix + "database/postgresql/insights/perquery/shared_blk_access_count"
-	AlloyDBTagLatencies     = AlloyDBPrefix + "database/postgresql/insights/pertag/latencies"
-	AlloyDBTagExecTime      = AlloyDBPrefix + "database/postgresql/insights/pertag/execution_time"
-	AlloyDBTagLockTime      = AlloyDBPrefix + "database/postgresql/insights/pertag/lock_time"
-	AlloyDBTagIOTime        = AlloyDBPrefix + "database/postgresql/insights/pertag/io_time"
-	AlloyDBTagRowCount      = AlloyDBPrefix + "database/postgresql/insights/pertag/row_count"
-	AlloyDBTagSharedBlks    = AlloyDBPrefix + "database/postgresql/insights/pertag/shared_blk_access_count"
-	AlloyDBWaitCount        = AlloyDBPrefix + "instance/postgresql/wait_count"
-	AlloyDBWaitTime         = AlloyDBPrefix + "instance/postgresql/wait_time"
-	AlloyDBNodeCPU          = AlloyDBPrefix + "node/cpu/usage_time"
-	AlloyDBNodeMemory       = AlloyDBPrefix + "node/memory/available_memory"
-	AlloyDBNodeUptime       = AlloyDBPrefix + "node/postgres/uptime"
-	AlloyDBNodeBackends     = AlloyDBPrefix + "node/postgres/backends"
-	AlloyDBNodeReceived     = AlloyDBPrefix + "node/network/received_bytes_count"
-	AlloyDBNodeSent         = AlloyDBPrefix + "node/network/sent_bytes_count"
-	AlloyDBNodeReplayLag    = AlloyDBPrefix + "node/postgres/replay_lag"
-	AlloyDBUFCHitRate       = AlloyDBPrefix + "instance/postgres/ultrafastcache_hitrate"
-	AlloyDBNodeUFCHitRate   = AlloyDBPrefix + "node/postgres/ultrafastcache_hitrate"
+	AlloyDBLatencies       = AlloyDBPrefix + "database/postgresql/insights/aggregate/latencies"
+	AlloyDBQueryLatencies  = AlloyDBPrefix + "database/postgresql/insights/perquery/latencies"
+	AlloyDBQueryExecTime   = AlloyDBPrefix + "database/postgresql/insights/perquery/execution_time"
+	AlloyDBQueryIOTime     = AlloyDBPrefix + "database/postgresql/insights/perquery/io_time"
+	AlloyDBQueryLockTime   = AlloyDBPrefix + "database/postgresql/insights/perquery/lock_time"
+	AlloyDBQueryRowCount   = AlloyDBPrefix + "database/postgresql/insights/perquery/row_count"
+	AlloyDBQuerySharedBlks = AlloyDBPrefix + "database/postgresql/insights/perquery/shared_blk_access_count"
+	AlloyDBTagLatencies    = AlloyDBPrefix + "database/postgresql/insights/pertag/latencies"
+	AlloyDBTagExecTime     = AlloyDBPrefix + "database/postgresql/insights/pertag/execution_time"
+	AlloyDBTagLockTime     = AlloyDBPrefix + "database/postgresql/insights/pertag/lock_time"
+	AlloyDBTagIOTime       = AlloyDBPrefix + "database/postgresql/insights/pertag/io_time"
+	AlloyDBTagRowCount     = AlloyDBPrefix + "database/postgresql/insights/pertag/row_count"
+	AlloyDBTagSharedBlks   = AlloyDBPrefix + "database/postgresql/insights/pertag/shared_blk_access_count"
+	AlloyDBWaitCount       = AlloyDBPrefix + "instance/postgresql/wait_count"
+	AlloyDBWaitTime        = AlloyDBPrefix + "instance/postgresql/wait_time"
+	AlloyDBNodeCPU         = AlloyDBPrefix + "node/cpu/usage_time"
+	AlloyDBNodeMemory      = AlloyDBPrefix + "node/memory/available_memory"
+	AlloyDBNodeUptime      = AlloyDBPrefix + "node/postgres/uptime"
+	AlloyDBNodeBackends    = AlloyDBPrefix + "node/postgres/backends"
+	AlloyDBNodeReceived    = AlloyDBPrefix + "node/network/received_bytes_count"
+	AlloyDBNodeSent        = AlloyDBPrefix + "node/network/sent_bytes_count"
+	AlloyDBNodeReplayLag   = AlloyDBPrefix + "node/postgres/replay_lag"
+	AlloyDBUFCHitRate      = AlloyDBPrefix + "instance/postgres/ultrafastcache_hitrate"
+	AlloyDBNodeUFCHitRate  = AlloyDBPrefix + "node/postgres/ultrafastcache_hitrate"
+	// Read pool autoscaling (#2278).
+	AlloyDBAutoscalerConnections = AlloyDBPrefix + "instance/postgres/autoscaler_total_connections"
+	// pgAudit's pipeline (#2278).
+	AlloyDBAuditBacklog     = AlloyDBPrefix + "node/database/logging/audit/backlog_bytes_count"
+	AlloyDBAuditBytes       = AlloyDBPrefix + "node/database/logging/audit/processed_bytes_count"
+	AlloyDBAuditEntries     = AlloyDBPrefix + "node/database/logging/audit/processed_entries_count"
 	AlloyDBQuotaUsage       = AlloyDBPrefix + "quota/storage_usage_per_cluster/usage"
 	AlloyDBQuotaLimit       = AlloyDBPrefix + "quota/storage_usage_per_cluster/limit"
 	AlloyDBQuotaExceeded    = AlloyDBPrefix + "quota/storage_usage_per_cluster/exceeded"
@@ -154,6 +160,11 @@ func init() {
 		{AlloyDBQuotaExceeded, "Storage usage per cluster. quota exceeded error", "Number of attempts to exceed the limit on quota metric alloydb.googleapis.com/storage_usage_per_cluster.", "1", AlloyDBLocationResource, delta, tInt, []string{"limit_name", "cluster"}},
 		{AlloyDBWaitCount, "Wait count", "Total number of times processes waited for each wait event in the instance.", "1", AlloyDBInstanceResource, delta, tInt, []string{"wait_event_type", "wait_event_name"}},
 		{AlloyDBWaitTime, "Wait time", "Total elapsed wait time for each wait event in the instance.", "us", AlloyDBInstanceResource, delta, tDouble, []string{"wait_event_type", "wait_event_name"}},
+		{AlloyDBAutoscalerConnections, "Total connections per instance, used by the autoscaler", "The number of active and idle connections to the AlloyDB instance across serving nodes of the instance, used by the autoscaler.", "1", "generic_node", gauge, tInt, nil},
+		// pgAudit's pipeline (#2278).
+		{AlloyDBAuditBacklog, "Audit log backlog size", "Audit log backlog size in bytes that have not yet been processed and uploaded to Cloud Logging.", "By", AlloyDBNodeResource, gauge, tInt, nil},
+		{AlloyDBAuditBytes, "Processed audit log bytes", "Total number of bytes of audit log data successfully processed.", "By", AlloyDBNodeResource, delta, tInt, nil},
+		{AlloyDBAuditEntries, "Processed audit log entries", "Total number of entries of audit log data successfully processed.", "1", AlloyDBNodeResource, delta, tInt, nil},
 		// node/*: one node of an instance whose nodes are servers.
 		{AlloyDBNodeCPU, "Node CPU usage", "Rate of CPU utilization in the node.", "10^2.%", AlloyDBNodeResource, gauge, tDouble, nil},
 		{AlloyDBNodeMemory, "Available memory", "An estimate of memory in bytes available for allocation on the VM including memory that is currently used, but can be potentially freed.", "By", AlloyDBNodeResource, gauge, tInt, nil},
@@ -523,6 +534,11 @@ func alloyDBSampledText(typ string) string {
 		return " After sampling, data is not visible for up to 150 seconds."
 	case AlloyDBQuotaLimit:
 		return " Sampled every 60 seconds. After sampling, data is not visible for up to 150 seconds."
+	case AlloyDBVersion:
+		// Google's description says nothing of sampling (#2261).
+		return ""
+	case AlloyDBNodeTuplesWritten:
+		return " Sampled every 60 seconds. After sampling, data is not visible for up to 60 seconds."
 	}
 	return alloyDBSampled
 }

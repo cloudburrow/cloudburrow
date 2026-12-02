@@ -17,6 +17,7 @@ import (
 	"cloud.google.com/go/dataproc/v2/apiv1/dataprocpb"
 	kms "cloud.google.com/go/kms/apiv1"
 	"cloud.google.com/go/kms/apiv1/kmspb"
+	"cloud.google.com/go/storage"
 	"github.com/google/uuid"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
@@ -25,7 +26,7 @@ import (
 	"google.golang.org/grpc/status"
 )
 
-// TestDataprocRangerComponent (#2162): the RANGER optional component as
+// The Dataproc RANGER component (#2162): the RANGER optional component as
 // the Ranger component page documents it
 // (https://docs.cloud.google.com/dataproc/docs/concepts/components/ranger),
 // through the official Go clients: the admin password encrypted with a key
@@ -51,12 +52,44 @@ import (
 // in it fail with Hadoop's "Permission denied", audited under
 // hadoop-dataproc.
 //
-// covers: google.cloud.dataproc.v1.ClusterController/CreateCluster, google.cloud.dataproc.v1.JobController/SubmitJob
-func TestDataprocRangerComponent(t *testing.T) {
+//
+// It is four tests, each with a cluster of its own, so that the nightly's
+// spark parts can spread them (docs/ci.md, "No job over 15 minutes"; as
+// one test, TestDataprocRangerComponent, it took up to 1,185 s):
+//   - TestDataprocRangerComponentAdmin: the configurations CreateCluster
+//     refuses, and the Admin server's REST API and services;
+//   - TestDataprocRangerComponentHive: Hive's policies, enforced and
+//     audited;
+//   - TestDataprocRangerComponentYARN: a queue YARN's plugin denies;
+//   - TestDataprocRangerComponentHDFS: a path the NameNode's plugin denies.
+
+// rangerCluster is a cluster with RANGER, up, and what its tests use.
+type rangerCluster struct {
+	h        *Harness
+	ctx      context.Context
+	project  string
+	region   string
+	addr     string
+	cc       *dataproc.ClusterControllerClient
+	sc       *storage.Client
+	bh       *storage.BucketHandle
+	keyName  string
+	props    map[string]string
+	suffix   string
+	name     string
+	base     string
+	password string
+}
+
+// rangerSetup makes what a cluster with RANGER needs: the admin password
+// encrypted with a key of the instance's Cloud KMS and uploaded to Cloud
+// Storage, and the properties naming them. The cluster is not made.
+func rangerSetup(t *testing.T) *rangerCluster {
+	t.Helper()
 	h, addr, project := dataprocEnv(t)
 	kmsAddr := h.Endpoint(EnvKMS)
 	ctx, cancel := context.WithTimeout(context.Background(), 4*time.Hour)
-	defer cancel()
+	t.Cleanup(cancel)
 	cc, err := dataproc.NewClusterControllerClient(ctx, append(dataprocGRPC(), option.WithEndpoint(addr))...)
 	if err != nil {
 		t.Fatal(err)
@@ -95,29 +128,24 @@ func TestDataprocRangerComponent(t *testing.T) {
 	}
 	props := map[string]string{"dataproc:dataproc.allow.zero.workers": "true", "dataproc:ranger.kms.key.uri": key.GetName(),
 		"dataproc:ranger.admin.password.uri": "gs://" + bh.BucketName() + "/admin-password.encrypted"}
-	suffix := dataprocSuffix(h, 30)
-	cluster := func(name string, comps []dataprocpb.Component, p map[string]string) *dataprocpb.Cluster {
-		return &dataprocpb.Cluster{ProjectId: project, ClusterName: name, Config: &dataprocpb.ClusterConfig{
-			EndpointConfig: &dataprocpb.EndpointConfig{EnableHttpPortAccess: true},
-			SoftwareConfig: &dataprocpb.SoftwareConfig{ImageVersion: "3.0", Properties: p, OptionalComponents: comps}}}
-	}
-	for _, bad := range []struct {
-		comps []dataprocpb.Component
-		props map[string]string
-		want  string
-	}{
-		{[]dataprocpb.Component{dataprocpb.Component_RANGER}, props, "Solr"},
-		{[]dataprocpb.Component{dataprocpb.Component_SOLR, dataprocpb.Component_RANGER},
-			map[string]string{"dataproc:ranger.kms.key.uri": key.GetName()}, "dataproc:ranger.admin.password.uri"},
-	} {
-		_, err := cc.CreateCluster(ctx, &dataprocpb.CreateClusterRequest{ProjectId: project, Region: region, Cluster: cluster("rgbad-"+suffix, bad.comps, bad.props)})
-		if status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), bad.want) {
-			t.Errorf("CreateCluster %v = %v; want INVALID_ARGUMENT naming %s", bad.comps, err, bad.want)
-		}
-	}
+	return &rangerCluster{h: h, ctx: ctx, project: project, region: region, addr: addr, cc: cc, sc: sc, bh: bh,
+		keyName: key.GetName(), props: props, suffix: dataprocSuffix(h, 30), password: password}
+}
 
-	good := cluster("rg-"+suffix, []dataprocpb.Component{dataprocpb.Component_SOLR, dataprocpb.Component_RANGER}, props)
-	dataprocClusterUp(t, ctx, h, cc, project, region, good)
+// cluster is the cluster name's configuration, with the Component Gateway.
+func (r *rangerCluster) cluster(name string, comps []dataprocpb.Component, p map[string]string) *dataprocpb.Cluster {
+	return &dataprocpb.Cluster{ProjectId: r.project, ClusterName: name, Config: &dataprocpb.ClusterConfig{
+		EndpointConfig: &dataprocpb.EndpointConfig{EnableHttpPortAccess: true},
+		SoftwareConfig: &dataprocpb.SoftwareConfig{ImageVersion: "3.0", Properties: p, OptionalComponents: comps}}}
+}
+
+// up makes the cluster <prefix>-<suffix> with comps and waits for it, and
+// finds the Component Gateway's Ranger.
+func (r *rangerCluster) up(t *testing.T, prefix string, comps []dataprocpb.Component) {
+	t.Helper()
+	ctx, cc, project, region := r.ctx, r.cc, r.project, r.region
+	good := r.cluster(prefix+"-"+r.suffix, comps, r.props)
+	dataprocClusterUp(t, ctx, r.h, cc, project, region, good)
 	got, err := cc.GetCluster(ctx, &dataprocpb.GetClusterRequest{ProjectId: project, Region: region, ClusterName: good.ClusterName})
 	if err != nil {
 		t.Fatal(err)
@@ -126,25 +154,72 @@ func TestDataprocRangerComponent(t *testing.T) {
 	if !strings.HasPrefix(base, "http") || !strings.Contains(base, "/component-gateway/") {
 		t.Fatalf("httpPorts: %v", got.GetConfig().GetEndpointConfig().GetHttpPorts())
 	}
+	r.name, r.base = good.ClusterName, base
+}
+
+// rest calls the Ranger Admin server's REST API as admin with pw.
+func (r *rangerCluster) rest(t *testing.T, method, path, pw string, body any) (int, string) {
+	t.Helper()
+	var rd io.Reader
+	if body != nil {
+		b, _ := json.Marshal(body)
+		rd = bytes.NewReader(b)
+	}
+	req, _ := http.NewRequestWithContext(r.ctx, method, strings.TrimSuffix(r.base, "/")+path, rd)
+	req.SetBasicAuth("admin", pw)
+	req.Header.Set("Accept", "application/json")
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
+	return resp.StatusCode, string(b)
+}
+
+// jobs is a job controller client for the cluster's jobs.
+func (r *rangerCluster) jobs(t *testing.T) *dataproc.JobControllerClient {
+	t.Helper()
+	jc, err := dataproc.NewJobControllerClient(r.ctx, append(dataprocGRPC(), option.WithEndpoint(r.addr))...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = jc.Close() })
+	return jc
+}
+
+// The configurations CreateCluster refuses (RANGER without SOLR, and
+// without the password's properties), and the Admin server's REST API:
+// the admin user with the password, refused with another, and the
+// hadoop-dataproc, hive-dataproc and yarn-dataproc services.
+//
+// covers: google.cloud.dataproc.v1.ClusterController/CreateCluster
+func TestDataprocRangerComponentAdmin(t *testing.T) {
+	r := rangerSetup(t)
+	ctx, cc, project, region, suffix, props, password := r.ctx, r.cc, r.project, r.region, r.suffix, r.props, r.password
+	cluster := r.cluster
+	for _, bad := range []struct {
+		comps []dataprocpb.Component
+		props map[string]string
+		want  string
+	}{
+		{[]dataprocpb.Component{dataprocpb.Component_RANGER}, props, "Solr"},
+		{[]dataprocpb.Component{dataprocpb.Component_SOLR, dataprocpb.Component_RANGER},
+			map[string]string{"dataproc:ranger.kms.key.uri": r.keyName}, "dataproc:ranger.admin.password.uri"},
+	} {
+		_, err := cc.CreateCluster(ctx, &dataprocpb.CreateClusterRequest{ProjectId: project, Region: region, Cluster: cluster("rgbad-"+suffix, bad.comps, bad.props)})
+		if status.Code(err) != codes.InvalidArgument || !strings.Contains(err.Error(), bad.want) {
+			t.Errorf("CreateCluster %v = %v; want INVALID_ARGUMENT naming %s", bad.comps, err, bad.want)
+		}
+	}
+
+	r.up(t, "rg", []dataprocpb.Component{dataprocpb.Component_SOLR, dataprocpb.Component_RANGER})
 	rest := func(method, path, pw string, body any) (int, string) {
-		var rd io.Reader
-		if body != nil {
-			b, _ := json.Marshal(body)
-			rd = bytes.NewReader(b)
-		}
-		req, _ := http.NewRequestWithContext(ctx, method, strings.TrimSuffix(base, "/")+path, rd)
-		req.SetBasicAuth("admin", pw)
-		req.Header.Set("Accept", "application/json")
-		if body != nil {
-			req.Header.Set("Content-Type", "application/json")
-		}
-		resp, err := http.DefaultClient.Do(req)
-		if err != nil {
-			t.Fatal(err)
-		}
-		defer resp.Body.Close()
-		b, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<20))
-		return resp.StatusCode, string(b)
+		t.Helper()
+		return r.rest(t, method, path, pw, body)
 	}
 	if code, body := rest(http.MethodGet, "/service/public/v2/api/servicedef/name/hdfs", password, nil); code != http.StatusOK || !strings.Contains(body, `"name":"hdfs"`) {
 		t.Errorf("Ranger's hdfs service definition as admin = %d %.300s", code, body)
@@ -157,7 +232,24 @@ func TestDataprocRangerComponent(t *testing.T) {
 			t.Errorf("Ranger service %s = %d %.300s", svc, code, body)
 		}
 	}
+}
 
+// Hive's policies: one made through the API lets root use cb_ranger, a
+// deny policy made disabled and then enabled makes a Hive job reading
+// cb_secret fail while one reading cb_open succeeds, and the denial is in
+// the access audit.
+//
+// covers: google.cloud.dataproc.v1.ClusterController/CreateCluster, google.cloud.dataproc.v1.JobController/SubmitJob
+func TestDataprocRangerComponentHive(t *testing.T) {
+	r := rangerSetup(t)
+	r.up(t, "rghv", []dataprocpb.Component{dataprocpb.Component_SOLR, dataprocpb.Component_RANGER})
+	ctx, project, region, suffix, sc, password := r.ctx, r.project, r.region, r.suffix, r.sc, r.password
+	good := struct{ ClusterName string }{r.name}
+	rest := func(method, path, pw string, body any) (int, string) {
+		t.Helper()
+		return r.rest(t, method, path, pw, body)
+	}
+	addr := r.addr
 	// A policy, made through Ranger's public REST API: root may use every
 	// table of the cb_ranger database. (Ranger's default hive policies
 	// also let a table's owner use it.)
@@ -249,7 +341,26 @@ func TestDataprocRangerComponent(t *testing.T) {
 		}
 		time.Sleep(10 * time.Second)
 	}
+}
 
+// YARN: the ResourceManager authorizes with Ranger's YARN plugin; a deny
+// policy of yarn-dataproc on the default queue makes YARN refuse a Hadoop
+// job it ran before, audited under yarn-dataproc.
+//
+// covers: google.cloud.dataproc.v1.ClusterController/CreateCluster, google.cloud.dataproc.v1.JobController/SubmitJob
+func TestDataprocRangerComponentYARN(t *testing.T) {
+	r := rangerSetup(t)
+	r.up(t, "rgyn", []dataprocpb.Component{dataprocpb.Component_SOLR, dataprocpb.Component_RANGER})
+	ctx, project, region, suffix, sc, bh, password := r.ctx, r.project, r.region, r.suffix, r.sc, r.bh, r.password
+	good := struct{ ClusterName string }{r.name}
+	rest := func(method, path, pw string, body any) (int, string) {
+		t.Helper()
+		return r.rest(t, method, path, pw, body)
+	}
+	jc := r.jobs(t)
+	n := 0
+	output := func(j *dataprocpb.Job) string { return dataprocGSText(t, ctx, sc, j.GetDriverOutputResourceUri()) }
+	var deadline time.Time
 	// YARN: the ResourceManager authorizes with Ranger's YARN plugin. A
 	// Hadoop job runs while no policy decides root's access to the
 	// default queue (the queue's own ACL lets everyone submit).
@@ -300,7 +411,28 @@ func TestDataprocRangerComponent(t *testing.T) {
 		}
 		time.Sleep(10 * time.Second)
 	}
+}
 
+// HDFS (#2186): the NameNode authorizes with Ranger's HDFS plugin; a deny
+// policy of hadoop-dataproc on an HDFS directory makes a Hadoop job (FsShell)
+// reading a file in it fail with Hadoop's "Permission denied", while a
+// listing outside it succeeds, audited under hadoop-dataproc.
+//
+// covers: google.cloud.dataproc.v1.ClusterController/CreateCluster, google.cloud.dataproc.v1.JobController/SubmitJob
+func TestDataprocRangerComponentHDFS(t *testing.T) {
+	r := rangerSetup(t)
+	r.up(t, "rghd", []dataprocpb.Component{dataprocpb.Component_SOLR, dataprocpb.Component_RANGER})
+	ctx, project, region, suffix, sc, bh, password := r.ctx, r.project, r.region, r.suffix, r.sc, r.bh, r.password
+	good := struct{ ClusterName string }{r.name}
+	rest := func(method, path, pw string, body any) (int, string) {
+		t.Helper()
+		return r.rest(t, method, path, pw, body)
+	}
+	jc := r.jobs(t)
+	n := 0
+	output := func(j *dataprocpb.Job) string { return dataprocGSText(t, ctx, sc, j.GetDriverOutputResourceUri()) }
+	in := dataprocPut(t, ctx, bh, "rg-in/words.txt", dataprocWords)
+	var deadline time.Time
 	// HDFS: the NameNode authorizes with Ranger's HDFS plugin. A Hadoop
 	// job (FsShell) puts a file in HDFS and reads it while no policy
 	// decides root's access to it (HDFS's own permissions allow it).

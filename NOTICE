@@ -246,12 +246,29 @@ which a pod installs, from PyPI and PyTorch's CPU index, Hugging Face's
 huggingface-inference-toolkit (the server of Google's Hugging Face PyTorch
 Inference container, https://github.com/huggingface/huggingface-inference-toolkit,
 Apache License 2.0), transformers, diffusers, accelerate, huggingface_hub,
-optimum and optimum-onnx (Apache License 2.0), PyTorch and torchaudio (BSD
-3-Clause), ONNX Runtime (MIT License), MLX and mlx-lm (MIT License) and
-their dependencies, every version pinned in
+optimum and optimum-onnx (Apache License 2.0), Google's timesfm
+(https://github.com/google-research/timesfm, Apache License 2.0, #2288;
+versions 3.0.2 and 1.3.0, #2292; 3.0.2's timesfm3 for BigQuery, #2295),
+Google's tabfm (https://pypi.org/project/tabfm/, Apache License 2.0,
+#2295), absl-py (Apache License 2.0), jaxtyping and typeguard (MIT
+License), JAX and jaxlib (Apache License 2.0),
+scikit-learn and SciPy (BSD 3-Clause), pandas (BSD 3-Clause) and
+utilsforecast (Apache License 2.0),
+PyTorch and torchaudio (BSD 3-Clause), ONNX Runtime (MIT License), MLX and
+mlx-lm (MIT License) and their dependencies, every version pinned in
 internal/modelgarden/runtime/constraints-*.txt; the images pinned by digest
 in dependencies.json. The start scripts and servers in
 internal/modelgarden/runtime are CloudBurrow's own.
+
+The checkpoints of TimesFM 3.0 (google/timesfm-3.0-pytorch, TimesFM
+Non-Commercial License v1.0) and TabFM (google/tabfm-1.0.0-pytorch and
+google/tabfm-1.1.0-pytorch, TabFM Non-Commercial License v1.0), which
+forbid production and commercial use, are neither shipped nor downloaded
+by CloudBurrow: an instance downloads one from Hugging Face, at a pinned
+revision checked against pinned hashes, only after its end user accepted
+its licence themselves (`cloudburrow up --accept-timesfm-noncommercial-terms`
+or --accept-tabfm-noncommercial-terms, their variables, or the console's
+Query settings checkbox; #2295).
 
 On macOS with Apple silicon, Model Garden's Apple GPU (Metal) runtimes of
 #2155 run on the host, without CloudBurrow shipping or modifying them:

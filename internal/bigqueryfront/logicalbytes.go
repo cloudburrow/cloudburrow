@@ -87,9 +87,13 @@ func valueBytesExpr(fl field, v string) string {
 // has no logical bytes the front can count, and gets NULL rather than
 // failing the whole view.
 func (f front) tableBytesExpr(r *http.Request, path string, fields []field) string {
-	e := logicalBytesExpr(fields)
-	if _, msg := f.scalar(r, "SELECT COUNT(*) FROM (SELECT "+e+" AS b FROM "+path+" WHERE FALSE)"); msg != "" {
+	if _, msg := f.scalar(r, tableBytesProbe(path, fields)); msg != "" {
 		return ""
 	}
-	return e
+	return logicalBytesExpr(fields)
+}
+
+// tableBytesProbe is the query tableBytesExpr checks the expression with.
+func tableBytesProbe(path string, fields []field) string {
+	return "SELECT COUNT(*) FROM (SELECT " + logicalBytesExpr(fields) + " AS b FROM " + path + " WHERE FALSE)"
 }

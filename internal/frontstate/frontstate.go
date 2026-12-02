@@ -294,6 +294,15 @@ const (
 // before it passes a call on.
 const FirestoreAccessPath = "/cloudburrow/firestore/databases/access"
 
+// FirestoreKindsPath is the path on the Firestore call front that answers
+// a GET ?name=projects/p/databases/d with the kinds the Datastore API's
+// `__kind__` query lists for that Native mode database, {"kinds": [...]}:
+// the IDs of the collections its documents are in, sorted (#2256). The
+// Datastore front asks it for a Native mode database's kind query, which
+// the Datastore API answers, as Google's does, while refusing the
+// database's other calls (FirestoreAccessPath).
+const FirestoreKindsPath = "/cloudburrow/firestore/databases/kinds"
+
 // ServeReset answers a call to ResetPath with reset, passing it the
 // project= parameter: "" for every project.
 func ServeReset(w http.ResponseWriter, r *http.Request, reset func(project string) error) {

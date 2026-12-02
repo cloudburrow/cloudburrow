@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -68,6 +69,19 @@ func newSQLAdminServer(cfg config.Config, fwds []*netfwd.Forwarder, creds compon
 	// Instance writes (#1330): each created instance is a server of its
 	// own in the cluster, kept across `up` when the instance is persistent.
 	srv.EnableInstanceWrites(newSQLProvisioner(cfg, logw), sqlInstancesStatePath(cfg))
+	// Read pool autoscaling's AVERAGE_CPU_UTILIZATION (#1524) reads each
+	// node's pod's CPU time, as Cloud Monitoring's cpu/utilization is.
+	srv.SetReadPoolCPU(func(ctx context.Context, server string) (float64, bool) {
+		pods := monitoringSQL{kubeconfig: cfg.KubeconfigPath(), namespace: cfg.Cluster.Namespace}.pods(ctx)
+		prefix := components.SQLInstancePrefix + server + "-"
+		sec, found := 0.0, false
+		for pod, st := range pods {
+			if rest, ok := strings.CutPrefix(pod, prefix); ok && strings.Count(rest, "-") == 1 {
+				sec, found = sec+st.cpuSeconds, true
+			}
+		}
+		return sec, found
+	})
 	// Microsoft's SQL Server licence (#1916), when the user accepted it
 	// for every instance; recorded for `status`.
 	eula := mssqlEULAOf(cfg, time.Now().UTC().Format(time.RFC3339))

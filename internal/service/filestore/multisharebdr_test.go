@@ -24,6 +24,6 @@ func TestMultishareCreateAndBackupDR(t *testing.T) {
 		Instance: &betapb.Instance{Tier: betapb.Instance_ENTERPRISE, MultiShareEnabled: true, CapacityGb: 1024, MaxShareCount: 10,
 			Networks: []*betapb.NetworkConfig{{Network: "default"}}}})
 	wait(t, s, op, err)
-	_, err = s.BackupDRBackup(ctx, region+"/instances/ms", "run1")
+	_, err = s.BackupDRBackup(ctx, region+"/instances/ms", "run1", nil)
 	wantCode(t, "Backup and DR backup of a multishare instance", err, codes.FailedPrecondition)
 }

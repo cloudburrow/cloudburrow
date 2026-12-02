@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"path/filepath"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -49,7 +50,13 @@ func (p *msProv) Engine(s Spec) Engine {
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	if e := p.engines[s.Name]; e != nil {
+	// A read pool's nodes are servers of their own (#2345), by the
+	// server's name.
+	key := s.Name
+	if s.PoolServer != "" {
+		key = s.ServerName()
+	}
+	if e := p.engines[key]; e != nil {
 		// The same server's fake, at the version it now runs.
 		e.mu.Lock()
 		e.version = s.DatabaseVersion
@@ -58,7 +65,7 @@ func (p *msProv) Engine(s Spec) Engine {
 	}
 	e := &msFake{prov: p, name: s.Name, server: s.ServerName(), version: s.DatabaseVersion, dbs: map[string]string{},
 		logins: []MSLogin{{Name: "sqlserver", PasswordHash: "0x0200AA", SID: "0x01" + fmt.Sprintf("%X", len(p.engines)+1), RootRole: true}}}
-	p.engines[s.Name] = e
+	p.engines[key] = e
 	return e
 }
 
@@ -158,6 +165,12 @@ type msFake struct {
 	ineligible []string
 	batches    map[string][]string
 	failLogs   error
+
+	// certs are master's certificates, each its thumbprint (its file's
+	// content); tde is each encrypted database's certificate. An encrypted
+	// database's backup's content starts "ENC:<thumbprint>:".
+	certs map[string]string
+	tde   map[string]string
 }
 
 type msWrite struct {
@@ -175,6 +188,9 @@ func (f *msFake) init() {
 	if f.hist == nil {
 		f.hist, f.lsn, f.logged, f.chained = map[string][]msWrite{}, map[string]int{}, map[string]int{}, map[string]bool{}
 		f.state, f.model, f.batches = map[string]string{}, map[string]string{}, map[string][]string{}
+	}
+	if f.certs == nil {
+		f.certs, f.tde = map[string]string{}, map[string]string{}
 	}
 }
 
@@ -239,6 +255,9 @@ func (f *msFake) BackupDatabase(ctx context.Context, db, path string, o BAKBacku
 	if ok && !o.CopyOnly && !o.Differential {
 		f.chained[db] = true
 	}
+	if c := f.tde[db]; c != "" {
+		content = "ENC:" + f.certs[c] + ":" + content
+	}
 	f.mu.Unlock()
 	if !ok {
 		return Errorf(404, "Database '%s' does not exist.", db)
@@ -247,7 +266,18 @@ func (f *msFake) BackupDatabase(ctx context.Context, db, path string, o BAKBacku
 	if o.Differential {
 		typ = "5"
 	}
-	return f.prov.WriteServerFile(ctx, f.server, path, strings.NewReader("BAK|"+typ+"|"+db+"|"+content+"\x00"+strconv.Itoa(lsn)))
+	// A stripe set: the first file holds the backup, each other one its
+	// place in the set.
+	for i, p := range o.Stripes {
+		if err := f.prov.WriteServerFile(ctx, f.server, p, strings.NewReader(fmt.Sprintf("STRIPE|%s|%d|%d", db, i+2, len(o.Stripes)+1))); err != nil {
+			return err
+		}
+	}
+	head := "BAK|" + typ + "|" + db + "|"
+	if len(o.Stripes) > 0 {
+		head = fmt.Sprintf("BAK|%s|%s|STRIPES%d:", typ, db, len(o.Stripes)+1)
+	}
+	return f.prov.WriteServerFile(ctx, f.server, path, strings.NewReader(head+content+"\x00"+strconv.Itoa(lsn)))
 }
 
 func (f *msFake) BackupLog(ctx context.Context, db, path string, o BAKLog) error {
@@ -314,7 +344,7 @@ func (f *msFake) RunBatches(_ context.Context, db string, batches []string) erro
 	return nil
 }
 
-func (f *msFake) read(path string) ([]string, error) {
+func (f *msFake) read(path string, stripes ...string) ([]string, error) {
 	var b bytes.Buffer
 	if err := f.prov.ReadServerFile(context.Background(), f.server, path, &b); err != nil {
 		return nil, err
@@ -323,7 +353,91 @@ func (f *msFake) read(path string) ([]string, error) {
 	if len(p) != 4 || p[0] != "BAK" {
 		return nil, Errorf(400, "not a backup")
 	}
+	// A stripe set is read whole: "The media set has N media families but
+	// only M are provided."
+	n := 1
+	if rest, ok := strings.CutPrefix(p[3], "STRIPES"); ok {
+		k, c, _ := strings.Cut(rest, ":")
+		n, _ = strconv.Atoi(k)
+		p[3] = c
+	}
+	if n != len(stripes)+1 {
+		return nil, Errorf(400, "The media set has %d media families but only %d are provided. All members must be provided.", n, len(stripes)+1)
+	}
+	for _, sp := range stripes {
+		var sb bytes.Buffer
+		if err := f.prov.ReadServerFile(context.Background(), f.server, sp, &sb); err != nil || !strings.HasPrefix(sb.String(), "STRIPE|"+p[2]+"|") {
+			return nil, Errorf(400, "%s is not a member of this media set.", sp)
+		}
+	}
 	return p, nil
+}
+
+// A certificate file is "CER|<thumbprint>", its private key's
+// "PVK|<password>".
+func (f *msFake) ImportCertificate(ctx context.Context, name, cer, pvk, password string) error {
+	var c, k bytes.Buffer
+	if err := f.prov.ReadServerFile(ctx, f.server, cer, &c); err != nil || !strings.HasPrefix(c.String(), "CER|") {
+		return Errorf(400, "Cannot read the certificate file %s.", cer)
+	}
+	if err := f.prov.ReadServerFile(ctx, f.server, pvk, &k); err != nil || k.String() != "PVK|"+password {
+		return Errorf(400, "The private key password is invalid.")
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.init()
+	if _, ok := f.certs[name]; ok {
+		return Errorf(400, "The certificate '%s' already exists.", name)
+	}
+	f.certs[name] = strings.TrimPrefix(c.String(), "CER|")
+	return nil
+}
+
+func (f *msFake) BackupCertificate(ctx context.Context, name, cer, pvk, password string) error {
+	f.mu.Lock()
+	f.init()
+	thumb, ok := f.certs[name]
+	f.mu.Unlock()
+	if !ok {
+		return Errorf(400, "Cannot find the certificate '%s'.", name)
+	}
+	if err := f.prov.WriteServerFile(ctx, f.server, cer, strings.NewReader("CER|"+thumb)); err != nil {
+		return err
+	}
+	return f.prov.WriteServerFile(ctx, f.server, pvk, strings.NewReader("PVK|"+password))
+}
+
+func (f *msFake) DropCertificate(_ context.Context, name string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.init()
+	for db, c := range f.tde {
+		if c == name {
+			return Errorf(400, "Cannot drop certificate '%s' because it is bound to a database encryption key in %s.", name, db)
+		}
+	}
+	delete(f.certs, name)
+	return nil
+}
+
+func (f *msFake) Certificates(context.Context) ([]string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.init()
+	var out []string
+	for c := range f.certs {
+		out = append(out, c)
+	}
+	sort.Strings(out)
+	return out, nil
+}
+
+func (f *msFake) DecryptDatabase(_ context.Context, db string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.init()
+	delete(f.tde, db)
+	return nil
 }
 
 // fullContent is a full or differential backup's content and LSN.
@@ -357,7 +471,7 @@ func (f *msFake) RestoreDatabase(_ context.Context, db, path string, o BAKRestor
 		f.state[db] = "ONLINE"
 		return nil
 	}
-	p, err := f.read(path)
+	p, err := f.read(path, o.Stripes...)
 	if err != nil {
 		return err
 	}
@@ -365,6 +479,21 @@ func (f *msFake) RestoreDatabase(_ context.Context, db, path string, o BAKRestor
 	defer f.mu.Unlock()
 	if p[1] != "2" {
 		content, lsn := fullContent(p[3])
+		if rest, ok := strings.CutPrefix(content, "ENC:"); ok {
+			thumb, c, _ := strings.Cut(rest, ":")
+			name := ""
+			for n, t := range f.certs {
+				if t == thumb {
+					name = n
+				}
+			}
+			if name == "" {
+				return Errorf(400, "Cannot find server certificate with thumbprint '%s'.", thumb)
+			}
+			f.tde[db], content = name, c
+		} else {
+			delete(f.tde, db)
+		}
 		f.dbs[db] = content
 		f.lsn[db], f.logged[db] = lsn, lsn
 		f.hist[db] = []msWrite{{LSN: lsn, At: time.Now().UTC(), Content: content}}
@@ -411,8 +540,8 @@ func (f *msFake) RestoreDatabase(_ context.Context, db, path string, o BAKRestor
 	return nil
 }
 
-func (f *msFake) BAKHeader(_ context.Context, path string) ([]BAKSet, error) {
-	p, err := f.read(path)
+func (f *msFake) BAKHeader(_ context.Context, path string, stripes ...string) ([]BAKSet, error) {
+	p, err := f.read(path, stripes...)
 	if err != nil {
 		return nil, err
 	}
@@ -746,7 +875,7 @@ func TestSQLServerRestoreToNewInstance(t *testing.T) {
 // instances.export and instances.import of fileType BAK (#1916): one
 // database, written to and read from the instance's Cloud Storage through
 // BACKUP and RESTORE, with bakExportOptions' and bakImportOptions'
-// clauses; what is not built is 501.
+// clauses (striped files and encrypted ones in sqlservertde_test.go).
 func TestSQLServerBAKImportExport(t *testing.T) {
 	_, svc, prov, objs := msBackupServer(t)
 	msCreate(t, svc, msInstance("ms", "SQLSERVER_2022_WEB"), true)
@@ -802,7 +931,7 @@ func TestSQLServerBAKImportExport(t *testing.T) {
 		// recovery on (sqlserverpitr_test.go), which this is not.
 		"TLOG":       {[]string{"app"}, &sqladminapi.ExportContextBakExportOptions{BakType: "TLOG"}, 400},
 		"log window": {[]string{"app"}, &sqladminapi.ExportContextBakExportOptions{ExportLogStartTime: "2026-11-28T00:00:00Z"}, 400},
-		"striped":    {[]string{"app"}, &sqladminapi.ExportContextBakExportOptions{Striped: true}, 501},
+		"65 stripes": {[]string{"app"}, &sqladminapi.ExportContextBakExportOptions{StripeCount: 65}, 400},
 	} {
 		if _, err := export("gs://b/"+strings.ReplaceAll(name, " ", "")+".bak", c.dbs, c.o); code(err) != c.code {
 			t.Errorf("export %s: %v, want %d", name, err, c.code)
@@ -875,8 +1004,7 @@ func TestSQLServerBAKImportExport(t *testing.T) {
 		"both recovery": {"gs://b/app.bak", "z", &sqladminapi.ImportContextBakImportOptions{NoRecovery: true, RecoveryOnly: true}, 400},
 		"stopAt":        {"gs://b/app.bak", "z", &sqladminapi.ImportContextBakImportOptions{StopAt: "yesterday"}, 400},
 		"encrypted": {"gs://b/app.bak", "z", &sqladminapi.ImportContextBakImportOptions{
-			EncryptionOptions: &sqladminapi.ImportContextBakImportOptionsEncryptionOptions{CertPath: "gs://b/c"}}, 501},
-		"striped": {"gs://b/app.bak", "z", &sqladminapi.ImportContextBakImportOptions{Striped: true}, 501},
+			EncryptionOptions: &sqladminapi.ImportContextBakImportOptionsEncryptionOptions{CertPath: "gs://b/c"}}, 400},
 	} {
 		if _, err := imp(c.uri, c.db, c.o); code(err) != c.code {
 			t.Errorf("import %s: %v, want %d", name, err, c.code)

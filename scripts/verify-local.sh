@@ -21,8 +21,8 @@
 #   --shards A,B,...  the shards to run, in order; default every one:
 #                     storage,served,gke,gkeupgrade,computevms,vpcvms,run,crossservice,scale,emulators,
 #                     memorystore,sql,
-#                     sqlreplicas,alloydb,acceptance,iam,localai,localaispeech,remotehosts
-#                     (localai and localaispeech, #1985, need make build-onnx's CLI, which it builds
+#                     sqlreplicas,alloydb,alloydbmetrics,acceptance,iam,localai,localaispeech,alloydbai,bqforecast,mgtimesfm,mgtimesfm1,managedkafka,remotehosts
+#                     (localai, localaispeech and alloydbai, #1985, #2287, need make build-onnx's CLI, which it builds
 #                     unless --no-build, ONNXRUNTIME_LIB, and the pinned
 #                     generation model at CLOUDBURROW_LOCALAI_MODEL:
 #                     scripts/localai-models.sh <dir> fetches it)
@@ -128,7 +128,7 @@ done
 # The localai shard (#1985) runs the onnx build with the pinned generation
 # model; refuse before starting anything when either is missing.
 case " ${SHARD_LIST[*]} " in
-  *" localai "*|*" localaispeech "*)
+  *" localai "*|*" localaispeech "*|*" alloydbai "*)
     [ -n "${ONNXRUNTIME_LIB:-}" ] && [ -r "$ONNXRUNTIME_LIB" ] ||
       { echo "verify-local: the localai shard needs ONNXRUNTIME_LIB, the ONNX Runtime library (docs/embeddings.md)" >&2; exit 2; }
     [ -n "${CLOUDBURROW_LOCALAI_MODEL:-}" ] && [ -r "$CLOUDBURROW_LOCALAI_MODEL" ] ||
@@ -193,12 +193,37 @@ if [ -n "$build" ]; then
   log "make build"
   make build > "$LOGS/build.log" 2>&1 || { tail -n 20 "$LOGS/build.log" >&2; exit 1; }
   case " ${SHARD_LIST[*]} " in
-    *" localai "*|*" localaispeech "*)
+    *" localai "*|*" localaispeech "*|*" alloydbai "*)
       log "make build-onnx"
       make build-onnx > "$LOGS/build-onnx.log" 2>&1 || { tail -n 20 "$LOGS/build-onnx.log" >&2; exit 1; } ;;
   esac
 fi
 [ -x "$CLI" ] || { echo "verify-local: no $CLI; run make build" >&2; exit 2; }
+# AlloyDB's server images (#2302, #2310, #2311, #2315), built once for the
+# run as ci.yml's alloydb-ext-images, alloydb-rdkit-1 to 3 and
+# alloydb-images jobs build them (every stage: RDKit's libraries and each
+# version's extensions, PostGIS and plv8 and rdkit images), before the
+# first shard whose instance serves AlloyDB (sql, sqlreplicas and the
+# alloydb* shards): each of those instances would otherwise build every
+# version's images on its first server of that version (several minutes a
+# version, and RDKit's libraries several more), past its tests' waits, and
+# its delete removes what it built (#2152), so the next shard built them
+# again.
+# tools/alloydbimages leaves them unlabelled, so no instance's stop or
+# delete removes them; the cleanup above does, unless --keep-images, as
+# they were not present when the run started. A version already built is
+# kept as it is.
+alloydb_shards=""
+for s in "${SHARD_LIST[@]}"; do
+  if (compat_shard "$s" >/dev/null 2>&1 && case ",$SERVICES," in *,alloydb,*) true ;; *) false ;; esac); then
+    alloydb_shards+=" $s"
+  fi
+done
+if [ -n "$alloydb_shards" ]; then
+  log "AlloyDB's server images, for$alloydb_shards (go run ./tools/alloydbimages)"
+  go run ./tools/alloydbimages -stage all > "$LOGS/alloydb-images.log" 2>&1 ||
+    { tail -n 20 "$LOGS/alloydb-images.log" >&2; echo "verify-local: AlloyDB's server images did not build; see $LOGS/alloydb-images.log" >&2; exit 1; }
+fi
 # shellcheck source=.github/scripts/retry-flaky.sh
 . .github/scripts/retry-flaky.sh
 
@@ -278,7 +303,7 @@ run_shard() {
   # The localai shard's instance is the onnx build (#1985), as in CI; the
   # functions this calls see this CLI too.
   local CLI=$CLI
-  if [ "$shard" = localai ] || [ "$shard" = localaispeech ]; then CLI="$ROOT/bin/cloudburrow-onnx"; fi
+  case "$shard" in localai|localaispeech|alloydbai) CLI="$ROOT/bin/cloudburrow-onnx" ;; esac
   # The hooks write where RUNNER_TEMP names; here, the shard's own directory.
   export RUNNER_TEMP="$WORK/$shard"
   mkdir -p "$RUNNER_TEMP"
@@ -548,8 +573,9 @@ browser_suite() {  # <shard> <dir> <flags...>
   # The sql shard's read back through the Cloud SQL Admin API, the Backup
   # and DR Service and Secret Manager, which holds Run SQL's password, and
   # the Compute Engine API for Backup and DR's VM and disk pages, and Cloud
-  # Storage, which AlloyDB's Export writes to (#2191).
-  if [ "$shard" = sql ]; then BROWSER_VARS+=,SQLADMIN,BACKUPDR,SECRETS,COMPUTE,STORAGE,ALLOYDB; fi
+  # Storage, which AlloyDB's Export writes to (#2191), and Cloud KMS, whose
+  # key Database Migration Service's AlloyDB destination uses (#2257).
+  if [ "$shard" = sql ]; then BROWSER_VARS+=,SQLADMIN,BACKUPDR,SECRETS,COMPUTE,STORAGE,ALLOYDB,KMS; fi
   # The served shard's: the Kubernetes Engine API and the kubeconfig (#1913).
   if [ "$shard" = served ]; then BROWSER_VARS+=,GKE,KUBECONFIG,TRACE,LOGGING; fi
   # The vpcvms shard's: the Compute Engine API, which the load balancer,
@@ -631,7 +657,7 @@ done
 # from ci.yml so the two cannot drift, and the nightly spark shard's.
 compat_coverage() {
   local s never none
-  for s in storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb iam localai localaispeech remotehosts; do
+  for s in storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics iam localai localaispeech alloydbai bqforecast mgtimesfm mgtimesfm1 managedkafka remotehosts; do
     case " ${SHARD_LIST[*]} " in *" $s "*) ;; *) return 0 ;; esac
   done
   SUITES="$WORK/coverage.suites" CHECKS="$WORK/coverage.checks"
@@ -640,7 +666,7 @@ compat_coverage() {
   go test -tags=compat -list '.*' ./test/compat/ | grep '^Test' | sort > "$WORK/all.txt"
   # A shard without restart probes has no probe-*.log, and cat's exit 1
   # for the unmatched glob would end the script under set -e.
-  for s in storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb iam localai localaispeech remotehosts; do
+  for s in storage served gke gkeupgrade computevms vpcvms run crossservice scale emulators memorystore sql sqlreplicas alloydb alloydbmetrics iam localai localaispeech alloydbai bqforecast mgtimesfm mgtimesfm1 managedkafka remotehosts; do
     cat "$LOGS/$s"/compat.log "$LOGS/$s"/probe-*.log 2>/dev/null || true
   done | grep -oE -- '^--- (PASS|FAIL): Test[A-Za-z0-9_]+' | awk '{print $3}' | sort -u > "$WORK/ran.txt"
   # And the nightly spark and dataflow shards' (COMPAT_NIGHTLY_TESTS), which

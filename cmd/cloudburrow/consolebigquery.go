@@ -58,6 +58,10 @@ type bigqueryProvider struct {
 	// notebooks are Studio's notebook runtimes
 	// (consolebigquerynotebooks.go, #2094); nil when none can run.
 	notebooks *nbruntime.Manager
+	// colab is the local Vertex AI endpoint, whose NotebookService says
+	// when a Colab Enterprise runtime is RUNNING (its post-startup script
+	// done); its zero value reads none.
+	colab vertexAPI
 }
 
 func (bigqueryProvider) ID() string    { return "bigquery" }

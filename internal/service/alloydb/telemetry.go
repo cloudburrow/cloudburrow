@@ -64,6 +64,10 @@ const (
 	telemetryChunk = 1 << 20
 )
 
+// telemetryProcessStart is when this process started: a server started
+// after it is read from its start (readLog).
+var telemetryProcessStart = time.Now()
+
 // The collector's cadence: pg_stat_activity every second, the log every
 // five, and auto_explain's logging checked once a minute.
 const (
@@ -372,15 +376,31 @@ type Telemetry struct {
 	Queries   map[int64]string
 	// QueryStringLength is the instance's query_string_length.
 	QueryStringLength int
+	// Advanced is whether the instance has advanced query insights on,
+	// and Load then its database load by minute and dimension, the last
+	// hour's (#2353).
+	Advanced bool
+	Load     []LoadSample
+	// AuditBytes and AuditEntries are the pgAudit records' bytes and
+	// entries processed, AuditBacklog the bytes of the server's log not
+	// read yet (#2278).
+	AuditBytes, AuditEntries, AuditBacklog int64
 }
 
 // telemetryState is the collector's state for one server.
 type telemetryState struct {
 	mu       sync.Mutex
 	instance MetricInstance
-	conn     *pgx.Conn
-	busy     bool
-	ticks    int
+	// eff is the Query insights configuration the collector follows
+	// (MetricInstance.effective).
+	eff *alloydbpb.Instance_QueryInsightsInstanceConfig
+	// load is the database load of the client backends doing work, by
+	// minute (its Unix time) and dimension, the last hour's: advanced
+	// query insights' dashboard (#2353).
+	load  map[int64]map[LoadKey]*LoadValue
+	conn  *pgx.Conn
+	busy  bool
+	ticks int
 	// files are the log files read, by name.
 	files map[string]*logFile
 	// primed is whether the first listing set the offsets (the lines
@@ -404,6 +424,12 @@ type telemetryState struct {
 	plans     []PlanSample
 	rate      float64 // auto_explain.sample_rate set (1), or -2 before
 	logsRead  bool
+	// audits are the pgAudit records read and not yet handed to the audit
+	// sink; auditBytes and auditEntries the records' bytes and entries
+	// processed, and auditBacklog the bytes of the log not read yet at the
+	// last read (#2278).
+	audits                                 []AuditEntry
+	auditBytes, auditEntries, auditBacklog int64
 }
 
 type latKey struct {
@@ -424,7 +450,7 @@ type logFile struct {
 }
 
 func newTelemetryState(mi MetricInstance) *telemetryState {
-	return &telemetryState{instance: mi, files: map[string]*logFile{}, pending: map[string]float64{},
+	return &telemetryState{instance: mi, eff: mi.effective(), load: map[int64]map[LoadKey]*LoadValue{}, files: map[string]*logFile{}, pending: map[string]float64{},
 		agg: map[latKey]*Histogram{}, perQ: map[latKey]*Histogram{}, perT: map[latKey]*Histogram{}, tags: map[string]Tags{},
 		exA: map[latKey]*ExecStat{}, exQ: map[latKey]*ExecStat{}, exT: map[latKey]*ExecStat{},
 		queries: map[int64]string{}, locks: map[lockKey]int64{}, waits: map[[2]string]*WaitEventStat{},
@@ -471,22 +497,34 @@ func (s *Server) telemetryTick() {
 		return
 	}
 	seen := map[string]bool{}
+	var nodes []MetricInstance
 	for _, mi := range s.MetricInstances("") {
 		if !mi.Serving {
 			continue
 		}
-		seen[mi.Name] = true
+		// Each node's server is read on its own (#2277).
+		for _, srv := range mi.Servers {
+			n := mi
+			n.Server = srv
+			nodes = append(nodes, n)
+		}
+	}
+	for _, mi := range nodes {
+		key := telemetryKey(mi.Name, mi.Server)
+		seen[key] = true
 		s.telMu.Lock()
 		if s.tel == nil {
 			s.tel = map[string]*telemetryState{}
 		}
-		st := s.tel[mi.Name]
-		if st == nil || st.instance.Server != mi.Server {
+		st := s.tel[key]
+		// Advanced query insights turned on or off reset the instance's
+		// dashboard, as Google's (#2353).
+		if st == nil || st.instance.Server != mi.Server || st.instance.advanced() != mi.advanced() {
 			if st != nil {
 				st.close()
 			}
 			st = newTelemetryState(mi)
-			s.tel[mi.Name] = st
+			s.tel[key] = st
 		}
 		s.telMu.Unlock()
 		st.mu.Lock()
@@ -496,6 +534,7 @@ func (s *Server) telemetryTick() {
 		}
 		st.busy = true
 		st.instance = mi
+		st.eff = mi.effective()
 		st.mu.Unlock()
 		go func(st *telemetryState) {
 			s.collect(st)
@@ -537,6 +576,8 @@ func (s *Server) telemetryConn(ctx context.Context, server string) (*pgx.Conn, e
 	cfg.RuntimeParams["log_min_duration_statement"] = "-1"
 	cfg.RuntimeParams["log_statement"] = "none"
 	cfg.RuntimeParams["auto_explain.log_min_duration"] = "-1"
+	// Nor audited by pgAudit (#2278): its reads of the log would be.
+	cfg.RuntimeParams["pgaudit.log"] = "none"
 	return pgx.ConnectConfig(ctx, cfg)
 }
 
@@ -573,6 +614,8 @@ func (s *Server) collect(st *telemetryState) {
 		if ids := st.unnamedQueries(); len(ids) > 0 {
 			s.readQueryTexts(ctx, conn, st, ids...)
 		}
+		// A primary's read pool nodes, for query forwarding (#2354).
+		fail(s.syncForwarding(ctx, conn, mi))
 	}
 	if tick%planTuneEvery == 2 {
 		s.tunePlans(ctx, conn, st)
@@ -590,6 +633,14 @@ func (st *telemetryState) unnamedQueries() []int64 {
 		if _, ok := st.queries[k.query]; !ok && !seen[k.query] && len(st.queries) < maxLatencyKeys {
 			seen[k.query] = true
 			out = append(out, k.query)
+		}
+	}
+	for _, m := range st.load {
+		for k := range m {
+			if _, ok := st.queries[k.QueryID]; k.QueryID != 0 && !ok && !seen[k.QueryID] && len(st.queries) < maxLatencyKeys {
+				seen[k.QueryID] = true
+				out = append(out, k.QueryID)
+			}
 		}
 	}
 	return out
@@ -667,9 +718,12 @@ func (st *telemetryState) observeActivity(rows []activityRow, now time.Time) {
 	st.lastAt = now
 	us := elapsed.Microseconds()
 	cur := map[int32][2]string{}
-	q := st.instance.Insights
+	q := st.eff
 	for _, r := range rows {
 		client := r.Backend == "client backend"
+		if client && r.State == "active" && st.instance.advanced() {
+			st.observeLoad(r, now, us)
+		}
 		if client && r.State != "active" || r.WaitType == "" || !client && r.WaitType == "Activity" {
 			continue
 		}
@@ -711,18 +765,19 @@ func (st *telemetryState) observeActivity(rows []activityRow, now time.Time) {
 
 // readLog reads what the server's log files gained since the last read.
 func (s *Server) readLog(ctx context.Context, c *pgx.Conn, st *telemetryState) error {
-	rows, err := c.Query(ctx, `SELECT /* `+insightsMarker+` */ name, size FROM pg_ls_logdir() WHERE name LIKE '%.csv' ORDER BY modification, name`)
+	rows, err := c.Query(ctx, `SELECT /* `+insightsMarker+` */ name, size, modification FROM pg_ls_logdir() WHERE name LIKE '%.csv' ORDER BY modification, name`)
 	if err != nil {
 		return err
 	}
 	type entry struct {
-		name string
-		size int64
+		name     string
+		size     int64
+		modified time.Time
 	}
 	var files []entry
 	for rows.Next() {
 		var e entry
-		if rows.Scan(&e.name, &e.size) == nil {
+		if rows.Scan(&e.name, &e.size, &e.modified) == nil {
 			files = append(files, e)
 		}
 	}
@@ -732,6 +787,19 @@ func (s *Server) readLog(ctx context.Context, c *pgx.Conn, st *telemetryState) e
 	}
 	st.mu.Lock()
 	primed := st.primed
+	st.mu.Unlock()
+	// A server started after this process was (a new instance's, or one
+	// restarted since) is read from its start: its first statements, and
+	// their pgAudit records (#2278), are not lost to the collector's
+	// first tick. One this process found running is read from now on.
+	var started time.Time
+	if !primed {
+		if err := c.QueryRow(ctx, `SELECT /* `+insightsMarker+` */ pg_postmaster_start_time()`).Scan(&started); err != nil ||
+			started.Before(telemetryProcessStart) {
+			started = time.Time{}
+		}
+	}
+	st.mu.Lock()
 	st.primed = true
 	// The server writes csvlog: its log is read from here on.
 	st.logsRead = st.logsRead || len(files) > 0
@@ -745,8 +813,9 @@ func (s *Server) readLog(ctx context.Context, c *pgx.Conn, st *telemetryState) e
 		lf := st.files[f.name]
 		if lf == nil {
 			lf = &logFile{}
-			if !primed {
-				// Lines written before the collector started are not read.
+			if !primed && (started.IsZero() || f.modified.Before(started)) {
+				// Lines written before the collector started are not read,
+				// but for a server started since this process was.
 				lf.offset = f.size
 			}
 			st.files[f.name] = lf
@@ -781,16 +850,33 @@ func (s *Server) readLog(ctx context.Context, c *pgx.Conn, st *telemetryState) e
 				lines = append(lines, l)
 			}
 		}
+		audits := st.audits
+		st.audits = nil
 		st.mu.Unlock()
 		s.telMu.Lock()
-		sink := s.logSink
+		sink, auditSink := s.logSink, s.auditSink
 		s.telMu.Unlock()
 		if sink != nil {
 			for _, l := range lines {
 				sink(l)
 			}
 		}
+		if auditSink != nil {
+			for _, a := range audits {
+				auditSink(a)
+			}
+		}
 	}
+	// The audit backlog: what the server wrote that is not read yet.
+	backlog := int64(0)
+	st.mu.Lock()
+	for _, f := range files {
+		if lf := st.files[f.name]; lf != nil && f.size > lf.offset {
+			backlog += f.size - lf.offset
+		}
+	}
+	st.auditBacklog = backlog
+	st.mu.Unlock()
 	st.mu.Lock()
 	// Forget the files the server removed.
 	for name := range st.files {
@@ -915,8 +1001,32 @@ func (st *telemetryState) observeRecord(rec []string, admin string) (LogLine, bo
 		at = time.Now()
 	}
 	at = at.UTC()
+	if es, ok := parseAudit(rec); ok {
+		// A pgAudit record goes to the audit sink, not postgres.log
+		// (#2278), while alloydb.enable_pgaudit is on (off, the server
+		// keeps pgaudit loaded, components.AlloyDBPgAuditSet, and its
+		// records are dropped); CloudBurrow's own sessions (the server's
+		// socket) are not audited, as AlloyDB's own are not.
+		if rec[csvFrom] != "[local]" && strings.EqualFold(st.instance.Flags["alloydb.enable_pgaudit"], "on") {
+			mi := st.instance
+			node := ""
+			for i, srv := range mi.Servers {
+				if srv == mi.Server && i < len(mi.NodeIDs) {
+					node = mi.NodeIDs[i]
+				}
+			}
+			for _, e := range es {
+				e.Instance, e.Project, e.Location, e.Cluster, e.InstanceID, e.NodeID, e.At =
+					mi.Name, mi.Project, mi.Location, mi.Cluster, mi.Instance, node, at
+				st.audits = append(st.audits, e)
+			}
+			st.auditBytes += recordBytes(rec)
+			st.auditEntries += int64(len(es))
+		}
+		return LogLine{}, false
+	}
 	queryID, _ := strconv.ParseInt(rec[csvQueryID], 10, 64)
-	q := st.instance.Insights
+	q := st.eff
 	client := ""
 	if q.GetRecordClientAddress() {
 		client = clientHost(rec[csvFrom])
@@ -1026,7 +1136,7 @@ func (st *telemetryState) observeExecution(db, user, client string, queryID int6
 // tagOf is the hash of statement's tags, kept, when the instance records
 // them ("" otherwise). The caller holds st.mu.
 func (st *telemetryState) tagOf(statement string) string {
-	if !st.instance.Insights.GetRecordApplicationTags() {
+	if !st.eff.GetRecordApplicationTags() {
 		return ""
 	}
 	t, ok := ParseTags(statement)
@@ -1152,7 +1262,7 @@ func (st *telemetryState) observePlanStats(db, user, client string, queryID int6
 // observePlan keeps a sampled plan, no more than query_plans_per_minute a
 // minute. The caller holds st.mu.
 func (st *telemetryState) observePlan(at time.Time, db, user, client string, queryID int64, ms float64, body string) {
-	limit := planLimit(st.instance.Insights)
+	limit := planLimit(st.eff)
 	if limit == 0 {
 		return
 	}
@@ -1242,22 +1352,35 @@ func (s *Server) readQueryTexts(ctx context.Context, c *pgx.Conn, st *telemetryS
 
 // ---- reads ----
 
+// telemetryKey is the collector's key of instance name's server: the
+// instance's name for node 0's, and the server after it for the other
+// nodes of a read pool.
+func telemetryKey(name, server string) string {
+	if server == serverName(name) {
+		return name
+	}
+	return name + "\x00" + server
+}
+
 func (s *Server) telemetryOf(name string) *telemetryState {
 	s.telMu.Lock()
 	defer s.telMu.Unlock()
 	return s.tel[name]
 }
 
-// TelemetryOf is instance name's readings so far.
-func (s *Server) TelemetryOf(name string) Telemetry {
-	st := s.telemetryOf(name)
+// TelemetryOf is instance name's readings so far: its node 0's.
+func (s *Server) TelemetryOf(name string) Telemetry { return s.NodeTelemetry(name, 0) }
+
+// NodeTelemetry is the readings of node's server of instance name.
+func (s *Server) NodeTelemetry(name string, node int) Telemetry {
+	st := s.telemetryOf(telemetryKey(name, nodeServer(name, node)))
 	if st == nil {
 		return Telemetry{}
 	}
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	out := Telemetry{Reading: true, LogsRead: st.logsRead, TagValues: map[string]Tags{}, Queries: map[int64]string{},
-		QueryStringLength: int(st.instance.Insights.GetQueryStringLength())}
+		QueryStringLength: int(st.instance.Insights.GetQueryStringLength()), Advanced: st.instance.advanced()}
 	if out.QueryStringLength == 0 {
 		out.QueryStringLength = 1024
 	}
@@ -1301,24 +1424,30 @@ func (s *Server) TelemetryOf(name string) Telemetry {
 	for k, v := range st.queries {
 		out.Queries[k] = v
 	}
+	out.AuditBytes, out.AuditEntries, out.AuditBacklog = st.auditBytes, st.auditEntries, st.auditBacklog
+	out.Load = st.loadSamples()
 	return out
 }
 
 // QueryPlans are instance name's sampled plans of query queryID (every
 // query's when 0), newest first.
 func (s *Server) QueryPlans(name string, queryID int64) []PlanSample {
-	st := s.telemetryOf(name)
-	if st == nil {
-		return nil
-	}
-	st.mu.Lock()
-	defer st.mu.Unlock()
+	// Every node's: a read pool's queries run on each of its nodes.
 	var out []PlanSample
-	for i := len(st.plans) - 1; i >= 0; i-- {
-		if p := st.plans[i]; queryID == 0 || p.QueryID == queryID {
-			out = append(out, p)
+	for _, srv := range s.NodeServers(name) {
+		st := s.telemetryOf(telemetryKey(name, srv))
+		if st == nil {
+			continue
 		}
+		st.mu.Lock()
+		for i := len(st.plans) - 1; i >= 0; i-- {
+			if p := st.plans[i]; queryID == 0 || p.QueryID == queryID {
+				out = append(out, p)
+			}
+		}
+		st.mu.Unlock()
 	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].At.After(out[j].At) })
 	return out
 }
 

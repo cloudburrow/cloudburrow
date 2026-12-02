@@ -155,13 +155,10 @@ func (s *Server) noTransfers(what string) error {
 
 // bakWhy is why BAK and TDE files are refused on a PostgreSQL or MySQL
 // instance (#1462): each is read and written only by a SQL Server server.
-// A SQL Server instance imports and exports BAK files (#1916,
-// sqlserverbackup.go).
+// A SQL Server instance imports and exports BAK files and TDE certificates
+// (#1916, sqlserverbackup.go and sqlservertde.go).
 const bakWhy = "BAK (a SQL Server backup) and TDE (a SQL Server Transparent Data Encryption certificate) files are imported and " +
 	"exported by a SQL Server instance's server, and this instance is not one"
-
-// tdeWhy is why TDE files are refused on a SQL Server instance.
-const tdeWhy = "a TDE file is a Transparent Data Encryption certificate, and TDE certificates are not built for SQL Server yet"
 
 func (s *Server) exportInstance(r *http.Request, base, project string, e Engine) (any, error) {
 	if s.transfers == nil {
@@ -187,8 +184,8 @@ func (s *Server) exportInstance(r *http.Request, base, project string, e Engine)
 					MasterData int64 `json:"masterData"`
 				} `json:"mysqlExportOptions"`
 			} `json:"sqlExportOptions"`
-			BakExportOptions *bakExportJSON `json:"bakExportOptions"`
-			TdeExportOptions any            `json:"tdeExportOptions"`
+			BakExportOptions *bakExportJSON  `json:"bakExportOptions"`
+			TdeExportOptions *tdeOptionsJSON `json:"tdeExportOptions"`
 		} `json:"exportContext"`
 	}
 	raw, err := readBody(r)
@@ -216,7 +213,7 @@ func (s *Server) exportInstance(r *http.Request, base, project string, e Engine)
 		case "BAK":
 			return s.exportBAK(base, project, e, raw, x.Databases, bucket, object, x.BakExportOptions)
 		case "TDE":
-			return nil, unimplemented("exports of fileType TDE", tdeWhy)
+			return s.exportTDE(base, project, e, raw, x.TdeExportOptions)
 		case "SQL", "CSV":
 			return nil, sqlServerFileTypeRefusal(ft, true)
 		}
@@ -337,12 +334,13 @@ func (s *Server) importInstance(r *http.Request, base, project string, e Engine)
 	}
 	var req struct {
 		ImportContext *struct {
-			URI              string         `json:"uri"`
-			FileType         string         `json:"fileType"`
-			Database         string         `json:"database"`
-			ImportUser       string         `json:"importUser"`
-			CSVImportOptions *csvOptsJSON   `json:"csvImportOptions"`
-			BakImportOptions *bakImportJSON `json:"bakImportOptions"`
+			URI              string          `json:"uri"`
+			FileType         string          `json:"fileType"`
+			Database         string          `json:"database"`
+			ImportUser       string          `json:"importUser"`
+			CSVImportOptions *csvOptsJSON    `json:"csvImportOptions"`
+			BakImportOptions *bakImportJSON  `json:"bakImportOptions"`
+			TdeImportOptions *tdeOptionsJSON `json:"tdeImportOptions"`
 			SQLImportOptions *struct {
 				Parallel              bool  `json:"parallel"`
 				Threads               int64 `json:"threads"`
@@ -386,7 +384,7 @@ func (s *Server) importInstance(r *http.Request, base, project string, e Engine)
 		case "BAK":
 			return s.importBAK(base, project, e, raw, x.Database, x.URI, bucket, object, x.BakImportOptions)
 		case "TDE":
-			return nil, unimplemented("imports of fileType TDE", tdeWhy)
+			return s.importTDE(base, project, e, raw, x.TdeImportOptions)
 		case "CSV":
 			return nil, sqlServerFileTypeRefusal(ft, false)
 		case "SQL":
@@ -492,14 +490,15 @@ func (s *Server) transfer(base, project string, e Engine, opType, ctxKey string,
 	s.ops[id][ctxKey] = ctxJSON
 	s.mu.Unlock()
 	op[ctxKey] = ctxJSON
-	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
+	ctx, cancel := context.WithTimeout(s.lifetime(), startTimeout)
 	tr := s.transfers
 	tr.mu.Lock()
 	tr.cancels[id] = cancel
 	tr.mu.Unlock()
-	go func() {
-		err := fn(ctx)
-		if err != nil && ctx.Err() == context.Canceled {
+	end := func(err error) {
+		if err != nil && s.lifetime().Err() != nil {
+			err = errStopped
+		} else if err != nil && ctx.Err() == context.Canceled {
 			err = errCancelled
 		}
 		tr.mu.Lock()
@@ -507,7 +506,10 @@ func (s *Server) transfer(base, project string, e Engine, opType, ctxKey string,
 		tr.mu.Unlock()
 		cancel()
 		s.finish(id, err)
-	}()
+	}
+	if !s.goBackground(func() { end(fn(ctx)) }) {
+		end(errStopped)
+	}
 	return op
 }
 

@@ -142,12 +142,12 @@ func TestConsoleComputeInstanceGroups2139b(t *testing.T) {
 		}
 	}
 	vms := d.Sections[0].Listing
-	if vms.Total != 2 || !vms.Items[0].Selectable || vpcActionIDs(vms.SelectActions) != "startvms,stopvms,suspendvms,resumevms,deletevms,applyupdates" ||
+	if vms.Total != 2 || !vms.Items[0].Selectable || vpcActionIDs(vms.SelectActions) != "startvms,stopvms,suspendvms,resumevms,deletevms,removevms,applyupdates" ||
 		vms.Items[0].Fields["Template"] != "tpl" {
 		t.Fatalf("web's VMs = %+v", vms)
 	}
 	acts := groups.DetailActions(ctx, project, path)
-	if got := vpcActionIDs(acts); got != "resize,restart,updatevms,editautoscaling,editautohealing,editstandby,editports,delete,startvms,stopvms,suspendvms,resumevms,deletevms,applyupdates" {
+	if got := vpcActionIDs(acts); got != "resize,restart,updatevms,editautoscaling,editautohealing,editstandby,editstateful,createvm,setpic,editports,delete,startvms,stopvms,suspendvms,resumevms,deletevms,removevms,applyupdates,deletepics" {
 		t.Fatalf("web's actions = %s", got)
 	}
 	if f := vpcField(c2139bAction(acts, "editautoscaling").Fields, "cpuTarget"); f.Default != "70" {
@@ -223,6 +223,24 @@ func TestConsoleComputeInstanceGroups2139b(t *testing.T) {
 	mgr, _ = s.call("GET", project, "zones/us-central1-a/instanceGroupManagers/web", nil, nil)
 	if vpcNum(mgr, "targetSize") != 2 {
 		t.Errorf("web's target size after Delete instance = %v", mgr["targetSize"])
+	}
+	// Remove from group (#2319): abandonInstances, the VM kept.
+	if err := groups.ActAt(ctx, project, path, "removevms", map[string]string{groupVMsField: first}); err != nil {
+		t.Fatal(err)
+	}
+	mgr, _ = s.call("GET", project, "zones/us-central1-a/instanceGroupManagers/web", nil, nil)
+	if vpcNum(mgr, "targetSize") != 1 {
+		t.Errorf("web's target size after Remove from group = %v", mgr["targetSize"])
+	}
+	d, _ = groups.Detail(ctx, project, path)
+	if r := vpcRow(d.Sections[0].Listing, first); r == nil || r.Fields["Current action"] != "Abandoning" {
+		t.Errorf("%s after Remove from group = %+v", first, r)
+	}
+	if o, err := s.call("GET", project, "zones/us-central1-a/instances/"+first, nil, nil); err != nil || vpcStr(o, "status") != "RUNNING" {
+		t.Errorf("%s after Remove from group = %v, %v", first, vpcStr(o, "status"), err)
+	}
+	if err := groups.ActAt(ctx, project, path, "removevms", map[string]string{groupVMsField: first}); err == nil {
+		t.Error("a VM being removed is removed again")
 	}
 
 	// A regional group across two zones, Even.

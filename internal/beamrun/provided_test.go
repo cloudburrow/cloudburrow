@@ -85,3 +85,19 @@ func TestReadProvidedFlex(t *testing.T) {
 		}
 	}
 }
+
+// TestJobServerJDK17Dockerfile: on an engine that cannot mount an image
+// (Docker before 28), a Java job's job server image has the Java 17 SDK
+// image's JDK copied to /cb-jdk (JAVA_HOME), both images pinned by digest.
+func TestJobServerJDK17Dockerfile(t *testing.T) {
+	df := fmt.Sprintf(jobServerJDK17Dockerfile, JavaImages["17"], JobServerImage)
+	want := "FROM " + JavaImages["17"] + " AS jdk\nFROM " + JobServerImage + "\nCOPY --from=jdk /opt/java/openjdk /cb-jdk\n"
+	if df != want {
+		t.Fatalf("Dockerfile:\n%s\nwant:\n%s", df, want)
+	}
+	for _, img := range []string{JavaImages["17"], JobServerImage} {
+		if !strings.Contains(img, "@sha256:") {
+			t.Errorf("%s is not pinned by digest", img)
+		}
+	}
+}

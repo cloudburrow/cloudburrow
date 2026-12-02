@@ -13,16 +13,18 @@ package monitoring
 // A GAUGE is the sample's reading; a DELTA the change since the last
 // sample (none across a restart or a statistics reset, whose counters
 // start again from zero). The per-execution metrics (latencies, lock
-// time, wait events) and node/* are alloydbinsights.go's (#2253); those no
-// reading backs (the ultra-fast cache, ML integration, audit logging,
-// autoscaler and quota metrics) are not served: docs/gaps.md lists them.
+// time, wait events) and node/* are alloydbinsights.go's (#2253); the
+// replication, version and mean connections metrics alloydbreplication.go's
+// (#2261); docs/gaps.md lists those not served.
 
 import (
+	"math"
 	"sort"
 	"sync"
 	"time"
 
 	"cloud.google.com/go/monitoring/apiv3/v2/monitoringpb"
+	"google.golang.org/genproto/googleapis/api/distribution"
 	labelpb "google.golang.org/genproto/googleapis/api/label"
 	metricpb "google.golang.org/genproto/googleapis/api/metric"
 	"google.golang.org/genproto/googleapis/api/monitoredres"
@@ -146,8 +148,16 @@ type AlloyDBInstance struct {
 	// Queries are the top queries' pg_stat_statements totals (#2253).
 	Queries []AlloyDBQuery
 	// NodeID is the instance's node when it is its server (a primary, or
-	// a read pool of one node): its pod's name; "" publishes no node/*.
+	// a read pool of one node): its ID in instance.nodes (a primary's
+	// writable_node); "" publishes no node/*.
 	NodeID string
+	// NodeReadings, for a read pool of more than one node, are each
+	// node's own readings, its NodeID set, from its own server (#2277):
+	// they give each node's node/* series, and the instance's series are
+	// theirs together (summed, the mean and maximum CPU, the least memory
+	// available, the most lag); the fields above but its identity, VCPUs
+	// and Nodes are then unused.
+	NodeReadings []AlloyDBInstance
 	// HasNet is whether the pod's network counters were read.
 	HasNet           bool
 	RxBytes, TxBytes int64
@@ -168,6 +178,30 @@ type AlloyDBInstance struct {
 	Latencies                       []AlloyDBLatency
 	Locks                           []AlloyDBLockWait
 	WaitEvents                      []AlloyDBWaitEvent
+	// HasAudit is whether pgAudit is on (alloydb.enable_pgaudit) and the
+	// collector reads the server: AuditBytes and AuditEntries are the
+	// audit records' bytes and entries it processed, cumulative, and
+	// AuditBacklog the bytes of the server's log it has not read (#2278).
+	HasAudit                               bool
+	AuditBytes, AuditEntries, AuditBacklog int64
+	// HasML is whether the node's google_ml_integration readings are in
+	// ML (#2285): its model calls and registered models.
+	HasML bool
+	ML    AlloyDBML
+	// Autoscaled is whether a read pool's autoscaler is on (#2278): its
+	// connections are then instance/postgres/autoscaler_total_connections.
+	Autoscaled bool
+	// HasTQF is whether TQF has the server's transparent query
+	// forwarding counts by status, since it started (#2354).
+	HasTQF bool
+	TQF    map[string]int64
+	// DatabaseVersion is its cluster's database_version, such as
+	// POSTGRES_16 (#2261); "" publishes no instance/postgresql/version.
+	DatabaseVersion string
+	// Standbys are the standbys streaming from its server now, read with
+	// HasServer (#2261): its read pools' nodes and its secondaries'
+	// instances.
+	Standbys []AlloyDBStandby
 }
 
 // AlloyDBCluster is one cluster's readings at one sample: its primary's
@@ -196,9 +230,13 @@ type AlloyDBBuiltin struct {
 	// mirror, while one instance is recorded, is its node: its Instance
 	// and Database metrics are recorded on it too (#2253).
 	mirror *alloyDBMirror
-	lastAt time.Time
-	prev   map[string]AlloyDBInstance
-	series map[string]*monitoringpb.TimeSeries
+	// combine, while a read pool's nodes are sampled in turn, counts the
+	// nodes' points each instance-wide series has at this sample: the
+	// second and later are combined into its first (alloyDBCombine).
+	combine map[string]int
+	lastAt  time.Time
+	prev    map[string]AlloyDBInstance
+	series  map[string]*monitoringpb.TimeSeries
 }
 
 // NewAlloyDBBuiltin returns AlloyDB's metrics, sampled from src.
@@ -218,6 +256,15 @@ func alloyDBClusterRes(project, location, cluster string) *monitoredres.Monitore
 func alloyDBInstanceRes(in AlloyDBInstance) *monitoredres.MonitoredResource {
 	return &monitoredres.MonitoredResource{Type: AlloyDBInstanceResource, Labels: map[string]string{
 		"resource_container": in.Project, "location": in.Location, "cluster_id": in.Cluster, "instance_id": in.Instance}}
+}
+
+// alloyDBGenericNodeRes is the generic_node autoscaler_total_connections
+// is on. UNVERIFIED (re-read 2026-11-29: docs.cloud.google.com/monitoring/api/metrics_gcp_a_b): its labels' values; Google documents only the
+// resource type: the project, the region, the cluster as namespace and
+// the instance as node_id.
+func alloyDBGenericNodeRes(in AlloyDBInstance) *monitoredres.MonitoredResource {
+	return &monitoredres.MonitoredResource{Type: "generic_node", Labels: map[string]string{
+		"project_id": in.Project, "location": in.Location, "namespace": in.Cluster, "node_id": in.Instance}}
 }
 
 func alloyDBDatabaseRes(in AlloyDBInstance, db string) *monitoredres.MonitoredResource {
@@ -264,6 +311,15 @@ func (b *AlloyDBBuiltin) add(metric string, labels map[string]string, res *monit
 		ts = cur
 	} else {
 		b.series[k] = ts
+	}
+	if b.combine != nil && res.GetType() != AlloyDBNodeResource && res.GetType() != AlloyDBNodeDBResource {
+		if n := b.combine[k]; n > 0 && len(ts.Points) > 0 {
+			last := ts.Points[len(ts.Points)-1]
+			last.Value = alloyDBCombine(metric, d.kind, last.GetValue(), v, n)
+			b.combine[k] = n + 1
+			return
+		}
+		b.combine[k] = 1
 	}
 	ts.Points = append(ts.Points, &monitoringpb.Point{Interval: iv, Value: v})
 	if len(ts.Points) > tasksRing {
@@ -324,89 +380,53 @@ func (b *AlloyDBBuiltin) sampleAt(now time.Time) {
 	elapsed := now.Sub(start)
 	for _, in := range instances {
 		key := in.Project + "/" + in.Location + "/" + in.Cluster + "/" + in.Instance
-		seen[key] = true
 		res := alloyDBInstanceRes(in)
-		prev, had := b.prev[key]
-		up, down := int64(0), in.Nodes
+		up := int64(0)
 		if in.Up {
-			up, down = in.Nodes, 0
+			up = in.Nodes
+		}
+		readings := []AlloyDBInstance{in}
+		if len(in.NodeReadings) > 0 {
+			// Each node's server (#2277): the instance's nodes that serve
+			// are up, each on its own.
+			readings, up = in.NodeReadings, 0
+			for _, n := range in.NodeReadings {
+				if n.Up {
+					up++
+				}
+			}
+			b.combine = map[string]int{}
 		}
 		b.add(AlloyDBNodes, map[string]string{"status": "up"}, clone(res), at, int64Value(up))
-		b.add(AlloyDBNodes, map[string]string{"status": "down"}, clone(res), at, int64Value(down))
+		b.add(AlloyDBNodes, map[string]string{"status": "down"}, clone(res), at, int64Value(max(in.Nodes-up, 0)))
 		b.add(AlloyDBVCPUs, nil, clone(res), at, int64Value(in.VCPUs))
-		withPrev := had && !start.IsZero() && elapsed > 0
-		b.mirror = nil
-		if in.NodeID != "" {
-			b.mirror = &alloyDBMirror{project: in.Project, location: in.Location, cluster: in.Cluster, instance: in.Instance, node: in.NodeID}
-			nr := alloyDBNodeRes(res, in.NodeID)
-			uptime := 0.0
-			if in.Up {
-				uptime = 1
+		for _, r := range readings {
+			k := key
+			if len(in.NodeReadings) > 0 {
+				r.Project, r.Location, r.Cluster, r.Instance, r.ReadPool, r.VCPUs = in.Project, in.Location, in.Cluster, in.Instance, in.ReadPool, in.VCPUs
+				k = key + "/" + r.NodeID
 			}
-			b.add(AlloyDBNodeUptime, nil, nr, at, doubleValue(uptime))
-			if withPrev && in.HasNet && prev.HasNet && in.RxBytes >= prev.RxBytes && in.TxBytes >= prev.TxBytes && prev.NodeID == in.NodeID {
-				b.add(AlloyDBNodeReceived, nil, clone(nr), span, int64Value(in.RxBytes-prev.RxBytes))
-				b.add(AlloyDBNodeSent, nil, clone(nr), span, int64Value(in.TxBytes-prev.TxBytes))
-			}
-			if in.HasServer && in.Replica && in.ReadPool {
-				b.add(AlloyDBNodeReplayLag, nil, clone(nr), at, int64Value(in.ReplayLagMs))
-			}
+			seen[k] = true
+			b.sampleOneLocked(r, k, primaries, at, span, start, elapsed)
 		}
-		if in.HasPod {
-			if in.MemoryMachine > 0 {
-				avail := in.MemoryMachine - in.MemoryUsed
-				if avail < 0 {
-					avail = 0
-				}
-				b.add(AlloyDBMemAvailable, nil, clone(res), at, int64Value(avail))
-			}
-			if withPrev && prev.HasPod && in.CPUSeconds >= prev.CPUSeconds && in.VCPUs > 0 {
-				// One server serves the instance: its mean and maximum are
-				// the same.
-				pct := (in.CPUSeconds - prev.CPUSeconds) / elapsed.Seconds() / float64(in.VCPUs) * 100
-				b.add(AlloyDBCPUAvg, nil, clone(res), at, doubleValue(pct))
-				b.add(AlloyDBCPUMax, nil, clone(res), at, doubleValue(pct))
-			}
-		}
-		if in.HasServer {
-			total := int64(0)
-			for _, st := range sqlKeys(in.ByState) {
-				total += in.ByState[st]
-				b.add(AlloyDBBackendsByState, map[string]string{"state": st}, clone(res), at, int64Value(in.ByState[st]))
-			}
-			for _, app := range sqlKeys(in.ByApplication) {
-				b.add(AlloyDBBackendsByApp, map[string]string{"application_name": app}, clone(res), at, int64Value(in.ByApplication[app]))
-			}
-			b.add(AlloyDBConnections, nil, clone(res), at, int64Value(total))
-			b.add(AlloyDBConnLimit, nil, clone(res), at, int64Value(in.MaxConnections))
-			b.add(AlloyDBXIDUtilization, nil, clone(res), at, doubleValue(in.XIDUtilization))
-			for _, typ := range sqlKeys(in.OldestAge) {
-				b.add(AlloyDBOldestXact, map[string]string{"type": typ}, clone(res), at, int64Value(in.OldestAge[typ]))
-			}
-			if in.Replica && in.ReadPool {
-				if p, ok := primaries[in.Project+"/"+in.Location+"/"+in.Cluster]; ok {
-					b.add(AlloyDBReplicationLag, map[string]string{"replica_instance_id": in.Instance}, alloyDBInstanceRes(p), at, int64Value(in.ReplayLagMs))
+		b.combine = nil
+		b.instanceWideLocked(in, readings, res, at)
+		if in.Autoscaled {
+			// The connections the autoscaler reads (#2278), across the
+			// pool's serving nodes.
+			total, read := int64(0), false
+			for _, r := range readings {
+				if r.HasServer {
+					read = true
+					for _, n := range r.ByState {
+						total += n
+					}
 				}
 			}
-			for _, d := range in.Databases {
-				b.add(AlloyDBDBBackends, nil, alloyDBDatabaseRes(in, d.Name), at, int64Value(d.Backends))
-				if d.HasTuples {
-					b.add(AlloyDBDBTuples, map[string]string{"state": "live"}, alloyDBDatabaseRes(in, d.Name), at, int64Value(d.Live))
-					b.add(AlloyDBDBTuples, map[string]string{"state": "dead"}, alloyDBDatabaseRes(in, d.Name), at, int64Value(d.Dead))
-				}
-			}
-			if withPrev && prev.HasServer {
-				b.ufcLocked(in, prev, res, at)
-				b.deltasLocked(in, prev, res, span)
-				b.queriesLocked(in, prev, span)
+			if read {
+				b.add(AlloyDBAutoscalerConnections, nil, alloyDBGenericNodeRes(in), at, int64Value(total))
 			}
 		}
-		if withPrev {
-			b.telemetryLocked(in, prev, res, span)
-			in.Executions = b.executionsLocked(in, prev, span)
-		}
-		b.mirror = nil
-		b.prev[key] = in
 	}
 	for k := range b.prev {
 		if !seen[k] {
@@ -414,6 +434,112 @@ func (b *AlloyDBBuiltin) sampleAt(now time.Time) {
 		}
 	}
 	b.lastAt = now
+}
+
+// sampleOneLocked records one server's readings, prev's under key: an
+// instance's, or one node's of a read pool of more than one (#2277),
+// whose instance-wide points are combined; the caller holds mu.
+func (b *AlloyDBBuiltin) sampleOneLocked(in AlloyDBInstance, key string, primaries map[string]AlloyDBInstance,
+	at, span *monitoringpb.TimeInterval, start time.Time, elapsed time.Duration) {
+	res := alloyDBInstanceRes(in)
+	prev, had := b.prev[key]
+	withPrev := had && !start.IsZero() && elapsed > 0
+	b.mirror = nil
+	if in.NodeID != "" {
+		b.mirror = &alloyDBMirror{project: in.Project, location: in.Location, cluster: in.Cluster, instance: in.Instance, node: in.NodeID}
+		nr := alloyDBNodeRes(res, in.NodeID)
+		uptime := 0.0
+		if in.Up {
+			uptime = 1
+		}
+		b.add(AlloyDBNodeUptime, nil, nr, at, doubleValue(uptime))
+		if withPrev && in.HasNet && prev.HasNet && in.RxBytes >= prev.RxBytes && in.TxBytes >= prev.TxBytes && prev.NodeID == in.NodeID {
+			b.add(AlloyDBNodeReceived, nil, clone(nr), span, int64Value(in.RxBytes-prev.RxBytes))
+			b.add(AlloyDBNodeSent, nil, clone(nr), span, int64Value(in.TxBytes-prev.TxBytes))
+		}
+		if in.HasServer && in.Replica && in.ReadPool {
+			b.add(AlloyDBNodeReplayLag, nil, clone(nr), at, int64Value(in.ReplayLagMs))
+		}
+		if in.HasML {
+			// AlloyDB AI's model calls (#2285).
+			b.mlLocked(in, prev, had, nr, at, span, !start.IsZero() && elapsed > 0)
+		}
+		if !start.IsZero() && elapsed > 0 {
+			// Transparent query forwarding (#2354).
+			b.tqfLocked(in, prev, had, nr, span)
+		}
+		if in.HasAudit {
+			// pgAudit's pipeline (#2278).
+			b.add(AlloyDBAuditBacklog, nil, clone(nr), at, int64Value(in.AuditBacklog))
+			// The collector's counts start at zero (with the server's
+			// telemetry, or the flag turned on): with no earlier reading of
+			// them, the interval's are all of them.
+			var pb, pe int64
+			if had && prev.HasAudit && prev.NodeID == in.NodeID {
+				pb, pe = prev.AuditBytes, prev.AuditEntries
+			}
+			if !start.IsZero() && elapsed > 0 && in.AuditBytes >= pb && in.AuditEntries >= pe {
+				b.add(AlloyDBAuditBytes, nil, clone(nr), span, int64Value(in.AuditBytes-pb))
+				b.add(AlloyDBAuditEntries, nil, clone(nr), span, int64Value(in.AuditEntries-pe))
+			}
+		}
+	}
+	if in.HasPod {
+		if in.MemoryMachine > 0 {
+			avail := in.MemoryMachine - in.MemoryUsed
+			if avail < 0 {
+				avail = 0
+			}
+			b.add(AlloyDBMemAvailable, nil, clone(res), at, int64Value(avail))
+		}
+		if withPrev && prev.HasPod && in.CPUSeconds >= prev.CPUSeconds && in.VCPUs > 0 {
+			// One server: its mean and maximum are the same; a read
+			// pool's nodes' are combined (alloyDBCombine).
+			pct := (in.CPUSeconds - prev.CPUSeconds) / elapsed.Seconds() / float64(in.VCPUs) * 100
+			b.add(AlloyDBCPUAvg, nil, clone(res), at, doubleValue(pct))
+			b.add(AlloyDBCPUMax, nil, clone(res), at, doubleValue(pct))
+		}
+	}
+	if in.HasServer {
+		total := int64(0)
+		for _, st := range sqlKeys(in.ByState) {
+			total += in.ByState[st]
+			b.add(AlloyDBBackendsByState, map[string]string{"state": st}, clone(res), at, int64Value(in.ByState[st]))
+		}
+		for _, app := range sqlKeys(in.ByApplication) {
+			b.add(AlloyDBBackendsByApp, map[string]string{"application_name": app}, clone(res), at, int64Value(in.ByApplication[app]))
+		}
+		b.add(AlloyDBConnections, nil, clone(res), at, int64Value(total))
+		b.add(AlloyDBConnLimit, nil, clone(res), at, int64Value(in.MaxConnections))
+		b.add(AlloyDBXIDUtilization, nil, clone(res), at, doubleValue(in.XIDUtilization))
+		b.replicationLocked(in, res, at)
+		for _, typ := range sqlKeys(in.OldestAge) {
+			b.add(AlloyDBOldestXact, map[string]string{"type": typ}, clone(res), at, int64Value(in.OldestAge[typ]))
+		}
+		if in.Replica && in.ReadPool {
+			if p, ok := primaries[in.Project+"/"+in.Location+"/"+in.Cluster]; ok {
+				b.add(AlloyDBReplicationLag, map[string]string{"replica_instance_id": in.Instance}, alloyDBInstanceRes(p), at, int64Value(in.ReplayLagMs))
+			}
+		}
+		for _, d := range in.Databases {
+			b.add(AlloyDBDBBackends, nil, alloyDBDatabaseRes(in, d.Name), at, int64Value(d.Backends))
+			if d.HasTuples {
+				b.add(AlloyDBDBTuples, map[string]string{"state": "live"}, alloyDBDatabaseRes(in, d.Name), at, int64Value(d.Live))
+				b.add(AlloyDBDBTuples, map[string]string{"state": "dead"}, alloyDBDatabaseRes(in, d.Name), at, int64Value(d.Dead))
+			}
+		}
+		if withPrev && prev.HasServer {
+			b.ufcLocked(in, prev, res, at)
+			b.deltasLocked(in, prev, res, span)
+			b.queriesLocked(in, prev, span)
+		}
+	}
+	if withPrev {
+		b.telemetryLocked(in, prev, res, span)
+		in.Executions = b.executionsLocked(in, prev, span)
+	}
+	b.mirror = nil
+	b.prev[key] = in
 }
 
 // deltasLocked records in's DELTAs over span, against prev's counters;
@@ -635,7 +761,7 @@ func (b *AlloyDBBuiltin) Series(project, metricType string, start, end time.Time
 	defer b.mu.Unlock()
 	var out []*monitoringpb.TimeSeries
 	for _, ts := range b.series {
-		if ts.GetMetric().GetType() != metricType || ts.GetResource().GetLabels()["resource_container"] != project {
+		if l := ts.GetResource().GetLabels(); ts.GetMetric().GetType() != metricType || l["resource_container"] != project && l["project_id"] != project {
 			continue
 		}
 		c := &monitoringpb.TimeSeries{Metric: clone(ts.Metric), Resource: clone(ts.Resource),
@@ -652,4 +778,70 @@ func (b *AlloyDBBuiltin) Series(project, metricType string, start, end time.Time
 	}
 	sort.Slice(out, func(i, j int) bool { return seriesKey(out[i]) < seriesKey(out[j]) })
 	return out, nil
+}
+
+// alloyDBCombine is an instance-wide point of a read pool's nodes (#2277)
+// with one more node's value v, after n nodes' (old): a DELTA's sum; a
+// gauge's sum of connections, the nodes' mean CPU utilization and Ultra
+// Fast Cache hit rate, their least available memory, and otherwise their
+// largest (the maximum CPU utilization and replication lag, the oldest
+// transaction, the database's tuples, which every node holds alike).
+func alloyDBCombine(metric string, kind metricpb.MetricDescriptor_MetricKind, old, v *monitoringpb.TypedValue, n int) *monitoringpb.TypedValue {
+	num := func(t *monitoringpb.TypedValue) float64 {
+		if _, ok := t.GetValue().(*monitoringpb.TypedValue_Int64Value); ok {
+			return float64(t.GetInt64Value())
+		}
+		return t.GetDoubleValue()
+	}
+	pick := func(f float64) *monitoringpb.TypedValue {
+		if _, ok := old.GetValue().(*monitoringpb.TypedValue_Int64Value); ok {
+			return int64Value(int64(math.Round(f)))
+		}
+		return doubleValue(f)
+	}
+	if kind == delta {
+		if d := old.GetDistributionValue(); d != nil {
+			return &monitoringpb.TypedValue{Value: &monitoringpb.TypedValue_DistributionValue{DistributionValue: mergeDistributions(d, v.GetDistributionValue())}}
+		}
+		if _, ok := old.GetValue().(*monitoringpb.TypedValue_Int64Value); ok {
+			return int64Value(old.GetInt64Value() + v.GetInt64Value())
+		}
+		return doubleValue(old.GetDoubleValue() + v.GetDoubleValue())
+	}
+	a, b := num(old), num(v)
+	switch metric {
+	case AlloyDBConnections, AlloyDBBackendsByState, AlloyDBBackendsByApp, AlloyDBDBBackends:
+		return pick(a + b)
+	case AlloyDBCPUAvg, AlloyDBUFCHitRate:
+		return pick(a + (b-a)/float64(n+1))
+	case AlloyDBMemAvailable:
+		return pick(math.Min(a, b))
+	}
+	return pick(math.Max(a, b))
+}
+
+// mergeDistributions is a and b's values together, of the same buckets.
+func mergeDistributions(a, b *distribution.Distribution) *distribution.Distribution {
+	if b == nil || b.GetCount() == 0 {
+		return a
+	}
+	if a.GetCount() == 0 {
+		return b
+	}
+	na, nb := float64(a.GetCount()), float64(b.GetCount())
+	out := &distribution.Distribution{Count: a.GetCount() + b.GetCount(), BucketOptions: a.GetBucketOptions()}
+	out.Mean = (a.GetMean()*na + b.GetMean()*nb) / (na + nb)
+	d := a.GetMean() - b.GetMean()
+	out.SumOfSquaredDeviation = a.GetSumOfSquaredDeviation() + b.GetSumOfSquaredDeviation() + d*d*na*nb/(na+nb)
+	n := max(len(a.GetBucketCounts()), len(b.GetBucketCounts()))
+	out.BucketCounts = make([]int64, n)
+	for i := range out.BucketCounts {
+		if i < len(a.GetBucketCounts()) {
+			out.BucketCounts[i] += a.GetBucketCounts()[i]
+		}
+		if i < len(b.GetBucketCounts()) {
+			out.BucketCounts[i] += b.GetBucketCounts()[i]
+		}
+	}
+	return out
 }

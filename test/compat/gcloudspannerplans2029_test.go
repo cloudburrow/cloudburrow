@@ -48,7 +48,7 @@ func TestGcloudSpannerExecuteSQLQueryModes(t *testing.T) {
 
 	plan := exec("PLAN")
 	for _, w := range []string{"RELATIONAL Distributed Union", "RELATIONAL Serialize Result", "RELATIONAL Filter Scan", "RELATIONAL Scan",
-		"scan_target: Items", "scan_type: TableScan", "Full scan: true", "call_type: Global", "SCALAR "} {
+		"scan_target: Items", "scan_type: TableScan", "Full scan: true", "distribution_table: Items", "seekable_key_size: 0", "SCALAR "} {
 		if !strings.Contains(plan, w) {
 			t.Errorf("execute-sql --query-mode=PLAN does not print %q:\n%s", w, plan)
 		}
@@ -120,8 +120,11 @@ func TestGcloudSpannerExecuteSQLQueryModes(t *testing.T) {
 			if len(r.Rows) != 1 || r.Stats.QueryStats["rows_returned"] != "1" || r.Stats.QueryStats["rows_scanned"] != "3" {
 				t.Errorf("PROFILE returned rows %v and query statistics %v; want one row, 1 returned and 3 scanned", r.Rows, r.Stats.QueryStats)
 			}
-			if rows, _ := scan.ExecutionStats["rows"].(map[string]any); rows["total"] != "3" {
-				t.Errorf("PROFILE: the Scan's rows are %v; want 3", scan.ExecutionStats["rows"])
+			// the Scan is coupled with its Filter Scan, as in Spanner's plans:
+			// it read 3 rows, returns the 1 the residual condition keeps
+			total := func(k string) any { v, _ := scan.ExecutionStats[k].(map[string]any); return v["total"] }
+			if total("rows") != "1" || total("scanned_rows") != "3" || total("filtered_rows") != "2" {
+				t.Errorf("PROFILE: the Scan's statistics are %v; want rows 1, scanned_rows 3, filtered_rows 2", scan.ExecutionStats)
 			}
 		}
 	}

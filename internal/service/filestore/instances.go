@@ -150,7 +150,7 @@ func (s *Server) createInstance(ctx context.Context, req *filestorepb.CreateInst
 		}
 		source = b
 	}
-	bdrSrc, bdrName, err := s.bdrSourceLocked(in)
+	bdrSrc, bdrName, bdrVaultKey, err := s.bdrSourceLocked(in)
 	if err != nil {
 		return nil, err
 	}
@@ -206,7 +206,7 @@ func (s *Server) createInstance(ctx context.Context, req *filestorepb.CreateInst
 		rec.IP = ip
 		s.mu.Unlock()
 		if backupKey != "" {
-			var dek []byte
+			dek := bdrVaultKey
 			if backupName != "" {
 				var err error
 				if dek, err = s.openKey(ctx, projectOf(backupName), backupName, sealed); err != nil {

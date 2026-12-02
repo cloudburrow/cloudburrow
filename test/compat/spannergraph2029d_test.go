@@ -4,6 +4,7 @@ package compat
 
 import (
 	"fmt"
+	"os"
 	"sort"
 	"strings"
 	"testing"
@@ -23,7 +24,9 @@ import (
 // element for TO_JSON's templated argument; the GoogleSQL patch takes it in
 // a graph query, as Spanner does); and ANY CHEAPEST with an edge COST. Each returns the rows Google's graph patterns and graph operators
 // pages show. An instance that runs Google's emulator image (the patched
-// CLI embeds no build: make spanner-binaries) skips, naming why.
+// CLI embeds no build: make spanner-binaries) skips, naming why, unless
+// CLOUDBURROW_REQUIRE_PATCHED_SPANNER is set, as ci.yml's compat job sets
+// it (#2263): there it fails, naming the pin to publish (#2336).
 //
 // covers: google.spanner.v1.Spanner/ExecuteSql, google.spanner.v1.Spanner/ExecuteStreamingSql
 func TestSpannerGraphOnThePatchedEmulator(t *testing.T) {
@@ -32,6 +35,10 @@ func TestSpannerGraphOnThePatchedEmulator(t *testing.T) {
 	probe := `GRAPH FinGraph MATCH (n:Person WHERE PROPERTY_EXISTS(n, name)) RETURN n.id`
 	if _, err := rowValues(client.Single().Query(ctx, spanner.Statement{SQL: probe})); status.Code(err) == codes.Unimplemented &&
 		strings.Contains(fmt.Sprint(err), "PROPERTY_EXISTS") {
+		if os.Getenv("CLOUDBURROW_REQUIRE_PATCHED_SPANNER") != "" {
+			t.Fatal("the instance runs Google's Spanner emulator image, not CloudBurrow's patched build: this CLI embeds none. " +
+				"In CI, third_party/spanner-emulator/prebuilt.json pins no build of these patches: run spanner-emulator-publish.yml and commit its release's prebuilt.json, which ci.yml's build job fetches and embeds (#2263, #2336, docs/ci.md)")
+		}
 		t.Skip("the instance runs Google's Spanner emulator image, not CloudBurrow's patched build (this CLI embeds no build: make spanner-binaries, #2029)")
 	}
 	// rows in the order the query gives them

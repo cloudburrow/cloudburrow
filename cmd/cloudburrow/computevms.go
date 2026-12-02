@@ -234,8 +234,13 @@ func (b *computeVMs) Snapshot(ctx context.Context, d compute.DiskSpec, key strin
 		return err
 	}
 	// A snapshot of an encrypted disk is sealed with its data key, which
-	// the snapshot keeps (wrapped) too.
-	return b.rekey(ctx, key, d.SizeGb, d.DataKey, d.DataKey)
+	// the snapshot keeps (wrapped) too; a vault's with a key of its own,
+	// wrapped by the vault's (#2321).
+	to := d.DataKey
+	if d.SnapshotDataKey != nil {
+		to = d.SnapshotDataKey
+	}
+	return b.rekey(ctx, key, d.SizeGb, d.DataKey, to)
 }
 
 func (b *computeVMs) DeleteSnapshot(ctx context.Context, key string) error {

@@ -117,11 +117,30 @@ func (s *Server) backendTLSSettings(x lbCtx, b, o obj, proto, scheme string) err
 	return nil
 }
 
-// backendTLS are the transports of backend services with tlsSettings, by
-// their settings and configs' versions.
-var backendTLS struct {
+// lbBackendTLS are one Server's transports of backend services with
+// tlsSettings, by their settings and configs' versions. They belong to the
+// Server, not the process: a transport carries the config it was built
+// from (roots, client certificate, clock), and another Server (another
+// instance, or one started again in the same process) with a backend
+// service and config of the same names must verify with its own.
+type lbBackendTLS struct {
 	sync.Mutex
-	m map[string]http.RoundTripper
+	m map[string]*http.Transport
+}
+
+// closeLocked drops every transport and its idle connections.
+func (b *lbBackendTLS) closeLocked() {
+	for _, tr := range b.m {
+		tr.CloseIdleConnections()
+	}
+	b.m = nil
+}
+
+// close drops every transport and its idle connections.
+func (b *lbBackendTLS) close() {
+	b.Lock()
+	defer b.Unlock()
+	b.closeLocked()
 }
 
 // backendTLSTransport is the transport to a backend service's endpoints
@@ -152,13 +171,17 @@ func (s *Server) backendTLSTransport(set lbBackendSet, h2 bool) (http.RoundTripp
 	if h2 {
 		key += "|h2"
 	}
-	backendTLS.Lock()
-	defer backendTLS.Unlock()
-	if rt, ok := backendTLS.m[key]; ok {
+	bt := &s.lb.backendTLS
+	bt.Lock()
+	defer bt.Unlock()
+	if rt, ok := bt.m[key]; ok {
 		return rt, true
 	}
-	if backendTLS.m == nil || len(backendTLS.m) > 256 {
-		backendTLS.m = map[string]http.RoundTripper{}
+	if len(bt.m) > 256 {
+		bt.closeLocked()
+	}
+	if bt.m == nil {
+		bt.m = map[string]*http.Transport{}
 	}
 	sni := str(ts, "sni")
 	var sans []obj
@@ -182,7 +205,7 @@ func (s *Server) backendTLSTransport(set lbBackendSet, h2 bool) (http.RoundTripp
 		tc.NextProtos = []string{"h2"}
 		tr.ForceAttemptHTTP2 = true
 	}
-	backendTLS.m[key] = tr
+	bt.m[key] = tr
 	return tr, true
 }
 

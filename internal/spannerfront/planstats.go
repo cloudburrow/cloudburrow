@@ -31,23 +31,51 @@ import (
 	"google.golang.org/protobuf/types/known/structpb"
 )
 
+// planSchemaSQL reads the schema of every user schema: the default one
+// (GoogleSQL's unnamed schema, PostgreSQL's public) and the named schemas
+// CREATE SCHEMA makes (<https://docs.cloud.google.com/spanner/docs/named-schemas>).
+// Each query's first column is the table's schema.
 var planSchemaSQL = map[bool][]string{
 	false: {
-		"SELECT TABLE_NAME, IFNULL(PARENT_TABLE_NAME, '') FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_SCHEMA = '' AND TABLE_TYPE = 'BASE TABLE'",
-		"SELECT TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = '' ORDER BY TABLE_NAME, ORDINAL_POSITION",
-		"SELECT TABLE_NAME, INDEX_NAME, INDEX_TYPE, COLUMN_NAME, IFNULL(COLUMN_ORDERING, ''), IFNULL(CAST(ORDINAL_POSITION AS STRING), '') " +
-			"FROM INFORMATION_SCHEMA.INDEX_COLUMNS WHERE TABLE_SCHEMA = '' ORDER BY TABLE_NAME, INDEX_NAME, ORDINAL_POSITION",
-		"SELECT TABLE_NAME, INDEX_NAME, IFNULL(PARENT_TABLE_NAME, '') FROM INFORMATION_SCHEMA.INDEXES WHERE TABLE_SCHEMA = '' AND INDEX_TYPE = 'INDEX'",
-		"SELECT TABLE_NAME, IFNULL(VIEW_DEFINITION, '') FROM INFORMATION_SCHEMA.VIEWS WHERE TABLE_SCHEMA = ''",
+		"SELECT TABLE_SCHEMA, TABLE_NAME, IFNULL(PARENT_TABLE_NAME, '') FROM INFORMATION_SCHEMA.TABLES WHERE " + userSchemas[false] + " AND TABLE_TYPE = 'BASE TABLE'",
+		"SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE " + userSchemas[false] + " ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION",
+		"SELECT TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, INDEX_TYPE, COLUMN_NAME, IFNULL(COLUMN_ORDERING, ''), IFNULL(CAST(ORDINAL_POSITION AS STRING), '') " +
+			"FROM INFORMATION_SCHEMA.INDEX_COLUMNS WHERE " + userSchemas[false] + " ORDER BY TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, ORDINAL_POSITION",
+		"SELECT TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, IFNULL(PARENT_TABLE_NAME, '') FROM INFORMATION_SCHEMA.INDEXES WHERE " + userSchemas[false] + " AND INDEX_TYPE = 'INDEX'",
+		"SELECT TABLE_SCHEMA, TABLE_NAME, IFNULL(VIEW_DEFINITION, '') FROM INFORMATION_SCHEMA.VIEWS WHERE " + userSchemas[false],
 	},
 	true: {
-		"SELECT table_name, COALESCE(parent_table_name, '') FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE'",
-		"SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public' ORDER BY table_name, ordinal_position",
-		"SELECT table_name, index_name, index_type, column_name, COALESCE(column_ordering, ''), COALESCE(CAST(ordinal_position AS varchar), '') " +
-			"FROM information_schema.index_columns WHERE table_schema = 'public' ORDER BY table_name, index_name, ordinal_position",
-		"SELECT table_name, index_name, COALESCE(parent_table_name, '') FROM information_schema.indexes WHERE table_schema = 'public' AND index_type = 'INDEX'",
-		"SELECT table_name, COALESCE(view_definition, '') FROM information_schema.views WHERE table_schema = 'public'",
+		"SELECT table_schema, table_name, COALESCE(parent_table_name, '') FROM information_schema.tables WHERE " + userSchemas[true] + " AND table_type = 'BASE TABLE'",
+		"SELECT table_schema, table_name, column_name FROM information_schema.columns WHERE " + userSchemas[true] + " ORDER BY table_schema, table_name, ordinal_position",
+		"SELECT table_schema, table_name, index_name, index_type, column_name, COALESCE(column_ordering, ''), COALESCE(CAST(ordinal_position AS varchar), '') " +
+			"FROM information_schema.index_columns WHERE " + userSchemas[true] + " ORDER BY table_schema, table_name, index_name, ordinal_position",
+		"SELECT table_schema, table_name, index_name, COALESCE(parent_table_name, '') FROM information_schema.indexes WHERE " + userSchemas[true] + " AND index_type = 'INDEX'",
+		"SELECT table_schema, table_name, COALESCE(view_definition, '') FROM information_schema.views WHERE " + userSchemas[true],
 	},
+}
+
+// userSchemas leaves out the system schemas, whose tables Google documents
+// no plan for (docs/gaps.md).
+var userSchemas = map[bool]string{
+	false: "TABLE_SCHEMA NOT IN ('INFORMATION_SCHEMA', 'SPANNER_SYS')",
+	true:  "table_schema NOT IN ('information_schema', 'spanner_sys', 'pg_catalog')",
+}
+
+// defaultSchema is the schema a table's unqualified name is in.
+func defaultSchema(pg bool) string {
+	if pg {
+		return "public"
+	}
+	return ""
+}
+
+// qualified is a table's or an index's name as a query writes it: schema.name
+// in a named schema, the bare name in the default one.
+func qualified(pg bool, schema, name string) string {
+	if name == "" || schema == defaultSchema(pg) {
+		return name
+	}
+	return schema + "." + name
 }
 
 // engineSQL runs one statement on the engine and returns its rows as
@@ -110,6 +138,33 @@ func (s *Instances) readPlanSchema(ctx context.Context, session string) (*planSc
 		}
 		parts[i] = rows
 	}
+	// each row's schema folded into its names, so a named schema's table is
+	// keyed and shown as schema.name, as a query writes it (UNVERIFIED,
+	// re-read 2026-11-29 <https://docs.cloud.google.com/spanner/docs/query-execution-plans>:
+	// Google's plan pages show no named schema's scan)
+	parent := func(schema, p string) string {
+		if p == "" || strings.Contains(p, ".") {
+			return p
+		}
+		return qualified(pg, schema, p)
+	}
+	for i, rows := range parts {
+		for j, r := range rows {
+			q := func(n string) string { return qualified(pg, r[0], n) }
+			switch i {
+			case 0:
+				rows[j] = []string{q(r[1]), parent(r[0], r[2])}
+			case 1:
+				rows[j] = []string{q(r[1]), r[2]}
+			case 2:
+				rows[j] = append([]string{q(r[1]), q(r[2])}, r[3:]...)
+			case 3:
+				rows[j] = []string{q(r[1]), q(r[2]), parent(r[0], r[3])}
+			case 4:
+				rows[j] = []string{q(r[1]), r[2]}
+			}
+		}
+	}
 	for _, r := range parts[0] {
 		sc.tables[strings.ToLower(r[0])] = &planTable{name: r[0], parent: r[1]}
 	}
@@ -146,20 +201,37 @@ func (s *Instances) readPlanSchema(ctx context.Context, session string) (*planSc
 	return sc, nil
 }
 
-// readGraphs reads the database's property graphs.
+// readGraphs reads the database's property graphs, those of the default
+// schema and those created in a named schema (CREATE PROPERTY GRAPH sch.G,
+// <https://docs.cloud.google.com/spanner/docs/graph/create-update-drop-schema>,
+// "Create a property graph in a named schema"), keyed as a query names them:
+// G, or sch.G.
 func (s *Instances) readGraphs(ctx context.Context, session string) (map[string]*graphMeta, error) {
 	rows, _, err := s.engineSQL(ctx, session, singleUse(),
-		"SELECT PROPERTY_GRAPH_NAME, TO_JSON_STRING(PROPERTY_GRAPH_METADATA_JSON) FROM INFORMATION_SCHEMA.PROPERTY_GRAPHS WHERE PROPERTY_GRAPH_SCHEMA = ''", nil, nil)
+		"SELECT PROPERTY_GRAPH_SCHEMA, PROPERTY_GRAPH_NAME, TO_JSON_STRING(PROPERTY_GRAPH_METADATA_JSON) FROM INFORMATION_SCHEMA.PROPERTY_GRAPHS", nil, nil)
 	if err != nil {
 		return nil, fmt.Errorf("reading the property graphs: %w", err)
 	}
+	return graphsFromRows(rows)
+}
+
+// graphsFromRows reads INFORMATION_SCHEMA.PROPERTY_GRAPHS rows (schema, name,
+// metadata JSON). Each element table's base table is folded into its
+// schema-qualified name (sch1.Person), as the planner keys a named schema's
+// tables, so its scans, seeks and SQL read the right table.
+func graphsFromRows(rows [][]string) (map[string]*graphMeta, error) {
 	out := map[string]*graphMeta{}
 	for _, r := range rows {
-		g, err := parseGraphMeta(r[1])
+		g, err := parseGraphMeta(r[2])
 		if err != nil {
 			return nil, err
 		}
-		out[strings.ToLower(r[0])] = g
+		for _, els := range [][]graphElement{g.NodeTables, g.EdgeTables} {
+			for i := range els {
+				els[i].BaseTableName = qualified(false, els[i].BaseSchemaName, els[i].BaseTableName)
+			}
+		}
+		out[strings.ToLower(qualified(false, r[0], r[1]))] = g
 	}
 	return out, nil
 }
@@ -170,6 +242,7 @@ type builtPlan struct {
 	nodes   []*spannerpb.PlanNode
 	byOp    map[*planOp]*spannerpb.PlanNode
 	created time.Duration
+	graph   bool // a graph query, planned as the SQL that reads its rows
 }
 
 // buildQueryPlan plans req's query. The engine has already validated it.
@@ -206,7 +279,7 @@ func (s *Instances) buildQueryPlan(ctx context.Context, req *spannerpb.ExecuteSq
 		}
 		if err == nil {
 			nodes, byOp := planNodes(root)
-			return &builtPlan{root: root, nodes: nodes, byOp: byOp, created: time.Since(start)}, nil
+			return &builtPlan{root: root, nodes: nodes, byOp: byOp, created: time.Since(start), graph: quant != nil || src != req.GetSql()}, nil
 		}
 	}
 	if u, ok := err.(unsupportedSQL); ok {
@@ -218,12 +291,14 @@ func (s *Instances) buildQueryPlan(ctx context.Context, req *spannerpb.ExecuteSq
 // planStats are what a run of the plan measured.
 type planStats struct {
 	rows, execs map[*planOp]int64
-	cum         map[*planOp]time.Duration
+	// scanned are a Table or Index Scan's rows read, when not its rows
+	scanned map[*planOp]int64
+	cum     map[*planOp]time.Duration
 }
 
 // measure counts each operator's rows on the engine.
 func (s *Instances) measure(ctx context.Context, p *builtPlan, req *spannerpb.ExecuteSqlRequest, tx *spannerpb.TransactionSelector, returned int64) (*planStats, error) {
-	st := &planStats{rows: map[*planOp]int64{}, execs: map[*planOp]int64{}, cum: map[*planOp]time.Duration{}}
+	st := &planStats{rows: map[*planOp]int64{}, execs: map[*planOp]int64{}, scanned: map[*planOp]int64{}, cum: map[*planOp]time.Duration{}}
 	count := func(sql string) (int64, time.Duration, error) {
 		rows, d, err := s.engineSQL(ctx, req.GetSession(), tx, hoistWith(sql), req.GetParams(), req.GetParamTypes())
 		if err != nil {
@@ -268,6 +343,14 @@ func (s *Instances) measure(ctx context.Context, p *builtPlan, req *spannerpb.Ex
 		case o.firstRel() != nil:
 			st.rows[o] = st.rows[o.firstRel()]
 		}
+		if o.scanned != "" && o.scanned != o.rows {
+			n, d, err := count(o.scanned)
+			if err != nil {
+				return err
+			}
+			st.scanned[o] = n
+			st.cum[o] = max(st.cum[o], d)
+		}
 		st.execs[o] = 1
 		if o.execs != "" {
 			n, _, err := count(o.execs)
@@ -308,29 +391,59 @@ func statValue(total, unit string) map[string]any {
 	return map[string]any{"total": total, "unit": unit}
 }
 
-// applyExecutionStats sets each relational node's executionStats.
-func applyExecutionStats(p *builtPlan, st *planStats) int64 {
+// applyExecutionStats sets each relational node's executionStats, with
+// the keys and units of the plans Spanner returns for PROFILE (planscan.go
+// names the captures): rows, latency and cpu_time, each {total, unit};
+// execution_summary's num_executions, and on the root, which starts and
+// ends the query, its execution_start_timestamp and
+// execution_end_timestamp (seconds since the epoch, to the microsecond);
+// a Table or Index Scan's scanned_rows and filtered_rows; a distributed
+// operator's remote_calls. An operator's latency and cpu_time are
+// cumulative, its descendants' included, as in Spanner's plans (a parent's
+// latency is never below its children's); the visualizer's Latency
+// subtracts the children's, but for a distributed operator
+// (query-operators-distributed: "latency numbers on distributed operators
+// are cumulative").
+func applyExecutionStats(p *builtPlan, st *planStats, start, end time.Time) int64 {
 	var scanned int64
-	for o, n := range p.byOp {
-		var kids time.Duration
+	cums := map[*planOp]time.Duration{}
+	var cumOf func(o *planOp) time.Duration
+	cumOf = func(o *planOp) time.Duration {
+		if d, ok := cums[o]; ok {
+			return d
+		}
+		d := st.cum[o]
 		for _, l := range o.kids {
 			if l.rel != nil {
-				kids += st.cum[l.rel]
+				d = max(d, cumOf(l.rel))
 			}
 		}
-		own := st.cum[o] - kids
-		if own < 0 || strings.HasPrefix(o.name, "Distributed") {
-			// a distributed operator's latency is cumulative (Google's
-			// distributed operators page)
-			own = st.cum[o]
+		cums[o] = d
+		return d
+	}
+	for o, n := range p.byOp {
+		cum := cumOf(o)
+		summary := map[string]any{"num_executions": strconv.FormatInt(st.execs[o], 10)}
+		if o == p.root && !start.IsZero() {
+			summary["execution_start_timestamp"] = epochMicros(start)
+			summary["execution_end_timestamp"] = epochMicros(end)
 		}
 		m := map[string]any{
 			"rows":              statValue(strconv.FormatInt(st.rows[o], 10), "rows"),
-			"latency":           statValue(msecs(own), "msecs"),
-			"cpu_time":          statValue(msecs(own), "msecs"),
-			"execution_summary": map[string]any{"num_executions": strconv.FormatInt(st.execs[o], 10)},
+			"latency":           statValue(msecs(cum), "msecs"),
+			"cpu_time":          statValue(msecs(cum), "msecs"),
+			"execution_summary": summary,
 		}
-		if o.scan && o.meta["scan_type"] != "BatchScan" {
+		if isTableOrIndexScan(o) {
+			read := st.rows[o]
+			if o.scanned != "" && o.scanned != o.rows {
+				read = st.scanned[o]
+			}
+			m["scanned_rows"] = statValue(strconv.FormatInt(read, 10), "rows")
+			m["filtered_rows"] = statValue(strconv.FormatInt(max(read-st.rows[o], 0), 10), "rows")
+			scanned += read
+		} else if o.scan && o.meta["scan_type"] != "BatchScan" {
+			// a spool scan reads the rows it returns
 			m["scanned_rows"] = statValue(strconv.FormatInt(st.rows[o], 10), "rows")
 			scanned += st.rows[o]
 		}
@@ -339,12 +452,18 @@ func applyExecutionStats(p *builtPlan, st *planStats) int64 {
 				m["filtered_rows"] = statValue(strconv.FormatInt(st.rows[in]-st.rows[o], 10), "rows")
 			}
 		}
-		if o.name == "Distributed Union" || strings.HasPrefix(o.name, "Distributed ") {
+		if strings.HasPrefix(o.name, "Distributed ") {
+			// the engine runs every table in one split: no remote call
 			m["remote_calls"] = statValue("0", "calls")
 		}
 		n.ExecutionStats, _ = structpb.NewStruct(m)
 	}
 	return scanned
+}
+
+// epochMicros is a time as Spanner's execution summaries write it.
+func epochMicros(t time.Time) string {
+	return fmt.Sprintf("%d.%06d", t.Unix(), t.Nanosecond()/1000)
 }
 
 // queryStats are the query's statistics.
@@ -355,6 +474,11 @@ func queryStats(req *spannerpb.ExecuteSqlRequest, p *builtPlan, elapsed, engine 
 		"cpu_time":                 msecs(min(engine, elapsed)) + " msecs",
 		"rows_returned":            strconv.FormatInt(returned, 10),
 		"query_plan_creation_time": msecs(p.created) + " msecs",
+		// as Spanner's PROFILE results have them (planscan.go): whether
+		// the query is a graph query, and its remote server calls, none
+		// on the engine's single split
+		"is_graph_query":      strconv.FormatBool(p.graph),
+		"remote_server_calls": "0/0",
 	}
 	if withScanned {
 		m["rows_scanned"] = strconv.FormatInt(scanned, 10)
@@ -501,7 +625,7 @@ func (s *Instances) servePlanned(ctx context.Context, req *spannerpb.ExecuteSqlR
 			st.rows[p.root] = returned
 		}
 	}
-	scanned := applyExecutionStats(p, st)
+	scanned := applyExecutionStats(p, st, start, start.Add(elapsed))
 	if req.GetQueryMode() == spannerpb.ExecuteSqlRequest_WITH_PLAN_AND_STATS {
 		// the overall statistics, not the operators' (spanner.proto)
 		for _, n := range p.nodes {

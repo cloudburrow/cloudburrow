@@ -32,8 +32,8 @@ func (cloudDNSProvider) ID() string    { return "netservices-dns-zones" }
 func (cloudDNSProvider) Title() string { return "Cloud DNS" }
 
 const cloudDNSNote = "Public zones are answered authoritatively on this instance's Cloud DNS port (dig @127.0.0.1 -p PORT) and to VMs and pods; " +
-	"private, forwarding and peering zones are resolved by the VMs, Kubernetes Engine pods and Cloud Run services of the networks and clusters they are bound to. " +
-	"A signed public zone's DNSKEY and DS records are under Registrar setup; Service Directory zones are not available locally (docs/gaps.md)."
+	"private, forwarding, peering and Service Directory zones are resolved by the VMs, Kubernetes Engine pods and Cloud Run services of the networks and clusters they are bound to. " +
+	"A signed public zone's DNSKEY and DS records are under Registrar setup."
 
 func (p cloudDNSProvider) dns() *dns.Server {
 	if p.svc == nil || p.svc.cloudDNS == nil {
@@ -143,14 +143,21 @@ func (cloudDNSProvider) CreateOnPage() bool  { return true }
 func (cloudDNSProvider) CreateTitle() string { return "Create a DNS zone" }
 
 func (p cloudDNSProvider) CreateForm() (string, []console.Field) {
-	return "Create a DNS zone", zoneFields(nil, nil)
+	return "Create a DNS zone", zoneFields(nil, nil, nil)
 }
 
 func (p cloudDNSProvider) CreateFormFor(ctx context.Context, project string) []console.Field {
 	if p.api() == nil || project == "" {
-		return zoneFields(nil, nil)
+		return zoneFields(nil, nil, nil)
 	}
-	return zoneFields(p.networkNames(ctx, project), p.clusterNames(project))
+	var namespaces []string
+	if p.svc.serviceDirectory != nil {
+		namespaces = []string{}
+		for _, n := range p.svc.serviceDirectory.AllNamespaces(project) {
+			namespaces = append(namespaces, n.Name)
+		}
+	}
+	return zoneFields(p.networkNames(ctx, project), p.clusterNames(project), namespaces)
 }
 
 // clusterNames are the project's Kubernetes Engine clusters, by full name.
@@ -179,8 +186,11 @@ func clusterLabels(names []string) map[string]string {
 	return out
 }
 
-// zoneFields are Google's Create a DNS zone's.
-func zoneFields(networks, clusters []string) []console.Field {
+// zoneFields are Google's Create a DNS zone's. A private zone's Options
+// are Default (private) and Use a Service Directory namespace (#2357), with
+// the project's namespaces; Google's forwarding, peering and reverse lookup
+// options are a later round of #2350.
+func zoneFields(networks, clusters, namespaces []string) []console.Field {
 	nets := console.Field{Name: "networks", Label: "Networks", Type: "multiselect", Options: networks, ShowWhen: "zoneType=private",
 		Help: "The VPC networks whose VMs and Kubernetes Engine pods resolve the zone."}
 	if networks == nil {
@@ -195,9 +205,9 @@ func zoneFields(networks, clusters []string) []console.Field {
 		{Name: "dnsName", Label: "DNS name", Type: "text", Required: true,
 			Help: "The zone's domain, such as example.com or corp.internal."},
 		{Name: "description", Label: "Description", Type: "text"},
-		{Name: "privateKind", Label: "Options", Type: "radio", Options: []string{"default", "forwarding", "peering", "reverse"}, Default: "default",
+		{Name: "privateKind", Label: "Options", Type: "radio", Options: []string{"default", "forwarding", "peering", "reverse", "servicedirectory"}, Default: "default",
 			OptionLabels: map[string]string{"default": "Default (private)", "forwarding": "Forward queries to another server", "peering": "DNS peering",
-				"reverse": "Managed reverse lookup zone"},
+				"reverse": "Managed reverse lookup zone", "servicedirectory": "Use a Service Directory namespace"},
 			ShowWhen: "zoneType=private"},
 		{Name: "targets", Label: "Destination DNS servers", Type: "textarea", ShowWhen: "zoneType=private&privateKind=forwarding",
 			Help: "One per line: an IPv4 or IPv6 address, or a single domain name. Addresses in RFC 1918 ranges are reached through the VPC network."},
@@ -206,6 +216,7 @@ func zoneFields(networks, clusters []string) []console.Field {
 		{Name: "outboundEndpoints", Label: "Outbound endpoints", Type: "textarea", ShowWhen: "zoneType=private&privateKind=forwarding",
 			Help: "Optional, one per line in order: projects/P/locations/REGION/outboundEndpoints/NAME. The queries leave from the first one's address."},
 		peerField(networks),
+		sdNamespaceField(namespaces),
 		nets,
 		{Name: "dnssec", Label: "DNSSEC", Type: "select", Options: []string{"off", "on", "transfer"}, Default: "off", ShowWhen: "zoneType=public",
 			OptionLabels: map[string]string{"off": "Off", "on": "On", "transfer": "Transfer"},
@@ -263,6 +274,23 @@ func peerURL(project, n string) string {
 	return n
 }
 
+// sdNamespaceField is the Service Directory namespace a zone answers from:
+// one of the project's, or typed as REGION/NAMESPACE when they are not
+// known.
+func sdNamespaceField(namespaces []string) console.Field {
+	f := console.Field{Name: "namespace", Label: "Namespace", Type: "select", Options: namespaces, OptionLabels: map[string]string{},
+		ShowWhen: "zoneType=private&privateKind=servicedirectory",
+		Help:     "The namespace whose services and endpoints the zone answers, in the zone's project. Create one on Service Directory's Namespaces tab."}
+	for _, n := range namespaces {
+		p := strings.Split(n, "/")
+		f.OptionLabels[n] = p[5] + " (" + p[3] + ")"
+	}
+	if namespaces == nil {
+		f.Type, f.Help = "text", "The namespace as REGION/NAMESPACE, such as us-central1/shop."
+	}
+	return f
+}
+
 func absoluteName(n string) string {
 	n = strings.TrimSpace(n)
 	if n != "" && !strings.HasSuffix(n, ".") {
@@ -311,6 +339,16 @@ func (p cloudDNSProvider) Create(ctx context.Context, project string, values map
 			mz.ForwardingConfig = forwardingConfig(values)
 		case "reverse":
 			mz.ReverseLookupConfig = &dnsv1.ManagedZoneReverseLookupConfig{}
+		case "servicedirectory":
+			ns := strings.TrimSpace(values["namespace"])
+			if parts := strings.Split(ns, "/"); len(parts) == 2 {
+				ns = "projects/" + project + "/locations/" + parts[0] + "/namespaces/" + parts[1]
+			}
+			if ns == "" {
+				return "", errors.New("choose the Service Directory namespace the zone answers from")
+			}
+			mz.ServiceDirectoryConfig = &dnsv1.ManagedZoneServiceDirectoryConfig{Namespace: &dnsv1.ManagedZoneServiceDirectoryConfigNamespace{
+				NamespaceUrl: dns.SDURLPrefix + ns}}
 		case "peering":
 			mz.PeeringConfig = &dnsv1.ManagedZonePeeringConfig{TargetNetwork: &dnsv1.ManagedZonePeeringConfigTargetNetwork{
 				NetworkUrl: peerURL(project, strings.TrimSpace(values["peerNetwork"]))}}
@@ -381,7 +419,7 @@ func recordFromForm(z *dnsv1.ManagedZone, values map[string]string) (*dnsv1.Reso
 // recordActions are Add standard, which a forwarding or peering zone,
 // having no records of its own, does not offer.
 func recordActions(z *dnsv1.ManagedZone) []console.Action {
-	if z.ForwardingConfig != nil || z.PeeringConfig != nil || z.ReverseLookupConfig != nil {
+	if z.ForwardingConfig != nil || z.PeeringConfig != nil || z.ReverseLookupConfig != nil || z.ServiceDirectoryConfig != nil {
 		return nil
 	}
 	return []console.Action{addRecordAction(z)}
@@ -509,6 +547,15 @@ func (p cloudDNSProvider) Detail(ctx context.Context, project string, path []str
 	}
 	props = append(props, console.Property{Label: "Name servers", Value: strings.Join(z.NameServers, "\n")},
 		console.Property{Label: "Created", Value: z.CreationTime})
+	// A Service Directory zone (#2357): its namespace, and no records of
+	// one's own.
+	if c := z.ServiceDirectoryConfig; c != nil && c.Namespace != nil {
+		v := strings.TrimPrefix(c.Namespace.NamespaceUrl, dns.SDURLPrefix)
+		if c.Namespace.DeletionTime != "" {
+			v += " (deleted " + c.Namespace.DeletionTime + ")"
+		}
+		props = append(props, console.Property{Label: "Service Directory namespace", Value: v})
+	}
 	sections := []console.Section{
 		{ID: "records", Label: "Record sets", Listing: records, Note: cloudDNSNote, Actions: recordActions(z)},
 		{ID: "details", Label: "Details", Kind: console.KindProperties, Groups: []console.PropertyGroup{{Properties: props}}},

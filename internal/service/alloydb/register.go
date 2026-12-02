@@ -292,7 +292,8 @@ func NewRESTHandler(s *Server) http.Handler {
 	t := Transcoder()
 	s.Register(t)
 	// The opt-in's headers (#2207) reach the methods as gRPC metadata does.
-	return restHeaders(t)
+	// Read pool autoscaling's REST-only field (#2278).
+	return autoScalingREST(s, restHeaders(t))
 }
 
 // Operations is the server's google.longrunning.Operations, in process,

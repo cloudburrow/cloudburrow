@@ -151,6 +151,15 @@ func (p computeGroupsProvider) List(ctx context.Context, project string) (consol
 			mgrs[groupLocation(g)+"/"+vpcStr(g, "name")] = g
 		}
 	}
+	// Every zone's and region's autoscalers in one read
+	// (autoscalers.aggregatedList, whose items are zonal and regional
+	// both), by the link a manager's status names its own with.
+	scalers := map[string]map[string]any{}
+	if m, err := p.call("GET", project, "aggregated/autoscalers", nil, nil); err == nil {
+		for _, a := range aggregatedItems(m, "autoscalers") {
+			scalers[relInProject(vpcStr(a, "selfLink"))] = a
+		}
+	}
 	m, err := p.call("GET", project, "aggregated/instanceGroups", nil, nil)
 	if err != nil {
 		return listing, err
@@ -163,12 +172,15 @@ func (p computeGroupsProvider) List(ctx context.Context, project string) (consol
 		status := ""
 		if mgr != nil {
 			typ, tpl = "Managed (stateless)", vpcLast(vpcStr(mgr, "instanceTemplate"))
+			if hasStatefulConfig(mgr) {
+				typ = "Managed (stateful)"
+			}
 			if vmMap(mgr, "status")["isStable"] == true {
 				status = "Ready"
 			} else {
 				status = "Updating"
 			}
-			auto = autoscaleWords(p.autoscalerOf(project, mgr))
+			auto = autoscaleWords(scalers[relInProject(vpcStr(vmMap(mgr, "status"), "autoscaler"))])
 		}
 		size := "0"
 		if f, ok := g["size"].(float64); ok {
@@ -214,7 +226,9 @@ func (p computeGroupsProvider) groupActions(project string, g, mgr map[string]an
 				p.updateVMsAction(project, mgr),
 				p.autoscalingAction(a),
 				p.autohealingAction(project, mgr),
-				standbyAction(mgr))
+				standbyAction(mgr),
+				statefulAction(mgr))
+			acts = append(acts, picActions()...)
 		}
 	} else {
 		zone := zoneOf(vpcStr(g, "zone"))
@@ -482,14 +496,18 @@ func (p computeGroupsProvider) CreateFormFor(ctx context.Context, project string
 var targetShapes = []string{"EVEN", "BALANCED", "ANY", "ANY_SINGLE_ZONE"}
 
 func (p computeGroupsProvider) groupFields(templates, networks, healthChecks []string) []console.Field {
-	managed := map[string]string{"kind": groupManaged}
+	// A managed group's fields show for its stateless and stateful kinds
+	// (#2319); autoscaling for the stateless only.
+	managed := map[string]string{"kind": groupManaged + "|" + groupStateful}
+	stateless := map[string]string{"kind": groupManaged}
+	stateful := map[string]string{"kind": groupStateful}
 	unmanaged := map[string]string{"kind": groupUnmanaged}
 	tpl := selectOrText(console.Field{Name: "template", Label: "Instance template", Required: true, VisibleWhen: managed,
 		Help: "LOCATION/NAME: global/web or us-central1/web."}, templates, "LOCATION/NAME of an instance template: create one on the Instance templates page.")
 	nw := selectOrText(console.Field{Name: "network", Label: "Network", Default: "default", VisibleWhen: unmanaged}, networks, "A VPC network's name.")
 	multi := "locationType=" + groupMultipleZones
 	fields := []console.Field{
-		{Name: "kind", Label: "Group type", Type: "radio", Default: groupManaged, Options: []string{groupManaged, groupUnmanaged}},
+		{Name: "kind", Label: "Group type", Type: "radio", Default: groupManaged, Options: []string{groupManaged, groupStateful, groupUnmanaged}},
 		{Name: "name", Label: "Name", Type: "text", Required: true, Pattern: computeNamePattern, Help: computeNameHelp},
 		{Name: "description", Label: "Description", Type: "text"},
 		tpl,
@@ -514,13 +532,16 @@ func (p computeGroupsProvider) groupFields(templates, networks, healthChecks []s
 		// updatePolicy.instanceRedistributionType NONE, which a group needs
 		// before it stops, suspends, starts or resumes specific VMs (#2275).
 		{Name: "redistribution", Label: "Allow instance redistribution", Type: "checkbox", Default: "true", Section: "Instance redistribution",
-			VisibleWhen: managed, ShowWhen: multi + "&targetShape=EVEN",
+			VisibleWhen: stateless, ShowWhen: multi + "&targetShape=EVEN",
 			Help: "The group moves VMs between zones to keep them even. Turn it off to stop, suspend, start or resume specific VMs."},
 	}
-	fields = append(fields, autoscalingFields(nil, "Autoscaling", managed)...)
+	fields = append(fields, autoscalingFields(nil, "Autoscaling", stateless)...)
 	fields = append(fields,
-		console.Field{Name: "size", Label: "Number of instances", Type: "text", Default: "1", Pattern: `^[0-9]{1,3}$`, VisibleWhen: managed,
-			ShowWhen: "autoscaling=" + autoscaleOff, Section: "Autoscaling"})
+		console.Field{Name: "size", Label: "Number of instances", Type: "text", Default: "1", Pattern: `^[0-9]{1,3}$`, VisibleWhen: stateless,
+			ShowWhen: "autoscaling=" + autoscaleOff, Section: "Autoscaling"},
+		// A stateful group is not autoscaled (#2319): its size is set.
+		console.Field{Name: "statefulSize", Label: "Number of instances", Type: "text", Default: "1", Pattern: `^[0-9]{1,3}$`, VisibleWhen: stateful})
+	fields = append(fields, statefulConfigFields(nil, "Stateful configuration", stateful)...)
 	// Autohealing (#2225).
 	fields = append(fields, autohealingFields(nil, healthChecks, "Autohealing", managed)...)
 	// Repairs (#2220, #2225).
@@ -570,7 +591,21 @@ func (p computeGroupsProvider) Create(ctx context.Context, project string, value
 	}
 	var pol map[string]any
 	size := 0
-	if autoscaleModes[vpcOr(values["autoscaling"], autoscaleOn)] == "OFF" {
+	isStateful := values["kind"] == groupStateful
+	if isStateful {
+		// A stateful group (#2319): its set size, its stateful policy, no
+		// autoscaler; a regional one without proactive redistribution.
+		if size, err = strconv.Atoi(strings.TrimSpace(vpcOr(values["statefulSize"], "1"))); err != nil {
+			return "", fmt.Errorf("number of instances: %q is not a number", values["statefulSize"])
+		}
+		sp, err := statefulPolicyOf(values, nil)
+		if err != nil {
+			return "", err
+		}
+		if sp != nil {
+			b["statefulPolicy"] = sp
+		}
+	} else if autoscaleModes[vpcOr(values["autoscaling"], autoscaleOn)] == "OFF" {
 		if size, err = strconv.Atoi(strings.TrimSpace(vpcOr(values["size"], "1"))); err != nil {
 			return "", fmt.Errorf("number of instances: %q is not a number", values["size"])
 		}
@@ -621,7 +656,7 @@ func (p computeGroupsProvider) Create(ctx context.Context, project string, value
 			dp["zones"] = zl
 		}
 		b["distributionPolicy"] = dp
-		if dp["targetShape"] == "EVEN" && values["redistribution"] == "false" {
+		if isStateful || dp["targetShape"] == "EVEN" && values["redistribution"] == "false" {
 			up, _ := b["updatePolicy"].(map[string]any)
 			if up == nil {
 				up = map[string]any{}
@@ -667,7 +702,8 @@ func (p computeGroupsProvider) group(project string, path []string) (map[string]
 
 // groupVMSelectActions are Google's buttons over the checked VMs of a
 // managed group (compute/docs/instance-groups/stopping-and-starting-
-// vms-in-mig, suspending-and-resuming-vms-in-mig, deleting-vms-in-mig).
+// vms-in-mig, suspending-and-resuming-vms-in-mig, deleting-vms-in-mig,
+// add-remove-vms-in-mig).
 func groupVMSelectActions() []console.Action {
 	sel := []console.Field{{Name: groupVMsField, Type: "hidden"}}
 	act := func(id, label, title, confirm string) console.Action {
@@ -680,6 +716,12 @@ func groupVMSelectActions() []console.Action {
 		act("suspendvms", "Suspend", "Suspend VMs?", "The checked VMs are suspended, their memory kept."),
 		act("resumevms", "Resume", "Resume VMs?", "The checked suspended VMs resume."),
 		act("deletevms", "Delete instance", "Delete instances?", "The checked VMs are deleted, and the group's target size goes down by as many."),
+		// Remove from group: abandonInstances (#2319). As Google's
+		// console has it (add-remove-vms-in-mig, read 2026-11-30): "In
+		// the confirmation dialog, type remove, then click Remove".
+		{ID: "removevms", Label: "Remove from group", SelectionField: groupVMsField, Fields: sel, ConfirmStyle: console.DeleteConfirmName,
+			ConfirmWord: "remove", Submit: "Remove", ConfirmTitle: "Remove instances from group?",
+			Confirm: "The checked VMs leave the group and keep running outside it; the group's target size goes down by as many. A removed VM can't be added back to the group."},
 		updateSelectedAction(),
 	}
 }
@@ -754,7 +796,11 @@ func (p computeGroupsProvider) Detail(ctx context.Context, project string, path 
 	props = append(props, console.Property{Label: "Network", Value: vpcDash(vpcLast(vpcStr(g, "network")))})
 	groups := []console.PropertyGroup{}
 	if mgr != nil {
-		props = append([]console.Property{{Label: "Group type", Value: "Managed (stateless)"}}, loc...)
+		kind := "Managed (stateless)"
+		if hasStatefulConfig(mgr) {
+			kind = "Managed (stateful)"
+		}
+		props = append([]console.Property{{Label: "Group type", Value: kind}}, loc...)
 		props = append(props,
 			console.Property{Label: "Instance template", Value: vpcLast(vpcStr(mgr, "instanceTemplate"))},
 			console.Property{Label: "Target size", Value: strconv.Itoa(int(vpcNum(mgr, "targetSize")))},
@@ -764,7 +810,8 @@ func (p computeGroupsProvider) Detail(ctx context.Context, project string, path 
 		groups = append(groups, console.PropertyGroup{Heading: "Autoscaling", Properties: p.autoscalingProps(p.autoscalerOf(project, mgr))},
 			console.PropertyGroup{Heading: "Autohealing", Properties: autohealingProps(mgr)},
 			console.PropertyGroup{Heading: "Instance lifecycle", Properties: lifecycleProps(mgr)},
-			console.PropertyGroup{Heading: "Standby pool", Properties: standbyProps(mgr)})
+			console.PropertyGroup{Heading: "Standby pool", Properties: standbyProps(mgr)},
+			console.PropertyGroup{Heading: "Stateful configuration", Properties: statefulProps(mgr)})
 	}
 	props = append(props, console.Property{Label: "Named ports", Value: vpcDash(strings.Join(ports, ", "))},
 		console.Property{Label: "Description", Value: vpcDash(vpcStr(g, "description"))},
@@ -773,6 +820,9 @@ func (p computeGroupsProvider) Detail(ctx context.Context, project string, path 
 	sections := []console.Section{
 		{ID: "overview", Label: "Overview", Listing: vms},
 		{ID: "details", Label: "Details", Kind: console.KindProperties, Groups: groups}}
+	if mgr != nil {
+		sections = append(sections, p.picsSection(project, scope+"/instanceGroupManagers/"+path[1]))
+	}
 	if errorsSection != nil {
 		sections = append(sections, *errorsSection)
 	}
@@ -894,12 +944,13 @@ func (p computeGroupsProvider) DetailActions(ctx context.Context, project string
 	acts := p.groupActions(project, g, mgr, true)
 	if mgr != nil {
 		acts = append(acts, groupVMSelectActions()...)
+		acts = append(acts, picSelectActions()...)
 	}
 	return acts
 }
 
 // managedVMs are a manager's VMs, ZONE-qualified (zones/Z/instances/N), by
-// name, skipping those it is deleting.
+// name, skipping those it is deleting or abandoning.
 func (p computeGroupsProvider) managedVMs(project, mg string) (map[string]string, []string, error) {
 	l, err := p.call("POST", project, mg+"/listManagedInstances", nil, map[string]any{})
 	if err != nil {
@@ -909,7 +960,7 @@ func (p computeGroupsProvider) managedVMs(project, mg string) (map[string]string
 	var all []string
 	for _, it := range vmMaps(l, "managedInstances") {
 		// A VM the group is deleting (a resize down) is not acted on.
-		if vpcStr(it, "currentAction") == "DELETING" {
+		if a := vpcStr(it, "currentAction"); a == "DELETING" || a == "ABANDONING" {
 			continue
 		}
 		rel := relInProject(vpcStr(it, "instance"))
@@ -926,6 +977,9 @@ func (p computeGroupsProvider) ActAt(ctx context.Context, project string, path [
 	scope := groupScope(path[0])
 	ig := scope + "/instanceGroups/" + path[1]
 	mg := scope + "/instanceGroupManagers/" + path[1]
+	if ok, err := p.actStateful(project, mg, action, values); ok {
+		return err
+	}
 	switch action {
 	case "delete":
 		if mgr, err := p.call("GET", project, mg, nil, nil); err == nil {
@@ -959,7 +1013,7 @@ func (p computeGroupsProvider) ActAt(ctx context.Context, project string, path [
 			}
 		}
 		return nil
-	case "startvms", "stopvms", "suspendvms", "resumevms", "deletevms":
+	case "startvms", "stopvms", "suspendvms", "resumevms", "deletevms", "removevms":
 		byName, _, err := p.managedVMs(project, mg)
 		if err != nil {
 			return err
@@ -976,6 +1030,9 @@ func (p computeGroupsProvider) ActAt(ctx context.Context, project string, path [
 			return errors.New("check one or more VMs first")
 		}
 		verb := strings.TrimSuffix(action, "vms") + "Instances"
+		if action == "removevms" {
+			verb = "abandonInstances"
+		}
 		_, err = p.call("POST", project, mg+"/"+verb, nil, map[string]any{"instances": toAnyStrings(insts)})
 		return err
 	case "updatevms":

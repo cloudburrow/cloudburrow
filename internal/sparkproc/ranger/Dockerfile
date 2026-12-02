@@ -42,23 +42,55 @@
 # Maven resolves them from Maven Central with checksum checking strict
 # (-C), and the web UI's npm packages by its package-lock.json integrity
 # hashes, as Ranger's build does; the Maven repository is a BuildKit cache
-# mount, so a rebuild reuses it.
-FROM maven:3.9.11-eclipse-temurin-8@sha256:e3c149f44c95b0e9dd131862b3df67b3f061f7f6f3898a87b170564b3a943611 AS build
+# mount, so a rebuild, or an attempt after a stopped one, reuses it. Maven's
+# resolver collects the dependency graph breadth first, fetching POMs 12 at
+# a time, and fetches artifacts 12 at a time (#2338): fetched one POM at a
+# time, Maven took 694 s of an 846 s build from nothing cached (darwin/arm64,
+# 2026-11-30), 260 s so. The files fetched are the same, m2.sha256's.
+
 # The Ubuntu archive at one fixed time through snapshot.ubuntu.com (#2258;
 # archive.ubuntu.com carries arm64 as well as amd64), so a rebuild installs
-# the same package versions and no build depends on a live mirror's health.
-# Retried.
-RUN printf '%s\n' 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80cloudburrow-snapshot \
+# the same package versions. Only the indexes come from the snapshot alone,
+# as guest/Dockerfile.debian's (#2327, #2338): the source is an apt mirror
+# list (mirror+file:), the indexes from the snapshot, and the packages they
+# name from the live archive first (archive.ubuntu.com; ports.ubuntu.com
+# for other architectures) and the snapshot when the live archive no
+# longer has that version or fails, each checked against the snapshot's
+# signed indexes, so the bytes installed are the same either way.
+# snapshot.ubuntu.com answers a file it has not served lately in seconds
+# to minutes, often 5xx first. Only noble's main is read, where every
+# package installed here is. Downloads are retried and a stalled fetch
+# times out; apt-install runs apt-get update again while an index failed.
+# apt's lists and downloaded packages are BuildKit cache mounts, in no
+# image layer, shared by both stages' apt runs (one at a time), so the
+# indexes are read once and a build stopped part way
+# (sparkproc.RangerAttemptTimeout) keeps what it fetched.
+FROM maven:3.9.11-eclipse-temurin-8@sha256:e3c149f44c95b0e9dd131862b3df67b3f061f7f6f3898a87b170564b3a943611 AS base
+ARG APT_SNAPSHOT=20261120T000000Z
+RUN rm -f /etc/apt/apt.conf.d/docker-clean \
+ && printf '%s\n' 'Binary::apt::APT::Keep-Downloaded-Packages "true";' 'Acquire::Retries "5";' 'Acquire::http::Timeout "60";' 'Acquire::https::Timeout "60";' \
+      > /etc/apt/apt.conf.d/80cloudburrow-snapshot \
+ && case "$(dpkg --print-architecture)" in \
+      amd64|i386) live=http://archive.ubuntu.com/ubuntu ;; \
+      *) live=http://ports.ubuntu.com/ubuntu-ports ;; \
+    esac \
+ && snapshot="https://snapshot.ubuntu.com/ubuntu/${APT_SNAPSHOT}" \
+ && printf '%s\tpriority:1\ttype:index\n%s\tpriority:1\ttype:deb\n%s\tpriority:2\ttype:deb\n' "$snapshot" "$live" "$snapshot" \
+      > /etc/apt/cloudburrow-ubuntu.mirrors \
  && printf '%s\n' \
-      'Types: deb' 'URIs: https://snapshot.ubuntu.com/ubuntu/20261120T000000Z' \
-      'Suites: noble noble-updates noble-backports noble-security' \
-      'Components: main universe restricted multiverse' \
+      'Types: deb' 'URIs: mirror+file:/etc/apt/cloudburrow-ubuntu.mirrors' \
+      'Suites: noble noble-updates noble-security' 'Components: main' \
       'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' 'Check-Valid-Until: no' \
       > /etc/apt/sources.list.d/ubuntu.sources \
  && rm -f /etc/apt/sources.list
+
+FROM base AS build
 ADD --checksum=sha256:069ed1550160ac0da87980411c346d1e607466cb823720c73458a7b3b95b34aa \
     https://archive.apache.org/dist/ranger/2.8.0/apache-ranger-2.8.0.tar.gz /src/apache-ranger-2.8.0.tar.gz
-RUN apt-get update && apt-get install -y --no-install-recommends python3 git && rm -rf /var/lib/apt/lists/* && \
+RUN --mount=type=cache,id=cloudburrow-ranger-apt-lists,target=/var/lib/apt/lists,sharing=locked \
+    --mount=type=cache,id=cloudburrow-ranger-apt-cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=bind,source=apt-install,target=/cloudburrow/apt-install \
+    sh /cloudburrow/apt-install python3 git && \
     tar -xzf /src/apache-ranger-2.8.0.tar.gz -C /src && rm /src/apache-ranger-2.8.0.tar.gz
 WORKDIR /src/apache-ranger-2.8.0
 COPY build.pom.xml cloudburrow-build.xml
@@ -67,7 +99,8 @@ COPY m2.sha256 /src/m2.sha256
 COPY hive4.patch /src/hive4.patch
 RUN git apply -p1 /src/hive4.patch
 RUN --mount=type=cache,id=cloudburrow-ranger-2.8.0-m2,target=/root/.m2 \
-    MAVEN_OPTS="-Xms1g -Xmx3g" mvn -B -C -q -f cloudburrow-build.xml -pl cloudburrow-distro -am \
+    MAVEN_OPTS="-Xms1g -Xmx3g" mvn -B -C -q -Daether.dependencyCollector.impl=bf -Daether.dependencyCollector.bf.threads=12 -Daether.connector.basic.threads=12 \
+      -f cloudburrow-build.xml -pl cloudburrow-distro -am \
       -DskipTests -DskipDocs -Dmaven.javadoc.skip=true -Drat.skip=true -Dcheckstyle.skip=true \
       -Dspotbugs.skip=true -Dpmd.skip=true -Djacoco.skip=true -Dsort.skip=true -Denunciate.skip=true package && \
     (cd /root/.m2/repository && \
@@ -78,20 +111,11 @@ RUN --mount=type=cache,id=cloudburrow-ranger-2.8.0-m2,target=/root/.m2 \
     mkdir /out && for p in admin hdfs-plugin hive-plugin yarn-plugin solr_audit_conf; do \
       cp target/ranger-2.8.0-$p.tar.gz /out/ || exit 1; done && rm -rf /src
 
-FROM maven:3.9.11-eclipse-temurin-8@sha256:e3c149f44c95b0e9dd131862b3df67b3f061f7f6f3898a87b170564b3a943611
-# The Ubuntu archive at one fixed time through snapshot.ubuntu.com (#2258;
-# archive.ubuntu.com carries arm64 as well as amd64), so a rebuild installs
-# the same package versions and no build depends on a live mirror's health.
-# Retried.
-RUN printf '%s\n' 'Acquire::Retries "5";' > /etc/apt/apt.conf.d/80cloudburrow-snapshot \
- && printf '%s\n' \
-      'Types: deb' 'URIs: https://snapshot.ubuntu.com/ubuntu/20261120T000000Z' \
-      'Suites: noble noble-updates noble-backports noble-security' \
-      'Components: main universe restricted multiverse' \
-      'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg' 'Check-Valid-Until: no' \
-      > /etc/apt/sources.list.d/ubuntu.sources \
- && rm -f /etc/apt/sources.list
-RUN apt-get update && apt-get install -y --no-install-recommends python3 procps bc && rm -rf /var/lib/apt/lists/* && \
+FROM base
+RUN --mount=type=cache,id=cloudburrow-ranger-apt-lists,target=/var/lib/apt/lists,sharing=locked \
+    --mount=type=cache,id=cloudburrow-ranger-apt-cache,target=/var/cache/apt,sharing=locked \
+    --mount=type=bind,source=apt-install,target=/cloudburrow/apt-install \
+    sh /cloudburrow/apt-install python3 procps bc && \
     mkdir -p /opt/ranger /usr/share/java /var/log/ranger /var/run/ranger
 ADD --checksum=sha256:a00ccdf537ff50e50067b989108c2235197ffb65e197149bbb669db843cd1c3e \
     https://repo1.maven.org/maven2/mysql/mysql-connector-java/8.0.28/mysql-connector-java-8.0.28.jar /usr/share/java/mysql-connector.jar

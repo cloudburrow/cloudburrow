@@ -78,9 +78,46 @@ const (
 // service's resource and its OAuth client.
 type iapPending struct {
 	origin, uri, resource, clientID, secret string
-	email                                   string // set once redeemed (a ticket)
+	who                                     iapWho // set once redeemed (a ticket)
 	expires                                 time.Time
+	// A workforce sign-in's pool and provider (lbiapworkforce.go), and
+	// the session's lifetime when the sign-in bounds it.
+	pool, provider string
+	ttl            time.Duration
+	// nonce is an OIDC provider's sign-in nonce (#2301).
+	nonce string
 }
+
+// iapWho is a signed-in identity: a Google account (email), or a
+// workforce identity (principal, its pool, the email its provider's
+// google.email mapping gives, if any, and its assertion's SAML
+// attributes, for attribute propagation, #2298).
+type iapWho struct {
+	email     string
+	principal string
+	pool      string
+	saml      map[string][]string
+	issued    time.Time // when the session was signed
+}
+
+// member is the identity as IAM names it.
+func (w iapWho) member() string {
+	if w.principal != "" {
+		return w.principal
+	}
+	return w.email
+}
+
+// prefix is the namespace of the identity headers and sub.
+func (w iapWho) prefix() string {
+	if w.principal != "" {
+		return "sts.google.com:"
+	}
+	return "accounts.google.com:"
+}
+
+// uid is the identity's stable numeric ID.
+func (w iapWho) uid() string { return iapUserID(w.member()) }
 
 func (s *Server) iapRemember(m map[string]iapPending, p iapPending) string {
 	k := &s.lb.iap
@@ -210,7 +247,7 @@ func (s *Server) ServeIAPRedirect(w http.ResponseWriter, r *http.Request) {
 		iapRefuse(w, http.StatusUnauthorized, "Invalid IAP credentials: "+htmlEscape(err.Error()))
 		return
 	}
-	p.email = email
+	p.who = iapWho{email: email}
 	p.expires = s.opts.Now().Add(2 * time.Minute)
 	t := s.iapRemember(s.lb.iap.ticketMap(), p)
 	w.Header().Set("Location", p.origin+iapAuthPath+"?"+url.Values{"gcp-iap-ticket": {t}}.Encode())
@@ -242,14 +279,17 @@ func (s *Server) iapAuthenticate(w http.ResponseWriter, r *http.Request, scheme 
 			ttl = d
 		}
 	}
-	tok, err := s.iapSession(p.clientID, p.email, ttl)
+	if p.ttl > 0 && p.ttl < ttl {
+		ttl = p.ttl
+	}
+	tok, err := s.iapSession(p.clientID, p.who, ttl)
 	if err != nil {
 		iapRefuse(w, http.StatusInternalServerError, "IAP could not sign the session")
 		return true
 	}
 	secure := scheme == "https"
 	http.SetCookie(w, &http.Cookie{Name: iapCookieName(p.clientID), Value: tok, Path: "/", HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode, MaxAge: int(ttl.Seconds())})
-	http.SetCookie(w, &http.Cookie{Name: iapUIDCookie, Value: iapUserID(p.email), Path: "/", HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode, MaxAge: int(ttl.Seconds())})
+	http.SetCookie(w, &http.Cookie{Name: iapUIDCookie, Value: p.who.uid(), Path: "/", HttpOnly: true, Secure: secure, SameSite: http.SameSiteLaxMode, MaxAge: int(ttl.Seconds())})
 	w.Header().Set("Location", p.uri)
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusFound)
@@ -277,11 +317,20 @@ func iapClearCookies(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-// iapSession is a session cookie's value: a JWT signed with IAP's key.
-func (s *Server) iapSession(clientID, email string, ttl time.Duration) (string, error) {
+// iapSession is a session cookie's value: a JWT signed with IAP's key. A
+// workforce identity's carries its principal, pool and SAML attributes
+// (at most 2 KB, checked at sign-in).
+func (s *Server) iapSession(clientID string, who iapWho, ttl time.Duration) (string, error) {
 	now := s.opts.Now()
-	return s.iapSign(obj{"iss": iapIssuer, "aud": clientID, "email": email, "sub": "accounts.google.com:" + iapUserID(email),
-		"iat": now.Unix(), "exp": now.Add(ttl).Unix(), "typ": "iap_session"})
+	cl := obj{"iss": iapIssuer, "aud": clientID, "email": who.email, "sub": who.prefix() + who.uid(),
+		"iat": now.Unix(), "exp": now.Add(ttl).Unix(), "typ": "iap_session"}
+	if who.principal != "" {
+		cl["principal"], cl["pool"] = who.principal, who.pool
+		if len(who.saml) > 0 {
+			cl["saml"] = who.saml
+		}
+	}
+	return s.iapSign(cl)
 }
 
 func (s *Server) iapSign(claims obj) (string, error) {
@@ -312,47 +361,72 @@ func signES256(k *ecdsa.PrivateKey, kid string, claims obj) (string, error) {
 // iapSessionEmail is the account of a request's session cookie for
 // clientID, "" when it has no live one.
 func (s *Server) iapSessionEmail(r *http.Request, clientID string) string {
+	who, ok := s.iapSessionWho(r, clientID)
+	if !ok || who.principal != "" {
+		return ""
+	}
+	return who.email
+}
+
+// iapSessionWho is the identity of a request's session cookie for
+// clientID; ok is false when it has no live one.
+func (s *Server) iapSessionWho(r *http.Request, clientID string) (iapWho, bool) {
 	c, err := r.Cookie(iapCookieName(clientID))
 	if err != nil || c.Value == "" {
-		return ""
+		return iapWho{}, false
 	}
 	parts := strings.Split(c.Value, ".")
 	if len(parts) != 3 {
-		return ""
+		return iapWho{}, false
 	}
 	s.mu.Lock()
 	k, _, err := s.iapKeyLocked()
 	s.mu.Unlock()
 	if err != nil {
-		return ""
+		return iapWho{}, false
 	}
 	sig, err := base64.RawURLEncoding.DecodeString(parts[2])
 	if err != nil || len(sig) != 64 {
-		return ""
+		return iapWho{}, false
 	}
 	sum := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
 	if !ecdsa.Verify(&k.PublicKey, sum[:], new(big.Int).SetBytes(sig[:32]), new(big.Int).SetBytes(sig[32:])) {
-		return ""
+		return iapWho{}, false
 	}
 	cb, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
-		return ""
+		return iapWho{}, false
 	}
 	var cl obj
 	if json.Unmarshal(cb, &cl) != nil || str(cl, "typ") != "iap_session" || str(cl, "aud") != clientID {
-		return ""
+		return iapWho{}, false
 	}
 	if exp, _ := cl["exp"].(float64); int64(exp) < s.opts.Now().Unix() {
-		return ""
+		return iapWho{}, false
 	}
-	return str(cl, "email")
+	iat, _ := cl["iat"].(float64)
+	who := iapWho{email: str(cl, "email"), principal: str(cl, "principal"), pool: str(cl, "pool"), issued: time.Unix(int64(iat), 0)}
+	if m := objOf(cl["saml"]); len(m) > 0 {
+		who.saml = map[string][]string{}
+		for k := range m {
+			who.saml[k] = strs(m, k)
+		}
+	}
+	if who.member() == "" {
+		return iapWho{}, false
+	}
+	return who, true
 }
 
 // iapIdentity answers gcp-iap-mode=IDENTITY.
-func iapIdentity(w http.ResponseWriter, email string) {
+func iapIdentity(w http.ResponseWriter, who iapWho) {
 	iapGenerated(w)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
-	_ = json.NewEncoder(w).Encode(map[string]string{"email": "accounts.google.com:" + email, "sub": "accounts.google.com:" + iapUserID(email)})
+	out := map[string]string{"sub": who.prefix() + who.uid()}
+	if who.email != "" {
+		out["email"] = who.prefix() + who.email
+	}
+	_ = json.NewEncoder(w).Encode(out)
 }
 
 // iapTestClaims spoils the signed header's claims as

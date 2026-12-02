@@ -108,7 +108,7 @@ func (s *Server) snapshot() *snapshot {
 	now := s.opts.Now()
 	// Remade daily too, so DNSSEC signatures are renewed (dnssec.go).
 	if s.snap != nil && s.snapGen == s.gen && now.Sub(s.snapAt) < 24*time.Hour {
-		return s.snap
+		return s.withGeneratedLocked(s.snap, now)
 	}
 	sn := &snapshot{policyByNet: map[string]*policyView{}, rpByNet: map[string]*rpView{}, rpByCluster: map[string]*rpView{},
 		endpointIP: map[string]string{}}
@@ -182,7 +182,37 @@ func (s *Server) snapshot() *snapshot {
 		}
 	}
 	s.snap, s.snapGen, s.snapAt = sn, s.gen, now
-	return sn
+	return s.withGeneratedLocked(sn, now)
+}
+
+// withGeneratedLocked is sn with the zones whose records another service
+// makes, made again now: a Service Directory zone's from its namespace
+// (#2357), which change without a change to this API. sn is returned as
+// it is when there are none.
+func (s *Server) withGeneratedLocked(sn *snapshot, now time.Time) *snapshot {
+	gen := map[string]*zone{}
+	for _, z := range s.zones {
+		if sdNamespace(z.Zone) != "" {
+			gen[z.Project+"/"+z.Zone.Name] = z
+		}
+	}
+	if len(gen) == 0 {
+		return sn
+	}
+	out := *sn
+	out.zones, out.public = make([]*zoneView, len(sn.zones)), nil
+	for i, v := range sn.zones {
+		out.zones[i] = v
+		if z, ok := gen[v.project+"/"+v.name]; ok {
+			nv := snapshotLocked(z, now)
+			s.addServiceDirectoryRecords(nv, z)
+			out.zones[i] = nv
+		}
+		if out.zones[i].public {
+			out.public = append(out.public, out.zones[i])
+		}
+	}
+	return &out
 }
 
 // zonesOf are the private zones (private, forwarding and peering) bound

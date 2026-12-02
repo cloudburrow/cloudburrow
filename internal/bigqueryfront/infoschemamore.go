@@ -133,6 +133,25 @@ func partitionIDExpr(m partitionMeta) (string, bool) {
 		"THEN '__UNPARTITIONED__' ELSE FORMAT_TIMESTAMP('%s', %s, 'UTC') END", col, expr, expr, format, expr), true
 }
 
+// partitionsTableCap is how many tables a query of PARTITIONS can read
+// (partitionsRows).
+const partitionsTableCap = 1000
+
+// partitionsTableCapRefusal is why a query of PARTITIONS that reads tables
+// (those of type TABLE) is refused, or "" (partitionsRows).
+func partitionsTableCapRefusal(tables []infoTable) string {
+	read := 0
+	for _, t := range tables {
+		if str(t, "type") == "TABLE" || str(t, "type") == "" {
+			read++
+		}
+	}
+	if read > partitionsTableCap {
+		return "INFORMATION_SCHEMA.PARTITIONS query attempted to read too many tables. Please add more restrictive filters."
+	}
+	return ""
+}
+
 // partitionsRows returns the subquery of dataset's tables' partitions.
 func (f front) partitionsRows(r *http.Request, dataset string, m *datasetMeta) (string, int, string) {
 	tables, st, msg := f.tablesOf(r, dataset, m)
@@ -151,6 +170,16 @@ func (f front) partitionsRows(r *http.Request, dataset string, m *datasetMeta) (
 	if f.physicalBilling(r, dataset) {
 		billable = "CAST(NULL AS INT64)"
 	}
+	// "Querying is limited to 1000 tables" (#1458, read 2026-11-29:
+	// https://docs.cloud.google.com/bigquery/docs/information-schema-partitions):
+	// the tables the query can read, after a table_name the WHERE names
+	// (infoschemanames.go), which the page advises narrowing by. Status
+	// and reason UNVERIFIED (docs re-read 2026-11-29: the page gives the
+	// message only).
+	if msg := partitionsTableCapRefusal(tables); msg != "" {
+		return "", http.StatusBadRequest, msg
+	}
+	r = f.partitionsProbes(withFrozenNow(r, now), project, dataset, tables, hours) // #2306: in batches
 	var selects []string
 	for _, t := range tables {
 		if str(t, "type") != "TABLE" && str(t, "type") != "" {
@@ -197,14 +226,99 @@ func (f front) partitionsRows(r *http.Request, dataset string, m *datasetMeta) (
 		if c := f.lastWrites(r, project, dataset, name, pm, pid, hours); c != "" {
 			changed = "SELECT * FROM " + c
 		}
-		selects = append(selects, "SELECT "+head+"p.pid AS partition_id, p.n AS total_rows, p.b AS total_logical_bytes, "+
-			billable+" AS total_billable_bytes, c.t AS last_modified_time, "+tier+" AS storage_tier FROM ("+parts+") AS p LEFT JOIN ("+
-			changed+") AS c ON p.pid = c.pid OR p.pid IS NULL AND c.pid IS NULL")
+		sel := "SELECT " + head + "p.pid AS partition_id, p.n AS total_rows, p.b AS total_logical_bytes, " +
+			billable + " AS total_billable_bytes, c.t AS last_modified_time, " + tier + " AS storage_tier FROM (" + parts + ") AS p LEFT JOIN (" +
+			changed + ") AS c ON p.pid = c.pid OR p.pid IS NULL AND c.pid IS NULL"
+		// __UNPARTITIONED__ holding both tiers is a row of each
+		// (partitionlastwrites.go, #1458).
+		if tier != "'ACTIVE'" && id != "" {
+			e := f.tableBytesExpr(r, path, pm.Schema.Fields)
+			if tiers, ok := f.unpartitionedTiers(r, project, dataset, name, pm, pid, e); ok {
+				sel += " WHERE p.pid IS NULL OR p.pid != '__UNPARTITIONED__'"
+				for _, tp := range tiers {
+					b := strconv.FormatInt(tp.bytes, 10)
+					tb := b
+					if billable != "p.b" {
+						tb = billable
+					}
+					sel += " UNION ALL SELECT " + head + "'__UNPARTITIONED__', " + strconv.FormatInt(tp.rows, 10) + ", " + b + ", " + tb +
+						", TIMESTAMP_MICROS(" + strconv.FormatInt(tp.last, 10) + "), " + sqlString(tp.tier)
+				}
+			}
+		}
+		selects = append(selects, sel)
 	}
 	if len(selects) == 0 {
 		return rowsSubquery(partitionsColumns, nil), 0, ""
 	}
-	return "(SELECT * FROM (" + strings.Join(selects, " UNION ALL ") + "))", 0, ""
+	return unionAll(selects), 0, ""
+}
+
+// unionGroup is how many SELECTs unionAll joins in one compound SELECT.
+const unionGroup = 100
+
+// unionAll is the subquery of the rows of selects, each a SELECT of the
+// same columns (and, at most, a few more joined with UNION ALL), in
+// compound SELECTs of unionGroup each, joined by one more: SQLite takes at
+// most 500 terms in a compound SELECT, and a query of PARTITIONS over
+// more than 500 tables failed "too many terms in compound SELECT" (#2306).
+func unionAll(selects []string) string {
+	if len(selects) <= unionGroup {
+		return "(SELECT * FROM (" + strings.Join(selects, " UNION ALL ") + "))"
+	}
+	var groups []string
+	for i := 0; i < len(selects); i += unionGroup {
+		groups = append(groups, "SELECT * FROM "+unionAll(selects[i:min(i+unionGroup, len(selects))]))
+	}
+	return unionAll(groups)
+}
+
+// partitionsProbes reads, in batches (withScalars), the queries
+// partitionsRows makes of each table of tables it reads: whether its
+// logical bytes can be counted, whether it has a change table and a kept
+// table, and of a kept table the records keptCompact deletes.
+func (f front) partitionsProbes(r *http.Request, project, dataset string, tables []infoTable, hours int64) *http.Request {
+	type probed struct {
+		pm   partitionMeta
+		name string
+		pid  string
+		kept string
+	}
+	var all []probed
+	var sqls []string
+	for _, t := range tables {
+		if str(t, "type") != "TABLE" && str(t, "type") != "" {
+			continue
+		}
+		raw, err := json.Marshal(t)
+		var pm partitionMeta
+		if err != nil || json.Unmarshal(raw, &pm) != nil {
+			continue
+		}
+		name := str(t, "tableId")
+		id, ok := partitionIDExpr(pm)
+		if !ok {
+			continue
+		}
+		pid := id
+		if pid == "" {
+			pid = "CAST(NULL AS STRING)"
+		}
+		path := quotePath([]string{project, dataset, name})
+		kept := writesProbe(quotePath([]string{project, dataset, name + keptTableSuffix}), pm.ingestion())
+		sqls = append(sqls, tableBytesProbe(path, pm.Schema.Fields), kept,
+			writesProbe(quotePath([]string{project, dataset, name + changeTableSuffix}), pm.ingestion()))
+		all = append(all, probed{pm: pm, name: name, pid: pid, kept: kept})
+	}
+	r = f.withScalars(r, sqls)
+	sqls = sqls[:0]
+	for _, p := range all {
+		if res, ok := cachedScalar(r, p.kept); ok && res.ok {
+			_, _, count, _ := f.keptCompactQuery(r, project, dataset, p.name, p.pm, p.pid, hours)
+			sqls = append(sqls, count)
+		}
+	}
+	return f.withScalars(r, sqls)
 }
 
 // physicalBilling reports whether dataset's storageBillingModel is
@@ -228,14 +342,24 @@ func (f front) physicalBilling(r *http.Request, dataset string) bool {
 // made before that patch, which keeps none.
 func (f front) changeWrites(r *http.Request, project, dataset, table string, partitionTime bool) string {
 	path := quotePath([]string{project, dataset, table + changeTableSuffix})
-	cols := "*"
-	if partitionTime {
-		cols = "*, _PARTITIONTIME"
-	}
-	if _, msg := f.scalar(r, "SELECT COUNT(*) FROM (SELECT "+cols+" FROM "+path+" WHERE FALSE)"); msg != "" {
+	if _, msg := f.scalar(r, writesProbe(path, partitionTime)); msg != "" {
 		return ""
 	}
-	return "(SELECT " + cols + " FROM " + path + " WHERE _CHANGE_TYPE != 'START')"
+	return "(SELECT " + writesColumns(partitionTime) + " FROM " + path + " WHERE _CHANGE_TYPE != 'START')"
+}
+
+// writesColumns are the columns changeWrites and keptWrites read.
+func writesColumns(partitionTime bool) string {
+	if partitionTime {
+		return "*, _PARTITIONTIME"
+	}
+	return "*"
+}
+
+// writesProbe is the query changeWrites and keptWrites check that path,
+// a change table or a kept table, is there with.
+func writesProbe(path string, partitionTime bool) string {
+	return "SELECT COUNT(*) FROM (SELECT " + writesColumns(partitionTime) + " FROM " + path + " WHERE FALSE)"
 }
 
 const routineOptionsColumns = "STRUCT<specific_catalog STRING, specific_schema STRING, specific_name STRING, " +

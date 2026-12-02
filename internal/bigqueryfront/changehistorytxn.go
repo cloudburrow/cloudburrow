@@ -80,6 +80,14 @@ func committedRefused(ref string, at int64) string {
 // scalarInt runs sql, a query of one INT64 value, on the emulator; false
 // when it fails or the value is NULL.
 func (f front) scalarInt(r *http.Request, sql string) (int64, bool) {
+	if res, ok := cachedScalar(r, sql); ok { // #2306, scalarbatch.go
+		return res.v, res.ok
+	}
+	return f.scalarIntUncached(r, sql)
+}
+
+// scalarIntUncached is scalarInt, run whatever withScalars read.
+func (f front) scalarIntUncached(r *http.Request, sql string) (int64, bool) {
 	legacy := false
 	body, err := json.Marshal(queryOptions{UseLegacySQL: &legacy, Query: sql})
 	if err != nil {

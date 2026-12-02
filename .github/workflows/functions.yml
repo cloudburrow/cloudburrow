@@ -20,6 +20,13 @@
 # take minutes, so this runs by hand only: never on a pull request, in the
 # merge queue or on a schedule, because runners are what the queue waits on.
 # ci.yml's compat-coverage keeps them on its `never` list for the same reason.
+#
+# No job over 15 minutes (docs/ci.md): the one job took 35 to 75 minutes
+# (make build about 14, compiling the compat package about 6, the tests 52
+# in run 46328155977). The CLI and the compat test binary are now built once
+# (build, test-binaries, as nightly-sql-ephemeral.yml builds them), and the
+# tests run in parts, each on an instance of its own: `parts` names each
+# part's tests and fails unless every selected test is in exactly one.
 name: Functions build
 
 on:
@@ -39,31 +46,238 @@ env:
   GOOGLE_CLOUD_PROJECT: ""
 
 jobs:
-  functions:
-    name: Functions Framework built with Buildpacks (amd64)
-    # amd64: the Google builder publishes linux/amd64 only, and
-    # TestFunctionsFrameworkBuiltWithBuildpacks skips on any other node.
+  # The patched BigQuery emulator the CLI embeds (#1061), as ci.yml's
+  # bigquery-emulator job builds it, under ci.yml's cache key: a run whose
+  # emulator sources main has already built builds nothing.
+  bigquery-emulator:
+    name: build the BigQuery emulator
     runs-on: ubuntu-latest
-    # 165: ten tests, eight of which build their fixture twice (#1319),
-    # gcloud's and Terraform's builds of testdata/function (#1377), and four
-    # more of it with event triggers, two through the client and two through
-    # gcloud (#1414), and one that mounts Secret Manager secrets (#1464).
-    timeout-minutes: 180
+    # 8.5 minutes cold, nothing on a cache hit.
+    timeout-minutes: 15
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: "1.27"
-      # The embedded BigQuery emulator from ci.yml's cache (#1130), read
-      # only, under ci.yml's key (this job runs on the same ubuntu-latest):
-      # make build's bqengine keeps binaries whose stamps match the sources
-      # and the go command, and builds them from source on a miss.
+          check-latest: false
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
       - id: go
         run: echo "version=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
-      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: internal/bigqueryimage/bin/bigquery-emulator-*
           key: bigquery-emulator-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('tools/bqengine/*.go', 'third_party/bigquery-emulator/sources.json', 'third_party/bigquery-emulator/go.mod', 'third_party/bigquery-emulator/go.sum', 'third_party/bigquery-emulator/patches/**') }}
+      - name: Build the emulator (or keep the cached build)
+        run: make bigquery-binaries
+      - id: sums
+        name: Stage the binaries and their SHA-256 sums
+        run: |
+          mkdir -p "$RUNNER_TEMP/bigquery-emulator"
+          cp internal/bigqueryimage/bin/bigquery-emulator-* "$RUNNER_TEMP/bigquery-emulator/"
+          cd "$RUNNER_TEMP/bigquery-emulator"
+          sha256sum bigquery-emulator-* | tee SHA256SUMS
+          echo "sums=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bigquery-emulator
+          path: ${{ runner.temp }}/bigquery-emulator
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  # make build once, for every part. The CLI embeds the Linux storage server
+  # that `up` builds the storage image from (#514): make build runs make
+  # storage-binaries first, the step cli-integration.yml's storage-server
+  # job runs on its own, then builds bin/cloudburrow.
+  build:
+    name: build the CLI
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: bigquery-emulator
+    env:
+      BQENGINE_FLAGS: -prebuilt
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          check-latest: false
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      # The emulator binaries the bigquery-emulator job built, each checked
+      # against the sums it reported, as in ci.yml's build job.
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bigquery-emulator
+          path: ${{ runner.temp }}/bigquery-emulator
+      - name: Check the emulator binaries and put them in place
+        env:
+          SUMS: ${{ needs.bigquery-emulator.outputs.sums }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/bigquery-emulator"
+          echo "$SUMS  SHA256SUMS" | sha256sum -c -
+          sha256sum -c SHA256SUMS
+          cp bigquery-emulator-* "$GITHUB_WORKSPACE/internal/bigqueryimage/bin/"
+      - run: make build
+      - run: ./bin/cloudburrow version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cloudburrow-cli
+          path: bin/cloudburrow
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  # The compat test binary and its list, compiled once (.github/scripts/
+  # test-bin.sh runs it as go test would), and the tools container's shim
+  # and sink, which compat.test's TestMain otherwise compiles in every part
+  # with no build cache (CLOUDBURROW_TEST_TOOLS_PREBUILT), as ci.yml's
+  # test-binaries job.
+  test-binaries:
+    name: build the test binaries
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          check-latest: false
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      - name: go test -c
+        run: |
+          mkdir -p "$RUNNER_TEMP/test-binaries"
+          go test -c -tags=compat -o "$RUNNER_TEMP/test-binaries/compat.test" ./test/compat
+          "$RUNNER_TEMP/test-binaries/compat.test" -test.list '.*' > "$RUNNER_TEMP/test-binaries/compat.list"
+          wc -l "$RUNNER_TEMP/test-binaries/compat.list"
+          CGO_ENABLED=0 go build -o "$RUNNER_TEMP/test-binaries/toolshim" ./test/compat/testdata/tools/shim
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -o "$RUNNER_TEMP/test-binaries/sink" ./test/compat/testdata/egress/sink
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-binaries
+          path: ${{ runner.temp }}/test-binaries
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  # Each part's tests, by name, balanced by their seconds in run
+  # 46328155977 (a slow runner: 52 minutes of tests), about 4 to 5 minutes
+  # a part, with the gcloud and Terraform tests together so fewer parts
+  # start the tools container. The Functions tests, gcloud's and
+  # Terraform's deploys of the same fixture (#1377), its event triggers
+  # through the client and gcloud (#1414), and its 1st-gen deploys through
+  # the v1 API, gcloud --no-gen2, the console and Terraform (#1428): every
+  # test the selection names in compat.test's list must be in exactly one
+  # part, and every test a part names must exist, so a new or renamed test
+  # cannot drop out unnoticed.
+  parts:
+    name: split the Functions tests into parts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: test-binaries
+    outputs:
+      matrix: ${{ steps.parts.outputs.matrix }}
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-binaries
+          path: ${{ runner.temp }}/test-binaries
+      - id: parts
+        run: |
+          set -euo pipefail
+          TESTS='TestFunctions|^TestGcloudFunctions$|^TestGcloudFunctionsEventTriggers$|^TestGcloudFunctionsV1$|^TestTerraformCloudFunctions2Function$|^TestConsoleFunctionsV1$|^TestTerraformCloudFunctionsFunction$'
+          PARTS=(
+            "TestFunctionsEventTriggerBuilds TestFunctionsEventTriggers TestFunctionsAPI TestFunctionsFields TestFunctionsV1API TestFunctionsV1Fields"
+            "TestFunctionsPHPBuiltWithBuildpacks"
+            "TestFunctionsJavaBuiltWithBuildpacks"
+            "TestFunctionsFrameworkBuiltWithBuildpacks TestFunctionsBuildBrokenModulePathFails"
+            "TestFunctionsDotnetBuiltWithBuildpacks TestFunctionsSubmitBuildBuildpacks"
+            "TestFunctionsRebuildReusesLayers TestFunctionsV1BuildsAndServes"
+            "TestFunctionsPythonBuiltWithBuildpacks TestFunctionsAPIBuildsAndServes"
+            "TestFunctionsRubyBuiltWithBuildpacks TestFunctionsSecretsBuildsAndMounts"
+            "TestFunctionsNodejsBuiltWithBuildpacks TestConsoleFunctionsV1"
+            "TestGcloudFunctionsEventTriggers TestGcloudFunctionsV1"
+            "TestTerraformCloudFunctionsFunction TestTerraformCloudFunctions2Function"
+            "TestGcloudFunctions"
+          )
+          grep -E "$TESTS" "$RUNNER_TEMP/test-binaries/compat.list" | grep '^Test' | sort > selected
+          printf '%s\n' "${PARTS[@]}" | tr ' ' '\n' | sed '/^$/d' | sort > assigned
+          bad=
+          dup=$(uniq -d assigned)
+          [ -z "$dup" ] || { echo "in more than one part: $(echo "$dup" | paste -sd' ' -)"; bad=1; }
+          missing=$(comm -23 selected <(sort -u assigned))
+          [ -z "$missing" ] || { echo "selected but in no part: $(echo "$missing" | paste -sd' ' -)"; bad=1; }
+          extra=$(comm -13 selected <(sort -u assigned))
+          [ -z "$extra" ] || { echo "in a part but not selected by the compat binary's list: $(echo "$extra" | paste -sd' ' -)"; bad=1; }
+          [ -z "$bad" ] || exit 1
+          echo "== $(wc -l < selected) tests in ${#PARTS[@]} parts"
+          matrix=$(for i in "${!PARTS[@]}"; do
+            jq -cn --argjson part $((i + 1)) --argjson parts ${#PARTS[@]} --arg tests "${PARTS[$i]}" '{part: $part, parts: $parts, tests: $tests}'
+          done | jq -cs '{include: .}')
+          echo "matrix=$matrix" | tee -a "$GITHUB_OUTPUT"
+
+  functions:
+    name: Functions Framework built with Buildpacks (amd64, ${{ matrix.part }}/${{ matrix.parts }})
+    # amd64: the Google builder publishes linux/amd64 only, and
+    # TestFunctionsFrameworkBuiltWithBuildpacks skips on any other node.
+    runs-on: ubuntu-latest
+    # 15, as every job here: a part's tests are 2.5 to 5 minutes on a slow
+    # runner, the instance about 2 and the builder's first pull about 1.5.
+    # go test's timeout comes from PART_DEADLINE, 13 minutes after the job
+    # starts, so a hung test fails with its stack before the job's limit.
+    timeout-minutes: 15
+    needs: [build, test-binaries, parts]
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.parts.outputs.matrix) }}
+    env:
+      PART_TESTS: ${{ matrix.tests }}
+    steps:
+      - name: Set the part's deadline
+        run: echo "PART_DEADLINE=$(( $(date +%s) + 13 * 60 ))" >> "$GITHUB_ENV"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: cloudburrow-cli
+          path: bin
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: test-binaries
+          path: ${{ runner.temp }}/test-binaries
+      - name: Put the binaries in place
+        run: |
+          chmod +x bin/cloudburrow "$RUNNER_TEMP"/test-binaries/*.test
+          ./bin/cloudburrow version
+          {
+            echo "COMPAT_TEST=$RUNNER_TEMP/test-binaries/compat.test"
+            echo "CLOUDBURROW_TEST_TOOLS_PREBUILT=$RUNNER_TEMP/test-binaries"
+          } >> "$GITHUB_ENV"
 
       - name: Install kubectl
         run: |
@@ -85,14 +299,13 @@ jobs:
           sudo tar -xzf "$RUNNER_TEMP/pack.tgz" -C /usr/local/bin pack
           pack version
 
-      # The CLI embeds the Linux storage server that `up` builds the storage
-      # image from (#514): make build runs make storage-binaries first, the
-      # step cli-integration.yml's storage-server job runs on its own, then builds bin/cloudburrow.
-      - name: Build the CLI
-        run: make build
-
-      - name: Start an instance and run the Functions tests
+      - name: Start an instance and run the part's Functions tests
         run: |
+          # The compat package's test binary, run as go test runs it, and
+          # its timeout: what is left of the part's 13 minutes.
+          # shellcheck source=.github/scripts/test-bin.sh
+          . .github/scripts/test-bin.sh
+          left() { local s=$(( PART_DEADLINE - $(date +%s) )); [ "$s" -ge 60 ] || s=60; echo "${s}s"; }
           # The run shard's services and fixtures, from the file ci.yml's
           # compat job reads (#705), and the same flags, so the instance is
           # the one TestFunctionsFrameworkBuiltWithBuildpacks would meet in
@@ -120,39 +333,36 @@ jobs:
           # And Service Usage and Resource Manager, which the run shard does
           # not export: gcloud functions deploy reads both once a deploy
           # succeeds, and the harness points gcloud at only the services it
-          # names (run 38919482569). This job runs only the Functions tests, so
-          # neither suite runs twice.
+          # names (run 38919482569). This workflow runs only the Functions
+          # tests, so neither suite runs twice.
           TEST_VARS+=,SERVICEUSAGE,RESOURCEMANAGER
           COMPAT_ENV=$(scripts/compat-env.sh --strict --only "$TEST_VARS" --env-json env.json \
             --cli "$PWD/bin/cloudburrow" --gcloud tools-container --tofu tools-container -- "${CB[@]}")
           eval "$COMPAT_ENV"
 
-          # The Functions tests, gcloud's and Terraform's deploys of the
-          # same fixture (#1377), its event triggers through the client
-          # and gcloud (#1414), and its 1st-gen deploys through the v1 API,
-          # gcloud --no-gen2, the console and Terraform (#1428).
-          TESTS='TestFunctions|^TestGcloudFunctions$|^TestGcloudFunctionsEventTriggers$|^TestGcloudFunctionsV1$|^TestTerraformCloudFunctions2Function$|^TestConsoleFunctionsV1$|^TestTerraformCloudFunctionsFunction$'
+          read -ra tests <<< "$PART_TESTS"
+          echo "== part ${{ matrix.part }} of ${{ matrix.parts }}: ${tests[*]}"
           set -o pipefail
           rc=0
-          CLOUDBURROW_TEST_FUNCTIONS=1 go test -tags compat -count=1 -timeout 160m -run "$TESTS" -v ./test/compat/ | tee functions.log || rc=1
+          CLOUDBURROW_TEST_FUNCTIONS=1 test_bin "$COMPAT_TEST" test/compat -count=1 -timeout "$(left)" -v -run "^($(IFS='|'; echo "${tests[*]}"))\$" | tee functions.log || rc=1
           # go test exits 0 when a test skips, and each of these skips
-          # without the gate, a tool or amd64 nodes, so every selected test
-          # must have passed: the acceptance shard's all_passed in ci.yml,
-          # over this -run.
+          # without the gate, a tool or amd64 nodes, so every test of the
+          # part must have passed: the acceptance shard's all_passed in
+          # ci.yml, over the part's tests.
           bad=
-          for t in $(go test -tags compat -list "$TESTS" ./test/compat/ | grep '^Test'); do
+          for t in "${tests[@]}"; do
             grep -q -- "^--- PASS: $t (" functions.log ||
               { echo "$t did not pass: $(grep -- "^--- [A-Z]*: $t (" functions.log || echo 'no result')"; bad=1; }
           done
           [ "$rc" = 0 ] && [ -z "$bad" ] || { echo "the Functions tests did not pass"; exit 1; }
-          echo "== functions: $(grep -c -- '^--- PASS' functions.log) passed, pack $(pack version)"
+          echo "== functions part ${{ matrix.part }}: $(grep -c -- '^--- PASS' functions.log) passed, pack $(pack version)"
 
           ./bin/cloudburrow stop "${CB[@]}"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
-          name: functions-log
+          name: functions-log-${{ matrix.part }}
           path: functions.log
           retention-days: 7
           if-no-files-found: ignore
@@ -174,7 +384,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
-          name: functions-diagnostics
+          name: functions-diagnostics-${{ matrix.part }}
           path: diagnostics
           retention-days: 7
           if-no-files-found: ignore

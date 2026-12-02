@@ -3,7 +3,6 @@ package sqladmin
 import (
 	"context"
 	"fmt"
-	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -52,8 +51,7 @@ func TestSQLReencrypt(t *testing.T) {
 	srv.EnableInstanceWrites(newFakeProv(), "")
 	k := &versionedKMS{primary: 1, disabled: map[int]bool{}}
 	srv.UseKMS(k)
-	ts := httptest.NewServer(srv)
-	t.Cleanup(ts.Close)
+	ts := serve(t, srv)
 	base := ts.URL + "/v1/projects/proj/instances"
 	for _, b := range []string{
 		`{"name":"enc","databaseVersion":"POSTGRES_17","settings":{"tier":"t"},"diskEncryptionConfiguration":{"kmsKeyName":"` + testKey + `"}}`,

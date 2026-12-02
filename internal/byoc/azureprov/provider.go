@@ -768,6 +768,7 @@ var need = []byoc.Permission{
 	{Action: "Microsoft.Network/networkSecurityGroups/read", Why: "to move the firewall's SSH rule to your address when it changes"},
 	{Action: "Microsoft.Network/networkSecurityGroups/delete", Why: "to delete the firewall"},
 	{Action: "Microsoft.Network/publicIPAddresses/write", Why: "to give the VM an address CloudBurrow can reach"},
+	{Action: "Microsoft.Network/publicIPAddresses/read", Why: "to read the VM's public address, which CloudBurrow connects to"},
 	{Action: "Microsoft.Network/publicIPAddresses/delete", Why: "to delete the address"},
 	{Action: "Microsoft.Network/networkInterfaces/write", Why: "to create the VM's network interface"},
 	{Action: "Microsoft.Network/networkInterfaces/delete", Why: "to delete the network interface"},
@@ -778,7 +779,14 @@ var need = []byoc.Permission{
 	{Action: "Microsoft.Compute/virtualMachines/deallocate/action", Why: "to stop the VM so Azure stops billing its compute"},
 	{Action: "Microsoft.Compute/disks/delete", Why: "to delete the VM's disk"},
 	{Action: "Microsoft.Authorization/roleAssignments/write", Why: "for auto-stop: without it the idle VM only shuts its OS down, which Azure keeps billing"},
-	{Action: "Microsoft.Resources/tags/read", Why: "to list what CloudBurrow created, by its tag"},
+	{Action: "Microsoft.Authorization/roleAssignments/read", Why: "to find the VM's auto-stop role assignment when deleting it"},
+	{Action: "Microsoft.Authorization/roleAssignments/delete", Why: "to remove the VM's auto-stop role assignment, which Azure does not delete with the VM"},
+	{Action: "Microsoft.Resources/subscriptions/locations/read", Why: "to list the regions you can choose"},
+	{Action: "Microsoft.Resources/subscriptions/resources/read", Why: "to list what CloudBurrow created, by its tag, and check after Delete that nothing is left"},
+	{Action: "Microsoft.Resources/subscriptions/resourceGroups/resources/read", Why: "to list what is in the instance's resource group"},
+	{Action: "Microsoft.Network/networkSecurityGroups/join/action", Why: "to put the firewall on the subnet and the network interface"},
+	{Action: "Microsoft.Network/publicIPAddresses/join/action", Why: "to give the network interface its public address"},
+	{Action: "Microsoft.Network/networkInterfaces/join/action", Why: "to attach the network interface to the VM"},
 }
 
 // CheckPermissions implements byoc.Provider, with Azure's Permissions - List
@@ -904,6 +912,68 @@ func sshRule(cidr string) *armnetwork.SecurityRule {
 			Description: to.Ptr("CloudBurrow's SSH tunnel, from your own address only"),
 		},
 	}
+}
+
+// moveRuleName is the network security group rule a VM-to-VM move adds.
+const moveRuleName = "cloudburrow-move"
+
+var _ byoc.MoveAdmitter = (*Provider)(nil)
+
+// AdmitMoveSource implements byoc.MoveAdmitter: a rule of the move's own
+// admits SSH from cidr, beside cloudburrow-ssh (the user's address).
+func (p *Provider) AdmitMoveSource(ctx context.Context, m byoc.Machine, cidr string) error {
+	if cidr == "" {
+		return errors.New("an address is required")
+	}
+	rule := sshRule(cidr)
+	rule.Name = to.Ptr(moveRuleName)
+	rule.Properties.Priority = to.Ptr[int32](110)
+	rule.Properties.Description = to.Ptr(byoc.MoveRuleDescription)
+	return p.setMoveRule(ctx, m, rule)
+}
+
+// RevokeMoveSource implements byoc.MoveAdmitter: the move's rule goes.
+func (p *Provider) RevokeMoveSource(ctx context.Context, m byoc.Machine) error {
+	return p.setMoveRule(ctx, m, nil)
+}
+
+// setMoveRule puts rule in place of the move's rule, or removes it (nil).
+func (p *Provider) setMoveRule(ctx context.Context, m byoc.Machine, rule *armnetwork.SecurityRule) error {
+	rg := ResourceGroup(m.Instance)
+	got, err := p.nsgs.Get(ctx, rg, nsgName, nil)
+	if err != nil {
+		return mapError("reading network security group "+nsgName, err)
+	}
+	nsg := got.SecurityGroup
+	if nsg.Properties == nil {
+		nsg.Properties = &armnetwork.SecurityGroupPropertiesFormat{}
+	}
+	var rules []*armnetwork.SecurityRule
+	had := false
+	for _, r := range nsg.Properties.SecurityRules {
+		if r != nil && str(r.Name) == moveRuleName {
+			had = true
+			continue
+		}
+		if r != nil {
+			rules = append(rules, r)
+		}
+	}
+	if rule == nil && !had {
+		return nil
+	}
+	if rule != nil {
+		rules = append(rules, rule)
+	}
+	nsg.Properties.SecurityRules = rules
+	poller, err := p.nsgs.BeginCreateOrUpdate(ctx, rg, nsgName, nsg, nil)
+	if err == nil {
+		_, err = wait(ctx, p.opts, poller)
+	}
+	if err != nil {
+		return mapError("updating network security group "+nsgName, err)
+	}
+	return nil
 }
 
 // UpdateSourceAddress implements byoc.Provider: the network security

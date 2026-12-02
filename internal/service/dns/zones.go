@@ -144,11 +144,9 @@ func checkDNSName(field, name string) error {
 }
 
 // unsupportedZoneConfig answers 501 for a zone's configuration that is
-// not served: Service Directory zones (#2357) and name server sets.
+// not served: name server sets.
 func unsupportedZoneConfig(field string, z *dnsv1.ManagedZone) error {
 	switch {
-	case z.ServiceDirectoryConfig != nil:
-		return unimplemented("Service Directory zones (%s.serviceDirectoryConfig) are not served yet", field)
 	case z.NameServerSet != "":
 		return unimplemented("name server sets (%s.nameServerSet) are not served", field)
 	}
@@ -472,6 +470,10 @@ func (s *Server) CreateZone(project string, mz *dnsv1.ManagedZone) (*dnsv1.Manag
 	if err != nil {
 		return nil, err
 	}
+	sdc, sdName, err := s.checkServiceDirectory(field, project, mz)
+	if err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	key := zoneKey(project, mz.Name)
 	if _, ok := s.zones[key]; ok {
@@ -492,12 +494,18 @@ func (s *Server) CreateZone(project string, mz *dnsv1.ManagedZone) (*dnsv1.Manag
 		s.mu.Unlock()
 		return nil, err
 	}
+	if sdName != "" {
+		if err := s.checkNamespaceFreeLocked(field, sdName); err != nil {
+			s.mu.Unlock()
+			return nil, err
+		}
+	}
 	out := &dnsv1.ManagedZone{
 		Kind: "dns#managedZone", Name: mz.Name, DnsName: mz.DnsName, Description: mz.Description, Labels: mz.Labels,
 		Visibility: mz.Visibility, PrivateVisibilityConfig: mz.PrivateVisibilityConfig, Id: newID(), CreationTime: s.stamp(),
 		CloudLoggingConfig: &dnsv1.ManagedZoneCloudLoggingConfig{Kind: "dns#managedZoneCloudLoggingConfig"},
 		ForwardingConfig:   mz.ForwardingConfig, PeeringConfig: mz.PeeringConfig, ReverseLookupConfig: mz.ReverseLookupConfig,
-		DnssecConfig: dnssec,
+		DnssecConfig: dnssec, ServiceDirectoryConfig: sdc,
 	}
 	if mz.CloudLoggingConfig != nil {
 		out.CloudLoggingConfig.EnableLogging = mz.CloudLoggingConfig.EnableLogging
@@ -521,7 +529,7 @@ func (s *Server) CreateZone(project string, mz *dnsv1.ManagedZone) (*dnsv1.Manag
 	}
 	s.zones[key] = z
 	err = s.saveLocked()
-	resp := copyZone(out)
+	resp := s.decorate(copyZone(out))
 	s.mu.Unlock()
 	if err != nil {
 		return nil, err
@@ -538,7 +546,7 @@ func (s *Server) GetZone(project, ref string) (*dnsv1.ManagedZone, error) {
 	if err != nil {
 		return nil, err
 	}
-	return copyZone(z.Zone), nil
+	return s.decorate(copyZone(z.Zone)), nil
 }
 
 // ListZones is managedZones.list: the project's zones by name, those of
@@ -565,7 +573,7 @@ func (s *Server) ListZones(project, dnsName string, maxResults int, pageToken st
 	}
 	out := &dnsv1.ManagedZonesListResponse{Kind: "dns#managedZonesListResponse", NextPageToken: next, ManagedZones: []*dnsv1.ManagedZone{}}
 	for _, k := range page {
-		out.ManagedZones = append(out.ManagedZones, copyZone(byKey[k].Zone))
+		out.ManagedZones = append(out.ManagedZones, s.decorate(copyZone(byKey[k].Zone)))
 	}
 	return out, nil
 }
@@ -628,6 +636,11 @@ func (s *Server) UpdateZone(project, ref string, mz *dnsv1.ManagedZone, present 
 	}
 	if mz.Id != 0 && mz.Id != cur.Id {
 		return nil, invalidValue(field+".id", mz.Id)
+	}
+	// "You can associate a Service Directory zone with a namespace only
+	// when you create the zone" (configuring-service-directory-zone).
+	if !s.sameServiceDirectory(cur, mz) {
+		return nil, invalidValue(field+".serviceDirectoryConfig.namespace.namespaceUrl", mz.ServiceDirectoryConfig.Namespace.NamespaceUrl)
 	}
 	next := copyZone(cur)
 	if replace || present["description"] {
@@ -837,6 +850,14 @@ func copyZone(z *dnsv1.ManagedZone) *dnsv1.ManagedZone {
 	if r := z.ReverseLookupConfig; r != nil {
 		rc := *r
 		c.ReverseLookupConfig = &rc
+	}
+	if sd := z.ServiceDirectoryConfig; sd != nil {
+		cs := *sd
+		if sd.Namespace != nil {
+			ns := *sd.Namespace
+			cs.Namespace = &ns
+		}
+		c.ServiceDirectoryConfig = &cs
 	}
 	c.ForceSendFields = []string{"Description"}
 	return &c

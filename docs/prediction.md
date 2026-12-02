@@ -305,6 +305,69 @@ The endpoint answers, over gRPC and JSON:
 `DeleteModel` remove the rest. The downloaded files stay until Model Garden's **Delete files**.
 `cloudburrow stop` removes the containers and `up` starts them again.
 
+### TimesFM (#2288, #2292)
+
+TimesFM runs on the instance's cluster from Google's own PyTorch checkpoints on Hugging Face
+(Apache-2.0, not gated), which the pod downloads anonymously at a pinned commit, on the pinned
+Python image into which it installs Google's `timesfm` package and PyTorch's CPU build:
+
+| Checkpoint | Runtime | Horizon, context |
+|---|---|---|
+| TimesFM 2.5, `google/timesfm-2.5-200m-pytorch` | `timesfm`: `timesfm` 3.0.2 (`internal/modelgarden/runtime/constraints-timesfm.txt`) | 128, 512 |
+| TimesFM 2.0, `google/timesfm-2.0-500m-pytorch` | `timesfm-v1`: `timesfm` 1.3.0 (`constraints-timesfm-v1.txt`) | 128, 512 |
+| TimesFM 1.0, `google/timesfm-1.0-200m-pytorch` | `timesfm-v1` | 256, 512 |
+
+The horizons and contexts are the deployment defaults of Google's
+`model_garden_timesfm_deployment_on_vertex` (1.0) and `model_garden_timesfm_2_0_deployment_on_vertex`
+(2.0) notebooks. A TimesFM repository with no PyTorch checkpoint (the JAX releases) is
+INVALID_ARGUMENT naming the file it lacks.
+
+`Deploy` takes them by Model Garden's publisher model names (`publisher_model_name`):
+
+- `publishers/google/models/timesfm2` is TimesFM 2.0 (the 2.0 notebook's
+  `model_garden_source_model_name`);
+- `publishers/google/models/timesfm` is TimesFM 2.0 too with no version or `@001` (the resource ID
+  `google/timesfm-2.0` the console's Deploy offers on AlloyDB's perform-time-series-forecasting
+  page), `@timesfm-1.0-200m` TimesFM 1.0 and `@timesfm-2.5-200m` TimesFM 2.5; the console's resource
+  IDs (`@google/timesfm-1.0`) are accepted as versions too;
+- `publishers/hf-google/models/{repository}@001` is that Hugging Face repository, as
+  `hugging_face_model_id`.
+
+UNVERIFIED (re-read 2026-11-29:
+<https://docs.cloud.google.com/alloydb/docs/ai/perform-time-series-forecasting> and the two
+notebooks): Google documents neither the version IDs nor which version a name with no
+version deploys. Other publisher models and versions are NOT_FOUND, among them TimesFM 3.0, whose
+weights are `license:other` (#2295). The model and endpoint are named as Model Garden's one-click
+deployments are, `google_timesfm-2.0-one-click-deploy`, and the Model's
+`baseModelSource.modelGardenSource` is the publisher model and version. `GetPublisherModel` of either
+name describes its default version with its `supportedActions.deploy`. In the console, TimesFM's
+card in Model Garden opens **Deploy on Agent Platform**: Resource ID, model and endpoint names,
+region, machine spec and Endpoint access (dedicated or Public (Shared endpoint)), and its endpoint's
+page forecasts a pasted series.
+
+Every endpoint answers as Model Garden's TimesFM serving container does (its `predictor.py` in
+Google's vertex-ai-samples):
+
+- `:predict` takes `{"input": [...], "horizon": n, "freq": 0|1|2, "timestamp": [...],
+  "timestamp_format": "..."}` instances (`horizon` up to the deployment's, which it is when left
+  out; only the last 512 points are read) and answers one prediction each: `point_forecast`, `mean`
+  and `p10` to `p90` of every step (TimesFM 1.0 and 2.0's point forecast is the mean, 2.5's the
+  median), and, with `timestamp`, the forecast's timestamps. Timestamps are ISO 8601; missing points
+  are filled in linearly at the timestamps' greatest common step; `freq` is then inferred from the
+  first two (daily or finer 0, up to 31 days 1, else 2) and the forecast steps on by the last
+  interval, formatted with `timestamp_format`. TimesFM 2.5 has no frequency input and ignores
+  `freq`.
+- Covariates, as the container takes them: `dynamic_numerical_covariates`,
+  `dynamic_categorical_covariates` (each covering the context and the horizon, which they set),
+  `static_numerical_covariates`, `static_categorical_covariates` and `xreg_kwargs` (`xreg_mode`,
+  `ridge`, ...), the same keys in every instance, fitted with `timesfm`'s in-context regression
+  (XReg, with JAX and scikit-learn); such a prediction is `point_forecast` alone.
+- Refusals are 400 (INVALID_ARGUMENT) in the container's words: an `input` of one point, a horizon
+  past the deployment's, a `freq` other than 0, 1 and 2, instances with different covariates or
+  `xreg_kwargs`.
+
+AlloyDB's `ai.forecast` forecasts with such an endpoint ([alloydb.md](alloydb.md)).
+
 ## Accelerators
 
 | Host | What happens |

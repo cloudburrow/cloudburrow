@@ -148,6 +148,11 @@ var Services = map[string]*Service{
 	"google.cloud.parametermanager.v1.ParameterManager":         ParameterManager,
 	"google.cloud.apphub.v1.AppHub":                             AppHub,
 	"google.cloud.clouddms.v1.DataMigrationService":             DataMigration,
+	// Service Directory (#2357), on the Compute Engine port.
+	"google.cloud.servicedirectory.v1.RegistrationService":      ServiceDirectory,
+	"google.cloud.servicedirectory.v1.LookupService":            ServiceDirectory,
+	"google.cloud.servicedirectory.v1beta1.RegistrationService": ServiceDirectory,
+	"google.cloud.servicedirectory.v1beta1.LookupService":       ServiceDirectory,
 }
 
 // ForMethod is the service and method row of a gRPC full method on the
@@ -622,6 +627,25 @@ var ParameterManager = &Service{
 		"DeleteTemplateVersion": {"parametermanager.templateVersions.delete", "name"},
 		"RenderTemplateVersion": {"parametermanager.templateVersions.render", "name"},
 	}, "/google.cloud.parametermanager.v1.ParameterManager/"),
+	Deny: func(permission, resource string) error {
+		return grpcDenied(fmt.Sprintf("Permission '%s' denied for resource '%s' (or it may not exist).", permission, resource),
+			permission, resource, true)
+	},
+}
+
+// ManagedKafka is Managed Service for Apache Kafka's table (#2358): its
+// clients' connection to a cluster, managedkafka.clusters.connect, which
+// roles/managedkafka.client grants on the project ("Authenticate to
+// Managed Kafka", https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/authentication-kafka,
+// read 2026-12-01). The front checks it itself (Enforcer.Authorize); the
+// API's own methods are not enforced yet, so the table is not in Services.
+// The denial's wording is Secret Manager's (UNVERIFIED: Google's page
+// gives none). Docs re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/access-control.
+var ManagedKafka = &Service{
+	Name: "managedkafka.googleapis.com",
+	Types: map[string]string{"clusters": "managedkafka.googleapis.com/Cluster", "topics": "managedkafka.googleapis.com/Topic",
+		"consumerGroups": "managedkafka.googleapis.com/ConsumerGroup"},
+	Methods: map[string]Method{},
 	Deny: func(permission, resource string) error {
 		return grpcDenied(fmt.Sprintf("Permission '%s' denied for resource '%s' (or it may not exist).", permission, resource),
 			permission, resource, true)

@@ -457,7 +457,7 @@ func (s *Server) LaunchFlexTemplate(ctx context.Context, req *dataflowpb.LaunchF
 	s.mu.Lock()
 	for _, r := range s.jobs {
 		j := r.job
-		if j.ProjectId == job.ProjectId && j.Location == loc && j.Name == job.Name && active(j.CurrentState) && !lp.GetUpdate() {
+		if j.ProjectId == job.ProjectId && j.Location == loc && j.Name == job.Name && holdsName(j.CurrentState) && !lp.GetUpdate() {
 			s.mu.Unlock()
 			// Dataflow's 409, as quoted in Apache Beam's issue BEAM-12673.
 			return nil, apierror.AlreadyExists("The workflow could not be created. Causes: There is already an active job named %s. If you want to submit a second job, try again by setting a different name.", job.Name)
@@ -493,7 +493,7 @@ func (s *Server) LaunchFlexTemplate(ctx context.Context, req *dataflowpb.LaunchF
 	}
 	fl := FlexLaunch{Project: job.ProjectId, Location: loc, JobName: job.Name, Image: image, Args: args,
 		TempLocation: env.GetTempLocation(), StagingLocation: env.GetStagingLocation(), MaxWorkers: env.GetMaxWorkers(),
-		Network: env.GetNetwork(), Subnetwork: env.GetSubnetwork(), Update: lp.GetUpdate()}
+		Network: env.GetNetwork(), Subnetwork: env.GetSubnetwork(), ServiceAccount: env.GetServiceAccountEmail(), Update: lp.GetUpdate()}
 	if len(lp.GetTransformNameMappings()) > 0 {
 		b, _ := json.Marshal(lp.GetTransformNameMappings())
 		fl.TransformNameMapping = string(b)

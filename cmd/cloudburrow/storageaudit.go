@@ -75,6 +75,13 @@ type storageAudit struct {
 // enables for Cloud Storage: the union over the project, its folders and
 // its organization, of storage.googleapis.com's and allServices' configs.
 func (a *storageAudit) auditTypes(r *resourcemanager.Registry, project string) map[string]bool {
+	return dataAccessTypes(r, project, "storage.googleapis.com")
+}
+
+// dataAccessTypes is the Data Access log types a project's effective
+// policy enables for service: the union over the project, its folders and
+// its organization, of service's and allServices' audit configs.
+func dataAccessTypes(r *resourcemanager.Registry, project, service string) map[string]bool {
 	out := map[string]bool{}
 	if r == nil || project == "" {
 		return out
@@ -96,7 +103,7 @@ func (a *storageAudit) auditTypes(r *resourcemanager.Registry, project string) m
 			continue
 		}
 		for _, ac := range p.AuditConfigs {
-			if ac.Service != "storage.googleapis.com" && ac.Service != "allServices" {
+			if ac.Service != service && ac.Service != "allServices" {
 				continue
 			}
 			for _, l := range ac.LogConfigs {

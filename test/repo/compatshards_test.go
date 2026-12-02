@@ -33,7 +33,7 @@ func compatShard(t *testing.T, shard string) map[string]string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	prog := `set -eu; . "$1"; echo "COMPAT_SHARDS=$COMPAT_SHARDS"; echo "COMPAT_BROWSER_SHARDS=$COMPAT_BROWSER_SHARDS"`
+	prog := `set -eu; . "$1"; echo "COMPAT_SHARDS=$COMPAT_SHARDS"; echo "COMPAT_BROWSER_SHARDS=$COMPAT_BROWSER_SHARDS"; echo "COMPAT_NIGHTLY_SHARDS=$COMPAT_NIGHTLY_SHARDS"`
 	if shard != "" {
 		prog += `; compat_shard "$2"; for v in SERVICES TEST_VARS SETUP_TESTS PROBE_TESTS PROBE_VARS; do echo "$v=${!v}"; done; echo "FIXTURES=${FIXTURES[*]+${FIXTURES[*]}}"`
 	}
@@ -114,6 +114,9 @@ func TestCompatShardsMatchTheCIMatrix(t *testing.T) {
 // on an instance of its own and every step of its own is in exactly one
 // part, no part of a split shard is empty, and the tests whose data the restart probes read
 // are in the first, with the probes (docs/ci.md, "No job over 15 minutes").
+// The nightly shards (COMPAT_NIGHTLY_SHARDS, nightly-sql-ephemeral.yml's
+// parts, #2276) too, whose steps' own tests (STEP_TESTS) are in no part's
+// suite.
 func TestCompatPartsSplitEachShardOnce(t *testing.T) {
 	bash, err := exec.LookPath("bash")
 	if err != nil {
@@ -133,7 +136,7 @@ func TestCompatPartsSplitEachShardOnce(t *testing.T) {
 	// Per shard: its candidates, then each part's items, each after a
 	// marker line.
 	prog := `set -eu; . "$1"
-for s in $COMPAT_SHARDS; do
+for s in $COMPAT_SHARDS $COMPAT_NIGHTLY_SHARDS; do
   n=$(compat_parts "$s")
   echo "== $s candidates $n"
   compat_part_candidates "$s" "$2/compat.list" "$2/browser.list" | cut -f1,2
@@ -141,7 +144,8 @@ for s in $COMPAT_SHARDS; do
     echo "== $s part $p"
     compat_part_items "$s" "$p" "$n" "$2/compat.list" "$2/browser.list"
   done
-  ( compat_shard "$s"; echo "== $s pinned"; for x in $SETUP_TESTS $PROBE_TESTS $PART1_TESTS; do echo "$x"; done )
+  ( compat_shard "$s"; echo "== $s pinned"; for x in $SETUP_TESTS $PROBE_TESTS $PART1_TESTS; do echo "$x"; done
+    echo "== $s steps"; for x in $STEP_TESTS; do echo "$x"; done )
 done`
 	out, err := exec.Command(bash, "-c", prog, "bash", script, dir).CombinedOutput()
 	if err != nil {
@@ -152,6 +156,7 @@ done`
 		candidates []string
 		items      map[int][]string
 		pinned     []string
+		steps      []string
 	}
 	shards := map[string]*split{}
 	var order []string
@@ -182,6 +187,8 @@ done`
 			cur.items[part] = append(cur.items[part], k+"\t"+name)
 		case "pinned":
 			cur.pinned = append(cur.pinned, line)
+		case "steps":
+			cur.steps = append(cur.steps, line)
 		}
 	}
 	if len(order) == 0 {
@@ -212,6 +219,11 @@ done`
 		}
 		for it, p := range seen {
 			t.Errorf("%s: part %d runs %s, which the shard does not", s, p, it)
+		}
+		for _, name := range sp.steps {
+			if _, ok := seen["c\t"+name]; ok || slices.Contains(sp.candidates, "c\t"+name) {
+				t.Errorf("%s: %s, which a step of the shard's runs, is in a part's suite", s, name)
+			}
 		}
 		for _, name := range sp.pinned {
 			for p := 2; p <= sp.parts; p++ {
@@ -322,6 +334,30 @@ func TestCompatShardsAreComplete(t *testing.T) {
 		for _, name := range strings.Fields(v["SETUP_TESTS"] + " " + v["PROBE_TESTS"]) {
 			if !tests[name] {
 				t.Errorf("shard %s names %s, which is not a test in test/compat", shard, name)
+			}
+		}
+	}
+}
+
+// No shard, the nightly ones included, names a service or a variable twice:
+// `up` refuses a service listed twice ("services: listed more than once"),
+// so the shard's instance never starts. The dataflow shard did, adding
+// compute for Cloud SQL's network and again for its Kafka VMs (#2266).
+func TestCompatShardsListEachServiceOnce(t *testing.T) {
+	all := compatShard(t, "")
+	shards := strings.Fields(all["COMPAT_SHARDS"] + " " + all["COMPAT_NIGHTLY_SHARDS"])
+	if !strings.Contains(" "+all["COMPAT_NIGHTLY_SHARDS"]+" ", " dataflow ") {
+		t.Fatalf("COMPAT_NIGHTLY_SHARDS %q does not name dataflow", all["COMPAT_NIGHTLY_SHARDS"])
+	}
+	for _, shard := range shards {
+		v := compatShard(t, shard)
+		for _, list := range []string{"SERVICES", "TEST_VARS"} {
+			seen := map[string]bool{}
+			for _, n := range strings.Split(v[list], ",") {
+				if n != "" && seen[n] {
+					t.Errorf("shard %s's %s names %s twice: %s", shard, list, n, v[list])
+				}
+				seen[n] = true
 			}
 		}
 	}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -155,6 +156,18 @@ func testGcloudSetup(t *testing.T, gdir, stateDir string) string {
 	}
 	if f := auth["credential_file_override"]; !strings.HasPrefix(f, stateDir+string(filepath.Separator)) {
 		t.Errorf("auth/credential_file_override = %q, want a file under %s", f, stateDir)
+	} else {
+		// An authorized_user credential: with a service account loaded,
+		// gcloud's google-auth looks up its Regional Access Boundary at
+		// iamcredentials.googleapis.com (#2303).
+		var cred struct {
+			Type     string `json:"type"`
+			TokenURI string `json:"token_uri"`
+		}
+		b, err := os.ReadFile(f)
+		if err != nil || json.Unmarshal(b, &cred) != nil || cred.Type != "authorized_user" || cred.TokenURI != sections["auth"]["token_host"] {
+			t.Errorf("auth/credential_file_override %s is not an authorized_user refreshed at auth/token_host (%v): %s", f, err, b)
+		}
 	}
 	if d, _ := os.ReadFile(def); string(d) != "[core]\nproject = my-real-project\n" {
 		t.Errorf("the default configuration changed: %q", d)

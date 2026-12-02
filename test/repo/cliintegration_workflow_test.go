@@ -86,7 +86,7 @@ func TestCLIIntegrationShardsRunEveryTestOnce(t *testing.T) {
 			if _, ok := in[name]; ok {
 				t.Errorf("%s runs %s, which is nightly, in offline.yml", file, name)
 			}
-			if !strings.Contains(offline, "-run '^"+name+"$'") {
+			if !strings.Contains(offline, "-test.run '^"+name+"$'") {
 				t.Errorf("offline.yml does not run %s", name)
 			}
 			continue

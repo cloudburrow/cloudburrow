@@ -268,8 +268,8 @@ func (s *Server) prepareReplica(ctx context.Context, project string, b instanceB
 				"(ON_PREMISES_INSTANCE); %s is not one.", b.MasterInstanceName)
 		}
 	}
-	if b.InstanceType != "" && b.InstanceType != "READ_REPLICA_INSTANCE" {
-		return Errorf(http.StatusBadRequest, "Invalid request: an instance with masterInstanceName must have instanceType READ_REPLICA_INSTANCE.")
+	if b.InstanceType != "" && b.InstanceType != "READ_REPLICA_INSTANCE" && b.InstanceType != readPoolType {
+		return Errorf(http.StatusBadRequest, "Invalid request: an instance with masterInstanceName must have instanceType READ_REPLICA_INSTANCE or READ_POOL_INSTANCE.")
 	}
 	master, err := masterName(project, b.MasterInstanceName)
 	if err != nil {
@@ -285,9 +285,17 @@ func (s *Server) prepareReplica(ctx context.Context, project string, b instanceB
 	if pc != nil && pc.state != "RUNNABLE" {
 		return Errorf(http.StatusConflict, "Operation failed because the primary instance is %s.", pc.state)
 	}
+	// A read pool replicates to no other instance (#1524): "This
+	// includes cascading replicas or other read pools" (about-read-pools).
+	if pc != nil && pc.spec.ReadPool() {
+		return poolErr("%s is a read pool, which can't replicate to another instance: a read replica or a read pool replicates from a primary instance.", master)
+	}
 	// A cascading replica (#1381): its primary is itself a replica, and
 	// it replicates from that replica, as Cloud SQL's do.
 	cascading := pc != nil && pc.spec.MasterInstanceName != ""
+	if cascading && b.InstanceType == readPoolType {
+		return poolErr("%s is a read replica; a read pool replicates directly from the primary instance and can't be a cascading replica.", master)
+	}
 	if cascading {
 		if pc.spec.MasterUp {
 			return unimplemented("a replica of "+master, "a replica of a replica of a server `cloudburrow up` runs is not built; "+
@@ -324,7 +332,13 @@ func (s *Server) prepareReplica(ctx context.Context, project string, b instanceB
 		// The replica's data, users included, are the primary's.
 		spec.RootPassword = m.RootPassword
 	}
-	spec.ReplicationPassword = newReplicationPassword()
+	// The replication user is one per source: a source that already has
+	// replicas keeps its password, so a replica (or a read pool node)
+	// that reconnects, or one started later, still signs in.
+	spec.ReplicationPassword = s.sourcePassword(project, master)
+	if spec.ReplicationPassword == "" {
+		spec.ReplicationPassword = newReplicationPassword()
+	}
 	if cascading {
 		if c, ok := pe.(cascader); ok {
 			err = c.PrepareCascadingSource(ctx, spec.ReplicationPassword)
@@ -545,4 +559,17 @@ func (p *Postgres) walWord() string {
 		return "xlog"
 	}
 	return "wal"
+}
+
+// sourcePassword is the replication password master's replicas already
+// sign in with, or "" when it has none.
+func (s *Server) sourcePassword(project, master string) string {
+	s.emu.RLock()
+	defer s.emu.RUnlock()
+	for _, c := range s.writes.byName {
+		if c.spec.Project == project && c.spec.MasterInstanceName == master && c.spec.ReplicationPassword != "" {
+			return c.spec.ReplicationPassword
+		}
+	}
+	return ""
 }

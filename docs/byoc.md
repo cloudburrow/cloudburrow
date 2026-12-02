@@ -45,6 +45,30 @@ console, and this page acts on your cloud account.
 After connecting, CloudBurrow checks the permissions it needs and, in the Create wizard, names any
 that are missing in plain words (below).
 
+**Permissions for your administrator.** If your account may not do everything CloudBurrow needs
+(a permission set or an IAM user with limited rights, or an Azure account that is not an Owner or
+Contributor of the subscription), CloudBurrow ships the least-privilege grant, and never applies
+it itself. Each Connect card has **Permissions CloudBurrow needs**, and the Create wizard, when its
+check finds something missing, offers **Get the IAM policy (custom role) for your administrator**
+for that connection's account. The dialog has the document to **Download** or **Copy**, how to
+apply it, click by click, and each action with why:
+
+- **AWS: an IAM policy** (`cloudburrow-aws-policy.json`, named `CloudBurrowCompute`) for the IAM
+  Identity Center permission set you sign in with (an inline policy) or the IAM user whose access
+  key you use. The EC2, pricing and Session Manager actions are on any resource; the IAM ones only
+  on CloudBurrow's own Session Manager role and instance profile (`cloudburrow-*-ssm`):
+  `iam:PassRole` only to EC2 (`iam:PassedToService`), and `iam:AttachRolePolicy` and
+  `DetachRolePolicy` only for `AmazonSSMManagedInstanceCore` (`iam:PolicyARN`). `iam:GetRole` and
+  `iam:SimulatePrincipalPolicy` let the permission check run.
+- **Azure: a custom role** (`cloudburrow-azure-role.json`, named *CloudBurrow compute*) in the
+  form the portal's *Add custom role > Start from JSON* and the REST API take, assignable at the
+  connection's subscription only, with every action listed and no wildcard. Then assign it to
+  the account that signs in.
+
+CLI: `cloudburrow cloud policy aws`, `cloudburrow cloud policy azure --subscription ID` or
+`cloudburrow cloud policy --connection azure-<subscription>` prints the document, the actions
+with why and the steps; `--out FILE` writes the document alone.
+
 CLI:
 
 ```sh
@@ -162,9 +186,46 @@ cloudburrow cloud move lab --rollback        # or undo it
 ```
 
 In the console: **Move instance here** on a VM's card (from this machine or another VM), and
-**Move back to this machine** in the instance's section. A move between two VMs streams through
-this machine, which holds both connections (the clouds need no route to each other); it costs
-the clouds' egress for the bytes carried.
+**Move back to this machine** in the instance's section.
+
+A move between two VMs (or two hosts of your own) **copies from one VM to the other directly**
+(#2297): this machine only orchestrates and follows the copy, so the bytes do not cross your
+own internet link twice, and you pay one cloud's egress, not two. How:
+
+- **A key for the move alone.** The VM that dials (the source; the target when the source
+  admits nothing inbound, as an AWS VM in Session Manager mode does) makes an ed25519 key with
+  `ssh-keygen` in an owner-only directory (`~/.cloudburrow/cloudburrow-move-<instance>-<id>`).
+  Its private half never leaves that VM and never comes to this machine. The other VM
+  authorizes its public half with `restrict` (no forwarding, no terminal, no agent), an
+  `expiry-time` four hours on, and a forced command that runs only the move's one pending copy:
+  before each image or volume, CloudBurrow writes that copy and a fresh one-time token on the
+  dialed VM over its own connection, and anything else the key asks for is refused. The
+  dialer pins the dialed VM's host keys, read over CloudBurrow's verified connection.
+- **The firewall, for the move.** For a VM in SSH mode, the move adds a rule of its own
+  (AWS: an SSH range described "CloudBurrow VM-to-VM move", Azure: the `cloudburrow-move`
+  rule) admitting the other VM's public address, beside your own. It uses only the cloud
+  connection the VM was made with, and the permissions it already has. A VM in Session Manager
+  mode is never opened: the other VM dials instead, or the copy goes through this machine.
+- **Which address.** The VM's public address first, then the addresses the VM reports for
+  itself (two VMs in one network reach each other on their private addresses). The first that
+  signs in with the move's key and the pinned host key is used.
+- **The same streams and checks** as a copy through this machine: `docker save` and each
+  volume's tar between helper containers, compressed with `gzip -1` (with `pigz -1` in a helper
+  container, on every CPU of the VM, when the node image has it, as kind's does); every
+  command's exit status on both VMs is checked, gzip checks its CRC on the way in, and the image's ID is
+  checked on the target after the load. The journal, resume and rollback work as below.
+- **Nothing left.** When the copy ends, whatever the outcome, the key's line is removed from
+  `authorized_keys`, both VMs' move directories are deleted and the firewall rule is revoked.
+  A move that was killed before that leaves a key that expires by itself; the resume, the
+  rollback or the next move of the instance removes it, and the firewall rule.
+- **Through this machine when it must.** When the VMs cannot reach each other (no route
+  between the clouds, a firewall, a VM without `ssh`), or the direct link fails part way, the
+  copy goes through this machine over its two connections, as before, and the move's steps
+  say why (for example *Copying through this machine, not directly from lab to lab-az: lab
+  could not reach lab-az at 203.0.113.7:22 (Connection timed out): no route between them, or
+  a firewall*). The last step says how the copy went.
+
+A move to or from this machine copies through this machine's own connection to the VM.
 
 The move, step by step (each step is a line in the console and the terminal):
 
@@ -302,6 +363,10 @@ If you ever need to clean up by hand: on AWS, search the EC2 and VPC consoles fo
   verified, not trusted on first use. The host key's private half is in the VM's user data,
   which anyone in your account allowed to read instance attributes can read; that is the
   cloud's normal boundary.
+- **VM-to-VM moves** use a key made on one VM for that move alone, scoped to a forced command
+  that runs the move's pending copy once, expiring by itself, and removed with the move's
+  firewall rule when the move ends (see [Move](#4-move-an-instance)). No long-lived trust is
+  left between the VMs, and no cloud credential or key of yours goes to either.
 - **No inbound access on AWS.** In Session Manager mode the VM's agent connects out to AWS, and
   CloudBurrow's tunnel is a listener on `127.0.0.1` of your machine: each connection to it is a
   stream over a Session Manager session (`StartSession` with `AWS-StartPortForwardingSession` to
@@ -328,12 +393,20 @@ If you ever need to clean up by hand: on AWS, search the EC2 and VPC consoles fo
     `DetachRolePolicy`, `DeleteRole`, `CreateInstanceProfile`, `TagInstanceProfile`,
     `GetInstanceProfile`, `AddRoleToInstanceProfile`, `RemoveRoleFromInstanceProfile`,
     `DeleteInstanceProfile`, `PassRole`, and `ssm:DescribeInstanceInformation`, `StartSession`,
-    `TerminateSession`.
+    `TerminateSession`; and for the check itself, `iam:SimulatePrincipalPolicy`.
   - Azure, through *Permissions - List* on the subscription: resource groups
-    (write, read, delete), virtual networks (write, delete, `subnets/join/action`), network
-    security groups (write, read, delete), public IP addresses and network interfaces (write, delete), virtual machines
-    (write, read, delete, `start/action`, `deallocate/action`), `disks/delete`,
-    `roleAssignments/write` (for auto-stop), and `tags/read`.
+    (write, read, delete, and `resourceGroups/resources/read`), `subscriptions/resources/read`
+    (to find what is tagged) and `subscriptions/locations/read`, virtual networks (write, delete,
+    `subnets/join/action`), network security groups (write, read, delete, `join/action`), public
+    IP addresses (write, read, delete, `join/action`), network interfaces (write, delete,
+    `join/action`), virtual machines (write, read, delete, `start/action`, `deallocate/action`),
+    `disks/delete`, role assignments (write for auto-stop, read and delete to remove it with the
+    VM), and for the check itself `Microsoft.Authorization/permissions/read`. The `join/action`
+    ones are Azure's [linked access checks](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-network-network-interface#permissions):
+    a network interface that refers to the subnet, the address and the firewall, and a VM that
+    refers to the network interface, are refused without them.
+  - These lists are the shipped policy and role ([above](#1-connect-a-cloud)), and the tests run
+    every call CloudBurrow makes as an identity holding exactly them (below).
 - **Nothing is sent to Google Cloud.** The cloud calls go only to the cloud you connected.
 
 ## How it is tested
@@ -349,6 +422,22 @@ never reach a real endpoint:
   Resource Manager and the Retail Prices API), with failure injection: a denied action, a quota
   error, an expired device code, a revoked token, a resource Delete cannot remove, an agent that
   is not connected.
+- **The shipped policy and role are enough, and no more than the check asks for.**
+  `TestPolicyDocumentIsEnough` and `TestRoleDefinitionIsEnough` grant the fakes' caller exactly
+  the document's actions (`GrantOnly`: anything else is refused as the cloud refuses it, including
+  EC2's tag-on-create and `iam:PassRole` checks and Azure's linked access checks on what a write
+  refers to), then run the permission check (nothing missing), connect, regions, prices, create
+  (on AWS in both connection modes, with the Session Manager role, profile and tunnel; on Azure
+  with auto-stop's role assignment), stop, start, resize, the firewall following the user's
+  address, a VM-to-VM move's rule, the resource list and delete, with nothing refused and nothing
+  left. `TestPolicyDocumentIsTheChecksList` and `TestRoleDefinitionIsTheChecksList` check that
+  each document grants exactly the check's list (no wildcard, each action once) and that the
+  IAM actions are limited to CloudBurrow's own role, whose name the fake's role falls within;
+  `TestCheckNamesPassRole` and `TestCheckNamesALinkedAccessAction` that a grant without one of
+  those implied actions is named by the check before anything is made. Writing them found nine
+  Azure actions the earlier list lacked (the three `join/action`s, the resource and location
+  reads, the public address read and the role assignment read and delete), which a user with
+  exactly that list would have hit at Create, Status or Delete.
 - `internal/byoc/awsprov/ssmtunnel`'s tests check the data channel's framing, acknowledgements,
   resending of lost frames, multiplexing, the basic mode of agents before 3.0.196.0, and a
   session ended by the agent.
@@ -420,6 +509,7 @@ open its console, and keep a terminal on `cloudburrow cloud status --name lab`.
 | 13 | Interrupt a move: start **Move back to this machine**, and during *volume* stop the move's process (`kill <pid>` of `cloudburrow cloud move`) | *The move … was interrupted* with **Resume move** and **Roll back move**; **Resume move** finishes it: *Runs on: This machine's Docker*. |
 | 14 | (Do this before row 13, while the instance runs on `lab-az`.) **Delete** on `lab-az` | The button reads **Delete VM and this instance's data**, with the reason beside it; its dialog asks for the VM's name. Cancel it. |
 | 15 | **Delete** each VM (type its name) | Progress ends *Nothing tagged cloudburrow-instance=… is left*; in each cloud's console nothing tagged is left; Settings > Compute: **Disconnect** removes the keychain items. |
+| 16 | (Optional, an account with limited rights) **Permissions CloudBurrow needs** on each Connect card: **Download**, apply it as its steps say, then repeat rows 4 to 15 signed in as that account | The dialog lists the actions with why; after it is applied, Create VM's check says *Every permission CloudBurrow needs is granted.*, and every row behaves as above with nothing refused. A refusal names the action: report it. |
 
 Report each row that differs (a message, a step that took much longer, something left in a
 cloud) on #2209.

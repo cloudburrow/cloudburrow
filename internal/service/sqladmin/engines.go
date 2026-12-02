@@ -390,11 +390,28 @@ func (p *Postgres) CreateUser(ctx context.Context, u User, password string) erro
 	if err := pgSystem(u); err != nil {
 		return err
 	}
+	// A member of cloudsqlsuperuser, as Cloud SQL's built-in users are
+	// (#1524): "the user is granted the cloudsqlsuperuser role
+	// automatically" (dbroles.go).
 	stmt := "CREATE ROLE " + pgx.Identifier{u.Name}.Sanitize() + " LOGIN CREATEDB CREATEROLE"
 	if password != "" {
 		stmt += " PASSWORD " + quotePGString(password)
 	}
-	return p.exec(ctx, stmt)
+	stmt += " IN ROLE " + cloudSQLSuperuser
+	ctx, cancel := context.WithTimeout(ctx, engineTimeout)
+	defer cancel()
+	c, err := p.conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer c.Close(context.Background())
+	if err := pgEnsureSuperuserRole(ctx, c); err != nil {
+		return err
+	}
+	if _, err := c.Exec(ctx, stmt); err != nil {
+		return pgError(err)
+	}
+	return nil
 }
 
 func (p *Postgres) UpdateUser(ctx context.Context, u User, password string) error {
@@ -485,7 +502,8 @@ func MySQLSystemAccountsSQL(version, password string) string {
 // loopback host, which Cloud SQL lists as system users "used to provide
 // the managed database service".
 func mysqlHidden(name, host string) bool {
-	if strings.HasPrefix(name, "mysql.") || name == MySQLAdminUser || name == "cloudsqlreplica" || name == "cloudsqlstandby" {
+	if strings.HasPrefix(name, "mysql.") || name == MySQLAdminUser || name == "cloudsqlreplica" || name == "cloudsqlstandby" ||
+		(name == cloudSQLSuperuser && host == "%") {
 		return true
 	}
 	return name == "root" && (host == "localhost" || host == "127.0.0.1" || host == "::1")
@@ -801,8 +819,18 @@ func (m *MySQL) CreateUser(ctx context.Context, u User, password string) error {
 		return err
 	}
 	acct := myString(u.Name) + "@" + myString(hostOr(u.Host))
-	return m.exec(ctx, "CREATE USER "+acct+" IDENTIFIED BY "+myString(password),
-		"GRANT ALL PRIVILEGES ON *.* TO "+acct)
+	if legacyMySQL(m.Version) {
+		// MySQL 5.7 and 5.6 have no roles: "the user is granted all
+		// privileges except for FILE and SUPER" (users page).
+		return m.exec(ctx, "CREATE USER "+acct+" IDENTIFIED BY "+myString(password),
+			"GRANT ALL PRIVILEGES ON *.* TO "+acct)
+	}
+	// On MySQL 8.0 and later, "the user is granted the cloudsqlsuperuser
+	// role automatically" (#1524, dbroles.go), its default role.
+	return m.exec(ctx, append(myEnsureSuperuserRole(),
+		"CREATE USER "+acct+" IDENTIFIED BY "+myString(password),
+		"GRANT "+myAccount(cloudSQLSuperuser, "%")+" TO "+acct,
+		"SET DEFAULT ROLE ALL TO "+acct)...)
 }
 
 // system refuses a write to a system account: Cloud SQL's "You can't

@@ -33,7 +33,9 @@ func (p bigqueryProvider) studioRunOptional(ctx context.Context, svc *bqv2.Servi
 		DefaultDataset: cfg.DefaultDataset, Location: q.Location, JobCreationMode: "JOB_CREATION_OPTIONAL",
 		MaxResults: int64(detailLimit), TimeoutMs: (dbTimeout - dbTimeout/4).Milliseconds(),
 	}
-	resp, err := svc.Jobs.Query(p.project, req).Context(ctx).Do()
+	call := svc.Jobs.Query(p.project, req).Context(ctx)
+	studioTermsHeaders(call.Header(), q)
+	resp, err := call.Do()
 	if err != nil {
 		return nil, bigqueryRefusal(err)
 	}

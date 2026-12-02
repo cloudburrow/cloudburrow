@@ -178,7 +178,12 @@ func (s *Server) regionalInternal(project, region string, b, o obj, purpose, add
 	if str(so, "stackType") == "IPV6_ONLY" {
 		return invalid("Invalid value for field 'resource.subnetwork': '%s'. The subnetwork is IPv6-only: it has no IPv4 addresses (use stackType IPV6_ONLY for an interface, ipVersion IPV6 for an address).", sub)
 	}
-	o["subnetwork"], o["network"] = sub, str(so, "network")
+	// network is the global VPC_PEERING and PRIVATE_SERVICE_CONNECT
+	// addresses' field (the Address reference): a regional internal one
+	// answers its subnetwork alone, so its network is kept hidden
+	// (addressNetwork). Terraform's google_compute_address, which reads
+	// network back, replaced the address on every plan otherwise (#1578).
+	o["subnetwork"], o["_network"] = sub, str(so, "network")
 	n, _ := ParseCIDR(str(so, "ipCidrRange"))
 	used := s.usedInSubnetLocked(sub)
 	if v, ok := b["prefixLength"].(float64); ok && v != 0 && v != 32 {
@@ -252,6 +257,12 @@ func (s *Server) usedInSubnetLocked(sub string) map[string]string {
 					used[str(i, "privateIpAddress")] = k
 				}
 			}
+		}
+	}
+	// Kubernetes Engine's nodes' addresses (gkenodes.go).
+	for rel, n := range s.gkeNodes {
+		if n.Subnetwork == sub {
+			used[n.IP] = rel
 		}
 	}
 	return used
@@ -383,4 +394,14 @@ func (s *Server) setLabels(project, scope, rel string, b obj) (obj, error) {
 	}
 	o["labelFingerprint"] = labelFingerprint(o["labels"])
 	return s.done(project, scope, "setLabels", rel, o["id"])
+}
+
+// addressNetwork is an address's network: the network field of a global
+// one, the hidden _network of a regional internal one, which answers only
+// its subnetwork.
+func addressNetwork(a obj) string {
+	if n := str(a, "network"); n != "" {
+		return n
+	}
+	return str(a, "_network")
 }

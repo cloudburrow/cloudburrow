@@ -47,6 +47,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	alloydbpb "cloud.google.com/go/alloydb/apiv1/alloydbpb"
@@ -58,6 +59,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/aipfilter"
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
+	"github.com/cloudburrow/cloudburrow/internal/cmek"
 	"github.com/cloudburrow/cloudburrow/internal/locations"
 )
 
@@ -88,6 +90,28 @@ type ServerSpec struct {
 	// server on Google's AlloyDB Omni image of Version (#2207); nil runs
 	// PostgreSQL.
 	Omni *OmniAcceptance
+	// OracleFDW, when it records who accepted Oracle Instant Client's
+	// terms, runs the server on an image with oracle_fdw built against
+	// Instant Client (#2316); nil leaves oracle_fdw not available.
+	OracleFDW *OracleAcceptance
+	// Project and Location are the instance's, for the URLs its
+	// google_ml_integration infers (#2285).
+	Project, Location string
+	// CPUs is the instance's machine_config.cpu_count: google_ml_integration
+	// retrains proxy models periodically only with 32 or more (#2289).
+	CPUs int32
+	// Encrypted is set for a server of a cluster with a customer-managed
+	// key (#2313): its volume is kept encrypted with DataKey, a 256-bit
+	// key derived from the cluster's data key, which Cloud KMS unwraps. An
+	// Engine refuses an encrypted server without its key, and never makes
+	// its volume in the clear.
+	Encrypted bool
+	DataKey   []byte
+	// ActivityQuerySize, when not 0, is the server's
+	// track_activity_query_size: advanced query insights' query length
+	// (#2353), how much of each connection's query pg_stat_activity
+	// keeps for the Active queries view.
+	ActivityQuerySize int
 }
 
 // Engine runs the instances' PostgreSQL servers. Every method may take
@@ -157,6 +181,9 @@ type Options struct {
 	Objects   Objects
 	// Logf logs background failures; nil discards them.
 	Logf func(format string, args ...any)
+	// KeyCheckEvery is how often RunKeyChecks checks the customer-managed
+	// keys (#2313); 0 is DefaultKeyCheckEvery.
+	KeyCheckEvery time.Duration
 }
 
 // Server serves google.cloud.alloydb.v1.AlloyDBAdmin.
@@ -196,11 +223,31 @@ type Server struct {
 	// omniTerms is the acceptance `up` was given for every new cluster;
 	// nil accepts nothing.
 	omniTerms *OmniAcceptance
+	// oracle are the acceptances of Oracle Instant Client's terms the
+	// clusters whose servers have oracle_fdw were created under, by
+	// cluster, and oracleTerms `up`'s for every new cluster (#2316).
+	oracle      map[string]*OracleAcceptance
+	oracleTerms *OracleAcceptance
 	// tel is the telemetry collector's state by instance (#2253), and
 	// logSink where it sends the servers' log lines; telMu guards both.
 	telMu   sync.Mutex
 	tel     map[string]*telemetryState
 	logSink func(LogLine)
+	// auditSink is where it sends the servers' pgAudit records (#2278).
+	auditSink func(AuditEntry)
+	// autoscale are the read pools' autoscalers, by instance (#2278), and
+	// signals the readings they act on; mu guards both.
+	autoscale map[string]*autoscaleState
+	signals   AutoscaleSignals
+	// ml is the model gateway google_ml_integration calls (#2285), and
+	// mlModels the models each server's databases registered, by server
+	// and database; mu guards mlModels.
+	ml       *mlGateway
+	mlOnce   sync.Once
+	mlModels map[string]map[string][]MLModel
+	// mlProxies are the proxy models' function types each server's
+	// databases store (#2286), by server and database; mu guards it.
+	mlProxies map[string]map[string][]string
 	// userEvents are the users created, updated and deleted, for System
 	// insights' events timeline (#2253).
 	userEvents []UserEvent
@@ -208,6 +255,21 @@ type Server struct {
 	// the service that resolves its backups and data sources.
 	bdr    map[string]*bdrState
 	bdrAPI BackupDR
+	// keys is Cloud KMS (#2313), nil until SetKeys; dataKeys are the data
+	// keys sealed with customer-managed keys, by cluster or backup name
+	// (and continuousKeyName, restoreKeyName); down are the clusters
+	// stopped because their key cannot be used.
+	keys     atomic.Pointer[cmek.Keys]
+	dataKeys map[string]*dataKey
+	down     map[string]*keyDown
+	// vaultRestores are the Backup and DR backups or data sources whose
+	// vault's key sealed the data a restored cluster's primary loads, by
+	// cluster (#2313).
+	vaultRestores map[string]string
+
+	// turns are the read pools' turns among their nodes, by instance
+	// (nodes.go).
+	turns sync.Map
 
 	ca *authority
 	// conn is the listeners, once ServeConnector runs.
@@ -248,7 +310,11 @@ func (s *Server) clear() {
 	s.bases = map[string]time.Time{}
 	s.epochs = map[string]int64{}
 	s.omni = map[string]*OmniAcceptance{}
+	s.oracle = map[string]*OracleAcceptance{}
 	s.bdr = map[string]*bdrState{}
+	s.dataKeys = map[string]*dataKey{}
+	s.down = map[string]*keyDown{}
+	s.vaultRestores = map[string]string{}
 }
 
 // Wait waits for the background operations started so far.
@@ -498,8 +564,19 @@ type diskState struct {
 	Bases     map[string]time.Time `json:"bases,omitempty"`
 	Epochs    map[string]int64     `json:"epochs,omitempty"`
 	// Omni is read by `cloudburrow status` too (cmd/cloudburrow).
-	Omni     map[string]*OmniAcceptance `json:"omni,omitempty"`
-	BackupDR map[string]*bdrState       `json:"backupdr,omitempty"`
+	Omni map[string]*OmniAcceptance `json:"omni,omitempty"`
+	// Oracle is read by `cloudburrow status` too (#2316).
+	Oracle        map[string]*OracleAcceptance `json:"oracle,omitempty"`
+	BackupDR      map[string]*bdrState         `json:"backupdr,omitempty"`
+	DataKeys      map[string]*dataKey          `json:"dataKeys,omitempty"`
+	KeyDown       map[string]*keyDown          `json:"keyDown,omitempty"`
+	VaultRestores map[string]string            `json:"vaultRestores,omitempty"`
+	// Autoscale are the read pools' autoscalers (#2278).
+	Autoscale map[string]*autoscaleState `json:"autoscale,omitempty"`
+	// MLModels are the servers' registered models (#2285).
+	MLModels map[string]map[string][]MLModel `json:"mlModels,omitempty"`
+	// MLProxies are the servers' proxy models' function types (#2286).
+	MLProxies map[string]map[string][]string `json:"mlProxies,omitempty"`
 }
 
 func marshalAll[T proto.Message](m map[string]T) ([]json.RawMessage, error) {
@@ -550,7 +627,13 @@ func (s *Server) save() error {
 	st.Requests, st.Restores, st.Passwords, st.Versions, st.LastAuto, st.Bases = s.requests, s.restores, s.passwords, s.versions, s.lastAuto, s.bases
 	st.Epochs = s.epochs
 	st.Omni = s.omni
+	st.Oracle = s.oracle
 	st.BackupDR = s.bdr
+	st.Autoscale = s.autoscale
+	s.pruneMLModelsLocked()
+	st.MLModels = s.mlModels
+	st.MLProxies = s.mlProxies
+	st.DataKeys, st.KeyDown, st.VaultRestores = s.dataKeys, s.down, s.vaultRestores
 	b, err := json.MarshalIndent(st, "", "  ")
 	if err != nil {
 		return err
@@ -611,8 +694,32 @@ func (s *Server) load() error {
 	for k, v := range st.Omni {
 		s.omni[k] = v
 	}
+	for k, v := range st.Oracle {
+		s.oracle[k] = v
+	}
 	for k, v := range st.BackupDR {
 		s.bdr[k] = v
+	}
+	if len(st.MLModels) > 0 {
+		s.mlModels = st.MLModels
+	}
+	if len(st.MLProxies) > 0 {
+		s.mlProxies = st.MLProxies
+	}
+	for k, v := range st.Autoscale {
+		if s.autoscale == nil {
+			s.autoscale = map[string]*autoscaleState{}
+		}
+		s.autoscale[k] = v
+	}
+	for k, v := range st.DataKeys {
+		s.dataKeys[k] = v
+	}
+	for k, v := range st.KeyDown {
+		s.down[k] = v
+	}
+	for k, v := range st.VaultRestores {
+		s.vaultRestores[k] = v
 	}
 	// An operation a restart interrupted ends in error, and its resource
 	// is left as it was recorded. UNVERIFIED: Google's operations survive
@@ -632,8 +739,8 @@ func (s *Server) Servers() []string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	var out []string
-	for name := range s.instances {
-		out = append(out, serverName(name))
+	for _, in := range s.instances {
+		out = append(out, serversOf(in)...)
 	}
 	sort.Strings(out)
 	return out
@@ -650,17 +757,25 @@ func (s *Server) Resume(ctx context.Context) {
 	var primaries, secondaries, pools []job
 	for _, name := range sortedKeys(s.instances, "") {
 		in := s.instances[name]
-		if in.GetActivationPolicy() == alloydbpb.Instance_NEVER {
+		cluster := instanceRE.FindStringSubmatch(name)[1]
+		if in.GetActivationPolicy() == alloydbpb.Instance_NEVER || s.down[cluster] != nil {
+			// A cluster its key stopped starts when the key can be used
+			// (CheckKeys).
 			continue
 		}
 		spec, err := s.specOf(in)
 		if err != nil {
+			s.logf("alloydb: resuming instance %s: %v", name, err)
 			continue
 		}
-		cluster := instanceRE.FindStringSubmatch(name)[1]
 		switch in.GetInstanceType() {
 		case alloydbpb.Instance_READ_POOL:
-			pools = append(pools, job{name, cluster, spec})
+			// Each node's server (nodes.go).
+			for i, srv := range serversOf(in) {
+				sp := spec
+				sp.Server = srv
+				pools = append(pools, job{fmt.Sprintf("%s (node %d)", name, i), cluster, sp})
+			}
 		case alloydbpb.Instance_SECONDARY:
 			secondaries = append(secondaries, job{name, cluster, spec})
 		default:
@@ -696,9 +811,10 @@ func (s *Server) ResetProject(ctx context.Context, project string) error {
 	var servers []string
 	for k := range s.instances {
 		if strings.HasPrefix(k, prefix) {
-			servers = append(servers, serverName(k))
+			servers = append(servers, serversOf(s.instances[k])...)
 			s.releaseAddress(s.instances[k])
 			delete(s.instances, k)
+			delete(s.autoscale, k)
 		}
 	}
 	for _, m := range []map[string]*alloydbpb.Cluster{s.clusters} {
@@ -710,6 +826,8 @@ func (s *Server) ResetProject(ctx context.Context, project string) error {
 				delete(s.lastAuto, k)
 				delete(s.bases, k)
 				delete(s.omni, k)
+				delete(s.oracle, k)
+				s.forgetKeys(k)
 			}
 		}
 	}
@@ -719,6 +837,7 @@ func (s *Server) ResetProject(ctx context.Context, project string) error {
 			dirs = append(dirs, s.backupDir(s.backups[k]))
 			delete(s.backups, k)
 			delete(s.passwords, k)
+			delete(s.dataKeys, k)
 		}
 	}
 	for k := range s.users {

@@ -488,6 +488,7 @@ func (p computeNetworksProvider) networkDetail(project, name string) (console.De
 			{Label: "Maximum transmission unit", Value: vpcStr(n, "mtu")},
 			{Label: "Dynamic routing mode", Value: routingModeText(n)},
 			{Label: "Best path selection mode", Value: bestPathText(n)},
+			{Label: "Network firewall policy enforcement order", Value: enforcementOrderText(n)},
 		},
 		// Google's tabs (vpc/docs/create-modify-vpc-networks,
 		// configure-private-services-access, using-vpc-peering, read
@@ -501,6 +502,11 @@ func (p computeNetworksProvider) networkDetail(project, name string) (console.De
 			{ID: "routes", Label: "Routes", Listing: routes},
 			{ID: "peering", Label: "VPC network peering", Listing: peeringListing(n)},
 			{ID: "psa", Label: "Private services access", Listing: p.allocatedRanges(project, name)},
+			// The effective firewalls (#2359): the policies' rules and the
+			// VPC firewall rules, as networks.getEffectiveFirewalls gives
+			// them (the tab's place is UNVERIFIED, re-read 2026-12-01:
+			// firewall/docs/firewall-policies-overview).
+			p.networkEffectiveFirewalls(project, name),
 		},
 		// "Updating network MTU is not supported in the Google Cloud
 		// console" (vpc/docs/change-mtu-vpc-network): Edit has the routing
@@ -509,8 +515,19 @@ func (p computeNetworksProvider) networkDetail(project, name string) (console.De
 			Fields: []console.Field{
 				{Name: "routingMode", Label: "Dynamic routing mode", Type: "radio", Default: routingModeText(n), Options: []string{"Regional", "Global"}},
 				{Name: "bestPath", Label: "Best path selection mode", Type: "radio", Default: bestPathText(n), Options: []string{"Legacy", "Standard"}},
+				{Name: "enforcementOrder", Label: "Network firewall policy enforcement order", Type: "radio", Default: enforcementOrderText(n),
+					Options: []string{"After classic firewall rules", "Before classic firewall rules"}},
 			}},
 	}, nil
+}
+
+// enforcementOrderText is a network's networkFirewallPolicyEnforcementOrder
+// as the console words it (#2359).
+func enforcementOrderText(n map[string]any) string {
+	if vpcStr(n, "networkFirewallPolicyEnforcementOrder") == "BEFORE_CLASSIC_FIREWALL" {
+		return "Before classic firewall rules"
+	}
+	return "After classic firewall rules"
 }
 
 func bestPathText(n map[string]any) string {
@@ -578,6 +595,12 @@ func (p computeNetworksProvider) Edit(ctx context.Context, project string, path 
 		rc["bgpBestPathSelectionMode"] = strings.ToUpper(bp)
 	}
 	b := map[string]any{"routingConfig": rc}
+	switch values["enforcementOrder"] {
+	case "Before classic firewall rules":
+		b["networkFirewallPolicyEnforcementOrder"] = "BEFORE_CLASSIC_FIREWALL"
+	case "After classic firewall rules":
+		b["networkFirewallPolicyEnforcementOrder"] = "AFTER_CLASSIC_FIREWALL"
+	}
 	if m := strings.TrimSpace(values["mtu"]); m != "" {
 		n, err := strconv.Atoi(m)
 		if err != nil {

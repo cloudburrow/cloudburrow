@@ -38,6 +38,10 @@ type bqSavedQuery struct {
 	Project string `json:"project"`
 	Name    string `json:"name"`
 	Region  string `json:"region,omitempty"`
+	// Product is the Studio a database Studio's query was saved in
+	// (Spanner, Bigtable, Cloud SQL, AlloyDB), as the Saved queries page
+	// filters by it (#2347); empty in BigQuery's own record.
+	Product string `json:"product,omitempty"`
 	Query   string `json:"query"`
 	Version int    `json:"version"`
 	Created string `json:"created"`
@@ -52,11 +56,26 @@ type bqSavedQueryStore struct {
 	region func(string) bool
 	// product names the regions in a refusal ("BigQuery").
 	product string
+	// shared is the database Studios' one record of the project's saved
+	// queries (databaseSavedQueriesFile, #2347), which holds every
+	// Studio's: this store reads, saves and deletes product's only.
+	shared bool
+}
+
+// mine is whether q is a query this store reads: in a shared record, its
+// product's.
+func (s bqSavedQueryStore) mine(project string, q bqSavedQuery) bool {
+	return q.Project == project && (!s.shared || q.Product == s.product)
 }
 
 func (s bqSavedQueryStore) read() ([]bqSavedQuery, error) {
 	if s.path == "" {
 		return nil, errors.New("saved queries are kept in the instance's state directory, which this console has none of")
+	}
+	if s.shared {
+		if err := migrateSavedQueries(s.path); err != nil {
+			return nil, err
+		}
 	}
 	b, err := os.ReadFile(s.path)
 	if errors.Is(err, os.ErrNotExist) {
@@ -97,7 +116,7 @@ func (s bqSavedQueryStore) list(project string) ([]bqSavedQuery, error) {
 	}
 	out := []bqSavedQuery{}
 	for _, q := range all {
-		if q.Project == project {
+		if s.mine(project, q) {
 			out = append(out, q)
 		}
 	}
@@ -106,7 +125,8 @@ func (s bqSavedQueryStore) list(project string) ([]bqSavedQuery, error) {
 }
 
 // save is Save query: a new saved query without an ID, a new version of
-// the one with it. A name is unique in its project, as a file's in a folder.
+// the one with it. A name is unique in its project, as a file's in a folder;
+// in the database Studios' shared record, among its Studio's queries.
 func (s bqSavedQueryStore) save(project string, in bqSavedQuery, now time.Time) (bqSavedQuery, error) {
 	in.Name = strings.TrimSpace(in.Name)
 	switch {
@@ -132,13 +152,13 @@ func (s bqSavedQueryStore) save(project string, in bqSavedQuery, now time.Time) 
 	}
 	stamp := now.UTC().Format(time.RFC3339)
 	for _, q := range all {
-		if q.Project == project && q.ID != in.ID && strings.EqualFold(q.Name, in.Name) {
+		if s.mine(project, q) && q.ID != in.ID && strings.EqualFold(q.Name, in.Name) {
 			return in, fmt.Errorf("a saved query named %q already exists", q.Name)
 		}
 	}
 	if in.ID != "" {
 		for i, q := range all {
-			if q.Project != project || q.ID != in.ID {
+			if !s.mine(project, q) || q.ID != in.ID {
 				continue
 			}
 			if in.Region != "" && q.Region != "" && in.Region != q.Region {
@@ -157,6 +177,9 @@ func (s bqSavedQueryStore) save(project string, in bqSavedQuery, now time.Time) 
 	}
 	q := bqSavedQuery{ID: hex.EncodeToString(id[:]), Project: project, Name: in.Name, Region: in.Region,
 		Query: in.Query, Version: 1, Created: stamp, Updated: stamp}
+	if s.shared {
+		q.Product = s.product
+	}
 	return q, s.write(append(all, q))
 }
 
@@ -168,7 +191,7 @@ func (s bqSavedQueryStore) remove(project, id string) error {
 		return err
 	}
 	for i, q := range all {
-		if q.Project == project && q.ID == id {
+		if s.mine(project, q) && q.ID == id {
 			return s.write(slices.Delete(all, i, i+1))
 		}
 	}

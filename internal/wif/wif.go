@@ -126,7 +126,9 @@ func ValidateMapping(m map[string]string, requireSubject bool) error {
 
 // ValidateWorkforceMapping checks a workforce pool provider's attribute
 // mapping (#2056): google.subject is required, and google.profile_photo
-// is a key too.
+// and google.email (the signed-in user's email for the products that sign
+// workforce users in, such as IAP, #2298; iam/docs/workforce-identity-federation)
+// are keys too.
 func ValidateWorkforceMapping(m map[string]string) error {
 	if len(m) == 0 {
 		return fmt.Errorf("The attribute mapping is required and must include a mapping to google.subject")
@@ -139,13 +141,15 @@ func validateMapping(m map[string]string, requireSubject, workforce bool) error 
 	for k, v := range m {
 		switch {
 		case k == "google.subject", k == "google.groups", k == "google.display_name", k == "google.posix_username",
-			workforce && k == "google.profile_photo":
+			workforce && (k == "google.profile_photo" || k == "google.email"):
 		case strings.HasPrefix(k, "attribute."):
 			name := strings.TrimPrefix(k, "attribute.")
 			if name == "" || len(name) > MaxAttributeKey || !customKey.MatchString(name) {
 				return fmt.Errorf("Invalid attribute mapping key %q: a custom attribute name is 1 to %d characters of [a-z0-9_]", k, MaxAttributeKey)
 			}
 			custom++
+		case workforce:
+			return fmt.Errorf("Invalid attribute mapping key %q: the supported keys are google.subject, google.groups, google.display_name, google.profile_photo, google.posix_username, google.email and attribute.{custom_attribute}", k)
 		default:
 			return fmt.Errorf("Invalid attribute mapping key %q: the supported keys are google.subject, google.groups, google.display_name, google.posix_username and attribute.{custom_attribute}", k)
 		}
@@ -483,6 +487,11 @@ type Provider struct {
 	SAMLMetadata string
 	// DecryptionKeys are a SAML provider's live encryption keys (#2065).
 	DecryptionKeys []*rsa.PrivateKey
+	// WebSSO is a workforce OIDC provider's web sign-in configuration
+	// and client secret (#2301, oidcweb.go).
+	WebSSO WebSSO
+	// Extra is a workforce provider's extraAttributesOauth2Client.
+	Extra *ExtraAttributes
 }
 
 // SAMLAudience is the Audience a SAML assertion for p must name: its

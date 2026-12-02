@@ -121,8 +121,7 @@ func fieldsServer(t *testing.T) (*httptest.Server, *fakeKMS) {
 	}
 	k := &fakeKMS{}
 	srv.UseKMS(k)
-	ts := httptest.NewServer(srv)
-	t.Cleanup(ts.Close)
+	ts := serve(t, srv)
 	return ts, k
 }
 
@@ -186,6 +185,7 @@ var instanceSamples = map[string][2]string{
 	"nodeCount":                                  {`2`, "refuse"},
 	"replicationCluster":                         {"", "elsewhere"},
 	"switchTransactionLogsToCloudStorageEnabled": {`true`, "refuse"},
+	// tags are bound by Resource Manager, which fieldsServer has not: 501 (tags_test.go).
 	"tags": {`{"tagKeys/1":"tagValues/2"}`, "refuse"},
 }
 

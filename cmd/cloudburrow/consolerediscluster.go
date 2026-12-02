@@ -90,11 +90,14 @@ func redisClusterName(project, id string) (string, error) {
 	return strings.Replace(name, "/instances/", "/clusters/", 1), nil
 }
 
-var redisClusterNodeTypes = []string{"REDIS_SHARED_CORE_NANO", "REDIS_STANDARD_SMALL", "REDIS_HIGHMEM_MEDIUM", "REDIS_HIGHMEM_XLARGE"}
+var redisClusterNodeTypes = []string{"REDIS_SHARED_CORE_NANO", "REDIS_STANDARD_SMALL", "REDIS_HIGHMEM_MEDIUM",
+	"REDIS_HIGHCPU_MEDIUM", "REDIS_STANDARD_LARGE", "REDIS_HIGHMEM_XLARGE", "REDIS_HIGHMEM_2XLARGE"}
 
 // redisClusterNodeTypeLabels are the node types as Google's page names them.
 var redisClusterNodeTypeLabels = map[string]string{"REDIS_SHARED_CORE_NANO": "redis-shared-core-nano",
-	"REDIS_STANDARD_SMALL": "redis-standard-small", "REDIS_HIGHMEM_MEDIUM": "redis-highmem-medium", "REDIS_HIGHMEM_XLARGE": "redis-highmem-xlarge"}
+	"REDIS_STANDARD_SMALL": "redis-standard-small", "REDIS_HIGHMEM_MEDIUM": "redis-highmem-medium",
+	"REDIS_HIGHCPU_MEDIUM": "redis-highcpu-medium", "REDIS_STANDARD_LARGE": "redis-standard-large",
+	"REDIS_HIGHMEM_XLARGE": "redis-highmem-xlarge", "REDIS_HIGHMEM_2XLARGE": "redis-highmem-2xlarge"}
 
 // CreateForm implements console.Creator: Google's Create cluster page, in
 // its order (#1862): Cluster ID, Region, Zonal availability, Node type,

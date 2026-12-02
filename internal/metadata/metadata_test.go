@@ -613,3 +613,74 @@ func TestProjectNumberIsTheOneEveryServiceReports(t *testing.T) {
 		}
 	}
 }
+
+// gcloud's credential (#2303) is an authorized_user file pointing only at
+// this instance, and its refresh token is answered with a token for the
+// instance's own account, as the fixture's assertion is; another refresh
+// token keeps naming no account.
+func TestGcloudCredentialRefreshesForTheInstanceAccount(t *testing.T) {
+	t.Parallel()
+	c, dir := testCreds(t)
+	path, err := c.WriteGcloudCredential(dir)
+	if err != nil {
+		t.Fatalf("WriteGcloudCredential: %v", err)
+	}
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := info.Mode().Perm(); mode&0o077 != 0 {
+		t.Errorf("%s mode = %o, want no group or other access", path, mode)
+	}
+	body, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f map[string]any
+	if err := json.Unmarshal(body, &f); err != nil {
+		t.Fatalf("the gcloud credential is not valid JSON: %v", err)
+	}
+	if f["type"] != "authorized_user" || f["client_id"] == "" || f["client_secret"] == "" || f["refresh_token"] != c.GcloudRefreshToken() {
+		t.Errorf("the gcloud credential is not an authorized_user with this instance's refresh token: %s", body)
+	}
+	if f["token_uri"] != c.TokenURI {
+		t.Errorf("token_uri = %v, want %s", f["token_uri"], c.TokenURI)
+	}
+	for k, v := range f {
+		if s, _ := v.(string); strings.Contains(s, "googleapis.com") || strings.Contains(s, "google.com") {
+			t.Errorf("%s = %q names a Google host", k, s)
+		}
+	}
+	again, err := LoadOrCreate(dir, "demo", c.TokenURI)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if again.GcloudRefreshToken() != c.GcloudRefreshToken() {
+		t.Error("the refresh token changed across runs")
+	}
+
+	srv := serve(t, c)
+	exchange := func(rt string) string {
+		t.Helper()
+		resp, err := http.PostForm(srv.URL+"/token", url.Values{"grant_type": {"refresh_token"}, "refresh_token": {rt},
+			"client_id": {f["client_id"].(string)}, "client_secret": {f["client_secret"].(string)}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer resp.Body.Close()
+		var tok struct {
+			AccessToken string `json:"access_token"`
+			ExpiresIn   int    `json:"expires_in"`
+		}
+		if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&tok) != nil || tok.AccessToken == "" || tok.ExpiresIn <= 0 {
+			t.Fatalf("refresh = %d, want 200 with an access token", resp.StatusCode)
+		}
+		return tok.AccessToken
+	}
+	if email, ok := c.TokenAccount(exchange(c.GcloudRefreshToken()), time.Now()); !ok || email != c.Email {
+		t.Errorf("the gcloud credential's token is for %q (%v), want %s", email, ok, c.Email)
+	}
+	if email, _ := c.TokenAccount(exchange("1//some-other-token"), time.Now()); email != "" {
+		t.Errorf("another refresh token's token is for %q, want no account", email)
+	}
+}

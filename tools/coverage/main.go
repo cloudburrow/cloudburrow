@@ -78,6 +78,7 @@ import (
 	_ "cloud.google.com/go/alloydb/apiv1/alloydbpb"
 	_ "cloud.google.com/go/apphub/apiv1/apphubpb"
 	_ "cloud.google.com/go/artifactregistry/apiv1/artifactregistrypb"
+	_ "cloud.google.com/go/asset/apiv1/assetpb"
 	_ "cloud.google.com/go/bigquery/analyticshub/apiv1/analyticshubpb"
 	_ "cloud.google.com/go/bigquery/datatransfer/apiv1/datatransferpb"
 	_ "cloud.google.com/go/bigtable/admin/apiv2/adminpb"
@@ -115,6 +116,7 @@ import (
 	_ "cloud.google.com/go/kms/apiv1/kmspb"
 	_ "cloud.google.com/go/kms/inventory/apiv1/inventorypb"
 	_ "cloud.google.com/go/logging/apiv2/loggingpb"
+	_ "cloud.google.com/go/managedkafka/apiv1/managedkafkapb"
 	_ "cloud.google.com/go/memorystore/apiv1/memorystorepb"
 	_ "cloud.google.com/go/monitoring/apiv3/v2/monitoringpb"
 	_ "cloud.google.com/go/monitoring/dashboard/apiv1/dashboardpb"
@@ -132,6 +134,8 @@ import (
 	_ "cloud.google.com/go/secretmanager/apiv1/secretmanagerpb"
 	_ "cloud.google.com/go/securesourcemanager/apiv1/securesourcemanagerpb"
 	_ "cloud.google.com/go/security/privateca/apiv1/privatecapb"
+	_ "cloud.google.com/go/servicedirectory/apiv1/servicedirectorypb"
+	_ "cloud.google.com/go/servicedirectory/apiv1beta1/servicedirectorypb"
 	_ "cloud.google.com/go/spanner/admin/database/apiv1/databasepb"
 	_ "cloud.google.com/go/spanner/admin/instance/apiv1/instancepb"
 	_ "cloud.google.com/go/spanner/apiv1/spannerpb"
@@ -264,7 +268,9 @@ var areas = []area{
 		// Vertex ML Metadata (#2205).
 		"google.cloud.aiplatform.v1.MetadataService",
 		// Managed datasets (#2210).
-		"google.cloud.aiplatform.v1.DatasetService"},
+		"google.cloud.aiplatform.v1.DatasetService",
+		// Vector Search (#2360).
+		"google.cloud.aiplatform.v1.IndexService", "google.cloud.aiplatform.v1.IndexEndpointService", "google.cloud.aiplatform.v1.MatchService"},
 		// The runtime templates' IAM policies (#2105): the IAMPolicy mixin,
 		// whose keys the kms area holds, so named by their discovery IDs.
 		Extra: []string{"aiplatform.projects.locations.notebookRuntimeTemplates.getIamPolicy",
@@ -285,7 +291,9 @@ var areas = []area{
 	{Key: "vertexaiv1beta1", Title: "Vertex AI PredictionService v1beta1", Own: true, Services: []string{"google.cloud.aiplatform.v1beta1.PredictionService",
 		"google.cloud.aiplatform.v1beta1.LlmUtilityService", "google.cloud.aiplatform.v1beta1.GenAiCacheService",
 		// Model Monitoring v2 and its schedules of runs (#2214).
-		"google.cloud.aiplatform.v1beta1.ModelMonitoringService", "google.cloud.aiplatform.v1beta1.ScheduleService"}},
+		"google.cloud.aiplatform.v1beta1.ModelMonitoringService", "google.cloud.aiplatform.v1beta1.ScheduleService",
+		// Vector Search's queries, as the Python SDK sends them (#2360).
+		"google.cloud.aiplatform.v1beta1.MatchService"}},
 	// The Memorystore for Redis admin API (#1302), over the one Valkey
 	// server --services memorystore runs, and Memorystore for Redis
 	// Cluster and Memorystore for Valkey (#1519) on the same port.
@@ -367,6 +375,10 @@ var areas = []area{
 	// Resource Manager's port. Its methods are the official generated
 	// client's (google.golang.org/api/cloudidentity/v1).
 	{Key: "cloudidentity", Title: "Cloud Identity API (v1)", Own: true, Methods: cloudidentityMethods()},
+	// Cloud Asset Inventory (#2112, #2361): CloudBurrow's own, JSON only,
+	// on Resource Manager's port; its unserved methods' 501s are checked
+	// over HTTP by TestCloudAssetUnservedAre501 (cmd/cloudburrow).
+	{Key: "cloudasset", Title: "Cloud Asset Inventory API (v1)", Own: true, Services: []string{"google.cloud.asset.v1.AssetService"}},
 	// The Cloud Quotas API (#2030): CloudBurrow's own, gRPC and JSON on
 	// Resource Manager's port.
 	{Key: "cloudquotas", Title: "Cloud Quotas API (v1)", Own: true, Services: []string{"google.api.cloudquotas.v1.CloudQuotas",
@@ -425,6 +437,9 @@ var areas = []area{
 	// on one port; its Locations, Operations and IAM mixins are other
 	// areas' rows.
 	{Key: "datamigration", Title: "Database Migration Service (v1)", Own: true, Services: []string{"google.cloud.clouddms.v1.DataMigrationService"}},
+	// Managed Service for Apache Kafka (#2358): CloudBurrow's own, gRPC and
+	// JSON on one port; Connect and ACLs refused until round 2.
+	{Key: "managedkafka", Title: "Managed Service for Apache Kafka (v1)", Own: true, Services: []string{"google.cloud.managedkafka.v1.ManagedKafka", "google.cloud.managedkafka.v1.ManagedKafkaConnect"}},
 	// App Hub (#2110): CloudBurrow's own, gRPC and JSON on one port; its
 	// Locations, Operations and IAM mixins are other areas' rows.
 	{Key: "apphub", Title: "App Hub (v1)", Own: true, Services: []string{"google.cloud.apphub.v1.AppHub"}},
@@ -464,6 +479,13 @@ var areas = []area{
 	// other areas' rows.
 	{Key: "networkservices", Title: "Network Services (v1)", Own: true,
 		Services: []string{"google.cloud.networkservices.v1.NetworkServices", "google.cloud.networkservices.v1.DepService"}},
+	// Service Directory (#2357): CloudBurrow's own, gRPC and JSON on the
+	// Compute Engine port, v1 and v1beta1 over the same records; its
+	// Locations mixin is another area's row.
+	{Key: "servicedirectory", Title: "Service Directory (v1)", Own: true, Services: []string{
+		"google.cloud.servicedirectory.v1.RegistrationService", "google.cloud.servicedirectory.v1.LookupService"}},
+	{Key: "servicedirectoryv1beta1", Title: "Service Directory (v1beta1)", Own: true, Services: []string{
+		"google.cloud.servicedirectory.v1beta1.RegistrationService", "google.cloud.servicedirectory.v1beta1.LookupService"}},
 	{Key: "iap", Title: "Identity-Aware Proxy (v1)", Own: true,
 		Services: []string{"google.cloud.iap.v1.IdentityAwareProxyAdminService", "google.cloud.iap.v1.IdentityAwareProxyOAuthService"}},
 	{Key: "workflows", Title: "Workflows and Workflow Executions (v1)", Own: true,

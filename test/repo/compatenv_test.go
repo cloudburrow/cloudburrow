@@ -81,7 +81,11 @@ var compatEnvExceptions = map[string]string{
 	// is set, which skips only that slower Cloud Run step.
 	"CLOUDBURROW_TEST_VISION_LABELS": "opt-in switch: the label test downloads an 18.6 MB model",
 	"CLOUDBURROW_TEST_VISION_DETECT": "opt-in switch: the detection test downloads 14 MB of models",
-	"CLOUDBURROW_TEST_SKIP_RUN_PULL": "opt-out switch: skips the Cloud Run pull of the registry test",
+	"CLOUDBURROW_TEST_TIMESFM":       "opt-in switch: the instance starts BigQuery's TimesFM and downloads its 925 MB checkpoint",
+	// The gated models' fixture (#2295): a fake hub and a stub model on
+	// the instance; it accepts no licence and downloads no checkpoint.
+	"CLOUDBURROW_TEST_GATED_MODEL_FIXTURE": "fixture: the instance's fake hub and stub model for BigQuery's gated models",
+	"CLOUDBURROW_TEST_SKIP_RUN_PULL":       "opt-out switch: skips the Cloud Run pull of the registry test",
 	// Model Garden's Hugging Face deploy test (#1840) downloads 1.3 GB of
 	// models and runs 6 GB of engine images, beyond a CI shard's budget.
 	"CLOUDBURROW_TEST_HF_DEPLOY": "opt-in switch: the Model Garden deploy tests download 1.3 GB of models, 6 GB of images and the Python runtimes' packages",
@@ -97,6 +101,9 @@ var compatEnvExceptions = map[string]string{
 	// Whether the vulnerability scanner must be prefetched (#1917): CI's run
 	// shard sets it after prefetching; an instance does not say.
 	"CLOUDBURROW_TEST_OSV_REQUIRED": "opt-in switch: the scanning tests fail rather than skip without the prefetched scanner",
+	// The tools shim and sink, built once by ci.yml's test-binaries job
+	// rather than in every compat part; an instance has no binaries.
+	"CLOUDBURROW_TEST_TOOLS_PREBUILT": "host fixture: a directory with the prebuilt tools shim and sink",
 }
 
 var compatVarRE = regexp.MustCompile(`CLOUDBURROW_TEST_[A-Z0-9_]*[A-Z0-9]`)
@@ -299,6 +306,9 @@ func compatEnvFixture(t *testing.T, edit func(env map[string]string)) (dir, envF
 		"CLOUDBURROW_ALLOYDB_TLS_ENDPOINT":            "127.0.0.1:55463",
 		"CLOUDBURROW_ALLOYDB_CA_FILE":                 "/state/ct/alloydb-ca.pem",
 		"CLOUDBURROW_FILESTORE_ENDPOINT":              "127.0.0.1:9071",
+		"CLOUDBURROW_MANAGEDKAFKA_ENDPOINT":           "127.0.0.1:9078",
+		"CLOUDBURROW_MANAGEDKAFKA_BROKERS":            "127.0.0.1:9092",
+		"CLOUDBURROW_MANAGEDKAFKA_CA_FILE":            "/state/ct/managedkafka-ca.pem",
 		"CLOUDBURROW_TRACE_ENDPOINT":                  "127.0.0.1:9052",
 	}
 	if edit != nil {
@@ -436,6 +446,9 @@ func TestCompatEnvFromARecordedInstance(t *testing.T) {
 		"ALLOYDB_TLS":              "127.0.0.1:55463",
 		"ALLOYDB_CA":               "/state/ct/alloydb-ca.pem",
 		"FILESTORE":                "127.0.0.1:9071",
+		"MANAGEDKAFKA":             "127.0.0.1:9078",
+		"MANAGEDKAFKA_BROKERS":     "127.0.0.1:9092",
+		"MANAGEDKAFKA_CA":          "/state/ct/managedkafka-ca.pem",
 		"TRACE":                    "127.0.0.1:9052",
 		"COMPUTE":                  "127.0.0.1:9031",
 		"CLOUDDNS":                 "127.0.0.1:9077",
@@ -468,6 +481,7 @@ func TestCompatEnvFromARecordedInstance(t *testing.T) {
 		"NOPUBSUB_STORAGE":         "http://127.0.0.1:50003",
 		"SQL_LOGGING":              "127.0.0.1:9009",
 		"SQL_MONITORING":           "127.0.0.1:9033",
+		"ALLOYDB_BIGQUERY":         "http://127.0.0.1:9014",
 		"RUN_MONITORING":           "127.0.0.1:9033",
 		"APPENGINE_URL":            "http://127.0.0.1:18506",
 		"SCALE_RUN":                "127.0.0.1:50002",
@@ -583,7 +597,7 @@ func TestWorkflowsSetCompatEnvThroughTheScript(t *testing.T) {
 		`if [ "$SHARD" = memorystore ]; then BROWSER_VARS+=,MEMORYSTORE_ADMIN,MEMORYSTORE_PROJECT; fi`,
 		`if [ "$SHARD" = storage ]; then BROWSER_VARS+=,LOGGING,STORAGE,PUBSUB,TASKS,SCHEDULER,RESOURCEMANAGER,SERVICEUSAGE,APIKEYS,STORAGE_BATCH,STORAGE_INSIGHTS,STORAGE_TRANSFER,KUBECONFIG,MONITORING; fi`,
 		`if [ "$SHARD" = run ] || [ "$SHARD" = crossservice ]; then BROWSER_VARS+=,RUN,KMS,SECRETS,LOGGING,BIGQUERY,BIGQUERY_PROJECT,RUN_SERVICEUSAGE,WORKFLOWS,STORAGE,MONITORING,KUBECONFIG,RUN_FIRESTORE,RUN_DATASTORE; fi`,
-		`if [ "$SHARD" = sql ]; then BROWSER_VARS+=,SQLADMIN,BACKUPDR,SECRETS,COMPUTE,STORAGE,ALLOYDB; fi`,
+		`if [ "$SHARD" = sql ]; then BROWSER_VARS+=,SQLADMIN,BACKUPDR,SECRETS,COMPUTE,STORAGE,ALLOYDB,KMS; fi`,
 		`scripts/compat-env.sh --strict --only "$BROWSER_VARS"`,
 	} {
 		if !strings.Contains(ci["compat"], want) {
@@ -600,7 +614,7 @@ func TestWorkflowsSetCompatEnvThroughTheScript(t *testing.T) {
 		`if [ "$shard" = memorystore ]; then BROWSER_VARS+=,MEMORYSTORE_ADMIN,MEMORYSTORE_PROJECT; fi`,
 		`if [ "$shard" = storage ]; then BROWSER_VARS+=,LOGGING,STORAGE,PUBSUB,TASKS,SCHEDULER,RESOURCEMANAGER,SERVICEUSAGE,APIKEYS,STORAGE_BATCH,STORAGE_INSIGHTS,STORAGE_TRANSFER,KUBECONFIG,MONITORING; fi`,
 		`if [ "$shard" = run ] || [ "$shard" = crossservice ]; then BROWSER_VARS+=,RUN,KMS,SECRETS,LOGGING,BIGQUERY,BIGQUERY_PROJECT,RUN_SERVICEUSAGE,WORKFLOWS,STORAGE,MONITORING,KUBECONFIG,RUN_FIRESTORE,RUN_DATASTORE; fi`,
-		`if [ "$shard" = sql ]; then BROWSER_VARS+=,SQLADMIN,BACKUPDR,SECRETS,COMPUTE,STORAGE,ALLOYDB; fi`,
+		`if [ "$shard" = sql ]; then BROWSER_VARS+=,SQLADMIN,BACKUPDR,SECRETS,COMPUTE,STORAGE,ALLOYDB,KMS; fi`,
 		`scripts/compat-env.sh --only "$BROWSER_VARS"`,
 	} {
 		if !strings.Contains(string(verify), want) {

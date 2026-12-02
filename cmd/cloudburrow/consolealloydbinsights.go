@@ -446,6 +446,7 @@ func alloyDBSystemInsights(ctx context.Context, s *alloydb.Server, a monitoringA
 			psc := v.scope
 			psc.instance = primary
 			series = append(series, alloyDBCharts(ctx, a, psc, []alloyDBChart{lag})...)
+			series = append(series, alloyDBReplicaSeries(ctx, a, psc, v.scope.instance)...)
 		}
 		// The summary cards, the charts (one at a time, chosen from the
 		// Chart list) and the events timeline.
@@ -481,6 +482,10 @@ func alloyDBQueryInsights(ctx context.Context, s *alloydb.Server, a monitoringAd
 	for _, in := range ins {
 		// Google's Queries and Tags tables, an instance's each (#2253).
 		sec.Tabs = append(sec.Tabs, alloyDBQueryInsightsTab(ctx, s, a, c, in), alloyDBTagsTab(s, c, in))
+		if alloydb.Advanced(in) {
+			// The Active queries view (#2353).
+			sec.Tabs = append(sec.Tabs, alloyDBActiveTab(ctx, s, c, in))
+		}
 	}
 	return sec
 }
@@ -488,7 +493,14 @@ func alloyDBQueryInsights(ctx context.Context, s *alloydb.Server, a monitoringAd
 func alloyDBQueryInsightsTab(ctx context.Context, s *alloydb.Server, a monitoringAdmin, c *alloydbpb.Cluster, in *alloydbpb.Instance) console.Section {
 	id := lastSegment(in.GetName())
 	tab := console.Section{ID: "qi-" + id, Label: alloyDBInstanceType(in.GetInstanceType()) + ": " + id,
-		Actions: []console.Action{alloyDBEditInsightsAction(in)}}
+		Actions: []console.Action{alloyDBEditInsightsAction(c, in)}}
+	if alloydb.Advanced(in) && in.GetState() == alloydbpb.Instance_READY {
+		// Advanced query insights' dashboard (#2353): the Database load
+		// by each dimension, a tab each.
+		tab.Note = alloyDBAdvancedNote
+		tab.Tabs = alloyDBAdvancedTabs(ctx, s, c, in)
+		return tab
+	}
 	l := console.Listing{TableTitle: "Queries", NameColumn: "Query string", Noun: "queries", RowsOpenable: true,
 		Columns:         []string{"Database", "User", "Load by total time", "Avg execution time (ms)", "Times called", "Avg rows fetched"},
 		OptionalColumns: []string{"Load by CPU", "Load by IO wait"}}
@@ -634,8 +646,9 @@ func alloyDBLoadSeries(ctx context.Context, a monitoringAdmin, c *alloydbpb.Clus
 	}
 }
 
-// alloyDBEditInsightsAction is Query insights' Edit for one instance.
-func alloyDBEditInsightsAction(in *alloydbpb.Instance) console.Action {
+// alloyDBEditInsightsAction is Query insights' Edit for one instance,
+// with advanced query insights' settings (#2353) in Google's order.
+func alloyDBEditInsightsAction(c *alloydbpb.Cluster, in *alloydbpb.Instance) console.Action {
 	q := in.GetQueryInsightsConfig()
 	if q == nil {
 		// Query insights' documented defaults (query-insights-overview).
@@ -652,23 +665,35 @@ func alloyDBEditInsightsAction(in *alloydbpb.Instance) console.Action {
 	}
 	bstr := func(b bool) string { return strconv.FormatBool(b) }
 	id := lastSegment(in.GetName())
-	return console.Action{ID: "edit-query-insights-" + id, Label: "Edit", Title: "Edit Query insights: " + id, Submit: "Update instance",
-		Fields: []console.Field{
-			{Name: "instance", Type: "hidden", Default: id},
-			{Name: "queryStringLength", Label: "Query lengths", Type: "number", Required: true, Default: strconv.Itoa(int(length)),
-				Pattern: `^(25[6-9]|2[6-9][0-9]|[3-9][0-9]{2}|[1-3][0-9]{3}|4[0-4][0-9]{2}|4500)$`,
-				Help:    "256 to 4500 bytes of each query kept for analysis (1024 by default). Higher limits take more memory."},
-			{Name: "planSampling", Label: "Query plan sampling", Type: "checkbox", Default: bstr(rate > 0),
-				Help: "Samples the plans of up to the maximum sampling rate of queries a minute (queryPlansPerMinute). No query plans are sampled locally."},
-			{Name: "queryPlansPerMinute", Label: "Maximum sampling rate", Type: "number", Default: strconv.Itoa(int(max(rate, 1))), ShowWhen: "planSampling",
-				Pattern: `^([1-9]|1[0-9]|20)$`, Help: "1 to 20 queries a minute."},
-			{Name: "recordClientAddress", Label: "Store client IP addresses", Type: "checkbox", Default: bstr(q.GetRecordClientAddress())},
-			{Name: "recordApplicationTags", Label: "Store application tags", Type: "checkbox", Default: bstr(q.GetRecordApplicationTags())},
-		}}
+	adv := alloyDBAdvancedFields(c, in)
+	fields := []console.Field{{Name: "instance", Type: "hidden", Default: id}}
+	fields = append(fields, adv[:4]...)
+	fields = append(fields,
+		console.Field{Name: "recordClientAddress", Label: "Store client IP addresses", Type: "checkbox", Default: bstr(q.GetRecordClientAddress())},
+		adv[4],
+		console.Field{Name: "recordApplicationTags", Label: "Store application tags", Type: "checkbox", Default: bstr(q.GetRecordApplicationTags()),
+			ShowWhen: "!advanced"})
+	fields = append(fields, adv[5:]...)
+	fields = append(fields,
+		console.Field{Name: "queryStringLength", Label: "Query lengths", Type: "number", Required: true, Default: strconv.Itoa(int(length)),
+			ShowWhen: "!advanced", Pattern: `^(25[6-9]|2[6-9][0-9]|[3-9][0-9]{2}|[1-3][0-9]{3}|4[0-4][0-9]{2}|4500)$`,
+			Help: "256 to 4500 bytes of each query kept for analysis (1024 by default). Higher limits take more memory."},
+		console.Field{Name: "planSampling", Label: "Query plan sampling", Type: "checkbox", Default: bstr(rate > 0), ShowWhen: "!advanced",
+			Help: "Samples the plans of up to the maximum sampling rate of queries a minute (queryPlansPerMinute)."},
+		console.Field{Name: "queryPlansPerMinute", Label: "Maximum sampling rate", Type: "number", Default: strconv.Itoa(int(max(rate, 1))),
+			ShowWhen: "!advanced&planSampling", Pattern: `^([1-9]|1[0-9]|20)$`, Help: "1 to 20 queries a minute."})
+	return withIndexAdvisor(in, console.Action{ID: "edit-query-insights-" + id, Label: "Edit", Title: "Edit Query insights: " + id, Submit: "Update instance", Fields: fields})
 }
 
 func (p alloyDBProvider) editQueryInsights(ctx context.Context, s *alloydb.Server, c *alloydbpb.Cluster, values map[string]string) error {
 	name := c.GetName() + "/instances/" + strings.TrimSpace(values["instance"])
+	obs, err := alloyDBAdvancedConfig(values)
+	if err != nil {
+		return err
+	}
+	if obs != nil {
+		return p.editAdvancedInsights(ctx, s, name, obs, values)
+	}
 	n, err := strconv.Atoi(strings.TrimSpace(values["queryStringLength"]))
 	if err != nil || n < 256 || n > 4500 {
 		return fmt.Errorf("query lengths are 256 to 4500 bytes")
@@ -683,12 +708,21 @@ func (p alloyDBProvider) editQueryInsights(ctx context.Context, s *alloydb.Serve
 	}
 	cfg := &alloydbpb.Instance_QueryInsightsInstanceConfig{QueryStringLength: uint32(n), QueryPlansPerMinute: proto.Uint32(rate),
 		RecordClientAddress: proto.Bool(on(values["recordClientAddress"])), RecordApplicationTags: proto.Bool(on(values["recordApplicationTags"]))}
-	op, err := s.UpdateInstance(ctx, &alloydbpb.UpdateInstanceRequest{Instance: &alloydbpb.Instance{Name: name, QueryInsightsConfig: cfg},
-		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"query_insights_config"}}})
+	req := &alloydbpb.UpdateInstanceRequest{Instance: &alloydbpb.Instance{Name: name, QueryInsightsConfig: cfg},
+		UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"query_insights_config"}}}
+	if in, err := s.GetInstance(ctx, &alloydbpb.GetInstanceRequest{Name: name}); err == nil && alloydb.Advanced(in) {
+		// Advanced query insights turned off (#2353).
+		req.Instance.ObservabilityConfig = &alloydbpb.Instance_ObservabilityInstanceConfig{Enabled: proto.Bool(false)}
+		req.UpdateMask.Paths = append(req.UpdateMask.Paths, "observability_config.enabled")
+	}
+	op, err := s.UpdateInstance(ctx, req)
 	if err != nil {
 		return err
 	}
-	return alloyDBWait(ctx, s, op, 30*time.Second)
+	if err := alloyDBWait(ctx, s, op, 30*time.Second); err != nil {
+		return err
+	}
+	return alloyDBUpdateAdvisorFlags(ctx, s, name, values)
 }
 
 func on(v string) bool { return v == "true" || v == "on" }
@@ -847,7 +881,8 @@ func alloyDBInstanceEdit(ctx context.Context, s *alloydb.Server, c *alloydbpb.Cl
 	}
 	if in.GetInstanceType() == alloydbpb.Instance_READ_POOL {
 		fields = append(fields, console.Field{Name: "nodes", Label: "Node count", Type: "number", Default: strconv.Itoa(int(in.GetReadPoolConfig().GetNodeCount())),
-			Pattern: `^([1-9]|1[0-9]|20)$`, Help: "1 to 20 nodes."})
+			Pattern: `^([1-9]|1[0-9]|20)$`, Help: "1 to 20 nodes; with autoscaling, the fewest the autoscaler keeps."})
+		fields = append(fields, alloyDBAutoscalingFields(s.AutoScaling(in.GetName()))...)
 	}
 	fields = append(fields, console.Field{Name: "flags", Label: "Flags", Type: console.GroupFieldType, Section: advanced, AddLabel: "Add flag",
 		RemoveLabel: "Delete", Default: alloyDBFlagsDefault(in.GetDatabaseFlags()),
@@ -927,11 +962,55 @@ func (p alloyDBProvider) editInstanceRow(ctx context.Context, s *alloydb.Server,
 		}
 		paths = append(paths, "connection_pool_config")
 	}
+	pool := in.GetInstanceType() == alloydbpb.Instance_READ_POOL
+	if pool {
+		if err := alloyDBConsoleAutoscalingCheck(values, next.GetReadPoolConfig().GetNodeCount()); err != nil {
+			return err
+		}
+	}
 	op, err := s.UpdateInstance(ctx, &alloydbpb.UpdateInstanceRequest{Instance: next, UpdateMask: &fieldmaskpb.FieldMask{Paths: paths}})
 	if err != nil {
 		return err
 	}
-	return alloyDBWait(ctx, s, op, 5*time.Second)
+	if err := alloyDBWait(ctx, s, op, 5*time.Second); err != nil || !pool {
+		return err
+	}
+	return alloyDBConsoleAutoscaling(s, name, values)
+}
+
+// alloyDBAutoscalingFields are a read pool's Edit's Autoscaling (#2278),
+// filled from its configuration c.
+func alloyDBAutoscalingFields(c *alloydb.AutoScalingConfig) []console.Field {
+	on, maxN, cpu, conns, cool := "false", "", "", "", "300"
+	var scheds []string
+	if c != nil {
+		if p := c.Policy; p != nil {
+			on = strconv.FormatBool(p.Enabled)
+			maxN = strconv.FormatInt(int64(p.MaxNodeCount), 10)
+			if p.CPUUtilization != nil {
+				cpu = strconv.FormatFloat(p.CPUUtilization.UtilizationTarget*100, 'f', -1, 64)
+			}
+			if p.ConnectionsCount != nil {
+				conns = strconv.FormatInt(int64(p.ConnectionsCount.TargetCount), 10)
+			}
+			if p.CoolDownPeriodSec != nil {
+				cool = strconv.FormatInt(int64(*p.CoolDownPeriodSec), 10)
+			}
+		}
+		for _, sc := range c.Schedules {
+			scheds = append(scheds, fmt.Sprintf("%s|%s|%d|%d|%s", sc.Name, sc.CronExpression, int64(sc.DurationSec), int64(sc.MinNodeCount), sc.TimeZone))
+		}
+	}
+	return []console.Field{
+		{Name: "autoscale", Label: "Enable autoscaling", Type: "checkbox", Default: on,
+			Help: "The read pool's nodes follow its CPU utilization, its connections and its schedules, between the node count and the maximum."},
+		{Name: "maxNodes", Label: "Maximum nodes", Type: "number", ShowWhen: "autoscale", Default: maxN, Help: "At most 20 across the cluster's read pools."},
+		{Name: "cpuTarget", Label: "Target CPU utilization (%)", Type: "number", ShowWhen: "autoscale", Default: cpu},
+		{Name: "connTarget", Label: "Target connections per node", Type: "number", ShowWhen: "autoscale", Default: conns},
+		{Name: "coolDown", Label: "Cool-down period (seconds)", Type: "number", ShowWhen: "autoscale", Default: cool},
+		{Name: "schedules", Label: "Schedules", Type: "text", ShowWhen: "autoscale", Default: strings.Join(scheds, "; "),
+			Help: "name|cron expression|duration seconds|minimum nodes|time zone, separated by semicolons."},
+	}
 }
 
 // ---- Backups: description and labels ----

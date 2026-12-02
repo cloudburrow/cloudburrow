@@ -87,7 +87,7 @@ func (s *Server) takePITRBase(name string) error {
 	spec, ok := s.pitrSpec(name)
 	if ok && IsSQLServer(spec.DatabaseVersion) {
 		// A new base of each database (#1916), in the instance's log chain.
-		ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
+		ctx, cancel := context.WithTimeout(s.lifetime(), startTimeout)
 		defer cancel()
 		return s.msLogCycle(ctx, name, true)
 	}
@@ -95,7 +95,7 @@ func (s *Server) takePITRBase(name string) error {
 	if p == nil || !ok {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), startTimeout)
+	ctx, cancel := context.WithTimeout(s.lifetime(), startTimeout)
 	defer cancel()
 	t := DumpTarget{Instance: name, MySQL: spec.MySQL(), Created: true, Version: spec.DatabaseVersion}
 	if err := p.PITRBase(ctx, t); err != nil {
@@ -183,7 +183,7 @@ func (s *Server) checkPointInTime(e Engine, raw string) (time.Time, error) {
 // databases copied (cloneContext.databaseNames).
 func (s *Server) copyAt(src, dst DumpTarget, at time.Time, only []string) error {
 	if IsSQLServer(src.Version) {
-		ctx, cancel := context.WithTimeout(context.Background(), 2*startTimeout)
+		ctx, cancel := context.WithTimeout(s.lifetime(), 2*startTimeout)
 		defer cancel()
 		if err := s.msCopyAt(ctx, src.Instance, dst.Instance, at, only); err != nil {
 			return fmt.Errorf("recover %s to %s: %w", src.Instance, at.UTC().Format(time.RFC3339Nano), err)
@@ -195,7 +195,7 @@ func (s *Server) copyAt(src, dst DumpTarget, at time.Time, only []string) error 
 		return err
 	}
 	defer os.RemoveAll(dir)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*startTimeout)
+	ctx, cancel := context.WithTimeout(s.lifetime(), 2*startTimeout)
 	defer cancel()
 	if err := s.pitr().CopyAt(ctx, src, dst, at, dir); err != nil {
 		return fmt.Errorf("recover %s to %s: %w", src.Instance, at.UTC().Format(time.RFC3339Nano), err)
@@ -246,7 +246,7 @@ func (s *Server) copyToCoordinates(src, dst DumpTarget, c binLogCoordinates) err
 		return err
 	}
 	defer os.RemoveAll(dir)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*startTimeout)
+	ctx, cancel := context.WithTimeout(s.lifetime(), 2*startTimeout)
 	defer cancel()
 	if err := s.pitr().(CoordinatesCopier).CopyToCoordinates(ctx, src, dst, c.File, c.pos, dir); err != nil {
 		return fmt.Errorf("recover %s to %s:%d: %w", src.Instance, c.File, c.pos, err)

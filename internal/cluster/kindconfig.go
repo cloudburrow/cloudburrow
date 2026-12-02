@@ -113,11 +113,22 @@ func RenderConfig(mappings []PortMapping) string {
 // It is written beside the kubeconfig rather than into a temporary file so
 // that a developer debugging a cluster can see exactly what created it.
 func WriteConfig(dir string, mappings []PortMapping) (string, error) {
+	return WriteConfigPods(dir, mappings, "")
+}
+
+// WriteConfigPods is WriteConfig with the cluster's pod range, kind's
+// networking.podSubnet (kind's own 10.244.0.0/16 when empty): a
+// Kubernetes Engine cluster's cluster_ipv4_cidr (#2365).
+func WriteConfigPods(dir string, mappings []PortMapping, podSubnet string) (string, error) {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return "", fmt.Errorf("create cluster config directory: %w", err)
 	}
 	path := filepath.Join(dir, ConfigFileName)
-	if err := os.WriteFile(path, []byte(RenderConfig(mappings)), 0o644); err != nil {
+	cfg := RenderConfig(mappings)
+	if podSubnet != "" {
+		cfg = strings.Replace(cfg, "nodes:\n", "networking:\n  podSubnet: \""+podSubnet+"\"\nnodes:\n", 1)
+	}
+	if err := os.WriteFile(path, []byte(cfg), 0o644); err != nil {
 		return "", fmt.Errorf("write cluster config: %w", err)
 	}
 	return path, nil

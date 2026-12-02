@@ -104,13 +104,18 @@ const clusterBusPort = 16379
 // totalSlots is Redis Cluster's hash slot count.
 const totalSlots = 16384
 
-// nodeSizes are the GB a node of each node_type holds, as Memorystore
-// documents.
+// nodeSizes are the GB a node of each node_type holds (its total node
+// capacity), as Memorystore for Redis Cluster's node specification
+// (https://docs.cloud.google.com/memorystore/docs/cluster/cluster-node-specification,
+// re-read 2026-11-29) gives them, every node type it lists (#1524).
 var nodeSizes = map[clusterpb.NodeType]float64{
 	clusterpb.NodeType_REDIS_SHARED_CORE_NANO: 1.4,
 	clusterpb.NodeType_REDIS_STANDARD_SMALL:   6.5,
 	clusterpb.NodeType_REDIS_HIGHMEM_MEDIUM:   13,
+	clusterpb.NodeType_REDIS_HIGHCPU_MEDIUM:   13,
+	clusterpb.NodeType_REDIS_STANDARD_LARGE:   26,
 	clusterpb.NodeType_REDIS_HIGHMEM_XLARGE:   58,
+	clusterpb.NodeType_REDIS_HIGHMEM_2XLARGE:  110,
 }
 
 // clusterNode is one node of a cluster, as it is kept.
@@ -174,6 +179,9 @@ type clusterRecord struct {
 	AdminPassword string `json:"adminPassword,omitempty"`
 	// TokenUsers are the token auth users, by username.
 	TokenUsers map[string]*tokenUser `json:"tokenUsers,omitempty"`
+	// UserEndpoints are the user-registered Private Service Connect
+	// connections, by endpoint (userpsc.go, #1578).
+	UserEndpoints [][]userConn `json:"userEndpoints,omitempty"`
 	// AclPolicy is the attached ACL policy's name (aclpolicy.go), "" for none.
 	AclPolicy string `json:"aclPolicy,omitempty"`
 	// AutoBackup is the automated_backup_config, protojson; LastAutoBackup
@@ -295,6 +303,7 @@ func (c *clusters) prefix() string {
 
 // output is r as its API returns it. Call with mu held.
 func (c *clusters) output(r *clusterRecord) proto.Message {
+	c.api.publishAttachments(r.Name, attachmentsOf(r))
 	if c.valkey {
 		c.openEndpoints(r)
 		return c.renderValkey(r)
@@ -649,6 +658,11 @@ func (c *clusters) render(r *clusterRecord) *clusterpb.Cluster {
 		}
 		out.DiscoveryEndpoints = []*clusterpb.DiscoveryEndpoint{ep}
 	}
+	for _, a := range attachmentsOf(r) {
+		out.PscServiceAttachments = append(out.PscServiceAttachments, &clusterpb.PscServiceAttachment{ServiceAttachment: a.Link,
+			ConnectionType: clusterpb.ConnectionType(clusterpb.ConnectionType_value[a.Kind])})
+	}
+	out.ClusterEndpoints = c.clusterUserEndpoints(r)
 	return out
 }
 
@@ -1511,6 +1525,8 @@ func (s *ClusterServer) UpdateCluster(ctx context.Context, req *clusterpb.Update
 			set["deletion_protection_enabled"] = true
 		case "psc_configs", "pscConfigs":
 			set["psc_configs"] = true
+		case "cluster_endpoints", "clusterEndpoints":
+			set["cluster_endpoints"] = true
 		case "persistence_config", "persistenceConfig":
 			set["persistence_config"] = true
 		case "zone_distribution_config", "zoneDistributionConfig":
@@ -1605,6 +1621,21 @@ func (s *ClusterServer) UpdateCluster(ctx context.Context, req *clusterpb.Update
 		next.PscConfigs = nil
 		for _, p := range in.GetPscConfigs() {
 			next.PscConfigs = append(next.PscConfigs, p.GetNetwork())
+		}
+	}
+	if set["cluster_endpoints"] {
+		// User-registered connections (userpsc.go, #1578); automatically
+		// registered ones are psc_configs' here.
+		eps := clusterPSCIn(in.GetClusterEndpoints())
+		for _, ep := range eps {
+			for _, cn := range ep {
+				if cn.auto {
+					return nil, apierror.Unimplemented("cluster_endpoints.connections.psc_auto_connection is not served here: automatically registered connections are made from psc_configs")
+				}
+			}
+		}
+		if next.UserEndpoints, err = c.checkUserEndpoints(r, eps, len(next.PscConfigs), "cluster_endpoints"); err != nil {
+			return nil, err
 		}
 	}
 	if set["persistence_config"] {
@@ -1795,6 +1826,19 @@ func (c *clusters) reshapeNodes(ctx context.Context, name string, shards, replic
 		err = c.addReplicas(ctx, &snap, int(replicas))
 	case replicas < snap.ReplicaCount:
 		removed, err = c.removeReplicas(ctx, &snap, int(replicas))
+	}
+	var users map[string][]any
+	if err == nil {
+		// An acl_policy changed in the same update (#1524) is on the
+		// nodes started for it, but not yet on the ones that were there.
+		c.mu.Lock()
+		users = c.aclUsers(&snap)
+		c.mu.Unlock()
+		if len(users) > 0 {
+			if serr := c.syncUsers(ctx, &snap, users, snap.Nodes); serr != nil {
+				err = fmt.Errorf("the nodes' ACL users did not change: %w", serr)
+			}
+		}
 	}
 	c.mu.Lock()
 	r.pendingShards, r.pendingReplicas = 0, -1
@@ -2004,6 +2048,9 @@ func (s *ClusterServer) DeleteCluster(ctx context.Context, req *clusterpb.Delete
 	if r.DeletionProtect {
 		return nil, apierror.FailedPrecondition("cluster %s has deletion protection enabled: disable it first", r.Name)
 	}
+	if len(r.UserEndpoints) > 0 {
+		return nil, errUserConnections("cluster", r.Name)
+	}
 	if err := c.detachForDelete(r); err != nil {
 		return nil, err
 	}
@@ -2018,6 +2065,7 @@ func (s *ClusterServer) DeleteCluster(ctx context.Context, req *clusterpb.Delete
 		c.mu.Lock()
 		delete(c.busy, name)
 		delete(c.byName, name)
+		c.api.dropAttachments(name)
 		var err error
 		if c.db != nil {
 			if derr := c.db.Delete(c.prefix() + clusterKey(name)); derr != nil && !errors.Is(derr, store.ErrNotFound) {

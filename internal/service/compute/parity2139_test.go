@@ -37,13 +37,17 @@ func parityFixture(t *testing.T) (*Server, *time.Time, func(method, path string,
 	return s, &now, call
 }
 
-// waitIdle waits until no operation is running.
+// waitIdle waits until no operation is running, and the managed groups
+// have taken in the outcome of every VM creation they started (watching):
+// a test that moves the fake clock the moment an insert's operation is
+// done would otherwise count a standby pool VM's initial delay from the
+// moved clock, so a later pass never stops or suspends it (#2283).
 func waitIdle(t *testing.T, s *Server) {
 	t.Helper()
 	deadline := time.Now().Add(5 * time.Second)
 	for {
 		s.mu.Lock()
-		n := len(s.waiters)
+		n := len(s.waiters) + s.watching
 		for vm, q := range s.queued {
 			// A managed VM being made again (recreateManagedFromLocked).
 			if _, listed := s.res[vm]; q > 0 && !listed {

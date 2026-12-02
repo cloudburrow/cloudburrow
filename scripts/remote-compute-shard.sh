@@ -17,11 +17,15 @@
 #       CLOUDBURROW_TEST_REMOTE_STANDIN; CLOUDBURROW_TEST_REMOTE_COMPUTE).
 #   remote-compute-shard.sh standin-tests <dir> <log>
 #       The first half of hosts alone: the stand-in tests, into <log>.
+#       With REMOTECOMPUTE_TEST and CLOUDBURROW_CMD_TEST naming the two
+#       packages' compiled test binaries (go test -c; ci.yml's
+#       remotehosts-binaries job, #2309) hosts and standin-tests run those,
+#       as go test runs them, rather than build them with go test.
 #   remote-compute-shard.sh instance-host <dir> <state-dir> <instance>
 #       The second half of hosts alone: the stand-in <instance> runs on, its
 #       variables printed for eval. ci.yml runs the two halves in parts of
 #       their own (docs/ci.md, "No job over 15 minutes"): the stand-in
-#       tests' build and run take about 11 minutes.
+#       tests took about 11 minutes when the part built them (#2309).
 #   remote-compute-shard.sh walkthrough <dir> <cli> <log> [<test>]
 #       <test>, TestByocFirstRunWalkThrough unless given (or one of its
 #       phases, TestByocWalkThrough*; with BROWSER_TEST naming the browser
@@ -77,11 +81,20 @@ standin() {
   printf '%s\n' "$out"
 }
 
-# all_passed <log> <tags> <pattern> <package>: every test of the package
-# that the pattern selects passed (go test exits 0 on a skip).
+# all_passed <log> <tags> <pattern> <package> [<test binary>]: every test
+# of the package that the pattern selects passed (go test exits 0 on a
+# skip), listed by the package's compiled test binary when one is given.
+# A list that fails or selects no test fails.
 all_passed() {
-  local log=$1 tags=$2 pattern=$3 pkg=$4 t bad=
-  for t in $(cd "$root" && go test ${tags:+-tags="$tags"} -list "$pattern" "$pkg" | grep '^Test'); do
+  local log=$1 tags=$2 pattern=$3 pkg=$4 bin=${5:-} list t bad=
+  if [ -n "$bin" ]; then
+    list=$(cd "$root/$pkg" && "$bin" -test.list "$pattern" | grep '^Test') ||
+      { echo "$bin -test.list '$pattern' listed no tests" >&2; return 1; }
+  else
+    list=$(cd "$root" && go test ${tags:+-tags="$tags"} -list "$pattern" "$pkg" | grep '^Test') ||
+      { echo "go test -list '$pattern' $pkg listed no tests" >&2; return 1; }
+  fi
+  for t in $list; do
     grep -q -- "^--- PASS: $t (" "$log" ||
       { echo "$t did not pass: $(grep -- "^--- [A-Z]*: $t (" "$log" || echo 'no result')" >&2; bad=1; }
   done
@@ -97,19 +110,40 @@ remove_standins() {
   : > "$containers"
 }
 
+# pkg_test <binary or empty> <package> <timeout> <pattern>: the package's
+# tests that the pattern selects, -v, from its compiled test binary when
+# one is given (in the package's directory, as go test runs it), else
+# built and run by go test.
+pkg_test() {
+  local bin=$1 pkg=$2 timeout=$3 pattern=$4
+  if [ -n "$bin" ]; then
+    (cd "$root/$pkg" && "$bin" -test.count=1 -test.timeout "$timeout" -test.v -test.run "$pattern")
+  else
+    (cd "$root" && go test -count=1 -timeout "$timeout" -v -run "$pattern" "$pkg")
+  fi
+}
+
 # standin_tests <log>: the stand-in tests against two stand-ins, every one
-# of which must pass; the stand-ins are removed after.
+# of which must pass; the stand-ins are removed after. Each phase's
+# seconds go to stderr, so a run shows where the step's time went.
 standin_tests() {
-  local log=$1 a rc=0
+  local log=$1 a b rc=0 rbin=${REMOTECOMPUTE_TEST:-} cbin=${CLOUDBURROW_CMD_TEST:-} t0=$SECONDS
+  for b in "$rbin" "$cbin"; do
+    [ -z "$b" ] || [ -x "$b" ] || { echo "$b is not an executable test binary" >&2; return 1; }
+  done
   docker pull -q "$image" >/dev/null
+  echo "== stand-in tests: busybox pulled in $((SECONDS - t0)) s" >&2; t0=$SECONDS
   a=$(standin 23022 "$dir/key")
   standin 23023 "$dir/key" >/dev/null
+  echo "== stand-in tests: two stand-ins started in $((SECONDS - t0)) s" >&2; t0=$SECONDS
   eval "$(grep '^export ' <<< "$a")"
   export CLOUDBURROW_TEST_REMOTE_HOST_2=ssh://cb@127.0.0.1:23023 CLOUDBURROW_TEST_REMOTE_IMAGE="$image"
-  (cd "$root" && go test -count=1 -timeout 30m -v -run 'StandIn|Provisioned|SessionManagerTunnel' ./internal/remotecompute/) > "$log" 2>&1 || rc=1
-  (cd "$root" && go test -count=1 -timeout 10m -v -run '^TestProvisionedCompute' ./cmd/cloudburrow/) >> "$log" 2>&1 || rc=1
-  all_passed "$log" "" 'StandIn|Provisioned|SessionManagerTunnel' ./internal/remotecompute/ || rc=1
-  all_passed "$log" "" '^TestProvisionedCompute' ./cmd/cloudburrow/ || rc=1
+  pkg_test "$rbin" ./internal/remotecompute/ 30m 'StandIn|Provisioned|SessionManagerTunnel' > "$log" 2>&1 || rc=1
+  echo "== stand-in tests: internal/remotecompute ${rbin:+(prebuilt) }in $((SECONDS - t0)) s" >&2; t0=$SECONDS
+  pkg_test "$cbin" ./cmd/cloudburrow/ 10m '^TestProvisionedCompute' >> "$log" 2>&1 || rc=1
+  echo "== stand-in tests: cmd/cloudburrow ${cbin:+(prebuilt) }in $((SECONDS - t0)) s" >&2; t0=$SECONDS
+  all_passed "$log" "" 'StandIn|Provisioned|SessionManagerTunnel' ./internal/remotecompute/ "$rbin" || rc=1
+  all_passed "$log" "" '^TestProvisionedCompute' ./cmd/cloudburrow/ "$cbin" || rc=1
   echo "== stand-in tests: $(grep -c -- '^--- PASS' "$log") passed, $(grep -c -- '^--- FAIL' "$log") failed, $(grep -c -- '^--- SKIP' "$log") skipped" >&2
   remove_standins
   unset CLOUDBURROW_TEST_REMOTE_HOST CLOUDBURROW_TEST_REMOTE_HOST_2 CLOUDBURROW_TEST_REMOTE_BOOTSTRAP_KEY CLOUDBURROW_TEST_REMOTE_STANDIN

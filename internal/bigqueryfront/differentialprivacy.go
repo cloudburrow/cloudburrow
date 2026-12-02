@@ -893,15 +893,34 @@ func (s *dpBudgetStore) charge(key string, p dpPolicy, eps, delta float64) bool 
 		return false
 	}
 	s.spent[key] = [2]float64{got[0] + eps, got[1] + delta}
-	if s.path != "" {
-		if b, err := json.Marshal(s.spent); err == nil {
-			tmp := s.path + ".tmp"
-			if os.WriteFile(tmp, b, 0o600) == nil {
-				_ = os.Rename(tmp, s.path)
-			}
+	s.saveLocked()
+	return true
+}
+
+// refund gives back eps and delta that charge spent of key's budget, for a
+// query that failed after it was charged (#1589).
+func (s *dpBudgetStore) refund(key string, eps, delta float64) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	got, ok := s.spent[key]
+	if !ok {
+		return
+	}
+	s.spent[key] = [2]float64{math.Max(0, got[0]-eps), math.Max(0, got[1]-delta)}
+	s.saveLocked()
+}
+
+// saveLocked writes the store to its path, s.mu held.
+func (s *dpBudgetStore) saveLocked() {
+	if s.path == "" {
+		return
+	}
+	if b, err := json.Marshal(s.spent); err == nil {
+		tmp := s.path + ".tmp"
+		if os.WriteFile(tmp, b, 0o600) == nil {
+			_ = os.Rename(tmp, s.path)
 		}
 	}
-	return true
 }
 
 // dpMemoKey holds a *dpMemo: a script's (#1482), set when the front runs a
@@ -974,24 +993,25 @@ type dpFailure struct {
 }
 
 // enforceDifferentialPrivacy carries out s, the one statement of q, a
-// SELECT WITH DIFFERENTIAL_PRIVACY; at is its read of a table or view with
-// a differential_privacy_policy, or nil.
-func (f front) enforceDifferentialPrivacy(w http.ResponseWriter, r *http.Request, q queryOptions, insert bool, s []token, at *privacyRead) {
-	final, fl := f.dpResult(r, q, s, at)
+// SELECT WITH DIFFERENTIAL_PRIVACY; ats are its reads of tables or views
+// with a differential_privacy_policy, none, one, or (#1589) more, joined on
+// their privacy unit columns.
+func (f front) enforceDifferentialPrivacy(w http.ResponseWriter, r *http.Request, q queryOptions, insert bool, s []token, ats []privacyRead) {
+	final, fl := f.dpResult(r, q, s, ats)
 	if fl != nil {
-		f.dpFail(w, r, q, insert, at, fl)
+		f.dpFail(w, r, q, insert, ats, fl)
 		return
 	}
 	f.runRewritten(w, r, q, insert, final)
 }
 
 // dpFail answers fl.
-func (f front) dpFail(w http.ResponseWriter, r *http.Request, q queryOptions, insert bool, at *privacyRead, fl *dpFailure) {
+func (f front) dpFail(w http.ResponseWriter, r *http.Request, q queryOptions, insert bool, ats []privacyRead, fl *dpFailure) {
 	switch fl.status {
 	case http.StatusBadRequest:
 		dataset := "_cloudburrow"
-		if at != nil {
-			dataset = at.tr.dataset
+		if len(ats) > 0 {
+			dataset = ats[0].tr.dataset
 		}
 		f.failBeforeRun(w, r, q, insert, dataset, http.StatusBadRequest, rowError{Reason: "invalidQuery", Message: fl.msg})
 	case http.StatusNotImplemented:
@@ -1018,9 +1038,9 @@ func (f front) runRewritten(w http.ResponseWriter, r *http.Request, q queryOptio
 
 // dpResult carries out s, a SELECT WITH DIFFERENTIAL_PRIVACY of q's text (a
 // lone query's, or a subquery's), and returns final, a query of its noisy
-// rows; at is its read of a table or view with a differential_privacy_policy,
-// or nil.
-func (f front) dpResult(r *http.Request, q queryOptions, s []token, at *privacyRead) (final string, fl *dpFailure) {
+// rows; ats are its reads of tables or views with a
+// differential_privacy_policy.
+func (f front) dpResult(r *http.Request, q queryOptions, s []token, ats []privacyRead) (final string, fl *dpFailure) {
 	text := q.Query[s[0].pos:s[len(s)-1].end]
 	memo, _ := r.Context().Value(dpMemoKey{}).(*dpMemo)
 	if memo != nil && r.Context().Value(dpReplayKey{}) != nil {
@@ -1031,7 +1051,7 @@ func (f front) dpResult(r *http.Request, q queryOptions, s []token, at *privacyR
 			return got, nil
 		}
 	}
-	final, fl = f.dpCompute(r, q, s, at)
+	final, fl = f.dpCompute(r, q, s, ats)
 	if fl == nil && memo != nil {
 		memo.mu.Lock()
 		if memo.last == nil {
@@ -1044,7 +1064,7 @@ func (f front) dpResult(r *http.Request, q queryOptions, s []token, at *privacyR
 }
 
 // dpCompute is dpResult's work: the noise, the budget's charge.
-func (f front) dpCompute(r *http.Request, q queryOptions, s []token, at *privacyRead) (string, *dpFailure) {
+func (f front) dpCompute(r *http.Request, q queryOptions, s []token, ats []privacyRead) (string, *dpFailure) {
 	failed := func(msg string) (string, *dpFailure) { return "", &dpFailure{http.StatusBadRequest, msg} }
 	dq, msg, unsupported := parseDPQuery(q.Query, s)
 	if unsupported {
@@ -1055,55 +1075,49 @@ func (f front) dpCompute(r *http.Request, q queryOptions, s []token, at *privacy
 	}
 	o := &dq.opts
 	unitRef := o.unitText
-	var pol dpPolicy
-	budgetKey := ""
-	if at != nil {
-		pol = at.pol.dpPolicy
-		if o.unitName != "" && !strings.EqualFold(o.unitName, pol.unit) {
-			return failed(fmt.Sprintf("The privacy_unit_column of the query (%s) must match the privacy_unit_column of %s (%s)",
-				o.unitText, at.name, pol.unit))
+	// The budget of each read (#1589: a query may read more than one view
+	// with a policy, "There might be multiple charge attempts if a single
+	// query references multiple views", DifferentialPrivacyPolicy.epsilonBudget).
+	type charge struct {
+		key  string
+		pol  dpPolicy
+		name string
+	}
+	var charges []charge
+	if len(ats) > 0 {
+		if msg := dpPolicyOptions(o, ats); msg != "" {
+			return failed(msg)
 		}
 		if unitRef == "" {
-			unitRef = quotePath([]string{pol.unit})
-		}
-		if !o.hasEps {
-			o.eps, o.hasEps = pol.maxEps, true
-		} else if o.eps > pol.maxEps {
-			return failed("Epsilon is too high: " + strconv.FormatFloat(o.eps, 'g', -1, 64) + ", policy for table " + at.name +
-				" allows max " + strconv.FormatFloat(pol.maxEps, 'g', -1, 64))
-		}
-		if !o.hasDelta {
-			o.delta, o.hasDelta = pol.deltaPerQuery, true
-		} else if o.delta != pol.deltaPerQuery {
-			return failed("Delta must be the delta_per_query of the policy for table " + at.name + ": " +
-				strconv.FormatFloat(pol.deltaPerQuery, 'g', -1, 64) + ", not " + strconv.FormatFloat(o.delta, 'g', -1, 64))
-		}
-		if pol.maxGroups > 0 {
-			switch {
-			case !o.groupsSet:
-				o.maxGroups = pol.maxGroups
-			case o.groupsNo || o.maxGroups > pol.maxGroups:
-				return failed(fmt.Sprintf("max_groups_contributed of the query must be at most %d, the max_groups_contributed of "+
-					"the policy for table %s", pol.maxGroups, at.name))
+			unitRef = quotePath([]string{ats[0].pol.dpPolicy.unit})
+			if len(ats) > 1 {
+				// Joined, the unit column is named by each read: the
+				// first's, which the join's predicate equates with the
+				// others' (dpJoinedOnUnits).
+				unitRef = quotePath([]string{readAlias(ats[0].tr)}) + "." + quotePath([]string{ats[0].pol.dpPolicy.unit})
 			}
 		}
-		project, dataset, bf := projectOf(f.base), at.tr.dataset, f
-		if at.srcProject != "" {
-			// A linked dataset's view spends its shared view's budget
-			// (#2101): every subscriber's queries draw from it.
-			project, dataset, bf = at.srcProject, at.srcDataset, f.inProject(at.srcProject)
-		}
-		created, text := "", ""
-		if meta, ok := bf.metaOf(r, dataset, at.tr.table); ok {
-			created, text = str(meta, "creationTime"), bf.privacyOf(project, dataset, at.tr.table, meta)
-		}
-		budgetKey = streamKey(project, dataset, at.tr.table) + "\x00" + created + "\x00" + text
 		b := f.dpBudgets()
-		b.mu.Lock()
-		got := b.spent[budgetKey]
-		b.mu.Unlock()
-		if pol.hasEpsBudget && got[0]+o.eps > pol.epsBudget*(1+1e-12) || pol.hasDeltaBg && got[1]+o.delta > pol.deltaBudget*(1+1e-12) {
-			return failed("Privacy budget is not sufficient for table '" + at.name + "' in this query.")
+		for _, at := range ats {
+			pol := at.pol.dpPolicy
+			project, dataset, bf := projectOf(f.base), at.tr.dataset, f
+			if at.srcProject != "" {
+				// A linked dataset's view spends its shared view's budget
+				// (#2101): every subscriber's queries draw from it.
+				project, dataset, bf = at.srcProject, at.srcDataset, f.inProject(at.srcProject)
+			}
+			created, text := "", ""
+			if meta, ok := bf.metaOf(r, dataset, at.tr.table); ok {
+				created, text = str(meta, "creationTime"), bf.privacyOf(project, dataset, at.tr.table, meta)
+			}
+			key := streamKey(project, dataset, at.tr.table) + "\x00" + created + "\x00" + text
+			b.mu.Lock()
+			got := b.spent[key]
+			b.mu.Unlock()
+			if pol.hasEpsBudget && got[0]+o.eps > pol.epsBudget*(1+1e-12) || pol.hasDeltaBg && got[1]+o.delta > pol.deltaBudget*(1+1e-12) {
+				return failed("Privacy budget is not sufficient for table '" + at.name + "' in this query.")
+			}
+			charges = append(charges, charge{key, pol, at.name})
 		}
 	}
 	switch {
@@ -1144,12 +1158,25 @@ func (f front) dpCompute(r *http.Request, q queryOptions, s []token, at *privacy
 	if emsg != "" {
 		return failed(emsg)
 	}
-	if budgetKey != "" && !f.dpBudgets().charge(budgetKey, pol, o.eps, o.delta) {
-		return failed("Privacy budget is not sufficient for table '" + at.name + "' in this query.")
+	// "There must be sufficient budget for all charges or the query is
+	// rejected and charges are refunded" (#1589).
+	refund := func(n int) {
+		for _, c := range charges[:n] {
+			f.dpBudgets().refund(c.key, o.eps, o.delta)
+		}
+	}
+	for k, c := range charges {
+		if !f.dpBudgets().charge(c.key, c.pol, o.eps, o.delta) {
+			refund(k)
+			return failed("Privacy budget is not sufficient for table '" + c.name + "' in this query.")
+		}
 	}
 	// 3. The answer.
 	final, emsg := dq.resultSQL(schema, out)
 	if emsg != "" {
+		// "If the query fails or is cancelled then the budget is
+		// refunded" (DifferentialPrivacyPolicy.epsilonBudgetRemaining, #1589).
+		refund(len(charges))
 		return "", &dpFailure{http.StatusNotImplemented, emsg}
 	}
 	return final, nil
@@ -1755,4 +1782,68 @@ func (dq dpQuery) partsSQL(parts []dpPart) string {
 		}
 	}
 	return b.String()
+}
+
+// dpPolicyOptions checks o, a query's options, against the policies of
+// ats, its reads, and sets the options the query leaves to them; msg is
+// the 400's. With one read, its policy's: epsilon at most
+// max_epsilon_per_query (its default), delta its delta_per_query,
+// max_groups_contributed at most the policy's (its default), the privacy
+// unit column the policy's. With more (#1589), each policy's, all of them:
+// "A differentially private query must include one and only one privacy
+// unit column" (differential-privacy#dp_define_privacy_unit_id), so the
+// policies must name one column; epsilon left out is the smallest
+// max_epsilon_per_query, and max_groups_contributed the smallest of the
+// policies (UNVERIFIED (docs re-read 2026-11-30:
+// https://docs.cloud.google.com/bigquery/docs/analysis-rules): no page
+// gives the default of a query of two views whose policies differ; these
+// are the only values every policy allows).
+func dpPolicyOptions(o *dpOptions, ats []privacyRead) string {
+	first := ats[0]
+	for _, at := range ats {
+		pol := at.pol.dpPolicy
+		if o.unitName != "" && !strings.EqualFold(o.unitName, pol.unit) {
+			return fmt.Sprintf("The privacy_unit_column of the query (%s) must match the privacy_unit_column of %s (%s)",
+				o.unitText, at.name, pol.unit)
+		}
+		if !strings.EqualFold(pol.unit, first.pol.dpPolicy.unit) {
+			// CloudBurrow's wording (UNVERIFIED, docs re-read 2026-11-30:
+			// https://docs.cloud.google.com/bigquery/docs/differential-privacy).
+			return fmt.Sprintf("A differentially private query must include one and only one privacy unit column: "+
+				"the privacy_unit_column of %s (%s) is not the privacy_unit_column of %s (%s)",
+				at.name, pol.unit, first.name, first.pol.dpPolicy.unit)
+		}
+	}
+	if !o.hasEps {
+		o.eps, o.hasEps = first.pol.dpPolicy.maxEps, true
+		for _, at := range ats[1:] {
+			o.eps = math.Min(o.eps, at.pol.dpPolicy.maxEps)
+		}
+	}
+	if !o.hasDelta {
+		o.delta, o.hasDelta = first.pol.dpPolicy.deltaPerQuery, true
+	}
+	for _, at := range ats {
+		pol := at.pol.dpPolicy
+		if o.eps > pol.maxEps {
+			return "Epsilon is too high: " + strconv.FormatFloat(o.eps, 'g', -1, 64) + ", policy for table " + at.name +
+				" allows max " + strconv.FormatFloat(pol.maxEps, 'g', -1, 64)
+		}
+		if o.delta != pol.deltaPerQuery {
+			return "Delta must be the delta_per_query of the policy for table " + at.name + ": " +
+				strconv.FormatFloat(pol.deltaPerQuery, 'g', -1, 64) + ", not " + strconv.FormatFloat(o.delta, 'g', -1, 64)
+		}
+		if pol.maxGroups > 0 {
+			switch {
+			case !o.groupsSet:
+				if o.maxGroups == 0 || pol.maxGroups < o.maxGroups {
+					o.maxGroups = pol.maxGroups
+				}
+			case o.groupsNo || o.maxGroups > pol.maxGroups:
+				return fmt.Sprintf("max_groups_contributed of the query must be at most %d, the max_groups_contributed of "+
+					"the policy for table %s", pol.maxGroups, at.name)
+			}
+		}
+	}
+	return ""
 }

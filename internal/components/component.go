@@ -55,6 +55,9 @@ type LifecycleComponent struct {
 	// from (#1392), and the storage server a project's and a folder's
 	// parents (#1532), or "".
 	resourceManager string
+	// pushTokenKey is the key Pub/Sub's front calls the host's push token
+	// endpoint with, at resourceManager's address (#2341), or "".
+	pushTokenKey string
 	// kms is Cloud KMS's in-cluster address (host:port), through
 	// cloudburrow-host, for the Pub/Sub front's CMEK topics (#1874), the
 	// Firestore front's customer-managed keys (#1881) and Cloud Storage's
@@ -82,6 +85,10 @@ type LifecycleComponent struct {
 	// vertexAI is the local Vertex AI endpoint's in-cluster address
 	// (host:port), given to the BigQuery front for remote models (#1760).
 	vertexAI string
+	// timesFM is BigQuery's TimesFM broker's in-cluster address
+	// (host:port, #2293), which AI.FORECAST, AI.DETECT_ANOMALIES and
+	// AI.EVALUATE run on.
+	timesFM string
 	// knative is the Knative install running in the background, nil
 	// before it starts; knativeJoined says KnativeReady waits for it
 	// rather than Start (#1588).
@@ -123,6 +130,10 @@ type EarlierStorage interface {
 // SetEarlierStorage records the migration of an earlier release's Cloud
 // Storage (#1606). It runs only in persistent mode, with storage enabled.
 func (c *LifecycleComponent) SetEarlierStorage(m EarlierStorage) { c.earlierStorage = m }
+
+// SetPubSubPushTokenKey records the key Pub/Sub's front mints push
+// subscriptions' OIDC tokens with at the host (#2341).
+func (c *LifecycleComponent) SetPubSubPushTokenKey(key string) { c.pushTokenKey = key }
 
 // SetKMS records Cloud KMS's in-cluster address, for the Pub/Sub front's
 // CMEK topics (#1874) and the Firestore front's customer-managed keys
@@ -173,6 +184,10 @@ func (c *LifecycleComponent) SetSparkRunner(addr string) { c.sparkRunner = addr 
 // SetVertexAI records the in-cluster address of the instance's local
 // Vertex AI endpoint, which BigQuery ML's remote models run on (#1760).
 func (c *LifecycleComponent) SetVertexAI(addr string) { c.vertexAI = addr }
+
+// SetTimesFM records the in-cluster address of BigQuery's TimesFM broker,
+// which the BigQuery front's TimesFM functions run on (#2293).
+func (c *LifecycleComponent) SetTimesFM(addr string) { c.timesFM = addr }
 
 // SetStorageSigningKeys records the PEM public keys, by service account
 // email, the builtin storage server accepts RSA signed URLs from.
@@ -274,6 +289,10 @@ func (c *LifecycleComponent) Backends() []Backend {
 			if c.resourceManager != "" && b.Front != nil {
 				b.Front.Args = append(append([]string{}, b.Front.Args...), "--resourcemanager", "http://"+c.resourceManager)
 				b.EgressPorts = c.withResourceManagerPort(b.EgressPorts)
+				// Push subscriptions' OIDC tokens are the host's (#2341).
+				if c.pushTokenKey != "" {
+					b.Front.Args = append(b.Front.Args, "--push-token-key", c.pushTokenKey)
+				}
 			}
 			// IAM enforcement asks the host's one evaluator, through
 			// cloudburrow-host (#1879).
@@ -414,6 +433,11 @@ func (c *LifecycleComponent) Backends() []Backend {
 					// Remote models run on the local Vertex AI (#1760).
 					if c.vertexAI != "" {
 						b.Front.Args = append(b.Front.Args, "--vertexai", "http://"+c.vertexAI)
+					}
+					// AI.FORECAST and the other TimesFM functions run on
+					// the instance's TimesFM (#2293).
+					if c.timesFM != "" {
+						b.Front.Args = append(b.Front.Args, "--timesfm", "http://"+c.timesFM)
 					}
 					// Continuous queries export to the instance's
 					// Pub/Sub, Bigtable and Spanner (#2193).

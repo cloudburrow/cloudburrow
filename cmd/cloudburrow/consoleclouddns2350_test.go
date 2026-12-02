@@ -27,7 +27,7 @@ func TestConsoleCloudDNS2350(t *testing.T) {
 	screen := computeConsoleFixture(t)
 	const project = "dns-2350"
 	p := cloudDNSProvider{screen}
-	if got := vpcFieldNames(p.CreateFormFor(ctx, project)); got != "zoneType,name,dnsName,description,privateKind,targets,privateForwarding,outboundEndpoints,peerNetwork,networks,dnssec,logging" {
+	if got := vpcFieldNames(p.CreateFormFor(ctx, project)); got != "zoneType,name,dnsName,description,privateKind,targets,privateForwarding,outboundEndpoints,peerNetwork,namespace,networks,dnssec,logging" {
 		t.Fatalf("Create a DNS zone fields = %s", got)
 	}
 	var nets []string

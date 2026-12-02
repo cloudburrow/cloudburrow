@@ -234,7 +234,7 @@ func TestAlloyDBParityThroughThePage2251(t *testing.T) {
 	p.waitFor(`document.querySelector(".modal.is-open [name=version]") !== null`)
 	var versions []string
 	p.eval(`[...document.querySelectorAll(".modal.is-open input[type=radio][name=f-version-choice]")].map((r) => r.value)`, &versions)
-	if strings.Join(versions, ",") != "POSTGRES_16,POSTGRES_17" {
+	if strings.Join(versions, ",") != "POSTGRES_16,POSTGRES_17,POSTGRES_18" {
 		t.Errorf("Upgrade offers %v; want only the newer versions", versions)
 	}
 	p.eval(`(() => { [...document.querySelectorAll(".modal.is-open input[type=radio][name=f-version-choice]")].find((r) => r.value === "POSTGRES_16").click(); return true; })()`, nil)

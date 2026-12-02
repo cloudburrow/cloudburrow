@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -91,10 +92,60 @@ var ProvidedFlexNames = map[string]string{
 	"Spanner_Change_Streams_to_BigQuery":             "v2/googlecloud-to-googlecloud",
 	"Spanner_Change_Streams_to_Google_Cloud_Storage": "v2/googlecloud-to-googlecloud",
 	"Spanner_Change_Streams_to_PubSub":               "v2/googlecloud-to-googlecloud",
+	// #2281: Bigtable's change streams templates, whose reads the
+	// runner checkpoints (third_party/apache-beam/PROVENANCE.md).
+	"Bigtable_Change_Streams_to_BigQuery":             "v2/googlecloud-to-googlecloud",
+	"Bigtable_Change_Streams_to_Google_Cloud_Storage": "v2/googlecloud-to-googlecloud",
+	"Bigtable_Change_Streams_to_PubSub":               "v2/googlecloud-to-googlecloud",
+	// #2266: Pub/Sub to Redis, whose workers reach the Memorystore for
+	// Redis instances authorized on their network (Docker.Private).
+	"Cloud_PubSub_to_Redis": "v2/pubsub-to-redis",
+	// And Kafka, whose brokers the workers reach on their network: a
+	// Compute Engine VM's internal IP (cmd/cloudburrow's
+	// vmPrivateServices).
+	"Kafka_to_BigQuery_Flex": "v2/googlecloud-and-kafka",
+	"Kafka_to_Gcs_Flex":      "v2/googlecloud-and-kafka",
+	"Kafka_to_Kafka":         "v2/googlecloud-and-kafka",
+	// And JMS and MQTT, whose brokers are servers on a VM too; JmsIO's
+	// read is an unbounded source, whose reader the runner keeps across
+	// bundles (#2294, third_party/apache-beam/PROVENANCE.md).
+	"Pubsub_to_Jms":  "v2/googlecloud-and-jms",
+	"Jms_to_PubSub":  "v2/googlecloud-and-jms",
+	"Mqtt_to_PubSub": "v2/mqtt-to-pubsub",
 	// #2256: an Xlang template, with a Python UDF (xlang.go).
 	"GCS_Text_to_BigQuery_Xlang": "v2/googlecloud-to-googlecloud",
+	// And the streaming Xlang templates, whose Python UDF runs in a
+	// Python SDK harness beside the Java one for as long as the job runs.
+	"PubSub_to_BigQuery_Xlang":          "v2/googlecloud-to-googlecloud",
+	"PubSub_Proto_to_BigQuery_Xlang":    "v2/googlecloud-to-googlecloud",
+	"Stream_GCS_Text_to_BigQuery_Xlang": "v2/googlecloud-to-googlecloud",
+	// Firestore to Firestore, whose default path finds the source
+	// database's collection groups with a Datastore `__kind__` query
+	// (internal/queryfront's kinds.go).
+	"Cloud_Firestore_to_Firestore": "v2/googlecloud-to-googlecloud",
+	// Templates Google marks hidden ("hidden from the UI", their
+	// @Template's hidden), which Google's plugin still stages at their
+	// paths: launched by path, their metadata keeps "hidden": true, and
+	// the console's template list leaves them out, as Google's does.
+	"Firestore_to_BigQuery_Flex":  "v2/googlecloud-to-googlecloud",
+	"Firestore_to_BigQuery_Xlang": "v2/googlecloud-to-googlecloud",
+	"PubSub_to_BigQuery_Auto":     "v2/googlecloud-to-googlecloud",
+	// Not PubSub_CDC_to_BigQuery: its WriteSuccessfulRecords' streaming
+	// inserts give TagWithUniqueIds' TableRow a KvCoder, which the
+	// portable runner's SDK harness fails to encode when it samples the
+	// element's size (#2256; open in docs/gaps.md).
 	// Google's YAML template, a Python program (yaml.go).
 	YAMLTemplateName: "python",
+}
+
+// ProvidedHidden is the ProvidedFlexNames Google marks hidden (their
+// @Template's hidden, "hidden from the UI"): their metadata says so, and
+// the console's template menu leaves them out, as Google's does; they
+// launch by path.
+var ProvidedHidden = map[string]bool{
+	"Firestore_to_BigQuery_Flex":  true,
+	"Firestore_to_BigQuery_Xlang": true,
+	"PubSub_to_BigQuery_Auto":     true,
 }
 
 // providedModule is the DataflowTemplates module name is built in: v1 for
@@ -196,6 +247,12 @@ type Provided struct {
 	mu      sync.Mutex
 	modules map[string]*providedModuleBuild
 
+	// mavenMu serializes the modules' Maven builds, which share one local
+	// repository (m2): two Maven processes resolving into it at once can
+	// fail each other's build (#2266: v2/pubsub-to-redis's, beside
+	// Yaml_Template's python module's).
+	mavenMu sync.Mutex
+
 	// yamlMu guards yamlBuilt, Yaml_Template's launcher as built by this
 	// process (BuildYAMLLauncher).
 	yamlMu    sync.Mutex
@@ -257,6 +314,44 @@ func (p *Provided) FlexTemplate(ctx context.Context, name string) (ProvidedTempl
 	return t, p.Dir(t.Module), true, nil
 }
 
+// ProvidedModules are the DataflowTemplates modules the provided
+// templates are built in, sorted: v1's classic templates, the v2 modules'
+// Flex Templates and python, Yaml_Template's.
+func ProvidedModules() []string {
+	seen := map[string]bool{"v1": true}
+	for _, m := range ProvidedFlexNames {
+		seen[m] = true
+	}
+	out := make([]string, 0, len(seen))
+	for m := range seen {
+		out = append(out, m)
+	}
+	sort.Strings(out)
+	return out
+}
+
+// BuildModule builds module (one of ProvidedModules) into the cache,
+// unless it is built there, as a first use of one of its templates would:
+// for python, Yaml_Template's launcher too (BuildYAMLLauncher), whose
+// packages and job_builder_util_transforms are kept beside it. The
+// nightly's dataflow parts are given the builds ahead of their tests
+// (tools/prebuild, #2276).
+func (p *Provided) BuildModule(ctx context.Context, module string) error {
+	if !slices.Contains(ProvidedModules(), module) {
+		return fmt.Errorf("no Google-provided template is built in DataflowTemplates module %q", module)
+	}
+	if module == providedModule(YAMLTemplateName) {
+		_, err := p.BuildYAMLLauncher(ctx)
+		return err
+	}
+	names := moduleNames(module)
+	_, ok, err := p.Template(ctx, names[0])
+	if err == nil && !ok {
+		err = fmt.Errorf("the DataflowTemplates %s %s build has no %s", TemplatesRelease, module, names[0])
+	}
+	return err
+}
+
 // Dir is module's build's directory: classes/, deps/ and metadata/.
 func (p *Provided) Dir(module string) string {
 	if module == "v1" {
@@ -264,6 +359,11 @@ func (p *Provided) Dir(module string) string {
 	}
 	return filepath.Join(p.Cache, "dataflow-templates", TemplatesRelease+"-"+strings.ReplaceAll(module, "/", "-"))
 }
+
+// mavenSkip are the Maven properties every build of the templates is
+// run with: no tests, images, formatting or analysis.
+const mavenSkip = " -DskipTests -Dmaven.test.skip=true -Djib.skip=true -Dspotless.skip=true -Dspotless.check.skip=true" +
+	" -Dcheckstyle.skip=true -Djacoco.skip=true -Dmdep.analyze.skip=true"
 
 // build builds DataflowTemplates' module (v1, or a v2 module) into Dir,
 // unless a build is there: the release's sources (checked against
@@ -276,11 +376,68 @@ func (p *Provided) build(ctx context.Context, module string) (string, error) {
 	if _, err := os.Stat(filepath.Join(dir, "ok")); err == nil {
 		return dir, nil
 	}
+	script := "set -e; cd /src" +
+		"; mvn -B -q -Dmaven.repo.local=/m2 -pl " + module + ",plugins/templates-maven-plugin -am" + mavenSkip + " install" +
+		"; mvn -B -q -Dmaven.repo.local=/m2 -pl " + module + mavenSkip + " dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory=/out/deps" +
+		"; mvn -B -q -Dmaven.repo.local=/m2 -pl " + module + mavenSkip + " com.google.cloud.teleport:templates-maven-plugin:1.0-SNAPSHOT:spec" +
+		"; mkdir -p /out/classes /out/metadata; cp -r " + module + "/target/classes/. /out/classes/" +
+		"; find " + module + "/target -maxdepth 2 -name '*-generated-metadata.json' -exec cp {} /out/metadata/ \\;" +
+		"; chmod -R a+rwX /out /m2"
+	p.D.logf("dataflow: building Google-provided templates (DataflowTemplates %s %s) with Maven", TemplatesRelease, module)
+	out, err := p.maven(ctx, module, script)
+	if err != nil {
+		return "", fmt.Errorf("build DataflowTemplates %s %s: %w", TemplatesRelease, module, err)
+	}
+	if err := os.WriteFile(filepath.Join(out, "ok"), []byte(templatesCommit+"\n"), 0o644); err != nil {
+		return "", err
+	}
+	_ = os.RemoveAll(dir)
+	if err := os.Rename(out, dir); err != nil {
+		return "", err
+	}
+	return dir, nil
+}
+
+// PrefetchModule fills the builds' Maven repository (beside Dir, m2) with
+// the libraries and plugins module's build reads from Maven Central
+// (Maven's dependency:go-offline over the module, Google's
+// templates-maven-plugin and the modules they need), so that a build
+// after it downloads little. It builds nothing. v1's cold build took
+// longer than a nightly job may (#2276), so the nightly fetches its
+// libraries in a job of their own first; a module already built is left
+// alone.
+func (p *Provided) PrefetchModule(ctx context.Context, module string) error {
+	if module == "python" || !slices.Contains(ProvidedModules(), module) {
+		return fmt.Errorf("no Google-provided template is built with Maven in DataflowTemplates module %q", module)
+	}
+	if _, err := os.Stat(filepath.Join(p.Dir(module), "ok")); err == nil {
+		return nil
+	}
+	// go-offline leaves out the reactor's own modules (excludeReactor),
+	// which the build makes.
+	script := "set -e; cd /src" +
+		"; mvn -B -q -Dmaven.repo.local=/m2 -pl " + module + ",plugins/templates-maven-plugin -am" + mavenSkip +
+		" -DexcludeReactor=true org.apache.maven.plugins:maven-dependency-plugin:3.8.1:go-offline" +
+		"; chmod -R a+rwX /m2"
+	p.D.logf("dataflow: fetching the libraries of DataflowTemplates %s %s with Maven", TemplatesRelease, module)
+	out, err := p.maven(ctx, module, script)
+	if err != nil {
+		return fmt.Errorf("prefetch DataflowTemplates %s %s: %w", TemplatesRelease, module, err)
+	}
+	return os.RemoveAll(out)
+}
+
+// maven runs script in the Maven image over the release's sources
+// (/src), the builds' Maven repository (/m2) and a new output directory
+// (/out), which it answers: it is the caller's to keep or remove, beside
+// Dir(module).
+func (p *Provided) maven(ctx context.Context, module, script string) (string, error) {
 	if _, err := exec.LookPath("docker"); err != nil {
 		return "", errors.New("docker is not on PATH: Google-provided templates are built with Maven in Docker")
 	}
 	ctx, cancel := context.WithTimeout(ctx, buildTimeout)
 	defer cancel()
+	dir := p.Dir(module)
 	if err := os.MkdirAll(filepath.Dir(dir), 0o755); err != nil {
 		return "", err
 	}
@@ -297,19 +454,13 @@ func (p *Provided) build(ctx context.Context, module string) (string, error) {
 	if err := os.MkdirAll(m2, 0o777); err != nil {
 		return "", err
 	}
-	out := filepath.Join(work, "out")
-	if err := os.MkdirAll(out, 0o777); err != nil {
+	out, err := os.MkdirTemp(filepath.Dir(dir), "out-")
+	if err != nil {
 		return "", err
 	}
-	skip := " -DskipTests -Dmaven.test.skip=true -Djib.skip=true -Dspotless.skip=true -Dspotless.check.skip=true" +
-		" -Dcheckstyle.skip=true -Djacoco.skip=true -Dmdep.analyze.skip=true"
-	script := "set -e; cd /src" +
-		"; mvn -B -q -Dmaven.repo.local=/m2 -pl " + module + ",plugins/templates-maven-plugin -am" + skip + " install" +
-		"; mvn -B -q -Dmaven.repo.local=/m2 -pl " + module + skip + " dependency:copy-dependencies -DincludeScope=runtime -DoutputDirectory=/out/deps" +
-		"; mvn -B -q -Dmaven.repo.local=/m2 -pl " + module + skip + " com.google.cloud.teleport:templates-maven-plugin:1.0-SNAPSHOT:spec" +
-		"; mkdir -p /out/classes /out/metadata; cp -r " + module + "/target/classes/. /out/classes/" +
-		"; find " + module + "/target -maxdepth 2 -name '*-generated-metadata.json' -exec cp {} /out/metadata/ \\;" +
-		"; chmod -R a+rwX /out /m2"
+	if err := os.Chmod(out, 0o777); err != nil {
+		return "", err
+	}
 	name := "cb-df-templates-build-" + fmt.Sprint(time.Now().UnixNano()%1e9)
 	args := []string{"run", "--rm", "--name", name, "--label", InstanceLabel + "=" + p.D.Instance,
 		"-v", src + ":/src", "-v", m2 + ":/m2", "-v", out + ":/out", "--entrypoint", "sh", MavenImage, "-c", script}
@@ -318,18 +469,13 @@ func (p *Provided) build(ctx context.Context, module string) (string, error) {
 		defer cancel()
 		_, _ = p.D.docker(c, "rm", "-f", "-v", name)
 	}()
-	p.D.logf("dataflow: building Google-provided templates (DataflowTemplates %s %s) with Maven", TemplatesRelease, module)
+	p.mavenMu.Lock()
+	defer p.mavenMu.Unlock()
 	if b, err := exec.CommandContext(ctx, "docker", args...).CombinedOutput(); err != nil {
-		return "", fmt.Errorf("build DataflowTemplates %s %s: %v: %s", TemplatesRelease, module, err, lastLines(string(b), 5))
+		_ = os.RemoveAll(out)
+		return "", fmt.Errorf("%v: %s", err, lastLines(string(b), 5))
 	}
-	if err := os.WriteFile(filepath.Join(out, "ok"), []byte(templatesCommit+"\n"), 0o644); err != nil {
-		return "", err
-	}
-	_ = os.RemoveAll(dir)
-	if err := os.Rename(out, dir); err != nil {
-		return "", err
-	}
-	return dir, nil
+	return out, nil
 }
 
 // fetchSources writes the release's sources into dir, from the
@@ -510,7 +656,7 @@ func (p *Provided) Stage(ctx context.Context, t ProvidedTemplate, project, templ
 	suffix = strings.Trim(suffix, "-")
 	network, relay, run := "cb-df-net-tpl-"+suffix, "cb-df-relay-tpl-"+suffix, "cb-df-tpl-"+suffix
 	label := InstanceLabel + "=" + d.Instance
-	relayIP, stop, err := d.jobNetwork(ctx, network, relay, tmp, PythonImages[LauncherImage], label, live)
+	relayIP, stop, err := d.jobNetwork(ctx, network, relay, tmp, PythonImages[LauncherImage], label, live, "")
 	defer stop()
 	if err != nil {
 		return err

@@ -109,6 +109,9 @@ func Load(opts Options) (Config, error) {
 		if cfg.AlloyDB.AcceptOmniTerms {
 			cfg.Source.OmniTerms = "file"
 		}
+		if cfg.AlloyDB.AcceptOracleInstantClientTerms {
+			cfg.Source.OracleTerms = "file"
+		}
 	}
 
 	// Environment.
@@ -193,6 +196,12 @@ type rawFlags struct {
 	allowUnconfined  bool
 	acceptMSSQLEULA  bool
 	acceptOmniTerms  bool
+	acceptTimesFM    bool
+	acceptTabFM      bool
+	tabfmVersion     string
+	acceptOracle     bool
+	adbKeyCheck      time.Duration
+	adbVolumeMiB     int
 	appEngineURL     string
 	emulatorHeapMiB  int
 	bigQueryHeapMiB  int
@@ -231,6 +240,8 @@ type rawFlags struct {
 	filestore        int
 	dataflow         int
 	dataMigration    int
+	managedKafka     int
+	managedKafkaBkr  int
 	onnx             int
 	tfconvert        int
 	spark            int
@@ -336,6 +347,8 @@ func newFlagSet(out io.Writer) (*flag.FlagSet, *rawFlags) {
 	fs.IntVar(&r.filestore, "port-filestore", 0, "Filestore API host port (0 = OS-assigned; default 9071)")
 	fs.IntVar(&r.dataflow, "port-dataflow", 0, "Dataflow API host port (0 = OS-assigned; default 9074)")
 	fs.IntVar(&r.dataMigration, "port-datamigration", 0, "Database Migration Service API host port (0 = OS-assigned; default 9076)")
+	fs.IntVar(&r.managedKafka, "port-managedkafka", 0, "Managed Service for Apache Kafka API host port (0 = OS-assigned; default 9078)")
+	fs.IntVar(&r.managedKafkaBkr, "port-managedkafka-broker", 0, "Managed Service for Apache Kafka clusters' SASL_SSL listener host port (0 = OS-assigned; default 9092)")
 	fs.IntVar(&r.onnx, "port-onnx", 0, "ONNX runner host port, for BigQuery ML's imported ONNX models in the onnx build (0 = OS-assigned; default 9025)")
 	fs.IntVar(&r.spark, "port-spark", 0, "Spark procedure runner host port, for BigQuery's stored procedures for Apache Spark (0 = OS-assigned; default 9049)")
 	fs.IntVar(&r.tfconvert, "port-tfconvert", 0, "TensorFlow SavedModel converter host port, for BigQuery ML's imported TENSORFLOW models (0 = OS-assigned; default 9027)")
@@ -380,7 +393,19 @@ func newFlagSet(out io.Writer) (*flag.FlagSet, *rawFlags) {
 	fs.StringVar(&r.logLevel, "log-level", "", "log level: trace, debug, info, warn, error")
 	fs.StringVar(&r.iamEnforcement, "iam-enforcement", "", "IAM enforcement: off (policies are stored, never checked) or on (mapped API methods check the caller's permissions, as on Google) (default off)")
 	fs.BoolVar(&r.acceptMSSQLEULA, "accept-mssql-eula", false, "accept Microsoft's End-User Licensing Agreement for SQL Server ("+MSSQLEULAURL+") yourself, for the Cloud SQL for SQL Server instances this instance creates: their servers run Microsoft's SQL Server image, which starts only once it is accepted; who accepted and when is recorded on each instance (also CLOUDBURROW_ACCEPT_MSSQL_EULA=Y)")
+	fs.DurationVar(&r.adbKeyCheck, "alloydb-key-check-interval", 0, "how often AlloyDB clusters' customer-managed keys are checked (default 5m, about as often as Google's); shorter only for tests")
+	fs.IntVar(&r.adbVolumeMiB, "alloydb-volume-initial-mib", 0, "the first size, in MiB, of the encrypted volume of an AlloyDB server whose cluster has a customer-managed key; it grows on its own as it fills (default 10240); smaller only for tests")
+	fs.BoolVar(&r.acceptTimesFM, "accept-timesfm-noncommercial-terms", false, "accept the TimesFM Non-Commercial License v1.0 ("+TimesFMTermsURL+") yourself, "+
+		"which forbids production and commercial use: the instance then downloads google/timesfm-3.0-pytorch at its pinned revision and hashes "+
+		"and serves BigQuery's AI.FORECAST and AI.DETECT_ANOMALIES with model => 'TimesFM 3.0' and multivariate AI.FORECAST; who accepted "+
+		"and when is recorded (also CLOUDBURROW_ACCEPT_TIMESFM_NONCOMMERCIAL_TERMS=Y)")
+	fs.BoolVar(&r.acceptTabFM, "accept-tabfm-noncommercial-terms", false, "accept the TabFM Non-Commercial License v1.0 ("+TabFMTermsURL+") yourself, "+
+		"which forbids production and commercial use: the instance then downloads google/tabfm-1.1.0-pytorch (CLOUDBURROW_TABFM_VERSION=1.0.0: "+
+		"-1.0.0-pytorch) at its pinned revision and hashes and serves BigQuery's AI.EVALUATE TabFM form; who accepted and when is recorded "+
+		"(also CLOUDBURROW_ACCEPT_TABFM_NONCOMMERCIAL_TERMS=Y)")
+	fs.StringVar(&r.tabfmVersion, "tabfm-version", "", "the TabFM checkpoint BigQuery's AI.EVALUATE TabFM form runs on once its licence is accepted: 1.1.0 (default) or 1.0.0 (also CLOUDBURROW_TABFM_VERSION)")
 	fs.BoolVar(&r.acceptOmniTerms, "accept-alloydb-omni-terms", false, "accept Google's AlloyDB Omni licence terms ("+OmniTermsURL+") yourself, for the AlloyDB clusters this instance creates: their instances then run Google's AlloyDB Omni image instead of PostgreSQL; who accepted and when is recorded with each cluster (also CLOUDBURROW_ACCEPT_ALLOYDB_OMNI_TERMS=Y)")
+	fs.BoolVar(&r.acceptOracle, "accept-oracle-instant-client-terms", false, "accept Oracle's licence terms for Oracle Instant Client ("+OracleInstantClientTermsURL+") yourself, for the AlloyDB clusters this instance creates: their PostgreSQL servers then run an image that downloads Instant Client and builds oracle_fdw 1.2 with it; who accepted and when is recorded with each cluster (also CLOUDBURROW_ACCEPT_ORACLE_INSTANT_CLIENT_TERMS=Y)")
 	fs.BoolVar(&r.cbHostSteps, "cloudbuild-host-steps", false, "let Cloud Build run steps other than docker build, docker push and pack, for builds submitted from this machine's loopback only; each runs as a container with the host's Docker socket, which gives it control of the host (unsafe)")
 	fs.BoolVar(&r.allowUnconfined, "allow-unconfined-containers", false, "let the Dataproc DOCKER optional component run each node's Docker daemon with seccomp, AppArmor and the /proc and /sys masks unconfined, which weakens the isolation between those containers and this machine (unsafe; also CLOUDBURROW_ALLOW_UNCONFINED_CONTAINERS=true)")
 	fs.StringVar(&r.appEngineURL, "appengine-url", "", "base URL of a local HTTP server standing in for the App Engine app, such as http://localhost:8080: Cloud Tasks and Cloud Scheduler deliver App Engine targets there (default: none, and every App Engine attempt fails 404)")
@@ -489,6 +514,11 @@ func refuseFileExposure(cfg *Config, path string, explicit bool, keys map[string
 			"a discovered file cannot accept Google's AlloyDB Omni licence terms (%s) on your behalf (#2207): pass "+
 			"--accept-alloydb-omni-terms (or %sACCEPT_ALLOYDB_OMNI_TERMS=Y, or name the file with --config), and remove the key", path, OmniTermsURL, EnvPrefix)
 	}
+	if !explicit && cfg.AlloyDB.AcceptOracleInstantClientTerms {
+		return fmt.Errorf("config file %s, found in the working directory, sets alloydb.acceptOracleInstantClientTerms; "+
+			"a discovered file cannot accept Oracle's licence terms for Oracle Instant Client (%s) on your behalf (#2316): pass "+
+			"--accept-oracle-instant-client-terms (or %sACCEPT_ORACLE_INSTANT_CLIENT_TERMS=Y, or name the file with --config), and remove the key", path, OracleInstantClientTermsURL, EnvPrefix)
+	}
 	if !explicit && cfg.CloudBuildHostSteps {
 		return fmt.Errorf("config file %s, found in the working directory, sets cloudbuildHostSteps; "+
 			"a discovered file cannot let builds run containers with the host's Docker socket (#1382): pass "+
@@ -584,6 +614,8 @@ func applyEnv(cfg *Config, getenv func(string) string) error {
 		{"PORT_FILESTORE", &cfg.Endpoints.Filestore},
 		{"PORT_DATAFLOW", &cfg.Endpoints.Dataflow},
 		{"PORT_DATAMIGRATION", &cfg.Endpoints.DataMigration},
+		{"PORT_MANAGEDKAFKA", &cfg.Endpoints.ManagedKafka},
+		{"PORT_MANAGEDKAFKA_BROKER", &cfg.Endpoints.ManagedKafkaBroker},
 		{"PORT_ONNX", &cfg.Endpoints.ONNX},
 		{"PORT_TFCONVERT", &cfg.Endpoints.TFConvert},
 		{"PORT_SPARK", &cfg.Endpoints.Spark},
@@ -678,6 +710,20 @@ func applyEnv(cfg *Config, getenv func(string) string) error {
 		}
 		cfg.ArtifactRegistryCleanupInterval = Duration(d)
 	}
+	if v := getenv(EnvPrefix + "ALLOYDB_KEY_CHECK_INTERVAL"); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < 0 {
+			return fmt.Errorf("%sALLOYDB_KEY_CHECK_INTERVAL: must be a duration such as 5m (got %q)", EnvPrefix, v)
+		}
+		cfg.AlloyDB.KeyCheckInterval = Duration(d)
+	}
+	if v := getenv(EnvPrefix + "ALLOYDB_VOLUME_INITIAL_MIB"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 {
+			return fmt.Errorf("%sALLOYDB_VOLUME_INITIAL_MIB: must be a number of MiB such as 10240 (got %q)", EnvPrefix, v)
+		}
+		cfg.AlloyDB.VolumeInitialMiB = n
+	}
 	// Microsoft's licence (#1916): exactly Y, as the image's own
 	// ACCEPT_EULA=Y, so nothing vaguer reads as an acceptance.
 	if v := getenv(EnvPrefix + "ACCEPT_MSSQL_EULA"); v != "" {
@@ -686,12 +732,42 @@ func applyEnv(cfg *Config, getenv func(string) string) error {
 		}
 		cfg.AcceptMSSQLEULA, cfg.Source.MSSQLEULA = true, "env"
 	}
+	// BigQuery's non-commercial models (#2295): exactly Y, as Microsoft's.
+	for _, m := range []struct {
+		name, licence, url string
+		accept             *bool
+		source             *string
+	}{
+		{"TIMESFM", "the TimesFM Non-Commercial License v1.0", TimesFMTermsURL, &cfg.AcceptTimesFMTerms, &cfg.Source.TimesFMTerms},
+		{"TABFM", "the TabFM Non-Commercial License v1.0", TabFMTermsURL, &cfg.AcceptTabFMTerms, &cfg.Source.TabFMTerms},
+	} {
+		if v := getenv(EnvPrefix + "ACCEPT_" + m.name + "_NONCOMMERCIAL_TERMS"); v != "" {
+			if v != "Y" {
+				return fmt.Errorf("%sACCEPT_%s_NONCOMMERCIAL_TERMS: must be Y, which accepts %s (%s), which forbids production and commercial use (got %q)",
+					EnvPrefix, m.name, m.licence, m.url, v)
+			}
+			*m.accept, *m.source = true, "env"
+		}
+	}
+	if v := getenv(EnvPrefix + "TABFM_VERSION"); v != "" {
+		if v != "1.0.0" && v != "1.1.0" {
+			return fmt.Errorf("%sTABFM_VERSION: must be 1.0.0 or 1.1.0, the TabFM checkpoints published (got %q)", EnvPrefix, v)
+		}
+		cfg.TabFMVersion = v
+	}
 	// Google's AlloyDB Omni terms (#2207): exactly Y, as Microsoft's.
 	if v := getenv(EnvPrefix + "ACCEPT_ALLOYDB_OMNI_TERMS"); v != "" {
 		if v != "Y" {
 			return fmt.Errorf("%sACCEPT_ALLOYDB_OMNI_TERMS: must be Y, which accepts Google's AlloyDB Omni licence terms (%s) (got %q)", EnvPrefix, OmniTermsURL, v)
 		}
 		cfg.AlloyDB.AcceptOmniTerms, cfg.Source.OmniTerms = true, "env"
+	}
+	// Oracle's Instant Client terms (#2316): exactly Y, as Google's.
+	if v := getenv(EnvPrefix + "ACCEPT_ORACLE_INSTANT_CLIENT_TERMS"); v != "" {
+		if v != "Y" {
+			return fmt.Errorf("%sACCEPT_ORACLE_INSTANT_CLIENT_TERMS: must be Y, which accepts Oracle's licence terms for Oracle Instant Client (%s) (got %q)", EnvPrefix, OracleInstantClientTermsURL, v)
+		}
+		cfg.AlloyDB.AcceptOracleInstantClientTerms, cfg.Source.OracleTerms = true, "env"
 	}
 	if v := getenv(EnvPrefix + "CLOUDBUILD_HOST_STEPS"); v != "" {
 		b, err := strconv.ParseBool(v)
@@ -770,6 +846,8 @@ func applyFlags(cfg *Config, raw *rawFlags, set map[string]bool) {
 		{"port-filestore", raw.filestore, &cfg.Endpoints.Filestore},
 		{"port-dataflow", raw.dataflow, &cfg.Endpoints.Dataflow},
 		{"port-datamigration", raw.dataMigration, &cfg.Endpoints.DataMigration},
+		{"port-managedkafka", raw.managedKafka, &cfg.Endpoints.ManagedKafka},
+		{"port-managedkafka-broker", raw.managedKafkaBkr, &cfg.Endpoints.ManagedKafkaBroker},
 		{"port-onnx", raw.onnx, &cfg.Endpoints.ONNX},
 		{"port-tfconvert", raw.tfconvert, &cfg.Endpoints.TFConvert},
 		{"port-spark", raw.spark, &cfg.Endpoints.Spark},
@@ -868,11 +946,39 @@ func applyFlags(cfg *Config, raw *rawFlags, set map[string]bool) {
 	if set["allow-unconfined-containers"] {
 		cfg.AllowUnconfinedContainers = raw.allowUnconfined
 	}
+	if set["alloydb-key-check-interval"] {
+		cfg.AlloyDB.KeyCheckInterval = Duration(raw.adbKeyCheck)
+	}
+	if set["alloydb-volume-initial-mib"] {
+		cfg.AlloyDB.VolumeInitialMiB = raw.adbVolumeMiB
+	}
 	if set["accept-alloydb-omni-terms"] {
 		cfg.AlloyDB.AcceptOmniTerms = raw.acceptOmniTerms
 		cfg.Source.OmniTerms = ""
 		if raw.acceptOmniTerms {
 			cfg.Source.OmniTerms = "flag"
+		}
+	}
+	if set["tabfm-version"] {
+		cfg.TabFMVersion = raw.tabfmVersion
+	}
+	if set["accept-timesfm-noncommercial-terms"] {
+		cfg.AcceptTimesFMTerms, cfg.Source.TimesFMTerms = raw.acceptTimesFM, ""
+		if raw.acceptTimesFM {
+			cfg.Source.TimesFMTerms = "flag"
+		}
+	}
+	if set["accept-tabfm-noncommercial-terms"] {
+		cfg.AcceptTabFMTerms, cfg.Source.TabFMTerms = raw.acceptTabFM, ""
+		if raw.acceptTabFM {
+			cfg.Source.TabFMTerms = "flag"
+		}
+	}
+	if set["accept-oracle-instant-client-terms"] {
+		cfg.AlloyDB.AcceptOracleInstantClientTerms = raw.acceptOracle
+		cfg.Source.OracleTerms = ""
+		if raw.acceptOracle {
+			cfg.Source.OracleTerms = "flag"
 		}
 	}
 	if set["accept-mssql-eula"] {

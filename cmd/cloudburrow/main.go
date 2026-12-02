@@ -306,6 +306,10 @@ func run(args []string, stdout, stderr io.Writer) error {
 	case "cloud":
 		return runCloud(args[1:], stdout, stderr)
 
+	case "selftest":
+		// A release check, deliberately not in the usage (selftest.go).
+		return runSelfTest(args[1:], stdout, stderr)
+
 	case "logs":
 		if hasHelpFlag(args[1:]) {
 			return printCommandHelp(stdout, "logs")

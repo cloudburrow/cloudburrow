@@ -68,7 +68,7 @@ func newJDBCSource(t *testing.T, h *Harness, ctx context.Context, p, suffix stri
 	}
 	name := "df-jdbc-" + suffix
 	in := createSQLInstance(t, svc, p, &sqladmin.DatabaseInstance{Name: name, DatabaseVersion: "POSTGRES_17", Region: "us-central1",
-		Settings: &sqladmin.Settings{Tier: "db-custom-1-3840", IpConfiguration: &sqladmin.IpConfiguration{Ipv4Enabled: true,
+		RootPassword: pgRootPassword, Settings: &sqladmin.Settings{Tier: "db-custom-1-3840", IpConfiguration: &sqladmin.IpConfiguration{Ipv4Enabled: true,
 			PrivateNetwork: "projects/" + p + "/global/networks/default", AllocatedIpRange: rng}}})
 	// The range is released once the instance is gone (createSQLInstance's
 	// cleanup runs first).
@@ -169,7 +169,7 @@ func TestDataflowProvidedJdbcToBigQuery(t *testing.T) {
 	}
 	params := func(out string) map[string]string {
 		return map[string]string{"driverJars": driver, "driverClassName": "org.postgresql.Driver", "connectionURL": src.url(),
-			"username": "postgres", "password": "x", "query": "SELECT name, age FROM people", "outputTable": out,
+			"username": "postgres", "password": pgRootPassword, "query": "SELECT name, age FROM people", "outputTable": out,
 			"bigQueryLoadingTemporaryDirectory": "gs://" + bucket + "/bqtmp"}
 	}
 	launch := func(t *testing.T, job string, p map[string]string, env *dataflowpb.RuntimeEnvironment) string {
@@ -260,7 +260,7 @@ func TestDataflowProvidedJdbcToBigQuery(t *testing.T) {
 		return topic, sub
 	}
 	conn := map[string]string{"driverJars": driver, "driverClassName": "org.postgresql.Driver", "connectionUrl": src.url(),
-		"username": "postgres", "password": "x"}
+		"username": "postgres", "password": pgRootPassword}
 
 	t.Run("Jdbc_to_PubSub", func(t *testing.T) {
 		topic, sub := topicSub(t, "jdbc-out")

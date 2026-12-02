@@ -55,6 +55,12 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		s.ServeIAPRedirect(w, r)
 		return
 	}
+	if strings.HasPrefix(r.URL.Path, IAPWorkforceCallbackPrefix) {
+		// A workforce provider's sign-in callback for IAP, as on
+		// auth.cloud.google (#2298).
+		s.ServeIAPWorkforceCallback(w, r)
+		return
+	}
 	if r.URL.Path == IAPKeysPath {
 		// The keys of IAP's signed headers (#2160).
 		s.serveIAPKeys(w, r)
@@ -68,11 +74,15 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	parts := strings.Split(strings.Trim(strings.TrimPrefix(r.URL.Path, Prefix), "/"), "/")
-	if len(parts) < 2 || parts[0] != "projects" {
+	org := len(parts) >= 3 && parts[0] == "locations" && parts[1] == "global"
+	if !org && (len(parts) < 2 || parts[0] != "projects") {
 		writeError(w, unimplemented("%s %s is not a Compute Engine method served here", r.Method, r.URL.Path))
 		return
 	}
-	c := call{method: r.Method, project: parts[1], parts: parts[2:], query: r.URL.Query()}
+	c := call{method: r.Method, query: r.URL.Query()}
+	if !org {
+		c.project, c.parts = parts[1], parts[2:]
+	}
 	if r.Body != nil && (r.Method == http.MethodPost || r.Method == http.MethodPatch || r.Method == http.MethodPut) {
 		b, err := io.ReadAll(io.LimitReader(r.Body, 4<<20))
 		if err != nil {
@@ -89,10 +99,18 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if c.body == nil {
 		c.body = obj{}
 	}
-	if rel := opWaitTarget(c); rel != "" {
-		s.waitOp(r.Context(), rel)
+	var out obj
+	var err error
+	if org {
+		// The organization-level API: hierarchical firewall policies and
+		// their operations (#2359, fwpolicies.go).
+		out, err = s.DoOrg(r.Method, parts[2:], c.query, c.body)
+	} else {
+		if rel := opWaitTarget(c); rel != "" {
+			s.waitOp(r.Context(), rel)
+		}
+		out, err = s.Do(c)
 	}
-	out, err := s.Do(c)
 	if err != nil {
 		writeError(w, err)
 		return
@@ -247,6 +265,14 @@ func (s *Server) doLocked(c call) (obj, error) {
 	case n == 1 && xpnMethod(p[0]):
 		// Shared VPC (#2140, xpn.go).
 		return s.xpn(c)
+	case n >= 2 && p[0] == "global" && p[1] == "firewallPolicies":
+		// Global network firewall policies (#2359, fwpolicies.go).
+		return s.firewallPolicies(c, fpLoc{kind: fpGlobal, project: c.project}, p[2:])
+	case n >= 3 && p[0] == "regions" && p[2] == "firewallPolicies" && IsRegion(p[1]):
+		// Regional network firewall policies (#2359).
+		return s.firewallPolicies(c, fpLoc{kind: fpRegion, project: c.project, region: p[1]}, p[3:])
+	case n == 4 && get && p[0] == "global" && p[1] == "networks" && p[3] == "getEffectiveFirewalls":
+		return s.networkEffectiveFirewalls(c, p[2])
 	case n >= 2 && p[0] == "global":
 		coll := p[1]
 		rel := "projects/" + c.project + "/global/" + coll
@@ -548,6 +574,14 @@ func (s *Server) aggregated(c call, coll string) (obj, error) {
 		m, kind = s.res, "compute#autoscalerAggregatedList"
 	case "serviceAttachments":
 		m, kind = s.res, "compute#serviceAttachmentAggregatedList"
+	case "firewallPolicies":
+		// Network firewall policies, global and regional (#2359).
+		m, kind = s.res, "compute#networkFirewallPolicyAggregatedList"
+		for k, o := range s.res {
+			if strings.Contains(k, "/firewallPolicies/") {
+				s.fpRefreshLocked(o)
+			}
+		}
 	default:
 		return nil, unimplemented("aggregated/%s is not served", coll)
 	}

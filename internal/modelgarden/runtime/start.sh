@@ -5,9 +5,19 @@
 # (requirements.txt, from PyPI and PyTorch's CPU index, cached on the node)
 # into a virtual environment, downloads the model from Hugging Face at its
 # pinned revision when the runtime does not do so itself, and starts the
-# server on $AIP_HTTP_PORT. RUNTIME names the runtime: hf-pytorch, mlx or
-# onnx.
+# server on $AIP_HTTP_PORT. RUNTIME names the runtime: hf-pytorch, mlx,
+# onnx, timesfm, timesfm-v1, timesfm3 or tabfm.
+#
+# timesfm3 and tabfm serve models whose licence the end user accepted
+# (#2295): their checkpoint is fetched first, with Python's standard
+# library, at its pinned revision and checked against its pinned hashes
+# (fetch_pinned.py), and nothing else runs when that fails.
 set -eu
+case "$RUNTIME" in
+timesfm3 | tabfm)
+	python /etc/cloudburrow/fetch_pinned.py /data/model
+	;;
+esac
 export PIP_DISABLE_PIP_VERSION_CHECK=1 PIP_NO_INPUT=1 PIP_ROOT_USER_ACTION=ignore PIP_CACHE_DIR=/cache/pip
 echo "cloudburrow: installing the ${RUNTIME} serving runtime"
 python -m venv /opt/runtime
@@ -30,6 +40,16 @@ mlx)
 onnx)
 	python /etc/cloudburrow/fetch.py /data/model
 	exec python /etc/cloudburrow/onnx_server.py /data/model
+	;;
+timesfm | timesfm-v1)
+	python /etc/cloudburrow/fetch.py /data/model
+	exec python /etc/cloudburrow/timesfm_server.py /data/model
+	;;
+timesfm3)
+	exec python /etc/cloudburrow/timesfm3_server.py /data/model
+	;;
+tabfm)
+	exec python /etc/cloudburrow/tabfm_server.py /data/model
 	;;
 esac
 echo "cloudburrow: unknown runtime ${RUNTIME}" >&2

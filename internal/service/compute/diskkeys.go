@@ -277,3 +277,29 @@ func (s *Server) snapshotKeyLocked(snap, d, b obj, dek []byte) error {
 	snap[csekKey] = true
 	return nil
 }
+
+// vaultSealLocked gives a vault's snapshot a new data key of its own,
+// which its storage is sealed with, wrapped by the vault's key as a
+// customer-supplied key wraps one: a disk is made from it only with that
+// key as sourceSnapshotEncryptionKey.rawKey, which the vault gives its
+// restores. It answers the data key.
+func (s *Server) vaultSealLocked(snap obj, vaultKey string) ([]byte, error) {
+	vk, err := base64.StdEncoding.DecodeString(vaultKey)
+	if err != nil || len(vk) != 32 {
+		return nil, invalid("Invalid value for field '%s': a vault's key is 256 bits, base64.", VaultSnapshotKey)
+	}
+	dek := make([]byte, 32)
+	if _, err := rand.Read(dek); err != nil {
+		return nil, err
+	}
+	w, err := wrapCustomer(vk, dek)
+	if err != nil {
+		return nil, err
+	}
+	delete(snap, googleKeyKey)
+	snap["snapshotEncryptionKey"] = obj{"sha256": csekSHA256(vk)}
+	snap[wrappedKeyKey] = w
+	snap[csekKey] = true
+	s.rememberKeyLocked(w, dek)
+	return dek, nil
+}

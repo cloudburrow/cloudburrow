@@ -44,8 +44,17 @@ import (
 // out in, makes the rest from scratch, and then replenishes the pool. A
 // decrease of targetSize deletes running VMs in both modes. Until a VM has
 // reached its targetStatus (RUNNING, STOPPED or SUSPENDED) the group is
-// not stable; a new pool VM's currentAction is STOPPING or SUSPENDING
-// ("scheduled to be stopped") through its initial delay. Scale out pool
+// not stable. Through a pool VM's lifecycle (#2314, the v1 ManagedInstance
+// currentAction and targetStatus enums, read 2026-11-30): targetStatus is
+// STOPPED or SUSPENDED from its creation ("a new VM is created with the
+// intended target state of SUSPENDED or TERMINATED"), currentAction
+// CREATING until the group has made it; STARTING or RESUMING (targetStatus
+// RUNNING) as the group takes it into its running VMs; DELETING
+// (targetStatus DELETED) as the pool shrinks. UNVERIFIED (re-read 2026-11-30;
+// Google documents no listing of a VM in its initial delay, nor of one at
+// rest): through the initial delay currentAction is STOPPING or
+// SUSPENDING, the action the group has "scheduled for the instance"; once
+// stopped or suspended it is NONE, the enum's only value for no action. Scale out pool
 // mode is refused with a second instance template (a canary), and the
 // pool with repairs turned off. With an autoscaler, stopping or suspending
 // VMs keeps targetSize: the group "immediately creates new VMs to maintain
@@ -175,12 +184,20 @@ func poolOf(o obj) string {
 }
 
 // poolMemberLocked is what a member of a manager is in its standby pool
-// as: a VM, or one it is making (again) to stop or suspend.
+// as: a VM, or one it is making (again) to stop or suspend. A VM the
+// group is still making for its pool (it exists, PROVISIONING or STAGING,
+// but its creation's outcome is not yet seen) is in the pool from the
+// start, as "a new VM is created with the intended target state of
+// SUSPENDED or TERMINATED" (suspended-and-stopped-vms-in-mig, read
+// 2026-11-30): it was listed targetStatus RUNNING and counted among the
+// group's running VMs until it booted (#2314).
 func (s *Server) poolMemberLocked(m obj, vm string) string {
-	if o, ok := s.res[vm]; ok {
-		return poolOf(o)
-	}
 	e := pendingEntry(m, vm)
+	if o, ok := s.res[vm]; ok {
+		if h := poolOf(o); h != "" || e == nil {
+			return h
+		}
+	}
 	if h := str(e, "hold"); h != "" {
 		return h
 	}
@@ -211,11 +228,15 @@ func (s *Server) poolMembersLocked(rel string, m obj) map[string][]string {
 	return out
 }
 
-// activeOf are the VMs of vms not in their group's standby pool.
-func (s *Server) activeOf(vms []string) []string {
+// activeOf are the VMs of manager m's vms not in its standby pool. A VM
+// the group is still making for its pool counts in the pool from the
+// start (poolMemberLocked): it was counted among the running VMs
+// targetSize covers from its boot until the group saw its creation finish
+// (#2314).
+func (s *Server) activeOf(m obj, vms []string) []string {
 	var out []string
 	for _, vm := range vms {
-		if poolOf(s.res[vm]) == "" {
+		if s.poolMemberLocked(m, vm) == "" {
 			out = append(out, vm)
 		}
 	}
@@ -230,6 +251,49 @@ func targetStatusOf(pool string) string {
 		return pool
 	}
 	return "RUNNING"
+}
+
+// targetStatusLocked is listManagedInstances' targetStatus of a manager's
+// member vm (o nil while the group has yet to make it), as the v1
+// ManagedInstance.targetStatus enum documents it (read 2026-11-30):
+// DELETED ("will eventually be DELETED") for a VM the group deletes, a
+// standby pool VM it deletes as the pool shrinks among them; STOPPED
+// ("will eventually reach status TERMINATED") or SUSPENDED for a pool VM
+// from its creation through its initial delay and at rest; RUNNING
+// otherwise, a pool VM being started or resumed among them; ABANDONED
+// ("will eventually be ABANDONED, i.e. dissociated from the managed
+// instance group") for a VM abandonInstances is taking out (#2319).
+func (s *Server) targetStatusLocked(m obj, vm string, o obj) string {
+	if abandoning(o) {
+		return "ABANDONED"
+	}
+	if o != nil && (o["_deleting"] == true || (o["_drain"] != nil && str(drainOf(o), "action") == "DELETING")) {
+		return "DELETED"
+	}
+	return targetStatusOf(s.poolMemberLocked(m, vm))
+}
+
+// memberActionLocked is listManagedInstances' currentAction of a
+// manager's VM o: its own (currentActionLocked), or, while the group has
+// yet to see the outcome of the creation that made it, that creation's
+// (CREATING or RECREATING; "the managed instance group is creating this
+// instance"): between the VM's boot and the group taking it for made it
+// was listed NONE, a pool VM RUNNING with targetStatus STOPPED or
+// SUSPENDED and no action (#2314).
+func (s *Server) memberActionLocked(m obj, vm string, o obj) string {
+	a := s.currentActionLocked(vm, o)
+	if e := pendingEntry(m, vm); a == "NONE" && e != nil && e["inFlight"] == true && str(e, "action") != "" {
+		return str(e, "action")
+	}
+	return a
+}
+
+// atTargetStatus is whether a VM's status is its targetStatus t (STOPPED
+// is status TERMINATED): "the instance group manager will not be
+// identified as stable till each managed instance reaches its
+// targetStatus".
+func atTargetStatus(status, t string) bool {
+	return status == map[string]string{"RUNNING": stRunning, "STOPPED": stTerminated, "SUSPENDED": stSuspended}[t]
 }
 
 // atRestLocked is whether a pooled VM has reached its pool's status and

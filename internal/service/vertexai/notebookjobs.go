@@ -61,7 +61,6 @@ import (
 	"google.golang.org/genproto/googleapis/rpc/status"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/protobuf/proto"
-	"google.golang.org/protobuf/types/known/durationpb"
 	"google.golang.org/protobuf/types/known/emptypb"
 	"google.golang.org/protobuf/types/known/timestamppb"
 
@@ -85,6 +84,18 @@ type NotebookExecutor interface {
 	// project and returns the executed notebook; when a cell raises it
 	// returns the notebook up to that cell with the error.
 	Run(ctx context.Context, key, project string, notebook []byte, o NotebookRuntimeOptions) ([]byte, error)
+}
+
+// ExecutionTimeout is how long j may run: its execution_timeout, or 24
+// hours. The default is applied, not stored: an execution created without
+// one answers none, as Google's does (Terraform's
+// google_colab_notebook_execution, whose execution_timeout is optional and
+// not computed, plans clean over its provider's own sample only so, #1578).
+func ExecutionTimeout(j *aiplatformpb.NotebookExecutionJob) time.Duration {
+	if t := j.GetExecutionTimeout(); t != nil {
+		return t.AsDuration()
+	}
+	return defaultExecutionTimeout
 }
 
 const (
@@ -203,9 +214,6 @@ func (st *notebookStore) checkJob(prefix, parent string, j *aiplatformpb.Noteboo
 	if t := j.GetExecutionTimeout(); t != nil && t.AsDuration() <= 0 {
 		return apierror.InvalidArgument("%sexecution_timeout must be positive", prefix)
 	}
-	if j.ExecutionTimeout == nil {
-		j.ExecutionTimeout = durationpb.New(defaultExecutionTimeout)
-	}
 	switch env := j.GetEnvironmentSpec().(type) {
 	case *aiplatformpb.NotebookExecutionJob_NotebookRuntimeTemplateResourceName:
 		t, err := st.template(env.NotebookRuntimeTemplateResourceName)
@@ -289,7 +297,7 @@ func (s *Server) createJob(parent, id string, in *aiplatformpb.NotebookExecution
 	if schedule != "" {
 		j.ScheduleResourceName = schedule
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), j.GetExecutionTimeout().AsDuration())
+	ctx, cancel := context.WithTimeout(context.Background(), ExecutionTimeout(j))
 	e := &jobEntry{Job: j, cancel: cancel, runAs: runAs}
 	st.jobs[name] = e
 	st.save()
@@ -342,7 +350,7 @@ func (s *Server) runJob(ctx context.Context, e *jobEntry, project string) {
 	}
 	out, runErr := x.Run(ctx, "colab-exec/"+j.GetName(), project, nb, opts)
 	if ctx.Err() == context.DeadlineExceeded {
-		runErr = &apierror.Error{Code: codes.DeadlineExceeded, Message: fmt.Sprintf("the execution ran longer than its execution_timeout of %s", j.GetExecutionTimeout().AsDuration())}
+		runErr = &apierror.Error{Code: codes.DeadlineExceeded, Message: fmt.Sprintf("the execution ran longer than its execution_timeout of %s", ExecutionTimeout(j))}
 	} else if ctx.Err() != nil {
 		st.setJob(e, aiplatformpb.JobState_JOB_STATE_CANCELLED, &apierror.Error{Code: codes.Canceled, Message: "the execution was deleted"})
 		return

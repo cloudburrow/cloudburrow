@@ -17,20 +17,29 @@ import (
 )
 
 // DefaultVersion is a new cluster's database version when the request
-// names none. UNVERIFIED: the API reference says only that "a default
-// database version will be used"; gcloud's reference names POSTGRES_16.
-// (re-read 2026-11-23: docs.cloud.google.com/alloydb/docs/reference/rest.)
-const DefaultVersion = alloydbpb.DatabaseVersion_POSTGRES_16
+// names none: PostgreSQL 18, which Google's version policy names the
+// default for new clusters ("PostgreSQL 18 (default)",
+// docs.cloud.google.com/alloydb/docs/db-version-policies, re-read
+// 2026-11-29, #2291). The API reference says only that "a default database
+// version will be used", and gcloud's --database-version names no default
+// (docs.cloud.google.com/sdk/gcloud/reference/alloydb/clusters/create,
+// re-read 2026-11-29), so gcloud, Terraform (database_version is optional
+// and computed) and the console all take this one. A request that asks
+// for the AlloyDB Omni engine and names no version takes OmniDefaultVersion
+// instead (omni.go).
+const DefaultVersion = alloydbpb.DatabaseVersion_POSTGRES_18
 
 // supportedVersions are the major versions a new cluster may have: those
-// Google lists as generally available for new clusters
+// Google lists for new clusters
 // (docs.cloud.google.com/alloydb/docs/db-version-policies, read
-// 2026-11-23), each served by the PostgreSQL image of that version.
+// 2026-11-23; re-read 2026-11-29, which lists PostgreSQL 18 too, #2286),
+// each served by the PostgreSQL image of that version.
 var supportedVersions = map[alloydbpb.DatabaseVersion]bool{
 	alloydbpb.DatabaseVersion_POSTGRES_14: true,
 	alloydbpb.DatabaseVersion_POSTGRES_15: true,
 	alloydbpb.DatabaseVersion_POSTGRES_16: true,
 	alloydbpb.DatabaseVersion_POSTGRES_17: true,
+	alloydbpb.DatabaseVersion_POSTGRES_18: true,
 }
 
 // defaultRecoveryWindowDays is continuous backup's default window.
@@ -58,10 +67,19 @@ func (s *Server) CreateCluster(ctx context.Context, req *alloydbpb.CreateCluster
 	if c == nil {
 		c = &alloydbpb.Cluster{}
 	}
+	if c.GetDatabaseVersion() == alloydbpb.DatabaseVersion_DATABASE_VERSION_UNSPECIFIED && explicitOmni(ctx) {
+		c.DatabaseVersion = OmniDefaultVersion
+	}
 	if err := s.prepareCluster(project, c); err != nil {
 		return nil, err
 	}
 	name := req.GetParent() + "/clusters/" + req.GetClusterId()
+	// The customer-managed keys (#2313): checked, and the cluster's data
+	// key sealed with its key's primary version, before it is recorded.
+	own, continuous, err := s.sealConfig(ctx, project, location, name, c)
+	if err != nil {
+		return nil, err
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if op, ok := s.replay(req.GetRequestId()); ok {
@@ -74,10 +92,18 @@ func (s *Server) CreateCluster(ctx context.Context, req *alloydbpb.CreateCluster
 	if err != nil {
 		return nil, err
 	}
+	// oracle_fdw, under the user's acceptance of Oracle Instant Client's
+	// terms (#2316).
+	oracle, err := s.oracleFor(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if req.GetValidateOnly() {
 		return s.validateOnly(req.GetParent(), "create", name), nil
 	}
 	s.recordOmni(name, omni)
+	s.recordOracle(name, oracle)
+	s.setClusterKeys(name, own, continuous)
 	password := c.GetInitialUser().GetPassword()
 	user := c.GetInitialUser().GetUser()
 	s.stampCluster(name, c, location)
@@ -168,7 +194,7 @@ func (s *Server) stampCluster(name string, c *alloydbpb.Cluster, location string
 		cb.RecoveryWindowDays = defaultRecoveryWindowDays
 	}
 	s.stampContinuous(c)
-	c.EncryptionInfo = encryptionInfo(c.GetEncryptionConfig())
+	c.EncryptionInfo = encryptionInfo(s.dataKeys[name])
 	if p := c.GetAutomatedBackupPolicy(); p != nil {
 		if p.Location == "" {
 			p.Location = location
@@ -194,16 +220,31 @@ func (s *Server) stampContinuous(c *alloydbpb.Cluster) {
 	if info == nil || info.EnabledTime == nil {
 		info = &alloydbpb.ContinuousBackupInfo{EnabledTime: timestamppb.New(s.now()), Schedule: allDays}
 	}
-	info.EncryptionInfo = encryptionInfo(c.GetContinuousBackupConfig().GetEncryptionConfig())
+	info.EncryptionInfo = encryptionInfo(s.dataKeys[continuousKeyName(c.GetName())])
 	c.ContinuousBackupInfo = info
 }
 
-func encryptionInfo(cfg *alloydbpb.EncryptionConfig) *alloydbpb.EncryptionInfo {
-	if k := cfg.GetKmsKeyName(); k != "" {
-		return &alloydbpb.EncryptionInfo{EncryptionType: alloydbpb.EncryptionInfo_CUSTOMER_MANAGED_ENCRYPTION,
-			KmsKeyVersions: []string{k + "/cryptoKeyVersions/1"}}
+// continuousKeyOf is the key c's continuous backup is encrypted with, ""
+// for Google's default or continuous backup off.
+func continuousKeyOf(c *alloydbpb.Cluster) string {
+	if cb := c.GetContinuousBackupConfig(); cb != nil && cb.Enabled != nil && !cb.GetEnabled() {
+		return ""
 	}
-	return &alloydbpb.EncryptionInfo{EncryptionType: alloydbpb.EncryptionInfo_GOOGLE_DEFAULT_ENCRYPTION}
+	if k := c.GetContinuousBackupConfig().GetEncryptionConfig().GetKmsKeyName(); k != "" {
+		return k
+	}
+	return c.GetEncryptionConfig().GetKmsKeyName()
+}
+
+// setClusterKeys records a new cluster's data keys; the caller holds mu.
+func (s *Server) setClusterKeys(name string, own, continuous *dataKey) {
+	s.forgetKeys(name)
+	if own != nil {
+		s.dataKeys[name] = own
+	}
+	if continuous != nil {
+		s.dataKeys[continuousKeyName(name)] = continuous
+	}
 }
 
 // projectNumber is a stable 12-digit number derived from uid, for the
@@ -333,7 +374,7 @@ func toSnake(p string) string {
 
 func keys[V any](m map[string]V) []string { return sortedKeys(m, "") }
 
-func (s *Server) UpdateCluster(_ context.Context, req *alloydbpb.UpdateClusterRequest) (*longrunningpb.Operation, error) {
+func (s *Server) UpdateCluster(ctx context.Context, req *alloydbpb.UpdateClusterRequest) (*longrunningpb.Operation, error) {
 	in := req.GetCluster()
 	m := clusterRE.FindStringSubmatch(in.GetName())
 	if m == nil {
@@ -385,8 +426,34 @@ func (s *Server) UpdateCluster(_ context.Context, req *alloydbpb.UpdateClusterRe
 	if err := checkMaintenance(next.GetMaintenanceUpdatePolicy()); err != nil {
 		return nil, err
 	}
+	// A changed continuous backup key gets a data key of its own, and a
+	// changed automated backup key is checked (#2313).
+	reseal := continuousKeyOf(next) != continuousKeyOf(c)
+	var continuous *dataKey
+	if reseal {
+		probe := clone(next)
+		if cb := probe.GetContinuousBackupConfig(); cb != nil && cb.Enabled == nil {
+			cb.Enabled = proto.Bool(true)
+		}
+		var err error
+		if continuous, err = s.continuousKey(ctx, m[1], m[2], c.GetName(), probe); err != nil {
+			return nil, err
+		}
+	}
+	if k := next.GetAutomatedBackupPolicy().GetEncryptionConfig().GetKmsKeyName(); k != "" && k != c.GetAutomatedBackupPolicy().GetEncryptionConfig().GetKmsKeyName() {
+		if err := s.checkKey(ctx, m[1], m[2], "cluster.automated_backup_policy.encryption_config.kms_key_name", k); err != nil {
+			return nil, err
+		}
+	}
 	if req.GetValidateOnly() {
 		return s.validateOnly(locationOf(c.GetName()), "update", c.GetName()), nil
+	}
+	if reseal {
+		if continuous != nil {
+			s.dataKeys[continuousKeyName(c.GetName())] = continuous
+		} else {
+			delete(s.dataKeys, continuousKeyName(c.GetName()))
+		}
 	}
 	if cb := next.GetContinuousBackupConfig(); cb != nil {
 		if cb.Enabled == nil {
@@ -490,7 +557,7 @@ func (s *Server) DeleteCluster(_ context.Context, req *alloydbpb.DeleteClusterRe
 	}
 	var servers []string
 	for _, k := range insts {
-		servers = append(servers, serverName(k))
+		servers = append(servers, serversOf(s.instances[k])...)
 	}
 	name := c.GetName()
 	s.background(op.Name, func(ctx context.Context) error {
@@ -515,6 +582,7 @@ func (s *Server) DeleteCluster(_ context.Context, req *alloydbpb.DeleteClusterRe
 				s.releaseAddress(in)
 			}
 			delete(s.instances, k)
+			delete(s.autoscale, k)
 			delete(s.epochs, k)
 		}
 		if c, ok := s.clusters[name]; ok && c.GetClusterType() == alloydbpb.Cluster_SECONDARY {
@@ -526,7 +594,9 @@ func (s *Server) DeleteCluster(_ context.Context, req *alloydbpb.DeleteClusterRe
 		delete(s.clusters, name)
 		delete(s.passwords, name)
 		delete(s.omni, name)
+		delete(s.oracle, name)
 		delete(s.lastAuto, name)
+		s.forgetKeys(name)
 		if d := s.restores[name]; d != "" && strings.HasPrefix(d, s.restoreRoot()) {
 			_ = os.RemoveAll(d)
 		}
@@ -571,6 +641,10 @@ func (s *Server) RestoreCluster(ctx context.Context, req *alloydbpb.RestoreClust
 		dir       string
 		password  string // the postgres user's, which the restored data keeps
 		srcUsers  []*alloydbpb.User
+		// srcKey seals the restored data (#2313): the backup's data key,
+		// or the source's continuous backup's; dek is it unwrapped.
+		srcKey *dataKey
+		dek    []byte
 	)
 	bdr, isBDR, err := s.bdrRestoreSource(req, c)
 	if err != nil {
@@ -581,7 +655,7 @@ func (s *Server) RestoreCluster(ctx context.Context, req *alloydbpb.RestoreClust
 		// A Backup and DR backup or data source (#1524): a new cluster,
 		// whose primary is created next.
 		c.DatabaseVersion = bdr.version
-		dir, srcServer, at = bdr.dir, bdr.server, bdr.at
+		dir, srcServer, at, dek = bdr.dir, bdr.server, bdr.at, bdr.key
 		if srcServer != "" {
 			srcUsers = s.usersOf(bdr.fromCluster)
 		}
@@ -605,6 +679,13 @@ func (s *Server) RestoreCluster(ctx context.Context, req *alloydbpb.RestoreClust
 		c.Source = &alloydbpb.Cluster_BackupSource{BackupSource: &alloydbpb.BackupSource{BackupName: b.GetName(), BackupUid: b.GetUid()}}
 		dir = s.backupDir(b)
 		password = s.passwords[b.GetName()]
+		// "To restore a CMEK-enabled backup, both the key and key version
+		// that was used to encrypt the backup must be available."
+		if srcKey = s.dataKeys[b.GetName()]; srcKey != nil {
+			if _, err := s.openNamed(b.GetName()); err != nil {
+				return nil, apierror.FailedPrecondition("backup %s cannot be restored: %v", b.GetName(), apierror.From(err).Message)
+			}
+		}
 	case req.GetContinuousBackupSource() != nil:
 		src, err := s.cluster(req.GetContinuousBackupSource().GetCluster())
 		if err != nil {
@@ -625,6 +706,11 @@ func (s *Server) RestoreCluster(ctx context.Context, req *alloydbpb.RestoreClust
 		srcServer = serverName(p.GetName())
 		c.DatabaseVersion = src.GetDatabaseVersion()
 		password = s.passwords[src.GetName()]
+		if srcKey = s.dataKeys[continuousKeyName(src.GetName())]; srcKey != nil {
+			if dek, err = s.openNamed(continuousKeyName(src.GetName())); err != nil {
+				return nil, apierror.FailedPrecondition("cluster %s's continuous backup cannot be restored: %v", src.GetName(), apierror.From(err).Message)
+			}
+		}
 		if s.restoreRoot() == "" {
 			return nil, apierror.FailedPrecondition("point-in-time recovery is not available: this instance keeps no backups")
 		}
@@ -646,10 +732,30 @@ func (s *Server) RestoreCluster(ctx context.Context, req *alloydbpb.RestoreClust
 	if err != nil {
 		return nil, err
 	}
+	// oracle_fdw, under the user's acceptance of Oracle Instant Client's
+	// terms (#2316).
+	oracle, err := s.oracleFor(ctx)
+	if err != nil {
+		return nil, err
+	}
+	// "The restored cluster defaults to using Google-managed encryption,
+	// but you can specify a CMEK key to use instead" (#2313).
+	own, continuous, err := s.sealConfig(ctx, strings.Split(req.GetParent(), "/")[1], location, name, c)
+	if err != nil {
+		return nil, err
+	}
 	if req.GetValidateOnly() {
 		return s.validateOnly(req.GetParent(), "restore", name), nil
 	}
 	s.recordOmni(name, omni)
+	s.recordOracle(name, oracle)
+	s.setClusterKeys(name, own, continuous)
+	if srcKey != nil {
+		s.dataKeys[restoreKeyName(name)] = srcKey
+	}
+	if isBDR && bdr.key != nil {
+		s.vaultRestores[name] = bdr.source
+	}
 	s.stampCluster(name, c, location)
 	s.clusters[name] = c
 	s.addBuiltinUser(name, "")
@@ -684,10 +790,10 @@ func (s *Server) RestoreCluster(ctx context.Context, req *alloydbpb.RestoreClust
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
 		}
-		if err := writeUsers(dir, srcUsers); err != nil {
+		if err := writeUsers(dir, srcUsers, dek); err != nil {
 			return err
 		}
-		return s.opts.Engine.RecoverTo(ctx, srcServer, at, dir)
+		return s.recoverTo(ctx, srcServer, at, dir, dek)
 	}, func(err error) (proto.Message, error) {
 		bdrDone(err)
 		c, ok := s.clusters[name]
@@ -701,7 +807,8 @@ func (s *Server) RestoreCluster(ctx context.Context, req *alloydbpb.RestoreClust
 		}
 		s.restores[name] = dir
 		// The source's users, which the restored data's grants name.
-		for _, u := range readUsers(dir) {
+		restored, _ := s.restoreKey(name)
+		for _, u := range readUsers(dir, restored) {
 			id := u.GetName()[strings.LastIndex(u.GetName(), "/")+1:]
 			if _, ok := s.users[name+"/users/"+id]; ok {
 				continue
@@ -729,11 +836,35 @@ func (s *Server) UpgradeCluster(_ context.Context, req *alloydbpb.UpgradeCluster
 	if c.GetEtag() != "" && req.GetEtag() != "" && req.GetEtag() != c.GetEtag() {
 		return nil, apierror.Aborted("etag %q does not match the cluster's", req.GetEtag())
 	}
+	// In-place major version upgrades (#2291), as Google documents them
+	// (docs.cloud.google.com/alloydb/docs/upgrade-db-inplace-major-version,
+	// re-read 2026-11-29): from any supported version to any later one
+	// (14 to 15-18, 15 to 16-18, 16 to 17 or 18, 17 to 18), never on a
+	// secondary cluster ("You can't perform an in-place major version
+	// upgrade on a secondary cluster") nor on a primary with cross-region
+	// replicas ("you must drop or promote them first"). UNVERIFIED: the
+	// codes and wording of the two refusals, which Google does not show.
+	if c.GetClusterType() == alloydbpb.Cluster_SECONDARY {
+		return nil, apierror.FailedPrecondition("You can't perform an in-place major version upgrade on a secondary cluster: promote %s first", c.GetName())
+	}
+	if n := c.GetPrimaryConfig().GetSecondaryClusterNames(); len(n) > 0 {
+		return nil, apierror.FailedPrecondition("in-place major version upgrades don't support cross-region replicas: delete or promote the secondary clusters %s first",
+			strings.Join(n, ", "))
+	}
 	if !supportedVersions[req.GetVersion()] {
 		return nil, apierror.InvalidArgument("version %s is not a supported database version", req.GetVersion())
 	}
 	if req.GetVersion() <= c.GetDatabaseVersion() {
 		return nil, apierror.InvalidArgument("version %s is not newer than the cluster's %s", req.GetVersion(), c.GetDatabaseVersion())
+	}
+	if err := s.keyBlocks(c.GetName()); err != nil {
+		return nil, err
+	}
+	// The upgrade's copy of a cluster with a key is sealed with its data
+	// key (#2313).
+	dek, err := s.openNamed(c.GetName())
+	if err != nil {
+		return nil, err
 	}
 	if req.GetValidateOnly() {
 		return s.validateOnly(locationOf(c.GetName()), "upgrade", c.GetName()), nil
@@ -767,6 +898,9 @@ func (s *Server) UpgradeCluster(_ context.Context, req *alloydbpb.UpgradeCluster
 	if s.opts.BackupsDir != "" {
 		dir = filepath.Join(s.opts.BackupsDir, "upgrades", randomHex(8))
 	}
+	// precheck is whether the upgrade failed its pre-upgrade check, before
+	// any server was touched: the instances are then left running.
+	precheck := false
 	s.background(op.Name, func(ctx context.Context) error {
 		if primary == nil || s.opts.Engine == nil {
 			return nil
@@ -778,10 +912,17 @@ func (s *Server) UpgradeCluster(_ context.Context, req *alloydbpb.UpgradeCluster
 		if err := os.MkdirAll(dir, 0o700); err != nil {
 			return err
 		}
+		// "AlloyDB doesn't support upgrading clusters that use
+		// pg_largeobject_metadata": the upgrade fails, the cluster left as
+		// it was (the in-place upgrade page's limitations).
+		if err := s.checkLargeObjects(ctx, primarySpec.Server); err != nil {
+			precheck = true
+			return err
+		}
 		// pg_upgrade's outcome, by a dump of the old server loaded into a
 		// new one of the new version: the read pools are rebuilt from it.
 		e := s.opts.Engine
-		if err := e.Dump(ctx, primarySpec.Server, dir); err != nil {
+		if err := s.dump(ctx, primarySpec.Server, dir, dek); err != nil {
 			return err
 		}
 		for _, sp := range poolSpecs {
@@ -795,7 +936,7 @@ func (s *Server) UpgradeCluster(_ context.Context, req *alloydbpb.UpgradeCluster
 		if err := e.Start(ctx, primarySpec); err != nil {
 			return err
 		}
-		if err := e.Load(ctx, primarySpec.Server, dir); err != nil {
+		if err := s.loadDump(ctx, primarySpec.Server, dir, dek); err != nil {
 			return err
 		}
 		if err := s.setupPrimary(ctx, name, primarySpec.Server); err != nil {
@@ -822,7 +963,7 @@ func (s *Server) UpgradeCluster(_ context.Context, req *alloydbpb.UpgradeCluster
 			c.DatabaseVersion = from
 		}
 		for _, k := range sortedKeys(s.instances, name+"/instances/") {
-			if err != nil {
+			if err != nil && !precheck {
 				s.instances[k].State = alloydbpb.Instance_FAILED
 			} else {
 				s.instances[k].State = alloydbpb.Instance_READY
@@ -836,6 +977,50 @@ func (s *Server) UpgradeCluster(_ context.Context, req *alloydbpb.UpgradeCluster
 			Message: "Cluster upgraded from " + from.String() + " to " + c.GetDatabaseVersion().String()}, nil
 	})
 	return op, nil
+}
+
+// checkLargeObjects refuses an upgrade of a server whose databases have
+// large objects (pg_largeobject_metadata is per database), as Google's
+// pre-upgrade check does. UNVERIFIED (re-read 2026-11-29): Google's
+// wording (docs.cloud.google.com/alloydb/docs/upgrade-db-inplace-major-version).
+func (s *Server) checkLargeObjects(ctx context.Context, server string) error {
+	conn, err := s.pgConn(ctx, server, "", "")
+	if err != nil {
+		return err
+	}
+	rows, err := conn.Query(ctx, "SELECT datname FROM pg_database WHERE datallowconn AND NOT datistemplate ORDER BY datname")
+	if err != nil {
+		conn.Close(ctx)
+		return pgError(err)
+	}
+	var dbs []string
+	for rows.Next() {
+		var d string
+		if err := rows.Scan(&d); err != nil {
+			rows.Close()
+			conn.Close(ctx)
+			return pgError(err)
+		}
+		dbs = append(dbs, d)
+	}
+	rows.Close()
+	conn.Close(ctx)
+	for _, d := range dbs {
+		dc, err := s.pgConn(ctx, server, "", d)
+		if err != nil {
+			return err
+		}
+		var n int64
+		err = dc.QueryRow(ctx, "SELECT count(*) FROM pg_largeobject_metadata").Scan(&n)
+		dc.Close(ctx)
+		if err != nil {
+			return pgError(err)
+		}
+		if n > 0 {
+			return apierror.FailedPrecondition("AlloyDB doesn't support upgrading clusters that use pg_largeobject_metadata: database %q has %d large objects", d, n)
+		}
+	}
+	return nil
 }
 
 // checkMaintenance holds a maintenance update policy to the proto's

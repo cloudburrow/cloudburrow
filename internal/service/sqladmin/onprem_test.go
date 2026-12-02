@@ -3,7 +3,6 @@ package sqladmin
 import (
 	"context"
 	"net"
-	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -25,8 +24,7 @@ func TestSourceRepresentationInstance(t *testing.T) {
 		t.Fatal(err)
 	}
 	srv.EnableInstanceWrites(prov, filepath.Join(dir, "instances.json"))
-	ts := httptest.NewServer(srv)
-	defer ts.Close()
+	ts := serve(t, srv)
 	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
 	if err != nil {
 		t.Fatal(err)
@@ -197,7 +195,7 @@ func TestSourceRepresentationInstancesPersist(t *testing.T) {
 	state := filepath.Join(dir, "instances.json")
 	srv := NewServer("127.0.0.1:0", namedFake{fake: newFake(), name: "my", version: "MYSQL_8_4"})
 	srv.EnableInstanceWrites(newFakeProv(), state)
-	ts := httptest.NewServer(srv)
+	ts := serve(t, srv)
 	svc, _ := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
 	if _, err := svc.Instances.Insert("proj", &sqladmin.DatabaseInstance{Name: "ext", DatabaseVersion: "MYSQL_8_0",
 		OnPremisesConfiguration: &sqladmin.OnPremisesConfiguration{HostPort: "192.0.2.1:3306", Username: "u"}}).Do(); err != nil {

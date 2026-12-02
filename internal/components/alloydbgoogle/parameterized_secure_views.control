@@ -1,0 +1,10 @@
+# CloudBurrow's parameterized_secure_views (#2317): the name Google's
+# extensions page gives parameterized secure views (1.0); its objects are
+# parameterized_views', which CREATE EXTENSION parameterized_secure_views
+# makes too (the library adds CASCADE).
+comment = 'Parameterized secure views'
+default_version = '1.0'
+requires = 'parameterized_views'
+relocatable = true
+superuser = true
+trusted = true

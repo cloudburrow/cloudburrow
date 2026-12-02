@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 
@@ -17,8 +16,7 @@ import (
 // 400 naming the field, as Google's is; a well-formed one is a 501 naming the
 // Backup and DR Service, which no datasource can exist without.
 func TestPointInTimeRestoreChecksThenRefuses(t *testing.T) {
-	ts := httptest.NewServer(NewServer("", newFake()))
-	defer ts.Close()
+	ts := serve(t, NewServer("", newFake()))
 	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
 	if err != nil {
 		t.Fatal(err)
@@ -78,8 +76,7 @@ func TestPointInTimeRestoreResolvesTheDatasource(t *testing.T) {
 	if err := srv.EnableBackups(&fakeDumper{data: map[string]string{}}, t.TempDir(), false); err != nil {
 		t.Fatal(err)
 	}
-	ts := httptest.NewServer(srv)
-	defer ts.Close()
+	ts := serve(t, srv)
 	svc, err := sqladmin.NewService(context.Background(), option.WithEndpoint(ts.URL+"/"), option.WithoutAuthentication())
 	if err != nil {
 		t.Fatal(err)

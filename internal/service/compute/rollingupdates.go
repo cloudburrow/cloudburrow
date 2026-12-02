@@ -360,6 +360,19 @@ func (s *Server) patchManagerLocked(c call, l igLoc, rel string, m obj) (obj, er
 	if err != nil {
 		return nil, err
 	}
+	// Stateful groups (#2319): the policy merged as a JSON merge patch,
+	// and the group's stateful configuration checked against the
+	// resulting templates and update policy.
+	sp := objOf(m["statefulPolicy"])
+	_, spGiven := b["statefulPolicy"]
+	if spGiven {
+		if sp, err = mergeStatefulPolicy(sp, b["statefulPolicy"]); err != nil {
+			return nil, err
+		}
+	}
+	if err := s.checkStatefulGroupLocked(rel, sp, hasStatefulConfigLocked(obj{"_pics": m["_pics"]}), vtpls, up, l.regional()); err != nil {
+		return nil, err
+	}
 	resize := size != int(m["targetSize"].(float64)) || standby.stopped != vpcFloat(m["targetStoppedSize"]) || standby.suspended != vpcFloat(m["targetSuspendedSize"])
 	if _, ok := b["namedPorts"]; ok {
 		np, err := checkNamedPorts("resource.namedPorts", b["namedPorts"])
@@ -400,6 +413,15 @@ func (s *Server) patchManagerLocked(c call, l igLoc, rel string, m obj) (obj, er
 		m["instanceLifecyclePolicy"] = lifecycle
 	}
 	applyStandby(m, standby)
+	if spGiven {
+		if sp == nil {
+			delete(m, "statefulPolicy")
+		} else {
+			m["statefulPolicy"] = sp
+		}
+		// Applied to the group's VMs at once, without disrupting them.
+		s.applyStatefulPolicyLocked(rel, m)
+	}
 	m["fingerprint"] = newFingerprint()
 	if resize {
 		// A new targetSize or standby pool size (#2283).
@@ -533,6 +555,21 @@ func (s *Server) refreshManagedLocked(mgr string, o obj, tpl string) {
 	}
 	items := listOf(md["items"])
 	items = append(items, map[string]any{"key": "created-by", "value": mgr}, map[string]any{"key": "instance-template", "value": tpl})
+	// Its stateful metadata, over the template's (#2319).
+	if m, ok := s.res[mgr]; ok {
+		cfg := objOf(s.appliedConfig(m, str(o, "selfLink"))["metadata"])
+		for _, k := range sortedKeys(cfg) {
+			set := false
+			for _, it := range items {
+				if im := objOf(it); str(im, "key") == k {
+					im["value"], set = cfg[k], true
+				}
+			}
+			if !set {
+				items = append(items, map[string]any{"key": k, "value": cfg[k]})
+			}
+		}
+	}
 	md["items"] = items
 	md["fingerprint"] = newFingerprint()
 	md["kind"] = "compute#metadata"
@@ -559,7 +596,7 @@ func (s *Server) settledLocked(rel string) bool {
 	}
 	for _, vm := range s.managedLocked(rel) {
 		o := s.res[vm]
-		if o == nil || o["_deleting"] == true || o["_drain"] != nil || s.queued[vm] > 0 || str(o, "status") != stRunning || str(o, "_standby") != "" {
+		if o == nil || o["_deleting"] == true || abandoning(o) || o["_drain"] != nil || s.queued[vm] > 0 || str(o, "status") != stRunning || str(o, "_standby") != "" {
 			return false
 		}
 	}
@@ -570,16 +607,30 @@ func (s *Server) settledLocked(rel string) bool {
 // version's, with the action each takes under minimal and most (VMs that
 // would need more than most left out).
 func (s *Server) outdatedLocked(rel string, m obj, minimal, most string) ([]string, map[string]string, map[string]string) {
+	return s.outdatedOrPendingLocked(rel, m, minimal, most, false)
+}
+
+// outdatedOrPendingLocked is outdatedLocked, with configs set: the VMs
+// whose per-instance config is pending too (#2319), each by the more
+// disruptive of what its template and its config need.
+func (s *Server) outdatedOrPendingLocked(rel string, m obj, minimal, most string, configs bool) ([]string, map[string]string, map[string]string) {
 	live := s.liveManagedLocked(rel)
 	want := s.desiredTemplatesLocked(m, live)
 	var out []string
 	acts, tpls := map[string]string{}, map[string]string{}
 	for _, vm := range live {
 		have := instanceTemplateOf(s.res[vm])
-		if have == want[vm] {
+		ca, pending := "NONE", false
+		if configs {
+			ca, pending = s.configActionLocked(m, vm, s.res[vm])
+		}
+		if have == want[vm] && !pending {
 			continue
 		}
 		a := s.requiredAction(have, want[vm])
+		if actionRank[ca] > actionRank[a] {
+			a = ca
+		}
 		if actionRank[minimal] > actionRank[a] {
 			a = minimal
 		}
@@ -597,6 +648,17 @@ func (s *Server) outdatedLocked(rel string, m obj, minimal, most string) ([]stri
 // replacement deletes it (the group's size is made up by new VMs).
 func (s *Server) applyActionLocked(project, mgr string, m obj, vm, tpl, action string, substitute bool) error {
 	o := s.res[vm]
+	restarted := false
+	if action == "REFRESH" || action == "RESTART" {
+		// Its pending per-instance config, in place (#2319).
+		r, err := s.applyConfigInPlaceLocked(project, mgr, m, vm)
+		if err != nil {
+			return err
+		}
+		restarted = r
+	} else if action == "REPLACE" {
+		markApplyingLocked(m, vm)
+	}
 	switch action {
 	case "REFRESH":
 		s.refreshManagedLocked(mgr, o, tpl)
@@ -604,6 +666,10 @@ func (s *Server) applyActionLocked(project, mgr string, m obj, vm, tpl, action s
 		return nil
 	case "RESTART":
 		s.refreshManagedLocked(mgr, o, tpl)
+		if restarted {
+			mgrAction(o, "RESTARTING")
+			return nil
+		}
 		z := lastSeg(str(o, "zone"))
 		if _, err := s.instances(call{method: http.MethodPost, project: project, parts: []string{"zones", z, "instances", str(o, "name"), "reset"}, body: obj{}}, z); err != nil {
 			return err
@@ -629,11 +695,11 @@ func (s *Server) rollManagerLocked(project, rel string, m obj) (bool, error) {
 	size := int(m["targetSize"].(float64))
 	// targetSize counts the VMs the group has not stopped or suspended
 	// (#2275).
-	live := s.activeOf(s.liveManagedLocked(rel))
-	out, acts, tpls := s.outdatedLocked(rel, obj(m), str(up, "minimalAction"), vpcOrStr(str(up, "mostDisruptiveAllowedAction"), "REPLACE"))
+	live := s.activeOf(m, s.liveManagedLocked(rel))
+	out, acts, tpls := s.outdatedOrPendingLocked(rel, obj(m), str(up, "minimalAction"), vpcOrStr(str(up, "mostDisruptiveAllowedAction"), "REPLACE"), true)
 	if len(live) > size {
 		// Surplus after a surge: the outdated ones go first.
-		victims := s.activeOf(out)
+		victims := s.activeOf(m, out)
 		for _, vm := range live {
 			if !hasStr(victims, vm) {
 				victims = append(victims, vm)
@@ -658,6 +724,11 @@ func (s *Server) rollManagerLocked(project, rel string, m obj) (bool, error) {
 	var replace, restart []string
 	for _, vm := range out {
 		switch acts[vm] {
+		case "NONE":
+			// A per-instance config that needs no action (#2319).
+			if _, err := s.applyConfigInPlaceLocked(project, rel, m, vm); err != nil {
+				return true, err
+			}
 		case "REFRESH":
 			// In place, nothing made unavailable: all at once.
 			if err := s.applyActionLocked(project, rel, m, vm, tpls[vm], "REFRESH", substitute); err != nil {
@@ -771,10 +842,23 @@ func (s *Server) applyUpdatesLocked(c call, l igLoc, rel string, m obj) (obj, er
 	for _, vm := range targets {
 		have := instanceTemplateOf(s.res[vm])
 		a := s.requiredAction(have, want[vm])
+		// A pending per-instance config is applied too (#2319).
+		ca, pending := s.configActionLocked(m, vm, s.res[vm])
+		if actionRank[ca] > actionRank[a] {
+			a = ca
+		}
 		if actionRank[minimal] > actionRank[a] {
 			a = minimal
 		}
-		if a == "NONE" || actionRank[a] > actionRank[most] {
+		if actionRank[a] > actionRank[most] {
+			continue
+		}
+		if a == "NONE" {
+			if pending {
+				if _, err := s.applyConfigInPlaceLocked(c.project, rel, m, vm); err != nil {
+					return nil, err
+				}
+			}
 			continue
 		}
 		if err := s.applyActionLocked(c.project, rel, m, vm, want[vm], a, false); err != nil {
@@ -796,6 +880,10 @@ func (s *Server) rollOnce() {
 	}
 	// Connection draining's ends (#2226).
 	if s.finishDrainsLocked() {
+		changed = true
+	}
+	// abandonInstances' VMs leave their groups (#2319).
+	if s.finishAbandonsLocked() {
 		changed = true
 	}
 	// Autohealing (#2225).

@@ -415,6 +415,14 @@ func (ps *sqlParser) dml() (*sqlDML, error) {
 			return ps.errAt("a table name")
 		}
 		f := &sqlFrom{kind: fromTable, name: []string{name}, lo: lo}
+		// a named schema's table: schema.table
+		for ps.acceptP(".") {
+			n, ok := ps.ident()
+			if !ok {
+				return ps.errAt("a table name")
+			}
+			f.name = append(f.name, n)
+		}
 		if err := ps.itemHints(f); err != nil {
 			return err
 		}
@@ -1085,7 +1093,7 @@ func parseHintBody(body string) map[string]string {
 		if !ok {
 			continue
 		}
-		out[strings.ToUpper(strings.TrimSpace(k))] = strings.Trim(strings.TrimSpace(v), "`\"")
+		out[strings.ToUpper(strings.TrimSpace(k))] = strings.Trim(strings.TrimSpace(v), "`\"'")
 	}
 	return out
 }
@@ -2068,4 +2076,35 @@ func hasAggregate(e *sqlExpr) bool {
 		}
 	})
 	return found
+}
+
+// appendExpr parses text as an expression the statement did not write (a
+// USING join's equalities, #2340): the text is appended to the source and
+// its tokens after the statement's, so the expression's [lo, hi) and text
+// work like any other's. The parser's position is left where it was.
+func (ps *sqlParser) appendExpr(text string) (*sqlExpr, error) {
+	base := len(ps.src) + 1
+	toks, err := lexSQL(text, ps.pg)
+	if err != nil {
+		return nil, err
+	}
+	src, all, save := ps.src, ps.toks, ps.p
+	ps.src += " " + text
+	first := len(ps.toks)
+	for _, t := range toks {
+		t.start += base
+		t.end += base
+		ps.toks = append(ps.toks, t)
+	}
+	ps.p = first
+	e, err := ps.expr()
+	if err == nil && ps.peek().kind != tkEOF {
+		err = ps.errAt("the end of the expression")
+	}
+	ps.p = save
+	if err != nil {
+		ps.src, ps.toks = src, all
+		return nil, err
+	}
+	return e, nil
 }

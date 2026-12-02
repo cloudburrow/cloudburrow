@@ -198,3 +198,33 @@ func TestEnvRefusesEveryUnservedGcloudAPI(t *testing.T) {
 		}
 	}
 }
+
+// google-beta's AlloyDB endpoint is v1beta, its own base path, and
+// google's v1 (#2353): v1's JSON refuses google-beta's v1beta-only
+// Instance fields.
+func TestTerraformGoogleBetaAlloyDBIsV1beta2353(t *testing.T) {
+	cfg := formatsConfig(t, "alloydb")
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "main.tf"), []byte(`resource "google_alloydb_cluster" "c" { provider = google-beta }`+"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	files, _ := terraformProviderFiles(cfg, dir)
+	plain := files["cloudburrow_providers.tf"]
+	google, beta, ok := strings.Cut(plain, `provider "google-beta" {`)
+	if !ok {
+		t.Fatalf("no google-beta block:\n%s", plain)
+	}
+	if !strings.Contains(google, "alloydb_custom_endpoint") {
+		t.Errorf("google has no AlloyDB endpoint:\n%s", google)
+	}
+	for _, block := range []struct{ text, want string }{{google, `/v1/"`}, {beta, `/v1beta/"`}} {
+		for _, line := range strings.Split(block.text, "\n") {
+			if strings.Contains(line, "alloydb_custom_endpoint") && !strings.HasSuffix(line, block.want) {
+				t.Errorf("%s, want a base path ending %s", line, block.want)
+			}
+		}
+	}
+	if !strings.Contains(beta, "alloydb_custom_endpoint") {
+		t.Errorf("google-beta has no AlloyDB endpoint:\n%s", beta)
+	}
+}

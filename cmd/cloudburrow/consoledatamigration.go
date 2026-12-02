@@ -260,9 +260,19 @@ func (p dmsJobsProvider) jobFields(srcs, dsts []string) []console.Field {
 			Help: "A Cloud SQL destination created for this source, or an AlloyDB destination. Create one on Connection profiles."},
 		{Name: "databases", Label: "Databases to migrate", Type: "text", Section: source,
 			Help: "Comma-separated database names; empty migrates all databases (Specific databases, #2257)."},
-		{Name: "dumpFlags", Label: "Dump flags", Type: "text", Section: source,
+		// Customize full dump configuration's Full dump method (#2257):
+		// "Set Full dump method to Physical based. Under Provide your
+		// folder, click Browse and select the backup folder",
+		// https://docs.cloud.google.com/database-migration/docs/mysql/migrate-with-physical-xtrabackup,
+		// read 2026-12-01.
+		{Name: "dumpType", Label: "Full dump method", Type: "radio", Section: source, Options: []string{"LOGICAL", "PHYSICAL"}, Default: "LOGICAL",
+			OptionLabels: map[string]string{"LOGICAL": "Logical based", "PHYSICAL": "Physical based"},
+			Help:         "For a MySQL source into Cloud SQL for MySQL: Physical based restores a full Percona XtraBackup backup of the source from a Cloud Storage folder, then replicates from the source."},
+		{Name: "dumpFolder", Label: "Provide your folder", Type: "text", Section: source, ShowWhen: "dumpType=PHYSICAL", Browse: "storage", Pattern: `^gs://[^\/]+/.+`,
+			Help: "The dedicated folder that holds the backup's files (gs://BUCKET/FOLDER), not the bucket itself."},
+		{Name: "dumpFlags", Label: "Dump flags", Type: "text", Section: source, ShowWhen: "dumpType=LOGICAL",
 			Help: "For a MySQL source: mysqldump flags as name=value, comma-separated (max-allowed-packet=64M,add-locks=)."},
-		{Name: "dumpPath", Label: "Manual dump file", Type: "text", Section: source,
+		{Name: "dumpPath", Label: "Manual dump file", Type: "text", Section: source, ShowWhen: "dumpType=LOGICAL",
 			Help: "For a MySQL source with GTIDs: gs://BUCKET/OBJECT, a dump loaded instead of Database Migration Service's own; excludes dump flags."},
 		{Name: "connectivity", Label: "Connectivity method", Type: "radio", Section: conn, Options: []string{"static", "peering", "reverse"}, Default: "static",
 			OptionLabels: map[string]string{"static": "IP allowlist", "peering": "VPC peering", "reverse": "Reverse-SSH tunnel via cloud-hosted VM"},
@@ -307,7 +317,12 @@ func (p dmsJobsProvider) Create(ctx context.Context, project string, v map[strin
 		}
 	}
 	j.DumpPath = strings.TrimSpace(v["dumpPath"])
-	for _, kv := range splitList(v["dumpFlags"]) {
+	dumpFlags := v["dumpFlags"]
+	if v["dumpType"] == "PHYSICAL" {
+		datamigration.SetDumpType(j, "PHYSICAL")
+		j.DumpPath, dumpFlags = strings.TrimSpace(v["dumpFolder"]), ""
+	}
+	for _, kv := range splitList(dumpFlags) {
 		name, value, _ := strings.Cut(kv, "=")
 		if j.DumpFlags == nil {
 			j.DumpFlags = &dmspb.MigrationJob_DumpFlags{}
@@ -368,6 +383,10 @@ func (p dmsJobsProvider) Detail(ctx context.Context, project string, path []stri
 	for _, f := range j.GetDumpFlags().GetDumpFlags() {
 		flags = append(flags, f.GetName()+"="+f.GetValue())
 	}
+	dumpMethod, dumpFileLabel := "Logical based", "Manual dump file"
+	if datamigration.DumpType(j) == "PHYSICAL" {
+		dumpMethod, dumpFileLabel = "Physical based", "Backup folder"
+	}
 	demoted := "-"
 	if dst, err := s.GetConnectionProfile(ctx, &dmspb.GetConnectionProfileRequest{Name: j.GetDestination()}); err == nil {
 		if _, ok := datamigration.ExistingDestination(dst); ok {
@@ -377,9 +396,15 @@ func (p dmsJobsProvider) Detail(ctx context.Context, project string, path []stri
 			}
 		}
 	}
-	objects := console.Listing{Columns: []string{"Database", "Status", "Phase"}, NameColumn: "Object", Noun: "source objects (Fetch source objects reads them)"}
+	// Google's Databases tab (#2257): "select them using the checkboxes
+	// next to the database names and on the Databases tab, click Promote"
+	// (or Restart), https://docs.cloud.google.com/database-migration/docs/postgres/promote-migration
+	// and .../postgres/migration-job-actions, read 2026-11-30.
+	objects := console.Listing{Columns: []string{"Status", "Phase", "Object"}, NameColumn: "Database",
+		Noun: "source databases (Fetch source objects reads them)", SelectActions: dmsDatabaseSelectActions()}
 	for _, o := range s.Objects(j.GetName()) {
-		objects.Items = append(objects.Items, console.Resource{Name: o.Name, Fields: map[string]string{"Database": o.Database, "Status": o.State, "Phase": kmsOrDash(o.Phase)}})
+		objects.Items = append(objects.Items, console.Resource{Name: o.Database, Selectable: o.State != "NOT_SELECTED" && o.State != "COMPLETED",
+			Fields: map[string]string{"Database": o.Database, "Object": lastSegment(o.Name), "Status": o.State, "Phase": kmsOrDash(o.Phase)}})
 	}
 	objects.Total = len(objects.Items)
 	native := "No"
@@ -401,13 +426,44 @@ func (p dmsJobsProvider) Detail(ctx context.Context, project string, path []stri
 			{Heading: "Source", Properties: []console.Property{{Label: "Connection profile", Value: j.GetSource()},
 				{Label: "Database engine", Value: j.GetSourceDatabase().GetEngine().String()}, {Label: "Native logical replication", Value: native},
 				{Label: "Databases to migrate", Value: dbs}, {Label: "Dump flags", Value: kmsOrDash(strings.Join(flags, ", "))},
-				{Label: "Manual dump file", Value: kmsOrDash(j.GetDumpPath())}}},
+				{Label: "Full dump method", Value: dumpMethod}, {Label: dumpFileLabel, Value: kmsOrDash(j.GetDumpPath())}}},
 			{Heading: "Destination", Properties: []console.Property{{Label: "Connection profile", Value: j.GetDestination()},
 				{Label: "Database engine", Value: j.GetDestinationDatabase().GetProvider().String() + " " + j.GetDestinationDatabase().GetEngine().String()},
 				{Label: "Existing destination demoted", Value: demoted}}},
 			{Heading: "Connectivity", Properties: []console.Property{{Label: "Method", Value: conn}, {Label: "Outgoing IP addresses", Value: ips}}},
-		}}, {ID: "objects", Label: "Objects", Listing: objects}},
+		}}, {ID: "objects", Label: "Databases", Listing: objects}},
 	}, nil
+}
+
+// dmsChecked is a console checkbox's value checked.
+func dmsChecked(v string) bool { return v == "true" || v == "on" }
+
+// dmsEncryption is a destination's key as the profile page shows it.
+func dmsEncryption(key string) string {
+	if key == "" {
+		return "Google-managed encryption key"
+	}
+	return "Customer-managed encryption key: " + key
+}
+
+// dmsDatabasesField carries the Databases tab's checked databases.
+const dmsDatabasesField = "databases"
+
+// dmsDatabaseSelectActions are the Databases tab's Promote and Restart of
+// the checked databases (#2257): "The dialog with a number of databases
+// that you want to promote appears ... ensure that no errors are
+// displayed, and then click Promote" (postgres/promote-migration, read
+// 2026-11-30).
+func dmsDatabaseSelectActions() []console.Action {
+	sel := []console.Field{{Name: dmsDatabasesField, Type: "hidden"}}
+	return []console.Action{
+		{ID: "promotedbs", Label: "Promote", Destructive: true, SelectionField: dmsDatabasesField, Fields: sel, Submit: "Promote",
+			ConfirmStyle: console.DeleteConfirmClick, ConfirmTitle: "Promote the selected databases?",
+			Confirm: "Replication of the checked databases stops and they become standalone; the job's other databases go on replicating."},
+		{ID: "restartdbs", Label: "Restart", SelectionField: dmsDatabasesField, Fields: sel, Submit: "Restart",
+			ConfirmStyle: console.DeleteConfirmClick, ConfirmTitle: "Restart the selected databases?",
+			Confirm: "The checked databases are emptied in the destination and copied again from the source; the others go on replicating."},
+	}
 }
 
 // parentOfName drops the last n segments of a resource name.
@@ -458,6 +514,7 @@ func (p dmsJobsProvider) DetailActions(ctx context.Context, project string, path
 	}
 	if j.GetSourceDatabase().GetEngine() == dmspb.DatabaseEngine_POSTGRESQL {
 		out = append(out, console.Action{ID: "fetchObjects", Label: "Fetch source objects"})
+		out = append(out, dmsDatabaseSelectActions()...)
 	}
 	return append(out, []console.Action{
 		{ID: "verify", Label: "Test job"},
@@ -478,6 +535,19 @@ func (p dmsJobsProvider) DetailActions(ctx context.Context, project string, path
 		{ID: "restart", Label: "Restart", Unavailable: unavail(st == dmspb.MigrationJob_STOPPED || st == dmspb.MigrationJob_FAILED || st == dmspb.MigrationJob_RUNNING,
 			"A stopped, failed or running job is restarted."), Confirm: "The destination is emptied and the migration starts again from scratch.",
 			ConfirmWord: lastSegment(j.GetName())},
+		// The reverse-SSH step's View script (#2257): "Provide a name for
+		// the VM instance", "Select a machine type for the VM", "Specify a
+		// subnet for the VM", or for an existing VM "Provide a free port
+		// that the SSH tunnel can use", then "Click View script"
+		// (mysql/configure-connectivity-reverse-ssh-tunnel, read 2026-12-01).
+		{ID: dmsActSSHScript, Label: "View script", Title: "Reverse-SSH tunnel script", Submit: "View script", Fields: []console.Field{
+			{Name: "vmMode", Label: "Compute Engine VM instance", Type: "radio", Options: []string{"create", "existing"}, Default: "create",
+				OptionLabels: map[string]string{"create": "Create a Compute Engine VM instance", "existing": "Use an existing Compute Engine VM instance"}},
+			{Name: "vm", Label: "VM instance name", Type: "text", Required: true, Pattern: `^[a-z]([a-z0-9\-]{0,61}[a-z0-9])?$`},
+			{Name: "vmMachineType", Label: "Machine type", Type: "text", ShowWhen: "vmMode=create", Default: "e2-micro"},
+			{Name: "vmZone", Label: "Zone", Type: "text", Help: "Empty creates the VM in the region's -b zone; an existing VM's zone is required."},
+			{Name: "subnet", Label: "Subnet", Type: "text", ShowWhen: "vmMode=create", Default: "default"},
+			{Name: "vmPort", Label: "VM port", Type: "number", Required: true, Help: "A free port on the VM that the SSH tunnel can use."}}},
 		{ID: "edit", Label: "Edit", Fields: []console.Field{{Name: "displayName", Label: "Migration job name", Type: "text", Default: j.GetDisplayName()}}},
 		{ID: "delete", Label: "Delete", Destructive: true, Leaves: true, Fields: []console.Field{
 			{Name: "force", Label: "Also delete the destination Cloud SQL instance", Type: "checkbox"}},
@@ -511,6 +581,29 @@ func (p dmsJobsProvider) ActAt(ctx context.Context, project string, path []strin
 		return dmsWait(s)(s.PromoteMigrationJob(ctx, &dmspb.PromoteMigrationJobRequest{Name: n}))
 	case "restart":
 		return dmsWait(s)(s.RestartMigrationJob(ctx, &dmspb.RestartMigrationJobRequest{Name: n}))
+	case "promotedbs", "restartdbs":
+		// One checked database per line (a name may hold spaces).
+		var dbs []string
+		for _, l := range strings.Split(v[dmsDatabasesField], "\n") {
+			if l = strings.TrimSpace(l); l != "" {
+				dbs = append(dbs, l)
+			}
+		}
+		if len(dbs) == 0 {
+			return fmt.Errorf("check the databases to %s", strings.TrimSuffix(action, "dbs"))
+		}
+		if action == "promotedbs" {
+			req := &dmspb.PromoteMigrationJobRequest{Name: n}
+			if err := datamigration.SetObjectsFilter(req, dbs); err != nil {
+				return err
+			}
+			return dmsWait(s)(s.PromoteMigrationJob(ctx, req))
+		}
+		req := &dmspb.RestartMigrationJobRequest{Name: n}
+		if err := datamigration.SetObjectsFilter(req, dbs); err != nil {
+			return err
+		}
+		return dmsWait(s)(s.RestartMigrationJob(ctx, req))
 	case "edit":
 		return dmsWait(s)(s.UpdateMigrationJob(ctx, &dmspb.UpdateMigrationJobRequest{MigrationJob: &dmspb.MigrationJob{Name: n, DisplayName: v["displayName"]},
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"display_name"}}}))
@@ -612,16 +705,49 @@ func (p dmsProfilesProvider) profileFields(srcs []string) []console.Field {
 			Help: "The existing destination, in the profile's region. It must be standalone and hold no user data; a migration job demotes it."},
 		{Name: "existingEngine", Label: "Destination engine", Type: "select", Section: what, ShowWhen: "kind=cloudsql-existing", Options: []string{"mysql", "postgresql"},
 			Default: "mysql", OptionLabels: map[string]string{"mysql": "MySQL", "postgresql": "PostgreSQL"}},
+		// A destination's connectivity (#2257): Google's "Connectivity
+		// method" Public IP or Private IP, the latter with "Service
+		// attachment name" (oracle-to-postgresql/create-destination-connection-profile,
+		// read 2026-12-01).
+		{Name: "dstConnectivity", Label: "Connectivity method", Type: "radio", Section: conn, ShowWhen: "kind=cloudsql-existing", Options: []string{"public", "psc"},
+			Default: "public", OptionLabels: map[string]string{"public": "Public IP", "psc": "Private IP"},
+			Help: "Private IP reaches a Cloud SQL instance created with Private Service Connect enabled through its service attachment."},
+		{Name: "dstHost", Label: "Hostname and IP", Type: "text", Section: conn, ShowWhen: "dstConnectivity=psc",
+			Help: "The DNS name configured for your instance (its dnsName)."},
+		{Name: "serviceAttachment", Label: "Service attachment name", Type: "text", Section: conn, ShowWhen: "dstConnectivity=psc",
+			Help: "The instance's pscServiceAttachmentLink: projects/PROJECT/regions/REGION/serviceAttachments/NAME."},
+		// "Use IAM database authentication to connect to the database. The
+		// username will be overridden by the DMS service agent principal.
+		// This flag is only supported for PostgreSQL Destinations." (gcloud
+		// connection-profiles create postgresql, read 2026-12-01).
+		{Name: "iamAuth", Label: "Use IAM database authentication", Type: "checkbox", Section: conn, ShowWhen: "kind=cloudsql-existing|alloydb-existing",
+			Help: "For a PostgreSQL destination: Database Migration Service's service agent signs in as its IAM database user, in place of a username and password."},
 		{Name: "sourceId", Label: "Source connection profile", Type: "select", Section: cs, ShowWhen: "kind=cloudsql", Options: srcs, OptionLabels: srcLabels,
 			Help: "The destination instance is created as a replica of this source."},
 		{Name: "version", Label: "Database version", Type: "text", Section: cs, ShowWhen: "kind=cloudsql|alloydb", Help: "POSTGRES_16, MYSQL_8_4, ..."},
 		{Name: "tier", Label: "Machine type", Type: "text", Section: cs, ShowWhen: "kind=cloudsql", Default: "db-custom-1-3840"},
 		{Name: "rootPassword", Label: "Password for the root or postgres user", Type: "password", Section: cs, ShowWhen: "kind=cloudsql"},
+		// "If you are configuring your instance for high availability,
+		// select Multiple zones (Highly available) ... The zones default to
+		// Any for the primary zone and Any (different from primary) for the
+		// secondary zone" (mysql/create-migration-job, read 2026-12-01).
+		{Name: "availability", Label: "Zonal availability", Type: "radio", Section: cs, ShowWhen: "kind=cloudsql", Options: []string{"ZONAL", "REGIONAL"},
+			Default: "ZONAL", OptionLabels: map[string]string{"ZONAL": "Single zone", "REGIONAL": "Multiple zones (Highly available)"}},
+		{Name: "zone", Label: "Primary zone", Type: "text", Section: cs, ShowWhen: "kind=cloudsql", Help: "Empty is Any."},
+		{Name: "secondaryZone", Label: "Secondary zone", Type: "text", Section: cs, ShowWhen: "availability=REGIONAL",
+			Help: "Empty is Any (different from primary)."},
 		{Name: "clusterId", Label: "Cluster ID", Type: "text", Section: adb, ShowWhen: "kind=alloydb", Help: "Defaults to the connection profile ID."},
 		{Name: "adbPassword", Label: "Password for the postgres user", Type: "password", Section: adb, ShowWhen: "kind=alloydb"},
 		{Name: "network", Label: "Network", Type: "text", Section: adb, ShowWhen: "kind=alloydb", Default: "default"},
 		{Name: "primaryId", Label: "Primary instance ID", Type: "text", Section: adb, ShowWhen: "kind=alloydb"},
 		{Name: "cpu", Label: "CPU count", Type: "number", Section: adb, ShowWhen: "kind=alloydb", Default: "2"},
+		// "By default, your data is encrypted with a key that's managed by
+		// Google Cloud ... Select the Use a customer-managed encryption key
+		// (CMEK) checkbox" (mysql/create-migration-job, read 2026-11-30;
+		// #2257).
+		{Name: "useCmek", Label: "Use a customer-managed encryption key (CMEK)", Type: "checkbox", Section: "Encryption", ShowWhen: "kind=cloudsql|alloydb"},
+		{Name: "cmekKey", Label: "Customer-managed encryption key", Type: "text", Section: "Encryption", ShowWhen: "useCmek",
+			Help: "projects/PROJECT/locations/REGION/keyRings/KEY_RING/cryptoKeys/KEY, a Cloud KMS key in the destination's region."},
 	}
 }
 
@@ -680,17 +806,54 @@ func (p dmsProfilesProvider) Create(ctx context.Context, project string, v map[s
 		pr.ConnectionProfile = &dmspb.ConnectionProfile_Postgresql{Postgresql: m}
 	case "cloudsql-existing":
 		id := strings.TrimSpace(v["existingId"])
+		psc := v["dstConnectivity"] == "psc"
 		if v["existingEngine"] == "postgresql" {
-			pr.ConnectionProfile = &dmspb.ConnectionProfile_Postgresql{Postgresql: &dmspb.PostgreSqlConnectionProfile{CloudSqlId: id}}
+			m := &dmspb.PostgreSqlConnectionProfile{CloudSqlId: id}
+			if psc {
+				m.Host, m.Port = strings.TrimSpace(v["dstHost"]), 5432
+				m.Connectivity = &dmspb.PostgreSqlConnectionProfile_PrivateServiceConnectConnectivity{
+					PrivateServiceConnectConnectivity: &dmspb.PrivateServiceConnectConnectivity{ServiceAttachment: strings.TrimSpace(v["serviceAttachment"])}}
+			}
+			if dmsChecked(v["iamAuth"]) {
+				datamigration.SetIAMAuthentication(m)
+			}
+			pr.ConnectionProfile = &dmspb.ConnectionProfile_Postgresql{Postgresql: m}
 		} else {
-			pr.ConnectionProfile = &dmspb.ConnectionProfile_Mysql{Mysql: &dmspb.MySqlConnectionProfile{CloudSqlId: id}}
+			if dmsChecked(v["iamAuth"]) {
+				return "", fmt.Errorf("IAM database authentication is only supported for PostgreSQL destinations")
+			}
+			m := &dmspb.MySqlConnectionProfile{CloudSqlId: id}
+			if psc {
+				m.Host, m.Port = strings.TrimSpace(v["dstHost"]), 3306
+				if err := datamigration.SetPSC(m, strings.TrimSpace(v["serviceAttachment"])); err != nil {
+					return "", err
+				}
+			}
+			pr.ConnectionProfile = &dmspb.ConnectionProfile_Mysql{Mysql: m}
 		}
 		datamigration.SetExistingRole(pr)
 	case "alloydb-existing":
+		if dmsChecked(v["iamAuth"]) {
+			// An AlloyDB destination signs in with IAM through a postgresql
+			// profile naming the cluster (alloydbClusterId).
+			m := &dmspb.PostgreSqlConnectionProfile{}
+			datamigration.SetAlloyDBClusterID(m, strings.TrimSpace(v["existingId"]))
+			datamigration.SetIAMAuthentication(m)
+			pr.ConnectionProfile = &dmspb.ConnectionProfile_Postgresql{Postgresql: m}
+			datamigration.SetExistingRole(pr)
+			break
+		}
 		pr.ConnectionProfile = &dmspb.ConnectionProfile_Alloydb{Alloydb: &dmspb.AlloyDbConnectionProfile{ClusterId: strings.TrimSpace(v["existingId"])}}
 	case "cloudsql":
-		st := &dmspb.CloudSqlSettings{SourceId: v["sourceId"], Tier: strings.TrimSpace(v["tier"]), RootPassword: v["rootPassword"]}
+		st := &dmspb.CloudSqlSettings{SourceId: v["sourceId"], Tier: strings.TrimSpace(v["tier"]), RootPassword: v["rootPassword"],
+			Zone: strings.TrimSpace(v["zone"])}
+		if v["availability"] == "REGIONAL" {
+			st.AvailabilityType, st.SecondaryZone = dmspb.CloudSqlSettings_REGIONAL, strings.TrimSpace(v["secondaryZone"])
+		}
 		datamigration.SetCloudSQLVersionName(st, strings.TrimSpace(v["version"]))
+		if dmsChecked(v["useCmek"]) {
+			st.CmekKeyName = strings.TrimSpace(v["cmekKey"])
+		}
 		pr.ConnectionProfile = &dmspb.ConnectionProfile_Cloudsql{Cloudsql: &dmspb.CloudSqlConnectionProfile{Settings: st}}
 	case "alloydb":
 		cluster := strings.TrimSpace(v["clusterId"])
@@ -706,6 +869,9 @@ func (p dmsProfilesProvider) Create(ctx context.Context, project string, v map[s
 			PrimaryInstanceSettings: &dmspb.AlloyDbSettings_PrimaryInstanceSettings{Id: strings.TrimSpace(v["primaryId"]),
 				MachineConfig: &dmspb.AlloyDbSettings_PrimaryInstanceSettings_MachineConfig{CpuCount: int32(cpu)}}}
 		datamigration.SetAlloyDBVersion(st, strings.TrimSpace(v["version"]))
+		if dmsChecked(v["useCmek"]) {
+			st.EncryptionConfig = &dmspb.AlloyDbSettings_EncryptionConfig{KmsKeyName: strings.TrimSpace(v["cmekKey"])}
+		}
 		pr.ConnectionProfile = &dmspb.ConnectionProfile_Alloydb{Alloydb: &dmspb.AlloyDbConnectionProfile{ClusterId: cluster, Settings: st}}
 	default:
 		return "", fmt.Errorf("choose a database engine")
@@ -765,6 +931,20 @@ func (p dmsProfilesProvider) Detail(ctx context.Context, project string, path []
 	case func() bool { _, ok := datamigration.ExistingDestination(pr); return ok }():
 		id, _ := datamigration.ExistingDestination(pr)
 		conn = []console.Property{{Label: "Existing destination", Value: id}, {Label: "Database engine", Value: dmsEngine(pr)}}
+		// #2257: Private IP through a service attachment, and IAM database
+		// authentication as the service agent.
+		if a := datamigration.PSCAttachment(pr); a != "" {
+			host := pr.GetMysql().GetHost()
+			if pr.GetPostgresql() != nil {
+				host = pr.GetPostgresql().GetHost()
+			}
+			conn = append(conn, console.Property{Label: "Connectivity method", Value: "Private IP"},
+				console.Property{Label: "Hostname and IP", Value: kmsOrDash(host)}, console.Property{Label: "Service attachment name", Value: a})
+		}
+		if datamigration.IAMAuthentication(pr) {
+			conn = append(conn, console.Property{Label: "Authentication", Value: "IAM database authentication"},
+				console.Property{Label: "Username", Value: pr.GetPostgresql().GetUsername()})
+		}
 	case pr.GetMysql() != nil:
 		m := pr.GetMysql()
 		conn = append([]console.Property{{Label: "Hostname or IP address", Value: m.GetHost()}, {Label: "Port", Value: strconv.Itoa(int(m.GetPort()))}, {Label: "Username", Value: m.GetUsername()},
@@ -776,12 +956,13 @@ func (p dmsProfilesProvider) Detail(ctx context.Context, project string, path []
 	case pr.GetCloudsql() != nil:
 		c := pr.GetCloudsql()
 		conn = []console.Property{{Label: "Cloud SQL instance", Value: lastSegment(pr.GetName())}, {Label: "Source connection profile", Value: c.GetSettings().GetSourceId()},
-			{Label: "Machine type", Value: c.GetSettings().GetTier()}, {Label: "Public IP address", Value: kmsOrDash(c.GetPublicIp())},
-			{Label: "Private IP address", Value: kmsOrDash(c.GetPrivateIp())}}
+			{Label: "Machine type", Value: c.GetSettings().GetTier()}, {Label: "Zonal availability", Value: dmsAvailability(c.GetSettings())},
+			{Label: "Public IP address", Value: kmsOrDash(c.GetPublicIp())},
+			{Label: "Private IP address", Value: kmsOrDash(c.GetPrivateIp())}, {Label: "Encryption", Value: dmsEncryption(c.GetSettings().GetCmekKeyName())}}
 	case pr.GetAlloydb() != nil:
 		a := pr.GetAlloydb()
 		conn = []console.Property{{Label: "Cluster ID", Value: a.GetClusterId()}, {Label: "Primary instance ID", Value: a.GetSettings().GetPrimaryInstanceSettings().GetId()},
-			{Label: "Network", Value: kmsOrDash(a.GetSettings().GetVpcNetwork())}}
+			{Label: "Network", Value: kmsOrDash(a.GetSettings().GetVpcNetwork())}, {Label: "Encryption", Value: dmsEncryption(a.GetSettings().GetEncryptionConfig().GetKmsKeyName())}}
 	}
 	return console.Detail{
 		Summary: []console.Property{{Label: "Database engine", Value: dmsEngine(pr)}, {Label: "Status", Value: pr.GetState().String()}},
@@ -1286,4 +1467,55 @@ func (p dmsConversionProvider) ActAt(ctx context.Context, project string, path [
 		return dmsWait(s)(s.DeleteConversionWorkspace(ctx, &dmspb.DeleteConversionWorkspaceRequest{Name: name}))
 	}
 	return fmt.Errorf("unknown action %q", action)
+}
+
+// dmsAvailability is a Cloud SQL destination's zonal availability (#2257),
+// in Google's words, with its zones.
+func dmsAvailability(st *dmspb.CloudSqlSettings) string {
+	if st.GetAvailabilityType() != dmspb.CloudSqlSettings_REGIONAL {
+		return "Single zone"
+	}
+	out := "Multiple zones (Highly available)"
+	if z := st.GetZone(); z != "" {
+		out += ": primary " + z
+		if sz := st.GetSecondaryZone(); sz != "" {
+			out += ", secondary " + sz
+		}
+	}
+	return out
+}
+
+// dmsActSSHScript is a migration job's View script (generateSshScript).
+const dmsActSSHScript = "sshScript"
+
+// ActAtResult implements console.ResultActor: View script answers the
+// script as the result's text, which the page shows to copy and run.
+func (p dmsJobsProvider) ActAtResult(ctx context.Context, project string, path []string, action string, v map[string]string) (*console.Listing, error) {
+	if action != dmsActSSHScript {
+		return nil, p.ActAt(ctx, project, path, action, v)
+	}
+	if len(path) != 1 {
+		return nil, fmt.Errorf("no migration job")
+	}
+	s, j, err := p.job(ctx, project, path[0])
+	if err != nil {
+		return nil, err
+	}
+	port, _ := strconv.Atoi(strings.TrimSpace(v["vmPort"]))
+	req := &dmspb.GenerateSshScriptRequest{MigrationJob: j.GetName(), Vm: strings.TrimSpace(v["vm"]), VmPort: int32(port)}
+	if v["vmMode"] == "existing" {
+		req.VmConfig = &dmspb.GenerateSshScriptRequest_VmSelectionConfig{VmSelectionConfig: &dmspb.VmSelectionConfig{VmZone: strings.TrimSpace(v["vmZone"])}}
+	} else {
+		req.VmConfig = &dmspb.GenerateSshScriptRequest_VmCreationConfig{VmCreationConfig: &dmspb.VmCreationConfig{
+			VmMachineType: strings.TrimSpace(v["vmMachineType"]), VmZone: strings.TrimSpace(v["vmZone"]), Subnet: strings.TrimSpace(v["subnet"])}}
+	}
+	out, err := s.GenerateSshScript(ctx, req)
+	if err != nil {
+		return nil, err
+	}
+	// "Copy the generated script and run it in bash from a machine that
+	// has ... access to your source database" (gcloud
+	// generate-ssh-script, read 2026-12-01).
+	return &console.Listing{Noun: "lines", Text: out.GetScript(),
+		Note: "Run this script in bash on a machine that reaches the source database; then enter the VM server IP it prints in the job's VM IP address."}, nil
 }

@@ -58,6 +58,15 @@ func (d spannerDialect) quote(name string) string {
 	return "`" + strings.ReplaceAll(name, "`", "\\`") + "`"
 }
 
+// quoteName is a table's name, schema.name in a named schema (#2304), as
+// the dialect quotes it: each part on its own.
+func (d spannerDialect) quoteName(qualified string) string {
+	if s, n, ok := strings.Cut(qualified, "."); ok {
+		return d.quote(s) + "." + d.quote(n)
+	}
+	return d.quote(qualified)
+}
+
 // binder names a statement's parameters in the dialect: @name in GoogleSQL,
 // $n (bound as pn) in PostgreSQL.
 type spannerBinder struct {
@@ -226,14 +235,15 @@ func spannerTableColumnsIn(ctx context.Context, c *spanner.Client, d spannerDial
 	if !d.pg {
 		return spannerTableColumns(ctx, c, table)
 	}
+	schema, name := spannerSplitName(true, table)
 	it := c.Single().Query(ctx, spanner.Statement{
 		SQL: `SELECT c.column_name, c.spanner_type, c.is_nullable, COALESCE(k.ordinal_position, 0), COALESCE(c.is_generated, 'NEVER')
 		      FROM information_schema.columns c
 		      LEFT JOIN information_schema.index_columns k
 		        ON k.table_schema = c.table_schema AND k.table_name = c.table_name AND k.column_name = c.column_name
 		           AND k.index_name = 'PRIMARY_KEY'
-		      WHERE c.table_schema = 'public' AND c.table_name = $1 ORDER BY c.ordinal_position`,
-		Params: map[string]any{"p1": table}})
+		      WHERE c.table_schema = $1 AND c.table_name = $2 ORDER BY c.ordinal_position`,
+		Params: map[string]any{"p1": schema, "p2": name}})
 	defer it.Stop()
 	var out []spannerColumn
 	for {
@@ -279,17 +289,18 @@ func (p spannerProvider) spannerPGTableDetail(ctx context.Context, c *spanner.Cl
 	columns.Total = len(columns.Items)
 
 	indexes := console.Listing{Columns: []string{"Type", "Unique", "State", "Columns"}, NameColumn: "Index", Noun: "indexes"}
+	schema, name := spannerSplitName(true, table)
 	rows, err := spannerRowsParams(ctx, c, spanner.Statement{
 		SQL: `SELECT index_name, index_type, is_unique, COALESCE(index_state, '') FROM information_schema.indexes
-		      WHERE table_schema = 'public' AND table_name = $1 ORDER BY index_name`,
-		Params: map[string]any{"p1": table}})
+		      WHERE table_schema = $1 AND table_name = $2 ORDER BY index_name`,
+		Params: map[string]any{"p1": schema, "p2": name}})
 	if err != nil {
 		indexes.Unavailable = "reading indexes: " + err.Error()
 	}
 	idxCols, err := spannerRowsParams(ctx, c, spanner.Statement{
 		SQL: `SELECT index_name, column_name FROM information_schema.index_columns
-		      WHERE table_schema = 'public' AND table_name = $1 ORDER BY index_name, ordinal_position`,
-		Params: map[string]any{"p1": table}})
+		      WHERE table_schema = $1 AND table_name = $2 ORDER BY index_name, ordinal_position`,
+		Params: map[string]any{"p1": schema, "p2": name}})
 	if err != nil && indexes.Unavailable == "" {
 		indexes.Unavailable = "reading index columns: " + err.Error()
 	}

@@ -321,6 +321,7 @@ func (c *Cluster) runComponent(ctx context.Context, name, node string, args ...s
 	full := c.component(name)
 	run := []string{"run", "-d", "--name", full, "--label", c.label, "--label", "cloudburrow.dataproc.cluster=" + c.spec.ID,
 		"--network", "container:" + node}
+	run = append(run, c.hostsMount()...)
 	for i := 0; i < 3; i++ {
 		if node == c.masterNode(i) {
 			run = append(run, nodeLabel(c.masterAlias(i))...)

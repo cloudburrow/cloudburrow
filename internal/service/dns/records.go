@@ -276,6 +276,9 @@ func (s *Server) applyLocked(z *zone, adds, dels []*dnsv1.ResourceRecordSet, pat
 		// UNVERIFIED (re-read 2026-12-01: https://docs.cloud.google.com/dns/docs/error-messages).
 		return nil, errf(http.StatusBadRequest, "invalid", "The managed zone '%s' is a forwarding or peering zone: it holds no record sets of its own.", z.Zone.Name)
 	}
+	if err := checkSDChange(z, adds, dels, path, dpath); err != nil {
+		return nil, err
+	}
 	if len(adds) > int(Quotas.RrsetAdditionsPerChange) {
 		return nil, quotaExceeded("rrsetAdditionsPerChange")
 	}

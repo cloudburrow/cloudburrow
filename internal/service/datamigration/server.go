@@ -134,6 +134,10 @@ type Target struct {
 	// rather than creates (#2257): it is demoted before its migration and
 	// never deleted by it.
 	Existing bool
+	// IAMEmail, when set, is the principal a destination profile with IAM
+	// database authentication signs in as (#2257): QueryTarget runs as its
+	// IAM database user rather than as the administrator.
+	IAMEmail string
 }
 
 // MySQL reports whether the target is a MySQL server.
@@ -167,8 +171,15 @@ type Migration struct {
 	DumpPath string
 	// DumpFlags are extra mysqldump options (--name or --name=value).
 	DumpFlags []string
-	// Physical is dumpType PHYSICAL: a file-based copy.
+	// Physical is dumpType PHYSICAL (#2257): DumpPath is the folder of a
+	// Percona XtraBackup backup, which the target's Cloud SQL replica
+	// restores (startExternalSync migrationType PHYSICAL) and then
+	// replicates from the source by GTID.
 	Physical bool
+	// Partial is a restart of some of a PostgreSQL target's databases
+	// (restart's objectsFilter, #2257) while its others go on
+	// replicating: their subscriptions and slots take names of their own.
+	Partial bool
 }
 
 // Backend runs the destinations and moves the data. Every method that
@@ -215,6 +226,21 @@ type Backend interface {
 	// Release stops what reaching a source took (its SSH tunnel), once its
 	// profile is deleted.
 	Release(ctx context.Context, src Source) error
+	// PromoteDatabases ends the replication of some of a PostgreSQL
+	// target's databases (promote's objectsFilter, #2257): their
+	// subscriptions are dropped, the others' kept; a Cloud SQL target
+	// stays a replica until Promote.
+	PromoteDatabases(ctx context.Context, t Target, databases []string) error
+	// ResetDatabases undoes the migration of some of a PostgreSQL target's
+	// databases (restart's objectsFilter, #2257): their subscriptions and
+	// the databases are dropped, the others' kept, so Migrate with
+	// Partial can copy them again.
+	ResetDatabases(ctx context.Context, t Target, databases []string) error
+	// VerifyPhysical runs Cloud SQL's verification of a physical sync
+	// (#2257) on a MySQL target's replica: the Percona XtraBackup backup
+	// in folder (gs://BUCKET/FOLDER) and the source, as the replica's
+	// sync would restore and replicate them.
+	VerifyPhysical(ctx context.Context, t Target, src Source, folder string) ([]PhysicalIssue, error)
 }
 
 // Options are the server's collaborators.
@@ -238,6 +264,14 @@ type Options struct {
 	StaticIPs func() []string
 	// Poll is how often a running job's copy is checked; 0 is 2 seconds.
 	Poll time.Duration
+	// ServiceAttachment resolves a Private Service Connect service
+	// attachment to the Cloud SQL instance it publishes (#2257); nil
+	// resolves none.
+	ServiceAttachment func(link string) (PSCInstance, bool)
+	// ScriptEnv are the NAME=VALUE settings (shell-quoted values) that keep
+	// generateSshScript's gcloud on this instance (#2257); nil answers it
+	// FAILED_PRECONDITION.
+	ScriptEnv func() ([]string, error)
 }
 
 // Server serves google.cloud.clouddms.v1.DataMigrationService.
@@ -462,7 +496,14 @@ func (s *Server) done(location, verb, target, requestID string, resp proto.Messa
 // statusOf is err as a google.rpc.Status, its details kept.
 func statusOf(err error) *spb.Status {
 	e := apierror.From(err)
-	return &spb.Status{Code: int32(e.Code), Message: e.Message, Details: e.Details}
+	msg := e.Message
+	if e.Code == codes.Internal && e.Cause != nil {
+		// A job's or an operation's failure in its destination's server
+		// (a Cloud SQL sync, a dump) says what failed, as Google's job
+		// errors do, rather than "internal error" (#2257).
+		msg = e.Cause.Error()
+	}
+	return &spb.Status{Code: int32(e.Code), Message: msg, Details: e.Details}
 }
 
 // replay is the operation an earlier request with requestID returned, so

@@ -1,0 +1,8 @@
+# CloudBurrow's google_db_advisor (#2317): AlloyDB's index advisor over
+# pg_stat_statements and HypoPG's hypothetical indexes. Trusted, as
+# AlloyDB's alloydbsuperuser creates it.
+comment = 'Google index advisor'
+default_version = '1.1'
+relocatable = false
+superuser = true
+trusted = true

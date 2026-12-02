@@ -2,6 +2,7 @@ package iap
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -13,6 +14,7 @@ import (
 	"cloud.google.com/go/iap/apiv1/iappb"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/types/known/fieldmaskpb"
 	"google.golang.org/protobuf/types/known/wrapperspb"
 )
@@ -73,6 +75,29 @@ func TestPoliciesSettingsAndLevels(t *testing.T) {
 	}
 	if _, err := s.ValidateIapAttributeExpression(ctx, &iappb.ValidateIapAttributeExpressionRequest{Name: svc, Expression: `attributes.saml_attributes.filter(`}); status.Code(err) != codes.InvalidArgument {
 		t.Errorf("unbalanced expression: %v", err)
+	}
+	// The documented limits (#1868): 45 attributes, 1000 characters.
+	names := func(n int) string {
+		var q []string
+		for i := 0; i < n; i++ {
+			q = append(q, fmt.Sprintf("%q", fmt.Sprintf("a%d", i)))
+		}
+		return `attributes.saml_attributes.filter(attribute, attribute.name in [` + strings.Join(q, ", ") + `])`
+	}
+	if _, err := s.ValidateIapAttributeExpression(ctx, &iappb.ValidateIapAttributeExpressionRequest{Name: svc, Expression: names(45)}); err != nil {
+		t.Errorf("45 attributes: %v", err)
+	}
+	if _, err := s.ValidateIapAttributeExpression(ctx, &iappb.ValidateIapAttributeExpressionRequest{Name: svc, Expression: names(46)}); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("46 attributes: %v", err)
+	}
+	long := `attributes.saml_attributes.filter(attribute, attribute.name in ["` + strings.Repeat("x", 1000) + `"])`
+	if _, err := s.ValidateIapAttributeExpression(ctx, &iappb.ValidateIapAttributeExpressionRequest{Name: svc, Expression: long}); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("an expression over 1000 characters: %v", err)
+	}
+	if _, err := s.UpdateIapSettings(ctx, &iappb.UpdateIapSettingsRequest{IapSettings: &iappb.IapSettings{Name: svc,
+		ApplicationSettings: &iappb.ApplicationSettings{AttributePropagationSettings: &iappb.AttributePropagationSettings{
+			Expression: proto.String("attributes.saml_attributes.filter("), Enable: proto.Bool(true)}}}}); status.Code(err) != codes.InvalidArgument {
+		t.Errorf("settings with an invalid expression: %v", err)
 	}
 	// Destination groups.
 	parent := "projects/p/iap_tunnel/locations/us-central1"

@@ -13,6 +13,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/test/sampleimage"
 )
 
 // envIngress is the host port `cloudburrow up` published the gateway on.
@@ -44,11 +46,11 @@ spec:
   template:
     spec:
       containers:
-        - image: ghcr.io/knative/helloworld-go@sha256:16e82c48967efd6f537c6a4ecdf2bc68702871b0eb03c7eaf9fb47eab9b4a96b
+        - image: %s
           env:
             - name: TARGET
               value: CloudBurrow
-`, name)
+`, name, sampleimage.Ref)
 
 	if out, err := kubectl(t, ctx, manifest, "apply", "-f", "-"); err != nil {
 		t.Fatalf("deploy %s: %v\n%s", name, err, out)

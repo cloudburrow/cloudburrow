@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
@@ -101,50 +102,7 @@ func (s *Server) probePortLocked(p hcProbe, ep lbEndpoint) int {
 // number decides, a deny before an allow of the same priority, and the
 // implied rule denies the rest.
 func (s *Server) firewallAllowsLocked(v vmNet, src string, port int) bool {
-	ip := net.ParseIP(src)
-	var rules []fwRule
-	for _, o := range s.firewallsOfLocked(v.network) {
-		if str(o, "direction") == "EGRESS" || !appliesTo(o, v) {
-			continue
-		}
-		p, _ := o["priority"].(float64)
-		rules = append(rules, fwRule{o: o, prio: int(p), deny: len(sliceOf(o["denied"])) > 0})
-	}
-	sort.SliceStable(rules, func(i, j int) bool {
-		if rules[i].prio != rules[j].prio {
-			return rules[i].prio < rules[j].prio
-		}
-		return rules[i].deny && !rules[j].deny
-	})
-	inRanges := func(l []string, ip net.IP) bool {
-		for _, r := range l {
-			if _, n, err := net.ParseCIDR(r); err == nil && n.Contains(ip) {
-				return true
-			}
-			if r == ip.String() {
-				return true
-			}
-		}
-		return false
-	}
-	for _, r := range rules {
-		if !inRanges(strsAny(r.o["sourceRanges"]), ip) {
-			continue
-		}
-		if dst := strsAny(r.o["destinationRanges"]); len(dst) > 0 && !inRanges(dst, net.ParseIP(v.ip)) {
-			continue
-		}
-		entries := sliceOf(r.o["allowed"])
-		if r.deny {
-			entries = sliceOf(r.o["denied"])
-		}
-		for _, e := range entries {
-			if protoPortMatch(objOf(e), port) {
-				return !r.deny
-			}
-		}
-	}
-	return false
+	return s.firewallAllowsFromLocked(v, src, nil, "", port)
 }
 
 // protoPortMatch is whether a firewall entry covers TCP port.
@@ -553,4 +511,21 @@ func (s *Server) endpointHealthsLocked(neg string, e obj) []any {
 		}
 	}
 	return out
+}
+
+// firewallAllowsFromLocked is firewallAllowsLocked for a source that is
+// an address with network tags and a service account, which an ingress
+// rule's sourceTags and sourceServiceAccounts match as well as its
+// sourceRanges (https://docs.cloud.google.com/firewall/docs/firewalls:
+// a rule with both source ranges and source tags matches either).
+func (s *Server) firewallAllowsFromLocked(v vmNet, src string, tags []string, sa string, port int) bool {
+	a, err := netip.ParseAddr(src)
+	if err != nil {
+		return false
+	}
+	dst, _ := netip.ParseAddr(v.ip)
+	// The firewall policies and the VPC firewall rules in Google's order
+	// (#2359, fwpolicyeval.go).
+	return fwDecide(s.fwStagesLocked(v, "INGRESS", nil), "INGRESS",
+		fwConn{src: a.Unmap(), dst: dst, proto: "tcp", port: port, tags: tags, sa: sa}).allow
 }

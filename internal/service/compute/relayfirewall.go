@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"hash/fnv"
 	"net/netip"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -36,8 +35,9 @@ import (
 // instance and vpc metadata unless logConfig.metadata is
 // EXCLUDE_ALL_METADATA. An allowed connection is logged once; a denied
 // one once per 5-tuple every 5 seconds while it is retried. The implied
-// rules are never logged. Hierarchical and network firewall policies are
-// not served (docs/gaps.md), so only VPC firewall rules apply.
+// rules are never logged. Hierarchical and network firewall policies
+// (#2359) apply too, in Google's evaluation order (fwpolicyeval.go); their
+// rules' enableLogging is kept but not logged (docs/gaps.md).
 
 // FirewallLogEntry is one Firewall Rules Logging record.
 type FirewallLogEntry struct {
@@ -64,6 +64,9 @@ type egressDecision struct {
 	allow bool
 	// rule is the deciding rule, nil for the implied allow egress.
 	rule obj
+	// policy is the deciding rule's firewall policy, nil for a VPC
+	// firewall rule (#2359).
+	policy obj
 	// log is the record to write, nil when none is.
 	log *FirewallLogEntry
 }
@@ -72,30 +75,17 @@ type egressDecision struct {
 // dst over proto ("tcp" or "udp"); src is the connection's source (the
 // instance's internal IP and its client's port).
 func (s *Server) egressFirewallLocked(inst obj, self vmNet, src, dst netip.AddrPort, proto string) egressDecision {
-	var rules []fwRule
-	for _, o := range s.firewallsOfLocked(self.network) {
-		if str(o, "direction") != "EGRESS" || !appliesTo(o, self) {
-			continue
-		}
-		p, _ := o["priority"].(float64)
-		rules = append(rules, fwRule{o: o, prio: int(p), deny: len(sliceOf(o["denied"])) > 0})
-	}
-	sort.SliceStable(rules, func(i, j int) bool {
-		if rules[i].prio != rules[j].prio {
-			return rules[i].prio < rules[j].prio
-		}
-		if rules[i].deny != rules[j].deny {
-			return rules[i].deny
-		}
-		return str(rules[i].o, "name") < str(rules[j].o, "name")
-	})
-	for _, r := range rules {
-		if !egressMatches(r, src.Addr(), dst, proto) {
-			continue
-		}
-		d := egressDecision{allow: !r.deny, rule: r.o}
-		d.log = s.firewallLogLocked(inst, self, r, src, dst, proto)
-		return d
+	// The firewall policies and the VPC firewall rules in Google's order
+	// (#2359, fwpolicyeval.go).
+	d := fwDecide(s.fwStagesLocked(self, "EGRESS", nil), "EGRESS",
+		fwConn{src: src.Addr(), dst: dst.Addr(), proto: proto, port: int(dst.Port())})
+	switch {
+	case d.vpc != nil:
+		out := egressDecision{allow: d.allow, rule: d.vpc.o}
+		out.log = s.firewallLogLocked(inst, self, *d.vpc, src, dst, proto)
+		return out
+	case d.rule != nil:
+		return egressDecision{allow: d.allow, rule: d.rule, policy: d.policy}
 	}
 	return egressDecision{allow: true}
 }

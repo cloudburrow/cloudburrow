@@ -221,6 +221,10 @@ var gcloudVerified = []gcloudEndpoint{
 	// override with its version. TestGcloudDNS drives managed-zones,
 	// record-sets and record-sets transaction.
 	{config.ServiceCompute, "dns", "/dns/v1/", false, false},
+	// Service Directory (#2357), on the Compute port: gcloud
+	// service-directory appends v1/ (or v1beta1/ for its beta commands).
+	// TestGcloudServiceDirectory drives namespaces, services and endpoints.
+	{config.ServiceCompute, "servicedirectory", "/servicedirectory/", false, false},
 	// Workflows (#1986): gcloud workflows calls both APIs on one port and
 	// appends v1/. TestGcloudWorkflows drives deploy, run, executions
 	// describe and list.
@@ -251,6 +255,10 @@ var gcloudVerified = []gcloudEndpoint{
 	// appends v1/. TestGcloudDataMigration drives connection profiles and
 	// a migration job from verify to promote.
 	{config.ServiceDataMigration, "datamigration", "/", false, false},
+	// Managed Service for Apache Kafka (#2358): gcloud managed-kafka
+	// appends v1/. TestGcloudManagedKafka drives clusters, topics and
+	// consumer groups.
+	{config.ServiceManagedKafka, "managedkafka", "/", false, false},
 	// Bigtable's admin REST API (#1440), on the Bigtable port beside gRPC;
 	// gcloud bigtable appends v2/. TestGcloudBigtableAppProfiles creates,
 	// lists, updates and deletes app profiles.
@@ -336,7 +344,7 @@ func gcloudPorts(cfg config.Config) map[config.Service]int {
 		config.ServiceFirestore: cfg.Endpoints.Firestore, config.ServicePrivateCA: cfg.Endpoints.PrivateCA, config.ServiceDatastore: cfg.Endpoints.Datastore,
 		config.ServiceGKE: cfg.Endpoints.GKE, config.ServiceMonitoring: cfg.Endpoints.Monitoring, config.ServiceCompute: cfg.Endpoints.Compute,
 		config.ServiceWorkflows: cfg.Endpoints.Workflows, config.ServiceParameterManager: cfg.Endpoints.ParameterManager,
-		config.ServiceAppHub: cfg.Endpoints.AppHub, config.ServiceDataproc: cfg.Endpoints.Dataproc, config.ServiceAlloyDB: cfg.Endpoints.AlloyDB, config.ServiceFilestore: cfg.Endpoints.Filestore, config.ServiceDataflow: cfg.Endpoints.Dataflow, config.ServiceDataMigration: cfg.Endpoints.DataMigration, localAIEndpoint: cfg.Endpoints.LocalAI, storageTransferService: cfg.Endpoints.StorageTransfer,
+		config.ServiceAppHub: cfg.Endpoints.AppHub, config.ServiceDataproc: cfg.Endpoints.Dataproc, config.ServiceAlloyDB: cfg.Endpoints.AlloyDB, config.ServiceFilestore: cfg.Endpoints.Filestore, config.ServiceDataflow: cfg.Endpoints.Dataflow, config.ServiceDataMigration: cfg.Endpoints.DataMigration, config.ServiceManagedKafka: cfg.Endpoints.ManagedKafka, localAIEndpoint: cfg.Endpoints.LocalAI, storageTransferService: cfg.Endpoints.StorageTransfer,
 		storageBatchService: cfg.Endpoints.StorageBatchOperations, storageInsightsService: cfg.Endpoints.StorageInsights}
 }
 
@@ -380,6 +388,9 @@ func gcloudOverrideOn(cfg config.Config, v gcloudEndpoint) bool {
 	if v.service == config.ServiceDataMigration {
 		on = dataMigrationEnabled(cfg)
 	}
+	if v.service == config.ServiceManagedKafka {
+		on = managedKafkaEnabled(cfg)
+	}
 	if v.service == localAIEndpoint {
 		on = serviceEnabled(cfg, config.ServiceRun)
 	}
@@ -390,7 +401,7 @@ func gcloudOverrideOn(cfg config.Config, v gcloudEndpoint) bool {
 }
 
 // gcloudConfiguration renders the configuration file.
-func gcloudConfiguration(cfg config.Config, adcPath string) string {
+func gcloudConfiguration(cfg config.Config, credPath string) string {
 	host := func(port int) string { return net.JoinHostPort(cfg.BindAddress, strconv.Itoa(port)) }
 	ports := gcloudPorts(cfg)
 	var b strings.Builder
@@ -436,13 +447,19 @@ func gcloudConfiguration(cfg config.Config, adcPath string) string {
 	fmt.Fprintf(&b, "# gcloud %s has no override for %s, and `%s` call Google's hosts\n"+
 		"# whatever the overrides say: those commands reach Google unless egress is blocked (docs/security.md).\n",
 		unserved.GcloudVersion, strings.Join(unserved.GcloudUnoverridable, ", "), strings.Join(unserved.GcloudHardcodedCommands(), "`, `"))
-	// No credential is sent: CloudBurrow authenticates nothing. The ADC
-	// fixture is named for tools that insist on one being configured. A
-	// command that refreshes a credential anyway (`gcloud transfer
-	// authorize` does) asks this instance's token endpoint, not
-	// oauth2.googleapis.com, gcloud's default token_host (#1975).
+	// No credential is sent: CloudBurrow authenticates nothing. A
+	// credential is named for the commands that need one (a tunnel's
+	// `gcloud compute start-iap-tunnel` and `gcloud compute ssh
+	// --tunnel-through-iap` with credentials turned on, #2160), and a command
+	// that refreshes a credential anyway (`gcloud transfer authorize` does)
+	// asks this instance's token endpoint, not oauth2.googleapis.com,
+	// gcloud's default token_host (#1975). It is an authorized_user
+	// credential, not the service_account fixture: with a service account
+	// loaded, gcloud 593.0.0's google-auth looks up its Regional Access
+	// Boundary at iamcredentials.googleapis.com, which nothing redirects or
+	// turns off (#2303, metadata.WriteGcloudCredential).
 	fmt.Fprintf(&b, "\n[auth]\ndisable_credentials = true\ncredential_file_override = %s\ntoken_host = %s\nmtls_token_host = %s\n",
-		adcPath, tokenURI(cfg), tokenURI(cfg))
+		credPath, tokenURI(cfg), tokenURI(cfg))
 	b.WriteString("\n[component_manager]\ndisable_update_check = true\n")
 	return b.String()
 }
@@ -462,7 +479,7 @@ func runGcloudSetup(args []string, stdout, stderr io.Writer) error {
 	if err != nil {
 		return err
 	}
-	adcPath, err := creds.WriteADC(cfg.InstanceDir())
+	credPath, err := creds.WriteGcloudCredential(cfg.InstanceDir())
 	if err != nil {
 		return err
 	}
@@ -476,7 +493,7 @@ func runGcloudSetup(args []string, stdout, stderr io.Writer) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return err
 	}
-	if err := os.WriteFile(path, []byte(gcloudConfiguration(cfg, adcPath)), 0o644); err != nil {
+	if err := os.WriteFile(path, []byte(gcloudConfiguration(cfg, credPath)), 0o644); err != nil {
 		return err
 	}
 	fmt.Fprintf(stderr, "cloudburrow: wrote gcloud configuration %s (%s); your default configuration is unchanged\n",

@@ -13,7 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"runtime"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -34,8 +34,8 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/localclient"
 )
 
-// egressGuard is added to the standard library's net package of the binary
-// TestNoGoogleEgress runs (go build -overlay), so that binary itself refuses
+// egressGuardFile is added to the standard library's net package of the
+// binary TestNoGoogleEgress runs (go build -overlay), so that binary itself refuses
 // and records every TCP connection to an address that is not loopback, and
 // every name it would resolve that is not localhost.
 //
@@ -49,67 +49,12 @@ import (
 // (net/hook.go, the same in Go 1.26 and 1.27). What it does not see is a
 // lookup made with Resolver.LookupHost directly, which is why the TCP side
 // matters: metadata.OnGCE's DNS probe runs beside an HTTP probe it does see.
-const egressGuard = `package net
-
-import (
-	"context"
-	"errors"
-	"os"
-	"runtime"
-	"strings"
-	"sync"
-)
-
-var errCloudBurrowEgress = errors.New("refused by the CloudBurrow egress guard: not loopback")
-
-func init() {
-	path := os.Getenv("CLOUDBURROW_EGRESS_LOG")
-	if path == "" {
-		return
-	}
-	var mu sync.Mutex
-	record := func(what string) {
-		buf := make([]byte, 16<<10)
-		buf = buf[:runtime.Stack(buf, false)]
-		mu.Lock()
-		defer mu.Unlock()
-		f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o600)
-		if err != nil {
-			return
-		}
-		defer f.Close()
-		f.WriteString("EGRESS pid " + cloudBurrowDecimal(os.Getpid()) + ": " + what + "\n" + string(buf) + "\n\n")
-	}
-	testHookDialTCP = func(ctx context.Context, network string, laddr, raddr *TCPAddr) (*TCPConn, error) {
-		if raddr == nil || !raddr.IP.IsLoopback() {
-			record("dial " + network + " " + raddr.String())
-			return nil, &OpError{Op: "dial", Net: network, Addr: raddr, Err: errCloudBurrowEgress}
-		}
-		sd := &sysDialer{network: network, address: raddr.String()}
-		return sd.doDialTCP(ctx, laddr, raddr)
-	}
-	lookup := testHookLookupIP
-	testHookLookupIP = func(ctx context.Context, fn func(context.Context, string, string) ([]IPAddr, error), network, host string) ([]IPAddr, error) {
-		h := strings.TrimSuffix(strings.ToLower(host), ".")
-		if h != "localhost" && !strings.HasSuffix(h, ".localhost") && ParseIP(h) == nil {
-			record("lookup " + host)
-			return nil, &DNSError{Err: errCloudBurrowEgress.Error(), Name: host, IsNotFound: true}
-		}
-		return lookup(ctx, fn, network, host)
-	}
-}
-
-func cloudBurrowDecimal(n int) string {
-	if n <= 0 {
-		return "0"
-	}
-	var b []byte
-	for ; n > 0; n /= 10 {
-		b = append([]byte{byte('0' + n%10)}, b...)
-	}
-	return string(b)
-}
-`
+//
+// It is a file of its own, not a string here, so offline.yml's egress-cli
+// job builds the guarded CLI from the same source without compiling this
+// package's tests (docs/ci.md, "No job over 15 minutes"). Its
+// errCloudBurrowEgress is what a CLI built elsewhere is checked for.
+const egressGuardFile = "testdata/egressguard/zz_cloudburrow_egressguard.go"
 
 // googleEgressSwitches are the environment variables, in the module versions
 // go.mod names, that turn on a path to Google in a client library the CLI
@@ -187,7 +132,7 @@ var googleEgressSwitches = []struct{ name, value string }{
 // OpenTelemetry's GCP resource detector or any other metadata-server probe,
 // not a token refresh or an ADC lookup, not DirectPath.
 //
-// It builds the CLI with egressGuard, prefetches, starts every service
+// It builds the CLI with egressGuardFile, prefetches, starts every service
 // offline with the guard on, makes a Spanner database and a Bigtable table
 // to open, walks every console screen it can reach from each service's list
 // (every list, every detail, three levels down), runs a Spanner query and a write and a BigQuery query
@@ -333,23 +278,49 @@ func TestNoGoogleEgress(t *testing.T) {
 	}
 }
 
-// buildEgressGuarded builds this package with egressGuard in its net package.
+// buildEgressGuarded builds this package with egressGuardFile in its net
+// package, and checks with a probe built the same way that the guard is in
+// force with this toolchain. CLOUDBURROW_TEST_EGRESS_CLI names a CLI already
+// built from this checkout with the same overlay (offline.yml's egress-cli
+// job): it is used instead of a build here once its symbol table shows
+// the guard's errCloudBurrowEgress in package net, so a CLI built without
+// the guard is refused, not run.
 func buildEgressGuarded(t *testing.T, dir string) string {
 	t.Helper()
-	guard := filepath.Join(dir, "egressguard.go")
-	if err := os.WriteFile(guard, []byte(egressGuard), 0o600); err != nil {
+	guard, err := filepath.Abs(egressGuardFile)
+	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := os.Stat(guard); err != nil {
+		t.Fatalf("the egress guard's source: %v", err)
+	}
+	// The GOROOT of the go that builds, which for a test binary compiled
+	// on another runner (offline.yml) need not be the one it was built with.
+	goroot, err := exec.Command("go", "env", "GOROOT").Output()
+	if err != nil {
+		t.Fatalf("go env GOROOT: %v", err)
+	}
 	overlay, _ := json.Marshal(map[string]map[string]string{"Replace": {
-		filepath.Join(runtime.GOROOT(), "src", "net", "zz_cloudburrow_egressguard.go"): guard,
+		filepath.Join(strings.TrimSpace(string(goroot)), "src", "net", "zz_cloudburrow_egressguard.go"): guard,
 	}})
 	overlayPath := filepath.Join(dir, "overlay.json")
 	if err := os.WriteFile(overlayPath, overlay, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	bin := filepath.Join(dir, "cloudburrow")
-	if out, err := exec.Command("go", "build", "-overlay", overlayPath, "-o", bin, ".").CombinedOutput(); err != nil {
-		t.Fatalf("go build with the egress guard: %v\n%s", err, out)
+	bin := os.Getenv("CLOUDBURROW_TEST_EGRESS_CLI")
+	if bin != "" {
+		out, err := exec.Command("go", "tool", "nm", bin).CombinedOutput()
+		if err != nil {
+			t.Fatalf("CLOUDBURROW_TEST_EGRESS_CLI: go tool nm %s: %v\n%s", bin, err, tailLines(string(out), 20))
+		}
+		if !regexp.MustCompile(`(?m)^\s*[0-9a-f]+ [A-Za-z] net\.errCloudBurrowEgress$`).Match(out) {
+			t.Fatalf("CLOUDBURROW_TEST_EGRESS_CLI %s was not built with the egress guard: no net.errCloudBurrowEgress in its symbols", bin)
+		}
+	} else {
+		bin = filepath.Join(dir, "cloudburrow")
+		if out, err := exec.Command("go", "build", "-overlay", overlayPath, "-o", bin, ".").CombinedOutput(); err != nil {
+			t.Fatalf("go build with the egress guard: %v\n%s", err, out)
+		}
 	}
 	// The guard is in force with this toolchain: a program built the same
 	// way records, and is refused, a dial to TEST-NET-1 (RFC 5737), which

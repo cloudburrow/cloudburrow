@@ -58,6 +58,11 @@ type Flex struct {
 	// Network and Subnetwork are the workers' VPC network and
 	// subnetwork, given to the program as its runner's options.
 	Network, Subnetwork string
+	// ServiceAccount is the launch's worker service account
+	// (environment.serviceAccountEmail): given to the program as its
+	// runner's option, so its job runs as it, and the account the
+	// launcher runs as on the network.
+	ServiceAccount string
 	// Provided, when set, is the Google-provided Flex Template f.Image
 	// stands for (ProvidedFlexImage), and ProvidedDir its module's build:
 	// the launcher runs its main class on that build, in the Java SDK
@@ -103,6 +108,9 @@ func (f Flex) pythonOptions() []string {
 	if f.Subnetwork != "" {
 		o = append(o, "--subnetwork="+f.Subnetwork)
 	}
+	if f.ServiceAccount != "" {
+		o = append(o, "--service_account_email="+f.ServiceAccount)
+	}
 	return o
 }
 
@@ -129,6 +137,9 @@ func (f Flex) javaOptions() []string {
 	}
 	if f.Subnetwork != "" {
 		o = append(o, "--subnetwork="+f.Subnetwork)
+	}
+	if f.ServiceAccount != "" {
+		o = append(o, "--serviceAccount="+f.ServiceAccount)
 	}
 	return o
 }
@@ -311,10 +322,70 @@ func (d *Docker) LaunchFlex(ctx context.Context, f Flex) error {
 			live[launcherMetadata] = a
 		}
 	}
-	relayIP, stop, err := d.jobNetwork(ctx, network, relay, dir, PythonImages["3.12"], label, live)
+	// Google's launcher VM runs on the job's network (its network and
+	// subnetwork options), and a template's program may dial a server
+	// there before it submits the job (#2266: Kafka_to_Kafka's KafkaIO
+	// reads its topics' partitions from the broker): the launcher reaches
+	// the network's private services as the job's workers do.
+	var private []PrivateService
+	if d.Private != nil {
+		private = d.Private(f.Project, f.Network, f.Subnetwork, f.Location)
+	}
+	for _, p := range private {
+		d.logf("dataflow: the launcher of %s reaches %s at %s:%d", f.JobName, p.Name, p.IP, p.Port)
+	}
+	// And the network's VMs, as the job's workers do (vpc.go), as the
+	// job's service account.
+	vpc := d.attachVPC(ctx, VPCRequest{Key: "launch-" + suffix, Project: f.Project, Network: f.Network, Subnetwork: f.Subnetwork,
+		Region: f.Location, ServiceAccount: f.ServiceAccount})
+	vpcTarget := ""
+	if vpc != nil {
+		defer vpc.Close()
+		confCtx, stopConf := context.WithCancel(context.Background())
+		defer stopConf()
+		if err := vpcConf(confCtx, dir, vpc); err != nil {
+			return err
+		}
+		vpcTarget = vpc.Target
+	}
+	relayIP, stop, err := d.jobNetwork(ctx, network, relay, dir, PythonImages["3.12"], label, live, vpcTarget, private...)
 	defer stop()
 	if err != nil {
 		return err
+	}
+	netArgs := append([]string{"--network", network}, googleHostArgs(live, relayIP)...)
+	if len(private) > 0 || vpc != nil {
+		// The launcher joins the network namespace of a container that
+		// holds the private services addresses (privateServices), and its
+		// hosts file, which names the Google hosts.
+		holder, psa := "cb-df-flexns-"+suffix, "cb-df-flexpsa-"+suffix
+		defer func() {
+			c, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+			defer cancel()
+			_, _ = d.docker(c, "rm", "-f", "-v", psa, holder)
+		}()
+		hargs := append(append([]string{"run", "-d", "--name", holder, "--label", label}, netArgs...),
+			"--entrypoint", "sleep", PythonImages["3.12"], "infinity")
+		if out, err := d.docker(ctx, hargs...); err != nil {
+			return errors.New("start the launcher's network namespace: " + out)
+		}
+		if len(private) > 0 {
+			if err := d.privateServices(ctx, holder, psa, dir, PythonImages["3.12"], label, relayIP, private); err != nil {
+				return err
+			}
+		}
+		if vpc != nil {
+			name := "cb-df-flexvpc-" + suffix
+			defer func() {
+				c, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+				defer cancel()
+				_, _ = d.docker(c, "rm", "-f", "-v", name)
+			}()
+			if err := d.startVPC(ctx, name, holder, dir, label, relayIP, vpc); err != nil {
+				return err
+			}
+		}
+		netArgs = []string{"--network", "container:" + holder}
 	}
 	cenv := d.clientEnv(Job{Project: f.Project}, dir, relayIP)
 	// The image's own PYTHONPATH stays on the path, after the CLI's.
@@ -323,13 +394,13 @@ func (d *Docker) LaunchFlex(ctx context.Context, f Flex) error {
 			cenv[i] += ":" + env["PYTHONPATH"]
 		}
 	}
-	args := append(append([]string{"run", "--rm", "--name", launch, "--label", label, "--network", network, "-v", dir + ":/cb:ro"}, mounts...), cenv...)
+	args := append(append(append([]string{"run", "--rm", "--name", launch, "--label", label}, netArgs...), "-v", dir+":/cb:ro"), mounts...)
+	args = append(args, cenv...)
 	if f.Provided != nil {
 		if live[launcherMetadata] != "" {
 			args = append(args, "-e", fmt.Sprintf("GCE_METADATA_HOST=%s:%d", relayIP, metadataPort))
 		}
 	}
-	args = append(args, googleHostArgs(live, relayIP)...)
 	program := main
 	if main != "" {
 		cp := env["FLEX_TEMPLATE_JAVA_CLASSPATH"]
