@@ -598,6 +598,10 @@ type spannerStudioRequest struct {
 	Name    string `json:"name,omitempty"`
 	Region  string `json:"region,omitempty"`
 	Product string `json:"product,omitempty"`
+	// Role is the Current role (#2343): the database role run and explain
+	// use, as Google's "Change database role" sets it; "" for the
+	// database-level IAM permissions.
+	Role string `json:"role,omitempty"`
 }
 
 type spannerStudioResult struct {
@@ -816,6 +820,16 @@ func (p spannerProvider) StudioCall(ctx context.Context, project, call string, b
 		// a plan pasted after PROTO: is drawn, not run (#2029)
 		if text, ok := spannerProtoText(req.SQL); ok {
 			return spannerStudioProtoPlan(text)
+		}
+		if req.Role != "" {
+			// Run and Explain as the Current role (#2343): a client whose
+			// sessions carry it, refused what the role lacks.
+			rc, err := newConsoleSpannerClientAs(ctx, p.endpoint, dbName, req.Role)
+			if err != nil {
+				return nil, fmt.Errorf("cannot open the database as the role %s: %w", req.Role, err)
+			}
+			defer rc.Close()
+			c = rc
 		}
 		if call == "explain" {
 			return spannerStudioExplain(ctx, c, req.SQL)

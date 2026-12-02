@@ -13355,6 +13355,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/frontstate1514_test.go:52 TestSpannerFrontRestartKeepsItsState",
+          "test/compat/spannerfgac2343n_test.go:507 TestTerraformSpannerDatabaseRoles",
           "test/compat/storediam_test.go:109 TestTerraformSpannerIAM",
           "test/compat/storediam_test.go:158 TestGcloudSpannerIAM",
           "test/compat/storediam_test.go:182 TestConsoleSpannerPermissions",
@@ -13409,6 +13410,9 @@
         "tests": [
           "test/compat/frontstate1514_test.go:52 TestSpannerFrontRestartKeepsItsState",
           "test/compat/spannerbackups_test.go:483 TestSpannerDatabaseRoles",
+          "test/compat/spannerfgac2343n_test.go:455 TestGcloudSpannerDatabaseRoles",
+          "test/compat/spannerfgac2343n_test.go:507 TestTerraformSpannerDatabaseRoles",
+          "test/compat/spannerfgac2343n_test.go:98 TestSpannerFineGrainedAccessControl",
           "test/compat/spannerpgroles2343_test.go:65 TestSpannerPostgreSQLDatabaseRoles"
         ]
       },
@@ -13435,6 +13439,8 @@
         "tests": [
           "test/compat/iamconditions1745_test.go:120 TestSpannerIAMConditions",
           "test/compat/iamenforcementround9_1879_test.go:161 TestIAMEnforcementSpanner",
+          "test/compat/iamenforcementspannerfgac2343_test.go:42 TestIAMEnforcementSpannerDatabaseRoles",
+          "test/compat/spannerfgac2343n_test.go:507 TestTerraformSpannerDatabaseRoles",
           "test/compat/storediam_test.go:109 TestTerraformSpannerIAM",
           "test/compat/storediam_test.go:182 TestConsoleSpannerPermissions",
           "test/compat/storediam_test.go:94 TestSpannerIAM"
@@ -13685,7 +13691,9 @@
         "method": "google.spanner.v1.Spanner/BatchCreateSessions",
         "status": "Verified",
         "tests": [
-          "test/compat/spannerdata_test.go:79 TestSpannerSessionLifecycle"
+          "test/compat/iamenforcementspannerfgac2343_test.go:42 TestIAMEnforcementSpannerDatabaseRoles",
+          "test/compat/spannerdata_test.go:79 TestSpannerSessionLifecycle",
+          "test/compat/spannerfgac2343n_test.go:98 TestSpannerFineGrainedAccessControl"
         ]
       },
       {
@@ -13711,7 +13719,8 @@
           "test/compat/iamenforcementround9_1879_test.go:161 TestIAMEnforcementSpanner",
           "test/compat/optional_test.go:266 TestSpannerSchemaAndQuery",
           "test/compat/spanner_test.go:106 TestSpannerReadWriteTransactionIsAtomic",
-          "test/compat/spanner_test.go:204 TestSpannerDatabasesAreIsolated"
+          "test/compat/spanner_test.go:204 TestSpannerDatabasesAreIsolated",
+          "test/compat/spannerfgac2343n_test.go:98 TestSpannerFineGrainedAccessControl"
         ]
       },
       {
@@ -13722,7 +13731,8 @@
           "test/compat/optional_test.go:266 TestSpannerSchemaAndQuery",
           "test/compat/spanner_test.go:106 TestSpannerReadWriteTransactionIsAtomic",
           "test/compat/spanner_test.go:204 TestSpannerDatabasesAreIsolated",
-          "test/compat/spannercmek1950_test.go:63 TestSpannerCMEK"
+          "test/compat/spannercmek1950_test.go:63 TestSpannerCMEK",
+          "test/compat/spannerfgac2343n_test.go:455 TestGcloudSpannerDatabaseRoles"
         ]
       },
       {
@@ -13737,6 +13747,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/spannerdata_test.go:137 TestSpannerUnaryQueryDMLAndRollback",
+          "test/compat/spannerfgac2343n_test.go:98 TestSpannerFineGrainedAccessControl",
           "test/compat/spanneroptimizer2369_test.go:132 TestSpannerOptimizerOptions2369"
         ]
       },
@@ -13748,6 +13759,7 @@
           "test/compat/gcloudspannerplans2029_test.go:26 TestGcloudSpannerExecuteSQLQueryModes",
           "test/compat/spannercmek1950_test.go:63 TestSpannerCMEK",
           "test/compat/spannerdata_test.go:137 TestSpannerUnaryQueryDMLAndRollback",
+          "test/compat/spannerfgac2343n_test.go:338 TestSpannerPostgreSQLFineGrainedAccessControl",
           "test/compat/spannergraph2029c_test.go:140 TestSpannerGraphQueryPlansOfEveryStatement",
           "test/compat/spannergraph2029d_test.go:32 TestSpannerGraphOnThePatchedEmulator",
           "test/compat/spannergraph2029e_test.go:31 TestSpannerGraphQueryPlansOfEveryPattern",
@@ -13770,6 +13782,9 @@
         "tests": [
           "test/compat/iamenforcementround9_1879_test.go:161 TestIAMEnforcementSpanner",
           "test/compat/optional_test.go:266 TestSpannerSchemaAndQuery",
+          "test/compat/spannerfgac2343n_test.go:338 TestSpannerPostgreSQLFineGrainedAccessControl",
+          "test/compat/spannerfgac2343n_test.go:455 TestGcloudSpannerDatabaseRoles",
+          "test/compat/spannerfgac2343n_test.go:98 TestSpannerFineGrainedAccessControl",
           "test/compat/spannergraph2029c_test.go:140 TestSpannerGraphQueryPlansOfEveryStatement",
           "test/compat/spannergraph2029d_test.go:32 TestSpannerGraphOnThePatchedEmulator",
           "test/compat/spannergraph2029e_test.go:31 TestSpannerGraphQueryPlansOfEveryPattern",
@@ -13814,6 +13829,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/spannerdata_test.go:216 TestSpannerPartitionedQueryAndRead",
+          "test/compat/spannerfgac2343n_test.go:98 TestSpannerFineGrainedAccessControl",
           "test/compat/spanneroptimizer2369_test.go:132 TestSpannerOptimizerOptions2369"
         ]
       },
@@ -13845,7 +13861,8 @@
           "test/compat/consoledatabases_test.go:210 TestConsoleSpannerDML",
           "test/compat/optional_test.go:266 TestSpannerSchemaAndQuery",
           "test/compat/spanner_test.go:106 TestSpannerReadWriteTransactionIsAtomic",
-          "test/compat/spanner_test.go:204 TestSpannerDatabasesAreIsolated"
+          "test/compat/spanner_test.go:204 TestSpannerDatabasesAreIsolated",
+          "test/compat/spannerfgac2343n_test.go:98 TestSpannerFineGrainedAccessControl"
         ]
       }
     ]

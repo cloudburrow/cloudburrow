@@ -368,6 +368,18 @@ var (
 	predefinedSets = map[string]map[string]bool{}
 )
 
+// hiddenGrants are permissions a predefined role grants that Google's role
+// index does not list. Cloud Spanner Database Role User
+// (roles/spanner.databaseRoleUser) is listed with no permission, though
+// its description says it "grants permissions to individual Spanner
+// database roles", and Spanner's IAM page lists spanner.databaseRoles.use,
+// "Use a specified database role" (fine-grained access control, #2343;
+// re-read 2026-12-02). UNVERIFIED (2026-12-02): that the role holds exactly
+// that permission.
+var hiddenGrants = map[string]map[string]bool{
+	"roles/spanner.databaseRoleUser": {"spanner.databaseRoles.use": true},
+}
+
 func predefinedGrants(role, permission string) bool {
 	predefinedMu.Lock()
 	set, ok := predefinedSets[role]
@@ -381,6 +393,9 @@ func predefinedGrants(role, permission string) bool {
 		predefinedSets[role] = set
 	}
 	predefinedMu.Unlock()
+	if hiddenGrants[role][permission] {
+		return true
+	}
 	// Google lists some roles' permissions by their v2 names alone
 	// (Workload Identity Pool Viewer's iam.googleapis.com/workloadIdentityPools.get,
 	// #1879 round 12), which grant the v1 permission they name.

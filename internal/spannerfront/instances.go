@@ -98,6 +98,9 @@ type Instances struct {
 	schedules map[string]*schedule
 	// roleStmts are each database's role statements (roles.go).
 	roleStmts map[string][]string
+	// sessionRoles are the database roles sessions were created with
+	// (creator_role), by session name (fgac.go, #2343).
+	sessionRoles map[string]string
 	// optimizers are each database's optimizer options and statistics
 	// packages (optimizer2369.go).
 	optimizers map[string]*dbOptimizer
@@ -142,7 +145,7 @@ func newWith(emulator string, opts ...grpc.ServerOption) (*Instances, error) {
 		emuOps: longrunningpb.NewOperationsClient(conn), data: spannerpb.NewSpannerClient(conn), now: func() time.Time { return time.Now().UTC() },
 		changes: map[string]*change{}, ops: map[string]*longrunningpb.Operation{}, protected: map[string]bool{}, policies: map[string]*iampolicy.Stored{},
 		backups: map[string]*backup{}, restored: map[string]*databasepb.RestoreInfo{}, schedules: map[string]*schedule{},
-		roleStmts: map[string][]string{}, optimizers: map[string]*dbOptimizer{}, configs: map[string]*instancepb.InstanceConfig{}, partitions: map[string]*partitionChange{},
+		roleStmts: map[string][]string{}, sessionRoles: map[string]string{}, optimizers: map[string]*dbOptimizer{}, configs: map[string]*instancepb.InstanceConfig{}, partitions: map[string]*partitionChange{},
 		splitPoints: map[string][]*databasepb.SplitPoints{}, dbKeys: map[string]*dbKey{}}
 	s.grpc = grpchttp.NewServer(append([]grpc.ServerOption{grpc.ChainUnaryInterceptor(s.persistAfter)}, opts...)...)
 	instancepb.RegisterInstanceAdminServer(s.grpc, s)
@@ -189,8 +192,13 @@ func (s *Instances) Claims(r *http.Request) bool {
 			// (optimizer2369.go).
 			return true
 		}
+		if m, ok := strings.CutPrefix(r.URL.Path, dataService); ok && (m == "CreateSession" || m == "BatchCreateSessions") {
+			// For the session's database role (fgac.go), once a database
+			// has a role: one without can have no session with a role.
+			return s.hasRoles() || s.hasDatabaseKeys()
+		}
 		if m, ok := strings.CutPrefix(r.URL.Path, dataService); ok && keyedDataMethods[m] {
-			return s.hasDatabaseKeys()
+			return s.hasDatabaseKeys() || s.fgacOn()
 		}
 		if m, ok := strings.CutPrefix(r.URL.Path, databaseService); ok {
 			return databaseClaimed[m] || iamMethods[m]
@@ -199,6 +207,9 @@ func (s *Instances) Claims(r *http.Request) bool {
 		return ok && (claimed[m] || iamMethods[m])
 	}
 	if claimsRESTQuery(r) || claimsRESTHinted(r) {
+		return true
+	}
+	if s.claimsRESTFGAC(r) {
 		return true
 	}
 	if restDataDatabase(r) != "" {
@@ -250,6 +261,15 @@ func (s *Instances) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if claimsRESTHinted(r) {
 		s.serveRESTHinted(w, r)
+		return
+	}
+	if s.claimsRESTFGAC(r) {
+		// a CMEK refusal first, as for any REST data call (cmekrest.go)
+		if s.restDataRefusal(r) != nil {
+			s.serveRESTDataRefusal(w, r)
+			return
+		}
+		s.serveRESTFGAC(w, r)
 		return
 	}
 	if restDataDatabase(r) != "" {

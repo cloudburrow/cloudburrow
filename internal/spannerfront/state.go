@@ -62,6 +62,8 @@ type savedState struct {
 	Restored  map[string][]byte            `json:"restored,omitempty"`
 	Schedules map[string]savedSchedule     `json:"schedules,omitempty"`
 	RoleStmts map[string][]string          `json:"roleStmts,omitempty"`
+	// SessionRoles are the sessions' database roles (#2343).
+	SessionRoles map[string]string `json:"sessionRoles,omitempty"`
 	// Optimizers are each database's optimizer options and statistics
 	// packages (#2369).
 	Optimizers map[string]*dbOptimizer   `json:"optimizers,omitempty"`
@@ -281,6 +283,10 @@ func (s *Instances) restoreState(st *frontstate.Store, in *savedState) error {
 	for db, stmts := range in.RoleStmts {
 		s.roleStmts[db] = stmts
 	}
+	s.sessionRoles = map[string]string{}
+	for name, role := range in.SessionRoles {
+		s.sessionRoles[name] = role
+	}
 	s.optimizers = map[string]*dbOptimizer{}
 	for db, o := range in.Optimizers {
 		if o != nil {
@@ -407,6 +413,12 @@ func (s *Instances) snapshotState() (*savedState, map[string]frontstate.Copy, er
 			out.RoleStmts[db] = append([]string(nil), stmts...)
 		}
 	}
+	if len(s.sessionRoles) > 0 {
+		out.SessionRoles = make(map[string]string, len(s.sessionRoles))
+		for name, role := range s.sessionRoles {
+			out.SessionRoles[name] = role
+		}
+	}
 	if len(s.optimizers) > 0 {
 		out.Optimizers = make(map[string]*dbOptimizer, len(s.optimizers))
 		for db, o := range s.optimizers {
@@ -454,6 +466,7 @@ func (s *Instances) ResetState() error {
 	s.restored = map[string]*databasepb.RestoreInfo{}
 	s.schedules = map[string]*schedule{}
 	s.roleStmts = map[string][]string{}
+	s.sessionRoles = map[string]string{}
 	s.optimizers = map[string]*dbOptimizer{}
 	s.emuOpNames = nil
 	s.configs = map[string]*instancepb.InstanceConfig{}

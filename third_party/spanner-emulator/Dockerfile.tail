@@ -35,7 +35,7 @@ FROM build AS patch-tests
 ARG BAZEL_JOBS=4
 RUN --mount=type=cache,id=cloudburrow-spanner-emulator-bazel,target=/root/.cache/bazel \
     bazel test -c opt --jobs=${BAZEL_JOBS} --test_output=all \
-      --test_filter='*Gql*' //backend/query:query_engine_test
+      --test_filter='*Gql*:*DescribeAccess*' //backend/query:query_engine_test
 
 FROM scratch AS binaries
 COPY --from=build /out/ /

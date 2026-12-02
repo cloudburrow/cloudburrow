@@ -20,8 +20,8 @@ import (
 // returns it (protojson); the text is read as that, or as the
 // ResultSetStats that hold it (queryPlan with queryStats), either in the
 // proto's JSON names or its field names. What Google's downloaded file
-// holds besides the plan is not documented: UNVERIFIED (docs re-read
-// 2026-12-02, still unanswered: the page above).
+// holds besides the plan is not documented: UNVERIFIED (re-read 2026-12-02,
+// still unanswered: the page above).
 
 // spannerProtoPrefix is the keyword Google's page writes before the JSON.
 const spannerProtoPrefix = "PROTO:"

@@ -1,0 +1,452 @@
+CloudBurrow patch 6 of 6 to the Cloud Spanner emulator v1.5.58
+(GoogleCloudPlatform/cloud-spanner-emulator, commit
+a081a7e71aba5f4d05fc8c6b21ef1a269dcbac28, Apache-2.0).
+
+Upstream files: backend/query/query_engine.{h,cc},
+backend/query/query_engine_test.cc, frontend/handlers/queries.cc.
+
+Why (cloudburrow/cloudburrow#2343; Google's fine-grained access control
+documentation re-read 2026-12-02, fgac-privileges, fgac-about,
+configure-fgac): a session with a database role (creator_role) may read and
+write only what the role's privileges allow, down to the columns a statement
+reads (SELECT), inserts (INSERT) or sets (UPDATE), and a statement that
+needs a privilege the role lacks fails. The emulator parses the role DDL and
+enforces none of it. The CloudBurrow front keeps the roles and enforces them
+(internal/spannerfront/fgac.go); this patch tells it what a SQL statement
+accesses, from GoogleSQL's resolved AST (the PostgreSQL dialect's too, which
+the emulator translates to the same AST), with unused columns pruned:
+- QueryEngine::DescribeAccess analyzes a statement, never runs it, and lists
+  {kind, object, column, privilege}: each table and view column a scan reads
+  (SELECT; the table alone when no column is read, as COUNT(*)), a DML
+  target's columns referenced in WHERE, SET values or THEN RETURN (SELECT),
+  inserted columns (INSERT), SET targets (UPDATE), DELETE, the insert mode of
+  INSERT OR IGNORE / OR UPDATE / OR REPLACE / ON CONFLICT, user-defined
+  function calls (EXECUTE), table-valued functions (change stream read
+  functions among them), sequences with the function reading them, models
+  and graph queries.
+- ExecuteSql with the gRPC metadata key x-cloudburrow-describe-access answers
+  those accesses as STRING rows (kind, object, column, privilege) instead of
+  running the statement. Nothing else changes.
+
+Tests: QueryEngineTest.DescribeAccess* (both dialects), run by the
+patch-tests stage with the Gql tests.
+
+diff --git a/backend/query/query_engine.cc b/backend/query/query_engine.cc
+index b387b66..6a1a5ab 100644
+--- a/backend/query/query_engine.cc
++++ b/backend/query/query_engine.cc
+@@ -48,6 +48,7 @@
+ #include "googlesql/resolved_ast/resolved_ast.h"
+ #include "googlesql/resolved_ast/resolved_ast_deep_copy_visitor.h"
+ #include "googlesql/resolved_ast/resolved_ast_enums.pb.h"
++#include "googlesql/resolved_ast/resolved_ast_visitor.h"
+ #include "googlesql/resolved_ast/resolved_column.h"
+ #include "googlesql/resolved_ast/resolved_node.h"
+ #include "googlesql/resolved_ast/resolved_node_kind.pb.h"
+@@ -58,6 +59,7 @@
+ #include "absl/status/statusor.h"
+ #include "absl/strings/cord.h"
+ #include "absl/strings/match.h"
++#include "absl/strings/str_cat.h"
+ #include "absl/strings/substitute.h"
+ #include "absl/time/clock.h"
+ #include "absl/time/time.h"
+@@ -1535,6 +1537,218 @@ const googlesql::ResolvedReturningClause* GetReturningClause(
+   return returning_clause;
+ }
+ 
++// CloudBurrow (#2343): AccessCollector gathers the accesses
++// QueryEngine::DescribeAccess reports, from a statement's resolved AST, which
++// is analyzed with unused columns pruned: a table scan's column list is the
++// columns the statement reads.
++class AccessCollector : public googlesql::ResolvedASTVisitor {
++ public:
++  explicit AccessCollector(const Schema* schema) : schema_(schema) {}
++
++  std::vector<QueryEngine::Access> accesses() const { return accesses_; }
++
++ private:
++  void Add(const std::string& kind, const std::string& object,
++           const std::string& column, const std::string& privilege) {
++    std::string key = absl::StrCat(kind, "\x1f", object, "\x1f", column,
++                                   "\x1f", privilege);
++    if (seen_.insert(key).second) {
++      accesses_.push_back({kind, object, column, privilege});
++    }
++  }
++
++  static std::string ColumnName(const googlesql::ResolvedTableScan* scan,
++                                int i) {
++    if (i < scan->column_index_list_size()) {
++      const googlesql::Column* c =
++          scan->table()->GetColumn(scan->column_index_list(i));
++      if (c != nullptr) return c->Name();
++    }
++    return scan->column_list(i).name();
++  }
++
++  // The columns of a DML statement's target, by column ID: a reference to
++  // one (in WHERE, SET values, THEN RETURN) is a read of that column.
++  void Target(const googlesql::ResolvedTableScan* scan) {
++    if (scan == nullptr) return;
++    targets_.insert(scan);
++    for (int i = 0; i < scan->column_list_size(); ++i) {
++      target_cols_[scan->column_list(i).column_id()] = {
++          scan->table()->FullName(), ColumnName(scan, i)};
++    }
++  }
++
++  absl::Status VisitResolvedTableScan(
++      const googlesql::ResolvedTableScan* node) override {
++    if (targets_.contains(node)) {
++      return absl::OkStatus();
++    }
++    const std::string name = node->table()->FullName();
++    const std::string kind =
++        schema_ != nullptr && schema_->FindView(name) != nullptr ? "VIEW"
++                                                                 : "TABLE";
++    if (node->column_list_size() == 0) {
++      Add(kind, name, "", "SELECT");
++    }
++    for (int i = 0; i < node->column_list_size(); ++i) {
++      Add(kind, name, ColumnName(node, i), "SELECT");
++    }
++    return DefaultVisit(node);
++  }
++
++  absl::Status VisitResolvedColumnRef(
++      const googlesql::ResolvedColumnRef* node) override {
++    auto it = target_cols_.find(node->column().column_id());
++    if (it != target_cols_.end() && node != skipped_) {
++      Add("TABLE", it->second.first, it->second.second, "SELECT");
++    }
++    return DefaultVisit(node);
++  }
++
++  absl::Status VisitResolvedInsertStmt(
++      const googlesql::ResolvedInsertStmt* node) override {
++    const std::string table = node->table_scan()->table()->FullName();
++    Target(node->table_scan());
++    for (const auto& column : node->insert_column_list()) {
++      Add("TABLE", table, column.name(), "INSERT");
++    }
++    if (node->insert_mode() == googlesql::ResolvedInsertStmt::OR_IGNORE) {
++      Add("TABLE", table, "", "INSERT_MODE:OR_IGNORE");
++    } else if (node->insert_mode() ==
++               googlesql::ResolvedInsertStmt::OR_REPLACE) {
++      Add("TABLE", table, "", "INSERT_MODE:OR_REPLACE");
++    } else if (node->insert_mode() ==
++               googlesql::ResolvedInsertStmt::OR_UPDATE) {
++      Add("TABLE", table, "", "INSERT_MODE:OR_UPDATE");
++      for (const auto& column : node->insert_column_list()) {
++        Add("TABLE", table, column.name(), "UPDATE");
++      }
++    }
++    if (node->on_conflict_clause() != nullptr) {
++      Add("TABLE", table, "", "INSERT_MODE:ON_CONFLICT");
++    }
++    return DefaultVisit(node);
++  }
++
++  absl::Status VisitResolvedUpdateStmt(
++      const googlesql::ResolvedUpdateStmt* node) override {
++    Target(node->table_scan());
++    return DefaultVisit(node);
++  }
++
++  // The SET target is written, not read: its column needs UPDATE (in an
++  // UPDATE, and in an INSERT's ON CONFLICT DO UPDATE).
++  absl::Status VisitResolvedUpdateItem(
++      const googlesql::ResolvedUpdateItem* node) override {
++    const googlesql::ResolvedNode* outer = skipped_;
++    if (node->target() != nullptr &&
++        node->target()->Is<googlesql::ResolvedColumnRef>()) {
++      const auto* ref = node->target()->GetAs<googlesql::ResolvedColumnRef>();
++      auto it = target_cols_.find(ref->column().column_id());
++      if (it != target_cols_.end()) {
++        Add("TABLE", it->second.first, it->second.second, "UPDATE");
++      }
++      skipped_ = ref;
++    }
++    absl::Status status = DefaultVisit(node);
++    skipped_ = outer;
++    return status;
++  }
++
++  absl::Status VisitResolvedDeleteStmt(
++      const googlesql::ResolvedDeleteStmt* node) override {
++    Target(node->table_scan());
++    Add("TABLE", node->table_scan()->table()->FullName(), "", "DELETE");
++    return DefaultVisit(node);
++  }
++
++  absl::Status VisitResolvedFunctionCall(
++      const googlesql::ResolvedFunctionCall* node) override {
++    const std::string name = node->function()->FullName(/*include_group=*/false);
++    if (schema_ != nullptr && schema_->FindUdf(name) != nullptr) {
++      Add("FUNCTION", name, "", "EXECUTE");
++    }
++    // A PostgreSQL sequence function names its sequence in a string literal
++    // (nextval('seq'), spanner.get_internal_sequence_state('seq')).
++    if ((name == kGetNextSequenceValueFunctionName ||
++         name == kGetInternalSequenceStateFunctionName) &&
++        node->argument_list_size() == 1 &&
++        node->argument_list(0)->node_kind() == googlesql::RESOLVED_LITERAL) {
++      const googlesql::Value& value =
++          node->argument_list(0)->GetAs<googlesql::ResolvedLiteral>()->value();
++      if (value.type()->IsString() && !value.is_null()) {
++        Add("SEQUENCE", value.string_value(), "", name);
++      }
++    }
++    functions_.push_back(name);
++    absl::Status status = DefaultVisit(node);
++    functions_.pop_back();
++    return status;
++  }
++
++  absl::Status VisitResolvedSequence(
++      const googlesql::ResolvedSequence* node) override {
++    Add("SEQUENCE", node->sequence()->FullName(), "",
++        functions_.empty() ? "" : functions_.back());
++    return DefaultVisit(node);
++  }
++
++  absl::Status VisitResolvedModel(
++      const googlesql::ResolvedModel* node) override {
++    Add("MODEL", node->model()->FullName(), "", "EXECUTE");
++    return DefaultVisit(node);
++  }
++
++  absl::Status VisitResolvedTVFScan(
++      const googlesql::ResolvedTVFScan* node) override {
++    Add("TABLE_FUNCTION", node->tvf()->FullName(), "", "EXECUTE");
++    return DefaultVisit(node);
++  }
++
++  absl::Status VisitResolvedGraphTableScan(
++      const googlesql::ResolvedGraphTableScan* node) override {
++    Add("GRAPH", node->property_graph()->FullName(), "", "SELECT");
++    return DefaultVisit(node);
++  }
++
++  const Schema* schema_;
++  std::vector<QueryEngine::Access> accesses_;
++  absl::flat_hash_set<std::string> seen_;
++  absl::flat_hash_set<const googlesql::ResolvedTableScan*> targets_;
++  absl::flat_hash_map<int, std::pair<std::string, std::string>> target_cols_;
++  std::vector<std::string> functions_;
++  const googlesql::ResolvedNode* skipped_ = nullptr;
++};
++
++absl::StatusOr<std::vector<QueryEngine::Access>> QueryEngine::DescribeAccess(
++    const Query& query, const QueryContext& context) const {
++  Query local_query;
++  NormalizeParameterNames(context.schema, query, &local_query);
++  GOOGLESQL_ASSIGN_OR_RETURN(auto analyzer_options,
++                   MakeAnalyzerOptionsWithParameters(
++                       local_query.declared_params,
++                       GetTimeZone(function_catalog_.GetLatestSchema())));
++  analyzer_options.set_prune_unused_columns(true);
++  analyzer_options.set_allow_undeclared_parameters(true);
++  Catalog catalog{context.schema, &function_catalog_, type_factory_,
++                  analyzer_options};
++
++  std::unique_ptr<const googlesql::AnalyzerOutput> analyzer_output;
++  if (context.schema->dialect() == database_api::DatabaseDialect::POSTGRESQL) {
++    GOOGLESQL_ASSIGN_OR_RETURN(
++        analyzer_output,
++        AnalyzePostgreSQL(local_query.sql, &catalog, analyzer_options,
++                          type_factory_, &function_catalog_));
++  } else {
++    GOOGLESQL_ASSIGN_OR_RETURN(analyzer_output, Analyze(local_query.sql, &catalog,
++                                              analyzer_options, type_factory_));
++  }
++  GOOGLESQL_RET_CHECK_NE(analyzer_output->resolved_statement(), nullptr);
++  AccessCollector collector(context.schema);
++  GOOGLESQL_RETURN_IF_ERROR(analyzer_output->resolved_statement()->Accept(&collector));
++  return collector.accesses();
++}
++
+ absl::Status QueryEngine::IsPartitionable(const Query& query,
+                                           const QueryContext& context) const {
+   Query local_query;
+diff --git a/backend/query/query_engine.h b/backend/query/query_engine.h
+index fe85074..6693b4c 100644
+--- a/backend/query/query_engine.h
++++ b/backend/query/query_engine.h
+@@ -20,6 +20,7 @@
+ #include <memory>
+ #include <optional>
+ #include <string>
++#include <vector>
+ 
+ #include "google/protobuf/struct.pb.h"
+ #include "google/spanner/v1/spanner.pb.h"
+@@ -121,6 +122,26 @@ class QueryEngine {
+       googlesql::AnalyzerOptions& analyzer_options,
+       const QueryContext& context) const;
+ 
++  // CloudBurrow (#2343): the objects a statement accesses and the
++  // privilege each access needs, for fine-grained access control, which the
++  // CloudBurrow front enforces. Each access is {kind, object, column,
++  // privilege}: TABLE and VIEW reads (SELECT, one per column read, or the
++  // object alone when no column is read), the written columns of a DML
++  // statement (INSERT, UPDATE; DELETE on the table), the insert mode of an
++  // INSERT OR UPDATE / OR IGNORE / ON CONFLICT (INSERT_MODE), FUNCTION calls
++  // of user-defined functions, TABLE_FUNCTION scans (change stream read
++  // functions among them), the SEQUENCE a function reads (with the function's
++  // name as its privilege), MODEL uses and GRAPH queries. The statement is
++  // analyzed, never run.
++  struct Access {
++    std::string kind;
++    std::string object;
++    std::string column;
++    std::string privilege;
++  };
++  absl::StatusOr<std::vector<Access>> DescribeAccess(
++      const Query& query, const QueryContext& context) const;
++
+   // Returns OK if query is partitionable.
+   absl::Status IsPartitionable(const Query& query,
+                                const QueryContext& context) const;
+diff --git a/backend/query/query_engine_test.cc b/backend/query/query_engine_test.cc
+index 019282c..c8d1ed2 100644
+--- a/backend/query/query_engine_test.cc
++++ b/backend/query/query_engine_test.cc
+@@ -7211,6 +7211,70 @@ TEST_P(QueryEngineTest, TestMockGraphAlgoTotalNeighborsSimilarity) {
+               IsOkAndHolds(ElementsAre()));
+ }
+ 
++// CloudBurrow (#2343): DescribeAccess reports what a statement reads and
++// writes, for fine-grained access control.
++std::vector<std::string> AccessStrings(
++    const std::vector<QueryEngine::Access>& accesses) {
++  std::vector<std::string> out;
++  for (const auto& a : accesses) {
++    out.push_back(a.kind + " " + a.object + " " + a.column + " " +
++                  a.privilege);
++  }
++  return out;
++}
++
++TEST_P(QueryEngineTest, DescribeAccessOfAQueryNamesTheColumnsRead) {
++  Query query{"SELECT string_col FROM test_table WHERE int64_col > 1"};
++  GOOGLESQL_ASSERT_OK_AND_ASSIGN(auto accesses,
++                       query_engine().DescribeAccess(
++                           query, QueryContext{schema(), reader()}));
++  EXPECT_THAT(AccessStrings(accesses),
++              testing::UnorderedElementsAre(
++                  "TABLE test_table int64_col SELECT",
++                  "TABLE test_table string_col SELECT"));
++}
++
++TEST_P(QueryEngineTest, DescribeAccessOfCountStarNamesTheTableAlone) {
++  Query query{"SELECT COUNT(*) FROM test_table"};
++  GOOGLESQL_ASSERT_OK_AND_ASSIGN(auto accesses,
++                       query_engine().DescribeAccess(
++                           query, QueryContext{schema(), reader()}));
++  EXPECT_THAT(AccessStrings(accesses),
++              testing::ElementsAre("TABLE test_table  SELECT"));
++}
++
++TEST_P(QueryEngineTest, DescribeAccessOfAnUpdate) {
++  Query query{
++      "UPDATE test_table SET string_col = 'x' WHERE int64_col = 1"};
++  GOOGLESQL_ASSERT_OK_AND_ASSIGN(auto accesses,
++                       query_engine().DescribeAccess(
++                           query, QueryContext{schema(), reader()}));
++  EXPECT_THAT(AccessStrings(accesses),
++              testing::UnorderedElementsAre(
++                  "TABLE test_table string_col UPDATE",
++                  "TABLE test_table int64_col SELECT"));
++}
++
++TEST_P(QueryEngineTest, DescribeAccessOfAnInsertAndADelete) {
++  Query insert{
++      "INSERT INTO test_table (int64_col, string_col) VALUES (7, 'a')"};
++  GOOGLESQL_ASSERT_OK_AND_ASSIGN(auto accesses,
++                       query_engine().DescribeAccess(
++                           insert, QueryContext{schema(), reader()}));
++  EXPECT_THAT(AccessStrings(accesses),
++              testing::UnorderedElementsAre(
++                  "TABLE test_table int64_col INSERT",
++                  "TABLE test_table string_col INSERT"));
++  Query del{"DELETE FROM test_table WHERE string_col = 'a'"};
++  GOOGLESQL_ASSERT_OK_AND_ASSIGN(accesses,
++                       query_engine().DescribeAccess(
++                           del, QueryContext{schema(), reader()}));
++  EXPECT_THAT(AccessStrings(accesses),
++              testing::UnorderedElementsAre(
++                  "TABLE test_table  DELETE",
++                  "TABLE test_table string_col SELECT"));
++}
++
+ }  // namespace
+ 
+ }  // namespace backend
+diff --git a/frontend/handlers/queries.cc b/frontend/handlers/queries.cc
+index 2cb6d7a..15412ee 100644
+--- a/frontend/handlers/queries.cc
++++ b/frontend/handlers/queries.cc
+@@ -216,12 +216,61 @@ int64_t HashRequest(const spanner_api::ExecuteBatchDmlRequest* request) {
+   return SerializeAndHashRequest(copy);
+ }
+ 
++// CloudBurrow (#2343): a statement's accesses, for the front's fine-grained
++// access control (QueryEngine::DescribeAccess). A request with this metadata
++// key is analyzed, never run: the answer is one STRING row per access
++// (kind, object, column, privilege).
++constexpr char kDescribeAccessKey[] = "x-cloudburrow-describe-access";
++
++bool WantsAccessDescription(RequestContext* ctx) {
++  if (ctx == nullptr || ctx->grpc() == nullptr) return false;
++  return ctx->grpc()->client_metadata().count(kDescribeAccessKey) > 0;
++}
++
++absl::Status DescribeAccess(RequestContext* ctx,
++                            const spanner_api::ExecuteSqlRequest* request,
++                            spanner_api::ResultSet* response) {
++  GOOGLESQL_ASSIGN_OR_RETURN(std::shared_ptr<Session> session,
++                   GetSession(ctx, request->session()));
++  spanner_api::TransactionOptions options;
++  options.mutable_read_only()->set_strong(true);
++  GOOGLESQL_ASSIGN_OR_RETURN(std::shared_ptr<Transaction> txn,
++                   session->CreateSingleUseTransaction(options));
++  GOOGLESQL_ASSIGN_OR_RETURN(
++      const backend::Query query,
++      QueryFromProto(request->sql(), request->params(), request->param_types(),
++                     txn->query_engine()->type_factory(),
++                     txn->schema()->proto_bundle()));
++  GOOGLESQL_ASSIGN_OR_RETURN(
++      std::vector<backend::QueryEngine::Access> accesses,
++      txn->query_engine()->DescribeAccess(
++          query, backend::QueryContext{.schema = txn->schema(),
++                                       .allow_read_write_only_functions = true}));
++  auto* row_type = response->mutable_metadata()->mutable_row_type();
++  for (const char* name : {"kind", "object", "column", "privilege"}) {
++    auto* field = row_type->add_fields();
++    field->set_name(name);
++    field->mutable_type()->set_code(google::spanner::v1::TypeCode::STRING);
++  }
++  for (const auto& access : accesses) {
++    auto* row = response->add_rows();
++    for (const std::string* value :
++         {&access.kind, &access.object, &access.column, &access.privilege}) {
++      row->add_values()->set_string_value(*value);
++    }
++  }
++  return absl::OkStatus();
++}
++
+ }  //  namespace
+ 
+ // Executes a SQL statement, returning all results in a single reply.
+ absl::Status ExecuteSql(RequestContext* ctx,
+                         const spanner_api::ExecuteSqlRequest* request,
+                         spanner_api::ResultSet* response) {
++  if (WantsAccessDescription(ctx)) {
++    return DescribeAccess(ctx, request, response);
++  }
+   // Take shared ownerships of session and transaction so that they will keep
+   // valid throughout this function.
+   GOOGLESQL_ASSIGN_OR_RETURN(std::shared_ptr<Session> session,

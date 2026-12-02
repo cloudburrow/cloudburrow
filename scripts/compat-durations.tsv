@@ -689,6 +689,7 @@ emulators	b	TestSpannerInfoPanelLabelsAndUpgradeThroughThePage	12
 emulators	b	TestSpannerProtoColumnsThroughTheDataTab	13
 emulators	b	TestSpannerQueryPlanView	2
 emulators	b	TestSpannerSchemaAndPartitionsThroughThePage	4
+emulators	b	TestSpannerStudioDatabaseRole2343	2
 emulators	b	TestSpannerStudioGraphInNamedSchema	1
 emulators	b	TestSpannerStudioGraphQueryPlans	2
 emulators	b	TestSpannerStudioNamedSchemaObjects	3
@@ -895,6 +896,7 @@ emulators	c	TestGcloudLoggingLinks	9
 emulators	c	TestGcloudLoggingSinksToEachDestination	9
 emulators	c	TestGcloudPubSubExportSubscriptions	6
 emulators	c	TestGcloudSpannerBackups	8
+emulators	c	TestGcloudSpannerDatabaseRoles	4
 emulators	c	TestGcloudSpannerEditions	8
 emulators	c	TestGcloudSpannerExecuteSQLQueryModes	3
 emulators	c	TestGcloudSpannerIAM	2
@@ -921,12 +923,14 @@ emulators	c	TestPubSubUpdateSubscriptionSwitchesDeliveryType	8
 emulators	c	TestPubSubUpdateTopicStoragePolicyRecoversInTransit	4
 emulators	c	TestSpannerCMEK	9
 emulators	c	TestSpannerCallsReachMetricsAndTheRequestLog	2
+emulators	c	TestSpannerFineGrainedAccessControl	2
 emulators	c	TestSpannerFromInsideAPod	49
 emulators	c	TestSpannerFrontRestartKeepsItsState	3
 emulators	c	TestSpannerGraphQueryPlansOfEveryPattern	12
 emulators	c	TestSpannerGraphQueryPlansOfEveryStatement	12
 emulators	c	TestSpannerGraphsInNamedSchemas	2
 emulators	c	TestSpannerOptimizerOptions2369	3
+emulators	c	TestSpannerPostgreSQLFineGrainedAccessControl	2
 emulators	c	TestSpannerQueryOptimizerVersion	3
 emulators	c	TestSpannerQueryModesDatabaseSQL	2
 emulators	c	TestSpannerQueryPlans	3
@@ -964,6 +968,7 @@ emulators	c	TestTerraformPubSubExportSubscriptions	10
 emulators	c	TestTerraformPubSubTopicStoragePolicyInPlace	15
 emulators	c	TestTerraformSpannerBackupScheduleAndInstanceConfig	15
 emulators	c	TestTerraformSpannerCMEK	15
+emulators	c	TestTerraformSpannerDatabaseRoles	35
 emulators	c	TestTerraformSpannerIAM	37
 emulators	c	TestTerraformSpannerInstanceAndDatabase	25
 emulators	c	TestTerraformSpannerInstanceEdition	18
@@ -1027,6 +1032,7 @@ iam	c	TestIAMEnforcementPubSubStorageServiceAgentRoles	8
 iam	c	TestIAMEnforcementRunActAs	2
 iam	c	TestIAMEnforcementRunAdmin	3
 iam	c	TestIAMEnforcementRunInvoke	18
+iam	c	TestIAMEnforcementSpannerDatabaseRoles	5
 iam	c	TestIAMEnforcementStorageCMEK	5
 iam	c	TestIAMEnforcementTerraform	24
 iam	c	TestIAMEnforcementVertexAIRunIdentity	4

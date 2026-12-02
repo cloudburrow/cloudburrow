@@ -76,6 +76,10 @@ func (d cacheData) ExecuteSql(ctx context.Context, req *spannerpb.ExecuteSqlRequ
 
 // execute answers ExecuteSql once its caller is checked.
 func (d cacheData) execute(ctx context.Context, req *spannerpb.ExecuteSqlRequest) (*spannerpb.ResultSet, error) {
+	// a session's database role (fgac.go)
+	if err := d.s.authorizeSQL(ctx, req.GetSession(), req.GetSql(), req.GetParams(), req.GetParamTypes()); err != nil {
+		return nil, err
+	}
 	// the optimizer hints, options and views (optimizer2369.go)
 	orig := req.GetSql()
 	req, eff, err := d.s.prepareQuery(ctx, req)
@@ -133,6 +137,10 @@ func (d cacheData) ExecuteStreamingSql(req *spannerpb.ExecuteSqlRequest, stream 
 
 // executeStreaming answers ExecuteStreamingSql once its caller is checked.
 func (d cacheData) executeStreaming(ctx context.Context, req *spannerpb.ExecuteSqlRequest, send func(*spannerpb.PartialResultSet) error) error {
+	// a session's database role (fgac.go)
+	if err := d.s.authorizeSQL(ctx, req.GetSession(), req.GetSql(), req.GetParams(), req.GetParamTypes()); err != nil {
+		return err
+	}
 	// the optimizer hints, options and views (optimizer2369.go)
 	orig := req.GetSql()
 	req, eff, err := d.s.prepareQuery(ctx, req)

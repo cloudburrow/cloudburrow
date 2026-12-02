@@ -102,26 +102,32 @@ func (s *Instances) withInfoSchemaColumns(ctx context.Context, req *spannerpb.Ex
 	rewritten := ""
 	if m := missingView.FindStringSubmatch(msg); m != nil {
 		name := strings.ToLower(m[1] + m[2])
+		inPG := pg()
 		cols, ok := infoSchemaViews[name]
 		if !ok {
-			return nil, false
-		}
-		inPG := pg()
-		var sel []string
-		for _, c := range cols {
-			v := c.gsql
-			if inPG {
-				v = c.pg
+			// fine-grained access control's views (fgacinfo.go)
+			view, ok := s.fgacInfoView(ctx, req.GetSession(), name, inPG)
+			if !ok {
+				return nil, false
 			}
-			sel = append(sel, v+" AS "+c.name)
-		}
-		view := "(SELECT " + strings.Join(sel, ", ") + " LIMIT 0)"
-		if name == "placements" || name == "placement_options" {
-			if rows := s.placementViewRows(ctx, databaseOfSession(req.GetSession()), name, inPG); rows != "" {
-				view = rows
+			rewritten = viewRef(name).ReplaceAllLiteralString(sql, view)
+		} else {
+			var sel []string
+			for _, c := range cols {
+				v := c.gsql
+				if inPG {
+					v = c.pg
+				}
+				sel = append(sel, v+" AS "+c.name)
 			}
+			view := "(SELECT " + strings.Join(sel, ", ") + " LIMIT 0)"
+			if name == "placements" || name == "placement_options" {
+				if rows := s.placementViewRows(ctx, databaseOfSession(req.GetSession()), name, inPG); rows != "" {
+					view = rows
+				}
+			}
+			rewritten = viewRef(name).ReplaceAllLiteralString(sql, view)
 		}
-		rewritten = viewRef(name).ReplaceAllLiteralString(sql, view)
 	} else if m := missingColumn.FindStringSubmatch(msg); m != nil {
 		col := strings.ToLower(m[1] + m[2])
 		var fix []infoSchemaColumn
