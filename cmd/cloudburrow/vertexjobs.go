@@ -17,10 +17,14 @@ package main
 //     for any other https:// URL, so a googleapis.com URL is the instance's
 //     own API and no other Google host is dialled.
 //   - BigQuery is the instance's BigQuery REST API, as the run's identity.
+//   - Dataflow is the instance's Dataflow v1b3 REST API, as the run's
+//     identity, and its launcher (internal/beamrun) runs GCPC's
+//     DataflowPythonJobOp programs (#2362).
 
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -37,6 +41,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/v1/remote"
 	"github.com/google/go-containerregistry/pkg/v1/tarball"
 
+	"github.com/cloudburrow/cloudburrow/internal/beamrun"
 	"github.com/cloudburrow/cloudburrow/internal/egress"
 	"github.com/cloudburrow/cloudburrow/internal/service/vertexai"
 )
@@ -205,4 +210,48 @@ func (p colabPipelines) BigQueryREST(ctx context.Context, method, path string, b
 	defer resp.Body.Close()
 	b, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	return resp.StatusCode, b, err
+}
+
+// DataflowREST is vertexai.PipelineDataflow: a call to the instance's
+// Dataflow v1b3 REST API as the run's identity.
+func (p colabPipelines) DataflowREST(ctx context.Context, method, path string, body []byte) (int, []byte, error) {
+	addr := p.addr("dataflow")
+	if addr == "" {
+		return 0, nil, fmt.Errorf("Dataflow is not served on this instance (start with --services including dataflow)")
+	}
+	var rd io.Reader
+	if body != nil {
+		rd = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, "http://"+addr+path, rd)
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("User-Agent", "google-cloud-pipeline-components")
+	if tok := vertexai.RunAsToken(ctx); tok != "" {
+		req.Header.Set("Authorization", "Bearer "+tok)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer resp.Body.Close()
+	b, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
+	return resp.StatusCode, b, err
+}
+
+// RunDataflowPython is vertexai.PipelineDataflow: GCPC's Dataflow
+// launcher's program, run by the instance's Dataflow launcher.
+func (p colabPipelines) RunDataflowPython(ctx context.Context, prog vertexai.DataflowPython, line func(string) bool) error {
+	if p.dataflow == nil || p.dataflow.docker == nil {
+		return fmt.Errorf("Dataflow is not served on this instance (start with --services including dataflow)")
+	}
+	err := p.dataflow.docker.RunProgram(ctx, beamrun.Program{Project: prog.Project, Files: prog.Files,
+		Requirements: prog.Requirements, Command: prog.Command}, line)
+	var rerr *beamrun.RequirementsError
+	if errors.As(err, &rerr) {
+		return &vertexai.DataflowRequirementsError{Status: rerr.Status}
+	}
+	return err
 }

@@ -1719,7 +1719,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		localAISrv.SetNotebookExecutor(colabExec)
 		// Vertex AI pipeline jobs and their schedules (#2173): each task's
 		// container on Docker, its artifacts in Cloud Storage.
-		localAISrv.SetPipelineRunner(colabPipelines{colabExecutor: colabExec, instance: cfg.Name, live: boundAddrs})
+		localAISrv.SetPipelineRunner(colabPipelines{colabExecutor: colabExec, instance: cfg.Name, live: boundAddrs, dataflow: dataflowSvc})
 		// Agent Platform Vector Search's indexes and index endpoints
 		// (#2360), kept with the instance's state; an index's batch import
 		// reads this instance's Cloud Storage.
