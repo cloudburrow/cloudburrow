@@ -45,6 +45,11 @@
 # about three times, for gcloud's start in the tools container on CI);
 # TestIAMEnforcementServiceDirectoryRegistrations2357 and
 # TestServiceDirectoryLocationsOverGRPC2357 are under 2 s.
+# Service Directory round 4 (#2357), on a Mac beside two other instances:
+# TestServiceDirectoryQuotasThroughTheBrowser2357 0.8 s (given 4, as the
+# round-1 page is); TestServiceDirectoryOwnPort2357 and
+# TestServiceDirectoryQuotas2357 are under 2 s, and TestGcloudServiceDirectory
+# (16 s) and TestTerraformServiceDirectory (53 s) keep their rows.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -1873,6 +1878,7 @@ vpcvms	b	TestCloudDNSThroughTheBrowser2350	4
 vpcvms	b	TestServiceDirectoryMeetsWCAG2357	18
 vpcvms	b	TestServiceDirectoryThroughTheBrowser2357	4
 vpcvms	b	TestServiceDirectoryRegistrationsThroughTheBrowser2357	10
+vpcvms	b	TestServiceDirectoryQuotasThroughTheBrowser2357	4
 vpcvms	b	TestCloudRouterAndNATMeetWCAG2140	13
 vpcvms	b	TestCloudRouterAndNATThroughTheBrowser	2
 vpcvms	b	TestComputeA1Screens	12

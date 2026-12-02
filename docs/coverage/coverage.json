@@ -4639,7 +4639,8 @@
           "test/compat/kmslocations_test.go:24 TestKMSLocations",
           "test/compat/memorystoreops_test.go:34 TestMemorystoreLocationsOperationsMaintenance",
           "test/compat/schedulerlocations_test.go:23 TestSchedulerLocations",
-          "test/compat/servicedirectory3_test.go:79 TestServiceDirectoryLocationsOverGRPC2357"
+          "test/compat/servicedirectory3_test.go:79 TestServiceDirectoryLocationsOverGRPC2357",
+          "test/compat/servicedirectory4_test.go:40 TestServiceDirectoryOwnPort2357"
         ]
       },
       {
@@ -4657,6 +4658,7 @@
           "test/compat/schedulerlocations_test.go:23 TestSchedulerLocations",
           "test/compat/servicedirectory3_test.go:144 TestIAMEnforcementServiceDirectoryRegistrations2357",
           "test/compat/servicedirectory3_test.go:79 TestServiceDirectoryLocationsOverGRPC2357",
+          "test/compat/servicedirectory4_test.go:40 TestServiceDirectoryOwnPort2357",
           "test/compat/terraform_hardcoded_test.go:265 TestTerraformLocationsIntercepted",
           "test/compat/vpcaccess2140_test.go:88 TestServerlessVPCAccessConnectorsThroughTheGoClient"
         ]
@@ -6076,7 +6078,8 @@
           "test/compat/kmslocations_test.go:24 TestKMSLocations",
           "test/compat/memorystoreops_test.go:34 TestMemorystoreLocationsOperationsMaintenance",
           "test/compat/schedulerlocations_test.go:23 TestSchedulerLocations",
-          "test/compat/servicedirectory3_test.go:79 TestServiceDirectoryLocationsOverGRPC2357"
+          "test/compat/servicedirectory3_test.go:79 TestServiceDirectoryLocationsOverGRPC2357",
+          "test/compat/servicedirectory4_test.go:40 TestServiceDirectoryOwnPort2357"
         ]
       },
       {
@@ -6094,6 +6097,7 @@
           "test/compat/schedulerlocations_test.go:23 TestSchedulerLocations",
           "test/compat/servicedirectory3_test.go:144 TestIAMEnforcementServiceDirectoryRegistrations2357",
           "test/compat/servicedirectory3_test.go:79 TestServiceDirectoryLocationsOverGRPC2357",
+          "test/compat/servicedirectory4_test.go:40 TestServiceDirectoryOwnPort2357",
           "test/compat/terraform_hardcoded_test.go:265 TestTerraformLocationsIntercepted",
           "test/compat/vpcaccess2140_test.go:88 TestServerlessVPCAccessConnectorsThroughTheGoClient"
         ]
@@ -22177,7 +22181,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudquotas2030_test.go:83 TestCloudQuotasLifecycle",
-          "test/compat/cloudquotasparents2102_test.go:147 TestCloudQuotasOrganizationPreferenceIsEnforced"
+          "test/compat/cloudquotasparents2102_test.go:147 TestCloudQuotasOrganizationPreferenceIsEnforced",
+          "test/compat/servicedirectory4_test.go:173 TestServiceDirectoryQuotas2357"
         ]
       },
       {
@@ -22185,7 +22190,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudquotas2030_test.go:83 TestCloudQuotasLifecycle",
-          "test/compat/cloudquotasparents2102_test.go:32 TestCloudQuotasFolderAndOrganizationParents"
+          "test/compat/cloudquotasparents2102_test.go:32 TestCloudQuotasFolderAndOrganizationParents",
+          "test/compat/servicedirectory4_test.go:173 TestServiceDirectoryQuotas2357"
         ]
       },
       {
@@ -28276,28 +28282,36 @@
         "status": "Verified",
         "tests": [
           "test/compat/servicedirectory2_test.go:58 TestInternalLBRegisteredInServiceDirectoryFromAVM2357",
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+          "test/compat/servicedirectory4_test.go:173 TestServiceDirectoryQuotas2357",
+          "test/compat/servicedirectory4_test.go:40 TestServiceDirectoryOwnPort2357",
+          "test/compat/servicedirectory_test.go:102 TestServiceDirectoryThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1.RegistrationService/CreateEndpoint",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+          "test/compat/servicedirectory4_test.go:173 TestServiceDirectoryQuotas2357",
+          "test/compat/servicedirectory4_test.go:40 TestServiceDirectoryOwnPort2357",
+          "test/compat/servicedirectory_test.go:102 TestServiceDirectoryThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1.RegistrationService/CreateNamespace",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+          "test/compat/servicedirectory4_test.go:173 TestServiceDirectoryQuotas2357",
+          "test/compat/servicedirectory4_test.go:40 TestServiceDirectoryOwnPort2357",
+          "test/compat/servicedirectory_test.go:102 TestServiceDirectoryThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1.RegistrationService/CreateService",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+          "test/compat/servicedirectory4_test.go:173 TestServiceDirectoryQuotas2357",
+          "test/compat/servicedirectory4_test.go:40 TestServiceDirectoryOwnPort2357",
+          "test/compat/servicedirectory_test.go:102 TestServiceDirectoryThroughTheGoClient"
         ]
       },
       {
@@ -28305,14 +28319,15 @@
         "status": "Verified",
         "tests": [
           "test/compat/servicedirectory2_test.go:58 TestInternalLBRegisteredInServiceDirectoryFromAVM2357",
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:102 TestServiceDirectoryThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1.RegistrationService/DeleteNamespace",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+          "test/compat/servicedirectory4_test.go:40 TestServiceDirectoryOwnPort2357",
+          "test/compat/servicedirectory_test.go:102 TestServiceDirectoryThroughTheGoClient"
         ]
       },
       {
@@ -28320,7 +28335,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/servicedirectory2_test.go:58 TestInternalLBRegisteredInServiceDirectoryFromAVM2357",
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:102 TestServiceDirectoryThroughTheGoClient"
         ]
       },
       {
@@ -28328,49 +28343,50 @@
         "status": "Verified",
         "tests": [
           "test/compat/servicedirectory2_test.go:58 TestInternalLBRegisteredInServiceDirectoryFromAVM2357",
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:102 TestServiceDirectoryThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1.RegistrationService/GetIamPolicy",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:102 TestServiceDirectoryThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1.RegistrationService/GetNamespace",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+          "test/compat/servicedirectory4_test.go:40 TestServiceDirectoryOwnPort2357",
+          "test/compat/servicedirectory_test.go:102 TestServiceDirectoryThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1.RegistrationService/GetService",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:102 TestServiceDirectoryThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1.RegistrationService/ListEndpoints",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:102 TestServiceDirectoryThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1.RegistrationService/ListNamespaces",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:102 TestServiceDirectoryThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1.RegistrationService/ListServices",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:102 TestServiceDirectoryThroughTheGoClient"
         ]
       },
       {
@@ -28378,14 +28394,14 @@
         "status": "Verified",
         "tests": [
           "test/compat/servicedirectory3_test.go:144 TestIAMEnforcementServiceDirectoryRegistrations2357",
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:102 TestServiceDirectoryThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1.RegistrationService/TestIamPermissions",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:102 TestServiceDirectoryThroughTheGoClient"
         ]
       },
       {
@@ -28393,21 +28409,21 @@
         "status": "Verified",
         "tests": [
           "test/compat/servicedirectory2_test.go:58 TestInternalLBRegisteredInServiceDirectoryFromAVM2357",
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:102 TestServiceDirectoryThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1.RegistrationService/UpdateNamespace",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:102 TestServiceDirectoryThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1.RegistrationService/UpdateService",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:102 TestServiceDirectoryThroughTheGoClient"
         ]
       }
     ]
@@ -28423,56 +28439,56 @@
         "method": "google.cloud.servicedirectory.v1beta1.LookupService/ResolveService",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:280 TestServiceDirectoryV1Beta1ThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/CreateEndpoint",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:280 TestServiceDirectoryV1Beta1ThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/CreateNamespace",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:280 TestServiceDirectoryV1Beta1ThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/CreateService",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:280 TestServiceDirectoryV1Beta1ThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/DeleteEndpoint",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:280 TestServiceDirectoryV1Beta1ThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/DeleteNamespace",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:280 TestServiceDirectoryV1Beta1ThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/DeleteService",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:280 TestServiceDirectoryV1Beta1ThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/GetEndpoint",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:280 TestServiceDirectoryV1Beta1ThroughTheGoClient"
         ]
       },
       {
@@ -28480,49 +28496,50 @@
         "status": "Verified",
         "tests": [
           "test/compat/servicedirectory2_test.go:262 TestPSCEndpointsRegisteredInServiceDirectory2357",
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:280 TestServiceDirectoryV1Beta1ThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/GetNamespace",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:280 TestServiceDirectoryV1Beta1ThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/GetService",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+          "test/compat/servicedirectory4_test.go:40 TestServiceDirectoryOwnPort2357",
+          "test/compat/servicedirectory_test.go:280 TestServiceDirectoryV1Beta1ThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/ListEndpoints",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:280 TestServiceDirectoryV1Beta1ThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/ListNamespaces",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:280 TestServiceDirectoryV1Beta1ThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/ListServices",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:280 TestServiceDirectoryV1Beta1ThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/SetIamPolicy",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:280 TestServiceDirectoryV1Beta1ThroughTheGoClient"
         ]
       },
       {
@@ -28530,28 +28547,28 @@
         "status": "Verified",
         "tests": [
           "test/compat/servicedirectory2_test.go:262 TestPSCEndpointsRegisteredInServiceDirectory2357",
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:280 TestServiceDirectoryV1Beta1ThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/UpdateEndpoint",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:280 TestServiceDirectoryV1Beta1ThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/UpdateNamespace",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:280 TestServiceDirectoryV1Beta1ThroughTheGoClient"
         ]
       },
       {
         "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/UpdateService",
         "status": "Verified",
         "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+          "test/compat/servicedirectory_test.go:280 TestServiceDirectoryV1Beta1ThroughTheGoClient"
         ]
       }
     ]

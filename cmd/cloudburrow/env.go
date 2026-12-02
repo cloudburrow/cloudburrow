@@ -778,10 +778,18 @@ func envVars(cfg config.Config, project, adcPath string) []envVar {
 			// option.WithEndpoint("http://"+CLOUDBURROW_COMPUTE_ENDPOINT),
 			// Terraform's google_dns_* through dns_custom_endpoint.
 			envVar{"CLOUDSDK_API_ENDPOINT_OVERRIDES_DNS", "http://" + ce + "/dns/v1/", "read by gcloud; gcloud dns managed-zones, record-sets and record-sets transaction"},
-			// Service Directory (#2357), on the Compute port under
-			// /servicedirectory/: gcloud appends v1/; the Go client's gRPC
-			// dials CLOUDBURROW_COMPUTE_ENDPOINT.
-			envVar{"CLOUDSDK_API_ENDPOINT_OVERRIDES_SERVICEDIRECTORY", "http://" + ce + "/servicedirectory/", "read by gcloud; gcloud service-directory namespaces, services and endpoints"})
+		)
+		// Service Directory (#2357 round 4) at its own port, as Google
+		// serves it at a host of its own: gcloud appends v1/; the Go
+		// clients dial CLOUDBURROW_SERVICEDIRECTORY_ENDPOINT, gRPC or REST.
+		// The Compute port's /servicedirectory/ answers it too.
+		if sd := cfg.Endpoints.ServiceDirectory; sd != 0 {
+			a := addr(sd)
+			vars = append(vars,
+				envVar{"CLOUDSDK_API_ENDPOINT_OVERRIDES_SERVICEDIRECTORY", "http://" + a + "/", "read by gcloud; gcloud service-directory namespaces, services, endpoints and locations"},
+				envVar{cliEndpointVar("servicedirectory"), a,
+					"Service Directory v1 and v1beta1, gRPC and JSON, plaintext; read by no client library: pass it to option.WithEndpoint (gRPC), or http://" + a + " (REST)"})
+		}
 		if cfg.Endpoints.CloudDNS > 0 {
 			vars = append(vars, envVar{"CLOUDBURROW_CLOUDDNS_SERVER", addr(cfg.Endpoints.CloudDNS),
 				"Cloud DNS's DNS server, UDP and TCP: its public zones answered authoritatively (dig @HOST -p PORT)"})
@@ -1027,6 +1035,7 @@ func withLivePorts(cfg config.Config, live map[string]string) config.Config {
 		"firebaserules":          &e.FirebaseRules,
 		"compute":                &e.Compute,
 		"clouddns":               &e.CloudDNS,
+		"servicedirectory":       &e.ServiceDirectory,
 		"analyticshub":           &e.AnalyticsHub,
 		"workflows":              &e.Workflows,
 		"parametermanager":       &e.ParameterManager,

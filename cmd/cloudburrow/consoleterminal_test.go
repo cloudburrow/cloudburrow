@@ -42,6 +42,7 @@ func TestTerminalEnvIsGcloudSetupAtInClusterAddresses(t *testing.T) {
 		"gke":                    "cloudburrow-host.cloudburrow.svc.cluster.local:9026",
 		"monitoring":             "cloudburrow-host.cloudburrow.svc.cluster.local:9033",
 		"compute":                "cloudburrow-host.cloudburrow.svc.cluster.local:9031",
+		"servicedirectory":       "cloudburrow-host.cloudburrow.svc.cluster.local:9079",
 		"workflows":              "cloudburrow-host.cloudburrow.svc.cluster.local:9038",
 		"parametermanager":       "cloudburrow-host.cloudburrow.svc.cluster.local:9047",
 		"apphub":                 "cloudburrow-host.cloudburrow.svc.cluster.local:9048",

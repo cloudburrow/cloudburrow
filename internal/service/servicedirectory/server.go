@@ -43,9 +43,11 @@
 //   - deleting a namespace deletes its services and endpoints, deleting a
 //     service its endpoints (DeleteNamespace, DeleteService);
 //   - the quotas page (https://docs.cloud.google.com/service-directory/quotas)
-//     names namespaces per project per region, services per namespace and
-//     endpoints per service as quotas without stating their values, so none
-//     is enforced here (UNVERIFIED, re-read 2026-12-01).
+//     names namespaces per project per region, services per namespace,
+//     endpoints per service and the per-minute registration and lookup
+//     requests per region as quotas without stating their values, so each
+//     is enforced only at the value a Cloud Quotas preference grants
+//     (quota.go; UNVERIFIED defaults, re-read 2026-12-02).
 //
 // Google publishes none of the API's error messages; the codes are its
 // protos' and AIP-193's, the messages say what was wrong.
@@ -171,6 +173,10 @@ type Server struct {
 	// deleted are the namespaces deleted, by name, with when: Cloud DNS
 	// shows a Service Directory zone's namespace's deletion time.
 	deleted map[string]time.Time
+
+	// rates are the rate quotas' minutes (quota.go).
+	rateMu sync.Mutex
+	rates  map[rateKey]*rateWindow
 }
 
 type state struct {
@@ -418,6 +424,12 @@ func (s *Server) CreateNamespace(parent, id string, in *Namespace) (*Namespace, 
 		s.mu.Unlock()
 		return nil, apierror.AlreadyExists("Namespace %s already exists", name)
 	}
+	if m := parentRE.FindStringSubmatch(parent); m != nil {
+		if err := s.checkCountLocked(QuotaNamespaces, m[1], m[2], s.namespacesInLocked(m[1], m[2])); err != nil {
+			s.mu.Unlock()
+			return nil, err
+		}
+	}
 	now := s.now()
 	n := &Namespace{Name: name, Labels: copyMap(in.Labels), UID: newUID(), Create: now, Update: now}
 	s.namespaces[name] = n
@@ -568,6 +580,12 @@ func (s *Server) CreateService(parent, id string, in *Service) (*Service, error)
 		s.mu.Unlock()
 		return nil, apierror.AlreadyExists("Service %s already exists", name)
 	}
+	if m := namespaceRE.FindStringSubmatch(ns.Name); m != nil {
+		if err := s.checkCountLocked(QuotaServices, m[1], m[2], s.servicesOfLocked(ns.Name)); err != nil {
+			s.mu.Unlock()
+			return nil, err
+		}
+	}
 	now := s.now()
 	v := &Service{Name: name, Annotations: copyMap(in.Annotations), UID: newUID(), Create: now, Update: now}
 	s.services[name] = v
@@ -715,6 +733,12 @@ func (s *Server) CreateEndpoint(parent, id string, in *Endpoint) (*Endpoint, err
 	if _, ok := s.endpoints[name]; ok {
 		s.mu.Unlock()
 		return nil, apierror.AlreadyExists("Endpoint %s already exists", name)
+	}
+	if m := serviceRE.FindStringSubmatch(v.Name); m != nil {
+		if err := s.checkCountLocked(QuotaEndpoints, m[2], m[3], s.endpointsCountLocked(v.Name)); err != nil {
+			s.mu.Unlock()
+			return nil, err
+		}
 	}
 	now := s.now()
 	e := &Endpoint{Name: name, Address: in.Address, Port: in.Port, Annotations: copyMap(in.Annotations), Network: in.Network,

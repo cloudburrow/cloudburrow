@@ -83,6 +83,9 @@ func cliEndpointVar(service string) string {
 		return "CLOUDBURROW_MONITORING_ENDPOINT"
 	case "compute":
 		return "CLOUDBURROW_COMPUTE_ENDPOINT"
+	case "servicedirectory":
+		// Service Directory's own port (#2357 round 4).
+		return "CLOUDBURROW_SERVICEDIRECTORY_ENDPOINT"
 	case "datatransfer":
 		return "CLOUDBURROW_DATATRANSFER_ENDPOINT"
 	case "firebaserules":
