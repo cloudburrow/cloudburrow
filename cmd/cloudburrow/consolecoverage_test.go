@@ -63,7 +63,7 @@ var consoleCoverages = map[config.Service]consoleCoverage{
 	config.ServiceAlloyDB:          {Providers: []string{"alloydb", "alloydb-backups"}},
 	config.ServiceFilestore:        {Providers: []string{"filestore", "filestore-backups", "filestore-snapshots"}},
 	config.ServiceDataflow:         {Providers: []string{"dataflow", "dataflow-snapshots"}},
-	config.ServiceManagedKafka:     {Providers: []string{"managedkafka"}},
+	config.ServiceManagedKafka:     {Providers: []string{"managedkafka", "managedkafka-connect"}},
 	config.ServiceDataMigration:    {Providers: []string{"datamigration", "datamigration-conversion", "datamigration-profiles", "datamigration-private"}},
 	config.ServiceTrace:            {Providers: []string{"trace-explorer"}},
 	config.ServiceDataproc:         {Providers: []string{"dataproc-batches", "dataproc-sessions", "dataproc-templates", "dataproc-clusters", "dataproc-jobs", "dataproc-workflows", "dataproc-autoscaling"}},

@@ -9,18 +9,15 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
-	"sync"
 	"time"
 
 	"google.golang.org/grpc"
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
-	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/iameval"
 	"github.com/cloudburrow/cloudburrow/internal/lifecycle"
 	"github.com/cloudburrow/cloudburrow/internal/metadata"
-	"github.com/cloudburrow/cloudburrow/internal/netfwd"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/managedkafka"
 	"github.com/cloudburrow/cloudburrow/internal/telemetry"
@@ -50,10 +47,19 @@ type managedKafkaService struct {
 	// without it.
 	compute func() *compute.Server
 	logf    func(format string, args ...any)
+	// host is the cluster-host publisher (nil without one): pods reach
+	// the front, the Google API relay and the metadata server through it.
+	host func() *clusterHost
+	// backend is the host address of the instance's pubsub, storage or
+	// bigquery, which Managed Kafka Connect's workers reach.
+	backend func(service string) string
+	// secrets reads a Connect cluster's secret versions; nil refuses them.
+	secrets managedkafka.SecretLookup
 
 	server *grpctransport.Server
 	api    *managedkafka.Server
 	front  *managedkafka.Front
+	relay  *managedkafka.APIRelay
 	prov   *managedKafkaProvisioner
 	cancel context.CancelFunc
 }
@@ -95,6 +101,14 @@ func (s *managedKafkaService) Addr() string {
 	return s.server.Addr()
 }
 
+// RelayAddr is the Google API relay's bound address.
+func (s *managedKafkaService) RelayAddr() string {
+	if s == nil || s.relay == nil {
+		return ""
+	}
+	return s.relay.Addr()
+}
+
 // BrokersAddr is the front's bound address.
 func (s *managedKafkaService) BrokersAddr() string {
 	if s == nil || s.front == nil {
@@ -116,7 +130,9 @@ func (s *managedKafkaService) Start(ctx context.Context) error {
 	bg, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
 	s.prov = newManagedKafkaProvisioner(s.cfg, bg)
-	opts := managedkafka.Options{Provisioner: s.prov, State: state}
+	s.prov.host = s.host
+	managedkafka.InternalNamespace = s.cfg.Cluster.Namespace
+	opts := managedkafka.Options{Provisioner: s.prov, ConnectProvisioner: s.prov, Secrets: s.secrets, State: state}
 	if s.compute != nil {
 		opts.Subnets = func(_ context.Context, subnet string) (string, error) {
 			api := s.compute()
@@ -137,16 +153,26 @@ func (s *managedKafkaService) Start(ctx context.Context) error {
 	}
 	s.api = api
 	front, err := managedkafka.NewFront(api, net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.ManagedKafkaBroker)),
-		managedkafka.FrontOptions{Dir: s.cfg.InstanceDir(), Authorize: s.authorize, Logf: s.logf})
+		managedkafka.FrontOptions{Dir: s.cfg.InstanceDir(), Authorize: s.authorize, AuthorizeKey: s.authorizeKey, Logf: s.logf})
 	if err != nil {
 		return fmt.Errorf("the Managed Service for Apache Kafka brokers' listener: %w", err)
 	}
 	s.front = front
-	s.prov.frontPort = front.Port()
+	s.prov.caPEM = string(front.CAPEM())
+	backend := s.backend
+	if backend == nil {
+		backend = func(string) string { return "" }
+	}
+	relay, err := managedkafka.NewAPIRelay(front, net.JoinHostPort(s.cfg.BindAddress, "0"), backend)
+	if err != nil {
+		_ = front.Close()
+		return fmt.Errorf("the Managed Kafka Connect Google API relay: %w", err)
+	}
+	s.relay = relay
 	api.Restore()
 	go func() {
 		if s.prov.waitCluster(bg) {
-			s.prov.tidy(bg, api.Servers())
+			s.prov.tidy(bg, append(api.Servers(), api.ConnectServers()...))
 		}
 	}()
 	s.server = grpctransport.New(net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.ManagedKafka)))
@@ -174,16 +200,40 @@ func (s *managedKafkaService) Start(ctx context.Context) error {
 // authorize checks a client's access token at the front: one this
 // instance minted, unexpired, whose principal, with
 // --iam-enforcement=on, holds managedkafka.clusters.connect on the
-// cluster (roles/managedkafka.client grants it).
-func (s *managedKafkaService) authorize(ctx context.Context, cluster, token string) (string, error) {
+// cluster (roles/managedkafka.client grants it). It answers when the
+// token expires, which ends the session.
+func (s *managedKafkaService) authorize(ctx context.Context, cluster, token string) (string, time.Time, error) {
 	if s.creds == nil {
-		return "", errors.New("this instance has no credentials to check the access token against")
+		return "", time.Time{}, errors.New("this instance has no credentials to check the access token against")
 	}
-	email, ok := s.creds.TokenAccount(token, time.Now())
+	now := time.Now()
+	email, ok := s.creds.TokenAccount(token, now)
 	if !ok {
-		return "", errors.New("the access token is not valid or has expired")
+		return "", time.Time{}, errors.New("the access token is not valid or has expired")
 	}
+	expires, _ := s.creds.TokenExpiry(token, now)
 	if err := s.enforcer.Authorize(ctx, iameval.ManagedKafka, token, "managedkafka.clusters.connect", cluster); err != nil {
+		return "", time.Time{}, fmt.Errorf("%s does not have managedkafka.clusters.connect on %s", email, cluster)
+	}
+	return email, expires, nil
+}
+
+// authorizeKey checks a service account key given as PLAIN's password: a
+// live key of a live account this instance issued (never a real one),
+// whose account, with --iam-enforcement=on, holds
+// managedkafka.clusters.connect on the cluster.
+func (s *managedKafkaService) authorizeKey(ctx context.Context, cluster string, keyJSON []byte) (string, error) {
+	if s.creds == nil {
+		return "", errors.New("this instance has no credentials to check the key against")
+	}
+	email, ok := s.creds.KeyFileAccount(keyJSON, time.Now())
+	if !ok {
+		return "", errors.New("the service account key is not a live key this instance issued")
+	}
+	// The IAM check takes a token: one for the key's account, as Google's
+	// brokers exchange the key for one.
+	tok := s.creds.MintAccessTokenFor(email, time.Minute)
+	if err := s.enforcer.Authorize(ctx, iameval.ManagedKafka, tok, "managedkafka.clusters.connect", cluster); err != nil {
 		return "", fmt.Errorf("%s does not have managedkafka.clusters.connect on %s", email, cluster)
 	}
 	return email, nil
@@ -193,6 +243,9 @@ func (s *managedKafkaService) Stop(ctx context.Context) error {
 	var err error
 	if s.server != nil {
 		err = s.server.Stop(ctx)
+	}
+	if s.relay != nil {
+		_ = s.relay.Close()
 	}
 	if s.front != nil {
 		_ = s.front.Close()
@@ -222,140 +275,4 @@ func (r *managedKafkaResetter) ResetProject(ctx context.Context, project string)
 		return errors.New("Managed Service for Apache Kafka has not started")
 	}
 	return api.ResetProject(ctx, project)
-}
-
-// managedKafkaProvisioner runs a cluster's brokers (#2358): a Deployment
-// and Service each (components.KafkaBroker), on a volume of its own in
-// persistent mode, and a tunnel each from the host to its client
-// listener, which the front carries authenticated clients to.
-type managedKafkaProvisioner struct {
-	cfg       config.Config
-	installer *components.Installer
-	bg        context.Context
-	// frontPort is the port the brokers advertise: the front's.
-	frontPort int
-
-	mu      sync.Mutex
-	tunnels map[string]*netfwd.Forwarder
-}
-
-func newManagedKafkaProvisioner(cfg config.Config, bg context.Context) *managedKafkaProvisioner {
-	return &managedKafkaProvisioner{cfg: cfg, bg: bg, tunnels: map[string]*netfwd.Forwarder{},
-		installer: &components.Installer{Kubeconfig: cfg.KubeconfigPath(), Namespace: cfg.Cluster.Namespace, Instance: cfg.Name}}
-}
-
-// managedKafkaReadyTimeout bounds the brokers' rollout, which pulls the
-// image the first time.
-const managedKafkaReadyTimeout = 6 * time.Minute
-
-// waitCluster returns once the instance's cluster answers, so its brokers
-// can be applied.
-func (p *managedKafkaProvisioner) waitCluster(ctx context.Context) bool {
-	t := time.NewTicker(time.Second)
-	defer t.Stop()
-	for {
-		if _, err := p.installer.Kubectl(ctx, "get", "namespace", p.cfg.Cluster.Namespace, "-o", "name"); err == nil {
-			return true
-		}
-		select {
-		case <-ctx.Done():
-			return false
-		case <-t.C:
-		}
-	}
-}
-
-// Provision applies the brokers, waits for their rollout, and opens their
-// tunnels.
-func (p *managedKafkaProvisioner) Provision(ctx context.Context, spec managedkafka.Spec) ([]string, string, error) {
-	if !p.waitCluster(ctx) {
-		return nil, "", ctx.Err()
-	}
-	var backends []components.Backend
-	for i := 0; i < managedkafka.Brokers; i++ {
-		backends = append(backends, components.KafkaBroker(components.KafkaBrokerSettings{
-			Name: spec.BrokerName(i), Name0: spec.BrokerName(0), Namespace: p.cfg.Cluster.Namespace, NodeID: i,
-			ClusterID: spec.KafkaClusterID, Advertised: net.JoinHostPort(spec.BrokerHost(i), strconv.Itoa(p.frontPort)),
-			Rack: spec.Racks[i], Persistent: p.cfg.Mode == config.ModePersistent,
-		}))
-	}
-	if err := p.installer.InstallBackends(ctx, backends, managedKafkaReadyTimeout); err != nil {
-		return nil, "", err
-	}
-	addrs := make([]string, len(backends))
-	for i, b := range backends {
-		p.mu.Lock()
-		old := p.tunnels[b.Name]
-		delete(p.tunnels, b.Name)
-		p.mu.Unlock()
-		if old != nil {
-			_ = old.Stop(ctx)
-		}
-		f := netfwd.New(netfwd.Target{Name: b.Name, Namespace: p.cfg.Cluster.Namespace, ServicePort: components.KafkaClientPort},
-			p.cfg.KubeconfigPath(), p.cfg.BindAddress)
-		if err := f.Start(p.bg); err != nil {
-			return nil, "", fmt.Errorf("tunnel to %s: %w", b.Name, err)
-		}
-		p.mu.Lock()
-		p.tunnels[b.Name] = f
-		p.mu.Unlock()
-		addrs[i] = f.HostAddr()
-	}
-	return addrs, components.ManagedKafkaVersion, nil
-}
-
-// Remove deletes the brokers, their Services and volumes.
-func (p *managedKafkaProvisioner) Remove(ctx context.Context, spec managedkafka.Spec) error {
-	var objects []string
-	for i := 0; i < managedkafka.Brokers; i++ {
-		n := spec.BrokerName(i)
-		p.mu.Lock()
-		f := p.tunnels[n]
-		delete(p.tunnels, n)
-		p.mu.Unlock()
-		if f != nil {
-			_ = f.Stop(ctx)
-		}
-		objects = append(objects, "deployment/"+n, "service/"+n, "persistentvolumeclaim/"+n+"-data")
-	}
-	if !p.waitCluster(ctx) {
-		return ctx.Err()
-	}
-	_, err := p.installer.Kubectl(ctx, append(append([]string{"-n", p.cfg.Cluster.Namespace, "delete"}, objects...),
-		"--ignore-not-found", "--wait=false")...)
-	return err
-}
-
-// tidy removes the brokers no cluster keeps: every one, in ephemeral mode,
-// whose clusters went with the last run.
-func (p *managedKafkaProvisioner) tidy(ctx context.Context, keep []string) {
-	out, err := p.installer.Kubectl(ctx, "-n", p.cfg.Cluster.Namespace, "get", "deployments",
-		"-l", "cloudburrow.dev/instance="+p.cfg.Name, "-o", "name")
-	if err != nil {
-		return
-	}
-	kept := map[string]bool{}
-	for _, k := range keep {
-		kept[k] = true
-	}
-	var objects []string
-	for _, line := range strings.Fields(out) {
-		name := strings.TrimPrefix(line, "deployment.apps/")
-		if strings.HasPrefix(name, managedkafka.ServerPrefix) && !kept[name] {
-			objects = append(objects, "deployment/"+name, "service/"+name, "persistentvolumeclaim/"+name+"-data")
-		}
-	}
-	if len(objects) > 0 {
-		_, _ = p.installer.Kubectl(ctx, append(append([]string{"-n", p.cfg.Cluster.Namespace, "delete"}, objects...),
-			"--ignore-not-found", "--wait=false")...)
-	}
-}
-
-func (p *managedKafkaProvisioner) stopTunnels(ctx context.Context) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	for name, f := range p.tunnels {
-		_ = f.Stop(ctx)
-		delete(p.tunnels, name)
-	}
 }

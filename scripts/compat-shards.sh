@@ -363,7 +363,7 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # ordinary runner (1.5 before its first test) and leaves about 8 for a
 # slower one. compat.test now times its setup and charges it to -timeout,
 # so a part that still runs long fails with its stacks before the 15.
-COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:10 alloydbmetrics:3 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 managedkafka:1 remotehosts:5"
+COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:10 alloydbmetrics:3 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 managedkafka:4 remotehosts:5"
 # The nightly shards (#2276), nightly-sql-ephemeral.yml's, held to the
 # same 15 minutes: its sql, sqlreplicas and alloydb jobs split each shard
 # as ci.yml does (COMPAT_SHARD_PARTS, on an ephemeral instance), and the
@@ -486,9 +486,12 @@ COMPAT_BQ_FORECAST_TESTS='^TestBigQueryAIForecast2293$'
 # And managedkafka (#2358): Managed Service for Apache Kafka's clusters,
 # each three Apache Kafka brokers on the instance's cluster, through the
 # official Go client, franz-go over SASL_SSL, gcloud and Terraform: about
-# 40 s a cluster on an M-series Mac (the first pulls the 230 MB image),
-# four clusters, so one part.
-COMPAT_MANAGED_KAFKA_TESTS='^Test(ManagedKafka[A-Za-z]*|GcloudManagedKafka|TerraformManagedKafka)$'
+# 40 s a cluster on an M-series Mac (the first pulls the 230 MB image).
+# Round 2 adds ACLs, sessions, a pod client, resizing (rolling restarts)
+# and Managed Kafka Connect, whose first Connect cluster in a part builds
+# the workers' image (the connector plugins, 260 MB of downloads): four
+# parts (scripts/compat-durations.tsv).
+COMPAT_MANAGED_KAFKA_TESTS='^Test(ManagedKafka[A-Za-z]*|GcloudManagedKafka[A-Za-z]*|TerraformManagedKafka[A-Za-z]*)$'
 # And mgtimesfm and mgtimesfm1 (#2292): Model Garden's TimesFM publisher
 # models deployed through the official ModelGardenClient, each pod
 # installing its timesfm runtime and downloading its checkpoint from
@@ -681,7 +684,7 @@ COMPAT_BROWSER_SPARK_SHARD_TESTS='^Test(BigQueryStudioNotebookRuntimeThroughTheP
 # The walk-through is three tests (ByocFirstRunWalkThrough and the
 # ByocWalkThrough* phases), each on an instance of its own, so that none
 # runs past what a part may take (docs/ci.md, "No job over 15 minutes").
-COMPAT_BROWSER_MANAGEDKAFKA_SHARD_TESTS='^TestManagedKafkaThroughThePage$'
+COMPAT_BROWSER_MANAGEDKAFKA_SHARD_TESTS='^TestManagedKafka(Connect)?ThroughThePage$'
 COMPAT_BROWSER_REMOTEHOSTS_SHARD_TESTS='^Test(RemoteComputeConsole|ByocFirstRunWalkThrough|ByocWalkThrough[A-Za-z]+)$'
 COMPAT_BROWSER_REMOTEHOSTS_OWN_INSTANCE_TESTS='^Test(ByocFirstRunWalkThrough|ByocWalkThrough[A-Za-z]+)$'
 # Browser tests no shard runs: Functions' Edit, Download and Permissions
@@ -1173,9 +1176,11 @@ compat_shard() {
       COMPAT_TIMEOUT=30m ;;
     managedkafka)
       # Managed Service for Apache Kafka (#2358, COMPAT_MANAGED_KAFKA_TESTS):
-      # its API, the brokers' SASL_SSL front and its CA, and Terraform.
-      SERVICES=managedkafka
-      TEST_VARS+=,MANAGEDKAFKA,MANAGEDKAFKA_BROKERS,MANAGEDKAFKA_CA,TOFU
+      # its API, the brokers' SASL_SSL front and its CA, and Terraform;
+      # Pub/Sub and Cloud Storage for Managed Kafka Connect's connectors,
+      # Resource Manager for the IAM accounts ACLs name.
+      SERVICES=managedkafka,pubsub,storage
+      TEST_VARS+=,MANAGEDKAFKA,MANAGEDKAFKA_BROKERS,MANAGEDKAFKA_CA,TOFU,PUBSUB,STORAGE,RESOURCEMANAGER
       COMPAT_RUN=$COMPAT_MANAGED_KAFKA_TESTS
       COMPAT_TIMEOUT=14m ;;
     bqforecast)

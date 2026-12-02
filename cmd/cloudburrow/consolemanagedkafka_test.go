@@ -17,6 +17,10 @@ func (consoleKafkaProvisioner) Provision(context.Context, managedkafka.Spec) ([]
 	return []string{"127.0.0.1:1", "127.0.0.1:2", "127.0.0.1:3"}, "4.1.1", nil
 }
 
+func (consoleKafkaProvisioner) Roll(context.Context, managedkafka.Spec, int) (string, error) {
+	return "127.0.0.1:1", nil
+}
+
 func (consoleKafkaProvisioner) Remove(context.Context, managedkafka.Spec) error { return nil }
 
 // TestConsoleManagedKafka (#2358): the Clusters page's provider over a
@@ -26,7 +30,7 @@ func (consoleKafkaProvisioner) Remove(context.Context, managedkafka.Spec) error 
 func TestConsoleManagedKafka(t *testing.T) {
 	ctx := context.Background()
 	const project = "mk-console"
-	api, err := managedkafka.NewServer(managedkafka.Options{Provisioner: consoleKafkaProvisioner{}})
+	api, err := managedkafka.NewServer(managedkafka.Options{Provisioner: consoleKafkaProvisioner{}, FakeBrokers: true})
 	if err != nil {
 		t.Fatal(err)
 	}

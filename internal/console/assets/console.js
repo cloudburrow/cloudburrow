@@ -682,6 +682,8 @@ const ROUTES = [
   // with its Configurations, Brokers, Topics and Consumer groups.
   { path: "/managedkafka/clusters", service: "managedkafka", icon: "managedkafka", title: "Clusters", kind: "Cluster",
     section: "Integration services", product: "managedkafka", productTitle: "Managed Service for Apache Kafka" },
+  { path: "/managedkafka/connect-clusters", service: "managedkafka-connect", icon: "managedkafka", title: "Connect clusters", kind: "Connect cluster",
+    section: "Integration services", product: "managedkafka", productTitle: "Managed Service for Apache Kafka" },
   { path: "/tasks/queues",  service: "tasks",  title: "Cloud Tasks", navTitle: "Queues", kind: "Queue",
     section: "Integration services" },
   { path: "/scheduler/jobs", service: "scheduler", title: "Cloud Scheduler", navTitle: "Jobs", kind: "Job",
