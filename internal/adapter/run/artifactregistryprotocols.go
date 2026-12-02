@@ -93,6 +93,17 @@ func resolvePkgRequest(r *http.Request) (*pkgRequest, string, bool) {
 			return nil, "", false
 		}
 		prefix += "/" + seg
+		// A Dataflow launcher's relay (internal/beamrun's relay.py, #2362)
+		// ends the TLS of the client's https://{seg}/ URL and sends it by
+		// address, naming seg in X-Forwarded-Host: the links name the
+		// host and scheme the client used.
+		if strings.EqualFold(r.Header.Get("X-Forwarded-Host"), seg) {
+			scheme := "http"
+			if strings.EqualFold(r.Header.Get("X-Forwarded-Proto"), "https") {
+				scheme = "https"
+			}
+			prefix = scheme + "://" + strings.ToLower(seg)
+		}
 		p = "/" + rest
 	}
 	switch m[2] {

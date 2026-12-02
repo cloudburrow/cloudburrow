@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -16,6 +17,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/aiplatform/apiv1/aiplatformpb"
+	arpb "cloud.google.com/go/artifactregistry/apiv1/artifactregistrypb"
 	"cloud.google.com/go/dataflow/apiv1beta3/dataflowpb"
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"cloud.google.com/go/storage"
@@ -157,6 +159,11 @@ func objectsText(t *testing.T, ctx context.Context, sc *storage.Client, bucket, 
 // SUCCEEDED. Each launch task's gcp_resources names its Dataflow job, which
 // the Go client reads DONE (the Flex Template's with the job_name given),
 // each wait passes it on, and both jobs' word counts are in Cloud Storage.
+// The run carries its vertex-ai-pipelines-run-billing-id label, and both
+// jobs carry it too (the Flex Template's beside its payload's own label).
+// The Python job's requirements file names an Artifact Registry Python
+// repository as pip's index, and the launcher's pip installs a wheel from
+// it.
 // A second run fails with GCPC's texts: a program whose input does not
 // exist submits no job ("No dataflow job was found when running the python
 // file."), and a Flex Template whose spec does not exist is refused by
@@ -182,9 +189,30 @@ func TestPythonDataflowPipelineComponents(t *testing.T) {
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
+	// The launcher's requirements (requirements_file_path), from an
+	// Artifact Registry Python repository the file names as pip's index
+	// (#2362): a wheel that is not in the Beam SDK image, which the
+	// launcher's pip install -r installs, or the task fails with pip's
+	// exit status.
+	ar, actx := arClient(t, h)
+	pyRepo := fmt.Sprintf("gcpc-py-%d", time.Now().UnixNano()%1e6)
+	formatRepo(t, actx, ar, runParent(h), pyRepo, &arpb.Repository{Format: arpb.Repository_PYTHON})
+	wheelName, wheel := pyWheelOf(t, "cbgcpcextra", "0.1.0", "def hello():\n    return 'hi'\n")
+	if code, b := twineUpload(t, pkgBase(h, "python", project, pyRepo), "cbgcpcextra", "0.1.0", wheelName, wheel); code != http.StatusOK {
+		t.Fatalf("twine upload = %d %s", code, b)
+	}
+	reqs := "--index-url https://us-central1-python.pkg.dev/" + project + "/" + pyRepo + "/simple/\ncbgcpcextra==0.1.0\n"
+	rw := sc.Bucket(bucket).Object("requirements.txt").NewWriter(ctx)
+	if _, err := rw.Write([]byte(reqs)); err != nil {
+		t.Fatal(err)
+	}
+	if err := rw.Close(); err != nil {
+		t.Fatal(err)
+	}
 	flexName := fmt.Sprintf("cb-gcpc-flex-%d", time.Now().UnixNano()%1e6)
 	g := "gs://" + bucket
 	res := runGCPCDataflow(t, ctx, h, port, creds, "CB_PIPELINE_ROOT="+g+"/root", "CB_MODULE="+g+"/main.py", "CB_TEMP="+g+"/tmp",
+		"CB_REQS="+g+"/requirements.txt",
 		"CB_INPUT="+g+"/in.txt", "CB_PY_OUTPUT="+g+"/py/counts", "CB_FLEX_OUTPUT="+g+"/flex/counts",
 		"CB_FLEX_SPEC="+g+"/templates/words.json", "CB_FLEX_JOB="+flexName, "CB_MISSING="+g+"/missing")
 
@@ -202,6 +230,11 @@ func TestPythonDataflowPipelineComponents(t *testing.T) {
 		if d := gcpcTask(t, run, name); d != nil && d.GetState() != aiplatformpb.PipelineTaskDetail_SUCCEEDED {
 			t.Errorf("task %s = %v %v", name, d.GetState(), d.GetError())
 		}
+	}
+	const billingLabel = "vertex-ai-pipelines-run-billing-id"
+	billing := run.GetLabels()[billingLabel]
+	if len(billing) != 19 || strings.Trim(billing, "0123456789") != "" {
+		t.Errorf("the run's labels = %v, want a %s", run.GetLabels(), billingLabel)
 	}
 	pyID := dataflowJobOfTask(t, gcpcTask(t, run, "python-job"), project)
 	flexID := dataflowJobOfTask(t, gcpcTask(t, run, "flex-job"), project)
@@ -225,7 +258,16 @@ func TestPythonDataflowPipelineComponents(t *testing.T) {
 		if id == flexID && j.GetName() != flexName {
 			t.Errorf("the Flex Template's job is named %q, want %q", j.GetName(), flexName)
 		}
+		// The run's billing ID label, which GCPC's launchers add to each
+		// job, beside the Flex Template payload's own labels.
+		if billing != "" && j.GetLabels()[billingLabel] != billing {
+			t.Errorf("Dataflow job %s's labels = %v, want %s=%s", id, j.GetLabels(), billingLabel, billing)
+		}
+		if id == flexID && j.GetLabels()["team"] != "compat" {
+			t.Errorf("the Flex Template's job's labels = %v, want team=compat too", j.GetLabels())
+		}
 	}
+
 	for _, prefix := range []string{"py/counts", "flex/counts"} {
 		got := objectsText(t, ctx, sc, bucket, prefix)
 		for _, want := range []string{"kiwi: 2", "apple: 1", "fig: 1"} {

@@ -40,6 +40,11 @@ type Program struct {
 	Requirements string
 	// Command is the program's command line (python3 -u /gcpc/...).
 	Command []string
+	// IndexHosts are Artifact Registry Python repository hosts
+	// ({location}-python.pkg.dev) the requirements name as pip indexes:
+	// the program's container resolves each to the relay, which answers
+	// its TLS with the instance's Artifact Registry.
+	IndexHosts []string
 }
 
 // RequirementsError is a failed pip install of a Program's requirements
@@ -75,6 +80,13 @@ func (d *Docker) RunProgram(ctx context.Context, p Program, line func(string) bo
 	}
 	if d.Registry != nil {
 		live["registry"] = d.Registry()
+	}
+	if live["registry"] != "" {
+		for _, h := range p.IndexHosts {
+			if pyIndexHost.MatchString(h) {
+				live[pyIndexHostKey+h] = live["registry"]
+			}
+		}
 	}
 	ctx, cancel := context.WithTimeout(ctx, gcpcTimeout)
 	defer cancel()
@@ -148,6 +160,7 @@ func (d *Docker) RunProgram(ctx context.Context, p Program, line func(string) bo
 	}
 	werr := cmd.Wait()
 	if pipErr != nil {
+		d.logf("dataflow: GCPC's Dataflow launcher's pip install failed: %s", strings.Join(tail, "\n"))
 		return pipErr
 	}
 	if ctx.Err() != nil {

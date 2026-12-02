@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"testing"
@@ -163,8 +164,15 @@ func TestGCPCDataflowLaunchers(t *testing.T) {
 	if len(r.programs) != 1 {
 		t.Fatalf("programs run = %v", r.programs)
 	}
+	// The run's billing ID label: on the job, and given to each launch as
+	// GCPC's launchers give it (#2362).
+	billing := done.GetLabels()[PipelineBillingLabel]
+	if !regexp.MustCompile(`^[1-9][0-9]{18}$`).MatchString(billing) {
+		t.Fatalf("the run's %s label = %q, want a 19-digit ID", PipelineBillingLabel, billing)
+	}
 	cmd := strings.Join(r.programs[0].Command, " ")
-	if cmd != "python3 -u /gcpc/s1/main.py --runner DataflowRunner --project p --region us-central1 --temp_location gs://b/tmp --input gs://b/in.txt --output gs://b/py" {
+	if cmd != "python3 -u /gcpc/s1/main.py --runner DataflowRunner --project p --region us-central1 --temp_location gs://b/tmp "+
+		"--labels "+PipelineBillingLabel+"="+billing+" --input gs://b/in.txt --output gs://b/py" {
 		t.Errorf("the program's command = %s", cmd)
 	}
 	if r.files["/gcpc/s1/main.py"] != "print('main')" {
@@ -180,7 +188,7 @@ func TestGCPCDataflowLaunchers(t *testing.T) {
 		}
 	}
 	b, _ := json.Marshal(launch)
-	if string(b) != `{"launch_parameter":{"container_spec_gcs_path":"gs://b/spec.json","environment":{"max_workers":2,"temp_location":"gs://b/tmp"},`+
+	if string(b) != `{"launch_parameter":{"container_spec_gcs_path":"gs://b/spec.json","environment":{"additional_user_labels":{"`+PipelineBillingLabel+`":"`+billing+`"},"max_workers":2,"temp_location":"gs://b/tmp"},`+
 		`"job_name":"cb-gcpc-flex","parameters":{"input":"gs://b/in.txt","output":"gs://b/flex"}}}` {
 		t.Errorf("the launch's body = %s", b)
 	}
@@ -315,5 +323,54 @@ func TestGCPCWaitCancelsTheJob(t *testing.T) {
 		if strings.HasPrefix(x.GetTaskName(), "wait-") && x.GetState() != aiplatformpb.PipelineTaskDetail_CANCELLED {
 			t.Errorf("%s = %v", x.GetTaskName(), x.GetState())
 		}
+	}
+}
+
+// TestGCPCSystemLabels (#2362): a user's label of the billing key loses to
+// the run's on the PipelineJob (the key is reserved) and wins in a Flex
+// Template's additional_user_labels (attach_system_labels keeps the
+// payload's); each user container reads the run's system labels from
+// VERTEX_AI_PIPELINES_RUN_LABELS.
+func TestGCPCSystemLabels(t *testing.T) {
+	g := &gcpcRun{r: &pipelineRun{labels: map[string]string{PipelineBillingLabel: "1234567890123456789", "team": "x"}},
+		args: map[string]string{"type": "DataflowJob", "payload": `{"launch_parameter": {"container_spec_gcs_path": "gs://b/s.json", "job_name": "j",
+			"environment": {"additional_user_labels": {"` + PipelineBillingLabel + `": "mine", "env": "dev"}}}}`}}
+	r := &dataflowRunner{fakePipelineRunner: &fakePipelineRunner{}, files: map[string]string{}, states: map[string]string{}}
+	g.r.runner = r
+	if err := g.dataflowFlexTemplate(context.Background(), "p", "us-central1"); err != nil && !strings.Contains(err.Error(), "gcp_resources") {
+		t.Fatal(err)
+	}
+	if len(r.bodies) != 1 || !strings.Contains(r.bodies[0], `"additional_user_labels":{"env":"dev","`+PipelineBillingLabel+`":"mine"}`) {
+		t.Errorf("the launch = %v", r.bodies)
+	}
+	if got := g.r.systemLabels(); len(got) != 1 || got[PipelineBillingLabel] != "1234567890123456789" {
+		t.Errorf("systemLabels = %v, want the billing ID only", got)
+	}
+
+	p, _ := newPipelineServer(t)
+	j, err := (&pipelineService{s: p}).CreatePipelineJob(context.Background(), &aiplatformpb.CreatePipelineJobRequest{Parent: "projects/p/locations/us-central1",
+		PipelineJob: &aiplatformpb.PipelineJob{PipelineSpec: testSpec(t, gcpcDataflowIR(t)), Labels: map[string]string{PipelineBillingLabel: "mine"},
+			RuntimeConfig: &aiplatformpb.PipelineJob_RuntimeConfig{GcsOutputDirectory: "gs://root/runs",
+				ParameterValues: map[string]*structpb.Value{"project": structpb.NewStringValue("p")}}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if id := j.GetLabels()[PipelineBillingLabel]; id == "mine" || len(id) != 19 {
+		t.Errorf("the created job's billing label = %q, want the run's own ID", id)
+	}
+}
+
+// TestPythonIndexHosts: the Artifact Registry Python hosts a staged
+// requirements file names, as an index option or a requirement's URL.
+func TestPythonIndexHosts(t *testing.T) {
+	dir := t.TempDir()
+	_ = os.MkdirAll(filepath.Join(dir, "s1"), 0o755)
+	_ = os.WriteFile(filepath.Join(dir, "s1", "requirements.txt"), []byte("--index-url https://us-central1-python.pkg.dev/p/r/simple/\n"+
+		"--extra-index-url=https://EUROPE-WEST1-python.pkg.dev/p/r2/simple\nfoo==1\nbar @ https://us-python.pkg.dev/p/r/bar/bar-1.whl\n"+
+		"# https://us-docker.pkg.dev/p/r is not an index\n"), 0o644)
+	got := pythonIndexHosts(dir, []string{"/gcpc/s1/requirements.txt", "/gcpc/s9/none.txt"})
+	want := []string{"europe-west1-python.pkg.dev", "us-central1-python.pkg.dev", "us-python.pkg.dev"}
+	if strings.Join(got, ",") != strings.Join(want, ",") {
+		t.Errorf("pythonIndexHosts = %v, want %v", got, want)
 	}
 }

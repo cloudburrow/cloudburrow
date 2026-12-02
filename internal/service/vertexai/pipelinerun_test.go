@@ -219,6 +219,14 @@ func TestPipelineControlFlow(t *testing.T) {
 	if n := countRuns("train"); n != 1 {
 		t.Errorf("train ran %d times", n)
 	}
+	// Each container reads the run's system labels (#2362).
+	r.mu.Lock()
+	for _, c := range r.runs {
+		if want := `{"` + PipelineBillingLabel + `":"` + done.GetLabels()[PipelineBillingLabel] + `"}`; c.Env[pipelineRunLabelsEnv] != want {
+			t.Errorf("%s's %s = %q, want %s", c.Labels["cloudburrow.pipeline-task"], pipelineRunLabelsEnv, c.Env[pipelineRunLabelsEnv], want)
+		}
+	}
+	r.mu.Unlock()
 
 	// The second run: the importer reuses its artifact, so train's cache
 	// key matches and it is SKIPPED, its execution CACHED, its outputs the

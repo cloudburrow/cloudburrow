@@ -17,6 +17,12 @@
 # target ends ";host" (LISTEN+tls@NAME=HOST:PORT;host) sends each HTTP/1.1
 # request with the Host it dials, HOST:PORT: the instance's services
 # answer only their own names (internal/hostguard), not a Google host's.
+# A route whose target ends ";pkg" does too, and puts the name the client
+# dialed first in each request's path, saying it in X-Forwarded-Host with
+# X-Forwarded-Proto: https: an Artifact Registry Python repository's host
+# ({location}-python.pkg.dev), which the instance's registry answers by
+# address with the host first in the path, its links then naming the
+# host the client used (#2362).
 # A route whose target ends ";tls" dials HOST:PORT over TLS, verified with
 # /cb/tls/upstream-ca.pem: Firestore with MongoDB compatibility's
 # endpoint, which serves TLS only (#2266).
@@ -47,7 +53,7 @@ for arg in sys.argv[1:]:
     listen, _, sni = listen.partition("@")
     if listen.endswith("+tls"):
         by_name = TLS_ROUTES.setdefault(listen_addr(listen[:-len("+tls")]), {})
-        by_name[sni or None] = (socket.gethostbyname(host), int(port), flag == "host", flag == "tls")
+        by_name[sni or None] = (socket.gethostbyname(host), int(port), flag in ("host", "pkg"), flag == "tls", flag == "pkg")
     else:
         ROUTES[listen_addr(listen)] = (socket.gethostbyname(host), int(port))
 
@@ -95,10 +101,14 @@ def tls_context():
 class HostRewriter:
     """Rewrites the Host header of each HTTP/1.1 request of a stream to
     host, passing bodies (Content-Length or chunked) through as they are;
-    after an Upgrade, or a head it cannot read, it passes everything."""
+    after an Upgrade, or a head it cannot read, it passes everything. With
+    forwarded (the name the client dialed), each request's path is put
+    under /forwarded, and X-Forwarded-Host names it, with
+    X-Forwarded-Proto: https."""
 
-    def __init__(self, host):
+    def __init__(self, host, forwarded=None):
         self.host = host.encode()
+        self.fwd = forwarded.encode() if forwarded else None
         self.buf = b""
         self.state = "head"
         self.left = 0
@@ -119,6 +129,13 @@ class HostRewriter:
                     break
                 head, self.buf = self.buf[:i], self.buf[i + 4:]
                 lines = head.split(b"\r\n")
+                if self.fwd is not None:
+                    parts = lines[0].split(b" ")
+                    if len(parts) == 3 and parts[1].startswith(b"/"):
+                        lines[0] = b" ".join((parts[0], b"/" + self.fwd + parts[1], parts[2]))
+                    lines = [lines[0]] + [l for l in lines[1:] if not l.lower().startswith(
+                        (b"x-forwarded-host:", b"x-forwarded-proto:"))]
+                    lines += [b"X-Forwarded-Host: " + self.fwd, b"X-Forwarded-Proto: https"]
                 length, chunked, upgrade = 0, False, False
                 for j in range(1, len(lines)):
                     key, _, value = lines[j].partition(b":")
@@ -232,7 +249,7 @@ async def tls_relay(first, reader, writer, targets):
             return
         rewrite = None
         if target[2] and tls.selected_alpn_protocol() != "h2":
-            rewrite = HostRewriter("%s:%d" % (target[0], target[1]))
+            rewrite = HostRewriter("%s:%d" % (target[0], target[1]), name if target[4] else None)
         if target[3]:
             r, w = await asyncio.open_connection(target[0], target[1], ssl=upstream_context())
         else:
