@@ -512,6 +512,8 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 	if enabled[config.ServiceCompute] && d.compute != nil {
 		screen := computeScreen{svc: d.compute}
 		providers = append(providers, computeNetworksProvider{screen}, computeFirewallsProvider{screen},
+			// Firewall policies (#2359).
+			computeNetworkFirewallPoliciesProvider{screen}, computeHierarchicalFirewallPoliciesProvider{screen},
 			computeRoutesProvider{screen}, computeAddressesProvider{screen},
 			// The 2026-11-22 parity round (#2140): Subnets in current
 			// project, and VPC network peering.

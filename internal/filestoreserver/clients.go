@@ -120,7 +120,9 @@ const srcChain = "CLOUDBURROW-FILESTORE-SRC"
 // prints "route ADDRESS" for each address the servers must route back to
 // this node: its VMs' internal IPs, and its pods' IPs on a Kubernetes
 // Engine node. VMs run on the instance's own nodes only: a Kubernetes
-// Engine node's pods share kind's 10.244.0.0/16 with them. A pod's packets are accepted out of the nat table's
+// Engine node's pods' range is their cluster's cluster_ipv4_cidr (#2365;
+// kind's 10.244.0.0/16, the VMs' too, for a cluster made before it). A
+// pod's packets (whatever is not the node's own) are accepted out of the nat table's
 // POSTROUTING, so kind's masquerade, later in it, leaves their address.
 const srcScript = `set -e
 servers=""; vms=""
@@ -144,7 +146,7 @@ for v in $vms; do
 done
 if [ "$1" = 1 ]; then
   for s in $servers; do rules="$rules
--A ` + srcChain + ` -s 10.244.0.0/16 -d $s/32 -j ACCEPT"; done
+-A ` + srcChain + ` -m addrtype ! --src-type LOCAL -d $s/32 -j ACCEPT"; done
   for p in $local; do echo "route $p"; done
 fi
 printf '%s\nCOMMIT\n' "$rules" | iptables-restore --noflush

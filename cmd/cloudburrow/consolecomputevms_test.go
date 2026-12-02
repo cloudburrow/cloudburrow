@@ -109,7 +109,7 @@ func TestConsoleComputeVMs(t *testing.T) {
 	for _, sec := range d.Sections {
 		tabs = append(tabs, sec.Label)
 	}
-	if strings.Join(tabs, ",") != "Details,Storage,Networking,Serial port 1 (console)" || d.Sections[3].Text != "boot ok\n" {
+	if strings.Join(tabs, ",") != "Details,Storage,Networking,Serial port 1 (console),Effective firewalls" || d.Sections[3].Text != "boot ok\n" {
 		t.Fatalf("the instance's tabs: %v, serial %q", tabs, d.Sections[3].Text)
 	}
 	if b := d.Sections[1].Listing.Items; len(b) != 1 || b[0].Fields["Type"] != "Boot disk" {

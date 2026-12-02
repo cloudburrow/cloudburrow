@@ -17,7 +17,6 @@ func TestEveryUnservedMethodIsNotImplemented(t *testing.T) {
 	}
 	unserved := []struct{ id, method, path string }{
 		{"compute.networks.cancelRequestRemovePeering", "POST", "projects/p/global/networks/x/cancelRequestRemovePeering"},
-		{"compute.networks.getEffectiveFirewalls", "GET", "projects/p/global/networks/x/getEffectiveFirewalls"},
 		{"compute.networks.listPeeringRoutes", "GET", "projects/p/global/networks/x/listPeeringRoutes"},
 		{"compute.networks.requestRemovePeering", "POST", "projects/p/global/networks/x/requestRemovePeering"},
 		{"compute.firewalls.testIamPermissions", "POST", "projects/p/global/firewalls/x/testIamPermissions"},
@@ -34,7 +33,6 @@ func TestEveryUnservedMethodIsNotImplemented(t *testing.T) {
 		{"compute.resourcePolicies.getIamPolicy", "GET", "projects/p/regions/us-central1/resourcePolicies/x/getIamPolicy"},
 		{"compute.resourcePolicies.setIamPolicy", "POST", "projects/p/regions/us-central1/resourcePolicies/x/setIamPolicy"},
 		{"compute.resourcePolicies.testIamPermissions", "POST", "projects/p/regions/us-central1/resourcePolicies/x/testIamPermissions"},
-		{"compute.instances.getEffectiveFirewalls", "GET", "projects/p/zones/us-central1-a/instances/x/getEffectiveFirewalls"},
 		{"compute.instances.getScreenshot", "GET", "projects/p/zones/us-central1-a/instances/x/getScreenshot"},
 		{"compute.instances.performMaintenance", "POST", "projects/p/zones/us-central1-a/instances/x/performMaintenance"},
 		{"compute.instances.setMinCpuPlatform", "POST", "projects/p/zones/us-central1-a/instances/x/setMinCpuPlatform"},
@@ -69,6 +67,13 @@ func TestEveryUnservedMethodIsNotImplemented(t *testing.T) {
 		{"compute.projects.moveInstance", "POST", "projects/p/moveInstance"},
 		{"compute.projects.setDefaultNetworkTier", "POST", "projects/p/setDefaultNetworkTier"},
 		{"compute.projects.setUsageExportBucket", "POST", "projects/p/setUsageExportBucket"},
+		{"compute.firewallPolicies.getIamPolicy", "GET", "locations/global/firewallPolicies/x/getIamPolicy"},
+		{"compute.firewallPolicies.setIamPolicy", "POST", "locations/global/firewallPolicies/x/setIamPolicy"},
+		{"compute.firewallPolicies.testIamPermissions", "POST", "locations/global/firewallPolicies/x/testIamPermissions"},
+		{"compute.networkFirewallPolicies.addPacketMirroringRule", "POST", "projects/p/global/firewallPolicies/x/addPacketMirroringRule"},
+		{"compute.networkFirewallPolicies.getPacketMirroringRule", "GET", "projects/p/global/firewallPolicies/x/getPacketMirroringRule"},
+		{"compute.networkFirewallPolicies.patchPacketMirroringRule", "POST", "projects/p/global/firewallPolicies/x/patchPacketMirroringRule"},
+		{"compute.networkFirewallPolicies.removePacketMirroringRule", "POST", "projects/p/global/firewallPolicies/x/removePacketMirroringRule"},
 	}
 	unserved = append(unserved, lbUnserved...)
 	listed := map[string]bool{}

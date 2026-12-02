@@ -311,6 +311,10 @@ func (s *Server) instances(c call, zone string) (obj, error) {
 	rel := coll + "/" + p[3]
 	o, ok := s.res[rel]
 	if !ok {
+		if gn, isNode := s.gkeNodeLocked(rel); isNode {
+			// A Kubernetes Engine node's instance (gkenodes.go).
+			return s.gkeNodeInstance(c, rel, gn)
+		}
 		return nil, notFound(rel)
 	}
 	scope := "zones/" + zone
@@ -322,6 +326,9 @@ func (s *Server) instances(c call, zone string) (obj, error) {
 	switch {
 	case n == 4 && get:
 		return s.decorate(o), nil
+	case get && verb == "getEffectiveFirewalls":
+		// Firewall policies (#2359, fwpolicyeffective.go).
+		return s.instanceEffectiveFirewalls(c, rel, o)
 	case n == 4 && del:
 		op, err := s.deleteInstance(c.project, scope, rel, o)
 		if err == nil {
@@ -482,8 +489,8 @@ func (s *Server) instances(c call, zone string) (obj, error) {
 var servedInstanceVerbs = map[string]bool{"serialPort": true, "getGuestAttributes": true, "start": true, "stop": true, "reset": true, "suspend": true,
 	"resume": true, "setMetadata": true, "setLabels": true, "setTags": true, "setDeletionProtection": true,
 	"setMachineType": true, "attachDisk": true, "detachDisk": true, "addResourcePolicies": true, "removeResourcePolicies": true,
-	"startWithEncryptionKey": true,
-	"setScheduling":          true, "addAccessConfig": true, "deleteAccessConfig": true,
+	"startWithEncryptionKey": true, "getEffectiveFirewalls": true,
+	"setScheduling": true, "addAccessConfig": true, "deleteAccessConfig": true,
 	"getShieldedInstanceIdentity": true, "setShieldedInstanceIntegrityPolicy": true, "updateShieldedInstanceConfig": true}
 
 // checkScheduling merges a scheduling update into cur as Google validates

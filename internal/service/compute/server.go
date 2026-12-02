@@ -133,6 +133,21 @@ type Options struct {
 	// (//compute.googleapis.com/projects/P/zones/Z/instances/ID); nil
 	// gives instances no tags.
 	SourceTags func(fullName string) []int64
+	// CheckParent checks that an organization or folder exists and is
+	// ACTIVE, for hierarchical firewall policies' parents and associations
+	// (#2359); nil answers hierarchical firewall policies with 501.
+	CheckParent func(parent string) error
+	// NodeAncestry are the folders and organization above a resource
+	// manager node (projects/P or folders/F), the nearest first and the
+	// organization last, which hierarchical firewall policies apply from
+	// (#2359); nil applies none.
+	NodeAncestry func(node string) []string
+	// FirewallTag looks up a tag value (tagValues/ID) for firewall policy
+	// rules (#2359): the network its key's purpose data names (a relative
+	// projects/P/global/networks/N, "" for organization=auto), whether the
+	// key's purpose is GCE_FIREWALL, and whether the value exists. nil
+	// answers secure tags in rules with 501.
+	FirewallTag func(tagValue string) (network string, firewall, ok bool)
 	// Gateways are Secure Web Proxy's gateways, which VMs reach at their
 	// VPC addresses through the relay (#2160, vmrelay.go); nil relays
 	// only load balancers.
@@ -226,6 +241,9 @@ type Server struct {
 	// gateways are Cloud Run's ways onto VPC networks, by key
 	// (gateways.go).
 	gateways map[string]*runGateway
+	// gkeNodes are Kubernetes Engine's nodes on their networks, by
+	// instance (gkenodes.go).
+	gkeNodes map[string]*gkeNode
 	// bgpStates are what Cloud Router's speakers reported, by speaker key
 	// (bgpspeakers.go).
 	bgpStates map[string]BGPState
@@ -546,7 +564,9 @@ var linkKeys = map[string]bool{"selfLink": true, "network": true, "subnetwork": 
 	// Regional disks and consistency groups (#2206).
 	"disk": true, "consistencyGroupPolicy": true, "sourceConsistencyGroupPolicy": true,
 	// Workload policies on managed instance groups (#2206).
-	"workloadPolicy": true}
+	"workloadPolicy": true,
+	// Firewall policies' associations and rules (#2359).
+	"attachmentTarget": true, "targetResources": true}
 
 // renderNested makes the link fields of objects inside lists and objects
 // absolute (an instance's disks and network interfaces).
@@ -635,7 +655,7 @@ func imageProjectLink(rel string) bool {
 }
 
 func abs(rel, base string) string {
-	if strings.HasPrefix(rel, "projects/") {
+	if strings.HasPrefix(rel, "projects/") || strings.HasPrefix(rel, orgPolicyPrefix) || strings.HasPrefix(rel, orgOpsPrefix) {
 		return base + rel
 	}
 	return rel
@@ -647,6 +667,11 @@ func abs(rel, base string) string {
 func Rel(link, project string) string {
 	if i := strings.Index(link, "/projects/"); i >= 0 && strings.Contains(link, "://") {
 		return link[i+1:]
+	}
+	if i := strings.Index(link, "/compute/v1/locations/"); i >= 0 && strings.Contains(link, "://") {
+		// An organization-level resource: a hierarchical firewall policy
+		// or its operation (#2359).
+		return link[i+len("/compute/v1/"):]
 	}
 	switch {
 	case strings.HasPrefix(link, "projects/"):

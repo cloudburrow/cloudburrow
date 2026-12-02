@@ -73,7 +73,7 @@ var consoleCoverages = map[config.Service]consoleCoverage{
 	config.ServiceMonitoring: {Providers: []string{"monitoring-explorer", "monitoring-metrics", "monitoring-alerting", "monitoring-incidents",
 		"monitoring-channels", "monitoring-uptime", "monitoring-dashboards", "monitoring-groups", "monitoring-services", "monitoring-snoozes"}},
 	// VPC network (#1936): the Compute Engine API's networking.
-	config.ServiceCompute: {Providers: []string{"vpc-networks", "vpc-firewalls", "vpc-routes", "vpc-addresses",
+	config.ServiceCompute: {Providers: []string{"vpc-networks", "vpc-firewalls", "vpc-network-firewall-policies", "vpc-hierarchical-firewall-policies", "vpc-routes", "vpc-addresses",
 		"compute-instances", "compute-disks", "compute-snapshots", "compute-images", "compute-machinetypes", "compute-metadata",
 		"vpc-subnets", "vpc-peering", "hybrid-routers", "netservices-nat", "vpc-sharedvpc", "netservices-psc-endpoints", "netservices-psc-published", "psc-policies", "vpc-connectors", "netservices-dns-zones", "netservices-sd-services", "netservices-sd-namespaces", "vpc-addresses-internal", "vpc-routes-effective",
 		"compute-instance-schedules", "compute-snapshot-schedules", "compute-asyncreplication", "compute-consistencygroups", "compute-instance-templates", "compute-instance-groups",

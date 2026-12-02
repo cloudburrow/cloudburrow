@@ -50,7 +50,8 @@ func iamTarget(c call) string {
 		return ""
 	}
 	switch {
-	case n == 4 && p[0] == "global" && p[1] == "snapshots",
+	case n == 4 && p[0] == "global" && (p[1] == "snapshots" || p[1] == "firewallPolicies"),
+		n == 5 && p[0] == "regions" && p[2] == "firewallPolicies",
 		n == 5 && p[0] == "regions" && (p[2] == "subnetworks" || p[2] == "disks"),
 		n == 5 && p[0] == "zones" && (p[2] == "instances" || p[2] == "disks"):
 		return "projects/" + c.project + "/" + strings.Join(p[:n-1], "/")

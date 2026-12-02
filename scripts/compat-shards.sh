@@ -252,6 +252,8 @@ COMPAT_GKE_UPGRADE_TESTS="^Test($(echo "$COMPAT_GKE_UPGRADE_TEST_NAMES" | tr -s 
 # (TestVMAccessScopesLimitTokens2179) need IAM enforcement: the iam shard.
 # IAP's attribute propagation from a workforce sign-in (#2298, under a
 # minute, no VM) makes its workforce pool through Resource Manager too.
+# Firewall policies (#2359) make their folders, projects and secure tags
+# through Resource Manager too, and two VMs whose guests enforce them.
 COMPAT_COMPUTE_VM_TEST_NAMES="ComputeRegionalDisksThroughTheGoClient ComputeVMsThroughTheGoClient
   ComputeLabelsSchedulingAndExternalIPsThroughTheGoClient ComputeRollingUpdatesThroughTheGoClient2139
   TerraformComputeInstance ComputeRegionalGroupsThroughTheGoClient GcloudComputeInstances
@@ -270,7 +272,9 @@ COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetw
   InternalLBAndPSCEndpointCarryVMTraffic2140 VMIdentityThroughALoadBalancerAndSecureWebProxy
   CloudNATTranslatesVMTraffic2140 CloudNATEndpointIndependentMappingAndDynamicPorts2140
   SharedVPCThroughTheGoClient2140 SharedVPCIndividualSubnetsThroughTheGoClient2140
-  IAPAttributePropagationThroughTheGoClient IAPWorkforceOIDCSignInThroughTheGoClient CloudDNSPrivateZonesFromVMs2350"
+  IAPAttributePropagationThroughTheGoClient IAPWorkforceOIDCSignInThroughTheGoClient CloudDNSPrivateZonesFromVMs2350
+  FirewallPoliciesThroughTheGoClient2359 FirewallPoliciesEnforcedOnVMs2359 GcloudFirewallPolicies2359
+  TerraformFirewallPolicies2359"
 COMPAT_VPC_VM_TESTS="^Test($(echo "$COMPAT_VPC_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 
 # The nightly spark shard's tests (COMPAT_SPARK_TESTS): BigQuery's Spark
@@ -647,7 +651,8 @@ COMPAT_BROWSER_VPCVMS_TEST_NAMES="ComputeA1Screens ComputeA1ScreensMeetWCAG
   AddressGroupsThroughTheBrowser2160 OrganizationAddressGroupsThroughTheBrowser2160
   BackendAuthenticationThroughTheBrowser2160 CustomAuthorizationPolicyThroughTheBrowser2160
   NetworkSecurityRound4MeetsWCAG2160 RoutingRuleMapsThroughTheBrowser2160
-  SecureWebProxyThroughTheBrowser2160 SecureWebProxyMeetsWCAG2160"
+  SecureWebProxyThroughTheBrowser2160 SecureWebProxyMeetsWCAG2160
+  FirewallPoliciesThroughTheBrowser2359"
 COMPAT_BROWSER_VPCVMS_SHARD_TESTS="^Test($(echo "$COMPAT_BROWSER_VPCVMS_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 # Compute Engine's regional disks, disk performance, keys and snapshot
 # schedules, instance schedules and group workload policies (#2206) need

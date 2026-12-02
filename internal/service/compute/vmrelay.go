@@ -356,6 +356,10 @@ func (s *Server) relayResolve(h vmrelay.Header) (netip.AddrPort, func(net.Conn) 
 	fw := s.egressFirewallLocked(inst, self, h.Src, h.Dst, h.Proto())
 	s.mu.Unlock()
 	s.writeFirewallLog(fw.log)
+	if !fw.allow && fw.policy != nil {
+		return netip.AddrPort{}, nil, fmt.Errorf("the rule of priority %v of firewall policy %s denies %s %s to %s",
+			fw.rule["priority"], fpLabel(fw.policy), self.name, h.Proto(), h.Dst)
+	}
 	if !fw.allow {
 		return netip.AddrPort{}, nil, fmt.Errorf("the egress firewall rule %s (priority %v) denies %s %s to %s",
 			str(fw.rule, "name"), fw.rule["priority"], self.name, h.Proto(), h.Dst)

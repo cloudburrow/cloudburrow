@@ -5523,6 +5523,7 @@
         "method": "google.cloud.resourcemanager.v3.TagBindings/CreateTagBinding",
         "status": "Verified",
         "tests": [
+          "test/compat/fwpolicies2359_test.go:419 TestFirewallPoliciesEnforcedOnVMs2359",
           "test/compat/iamenforcementround12_1879_test.go:133 TestIAMEnforcementTagBindingsOnOtherResources",
           "test/compat/resourcemanagerdynamictags_test.go:28 TestResourceManagerDynamicTagValues",
           "test/compat/resourcemanagerregionaltags_test.go:54 TestResourceManagerRegionalTagBindings",
@@ -6709,7 +6710,7 @@
     "counts": {
       "Implemented": 5,
       "Unimplemented": 7,
-      "Verified": 225
+      "Verified": 208
     },
     "rows": [
       {
@@ -6985,146 +6986,6 @@
         "note": "no official-SDK test proves it yet"
       },
       {
-        "method": "google.cloud.aiplatform.v1.IndexEndpointService/CreateIndexEndpoint",
-        "status": "Verified",
-        "tests": [
-          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:553 TestTerraformVertexAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
-          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
-        ]
-      },
-      {
-        "method": "google.cloud.aiplatform.v1.IndexEndpointService/DeleteIndexEndpoint",
-        "status": "Verified",
-        "tests": [
-          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:553 TestTerraformVertexAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
-          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
-        ]
-      },
-      {
-        "method": "google.cloud.aiplatform.v1.IndexEndpointService/DeployIndex",
-        "status": "Verified",
-        "tests": [
-          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:553 TestTerraformVertexAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
-          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
-        ]
-      },
-      {
-        "method": "google.cloud.aiplatform.v1.IndexEndpointService/GetIndexEndpoint",
-        "status": "Verified",
-        "tests": [
-          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:553 TestTerraformVertexAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
-          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
-        ]
-      },
-      {
-        "method": "google.cloud.aiplatform.v1.IndexEndpointService/ListIndexEndpoints",
-        "status": "Verified",
-        "tests": [
-          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
-        ]
-      },
-      {
-        "method": "google.cloud.aiplatform.v1.IndexEndpointService/MutateDeployedIndex",
-        "status": "Verified",
-        "tests": [
-          "test/compat/vectorsearch2360_test.go:553 TestTerraformVertexAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
-        ]
-      },
-      {
-        "method": "google.cloud.aiplatform.v1.IndexEndpointService/UndeployIndex",
-        "status": "Verified",
-        "tests": [
-          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:553 TestTerraformVertexAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
-          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
-        ]
-      },
-      {
-        "method": "google.cloud.aiplatform.v1.IndexEndpointService/UpdateIndexEndpoint",
-        "status": "Verified",
-        "tests": [
-          "test/compat/vectorsearch2360_test.go:553 TestTerraformVertexAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
-        ]
-      },
-      {
-        "method": "google.cloud.aiplatform.v1.IndexService/CreateIndex",
-        "status": "Verified",
-        "tests": [
-          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:553 TestTerraformVertexAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
-          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
-        ]
-      },
-      {
-        "method": "google.cloud.aiplatform.v1.IndexService/DeleteIndex",
-        "status": "Verified",
-        "tests": [
-          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:553 TestTerraformVertexAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
-          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
-        ]
-      },
-      {
-        "method": "google.cloud.aiplatform.v1.IndexService/GetIndex",
-        "status": "Verified",
-        "tests": [
-          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:553 TestTerraformVertexAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
-          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
-        ]
-      },
-      {
-        "method": "google.cloud.aiplatform.v1.IndexService/ListIndexes",
-        "status": "Verified",
-        "tests": [
-          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
-        ]
-      },
-      {
-        "method": "google.cloud.aiplatform.v1.IndexService/RemoveDatapoints",
-        "status": "Verified",
-        "tests": [
-          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
-          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
-        ]
-      },
-      {
-        "method": "google.cloud.aiplatform.v1.IndexService/UpdateIndex",
-        "status": "Verified",
-        "tests": [
-          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:553 TestTerraformVertexAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
-          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
-        ]
-      },
-      {
-        "method": "google.cloud.aiplatform.v1.IndexService/UpsertDatapoints",
-        "status": "Verified",
-        "tests": [
-          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
-          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
-          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
-        ]
-      },
-      {
         "method": "google.cloud.aiplatform.v1.JobService/CancelBatchPredictionJob",
         "status": "Implemented",
         "note": "no official-SDK test proves it yet"
@@ -7388,20 +7249,6 @@
         "status": "Verified",
         "tests": [
           "test/compat/generationconversation_test.go:247 TestV1Beta1PredictionClientServesWhatV1Serves"
-        ]
-      },
-      {
-        "method": "google.cloud.aiplatform.v1.MatchService/FindNeighbors",
-        "status": "Verified",
-        "tests": [
-          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
-        ]
-      },
-      {
-        "method": "google.cloud.aiplatform.v1.MatchService/ReadIndexDatapoints",
-        "status": "Verified",
-        "tests": [
-          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
         ]
       },
       {
@@ -7944,8 +7791,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/pipelines2173_test.go:158 TestVertexAIPipelineJobs",
-          "test/compat/pipelines2205_test.go:283 TestVertexAIPipelineResolverAndLimits",
-          "test/compat/pipelinesdataflow2362_test.go:262 TestPythonDataflowPipelineComponentsCancel"
+          "test/compat/pipelines2205_test.go:283 TestVertexAIPipelineResolverAndLimits"
         ]
       },
       {
@@ -7961,8 +7807,7 @@
           "test/compat/pipelines2173_test.go:158 TestVertexAIPipelineJobs",
           "test/compat/pipelines2205_test.go:283 TestVertexAIPipelineResolverAndLimits",
           "test/compat/pipelines2205_test.go:74 TestPythonKFPControlFlow",
-          "test/compat/pipelines2210_test.go:145 TestPythonGCPC",
-          "test/compat/pipelinesdataflow2362_test.go:164 TestPythonDataflowPipelineComponents"
+          "test/compat/pipelines2210_test.go:145 TestPythonGCPC"
         ]
       },
       {
@@ -8859,7 +8704,7 @@
     "Title": "Vertex AI PredictionService v1beta1",
     "counts": {
       "Implemented": 13,
-      "Verified": 29
+      "Verified": 27
     },
     "rows": [
       {
@@ -8901,22 +8746,6 @@
         "method": "google.cloud.aiplatform.v1beta1.LlmUtilityService/ComputeTokens",
         "status": "Implemented",
         "note": "no official-SDK test proves it yet"
-      },
-      {
-        "method": "google.cloud.aiplatform.v1beta1.MatchService/FindNeighbors",
-        "status": "Verified",
-        "tests": [
-          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
-          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
-        ]
-      },
-      {
-        "method": "google.cloud.aiplatform.v1beta1.MatchService/ReadIndexDatapoints",
-        "status": "Verified",
-        "tests": [
-          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
-          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
-        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.ModelMonitoringService/CreateModelMonitor",
@@ -16813,8 +16642,8 @@
     "Title": "Compute Engine API (v1): VPC networking",
     "counts": {
       "Implemented": 256,
-      "Unimplemented": 64,
-      "Verified": 266
+      "Unimplemented": 69,
+      "Verified": 318
     },
     "rows": [
       {
@@ -17262,6 +17091,135 @@
         "tests": [
           "test/compat/computediskcmek_test.go:77 TestComputeDiskCMEKThroughTheGoClient"
         ]
+      },
+      {
+        "method": "compute.firewallPolicies.addAssociation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.addRule",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.cloneRules",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.delete",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.getAssociation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.getIamPolicy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.firewallPolicies.getRule",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.insert",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.listAssociations",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.move",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.patch",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.patchRule",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.removeAssociation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.removeRule",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.firewallPolicies.setIamPolicy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.firewallPolicies.testIamPermissions",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
       },
       {
         "method": "compute.firewalls.delete",
@@ -18104,13 +18062,17 @@
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
           "test/compat/computevmstools_test.go:178 TestTerraformComputeInstance",
+          "test/compat/gkefirewall2365_test.go:39 TestGKEFirewallPoliciesOnNodesAndPods2365",
           "test/compat/vpcipv6_2140_test.go:45 TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140"
         ]
       },
       {
         "method": "compute.instances.getEffectiveFirewalls",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:419 TestFirewallPoliciesEnforcedOnVMs2359",
+          "test/compat/gkefirewall2365_test.go:39 TestGKEFirewallPoliciesOnNodesAndPods2365"
+        ]
       },
       {
         "method": "compute.instances.getGuestAttributes",
@@ -18486,6 +18448,158 @@
         "note": "no official-SDK test proves it yet"
       },
       {
+        "method": "compute.networkFirewallPolicies.addAssociation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.addPacketMirroringRule",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.networkFirewallPolicies.addRule",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.aggregatedList",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.cloneRules",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.delete",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.getAssociation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.getIamPolicy",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.getPacketMirroringRule",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.networkFirewallPolicies.getRule",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.insert",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.patch",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.patchPacketMirroringRule",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.networkFirewallPolicies.patchRule",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.removeAssociation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.removePacketMirroringRule",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check)"
+      },
+      {
+        "method": "compute.networkFirewallPolicies.removeRule",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.setIamPolicy",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.networkFirewallPolicies.testIamPermissions",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
         "method": "compute.networks.addPeering",
         "status": "Implemented",
         "note": "no official-SDK test proves it yet"
@@ -18515,8 +18629,11 @@
       },
       {
         "method": "compute.networks.getEffectiveFirewalls",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359"
+        ]
       },
       {
         "method": "compute.networks.insert",
@@ -18545,7 +18662,8 @@
         "method": "compute.networks.patch",
         "status": "Verified",
         "tests": [
-          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient"
+          "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
         ]
       },
       {
@@ -19229,6 +19347,137 @@
         "method": "compute.regionNetworkEndpointGroups.listNetworkEndpoints",
         "status": "Implemented",
         "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.addAssociation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.addRule",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.cloneRules",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.delete",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.getAssociation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.getEffectiveFirewalls",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.getIamPolicy",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.getRule",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.insert",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359",
+          "test/compat/fwpolicies2359_test.go:782 TestGcloudFirewallPolicies2359",
+          "test/compat/fwpolicies2359_test.go:877 TestTerraformFirewallPolicies2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.patch",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.patchAssociation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.patchRule",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.removeAssociation",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.removeRule",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.setIamPolicy",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
+      },
+      {
+        "method": "compute.regionNetworkFirewallPolicies.testIamPermissions",
+        "status": "Verified",
+        "tests": [
+          "test/compat/fwpolicies2359_test.go:49 TestFirewallPoliciesThroughTheGoClient2359"
+        ]
       },
       {
         "method": "compute.regionOperations.delete",
@@ -22408,173 +22657,6 @@
     ]
   },
   {
-    "Key": "cloudasset",
-    "Title": "Cloud Asset Inventory API (v1)",
-    "counts": {
-      "Unimplemented": 6,
-      "Verified": 17
-    },
-    "rows": [
-      {
-        "method": "google.cloud.asset.v1.AssetService/AnalyzeIamPolicy",
-        "status": "Verified",
-        "tests": [
-          "test/compat/cloudasset2112_test.go:144 TestCloudAssetAnalyzeIamPolicyOptions"
-        ]
-      },
-      {
-        "method": "google.cloud.asset.v1.AssetService/AnalyzeIamPolicyLongrunning",
-        "status": "Verified",
-        "tests": [
-          "test/compat/cloudasset2112_test.go:354 TestCloudAssetAnalyzeIamPolicyLongrunningStorage",
-          "test/compat/cloudasset2112_test.go:439 TestCloudAssetAnalyzeIamPolicyLongrunningBigQuery"
-        ]
-      },
-      {
-        "method": "google.cloud.asset.v1.AssetService/AnalyzeMove",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the impact of moving a project between folders or organizations on its IAM and organization policies; not built in #2361"
-      },
-      {
-        "method": "google.cloud.asset.v1.AssetService/AnalyzeOrgPolicies",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): organization policy analysis over the scope's constraints; not built in #2361 (ORG_POLICY assets list the policies themselves)"
-      },
-      {
-        "method": "google.cloud.asset.v1.AssetService/AnalyzeOrgPolicyGovernedAssets",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): organization policy analysis over the scope's constraints; not built in #2361 (ORG_POLICY assets list the policies themselves)"
-      },
-      {
-        "method": "google.cloud.asset.v1.AssetService/AnalyzeOrgPolicyGovernedContainers",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): organization policy analysis over the scope's constraints; not built in #2361 (ORG_POLICY assets list the policies themselves)"
-      },
-      {
-        "method": "google.cloud.asset.v1.AssetService/BatchGetAssetsHistory",
-        "status": "Verified",
-        "tests": [
-          "test/compat/cloudasset2361_test.go:104 TestCloudAsset2361InventoryAcrossServices"
-        ]
-      },
-      {
-        "method": "google.cloud.asset.v1.AssetService/BatchGetEffectiveIamPolicies",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the effective allow policies of resources up their ancestry; not built in #2361 (AnalyzeIamPolicy and SearchAllIamPolicies read the same policies)"
-      },
-      {
-        "method": "google.cloud.asset.v1.AssetService/CreateFeed",
-        "status": "Verified",
-        "tests": [
-          "test/compat/cloudasset2361_test.go:347 TestCloudAsset2361FeedToPubSub"
-        ]
-      },
-      {
-        "method": "google.cloud.asset.v1.AssetService/CreateSavedQuery",
-        "status": "Verified",
-        "tests": [
-          "test/compat/cloudasset2112_test.go:286 TestCloudAssetSavedQueries"
-        ]
-      },
-      {
-        "method": "google.cloud.asset.v1.AssetService/DeleteFeed",
-        "status": "Verified",
-        "tests": [
-          "test/compat/cloudasset2361_test.go:347 TestCloudAsset2361FeedToPubSub"
-        ]
-      },
-      {
-        "method": "google.cloud.asset.v1.AssetService/DeleteSavedQuery",
-        "status": "Verified",
-        "tests": [
-          "test/compat/cloudasset2112_test.go:286 TestCloudAssetSavedQueries"
-        ]
-      },
-      {
-        "method": "google.cloud.asset.v1.AssetService/ExportAssets",
-        "status": "Verified",
-        "tests": [
-          "test/compat/cloudasset2361_test.go:478 TestCloudAsset2361ExportToStorage",
-          "test/compat/cloudasset2361_test.go:584 TestCloudAsset2361ExportToBigQuery"
-        ]
-      },
-      {
-        "method": "google.cloud.asset.v1.AssetService/GetFeed",
-        "status": "Verified",
-        "tests": [
-          "test/compat/cloudasset2361_test.go:347 TestCloudAsset2361FeedToPubSub"
-        ]
-      },
-      {
-        "method": "google.cloud.asset.v1.AssetService/GetSavedQuery",
-        "status": "Verified",
-        "tests": [
-          "test/compat/cloudasset2112_test.go:286 TestCloudAssetSavedQueries"
-        ]
-      },
-      {
-        "method": "google.cloud.asset.v1.AssetService/ListAssets",
-        "status": "Verified",
-        "tests": [
-          "test/compat/cloudasset2361_services_test.go:155 TestCloudAsset2361CloudSQLAndRun",
-          "test/compat/cloudasset2361_services_test.go:244 TestCloudAsset2361KubernetesEngine",
-          "test/compat/cloudasset2361_services_test.go:39 TestCloudAsset2361ComputeEngine",
-          "test/compat/cloudasset2361_test.go:104 TestCloudAsset2361InventoryAcrossServices"
-        ]
-      },
-      {
-        "method": "google.cloud.asset.v1.AssetService/ListFeeds",
-        "status": "Verified",
-        "tests": [
-          "test/compat/cloudasset2361_test.go:347 TestCloudAsset2361FeedToPubSub"
-        ]
-      },
-      {
-        "method": "google.cloud.asset.v1.AssetService/ListSavedQueries",
-        "status": "Verified",
-        "tests": [
-          "test/compat/cloudasset2112_test.go:286 TestCloudAssetSavedQueries"
-        ]
-      },
-      {
-        "method": "google.cloud.asset.v1.AssetService/QueryAssets",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): Cloud Asset Inventory's SQL (BigQuery Standard SQL over the asset tables, run as a job); CloudBurrow keeps no asset tables to query: ListAssets, SearchAllResources and ExportAssets to BigQuery (then a BigQuery query) give the same data"
-      },
-      {
-        "method": "google.cloud.asset.v1.AssetService/SearchAllIamPolicies",
-        "status": "Verified",
-        "tests": [
-          "test/compat/cloudasset2361_test.go:104 TestCloudAsset2361InventoryAcrossServices"
-        ]
-      },
-      {
-        "method": "google.cloud.asset.v1.AssetService/SearchAllResources",
-        "status": "Verified",
-        "tests": [
-          "test/compat/cloudasset2361_services_test.go:155 TestCloudAsset2361CloudSQLAndRun",
-          "test/compat/cloudasset2361_services_test.go:244 TestCloudAsset2361KubernetesEngine",
-          "test/compat/cloudasset2361_services_test.go:39 TestCloudAsset2361ComputeEngine",
-          "test/compat/cloudasset2361_test.go:104 TestCloudAsset2361InventoryAcrossServices"
-        ]
-      },
-      {
-        "method": "google.cloud.asset.v1.AssetService/UpdateFeed",
-        "status": "Verified",
-        "tests": [
-          "test/compat/cloudasset2361_test.go:347 TestCloudAsset2361FeedToPubSub"
-        ]
-      },
-      {
-        "method": "google.cloud.asset.v1.AssetService/UpdateSavedQuery",
-        "status": "Verified",
-        "tests": [
-          "test/compat/cloudasset2112_test.go:286 TestCloudAssetSavedQueries"
-        ]
-      }
-    ]
-  },
-  {
     "Key": "cloudquotas",
     "Title": "Cloud Quotas API (v1)",
     "counts": {
@@ -23217,305 +23299,6 @@
           "test/compat/observabilitygrpc2117_test.go:53 TestObservabilityGRPC2117",
           "test/compat/terraform_observability2117_test.go:35 TestTerraformObservability2117"
         ]
-      }
-    ]
-  },
-  {
-    "Key": "dns",
-    "Title": "Cloud DNS API (v1)",
-    "counts": {
-      "Unimplemented": 34,
-      "Verified": 17
-    },
-    "rows": [
-      {
-        "method": "dns.changes.create",
-        "status": "Verified",
-        "tests": [
-          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "dns.changes.get",
-        "status": "Verified",
-        "tests": [
-          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "dns.changes.list",
-        "status": "Verified",
-        "tests": [
-          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "dns.dnsKeys.get",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): DNSSEC (#2350's later round): CloudBurrow's zones are unsigned, so there are no DNS keys; answers 501"
-      },
-      {
-        "method": "dns.dnsKeys.list",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): DNSSEC (#2350's later round): CloudBurrow's zones are unsigned, so there are no DNS keys; answers 501"
-      },
-      {
-        "method": "dns.locations.get",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
-      },
-      {
-        "method": "dns.locations.list",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
-      },
-      {
-        "method": "dns.managedZoneOperations.get",
-        "status": "Verified",
-        "tests": [
-          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "dns.managedZoneOperations.list",
-        "status": "Verified",
-        "tests": [
-          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "dns.managedZones.create",
-        "status": "Verified",
-        "tests": [
-          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "dns.managedZones.delete",
-        "status": "Verified",
-        "tests": [
-          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "dns.managedZones.get",
-        "status": "Verified",
-        "tests": [
-          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "dns.managedZones.getIamPolicy",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): IAM on managed zones (#2350's later round); answers 501"
-      },
-      {
-        "method": "dns.managedZones.list",
-        "status": "Verified",
-        "tests": [
-          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "dns.managedZones.patch",
-        "status": "Verified",
-        "tests": [
-          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "dns.managedZones.setIamPolicy",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): IAM on managed zones (#2350's later round); answers 501"
-      },
-      {
-        "method": "dns.managedZones.testIamPermissions",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): IAM on managed zones (#2350's later round); answers 501"
-      },
-      {
-        "method": "dns.managedZones.update",
-        "status": "Verified",
-        "tests": [
-          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "dns.operations.cancel",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
-      },
-      {
-        "method": "dns.operations.delete",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
-      },
-      {
-        "method": "dns.operations.get",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
-      },
-      {
-        "method": "dns.operations.list",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
-      },
-      {
-        "method": "dns.outboundEndpoints.create",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
-      },
-      {
-        "method": "dns.outboundEndpoints.delete",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
-      },
-      {
-        "method": "dns.outboundEndpoints.get",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
-      },
-      {
-        "method": "dns.outboundEndpoints.list",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
-      },
-      {
-        "method": "dns.outboundEndpoints.patch",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
-      },
-      {
-        "method": "dns.policies.create",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): DNS server policies (#2350's later round: inbound forwarding, alternative name servers, logging); answers 501"
-      },
-      {
-        "method": "dns.policies.delete",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): DNS server policies (#2350's later round: inbound forwarding, alternative name servers, logging); answers 501"
-      },
-      {
-        "method": "dns.policies.get",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): DNS server policies (#2350's later round: inbound forwarding, alternative name servers, logging); answers 501"
-      },
-      {
-        "method": "dns.policies.list",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): DNS server policies (#2350's later round: inbound forwarding, alternative name servers, logging); answers 501"
-      },
-      {
-        "method": "dns.policies.patch",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): DNS server policies (#2350's later round: inbound forwarding, alternative name servers, logging); answers 501"
-      },
-      {
-        "method": "dns.policies.update",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): DNS server policies (#2350's later round: inbound forwarding, alternative name servers, logging); answers 501"
-      },
-      {
-        "method": "dns.projects.get",
-        "status": "Verified",
-        "tests": [
-          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "dns.resourceRecordSets.create",
-        "status": "Verified",
-        "tests": [
-          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "dns.resourceRecordSets.delete",
-        "status": "Verified",
-        "tests": [
-          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "dns.resourceRecordSets.get",
-        "status": "Verified",
-        "tests": [
-          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "dns.resourceRecordSets.list",
-        "status": "Verified",
-        "tests": [
-          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "dns.resourceRecordSets.patch",
-        "status": "Verified",
-        "tests": [
-          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "dns.responsePolicies.create",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
-      },
-      {
-        "method": "dns.responsePolicies.delete",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
-      },
-      {
-        "method": "dns.responsePolicies.get",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
-      },
-      {
-        "method": "dns.responsePolicies.list",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
-      },
-      {
-        "method": "dns.responsePolicies.patch",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
-      },
-      {
-        "method": "dns.responsePolicies.update",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
-      },
-      {
-        "method": "dns.responsePolicyRules.create",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
-      },
-      {
-        "method": "dns.responsePolicyRules.delete",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
-      },
-      {
-        "method": "dns.responsePolicyRules.get",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
-      },
-      {
-        "method": "dns.responsePolicyRules.list",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
-      },
-      {
-        "method": "dns.responsePolicyRules.patch",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
-      },
-      {
-        "method": "dns.responsePolicyRules.update",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
       }
     ]
   },
@@ -26160,8 +25943,7 @@
           "test/compat/dataflowyaml2255_test.go:80 TestGcloudDataflowYAMLRun",
           "test/compat/dataflowyaml2256_test.go:116 TestGcloudDataflowYAMLRunUserPackages",
           "test/compat/dataflowyaml2256_test.go:209 TestGcloudDataflowYAMLRunJavaProvider",
-          "test/compat/dataflowyaml2266_test.go:31 TestGcloudDataflowYAMLRunPythonProviderPackages",
-          "test/compat/pipelinesdataflow2362_test.go:164 TestPythonDataflowPipelineComponents"
+          "test/compat/dataflowyaml2266_test.go:31 TestGcloudDataflowYAMLRunPythonProviderPackages"
         ]
       },
       {
@@ -26200,8 +25982,7 @@
         "tests": [
           "test/compat/dataflow2215_test.go:255 TestPythonDataflowWordCount",
           "test/compat/dataflowgo2215_test.go:97 TestGoDataflowWordCount",
-          "test/compat/dataflowjava2215_test.go:112 TestJavaDataflowWordCount",
-          "test/compat/pipelinesdataflow2362_test.go:164 TestPythonDataflowPipelineComponents"
+          "test/compat/dataflowjava2215_test.go:112 TestJavaDataflowWordCount"
         ]
       },
       {
@@ -26225,8 +26006,7 @@
           "test/compat/dataflow2215_test.go:255 TestPythonDataflowWordCount",
           "test/compat/dataflow2215_test.go:403 TestPythonDataflowStreamingDrain",
           "test/compat/dataflowgo2215_test.go:170 TestGoDataflowPubsub",
-          "test/compat/dataflowjavapubsub2215_test.go:30 TestJavaDataflowPubsub",
-          "test/compat/pipelinesdataflow2362_test.go:262 TestPythonDataflowPipelineComponentsCancel"
+          "test/compat/dataflowjavapubsub2215_test.go:30 TestJavaDataflowPubsub"
         ]
       },
       {
@@ -26361,7 +26141,7 @@
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
           "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
         ]
       },
@@ -26392,7 +26172,7 @@
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
           "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
         ]
       },
@@ -26410,7 +26190,7 @@
           "test/compat/datamigration2257_test.go:488 TestDataMigrationPostgresVerifiedSSLForwardSSH",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK"
+          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK"
         ]
       },
       {
@@ -26439,7 +26219,7 @@
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
           "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
         ]
       },
@@ -26487,7 +26267,7 @@
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK"
+          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK"
         ]
       },
       {
@@ -26575,7 +26355,7 @@
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
           "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
         ]
       },
@@ -26583,7 +26363,7 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/RestartMigrationJob",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
         ]
       },
@@ -26670,254 +26450,6 @@
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL"
         ]
-      }
-    ]
-  },
-  {
-    "Key": "managedkafka",
-    "Title": "Managed Service for Apache Kafka (v1)",
-    "counts": {
-      "Unimplemented": 21,
-      "Verified": 14
-    },
-    "rows": [
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafka/AddAclEntry",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): Kafka ACLs are round 2 of #2358: not built yet (the brokers run no authorizer)"
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafka/CreateAcl",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): Kafka ACLs are round 2 of #2358: not built yet (the brokers run no authorizer)"
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafka/CreateCluster",
-        "status": "Verified",
-        "tests": [
-          "test/compat/managedkafka2358_test.go:222 TestManagedKafkaValidation",
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
-        ],
-        "unverified": [
-          {
-            "code": "INVALID_ARGUMENT",
-            "case": "the limits' wording",
-            "test": "test/compat/managedkafka2358_test.go:222 TestManagedKafkaValidation"
-          }
-        ]
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafka/CreateTopic",
-        "status": "Verified",
-        "tests": [
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
-        ]
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafka/DeleteAcl",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): Kafka ACLs are round 2 of #2358: not built yet (the brokers run no authorizer)"
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafka/DeleteCluster",
-        "status": "Verified",
-        "tests": [
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
-        ]
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafka/DeleteConsumerGroup",
-        "status": "Verified",
-        "tests": [
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
-        ]
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafka/DeleteTopic",
-        "status": "Verified",
-        "tests": [
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
-        ]
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafka/GetAcl",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): Kafka ACLs are round 2 of #2358: not built yet (the brokers run no authorizer)"
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafka/GetCluster",
-        "status": "Verified",
-        "tests": [
-          "test/compat/managedkafka2358_test.go:222 TestManagedKafkaValidation",
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
-        ]
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafka/GetConsumerGroup",
-        "status": "Verified",
-        "tests": [
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
-        ]
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafka/GetTopic",
-        "status": "Verified",
-        "tests": [
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
-        ]
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafka/ListAcls",
-        "status": "Unimplemented",
-        "tests": [
-          "test/compat/managedkafka2358_test.go:222 TestManagedKafkaValidation"
-        ],
-        "note": "returns UNIMPLEMENTED (in-process check): Kafka ACLs are round 2 of #2358: not built yet (the brokers run no authorizer)"
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafka/ListClusters",
-        "status": "Verified",
-        "tests": [
-          "test/compat/managedkafka2358_test.go:222 TestManagedKafkaValidation",
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
-        ]
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafka/ListConsumerGroups",
-        "status": "Verified",
-        "tests": [
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
-        ]
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafka/ListTopics",
-        "status": "Verified",
-        "tests": [
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
-        ]
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafka/RemoveAclEntry",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): Kafka ACLs are round 2 of #2358: not built yet (the brokers run no authorizer)"
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafka/UpdateAcl",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): Kafka ACLs are round 2 of #2358: not built yet (the brokers run no authorizer)"
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafka/UpdateCluster",
-        "status": "Verified",
-        "tests": [
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
-        ]
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafka/UpdateConsumerGroup",
-        "status": "Verified",
-        "tests": [
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
-        ]
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafka/UpdateTopic",
-        "status": "Verified",
-        "tests": [
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
-          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
-        ]
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/CreateConnectCluster",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/CreateConnector",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/DeleteConnectCluster",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/DeleteConnector",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/GetConnectCluster",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/GetConnector",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/ListConnectClusters",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/ListConnectors",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/PauseConnector",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/RestartConnector",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/ResumeConnector",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/StopConnector",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/UpdateConnectCluster",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
-      },
-      {
-        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/UpdateConnector",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
       }
     ]
   },
@@ -27199,7 +26731,6 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
-          "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
           "test/compat/alloydbai2286_test.go:62 TestAlloyDBAIRemainder2286",
           "test/compat/alloydbai2287_test.go:52 TestAlloyDBAgentPlatformModels2287",
           "test/compat/alloydbai2288_test.go:46 TestAlloyDBAIForecast2288",
@@ -27220,26 +26751,21 @@
           "test/compat/alloydbpostgis2310_test.go:161 TestAlloyDBExtensionsPostgres16",
           "test/compat/alloydbpostgis2310_test.go:168 TestAlloyDBExtensionsPostgres17",
           "test/compat/alloydbpostgis2310_test.go:175 TestAlloyDBExtensionsPostgres18",
-          "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
-          "test/compat/terraform_alloydbobservability2353_test.go:26 TestTerraformAlloyDBObservability2353"
+          "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/CreateSecondaryCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
-          "test/compat/alloydbreplication_test.go:304 TestAlloyDBSecondaryClusters",
-          "test/compat/alloydbreplmetrics2261_test.go:44 TestAlloyDBReplicationMetrics2261"
+          "test/compat/alloydbreplication_test.go:304 TestAlloyDBSecondaryClusters"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/CreateSecondaryInstance",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
-          "test/compat/alloydbreplication_test.go:304 TestAlloyDBSecondaryClusters",
-          "test/compat/alloydbreplmetrics2261_test.go:44 TestAlloyDBReplicationMetrics2261"
+          "test/compat/alloydbreplication_test.go:304 TestAlloyDBSecondaryClusters"
         ]
       },
       {
@@ -27289,8 +26815,7 @@
         "tests": [
           "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbml2285_test.go:157 TestAlloyDBMLIntegration2285",
-          "test/compat/alloydbpasswordauth2208_test.go:64 TestAlloyDBPasswordAuthentication",
-          "test/compat/alloydbtqf2354_test.go:97 TestAlloyDBQueryForwarding2354"
+          "test/compat/alloydbpasswordauth2208_test.go:64 TestAlloyDBPasswordAuthentication"
         ]
       },
       {
@@ -27347,10 +26872,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
-          "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
           "test/compat/alloydbmetrics2278_test.go:313 TestAlloyDBReadPoolAutoscaling2278",
-          "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
-          "test/compat/terraform_alloydbobservability2353_test.go:26 TestTerraformAlloyDBObservability2353"
+          "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277"
         ]
       },
       {
@@ -27468,7 +26991,6 @@
         "tests": [
           "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydb_test.go:587 TestAlloyDBInstanceOperations",
-          "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
           "test/compat/alloydbai2289_test.go:44 TestAlloyDBAIProxyRetraining2289",
           "test/compat/alloydbextensions2311_test.go:409 TestAlloyDBExtensions2311Postgres16",
           "test/compat/alloydbmetrics2278_test.go:101 TestAlloyDBPgAudit2278",
@@ -27476,8 +26998,7 @@
           "test/compat/alloydbml2285_test.go:157 TestAlloyDBMLIntegration2285",
           "test/compat/alloydbpg18default2291_test.go:193 TestAlloyDBUpgradePaths2291",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
-          "test/compat/alloydbreplication_test.go:451 TestAlloyDBConnectionPoolingAndAddresses",
-          "test/compat/terraform_alloydbobservability2353_test.go:26 TestTerraformAlloyDBObservability2353"
+          "test/compat/alloydbreplication_test.go:451 TestAlloyDBConnectionPoolingAndAddresses"
         ]
       },
       {
@@ -29059,290 +28580,6 @@
     ]
   },
   {
-    "Key": "servicedirectory",
-    "Title": "Service Directory (v1)",
-    "counts": {
-      "Verified": 19
-    },
-    "rows": [
-      {
-        "method": "google.cloud.servicedirectory.v1.LookupService/ResolveService",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1.RegistrationService/CreateEndpoint",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1.RegistrationService/CreateNamespace",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1.RegistrationService/CreateService",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1.RegistrationService/DeleteEndpoint",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1.RegistrationService/DeleteNamespace",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1.RegistrationService/DeleteService",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1.RegistrationService/GetEndpoint",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1.RegistrationService/GetIamPolicy",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1.RegistrationService/GetNamespace",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1.RegistrationService/GetService",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1.RegistrationService/ListEndpoints",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1.RegistrationService/ListNamespaces",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1.RegistrationService/ListServices",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1.RegistrationService/SetIamPolicy",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1.RegistrationService/TestIamPermissions",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1.RegistrationService/UpdateEndpoint",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1.RegistrationService/UpdateNamespace",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1.RegistrationService/UpdateService",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
-        ]
-      }
-    ]
-  },
-  {
-    "Key": "servicedirectoryv1beta1",
-    "Title": "Service Directory (v1beta1)",
-    "counts": {
-      "Verified": 19
-    },
-    "rows": [
-      {
-        "method": "google.cloud.servicedirectory.v1beta1.LookupService/ResolveService",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/CreateEndpoint",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/CreateNamespace",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/CreateService",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/DeleteEndpoint",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/DeleteNamespace",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/DeleteService",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/GetEndpoint",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/GetIamPolicy",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/GetNamespace",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/GetService",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/ListEndpoints",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/ListNamespaces",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/ListServices",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/SetIamPolicy",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/TestIamPermissions",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/UpdateEndpoint",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/UpdateNamespace",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
-        ]
-      },
-      {
-        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/UpdateService",
-        "status": "Verified",
-        "tests": [
-          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
-        ]
-      }
-    ]
-  },
-  {
     "Key": "iap",
     "Title": "Identity-Aware Proxy (v1)",
     "counts": {
@@ -29609,7 +28846,7 @@
         "method": "google.container.v1.ClusterManager/CancelOperation",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkerollback_test.go:128 TestGKERollbackNodePoolUpgrade"
         ]
       },
@@ -29649,8 +28886,9 @@
         "method": "google.container.v1.ClusterManager/CreateCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:312 TestGcloudContainerClusters",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:322 TestGcloudContainerClusters",
+          "test/compat/gkefirewall2365_test.go:39 TestGKEFirewallPoliciesOnNodesAndPods2365",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -29658,7 +28896,7 @@
         "method": "google.container.v1.ClusterManager/CreateNodePool",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkekubelet_test.go:64 TestGKENodeKubeletConfig",
           "test/compat/gkezones_test.go:205 TestGKENodeLabelsAndTaints",
           "test/compat/gkezones_test.go:59 TestGKENodeZones",
@@ -29669,8 +28907,8 @@
         "method": "google.container.v1.ClusterManager/DeleteCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:312 TestGcloudContainerClusters",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:322 TestGcloudContainerClusters",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -29678,7 +28916,7 @@
         "method": "google.container.v1.ClusterManager/DeleteNodePool",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -29702,8 +28940,8 @@
         "method": "google.container.v1.ClusterManager/GetCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:312 TestGcloudContainerClusters",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:322 TestGcloudContainerClusters",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -29718,7 +28956,7 @@
         "method": "google.container.v1.ClusterManager/GetNodePool",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -29726,8 +28964,8 @@
         "method": "google.container.v1.ClusterManager/GetOperation",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:312 TestGcloudContainerClusters",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:322 TestGcloudContainerClusters",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -29735,7 +28973,7 @@
         "method": "google.container.v1.ClusterManager/GetServerConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -29743,22 +28981,22 @@
         "method": "google.container.v1.ClusterManager/ListClusters",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:312 TestGcloudContainerClusters"
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:322 TestGcloudContainerClusters"
         ]
       },
       {
         "method": "google.container.v1.ClusterManager/ListNodePools",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations"
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations"
         ]
       },
       {
         "method": "google.container.v1.ClusterManager/ListOperations",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations"
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations"
         ]
       },
       {
@@ -29787,7 +29025,7 @@
         "method": "google.container.v1.ClusterManager/SetLabels",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -29866,7 +29104,7 @@
         "method": "google.container.v1.ClusterManager/SetNodePoolSize",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkezones_test.go:59 TestGKENodeZones",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
@@ -29883,7 +29121,7 @@
         "method": "google.container.v1.ClusterManager/UpdateCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkeprom_test.go:47 TestGKEMetricPackagesAndManagedPrometheus"
         ]
       },
@@ -29898,7 +29136,7 @@
         "method": "google.container.v1.ClusterManager/UpdateNodePool",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkebluegreen_test.go:87 TestGKEBlueGreenCompleteNodePoolUpgrade",
           "test/compat/gkekubelet_test.go:64 TestGKENodeKubeletConfig",
           "test/compat/gkezones_test.go:205 TestGKENodeLabelsAndTaints"
@@ -30324,8 +29562,6 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydbinsights2261_test.go:43 TestAlloyDBInsightsExecutions2261",
-          "test/compat/alloydbreplmetrics2261_test.go:44 TestAlloyDBReplicationMetrics2261",
-          "test/compat/alloydbtqf2354_test.go:97 TestAlloyDBQueryForwarding2354",
           "test/compat/logging2021_test.go:34 TestMonitoringSinkVolumeAndIngestion",
           "test/compat/monitoring_test.go:242 TestMonitoringLogBasedMetrics",
           "test/compat/monitoring_test.go:365 TestTerraformMonitoringMetricDescriptor",
@@ -30359,7 +29595,6 @@
         "method": "google.monitoring.v3.MetricService/ListTimeSeries",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
           "test/compat/alloydbai2286_test.go:62 TestAlloyDBAIRemainder2286",
           "test/compat/alloydbai2287_test.go:52 TestAlloyDBAgentPlatformModels2287",
           "test/compat/alloydbinsights2261_test.go:43 TestAlloyDBInsightsExecutions2261",
@@ -30367,8 +29602,6 @@
           "test/compat/alloydbmetrics2278_test.go:313 TestAlloyDBReadPoolAutoscaling2278",
           "test/compat/alloydbml2285_test.go:157 TestAlloyDBMLIntegration2285",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
-          "test/compat/alloydbreplmetrics2261_test.go:44 TestAlloyDBReplicationMetrics2261",
-          "test/compat/alloydbtqf2354_test.go:97 TestAlloyDBQueryForwarding2354",
           "test/compat/firestorerules2050_test.go:187 TestFirestoreStreamMetrics",
           "test/compat/firestoreusage_test.go:20 TestFirestoreDocumentMetrics",
           "test/compat/logging2021_test.go:34 TestMonitoringSinkVolumeAndIngestion",

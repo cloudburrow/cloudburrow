@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"cloud.google.com/go/logging/apiv2/loggingpb"
+	rmpb "cloud.google.com/go/resourcemanager/apiv3/resourcemanagerpb"
 	"google.golang.org/grpc"
 
 	"github.com/cloudburrow/cloudburrow/internal/authplatform"
@@ -283,6 +284,7 @@ func (s *computeService) Start(ctx context.Context) error {
 			return s.storage()
 		}), LB: &computeLB{cfg: s.cfg, vms: s.vms},
 		CertMaps: cm, IAP: computeIAPGate{svc: s}, NetSec: computeNetSec{ns: ns, cm: cm, endpoints: xdsEndpointPolicies(nsv)}, XDSCredentialDir: xdsCredDir, SourceTags: s.sourceTags,
+		CheckParent: s.checkFirewallPolicyParent, NodeAncestry: s.nodeAncestry, FirewallTag: s.firewallTag,
 		RelayBind: s.cfg.BindAddress, FirewallLog: func(e compute.FirewallLogEntry) {
 			if s.firewallLog != nil {
 				s.firewallLog(e)
@@ -334,6 +336,9 @@ func (s *computeService) Start(ctx context.Context) error {
 	// Cloud Run's pods onto VPC networks through connectors and Direct
 	// VPC egress (#2140, computerunegress.go).
 	s.startRunEgress(bg)
+	// Kubernetes Engine's nodes onto their clusters' networks (#2365,
+	// computegkenodes.go).
+	s.startGKENodes(bg)
 	s.startNAT(bg)
 	// Cloud Router's BGP sessions with router appliances (#2140,
 	// computebgp.go).
@@ -658,6 +663,90 @@ func (r *computeResetter) ResetProject(_ context.Context, project string) error 
 		return ia.ResetProject(project)
 	}
 	return nil
+}
+
+// checkFirewallPolicyParent checks an organization or folder a
+// hierarchical firewall policy is made under or associated with (#2359).
+func (s *computeService) checkFirewallPolicyParent(parent string) error {
+	reg := s.reg()
+	if reg == nil {
+		return fmt.Errorf("resource manager is not served")
+	}
+	return reg.CheckParent(parent)
+}
+
+// nodeAncestry are the folders and the organization above projects/P or
+// folders/F, the nearest first (#2359).
+func (s *computeService) nodeAncestry(node string) []string {
+	reg := s.reg()
+	if reg == nil {
+		return nil
+	}
+	var out []string
+	if p, ok := strings.CutPrefix(node, "projects/"); ok {
+		anc, err := reg.Ancestry(p)
+		if err != nil {
+			return nil
+		}
+		for _, a := range anc[1:] {
+			switch a.Type {
+			case "folder":
+				out = append(out, "folders/"+a.ID)
+			case "organization":
+				out = append(out, "organizations/"+a.ID)
+			}
+		}
+		return out
+	}
+	for parent, i := node, 0; strings.HasPrefix(parent, "folders/") && i < 32; i++ {
+		f, err := reg.Folder(parent)
+		if err != nil {
+			return out
+		}
+		parent = f.Parent
+		if parent != "" {
+			out = append(out, parent)
+		}
+	}
+	return out
+}
+
+// firewallTag looks up a secure tag's value for firewall policy rules
+// (#2359): its key's GCE_FIREWALL purpose and the network its purpose data
+// names, "" for organization=auto.
+func (s *computeService) firewallTag(value string) (string, bool, bool) {
+	reg := s.reg()
+	if reg == nil {
+		return "", false, false
+	}
+	v, err := reg.TagValue(value)
+	if err != nil {
+		return "", false, false
+	}
+	k, err := reg.TagKey(v.GetParent())
+	if err != nil {
+		return "", false, false
+	}
+	if k.GetPurpose() != rmpb.Purpose_GCE_FIREWALL {
+		return "", false, true
+	}
+	n := k.GetPurposeData()["network"]
+	switch {
+	case n == "":
+	case strings.Contains(n, "/global/networks/"):
+		n = compute.Rel(n, "")
+	case strings.Count(n, "/") == 1:
+		p := strings.SplitN(n, "/", 2)
+		n = "projects/" + p[0] + "/global/networks/" + p[1]
+	}
+	return n, true, true
+}
+
+func (s *computeService) reg() *resourcemanager.Registry {
+	if s.registry == nil {
+		return nil
+	}
+	return s.registry()
 }
 
 // projectOrganization is the organization a registered project is in, for

@@ -83,8 +83,8 @@ func TestConsoleVPCNetworksAndSubnets(t *testing.T) {
 	for _, sec := range d.Sections {
 		tabs = append(tabs, sec.ID)
 	}
-	// Google's network page tabs (#2140).
-	if got := strings.Join(tabs, ","); got != "subnets,static-internal,firewalls,routes,peering,psa" {
+	// Google's network page tabs (#2140), and the effective firewalls (#2359).
+	if got := strings.Join(tabs, ","); got != "subnets,static-internal,firewalls,routes,peering,psa,effectiveFirewalls" {
 		t.Fatalf("network tabs = %s", got)
 	}
 	for _, f := range d.Edit.Fields {

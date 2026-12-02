@@ -268,6 +268,8 @@ const COMPUTE_SNAPSHOT_TABS = ["/compute/snapshots", "/compute/snapshotSchedules
 const IAP_TABS = ["/security/iap", "/security/iap/tcp"];
 const COMPUTE_METADATA_TABS = ["/compute/metadata", "/compute/metadata/sshKeys"];
 const VPC_NETWORK_TABS = ["/networking/networks/list", "/networking/subnets/list"];
+const VPC_FIREWALL_TABS = ["/networking/firewalls/list", "/net-security/firewall-manager/firewall-policies/list",
+  "/net-security/firewall-manager/firewall-policies/hierarchical"];
 const VPC_ROUTE_TABS = ["/networking/routes/effective", "/networking/routes/list"];
 const VPC_ADDRESS_TABS = ["/networking/addresses/list", "/networking/addresses/internal"];
 // Private Service Connect's tabs (#2140): Connected endpoints and
@@ -815,7 +817,17 @@ const ROUTES = [
     pageTabs: VPC_NETWORK_TABS, section: "Networking", product: "vpc", productTitle: "VPC network" },
   { path: "/networking/subnets/list", service: "vpc-subnets", icon: "vpc", title: "VPC networks", tabTitle: "Subnets in current project", kind: "Subnet",
     navHidden: true, navAs: "/networking/networks/list", pageTabs: VPC_NETWORK_TABS, section: "Networking", product: "vpc", productTitle: "VPC network" },
-  { path: "/networking/firewalls/list", service: "vpc-firewalls", icon: "vpc", title: "Firewall policies", kind: "Firewall rule",
+  // Firewall policies' tables (#2359, firewall/docs/use-network-firewall-policies,
+  // read 2026-12-01): VPC firewall rules, network firewall policies and
+  // hierarchical firewall policies, drawn here as the page's tabs (Google
+  // draws them as tables on one page: UNVERIFIED layout, re-read 2026-12-01).
+  { path: "/networking/firewalls/list", service: "vpc-firewalls", icon: "vpc", title: "Firewall policies", tabTitle: "VPC firewall rules", kind: "Firewall rule",
+    pageTabs: VPC_FIREWALL_TABS, section: "Networking", product: "vpc", productTitle: "VPC network" },
+  { path: "/net-security/firewall-manager/firewall-policies/list", service: "vpc-network-firewall-policies", icon: "vpc", title: "Firewall policies",
+    tabTitle: "Network firewall policies", kind: "Firewall policy", navHidden: true, navAs: "/networking/firewalls/list", pageTabs: VPC_FIREWALL_TABS,
+    section: "Networking", product: "vpc", productTitle: "VPC network" },
+  { path: "/net-security/firewall-manager/firewall-policies/hierarchical", service: "vpc-hierarchical-firewall-policies", icon: "vpc", title: "Firewall policies",
+    tabTitle: "Hierarchical firewall policies", kind: "Firewall policy", navHidden: true, navAs: "/networking/firewalls/list", pageTabs: VPC_FIREWALL_TABS,
     section: "Networking", product: "vpc", productTitle: "VPC network" },
   // Routes' tabs (#2140, vpc/docs/using-routes): Effective routes and Route
   // management.

@@ -314,6 +314,12 @@ var DeleteConfirmRules = map[string]DeleteConfirmRule{
 	"vpc-networks": {Style: DeleteConfirmClick, Source: "https://docs.cloud.google.com/vpc/docs/create-modify-vpc-networks", Verified: true},
 	// "Click Delete again to confirm."
 	"vpc-firewalls": {Style: DeleteConfirmClick, Source: "https://docs.cloud.google.com/firewall/docs/using-firewalls", Verified: true},
+	// Firewall policies (#2359): the how-to pages
+	// (firewall/docs/use-network-firewall-policies,
+	// manage-hierarchical-firewall-policies, read 2026-12-01) do not say how
+	// the console confirms a delete: UNVERIFIED, re-read 2026-12-01, so the name is typed back.
+	"vpc-network-firewall-policies":      unverified,
+	"vpc-hierarchical-firewall-policies": unverified,
 	// "Click Delete again to confirm."
 	"vpc-routes": {Style: DeleteConfirmClick, Source: "https://docs.cloud.google.com/vpc/docs/using-routes", Verified: true},
 	// Service connection policies (#2141). UNVERIFIED: the dialog is not

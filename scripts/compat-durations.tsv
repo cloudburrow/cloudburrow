@@ -160,6 +160,14 @@
 # (crossservice) are estimates, 4, 60, 70 and 30: under 1 s, 19 s, 18 s and 12 s on a
 # Mac with the tools image built, the gcloud and Terraform ones near TestGcloudAppHub's
 # and TestTerraformAppHubMultiRegionalIsTheProvidersLimit's times on CI's runners.
+# The firewall policy tests (#2359, vpcvms) carry twice their times on a Mac
+# (2026-12-01, the VM image loaded): TestFirewallPoliciesEnforcedOnVMs2359 79 s,
+# TestGcloudFirewallPolicies2359 29 s, TestTerraformFirewallPolicies2359 27 s;
+# TestFirewallPoliciesThroughTheGoClient2359 took 0.2 s and is left out;
+# TestFirewallPoliciesThroughTheBrowser2359 7.5 s. Re-time them from the first run.
+# TestGKEFirewallPoliciesOnNodesAndPods2365 (#2365, gke) took 61 s on a Mac
+# (2026-12-01, the VM image loaded); it carries 160, about the 2.5 times the
+# VM tests carry. Re-time it from the first run.
 # shard	kind	test	seconds
 # TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient and its
 # PostgreSQL twin (emulators, #2304) are their times on a Mac, 8 and 7.
@@ -910,6 +918,7 @@ gke	c	TestGKEFilestoreBackupDRRoundTrip	119
 gke	c	TestGKEFilestoreCSIDriverProvisionsThroughTheServedAPI	189
 gke	c	TestGKEFilestoreDeleteTheInstanceBeforeThePodAndTheCluster	87
 gke	c	TestGKEFilestoreMountFromAPod	239
+gke	c	TestGKEFirewallPoliciesOnNodesAndPods2365	160
 gke	c	TestGKEFilestoreMultishareClass	171
 gke	c	TestGKELoggingAndMonitoring	279
 gke	c	TestGKELogsAcrossRestart	6
@@ -2266,6 +2275,7 @@ vpcvms	b	TestComputeGroupWorkloadPolicyThroughTheBrowser	21
 vpcvms	b	TestCreateInstanceInServiceProjectMeetsWCAG2140	8
 vpcvms	b	TestCreateInstanceOnSharedSubnetThroughTheBrowser2140	7
 vpcvms	b	TestCustomAuthorizationPolicyThroughTheBrowser2160	28
+vpcvms	b	TestFirewallPoliciesThroughTheBrowser2359	15
 vpcvms	b	TestFirewallRuleLogsThroughTheBrowser	8
 vpcvms	b	TestIAPAttributePropagationThroughTheBrowser1868	30
 vpcvms	b	TestIAPBrowserSignIn2160	2
@@ -2299,6 +2309,8 @@ vpcvms	c	TestCloudNATTranslatesVMTraffic2140	143
 vpcvms	c	TestCloudRouterBGPWithARouterApplianceVM2140	240
 vpcvms	c	TestComputeIPv6ThroughTheGoClient	179
 vpcvms	c	TestComputeVMNetworkingThroughTheGoClient	169
+vpcvms	c	TestFirewallPoliciesEnforcedOnVMs2359	160
+vpcvms	c	TestGcloudFirewallPolicies2359	58
 vpcvms	c	TestGcloudStartIAPTunnel	82
 vpcvms	c	TestIAPAttributePropagationThroughTheGoClient	8
 vpcvms	c	TestIAPWorkforceOIDCSignInThroughTheGoClient	6
@@ -2306,4 +2318,5 @@ vpcvms	c	TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140	114
 vpcvms	c	TestInternalLBAndPSCEndpointCarryVMTraffic2140	164
 vpcvms	c	TestRegionalAndInternalIPv6ForwardingRules2140	75
 vpcvms	c	TestRelayedConnectionsFollowTheEgressFirewall	145
+vpcvms	c	TestTerraformFirewallPolicies2359	54
 vpcvms	c	TestVMIdentityThroughALoadBalancerAndSecureWebProxy	72
