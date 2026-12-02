@@ -731,7 +731,7 @@ func (s *Server) reshapePool(name string, cur, next Spec, restart bool, opID str
 	s.emu.Lock()
 	c := s.writes.byName[name]
 	if c != nil {
-		c.scaling = false
+		c.scaling, c.autoScaling = false, false
 		if c.state == "MAINTENANCE" {
 			c.state = "RUNNABLE"
 		}
@@ -838,6 +838,52 @@ func (s *Server) poolRefusal(c *created, method string, rest []string, verb stri
 	}
 	if poolVerbs[v] {
 		return poolErr("the operation %s is not supported for read pools.", v)
+	}
+	return nil
+}
+
+// primaryNonOps are the requests on an instance that are not operations
+// of it, which a read pool's autoscaling does not block: the connectors'
+// certificates and executeSql.
+var primaryNonOps = map[string]bool{
+	"generateEphemeralCert": true, "createEphemeral": true, "executeSql": true, "verifyExternalSyncSettings": true,
+}
+
+// primaryBusyRefusal refuses a change of c, the primary of a read pool
+// the autoscaler is scaling (#2345): "All other operations on the read
+// pool and the primary instance are blocked until read pool autoscaling
+// completes", and "If a read pool autoscaling operation is in progress,
+// you must wait for it to finish before running other updates on the
+// read pool or on the primary instance" (postgres/, mysql/ and sqlserver/
+// read-pool-autoscaling, read 2026-12-02), with the concurrent
+// operations' documented 409 (busyErr). Reads, the connectors' requests
+// and the pool's own changes (patch, delete: c.scaling) are not this
+// check's. That Google's answer to such a request is this 409, rather
+// than an operation queued behind the scale, is
+// UNVERIFIED (re-read 2026-12-02: the pages say only "blocked").
+func (s *Server) primaryBusyRefusal(c *created, method string, rest []string, verb string) error {
+	if c == nil || method == http.MethodGet || method == http.MethodHead {
+		return nil
+	}
+	v := verb
+	if len(rest) >= 3 {
+		v, _, _ = strings.Cut(rest[2], ":")
+		if _, sub, ok := strings.Cut(rest[len(rest)-1], ":"); ok {
+			v = sub
+		}
+	}
+	if primaryNonOps[v] || primaryNonOps[verb] {
+		return nil
+	}
+	s.emu.RLock()
+	defer s.emu.RUnlock()
+	if c.spec.ReadPool() || s.writes == nil {
+		return nil
+	}
+	for _, n := range s.replicaNamesLocked(c.spec.Project, c.spec.Name) {
+		if rc := s.writes.byName[n]; rc != nil && rc.spec.ReadPool() && rc.autoScaling {
+			return busyErr()
+		}
 	}
 	return nil
 }
@@ -1033,7 +1079,7 @@ func (s *Server) autoscale(ctx context.Context, name string) {
 		return
 	}
 	next.SettingsVersion++
-	c.spec, c.scaling = next, true
+	c.spec, c.scaling, c.autoScaling = next, true, true
 	c.engine = s.engineFor(next)
 	err := s.saveLocked()
 	s.emu.Unlock()

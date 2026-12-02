@@ -165,6 +165,9 @@ type msFake struct {
 	ineligible []string
 	batches    map[string][]string
 	failLogs   error
+	// failRestores fails every restore on the server, as a server whose
+	// log shipping is broken does, until it is rebuilt (reset).
+	failRestores error
 
 	// certs are master's certificates, each its thumbprint (its file's
 	// content); tde is each encrypted database's certificate. An encrypted
@@ -453,6 +456,10 @@ func fullContent(payload string) (string, int) {
 func (f *msFake) RestoreDatabase(_ context.Context, db, path string, o BAKRestore) error {
 	f.mu.Lock()
 	f.init()
+	if err := f.failRestores; err != nil {
+		f.mu.Unlock()
+		return err
+	}
 	f.restores = append(f.restores, o)
 	f.mu.Unlock()
 	state := "ONLINE"
@@ -599,6 +606,7 @@ func (f *msFake) reset() {
 	defer f.mu.Unlock()
 	f.dbs = map[string]string{}
 	f.hist = nil
+	f.failRestores = nil
 	f.logins = []MSLogin{{Name: "sqlserver", PasswordHash: "0x0200AA", SID: "0x01FF", RootRole: true}}
 	f.init()
 }

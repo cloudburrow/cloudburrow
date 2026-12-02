@@ -335,6 +335,7 @@ func (s *Server) msForgetReplica(root, name string) error {
 	}
 	delete(c.Replicas, name)
 	delete(c.ReplicaLogins, name)
+	s.msForgetShipFailures(name)
 	return s.saveMSChain(c)
 }
 

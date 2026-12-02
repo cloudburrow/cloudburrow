@@ -244,6 +244,11 @@ type created struct {
 	// scaling is set while a read pool's nodes are added or removed
 	// (#1524): it stays RUNNABLE, its other nodes serving.
 	scaling bool
+	// autoScaling is set, with scaling, while the autoscaler scales a
+	// read pool (#2345): "All other operations on the read pool and the
+	// primary instance are blocked until read pool autoscaling completes"
+	// (read-pool-autoscaling, read 2026-12-02; primaryBusyRefusal).
+	autoScaling bool
 	// repairing is set while a read pool's nodes are repaired (#2345,
 	// readpoolrepair2345.go): it stays RUNNABLE too.
 	repairing bool
