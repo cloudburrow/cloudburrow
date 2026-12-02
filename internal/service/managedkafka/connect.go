@@ -17,8 +17,8 @@ package managedkafka
 // The workers reach the instance's Pub/Sub, Cloud Storage and BigQuery at
 // Google's own host names (a relay of the CLI answers them with the
 // instance's CA, which the workers trust), with tokens from the instance's
-// metadata server, as Google's workers take their service agent's. The
-// PostgreSQL source connectors (Debezium) answer UNIMPLEMENTED.
+// metadata server, as Google's workers take their service agent's. Round
+// 4 adds the PostgreSQL source connectors (Debezium, debezium.go).
 //
 // The API keeps each connector's configuration and hands it to the
 // workers' REST API; their state is what the workers report.
@@ -26,6 +26,7 @@ package managedkafka
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,6 +35,7 @@ import (
 	"net/url"
 	"regexp"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -62,6 +64,12 @@ type ConnectSpec struct {
 	Kafka Spec
 	// GroupID is the workers' group.id.
 	GroupID string
+	// TopicSuffix names the internal topics, Google's
+	// PROJECT-LOCATION-CONNECT_CLUSTER-UUID (components.ConnectTopic).
+	TopicSuffix string `json:",omitempty"`
+	// Workers is how many workers run (ConnectWorkers; 0 is one, a round 2
+	// state file).
+	Workers int `json:",omitempty"`
 	// Config are the worker configurations the cluster overrides.
 	Config map[string]string
 	// Secrets are the secret versions the workers mount (secret_paths):
@@ -86,6 +94,85 @@ type ConnectProvisioner interface {
 
 // SecretLookup reads a Secret Manager secret version's payload.
 type SecretLookup func(ctx context.Context, version string) ([]byte, error)
+
+// ConnectWorkers is how many workers a Connect cluster runs: Google
+// "distributes workers across a minimum of three zones"
+// (kafka-connect-overview, read 2026-12-01), so three, one a zone, each
+// with a third of the Connect cluster's capacity. Google does not say how
+// the count grows with the capacity: it stays three (UNVERIFIED, docs
+// re-read 2026-12-01: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-connect-overview).
+const ConnectWorkers = 3
+
+// Count is how many workers spec runs.
+func (c ConnectSpec) Count() int {
+	if c.Workers <= 0 {
+		return 1
+	}
+	return c.Workers
+}
+
+// WorkerName is worker n's server name: worker 0 is Server, whose REST
+// API the API calls.
+func (c ConnectSpec) WorkerName(n int) string {
+	if n == 0 {
+		return c.Server
+	}
+	return fmt.Sprintf("%s-w%d", c.Server, n)
+}
+
+// Topic names an internal topic: kind is configs, offsets or status.
+func (c ConnectSpec) Topic(kind string) string {
+	return components.ConnectTopic(c.TopicSuffix, c.GroupID, kind)
+}
+
+// Google's per-Connect-cluster limits (troubleshoot-kafka-connect, read
+// 2026-12-01): "A Connect Cluster can have a maximum of 20 connectors. A
+// connector can have a maximum of 200 tasks."
+const (
+	maxConnectors = 20
+	maxTasks      = 200
+)
+
+// connectDetached is ConnectCluster.State DETACHED, which the discovery
+// document publishes and the v1 proto does not yet (overlay.go): "the
+// underlying Kafka cluster has been deleted or is in the process of being
+// deleted ... the Connect Cluster is permanently stopped"
+// (troubleshoot-kafka-connect).
+const connectDetached = mkpb.ConnectCluster_State(4)
+
+// newUUID is a random UUID, version 4.
+func newUUID() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	b[6] = b[6]&0x0f | 0x40
+	b[8] = b[8]&0x3f | 0x80
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+}
+
+// detachLocked marks the Connect clusters of a Kafka cluster being deleted
+// DETACHED and stops their workers, for good.
+func (s *Server) detachLocked(kafka string) {
+	for name, r := range s.connect {
+		if r.C.GetKafkaCluster() != kafka || r.C.GetState() == connectDetached {
+			continue
+		}
+		r.C.State = connectDetached
+		r.C.UpdateTime = timestamppb.New(s.now())
+		r.restAddr = ""
+		spec := r.Spec
+		if s.opts.ConnectProvisioner != nil {
+			s.work.Add(1)
+			go func() {
+				defer s.work.Done()
+				_ = s.opts.ConnectProvisioner.RemoveConnect(s.bg, spec)
+			}()
+		}
+		if s.opts.Logf != nil {
+			s.opts.Logf("managedkafka: %s: DETACHED: its Kafka cluster %s is being deleted", name, kafka)
+		}
+	}
+	_ = s.saveLocked()
+}
 
 // ConnectServerName names a Connect cluster's worker.
 func ConnectServerName(name string) string {
@@ -162,6 +249,7 @@ var required = map[string][]string{
 	classPubSubSink:       {"topics", "cps.topic", "cps.project"},
 	classGCSSink:          {"topics", "gcs.bucket.name"},
 	classBigQuerySink:     {"topics", "project", "defaultDataset"},
+	classPostgres:         {}, // checkPostgres
 }
 
 // checkConnectorConfigs applies Google's documented rules to a
@@ -174,7 +262,9 @@ func checkConnectorConfigs(c map[string]string) error {
 	case "":
 		return apierror.InvalidArgument("connector.configs must set connector.class")
 	case classPostgres:
-		return apierror.Unimplemented("connector.class %s: the PostgreSQL source connectors (Debezium) are not built yet in CloudBurrow (#2358)", class)
+		if err := checkPostgres(c); err != nil {
+			return err
+		}
 	}
 	req, ok := required[class]
 	if !ok {
@@ -190,6 +280,15 @@ func checkConnectorConfigs(c map[string]string) error {
 	}
 	if class == classGCSSink && c["gcs.credentials.default"] != "true" {
 		return apierror.InvalidArgument("connector.configs must set gcs.credentials.default to true for %s", class)
+	}
+	if v, ok := c["tasks.max"]; ok {
+		n, err := strconv.Atoi(strings.TrimSpace(v))
+		if err != nil || n < 1 {
+			return apierror.InvalidArgument("connector.configs tasks.max %q must be a positive integer", v)
+		}
+		if n > maxTasks {
+			return apierror.InvalidArgument("connector.configs tasks.max is %d: a connector can have a maximum of %d tasks", n, maxTasks)
+		}
 	}
 	return nil
 }
@@ -366,6 +465,7 @@ func (c *connectServer) CreateConnectCluster(ctx context.Context, req *mkpb.Crea
 		return nil, apierror.AlreadyExists("Resource '%s' already exists", name)
 	}
 	spec := ConnectSpec{ConnectCluster: name, Server: ConnectServerName(name), Kafka: kr.Spec, GroupID: id,
+		TopicSuffix: m[1] + "-" + m[2] + "-" + id + "-" + newUUID(), Workers: ConnectWorkers,
 		Config: in.GetConfig(), SecretPaths: in.GetGcpConfig().GetSecretPaths(),
 		VCPUMillis: in.GetCapacityConfig().GetVcpuCount() * 1000, MemoryBytes: in.GetCapacityConfig().GetMemoryBytes()}
 	r := &connectClusterRecord{C: cl, Spec: spec}
@@ -574,7 +674,7 @@ func (s *Server) removeConnect(ctx context.Context, spec ConnectSpec) error {
 	}
 	if a, err := s.adminOf(spec.Kafka.Cluster); err == nil {
 		for _, kind := range []string{"configs", "offsets", "status"} {
-			_, _ = a.adm.DeleteTopic(ctx, "__managed_kafka_connect_"+spec.GroupID+"_"+kind)
+			_, _ = a.adm.DeleteTopic(ctx, spec.Topic(kind))
 		}
 	}
 	return nil
@@ -658,12 +758,13 @@ func splitConnector(name string) (cluster, id string, err error) {
 // Kafka clusters reached as Google reaches them ("automatically configured
 // to use OAuthBearer authentication", create-mirrormaker-connector): here,
 // at their brokers' internal listeners, signed in as their service agent.
-func (s *Server) workerConfigs(id string, in map[string]string) map[string]string {
+func (s *Server) workerConfigs(connectCluster, id string, in map[string]string) map[string]string {
 	out := map[string]string{}
 	for k, v := range in {
 		out[k] = v
 	}
 	out["name"] = id
+	s.postgresWorkerConfigs(connectCluster, out)
 	for _, side := range []string{"source", "target"} {
 		key := side + ".cluster.bootstrap.servers"
 		spec, ok := s.clusterOfBootstrap(out[key])
@@ -825,7 +926,7 @@ func checkRetryPolicy(c *mkpb.Connector) error {
 
 // putConnector hands a connector's configurations to the workers.
 func (s *Server) putConnector(ctx context.Context, cluster, id string, configs map[string]string) error {
-	b, code, err := s.connectREST(ctx, cluster, http.MethodPut, "/connectors/"+url.PathEscape(id)+"/config", s.workerConfigs(id, configs))
+	b, code, err := s.connectREST(ctx, cluster, http.MethodPut, "/connectors/"+url.PathEscape(id)+"/config", s.workerConfigs(cluster, id, configs))
 	if err != nil {
 		return err
 	}
@@ -859,15 +960,33 @@ func (c *connectServer) CreateConnector(ctx context.Context, req *mkpb.CreateCon
 	}
 	name := req.GetParent() + "/connectors/" + id
 	s.mu.Lock()
-	if _, err := s.connectLocked(req.GetParent()); err != nil {
+	cr, err := s.connectLocked(req.GetParent())
+	if err != nil {
 		s.mu.Unlock()
 		return nil, err
+	}
+	if cr.C.GetState() == connectDetached {
+		s.mu.Unlock()
+		// UNVERIFIED code and wording (troubleshoot-kafka-connect,
+		// re-read 2026-12-01, names the state, not the error).
+		return nil, apierror.FailedPrecondition("Connect cluster %s is DETACHED: its Kafka cluster was deleted, and it is permanently stopped", req.GetParent())
 	}
 	if _, exists := s.connectors[name]; exists {
 		s.mu.Unlock()
 		return nil, apierror.AlreadyExists("Resource '%s' already exists", name)
 	}
+	count := 0
+	for n := range s.connectors {
+		if strings.HasPrefix(n, req.GetParent()+"/connectors/") {
+			count++
+		}
+	}
 	s.mu.Unlock()
+	if count >= maxConnectors {
+		// UNVERIFIED code and wording: Google documents the limit only
+		// (troubleshoot-kafka-connect, re-read 2026-12-01).
+		return nil, &apierror.Error{Code: codes.ResourceExhausted, Message: fmt.Sprintf("Connect cluster %s has %d connectors: a Connect Cluster can have a maximum of %d connectors", req.GetParent(), count, maxConnectors)}
+	}
 	if err := s.putConnector(ctx, req.GetParent(), id, in.GetConfigs()); err != nil {
 		return nil, err
 	}
@@ -1186,7 +1305,9 @@ func (s *Server) ConnectServers() []string {
 	defer s.mu.Unlock()
 	var out []string
 	for _, r := range s.connect {
-		out = append(out, r.Spec.Server)
+		for i := 0; i < r.Spec.Count(); i++ {
+			out = append(out, r.Spec.WorkerName(i))
+		}
 	}
 	sort.Strings(out)
 	return out
@@ -1259,6 +1380,9 @@ func (s *Server) restoreConnectLocked() {
 		return
 	}
 	for name, r := range s.connect {
+		if r.C.GetState() == connectDetached {
+			continue // stopped for good
+		}
 		name, spec := name, r.Spec
 		op := s.pendingOpLocked(name)
 		verb := ""

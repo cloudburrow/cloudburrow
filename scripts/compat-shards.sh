@@ -586,8 +586,11 @@ COMPAT_BQ_FORECAST_TESTS='^TestBigQuery(AIForecast2293|GatedModels2295)$'
 # 40 s a cluster on an M-series Mac (the first pulls the 230 MB image).
 # Round 2 adds ACLs, sessions, a pod client, resizing (rolling restarts)
 # and Managed Kafka Connect, whose first Connect cluster in a part builds
-# the workers' image (the connector plugins, 260 MB of downloads): four
-# parts (scripts/compat-durations.tsv).
+# the workers' image (the connector plugins, 260 MB of downloads). Round 3
+# adds CMEK, mTLS and the BigQuery Sink, and runs three Connect workers.
+# Round 4 adds Debezium's PostgreSQL source on the instance's Cloud SQL
+# (a PostgreSQL server and the workers' 1.25 GB image) and public
+# clusters and the brokers' disk: six parts (scripts/compat-durations.tsv).
 COMPAT_MANAGED_KAFKA_TESTS='^Test(ManagedKafka[A-Za-z]*|GcloudManagedKafka[A-Za-z]*|TerraformManagedKafka[A-Za-z]*)$'
 # And mgtimesfm and mgtimesfm1 (#2292): Model Garden's TimesFM publisher
 # models deployed through the official ModelGardenClient, each pod
@@ -785,7 +788,7 @@ COMPAT_BROWSER_SPARK_SHARD_TESTS='^Test(BigQueryStudioNotebookRuntimeThroughTheP
 # The walk-through is three tests (ByocFirstRunWalkThrough and the
 # ByocWalkThrough* phases), each on an instance of its own, so that none
 # runs past what a part may take (docs/ci.md, "No job over 15 minutes").
-COMPAT_BROWSER_MANAGEDKAFKA_SHARD_TESTS='^TestManagedKafka(Connect)?ThroughThePage$'
+COMPAT_BROWSER_MANAGEDKAFKA_SHARD_TESTS='^TestManagedKafka(Connect|CMEKAndMTLS)?ThroughThePage$'
 COMPAT_BROWSER_REMOTEHOSTS_SHARD_TESTS='^Test(RemoteComputeConsole|ByocFirstRunWalkThrough|ByocWalkThrough[A-Za-z]+)$'
 COMPAT_BROWSER_REMOTEHOSTS_OWN_INSTANCE_TESTS='^Test(ByocFirstRunWalkThrough|ByocWalkThrough[A-Za-z]+)$'
 # Browser tests no shard runs: Functions' Edit, Download and Permissions
@@ -1303,9 +1306,14 @@ compat_shard() {
       # its API, the brokers' SASL_SSL front and its CA, and Terraform;
       # Pub/Sub and Cloud Storage for Managed Kafka Connect's connectors,
       # Resource Manager for the IAM accounts ACLs name and for Cloud Asset
-      # Inventory's clusters (TestManagedKafkaAssetInventory, #2366).
-      SERVICES=managedkafka,pubsub,storage
-      TEST_VARS+=,MANAGEDKAFKA,MANAGEDKAFKA_BROKERS,MANAGEDKAFKA_CA,TOFU,PUBSUB,STORAGE,RESOURCEMANAGER
+      # Inventory's clusters (TestManagedKafkaAssetInventory, #2366). Round 3: Cloud KMS
+      # for customer-managed keys, Certificate Authority Service for mTLS's
+      # CA pools, BigQuery for the BigQuery Sink connector, and the mTLS
+      # listener (MANAGEDKAFKA_MTLS); COMPAT_RUN keeps their own suites out.
+      # Round 4: Cloud SQL for PostgreSQL, its Admin API and connector, for
+      # the Cloud SQL for PostgreSQL Source (Debezium).
+      SERVICES=managedkafka,pubsub,storage,kms,privateca,bigquery,cloudsql
+      TEST_VARS+=,MANAGEDKAFKA,MANAGEDKAFKA_BROKERS,MANAGEDKAFKA_MTLS,MANAGEDKAFKA_CA,TOFU,PUBSUB,STORAGE,RESOURCEMANAGER,KMS,PRIVATECA,BIGQUERY,BIGQUERY_PROJECT,CLOUDSQL,CLOUDSQL_PASSWORD,SQLADMIN,CLOUDSQL_CONNECTOR
       COMPAT_RUN=$COMPAT_MANAGED_KAFKA_TESTS
       COMPAT_TIMEOUT=14m ;;
     bqforecast)

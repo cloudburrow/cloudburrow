@@ -580,13 +580,37 @@ sessions ended with their token; PLAIN with a service account key the instance i
 `managed-kafka acls`, `connect-clusters` and `connectors`, Terraform's `google_managed_kafka_acl`,
 `_connect_cluster` and `_connector`, and the console's ACLs tab and Connect clusters pages.
 
+Round 3 (#2358): customer-managed encryption keys (`gcp_config.kms_key` on the instance's Cloud
+KMS, the service agent's role checked with Google's text, a data key wrapped at each broker start,
+publishing and delivery failing while the primary version cannot be used); mTLS (an mTLS front at
+port 9192 trusting `tls_config`'s Certificate Authority Service CA pools, refreshed hourly, Kafka's
+SSL principal mapping, ACL-only authorization, a rolling restart when the rules change, Google's
+refusal texts and trust-store log messages); the BigQuery Sink moving records into a BigQuery
+table; three Connect workers; Google's Connect internal topic names, connector and task limits
+and the `DETACHED` state; Google's SASL failure text; gcloud `--encryption-key`,
+`--mtls-ca-pools`, `--ssl-principal-mapping-rules`, Terraform's `kms_key` and `tls_config`, and
+the console's Encryption and mTLS configuration.
+
+Round 4 (#2358): Google's PostgreSQL sources on Debezium 3.4.3.Final (the Cloud SQL for PostgreSQL
+Source through Google's Cloud SQL socket factory with IAM database authentication as the service
+agent, and the Generic PostgreSQL Source with secret-path passwords), a change in the instance's
+Cloud SQL landing in a Kafka topic; public clusters (allowed source ranges enforced at the
+brokers' front) and the brokers' disk size with `effective_capacity_config` over the JSON API;
+gcloud `--public-cluster`, `--allowed-source-ip-ranges` and `--broker-disk`, Terraform's
+`public_cluster_config` and `broker_capacity_config`, and the console's Broker disk size and
+Enable public access. The Connect workers now take their tokens as the service agent, as
+Google's do, so a connector's destinations need the agent granted, as on Google. Debezium's MySQL connector is `INVALID_ARGUMENT`: Google documents no MySQL
+source for Managed Kafka Connect (connectors overview re-read 2026-12-02:
+<https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/connect-cluster/connectors-overview>).
+
 | Gap | Why open | Size |
 |---|---|---|
-| Customer-managed encryption keys (`gcp_config.kms_key`) and mTLS (`tls_config`, trust config and SSL principal mapping) answer UNIMPLEMENTED (#2358) | not built yet | M |
-| The PostgreSQL source connectors (Debezium) answer UNIMPLEMENTED: they need a database the workers reach over Private Service Connect, which the instance does not model for Connect clusters (#2358) | not built yet | M |
-| The BigQuery Sink connector is installed and its configuration checked, but no compat test has moved records through it to the instance's BigQuery yet (#2358) | not built yet | S |
-| A Connect cluster is one worker, whatever its vCPUs and memory; a broker's or worker's container is fitted to the machine (docs/managedkafka.md, Sizing), so a large cluster's throughput is not reproduced | no emulator support | S |
-| Error texts Google publishes nowhere (re-read 2026-12-01: the create-cluster, update-cluster, create-topic, update-consumer-group, Kafka ACL, Connect and authentication guides): the capacity, resize, subnet and topic argument errors, a cluster that is not ACTIVE, an operation already running, a duplicate ACL or entry and a stale etag, a connector's missing configuration, and the SASL failures; each is marked `UNVERIFIED` where it is made | not documented by Google | S |
+| Public clusters, the brokers' disk and `effective_capacity_config` are in the v1 REST discovery document but in no published v1 proto (googleapis and `cloud.google.com/go/managedkafka` v1.3.1, read 2026-12-02): the JSON API serves them, a gRPC client has no field numbers for them, as on Google until a proto publishes them (#2358) | not documented by Google | S |
+| `public_cluster_details.discovery_dns_records` is empty: Google publishes the records' existence, not their names (create-cluster and networking-kafka re-read 2026-12-02: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/networking-kafka>); which ranges count as publicly routable is UNVERIFIED (2026-12-02): the RFC 5737 documentation ranges gcloud's own example uses are accepted (#2358) | not documented by Google | S |
+| The brokers' disk size is recorded and checked, not applied: a broker's volume is the machine's disk (#2358) | no emulator support | S |
+| The Cloud SQL for PostgreSQL Source's socket factory reaches any instance of the project, PRIVATE included, without checking that the Connect cluster's network is the instance's private network; Google's workers reach a private IP only from its VPC (#2358) | not built yet | S |
+| A Connect cluster is three workers, whatever its vCPUs and memory (Google spreads its workers over at least three zones and does not say how many it runs, UNVERIFIED, docs re-read 2026-12-01: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-connect-overview>); a broker's or worker's container is fitted to the machine (docs/managedkafka.md, Sizing), so a large cluster's throughput is not reproduced | no emulator support | S |
+| Error texts Google publishes nowhere (re-read 2026-12-01: the create-cluster, update-cluster, create-topic, update-consumer-group, Kafka ACL, Connect and authentication guides): the capacity, resize, subnet and topic argument errors, a cluster that is not ACTIVE, an operation already running, a duplicate ACL or entry and a stale etag, a connector's missing configuration, a PostgreSQL source's configuration errors, the allowed source range and disk size errors, the KMS key errors but the service agent's role, the Connect connector and task limits' codes and wording, the `KAFKA_STORAGE_ERROR` answer while a key cannot be used, and the mTLS log's name; each is marked `UNVERIFIED` where it is made (re-read 2026-12-01: encryption, troubleshoot-clusters, troubleshoot-mTLS and troubleshoot-kafka-connect) | not documented by Google | S |
 
 ## Dataform
 

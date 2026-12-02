@@ -15,6 +15,8 @@
 package sqladmin
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -363,6 +365,11 @@ func (s *Server) createdNamed(project, name string) *created {
 
 // ServeHTTP routes /v1/... and /sql/v1beta4/..., which differ only in prefix.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	r, err := gunzipBody(r)
+	if err != nil {
+		s.fail(w, "", err)
+		return
+	}
 	path := r.URL.Path
 	if path == ClockPath || strings.HasPrefix(path, MaintenanceControlPrefix) {
 		var out any
@@ -1223,6 +1230,32 @@ func userJSON(project string, e Engine, u User) map[string]any {
 		}
 	}
 	return m
+}
+
+// maxInflatedBody bounds a gzip request body once inflated.
+const maxInflatedBody = 64 << 20
+
+// gunzipBody inflates a request body sent with Content-Encoding: gzip, as
+// Google's front ends accept it: google-http-client (the Cloud SQL Java
+// connector and socket factory, #2358) gzips the bodies it POSTs.
+func gunzipBody(r *http.Request) (*http.Request, error) {
+	if r.Body == nil || !strings.EqualFold(strings.TrimSpace(r.Header.Get("Content-Encoding")), "gzip") {
+		return r, nil
+	}
+	zr, err := gzip.NewReader(r.Body)
+	if err != nil {
+		return r, Errorf(http.StatusBadRequest, "Invalid request: the body is not valid gzip: %v", err)
+	}
+	b, err := io.ReadAll(io.LimitReader(zr, maxInflatedBody+1))
+	_ = zr.Close()
+	if err != nil || len(b) > maxInflatedBody {
+		return r, Errorf(http.StatusBadRequest, "Invalid request: the body is not valid gzip or is too large")
+	}
+	r2 := r.Clone(r.Context())
+	r2.Header.Del("Content-Encoding")
+	r2.Body = io.NopCloser(bytes.NewReader(b))
+	r2.ContentLength = int64(len(b))
+	return r2, nil
 }
 
 func decode(r *http.Request, v any) error {

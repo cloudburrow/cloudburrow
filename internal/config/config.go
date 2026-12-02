@@ -486,6 +486,10 @@ type Endpoints struct {
 	// apart by TLS server name. 9092 is the port Google's bootstrap
 	// addresses name.
 	ManagedKafkaBroker int `json:"managedKafkaBroker"`
+	// ManagedKafkaMTLS is the host port of its clusters' mTLS listener
+	// (#2358 round 3): the same names, for clients that authenticate with
+	// a certificate. 9192 is the port Google's mTLS clients dial.
+	ManagedKafkaMTLS int `json:"managedKafkaMTLS"`
 	// ONNX is the host port of the ONNX runner (#1711), which runs BigQuery
 	// ML's imported ONNX models for the BigQuery front, published to the
 	// cluster through cloudburrow-host. CloudBurrow's own API, not a
@@ -586,6 +590,7 @@ func (e *Endpoints) fields() []endpointField {
 		{"datamigration", &e.DataMigration},
 		{"managedkafka", &e.ManagedKafka},
 		{"managedkafka-broker", &e.ManagedKafkaBroker},
+		{"managedkafka-mtls", &e.ManagedKafkaMTLS},
 		{"onnx", &e.ONNX},
 		{"tfconvert", &e.TFConvert},
 		{"spark", &e.Spark},
@@ -1188,6 +1193,9 @@ func Default() Config {
 			// addresses.
 			ManagedKafka:       9078,
 			ManagedKafkaBroker: 9092,
+			// Its mTLS listener (#2358 round 3) on 9192, the port
+			// Google's mTLS clients dial.
+			ManagedKafkaMTLS: 9192,
 			// The Spark procedure runner (#2104): the next free port after
 			// App Hub's 9048.
 			Spark: 9049,

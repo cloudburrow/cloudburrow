@@ -115,3 +115,77 @@ func TestConsoleManagedKafka(t *testing.T) {
 		t.Fatalf("Delete: %v", err)
 	}
 }
+
+// TestConsoleManagedKafkaPublicAndDisk (#2358 round 4): Create cluster's
+// public access and broker disk fields, the cluster's page showing them,
+// and Edit changing the ranges, raising the disk and turning public
+// access off.
+func TestConsoleManagedKafkaPublicAndDisk(t *testing.T) {
+	ctx := context.Background()
+	const project = "mk-console-pub"
+	api, err := managedkafka.NewServer(managedkafka.Options{Provisioner: consoleKafkaProvisioner{}, FakeBrokers: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer api.Close()
+	p := managedKafkaProvider{svc: &managedKafkaService{api: api}}
+	values := map[string]string{}
+	_, fields := p.CreateForm()
+	for _, f := range fields {
+		values[f.Name] = f.Default
+	}
+	values["clusterId"], values["publicCluster"], values["brokerDiskGib"] = "pub", "true", ""
+	if _, err := p.Create(ctx, project, values); err == nil {
+		t.Fatal("a public cluster without ranges was created")
+	}
+	values["allowedRanges"], values["brokerDiskGib"] = "203.0.113.0/24, 198.51.100.0/24", "200"
+	name, err := p.Create(ctx, project, values)
+	if err != nil {
+		t.Fatalf("Create cluster: %v", err)
+	}
+	full := "projects/" + project + "/locations/us-central1/clusters/pub"
+	wctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	for {
+		if c, err := api.GetCluster(wctx, &mkpb.GetClusterRequest{Name: full}); err == nil && c.GetState() == mkpb.Cluster_ACTIVE {
+			break
+		}
+		if wctx.Err() != nil {
+			t.Fatal("the cluster never became Active")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+	d, _ := p.Detail(ctx, project, []string{name})
+	if text := appHubPageText(d); !strings.Contains(text, "203.0.113.0/24, 198.51.100.0/24") || !strings.Contains(text, "200 GiB a broker") {
+		t.Fatalf("the cluster's page: %s", text)
+	}
+	edit := map[string]string{}
+	for _, a := range p.DetailActions(ctx, project, []string{name}) {
+		if a.ID == "edit" {
+			for _, f := range a.Fields {
+				edit[f.Name] = f.Default
+			}
+		}
+	}
+	if edit["publicCluster"] != "true" || edit["brokerDiskGib"] != "200" {
+		t.Fatalf("Edit's defaults: %v", edit)
+	}
+	edit["allowedRanges"], edit["brokerDiskGib"] = "198.51.100.0/24", "300"
+	if err := p.ActAt(ctx, project, []string{name}, "edit", edit); err != nil {
+		t.Fatalf("Edit: %v", err)
+	}
+	if r, disk, _ := api.PublicAndDisk(full); strings.Join(r, ",") != "198.51.100.0/24" || disk != 300 {
+		t.Fatalf("after Edit: %v, %d", r, disk)
+	}
+	edit["brokerDiskGib"] = "250"
+	if err := p.ActAt(ctx, project, []string{name}, "edit", edit); err == nil {
+		t.Error("Edit lowered the disk")
+	}
+	edit["brokerDiskGib"], edit["publicCluster"] = "300", ""
+	if err := p.ActAt(ctx, project, []string{name}, "edit", edit); err != nil {
+		t.Fatalf("Edit, public access off: %v", err)
+	}
+	if r, disk, _ := api.PublicAndDisk(full); r != nil || disk != 300 {
+		t.Fatalf("after public access off: %v, %d", r, disk)
+	}
+}

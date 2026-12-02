@@ -3,7 +3,9 @@ package metadata
 import (
 	"context"
 	"crypto"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -51,6 +53,14 @@ const TokenTTL = time.Hour
 // cloudburrow-host. The name the client dialed arrives as Host, and says
 // which account to name.
 const AccountHostPrefix = "cloudburrow-sa-"
+
+// AccountHostLabel is the first label of email's workload metadata host:
+// AccountHostPrefix and a hash of the email, a DNS label however long the
+// email is.
+func AccountHostLabel(email string) string {
+	sum := sha256.Sum256([]byte(strings.ToLower(email)))
+	return AccountHostPrefix + hex.EncodeToString(sum[:])[:16]
+}
 
 // AccountResolver names the service account a workload host's first label
 // stands for, or reports false for a label it never issued.
