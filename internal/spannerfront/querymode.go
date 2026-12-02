@@ -111,7 +111,9 @@ func (d cacheData) executeMeasured(ctx context.Context, req *spannerpb.ExecuteSq
 			preq = sample
 		}
 		var rs *spannerpb.ResultSet
+		ran := false
 		stats, err := d.s.servePlanned(ctx, preq, func(r *spannerpb.ExecuteSqlRequest, began *spannerpb.Transaction) (*spannerpb.ResultSetStats, []byte, error) {
+			ran = true
 			out, err := d.s.data.ExecuteSql(ctx, r)
 			if err != nil {
 				return nil, nil, err
@@ -125,6 +127,10 @@ func (d cacheData) executeMeasured(ctx context.Context, req *spannerpb.ExecuteSq
 			rs = out
 			return out.GetStats(), out.GetMetadata().GetTransaction().GetId(), nil
 		})
+		if err != nil && sample != nil && !ran {
+			// a query the planner does not plan: run as asked, unsampled
+			return d.executeUnsampled(ctx, req, rec, mode, orig, viewed)
+		}
 		if err != nil {
 			return nil, err
 		}
@@ -136,6 +142,15 @@ func (d cacheData) executeMeasured(ctx context.Context, req *spannerpb.ExecuteSq
 		}
 		rs.Stats = stats
 		return rs, nil
+	}
+	return d.executeUnsampled(ctx, req, rec, mode, orig, viewed)
+}
+
+// executeUnsampled runs req in its own mode (PROFILE behind NORMAL and
+// WITH_STATS, measureMode).
+func (d cacheData) executeUnsampled(ctx context.Context, req *spannerpb.ExecuteSqlRequest, rec *queryRecord, mode spannerpb.ExecuteSqlRequest_QueryMode, orig string, viewed bool) (*spannerpb.ResultSet, error) {
+	if rec != nil {
+		rec.sampled = false
 	}
 	mreq, strip := rec.measureMode(req)
 	rs, err := d.s.data.ExecuteSql(ctx, mreq)
@@ -216,7 +231,9 @@ func (d cacheData) executeStreamingMeasured(ctx context.Context, req *spannerpb.
 			preq = sample
 		}
 		var last *spannerpb.PartialResultSet
+		ran := false
 		stats, err := d.s.servePlanned(ctx, preq, func(r *spannerpb.ExecuteSqlRequest, began *spannerpb.Transaction) (*spannerpb.ResultSetStats, []byte, error) {
+			ran = true
 			in, err := d.s.data.ExecuteStreamingSql(ctx, r)
 			if err != nil {
 				return nil, nil, err
@@ -251,6 +268,10 @@ func (d cacheData) executeStreamingMeasured(ctx context.Context, req *spannerpb.
 			}
 			return last.GetStats(), beganID, nil
 		})
+		if err != nil && sample != nil && !ran {
+			// a query the planner does not plan: run as asked, unsampled
+			return d.executeStreamingUnsampled(ctx, req, rec, mode, orig, viewed, send)
+		}
 		if err != nil {
 			return err
 		}
@@ -264,6 +285,15 @@ func (d cacheData) executeStreamingMeasured(ctx context.Context, req *spannerpb.
 		}
 		last.Stats = stats
 		return send(last)
+	}
+	return d.executeStreamingUnsampled(ctx, req, rec, mode, orig, viewed, send)
+}
+
+// executeStreamingUnsampled streams req in its own mode (PROFILE behind
+// NORMAL and WITH_STATS, measureMode).
+func (d cacheData) executeStreamingUnsampled(ctx context.Context, req *spannerpb.ExecuteSqlRequest, rec *queryRecord, mode spannerpb.ExecuteSqlRequest_QueryMode, orig string, viewed bool, send func(*spannerpb.PartialResultSet) error) error {
+	if rec != nil {
+		rec.sampled = false
 	}
 	mreq, strip := rec.measureMode(req)
 	in, err := d.s.data.ExecuteStreamingSql(ctx, mreq)
