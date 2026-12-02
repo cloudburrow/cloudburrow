@@ -380,7 +380,7 @@ crossservice	c	TestArtifactRegistryCleanupPolicies	240
 crossservice	c	TestCloudAsset2361CloudSQLAndRun	30
 crossservice	c	TestCloudAsset2361ComputeEngine	90
 crossservice	c	TestCloudAsset2361ExportToBigQuery	8
-crossservice	c	TestCloudAsset2361InventoryAcrossServices	18
+crossservice	c	TestCloudAsset2361InventoryAcrossServices	36
 crossservice	c	TestCloudAsset2361KubernetesEngine	120
 crossservice	c	TestCloudAsset2366MoreSources	3
 crossservice	c	TestCloudAsset2366QueryAssets	5
