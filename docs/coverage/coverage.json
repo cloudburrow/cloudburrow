@@ -15741,7 +15741,7 @@
           "test/compat/cloudsqlpasswordauth2208_test.go:66 TestCloudSQLPasswordAuthentication",
           "test/compat/cloudsqlphysical_test.go:41 TestCloudSQLExternalMySQLPhysical",
           "test/compat/cloudsqlphysical_test.go:54 TestCloudSQLExternalMySQL57Physical",
-          "test/compat/cloudsqlproxy_test.go:379 TestCloudSQLAuthProxyBinary",
+          "test/compat/cloudsqlproxy_test.go:390 TestCloudSQLAuthProxyBinary",
           "test/compat/cloudsqlreadpools1524_test.go:114 TestCloudSQLReadPools",
           "test/compat/cloudsqlreadpools2345_test.go:237 TestCloudSQLReadPoolManagedConnectionPooling",
           "test/compat/cloudsqlreadpools2345_test.go:393 TestCloudSQLReadPoolSwitchover",
@@ -15784,7 +15784,7 @@
           "test/compat/cloudsqlpasswordauth2208_test.go:66 TestCloudSQLPasswordAuthentication",
           "test/compat/cloudsqlphysical_test.go:41 TestCloudSQLExternalMySQLPhysical",
           "test/compat/cloudsqlphysical_test.go:54 TestCloudSQLExternalMySQL57Physical",
-          "test/compat/cloudsqlproxy_test.go:379 TestCloudSQLAuthProxyBinary",
+          "test/compat/cloudsqlproxy_test.go:390 TestCloudSQLAuthProxyBinary",
           "test/compat/cloudsqlreadpools1524_test.go:114 TestCloudSQLReadPools",
           "test/compat/cloudsqlreadpools2345_test.go:237 TestCloudSQLReadPoolManagedConnectionPooling",
           "test/compat/cloudsqlreadpools2345_test.go:393 TestCloudSQLReadPoolSwitchover",
@@ -15959,7 +15959,7 @@
           "test/compat/cloudsqlpitr_test.go:222 TestGcloudSQLPointInTimeClone",
           "test/compat/cloudsqlpitr_test.go:273 TestCloudSQLPointInTimeRetention",
           "test/compat/cloudsqlpitr_test.go:83 TestCloudSQLPointInTimeRecovery",
-          "test/compat/cloudsqlproxy_test.go:379 TestCloudSQLAuthProxyBinary"
+          "test/compat/cloudsqlproxy_test.go:390 TestCloudSQLAuthProxyBinary"
         ]
       },
       {
@@ -16182,7 +16182,7 @@
         "tests": [
           "test/compat/cloudsqlmysqlroot1993_test.go:113 TestCloudSQLMySQLRootDeleted",
           "test/compat/cloudsqlparallel_test.go:48 TestCloudSQLParallelExportAndImport",
-          "test/compat/cloudsqlproxy_test.go:379 TestCloudSQLAuthProxyBinary",
+          "test/compat/cloudsqlproxy_test.go:390 TestCloudSQLAuthProxyBinary",
           "test/compat/cloudsqlreplicaupgrade_test.go:114 TestCloudSQLPostgresOldVersionsAndRefusals",
           "test/compat/cloudsqltransfers_test.go:155 TestCloudSQLImportAndExport"
         ]
