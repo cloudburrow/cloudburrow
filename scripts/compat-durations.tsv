@@ -85,6 +85,18 @@
 # makes no job. The four Ranger tests, a cluster each with the Admin image
 # prebuilt, are 300 (Admin, no job) and 420 (Hive, YARN, HDFS): a RANGER
 # cluster's like TestDataprocOptionalComponents (283 s) plus their jobs.
+# TestDataprocHDFS (477 to 551 s in nightly runs 46038209387 to
+# 46328158858) is two tests since #2254, a cluster each: TestDataprocHDFS
+# (its jobs, FsShell and the NameNode's gateway) 295 and
+# TestDataprocHDFSLifecycle (stop, start, scale down, delete) 360, their
+# 293 s and 359 s on an M-series Mac, which ran the two in 652 s where CI's
+# runners took at most 551 for the one.
+# TestDataflowProvidedSpannerToGCSText is 130 (#2254), not 555: the 494.72 s
+# was nightly run 46038209387's subtest waiting out its 8 minutes for a job
+# that stayed JOB_STATE_RUNNING, which failed it; the subtest passed in
+# 68.89, 41.75, 42.31 and 46.67 s in runs 46162008268, 46295556857,
+# 46316992350 and 46328158858: its longest pass plus the 60 s of its own
+# setup. At 555 it alone planned its part past 480 s.
 # TestDataflowProvidedBigQueryToParquet is one launch with no subtests to
 # split: 150, its 141 s and 145 s in nightly runs 46295556857 and
 # 46316992350 (683 s in 46328158858 when its part built the module, which
@@ -536,7 +548,7 @@ dataflow	c	TestDataflowProvidedPubSubToKafka	100
 dataflow	c	TestDataflowProvidedPubSubToRedis	150
 dataflow	c	TestDataflowProvidedPubSubTopicToBigQuery	180
 dataflow	c	TestDataflowProvidedSpanner	288
-dataflow	c	TestDataflowProvidedSpannerToGCSText	555
+dataflow	c	TestDataflowProvidedSpannerToGCSText	130
 dataflow	c	TestDataflowProvidedTemplateMetadata	60
 dataflow	c	TestDataflowProvidedWordCount	120
 dataflow	c	TestDataflowProvidedXlangFirestoreToBigQuery	120
@@ -1788,8 +1800,9 @@ spark	c	TestBqSparkStoredProcedure	66
 spark	c	TestDataprocClusters	601
 spark	c	TestDataprocDockerComponent	168
 spark	c	TestDataprocDriverNodeGroups	213
-spark	c	TestDataprocHDFS	551
+spark	c	TestDataprocHDFS	295
 spark	c	TestDataprocHDFSHighAvailability	310
+spark	c	TestDataprocHDFSLifecycle	360
 spark	c	TestDataprocHDFSLocalSSDs	316
 spark	c	TestDataprocHadoopHivePigJobs	403
 spark	c	TestDataprocJupyterNotebookAndSparkR	155

@@ -26643,7 +26643,8 @@
           "test/compat/dataproc2162f_test.go:243 TestDataprocRangerComponentHive",
           "test/compat/dataproc2162f_test.go:351 TestDataprocRangerComponentYARN",
           "test/compat/dataproc2162f_test.go:422 TestDataprocRangerComponentHDFS",
-          "test/compat/dataproc2186_test.go:33 TestDataprocHDFS",
+          "test/compat/dataproc2186_test.go:112 TestDataprocHDFS",
+          "test/compat/dataproc2186_test.go:197 TestDataprocHDFSLifecycle",
           "test/compat/dataproc2188_test.go:119 TestDataprocHDFSHighAvailability",
           "test/compat/dataproc2188_test.go:244 TestDataprocHDFSLocalSSDs",
           "test/compat/dataproc2188_test.go:306 TestDataprocHDFSRestartSetup",
@@ -26659,7 +26660,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
-          "test/compat/dataproc2186_test.go:33 TestDataprocHDFS",
+          "test/compat/dataproc2186_test.go:197 TestDataprocHDFSLifecycle",
           "test/compat/dataproc2188_test.go:333 TestDataprocHDFSAcrossRestart",
           "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
         ]
@@ -26697,7 +26698,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
-          "test/compat/dataproc2186_test.go:33 TestDataprocHDFS"
+          "test/compat/dataproc2186_test.go:197 TestDataprocHDFSLifecycle"
         ]
       },
       {
@@ -26705,7 +26706,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
-          "test/compat/dataproc2186_test.go:33 TestDataprocHDFS"
+          "test/compat/dataproc2186_test.go:197 TestDataprocHDFSLifecycle"
         ]
       },
       {
@@ -26713,7 +26714,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
-          "test/compat/dataproc2186_test.go:33 TestDataprocHDFS",
+          "test/compat/dataproc2186_test.go:197 TestDataprocHDFSLifecycle",
           "test/compat/dataproc2296b_test.go:33 TestDataprocStoppedNodeKeepsAddress",
           "test/compat/dataproc2351_test.go:31 TestDataprocSecondaryWorkerNames",
           "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
@@ -26767,7 +26768,8 @@
           "test/compat/dataproc2162f_test.go:243 TestDataprocRangerComponentHive",
           "test/compat/dataproc2162f_test.go:351 TestDataprocRangerComponentYARN",
           "test/compat/dataproc2162f_test.go:422 TestDataprocRangerComponentHDFS",
-          "test/compat/dataproc2186_test.go:33 TestDataprocHDFS",
+          "test/compat/dataproc2186_test.go:112 TestDataprocHDFS",
+          "test/compat/dataproc2186_test.go:197 TestDataprocHDFSLifecycle",
           "test/compat/dataproc2188_test.go:119 TestDataprocHDFSHighAvailability",
           "test/compat/dataproc2188_test.go:244 TestDataprocHDFSLocalSSDs",
           "test/compat/dataproc2188_test.go:306 TestDataprocHDFSRestartSetup",
