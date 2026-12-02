@@ -18,6 +18,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/cloudburrow/cloudburrow/internal/assetinv"
+	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/iameval"
 	"github.com/cloudburrow/cloudburrow/internal/iampolicy"
 	"github.com/cloudburrow/cloudburrow/internal/service/resourcemanager"
@@ -48,6 +49,9 @@ type assetDeps struct {
 	// local is a served API's REST base, by its gcloud property
 	// (localAPIs), for the round 2 sources (assetsources2.go).
 	local func(api string) string
+	// cfg is the instance's configuration, for a REST source gcloud-setup
+	// writes no override for (Dataform, assetsources3.go).
+	cfg *config.Config
 }
 
 const discoveryBase = "https://www.googleapis.com/discovery/v1/apis/"
@@ -127,6 +131,7 @@ func registerAssetSources(r *assetinv.Registry, d assetDeps) {
 			"cloudkms.googleapis.com/EkmConnection"}, List: d.kmsAssets})
 	}
 	registerRESTAssetSources(r, d)
+	registerContainerAssetSources(r, d)
 }
 
 // ---- Compute Engine ----
@@ -151,6 +156,9 @@ var computeCollections = map[string]string{
 	"interconnects": "Interconnect", "interconnectAttachments": "InterconnectAttachment", "reservations": "Reservation",
 	"nodeGroups": "NodeGroup", "nodeTemplates": "NodeTemplate", "packetMirrorings": "PacketMirroring",
 	"instantSnapshots": "InstantSnapshot", "storagePools": "StoragePool",
+	// A project's global and regional network firewall policies; a
+	// folder's and the organization's are their containers' (#2366).
+	"firewallPolicies": "FirewallPolicy",
 }
 
 // computeDiscoveryNames are the API's schema names where the type's is

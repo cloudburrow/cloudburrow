@@ -3304,15 +3304,35 @@ Bigtable, Firestore, Memorystore, Dataflow, Dataproc, AlloyDB, Filestore, Artifa
 Functions, Workflows, Eventarc, Certificate Authority Service, App Hub, Parameter Manager, Cloud
 Build, Cloud Monitoring, Database Migration and Secure Source Manager, with Cloud Run `Execution`,
 Cloud KMS `KeyHandle` and BigQuery `Model` and `RowAccessPolicy` (the types are listed in
-[cloudasset.md](cloudasset.md#where-assets-come-from)); **Verified** for Secret Manager, Cloud
-Tasks, Cloud Scheduler and Cloud Logging by `TestCloudAsset2366MoreSources`, the others
-**Implemented** (unit `TestAssetRESTSourceListsAcrossLocations`). Every other asset type is in
-[gaps.md](gaps.md#cloud-asset-inventory).
+[cloudasset.md](cloudasset.md#where-assets-come-from)). Round 3 (#2366) sources: IAM's
+`ServiceAccountKey`, `WorkloadIdentityPool` and `WorkloadIdentityPoolProvider`, Resource Manager's
+`TagBinding` and `Lien`, Cloud Run's `DomainMapping`, Cloud Logging's `Link`, `SavedQuery`,
+`RecentQuery` and `Settings`, Cloud DNS's `ManagedZone` and `Policy`, Service Directory, Compute
+Engine's `FirewallPolicy` (network and hierarchical), Backup and DR, Developer Connect, Dataform,
+Managed Kafka and 26 Vertex AI types, named as Google's resource name format names them (by project
+number for Logging, Cloud Tasks, Service Directory's namespaces, Vertex AI and workload identity
+pools); a lien is left out of listing, export and feeds and a tag binding and a Connect cluster out of
+search, as Google's supported asset types page notes (read 2026-12-02).
+
+**Verified** by tests that create each resource through its product's official Go client, find it
+with `ListAssets`, `SearchAllResources` and `QueryAssets`, then update and delete it and read both
+changes in `BatchGetAssetsHistory` and a Pub/Sub feed: `TestCloudAsset2366Sources` (IAM keys, pools
+and providers; tag keys, values and bindings; liens; Logging's buckets, sinks, saved queries and
+settings; Secret Manager's secrets; Cloud Tasks' queues; Cloud Scheduler's jobs; Cloud DNS's managed
+zones; Service Directory's namespaces, services and endpoints; network and hierarchical firewall
+policies; Dataform's repositories, workspaces and release configs; Cloud Run's domain mappings;
+Workflows; App Hub's applications; Cloud Monitoring's alert policies; Artifact Registry's
+repositories; Eventarc's channels; Vertex AI's datasets), `TestCloudAsset2366ShardSources`
+(Parameter Manager's parameters, Certificate Authority Service's CA pools, Spanner's instances, Backup
+and DR's backup vaults) and `TestManagedKafkaAssetInventory` (Managed Kafka's clusters);
+`TestCloudAsset2366MoreSources` (round 2) checks secret versions too. The other sources' types are
+**Implemented** (unit `TestAssetRESTSourceListsAcrossLocations`), listed in
+[gaps.md](gaps.md#cloud-asset-inventory) with every asset type that has no source.
 
 | Method | Status | Evidence |
 |---|---|---|
 | `AssetService.ListAssets` | **Verified** | `TestCloudAsset2361InventoryAcrossServices`, `TestCloudAsset2361ComputeEngine`, `TestCloudAsset2361CloudSQLAndRun` and `TestCloudAsset2361KubernetesEngine`, with the official client over REST: a project's, folder's and organization's assets by Google's asset type names; `assetTypes` with RE2 patterns (`compute.googleapis.com.*`); content RESOURCE (`discoveryName`, `discoveryDocumentUri`, `parent`, `location`, `data` as the product's own v1 representation), IAM_POLICY (the resource's stored allow policy) and RELATIONSHIP (`COMPUTE_INSTANCE_USE_DISK`, `COMPUTE_DISK_USED_BY_INSTANCE`, `PUBSUB_TOPIC_TO_SUBSCRIPTION`, `PUBSUB_SUBSCRIPTION_TO_TOPIC`, `GKE_CLUSTER_TO_NODE_POOL`, `GKE_NODE_POOL_TO_CLUSTER`, narrowed by `relationshipTypes`); `ancestors` up to the organization. ORG_POLICY lists the organization policies set on a project, folder or organization (unit `TestInventoryOrgPolicy` only); no content type gives names, types and ancestors alone, as Google does. Page size 100 by default and 1,000 at most (more is clamped); `readTime` within 35 days reads the history. ACCESS_POLICY (Access Context Manager is not served) and OS_INVENTORY (VM Manager is not) are 501 with why; ACCESS_POLICY anywhere but an organization, and a `readTime` past 35 days, are INVALID_ARGUMENT; an unknown project is PERMISSION_DENIED. Unit `TestInventoryListAssets`, `TestInventoryErrors`. |
-| `AssetService.BatchGetAssetsHistory` | **Verified** | `TestCloudAsset2361InventoryAcrossServices`: a bucket's versions over `readTimeWindow`, the last `deleted` after the bucket is deleted. At most 100 names, and a project parent only (a folder is INVALID_ARGUMENT), as documented. Unit `TestInventoryHistory`. |
+| `AssetService.BatchGetAssetsHistory` | **Verified** | `TestCloudAsset2361InventoryAcrossServices`: a bucket's versions over `readTimeWindow`, the last `deleted` after the bucket is deleted. At most 100 names, and a project or organization parent (a folder is INVALID_ARGUMENT), as documented. `TestCloudAsset2366Sources`: an update of each round 3 source opens a new version and a deletion closes it, a hierarchical firewall policy read at the organization. Unit `TestInventoryHistory`. |
 | `AssetService.SearchAllResources` | **Verified** | `TestCloudAsset2361InventoryAcrossServices` and the per-product tests: Google's query syntax (`name:` with `*` prefix matching, `labels.k:v`, `labels.k=v`, `location:`, `state:`, free text, `AND`, `NOT`; mixing `AND` and `OR` without parentheses and an unknown field are INVALID_ARGUMENT), `assetTypes`, `orderBy` (an unknown field is INVALID_ARGUMENT), `readMask`; each result with `project`, `folders`, `organization`, `labels`, `location` and `state`. Page size 100 by default and 500 at most. `TestTerraformCloudAsset2361` reads it through the `google_cloud_asset_search_all_resources` data source. Unit `TestInventorySearch`, `TestInventoryErrors`. |
 | `AssetService.SearchAllIamPolicies` | **Verified** | `TestCloudAsset2361InventoryAcrossServices`: `policy:` and `policy.role.permissions:` queries over every sourced resource's allow policy; `NOT` is INVALID_ARGUMENT, as documented (unit `TestInventoryErrors`). |
 | `AssetService.ExportAssets` | **Verified** | `TestCloudAsset2361ExportToStorage`: an LRO (`{parent}/operations/ExportAssets/{contentType}/{id}`, metadata the request) writing newline-delimited JSON `Asset`s to `gs://bucket/object` or under a `uriPrefix`; `TestCloudAsset2361ExportToBigQuery`: a table in the instance's BigQuery (made, or replaced with `force`), `separateTablesPerAssetType` and `partitionSpec`. A missing bucket or dataset, a bucket with a retention policy, a non-empty `uriPrefix` and an existing table without `force` are INVALID_ARGUMENT (unit `TestExportValidation`). |

@@ -390,6 +390,7 @@ crossservice	c	TestCloudAsset2361InventoryAcrossServices	36
 crossservice	c	TestCloudAsset2361KubernetesEngine	120
 crossservice	c	TestCloudAsset2366MoreSources	3
 crossservice	c	TestCloudAsset2366QueryAssets	5
+crossservice	c	TestCloudAsset2366Sources	70
 crossservice	c	TestCloudAssetAnalyzeIamPolicyLongrunningBigQuery	7
 crossservice	c	TestCloudAssetAnalyzeIamPolicyServiceResources	6
 crossservice	c	TestCloudRunResolvesPrivateZones2350	150
@@ -847,6 +848,7 @@ emulators	c	TestBqTableFunctionTableParameter	56
 emulators	c	TestBqThroughTheAPIFlag	61
 emulators	c	TestBqThroughTheExportedOverride	57
 emulators	c	TestBqTransferConfigMkLsShow	43
+emulators	c	TestCloudAsset2366ShardSources	45
 emulators	c	TestConsoleBigQueryLoadFromAFile	3
 emulators	c	TestConsoleBigQueryReadWriteEditorRunsDDLAndScripts	2
 emulators	c	TestConsoleLoggingCopyFromParents	7
@@ -1131,10 +1133,11 @@ localaispeech	c	TestSpeechV1Channels2131LongRunning	150
 localaispeech	c	TestSpeechV1Channels2131Recognize	180
 localaispeech	c	TestSpeechV1Channels2131Streaming	120
 managedkafka	b	TestManagedKafkaConnectThroughThePage	240
-managedkafka	b	TestManagedKafkaThroughThePage	60
+managedkafka	b	TestManagedKafkaThroughThePage	100
 managedkafka	c	TestGcloudManagedKafka	100
 managedkafka	c	TestGcloudManagedKafkaAclsAndConnect	90
 managedkafka	c	TestManagedKafkaAclsAndAuth	100
+managedkafka	c	TestManagedKafkaAssetInventory	65
 managedkafka	c	TestManagedKafkaClusterTopicsAndGroups	140
 managedkafka	c	TestManagedKafkaConnect	110
 managedkafka	c	TestManagedKafkaResize	170
@@ -1782,6 +1785,7 @@ spark	c	TestBigQuerySparkProcedureRuntimesAndTypes	27
 spark	c	TestBigQuerySparkProcedureStagingAndCMEK	20
 spark	c	TestBigQuerySparkStoredProcedures	37
 spark	c	TestBqSparkStoredProcedure	66
+spark	c	TestDataprocAssetInventory	45
 spark	c	TestDataprocClusters	601
 spark	c	TestDataprocDockerComponent	168
 spark	c	TestDataprocDriverNodeGroups	213
@@ -1881,6 +1885,7 @@ sql	c	TestBackupDRRestoreToANewInstance	129
 sql	c	TestBackupDRUpdatesAndViews	12
 sql	c	TestBackupDRVaultEncryptionConfig	4
 sql	c	TestBackupDRVaultLocationsAndRetentionLock	3
+sql	c	TestCloudAsset2366ShardSources	45
 sql	c	TestCloudSQLAuthProxyBinary	52
 sql	c	TestCloudSQLBackupLocationsAndReencryption	71
 sql	c	TestCloudSQLBackups	72
@@ -2153,6 +2158,7 @@ storage	c	TestBillingBudgetNotifications	4
 storage	c	TestCloudAsset2361ExportToStorage	4
 storage	c	TestCloudAsset2361FeedToPubSub	25
 storage	c	TestCloudAsset2366Analysis	3
+storage	c	TestCloudAsset2366ShardSources	45
 storage	c	TestCloudAssetAnalyzeIamPolicyOptions	2
 storage	c	TestCloudIdentityDynamicGroups2103	3
 storage	c	TestCloudIdentitySearch1812	2

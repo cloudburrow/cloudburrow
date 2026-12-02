@@ -1582,7 +1582,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// inventory its resources, and the feeds publish their changes.
 	registerAssetSources(&assetOut.inventory().reg, assetDeps{out: assetOut, e: iamEnforcer,
 		reg: func() *resourcemanager.Registry { return projects }, compute: computeSvc, gke: gkeSvc, run: runSvc, kms: kmsSvc,
-		sql: func() *sqladmin.Server { return sqlAdminRef }, local: localAPIs(cfg, boundAddrs)})
+		sql: func() *sqladmin.Server { return sqlAdminRef }, local: localAPIs(cfg, boundAddrs), cfg: assetConfig(cfg)})
 	go iamAnalysis{e: iamEnforcer, reg: func() *resourcemanager.Registry { return projects }, out: assetOut}.runFeeds(ctx)
 	// IAM enforcement (#1879) of Backup and DR and the Cloud Storage
 	// companion APIs, inside the enablement gate.

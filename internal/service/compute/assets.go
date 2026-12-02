@@ -46,3 +46,22 @@ func (s *Server) AssetResources(project string) []AssetResource {
 	sort.Slice(out, func(i, j int) bool { return out[i].Rel < out[j].Rel })
 	return out
 }
+
+// HierarchicalFirewallPolicies are the firewall policies parent (a
+// folder or the organization, "folders/N") parents, as Cloud Asset
+// Inventory reports them under it (#2366), sorted by name.
+func (s *Server) HierarchicalFirewallPolicies(parent string) []AssetResource {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	var out []AssetResource
+	for k, o := range s.res {
+		if !strings.HasPrefix(k, orgPolicyPrefix) || str(o, "parent") != parent {
+			continue
+		}
+		s.fpRefreshLocked(o)
+		out = append(out, AssetResource{Rel: k, Collection: "firewallPolicies", Location: "global", Data: render(o, googleBase),
+			Policy: storedPolicy(o)})
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Rel < out[j].Rel })
+	return out
+}

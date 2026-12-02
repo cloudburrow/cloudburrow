@@ -222,6 +222,9 @@ func (j *exportJob) run(ctx context.Context) (*assetpb.ExportAssetsResponse, err
 	ct := j.req.GetContentType()
 	var recs []*assetpb.Asset
 	for _, x := range full {
+		if !assetinv.Exported(x.GetAssetType()) {
+			continue
+		}
 		recs = append(recs, assetinv.Content(x, ct, j.rels)...)
 	}
 	readTime := j.now
