@@ -662,6 +662,30 @@ the prewarming worker with `autoprewarm_start_worker()`, so every server preload
 `autoprewarm_start_worker()` answers "autoprewarm is disabled". UNVERIFIED (re-read 2026-12-02 at
 docs.cloud.google.com/alloydb/docs/reference/extensions): how AlloyDB itself keeps it off.
 
+**auto_explain (round 5).** The page lists `auto_explain` 1.0: "Before you can use the LOAD
+command to enable this extension, you must first set the database flag
+`alloydb.enable_auto_explain` to the value on", or a member of alloydbsuperuser can `LOAD
+'auto_explain'` "for one session" (re-read 2026-12-02). The flags page says the flag "Controls the
+availability of the auto_explain extension" and restarts the instance, and lists twelve
+`auto_explain.*` flags that do not: `log_analyze`, `log_buffers`, `log_format`, `log_level`,
+`log_min_duration`, `log_nested_statements`, `log_settings`, `log_timing`, `log_triggers`,
+`log_verbose`, `log_wal` and `sample_rate`, with PostgreSQL's types and bounds (the page gives
+none). With `alloydb.enable_auto_explain` on, the server preloads `auto_explain`; the instance's
+`auto_explain.*` flags are its settings, and the plans it logs go to `postgres.log` as the server
+writes them. With the flag off, they apply in a member's session that loads it.
+Query insights' plans used to come from `auto_explain` itself, with its settings fixed on the
+server's command line (#2253, #2261), which would have overridden your flags. The extensions image
+now builds that instrument as a library of its own, `alloydb_insights_explain`: PostgreSQL's
+`contrib/auto_explain/auto_explain.c` of the server's release (14.24, 15.19, 16.15, 17.11, 18.6,
+pinned by SHA256), with its settings named `alloydb_insights_explain.*` and its log line "insights
+plan:", which the collector reads and never sends to Cloud Logging. A server older CloudBurrow
+releases started has `auto_explain.log_min_duration` and `sample_rate` in its
+`postgresql.auto.conf`; the collector resets them once. An Omni server
+([the engine](#the-engine-postgresql-or-alloydb-omni)) keeps Query insights on Omni's own
+`auto_explain`. UNVERIFIED (re-read 2026-12-02 at docs.cloud.google.com/alloydb/docs/reference/database-flags):
+whether AlloyDB itself preloads `auto_explain` for the flag or loads it in every session, and the
+flags' types and bounds, which Google does not give.
+
 Not built: `oracle_fdw` 1.2 unless you accept Oracle Instant Client's terms
 ([below](#oracle_fdw-on-your-acceptance-of-oracle-instant-clients-terms-2316)); otherwise
 `CREATE EXTENSION oracle_fdw` answers that it is not available. AlloyDB's own extensions
@@ -1157,7 +1181,8 @@ chosen instance, with Google's Database and User filters. Its Edit sets `query_i
 Each PostgreSQL server CloudBurrow runs for an instance (not an Omni one) starts with
 `logging_collector` writing csvlog files it rotates every minute, `log_min_duration_statement=0`,
 `compute_query_id=on`, and `auto_explain` (JSON, with ANALYZE and BUFFERS) preloaded beside
-`pg_stat_statements`. Every second CloudBurrow, as the cluster's management role, with its own
+`pg_stat_statements`: on the extensions image its copy `alloydb_insights_explain`, so your own
+`auto_explain` and its flags stay yours ([auto_explain](#the-pages-other-extensions-contrib-versions-and-alloydbsuperuser-2311), #2311 round 5). Every second CloudBurrow, as the cluster's management role, with its own
 session's logging off:
 
 - samples `pg_stat_activity`: each client backend's wait event while it is active, as
@@ -1174,8 +1199,9 @@ session's logging off:
   `log_min_duration_statement` would log it, is written to Cloud Logging as `projects/P/logs/alloydb.googleapis.com%2Fpostgres.log` on the
   `alloydb.googleapis.com/Instance` resource, which System insights' Log errors counts (severity
   ERROR and above, the last day) and opens in Logs Explorer;
-- has auto_explain log every top-level execution's plan (`auto_explain.sample_rate` 1 and
-  `log_min_duration` 0, with `ALTER SYSTEM` and a reload, #2261): each execution's rows (the top
+- has auto_explain (`alloydb_insights_explain` on the extensions image) log every top-level
+  execution's plan (`sample_rate` 1 and `log_min_duration` 0, with `ALTER SYSTEM` and a reload,
+  #2261): each execution's rows (the top
   node's, or for an INSERT, UPDATE, DELETE or MERGE without RETURNING the rows it wrote: ON
   CONFLICT's and MERGE's tuples, else its subplan's rows), its shared blocks hit and read and its
   IO read and write time (with the instance's `track_io_timing` flag on, as PostgreSQL counts it),

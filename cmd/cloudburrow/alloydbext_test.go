@@ -57,8 +57,20 @@ func TestAlloyDBBackendExtensions2302(t *testing.T) {
 	spec.Flags = map[string]string{"alloydb.enable_pg_cron": "on", "alloydb.enable_pg_hint_plan": "on", "alloydb.enable_pglogical": "on",
 		"alloydb.logical_decoding": "on"}
 	b = e.backend(spec)
-	if got := alloyDBPreloads(b.Args); got != "pg_stat_statements,pg_cron,pg_hint_plan,pglogical,pg_textsearch,alloydb_extensions,pg_squeeze,alloydb_tqf,pg_prewarm,auto_explain" {
+	if got := alloyDBPreloads(b.Args); got != "pg_stat_statements,pg_cron,pg_hint_plan,pglogical,pg_textsearch,alloydb_extensions,pg_squeeze,alloydb_tqf,pg_prewarm,alloydb_insights_explain" {
 		t.Errorf("flags on: preloads %s", got)
+	}
+	// alloydb.enable_auto_explain (#2311 round 5): auto_explain preloaded,
+	// the instance's auto_explain.* flags the server's last word on them,
+	// and Query insights' settings its own library's.
+	ae := spec
+	ae.Flags = map[string]string{"alloydb.enable_auto_explain": "on", "auto_explain.log_min_duration": "0", "auto_explain.log_format": "text"}
+	aeb := e.backend(ae)
+	joined := strings.Join(aeb.Args, " ")
+	if got := alloyDBPreloads(aeb.Args); got != "pg_stat_statements,auto_explain,pg_textsearch,alloydb_extensions,pg_squeeze,alloydb_tqf,pg_prewarm,alloydb_insights_explain" ||
+		strings.Count(joined, "auto_explain.") != 2 || !strings.Contains(joined, "-c auto_explain.log_min_duration=0") ||
+		!strings.Contains(joined, "-c auto_explain.log_format=text") || !strings.Contains(joined, "-c alloydb_insights_explain.log_format=json") {
+		t.Errorf("alloydb.enable_auto_explain on: %s", joined)
 	}
 	for _, want := range []string{"-c wal_level=logical", "-c cron.host=/var/run/postgresql"} {
 		if !strings.Contains(strings.Join(b.Args, " "), want) {
@@ -73,7 +85,7 @@ func TestAlloyDBBackendExtensions2302(t *testing.T) {
 	b = e.backend(spec)
 	args = alloyDBPreloads(b.Args)
 	if bases["pgaudit"] != ext18 || !strings.Contains(bases["ml"], ":18-pgaudit18.0-") || !strings.Contains(b.Image, "-pgaudit-ml") ||
-		args != "pg_stat_statements,pg_textsearch,alloydb_extensions,pg_squeeze,alloydb_tqf,pg_prewarm,pgaudit,google_ml_integration,alloydb_scann,google_columnar_engine,google_plan_management,parameterized_views,auto_explain" {
+		args != "pg_stat_statements,pg_textsearch,alloydb_extensions,pg_squeeze,alloydb_tqf,pg_prewarm,alloydb_insights_explain,pgaudit,google_ml_integration,alloydb_scann,google_columnar_engine,google_plan_management,parameterized_views" {
 		t.Errorf("pgAudit over the extensions: %v %s %q", bases, b.Image, args)
 	}
 
@@ -83,7 +95,7 @@ func TestAlloyDBBackendExtensions2302(t *testing.T) {
 	ext16, _, _ := components.AlloyDBExtBuild("POSTGRES_16")
 	b = e.backend(spec16)
 	if bases["ml"] != ext16 || !strings.Contains(b.Image, ":16-ext-ml") ||
-		alloyDBPreloads(b.Args) != "pg_stat_statements,pg_hint_plan,alloydb_extensions,pg_squeeze,pg_prewarm,google_ml_integration,alloydb_scann,google_columnar_engine,google_plan_management,parameterized_views,auto_explain" {
+		alloyDBPreloads(b.Args) != "pg_stat_statements,pg_hint_plan,alloydb_extensions,pg_squeeze,pg_prewarm,alloydb_insights_explain,google_ml_integration,alloydb_scann,google_columnar_engine,google_plan_management,parameterized_views" {
 		t.Errorf("POSTGRES_16: %s %v %v", b.Image, b.Args, bases)
 	}
 
@@ -168,7 +180,7 @@ func TestAlloyDBBackendPostGIS2310(t *testing.T) {
 	for i := 0; i < 2; i++ {
 		e.ensureExt(context.Background(), spec)
 	}
-	if b := e.backend(spec); b.Image != gis17 || b.PullPolicy != "Never" || alloyDBPreloads(b.Args) != "pg_stat_statements,pg_textsearch,alloydb_extensions,pg_squeeze,alloydb_tqf,pg_prewarm,auto_explain" {
+	if b := e.backend(spec); b.Image != gis17 || b.PullPolicy != "Never" || alloyDBPreloads(b.Args) != "pg_stat_statements,pg_textsearch,alloydb_extensions,pg_squeeze,alloydb_tqf,pg_prewarm,alloydb_insights_explain" {
 		t.Errorf("POSTGRES_17: %s %v", b.Image, b.Args)
 	}
 	e.ensureML(context.Background(), spec)
@@ -259,7 +271,7 @@ func TestAlloyDBBackendPLV8RDKit2315(t *testing.T) {
 		e.ensureExt(context.Background(), spec)
 	}
 	if b := e.backend(spec); b.Image != chem18 || b.PullPolicy != "Never" ||
-		alloyDBPreloads(b.Args) != "pg_stat_statements,pg_textsearch,alloydb_extensions,pg_squeeze,alloydb_tqf,pg_prewarm,auto_explain" {
+		alloyDBPreloads(b.Args) != "pg_stat_statements,pg_textsearch,alloydb_extensions,pg_squeeze,alloydb_tqf,pg_prewarm,alloydb_insights_explain" {
 		t.Errorf("POSTGRES_18: %s %v", b.Image, b.Args)
 	}
 	if chem["POSTGRES_18"] != gis18 {

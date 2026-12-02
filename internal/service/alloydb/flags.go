@@ -98,11 +98,13 @@ func validSchedule(v string) bool {
 	return err == nil && n > 0 && n <= 2147483647
 }
 
-// mlFloatFlags are google_ml_integration's decimal flags and their bounds
-// (reference/model-endpoint).
+// mlFloatFlags are the decimal flags and their bounds:
+// google_ml_integration's (reference/model-endpoint) and others'.
 var mlFloatFlags = map[string][2]float64{
 	"google_ml_integration.proxy_models_f1_score_threshold":  {0, 1},
 	"google_ml_integration.proxy_models_sampling_percentage": {0.1, 100},
+	// auto_explain's (#2311 round 5), PostgreSQL's bounds.
+	"auto_explain.sample_rate": {0, 1},
 	// PostgreSQL 18's, its bounds (#2291).
 	"vacuum_max_eager_freeze_failure_rate": {0, 1},
 }
@@ -309,6 +311,23 @@ var supportedFlags = []flag{
 	enumFlag("pgaudit.log_relation", false, onOff...),
 	enumFlag("pgaudit.log_statement_once", false, onOff...),
 	strFlag("pgaudit.role", false, false),
+	// auto_explain's settings (#2311 round 5): the twelve the flags page
+	// lists, none restarting the instance ("Standard default", re-read
+	// 2026-12-02); types and bounds are PostgreSQL's auto_explain's. They
+	// take effect where auto_explain is loaded: alloydb.enable_auto_explain
+	// on, or a member's LOAD 'auto_explain'.
+	enumFlag("auto_explain.log_analyze", false, onOff...),
+	enumFlag("auto_explain.log_buffers", false, onOff...),
+	enumFlag("auto_explain.log_format", false, "text", "xml", "json", "yaml"),
+	enumFlag("auto_explain.log_level", false, "debug5", "debug4", "debug3", "debug2", "debug1", "debug", "info", "notice", "warning", "log"),
+	intFlag("auto_explain.log_min_duration", -1, 2147483647, false),
+	enumFlag("auto_explain.log_nested_statements", false, onOff...),
+	enumFlag("auto_explain.log_settings", false, onOff...),
+	enumFlag("auto_explain.log_timing", false, onOff...),
+	enumFlag("auto_explain.log_triggers", false, onOff...),
+	enumFlag("auto_explain.log_verbose", false, onOff...),
+	enumFlag("auto_explain.log_wal", false, onOff...),
+	strFlag("auto_explain.sample_rate", false, false),
 	intFlag("random_page_cost", 0, 2147483647, false),
 	strFlag("search_path", false, false),
 	intFlag("statement_timeout", 0, 2147483647, false),
