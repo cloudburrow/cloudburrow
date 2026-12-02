@@ -24,11 +24,11 @@ type consoleNodes struct {
 }
 
 func (consoleClusterSpark) StartCluster(_ context.Context, spec sparkproc.ClusterSpec) (dataproc.Nodes, error) {
-	return &consoleNodes{workers: spec.Workers}, nil
+	return &consoleNodes{workers: spec.Workers + spec.SecondaryWorkers}, nil
 }
-func (n *consoleNodes) Scale(_ context.Context, w int) error {
+func (n *consoleNodes) Scale(_ context.Context, primary, secondary int) error {
 	n.mu.Lock()
-	n.workers = w
+	n.workers = primary + secondary
 	n.mu.Unlock()
 	return nil
 }

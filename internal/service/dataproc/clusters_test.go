@@ -35,6 +35,9 @@ type fakeNodes struct {
 	mu      sync.Mutex
 	spec    sparkproc.ClusterSpec
 	workers int
+	// primary and secondary are the groups' sizes Scale was last given
+	// (the spec's at the start).
+	primary, secondary int
 	stopped bool
 	deleted bool
 	jobs    []sparkproc.Job
@@ -47,16 +50,16 @@ func (f *fakeClusterEngine) StartCluster(_ context.Context, spec sparkproc.Clust
 	if f.gate != nil {
 		<-f.gate
 	}
-	n := &fakeNodes{spec: spec, workers: spec.Workers, submit: f.submit}
+	n := &fakeNodes{spec: spec, workers: spec.Workers + spec.SecondaryWorkers, primary: spec.Workers, secondary: spec.SecondaryWorkers, submit: f.submit}
 	f.mu.Lock()
 	f.clusters = append(f.clusters, n)
 	f.mu.Unlock()
 	return n, nil
 }
 
-func (n *fakeNodes) Scale(_ context.Context, w int) error {
+func (n *fakeNodes) Scale(_ context.Context, primary, secondary int) error {
 	n.mu.Lock()
-	n.workers = w
+	n.workers, n.primary, n.secondary = primary+secondary, primary, secondary
 	n.mu.Unlock()
 	return nil
 }
