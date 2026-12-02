@@ -267,7 +267,9 @@ var areas = []area{
 		// Vertex ML Metadata (#2205).
 		"google.cloud.aiplatform.v1.MetadataService",
 		// Managed datasets (#2210).
-		"google.cloud.aiplatform.v1.DatasetService"},
+		"google.cloud.aiplatform.v1.DatasetService",
+		// Vector Search (#2360).
+		"google.cloud.aiplatform.v1.IndexService", "google.cloud.aiplatform.v1.IndexEndpointService", "google.cloud.aiplatform.v1.MatchService"},
 		// The runtime templates' IAM policies (#2105): the IAMPolicy mixin,
 		// whose keys the kms area holds, so named by their discovery IDs.
 		Extra: []string{"aiplatform.projects.locations.notebookRuntimeTemplates.getIamPolicy",
@@ -288,7 +290,9 @@ var areas = []area{
 	{Key: "vertexaiv1beta1", Title: "Vertex AI PredictionService v1beta1", Own: true, Services: []string{"google.cloud.aiplatform.v1beta1.PredictionService",
 		"google.cloud.aiplatform.v1beta1.LlmUtilityService", "google.cloud.aiplatform.v1beta1.GenAiCacheService",
 		// Model Monitoring v2 and its schedules of runs (#2214).
-		"google.cloud.aiplatform.v1beta1.ModelMonitoringService", "google.cloud.aiplatform.v1beta1.ScheduleService"}},
+		"google.cloud.aiplatform.v1beta1.ModelMonitoringService", "google.cloud.aiplatform.v1beta1.ScheduleService",
+		// Vector Search's queries, as the Python SDK sends them (#2360).
+		"google.cloud.aiplatform.v1beta1.MatchService"}},
 	// The Memorystore for Redis admin API (#1302), over the one Valkey
 	// server --services memorystore runs, and Memorystore for Redis
 	// Cluster and Memorystore for Valkey (#1519) on the same port.

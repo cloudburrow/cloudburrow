@@ -38,9 +38,13 @@ func init() {
 		}
 	}
 	// Colab Enterprise (#2105), v1 only as served.
-	for _, s := range []string{"NotebookService", "ScheduleService", "PipelineService", "MetadataService", "JobService", "DatasetService"} {
+	for _, s := range []string{"NotebookService", "ScheduleService", "PipelineService", "MetadataService", "JobService", "DatasetService",
+		// Vector Search (#2360).
+		"IndexService", "IndexEndpointService", "MatchService"} {
 		Services["google.cloud.aiplatform.v1."+s] = VertexAI
 	}
+	// v1beta1's MatchService, which the Python SDK queries (#2360).
+	Services["google.cloud.aiplatform.v1beta1.MatchService"] = VertexAI
 	Services["google.cloud.documentai.v1.DocumentProcessorService"] = DocumentAI
 	Services["google.cloud.documentai.v1beta3.DocumentService"] = DocumentAI
 	Services["google.cloud.speech.v2.Speech"] = Speech
@@ -222,6 +226,33 @@ func colabMethods() map[string]Method {
 			"GetDatasetVersion": {"aiplatform.datasetVersions.get", "name"}, "ListDatasetVersions": {"aiplatform.datasetVersions.list", "parent"},
 			"UpdateDatasetVersion": {"aiplatform.datasetVersions.create", "dataset_version.name"}, "DeleteDatasetVersion": {"aiplatform.datasetVersions.delete", "name"},
 			"RestoreDatasetVersion": {"aiplatform.datasetVersions.restore", "name"},
+		},
+		// Vector Search (#2360): each method's REST page
+		// (projects.locations.indexes, .indexEndpoints and their methods,
+		// read 2026-12-01) names aiplatform.indexes.P and
+		// aiplatform.indexEndpoints.P; upsertDatapoints and removeDatapoints
+		// aiplatform.indexes.update; findNeighbors and readIndexDatapoints
+		// aiplatform.indexEndpoints.queryVectors.
+		// UNVERIFIED (re-read 2026-12-01): mutateDeployedIndex's page names
+		// no permission; aiplatform.indexEndpoints.deploy guards it, as
+		// DeployIndex.
+		p + "IndexService/": {
+			"CreateIndex": {"aiplatform.indexes.create", "parent"}, "GetIndex": {"aiplatform.indexes.get", "name"},
+			"ListIndexes": {"aiplatform.indexes.list", "parent"}, "UpdateIndex": {"aiplatform.indexes.update", "index.name"},
+			"DeleteIndex": {"aiplatform.indexes.delete", "name"}, "UpsertDatapoints": {"aiplatform.indexes.update", "index"},
+			"RemoveDatapoints": {"aiplatform.indexes.update", "index"},
+		},
+		p + "IndexEndpointService/": {
+			"CreateIndexEndpoint": {"aiplatform.indexEndpoints.create", "parent"}, "GetIndexEndpoint": {"aiplatform.indexEndpoints.get", "name"},
+			"ListIndexEndpoints": {"aiplatform.indexEndpoints.list", "parent"}, "UpdateIndexEndpoint": {"aiplatform.indexEndpoints.update", "index_endpoint.name"},
+			"DeleteIndexEndpoint": {"aiplatform.indexEndpoints.delete", "name"}, "DeployIndex": {"aiplatform.indexEndpoints.deploy", "index_endpoint"},
+			"UndeployIndex": {"aiplatform.indexEndpoints.undeploy", "index_endpoint"}, "MutateDeployedIndex": {"aiplatform.indexEndpoints.deploy", "index_endpoint"},
+		},
+		p + "MatchService/": {
+			"FindNeighbors": {"aiplatform.indexEndpoints.queryVectors", "index_endpoint"}, "ReadIndexDatapoints": {"aiplatform.indexEndpoints.queryVectors", "index_endpoint"},
+		},
+		"/google.cloud.aiplatform.v1beta1.MatchService/": {
+			"FindNeighbors": {"aiplatform.indexEndpoints.queryVectors", "index_endpoint"}, "ReadIndexDatapoints": {"aiplatform.indexEndpoints.queryVectors", "index_endpoint"},
 		},
 		// CustomJobs and BatchPredictionJobs (#2210): each method's REST
 		// page names aiplatform.customJobs.P and

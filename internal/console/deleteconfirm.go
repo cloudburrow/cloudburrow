@@ -265,6 +265,11 @@ var DeleteConfirmRules = map[string]DeleteConfirmRule{
 	// UNVERIFIED (re-read 2026-11-24): deleting a dataset from the console
 	// is not described (image-data/classification/create-dataset).
 	"vertex-datasets": unverified,
+	// UNVERIFIED (re-read 2026-12-01): deleting an index or an index
+	// endpoint from the console is not described
+	// (vector-search/create-manage-index, deploy-index-public).
+	"vertex-vector-search-indexes":   unverified,
+	"vertex-vector-search-endpoints": unverified,
 	// UNVERIFIED (re-read 2026-11-24): deleting an artifact, execution or
 	// context is done "Use either REST or the Vertex AI SDK for Python"
 	// (https://docs.cloud.google.com/vertex-ai/docs/ml-metadata/managing-metadata);

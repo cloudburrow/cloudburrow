@@ -322,6 +322,8 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 			trainingPipelinesProvider{api: api}, customJobsProvider{api: api}, hpTuningProvider{api: api}, nasJobsProvider{api: api}, batchPredictionsProvider{api: api},
 			// Vertex AI managed datasets (consoledatasets.go, #2210).
 			datasetsProvider{api: api},
+			// Agent Platform Vector Search (consolevectorsearch.go, #2360).
+			vectorIndexesProvider{api: api}, vectorEndpointsProvider{api: api},
 			// Agent Platform's Monitoring page (consolemodelmonitoring.go, #2214).
 			modelMonitorsProvider{api: api}, monitoringSchedulesProvider{colabSchedulesProvider{api: api}}, mdmJobsProvider{api: api})
 		// Vertex AI Workbench's Instances (consoleworkbench.go, #2173).

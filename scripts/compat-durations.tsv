@@ -340,6 +340,7 @@ crossservice	b	TestSpeechNewTranscriptionIsGooglesThroughThePage	7
 crossservice	b	TestSpeechRecognizersThroughThePage	3
 crossservice	b	TestStoragePickerMeetsWCAG	9
 crossservice	b	TestStoragePickerThroughDocumentAIAndSpeech	20
+crossservice	b	TestVectorSearchThroughThePages	30
 crossservice	b	TestVertexAIDatasetsThroughThePages	31
 crossservice	b	TestVertexAIMetadataThroughThePages	32
 crossservice	b	TestVertexAIPipelineRunGraphThroughThePages	14
@@ -1303,6 +1304,7 @@ run	c	TestFunctionsEventTriggers	83
 run	c	TestFunctionsFields	2
 run	c	TestFunctionsV1API	3
 run	c	TestFunctionsV1Fields	2
+run	c	TestGcloudAIVectorSearch	30
 run	c	TestGcloudAppHub	86
 run	c	TestGcloudArtifactsDockerImages	59
 run	c	TestGcloudArtifactsPackageFormats	56
@@ -1334,6 +1336,7 @@ run	c	TestIAMDeletedServiceAccountInOtherServicesPolicies	8
 run	c	TestIAMDeletedServiceAccountInRunShardPolicies	23
 run	c	TestLoggingFilterAppHub	2
 run	c	TestPinnedToolsGainNoUnmappedEndpoint	5
+run	c	TestPythonAIPlatformVectorSearch	90
 run	c	TestPythonGCPC	101
 run	c	TestPythonHyperparameterTuning	56
 run	c	TestPythonKFPControlFlow	65
@@ -1389,9 +1392,11 @@ run	c	TestTerraformSecureSourceManager	26
 run	c	TestTerraformSecureSourceManagerBranchRuleAndHook	14
 run	c	TestTerraformSecureSourceManagerIAM	41
 run	c	TestTerraformTasksQueueHTTPTarget	14
+run	c	TestTerraformVertexAIVectorSearch	45
 run	c	TestTerraformWorkbenchInstance	48
 run	c	TestTerraformWorkflowsWorkflow	14
 run	c	TestV1FunctionVersionsAndV2ListPaging	6
+run	c	TestVectorSearch	5
 run	c	TestWorkbenchInstances	240
 run	c	TestWorkbenchJupyterLab	179
 run	c	TestWorkbenchJupyterLabBearerAndIdentity	152
@@ -1404,6 +1409,7 @@ scale	c	TestAgentPlatformDeploymentMonitoringRuns	73
 scale	c	TestConsoleExplainMatchesThePredictionClient	13
 scale	c	TestConsoleOnlinePredictionThroughTheConsoleAPI	29
 scale	c	TestGcloudAIModelsAndEndpoints	80
+scale	c	TestGcloudAIVectorSearch	30
 scale	c	TestGcloudRunServiceLevelScaling	9
 scale	c	TestGcloudRunServiceScalingControls	21
 scale	c	TestHarnessGuards	4
@@ -1419,6 +1425,7 @@ scale	c	TestPredictionEndpointServesTheVertexContract	28
 scale	c	TestPredictionStartupFailureIsReported	258
 scale	c	TestPythonAIPlatformModelMonitoring	38
 scale	c	TestPythonAIPlatformUploadAndDeploy	83
+scale	c	TestPythonAIPlatformVectorSearch	60
 scale	c	TestPythonHyperparameterTuning	55
 scale	c	TestPythonKFPControlFlow	62
 scale	c	TestPythonVertexAIDatasets	55
@@ -1437,6 +1444,8 @@ scale	c	TestTerraformRunServiceLevelScaling	40
 scale	c	TestTerraformRunServiceScalingControls	40
 scale	c	TestTerraformRunWorkerPoolAutomaticScaling	36
 scale	c	TestTerraformVertexAIEndpoint	12
+scale	c	TestTerraformVertexAIVectorSearch	45
+scale	c	TestVectorSearch	5
 scale	c	TestVertexAICustomTraining	64
 scale	c	TestVertexAIDatasets	6
 scale	c	TestVertexAIHyperparameterTuning	7
