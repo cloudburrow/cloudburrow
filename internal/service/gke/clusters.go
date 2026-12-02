@@ -283,6 +283,9 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 	if err := s.checkPrivateCluster(c, p.project); err != nil {
 		return nil, err
 	}
+	if err := s.checkDualStack(c, p.project, p.location); err != nil {
+		return nil, err
+	}
 	if len(s.clusters) >= MaxClusters {
 		return nil, status.Errorf(codes.ResourceExhausted,
 			"This CloudBurrow instance already runs %d Kubernetes Engine clusters, the most it runs at once. Delete one, then retry.", MaxClusters)
@@ -361,8 +364,8 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 	kind := e.kind
 	enforce, abac := enforcesNetworkPolicy(c), c.GetLegacyAbac().GetEnabled()
 	podRange := c.GetClusterIpv4Cidr()
-	fwNetwork, fwSubnet := relName(c.NetworkConfig.Network), relName(c.NetworkConfig.Subnetwork)
-	fwPrefix, fwTag, masterRange := firewallPrefix(c), nodeTag(c), c.GetPrivateClusterConfig().GetMasterIpv4CidrBlock()
+	fwSpec := firewallSpec(c)
+	masterRange := fwSpec.MasterRange
 	if c.GetPrivateClusterConfig().GetEnablePrivateNodes() {
 		setPrivateEndpoints(c, masterRange)
 	}
@@ -370,7 +373,7 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 		// GKE's automatic firewall rules in the cluster's network
 		// (firewalls.go), before its nodes are made.
 		if fw := s.clusterFirewalls(); fw != nil {
-			if err := fw.SetClusterFirewalls(fwNetwork, fwSubnet, fwPrefix, fwTag, podRange, masterRange); err != nil {
+			if err := fw.SetClusterFirewalls(fwSpec); err != nil {
 				return status.Errorf(codes.Internal, "Creating the cluster's firewall rules failed: %v", err)
 			}
 		}

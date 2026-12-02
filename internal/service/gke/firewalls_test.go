@@ -18,14 +18,15 @@ type fwNetworks struct{ *compute.Server }
 func (n fwNetworks) UsableSubnetworks(project string) []UsableSubnet {
 	var out []UsableSubnet
 	for _, sn := range n.ListSubnetworks(project) {
-		out = append(out, UsableSubnet{Subnetwork: sn.Name, Network: sn.Network, IPCIDRRange: sn.IPCIDRRange, Secondary: sn.Secondary})
+		out = append(out, UsableSubnet{Subnetwork: sn.Name, Network: sn.Network, IPCIDRRange: sn.IPCIDRRange, Secondary: sn.Secondary,
+			StackType: sn.StackType, IPv6CIDRRange: sn.IPv6CIDRRange})
 	}
 	return out
 }
 
-func (n fwNetworks) SetClusterFirewalls(network, subnetwork, prefix, nodeTag, podRange, masterRange string) error {
-	_, err := n.SetGKEClusterFirewalls(compute.GKEClusterFirewalls{Network: network, Subnetwork: subnetwork, Prefix: prefix,
-		NodeTag: nodeTag, PodRange: podRange, MasterRange: masterRange})
+func (n fwNetworks) SetClusterFirewalls(f FirewallSpec) error {
+	_, err := n.SetGKEClusterFirewalls(compute.GKEClusterFirewalls{Network: f.Network, Subnetwork: f.Subnetwork, Prefix: f.Prefix,
+		NodeTag: f.NodeTag, PodRange: f.PodRange, MasterRange: f.MasterRange, IPv6Range: f.IPv6Range})
 	return err
 }
 
@@ -146,5 +147,66 @@ func TestClusterFirewallsAndPrivateClusters(t *testing.T) {
 	}
 	if got := names(); len(got) != 0 {
 		t.Errorf("after the delete: %v", got)
+	}
+}
+
+// TestDualStackClusterIPv6AllRule (#2365, round 3): a cluster of stack
+// type IPV4_IPV6 needs a dual-stack subnet, reports its IPv6 range as
+// subnetIpv6CidrBlock and gets GKE's -ipv6-all rule from it, removed with
+// the cluster.
+func TestDualStackClusterIPv6AllRule(t *testing.T) {
+	ctx := context.Background()
+	cs, err := compute.New(compute.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		path string
+		body map[string]any
+	}{
+		{"global/networks", map[string]any{"name": "v6", "autoCreateSubnetworks": false, "enableUlaInternalIpv6": true}},
+		{"regions/us-central1/subnetworks", map[string]any{"name": "ds", "network": "global/networks/v6", "ipCidrRange": "10.2.0.0/24",
+			"stackType": "IPV4_IPV6", "ipv6AccessType": "INTERNAL"}},
+		{"regions/us-central1/subnetworks", map[string]any{"name": "v4", "network": "global/networks/v6", "ipCidrRange": "10.3.0.0/24"}},
+	} {
+		if _, err := cs.Call("POST", "p", c.path, nil, c.body); err != nil {
+			t.Fatalf("%s: %v", c.path, err)
+		}
+	}
+	s, _ := newTestServer(t, "")
+	s.opts.Networks = func() Networks { return fwNetworks{cs} }
+	parent := "projects/p/locations/us-central1-a"
+	create := func(name, sub string) (*containerpb.Operation, error) {
+		return s.CreateCluster(ctx, &containerpb.CreateClusterRequest{Parent: parent, Cluster: &containerpb.Cluster{
+			Name: name, InitialNodeCount: 1, Network: "v6", Subnetwork: sub,
+			IpAllocationPolicy: &containerpb.IPAllocationPolicy{UseIpAliases: true, StackType: containerpb.StackType_IPV4_IPV6}}})
+	}
+	_, err = create("bad", "v4")
+	wantCode(t, "an IPv4 subnet", err, codes.InvalidArgument)
+	op, err := create("ds", "ds")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if done := wait(t, s, "p", "us-central1-a", op); done.Error != nil {
+		t.Fatalf("create: %v", done.Error)
+	}
+	c, _ := s.GetCluster(ctx, &containerpb.GetClusterRequest{Name: parent + "/clusters/ds"})
+	sub, _ := cs.Call("GET", "p", "regions/us-central1/subnetworks/ds", nil, nil)
+	v6, _ := sub["ipv6CidrRange"].(string)
+	if v6 == "" || c.GetIpAllocationPolicy().GetSubnetIpv6CidrBlock() != v6 || c.GetIpAllocationPolicy().GetStackType() != containerpb.StackType_IPV4_IPV6 {
+		t.Fatalf("ipAllocationPolicy %v (subnet's IPv6 range %q)", c.GetIpAllocationPolicy(), v6)
+	}
+	name := "gke-ds-" + c.GetId()[:8] + "-ipv6-all"
+	r, err := cs.Call("GET", "p", "global/firewalls/"+name, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fmt.Sprint(r["sourceRanges"]) != "["+v6+"]" || !strings.Contains(fmt.Sprint(r["allowed"]), "IPProtocol:58") || fmt.Sprint(r["targetTags"]) != "[gke-ds-"+c.GetId()[:8]+"-node]" {
+		t.Errorf("-ipv6-all: %v", r)
+	}
+	op, _ = s.DeleteCluster(ctx, &containerpb.DeleteClusterRequest{Name: parent + "/clusters/ds"})
+	wait(t, s, "p", "us-central1-a", op)
+	if _, err := cs.Call("GET", "p", "global/firewalls/"+name, nil, nil); err == nil {
+		t.Errorf("-ipv6-all is left after the cluster's deletion")
 	}
 }

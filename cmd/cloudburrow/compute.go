@@ -606,16 +606,17 @@ type gkeComputeNetworks struct{ *compute.Server }
 func (n gkeComputeNetworks) UsableSubnetworks(project string) []gke.UsableSubnet {
 	var out []gke.UsableSubnet
 	for _, sn := range n.ListSubnetworks(project) {
-		out = append(out, gke.UsableSubnet{Subnetwork: sn.Name, Network: sn.Network, IPCIDRRange: sn.IPCIDRRange, Secondary: sn.Secondary})
+		out = append(out, gke.UsableSubnet{Subnetwork: sn.Name, Network: sn.Network, IPCIDRRange: sn.IPCIDRRange, Secondary: sn.Secondary,
+			StackType: sn.StackType, IPv6CIDRRange: sn.IPv6CIDRRange})
 	}
 	return out
 }
 
 // SetClusterFirewalls makes a Kubernetes Engine cluster's automatic
 // firewall rules (#2365, compute/gkefirewalls.go).
-func (n gkeComputeNetworks) SetClusterFirewalls(network, subnetwork, prefix, nodeTag, podRange, masterRange string) error {
-	_, err := n.SetGKEClusterFirewalls(compute.GKEClusterFirewalls{Network: network, Subnetwork: subnetwork, Prefix: prefix,
-		NodeTag: nodeTag, PodRange: podRange, MasterRange: masterRange})
+func (n gkeComputeNetworks) SetClusterFirewalls(f gke.FirewallSpec) error {
+	_, err := n.SetGKEClusterFirewalls(compute.GKEClusterFirewalls{Network: f.Network, Subnetwork: f.Subnetwork, Prefix: f.Prefix,
+		NodeTag: f.NodeTag, PodRange: f.PodRange, MasterRange: f.MasterRange, IPv6Range: f.IPv6Range})
 	return err
 }
 

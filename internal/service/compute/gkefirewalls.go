@@ -18,7 +18,10 @@ import "strings"
 //   - -inkubelet: from the pod range and the cluster's nodes (their tag),
 //     tcp 10255 (the kubelet's read-only port), for clusters on 1.23.6 or
 //     later;
-//   - -exkubelet: a deny of tcp 10255 from 0.0.0.0/0, for the same.
+//   - -exkubelet: a deny of tcp 10255 from 0.0.0.0/0, for the same;
+//   - -ipv6-all: for a dual-stack cluster, from the subnet's IPv6 range
+//     (the cluster's subnetIpv6CidrBlock), tcp, udp, sctp, ICMP for IPv6
+//     (58), esp, ah (#2365, round 3).
 //
 // The rules are real firewall rules of the network, listed, changed and
 // enforced as any other (on the cluster's nodes and pods, gkenodes.go);
@@ -40,10 +43,13 @@ type GKEClusterFirewalls struct {
 	// MasterRange is the control plane's /28, for a private cluster
 	// reached over VPC Network Peering; "" for none.
 	MasterRange string
+	// IPv6Range is a dual-stack cluster's subnetIpv6CidrBlock; "" for an
+	// IPv4 cluster.
+	IPv6Range string
 }
 
 // GKEFirewallSuffixes are the automatic rules' name suffixes.
-var GKEFirewallSuffixes = []string{"-vms", "-all", "-master", "-inkubelet", "-exkubelet"}
+var GKEFirewallSuffixes = []string{"-vms", "-all", "-master", "-inkubelet", "-exkubelet", "-ipv6-all"}
 
 // gkeFirewalls are the cluster's automatic rules; nodeRange is the node
 // IP range (-vms's source).
@@ -74,6 +80,11 @@ func gkeFirewalls(c GKEClusterFirewalls, nodeRange string) []obj {
 	out = append(out, rule("-inkubelet", 999, in))
 	out = append(out, rule("-exkubelet", 1000, obj{"sourceRanges": []any{"0.0.0.0/0"},
 		"denied": []any{obj{"IPProtocol": "tcp", "ports": []any{"10255"}}}}))
+	if c.IPv6Range != "" {
+		out = append(out, rule("-ipv6-all", 1000, obj{"sourceRanges": []any{c.IPv6Range}, "allowed": []any{
+			obj{"IPProtocol": "tcp"}, obj{"IPProtocol": "udp"}, obj{"IPProtocol": "sctp"}, obj{"IPProtocol": "58"},
+			obj{"IPProtocol": "esp"}, obj{"IPProtocol": "ah"}}}))
+	}
 	return out
 }
 

@@ -22,13 +22,29 @@ import (
 // automatic firewall rules; internal/service/compute's Server, through
 // cmd/cloudburrow's adapter, is one.
 type ClusterFirewalls interface {
-	// SetClusterFirewalls makes the rules gke-CLUSTER-HASH-* (prefix) of
-	// a cluster on network and subnetwork (relative names) whose nodes
-	// carry nodeTag, pods are in podRange and control plane, for a
-	// private cluster, in masterRange ("" for none).
-	SetClusterFirewalls(network, subnetwork, prefix, nodeTag, podRange, masterRange string) error
+	// SetClusterFirewalls makes the rules gke-CLUSTER-HASH-* of a cluster.
+	SetClusterFirewalls(f FirewallSpec) error
 	// DeleteClusterFirewalls removes them.
 	DeleteClusterFirewalls(network, prefix string) error
+}
+
+// FirewallSpec is a cluster as its automatic rules name it.
+type FirewallSpec struct {
+	// Network and Subnetwork are relative names.
+	Network, Subnetwork string
+	// Prefix is gke-CLUSTER-HASH, NodeTag the nodes' tag.
+	Prefix, NodeTag string
+	// PodRange is the pods' range; MasterRange the control plane's /28,
+	// for a private cluster reached over VPC Network Peering ("" for
+	// none); IPv6Range a dual-stack cluster's subnetIpv6CidrBlock.
+	PodRange, MasterRange, IPv6Range string
+}
+
+// firewallSpec is c's FirewallSpec.
+func firewallSpec(c *containerpb.Cluster) FirewallSpec {
+	return FirewallSpec{Network: relName(c.GetNetworkConfig().GetNetwork()), Subnetwork: relName(c.GetNetworkConfig().GetSubnetwork()),
+		Prefix: firewallPrefix(c), NodeTag: nodeTag(c), PodRange: c.GetClusterIpv4Cidr(),
+		MasterRange: c.GetPrivateClusterConfig().GetMasterIpv4CidrBlock(), IPv6Range: c.GetIpAllocationPolicy().GetSubnetIpv6CidrBlock()}
 }
 
 // firewallPrefix is the automatic rules' names' prefix, gke-CLUSTER-HASH.

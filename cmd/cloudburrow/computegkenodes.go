@@ -176,7 +176,7 @@ func (e *gkeVPCNodes) sync(ctx context.Context) error {
 			// process, so a rule deleted by hand comes back at a restart
 			// as Google says a changed GKE rule "might be reverted".
 			if _, err := api.SetGKEClusterFirewalls(compute.GKEClusterFirewalls{Network: nn.Network, Subnetwork: nn.Subnetwork,
-				Prefix: nn.FirewallPrefix, NodeTag: nn.NodeTag, PodRange: nn.PodRange, MasterRange: nn.MasterRange}); err == nil {
+				Prefix: nn.FirewallPrefix, NodeTag: nn.NodeTag, PodRange: nn.PodRange, MasterRange: nn.MasterRange, IPv6Range: nn.IPv6Range}); err == nil {
 				e.rulesMade[nn.Cluster] = true
 			}
 		}

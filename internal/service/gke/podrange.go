@@ -97,6 +97,8 @@ type NodeNetwork struct {
 	// names' prefix (firewalls.go); MasterRange the control plane's /28,
 	// for a private cluster.
 	FirewallPrefix, MasterRange string
+	// IPv6Range is a dual-stack cluster's subnetIpv6CidrBlock.
+	IPv6Range string
 }
 
 // PoolNetwork is what a node pool's nodes are on the network: their
@@ -126,7 +128,8 @@ func (s *Server) NodeNetworks() []NodeNetwork {
 		nc := c.GetNetworkConfig()
 		nn := NodeNetwork{Kind: e.kind, Cluster: name, Project: e.project, Network: relName(nc.GetNetwork()), Subnetwork: relName(nc.GetSubnetwork()),
 			PodRange: c.GetClusterIpv4Cidr(), NodeTag: nodeTag(c), Pools: map[string]PoolNetwork{},
-			FirewallPrefix: firewallPrefix(c), MasterRange: c.GetPrivateClusterConfig().GetMasterIpv4CidrBlock()}
+			FirewallPrefix: firewallPrefix(c), MasterRange: c.GetPrivateClusterConfig().GetMasterIpv4CidrBlock(),
+			IPv6Range: c.GetIpAllocationPolicy().GetSubnetIpv6CidrBlock()}
 		for _, np := range c.GetNodePools() {
 			cfg := np.GetConfig()
 			sa := cfg.GetServiceAccount()
