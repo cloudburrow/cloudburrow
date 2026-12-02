@@ -95,17 +95,24 @@ func (p *managedKafkaProvisioner) broker(ctx context.Context, spec managedkafka.
 		ClusterID: spec.KafkaClusterID,
 		// Google's names at Google's port: the host's clients dial every
 		// name at the front, and pods resolve them to it (ensureDNS).
-		Advertised: net.JoinHostPort(spec.BrokerHost(n), strconv.Itoa(components.KafkaAdvertisedPort)),
-		Rack:       spec.Racks[n], AdminSecret: spec.AdminSecret, Agent: spec.Agent, MemoryMiB: mem, MilliCPU: cpu,
+		Advertised:     net.JoinHostPort(spec.BrokerHost(n), strconv.Itoa(components.KafkaAdvertisedPort)),
+		AdvertisedMTLS: net.JoinHostPort(spec.BrokerHost(n), strconv.Itoa(components.KafkaAdvertisedMTLSPort)),
+		MappingRules:   spec.MappingRules,
+		Rack:           spec.Racks[n], AdminSecret: spec.AdminSecret, Agent: spec.Agent, MemoryMiB: mem, MilliCPU: cpu,
 	})
 }
 
 // tunnel (re)opens the tunnel to a server's port and answers its host
 // address.
 func (p *managedKafkaProvisioner) tunnel(ctx context.Context, name string, port int) (string, error) {
+	return p.tunnelAs(ctx, name, name, port)
+}
+
+// tunnelAs (re)opens the tunnel key to a server's port.
+func (p *managedKafkaProvisioner) tunnelAs(ctx context.Context, key, name string, port int) (string, error) {
 	p.mu.Lock()
-	old := p.tunnels[name]
-	delete(p.tunnels, name)
+	old := p.tunnels[key]
+	delete(p.tunnels, key)
 	p.mu.Unlock()
 	if old != nil {
 		_ = old.Stop(ctx)
@@ -113,10 +120,10 @@ func (p *managedKafkaProvisioner) tunnel(ctx context.Context, name string, port 
 	f := netfwd.New(netfwd.Target{Name: name, Namespace: p.cfg.Cluster.Namespace, ServicePort: port},
 		p.cfg.KubeconfigPath(), p.cfg.BindAddress)
 	if err := f.Start(p.bg); err != nil {
-		return "", fmt.Errorf("tunnel to %s: %w", name, err)
+		return "", fmt.Errorf("tunnel to %s:%d: %w", name, port, err)
 	}
 	p.mu.Lock()
-	p.tunnels[name] = f
+	p.tunnels[key] = f
 	p.mu.Unlock()
 	return f.HostAddr(), nil
 }
@@ -147,6 +154,7 @@ func (p *managedKafkaProvisioner) Provision(ctx context.Context, spec managedkaf
 	}
 	addrs := make([]string, len(backends))
 	for i, b := range backends {
+		p.dropTunnel(ctx, b.Name+mtlsTunnelSuffix)
 		a, err := p.tunnel(ctx, b.Name, components.KafkaClientPort)
 		if err != nil {
 			return nil, "", err
@@ -167,7 +175,24 @@ func (p *managedKafkaProvisioner) Roll(ctx context.Context, spec managedkafka.Sp
 	if err := p.installer.InstallBackends(ctx, []components.Backend{b}, managedKafkaReadyTimeout); err != nil {
 		return "", err
 	}
+	p.dropTunnel(ctx, b.Name+mtlsTunnelSuffix)
 	return p.tunnel(ctx, b.Name, components.KafkaClientPort)
+}
+
+// mtlsTunnelSuffix names a broker's MTLS listener's tunnel.
+const mtlsTunnelSuffix = "/mtls"
+
+// MTLSAddr opens (once, or again when fresh) the tunnel to broker n's MTLS
+// listener, which the front's mTLS listener carries clients to.
+func (p *managedKafkaProvisioner) MTLSAddr(ctx context.Context, spec managedkafka.Spec, n int, fresh bool) (string, error) {
+	name := spec.BrokerName(n)
+	p.mu.Lock()
+	f := p.tunnels[name+mtlsTunnelSuffix]
+	p.mu.Unlock()
+	if f != nil && !fresh {
+		return f.HostAddr(), nil
+	}
+	return p.tunnelAs(ctx, name+mtlsTunnelSuffix, name, components.KafkaMTLSPort)
 }
 
 // Remove deletes the brokers, their Services and volumes.
@@ -176,6 +201,7 @@ func (p *managedKafkaProvisioner) Remove(ctx context.Context, spec managedkafka.
 	for i := 0; i < spec.Count(); i++ {
 		n := spec.BrokerName(i)
 		p.dropTunnel(ctx, n)
+		p.dropTunnel(ctx, n+mtlsTunnelSuffix)
 		objects = append(objects, "deployment/"+n, "service/"+n, "persistentvolumeclaim/"+n+"-data")
 	}
 	if !p.waitCluster(ctx) {
@@ -239,8 +265,8 @@ func (p *managedKafkaProvisioner) published(ctx context.Context) (ip, metadataHo
 	}
 }
 
-// ProvisionConnect runs a Connect cluster's worker and opens a tunnel to
-// its REST API.
+// ProvisionConnect runs a Connect cluster's workers and opens a tunnel to
+// worker 0's REST API (any worker forwards to the leader).
 func (p *managedKafkaProvisioner) ProvisionConnect(ctx context.Context, spec managedkafka.ConnectSpec) (string, error) {
 	if !p.waitCluster(ctx) {
 		return "", ctx.Err()
@@ -257,29 +283,38 @@ func (p *managedKafkaProvisioner) ProvisionConnect(ctx context.Context, spec man
 	for i := 0; i < spec.Kafka.Count(); i++ {
 		brokers = append(brokers, fmt.Sprintf("%s.%s.svc.cluster.local:%d", spec.Kafka.BrokerName(i), p.cfg.Cluster.Namespace, components.KafkaInternalPort))
 	}
-	mem := int(spec.MemoryBytes >> 20)
+	// Each worker has its share of the Connect cluster's capacity, as
+	// Google's are spread over three zones, fitted to the machine as a
+	// broker is: at most 1/16 of its memory (at least 768 MiB) and half its
+	// CPUs.
+	n := spec.Count()
+	mem := int(spec.MemoryBytes>>20) / n
 	m := p.machineSize(ctx)
-	// The worker gets its capacity within the machine: as a broker, at
-	// most 1/16 of its memory (at least 1 GiB) and half its CPUs.
-	maxMem := 1024
+	maxMem := 768
 	if c := int(m.MemoryBytes>>20) / 16; c > maxMem {
 		maxMem = c
 	}
 	if mem > maxMem || mem <= 0 {
 		mem = maxMem
 	}
-	cpu := int(spec.VCPUMillis)
+	if mem < 768 {
+		mem = 768
+	}
+	cpu := int(spec.VCPUMillis) / n
 	if m.CPUs > 0 && cpu > m.CPUs*500 {
 		cpu = m.CPUs * 500
 	}
-	b := components.KafkaConnectWorker(components.KafkaConnectSettings{
-		Name: spec.Server, Namespace: p.cfg.Cluster.Namespace, Image: img, Bootstrap: strings.Join(brokers, ","),
-		Agent: spec.Kafka.Agent, AgentSecret: spec.Kafka.AgentSecret, GroupID: spec.GroupID, Config: spec.Config,
-		CAPEM: p.caPEM, MetadataHost: md,
-		Aliases:     []components.HostAlias{{IP: ip, Hostnames: managedkafka.GoogleAPINames}},
-		SecretFiles: spec.Secrets, MemoryMiB: mem, MilliCPU: cpu,
-	})
-	if err := p.installer.InstallBackends(ctx, []components.Backend{b}, managedKafkaReadyTimeout); err != nil {
+	var workers []components.Backend
+	for i := 0; i < n; i++ {
+		workers = append(workers, components.KafkaConnectWorker(components.KafkaConnectSettings{
+			Name: spec.Server, WorkerName: spec.WorkerName(i), Namespace: p.cfg.Cluster.Namespace, Image: img, Bootstrap: strings.Join(brokers, ","),
+			Agent: spec.Kafka.Agent, AgentSecret: spec.Kafka.AgentSecret, GroupID: spec.GroupID, TopicSuffix: spec.TopicSuffix, Config: spec.Config,
+			CAPEM: p.caPEM, MetadataHost: md,
+			Aliases:     []components.HostAlias{{IP: ip, Hostnames: managedkafka.GoogleAPINames}},
+			SecretFiles: spec.Secrets, MemoryMiB: mem, MilliCPU: cpu,
+		}))
+	}
+	if err := p.installer.InstallBackends(ctx, workers, managedKafkaReadyTimeout); err != nil {
 		return "", err
 	}
 	return p.tunnel(ctx, spec.Server, components.KafkaConnectPort)
@@ -291,8 +326,12 @@ func (p *managedKafkaProvisioner) RemoveConnect(ctx context.Context, spec manage
 	if !p.waitCluster(ctx) {
 		return ctx.Err()
 	}
-	_, err := p.installer.Kubectl(ctx, "-n", p.cfg.Cluster.Namespace, "delete", "deployment/"+spec.Server, "service/"+spec.Server,
-		"--ignore-not-found", "--wait=false")
+	var objects []string
+	for i := 0; i < spec.Count(); i++ {
+		objects = append(objects, "deployment/"+spec.WorkerName(i), "service/"+spec.WorkerName(i))
+	}
+	_, err := p.installer.Kubectl(ctx, append(append([]string{"-n", p.cfg.Cluster.Namespace, "delete"}, objects...),
+		"--ignore-not-found", "--wait=false")...)
 	return err
 }
 
@@ -337,9 +376,11 @@ func (p *managedKafkaProvisioner) stopTunnels(ctx context.Context) {
 }
 
 // The cluster-host services Managed Service for Apache Kafka publishes:
-// the front at Google's port, and the Google API relay at 443.
+// the front at Google's port, its mTLS listener at Google's mTLS port, and
+// the Google API relay at 443.
 const (
 	managedKafkaBrokerService = "managedkafka-broker"
+	managedKafkaMTLSService   = "managedkafka-mtls"
 	managedKafkaRelayService  = "managedkafka-googleapis"
 )
 

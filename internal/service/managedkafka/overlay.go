@@ -56,6 +56,18 @@ func addDiscoveryFields(f *descriptorpb.FileDescriptorProto) {
 			has[fd.GetName()] = true
 		}
 		switch m.GetName() {
+		case "ConnectCluster":
+			// DETACHED (4), which the discovery document publishes and the
+			// v1 proto does not yet (#2358 round 3).
+			for _, e := range m.GetEnumType() {
+				found := false
+				for _, v := range e.GetValue() {
+					found = found || v.GetNumber() == 4
+				}
+				if e.GetName() == "State" && !found {
+					e.Value = append(e.Value, &descriptorpb.EnumValueDescriptorProto{Name: proto.String("DETACHED"), Number: proto.Int32(4)})
+				}
+			}
 		case "Cluster":
 			for _, e := range m.GetEnumType() {
 				if e.GetName() != "State" {

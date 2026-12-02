@@ -29,11 +29,19 @@ const ManagedKafkaVersion = "4.1.1"
 //     PLAIN for CloudBurrow's admin user, SCRAM-SHA-512 for the project's
 //     Managed Kafka service agent, the principal Google's Connect workers
 //     sign in as.
+//   - MTLS is the one mTLS clients reach (#2358 round 3), through the
+//     front's mTLS listener, which checks their certificate and signs in
+//     as its mapped principal, with SCRAM-SHA-512. It advertises the
+//     broker names at Google's mTLS port, 9192.
 //   - CONTROLLER is broker 0's KRaft controller, PLAIN as the admin user.
 const (
 	KafkaClientPort     = 9092
 	KafkaControllerPort = 9093
 	KafkaInternalPort   = 9094
+	KafkaMTLSPort       = 9095
+	// KafkaAdvertisedMTLSPort is the port the MTLS listener's names are
+	// advertised at: Google's mTLS port.
+	KafkaAdvertisedMTLSPort = 9192
 	// KafkaAdvertisedPort is the port every broker name is advertised at:
 	// the one Google's bootstrap address names.
 	KafkaAdvertisedPort = 9092
@@ -52,8 +60,14 @@ type KafkaBrokerSettings struct {
 	// ClusterID is the brokers' cluster.id.
 	ClusterID string
 	// Advertised is the CLIENT listener's advertised host:port: the
-	// broker's name in the cluster's domain, at Google's port.
-	Advertised string
+	// broker's name in the cluster's domain, at Google's port; and
+	// AdvertisedMTLS the MTLS listener's, at Google's mTLS port.
+	Advertised     string
+	AdvertisedMTLS string
+	// MappingRules are the cluster's ssl_principal_mapping_rules, which
+	// the front applies: a change restarts the broker, as Google's static
+	// broker configuration does.
+	MappingRules string
 	// Rack is the broker's zone.
 	Rack string
 	// AdminSecret is KafkaAdminUser's password.
@@ -76,9 +90,9 @@ func jaasQuote(v string) string { return strconv.Quote(v) }
 // data and, broker 0, the cluster's metadata.
 func KafkaBroker(s KafkaBrokerSettings) Backend {
 	svc := func(n string) string { return n + "." + s.Namespace + ".svc.cluster.local" }
-	listeners := fmt.Sprintf("CLIENT://:%d,INTERNAL://:%d", KafkaClientPort, KafkaInternalPort)
+	listeners := fmt.Sprintf("CLIENT://:%d,INTERNAL://:%d,MTLS://:%d", KafkaClientPort, KafkaInternalPort, KafkaMTLSPort)
 	roles := "broker"
-	extra := []NamedPort{{Name: "internal", Port: KafkaInternalPort}}
+	extra := []NamedPort{{Name: "internal", Port: KafkaInternalPort}, {Name: "mtls", Port: KafkaMTLSPort}}
 	if s.NodeID == 0 {
 		listeners += fmt.Sprintf(",CONTROLLER://:%d", KafkaControllerPort)
 		roles = "broker,controller"
@@ -89,6 +103,11 @@ func KafkaBroker(s KafkaBrokerSettings) Backend {
 	voters := fmt.Sprintf("0@%s:%d", svc(s.Name0), KafkaControllerPort)
 	if s.NodeID == 0 {
 		voters = fmt.Sprintf("0@localhost:%d", KafkaControllerPort)
+	}
+	advertisedMTLS := s.AdvertisedMTLS
+	if advertisedMTLS == "" {
+		host, _, _ := strings.Cut(s.Advertised, ":")
+		advertisedMTLS = fmt.Sprintf("%s:%d", host, KafkaAdvertisedMTLSPort)
 	}
 	memory := s.MemoryMiB
 	if memory <= 0 {
@@ -110,8 +129,8 @@ func KafkaBroker(s KafkaBrokerSettings) Backend {
 		"KAFKA_NODE_ID":                        strconv.Itoa(s.NodeID),
 		"KAFKA_PROCESS_ROLES":                  roles,
 		"KAFKA_LISTENERS":                      listeners,
-		"KAFKA_ADVERTISED_LISTENERS":           fmt.Sprintf("CLIENT://%s,INTERNAL://%s:%d", s.Advertised, svc(s.Name), KafkaInternalPort),
-		"KAFKA_LISTENER_SECURITY_PROTOCOL_MAP": "CLIENT:SASL_PLAINTEXT,INTERNAL:SASL_PLAINTEXT,CONTROLLER:SASL_PLAINTEXT",
+		"KAFKA_ADVERTISED_LISTENERS":           fmt.Sprintf("CLIENT://%s,INTERNAL://%s:%d,MTLS://%s", s.Advertised, svc(s.Name), KafkaInternalPort, advertisedMTLS),
+		"KAFKA_LISTENER_SECURITY_PROTOCOL_MAP": "CLIENT:SASL_PLAINTEXT,INTERNAL:SASL_PLAINTEXT,CONTROLLER:SASL_PLAINTEXT,MTLS:SASL_PLAINTEXT",
 		"KAFKA_INTER_BROKER_LISTENER_NAME":     "INTERNAL",
 		"KAFKA_CONTROLLER_LISTENER_NAMES":      "CONTROLLER",
 		"KAFKA_CONTROLLER_QUORUM_VOTERS":       voters,
@@ -123,6 +142,8 @@ func KafkaBroker(s KafkaBrokerSettings) Backend {
 		"KAFKA_LISTENER_NAME_CLIENT_SASL_ENABLED_MECHANISMS":              "SCRAM-SHA-512,PLAIN",
 		"KAFKA_LISTENER_NAME_INTERNAL_SASL_ENABLED_MECHANISMS":            "PLAIN,SCRAM-SHA-512",
 		"KAFKA_LISTENER_NAME_CONTROLLER_SASL_ENABLED_MECHANISMS":          "PLAIN",
+		"KAFKA_LISTENER_NAME_MTLS_SASL_ENABLED_MECHANISMS":                "SCRAM-SHA-512",
+		"KAFKA_LISTENER_NAME_MTLS_SCRAM___SHA___512_SASL_JAAS_CONFIG":     scramServer,
 		"KAFKA_LISTENER_NAME_CLIENT_PLAIN_SASL_JAAS_CONFIG":               plainServer,
 		"KAFKA_LISTENER_NAME_INTERNAL_PLAIN_SASL_JAAS_CONFIG":             plainServer,
 		"KAFKA_LISTENER_NAME_CONTROLLER_PLAIN_SASL_JAAS_CONFIG":           plainServer,
@@ -140,6 +161,11 @@ func KafkaBroker(s KafkaBrokerSettings) Backend {
 		"KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR": "3",
 		"KAFKA_TRANSACTION_STATE_LOG_MIN_ISR":            "2",
 		"KAFKA_HEAP_OPTS":                                fmt.Sprintf("-Xms%dm -Xmx%dm", heap, heap),
+	}
+	if s.MappingRules != "" {
+		// Not a Kafka setting (no KAFKA_ prefix): the front maps mTLS
+		// principals; a change of it restarts the broker.
+		env["CB_SSL_PRINCIPAL_MAPPING_RULES"] = s.MappingRules
 	}
 	b := Backend{
 		Name:          s.Name,
@@ -177,9 +203,16 @@ type KafkaConnectSettings struct {
 	// Agent and AgentSecret are the SCRAM-SHA-512 user the worker signs in
 	// as: the project's Managed Kafka service agent.
 	Agent, AgentSecret string
-	// GroupID is the workers' group.id; the internal topics are named
-	// after it.
+	// GroupID is the workers' group.id.
 	GroupID string
+	// TopicSuffix names the internal topics as Google does:
+	// connect-configs-, connect-offsets- and connect-status- and it,
+	// PROJECT-LOCATION-CONNECT_CLUSTER-UUID (#2358 round 3); "" names them
+	// after GroupID, as round 2 did.
+	TopicSuffix string
+	// WorkerName is this worker's own server name, which its REST API is
+	// advertised at; "" is Name.
+	WorkerName string
 	// Config are the worker configurations the Connect cluster overrides
 	// (ConnectCluster.config).
 	Config map[string]string
@@ -235,11 +268,11 @@ func (s KafkaConnectSettings) WorkerProperties() string {
 	fixed := map[string]string{
 		"bootstrap.servers":                s.Bootstrap,
 		"group.id":                         s.GroupID,
-		"config.storage.topic":             "__managed_kafka_connect_" + s.GroupID + "_configs",
-		"offset.storage.topic":             "__managed_kafka_connect_" + s.GroupID + "_offsets",
-		"status.storage.topic":             "__managed_kafka_connect_" + s.GroupID + "_status",
+		"config.storage.topic":             s.Topic("configs"),
+		"offset.storage.topic":             s.Topic("offsets"),
+		"status.storage.topic":             s.Topic("status"),
 		"listeners":                        fmt.Sprintf("http://0.0.0.0:%d", KafkaConnectPort),
-		"rest.advertised.host.name":        s.Name + "." + s.Namespace + ".svc.cluster.local",
+		"rest.advertised.host.name":        s.worker() + "." + s.Namespace + ".svc.cluster.local",
 		"plugin.path":                      KafkaConnectPluginDir,
 		"config.providers":                 "directory",
 		"config.providers.directory.class": "org.apache.kafka.common.config.provider.DirectoryConfigProvider",
@@ -267,6 +300,28 @@ func (s KafkaConnectSettings) WorkerProperties() string {
 	return sb.String()
 }
 
+// Topic is an internal topic's name: kind is configs, offsets or status.
+func (s KafkaConnectSettings) Topic(kind string) string {
+	return ConnectTopic(s.TopicSuffix, s.GroupID, kind)
+}
+
+// ConnectTopic names a Connect cluster's internal topic: Google's
+// connect-KIND-SUFFIX (troubleshoot-kafka-connect, read 2026-12-01), or
+// round 2's __managed_kafka_connect_GROUP_KIND without a suffix.
+func ConnectTopic(suffix, group, kind string) string {
+	if suffix == "" {
+		return "__managed_kafka_connect_" + group + "_" + kind
+	}
+	return "connect-" + kind + "-" + suffix
+}
+
+func (s KafkaConnectSettings) worker() string {
+	if s.WorkerName != "" {
+		return s.WorkerName
+	}
+	return s.Name
+}
+
 // KafkaConnectWorker is a Connect cluster's worker's backend.
 func KafkaConnectWorker(s KafkaConnectSettings) Backend {
 	memory := s.MemoryMiB
@@ -291,7 +346,7 @@ func KafkaConnectWorker(s KafkaConnectSettings) Backend {
 		env[fmt.Sprintf("CB_SECRET_%d_NAME", i)] = n
 	}
 	b := Backend{
-		Name:          s.Name,
+		Name:          s.worker(),
 		Image:         s.Image,
 		PullPolicy:    "Never",
 		Port:          KafkaConnectPort,

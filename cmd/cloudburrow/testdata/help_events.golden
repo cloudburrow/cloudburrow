@@ -143,6 +143,8 @@ Flags:
     	Managed Service for Apache Kafka API host port (0 = OS-assigned; default 9078)
   -port-managedkafka-broker int
     	Managed Service for Apache Kafka clusters' SASL_SSL listener host port (0 = OS-assigned; default 9092)
+  -port-managedkafka-mtls int
+    	Managed Service for Apache Kafka clusters' mTLS listener host port (0 = OS-assigned; default 9192)
   -port-memorystore int
     	Memorystore (Valkey, RESP) host port (0 = OS-assigned; default 9016)
   -port-memorystore-admin int

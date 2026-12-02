@@ -551,6 +551,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	managedKafkaSvc := newManagedKafkaService(cfg)
 	if managedKafkaSvc != nil {
 		managedKafkaSvc.creds = creds
+		// Customer-managed keys on the instance's Cloud KMS, and mTLS
+		// trust stores from its Certificate Authority Service (#2358
+		// round 3).
+		managedKafkaSvc.kms = kmsSvc
+		managedKafkaSvc.privateca = privateCASvc
 		if computeSvc != nil {
 			managedKafkaSvc.compute = computeSvc.API
 		}
@@ -709,6 +714,14 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 				_, err := api.WriteLogEntries(ctx, &loggingpb.WriteLogEntriesRequest{Entries: []*loggingpb.LogEntry{e}})
 				return err
 			})
+		}
+		// Managed Service for Apache Kafka's mTLS trust store logs (#2358
+		// round 3).
+		if managedKafkaSvc != nil {
+			managedKafkaSvc.platformLog = func(ctx context.Context, e *loggingpb.LogEntry) error {
+				_, err := api.WriteLogEntries(ctx, &loggingpb.WriteLogEntriesRequest{Entries: []*loggingpb.LogEntry{e}})
+				return err
+			}
 		}
 		// Cloud Scheduler's execution logs (#1849).
 		schedulerSvc.useLogging(func(ctx context.Context, e *loggingpb.LogEntry) error {
@@ -1920,6 +1933,9 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if a := managedKafkaSvc.BrokersAddr(); a != "" {
 			live[managedKafkaBrokerService] = a
 		}
+		if a := managedKafkaSvc.MTLSAddr(); a != "" {
+			live[managedKafkaMTLSService] = a
+		}
 		if a := managedKafkaSvc.RelayAddr(); a != "" {
 			live[managedKafkaRelayService] = a
 		}
@@ -2059,6 +2075,7 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		// Google's API names and the metadata server (#2358).
 		if managedKafkaSvc != nil {
 			published[managedKafkaBrokerService], published[managedKafkaRelayService], published["metadata"] = true, true, true
+			published[managedKafkaMTLSService] = true
 		}
 		hostComp = newClusterHost(cfg, stdout, func() map[string]string {
 			out := map[string]string{}
