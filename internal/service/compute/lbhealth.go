@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/netip"
 	"sort"
 	"strconv"
 	"strings"
@@ -510,4 +511,21 @@ func (s *Server) endpointHealthsLocked(neg string, e obj) []any {
 		}
 	}
 	return out
+}
+
+// firewallAllowsFromLocked is firewallAllowsLocked for a source that is
+// an address with network tags and a service account, which an ingress
+// rule's sourceTags and sourceServiceAccounts match as well as its
+// sourceRanges (https://docs.cloud.google.com/firewall/docs/firewalls:
+// a rule with both source ranges and source tags matches either).
+func (s *Server) firewallAllowsFromLocked(v vmNet, src string, tags []string, sa string, port int) bool {
+	a, err := netip.ParseAddr(src)
+	if err != nil {
+		return false
+	}
+	dst, _ := netip.ParseAddr(v.ip)
+	// The firewall policies and the VPC firewall rules in Google's order
+	// (#2359, fwpolicyeval.go).
+	return fwDecide(s.fwStagesLocked(v, "INGRESS", nil), "INGRESS",
+		fwConn{src: a.Unmap(), dst: dst, proto: "tcp", port: port, tags: tags, sa: sa}).allow
 }

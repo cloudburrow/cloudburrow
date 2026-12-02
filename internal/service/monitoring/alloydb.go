@@ -13,9 +13,9 @@ package monitoring
 // A GAUGE is the sample's reading; a DELTA the change since the last
 // sample (none across a restart or a statistics reset, whose counters
 // start again from zero). The per-execution metrics (latencies, lock
-// time, wait events) and node/* are alloydbinsights.go's (#2253); those no
-// reading backs (the ultra-fast cache, ML integration, audit logging,
-// autoscaler and quota metrics) are not served: docs/gaps.md lists them.
+// time, wait events) and node/* are alloydbinsights.go's (#2253); the
+// replication, version and mean connections metrics alloydbreplication.go's
+// (#2261); docs/gaps.md lists those not served.
 
 import (
 	"math"
@@ -191,6 +191,17 @@ type AlloyDBInstance struct {
 	// Autoscaled is whether a read pool's autoscaler is on (#2278): its
 	// connections are then instance/postgres/autoscaler_total_connections.
 	Autoscaled bool
+	// HasTQF is whether TQF has the server's transparent query
+	// forwarding counts by status, since it started (#2354).
+	HasTQF bool
+	TQF    map[string]int64
+	// DatabaseVersion is its cluster's database_version, such as
+	// POSTGRES_16 (#2261); "" publishes no instance/postgresql/version.
+	DatabaseVersion string
+	// Standbys are the standbys streaming from its server now, read with
+	// HasServer (#2261): its read pools' nodes and its secondaries'
+	// instances.
+	Standbys []AlloyDBStandby
 }
 
 // AlloyDBCluster is one cluster's readings at one sample: its primary's
@@ -399,6 +410,7 @@ func (b *AlloyDBBuiltin) sampleAt(now time.Time) {
 			b.sampleOneLocked(r, k, primaries, at, span, start, elapsed)
 		}
 		b.combine = nil
+		b.instanceWideLocked(in, readings, res, at)
 		if in.Autoscaled {
 			// The connections the autoscaler reads (#2278), across the
 			// pool's serving nodes.
@@ -452,6 +464,10 @@ func (b *AlloyDBBuiltin) sampleOneLocked(in AlloyDBInstance, key string, primari
 			// AlloyDB AI's model calls (#2285).
 			b.mlLocked(in, prev, had, nr, at, span, !start.IsZero() && elapsed > 0)
 		}
+		if !start.IsZero() && elapsed > 0 {
+			// Transparent query forwarding (#2354).
+			b.tqfLocked(in, prev, had, nr, span)
+		}
 		if in.HasAudit {
 			// pgAudit's pipeline (#2278).
 			b.add(AlloyDBAuditBacklog, nil, clone(nr), at, int64Value(in.AuditBacklog))
@@ -496,6 +512,7 @@ func (b *AlloyDBBuiltin) sampleOneLocked(in AlloyDBInstance, key string, primari
 		b.add(AlloyDBConnections, nil, clone(res), at, int64Value(total))
 		b.add(AlloyDBConnLimit, nil, clone(res), at, int64Value(in.MaxConnections))
 		b.add(AlloyDBXIDUtilization, nil, clone(res), at, doubleValue(in.XIDUtilization))
+		b.replicationLocked(in, res, at)
 		for _, typ := range sqlKeys(in.OldestAge) {
 			b.add(AlloyDBOldestXact, map[string]string{"type": typ}, clone(res), at, int64Value(in.OldestAge[typ]))
 		}

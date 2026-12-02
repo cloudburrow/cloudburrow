@@ -53,7 +53,7 @@ func (s *Server) ResetProject(ctx context.Context, project string) error {
 	s.emu.Unlock()
 	for _, c := range doomed {
 		name := c.spec.Name
-		if err := w.prov.Remove(ctx, c.spec.ServerName()); err != nil {
+		if err := s.removeServers(ctx, c.spec); err != nil {
 			errs = append(errs, fmt.Errorf("remove instance %s: %w", name, err))
 			continue
 		}

@@ -29,6 +29,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
@@ -133,6 +134,9 @@ type Server struct {
 	conn *connector
 	// iam is IAM database authentication (#1944, iamauth.go).
 	iam iamAuth
+	// domainRecords looks up the domains connectors name instances by
+	// (#2350, domainname.go).
+	domainRecords atomic.Pointer[DomainRecords]
 	// mssqlEULA is the acceptance of Microsoft's SQL Server licence `up`
 	// was given for every SQL Server instance (#1916), nil for none;
 	// guarded by emu.
@@ -145,6 +149,9 @@ type Server struct {
 	// autoConn makes Private Service Connect's automatic endpoints
 	// (autoconnect.go, #2141), nil for none; guarded by emu.
 	autoConn AutoConnector
+	// tags binds DatabaseInstance.tags through Resource Manager (tags.go,
+	// #1524), nil for none; guarded by emu.
+	tags func() TagBinder
 	// writes are the created instances, nil unless EnableInstanceWrites
 	// was called; emu guards them.
 	emu    sync.RWMutex
@@ -186,6 +193,14 @@ type Server struct {
 	// servers are the instances whose server in the cluster has another
 	// name than theirs (Spec.Server, #1614), by instance name.
 	servers sync.Map
+	// poolTurns are the read pools' read endpoints' turns among their
+	// nodes, by instance (readpool.go, #1524).
+	poolTurns sync.Map
+	// asMu guards nodeCPU and cpuLast, the read pool autoscaler's CPU
+	// readings by node server.
+	asMu    sync.Mutex
+	nodeCPU NodeCPU
+	cpuLast map[string]cpuSample
 	// bgs are the blue-green deployments (#1614); emu guards them.
 	bgs map[string]*blueGreen
 	// Wrap, when set before Start, wraps the API's handler: the gate
@@ -244,6 +259,7 @@ func (s *Server) Start(context.Context) error {
 		stop := make(chan struct{})
 		s.stopMaint = stop
 		s.goBackground(func() { s.maintenanceLoop(stop) })
+		s.goBackground(func() { s.autoscaleLoop(stop) })
 	}
 	// Loopback-only, but a rebound or cross-site page reaches
 	// loopback too (#676, #1586).
@@ -515,6 +531,9 @@ func (s *Server) route(r *http.Request, base string, p []string) (string, any, e
 			"CloudBurrow's instances are %s.", s.instanceNames())
 	}
 	if err := s.stoppedRefusal(c, r.Method, rest, verb); err != nil {
+		return "sql.instances", nil, err
+	}
+	if err := s.poolRefusal(c, r.Method, rest, verb); err != nil {
 		return "sql.instances", nil, err
 	}
 	if verb == "generateEphemeralCert" {

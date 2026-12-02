@@ -159,7 +159,7 @@ Opt-in with `--services`:
 | **Cloud Logging** (`logging`) | CloudBurrow | Write, read, tail, sinks, exclusions, buckets, views and log-based metrics, in memory (20,000 entries); the Observability API |
 | **Cloud KMS** (`kms`) | CloudBurrow | Symmetric, asymmetric and MAC keys, import jobs, Autokey, EKM connections, KMS Inventory. **Not a security boundary**: key material is stored unencrypted |
 | **Kubernetes Engine** (`gke`) | CloudBurrow; each cluster is a kind cluster of its own | Clusters and node pools, `gcloud container` and Terraform ([docs/gke.md](docs/gke.md)) |
-| **Compute Engine** (`compute`) | CloudBurrow | VPC networks, subnets, firewall rules, routes and addresses; **VM instances** as systemd containers with disks, snapshots, SSH and startup scripts; the Network Connectivity API ([docs/compute.md](docs/compute.md)) |
+| **Compute Engine** (`compute`) | CloudBurrow | VPC networks, subnets, firewall rules, routes and addresses; **VM instances** as systemd containers with disks, snapshots, SSH and startup scripts; the Network Connectivity API ([docs/compute.md](docs/compute.md)); **Cloud DNS** zones and record sets, public zones answered on a local port and private zones resolved from the bound networks' VMs and pods ([docs/clouddns.md](docs/clouddns.md)); **Service Directory** namespaces, services and endpoints, resolved through the API and Cloud DNS's Service Directory zones ([docs/servicedirectory.md](docs/servicedirectory.md)) |
 | **Cloud Monitoring** (`monitoring`) | CloudBurrow | Metric descriptors, time series, alerting, uptime checks and dashboards ([docs/monitoring.md](docs/monitoring.md)) |
 | **Cloud Trace** (`trace`) | CloudBurrow | Trace v1 and v2, and OTLP trace ingestion ([docs/trace.md](docs/trace.md)) |
 | **Workflows** (`workflows`) | CloudBurrow's interpreter of Google's syntax | Workflows and executions, whose calls reach this instance only ([docs/workflows.md](docs/workflows.md)) |
@@ -168,6 +168,7 @@ Opt-in with `--services`:
 | **Dataform** (`dataform`) | CloudBurrow, compiling with Google's Dataform core | v1 and v1beta1, running on this instance's BigQuery ([docs/dataform.md](docs/dataform.md)) |
 | **Backup and DR** (`backupdr`) | CloudBurrow | Backup plans and vaults for Cloud SQL and Compute Engine ([docs/backupdr.md](docs/backupdr.md)) |
 | **App Hub** (`apphub`) | CloudBurrow | Applications over the instance's Cloud Run services and jobs and Kubernetes Engine clusters |
+| **Cloud Asset Inventory** (always, with Resource Manager) | CloudBurrow | The inventory of the instance's real resources: list, history, search, export to Cloud Storage and BigQuery, feeds to Pub/Sub, IAM policy analysis ([docs/cloudasset.md](docs/cloudasset.md)) |
 
 Each row is a summary: the per-operation status, and what each service refuses, is in
 [docs/compatibility.md](docs/compatibility.md).
@@ -314,7 +315,7 @@ the evidence recorded in [docs/upstream-evaluation.md](docs/upstream-evaluation.
 - [docs/examples/node.md](docs/examples/node.md) — Node.js client code for Storage, Pub/Sub, Cloud Tasks, Secret Manager and Firestore, run as written by the Node.js suite
 - [docs/networking.md](docs/networking.md) — the ingress gateway, service URLs and what resolves them
 - [docs/cloudsql.md](docs/cloudsql.md) — what the Cloud SQL service is, and is not
-- [docs/memorystore.md](docs/memorystore.md), [docs/gke.md](docs/gke.md), [docs/compute.md](docs/compute.md), [docs/monitoring.md](docs/monitoring.md), [docs/trace.md](docs/trace.md), [docs/workflows.md](docs/workflows.md), [docs/dataform.md](docs/dataform.md), [docs/backupdr.md](docs/backupdr.md), [docs/privateca.md](docs/privateca.md), [docs/parametermanager.md](docs/parametermanager.md) — one page per service where it needs more than compatibility.md
+- [docs/memorystore.md](docs/memorystore.md), [docs/gke.md](docs/gke.md), [docs/compute.md](docs/compute.md), [docs/monitoring.md](docs/monitoring.md), [docs/trace.md](docs/trace.md), [docs/workflows.md](docs/workflows.md), [docs/dataform.md](docs/dataform.md), [docs/backupdr.md](docs/backupdr.md), [docs/privateca.md](docs/privateca.md), [docs/parametermanager.md](docs/parametermanager.md), [docs/cloudasset.md](docs/cloudasset.md) — one page per service where it needs more than compatibility.md
 - [docs/console-parity.md](docs/console-parity.md) — what the console must match, and what could not be evidenced
 - [docs/console-verification.md](docs/console-verification.md) — the parity checklist walked on a live stack, and what it found
 - [docs/local-ai.md](docs/local-ai.md) — the local AI runtimes and model provenance

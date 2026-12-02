@@ -74,6 +74,30 @@ func strFlag(name string, restart, multi bool) flag {
 
 var onOff = []string{"on", "off"}
 
+// scheduleFlags are the flags whose value is a schedule: 'EVERY N HOURS'
+// or 'EVERY N DAYS' (reference/columnar-engine-flags,
+// reference/index-advisor-flags), empty for the default.
+var scheduleFlags = map[string]bool{
+	"google_columnar_engine.auto_columnarization_schedule": true,
+	"google_db_advisor.auto_advisor_schedule":              true,
+}
+
+var scheduleRE = regexp.MustCompile(`(?i)^'?\s*EVERY\s+([0-9]+)\s+(HOURS?|DAYS?)\s*'?$`)
+
+// validSchedule is whether v is a schedule flag's value; the server reads
+// the same forms (google_columnar_engine's parse_schedule).
+func validSchedule(v string) bool {
+	if strings.TrimSpace(v) == "" {
+		return true
+	}
+	m := scheduleRE.FindStringSubmatch(strings.TrimSpace(v))
+	if m == nil {
+		return false
+	}
+	n, err := strconv.ParseInt(m[1], 10, 64)
+	return err == nil && n > 0 && n <= 2147483647
+}
+
 // mlFloatFlags are google_ml_integration's decimal flags and their bounds
 // (reference/model-endpoint).
 var mlFloatFlags = map[string][2]float64{
@@ -167,6 +191,58 @@ var supportedFlags = []flag{
 	intFlag("google_columnar_engine.memory_size_in_mb", 128, 262144, true),
 	enumFlag("google_columnar_engine.enable_auto_columnarization", false, onOff...),
 	enumFlag("google_db_advisor.enabled", true, onOff...),
+	// The columnar engine's, the index advisor's and ScaNN's (#2317 round
+	// 3; reference/database-flags, reference/columnar-engine-flags,
+	// reference/index-advisor-flags and reference/alloydb-flags, read
+	// 2026-12-01). The schedules are 'EVERY N HOURS' or 'EVERY N DAYS'
+	// (scheduleFlags).
+	strFlag("google_columnar_engine.relations", false, false),
+	strFlag("google_columnar_engine.auto_columnarization_schedule", false, false),
+	enumFlag("google_columnar_engine.enable_columnar_scan", false, onOff...),
+	enumFlag("google_columnar_engine.enable_iceberg_reads", true, onOff...),
+	enumFlag("google_columnar_engine.enable_index_caching", false, onOff...),
+	enumFlag("google_columnar_engine.enable_virtual_columns_scan", false, onOff...),
+	enumFlag("google_columnar_engine.enable_vectorized_join", false, onOff...),
+	intFlag("google_columnar_engine.refresh_threshold_percentage", 1, 100, false),
+	intFlag("google_columnar_engine.refresh_threshold_scan_count", 0, 2147483647, false),
+	intFlag("google_job_scheduler.maintenance_cpu_percentage", 0, 100, false),
+	intFlag("google_job_scheduler.max_parallel_workers_per_job", 0, 262143, false),
+	intFlag("google_db_advisor.auto_advisor_max_time_in_seconds_per_day", 0, 2147483647, false),
+	strFlag("google_db_advisor.auto_advisor_schedule", false, false),
+	enumFlag("google_db_advisor.enable_auto_advisor", false, onOff...),
+	enumFlag("google_db_advisor.enable_vector_index_advisor", false, onOff...),
+	intFlag("google_db_advisor.max_index_width", 1, 2147483647, false),
+	intFlag("google_db_advisor.max_num_indexable_columns", 0, 2147483647, false),
+	intFlag("google_db_advisor.max_statement_length", 0, 2147483647, false),
+	intFlag("google_db_advisor.max_storage_size_in_mb", 0, 2147483647, false),
+	enumFlag("google_db_advisor.recommend_indexes_on_partitions", false, onOff...),
+	intFlag("google_db_advisor.recommendation_max_time_in_seconds", 0, 2147483647, false),
+	intFlag("google_db_advisor.top_k_slowest_statements", 1, 2147483647, false),
+	enumFlag("google_db_advisor.enable_ai_tune_sql", false, onOff...),
+	strFlag("google_db_advisor.llm_model_id", false, false),
+	enumFlag("scann.enable_preview_features", true, onOff...),
+	enumFlag("scann.enable_index_with_insufficient_data", false, onOff...),
+	enumFlag("scann.enable_index_maintenance", true, onOff...),
+	intFlag("scann.max_background_workers", 0, 262143, true),
+	// UNVERIFIED: the unit; the page gives "Default 1" and "1 minute", the
+	// name seconds, which the server takes (60 by default;
+	// re-read 2026-12-01: reference/alloydb-flags).
+	intFlag("scann.maintenance_background_naptime_s", 1, 2147483, true),
+	intFlag("scann.max_allowed_num_levels", 1, 3, false),
+	// Query plan management's (#2317; reference/database-flags, read
+	// 2026-12-01): enabled restarts the instance, the others do not.
+	enumFlag("google_plan_management.enabled", true, onOff...),
+	enumFlag("google_plan_management.enable_track_plans", false, onOff...),
+	enumFlag("google_plan_management.enable_steer_plans", false, onOff...),
+	// Parameterized secure views' (#2317; reference/alloydb-flags, read
+	// 2026-12-01): enabled restarts the instance, the limits do not.
+	enumFlag("parameterized_views.enabled", true, onOff...),
+	intFlag("parameterized_views.json_results_max_rows", 0, 2147483647, false),
+	intFlag("parameterized_views.json_results_max_size", 0, 2147483647, false),
+	intFlag("parameterized_views.max_parallel_workers_per_gather", -1, 1024, false),
+	intFlag("parameterized_views.statement_timeout", 0, 2147483647, false),
+	intFlag("parameterized_views.temp_file_limit", -1, 2147483647, false),
+	intFlag("parameterized_views.work_mem", 0, 2147483647, false),
 	// google_ml_integration's (#2285; reference/alloydb-flags and
 	// reference/model-endpoint, read 2026-11-29), none restarting the
 	// server: enable_model_support, enable_ai_query_engine and
@@ -305,6 +381,11 @@ func checkFlags(flags map[string]string, version alloydbpb.DatabaseVersion) erro
 			if err != nil || f < lo || f > hi {
 				return apierror.InvalidArgument("database flag %s must be a number from %g to %g, not %q", name, lo, hi, v)
 			}
+		}
+		if scheduleFlags[name] && !validSchedule(v) {
+			// UNVERIFIED: Google's wording (re-read 2026-12-01:
+			// reference/index-advisor-flags gives the form, not the error).
+			return apierror.InvalidArgument("database flag %s must be 'EVERY N HOURS' or 'EVERY N DAYS', N a positive integer, not %q", name, v)
 		}
 		if name == "pgaudit.log" {
 			// pgAudit's classes, each optionally excluded with "-" (its

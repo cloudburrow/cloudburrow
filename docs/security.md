@@ -315,8 +315,10 @@ library looks up is a switch it reads from the environment, which `cloudburrow e
 
 Both variables are exported as `false`, not left unset, so a truthy value elsewhere in the
 developer's environment cannot turn a lookup on; each is the libraries' default, so nothing else
-changes. gcloud's bundled google-auth is not a concern under `env`, which disables gcloud's
-credentials (below).
+changes. gcloud's bundled google-auth (2.62.0 in Cloud SDK 593.0.0, so in the "always" row) is not
+a concern under `env`, which disables gcloud's credentials (below), nor under `gcloud-setup` with
+credentials turned back on for a tunnel, whose credential is an `authorized_user` that never looks
+up (#2303).
 
 Measured at the network layer, not through a proxy: `TestServedClientsSendNothingOffTheMachine` runs
 a served Cloud KMS client in Go, Node and Python, over gRPC and REST, pointed at the instance with

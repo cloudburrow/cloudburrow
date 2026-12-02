@@ -265,6 +265,11 @@ var DeleteConfirmRules = map[string]DeleteConfirmRule{
 	// UNVERIFIED (re-read 2026-11-24): deleting a dataset from the console
 	// is not described (image-data/classification/create-dataset).
 	"vertex-datasets": unverified,
+	// UNVERIFIED (re-read 2026-12-01): deleting an index or an index
+	// endpoint from the console is not described
+	// (vector-search/create-manage-index, deploy-index-public).
+	"vertex-vector-search-indexes":   unverified,
+	"vertex-vector-search-endpoints": unverified,
 	// UNVERIFIED (re-read 2026-11-24): deleting an artifact, execution or
 	// context is done "Use either REST or the Vertex AI SDK for Python"
 	// (https://docs.cloud.google.com/vertex-ai/docs/ml-metadata/managing-metadata);
@@ -309,6 +314,12 @@ var DeleteConfirmRules = map[string]DeleteConfirmRule{
 	"vpc-networks": {Style: DeleteConfirmClick, Source: "https://docs.cloud.google.com/vpc/docs/create-modify-vpc-networks", Verified: true},
 	// "Click Delete again to confirm."
 	"vpc-firewalls": {Style: DeleteConfirmClick, Source: "https://docs.cloud.google.com/firewall/docs/using-firewalls", Verified: true},
+	// Firewall policies (#2359): the how-to pages
+	// (firewall/docs/use-network-firewall-policies,
+	// manage-hierarchical-firewall-policies, read 2026-12-01) do not say how
+	// the console confirms a delete: UNVERIFIED, re-read 2026-12-01, so the name is typed back.
+	"vpc-network-firewall-policies":      unverified,
+	"vpc-hierarchical-firewall-policies": unverified,
 	// "Click Delete again to confirm."
 	"vpc-routes": {Style: DeleteConfirmClick, Source: "https://docs.cloud.google.com/vpc/docs/using-routes", Verified: true},
 	// Service connection policies (#2141). UNVERIFIED: the dialog is not

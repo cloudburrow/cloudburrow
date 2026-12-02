@@ -48,7 +48,9 @@ const EnvTimesFM = "CLOUDBURROW_TEST_TIMESFM"
 //     query;
 //   - AI.EVALUATE's metrics are the errors of AI.FORECAST's forecast of the
 //     same history against the actual points;
-//   - TimesFM 3.0 is 501 and a horizon of 10,001 400, before anything runs;
+//   - TimesFM 3.0 is 501 (its licence is not accepted: #2295,
+//     TestBigQueryGatedModels2295) and a horizon of 10,001 400, before
+//     anything runs;
 //   - the console's BigQuery Studio query editor runs AI.FORECAST, and so
 //     does bq query, when the pinned tools are there.
 //

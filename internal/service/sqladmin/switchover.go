@@ -46,6 +46,17 @@ package sqladmin
 //     follow the new timeline: each is rebuilt, once the old primary
 //     serves again, from a pg_basebackup of it, the cascading source.
 //
+// A read pool of the primary (#2345) is one of those replicas: Google's
+// DR documentation says nothing of read pools (use-advanced-disaster-
+// recovery, re-read 2026-11-30, for MySQL and PostgreSQL), and a pool
+// must be in its primary's region while a DR replica is in another, so
+// the pool stays with the old primary, in its region, replicating through
+// it as the other replicas do; a PostgreSQL pool's nodes are rebuilt from
+// it, each in turn. A switchover back makes it a pool of a primary again.
+// What Google does with the pool is UNVERIFIED. SQL Server has no
+// advanced DR with read pools ("Advanced disaster recovery isn't
+// compatible with read pools", sqlserver/about-read-pools).
+//
 // replicationCluster.psaWriteEndpoint, a private services access DNS name
 // that follows the primary, is not answered: instances here have no
 // private IP, and are reached by connection name through the connector.
@@ -120,6 +131,8 @@ func (s *Server) drDesignationLocked(b instanceBody, project string, next Spec) 
 	}
 	r := rc.spec
 	switch {
+	case r.ReadPool():
+		return "", poolErr("%s is a read pool, which can't be a DR replica.", dr)
 	case r.External != nil:
 		return "", Errorf(http.StatusBadRequest, "Invalid request: %s is an external replica, which cannot be a DR replica.", dr)
 	case editionOf(r) != "ENTERPRISE_PLUS":
@@ -234,6 +247,9 @@ func (s *Server) switchover(r *http.Request, base, project, name string) (any, e
 		return fail(Errorf(http.StatusConflict, "Operation failed because the primary instance %s is %s.", pc.spec.Name, pc.state))
 	case spec.ReplicationStopped:
 		return fail(Errorf(http.StatusBadRequest, "Invalid request: replication to %s is stopped; start it with startReplica first.", name))
+	case s.poolBusyLocked(project, pc.spec.Name, ""):
+		// A read pool of the primary being created or scaled (#2345).
+		return fail(busyErr())
 	case spec.AwaitingPrimary:
 		return fail(unimplemented("a switchover to a replica waiting for its primary's major version upgrade", awaitingWhy(spec)))
 	case pc.spec.Regional():
@@ -513,10 +529,16 @@ func (s *Server) rebuildPGReplica(ctx context.Context, rc *created, password str
 	rs.RebuildEpoch++
 	rs.SettingsVersion++
 	rc.spec = rs
-	rc.engine = s.writes.prov.Engine(rs)
+	rc.engine = s.engineFor(rs)
 	err := s.saveLocked()
 	s.emu.Unlock()
-	if err == nil {
+	switch {
+	case err != nil:
+	case rs.ReadPool():
+		// A read pool's nodes (#2345), each a server of its own, one at a
+		// time.
+		err = s.startPoolNodes(ctx, rs, 1, rs.NodeCount)
+	default:
 		err = s.writes.prov.Start(ctx, rs)
 	}
 	if err == nil && rs.ReplicationStopped {

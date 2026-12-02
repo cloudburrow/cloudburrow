@@ -305,7 +305,8 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 	if err := defaultTelemetry(c); err != nil {
 		return nil, err
 	}
-	c.ClusterIpv4Cidr = "10.244.0.0/16"
+	// The pods' range on the cluster's network (podrange.go, #2365).
+	c.ClusterIpv4Cidr = s.pickPodRangeLocked(p.project)
 	c.ServicesIpv4Cidr = "10.96.0.0/16"
 	if c.ReleaseChannel == nil || c.ReleaseChannel.Channel == containerpb.ReleaseChannel_UNSPECIFIED {
 		c.ReleaseChannel = &containerpb.ReleaseChannel{Channel: containerpb.ReleaseChannel_REGULAR}
@@ -347,7 +348,11 @@ func (s *Server) CreateCluster(_ context.Context, req *containerpb.CreateCluster
 	}
 	kind := e.kind
 	enforce, abac := enforcesNetworkPolicy(c), c.GetLegacyAbac().GetEnabled()
+	podRange := c.GetClusterIpv4Cidr()
 	return s.startOpLocked(p, containerpb.Operation_CREATE_CLUSTER, c.SelfLink, e, func(ctx context.Context) error {
+		if pr, ok := s.backend.(PodRanger); ok {
+			pr.SetPodRange(kind, podRange)
+		}
 		access, err := s.backend.Create(ctx, kind, version.Image, !autopilot)
 		if err != nil {
 			return status.Errorf(codes.Internal, "Creating the local cluster failed: %v", err)

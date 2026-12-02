@@ -47,6 +47,20 @@ type fakeBackend struct {
 	targetDBs map[string][]string
 	// promotedDBs and resetDBs record PromoteDatabases and ResetDatabases.
 	promotedDBs, resetDBs map[string][]string
+	// pgTables are the PostgreSQL destinations' databases that hold
+	// tables, beside postgres, by database: their count.
+	pgTables map[string]string
+	// physical are VerifyPhysical's answers; physicalFolders the folders
+	// it was asked about.
+	physical        []PhysicalIssue
+	physicalFolders []string
+}
+
+func (f *fakeBackend) VerifyPhysical(_ context.Context, t Target, _ Source, folder string) ([]PhysicalIssue, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.physicalFolders = append(f.physicalFolders, t.ID+":"+folder)
+	return f.physical, nil
 }
 
 func newFake() *fakeBackend {
@@ -131,7 +145,13 @@ func (f *fakeBackend) QueryTarget(_ context.Context, t Target, db, q string) ([]
 		f.setvals = append(f.setvals, db+":"+q)
 		return [][]string{{"42"}}, nil
 	case strings.Contains(q, "FROM pg_database"):
-		return [][]string{{"postgres"}}, nil
+		out := [][]string{{"postgres"}}
+		for d := range f.pgTables {
+			out = append(out, []string{d})
+		}
+		return out, nil
+	case strings.Contains(q, "relkind IN ('r', 'p')") && f.pgTables[db] != "":
+		return [][]string{{f.pgTables[db]}}, nil
 	case strings.Contains(q, "information_schema.schemata"):
 		var out [][]string
 		for _, d := range f.targetDBs[t.ID] {
@@ -553,14 +573,15 @@ func TestREST(t *testing.T) {
 	}
 	// gcloud's bodies carry Google's v1 request fields: resume's
 	// skipValidation (refused here only for the job's state), restart's
-	// restartFailedObjects, and promote's failback, which is not run.
+	// restartFailedObjects, and promote's failback, valid only in the
+	// FAILBACK phase, which these jobs never enter (#2257).
 	if c, m := post("/v1/"+parent+"/migrationJobs/j:resume", `{"skipValidation":true}`); c != 400 || !strings.Contains(fmt.Sprint(m), "FAILED_PRECONDITION") {
 		t.Errorf("resume a job not started, with skipValidation: %d %v", c, m)
 	}
 	if c, m := post("/v1/"+parent+"/migrationJobs/j:restart", `{"restartFailedObjects":true,"skipValidation":true}`); c != 400 || !strings.Contains(fmt.Sprint(m), "FAILED_PRECONDITION") {
 		t.Errorf("restart a job not started: %d %v", c, m)
 	}
-	if c, m := post("/v1/"+parent+"/migrationJobs/j:promote", `{"failback":true}`); c != 501 {
+	if c, m := post("/v1/"+parent+"/migrationJobs/j:promote", `{"failback":true}`); c != 400 || !strings.Contains(fmt.Sprint(m), "FAILBACK phase") {
 		t.Errorf("promote with failback: %d %v", c, m)
 	}
 	// demoteDestination is served (#2257), for an existing destination.

@@ -6,14 +6,21 @@
 // lines (#2100). PROBE_TICK, when set, is written to standard output as
 // PROBE_TICK-1, PROBE_TICK-2, ... every half second from then on: the
 // lines the logging agent must ship across a CLI restart.
+// GET /lookup?name=NAME resolves NAME as the pod's own resolver does
+// (/etc/resolv.conf, so the cluster's CoreDNS) and answers
+// {"addrs": [...], "error": "..."}: Cloud DNS's private zones seen from a
+// Kubernetes Engine pod (#2350); GET /lookup?addr=IP looks the address's
+// names up the same way (PTR, round 3).
 package main
 
 import (
+	"context"
 	"encoding/base64"
 	"encoding/json"
 	"fmt"
 	"io"
 	"log"
+	"net"
 	"net/http"
 	"os"
 	"strings"
@@ -54,6 +61,23 @@ func main() {
 		defer mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(events)
+	})
+	http.HandleFunc("/lookup", func(w http.ResponseWriter, r *http.Request) {
+		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
+		defer cancel()
+		var addrs []string
+		var err error
+		if a := r.URL.Query().Get("addr"); a != "" {
+			addrs, err = net.DefaultResolver.LookupAddr(ctx, a)
+		} else {
+			addrs, err = net.DefaultResolver.LookupHost(ctx, r.URL.Query().Get("name"))
+		}
+		out := map[string]any{"addrs": addrs}
+		if err != nil {
+			out["error"] = err.Error()
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(out)
 	})
 	http.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {

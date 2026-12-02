@@ -89,7 +89,8 @@ func TestConsoleDataflow(t *testing.T) {
 		return v
 	}
 	// The template menu offers every Google-provided template the
-	// instance builds (beamrun.ProvidedNames), each by Google's name.
+	// instance builds (beamrun.ProvidedNames), each by Google's name, but
+	// those Google hides (beamrun.ProvidedHidden).
 	_, fields := p.CreateForm()
 	for _, f := range fields {
 		if f.Name != "template" {
@@ -105,6 +106,13 @@ func TestConsoleDataflow(t *testing.T) {
 			}
 		}
 		for n := range beamrun.ProvidedFlexNames {
+			if beamrun.ProvidedHidden[n] {
+				// Hidden from Google's console too: launched by path.
+				if offered["flex/"+n] {
+					t.Errorf("Create job from template offers %s, which Google hides", n)
+				}
+				continue
+			}
 			if !offered["flex/"+n] || f.OptionLabels["flex/"+n] == "" {
 				t.Errorf("Create job from template does not offer the Flex Template %s by its name (%q)", n, f.OptionLabels["flex/"+n])
 			}

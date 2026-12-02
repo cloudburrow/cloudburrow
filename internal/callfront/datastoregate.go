@@ -26,6 +26,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -64,6 +65,9 @@ type gateAnswer struct {
 	// win is the database's version window, when the Admin API knows
 	// the database (#1967).
 	win *gateWindow
+	// native is set with the refusal of a Native mode database, whose
+	// `__kind__` query the Datastore API still answers (#2256).
+	native bool
 }
 
 type gateWindow struct {
@@ -125,7 +129,7 @@ func (g *datastoreGate) access(ctx context.Context, db string) error {
 		return a.err
 	}
 	g.mu.Unlock()
-	win, err := g.ask(ctx, db)
+	win, native, err := g.ask(ctx, db)
 	if status.Code(err) == codes.Unavailable {
 		// The Admin API did not answer (the Firestore pod restarting):
 		// its last answer stands, and a database it never answered for
@@ -139,7 +143,7 @@ func (g *datastoreGate) access(ctx context.Context, db string) error {
 		return nil
 	}
 	g.mu.Lock()
-	g.answers[db] = gateAnswer{at: now, err: err, win: win}
+	g.answers[db] = gateAnswer{at: now, err: err, win: win, native: native}
 	g.mu.Unlock()
 	return err
 }
@@ -161,15 +165,15 @@ func (g *datastoreGate) lastWindow(db string) *gateWindow {
 	return g.answers[db].win
 }
 
-func (g *datastoreGate) ask(ctx context.Context, db string) (*gateWindow, error) {
+func (g *datastoreGate) ask(ctx context.Context, db string) (*gateWindow, bool, error) {
 	u := "http://" + g.admin + frontstate.FirestoreAccessPath + "?api=datastore&name=" + url.QueryEscape(db)
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
 	if err != nil {
-		return nil, status.Errorf(codes.Internal, "the database %s: %v", db, err)
+		return nil, false, status.Errorf(codes.Internal, "the database %s: %v", db, err)
 	}
 	resp, err := g.client.Do(req)
 	if err != nil {
-		return nil, status.Errorf(codes.Unavailable, "the Firestore Admin API did not answer for %s: %v", db, err)
+		return nil, false, status.Errorf(codes.Unavailable, "the Firestore Admin API did not answer for %s: %v", db, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	var ans struct {
@@ -177,18 +181,68 @@ func (g *datastoreGate) ask(ctx context.Context, db string) (*gateWindow, error)
 		Message             string     `json:"message"`
 		EarliestVersionTime *time.Time `json:"earliestVersionTime"`
 		PITR                bool       `json:"pitr"`
+		Native              bool       `json:"native"`
 	}
 	if resp.StatusCode != http.StatusOK || json.NewDecoder(resp.Body).Decode(&ans) != nil {
-		return nil, status.Errorf(codes.Unavailable, "the Firestore Admin API answered %s for %s", resp.Status, db)
+		return nil, false, status.Errorf(codes.Unavailable, "the Firestore Admin API answered %s for %s", resp.Status, db)
 	}
 	var win *gateWindow
 	if ans.EarliestVersionTime != nil {
 		win = &gateWindow{earliest: *ans.EarliestVersionTime, pitr: ans.PITR}
 	}
 	if ans.Code == codes.OK {
-		return win, nil
+		return win, false, nil
 	}
-	return win, status.Error(ans.Code, ans.Message)
+	return win, ans.Native, status.Error(ans.Code, ans.Message)
+}
+
+// Native answers whether db ("projects/p/databases/d") is a Native mode
+// database, as the Admin API last said (asking it again after gateTTL),
+// and the refusal the Datastore API gives its calls but the `__kind__`
+// query (#2256).
+func (g *datastoreGate) Native(ctx context.Context, db string) (bool, error) {
+	err := g.access(ctx, db)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return err != nil && g.answers[db].native, err
+}
+
+// Kinds are the kinds of the Native mode database db, from the Firestore
+// front (frontstate.FirestoreKindsPath).
+func (g *datastoreGate) Kinds(ctx context.Context, db string) ([]string, error) {
+	u := "http://" + g.admin + frontstate.FirestoreKindsPath + "?name=" + url.QueryEscape(db)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, nil)
+	if err != nil {
+		return nil, status.Errorf(codes.Internal, "the database %s: %v", db, err)
+	}
+	resp, err := g.client.Do(req)
+	if err != nil {
+		return nil, status.Errorf(codes.Unavailable, "the Firestore front did not answer for %s: %v", db, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var ans struct {
+		Kinds []string `json:"kinds"`
+		Error struct {
+			Message string `json:"message"`
+			Status  string `json:"status"`
+		} `json:"error"`
+	}
+	if json.NewDecoder(resp.Body).Decode(&ans) != nil || resp.StatusCode != http.StatusOK {
+		return nil, status.Errorf(codes.Unavailable, "the Firestore front answered %s for the kinds of %s: %s", resp.Status, db, ans.Error.Message)
+	}
+	return ans.Kinds, nil
+}
+
+// datastoreRunQueryREST is a Datastore RunQuery's REST path.
+var datastoreRunQueryREST = regexp.MustCompile(`^/v1/projects/[^/:]+:runQuery$`)
+
+// isRunQuery reports whether r is a Datastore RunQuery call, over gRPC or
+// REST.
+func isRunQuery(r *http.Request) bool {
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
+		return r.URL.Path == datastoreServicePrefix+"RunQuery"
+	}
+	return r.Method == http.MethodPost && datastoreRunQueryREST.MatchString(r.URL.Path)
 }
 
 func (g *datastoreGate) refusal(r *http.Request) error {
@@ -199,7 +253,19 @@ func (g *datastoreGate) refusal(r *http.Request) error {
 	if db == "" || strings.HasPrefix(db, "projects/"+MarkerProject+"/") {
 		return nil
 	}
-	return g.access(r.Context(), db)
+	err := g.access(r.Context(), db)
+	if err != nil && isRunQuery(r) {
+		// A Native mode database's RunQuery goes on to the query front,
+		// which answers its `__kind__` query and refuses any other
+		// (queryfront's NativeDatabases, #2256).
+		g.mu.Lock()
+		native := g.answers[db].native
+		g.mu.Unlock()
+		if native {
+			return nil
+		}
+	}
+	return err
 }
 
 // Claims reports whether r is a data call the Datastore API does not

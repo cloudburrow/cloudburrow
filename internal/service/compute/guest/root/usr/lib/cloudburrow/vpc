@@ -18,7 +18,9 @@
 #   - IPv6 internal load balancers: each forwarding rule address on lo,
 #     for relay6 to carry to its listener;
 #   - internal DNS: INSTANCE.ZONE.c.PROJECT.internal of every instance on
-#     the network, in a block of /etc/hosts;
+#     the network (only the instance's own when Cloud DNS answers the
+#     rest), in a block of /etc/hosts, and Google's search domains in
+#     /etc/resolv.conf;
 #   - the relays (#2160): each VPC address and port of a load balancer or
 #     Secure Web Proxy gateway the instance reaches is redirected (by the
 #     ruleset's relay chain) to a local socat, which opens a connection to
@@ -196,6 +198,27 @@ apply() {
     echo "# cloudburrow-vpc end"
   } > "$RUN/hosts"
   cat "$RUN/hosts" > /etc/hosts
+  # Google's search domains (the conf's search line, when Cloud DNS answers
+  # internal names), before the cluster's own; a change of VmDnsSetting
+  # (zonal or global, #2350) replaces the ones written before.
+  srch=$(sed -n 's/^search //p' "$RUN/conf" | head -n 1)
+  if [ -n "$srch" ]; then
+    base=$(sed -n 's/^search //p' /etc/resolv.conf | head -n 1)
+    case "$base " in
+      "$srch "*) ;;
+      *)
+        rest=
+        for d in $base; do
+          case "$d" in
+            *.c.*.internal|c.*.internal|google.internal) ;;
+            *) rest="$rest $d" ;;
+          esac
+        done
+        { grep -v '^search ' /etc/resolv.conf; echo "search $srch$rest"; } > "$RUN/resolv"
+        cat "$RUN/resolv" > /etc/resolv.conf
+        ;;
+    esac
+  fi
   log "vpc0 $addr ${addr6:+$addr6 }(VNI $vni), $(wc -l < "$RUN/peers") peers, $(grep -c ' comment ' "$RUN/ruleset") firewall entries"
   relays
 }

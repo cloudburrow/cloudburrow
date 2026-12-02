@@ -175,6 +175,11 @@ func (s *Server) patchNetwork(project, name string, b obj) (obj, error) {
 			}
 			next[k] = f
 		case "networkFirewallPolicyEnforcementOrder":
+			// Validated as on insert; it reorders the network's firewall
+			// policies and VPC firewall rules (#2359, fwpolicyeval.go).
+			if o, _ := v.(string); o != "AFTER_CLASSIC_FIREWALL" && o != "BEFORE_CLASSIC_FIREWALL" {
+				return nil, invalid("Invalid value for field 'resource.networkFirewallPolicyEnforcementOrder': '%v'.", v)
+			}
 			next[k] = v
 		case "enableUlaInternalIpv6":
 			on, _ := v.(bool)
@@ -266,6 +271,8 @@ func (s *Server) networkUsersLocked(rel string) []string {
 	}
 	// Private Service Connect endpoints (#2140).
 	users = append(users, s.pscUsersLocked(rel)...)
+	// Network firewall policies associated with it (#2359).
+	users = append(users, s.fpNetworkPolicyUsers(rel)...)
 	sort.Strings(users)
 	if s.opts.NetworkUsers != nil {
 		users = append(users, s.opts.NetworkUsers(rel)...)

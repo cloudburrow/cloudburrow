@@ -1,0 +1,14 @@
+#!/bin/sh
+# apt-install PACKAGE...: apt-get update, run again while an index failed
+# (snapshot.ubuntu.com's 5xx can outlast apt's own retries; the lists are
+# a cache mount in Dockerfile.debian, so a later run fetches only what is
+# missing or changed), then apt-get install -y --no-install-recommends
+# PACKAGE.... Run from the build context, not in the image.
+set -eu
+n=1
+until apt-get update; do
+  [ "$n" -lt 4 ] || { echo "apt-install: apt-get update failed $n times" >&2; exit 100; }
+  n=$((n + 1))
+  sleep $((n * 5))
+done
+apt-get install -y --no-install-recommends "$@"

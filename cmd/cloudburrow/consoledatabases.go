@@ -452,7 +452,12 @@ func (p bigtableProvider) instancesNote(ctx context.Context, project string) str
 
 // --- Spanner --------------------------------------------------------------
 
-type spannerProvider struct{ endpoint string }
+type spannerProvider struct {
+	endpoint string
+	// stateDir is the instance's state directory, where the project's
+	// saved queries record is kept (databaseSavedQueriesFile, #2347).
+	stateDir string
+}
 
 func (spannerProvider) ID() string    { return "spanner" }
 func (spannerProvider) Title() string { return "Spanner" }

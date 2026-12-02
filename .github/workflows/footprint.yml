@@ -3,6 +3,15 @@ name: footprint
 # Measures startup time and memory (#312) on a GitHub-hosted runner, the
 # numbers docs/status.md publishes. Manual, and on changes to the script:
 # a cold start of every service is too slow to run on every pull request.
+#
+# No job over 15 minutes (docs/ci.md). As one job, make footprint took 18
+# to 26 minutes, 13 of them make build with the BigQuery emulator built from
+# source and only about 7 the measurements (run 46546510527). So the
+# emulator (from ci.yml's cache) and make build are jobs of their own, as in
+# upgrade.yml, and the measure job runs scripts/footprint.sh, what make
+# footprint runs after make build, on their CLI: both profiles, cold and
+# warm, on one runner, so the numbers stay comparable. durations fails the
+# run when any job took longer than 15 minutes.
 on:
   workflow_dispatch:
   pull_request:
@@ -12,14 +21,117 @@ permissions:
   contents: read
 
 jobs:
-  footprint:
+  # The patched BigQuery emulator the CLI embeds (#1061), from ci.yml's
+  # cache, read only and under ci.yml's key: a hit takes seconds, and
+  # bigquery-binaries builds from source otherwise, 8.5 minutes cold.
+  bigquery-emulator:
+    name: build the BigQuery emulator
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 15
+    outputs:
+      sums: ${{ steps.sums.outputs.sums }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: "1.27"
+          check-latest: false
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      - id: go
+        run: echo "version=$(go env GOVERSION)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: internal/bigqueryimage/bin/bigquery-emulator-*
+          key: bigquery-emulator-${{ runner.os }}-${{ runner.arch }}-${{ steps.go.outputs.version }}-${{ hashFiles('tools/bqengine/*.go', 'third_party/bigquery-emulator/sources.json', 'third_party/bigquery-emulator/go.mod', 'third_party/bigquery-emulator/go.sum', 'third_party/bigquery-emulator/patches/**') }}
+      - name: Build the emulator (or keep the cached build)
+        run: make bigquery-binaries
+      - id: sums
+        name: Stage the binaries and their SHA-256 sums
+        run: |
+          mkdir -p "$RUNNER_TEMP/bigquery-emulator"
+          cp internal/bigqueryimage/bin/bigquery-emulator-* "$RUNNER_TEMP/bigquery-emulator/"
+          cd "$RUNNER_TEMP/bigquery-emulator"
+          sha256sum bigquery-emulator-* | tee SHA256SUMS
+          echo "sums=$(sha256sum SHA256SUMS | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: bigquery-emulator
+          path: ${{ runner.temp }}/bigquery-emulator
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  # make build, as make footprint runs it, around the emulator above
+  # (BQENGINE_FLAGS=-prebuilt fails unless it was built from these sources).
+  build:
+    name: build the CLI
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: bigquery-emulator
+    env:
+      BQENGINE_FLAGS: -prebuilt
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          check-latest: false
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: bigquery-emulator
+          path: ${{ runner.temp }}/bigquery-emulator
+      - name: Check the emulator binaries and put them in place
+        env:
+          SUMS: ${{ needs.bigquery-emulator.outputs.sums }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/bigquery-emulator"
+          echo "$SUMS  SHA256SUMS" | sha256sum -c -
+          sha256sum -c SHA256SUMS
+          cp bigquery-emulator-* "$GITHUB_WORKSPACE/internal/bigqueryimage/bin/"
+      - run: make build
+      - run: ./bin/cloudburrow version
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: footprint-cli
+          path: bin/cloudburrow
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  footprint:
+    name: footprint
+    runs-on: ubuntu-latest
+    # The two profiles took about 7 minutes (run 46546510527).
+    timeout-minutes: 15
+    needs: build
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: footprint-cli
+          path: bin
+      - name: Put the CLI in place
+        run: |
+          chmod +x bin/cloudburrow
+          ./bin/cloudburrow version
       - name: Install kubectl
         run: |
           curl --retry 5 --retry-all-errors -fsSLo kubectl "https://dl.k8s.io/release/v1.36.4/bin/linux/amd64/kubectl"
@@ -28,8 +140,31 @@ jobs:
         with:
           install_only: true
           version: v0.33.0
-      - run: make footprint
+      # make footprint's own command, on the build job's make build.
+      - run: scripts/footprint.sh footprint.json
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: footprint
           path: footprint.json
+
+  # Fails the run when any job of it took longer than 15 minutes, as
+  # ci.yml's ci-green does (docs/ci.md, "No job over 15 minutes").
+  durations:
+    name: no job over 15 minutes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [bigquery-emulator, build, footprint]
+    if: always()
+    # actions: read, for the run's jobs and their times.
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/ci-job-durations.sh
+          sparse-checkout-cone-mode: false
+      - name: No job took longer than 15 minutes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/ci-job-durations.sh "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" 15

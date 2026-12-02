@@ -109,7 +109,7 @@ func (s *Server) ssm(w http.ResponseWriter, r *http.Request, op string) {
 		jsonError(w, http.StatusBadRequest, f.code, f.message, nil)
 		return
 	}
-	if s.denied[name] {
+	if !s.allowed(name) {
 		jsonError(w, http.StatusBadRequest, "AccessDeniedException", "User: "+UserARN+" is not authorized to perform: "+name, nil)
 		return
 	}

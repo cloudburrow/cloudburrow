@@ -46,6 +46,12 @@ Commands:
               Sign in on Microsoft's page, then pick the subscription
   disconnect <connection> [--force]
               Remove a connection's credentials from the keychain
+  policy aws|azure [--connection ID] [--subscription ID] [--out FILE]
+              Print the least-privilege grant CloudBurrow needs, for your
+              administrator to apply: an IAM policy (AWS) or a custom role
+              (Azure; for a connection's or --subscription's subscription),
+              then each action and why, and how to apply it. With --out,
+              only the document, written to FILE
   create [--connection ID] [--region R] [--size small|medium|large|gpu]
          [--auto-stop 60m|0] [--connect ssm|ssh] [--yes]
               Show the hourly price, then create the instance's VM. On AWS
@@ -182,6 +188,8 @@ func runCloud(args []string, stdout, stderr io.Writer) error {
 		return c.set(ctx)
 	case "allow-my-ip":
 		return c.allowMyIP(ctx)
+	case "policy":
+		return c.policy()
 	}
 	fmt.Fprintf(stderr, "unknown cloud command %q\n\n%s", sub, cloudUsage)
 	return errUsage
@@ -198,6 +206,7 @@ func cloudFlags(sub string, args []string) (map[string]string, []string, error) 
 		"scale":      {"size", "for", "yes!"},
 		"delete":     {"with-instance-data!", "yes!"},
 		"move":       {"to", "resume!", "rollback!", "yes!"},
+		"policy":     {"connection", "subscription", "out"},
 	}[sub]
 	out := map[string]string{}
 	rest := args
@@ -879,5 +888,50 @@ func (c cloudCmd) allowMyIP(ctx context.Context) error {
 		return err
 	}
 	fmt.Fprintf(c.stdout, "%s: SSH is open to %s only.\n", inst, op.Machine.SourceCIDR)
+	return nil
+}
+
+// policy prints the least-privilege grant of a cloud (#2209): the document
+// an administrator applies, the actions with why, and the steps.
+func (c cloudCmd) policy() error {
+	if len(c.args) > 1 {
+		return fmt.Errorf("usage: cloudburrow cloud policy aws|azure [--connection ID] [--subscription ID] [--out FILE]")
+	}
+	var cloud byoc.Cloud
+	if len(c.args) == 1 {
+		var err error
+		if cloud, err = byoc.ParseCloud(c.args[0]); err != nil {
+			return err
+		}
+	} else if c.flags["connection"] == "" {
+		return fmt.Errorf("name the cloud: cloudburrow cloud policy aws|azure")
+	}
+	if sub := c.flags["subscription"]; sub != "" && (cloud != byoc.Azure || c.flags["connection"] != "") {
+		return fmt.Errorf("--subscription is Azure's, without --connection")
+	}
+	pol, err := c.m.Policy(cloud, c.flags["connection"], c.flags["subscription"])
+	if err != nil {
+		return err
+	}
+	if out := c.flags["out"]; out != "" {
+		if err := os.WriteFile(out, pol.Document, 0o644); err != nil {
+			return err
+		}
+		fmt.Fprintf(c.stdout, "Wrote the %s %s to %s.\n", pol.Kind, pol.Name, out)
+		for i, s := range pol.Steps {
+			fmt.Fprintf(c.stdout, "%d. %s\n", i+1, s)
+		}
+		return nil
+	}
+	fmt.Fprintf(c.stdout, "%s %s (%s):\n\n", pol.Kind, pol.Name, pol.Filename)
+	c.stdout.Write(pol.Document)
+	fmt.Fprintf(c.stdout, "\nEach action, and why CloudBurrow needs it:\n")
+	for _, p := range pol.Permissions {
+		fmt.Fprintf(c.stdout, "  %-62s %s\n", p.Action, p.Why)
+	}
+	fmt.Fprintf(c.stdout, "\nHow to apply it:\n")
+	for i, s := range pol.Steps {
+		fmt.Fprintf(c.stdout, "%d. %s\n", i+1, s)
+	}
 	return nil
 }

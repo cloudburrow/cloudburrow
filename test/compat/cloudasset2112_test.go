@@ -140,6 +140,7 @@ func assetResult(resp *assetpb.AnalyzeIamPolicyResponse, role string) *assetpb.I
 // CONDITIONAL without an access time, TRUE before its end and left out
 // after it; service account impersonation finds who may mint the
 // account's tokens; and the documented argument errors.
+// covers: google.cloud.asset.v1.AssetService/AnalyzeIamPolicy
 func TestCloudAssetAnalyzeIamPolicyOptions(t *testing.T) {
 	h := New(t)
 	rmEndpoint := h.Endpoint(EnvResourceManager)
@@ -277,6 +278,11 @@ func TestCloudAssetAnalyzeIamPolicyOptions(t *testing.T) {
 // TestCloudAssetSavedQueries: create (by project ID, named by number),
 // get, list with a filter, run through savedAnalysisQuery, update by mask
 // and delete, and the documented errors.
+// covers: google.cloud.asset.v1.AssetService/CreateSavedQuery
+// covers: google.cloud.asset.v1.AssetService/GetSavedQuery
+// covers: google.cloud.asset.v1.AssetService/ListSavedQueries
+// covers: google.cloud.asset.v1.AssetService/UpdateSavedQuery
+// covers: google.cloud.asset.v1.AssetService/DeleteSavedQuery
 func TestCloudAssetSavedQueries(t *testing.T) {
 	h := New(t)
 	rmEndpoint := h.Endpoint(EnvResourceManager)
@@ -344,6 +350,7 @@ func TestCloudAssetSavedQueries(t *testing.T) {
 // analyzed under its project's folder; the analysis is written
 // to the instance's Cloud Storage as an AnalyzeIamPolicyResponse, and the
 // operation completes with AnalyzeIamPolicyLongrunningResponse.
+// covers: google.cloud.asset.v1.AssetService/AnalyzeIamPolicyLongrunning
 func TestCloudAssetAnalyzeIamPolicyLongrunningStorage(t *testing.T) {
 	h := New(t)
 	rmEndpoint := h.Endpoint(EnvResourceManager)
@@ -428,6 +435,7 @@ func TestCloudAssetAnalyzeIamPolicyLongrunningStorage(t *testing.T) {
 // to {prefix}_analysis and {prefix}_analysis_result in the instance's
 // BigQuery, partitioned by requestTime; WRITE_EMPTY then fails on the
 // filled tables, and a missing dataset is INVALID_ARGUMENT.
+// covers: google.cloud.asset.v1.AssetService/AnalyzeIamPolicyLongrunning
 func TestCloudAssetAnalyzeIamPolicyLongrunningBigQuery(t *testing.T) {
 	h := New(t)
 	rmEndpoint := h.Endpoint(EnvResourceManager)

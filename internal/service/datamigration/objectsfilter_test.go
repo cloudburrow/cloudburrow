@@ -118,27 +118,25 @@ func TestPromoteAndRestartSelectedDatabases(t *testing.T) {
 	}
 }
 
-// TestObjectsFilterRefusals (#2257): a Cloud SQL destination is promoted
-// and restarted whole; schemas and tables are not a homogeneous job's
-// objects.
-func TestObjectsFilterRefusals(t *testing.T) {
+// TestObjectsFilterCloudSQL (#2257): a Cloud SQL destination's databases
+// are promoted and restarted alone, its replica promoted (promoteReplica)
+// only with its last database; schemas and tables are not a homogeneous
+// job's objects.
+func TestObjectsFilterCloudSQL(t *testing.T) {
 	ctx := context.Background()
 	f := newFake()
 	s := testServer(t, "", f)
 	h := NewRESTHandler(s)
 	mustOK(t, wait(t, s)(s.CreateConnectionProfile(ctx, pgSource("src", "pw"))))
-	mustOK(t, wait(t, s)(s.CreateConnectionProfile(ctx, cloudSQLDest("dst", "src", "POSTGRES_14"))))
+	dst := cloudSQLDest("dst", "src", "")
+	setStr(dst.ConnectionProfile.GetCloudsql().GetSettings(), "database_version_name", "POSTGRES_16")
+	mustOK(t, wait(t, s)(s.CreateConnectionProfile(ctx, dst)))
 	job := parent + "/migrationJobs/j"
 	mustOK(t, wait(t, s)(s.CreateMigrationJob(ctx, &dmspb.CreateMigrationJobRequest{Parent: parent, MigrationJobId: "j",
 		MigrationJob: &dmspb.MigrationJob{Type: dmspb.MigrationJob_CONTINUOUS, Source: parent + "/connectionProfiles/src",
 			Destination: parent + "/connectionProfiles/dst"}})))
 	mustOK(t, wait(t, s)(s.StartMigrationJob(ctx, &dmspb.StartMigrationJobRequest{Name: job, SkipValidation: true})))
 	eventually(t, "CDC", func() bool { _, ph := jobState(t, s, job); return ph == dmspb.MigrationJob_CDC })
-	for _, verb := range []string{"promote", "restart"} {
-		if c, m := restCall(t, h, http.MethodPost, "/v1/"+job+":"+verb, dbFilter("app")); c != 501 {
-			t.Fatalf("%s with a filter on Cloud SQL: %d %v", verb, c, m)
-		}
-	}
 	table := `{"objectsFilter":{"sourceObjectsConfig":{"objectsSelectionType":"SPECIFIED_OBJECTS","objectConfigs":[{"objectIdentifier":{"database":"app","schema":"public","table":"t","type":"TABLE"}}]}}}`
 	if c, m := restCall(t, h, http.MethodPost, "/v1/"+job+":promote", table); c != 501 {
 		t.Fatalf("a table filter: %d %v", c, m)
@@ -146,13 +144,84 @@ func TestObjectsFilterRefusals(t *testing.T) {
 	if c, m := restCall(t, h, http.MethodPost, "/v1/"+job+":promote", `{"objectsFilter":{"sourceObjectsConfig":{"objectsSelectionType":"SPECIFIED_OBJECTS"}}}`); c != 400 {
 		t.Fatalf("an empty SPECIFIED_OBJECTS filter: %d %v", c, m)
 	}
-	// An ALL_OBJECTS filter is the whole job.
-	_, m := restCall(t, h, http.MethodPost, "/v1/"+job+":promote", `{"objectsFilter":{"sourceObjectsConfig":{"objectsSelectionType":"ALL_OBJECTS"}}}`)
+
+	// Promoting app: its subscription alone, the replica stays one.
+	_, m := restCall(t, h, http.MethodPost, "/v1/"+job+":promote", dbFilter("app"))
+	if done := waitJSONOp(t, s, m); done["error"] != nil {
+		t.Fatalf("promote app: %v", done)
+	}
+	f.mu.Lock()
+	pd, whole := append([]string(nil), f.promotedDBs["dst"]...), f.promoted["dst"]
+	f.mu.Unlock()
+	if len(pd) != 1 || pd[0] != "app" || whole {
+		t.Fatalf("promoted databases %v, whole %v", pd, whole)
+	}
+	if st, ph := jobState(t, s, job); st != dmspb.MigrationJob_RUNNING || ph != dmspb.MigrationJob_CDC {
+		t.Fatalf("after promoting app: %v %v", st, ph)
+	}
+
+	// Restarting postgres: dropped and copied again alone, through the
+	// replica's server (Partial), the replica not created again. Its
+	// verification does not take the promoted app's tables for a
+	// conflict.
+	f.mu.Lock()
+	f.pgTables = map[string]string{"app": "3"}
+	f.mu.Unlock()
+	_, m = restCall(t, h, http.MethodPost, "/v1/"+job+":restart", dbFilter("postgres"))
+	if done := waitJSONOp(t, s, m); done["error"] != nil {
+		t.Fatalf("restart postgres: %v", done)
+	}
+	eventually(t, "CDC again", func() bool {
+		st, ph := jobState(t, s, job)
+		return st == dmspb.MigrationJob_RUNNING && ph == dmspb.MigrationJob_CDC
+	})
+	f.mu.Lock()
+	rd, mig, deleted := append([]string(nil), f.resetDBs["dst"]...), f.migrations["dst"], f.deleted["dst"]
+	f.mu.Unlock()
+	if len(rd) != 1 || rd[0] != "postgres" || !mig.Partial || len(mig.Databases) != 1 || mig.Databases[0] != "postgres" || deleted {
+		t.Fatalf("partial restart: reset %v, migration %+v, replica deleted %v", rd, mig, deleted)
+	}
+
+	// An ALL_OBJECTS filter is the whole job: the rest is promoted and the
+	// replica with it.
+	_, m = restCall(t, h, http.MethodPost, "/v1/"+job+":promote", `{"objectsFilter":{"sourceObjectsConfig":{"objectsSelectionType":"ALL_OBJECTS"}}}`)
 	if done := waitJSONOp(t, s, m); done["error"] != nil {
 		t.Fatalf("promote ALL_OBJECTS: %v", done)
 	}
-	if st, _ := jobState(t, s, job); st != dmspb.MigrationJob_COMPLETED {
-		t.Fatalf("after an ALL_OBJECTS promote: %v", st)
+	f.mu.Lock()
+	whole = f.promoted["dst"]
+	f.mu.Unlock()
+	if st, _ := jobState(t, s, job); st != dmspb.MigrationJob_COMPLETED || !whole {
+		t.Fatalf("after an ALL_OBJECTS promote: %v, replica promoted %v", st, whole)
+	}
+}
+
+// TestObjectsFilterLastDatabasePromotesReplica (#2257): promoting a
+// Cloud SQL job's last databases by filter promotes its replica.
+func TestObjectsFilterLastDatabasePromotesReplica(t *testing.T) {
+	ctx := context.Background()
+	f := newFake()
+	s := testServer(t, "", f)
+	h := NewRESTHandler(s)
+	mustOK(t, wait(t, s)(s.CreateConnectionProfile(ctx, pgSource("src", "pw"))))
+	dst := cloudSQLDest("dst", "src", "")
+	setStr(dst.ConnectionProfile.GetCloudsql().GetSettings(), "database_version_name", "POSTGRES_16")
+	mustOK(t, wait(t, s)(s.CreateConnectionProfile(ctx, dst)))
+	job := parent + "/migrationJobs/j"
+	mustOK(t, wait(t, s)(s.CreateMigrationJob(ctx, &dmspb.CreateMigrationJobRequest{Parent: parent, MigrationJobId: "j",
+		MigrationJob: &dmspb.MigrationJob{Type: dmspb.MigrationJob_CONTINUOUS, Source: parent + "/connectionProfiles/src",
+			Destination: parent + "/connectionProfiles/dst"}})))
+	mustOK(t, wait(t, s)(s.StartMigrationJob(ctx, &dmspb.StartMigrationJobRequest{Name: job, SkipValidation: true})))
+	eventually(t, "CDC", func() bool { _, ph := jobState(t, s, job); return ph == dmspb.MigrationJob_CDC })
+	_, m := restCall(t, h, http.MethodPost, "/v1/"+job+":promote", dbFilter("app", "postgres"))
+	if done := waitJSONOp(t, s, m); done["error"] != nil {
+		t.Fatalf("promote app and postgres: %v", done)
+	}
+	f.mu.Lock()
+	whole := f.promoted["dst"]
+	f.mu.Unlock()
+	if st, _ := jobState(t, s, job); st != dmspb.MigrationJob_COMPLETED || !whole {
+		t.Fatalf("after promoting every database: %v, replica promoted %v", st, whole)
 	}
 }
 

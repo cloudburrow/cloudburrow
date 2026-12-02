@@ -221,6 +221,11 @@ type Listing struct {
 	// ChildNoun is the plural word for the rows' Children, which names
 	// each row's expand arrow ("Show replications of orders").
 	ChildNoun string `json:"childNoun,omitempty"`
+	// RefreshSeconds, when set, draws an Auto-refresh switch over the
+	// table, on at first, that reloads it every so many seconds: AlloyDB's
+	// Active queries view refreshes every 60 seconds unless Auto-refresh
+	// is turned off (#2353).
+	RefreshSeconds int `json:"refreshSeconds,omitempty"`
 	// AlwaysStatus declares that this listing has a status column even when no
 	// row currently carries one.
 	//
@@ -514,6 +519,10 @@ type Field struct {
 	// Cloud KMS's Disable autokey asks after Submit (#2053).
 	ConfirmValue string `json:"confirmValue,omitempty"`
 	ConfirmTitle string `json:"confirmTitle,omitempty"`
+	// ConfirmButton is that prompt's button where Google's is not
+	// Confirm: AlloyDB's "Changes require restart" ends in Confirm and
+	// restart (#2353).
+	ConfirmButton string `json:"confirmButton,omitempty"`
 	// Options are the values a "select" field offers, in order; its value is
 	// one of them. A bucket notification's topic is chosen from the
 	// project's topics this way (#791), so the form cannot name one that
@@ -634,7 +643,8 @@ type Field struct {
 	// VisibleWhen shows the field only while each named field of the same
 	// form holds the given value ("true"/"false" for a checkbox); a hidden
 	// field is neither checked nor submitted. Cloud SQL's Database version
-	// lists the chosen engine's versions only (#1860).
+	// lists the chosen engine's versions only (#1860). "a|b" holds for
+	// either value (#2319).
 	VisibleWhen map[string]string `json:"visibleWhen,omitempty"`
 	// OptionsBy and OptionsFor, on a select, list only the options
 	// OptionsFor gives for the value the field OptionsBy names holds, the
@@ -2020,6 +2030,11 @@ type Action struct {
 	// the row the action made, which the console opens when it is done:
 	// Create repository goes on to the new repository's page.
 	Opens string `json:"opens,omitempty"`
+	// Column, on a list row's action, draws the row's value in that column
+	// as a link performing the action, instead of an item of the row's
+	// menu, as Google's Buckets list has the Requester pays column's On or
+	// Off open the window that turns it on or off (#1868).
+	Column string `json:"column,omitempty"`
 }
 
 // PathActor is a provider with actions on the resources inside a resource.

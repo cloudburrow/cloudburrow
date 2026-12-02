@@ -104,7 +104,8 @@ func (s *dataMigrationService) Start(ctx context.Context) error {
 		state = filepath.Join(s.cfg.InstanceDir(), "datamigration.json")
 	}
 	b := &dmsBackend{cfg: s.cfg, sql: s.sql, alloy: s.alloy}
-	opts := datamigration.Options{Backend: b, CloudSQL: s.sql != nil, AlloyDB: s.alloy != nil, StaticIPs: b.staticIPs}
+	opts := datamigration.Options{Backend: b, CloudSQL: s.sql != nil, AlloyDB: s.alloy != nil, StaticIPs: b.staticIPs,
+		ServiceAttachment: b.serviceAttachment, ScriptEnv: b.scriptEnv}
 	api, err := datamigration.NewServer(state, opts)
 	if err != nil {
 		return err
@@ -352,8 +353,20 @@ func (b *dmsBackend) CreateCloudSQL(ctx context.Context, t datamigration.Target,
 		}
 		settings["ipConfiguration"] = cfg
 	}
+	loc := map[string]any{}
 	if z := st.GetZone(); z != "" {
-		settings["locationPreference"] = map[string]any{"zone": z}
+		loc["zone"] = z
+	}
+	if st.GetAvailabilityType() == dmspb.CloudSqlSettings_REGIONAL {
+		// "Multiple zones (Highly available)" (#2257): the replica is a
+		// REGIONAL instance, its standby in the secondary zone.
+		settings["availabilityType"] = "REGIONAL"
+		if z := st.GetSecondaryZone(); z != "" {
+			loc["secondaryZone"] = z
+		}
+	}
+	if len(loc) > 0 {
+		settings["locationPreference"] = loc
 	}
 	replica := map[string]any{"name": t.ID, "databaseVersion": t.Version, "masterInstanceName": sourceRep(t), "region": t.Location,
 		"instanceType": "READ_REPLICA_INSTANCE", "settings": settings}
@@ -598,6 +611,9 @@ func pgConnValue(v string) string {
 }
 
 func (b *dmsBackend) QueryTarget(ctx context.Context, t datamigration.Target, database, query string) ([][]string, error) {
+	if t.IAMEmail != "" {
+		return b.queryTargetIAM(ctx, t, database, query)
+	}
 	run, err := b.exec(ctx, t)
 	if err != nil {
 		return nil, err
@@ -631,29 +647,26 @@ func (b *dmsBackend) Migrate(ctx context.Context, t datamigration.Target, src da
 	if err != nil {
 		return err
 	}
-	if t.CloudSQL {
+	if t.CloudSQL && !m.Partial {
 		// The job's source as the destination reaches it (a tunnel, a
 		// bastion), its certificates, databases, dump file and dump flags
 		// (#2257), on the destination replica before its sync.
 		if b.sql == nil {
 			return apierror.FailedPrecondition("Cloud SQL is not served by this instance")
 		}
-		if err := b.sql.ConfigureExternal(t.Project, t.ID, func(e *sqladmin.ExternalSource) {
-			e.Host, e.Port, e.Instance, e.InstanceUp = src.Host, src.Port, "", false
-			e.User, e.Password = src.User, src.Password
-			e.CACert, e.ClientCert, e.ClientKey = src.CACert, src.ClientCert, src.ClientKey
-			if m.Databases != nil {
-				e.Databases = m.Databases
-			}
-			e.DumpFlags = m.DumpFlags
-			if m.DumpPath != "" {
-				e.DumpFile, e.LoadDumpAtSync = m.DumpPath, true
-			}
-		}); err != nil {
+		if err := b.configureExternal(t, src, m); err != nil {
 			return err
 		}
+		sync := map[string]any{"syncMode": mode, "skipVerification": true}
+		if m.Physical {
+			// A physical job (#2257): the replica restores the backup in
+			// the job's folder, then replicates from the source by GTID;
+			// Cloud SQL's physical sync is ONLINE only, and a one-time job
+			// is promoted once the restore is done.
+			sync["syncMode"], sync["migrationType"] = "ONLINE", "PHYSICAL"
+		}
 		// Database Migration Service verified the source itself.
-		return b.sqlOp(ctx, t, http.MethodPost, t.ID+"/startExternalSync", map[string]any{"syncMode": mode, "skipVerification": true})
+		return b.sqlOp(ctx, t, http.MethodPost, t.ID+"/startExternalSync", sync)
 	}
 	run, err := b.exec(ctx, t)
 	if err != nil {
@@ -662,7 +675,10 @@ func (b *dmsBackend) Migrate(ctx context.Context, t datamigration.Target, src da
 	// The PostgreSQL external replica's setup (sqlinstances.go), run in
 	// the AlloyDB primary: each database's schema by pg_dump, then a
 	// subscription to a publication of its tables. An existing cluster's
-	// databases of the migrated names are dropped first (#2257).
+	// databases of the migrated names are dropped first (#2257). A Cloud
+	// SQL replica's restarted databases (#2257) are set up the same way
+	// in its server, beside the subscriptions its startExternalSync made
+	// for the others: the same script, publication and sync ID.
 	demoted := ""
 	if t.Existing {
 		demoted = " CLOUDSQL_DEMOTED=1"
@@ -691,6 +707,64 @@ func (b *dmsBackend) Migrate(ctx context.Context, t datamigration.Target, src da
 		return classify(err, false)
 	}
 	return nil
+}
+
+// configureExternal sets a Cloud SQL target's external source to the
+// job's source as the destination reaches it (a tunnel, a bastion), its
+// certificates, databases, dump file and dump flags (#2257), on the
+// destination replica before its sync; src is already reached.
+func (b *dmsBackend) configureExternal(t datamigration.Target, src datamigration.Source, m datamigration.Migration) error {
+	return b.sql.ConfigureExternal(t.Project, t.ID, func(e *sqladmin.ExternalSource) {
+		e.Host, e.Port, e.Instance, e.InstanceUp = src.Host, src.Port, "", false
+		e.User, e.Password = src.User, src.Password
+		e.CACert, e.ClientCert, e.ClientKey = src.CACert, src.ClientCert, src.ClientKey
+		if m.Databases != nil {
+			e.Databases = m.Databases
+		}
+		e.DumpFlags = m.DumpFlags
+		e.DumpFile, e.LoadDumpAtSync = "", false
+		switch {
+		case m.Physical:
+			// The backup's folder, which startExternalSync PHYSICAL
+			// restores (sqladmin physical.go).
+			e.DumpFile = m.DumpPath
+		case m.DumpPath != "":
+			e.DumpFile, e.LoadDumpAtSync = m.DumpPath, true
+		}
+	})
+}
+
+// VerifyPhysical is Cloud SQL's verifyExternalSyncSettings with
+// migrationType PHYSICAL on t's replica, its external source set to the
+// job's source and folder first.
+func (b *dmsBackend) VerifyPhysical(ctx context.Context, t datamigration.Target, src datamigration.Source, folder string) ([]datamigration.PhysicalIssue, error) {
+	if !t.CloudSQL || !t.MySQL() {
+		return nil, nil
+	}
+	if b.sql == nil {
+		return nil, apierror.FailedPrecondition("Cloud SQL is not served by this instance")
+	}
+	src, err := b.reach(ctx, src)
+	if err != nil {
+		return nil, err
+	}
+	if err := b.configureExternal(t, src, datamigration.Migration{DumpPath: folder, Physical: true}); err != nil {
+		return nil, err
+	}
+	out, err := b.sqlCall(ctx, http.MethodPost, "projects/"+t.Project+"/instances/"+t.ID+"/verifyExternalSyncSettings",
+		map[string]any{"syncMode": "ONLINE", "migrationType": "PHYSICAL"})
+	if err != nil {
+		return nil, err
+	}
+	var issues []datamigration.PhysicalIssue
+	list, _ := out["errors"].([]any)
+	for _, e := range list {
+		m, _ := e.(map[string]any)
+		typ, _ := m["type"].(string)
+		detail, _ := m["detail"].(string)
+		issues = append(issues, datamigration.PhysicalIssue{Type: typ, Detail: detail})
+	}
+	return issues, nil
 }
 
 func (b *dmsBackend) Pause(ctx context.Context, t datamigration.Target, pause bool) error {
@@ -823,12 +897,10 @@ func (b *dmsBackend) dropSubscription(ctx context.Context, t datamigration.Targe
 	return nil
 }
 
-// PromoteDatabases drops the subscriptions of an AlloyDB target's
-// databases named (#2257), keeping the others'.
+// PromoteDatabases drops the subscriptions of a PostgreSQL target's
+// databases named (#2257), keeping the others': an AlloyDB primary's, or
+// a Cloud SQL replica's, which stays a replica until Promote.
 func (b *dmsBackend) PromoteDatabases(ctx context.Context, t datamigration.Target, databases []string) error {
-	if t.CloudSQL {
-		return apierror.Unimplemented("a Cloud SQL destination is promoted whole")
-	}
 	want := map[string]bool{}
 	for _, db := range databases {
 		want[db] = true
@@ -841,13 +913,10 @@ func (b *dmsBackend) PromoteDatabases(ctx context.Context, t datamigration.Targe
 	})
 }
 
-// ResetDatabases drops an AlloyDB target's databases named and their
-// subscriptions (#2257), keeping the others'; the cluster's own postgres
+// ResetDatabases drops a PostgreSQL target's databases named and their
+// subscriptions (#2257), keeping the others'; the server's own postgres
 // database is emptied of what was migrated into it instead.
 func (b *dmsBackend) ResetDatabases(ctx context.Context, t datamigration.Target, databases []string) error {
-	if t.CloudSQL {
-		return apierror.Unimplemented("a Cloud SQL destination is rebuilt whole")
-	}
 	if err := b.PromoteDatabases(ctx, t, databases); err != nil {
 		return err
 	}
@@ -891,15 +960,15 @@ func (b *dmsBackend) Reset(ctx context.Context, t datamigration.Target, src data
 	return run(ctx, nil, io.Discard, "sh", "-c", `rm -f "$(dirname "$PGDATA")/cloudsql-external-synced"`)
 }
 
-// dropMigrated drops an AlloyDB target's migrated databases; its own
+// dropMigrated drops a PostgreSQL target's migrated databases; its own
 // postgres database stays, emptied of what was migrated into it.
 func (b *dmsBackend) dropMigrated(ctx context.Context, t datamigration.Target, databases []string) error {
 	for _, db := range databases {
 		if db == "postgres" {
-			// The cluster's own postgres database stays; what was migrated
-			// into it goes.
+			// The server's own postgres database stays; what was migrated
+			// into it goes (AlloyDB's and Cloud SQL's own schemas stay).
 			rows, err := b.QueryTarget(ctx, t, db, `SELECT nspname FROM pg_namespace WHERE nspname NOT IN ('pg_catalog', 'information_schema', 'pg_toast')
-			  AND nspname NOT LIKE 'pg\_%' AND nspname NOT LIKE 'alloydb%' AND nspname NOT LIKE 'google%'`)
+			  AND nspname NOT LIKE 'pg\_%' AND nspname NOT LIKE 'alloydb%' AND nspname NOT LIKE 'google%' AND nspname NOT LIKE 'cloudsql%'`)
 			if err != nil {
 				return err
 			}
@@ -932,4 +1001,128 @@ func (b *dmsBackend) staticIPs() []string {
 		return nil
 	}
 	return strings.Fields(string(out))
+}
+
+// dmsIAMRowLimit bounds the rows an IAM-authenticated query answers.
+const dmsIAMRowLimit = 1 << 20
+
+// queryTargetIAM runs query in t's database signed in with IAM database
+// authentication as t.IAMEmail (#2257), Database Migration Service's
+// service agent: Cloud SQL checks the instance's IAM authentication
+// flag, the agent's IAM database user and its cloudsql.instances.login,
+// as Cloud SQL Studio's IAM sign-in does; AlloyDB checks the agent is one
+// of the cluster's IAM users.
+func (b *dmsBackend) queryTargetIAM(ctx context.Context, t datamigration.Target, database, query string) ([][]string, error) {
+	if database == "" {
+		database = "postgres"
+	}
+	if t.CloudSQL {
+		if b.sql == nil {
+			return nil, apierror.FailedPrecondition("Cloud SQL is not served by this instance")
+		}
+		res, _, err := b.sql.StudioSQL(ctx, sqladmin.StudioLogin{Project: t.Project, Instance: t.ID, Database: database, IAMEmail: t.IAMEmail}, query, dmsIAMRowLimit)
+		var signIn sqladmin.ErrStudioSignIn
+		if errors.As(err, &signIn) {
+			// The agent's IAM sign-in was refused: what Google's job
+			// reports is the database's refusal, which names the user.
+			return nil, apierror.FailedPrecondition("IAM database authentication to %s as %s failed: %v", t.ID, t.IAMEmail, signIn.Err)
+		}
+		if err != nil {
+			var ae *apierror.Error
+			if errors.As(err, &ae) {
+				return nil, err
+			}
+			return nil, apierror.FailedPrecondition("the destination %s: %v", t.ID, err)
+		}
+		var rows [][]string
+		for _, r := range res {
+			for _, row := range r.Rows {
+				out := make([]string, len(row))
+				for i, v := range row {
+					if v != nil {
+						out[i] = *v
+					}
+				}
+				rows = append(rows, out)
+			}
+		}
+		return rows, nil
+	}
+	api := b.alloy.API()
+	if api == nil {
+		return nil, apierror.FailedPrecondition("AlloyDB is not served by this instance")
+	}
+	list, err := api.ListInstances(ctx, &alloydbpb.ListInstancesRequest{Parent: "projects/" + t.Project + "/locations/" + t.Location + "/clusters/" + t.ID})
+	if err != nil {
+		return nil, err
+	}
+	primary := ""
+	for _, in := range list.GetInstances() {
+		if in.GetInstanceType() == alloydbpb.Instance_PRIMARY {
+			primary = in.GetName()
+		}
+	}
+	if primary == "" {
+		return nil, apierror.FailedPrecondition("the AlloyDB cluster %s has no primary instance", t.ID)
+	}
+	resp, err := api.StudioExecuteSql(ctx, &alloydbpb.ExecuteSqlRequest{Instance: primary, Database: database, SqlStatement: query}, t.IAMEmail)
+	if err != nil {
+		return nil, err
+	}
+	if md := resp.GetMetadata(); md.GetStatus() == alloydbpb.ExecuteSqlMetadata_ERROR {
+		return nil, errors.New(md.GetMessage())
+	}
+	var rows [][]string
+	for _, r := range resp.GetSqlResults() {
+		for _, row := range r.GetRows() {
+			out := make([]string, len(row.GetValues()))
+			for i, v := range row.GetValues() {
+				out[i] = v.GetValue()
+			}
+			rows = append(rows, out)
+		}
+	}
+	return rows, nil
+}
+
+// serviceAttachment resolves a Private Service Connect service attachment
+// to the Cloud SQL instance that publishes it (#2257).
+func (b *dmsBackend) serviceAttachment(link string) (datamigration.PSCInstance, bool) {
+	if b.sql == nil {
+		return datamigration.PSCInstance{}, false
+	}
+	in, ok := b.sql.PSCInstance(link)
+	if !ok {
+		return datamigration.PSCInstance{}, false
+	}
+	return datamigration.PSCInstance{Project: in.Project, Instance: in.Instance, DNSName: in.DNSName, DatabaseVersion: in.DatabaseVersion}, true
+}
+
+// dmsScriptVars are the settings generateSshScript's script exports
+// (#2257), as `cloudburrow env` exports them: gcloud's Compute Engine
+// calls and credential refreshes go to this instance, and gcloud never
+// asks Google's metadata server, usage reporting or update check.
+var dmsScriptVars = []string{"GCE_METADATA_ROOT", "CLOUDSDK_METRICS_ENVIRONMENT", "CLOUDSDK_CORE_CHECK_GCE_METADATA",
+	"CLOUDSDK_CORE_DISABLE_USAGE_REPORTING", "CLOUDSDK_COMPONENT_MANAGER_DISABLE_UPDATE_CHECK", "CLOUDSDK_AUTH_DISABLE_CREDENTIALS",
+	"GOOGLE_SDK_EXPERIMENTAL_PYTHON_REGIONAL_ACCESS_BOUNDARY_LOOKUP_ENABLED", "CLOUDSDK_API_ENDPOINT_OVERRIDES_IAMCREDENTIALS",
+	"CLOUDSDK_AUTH_TOKEN_HOST", "CLOUDSDK_AUTH_MTLS_TOKEN_HOST", "CLOUDSDK_API_ENDPOINT_OVERRIDES_COMPUTE"}
+
+// scriptEnv is dmsScriptVars' NAME='VALUE' lines.
+func (b *dmsBackend) scriptEnv() ([]string, error) {
+	if !computeEnabled(b.cfg) || b.cfg.Endpoints.Compute == 0 {
+		return nil, errors.New("this instance does not serve Compute Engine: start it with --services including compute")
+	}
+	have := map[string]string{}
+	for _, v := range envVars(b.cfg, "", "") {
+		have[v.Name] = v.Value
+	}
+	out := make([]string, 0, len(dmsScriptVars))
+	for _, n := range dmsScriptVars {
+		v, ok := have[n]
+		if !ok {
+			return nil, fmt.Errorf("no value for %s", n)
+		}
+		out = append(out, n+"="+shellQuote(v))
+	}
+	return out, nil
 }

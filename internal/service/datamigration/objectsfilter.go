@@ -12,10 +12,15 @@ package datamigration
 // them on the job's Databases tab. gcloud sends the same filter from
 // --databases-filter (SPECIFIED_OBJECTS of DATABASE identifiers).
 //
-// Served for AlloyDB destinations, new or existing, whose databases each
-// replicate through a subscription of their own. A Cloud SQL destination
-// here is one external-primary replica, promoted and rebuilt whole, so a
-// filter on it answers UNIMPLEMENTED (docs/gaps.md). A promoted database
+// Served for AlloyDB and Cloud SQL destinations, new or existing, whose
+// databases each replicate through a subscription of their own (an
+// AlloyDB primary's, or a Cloud SQL external-primary replica's, which
+// Cloud SQL's startExternalSync gives one subscription per database). A
+// promotion of some databases drops their subscriptions alone; a Cloud
+// SQL replica stays a replica until its last database is promoted, when
+// the job promotes it (promoteReplica) and it is standalone. A restart of
+// some databases drops them and their subscriptions and copies them again
+// beside the others'. A promoted database
 // is its job object's COMPLETED state, and later promotes and restarts
 // leave it alone; the job is COMPLETED once every database it migrates is
 // promoted (UNVERIFIED (docs re-read 2026-11-30, the pages above): Google
@@ -89,13 +94,8 @@ func (s *Server) checkFilterTarget(j *dmspb.MigrationJob, verb string) error {
 	if src.GetPostgresql() == nil {
 		return apierror.InvalidArgument("%s's objects_filter selects a PostgreSQL migration's databases; migration job %s migrates from MySQL", verb, j.GetName())
 	}
-	t, ok := s.targetOf(dst)
-	if !ok {
+	if _, ok := s.targetOf(dst); !ok {
 		return apierror.InvalidArgument("migration job %s's destination %s is not a Cloud SQL or AlloyDB connection profile", j.GetName(), dst.GetName())
-	}
-	if t.CloudSQL {
-		return unimplemented(verb+" with objects_filter on a Cloud SQL destination",
-			"the destination is one external-primary replica, promoted and rebuilt whole; an AlloyDB destination's databases are acted on alone (docs/gaps.md)")
 	}
 	return nil
 }

@@ -122,7 +122,7 @@ var permissions = []byoc.Permission{
 	{Action: "ec2:RevokeSecurityGroupIngress", Why: "move SSH's one allowed address to yours when it changes (SSH mode)"},
 	{Action: "iam:CreateRole", Why: "create the VM's role for Session Manager"},
 	{Action: "iam:TagRole", Why: "tag the VM's role with cloudburrow-instance"},
-	{Action: "iam:GetRole", Why: "find the VM's role"},
+	{Action: "iam:GetRole", Why: "find the VM's role, and read the role you signed in with so the permission check can run"},
 	{Action: "iam:AttachRolePolicy", Why: "give the VM's role AmazonSSMManagedInstanceCore, so its SSM agent can register"},
 	{Action: "iam:DetachRolePolicy", Why: "delete the VM's role"},
 	{Action: "iam:DeleteRole", Why: "delete the VM's role"},
@@ -139,8 +139,11 @@ var permissions = []byoc.Permission{
 }
 
 // Permissions is the IAM actions CloudBurrow needs, for docs and the
-// console's list of what to grant.
-func Permissions() []byoc.Permission { return append([]byoc.Permission(nil), permissions...) }
+// console's list of what to grant: every action of the shipped policy
+// (PolicyDocument), the permission check's own included.
+func Permissions() []byoc.Permission {
+	return append(append([]byoc.Permission(nil), permissions...), checkPermissions...)
+}
 
 func whyOf(action string) string {
 	for _, p := range permissions {

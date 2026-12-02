@@ -17,11 +17,15 @@ import (
 // with it left unchecked runs PostgreSQL, which its page says. The test
 // never checks the box: only the person creating a cluster may accept
 // Google's terms. The page meets WCAG 2.1 AA, and the checkbox and the
-// terms' link are reached from the keyboard.
+// terms' link are reached from the keyboard. Oracle Instant Client's
+// checkbox (#2316) is beside it, unchecked, naming and linking Oracle's
+// licence; left unchecked too, the cluster's page says oracle_fdw is not
+// available. Neither box is ever checked here.
 func TestAlloyDBOmniTermsCheckboxThroughThePage(t *testing.T) {
 	needService(t, "alloydb")
 	project := uniqueProject(t)
 	const terms = "https://cloud.google.com/terms/alloydb-omni-marketplace-terms"
+	const oracleTerms = "https://www.oracle.com/downloads/licenses/instant-client-lic.html"
 	p := open(t)
 	p.navigate("/alloydb/clusters?project=" + project)
 	p.clickText("#view button", "Create cluster")
@@ -38,6 +42,13 @@ func TestAlloyDBOmniTermsCheckboxThroughThePage(t *testing.T) {
 	if box.Type != "checkbox" || box.Checked || !strings.Contains(box.Label, "I accept the AlloyDB Omni licence terms") || !contains(box.Links, terms) {
 		t.Errorf("the terms' checkbox: %+v", box)
 	}
+	p.eval(`(() => { const b = document.getElementById("f-oracleTerms"); const row = b.closest(".form-row");
+		return { type: b.type, checked: b.checked, label: row.textContent,
+			links: [...row.querySelectorAll("a")].map((a) => a.href) }; })()`, &box)
+	if box.Type != "checkbox" || box.Checked || !strings.Contains(box.Label, "I accept Oracle's licence terms for Oracle Instant Client") ||
+		!contains(box.Links, oracleTerms) {
+		t.Errorf("Oracle Instant Client's checkbox: %+v", box)
+	}
 
 	// Left unchecked, the cluster runs PostgreSQL.
 	p.submitForm(map[string]string{"clusterId": "omni-off", "password": "burrow-pw", "instanceId": "primary"}, "clusterId")
@@ -47,11 +58,11 @@ func TestAlloyDBOmniTermsCheckboxThroughThePage(t *testing.T) {
 	deadline := time.Now().Add(time.Minute)
 	for {
 		code, body := consoleDo(t, http.MethodGet, "/api/detail/alloydb?"+q.Encode(), "")
-		if code == http.StatusOK && strings.Contains(body, "PostgreSQL (AlloyDB Omni") {
+		if code == http.StatusOK && strings.Contains(body, "PostgreSQL (AlloyDB Omni") && strings.Contains(body, "Not available (Oracle Instant Client") {
 			break
 		}
 		if time.Now().After(deadline) {
-			t.Fatalf("the cluster's Database engine is not PostgreSQL: %d %s", code, body)
+			t.Fatalf("the cluster's Database engine is not PostgreSQL, or oracle_fdw is not said to be unavailable: %d %s", code, body)
 		}
 		time.Sleep(time.Second)
 	}
@@ -66,6 +77,8 @@ func TestAlloyDBOmniTermsCheckboxThroughThePage(t *testing.T) {
 		k.waitFor(`document.getElementById("f-omniTerms") !== null`)
 		k.tabTo(`a.id === "f-omniTerms"`)
 		k.tabTo(`a.tagName === "A" && a.href === "` + terms + `"`)
+		k.tabTo(`a.id === "f-oracleTerms"`)
+		k.tabTo(`a.tagName === "A" && a.href === "` + oracleTerms + `"`)
 	})
 	t.Run("wcag", func(t *testing.T) {
 		auditScreens(t, []a11yPage{screen("create cluster", "/alloydb/clusters/create", project)})

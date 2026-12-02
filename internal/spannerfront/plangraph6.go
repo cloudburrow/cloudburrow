@@ -24,6 +24,7 @@ package spannerfront
 import (
 	"fmt"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -694,7 +695,7 @@ func (b *planBuilder) segRecursiveUnion(f *sqlFrom, it *planItem, q *graphQuant,
 				if filtered(i) {
 					links = append(links, planLink{sc: &planScalar{name: "Function", desc: "($subpath_condition)"}, typ: "Residual Condition"})
 				}
-				o = op("Filter Scan", nil, links...)
+				o = op("Filter Scan", map[string]string{"seekable_key_size": strconv.Itoa(len(seek))}, links...)
 				o.filtered = filtered(i)
 			} else {
 				o = s

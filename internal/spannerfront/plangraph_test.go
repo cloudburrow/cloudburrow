@@ -71,7 +71,7 @@ func TestGraphToSQL(t *testing.T) {
 		t.Fatal(err)
 	}
 	nodes, _ := planNodes(root)
-	if got := planTree(nodes); !strings.Contains(got, "Recursive Union") || !strings.Contains(got, "Base: Distributed Union(Global)") ||
+	if got := planTree(nodes); !strings.Contains(got, "Recursive Union") || !strings.Contains(got, "Base: Distributed Union\n") ||
 		!strings.Contains(got, "Recursive: Cross Apply") || !strings.Contains(got, "Input: Scan[RecursiveSpoolScan $cb_q0]") {
 		t.Errorf("quantified edge plan:\n%s", got)
 	}

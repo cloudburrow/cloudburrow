@@ -1,6 +1,10 @@
 package compute
 
-import "strconv"
+import (
+	"regexp"
+	"strconv"
+	"strings"
+)
 
 // Health checks (#2153): healthChecks and regionHealthChecks of every type
 // (https://docs.cloud.google.com/load-balancing/docs/health-check-concepts
@@ -156,10 +160,45 @@ func buildHealthCheck(s *Server, x lbCtx, b, old obj) (obj, error) {
 		if x.region != "" {
 			return nil, invalid("Invalid value for field 'resource.sourceRegions': '%v'. Source regions are set only on global health checks.", sr)
 		}
+		if err := checkSourceRegions(sr, typ, o, sub); err != nil {
+			return nil, err
+		}
 		o["sourceRegions"] = toAny(sr)
 	}
 	return o, nil
 }
+
+// checkSourceRegions applies HealthCheck.sourceRegions's restrictions
+// (compute/docs/reference/rest/v1/healthChecks, read 2026-12-01): exactly
+// three regions; not SSL, HTTP2 or gRPC; no TCP request; no proxy header;
+// checkIntervalSec at least 30.
+// The messages are UNVERIFIED (re-read 2026-12-01: the reference quotes none).
+func checkSourceRegions(sr []string, typ string, o, sub obj) error {
+	if len(sr) != 3 {
+		return invalid("Invalid value for field 'resource.sourceRegions': '%v'. Exactly 3 source regions must be specified.", sr)
+	}
+	for _, r := range sr {
+		if !regionNameRE.MatchString(r) {
+			return invalid("Invalid value for field 'resource.sourceRegions': '%s'. Must be a valid region name.", r)
+		}
+	}
+	switch typ {
+	case "SSL", "HTTP2", "GRPC", "GRPC_WITH_TLS":
+		return invalid("Invalid value for field 'resource.type': '%s'. Health checks with source regions do not support this protocol.", typ)
+	}
+	if typ == "TCP" && str(sub, "request") != "" {
+		return invalid("Invalid value for field 'resource.tcpHealthCheck.request': '%s'. Health checks with source regions do not support a TCP request.", str(sub, "request"))
+	}
+	if ph := str(sub, "proxyHeader"); ph != "" && ph != "NONE" {
+		return invalid("Invalid value for field 'resource.%sHealthCheck.proxyHeader': '%s'. Health checks with source regions do not support a proxy header.", strings.ToLower(typ), ph)
+	}
+	if iv := numOr(o, "checkIntervalSec", 5); iv < 30 {
+		return invalid("Invalid value for field 'resource.checkIntervalSec': '%v'. Must be at least 30 with source regions.", iv)
+	}
+	return nil
+}
+
+var regionNameRE = regexp.MustCompile(`^[a-z]+-[a-z]+[0-9]+$`)
 
 // legacyHealthCheck builds an httpHealthCheck or httpsHealthCheck.
 func legacyHealthCheck(defPort float64) func(s *Server, x lbCtx, b, old obj) (obj, error) {

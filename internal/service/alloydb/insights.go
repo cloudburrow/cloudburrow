@@ -57,7 +57,22 @@ type MetricInstance struct {
 	// MachineType is its machine_config.machine_type: one ending in -lssd
 	// (C4A with local SSD) has the ultra-fast cache (#2261).
 	MachineType string
+	// Version is its cluster's database_version, such as POSTGRES_16.
+	Version string
+	// Observability is its advanced query insights' configuration
+	// (#2353).
+	Observability *alloydbpb.Instance_ObservabilityInstanceConfig
 }
+
+// effective is the Query insights configuration the collector follows:
+// Insights, or advanced query insights' settings in its place
+// (EffectiveInsights).
+func (mi MetricInstance) effective() *alloydbpb.Instance_QueryInsightsInstanceConfig {
+	return effectiveInsights(mi.Insights, mi.Observability)
+}
+
+// advanced is whether the instance has advanced query insights on.
+func (mi MetricInstance) advanced() bool { return mi.Observability.GetEnabled() }
 
 // UltraFastCache is whether an instance of machine type has AlloyDB's
 // ultra-fast cache: a C4A machine with local SSD, c4a-highmem-N-lssd
@@ -98,6 +113,10 @@ func (s *Server) MetricInstances(project string) []MetricInstance {
 			mi.Autoscaled = s.autoscale[k].GetConfig().enabled()
 		}
 		mi.Servers, mi.NodeIDs = serversOf(in), NodeIDs(in)
+		mi.Observability = clone(in.GetObservabilityConfig())
+		if c := s.clusters[m[1]]; c != nil && c.GetDatabaseVersion() != alloydbpb.DatabaseVersion_DATABASE_VERSION_UNSPECIFIED {
+			mi.Version = c.GetDatabaseVersion().String()
+		}
 		out = append(out, mi)
 	}
 	return out
@@ -215,6 +234,24 @@ type InstanceStats struct {
 	// read.
 	WALBytes int64
 	HasWAL   bool
+	// Standbys are the standbys streaming from the server now
+	// (pg_stat_replication, #2261).
+	Standbys []StandbyStat
+	// TQF are transparent query forwarding's counts since the server
+	// started, by tqf_query_count's status (completed, fallback,
+	// disqualified), read when HasTQF: a 17 or 18 server's (#2354).
+	TQF    map[string]int64
+	HasTQF bool
+}
+
+// StandbyStat is one WAL sender of a server: its standby's application
+// name (the standby's server, StandbyArgs), address and state (startup,
+// catchup, streaming, backup or stopping), and its flush and replay lag in
+// milliseconds (0 when PostgreSQL has none to report: a standby caught up
+// with an idle primary).
+type StandbyStat struct {
+	ApplicationName, ClientAddr, State string
+	FlushLagMs, ReplayLagMs            int64
 }
 
 // QueryLoad is one normalized query's totals for one user in one
@@ -453,6 +490,8 @@ func (s *Server) NodeStats(ctx context.Context, name string, node int) (Instance
 			ELSE COALESCE((extract(epoch FROM now() - pg_last_xact_replay_timestamp()) * 1000)::bigint, 0) END`).Scan(&st.ReplayLagMs)
 	}
 	s.readStorageReads(ctx, c, &st)
+	s.readStandbys(ctx, c, &st)
+	readForwarding(ctx, c, &st)
 	s.readLoad(ctx, c, &st)
 	if len(st.Databases) < 50 {
 		for i := range st.Databases {
@@ -460,6 +499,35 @@ func (s *Server) NodeStats(ctx context.Context, name string, node int) (Instance
 		}
 	}
 	return st, nil
+}
+
+// readStandbys reads the server's WAL senders (#2261).
+func (s *Server) readStandbys(ctx context.Context, c *pgx.Conn, st *InstanceStats) {
+	rows, err := c.Query(ctx, `SELECT /* `+insightsMarker+` */ COALESCE(application_name, ''), COALESCE(host(client_addr), ''),
+		COALESCE(state, ''), COALESCE((extract(epoch FROM flush_lag) * 1000)::bigint, 0),
+		COALESCE((extract(epoch FROM replay_lag) * 1000)::bigint, 0) FROM pg_stat_replication ORDER BY 1`)
+	if err != nil {
+		return
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var sb StandbyStat
+		if rows.Scan(&sb.ApplicationName, &sb.ClientAddr, &sb.State, &sb.FlushLagMs, &sb.ReplayLagMs) == nil {
+			st.Standbys = append(st.Standbys, sb)
+		}
+	}
+}
+
+// StandbyArgs are a server's own command-line settings for replication
+// (#2261): its cluster_name, which a standby's WAL receiver streams as
+// (PostgreSQL's default application_name for it), so that its primary's
+// pg_stat_replication names the server each WAL sender serves.
+func StandbyArgs(args []string, server string) []string {
+	out := append([]string{}, args...)
+	if len(out) == 0 {
+		out = []string{"postgres"}
+	}
+	return append(out, "-c", "cluster_name="+server)
 }
 
 // cgroupIOStat is the server container's cgroup v2 block IO counters.

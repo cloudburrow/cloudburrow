@@ -25,6 +25,7 @@ func (s *MemorystoreServer) acls() *aclAPI { return &aclAPI{api: s.api, get: s.i
 // Call with mu held.
 func (c *clusters) renderValkey(r *clusterRecord) *memorystorepb.Instance {
 	out := renderValkeyBase(r)
+	out.Endpoints = append(out.Endpoints, c.valkeyUserEndpoints(r)...)
 	if r.AclPolicy != "" {
 		out.AclPolicy = proto.String(r.AclPolicy)
 		out.AclPolicyInfo = valkeyPolicyInfo(c.policyInfo(r))

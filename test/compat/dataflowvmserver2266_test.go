@@ -51,6 +51,13 @@ type vmServer struct {
 // own project's network), and waits until it answers SSH.
 func newVMServer(t *testing.T, ctx context.Context, h *Harness, project, vm string) *vmServer {
 	t.Helper()
+	return newVMServerOn(t, ctx, h, project, vm, "")
+}
+
+// newVMServerOn is newVMServer on the subnetwork subnet of the zone's
+// region ("" the default network).
+func newVMServerOn(t *testing.T, ctx context.Context, h *Harness, project, vm, subnet string) *vmServer {
+	t.Helper()
 	addr := h.Endpoint(EnvCompute) // skips without Compute Engine
 	gcloud := gcloudBinary(t)
 	cli := os.Getenv(EnvCLI)
@@ -76,8 +83,12 @@ func newVMServer(t *testing.T, ctx context.Context, h *Harness, project, vm stri
 		return string(b), err
 	}
 	t.Cleanup(func() { _, _ = run("compute", "instances", "delete", vm, "--zone", vmServerZone) })
-	if out, err := run("compute", "instances", "create", vm, "--zone", vmServerZone, "--machine-type", "e2-medium",
-		"--image-family", "debian-12", "--image-project", "debian-cloud"); err != nil {
+	create := []string{"compute", "instances", "create", vm, "--zone", vmServerZone, "--machine-type", "e2-medium",
+		"--image-family", "debian-12", "--image-project", "debian-cloud"}
+	if subnet != "" {
+		create = append(create, "--subnet", subnet)
+	}
+	if out, err := run(create...); err != nil {
 		t.Fatalf("gcloud compute instances create: %v\n%s", err, out)
 	}
 	out, err := run("compute", "instances", "describe", vm, "--zone", vmServerZone, "--format=value(networkInterfaces[0].networkIP)")
@@ -132,24 +143,33 @@ func (v *vmServer) script(t *testing.T, script, ok string, files ...string) {
 // compute ssh -N -L`.
 func (v *vmServer) tunnel(t *testing.T, local, remote int) {
 	t.Helper()
-	tun := exec.Command(v.bin, append([]string{"compute", "ssh", v.vm, "--project", v.project, "--quiet",
-		"--ssh-flag=-p " + v.sshPort, "--ssh-flag=-o HostName=" + v.sshHost, "--ssh-flag=-N",
-		fmt.Sprintf("--ssh-flag=-L 127.0.0.1:%d:127.0.0.1:%d", local, remote)}, v.sshFlags...)...)
-	tun.Env = v.env
 	out := &syncBuf{}
-	pr, pw := io.Pipe()
-	tun.Stdout, tun.Stderr = pw, pw
-	go func() {
-		sc := bufio.NewScanner(pr)
-		for sc.Scan() {
-			out.add(sc.Text() + "\n")
+	// start runs gcloud compute ssh -N -L; it answers a channel closed when
+	// the process ends. A new VM's sshd may close the first connection (its
+	// guest environment still writing keys), so one that ends before the
+	// tunnel answers is started again.
+	start := func() <-chan struct{} {
+		tun := exec.Command(v.bin, append([]string{"compute", "ssh", v.vm, "--project", v.project, "--quiet",
+			"--ssh-flag=-p " + v.sshPort, "--ssh-flag=-o HostName=" + v.sshHost, "--ssh-flag=-N",
+			fmt.Sprintf("--ssh-flag=-L 127.0.0.1:%d:127.0.0.1:%d", local, remote)}, v.sshFlags...)...)
+		tun.Env = v.env
+		pr, pw := io.Pipe()
+		tun.Stdout, tun.Stderr = pw, pw
+		go func() {
+			sc := bufio.NewScanner(pr)
+			for sc.Scan() {
+				out.add(sc.Text() + "\n")
+			}
+		}()
+		if err := tun.Start(); err != nil {
+			t.Fatal(err)
 		}
-	}()
-	if err := tun.Start(); err != nil {
-		t.Fatal(err)
+		done := make(chan struct{})
+		go func() { _ = tun.Wait(); pw.Close(); close(done) }()
+		t.Cleanup(func() { _ = tun.Process.Kill() })
+		return done
 	}
-	go func() { _ = tun.Wait(); pw.Close() }()
-	t.Cleanup(func() { _ = tun.Process.Kill() })
+	done := start()
 	for deadline := time.Now().Add(time.Minute); ; time.Sleep(time.Second) {
 		c, err := toolDial(fmt.Sprintf("127.0.0.1:%d", local), 5*time.Second)
 		if err == nil {
@@ -158,6 +178,11 @@ func (v *vmServer) tunnel(t *testing.T, local, remote int) {
 		}
 		if time.Now().After(deadline) {
 			t.Fatalf("the SSH tunnel to %s's port %d: %v\n%s", v.vm, remote, err, out.String())
+		}
+		select {
+		case <-done:
+			done = start()
+		default:
 		}
 	}
 }

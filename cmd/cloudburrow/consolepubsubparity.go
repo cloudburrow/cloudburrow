@@ -363,7 +363,7 @@ func subscriptionPageFields(withTopic bool) []console.Field {
 		fields = append(fields, console.Field{Name: "topic", Label: "Pub/Sub topic", Type: "text", Required: true,
 			Help: "The topic to subscribe to: its ID in this project, or projects/{project}/topics/{topic}."})
 	}
-	return append(fields,
+	fields = append(fields,
 		console.Field{Name: "deliveryType", Label: "Delivery type", Type: "radio",
 			Options: []string{deliveryPull, deliveryPush, deliveryBigQuery, deliveryStorage}, Default: deliveryPull,
 			Help: "Pull: subscribers ask for messages. Push: Pub/Sub sends each message to an endpoint as an HTTP POST. " +
@@ -441,6 +441,9 @@ func subscriptionPageFields(withTopic bool) []console.Field {
 			Section: "Transforms", Unavailable: pubsubNoTransforms},
 		pubsubLabelsField("", labelSection, pubsubCreateLabelsHelp),
 	)
+	// Enable authentication and Enable payload unwrapping follow the
+	// endpoint, as on Google's page (#2341).
+	return insertFieldsAfter(fields, "pushAttributes", pushAuthFields("deliveryType="+deliveryPush, "")...)
 }
 
 // subscriptionPageValues turns Create subscription's page fields into the
@@ -453,8 +456,9 @@ func subscriptionPageValues(project string, values map[string]string) map[string
 		out[k] = v
 	}
 	if v, ok := values["deliveryType"]; ok && v != deliveryPush {
-		delete(out, "pushEndpoint")
-		delete(out, "pushAttributes")
+		for _, k := range append([]string{"pushEndpoint", "pushAttributes"}, pushAuthKeys...) {
+			delete(out, k)
+		}
 	}
 	if v, ok := values["retryPolicy"]; ok {
 		if v != retryBackoff {

@@ -133,6 +133,11 @@ type planOp struct {
 	scan bool
 	// filtered is set on a Filter Scan with a residual condition.
 	filtered bool
+	// scanned is SQL counting the rows a Table or Index Scan read, when
+	// they are not the rows it returns (planscan.go); coupled says the
+	// scan's counts have been moved.
+	scanned string
+	coupled bool
 	// affected is set on Apply Mutations, whose rows are the rows the
 	// statement changed.
 	affected bool
@@ -292,6 +297,20 @@ type frag struct {
 	// out is SQL for its output rows once it aggregated; "" while they are
 	// rowsSQL's.
 	out string
+	// using is the USING clause (" USING (c, ...)") of the join whose left
+	// side it is, when it is bound to that join's right side (#2340)
+	using string
+}
+
+// joined is the FROM of a bound fragment joined to the item its rows map
+// to: CROSS JOIN, with the join's conditions in the WHERE clause, or the
+// join's own INNER JOIN ... USING, so that an unqualified USING column in
+// those conditions names the merged column as in the query.
+func (f *frag) joined(item string) string {
+	if f.using != "" {
+		return f.from + " INNER JOIN " + item + f.using
+	}
+	return f.from + " CROSS JOIN " + item
 }
 
 func (f *frag) rowsSQL() string {
@@ -459,12 +478,14 @@ func (b *planBuilder) starCols(e *sqlExpr, items []*planItem) []string {
 
 // distUnion puts the global and local Distributed Union over a fragment.
 func (b *planBuilder) distUnion(o *planOp, f *frag) *planOp {
-	local := op("Distributed Union", map[string]string{"call_type": "Local", "distribution_table": f.root}, rel(o, ""))
+	// as Spanner's plans have them: the local union is marked by its
+	// call_type, the global one names the table it distributes over
+	local := op("Distributed Union", map[string]string{"call_type": "Local"}, rel(o, ""))
 	links := []planLink{rel(local, "")}
 	for _, s := range f.split {
 		links = append(links, planLink{sc: s, typ: "Split Range"})
 	}
-	return op("Distributed Union", map[string]string{"call_type": "Global", "distribution_table": f.root}, links...)
+	return op("Distributed Union", map[string]string{"distribution_table": f.root}, links...)
 }
 
 // gather ends a fragment's distribution: its plan as the root sees it.
@@ -730,7 +751,7 @@ func (b *planBuilder) planSelect(sel *sqlSelect, outer *planScope, cc *countCtx)
 	for _, o := range b.orderFor[sel] {
 		exprs = append(exprs, o.e)
 	}
-	b.joinConds(sel.from, &exprs)
+	b.joinConds(sel.from, scope, &exprs)
 	for _, e := range exprs {
 		b.resolve(e, scope)
 	}
@@ -1120,15 +1141,18 @@ func (b *planBuilder) queryCols(q *sqlQuery) []string {
 	return out
 }
 
-func (b *planBuilder) joinConds(f *sqlFrom, out *[]*sqlExpr) {
+func (b *planBuilder) joinConds(f *sqlFrom, scope *planScope, out *[]*sqlExpr) {
 	if f.kind != fromJoin {
 		if f.kind == fromUnnest {
 			*out = append(*out, f.arr)
 		}
 		return
 	}
-	b.joinConds(f.left, out)
-	b.joinConds(f.right, out)
+	b.joinConds(f.left, scope, out)
+	b.joinConds(f.right, scope, out)
+	if f.on == nil && len(f.using) > 0 {
+		f.on = b.usingOn(f, scope)
+	}
 	if f.on != nil {
 		*out = append(*out, f.on)
 	}
@@ -1260,7 +1284,13 @@ func (b *planBuilder) planFrom(f *sqlFrom, scope *planScope, conds *[]*cond, nee
 	if f.kind != fromJoin {
 		return b.planLeaf(f, scope, conds, needed, cc, bound)
 	}
-	l, err := b.planFrom(f.left, scope, conds, needed, cc, nil)
+	// a RIGHT or FULL join pads its left side with NULLs: a WHERE condition
+	// filters the joined rows, so it cannot go below the join on that side
+	lconds := conds
+	if f.jtype == "RIGHT" || f.jtype == "FULL" {
+		lconds = &[]*cond{}
+	}
+	l, err := b.planFrom(f.left, scope, lconds, needed, cc, nil)
 	if err != nil {
 		return nil, err
 	}
@@ -1292,7 +1322,13 @@ func (b *planBuilder) planFrom(f *sqlFrom, scope *planScope, conds *[]*cond, nee
 	} else {
 		rconds = conds
 	}
-	r, err := b.planFrom(f.right, scope, rconds, needed, cc, l)
+	bl := l
+	if len(f.using) > 0 && f.right.kind != fromJoin {
+		c := *l
+		c.using = " USING (" + strings.Join(f.using, ", ") + ")"
+		bl = &c
+	}
+	r, err := b.planFrom(f.right, scope, rconds, needed, cc, bl)
 	if err != nil {
 		return nil, err
 	}
@@ -1332,7 +1368,7 @@ func (b *planBuilder) planFrom(f *sqlFrom, scope *planScope, conds *[]*cond, nee
 		if outerJoin {
 			dname = "Distributed Outer Apply"
 		}
-		out.op = op(dname, map[string]string{"distribution_table": r.root}, rel(batch, "Input"), rel(mapSide, "Map"))
+		out.op = op(dname, nil, rel(batch, "Input"), rel(mapSide, "Map"))
 	} else {
 		in := b.gather(l)
 		out.op = op(name, nil, rel(in, "Input"), rel(r.op, "Map"))
@@ -1343,11 +1379,14 @@ func (b *planBuilder) planFrom(f *sqlFrom, scope *planScope, conds *[]*cond, nee
 }
 
 func (b *planBuilder) onSQL(f *sqlFrom) string {
-	if f.on != nil {
-		return " ON " + b.text(f.on)
-	}
+	// a USING join keeps its own text: the engine merges its columns (an
+	// unqualified one names the merged column, COALESCE after a FULL join);
+	// f.on is its equalities (usingOn), which the plan applies
 	if len(f.using) > 0 {
 		return " USING (" + strings.Join(f.using, ", ") + ")"
+	}
+	if f.on != nil {
+		return " ON " + b.text(f.on)
 	}
 	return " ON TRUE"
 }
@@ -1495,7 +1534,7 @@ func (b *planBuilder) planLeaf(f *sqlFrom, scope *planScope, conds *[]*cond, nee
 		u := op("Array Unnest", nil, planLink{sc: b.scalar(f.arr, nil), typ: ""})
 		out := &frag{op: u, items: []*planItem{it}, from: b.itemSQL(f)}
 		if bound != nil {
-			out.from = bound.from + " CROSS JOIN " + b.itemSQL(f)
+			out.from = bound.joined(b.itemSQL(f))
 			out.conds = bound.conds
 			u.rows = cc.count(out.rowsSQL())
 			u.execs = cc.count(bound.rowsSQL())
@@ -1627,7 +1666,7 @@ func (b *planBuilder) access(it *planItem, scope *planScope, conds *[]*cond, nee
 		}
 	}
 	key := keyOf(ix)
-	seekConds, _ := b.seek(it, key, local, boundItems)
+	seekConds, seekN := b.seek(it, key, local, boundItems)
 	var residual, later []*cond
 	for _, c := range local {
 		if containsCond(seekConds, c) {
@@ -1660,7 +1699,7 @@ func (b *planBuilder) access(it *planItem, scope *planScope, conds *[]*cond, nee
 		if bound == nil {
 			return cc.count("SELECT 1 FROM " + itemSQL + whereSQL(condSQL(cs)))
 		}
-		return cc.count("SELECT 1 FROM " + bound.from + " CROSS JOIN " + itemSQL + whereSQL(append(append([]string{}, bound.conds...), condSQL(cs)...)))
+		return cc.count("SELECT 1 FROM " + bound.joined(itemSQL) + whereSQL(append(append([]string{}, bound.conds...), condSQL(cs)...)))
 	}
 	execs := ""
 	if bound != nil {
@@ -1709,7 +1748,7 @@ func (b *planBuilder) access(it *planItem, scope *planScope, conds *[]*cond, nee
 		if len(residual) > 0 {
 			links = append(links, planLink{sc: b.condScalar(residual, nil), typ: "Residual Condition"})
 		}
-		o = op("Filter Scan", nil, links...)
+		o = op("Filter Scan", map[string]string{"seekable_key_size": seekableKeySize(seekConds, seekN, len(key))}, links...)
 		o.rows, o.execs = count(append(append([]*cond{}, seekConds...), residual...)), execs
 		o.filtered = len(residual) > 0
 	}
@@ -1756,12 +1795,12 @@ func (b *planBuilder) access(it *planItem, scope *planScope, conds *[]*cond, nee
 		if len(later) > 0 {
 			tlinks = append(tlinks, planLink{sc: b.condScalar(later, nil), typ: "Residual Condition"})
 		}
-		fs := op("Filter Scan", nil, tlinks...)
+		fs := op("Filter Scan", map[string]string{"seekable_key_size": strconv.Itoa(len(t.pk))}, tlinks...)
 		fs.rows, fs.execs = count(allConds), execs
 		fs.filtered = len(later) > 0
 		ca := op("Cross Apply", nil, rel(bs, "Input"), rel(fs, "Map"))
 		ca.rows = fs.rows
-		dca := op("Distributed Cross Apply", map[string]string{"distribution_table": t.name}, rel(batch, "Input"), rel(ca, "Map"))
+		dca := op("Distributed Cross Apply", nil, rel(batch, "Input"), rel(ca, "Map"))
 		dca.rows = fs.rows
 		f.op, f.dist, f.root, f.split, f.keyOrder = dca, false, "", nil, nil
 		f.conds = condSQL(allConds)
@@ -1792,7 +1831,7 @@ func (b *planBuilder) sample(f *frag, it *planItem, cc *countCtx, bound *frag) {
 	if bound == nil {
 		o.rows = cc.count("SELECT 1 FROM " + sampled)
 	} else {
-		o.rows = cc.count("SELECT 1 FROM " + bound.from + " CROSS JOIN " + sampled + whereSQL(bound.conds))
+		o.rows = cc.count("SELECT 1 FROM " + bound.joined(sampled) + whereSQL(bound.conds))
 		o.execs = cc.count(bound.rowsSQL())
 	}
 	f.op, f.dist, f.root, f.split, f.keyOrder = o, false, "", nil, nil
@@ -2005,6 +2044,7 @@ func (b *planBuilder) render(e *sqlExpr) string {
 // planNodes numbers the plan's nodes depth first, as Spanner does, and
 // returns them with each relational operator's node.
 func planNodes(root *planOp) ([]*spannerpb.PlanNode, map[*planOp]*spannerpb.PlanNode) {
+	coupleScans(root, map[*planOp]bool{})
 	var nodes []*spannerpb.PlanNode
 	byOp := map[*planOp]*spannerpb.PlanNode{}
 	var addOp func(o *planOp) int32
@@ -2137,7 +2177,7 @@ func (b *planBuilder) recursiveUnion(f *sqlFrom, it *planItem, q *graphQuant, cc
 	for i, c := range e.Source.EdgeCols {
 		seek = append(seek, "($"+c+" = $"+q.alias+"."+e.Dest.EdgeCols[i]+")")
 	}
-	fs := residual(op("Filter Scan", nil, rel(ms, ""), planLink{sc: &planScalar{name: "Function", desc: strings.Join(seek, " AND ")}, typ: "Seek Condition"}))
+	fs := residual(op("Filter Scan", map[string]string{"seekable_key_size": strconv.Itoa(len(seek))}, rel(ms, ""), planLink{sc: &planScalar{name: "Function", desc: strings.Join(seek, " AND ")}, typ: "Seek Condition"}))
 	fs.rows, fs.execs = ms.rows, spool.rows
 	ca := op("Cross Apply", nil, rel(spool, "Input"), rel(b.distUnion(fs, &frag{root: root}), "Map"))
 	ca.rows, ca.execs = ms.rows, spool.execs
@@ -2149,4 +2189,91 @@ func (b *planBuilder) recursiveUnion(f *sqlFrom, it *planItem, q *graphQuant, cc
 		o.rows = count(q.min, q.max)
 	}
 	return &frag{op: o, items: []*planItem{it}, from: b.itemSQL(f)}
+}
+
+// usingOn is the condition a join's USING (c, ...) stands for (#2340):
+// key(left, c) = key(right, c) AND ..., parsed from text appended to the
+// statement's source so the expression has a text for the counts like any
+// other. Spanner plans a USING join as the same join written ON those
+// equalities: the inner side seeks on the keys, a Hash or Merge Join has
+// them as its Condition. It is nil when a column has no qualified item on
+// either side, and the join is then planned without its keys, as before.
+func (b *planBuilder) usingOn(f *sqlFrom, scope *planScope) *sqlExpr {
+	var parts []string
+	for _, c := range f.using {
+		l, r := b.usingKey(f.left, c, scope), b.usingKey(f.right, c, scope)
+		if l == "" || r == "" {
+			return nil
+		}
+		parts = append(parts, l+" = "+r)
+	}
+	e, err := b.ps.appendExpr(strings.Join(parts, " AND "))
+	if err != nil {
+		return nil
+	}
+	return e
+}
+
+// usingKey is the text of column c of FROM item f, as a USING join on f
+// reads it. Google's query syntax page (USING clause, read 2026-11-30):
+// "If the join is an INNER JOIN or a LEFT OUTER JOIN, the output columns
+// are populated from the values in the first table. If the join is a RIGHT
+// OUTER JOIN, the output columns are populated from the values in the
+// second table. If the join is a FULL OUTER JOIN, the output columns are
+// populated by coalescing the values from the left and right tables in
+// that order." PostgreSQL merges a USING column the same way (its
+// parse_clause.c: the left column, the right one for RIGHT, COALESCE for
+// FULL), and the emulator returns the same rows in both dialects
+// (TestSpannerQueryPlansJoinUsing). So after a FULL JOIN ... USING (c), a
+// later USING (c) joins on COALESCE(left.c, right.c). A join that does not
+// merge c (ON, CROSS, a comma) has c on one side only; it is "" when no
+// item names it.
+func (b *planBuilder) usingKey(f *sqlFrom, c string, scope *planScope) string {
+	if f.kind != fromJoin {
+		for _, it := range b.itemsOf(f, scope) {
+			if it.from == f && it.alias != "" && it.has(c) {
+				return b.sqlName(it.alias) + "." + b.sqlName(it.canonical(c))
+			}
+		}
+		return ""
+	}
+	merged := false
+	for _, u := range f.using {
+		if strings.EqualFold(u, c) {
+			merged = true
+		}
+	}
+	if !merged {
+		if l := b.usingKey(f.left, c, scope); l != "" {
+			return l
+		}
+		return b.usingKey(f.right, c, scope)
+	}
+	l, r := b.usingKey(f.left, c, scope), b.usingKey(f.right, c, scope)
+	if l == "" || r == "" {
+		return ""
+	}
+	switch f.jtype {
+	case "RIGHT":
+		return r
+	case "FULL":
+		return "COALESCE(" + l + ", " + r + ")"
+	}
+	return l
+}
+
+// sqlName is a name as the statement's dialect writes it: bare when it can
+// be, quoted otherwise.
+func (b *planBuilder) sqlName(n string) string {
+	bare := n != ""
+	for i, c := range n {
+		if !(c == '_' || c >= 'a' && c <= 'z' || !b.schema.pg && c >= 'A' && c <= 'Z' || i > 0 && c >= '0' && c <= '9') {
+			bare = false
+		}
+	}
+	u := strings.ToUpper(n)
+	if bare && !reservedSQL[u] && (b.schema.pg || !reservedGoogleSQL[u]) {
+		return n
+	}
+	return quoteIdent(n, b.schema.pg)
 }

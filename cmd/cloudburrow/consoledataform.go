@@ -259,7 +259,7 @@ func (p dataformProvider) repositoryDetail(ctx context.Context, s *dataform.Serv
 	gitGroup := console.PropertyGroup{Heading: "Git connection", Properties: []console.Property{{Label: "Remote", Value: "Not connected: the repository keeps its code in Dataform's own Git repository."}}}
 	if git != nil {
 		gitGroup.Properties = []console.Property{{Label: "Remote Git repository URL", Value: git.GetUrl()},
-			{Label: "Default remote branch name", Value: git.GetDefaultBranch()}}
+			{Label: "Default remote branch name", Value: git.GetEffectiveDefaultBranch()}}
 		switch ac := dataformAccountConnector(ctx, s, name); {
 		case git.GetSshAuthenticationConfig() != nil:
 			gitGroup.Properties = append(gitGroup.Properties, console.Property{Label: "Authentication method", Value: "SSH"},
@@ -716,9 +716,15 @@ func (p dataformProvider) workspaceDetail(ctx context.Context, s *dataform.Serve
 	ahead := "—"
 	if ab, err := s.FetchGitAheadBehind(ctx, &dfpb.FetchGitAheadBehindRequest{Name: ws}); err == nil {
 		ahead = fmt.Sprintf("%d ahead, %d behind", ab.GetCommitsAhead(), ab.GetCommitsBehind())
-		changes.Note = "Commits: " + ahead + " the default branch."
-		if repo.GetGitRemoteSettings() != nil {
-			changes.Note = "Commits: " + ahead + " " + dataformWorkspaceRemoteBranch(ctx, s, repo, ws) + "."
+		target := "the default branch"
+		if b := dataformRemoteBranch(ctx, s, repo, ws); b != "" {
+			target = b
+		}
+		changes.Note = "Commits: " + ahead + " " + target + "."
+		if len(changes.Items) == 0 && ab.GetCommitsAhead() == 0 && ab.GetCommitsBehind() == 0 {
+			// Google's status for a workspace that is an exact copy of
+			// its branch (dataformGitSync).
+			ahead = dataformUpToDate + " (" + ahead + ")"
 		}
 	}
 
@@ -956,14 +962,6 @@ func (p dataformProvider) DetailActions(ctx context.Context, project string, pth
 	}
 	switch {
 	case pth[1] == "workspaces" && len(pth) == 3:
-		// Google's labels: a Dataform repository's workspace pushes to and
-		// pulls from its default branch; one whose repository is connected
-		// to a remote names the branch (dataform/docs/version-control).
-		push, pull := "Push to default branch", "Pull from default branch"
-		if repo.GetGitRemoteSettings() != nil {
-			b := dataformWorkspaceRemoteBranch(ctx, s, repo, name)
-			push, pull = "Push to "+b, "Pull from "+b
-		}
 		acts := []console.Action{
 			{ID: "compile", Label: "Compile"},
 			{ID: "execute", Label: "Start execution", Title: "Execute", Submit: "Start execution", Fields: dataformSelectionFields(nil)},
@@ -971,8 +969,6 @@ func (p dataformProvider) DetailActions(ctx context.Context, project string, pth
 				{Name: "message", Label: "Commit message", Type: "textarea", Required: true},
 				{Name: "authorName", Label: "Author name", Type: "text", Required: true, Default: "CloudBurrow user"},
 				{Name: "authorEmail", Label: "Author email", Type: "text", Required: true, Default: "user@example.com"}}},
-			{ID: "push", Label: push},
-			{ID: "pull", Label: pull},
 			{ID: "reset", Label: "Revert all changes", Destructive: true, ConfirmStyle: console.DeleteConfirmClick, Confirm: "Every uncommitted change in the workspace is discarded."},
 			p.createFileAction(),
 			{ID: "createdir", Label: "Create directory", Linked: true, Fields: []console.Field{{Name: "path", Label: "Directory path", Type: "text", Required: true}}},
@@ -982,6 +978,16 @@ func (p dataformProvider) DetailActions(ctx context.Context, project string, pth
 			{ID: "install", Label: "Install packages", Confirm: "npm installs the packages package.json names into the workspace's node_modules."},
 			{ID: "deleteworkspace", Label: "Delete", Destructive: true, Leaves: true, Confirm: "The workspace's uncommitted changes are lost."},
 		}
+		// Push and Pull are shown as Google shows them (dataformGitSync).
+		g := dataformGitState(ctx, s, name)
+		var git []console.Action
+		if g.showPush() {
+			git = append(git, console.Action{ID: "push", Label: dataformPushLabel(ctx, s, repo, name), Unavailable: g.pushUnavailable()})
+		}
+		if g.showPull() {
+			git = append(git, console.Action{ID: "pull", Label: dataformPullLabel(ctx, s, repo, name), Unavailable: g.pullUnavailable()})
+		}
+		acts = append(acts[:3], append(git, acts[3:]...)...)
 		return append(acts, dataformBranchActions(ctx, s, name)...)
 	case pth[1] == "workspaces" && len(pth) == 5 && pth[3] == "files":
 		resp, err := s.ReadFile(ctx, &dfpb.ReadFileRequest{Workspace: name, Path: pth[4]})
@@ -1040,7 +1046,7 @@ func (dataformProvider) settingsAction(repo *dfpb.Repository) console.Action {
 
 func (dataformProvider) connectGitAction(ctx context.Context, s *dataform.Server, repo *dfpb.Repository) console.Action {
 	g := repo.GetGitRemoteSettings()
-	branch := g.GetDefaultBranch()
+	branch := g.GetEffectiveDefaultBranch()
 	if branch == "" {
 		branch = "main"
 	}
@@ -1049,30 +1055,13 @@ func (dataformProvider) connectGitAction(ctx context.Context, s *dataform.Server
 		auth, secret = "ssh", c.GetUserPrivateKeySecretVersion()
 	}
 	act := console.Action{ID: "connectgit", Label: "Connect with Git", Title: "Link to remote repository", Submit: "Link"}
-	branchField := console.Field{Name: "branch", Label: "Default remote branch name", Type: "text", Required: true, Default: branch,
-		Help: "The main development branch of the remote Git repository."}
 	if g != nil {
-		// Edit Git connection: the branch is chosen from the remote's
-		// branches, as Google's "select your remote repository and the
-		// default branch" (dataform/docs/connect-repository).
 		act.Label, act.Submit = "Edit Git connection", "Update"
-		switch branches, err := dataformRemoteBranches(ctx, s, repo.GetName()); {
-		case err != nil:
-			branchField.Help = "The remote's branches cannot be listed (" + consoleErr(err) + "): type the branch's name."
-		case len(branches) == 0:
-			branchField.Help = "The remote has no branches yet: the first Push to it creates this one."
-		default:
-			if !slices.Contains(branches, branch) {
-				branches = append([]string{branch}, branches...)
-			}
-			branchField.Type, branchField.Options = "select", branches
-			branchField.Help = "The remote's branches. A workspace pulls from this branch and pushes to it."
-		}
 	}
-	act.Fields = []console.Field{
+	act.Fields = append([]console.Field{
 		{Name: "url", Label: "Remote Git repository URL", Type: "text", Required: true, Default: g.GetUrl(),
 			Help: "HTTPS: a Secure Source Manager repository of this instance (its git_https URI). SSH: ssh://USER@HOST:PORT/PATH or USER@HOST:PATH, on any git host you can reach, with its public host key."},
-		branchField,
+	}, append(dataformBranchFields(ctx, s, repo, branch), []console.Field{
 		{Name: "auth", Label: "Authentication method", Type: "radio", Default: auth, Options: []string{"https", "ssh", "account"},
 			OptionLabels: map[string]string{"https": "HTTPS", "ssh": "SSH", "account": "Personal authentication (Developer Connect account connector)"}},
 		{Name: "secret", Label: "Secret", Type: "text", ShowWhen: "auth=https", Default: secret,
@@ -1082,41 +1071,8 @@ func (dataformProvider) connectGitAction(ctx context.Context, s *dataform.Server
 		{Name: "hostKey", Label: "SSH public host key value", Type: "textarea", ShowWhen: "auth=ssh", Default: g.GetSshAuthenticationConfig().GetHostPublicKey(),
 			Help: "The Git host's public key, as in known_hosts: TYPE BASE64 (for example ssh-ed25519 AAAA…)."},
 		{Name: "connector", Label: "Account connector", Type: "text", ShowWhen: "auth=account",
-			Help: "projects/PROJECT/locations/LOCATION/accountConnectors/CONNECTOR: each user connects their account in Developer Connect, and Git runs with their own token."}}
+			Help: "projects/PROJECT/locations/LOCATION/accountConnectors/CONNECTOR: each user connects their account in Developer Connect, and Git runs with their own token."}}...)...)
 	return act
-}
-
-// dataformRemoteBranches are a connected repository's remote branches
-// (FetchRemoteBranches), read with a time limit so an unreachable remote
-// does not hold the page.
-func dataformRemoteBranches(ctx context.Context, s *dataform.Server, repo string) ([]string, error) {
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
-	defer cancel()
-	resp, err := s.FetchRemoteBranches(ctx, &dfpb.FetchRemoteBranchesRequest{Name: repo})
-	if err != nil {
-		return nil, err
-	}
-	return resp.GetBranches(), nil
-}
-
-// dataformWorkspaceRemoteBranch is the remote branch a workspace of a
-// connected repository pulls from and pushes to, as PullGitCommits and
-// PushGitCommits choose it: a branch-managed workspace's checked-out
-// branch, else the workspace's original branch, else the repository's
-// default branch.
-func dataformWorkspaceRemoteBranch(ctx context.Context, s *dataform.Server, repo *dfpb.Repository, ws string) string {
-	w := dataformBetaWorkspace(ctx, s, ws)
-	if w.GetEnableBranchManagement() {
-		if out, err := s.CallBeta(ctx, "FetchCurrentWorkspaceBranch", &b1pb.FetchCurrentWorkspaceBranchRequest{Name: ws}); err == nil {
-			if b := out.(*b1pb.FetchCurrentWorkspaceBranchResponse).GetBranchName(); b != "" {
-				return b
-			}
-		}
-	}
-	if b := w.GetOriginalBranch(); b != "" {
-		return b
-	}
-	return repo.GetGitRemoteSettings().GetDefaultBranch()
 }
 
 // dataformAccountConnector is a repository's v1beta1 account connector.
@@ -1283,7 +1239,12 @@ func (p dataformProvider) actOnRepository(ctx context.Context, s *dataform.Serve
 			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"workspace_compilation_overrides"}}})
 		return err
 	case "connectgit":
-		g := &b1pb.Repository_GitRemoteSettings{Url: strings.TrimSpace(values["url"]), DefaultBranch: strings.TrimSpace(values["branch"])}
+		branch := strings.TrimSpace(values["branch"])
+		if branch == "" {
+			// Edit Git connection's "Another branch" choice.
+			branch = strings.TrimSpace(values["otherBranch"])
+		}
+		g := &b1pb.Repository_GitRemoteSettings{Url: strings.TrimSpace(values["url"]), DefaultBranch: branch}
 		switch values["auth"] {
 		case "ssh":
 			g.SshAuthenticationConfig = &b1pb.Repository_GitRemoteSettings_SshAuthenticationConfig{
@@ -1338,9 +1299,15 @@ func (p dataformProvider) actOnWorkspace(ctx context.Context, s *dataform.Server
 			Author: &dfpb.CommitAuthor{Name: strings.TrimSpace(values["authorName"]), EmailAddress: strings.TrimSpace(values["authorEmail"])}})
 		return err
 	case "push":
+		if why := dataformGitState(ctx, s, ws).pushRefused(); why != "" {
+			return errors.New(why)
+		}
 		_, err := s.PushGitCommits(ctx, &dfpb.PushGitCommitsRequest{Name: ws})
 		return err
 	case "pull":
+		if why := dataformGitState(ctx, s, ws).pullRefused(); why != "" {
+			return errors.New(why)
+		}
 		_, err := s.PullGitCommits(ctx, &dfpb.PullGitCommitsRequest{Name: ws, Author: &dfpb.CommitAuthor{Name: "CloudBurrow user", EmailAddress: "user@example.com"}})
 		return err
 	case "reset":
@@ -1375,3 +1342,158 @@ var (
 	_ console.Driller   = dataformProvider{}
 	_ console.PathActor = dataformProvider{}
 )
+
+// dataformBranchField is Connect with Git's Default remote branch name: a
+// text field, as Google's HTTPS and SSH connections take it, until the
+// repository is connected; then the remote's branches
+// (FetchRemoteBranches) to choose from, as Google's Developer Connect
+// connection offers them, with Another branch for one the remote does not
+// have yet (#2299).
+func dataformBranchFields(ctx context.Context, s *dataform.Server, repo *dfpb.Repository, branch string) []console.Field {
+	f := []console.Field{{Name: "branch", Label: "Default remote branch name", Type: "text", Required: true, Default: branch,
+		Help: "The remote's main development branch, such as main."}}
+	if repo.GetGitRemoteSettings() == nil {
+		return f
+	}
+	// A remote that does not answer leaves the text field, saying why, not
+	// a page that never draws.
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	resp, err := s.FetchRemoteBranches(ctx, &dfpb.FetchRemoteBranchesRequest{Name: repo.GetName()})
+	switch {
+	case err != nil:
+		f[0].Help = "The remote's branches cannot be listed (" + consoleErr(err) + "): type the branch's name."
+		return f
+	case len(resp.GetBranches()) == 0:
+		f[0].Help = "The remote has no branches yet: the first Push to it creates this one."
+		return f
+	}
+	opts := append([]string{}, resp.GetBranches()...)
+	if !slices.Contains(opts, branch) {
+		// The default branch the remote does not have (yet) stays chosen.
+		opts = append(opts, branch)
+		sort.Strings(opts)
+	}
+	return []console.Field{
+		{Name: "branch", Label: "Default remote branch name", Type: "select", Default: branch,
+			Options: append(opts, ""), OptionLabels: map[string]string{"": "Another branch…"},
+			Help: "The branches of " + repo.GetGitRemoteSettings().GetUrl() + ". For a branch it does not have, or another Remote Git repository URL, choose Another branch."},
+		{Name: "otherBranch", Label: "Branch name", Type: "text", Required: true, ShowWhen: "!branch",
+			Help: "The remote's main development branch, such as main."}}
+}
+
+// dataformRemoteBranch is the remote branch a workspace of a connected
+// repository pulls from and pushes to when the request names none: its
+// checked-out branch with branch management, else its original branch,
+// else the repository's default branch; "" for a repository without a
+// remote, whose console says "default branch".
+func dataformRemoteBranch(ctx context.Context, s *dataform.Server, repo *dfpb.Repository, ws string) string {
+	g := repo.GetGitRemoteSettings()
+	if g == nil {
+		return ""
+	}
+	if w := dataformBetaWorkspace(ctx, s, ws); w != nil {
+		if w.GetEnableBranchManagement() {
+			if out, err := s.CallBeta(ctx, "FetchCurrentWorkspaceBranch", &b1pb.FetchCurrentWorkspaceBranchRequest{Name: ws}); err == nil {
+				if b := out.(*b1pb.FetchCurrentWorkspaceBranchResponse).GetBranchName(); b != "" {
+					return b
+				}
+			}
+		}
+		if b := w.GetOriginalBranch(); b != "" {
+			return b
+		}
+	}
+	return g.GetEffectiveDefaultBranch()
+}
+
+// dataformPushLabel and dataformPullLabel are Google's: "Push to default
+// branch" in a Dataform repository, "Push to your-branch-name" in a
+// connected one (docs.cloud.google.com/dataform/docs/version-control).
+func dataformPushLabel(ctx context.Context, s *dataform.Server, repo *dfpb.Repository, ws string) string {
+	if b := dataformRemoteBranch(ctx, s, repo, ws); b != "" {
+		return "Push to " + b
+	}
+	return "Push to default branch"
+}
+
+func dataformPullLabel(ctx context.Context, s *dataform.Server, repo *dfpb.Repository, ws string) string {
+	if b := dataformRemoteBranch(ctx, s, repo, ws); b != "" {
+		return "Pull from " + b
+	}
+	return "Pull from default branch"
+}
+
+// dataformGitSync is a workspace's state against its remote branch, which
+// decides Push and Pull as Google's console does
+// (docs.cloud.google.com/dataform/docs/version-control, read 2026-11-30,
+// #2299): "Dataform displays the Push option after you commit changes",
+// available "if you have no uncommitted changes in your workspace"; "If
+// your development workspace is out of sync with your repository,
+// Dataform displays the Pull option", available "if you have no
+// uncommitted or unpushed committed changes in your workspace"; and "When
+// the files in your workspace are an exact copy of your default or
+// tracking branch, Dataform displays the Workspace is up to date status".
+type dataformGitSync struct {
+	dirty         bool
+	known         bool // ahead and behind were read
+	ahead, behind int32
+}
+
+const (
+	dataformUncommitted = "Commit or revert the workspace's uncommitted changes first: Push and Pull are available when the workspace has none."
+	dataformUnpushed    = "Push the workspace's committed changes first: Pull is available when the workspace has no unpushed commits."
+	dataformNothingPush = "The workspace has no committed changes to push."
+	dataformUpToDate    = "Workspace is up to date"
+)
+
+func dataformGitState(ctx context.Context, s *dataform.Server, ws string) dataformGitSync {
+	var g dataformGitSync
+	if resp, err := s.FetchFileGitStatuses(ctx, &dfpb.FetchFileGitStatusesRequest{Name: ws}); err == nil {
+		g.dirty = len(resp.GetUncommittedFileChanges()) > 0
+	}
+	if ab, err := s.FetchGitAheadBehind(ctx, &dfpb.FetchGitAheadBehindRequest{Name: ws}); err == nil {
+		g.known, g.ahead, g.behind = true, ab.GetCommitsAhead(), ab.GetCommitsBehind()
+	}
+	return g
+}
+
+// showPush: after a commit, while there is one to push. When the remote
+// cannot be read, both are shown and the API answers.
+func (g dataformGitSync) showPush() bool { return !g.known || g.ahead > 0 }
+
+// showPull: while the remote branch has commits the workspace lacks.
+func (g dataformGitSync) showPull() bool { return !g.known || g.behind > 0 }
+
+func (g dataformGitSync) pushUnavailable() string {
+	if g.dirty {
+		return dataformUncommitted
+	}
+	return ""
+}
+
+func (g dataformGitSync) pullUnavailable() string {
+	if g.dirty {
+		return dataformUncommitted
+	}
+	if g.ahead > 0 {
+		return dataformUnpushed
+	}
+	return ""
+}
+
+// pushRefused and pullRefused are why the provider refuses an action the
+// page would not offer.
+func (g dataformGitSync) pushRefused() string {
+	if !g.showPush() {
+		return dataformNothingPush
+	}
+	return g.pushUnavailable()
+}
+
+func (g dataformGitSync) pullRefused() string {
+	if !g.showPull() {
+		return "The workspace has nothing to pull: it is not behind its remote branch."
+	}
+	return g.pullUnavailable()
+}

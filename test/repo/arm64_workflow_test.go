@@ -77,8 +77,9 @@ func TestArm64WorkflowRunsNightlyOnArm64(t *testing.T) {
 		// bigquery-emulator only builds the embedded emulator binaries, once
 		// per run and from ci.yml's cache (#1130); it cross-compiles, so it
 		// runs on the runner ci.yml's build uses. Every other job tests arm64.
+		// durations only reads the run's jobs from the API.
 		wantRunner := "ubuntu-24.04-arm"
-		if name == "bigquery-emulator" {
+		if name == "bigquery-emulator" || name == "durations" {
 			wantRunner = "ubuntu-latest"
 		}
 		if m := runsOn.FindStringSubmatch(j); m == nil || m[1] != wantRunner {
@@ -100,16 +101,36 @@ func TestArm64WorkflowRunsCheckUpAndACompatSubset(t *testing.T) {
 		"make build",
 		"./bin/cloudburrow up --detach",
 		"./bin/cloudburrow wait",
-		"go test -tags=compat",
-		`-run "$TESTS"`,
+		// compat.test, compiled once by compat-binary, run as go test
+		// would run it (.github/scripts/test-bin.sh).
+		"go test -c -tags=compat -o \"$RUNNER_TEMP/compat/compat.test\" ./test/compat/",
+		". .github/scripts/test-bin.sh",
+		`test_bin "$COMPAT_TEST" test/compat -count=1 -timeout 10m -v -run "$TESTS"`,
 		// The skip guard: every selected test must have passed.
-		`go test -tags=compat -list "$TESTS"`,
+		`test_bin "$COMPAT_TEST" test/compat -list "$TESTS"`,
 		`grep -q -- "^--- PASS: $t ("`,
 		"kind delete cluster",
 		"kind export logs",
 	} {
 		if !strings.Contains(all, want) {
 			t.Errorf("arm64.yml does not contain %q", want)
+		}
+	}
+	// The cluster job runs the build and compat-binary jobs' binaries,
+	// with no Go build of its own: make build and compat.test's compile
+	// were 11 of its 12 to 14 minutes (run 46453118238).
+	cluster := jobs["cluster"]
+	if !strings.Contains(cluster, "needs: [build, compat-binary]") {
+		t.Error("arm64.yml's cluster job does not need build and compat-binary")
+	}
+	for _, never := range []string{"make build", "go build", "go test"} {
+		if strings.Contains(cluster, never) {
+			t.Errorf("arm64.yml's cluster job runs %s; it runs the binaries built before it", never)
+		}
+	}
+	for _, artifact := range []string{"name: arm64-cli", "name: arm64-compat-test"} {
+		if !strings.Contains(cluster, artifact) {
+			t.Errorf("arm64.yml's cluster job does not download %s", artifact)
 		}
 	}
 	// The subset names official-SDK tests that exist in test/compat.
@@ -152,10 +173,11 @@ func TestArm64WorkflowRunsCheckUpAndACompatSubset(t *testing.T) {
 	}
 }
 
-// The check job is make check and make build in parts (#2273): fmt-check
-// and vet, every test-race-shard numbered shard of one RACE_SHARDS, one
-// wasm shard per Makefile WASM_PKGS entry, and the build, so that nothing
-// make check runs is dropped; and each part has at most 15 minutes.
+// The check job is make check in parts (#2273): fmt-check and vet, every
+// test-race-shard numbered shard of one RACE_SHARDS and one wasm shard per
+// Makefile WASM_PKGS entry, so that nothing make check runs is dropped;
+// and each part has at most 15 minutes. make build, with its arm64 check,
+// is the build job's.
 func TestArm64WorkflowCheckCoversMakeCheckInParts(t *testing.T) {
 	_, jobs := workflowJobs(t, "arm64.yml")
 	j, ok := jobs["check"]
@@ -183,11 +205,8 @@ func TestArm64WorkflowCheckCoversMakeCheckInParts(t *testing.T) {
 	if !has("make fmt-check vet") {
 		t.Errorf("the check job does not run make fmt-check vet: %q", all)
 	}
-	if !strings.Contains(j, "\n              make build\n") {
-		t.Error("the check job does not run make build")
-	}
-	if !strings.Contains(j, "GOARCH=arm64") {
-		t.Error("the check job does not check that bin/cloudburrow is arm64")
+	if b := jobs["build"]; !strings.Contains(b, "\n          make build\n") || !strings.Contains(b, "GOARCH=arm64") {
+		t.Error("arm64.yml's build job does not run make build and check that bin/cloudburrow is arm64")
 	}
 	shards := 0
 	for _, r := range all {
@@ -218,8 +237,8 @@ func TestArm64WorkflowCheckCoversMakeCheckInParts(t *testing.T) {
 			t.Errorf("the check job does not run %q", want)
 		}
 	}
-	if got := len(all); got != 2+shards+wasm {
-		t.Errorf("the check job has %d parts; want fmt-check and vet, %d race shards, %d wasm shards and build: %q", got, shards, wasm, all)
+	if got := len(all); got != 1+shards+wasm {
+		t.Errorf("the check job has %d parts; want fmt-check and vet, %d race shards and %d wasm shards: %q", got, shards, wasm, all)
 	}
 }
 
@@ -253,7 +272,8 @@ func TestArm64WorkflowPinsActionsLikeCI(t *testing.T) {
 	}
 }
 
-// The workflow asks for nothing beyond reading the repository.
+// The workflow asks for nothing beyond reading the repository, and the
+// durations job for reading the run's jobs too.
 func TestArm64WorkflowHasMinimalPermissions(t *testing.T) {
 	b, err := os.ReadFile(filepath.Join("..", "..", ".github", "workflows", "arm64.yml"))
 	if err != nil {
@@ -262,7 +282,16 @@ func TestArm64WorkflowHasMinimalPermissions(t *testing.T) {
 	if !strings.Contains(string(b), "\npermissions:\n  contents: read\n\n") {
 		t.Error("arm64.yml does not set top-level permissions to contents: read")
 	}
-	if n := strings.Count(string(b), "permissions:"); n != 1 {
-		t.Errorf("arm64.yml has %d permissions blocks; want the one top-level contents: read", n)
+	if n := strings.Count(string(b), "permissions:"); n != 2 {
+		t.Errorf("arm64.yml has %d permissions blocks; want the top-level contents: read and durations'", n)
+	}
+	_, jobs := workflowJobs(t, "arm64.yml")
+	for id, j := range jobs {
+		if !strings.Contains(j, "permissions:") {
+			continue
+		}
+		if id != "durations" || !strings.Contains(j, "    permissions:\n      contents: read\n      actions: read\n    steps:") {
+			t.Errorf("arm64.yml's %s job asks for permissions beyond contents: read and, for durations, actions: read", id)
+		}
 	}
 }

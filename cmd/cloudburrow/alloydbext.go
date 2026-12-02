@@ -18,7 +18,8 @@ import (
 // (components.AlloyDBExtBuild), with pg_hint_plan, pg_cron, pglogical,
 // vector, pg_textsearch (17 and 18) and pgcrypto at Google's versions, and
 // PostGIS and pgRouting built over that (components.AlloyDBPostGISBuild,
-// #2310), as every AlloyDB instance has them; pgAudit's and
+// #2310), and plv8 and rdkit over that (components.AlloyDBPLV8RDKitBuild,
+// #2315), as every AlloyDB instance has them; pgAudit's and
 // google_ml_integration's images are built over it.
 
 // extImage is the extensions image built for version, "" before one is
@@ -39,13 +40,15 @@ func (e *alloyDBEngine) baseImage(version string) string {
 	return components.CloudSQLVersionImages[version]
 }
 
-// ensureExt builds spec's extensions image when it runs PostgreSQL, and
-// its PostGIS image over that, and loads the PostGIS image into the
-// cluster: once per version. A PostGIS build that fails leaves the server
-// on the extensions image, which is loaded instead; an extensions build
-// that fails leaves it on its version's image. Either says why: the
-// instance works, and CREATE EXTENSION of the missing extensions answers
-// that they are not available. It is not retried until the next `up`.
+// ensureExt builds spec's extensions image when it runs PostgreSQL, its
+// PostGIS image over that and its plv8 and rdkit image over that (#2315),
+// and loads the last of them built into the cluster: once per version. A
+// build that fails leaves the server on the image before it, which is
+// loaded instead, as is that image when the last one's load fails; an
+// extensions build that fails leaves it on its version's image. Each says
+// why: the instance works, and CREATE EXTENSION of the missing extensions
+// answers that they are not available. It is not retried until the next
+// `up`.
 func (e *alloyDBEngine) ensureExt(ctx context.Context, spec alloydb.ServerSpec) {
 	if spec.Omni.Accepted() && components.AlloyDBOmniImage(spec.Version) != "" {
 		// AlloyDB Omni's image has Google's own extensions.
@@ -73,11 +76,13 @@ func (e *alloyDBEngine) ensureExt(ctx context.Context, spec alloydb.ServerSpec) 
 	}
 	img, err := build(ctx, spec.Version)
 	if err != nil {
-		e.logf("AlloyDB: %s servers run without pg_hint_plan, pg_cron, pglogical, vector, pg_textsearch, PostGIS and pgRouting: their image: %v", spec.Version, err)
+		e.logf("AlloyDB: %s servers run without pg_hint_plan, pg_cron, pglogical, vector, pg_textsearch, PostGIS, pgRouting, plv8 and rdkit: their image: %v", spec.Version, err)
 		failed()
 		return
 	}
-	// PostGIS and pgRouting (#2310), over the extensions image.
+	// The images to load, the last built first: plv8 and rdkit's (#2315)
+	// over PostGIS's (#2310) over the extensions image.
+	images := []string{img}
 	buildGIS := e.buildPostGIS
 	if buildGIS == nil {
 		buildGIS = func(ctx context.Context, version, base string) (string, error) {
@@ -85,18 +90,37 @@ func (e *alloyDBEngine) ensureExt(ctx context.Context, spec alloydb.ServerSpec) 
 		}
 	}
 	if gis, err := buildGIS(ctx, spec.Version, img); err == nil {
-		img = gis
+		images = append([]string{gis}, images...)
+		buildChem := e.buildPLV8RDKit
+		if buildChem == nil {
+			buildChem = func(ctx context.Context, version, base string) (string, error) {
+				return alloyDBPLV8RDKitImage(ctx, e.cfg, version, base)
+			}
+		}
+		if chem, err := buildChem(ctx, spec.Version, gis); err == nil {
+			images = append([]string{chem}, images...)
+		} else {
+			e.logf("AlloyDB: %s servers run without plv8 and rdkit: their image: %v", spec.Version, err)
+		}
 	} else {
-		e.logf("AlloyDB: %s servers run without PostGIS and pgRouting: their image: %v", spec.Version, err)
-		load := e.loadImage
-		if load == nil {
-			load = func(ctx context.Context, tag string) error { return alloyDBLoad(ctx, e.cfg, tag) }
+		e.logf("AlloyDB: %s servers run without PostGIS, pgRouting, plv8 and rdkit: their image: %v", spec.Version, err)
+	}
+	load := e.loadImage
+	if load == nil {
+		load = func(ctx context.Context, tag string) error { return alloyDBLoad(ctx, e.cfg, tag) }
+	}
+	img = ""
+	for _, tag := range images {
+		if err := load(ctx, tag); err != nil {
+			e.logf("AlloyDB: %s servers cannot run %s: loading it into the cluster: %v", spec.Version, tag, err)
+			continue
 		}
-		if err := load(ctx, img); err != nil {
-			e.logf("AlloyDB: %s servers run without pg_hint_plan, pg_cron, pglogical, vector and pg_textsearch: their image: %v", spec.Version, err)
-			failed()
-			return
-		}
+		img = tag
+		break
+	}
+	if img == "" {
+		failed()
+		return
 	}
 	if e.ext == nil {
 		e.ext = map[string]string{}
@@ -119,9 +143,20 @@ func alloyDBExtImage(ctx context.Context, cfg config.Config, version string) (st
 // alloyDBBuild builds tag from dockerfile with args for the cluster's
 // nodes' architecture, labelled for the instance, unless it is built.
 func alloyDBBuild(ctx context.Context, cfg config.Config, tag string, args []string, dockerfile string) error {
-	if err := exec.CommandContext(ctx, "docker", "image", "inspect", tag).Run(); err == nil {
+	if alloyDBBuilt(ctx, tag) {
 		return nil
 	}
+	return alloyDBBuildAlways(ctx, cfg, tag, args, dockerfile)
+}
+
+// alloyDBBuilt reports whether tag is an image in this machine's Docker.
+func alloyDBBuilt(ctx context.Context, tag string) bool {
+	return exec.CommandContext(ctx, "docker", "image", "inspect", tag).Run() == nil
+}
+
+// alloyDBBuildAlways builds tag as alloyDBBuild does, whether or not it is
+// built.
+func alloyDBBuildAlways(ctx context.Context, cfg config.Config, tag string, args []string, dockerfile string) error {
 	loader := &images.Loader{ClusterName: cfg.ClusterName(), Runner: images.ExecRunner{}}
 	arch, err := loader.NodeArchitecture(ctx, cfg.KubeconfigPath())
 	if err != nil {
@@ -147,16 +182,56 @@ func alloyDBLoad(ctx context.Context, cfg config.Config, tag string) error {
 
 // alloyDBPostGISImage builds version's PostGIS image over base, its
 // extensions image, labelled for the instance as that is, unless it is
-// built, and loads it into the cluster.
+// built. ensureExt loads it, or the image built over it.
 func alloyDBPostGISImage(ctx context.Context, cfg config.Config, version, base string) (string, error) {
 	tag, args, ok := components.AlloyDBPostGISBuild(version, base)
 	if !ok {
 		return "", fmt.Errorf("no PostGIS image for %s", version)
 	}
-	if err := alloyDBBuild(ctx, cfg, tag, args, components.AlloyDBPostGISDockerfile); err != nil {
+	return tag, alloyDBBuild(ctx, cfg, tag, args, components.AlloyDBPostGISDockerfile)
+}
+
+// alloyDBPLV8RDKitImage builds version's plv8 and rdkit image over base,
+// its PostGIS image, labelled for the instance as that is, unless it is
+// built (#2315), after RDKit's libraries' image it is built with. An image
+// built ahead (tools/alloydbimages, which CI's AlloyDB parts load without
+// the libraries' image) is used as it is. ensureExt loads it.
+func alloyDBPLV8RDKitImage(ctx context.Context, cfg config.Config, version, base string) (string, error) {
+	rdkit, _ := components.AlloyDBRDKitBuild("")
+	tag, args, ok := components.AlloyDBPLV8RDKitBuild(version, base, rdkit)
+	if !ok {
+		return "", fmt.Errorf("no plv8 and rdkit image for %s", version)
+	}
+	if alloyDBBuilt(ctx, tag) {
+		return tag, nil
+	}
+	if _, err := alloyDBRDKitImage(ctx, cfg); err != nil {
+		return "", fmt.Errorf("RDKit's libraries: %w", err)
+	}
+	return tag, alloyDBBuild(ctx, cfg, tag, args, components.AlloyDBPLV8RDKitDockerfile)
+}
+
+// alloyDBRDKitImage builds RDKit's libraries' image, the same for every
+// version, unless it is built (components.AlloyDBRDKitBuild): its build
+// step to the end, continuing a step image already here (one CI's steps
+// left), and the libraries' image from it. The first build takes about
+// 5.5 minutes on an M-series Mac.
+func alloyDBRDKitImage(ctx context.Context, cfg config.Config) (string, error) {
+	lib, _ := components.AlloyDBRDKitBuild("")
+	if alloyDBBuilt(ctx, lib) {
+		return lib, nil
+	}
+	step, _ := components.AlloyDBRDKitStepBuild("", 0)
+	from := ""
+	if alloyDBBuilt(ctx, step) {
+		from = step
+	}
+	_, args := components.AlloyDBRDKitStepBuild(from, 0)
+	if err := alloyDBBuildAlways(ctx, cfg, step, args, components.AlloyDBRDKitStepDockerfile); err != nil {
 		return "", err
 	}
-	return tag, alloyDBLoad(ctx, cfg, tag)
+	_, args = components.AlloyDBRDKitBuild(step)
+	return lib, alloyDBBuild(ctx, cfg, lib, args, components.AlloyDBRDKitDockerfile)
 }
 
 // withExt runs b, spec's PostgreSQL-engine server, from its extensions

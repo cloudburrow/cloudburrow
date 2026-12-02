@@ -93,7 +93,8 @@ func TestPubSubGooglePagesCreate(t *testing.T) {
 	}
 	if got := strings.Join(names, " "); !strings.HasPrefix(got, "name topic deliveryType bigqueryTable bigquerySchema bigqueryDropUnknown bigqueryWriteMetadata "+
 		"bigqueryServiceAccount storageBucket filenamePrefix filenameSuffix filenameDatetimeFormat storageFormat storageUseTopicSchema storageWriteMetadata "+
-		"maxDurationMinutes maxBytes maxMessages pushEndpoint pushAttributes filter retryPolicy") {
+		"maxDurationMinutes maxBytes maxMessages pushEndpoint pushAttributes pushAuth pushServiceAccount pushAudience pushNoWrapper "+
+		"pushWriteMetadata filter retryPolicy") {
 		t.Errorf("Create subscription's fields are %s; want Google's order", got)
 	}
 	sv := pageDefaults(sf)

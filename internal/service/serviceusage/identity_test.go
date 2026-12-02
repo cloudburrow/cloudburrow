@@ -119,6 +119,8 @@ func TestGenerateServiceIdentityEveryEntry(t *testing.T) {
 		"managedkafka.googleapis.com":           "gcp-sa-managedkafka.iam.gserviceaccount.com",
 		"vpcaccess.googleapis.com":              "gcp-sa-vpcaccess.iam.gserviceaccount.com",
 		"certificatemanager.googleapis.com":     "gcp-sa-certificatemanager.iam.gserviceaccount.com",
+		"dns.googleapis.com":                    "gcp-sa-dns.iam.gserviceaccount.com",
+		"servicedirectory.googleapis.com":       "gcp-sa-servicedirectory.iam.gserviceaccount.com",
 		"networksecurity.googleapis.com":        "gcp-sa-networksecurity.iam.gserviceaccount.com",
 		"iap.googleapis.com":                    "gcp-sa-iap.iam.gserviceaccount.com",
 		"alloydb.googleapis.com":                "gcp-sa-alloydb.iam.gserviceaccount.com",

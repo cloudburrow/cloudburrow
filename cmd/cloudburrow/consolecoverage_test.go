@@ -40,7 +40,7 @@ var consoleCoverages = map[config.Service]consoleCoverage{
 		"storage-transfer-agent-pools"}},
 	config.ServicePubSub:        {Providers: []string{"pubsub", "pubsub-subscriptions", "pubsub-snapshots", "pubsub-schemas"}},
 	config.ServiceTasks:         {Providers: []string{"tasks"}},
-	config.ServiceRun:           {Providers: []string{"run", "run-jobs", "run-worker-pools", "run-domains", "run-instances", "run-builds", "cloud-build-triggers", "cloud-build-worker-pools", "cloud-build-dashboard", "cloud-build-repositories", "cloud-build-settings", "secure-source-manager", "developer-connect-account-connectors", "artifact-registry", "artifact-registry-settings", "functions", "eventarc", "eventarc-buses", "eventarc-pipelines", "eventarc-enrollments", "eventarc-google-api-sources", "eventarc-channels", "vertex-models", "vertex-endpoints", "colab-runtimes", "colab-templates", "colab-notebooks", "colab-executions", "colab-schedules", "vertex-pipeline-runs", "vertex-pipeline-schedules", "vertex-model-monitors", "vertex-model-monitoring-schedules", "vertex-model-deployment-monitoring", "vertex-metadata-artifacts", "vertex-metadata-executions", "vertex-metadata-contexts", "vertex-training-pipelines", "vertex-custom-jobs", "vertex-hyperparameter-tuning-jobs", "vertex-nas-jobs", "vertex-batch-predictions", "vertex-datasets", "workbench-instances"}},
+	config.ServiceRun:           {Providers: []string{"run", "run-jobs", "run-worker-pools", "run-domains", "run-instances", "run-builds", "cloud-build-triggers", "cloud-build-worker-pools", "cloud-build-dashboard", "cloud-build-repositories", "cloud-build-settings", "secure-source-manager", "developer-connect-account-connectors", "artifact-registry", "artifact-registry-settings", "functions", "eventarc", "eventarc-buses", "eventarc-pipelines", "eventarc-enrollments", "eventarc-google-api-sources", "eventarc-channels", "vertex-models", "vertex-endpoints", "colab-runtimes", "colab-templates", "colab-notebooks", "colab-executions", "colab-schedules", "vertex-pipeline-runs", "vertex-pipeline-schedules", "vertex-model-monitors", "vertex-model-monitoring-schedules", "vertex-model-deployment-monitoring", "vertex-metadata-artifacts", "vertex-metadata-executions", "vertex-metadata-contexts", "vertex-training-pipelines", "vertex-custom-jobs", "vertex-hyperparameter-tuning-jobs", "vertex-nas-jobs", "vertex-batch-predictions", "vertex-datasets", "vertex-vector-search-indexes", "vertex-vector-search-endpoints", "workbench-instances"}},
 	config.ServiceSecrets:       {Providers: []string{"secrets", "secrets-regional"}},
 	config.ServiceFirestore:     {Providers: []string{"firestore", "firestore-databases"}},
 	config.ServiceDatastore:     {Providers: []string{"datastore"}},
@@ -73,9 +73,9 @@ var consoleCoverages = map[config.Service]consoleCoverage{
 	config.ServiceMonitoring: {Providers: []string{"monitoring-explorer", "monitoring-metrics", "monitoring-alerting", "monitoring-incidents",
 		"monitoring-channels", "monitoring-uptime", "monitoring-dashboards", "monitoring-groups", "monitoring-services", "monitoring-snoozes"}},
 	// VPC network (#1936): the Compute Engine API's networking.
-	config.ServiceCompute: {Providers: []string{"vpc-networks", "vpc-firewalls", "vpc-routes", "vpc-addresses",
+	config.ServiceCompute: {Providers: []string{"vpc-networks", "vpc-firewalls", "vpc-network-firewall-policies", "vpc-hierarchical-firewall-policies", "vpc-routes", "vpc-addresses",
 		"compute-instances", "compute-disks", "compute-snapshots", "compute-images", "compute-machinetypes", "compute-metadata",
-		"vpc-subnets", "vpc-peering", "hybrid-routers", "netservices-nat", "vpc-sharedvpc", "netservices-psc-endpoints", "netservices-psc-published", "psc-policies", "vpc-connectors", "vpc-addresses-internal", "vpc-routes-effective",
+		"vpc-subnets", "vpc-peering", "hybrid-routers", "netservices-nat", "vpc-sharedvpc", "netservices-psc-endpoints", "netservices-psc-published", "psc-policies", "vpc-connectors", "netservices-dns-zones", "netservices-sd-services", "netservices-sd-namespaces", "netservices-dns-policies", "netservices-dns-response-policies", "netservices-dns-outbound", "vpc-addresses-internal", "vpc-routes-effective",
 		"compute-instance-schedules", "compute-snapshot-schedules", "compute-asyncreplication", "compute-consistencygroups", "compute-instance-templates", "compute-instance-groups",
 		"compute-machine-images", "compute-ssh-keys",
 		// Cloud Load Balancing (#2153).
@@ -93,8 +93,8 @@ var consoleCoverages = map[config.Service]consoleCoverage{
 
 // clusterScreens are the registry's screens that belong to no selectable
 // service: Resource Manager, the AI catalogue, Document AI and
-// Speech-to-Text on the local AI endpoint (#1930), and CloudBurrow's own
-// cluster.
+// Speech-to-Text on the local AI endpoint (#1930), the Saved queries page
+// (#2347), and CloudBurrow's own cluster.
 var clusterScreens = []string{
 	"projects", "hierarchy", "tags", "iam", "iam-roles", "iam-groups", "iam-sso-profiles", "iam-sso-assignments", "iam-users", "iam-devices", "iam-user-invitations", "iam-identity-policies", "iam-allowlisted-domains", "iam-service-accounts", "iam-workload-identity", "iam-workforce-identity", "iam-principal-access-boundary", "iam-audit", "iam-orgpolicies", "iam-labels", "iam-settings", "serviceusage", "serviceusage-operations", "ai",
 	// Billing (#2109), always served on the Resource Manager port.
@@ -103,6 +103,9 @@ var clusterScreens = []string{
 	"speech-custom-classes", "speech-phrase-sets",
 	"workloads", "pods", "k8sservices", "jobs", "nodes", "k8sstorage", "events",
 	"gkeclusters", "k8sconfig", "k8sgateways", "k8singress", "k8sstorageclasses", "k8sobjects",
+	// The project's Saved queries page (#2347), whichever database
+	// Studios the instance runs.
+	"saved-queries",
 }
 
 // TestEveryServiceHasAParityRow enforces console parity §3 (#698): "The

@@ -63,7 +63,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/hostrelay"
 )
 
-//go:embed assets/relay.py assets/py/cblaunch.py assets/py/cbio.py assets/py/sitecustomize.py assets/py/cbfnproxy.py assets/py/cbnet.py assets/py/cbboot.sh assets/java/pool.sh assets/java/CbCredentialFactory.java assets/java/GreedyPCollectionFusers.java assets/java/FlinkBatchPortablePipelineTranslator.java assets/java/ExecutableStageDoFnOperator.java assets/java/FlinkStreamingPortablePipelineTranslator.java assets/java/CbJobJars.java assets/yaml/cb_stage_names.py
+//go:embed assets/relay.py assets/py/cblaunch.py assets/py/cbio.py assets/py/sitecustomize.py assets/py/cbfnproxy.py assets/py/cbnet.py assets/py/cbvpc.py assets/py/cbboot.sh assets/java/pool.sh assets/java/CbCredentialFactory.java assets/java/GreedyPCollectionFusers.java assets/java/FlinkBatchPortablePipelineTranslator.java assets/java/ExecutableStageDoFnOperator.java assets/java/FlinkStreamingPortablePipelineTranslator.java assets/java/CbJobJars.java assets/yaml/cb_stage_names.py
 var assets embed.FS
 
 // The pinned images (dependencies.json components.dataflow).
@@ -213,6 +213,10 @@ type Job struct {
 	// .subnetwork), and Region its regional endpoint: Dataflow's default
 	// network, "default", when neither is set.
 	Network, Subnetwork, Region string
+	// ServiceAccount is the job's worker service account
+	// (environment.serviceAccountEmail, else the project's Compute Engine
+	// default service account), which its workers run as on the network.
+	ServiceAccount string
 	// PipIndex is the Python package index the job's workers install its
 	// staged requirements' dependencies from (an Artifact Registry Python
 	// repository's https://LOCATION-python.pkg.dev/... URL, read through
@@ -291,6 +295,10 @@ type Docker struct {
 	// job gives them, in region), which the job's workers reach and
 	// nothing else of the network; nil for none.
 	Private func(project, network, subnetwork, region string) []PrivateService
+	// VPC attaches a job's workers, or a Flex Template's launcher, to
+	// their VPC network's VMs (vpc.go); nil for none, and an error when
+	// the network has no subnetwork in the job's region.
+	VPC func(ctx context.Context, req VPCRequest) (*VPCAttachment, error)
 
 	// closing is set once the instance stops (Shutdown): a cancelled
 	// run's containers are then removed at once, not cancelled through
@@ -441,7 +449,21 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 	if a := live["metadata"]; a != "" {
 		live[launcherMetadata] = a
 	}
-	relayIP, stopNet, err := d.jobNetwork(ctx, network, relay, dir, image, label, live, private...)
+	// The job's workers on its VPC network (vpc.go): its VMs, by address
+	// and name, under its firewall rules.
+	vpc := d.attachVPC(ctx, VPCRequest{Key: job.JobID, Project: job.Project, Network: job.Network, Subnetwork: job.Subnetwork,
+		Region: job.Region, ServiceAccount: job.ServiceAccount})
+	vpcTarget := ""
+	if vpc != nil {
+		cleanup = append(cleanup, vpc.Close)
+		confCtx, stopConf := context.WithCancel(context.Background())
+		cleanup = append(cleanup, stopConf)
+		if err := vpcConf(confCtx, dir, vpc); err != nil {
+			return failed(err.Error())
+		}
+		vpcTarget = vpc.Target
+	}
+	relayIP, stopNet, err := d.jobNetwork(ctx, network, relay, dir, image, label, live, vpcTarget, private...)
 	cleanup = append(cleanup, stopNet)
 	if err != nil {
 		return failed(err.Error())
@@ -541,6 +563,13 @@ func (d *Docker) Run(ctx context.Context, job Job, ev Events) Result {
 		psa := "cb-df-psa-" + suffix
 		cleanup = append(cleanup, func() { bg("rm", "-f", "-v", psa) })
 		if err := d.privateServices(ctx, js, psa, dir, image, label, relayIP, private); err != nil {
+			return failed(err.Error())
+		}
+	}
+	if vpc != nil {
+		name := "cb-df-vpc-" + suffix
+		cleanup = append(cleanup, func() { bg("rm", "-f", "-v", name) })
+		if err := d.startVPC(ctx, name, js, dir, label, relayIP, vpc); err != nil {
 			return failed(err.Error())
 		}
 	}
@@ -848,8 +877,9 @@ func pythonVersions() []string {
 //
 // Each private service is given a port of the relay (privateBasePort on),
 // which relays it to its target; privateServices puts its address in the
-// workers' namespace.
-func (d *Docker) jobNetwork(ctx context.Context, network, relay, dir, image, label string, live map[string]string, private ...PrivateService) (relayIP string, stop func(), err error) {
+// workers' namespace. vpcTarget, when not "", is the host address the
+// relay's vpcTunnelPort carries the job's VPC tunnel to (vpc.go).
+func (d *Docker) jobNetwork(ctx context.Context, network, relay, dir, image, label string, live map[string]string, vpcTarget string, private ...PrivateService) (relayIP string, stop func(), err error) {
 	var cleanup []func()
 	stop = func() {
 		for i := len(cleanup) - 1; i >= 0; i-- {
@@ -926,6 +956,10 @@ func (d *Docker) jobNetwork(ctx context.Context, network, relay, dir, image, lab
 	for i, p := range private {
 		targets = append(targets, p.Target)
 		ports = append(ports, privateBasePort+i)
+	}
+	if vpcTarget != "" {
+		targets = append(targets, vpcTarget)
+		ports = append(ports, vpcTunnelPort)
 	}
 	host, stopHost, err := d.hostTargets(ctx, targets...)
 	if err != nil {
@@ -1200,12 +1234,22 @@ var googleHosts = map[string]string{
 	// clients built at the default endpoints.
 	"bigquery.googleapis.com": "bigquery",
 	"pubsub.googleapis.com":   "pubsub",
+	// Beam's FirestoreIO dials its firestoreHost (FirestoreOptions,
+	// default batch-firestore.googleapis.com:443) over gRPC, and
+	// DatastoreIO, given no localhost, batch-datastore.googleapis.com
+	// with the Datastore client's REST protobuf calls (V1DatastoreFactory):
+	// Google's Firestore to Firestore template uses both (#2256).
+	"batch-firestore.googleapis.com": "firestore",
+	"firestore.googleapis.com":       "firestore",
+	"batch-datastore.googleapis.com": "datastore",
+	"datastore.googleapis.com":       "datastore",
 }
 
 // googleHTTPHosts are the googleHosts whose clients speak HTTP/1.1 to a
 // service that answers only its own names (internal/hostguard): the relay
 // sends their requests with the Host it dials.
-var googleHTTPHosts = map[string]bool{"storage.googleapis.com": true, "bigquery.googleapis.com": true}
+var googleHTTPHosts = map[string]bool{"storage.googleapis.com": true, "bigquery.googleapis.com": true,
+	"batch-datastore.googleapis.com": true, "datastore.googleapis.com": true}
 
 // jobGoogleHosts are the googleHosts whose service the instance serves
 // (live), sorted.
@@ -1290,7 +1334,7 @@ func writeRelayTLS(dir string, names ...string) error {
 }
 
 func writeAssets(dir string) error {
-	for _, name := range []string{"relay.py", "py/cblaunch.py", "py/cbio.py", "py/sitecustomize.py", "py/cbfnproxy.py", "py/cbnet.py", "py/cbboot.sh", "java/pool.sh", "java/CbCredentialFactory.java", "java/GreedyPCollectionFusers.java", "java/FlinkBatchPortablePipelineTranslator.java", "java/ExecutableStageDoFnOperator.java", "java/FlinkStreamingPortablePipelineTranslator.java", "java/CbJobJars.java"} {
+	for _, name := range []string{"relay.py", "py/cblaunch.py", "py/cbio.py", "py/sitecustomize.py", "py/cbfnproxy.py", "py/cbnet.py", "py/cbvpc.py", "py/cbboot.sh", "java/pool.sh", "java/CbCredentialFactory.java", "java/GreedyPCollectionFusers.java", "java/FlinkBatchPortablePipelineTranslator.java", "java/ExecutableStageDoFnOperator.java", "java/FlinkStreamingPortablePipelineTranslator.java", "java/CbJobJars.java"} {
 		b, err := assets.ReadFile("assets/" + name)
 		if err != nil {
 			return err

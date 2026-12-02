@@ -97,6 +97,12 @@ func (s *Server) insightsOf(project, name string) (insightsEngine, error) {
 		s.emu.RUnlock()
 	}
 	if e == nil {
+		// A read pool node, by its name (#1524).
+		if ne, p := s.nodeEngine(name); ne != nil && p == project {
+			e = ne
+		}
+	}
+	if e == nil {
 		return nil, Errorf(http.StatusNotFound, "The Cloud SQL instance does not exist.")
 	}
 	ie, ok := e.(insightsEngine)
@@ -364,6 +370,17 @@ func (s *Server) MetricInstances(project string) []MetricInstance {
 	for _, c := range s.writes.byName {
 		sp := c.spec
 		cores, ram := TierShape(sp.Tier)
+		if sp.ReadPool() {
+			// "Each read pool node has the same metrics as a read
+			// replica", read by its name (#1524): PoolNodeConfig.name is
+			// "to be used for retrieving metrics and logs".
+			for i := 1; i <= sp.NodeCount; i++ {
+				out = append(out, MetricInstance{Project: sp.Project, Name: poolNodeName(sp.Name, i), Region: sp.region(),
+					DatabaseVersion: sp.DatabaseVersion, Tier: sp.Tier, Server: poolNodeServer(sp.ServerName(), i), State: c.state,
+					Cores: cores, RAM: ram, DiskBytes: diskSizeGB(sp) << 30})
+			}
+			continue
+		}
 		out = append(out, MetricInstance{Project: sp.Project, Name: sp.Name, Region: sp.region(), DatabaseVersion: sp.DatabaseVersion,
 			Tier: sp.Tier, Server: sp.ServerName(), State: c.state, Stopped: sp.Stopped(), Cores: cores, RAM: ram,
 			DiskBytes: diskSizeGB(sp) << 30, Pooling: sp.PoolingEnabled()})

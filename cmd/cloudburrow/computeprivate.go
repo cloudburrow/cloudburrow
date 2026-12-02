@@ -125,6 +125,21 @@ func (s *computeService) sqlNetworkUsers(rel string) []string {
 // serviceAttachment resolves a Private Service Connect endpoint's target,
 // a Cloud SQL instance's service attachment, to the instance's server.
 func (s *computeService) serviceAttachment(link, consumer string) (compute.PrivateService, bool, bool) {
+	// A Memorystore instance's or Redis cluster's (#1578): it takes every
+	// endpoint, which the user then registers with the instance. Its
+	// discovery, primary and reader attachments are carried to the
+	// node's or role's Service; the internal one to nothing.
+	if s.memorystore != nil {
+		if ms := s.memorystore(); ms != nil {
+			if svc, port, ok := ms.PSCAttachment(link); ok {
+				ps := compute.PrivateService{Name: "memorystore " + link, Port: components.MemorystorePort}
+				if svc != "" && s.svcIPs != nil {
+					ps.TargetIP, ps.TargetPort = s.svcIPs.get(svc), port
+				}
+				return ps, true, true
+			}
+		}
+	}
 	if s.sql == nil {
 		return compute.PrivateService{}, false, false
 	}
@@ -137,8 +152,18 @@ func (s *computeService) serviceAttachment(link, consumer string) (compute.Priva
 		return compute.PrivateService{}, false, false
 	}
 	port := sqlEnginePort(ep.DatabaseVersion)
-	return compute.PrivateService{Name: "cloudsql " + ep.Instance, Port: port, TargetPort: port,
-		TargetIP: s.svcIPs.get(components.SQLInstancePrefix + ep.Server), ExtraPorts: poolerPorts(ep)}, accepted, true
+	ps := compute.PrivateService{Name: "cloudsql " + ep.Instance, Port: port, TargetPort: port,
+		TargetIP: s.svcIPs.get(components.SQLInstancePrefix + ep.Server), ExtraPorts: poolerPorts(ep),
+		DNSNames: ep.AutoDNSNames}
+	// Port 3307 is the server-side proxy's, which the connectors' PSC
+	// option dials (#2348): the connector listener pods reach, which
+	// picks the instance by the TLS server name.
+	if s.sqlConnector != nil {
+		if ip := s.sqlConnector(); ip != "" {
+			ps.Forwards = []compute.PortForward{{Port: sqladmin.ConnectorPort, TargetIP: ip, TargetPort: sqladmin.ConnectorPort}}
+		}
+	}
+	return ps, accepted, true
 }
 
 // poolerPorts are the ports an instance's private endpoints serve beside

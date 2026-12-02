@@ -157,6 +157,12 @@ func (s *Server) pscEndpointsLocked(network, region string) []PrivateService {
 			continue
 		}
 		t.Name, t.IP = "psc "+lastSeg(k), str(o, "IPAddress")
+		// DNS automation records its names for the producer's own
+		// automatic endpoints only; a customer's endpoint is reached by
+		// the record the customer makes (#2348).
+		if !s.automated[k] {
+			t.DNSNames = nil
+		}
 		out = append(out, t)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].IP < out[j].IP })

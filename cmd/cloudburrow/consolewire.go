@@ -322,6 +322,8 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 			trainingPipelinesProvider{api: api}, customJobsProvider{api: api}, hpTuningProvider{api: api}, nasJobsProvider{api: api}, batchPredictionsProvider{api: api},
 			// Vertex AI managed datasets (consoledatasets.go, #2210).
 			datasetsProvider{api: api},
+			// Agent Platform Vector Search (consolevectorsearch.go, #2360).
+			vectorIndexesProvider{api: api}, vectorEndpointsProvider{api: api},
 			// Agent Platform's Monitoring page (consolemodelmonitoring.go, #2214).
 			modelMonitorsProvider{api: api}, monitoringSchedulesProvider{colabSchedulesProvider{api: api}}, mdmJobsProvider{api: api})
 		// Vertex AI Workbench's Instances (consoleworkbench.go, #2173).
@@ -451,7 +453,7 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 	// Overview, Backups, Users and Databases.
 	if enabled[config.ServiceAlloyDB] && d.alloyDB != nil {
 		providers = append(providers, alloyDBProvider{svc: d.alloyDB,
-			savedQueries: filepath.Join(d.cfg.InstanceDir(), alloyDBSavedQueriesFile),
+			savedQueries: filepath.Join(d.cfg.InstanceDir(), databaseSavedQueriesFile),
 			iamPrincipal: metadata.ServiceAccountEmail(d.cfg.DefaultProject()),
 			metrics:      monitoringAdmin{api: monitoringServerOf(d.monitoring)},
 			logs:         d.logging,
@@ -511,6 +513,8 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 	if enabled[config.ServiceCompute] && d.compute != nil {
 		screen := computeScreen{svc: d.compute}
 		providers = append(providers, computeNetworksProvider{screen}, computeFirewallsProvider{screen},
+			// Firewall policies (#2359).
+			computeNetworkFirewallPoliciesProvider{screen}, computeHierarchicalFirewallPoliciesProvider{screen},
 			computeRoutesProvider{screen}, computeAddressesProvider{screen},
 			// The 2026-11-22 parity round (#2140): Subnets in current
 			// project, and VPC network peering.
@@ -537,6 +541,11 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 			swpURLListsProvider{swpScreen{ccmScreen{screen}}}, swpTLSProvider{swpScreen{ccmScreen{screen}}},
 			// Serverless VPC Access (#2140), on the same port.
 			vpcAccessProvider{screen},
+			// Cloud DNS (#2350), on the same port (consoleclouddns2350.go).
+			cloudDNSProvider{screen}, cloudDNSPoliciesProvider{screen}, cloudDNSResponsePoliciesProvider{screen}, cloudDNSOutboundProvider{screen},
+			// Service Directory (#2357), on the same port
+			// (consoleservicedirectory2357.go).
+			serviceDirectoryServicesProvider{sdScreen{screen}}, serviceDirectoryNamespacesProvider{sdScreen{screen}},
 			computeInternalAddressesProvider{computeAddressesProvider{screen}}, computeEffectiveRoutesProvider{screen},
 			computeInstanceSchedulesProvider{screen}, computeSnapshotSchedulesProvider{screen}, computeTemplatesProvider{screen},
 			computeGroupsProvider{screen}, computeMachineImagesProvider{screen}, computeSSHKeysProvider{computeMetadataProvider{screen}},
@@ -648,9 +657,9 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 		// Instances, clusters, app profiles and instance IAM, through the
 		// instance admin API the Bigtable front serves (#1358).
 		{config.ServiceBigtable, func(a string) console.Provider {
-			return bigtableInstancesProvider{endpoint: a, savedQueries: filepath.Join(d.cfg.InstanceDir(), bigtableSavedQueriesFile)}
+			return bigtableInstancesProvider{endpoint: a, savedQueries: filepath.Join(d.cfg.InstanceDir(), databaseSavedQueriesFile)}
 		}},
-		{config.ServiceSpanner, func(a string) console.Provider { return spannerProvider{endpoint: a} }},
+		{config.ServiceSpanner, func(a string) console.Provider { return spannerProvider{endpoint: a, stateDir: d.cfg.InstanceDir()} }},
 		{config.ServiceCloudSQL, func(a string) console.Provider {
 			creds, _ := loadOrCreatePostgresCredentials(d.cfg)
 			return cloudSQLProvider{endpoint: a, password: creds.Password}
@@ -720,7 +729,7 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 		instances := cloudSQLInstancesProvider{
 			endpoint: net.JoinHostPort(host, strconv.Itoa(d.cfg.Endpoints.SQLAdmin)), versions: versions, srv: d.sqlAdmin,
 			metrics:      monitoringAdmin{api: monitoringServerOf(d.monitoring)},
-			savedQueries: filepath.Join(d.cfg.InstanceDir(), cloudSQLSavedQueriesFile),
+			savedQueries: filepath.Join(d.cfg.InstanceDir(), databaseSavedQueriesFile),
 			iamPrincipal: metadata.ServiceAccountEmail(d.cfg.DefaultProject()),
 			migrate:      enabled[config.ServiceDataMigration] && d.dataMigration != nil}
 		if enabled[config.ServiceCompute] && d.compute != nil {
@@ -736,6 +745,10 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 	// The AI area is always listed and never operational, so its absence is
 	// explained rather than silently missing.
 	providers = append(providers, aiProvider{})
+	// The Saved queries page (#2347) is the project's, as Google's is: it
+	// is served whichever database Studios the instance runs, and lists
+	// every one's saved queries.
+	providers = append(providers, savedQueriesProvider{dir: d.cfg.InstanceDir()})
 	// Document AI and Speech-to-Text (#1930), on the local AI endpoint's
 	// DocumentProcessorService and Speech v2 (#1799), when it runs.
 	if d.localAI != nil {

@@ -179,6 +179,12 @@ func (s *Server) checkProfile(project, location string, p *dmspb.ConnectionProfi
 	if r := str(p, "role"); r != "" && r != "ROLE_UNSPECIFIED" && r != "SOURCE" && r != "DESTINATION" {
 		return apierror.InvalidArgument("connection_profile.role %q must be SOURCE or DESTINATION", r)
 	}
+	// IAM database authentication and Private Service Connect (#2257),
+	// before existingDestination: a Private Service Connect destination
+	// may take its instance from its attachment.
+	if err := s.checkAccess(project, p); err != nil {
+		return err
+	}
 	switch {
 	case existingDestination(p):
 		return s.checkExistingDestination(p)
@@ -186,10 +192,6 @@ func (s *Server) checkProfile(project, location string, p *dmspb.ConnectionProfi
 		m := p.GetMysql()
 		if err := checkEndpoint("mysql", m.GetHost(), m.GetPort(), m.GetUsername(), m.GetPassword(), m.GetSsl(), false); err != nil {
 			return err
-		}
-		if has(m, "private_service_connect_connectivity") {
-			return unimplemented("connection_profile.mysql.private_service_connect_connectivity",
-				"Private Service Connect service attachments are not served; reach the source directly or through forward SSH (docs/gaps.md)")
 		}
 		if err := checkForwardSSH("mysql", m, false); err != nil {
 			return err
@@ -200,16 +202,8 @@ func (s *Server) checkProfile(project, location string, p *dmspb.ConnectionProfi
 		if err := checkEndpoint("postgresql", m.GetHost(), m.GetPort(), m.GetUsername(), m.GetPassword(), m.GetSsl(), false); err != nil {
 			return err
 		}
-		if m.GetPrivateServiceConnectConnectivity() != nil {
-			return unimplemented("connection_profile.postgresql.private_service_connect_connectivity",
-				"Private Service Connect service attachments are not served; reach the source directly or through forward SSH (docs/gaps.md)")
-		}
 		if err := checkForwardSSH("postgresql", m, false); err != nil {
 			return err
-		}
-		if boolField(m, "enable_iam_authentication") {
-			return unimplemented("connection_profile.postgresql.enable_iam_authentication",
-				"the destinations' servers sign in to a source with the profile's password (docs/gaps.md)")
 		}
 		return s.checkPrivateConnectivity(project, location, m)
 	case p.GetCloudsql() != nil:
@@ -281,9 +275,19 @@ func (s *Server) checkCloudSQL(project, location string, c *dmspb.CloudSqlConnec
 	if st.GetTier() == "" {
 		return apierror.InvalidArgument("connection_profile.cloudsql.settings.tier is required")
 	}
-	if st.GetAvailabilityType() == dmspb.CloudSqlSettings_REGIONAL {
-		return unimplemented("a REGIONAL Cloud SQL destination",
-			"the destination is a read replica, and Cloud SQL here does not run a high-availability (REGIONAL) read replica (docs/gaps.md)")
+	// A REGIONAL destination (#2257), Google's "Multiple zones (Highly
+	// available)": "If both the primary and secondary zones are specified,
+	// they must be different zones"
+	// (https://docs.cloud.google.com/database-migration/docs/mysql/create-migration-job,
+	// read 2026-12-01). The replica is created REGIONAL, its standby in the
+	// secondary zone; a secondary zone is taken only with REGIONAL.
+	if z := st.GetSecondaryZone(); z != "" {
+		if st.GetAvailabilityType() != dmspb.CloudSqlSettings_REGIONAL {
+			return apierror.InvalidArgument("connection_profile.cloudsql.settings.secondary_zone is set only with availability_type REGIONAL")
+		}
+		if z == st.GetZone() {
+			return apierror.InvalidArgument("connection_profile.cloudsql.settings: the primary and secondary zones must be different zones")
+		}
 	}
 	// cmek_key_name (#2257) is the replica's diskEncryptionConfiguration:
 	// Cloud SQL checks the key, in the destination's region, with this
@@ -670,6 +674,13 @@ func (s *Server) UpdateConnectionProfile(_ context.Context, req *dmspb.UpdateCon
 		}
 		if err != nil {
 			return nil, err
+		}
+	}
+	if !isSource(next) && (hasPSC(next) || iamAuth(next)) {
+		if m := profileRE.FindStringSubmatch(next.GetName()); m != nil {
+			if err := s.checkAccess(m[1], next); err != nil {
+				return nil, err
+			}
 		}
 	}
 	if req.GetValidateOnly() || req.GetSkipValidation() {

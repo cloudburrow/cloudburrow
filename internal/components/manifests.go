@@ -129,6 +129,10 @@ type Backend struct {
 	// Name: a Cloud SQL high-availability instance's Service selects its
 	// primary's server, which a failover changes (#1408).
 	Selects string
+	// PodLabels are further labels of the backend's pods: a Cloud SQL
+	// read pool node's names its pool, whose read endpoint's Service
+	// selects every node's server (#1524, SQLReadPoolService).
+	PodLabels map[string]string
 	// JVM marks a backend whose process is a Java emulator (Pub/Sub,
 	// Firestore, Datastore), whose heap LifecycleComponent.Backends bounds
 	// with WithJVMHeap (#1603).
@@ -642,6 +646,9 @@ spec:
         app: %s
         cloudburrow.dev/owned: "true"
 `, b.Name, namespace, instance, b.strategy(), b.Name, b.Name)
+	for _, k := range sortedLabelKeys(b.PodLabels) {
+		fmt.Fprintf(&sb, "        %s: %q\n", k, b.PodLabels[k])
+	}
 	// The backend's own container, the one kubectl logs and exec pick when
 	// none is named, whatever stands in front of it.
 	containerPort := b.Port
@@ -992,4 +999,49 @@ func (b Backend) selects() string {
 		return b.Selects
 	}
 	return b.Name
+}
+
+func sortedLabelKeys(m map[string]string) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	return keys
+}
+
+// SQLReadPoolLabel is the pod label naming the Cloud SQL read pool a
+// server is a node of (#1524).
+const SQLReadPoolLabel = "cloudburrow.dev/sql-read-pool"
+
+// SQLReadPoolService is the Service of a Cloud SQL read pool's read
+// endpoint (#1524), SQLInstancePrefix and its server's name: it selects
+// every node's server, so the endpoint's connections are spread over the
+// nodes that serve, as Google's read endpoint "automatically redirects
+// connections to one of the read pool nodes" (about-read-pools).
+func SQLReadPoolService(server, namespace string, port, poolerPort int) string {
+	ports := fmt.Sprintf(`    - name: api
+      port: %d
+      targetPort: %d
+`, port, port)
+	if poolerPort != 0 {
+		// Managed connection pooling on the pool (#2345): each node's
+		// pooler, at the read endpoint's address as at a node's.
+		ports += fmt.Sprintf(`    - name: pooler
+      port: %d
+      targetPort: %d
+`, poolerPort, poolerPort)
+	}
+	return fmt.Sprintf(`apiVersion: v1
+kind: Service
+metadata:
+  name: %s
+  namespace: %s
+  labels:
+    cloudburrow.dev/owned: "true"
+spec:
+  selector:
+    %s: %q
+  ports:
+%s`, SQLInstancePrefix+server, namespace, SQLReadPoolLabel, server, ports)
 }

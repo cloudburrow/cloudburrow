@@ -95,6 +95,10 @@ type dmsSourceOpts struct {
 	network string // "" is kind
 	gtidOff bool
 	tls     *dmsTLS
+	// publish publishes the server's port on 127.0.0.1 (dmsSource.local),
+	// as a machine beside the source reaches it (#2257's
+	// generateSshScript run).
+	publish bool
 }
 
 // startDMSSourceWith is startDMSSource on opts' network, with the source's
@@ -110,6 +114,13 @@ func startDMSSourceWith(t *testing.T, mysql bool, opts dmsSourceOpts) *dmsSource
 	}
 	name := fmt.Sprintf("cb-dms-src-%d", time.Now().UnixNano()%1e9)
 	args := []string{"create", "--name", name, "--network", network}
+	port := "5432"
+	if mysql {
+		port = "3306"
+	}
+	if opts.publish {
+		args = append(args, "-p", "127.0.0.1::"+port)
+	}
 	var prep, server string
 	if mysql {
 		gtid := "--gtid-mode=ON --enforce-gtid-consistency=ON"
@@ -149,6 +160,13 @@ func startDMSSourceWith(t *testing.T, mysql bool, opts dmsSourceOpts) *dmsSource
 		t.Fatalf("docker start the source: %v: %s", err, out)
 	}
 	s := &dmsSource{name: name, mysql: mysql, ip: dmsContainerIP(t, name, network)}
+	if opts.publish {
+		out, err := exec.Command("docker", "port", name, port+"/tcp").Output()
+		if err != nil {
+			t.Fatalf("docker port %s: %v", name, err)
+		}
+		s.local = strings.TrimSpace(strings.Split(string(out), "\n")[0])
+	}
 	deadline := time.Now().Add(3 * time.Minute)
 	for {
 		if _, err := s.exec("", "SELECT 1"); err == nil {

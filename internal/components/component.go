@@ -55,6 +55,9 @@ type LifecycleComponent struct {
 	// from (#1392), and the storage server a project's and a folder's
 	// parents (#1532), or "".
 	resourceManager string
+	// pushTokenKey is the key Pub/Sub's front calls the host's push token
+	// endpoint with, at resourceManager's address (#2341), or "".
+	pushTokenKey string
 	// kms is Cloud KMS's in-cluster address (host:port), through
 	// cloudburrow-host, for the Pub/Sub front's CMEK topics (#1874), the
 	// Firestore front's customer-managed keys (#1881) and Cloud Storage's
@@ -127,6 +130,10 @@ type EarlierStorage interface {
 // SetEarlierStorage records the migration of an earlier release's Cloud
 // Storage (#1606). It runs only in persistent mode, with storage enabled.
 func (c *LifecycleComponent) SetEarlierStorage(m EarlierStorage) { c.earlierStorage = m }
+
+// SetPubSubPushTokenKey records the key Pub/Sub's front mints push
+// subscriptions' OIDC tokens with at the host (#2341).
+func (c *LifecycleComponent) SetPubSubPushTokenKey(key string) { c.pushTokenKey = key }
 
 // SetKMS records Cloud KMS's in-cluster address, for the Pub/Sub front's
 // CMEK topics (#1874) and the Firestore front's customer-managed keys
@@ -282,6 +289,10 @@ func (c *LifecycleComponent) Backends() []Backend {
 			if c.resourceManager != "" && b.Front != nil {
 				b.Front.Args = append(append([]string{}, b.Front.Args...), "--resourcemanager", "http://"+c.resourceManager)
 				b.EgressPorts = c.withResourceManagerPort(b.EgressPorts)
+				// Push subscriptions' OIDC tokens are the host's (#2341).
+				if c.pushTokenKey != "" {
+					b.Front.Args = append(b.Front.Args, "--push-token-key", c.pushTokenKey)
+				}
 			}
 			// IAM enforcement asks the host's one evaluator, through
 			// cloudburrow-host (#1879).

@@ -35,9 +35,8 @@ import (
 // A VM of the group's standby pool lowers the pool's target
 // (targetStoppedSize or targetSuspendedSize), not targetSize, as
 // deleteInstances does (#2275): targetSize counts the running VMs only.
-// Per-instance configs (stateful MIGs) are not served
-// (instanceGroupManagers.*PerInstanceConfigs answer 501), so there is no
-// per-instance config for abandonInstances to delete.
+// An abandoned VM's per-instance config is deleted, the VM keeping its
+// stateful disks (not auto-deleted), IPs and metadata (migstateful.go).
 
 // abandonDelay is how long an abandoned VM is listed ABANDONING, when no
 // backend service of its group drains connections, before it leaves the
@@ -72,6 +71,9 @@ func (s *Server) abandonInstancesLocked(c call, l igLoc, rel string, m obj) (obj
 		// One the group is still making is no longer its to make: the
 		// VM made stays outside the group.
 		dropPendingLocked(m, vm)
+		// Its per-instance config is deleted; its preserved state stays on
+		// the VM (preserved-state: abandoning) (#2319).
+		dropStateLocked(m, vm)
 		// Not stopped or suspended for the pool after its initial delay.
 		delete(o, "_standby")
 		delete(o, "_standbyAt")

@@ -92,10 +92,17 @@ func (s *Server) CreateCluster(ctx context.Context, req *alloydbpb.CreateCluster
 	if err != nil {
 		return nil, err
 	}
+	// oracle_fdw, under the user's acceptance of Oracle Instant Client's
+	// terms (#2316).
+	oracle, err := s.oracleFor(ctx)
+	if err != nil {
+		return nil, err
+	}
 	if req.GetValidateOnly() {
 		return s.validateOnly(req.GetParent(), "create", name), nil
 	}
 	s.recordOmni(name, omni)
+	s.recordOracle(name, oracle)
 	s.setClusterKeys(name, own, continuous)
 	password := c.GetInitialUser().GetPassword()
 	user := c.GetInitialUser().GetUser()
@@ -587,6 +594,7 @@ func (s *Server) DeleteCluster(_ context.Context, req *alloydbpb.DeleteClusterRe
 		delete(s.clusters, name)
 		delete(s.passwords, name)
 		delete(s.omni, name)
+		delete(s.oracle, name)
 		delete(s.lastAuto, name)
 		s.forgetKeys(name)
 		if d := s.restores[name]; d != "" && strings.HasPrefix(d, s.restoreRoot()) {
@@ -724,6 +732,12 @@ func (s *Server) RestoreCluster(ctx context.Context, req *alloydbpb.RestoreClust
 	if err != nil {
 		return nil, err
 	}
+	// oracle_fdw, under the user's acceptance of Oracle Instant Client's
+	// terms (#2316).
+	oracle, err := s.oracleFor(ctx)
+	if err != nil {
+		return nil, err
+	}
 	// "The restored cluster defaults to using Google-managed encryption,
 	// but you can specify a CMEK key to use instead" (#2313).
 	own, continuous, err := s.sealConfig(ctx, strings.Split(req.GetParent(), "/")[1], location, name, c)
@@ -734,6 +748,7 @@ func (s *Server) RestoreCluster(ctx context.Context, req *alloydbpb.RestoreClust
 		return s.validateOnly(req.GetParent(), "restore", name), nil
 	}
 	s.recordOmni(name, omni)
+	s.recordOracle(name, oracle)
 	s.setClusterKeys(name, own, continuous)
 	if srcKey != nil {
 		s.dataKeys[restoreKeyName(name)] = srcKey

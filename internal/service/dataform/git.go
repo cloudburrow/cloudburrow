@@ -95,7 +95,7 @@ func (s *Server) remoteOf(ctx context.Context, name string) (remote, error) {
 	if err := s.checkRemoteURL(gr.GetUrl()); err != nil {
 		return remote{}, err
 	}
-	rm := remote{url: gr.GetUrl(), branch: gr.GetDefaultBranch()}
+	rm := remote{url: gr.GetUrl(), branch: effectiveDefaultBranch(gr)}
 	s.mu.Lock()
 	connector := s.connectors[name]
 	s.mu.Unlock()
@@ -908,10 +908,22 @@ func (s *Server) wsGit(ctx context.Context, name string) (dir string, rm remote,
 	return dir, rm, unlock, nil
 }
 
+// checkRemoteBranch refuses a remote_branch git cannot name; empty is the
+// workspace's branch (the repository's default branch).
+func checkRemoteBranch(b string) error {
+	if b == "" {
+		return nil
+	}
+	return checkBranchName("remote_branch", b)
+}
+
 func (s *Server) PullGitCommits(ctx context.Context, req *dfpb.PullGitCommitsRequest) (*dfpb.PullGitCommitsResponse, error) {
 	a := req.GetAuthor()
 	if a.GetName() == "" || a.GetEmailAddress() == "" {
 		return nil, apierror.InvalidArgument("author name and email_address are required")
+	}
+	if err := checkRemoteBranch(req.GetRemoteBranch()); err != nil {
+		return nil, err
 	}
 	dir, rm, unlock, err := s.wsGit(ctx, req.GetName())
 	if err != nil {
@@ -939,6 +951,9 @@ func (s *Server) PullGitCommits(ctx context.Context, req *dfpb.PullGitCommitsReq
 }
 
 func (s *Server) PushGitCommits(ctx context.Context, req *dfpb.PushGitCommitsRequest) (*dfpb.PushGitCommitsResponse, error) {
+	if err := checkRemoteBranch(req.GetRemoteBranch()); err != nil {
+		return nil, err
+	}
 	dir, rm, unlock, err := s.wsGit(ctx, req.GetName())
 	if err != nil {
 		return nil, err
@@ -1000,6 +1015,9 @@ func (s *Server) FetchFileGitStatuses(ctx context.Context, req *dfpb.FetchFileGi
 }
 
 func (s *Server) FetchGitAheadBehind(ctx context.Context, req *dfpb.FetchGitAheadBehindRequest) (*dfpb.FetchGitAheadBehindResponse, error) {
+	if err := checkRemoteBranch(req.GetRemoteBranch()); err != nil {
+		return nil, err
+	}
 	dir, rm, unlock, err := s.wsGit(ctx, req.GetName())
 	if err != nil {
 		return nil, err

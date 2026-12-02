@@ -134,6 +134,12 @@ func (s *Server) relayVIPsLocked(self vmNet, reach map[string]bool) []relayVIP {
 			}
 		}
 	}
+	// Cloud DNS's inbound entry points of its own network (#2350, round
+	// 5), over UDP and TCP.
+	for _, a := range s.dnsEntryPointsLocked(self.network) {
+		add(netip.AddrPortFrom(a, 53), false)
+		add(netip.AddrPortFrom(a, 53), true)
+	}
 	sort.Slice(vips, func(i, j int) bool {
 		if c := vips[i].dst.Compare(vips[j].dst); c != 0 {
 			return c < 0
@@ -341,6 +347,13 @@ func (s *Server) relayResolve(h vmrelay.Header) (netip.AddrPort, func(net.Conn) 
 			}
 		}
 	}
+	if rule == "" && gwNet == "" && h.Dst.Port() == 53 {
+		for _, a := range s.dnsEntryPointsLocked(self.network) {
+			if a == h.Dst.Addr() {
+				return s.relayDNSEntryPointLocked(inst, self, h)
+			}
+		}
+	}
 	if rule == "" && gwNet == "" {
 		s.mu.Unlock()
 		return netip.AddrPort{}, nil, errors.New("nothing the instance reaches is at " + h.Dst.Addr().String() + ":" +
@@ -356,6 +369,10 @@ func (s *Server) relayResolve(h vmrelay.Header) (netip.AddrPort, func(net.Conn) 
 	fw := s.egressFirewallLocked(inst, self, h.Src, h.Dst, h.Proto())
 	s.mu.Unlock()
 	s.writeFirewallLog(fw.log)
+	if !fw.allow && fw.policy != nil {
+		return netip.AddrPort{}, nil, fmt.Errorf("the rule of priority %v of firewall policy %s denies %s %s to %s",
+			fw.rule["priority"], fpLabel(fw.policy), self.name, h.Proto(), h.Dst)
+	}
 	if !fw.allow {
 		return netip.AddrPort{}, nil, fmt.Errorf("the egress firewall rule %s (priority %v) denies %s %s to %s",
 			str(fw.rule, "name"), fw.rule["priority"], self.name, h.Proto(), h.Dst)

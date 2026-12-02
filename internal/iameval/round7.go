@@ -207,6 +207,28 @@ var ComputeJSON = func() []JSONMethod {
 	add("POST", subnet+`/testIamPermissions`, "compute.subnetworks.list")
 	coll(global, "firewalls", "firewalls", false, map[string]string{"PATCH": "compute.firewalls.update", "PUT": "compute.firewalls.update"})
 	coll(global, "routes", "routes", false, nil)
+	// Network firewall policies (#2359): global ones are
+	// compute.firewallPolicies.*, regional ones
+	// compute.regionFirewallPolicies.* (the IAM permissions reference); a
+	// rule's or association's change updates the policy. Hierarchical
+	// policies (locations/global/firewallPolicies) are not checked here
+	// (docs/gaps.md).
+	add("GET", `(`+p+`)`+region+`/firewallPolicies/getEffectiveFirewalls`, "compute.networks.getRegionEffectiveFirewalls")
+	for scope, kind := range map[string]string{global: "firewallPolicies", region: "regionFirewallPolicies"} {
+		verbs := map[string]string{"PATCH": "compute." + kind + ".update"}
+		for _, v := range []string{"addRule", "patchRule", "removeRule", "addAssociation", "removeAssociation", "patchAssociation", "cloneRules"} {
+			verbs[v] = "compute." + kind + ".update"
+		}
+		coll(scope, "firewallPolicies", kind, false, verbs)
+		one := `(` + p + scope + `/firewallPolicies/[^/]+)`
+		add("GET", one+`/getRule`, "compute."+kind+".get")
+		add("GET", one+`/getAssociation`, "compute."+kind+".get")
+		add("GET", one+`/getIamPolicy`, "compute."+kind+".getIamPolicy")
+		add("POST", one+`/setIamPolicy`, "compute."+kind+".setIamPolicy")
+	}
+	add("GET", `(`+p+`)/aggregated/firewallPolicies`, "compute.firewallPolicies.list")
+	add("GET", `(`+p+global+`/networks/[^/]+)/getEffectiveFirewalls`, "compute.networks.getEffectiveFirewalls")
+	add("GET", `(`+p+zone+`/instances/[^/]+)/getEffectiveFirewalls`, "compute.instances.getEffectiveFirewalls")
 	coll(region, "addresses", "addresses", true, map[string]string{"setLabels": "compute.addresses.setLabels"})
 	coll(global, "addresses", "globalAddresses", false, map[string]string{"setLabels": "compute.globalAddresses.setLabels"})
 	// Zonal and regional disks share compute.disks.* (regionDisks

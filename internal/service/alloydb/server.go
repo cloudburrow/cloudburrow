@@ -90,6 +90,10 @@ type ServerSpec struct {
 	// server on Google's AlloyDB Omni image of Version (#2207); nil runs
 	// PostgreSQL.
 	Omni *OmniAcceptance
+	// OracleFDW, when it records who accepted Oracle Instant Client's
+	// terms, runs the server on an image with oracle_fdw built against
+	// Instant Client (#2316); nil leaves oracle_fdw not available.
+	OracleFDW *OracleAcceptance
 	// Project and Location are the instance's, for the URLs its
 	// google_ml_integration infers (#2285).
 	Project, Location string
@@ -103,6 +107,11 @@ type ServerSpec struct {
 	// its volume in the clear.
 	Encrypted bool
 	DataKey   []byte
+	// ActivityQuerySize, when not 0, is the server's
+	// track_activity_query_size: advanced query insights' query length
+	// (#2353), how much of each connection's query pg_stat_activity
+	// keeps for the Active queries view.
+	ActivityQuerySize int
 }
 
 // Engine runs the instances' PostgreSQL servers. Every method may take
@@ -214,6 +223,11 @@ type Server struct {
 	// omniTerms is the acceptance `up` was given for every new cluster;
 	// nil accepts nothing.
 	omniTerms *OmniAcceptance
+	// oracle are the acceptances of Oracle Instant Client's terms the
+	// clusters whose servers have oracle_fdw were created under, by
+	// cluster, and oracleTerms `up`'s for every new cluster (#2316).
+	oracle      map[string]*OracleAcceptance
+	oracleTerms *OracleAcceptance
 	// tel is the telemetry collector's state by instance (#2253), and
 	// logSink where it sends the servers' log lines; telMu guards both.
 	telMu   sync.Mutex
@@ -296,6 +310,7 @@ func (s *Server) clear() {
 	s.bases = map[string]time.Time{}
 	s.epochs = map[string]int64{}
 	s.omni = map[string]*OmniAcceptance{}
+	s.oracle = map[string]*OracleAcceptance{}
 	s.bdr = map[string]*bdrState{}
 	s.dataKeys = map[string]*dataKey{}
 	s.down = map[string]*keyDown{}
@@ -549,11 +564,13 @@ type diskState struct {
 	Bases     map[string]time.Time `json:"bases,omitempty"`
 	Epochs    map[string]int64     `json:"epochs,omitempty"`
 	// Omni is read by `cloudburrow status` too (cmd/cloudburrow).
-	Omni          map[string]*OmniAcceptance `json:"omni,omitempty"`
-	BackupDR      map[string]*bdrState       `json:"backupdr,omitempty"`
-	DataKeys      map[string]*dataKey        `json:"dataKeys,omitempty"`
-	KeyDown       map[string]*keyDown        `json:"keyDown,omitempty"`
-	VaultRestores map[string]string          `json:"vaultRestores,omitempty"`
+	Omni map[string]*OmniAcceptance `json:"omni,omitempty"`
+	// Oracle is read by `cloudburrow status` too (#2316).
+	Oracle        map[string]*OracleAcceptance `json:"oracle,omitempty"`
+	BackupDR      map[string]*bdrState         `json:"backupdr,omitempty"`
+	DataKeys      map[string]*dataKey          `json:"dataKeys,omitempty"`
+	KeyDown       map[string]*keyDown          `json:"keyDown,omitempty"`
+	VaultRestores map[string]string            `json:"vaultRestores,omitempty"`
 	// Autoscale are the read pools' autoscalers (#2278).
 	Autoscale map[string]*autoscaleState `json:"autoscale,omitempty"`
 	// MLModels are the servers' registered models (#2285).
@@ -610,6 +627,7 @@ func (s *Server) save() error {
 	st.Requests, st.Restores, st.Passwords, st.Versions, st.LastAuto, st.Bases = s.requests, s.restores, s.passwords, s.versions, s.lastAuto, s.bases
 	st.Epochs = s.epochs
 	st.Omni = s.omni
+	st.Oracle = s.oracle
 	st.BackupDR = s.bdr
 	st.Autoscale = s.autoscale
 	s.pruneMLModelsLocked()
@@ -675,6 +693,9 @@ func (s *Server) load() error {
 	}
 	for k, v := range st.Omni {
 		s.omni[k] = v
+	}
+	for k, v := range st.Oracle {
+		s.oracle[k] = v
 	}
 	for k, v := range st.BackupDR {
 		s.bdr[k] = v
@@ -805,6 +826,7 @@ func (s *Server) ResetProject(ctx context.Context, project string) error {
 				delete(s.lastAuto, k)
 				delete(s.bases, k)
 				delete(s.omni, k)
+				delete(s.oracle, k)
 				s.forgetKeys(k)
 			}
 		}

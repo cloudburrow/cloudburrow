@@ -429,6 +429,11 @@ func (p *sqlProvisioner) mysqlStandby(ctx context.Context, spec sqladmin.Spec) e
 	if out, err := p.mysqlScript(ctx, spec.DatabaseVersion, primary, "set -- '"+spec.HAPassword+"'\n"+mysqlStandbySource); err != nil {
 		return fmt.Errorf("prepare %s as the standby's source: %w %s", primary, err, out)
 	}
+	if spec.External != nil {
+		if err := p.mysqlStandbyDiverged(ctx, spec, primary, sb); err != nil {
+			return err
+		}
+	}
 	b := p.nodeBackend(spec, 1-spec.PrimaryNode())
 	if err := p.inst.Apply(ctx, b.Manifest(p.inst.Namespace, p.inst.Instance)); err != nil {
 		return err
@@ -462,4 +467,34 @@ func (p *sqlProvisioner) mysqlStandby(ctx context.Context, spec sqladmin.Spec) e
 		case <-time.After(time.Second):
 		}
 	}
+}
+
+// mysqlStandbyDiverged removes the standby of a REGIONAL external replica
+// (a Database Migration Service destination, #2257) whose GTIDs its
+// primary no longer has: the replica's sync resets its binary log and
+// GTIDs to the source's (RESET MASTER, GTID_PURGED) after the standby was
+// made from it, so the standby can never follow it again. Removed with its
+// volume, it is made again from the synced primary.
+func (p *sqlProvisioner) mysqlStandbyDiverged(ctx context.Context, spec sqladmin.Spec, primary, sb string) error {
+	got, err := p.mysqlScript(ctx, spec.DatabaseVersion, sb, `mysql $MYSQL_LOCAL -N -e 'SELECT @@GLOBAL.gtid_executed' | tr -d '\n'`)
+	if err != nil || got == "" {
+		return nil // no standby yet, or one with nothing applied
+	}
+	subset, err := p.mysqlScript(ctx, spec.DatabaseVersion, primary, `mysql $MYSQL_LOCAL -N -e "SELECT GTID_SUBSET('`+got+`', @@GLOBAL.gtid_executed)"`)
+	if err != nil {
+		return fmt.Errorf("compare the GTIDs of %s and its standby %s: %w %s", primary, sb, err, subset)
+	}
+	if subset == "1" {
+		return nil
+	}
+	p.logf("the standby %s of Cloud SQL instance %s has GTIDs its primary lacks after the external sync: made again", sb, spec.Name)
+	// With the standby gone, a semi-synchronous primary's commits (its
+	// replication from the source, the new standby's dump) would wait on
+	// it: semi-synchronous replication is off until the new one is set up.
+	if out, err := p.mysqlScript(ctx, spec.DatabaseVersion, primary, `[ "$(mysql $MYSQL_LOCAL -N -e "SELECT COUNT(*) FROM information_schema.plugins `+
+		`WHERE plugin_name = 'rpl_semi_sync_source'")" = 0 ] || mysql $MYSQL_LOCAL -e 'SET PERSIST rpl_semi_sync_source_enabled = OFF'`); err != nil {
+		return fmt.Errorf("turn semi-synchronous replication off on %s: %w %s", primary, err, out)
+	}
+	_, err = p.inst.Kubectl(ctx, "-n", p.inst.Namespace, "delete", "deployment/"+sb, "persistentvolumeclaim/"+sb+"-data", "--ignore-not-found", "--wait=true")
+	return err
 }

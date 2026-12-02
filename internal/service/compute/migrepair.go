@@ -306,6 +306,9 @@ func (s *Server) changeRepairZoneLocked(m obj, vm string, e obj) {
 	if _, exists := s.res[vm]; exists {
 		return
 	}
+	if s.zonePinnedLocked(m, vm) {
+		return // its stateful disks are of its zone (#2319)
+	}
 	project, name, cur := projectOfRel(vm), str(e, "name"), str(e, "zone")
 	tried := strsAny(e["triedZones"])
 	if !hasStr(tried, cur) {
