@@ -109,6 +109,9 @@ type Backend struct {
 	// denies all but DNS. It is enforced only by a CNI that implements
 	// NetworkPolicy, which kind's default does not.
 	EgressTo []string
+	// PodLabels are labels the pod carries beside app and owned, which a
+	// NetworkPolicy's peers can select (#1524).
+	PodLabels map[string]string
 	// EgressPorts, with EgressTo, are TCP ports the pod may also reach at
 	// any address: the cloudburrow-host Service's ports, whose endpoint is
 	// the developer's machine, which no pod selector names (#1532).
@@ -628,6 +631,14 @@ spec:
         app: %s
         cloudburrow.dev/owned: "true"
 `, b.Name, namespace, instance, b.strategy(), b.Name, b.Name)
+	podLabels := make([]string, 0, len(b.PodLabels))
+	for k := range b.PodLabels {
+		podLabels = append(podLabels, k)
+	}
+	sort.Strings(podLabels)
+	for _, k := range podLabels {
+		fmt.Fprintf(&sb, "        %s: %q\n", k, b.PodLabels[k])
+	}
 	// The backend's own container, the one kubectl logs and exec pick when
 	// none is named, whatever stands in front of it.
 	containerPort := b.Port

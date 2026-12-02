@@ -203,8 +203,8 @@ var settingsFields = map[string]fieldRule{
 
 	// Managed connection pooling (#2141): pooling.go.
 	"connectionPoolConfig": kept,
-	"connectorEnforcement": refusedValues("the server is reached directly through its host tunnel as well as through the connectors, "+
-		"and direct connections are not refused", "NOT_REQUIRED"),
+	// connectorEnforcement (#1524): connectorenforcement.go.
+	"connectorEnforcement":      connectorEnforcementRule,
 	"enableGoogleMlIntegration": refused501("the server has no Vertex AI integration (google_ml_integration)"),
 	// passwordValidationPolicy is checked by users.insert and update (#1876).
 	"passwordValidationPolicy": kept,

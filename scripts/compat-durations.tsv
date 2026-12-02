@@ -107,6 +107,7 @@
 # CI's runners: Recognize three, LongRunning, Streaming and Diarization two each.
 # On a Mac (2026-12-01, no onnx build) they took 71.5 s, 60.9 s and 47.5 s, the
 # first three; LongRunning carries 2.5 times its Mac time, as the others do.
+# #1524 round 2 (2026-12-01): the ten Cloud SQL tests of connector enforcement, REGIONAL and cross-project replicas, cross-project point-in-time restore and IAM group roles carry twice their time on a Mac (verify-local style, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # shard	kind	test	seconds
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
@@ -1739,6 +1740,10 @@ sql	c	TestTerraformSQLOldPostgresVersion	38
 sql	c	TestTerraformSQLPostgres12Upgrade	61
 sql	c	TestTerraformSQLProvisionScript	38
 sql	c	TestTerraformSQLSourceRepresentation	9
+sql	c	TestCloudSQLIAMGroupDatabaseRoles1524	56
+sql	c	TestGcloudSQLConnectorEnforcement1524	33
+sql	c	TestTerraformSQLConnectorEnforcement1524	93
+sql	c	TestCloudSQLCrossProjectPointInTimeRestore1524	122
 sqlreplicas	c	TestBackupDRComputeCMEKVaultRoundTrip	200
 sqlreplicas	c	TestBackupDRComputeVMAndDiskRoundTrip	265
 sqlreplicas	c	TestBackupDRRegionalDiskRoundTrip	213
@@ -1776,6 +1781,12 @@ sqlreplicas	c	TestGcloudSQLReadReplica	88
 sqlreplicas	c	TestGcloudSQLSwitchover	109
 sqlreplicas	c	TestTerraformSQLHighAvailability	130
 sqlreplicas	c	TestTerraformSQLSSLCertAndReplica	96
+sqlreplicas	c	TestCloudSQLConnectorEnforcementAndReplica1524	172
+sqlreplicas	c	TestCloudSQLCrossProjectReplica1524	34
+sqlreplicas	c	TestCloudSQLRegionalReadReplicaFailover1524	223
+sqlreplicas	c	TestCloudSQLSwitchoverRegionalPrimary1524	176
+sqlreplicas	c	TestGcloudSQLRegionalReplica1524	98
+sqlreplicas	c	TestTerraformSQLRegionalReplica1524	132
 storage	b	TestAPIKeysCreateACopyAndServiceAccount	8
 storage	b	TestAPIKeysThroughTheCredentialsPage	3
 storage	b	TestAPIsConsole2030ScreensMeetWCAG	46

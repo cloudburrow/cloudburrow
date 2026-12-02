@@ -68,7 +68,7 @@ func (fakeBackupDR) BackupRunID(name string) (string, error) {
 
 // TestPointInTimeRestoreResolvesTheDatasource (#1433): with the Backup and
 // DR Service, an unknown datasource is a 404 and one of another project's
-// instance is refused naming the project; restoreBackup's backupdrBackup is
+// instance goes on to the clone (#1524); restoreBackup's backupdrBackup is
 // resolved the same way.
 func TestPointInTimeRestoreResolvesTheDatasource(t *testing.T) {
 	srv := NewServer("", newFake())
@@ -88,7 +88,9 @@ func TestPointInTimeRestoreResolvesTheDatasource(t *testing.T) {
 		want string
 	}{
 		{vault + "missing", 404, "does not exist"},
-		{vault + "other", 501, "projects/elsewhere"},
+		// Another project's instance is restored into the parent's project
+		// (#1524): here the clone path, which needs instance writes.
+		{vault + "other", 501, "instance writes"},
 	} {
 		_, err := svc.Instances.PointInTimeRestore("projects/proj", &sqladmin.PointInTimeRestoreContext{Datasource: c.ds,
 			TargetInstance: "target", PointInTime: "2026-01-01T00:00:00Z"}).Do()

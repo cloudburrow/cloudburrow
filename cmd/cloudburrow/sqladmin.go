@@ -67,7 +67,9 @@ func newSQLAdminServer(cfg config.Config, fwds []*netfwd.Forwarder, creds compon
 	srv.SetConnectorOwner(cfg.Name)
 	// Instance writes (#1330): each created instance is a server of its
 	// own in the cluster, kept across `up` when the instance is persistent.
-	srv.EnableInstanceWrites(newSQLProvisioner(cfg, logw), sqlInstancesStatePath(cfg))
+	prov := newSQLProvisioner(cfg, logw)
+	prov.refused = srv.DirectRefused
+	srv.EnableInstanceWrites(prov, sqlInstancesStatePath(cfg))
 	// Microsoft's SQL Server licence (#1916), when the user accepted it
 	// for every instance; recorded for `status`.
 	eula := mssqlEULAOf(cfg, time.Now().UTC().Format(time.RFC3339))

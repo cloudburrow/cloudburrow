@@ -55,8 +55,11 @@ type Spec struct {
 	// MasterInstanceName is a read replica's primary (#1330); MasterUp is
 	// whether it is a server `up` runs. ReplicationPassword is the
 	// primary's replication user's, never answered.
-	MasterInstanceName  string `json:"masterInstanceName,omitempty"`
-	MasterUp            bool   `json:"masterUp,omitempty"`
+	MasterInstanceName string `json:"masterInstanceName,omitempty"`
+	MasterUp           bool   `json:"masterUp,omitempty"`
+	// MasterProject is the primary's project when it is not the
+	// replica's: a cross-project replica (#1524).
+	MasterProject       string `json:"masterProject,omitempty"`
 	ReplicationPassword string `json:"replicationPassword,omitempty"`
 	// ReplicationStopped is set by stopReplica.
 	ReplicationStopped bool `json:"replicationStopped,omitempty"`
@@ -259,6 +262,7 @@ func (s *Server) restore() {
 		keep = append(keep, sp.ServerName())
 		names = append(names, sp.Name)
 	}
+	s.noteEnforcementLocked()
 	s.emu.Unlock()
 	// Each restored instance's server CA, kept in the connector's directory
 	// when it was created: EnableConnector read only the configured
@@ -282,6 +286,7 @@ func (s *Server) restore() {
 // save writes the records, for a persistent instance. Called with emu held.
 func (s *Server) saveLocked() error {
 	w := s.writes
+	s.noteEnforcementLocked()
 	if w.path == "" {
 		return nil
 	}
@@ -749,9 +754,13 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 	if err := checkInstanceCustom(r.Context(), project, insertResource(b, project, spec.region()), orgpolicy.MethodCreate); err != nil {
 		return nil, err
 	}
+	// A REGIONAL read replica (#1524) is two servers, as a REGIONAL
+	// primary is: "Configuring a read replica for high availability is
+	// done the same way as for a primary instance" (manage-replicas).
 	if replica && spec.Regional() && !s.sqlServerReplica(project, b.MasterInstanceName) {
-		return nil, unimplemented("availabilityType REGIONAL on a read replica",
-			"a read replica here is one server; make the primary REGIONAL, and its replicas follow it across a failover (docs/cloudsql.md)")
+		if mp, m := masterRef(project, b.MasterInstanceName); s.sourceNamed(mp, m) != nil {
+			return nil, regionalExternalReplicaErr()
+		}
 	}
 	if spec.Regional() {
 		// The second server, b, is built as the standby.
@@ -1053,6 +1062,10 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 		s.emu.Unlock()
 		return nil, err
 	}
+	if err := s.checkEnforcementPatchLocked(c.spec, next); err != nil {
+		s.emu.Unlock()
+		return nil, err
+	}
 	if err := checkPasswordPolicy(next); err != nil {
 		s.emu.Unlock()
 		return nil, err
@@ -1061,10 +1074,9 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 		s.emu.Unlock()
 		return nil, replicaNeverErr()
 	}
-	if next.Regional() && next.MasterInstanceName != "" {
+	if next.Regional() && next.External != nil {
 		s.emu.Unlock()
-		return nil, unimplemented("availabilityType REGIONAL on a read replica",
-			"a read replica here is one server; make the primary REGIONAL, and its replicas follow it across a failover (docs/cloudsql.md)")
+		return nil, regionalExternalReplicaErr()
 	}
 	// Turning high availability on adds the standby, and off removes it
 	// (#1408); either is a change the provisioner applies.
@@ -1340,7 +1352,7 @@ func (s *Server) createdJSON(ctx context.Context, base string, c *created) (map[
 	st["replicationType"] = "SYNCHRONOUS"
 	if spec.MasterInstanceName != "" {
 		in["instanceType"] = "READ_REPLICA_INSTANCE"
-		in["masterInstanceName"] = spec.Project + ":" + spec.MasterInstanceName
+		in["masterInstanceName"] = spec.masterProject() + ":" + spec.MasterInstanceName
 		rc := map[string]any{"kind": "sql#replicaConfiguration", "failoverTarget": false}
 		if ext := spec.External; ext != nil && spec.MySQL() {
 			rc["mysqlReplicaConfiguration"] = map[string]any{"kind": "sql#mysqlReplicaConfiguration", "username": ext.User}

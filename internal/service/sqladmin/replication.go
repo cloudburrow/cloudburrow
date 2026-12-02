@@ -220,13 +220,29 @@ func (m *MySQL) PauseReplication(ctx context.Context, pause bool) error {
 
 // masterName is name of a masterInstanceName, which may be "project:name".
 func masterName(project, v string) (string, error) {
+	_, n := masterRef(project, v)
+	return n, nil
+}
+
+// masterRef is the project and name of a masterInstanceName: "project:name",
+// or a name of project. A replica's primary may be in another project
+// (#1524): the replica is created in the request's project, and replicates
+// from the instance masterInstanceName names. Google documents neither the
+// form nor cross-project replicas (re-read 2026-12-01: create-replica,
+// replication); the API answers masterInstanceName as "project:name".
+func masterRef(project, v string) (string, string) {
 	if p, n, ok := strings.Cut(v, ":"); ok {
-		if p != project {
-			return "", unimplemented("a replica of another project's instance", "cross-project replicas are not served")
-		}
-		return n, nil
+		return p, n
 	}
-	return v, nil
+	return project, v
+}
+
+// masterProject is the project of spec's primary.
+func (s Spec) masterProject() string {
+	if s.MasterProject != "" {
+		return s.MasterProject
+	}
+	return s.Project
 }
 
 // prepareReplica checks a replica insert against its primary and fills
@@ -253,10 +269,8 @@ func (s *Server) prepareReplica(ctx context.Context, project string, b instanceB
 				"is created with masterInstanceName naming the replica")
 		}
 	}
-	if master, err := masterName(project, b.MasterInstanceName); err == nil {
-		if rep := s.sourceNamed(project, master); rep != nil {
-			return s.prepareExternalReplica(b, rep, spec)
-		}
+	if mp, master := masterRef(project, b.MasterInstanceName); s.sourceNamed(mp, master) != nil {
+		return s.prepareExternalReplica(b, s.sourceNamed(mp, master), spec)
 	}
 	if b.ReplicaConfiguration != nil {
 		var rc struct {
@@ -271,19 +285,21 @@ func (s *Server) prepareReplica(ctx context.Context, project string, b instanceB
 	if b.InstanceType != "" && b.InstanceType != "READ_REPLICA_INSTANCE" {
 		return Errorf(http.StatusBadRequest, "Invalid request: an instance with masterInstanceName must have instanceType READ_REPLICA_INSTANCE.")
 	}
-	master, err := masterName(project, b.MasterInstanceName)
-	if err != nil {
-		return err
-	}
+	mproj, master := masterRef(project, b.MasterInstanceName)
 	s.emu.RLock()
 	pe := s.engineLocked(master)
 	pc := s.writes.byName[master]
 	s.emu.RUnlock()
-	if pe == nil || (pc != nil && pc.spec.Project != project) {
+	if pe == nil || (pc != nil && pc.spec.Project != mproj) {
 		return Errorf(http.StatusNotFound, "The Cloud SQL instance does not exist.")
 	}
 	if pc != nil && pc.state != "RUNNABLE" {
 		return Errorf(http.StatusConflict, "Operation failed because the primary instance is %s.", pc.state)
+	}
+	if pc != nil {
+		if err := checkEnforcementReplica(pc.spec); err != nil {
+			return err
+		}
 	}
 	// A cascading replica (#1381): its primary is itself a replica, and
 	// it replicates from that replica, as Cloud SQL's do.
@@ -293,7 +309,7 @@ func (s *Server) prepareReplica(ctx context.Context, project string, b instanceB
 			return unimplemented("a replica of "+master, "a replica of a replica of a server `cloudburrow up` runs is not built; "+
 				"create the replicas from an instance created with instances.insert")
 		}
-		if d := s.replicaDepthLocked(project, master); d >= maxReplicaDepth {
+		if d := s.replicaDepthLocked(mproj, master); d >= maxReplicaDepth {
 			return Errorf(http.StatusBadRequest, "Invalid request: %s is already at level %d of its replication chain; "+
 				"Cloud SQL allows at most %d levels of cascading replicas.", master, d, maxReplicaDepth)
 		}
@@ -310,6 +326,10 @@ func (s *Server) prepareReplica(ctx context.Context, project string, b instanceB
 	}
 	spec.MasterInstanceName = master
 	spec.MasterUp = pc == nil
+	spec.MasterProject = ""
+	if pc != nil && mproj != project {
+		spec.MasterProject = mproj
+	}
 	if b.Region == "" && pc != nil {
 		// A replica is in its primary's region unless it is given one.
 		spec.Region = pc.spec.Region
@@ -325,6 +345,7 @@ func (s *Server) prepareReplica(ctx context.Context, project string, b instanceB
 		spec.RootPassword = m.RootPassword
 	}
 	spec.ReplicationPassword = newReplicationPassword()
+	var err error
 	if cascading {
 		if c, ok := pe.(cascader); ok {
 			err = c.PrepareCascadingSource(ctx, spec.ReplicationPassword)
@@ -355,7 +376,7 @@ func (s *Server) replicaDepthLocked(project, name string) int {
 			return d
 		}
 		d++
-		name = c.spec.MasterInstanceName
+		name, project = c.spec.MasterInstanceName, c.spec.masterProject()
 	}
 	return d
 }
@@ -428,7 +449,7 @@ func (s *Server) replicaNamesLocked(project, name string) []string {
 		return nil
 	}
 	for n, c := range s.writes.byName {
-		if c.spec.Project == project && c.spec.MasterInstanceName == name {
+		if c.spec.masterProject() == project && c.spec.MasterInstanceName == name {
 			out = append(out, n)
 		}
 	}
@@ -506,6 +527,12 @@ func (s *Server) replicaVerb(base, project, name, verb string) (any, error) {
 	case "promoteReplica":
 		opType = "PROMOTE_REPLICA"
 		err = r.Promote(ctx)
+		if pg, ok := r.(*Postgres); ok && err == nil {
+			s.emu.RLock()
+			regional := c.spec.Regional()
+			s.emu.RUnlock()
+			err = clearInheritedSyncStandby(ctx, pg, regional)
+		}
 	case "stopReplica":
 		opType = "STOP_REPLICA"
 		err = r.PauseReplication(ctx, true)

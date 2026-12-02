@@ -102,9 +102,6 @@ func (s *Server) drDesignationLocked(b instanceBody, project string, next Spec) 
 			"is set on a primary instance, naming one of its replicas.", name)
 	case editionOf(next) != "ENTERPRISE_PLUS":
 		return "", Errorf(http.StatusBadRequest, "Invalid request: a DR replica is an Enterprise Plus edition feature; %s is %s.", name, editionOf(next))
-	case next.Regional():
-		return "", unimplemented("a DR replica of a high-availability (REGIONAL) instance",
-			"a switchover makes the primary a read replica, and a read replica here is one server; designate the DR replica of a ZONAL primary")
 	}
 	dr := v
 	if p, n, ok := strings.Cut(v, ":"); ok {
@@ -236,9 +233,6 @@ func (s *Server) switchover(r *http.Request, base, project, name string) (any, e
 		return fail(Errorf(http.StatusBadRequest, "Invalid request: replication to %s is stopped; start it with startReplica first.", name))
 	case spec.AwaitingPrimary:
 		return fail(unimplemented("a switchover to a replica waiting for its primary's major version upgrade", awaitingWhy(spec)))
-	case pc.spec.Regional():
-		return fail(unimplemented("a switchover from a high-availability (REGIONAL) primary",
-			"the primary becomes a read replica, and a read replica here is one server"))
 	}
 	// A PostgreSQL primary's other read replicas, and their cascading
 	// replicas, upstream first, are rebuilt.
@@ -454,6 +448,12 @@ func (s *Server) runPGSwitchover(c, pc *created, others []*created, timeout time
 		return fmt.Errorf("promote %s: %w", name, err)
 	}
 	promoted = true
+	s.emu.RLock()
+	regional := c.spec.Regional()
+	s.emu.RUnlock()
+	if err := clearInheritedSyncStandby(ctx, newPrimary, regional); err != nil {
+		return fmt.Errorf("promote %s: %w", name, err)
+	}
 	password := newReplicationPassword()
 	s.emu.Lock()
 	ns, olds := c.spec, pc.spec
@@ -463,6 +463,15 @@ func (s *Server) runPGSwitchover(c, pc *created, others []*created, timeout time
 	olds.FailoverDR, olds.External, olds.ExternalSyncStarted = "", nil, false
 	olds.BackupEnabled = false // a replica's automated backups are off
 	olds.RebuildEpoch++
+	if olds.Regional() {
+		// A REGIONAL old primary (#1524) is a REGIONAL read replica now:
+		// its first server is rebuilt as the replica, and its standby
+		// from it, as a cascading standby, so both follow the new
+		// primary's timeline.
+		olds.HAPrimary = "a"
+		olds.HAEpochs[1] = max(olds.HAEpochs[0], olds.HAEpochs[1]) + 1
+		olds.HAEpochs[0] = 0
+	}
 	ns.SettingsVersion++
 	olds.SettingsVersion++
 	c.spec, pc.spec = ns, olds
@@ -477,6 +486,18 @@ func (s *Server) runPGSwitchover(c, pc *created, others []*created, timeout time
 	if err := newPrimary.PrepareReplicationSource(ctx, password); err != nil {
 		s.failPGSwitchover(c, pc, others, err)
 		return fmt.Errorf("make %s a replication source: %w", name, err)
+	}
+	if ns.Regional() {
+		// A REGIONAL DR replica's standby streamed from it asynchronously,
+		// as a replica's does; as the primary it commits synchronously to
+		// it, as a REGIONAL primary does (#1524).
+		for _, q := range []string{"ALTER SYSTEM SET synchronous_standby_names = '" + pgStandbyName + "'",
+			"ALTER SYSTEM SET synchronous_commit = 'on'", "SELECT pg_reload_conf()"} {
+			if err := newPrimary.exec(ctx, q); err != nil {
+				s.failPGSwitchover(c, pc, others, err)
+				return fmt.Errorf("make %s's standby synchronous: %w", name, err)
+			}
+		}
 	}
 	// The old primary's server starts again, its data replaced by a base
 	// backup of the new primary, streaming from it.
@@ -552,3 +573,24 @@ func (s *Server) failPGSwitchover(c, pc *created, others []*created, err error) 
 	}
 	s.emu.Unlock()
 }
+
+// clearInheritedSyncStandby ends, on a PostgreSQL server just promoted,
+// the synchronous commit its data inherited (#1524): a replica of a
+// REGIONAL primary is a base backup of it, postgresql.auto.conf and its
+// synchronous_standby_names included, which a promoted ZONAL server has
+// no standby to satisfy, so every write would wait for ever. A REGIONAL
+// one keeps it: its own standby streams under that name.
+func clearInheritedSyncStandby(ctx context.Context, p *Postgres, regional bool) error {
+	if regional || p.Logical {
+		return nil
+	}
+	if err := p.exec(ctx, "ALTER SYSTEM RESET synchronous_standby_names"); err != nil {
+		return err
+	}
+	return p.exec(ctx, "SELECT pg_reload_conf()")
+}
+
+// pgStandbyName is the application_name a PostgreSQL high-availability
+// standby streams as (components.SQLStandbyApplicationName), which its
+// primary's synchronous_standby_names names.
+const pgStandbyName = "cloudsqlstandby"

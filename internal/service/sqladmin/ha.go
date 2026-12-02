@@ -81,7 +81,17 @@ func (s *Server) failover(r *http.Request, base, project, name string) (any, err
 	s.goOperation(id, func() {
 		ctx, cancel := context.WithTimeout(s.lifetime(), 2*startTimeout)
 		defer cancel()
-		err := s.writes.prov.Failover(ctx, from, to)
+		var err error
+		if from.MasterInstanceName != "" && from.MySQL() {
+			// A REGIONAL MySQL read replica's new primary connects to its
+			// master with the replica's own credentials (#1524).
+			if r, ok := s.engine(from.MasterInstanceName).(replicator); ok {
+				err = r.PrepareReplicationSource(ctx, from.ReplicationPassword)
+			}
+		}
+		if err == nil {
+			err = s.writes.prov.Failover(ctx, from, to)
+		}
 		s.emu.Lock()
 		if s.writes.byName[name] == c && c.state == "MAINTENANCE" {
 			c.state, c.failure = "RUNNABLE", ""
@@ -93,4 +103,13 @@ func (s *Server) failover(r *http.Request, base, project, name string) (any, err
 		s.finish(id, err)
 	})
 	return op, nil
+}
+
+// regionalExternalReplicaErr refuses high availability on a replica of a
+// source representation instance (#1524): its failover would have to
+// reconnect the new primary to the outside server, which is not built.
+func regionalExternalReplicaErr() error {
+	return unimplemented("availabilityType REGIONAL on a replica of a source representation instance",
+		"a failover of it would reconnect the new primary to the external server, which is not built; "+
+			"a read replica of a Cloud SQL instance can be REGIONAL")
 }

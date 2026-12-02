@@ -231,7 +231,7 @@ var settingsSamples = map[string][2]string{
 	"sqlServerAuditConfig":      {`{"bucket":"gs://b"}`, "refuse"},
 	"timeZone":                  {`"UTC"`, "refuse"},
 	"connectionPoolConfig":      {`{"connectionPoolingEnabled":false}`, "echo"},
-	"connectorEnforcement":      {`"REQUIRED"`, "refuse"},
+	"connectorEnforcement":      {`"REQUIRED"`, "echo"},
 	"enableGoogleMlIntegration": {`true`, "refuse"},
 	"passwordValidationPolicy":  {`{"enablePasswordPolicy":true,"minLength":12}`, "echo"},
 	"readPoolAutoScaleConfig":   {`{"enabled":true}`, "refuse"},

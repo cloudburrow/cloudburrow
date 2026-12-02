@@ -363,7 +363,13 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # ordinary runner (1.5 before its first test) and leaves about 8 for a
 # slower one. compat.test now times its setup and charges it to -timeout,
 # so a part that still runs long fails with its stacks before the 15.
-COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:10 alloydbmetrics:3 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5"
+# sqlreplicas from 10 parts to 12 (#1524 round 2, 2026-12-01): six more
+# tests (connector enforcement with a VM, REGIONAL read replicas and their
+# failover, a REGIONAL primary's switchover, cross-project replicas, gcloud's
+# and Terraform's REGIONAL replica), about 835 s by compat-durations.tsv's
+# estimates (twice a Mac's time), would raise the parts' average from 370 s
+# of tests to 454; twelve keep it at about 378, as before.
+COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:12 alloydb:10 alloydbmetrics:3 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5"
 # The nightly shards (#2276), nightly-sql-ephemeral.yml's, held to the
 # same 15 minutes: its sql, sqlreplicas and alloydb jobs split each shard
 # as ci.yml does (COMPAT_SHARD_PARTS, on an ephemeral instance), and the

@@ -101,7 +101,13 @@ Cloud SQL restores its Backup and DR backups, as it does at Google:
   protects, and the target is created by the clone-to-a-time path (#1330): the instance's
   settings, recovered from its newest base before that time and its log. The instance needs
   point-in-time recovery (PostgreSQL) or the binary log (MySQL) on, and the time must be in its
-  recovery window, as for `instances.clone` with `pointInTime`.
+  recovery window, as for `instances.clone` with `pointInTime`. The target is made in the
+  request's parent project, which may be another project than the data source's instance's
+  (#1524): there it takes `privateNetwork`, `allocatedIpRange`, `preferredZone` and
+  `preferredSecondaryZone` from the request, and, with no `privateNetwork`, a public IP (the
+  source's private network and Private Service Connect settings are its own project's) and an
+  empty `allocatedIpRange` (`TestCloudSQLCrossProjectPointInTimeRestore1524`, PostgreSQL 17 and
+  MySQL 8.4).
 
 Without `--services backupdr`, both answer 501 saying the Backup and DR Service is not served.
 
@@ -236,8 +242,6 @@ Each answers 501 UNIMPLEMENTED with the reason:
   service is FAILED_PRECONDITION, naming `--services`.)
 - **Restore settings Compute Engine here does not serve**: `clearOverridesFieldMask`, and restore properties such as customer-managed disk keys, storage
   pools, provisioned IOPS, reservations, confidential VMs and GPUs.
-- **`pointInTimeRestore` into another project** than the data source's instance's: call it with
-  that project as the parent.
 - **Management servers** (`managementServers.*`): a management server is a Google-managed backup
   and recovery appliance VM on Compute Engine, reached over VPC peering.
 - **The appliance protocol** (`dataSources.initiateBackup`, `finalizeBackup`, `abandonBackup`,
