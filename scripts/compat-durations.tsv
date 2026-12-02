@@ -152,6 +152,11 @@
 # (sql browser), #2257 round 4, are estimates, 60, 300, 130 and 100: 16-29 s, 147 s
 # (its MySQL REGIONAL destination's standby made twice), 63 s (one Compute
 # Engine VM booted) and 38 s on a Mac, about twice that on CI's runners.
+# TestDataMigrationSQLServerProfiles (alloydb) and TestDataMigrationSQLServerThroughThePage
+# (sql browser), #2257 round 5, are estimates, 30 and 40: about 12 s and 18 s
+# of profile creates and gcloud calls, about twice that on CI's runners;
+# TestDataMigrationSQLServerMigration runs only with the SQL Server licence
+# accepted and skips on CI.
 # TestAlloyDBOracleFDWRefusedWithoutAcceptance (alloydb, #2316) is an
 # estimate, 45: a POSTGRES_16 cluster and its primary on the shard's built
 # images, as TestAlloyDBOmniRefusedWithoutAcceptance's, plus a connection.
@@ -236,6 +241,7 @@ alloydb	c	TestDataMigrationPostgresToAlloyDB	29
 alloydb	c	TestDataMigrationPostgresToCloudSQL	76
 alloydb	c	TestDataMigrationPostgresVerifiedSSLForwardSSH	125
 alloydb	c	TestDataMigrationRegionalCloudSQLDestination	300
+alloydb	c	TestDataMigrationSQLServerProfiles	30
 alloydb	c	TestGcloudAlloyDB	130
 alloydb	c	TestGcloudAlloyDBCMEK	10
 alloydb	c	TestGcloudDatabaseMigration	88
@@ -1787,6 +1793,7 @@ sql	b	TestConnectionPoliciesThroughTheBrowser	14
 sql	b	TestDataMigrationExistingDestinationThroughThePage	60
 sql	b	TestDataMigrationPhysicalThroughThePage	170
 sql	b	TestDataMigrationRegionalPSCAndScriptThroughThePage	100
+sql	b	TestDataMigrationSQLServerThroughThePage	40
 sql	b	TestDataMigrationSelectedDatabasesThroughThePage	29
 sql	b	TestDataMigrationThroughThePage	52
 sql	b	TestPrivateCAKMSKeyCMEKBucketAndRulesThroughThePage	14

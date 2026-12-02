@@ -79,6 +79,10 @@ func (s *Server) checkJob(project, location string, j *dmspb.MigrationJob) error
 			return apierror.InvalidArgument("connection profile %s must be in projects/%s/locations/%s", n, project, location)
 		}
 	}
+	if _, ok := sqlServerOf(src); ok || has(j, "sqlserver_homogeneous_migration_job_config") {
+		// A SQL Server migration from backup files (#2257, sqlserver.go).
+		return s.checkSQLServerJob(j, src, dst)
+	}
 	if src.GetOracle() != nil {
 		return unimplemented("a migration from Oracle", "an Oracle source migrates through a conversion workspace, which CloudBurrow does not run")
 	}
@@ -189,6 +193,10 @@ func (s *Server) CreateMigrationJob(_ context.Context, req *dmspb.CreateMigratio
 		j.Connectivity = &dmspb.MigrationJob_StaticIpConnectivity{StaticIpConnectivity: &dmspb.StaticIpConnectivity{}}
 	}
 	s.jobs[name] = j
+	if s.isSQLServerJob(j) {
+		// Its databases are its objects from the start (#2257).
+		s.ssObjectsLocked(j)
+	}
 	return s.done(req.GetParent(), "create", name, req.GetRequestId(), s.answer(j))
 }
 
@@ -496,6 +504,9 @@ func (s *Server) StartMigrationJob(_ context.Context, req *dmspb.StartMigrationJ
 // begin verifies a job (unless skip) and starts its runner: the job is
 // then RUNNING in its FULL_DUMP phase.
 func (s *Server) begin(ctx context.Context, jc jobContext, skip bool) (dmspb.MigrationJob_State, dmspb.MigrationJob_Phase, error) {
+	if _, ok := ssConfigOf(jc.job); ok {
+		return s.ssBegin(ctx, jc, skip)
+	}
 	if jc.target.Existing && !jc.demoted {
 		// The console demotes before it starts; a job started without it
 		// has a destination that replicates from nothing (UNVERIFIED: the
@@ -676,6 +687,12 @@ func (s *Server) StopMigrationJob(_ context.Context, req *dmspb.StopMigrationJob
 	}
 	return s.transition(req.GetName(), "stop", []dmspb.MigrationJob_State{dmspb.MigrationJob_RUNNING}, dmspb.MigrationJob_STOPPING, 0,
 		func(ctx context.Context, jc jobContext) (dmspb.MigrationJob_State, dmspb.MigrationJob_Phase, error) {
+			if _, ok := ssConfigOf(jc.job); ok {
+				// A SQL Server job's restores stop; resume picks them up
+				// where they were (#2257).
+				s.stopRunner(jc.name)
+				return dmspb.MigrationJob_STOPPED, phase, nil
+			}
 			if phase != dmspb.MigrationJob_CDC {
 				// Stopped in its full dump, a job is restarted, not resumed.
 				s.stopRunner(jc.name)
@@ -700,6 +717,15 @@ func (s *Server) stopRunner(name string) {
 func (s *Server) ResumeMigrationJob(_ context.Context, req *dmspb.ResumeMigrationJobRequest) (*longrunningpb.Operation, error) {
 	s.mu.Lock()
 	j, err := s.jobLocked(req.GetName())
+	if err == nil && s.isSQLServerJob(j) {
+		phase := j.Phase
+		s.mu.Unlock()
+		return s.transition(req.GetName(), "resume", []dmspb.MigrationJob_State{dmspb.MigrationJob_STOPPED}, dmspb.MigrationJob_RESUMING, 0,
+			func(ctx context.Context, jc jobContext) (dmspb.MigrationJob_State, dmspb.MigrationJob_Phase, error) {
+				s.ssRun(jc)
+				return dmspb.MigrationJob_RUNNING, phase, nil
+			})
+	}
 	if err == nil && j.State == dmspb.MigrationJob_STOPPED && j.Phase != dmspb.MigrationJob_CDC {
 		err = failedPrecondition("migration job %s was stopped in its %s phase: only a job stopped in its CDC phase is resumed; restart it", j.GetName(), j.Phase)
 	}
@@ -744,6 +770,10 @@ func (s *Server) PromoteMigrationJob(_ context.Context, req *dmspb.PromoteMigrat
 	}
 	s.mu.Lock()
 	j, err := s.jobLocked(req.GetName())
+	if err == nil && s.isSQLServerJob(j) {
+		s.mu.Unlock()
+		return s.ssPromote(req.GetName(), filter, partial)
+	}
 	if err == nil && partial {
 		err = s.checkFilterTarget(j, "promote")
 	}
@@ -847,6 +877,13 @@ func (s *Server) RestartMigrationJob(_ context.Context, req *dmspb.RestartMigrat
 	filter, partial, err := filterOf(req)
 	if err != nil {
 		return nil, err
+	}
+	s.mu.Lock()
+	j, err := s.jobLocked(req.GetName())
+	isSS := err == nil && s.isSQLServerJob(j)
+	s.mu.Unlock()
+	if isSS {
+		return s.ssRestart(req.GetName(), filter, partial, boolField(req, "restart_failed_objects"), skip)
 	}
 	if partial {
 		s.mu.Lock()
@@ -977,6 +1014,7 @@ func (s *Server) DeleteMigrationJob(_ context.Context, req *dmspb.DeleteMigratio
 		// replica still (#2257).
 		replicating = replicating || s.demoted[name] && j.State != dmspb.MigrationJob_COMPLETED
 	}
+	isSS := s.isSQLServerJob(j)
 	j.State = dmspb.MigrationJob_DELETING
 	op, err := s.startOp(parentOf(name), "delete", name, req.GetRequestId())
 	if err != nil {
@@ -990,6 +1028,10 @@ func (s *Server) DeleteMigrationJob(_ context.Context, req *dmspb.DeleteMigratio
 		var err error
 		switch {
 		case dst == nil || s.opts.Backend == nil:
+		case isSS:
+			// UNVERIFIED (docs re-read 2026-12-02: sqlserver/manage-migration-jobs):
+			// a SQL Server job's destination instance is the user's; its
+			// databases are left as the restores left them.
 		case t.Existing:
 			// UNVERIFIED: an existing destination is the user's, never
 			// deleted, force or not; left mid-migration it is promoted,
@@ -1024,7 +1066,7 @@ func (s *Server) DeleteMigrationJob(_ context.Context, req *dmspb.DeleteMigratio
 		delete(s.started, name)
 		delete(s.demoted, name)
 		delete(s.objects, name)
-		if dst != nil && t.CloudSQL {
+		if dst != nil && t.CloudSQL && !isSS {
 			// "The destination CloudSQL connection profile is always deleted
 			// with the migration job."
 			delete(s.profiles, dst.GetName())
@@ -1047,10 +1089,14 @@ func (s *Server) GenerateTcpProxyScript(context.Context, *dmspb.GenerateTcpProxy
 // restarted.
 func (s *Server) Resume() {
 	s.mu.Lock()
-	var copying []jobContext
+	var copying, ssJobs []jobContext
 	for _, k := range sortedKeys(s.jobs, "") {
 		j := s.jobs[k]
 		switch {
+		case j.State == dmspb.MigrationJob_RUNNING && s.isSQLServerJob(j):
+			if jc, err := s.contextLocked(j); err == nil {
+				ssJobs = append(ssJobs, jc)
+			}
 		case j.State == dmspb.MigrationJob_RUNNING && j.Phase == dmspb.MigrationJob_FULL_DUMP:
 			if jc, err := s.contextLocked(j); err == nil {
 				copying = append(copying, jc)
@@ -1067,6 +1113,10 @@ func (s *Server) Resume() {
 	}
 	_ = s.save()
 	s.mu.Unlock()
+	for _, jc := range ssJobs {
+		// A SQL Server job's restores go on where they were (#2257).
+		s.ssRun(jc)
+	}
 	for _, jc := range copying {
 		jc := jc
 		ctx, cancel := context.WithCancel(context.Background())

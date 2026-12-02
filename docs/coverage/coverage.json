@@ -26997,7 +26997,8 @@
           "test/compat/datamigrationfilters2257_test.go:196 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:276 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
-          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
+          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical",
+          "test/compat/datamigrationsqlserver2257_test.go:77 TestDataMigrationSQLServerProfiles"
         ]
       },
       {
@@ -27032,7 +27033,8 @@
           "test/compat/datamigrationfilters2257_test.go:196 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:276 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
-          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
+          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical",
+          "test/compat/datamigrationsqlserver2257_test.go:181 TestDataMigrationSQLServerMigration"
         ]
       },
       {
@@ -27049,7 +27051,8 @@
           "test/compat/datamigration2257_test.go:506 TestDataMigrationPostgresVerifiedSSLForwardSSH",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
           "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:196 TestDataMigrationCloudSQLDestinationCMEK"
+          "test/compat/datamigrationfilters2257_test.go:196 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationsqlserver2257_test.go:77 TestDataMigrationSQLServerProfiles"
         ]
       },
       {
@@ -27081,7 +27084,8 @@
           "test/compat/datamigrationaccess2257_test.go:183 TestDataMigrationRegionalCloudSQLDestination",
           "test/compat/datamigrationfilters2257_test.go:196 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:276 TestDataMigrationPostgresCloudSQLSelectedDatabases",
-          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
+          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
+          "test/compat/datamigrationsqlserver2257_test.go:181 TestDataMigrationSQLServerMigration"
         ]
       },
       {
@@ -27136,7 +27140,8 @@
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
           "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigrationaccess2257_test.go:45 TestDataMigrationIAMAuthenticationPrivateServiceConnect",
-          "test/compat/datamigrationfilters2257_test.go:196 TestDataMigrationCloudSQLDestinationCMEK"
+          "test/compat/datamigrationfilters2257_test.go:196 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationsqlserver2257_test.go:77 TestDataMigrationSQLServerProfiles"
         ]
       },
       {
@@ -27183,7 +27188,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL"
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigrationsqlserver2257_test.go:77 TestDataMigrationSQLServerProfiles"
         ]
       },
       {
@@ -27229,7 +27235,8 @@
           "test/compat/datamigrationaccess2257_test.go:183 TestDataMigrationRegionalCloudSQLDestination",
           "test/compat/datamigrationfilters2257_test.go:276 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
-          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
+          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical",
+          "test/compat/datamigrationsqlserver2257_test.go:181 TestDataMigrationSQLServerMigration"
         ]
       },
       {
@@ -27286,7 +27293,8 @@
           "test/compat/datamigrationaccess2257_test.go:183 TestDataMigrationRegionalCloudSQLDestination",
           "test/compat/datamigrationfilters2257_test.go:276 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
-          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
+          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical",
+          "test/compat/datamigrationsqlserver2257_test.go:181 TestDataMigrationSQLServerMigration"
         ]
       },
       {
@@ -27301,7 +27309,8 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/UpdateConnectionProfile",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL"
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigrationsqlserver2257_test.go:77 TestDataMigrationSQLServerProfiles"
         ]
       },
       {
@@ -27328,7 +27337,8 @@
           "test/compat/datamigration2257_test.go:723 TestDataMigrationMySQLDumpPath",
           "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:548 TestDataMigrationMySQLToCloudSQL",
-          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
+          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical",
+          "test/compat/datamigrationsqlserver2257_test.go:181 TestDataMigrationSQLServerMigration"
         ]
       }
     ]
