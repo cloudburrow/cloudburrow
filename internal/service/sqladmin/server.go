@@ -195,13 +195,16 @@ type Server struct {
 	// nodes, by instance (readpool.go, #1524).
 	poolTurns sync.Map
 	// asMu guards nodeCPU and cpuLast, the read pool autoscaler's CPU
-	// readings by node server, and unhealthy, the repairer's counts.
+	// readings by node server, unhealthy, the repairer's counts, and
+	// auditSink.
 	asMu    sync.Mutex
 	nodeCPU NodeCPU
 	cpuLast map[string]cpuSample
 	// unhealthy counts, by read pool node server, the repairer's readings
 	// in a row that found the node down or its replication broken (#2345).
 	unhealthy map[string]int
+	// auditSink receives the system event audit log entries (#2345).
+	auditSink func(AuditEvent)
 	// bgs are the blue-green deployments (#1614); emu guards them.
 	bgs map[string]*blueGreen
 	// Wrap, when set before Start, wraps the API's handler: the gate

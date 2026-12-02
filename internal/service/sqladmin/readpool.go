@@ -717,7 +717,7 @@ func (s *Server) poolNodesJSON(ctx context.Context, in map[string]any, c *create
 // replica made a pool (its server replaced by the pool's nodes, its
 // address the read endpoint's) or a pool made a read replica, or every
 // node started again with changed flags (restart).
-func (s *Server) reshapePool(name string, cur, next Spec, restart bool, opID string) {
+func (s *Server) reshapePool(name string, cur, next Spec, restart bool, opID string) error {
 	timeout := startTimeout * time.Duration(max(1, next.NodeCount, cur.NodeCount))
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -753,6 +753,7 @@ func (s *Server) reshapePool(name string, cur, next Spec, restart bool, opID str
 	if opID != "" {
 		s.finish(opID, err)
 	}
+	return err
 }
 
 func (s *Server) reshapePoolServers(ctx context.Context, name string, cur, next Spec, restart bool) error {
@@ -1040,5 +1041,11 @@ func (s *Server) autoscale(ctx context.Context, name string) {
 		return
 	}
 	op := s.pending("http://"+s.Addr()+"/v1/", spec.Project, name, "UPDATE")
-	s.reshapePool(name, spec, next, false, op["name"].(string))
+	if err := s.reshapePool(name, spec, next, false, op["name"].(string)); err == nil {
+		// "the system event audit log message associated with method
+		// cloudsql.instances.readPoolAutoScale, which contains the old
+		// and new node count" (read-pool-autoscaling, read 2026-12-02).
+		s.audit(AuditEvent{Project: spec.Project, Instance: name, Region: spec.region(), Method: methodReadPoolAutoScale,
+			Time: time.Now().UTC(), OldNodeCount: spec.NodeCount, NewNodeCount: next.NodeCount})
+	}
 }

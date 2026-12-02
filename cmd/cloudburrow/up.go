@@ -1454,6 +1454,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if monitoringSvc != nil {
 			monitoringSvc.sql = func() *sqladmin.Server { return sqlAdminRef }
 		}
+		// Read pool autoscaling's system event audit log entries (#2345).
+		if loggingSvc != nil {
+			ls := loggingSvc
+			sqlAdminSrv.SetAuditSink(sqlAdminAuditWriter(func() *logging.Server { return ls.api }))
+		}
 		// settings.ipConfiguration.privateNetwork is checked against
 		// Compute Engine's networks when compute is served (#1936).
 		if computeSvc != nil {

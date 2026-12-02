@@ -1340,7 +1340,7 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 			}
 			op := s.pending(base, project, name, "UPDATE")
 			opID := op["name"].(string)
-			s.goOperation(opID, func() { s.reshapePool(name, cur, next, restart, opID) })
+			s.goOperation(opID, func() { _ = s.reshapePool(name, cur, next, restart, opID) })
 			return op, nil
 		}
 	}
