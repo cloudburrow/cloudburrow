@@ -25,6 +25,10 @@ func TestPluginsPinned(t *testing.T) {
 		Plugins map[string]struct {
 			URL, SHA256, License string
 		} `json:"plugins"`
+		SocketFactory struct {
+			License string            `json:"license"`
+			Jars    map[string]string `json:"jars"`
+		} `json:"cloudSqlSocketFactory"`
 	}
 	raw := deps.Components["emulatorBackends"]["managedKafkaConnectPlugins"]
 	if err := json.Unmarshal(raw, &entry); err != nil {
@@ -39,8 +43,16 @@ func TestPluginsPinned(t *testing.T) {
 			t.Errorf("%s: dependencies.json has %+v", p.Name, d)
 		}
 	}
+	if len(entry.SocketFactory.Jars) != len(SocketFactoryJars) {
+		t.Errorf("dependencies.json pins %d socket factory jars, the image %d", len(entry.SocketFactory.Jars), len(SocketFactoryJars))
+	}
+	for _, j := range SocketFactoryJars {
+		if len(j.SHA256) != 64 || entry.SocketFactory.Jars[j.Path] != j.SHA256 {
+			t.Errorf("%s: dependencies.json pins %q", j.Path, entry.SocketFactory.Jars[j.Path])
+		}
+	}
 	df := Dockerfile()
-	if strings.Count(df, "--checksum=sha256:") != len(Plugins) || strings.Count(df, components.ManagedKafkaImage) != 2 {
+	if strings.Count(df, "--checksum=sha256:") != len(Plugins)+len(SocketFactoryJars) || strings.Count(df, components.ManagedKafkaImage) != 2 {
 		t.Errorf("Dockerfile:\n%s", df)
 	}
 	if !strings.HasPrefix(Tag(), Repository+":") {

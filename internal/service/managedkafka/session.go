@@ -94,6 +94,12 @@ func (f *Front) handle(raw net.Conn) {
 	if !ok {
 		return
 	}
+	// A public address reaches only a public cluster that allows it
+	// (public.go, #2358 round 4).
+	if !f.admits(rt.cluster, raw.RemoteAddr()) {
+		f.logf("managedkafka: %s: %s is not in the cluster's allowed source IP ranges", rt.cluster, raw.RemoteAddr())
+		return
+	}
 	up, err := net.DialTimeout("tcp", rt.addr, 10*time.Second)
 	if err != nil {
 		f.logf("managedkafka: %s: broker %s: %v", rt.cluster, rt.addr, err)
@@ -153,6 +159,10 @@ func (f *Front) handleMTLS(raw net.Conn) {
 	rt, ok := f.routes[name]
 	f.mu.Unlock()
 	if !ok {
+		return
+	}
+	if !f.admits(rt.cluster, raw.RemoteAddr()) {
+		f.logf("managedkafka: %s: %s is not in the cluster's allowed source IP ranges", rt.cluster, raw.RemoteAddr())
 		return
 	}
 	ts := f.srv.trustOf(rt.cluster)

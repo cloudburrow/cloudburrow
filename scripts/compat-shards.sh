@@ -363,7 +363,7 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # ordinary runner (1.5 before its first test) and leaves about 8 for a
 # slower one. compat.test now times its setup and charges it to -timeout,
 # so a part that still runs long fails with its stacks before the 15.
-COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:10 alloydbmetrics:3 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 managedkafka:5 remotehosts:5"
+COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:14 sqlreplicas:10 alloydb:10 alloydbmetrics:3 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 managedkafka:6 remotehosts:5"
 # The nightly shards (#2276), nightly-sql-ephemeral.yml's, held to the
 # same 15 minutes: its sql, sqlreplicas and alloydb jobs split each shard
 # as ci.yml does (COMPAT_SHARD_PARTS, on an ephemeral instance), and the
@@ -490,8 +490,10 @@ COMPAT_BQ_FORECAST_TESTS='^TestBigQueryAIForecast2293$'
 # Round 2 adds ACLs, sessions, a pod client, resizing (rolling restarts)
 # and Managed Kafka Connect, whose first Connect cluster in a part builds
 # the workers' image (the connector plugins, 260 MB of downloads). Round 3
-# adds CMEK, mTLS and the BigQuery Sink, and runs three Connect workers:
-# five parts (scripts/compat-durations.tsv).
+# adds CMEK, mTLS and the BigQuery Sink, and runs three Connect workers.
+# Round 4 adds Debezium's PostgreSQL source on the instance's Cloud SQL
+# (a PostgreSQL server and the workers' 1.25 GB image) and public
+# clusters and the brokers' disk: six parts (scripts/compat-durations.tsv).
 COMPAT_MANAGED_KAFKA_TESTS='^Test(ManagedKafka[A-Za-z]*|GcloudManagedKafka[A-Za-z]*|TerraformManagedKafka[A-Za-z]*)$'
 # And mgtimesfm and mgtimesfm1 (#2292): Model Garden's TimesFM publisher
 # models deployed through the official ModelGardenClient, each pod
@@ -1183,8 +1185,10 @@ compat_shard() {
       # for customer-managed keys, Certificate Authority Service for mTLS's
       # CA pools, BigQuery for the BigQuery Sink connector, and the mTLS
       # listener (MANAGEDKAFKA_MTLS); COMPAT_RUN keeps their own suites out.
-      SERVICES=managedkafka,pubsub,storage,kms,privateca,bigquery
-      TEST_VARS+=,MANAGEDKAFKA,MANAGEDKAFKA_BROKERS,MANAGEDKAFKA_MTLS,MANAGEDKAFKA_CA,TOFU,PUBSUB,STORAGE,RESOURCEMANAGER,KMS,PRIVATECA,BIGQUERY,BIGQUERY_PROJECT
+      # Round 4: Cloud SQL for PostgreSQL, its Admin API and connector, for
+      # the Cloud SQL for PostgreSQL Source (Debezium).
+      SERVICES=managedkafka,pubsub,storage,kms,privateca,bigquery,cloudsql
+      TEST_VARS+=,MANAGEDKAFKA,MANAGEDKAFKA_BROKERS,MANAGEDKAFKA_MTLS,MANAGEDKAFKA_CA,TOFU,PUBSUB,STORAGE,RESOURCEMANAGER,KMS,PRIVATECA,BIGQUERY,BIGQUERY_PROJECT,CLOUDSQL,CLOUDSQL_PASSWORD,SQLADMIN,CLOUDSQL_CONNECTOR
       COMPAT_RUN=$COMPAT_MANAGED_KAFKA_TESTS
       COMPAT_TIMEOUT=14m ;;
     bqforecast)

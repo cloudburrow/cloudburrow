@@ -454,7 +454,7 @@ func TestManagedKafkaConnect(t *testing.T) {
 		"cps.project": project, "kafka.topic": "from-pubsub"})
 	mkWant(t, "a Pub/Sub source without cps.subscription", err, codes.InvalidArgument)
 	_, err = create(cc, "pg", map[string]string{"connector.class": "io.debezium.connector.postgresql.PostgresConnector"})
-	mkWant(t, "the PostgreSQL source", err, codes.Unimplemented)
+	mkWant(t, "a PostgreSQL source without database.dbname", err, codes.InvalidArgument)
 	_, err = create(cc, "custom", map[string]string{"connector.class": "com.example.Mine"})
 	mkWant(t, "a custom plugin", err, codes.InvalidArgument)
 

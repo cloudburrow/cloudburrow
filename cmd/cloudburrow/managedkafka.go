@@ -18,12 +18,14 @@ import (
 	"google.golang.org/grpc"
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
+	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/iameval"
 	"github.com/cloudburrow/cloudburrow/internal/lifecycle"
 	"github.com/cloudburrow/cloudburrow/internal/metadata"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/managedkafka"
+	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
 	"github.com/cloudburrow/cloudburrow/internal/telemetry"
 	grpctransport "github.com/cloudburrow/cloudburrow/internal/transport/grpc"
 	"github.com/cloudburrow/cloudburrow/internal/transport/rest"
@@ -57,6 +59,9 @@ type managedKafkaService struct {
 	// backend is the host address of the instance's pubsub, storage or
 	// bigquery, which Managed Kafka Connect's workers reach.
 	backend func(service string) string
+	// sqladmin is the Cloud SQL Admin API's server (nil, or answering nil,
+	// without it): the PostgreSQL sources' Cloud SQL (#2358 round 4).
+	sqladmin func() *sqladmin.Server
 	// secrets reads a Connect cluster's secret versions; nil refuses them.
 	secrets managedkafka.SecretLookup
 	// kms is Cloud KMS, for customer-managed keys, and privateca
@@ -183,8 +188,16 @@ func (s *managedKafkaService) Start(ctx context.Context) error {
 	s.prov = newManagedKafkaProvisioner(s.cfg, bg)
 	s.prov.host = s.host
 	managedkafka.InternalNamespace = s.cfg.Cluster.Namespace
+	// A public cluster's external address is the front's (#2358 round 4).
+	managedkafka.External = s.cfg.BindAddress
+	if ip := net.ParseIP(s.cfg.BindAddress); ip == nil || ip.IsUnspecified() {
+		managedkafka.External = "127.0.0.1"
+	}
 	opts := managedkafka.Options{Provisioner: s.prov, ConnectProvisioner: s.prov, Secrets: s.secrets, State: state,
 		Logf: s.logf, Log: s.writeLog}
+	if s.sqladmin != nil {
+		opts.SQLPrivateHosts = s.sqlPrivateHosts
+	}
 	if s.kms != nil {
 		keys := cmekKeys(s.kms, s.enforcer)
 		opts.Keys = &keys
@@ -238,6 +251,19 @@ func (s *managedKafkaService) Start(ctx context.Context) error {
 	backend := s.backend
 	if backend == nil {
 		backend = func(string) string { return "" }
+	}
+	if s.sqladmin != nil {
+		// The Cloud SQL Admin API is served in process, not forwarded.
+		forwarded := backend
+		backend = func(service string) string {
+			if service == "sqladmin" {
+				if srv := s.sqladmin(); srv != nil {
+					return srv.Addr()
+				}
+				return ""
+			}
+			return forwarded(service)
+		}
 	}
 	relay, err := managedkafka.NewAPIRelay(front, net.JoinHostPort(s.cfg.BindAddress, "0"), backend)
 	if err != nil {
@@ -351,4 +377,22 @@ func (r *managedKafkaResetter) ResetProject(ctx context.Context, project string)
 		return errors.New("Managed Service for Apache Kafka has not started")
 	}
 	return api.ResetProject(ctx, project)
+}
+
+// sqlPrivateHosts are the Cloud SQL instances with a private IP on
+// network: each IP and the instance's server's Service in the cluster,
+// which a Connect worker reaches it at, as a VM on the network reaches
+// the private IP (#2358 round 4).
+func (s *managedKafkaService) sqlPrivateHosts(network string) map[string]string {
+	srv := s.sqladmin()
+	if srv == nil {
+		return nil
+	}
+	out := map[string]string{}
+	for _, ep := range srv.PrivateEndpoints() {
+		if ep.Network == network && ep.IP != "" && ep.Server != "" {
+			out[ep.IP] = components.SQLInstancePrefix + ep.Server + "." + s.cfg.Cluster.Namespace + ".svc.cluster.local"
+		}
+	}
+	return out
 }

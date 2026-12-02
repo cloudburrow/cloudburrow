@@ -574,9 +574,18 @@ func (s *Server) connectSettings(r *http.Request, project string, e Engine) (any
 	if host == "" || host == "0.0.0.0" || host == "::" {
 		host = "127.0.0.1"
 	}
+	ips := []any{map[string]any{"type": "PRIMARY", "ipAddress": host}}
 	if s.conn.podLn != nil && s.conn.podHost != nil && fromPod(r) {
 		if h := s.conn.podHost(); h != "" {
 			host = h
+			ips = []any{map[string]any{"type": "PRIMARY", "ipAddress": host}}
+			// A pod dials an instance's private IP as it dials its public
+			// one, at the connector's address in the cluster: a connector
+			// asked for PRIVATE first (Managed Kafka Connect's Cloud SQL
+			// source, driver.ipTypes, #2358 round 4) finds it.
+			if s.hasPrivateIP(e.Instance()) {
+				ips = append(ips, map[string]any{"type": "PRIVATE", "ipAddress": host})
+			}
 		}
 	}
 	ca := s.conn.ca(e.Instance())
@@ -586,7 +595,7 @@ func (s *Server) connectSettings(r *http.Request, project string, e Engine) (any
 	out := map[string]any{
 		"kind":            "sql#connectSettings",
 		"serverCaCert":    sslCertJSON(project, e.Instance(), ca.cert, ca.certPEM),
-		"ipAddresses":     []any{map[string]any{"type": "PRIMARY", "ipAddress": host}},
+		"ipAddresses":     ips,
 		"region":          s.regionOf(e.Instance()),
 		"connectionName":  project + ":" + s.regionOf(e.Instance()) + ":" + e.Instance(),
 		"databaseVersion": e.DatabaseVersion(),
@@ -698,6 +707,18 @@ func (s *Server) Instances() []string {
 
 // regionOf is the region instance reports: a created instance's own
 // (#1381), or Region.
+// hasPrivateIP is whether an instance has a private IP.
+func (s *Server) hasPrivateIP(instance string) bool {
+	s.emu.RLock()
+	defer s.emu.RUnlock()
+	if s.writes != nil {
+		if c := s.writes.byName[instance]; c != nil {
+			return c.spec.PrivateIP != ""
+		}
+	}
+	return false
+}
+
 func (s *Server) regionOf(instance string) string {
 	s.emu.RLock()
 	defer s.emu.RUnlock()

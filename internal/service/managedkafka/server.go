@@ -114,6 +114,14 @@ type Spec struct {
 	// MappingRules are tls_config.ssl_principal_mapping_rules, a static
 	// broker configuration: a change restarts the brokers.
 	MappingRules string `json:",omitempty"`
+	// Public and PublicRanges are gcp_config.access_config's
+	// public_cluster_config, DiskGiB broker_capacity_config.disk_size_gib
+	// (0 without a custom size) and EffectiveDiskGiB each broker's disk
+	// (public.go, #2358 round 4).
+	Public           bool     `json:",omitempty"`
+	PublicRanges     []string `json:",omitempty"`
+	DiskGiB          int64    `json:",omitempty"`
+	EffectiveDiskGiB int64    `json:",omitempty"`
 }
 
 // Count is how many brokers the cluster runs.
@@ -185,6 +193,11 @@ type Options struct {
 	// Log writes the clusters' platform logs to Cloud Logging; nil drops
 	// them.
 	Log PlatformLog
+	// SQLPrivateHosts answers the Cloud SQL instances with a private IP
+	// on a VPC network (projects/P/global/networks/N): each IP, and the
+	// host a Connect worker reaches the instance's server at. nil reaches
+	// none (debezium.go).
+	SQLPrivateHosts func(network string) map[string]string
 	// Logf logs what the server does in the background; nil logs nothing.
 	Logf func(format string, args ...any)
 }
@@ -465,7 +478,7 @@ func checkRequestID(id string) error {
 // view is a cluster as the API answers it.
 func (r *clusterRecord) view() *mkpb.Cluster {
 	c := proto.Clone(r.C).(*mkpb.Cluster)
-	withDiscoveryFields(c, false, "", nil)
+	withDiscoveryFields(c, false, "", nil, &r.Spec, External)
 	return c
 }
 
@@ -473,7 +486,7 @@ func (r *clusterRecord) view() *mkpb.Cluster {
 // and its brokers.
 func (r *clusterRecord) fullView() *mkpb.Cluster {
 	c := proto.Clone(r.C).(*mkpb.Cluster)
-	withDiscoveryFields(c, true, r.KafkaVersion, r.Spec.Racks)
+	withDiscoveryFields(c, true, r.KafkaVersion, r.Spec.Racks, &r.Spec, External)
 	return c
 }
 
@@ -666,6 +679,20 @@ func (s *Server) CreateCluster(ctx context.Context, req *mkpb.CreateClusterReque
 		AdminSecret: newSecret(), Agent: serviceAgent(m[1]), AgentSecret: newSecret(),
 		KMSKey: c.GetGcpConfig().GetKmsKey(), MappingRules: c.GetTlsConfig().GetSslPrincipalMappingRules()}, c.GetCapacityConfig())
 	spec.Racks = racks(m[2], spec.Count())
+	if ranges, ok := publicRanges(c.GetGcpConfig().GetAccessConfig()); ok {
+		if err := checkPublicRanges(ranges); err != nil {
+			return nil, err
+		}
+		spec.Public, spec.PublicRanges = true, ranges
+	}
+	if gib, ok := brokerDisk(c); ok {
+		if err := checkDisk(gib, spec, 0); err != nil {
+			return nil, err
+		}
+		spec.DiskGiB = gib
+	}
+	spec.EffectiveDiskGiB = effectiveDisk(spec, 0)
+	dropOverlayFields(cl)
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -884,6 +911,10 @@ var updatable = map[string]bool{
 	"update_options": true, "update_options.allow_broker_downscale_on_cluster_upscale": true,
 }
 
+// External is the clusters' external address, public_cluster_details'
+// (public.go): the front's host address; the provisioner sets it.
+var External = ""
+
 // snake is a mask path in snake_case.
 func snake(p string) string {
 	var b strings.Builder
@@ -925,8 +956,34 @@ func (s *Server) UpdateCluster(ctx context.Context, req *mkpb.UpdateClusterReque
 	}
 	next := proto.Clone(r.C).(*mkpb.Cluster)
 	s.mu.Unlock()
+	// The public and disk settings the mask names (public.go): nil leaves
+	// them.
+	var nextPublic *[]string
+	var nextDisk *int64
+	takePublic := func() {
+		ranges, ok := publicRanges(in.GetGcpConfig().GetAccessConfig())
+		if !ok {
+			ranges = nil
+		}
+		nextPublic = &ranges
+	}
 	for _, raw := range paths {
 		p := snake(raw)
+		switch {
+		case p == "gcp_config.access_config.public_cluster_config" || p == "gcp_config.access_config.public_cluster_config.allowed_source_ip_ranges":
+			takePublic()
+			continue
+		case p == "broker_capacity_config" || p == "broker_capacity_config.disk_size_gib" || p == "broker_capacity_config.disk_size_gb":
+			gib, _ := brokerDisk(in)
+			nextDisk = &gib
+			continue
+		case p == "*" || p == "gcp_config" || p == "gcp_config.access_config":
+			takePublic()
+			if p == "*" {
+				gib, _ := brokerDisk(in)
+				nextDisk = &gib
+			}
+		}
 		if p == "*" {
 			next.Labels, next.CapacityConfig, next.RebalanceConfig, next.TlsConfig =
 				in.GetLabels(), in.GetCapacityConfig(), in.GetRebalanceConfig(), in.GetTlsConfig()
@@ -1020,6 +1077,32 @@ func (s *Server) UpdateCluster(ctx context.Context, req *mkpb.UpdateClusterReque
 	nextSpec := sized(r.Spec, next.GetCapacityConfig())
 	nextSpec.Racks = racks(m[2], nextSpec.Count())
 	nextSpec.MappingRules = next.GetTlsConfig().GetSslPrincipalMappingRules()
+	if nextPublic != nil {
+		if len(*nextPublic) == 0 {
+			// --no-public-cluster: the mask names it, the body has none.
+			nextSpec.Public, nextSpec.PublicRanges = false, nil
+		} else {
+			if err := checkPublicRanges(*nextPublic); err != nil {
+				return nil, err
+			}
+			nextSpec.Public, nextSpec.PublicRanges = true, *nextPublic
+		}
+	}
+	if nextDisk != nil {
+		// UNVERIFIED wording (docs re-read 2026-12-02:
+		// https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/brokers/configure-disk-size).
+		if *nextDisk == 0 && r.Spec.DiskGiB > 0 {
+			return nil, apierror.InvalidArgument("broker_capacity_config: a cluster's custom disk size can't be disabled once it is set")
+		}
+		nextSpec.DiskGiB = *nextDisk
+	}
+	if nextSpec.DiskGiB > 0 && (nextDisk != nil || nextSpec.VCPUMillis != r.Spec.VCPUMillis) {
+		if err := checkDisk(nextSpec.DiskGiB, nextSpec, r.Spec.EffectiveDiskGiB); err != nil {
+			return nil, err
+		}
+	}
+	nextSpec.EffectiveDiskGiB = effectiveDisk(nextSpec, r.Spec.EffectiveDiskGiB)
+	dropOverlayFields(next)
 	// A change of the mapping rules, a static broker configuration,
 	// restarts the brokers one at a time, as a resize does (mtls.go).
 	resize := nextSpec.Count() != r.Spec.Count() || nextSpec.VCPUMillis != r.Spec.VCPUMillis || nextSpec.MemoryBytes != r.Spec.MemoryBytes ||

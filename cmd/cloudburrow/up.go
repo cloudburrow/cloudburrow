@@ -807,6 +807,11 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	var firebaseRulesRef *firebaserules.Server
 	// And the Cloud SQL Admin API and Backup and DR (#1541, #1542).
 	var sqlAdminRef *sqladmin.Server
+	if managedKafkaSvc != nil {
+		// Managed Kafka Connect's PostgreSQL sources reach the instance's
+		// Cloud SQL (#2358 round 4).
+		managedKafkaSvc.sqladmin = func() *sqladmin.Server { return sqlAdminRef }
+	}
 	var backupDRRef *backupdr.Server
 	// The admin token (#553): minted now, required on every /admin route,
 	// written beside the runtime file once the control server is up.
@@ -2076,6 +2081,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 		if managedKafkaSvc != nil {
 			published[managedKafkaBrokerService], published[managedKafkaRelayService], published["metadata"] = true, true, true
 			published[managedKafkaMTLSService] = true
+			// The Cloud SQL for PostgreSQL Source's socket factory reaches
+			// the Admin API (through the relay) and the connector (#2358
+			// round 4).
+			published["sqladmin"], published["cloudsql-connector"] = true, true
 		}
 		hostComp = newClusterHost(cfg, stdout, func() map[string]string {
 			out := map[string]string{}
@@ -2163,7 +2172,10 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// Pods have a connector listener of their own, on any port: the
 	// Service maps 3307 to it, so a Cloud SQL volume works even while
 	// another instance on this machine holds 3307.
-	if sqlAdminSrv != nil && hostComp != nil && runEnabled {
+	// And Managed Kafka Connect's workers, whose Cloud SQL for PostgreSQL
+	// Source dials the connector through Google's socket factory (#2358
+	// round 4).
+	if sqlAdminSrv != nil && hostComp != nil && (runEnabled || managedKafkaSvc != nil) {
 		sqlAdminSrv.ServeConnectorToPods(net.JoinHostPort(cfg.BindAddress, "0"), hostComp.ClusterIP)
 		runSvc.useCloudSQL(cloudSQLForPods(sqlAdminSrv, hostComp))
 	}

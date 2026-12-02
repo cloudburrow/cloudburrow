@@ -3,6 +3,7 @@ package managedkafka
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -141,7 +142,20 @@ func TestConnectorConfigs(t *testing.T) {
 		{"gcs sink, no default credentials", map[string]string{"connector.class": classGCSSink, "topics": "t", "gcs.bucket.name": "b"}, codes.InvalidArgument},
 		{"mm2 source", map[string]string{"connector.class": classMirrorSource, "source.cluster.alias": "s", "target.cluster.alias": "t",
 			"source.cluster.bootstrap.servers": "a:9092", "target.cluster.bootstrap.servers": "b:9092", "topics": ".*"}, codes.OK},
-		{"debezium", map[string]string{"connector.class": classPostgres}, codes.Unimplemented},
+		// Google's PostgreSQL sources (round 4).
+		{"postgres, nothing", map[string]string{"connector.class": classPostgres}, codes.InvalidArgument},
+		{"cloud sql postgres", map[string]string{"connector.class": classPostgres, "database.dbname": "d", "topic.prefix": "p",
+			"driver.cloudSqlInstance": "proj:us-central1:pg", "driver.enableIamAuth": "true", "driver.ipTypes": "PRIVATE,PUBLIC", "plugin.name": "pgoutput"}, codes.OK},
+		{"cloud sql postgres, bad instance", map[string]string{"connector.class": classPostgres, "database.dbname": "d", "topic.prefix": "p",
+			"driver.cloudSqlInstance": "pg"}, codes.InvalidArgument},
+		{"generic postgres", map[string]string{"connector.class": classPostgres, "database.dbname": "d", "topic.prefix": "p",
+			"database.hostname": "10.0.0.3", "database.user": "u", "database.password": "${directory:/var/secrets:p-s-1}"}, codes.OK},
+		{"generic postgres, plaintext password", map[string]string{"connector.class": classPostgres, "database.dbname": "d", "topic.prefix": "p",
+			"database.hostname": "10.0.0.3", "database.user": "u", "database.password": "hunter2"}, codes.InvalidArgument},
+		{"generic postgres, no host", map[string]string{"connector.class": classPostgres, "database.dbname": "d", "topic.prefix": "p",
+			"database.user": "u"}, codes.InvalidArgument},
+		{"debezium mysql", map[string]string{"connector.class": "io.debezium.connector.mysql.MySqlConnector", "database.hostname": "h",
+			"database.user": "u", "topic.prefix": "p"}, codes.InvalidArgument},
 		{"custom", map[string]string{"connector.class": "com.example.Mine"}, codes.InvalidArgument},
 		{"no class", map[string]string{}, codes.InvalidArgument},
 		// Google's 200 tasks a connector (round 3).
@@ -261,5 +275,36 @@ func TestConnectNames(t *testing.T) {
 	old := ConnectSpec{Server: "kc-y", GroupID: "g"}
 	if old.Count() != 1 || old.Topic("offsets") != "__managed_kafka_connect_g_offsets" {
 		t.Errorf("round 2: %d, %s", old.Count(), old.Topic("offsets"))
+	}
+}
+
+// The workers' configurations of Google's PostgreSQL sources (round 4):
+// the Cloud SQL source signs in as the service agent's IAM database user
+// through the socket factory; a generic source's Cloud SQL private IP on
+// the Connect cluster's network is the instance's server in the cluster.
+func TestPostgresWorkerConfigs(t *testing.T) {
+	t.Parallel()
+	s := &Server{opts: Options{SQLPrivateHosts: func(network string) map[string]string {
+		if network != "projects/p/global/networks/default" {
+			return nil
+		}
+		return map[string]string{"10.20.0.3": "sqlinst-pg.cloudburrow.svc.cluster.local"}
+	}}}
+	s.initConnect()
+	const cc = "projects/p/locations/us-central1/connectClusters/c"
+	s.connect[cc] = &connectClusterRecord{C: &mkpb.ConnectCluster{PlatformConfig: &mkpb.ConnectCluster_GcpConfig{GcpConfig: &mkpb.ConnectGcpConfig{
+		AccessConfig: &mkpb.ConnectAccessConfig{NetworkConfigs: []*mkpb.ConnectNetworkConfig{{PrimarySubnet: "projects/p/regions/us-central1/subnetworks/default"}}}}}}}
+	got := s.workerConfigs(cc, "pg", map[string]string{"connector.class": classPostgres, "driver.cloudSqlInstance": "p:us-central1:pg"})
+	if got[pgSocketFactory] != SocketFactoryClass || got["database.user"] != strings.TrimSuffix(serviceAgent("p"), ".gserviceaccount.com") ||
+		got["database.hostname"] == "" || got["name"] != "pg" {
+		t.Errorf("Cloud SQL source: %v", got)
+	}
+	got = s.workerConfigs(cc, "gen", map[string]string{"connector.class": classPostgres, "database.hostname": "10.20.0.3"})
+	if got["database.hostname"] != "sqlinst-pg.cloudburrow.svc.cluster.local" {
+		t.Errorf("generic source on the network: %v", got)
+	}
+	got = s.workerConfigs(cc, "gen", map[string]string{"connector.class": classPostgres, "database.hostname": "10.20.0.4"})
+	if got["database.hostname"] != "10.20.0.4" {
+		t.Errorf("generic source elsewhere: %v", got)
 	}
 }

@@ -119,7 +119,7 @@ func managedKafkaRebalance(m mkpb.RebalanceConfig_Mode) string {
 
 // CreateForm is Google's Create Kafka cluster page, in its order.
 func (managedKafkaProvider) CreateForm() (string, []console.Field) {
-	return "Create cluster", append(append([]console.Field{
+	fields := []console.Field{
 		{Name: "clusterId", Label: "Cluster name", Type: "text", Required: true, Pattern: `^[a-z]([a-z0-9\-]{0,61}[a-z0-9])?$`,
 			Help: "1 to 63 lowercase letters, digits and hyphens, starting with a letter and ending with a letter or digit. It cannot be changed later."},
 		{Name: "region", Label: "Region", Type: "text", Required: true, Default: "us-central1", Section: "Location",
@@ -128,13 +128,75 @@ func (managedKafkaProvider) CreateForm() (string, []console.Field) {
 			Help: "At least 3."},
 		{Name: "memoryGib", Label: "Memory (GiB)", Type: "number", Required: true, Default: "3", Pattern: `^[0-9]{1,5}$`, Section: "Capacity configuration",
 			Help: "At least 3 GiB, and 1 to 8 GiB per vCPU."},
+		managedKafkaDiskField(0, "Capacity configuration"),
 		{Name: "subnets", Label: "Subnets", Type: "text", Required: true, Default: "default", Section: "Network configuration",
 			Help: "Comma-separated subnetworks in the cluster's region, at most one per VPC network, 10 at most: projects/PROJECT/regions/REGION/subnetworks/SUBNET, or a subnetwork's name in this project and region."},
-		{Name: "rebalance", Label: "Rebalancing", Type: "radio", Default: "NO_REBALANCE", Section: "Rebalancing",
+	}
+	fields = append(fields, managedKafkaPublicFields(nil, "Network configuration")...)
+	fields = append(fields,
+		console.Field{Name: "rebalance", Label: "Rebalancing", Type: "radio", Default: "NO_REBALANCE", Section: "Rebalancing",
 			Options:      []string{"NO_REBALANCE", "AUTO_REBALANCE_ON_SCALE_UP"},
 			OptionLabels: map[string]string{"NO_REBALANCE": "No rebalance", "AUTO_REBALANCE_ON_SCALE_UP": "Auto rebalance on scale up"}},
-		{Name: "labels", Label: "Labels", Type: "map", Section: "Labels"},
-	}, managedKafkaMTLSFields(nil, "Optional mTLS configuration")...), managedKafkaEncryptionFields()...)
+		console.Field{Name: "labels", Label: "Labels", Type: "map", Section: "Labels"})
+	fields = append(fields, managedKafkaMTLSFields(nil, "Optional mTLS configuration")...)
+	return "Create cluster", append(fields, managedKafkaEncryptionFields()...)
+}
+
+// managedKafkaDiskField is the brokers' custom disk (#2358 round 4),
+// gcloud's --broker-disk: empty for Google's default.
+func managedKafkaDiskField(gib int64, section string) console.Field {
+	def := ""
+	if gib > 0 {
+		def = strconv.FormatInt(gib, 10)
+	}
+	return console.Field{Name: "brokerDiskGib", Label: "Broker disk size (GiB)", Type: "number", Default: def, Pattern: `^[0-9]{0,5}$`, Section: section,
+		Help: "Optional: each broker's disk, at least 100 GiB for each of its vCPUs and at most 32768 GiB. Empty, each broker has 100 GiB a vCPU. Once set, it cannot be lowered or removed."}
+}
+
+// managedKafkaPublicFields are the public cluster's settings (#2358 round
+// 4): gcloud's --public-cluster and --allowed-source-ip-ranges.
+func managedKafkaPublicFields(ranges []string, section string) []console.Field {
+	on := ""
+	if ranges != nil {
+		on = "true"
+	}
+	return []console.Field{
+		{Name: "publicCluster", Label: "Enable public access", Type: "checkbox", Default: on, Section: section,
+			Help: "Clients outside the VPC network connect from the allowed source IP ranges."},
+		{Name: "allowedRanges", Label: "Allowed source IP ranges", Type: "text", Default: strings.Join(ranges, ","), Section: section, ShowWhen: "publicCluster=true",
+			Help: "Comma-separated IPv4 ranges in CIDR notation, each /16 to /32 and publicly routable, such as 203.0.113.0/24,198.51.100.0/24. At most 500."},
+	}
+}
+
+// managedKafkaPublicAndDisk sets the public and disk fields' values on c,
+// and is the update mask paths they make: none when disk is empty.
+func managedKafkaPublicAndDisk(c *mkpb.Cluster, values map[string]string) ([]string, error) {
+	paths := []string{"gcp_config.access_config.public_cluster_config"}
+	if values["publicCluster"] == "true" {
+		var ranges []string
+		for _, r := range strings.Split(values["allowedRanges"], ",") {
+			if r = strings.TrimSpace(r); r != "" {
+				ranges = append(ranges, r)
+			}
+		}
+		if len(ranges) == 0 {
+			return nil, errors.New("a public cluster needs at least one allowed source IP range")
+		}
+		if err := managedkafka.SetPublicCluster(c.GetGcpConfig().GetAccessConfig(), ranges); err != nil {
+			return nil, err
+		}
+	}
+	if d := strings.TrimSpace(values["brokerDiskGib"]); d != "" {
+		gib, err := strconv.ParseInt(d, 10, 64)
+		if err != nil {
+			return nil, fmt.Errorf("broker disk size %q is not a number of GiB", d)
+		}
+		if err := managedkafka.SetBrokerDisk(c, gib); err != nil {
+			return nil, err
+		}
+		paths = append(paths, "broker_capacity_config.disk_size_gib")
+	}
+	return paths, nil
 }
 
 // managedKafkaEncryptionFields are Create Kafka cluster's Encryption
@@ -254,6 +316,9 @@ func (p managedKafkaProvider) Create(ctx context.Context, project string, values
 		CapacityConfig:  &mkpb.CapacityConfig{VcpuCount: vcpus, MemoryBytes: int64(gib * (1 << 30))},
 		RebalanceConfig: &mkpb.RebalanceConfig{Mode: mkpb.RebalanceConfig_Mode(mkpb.RebalanceConfig_Mode_value[values["rebalance"]])},
 		PlatformConfig:  &mkpb.Cluster_GcpConfig{GcpConfig: &mkpb.GcpConfig{KmsKey: key, AccessConfig: &mkpb.AccessConfig{NetworkConfigs: subnets}}}}
+	if _, err := managedKafkaPublicAndDisk(c, values); err != nil {
+		return "", err
+	}
 	if _, err := s.CreateCluster(ctx, &mkpb.CreateClusterRequest{Parent: "projects/" + project + "/locations/" + region, ClusterId: id, Cluster: c}); err != nil {
 		return "", err
 	}
@@ -287,6 +352,15 @@ func (p managedKafkaProvider) Detail(ctx context.Context, project string, path [
 		return console.Detail{Unavailable: "cannot read the cluster: " + consoleErr(err)}, nil
 	}
 	info, _ := s.Info(c.GetName())
+	ranges, customDisk, disk := s.PublicAndDisk(c.GetName())
+	public := "Off"
+	if ranges != nil {
+		public = "On: " + strings.Join(ranges, ", ") + " (external address " + managedkafka.External + ")"
+	}
+	diskText := strconv.FormatInt(disk, 10) + " GiB a broker"
+	if customDisk == 0 {
+		diskText += " (default: 100 GiB a vCPU)"
+	}
 	st := managedKafkaState(c.GetState().String())
 	bootstrap := managedkafka.BootstrapHost(c.GetName()) + ":" + strconv.Itoa(p.brokerPort())
 	var subnets, pools []string
@@ -315,9 +389,11 @@ func (p managedKafkaProvider) Detail(ctx context.Context, project string, path [
 			{Label: "Labels", Value: kmsOrDash(labelsText(c.GetLabels()))}}},
 		{Heading: "Capacity", Properties: []console.Property{{Label: "vCPUs", Value: strconv.FormatInt(c.GetCapacityConfig().GetVcpuCount(), 10)},
 			{Label: "Memory", Value: managedKafkaGiB(c.GetCapacityConfig().GetMemoryBytes())},
-			{Label: "Rebalancing", Value: managedKafkaRebalance(c.GetRebalanceConfig().GetMode())}}},
+			{Label: "Rebalancing", Value: managedKafkaRebalance(c.GetRebalanceConfig().GetMode())},
+			{Label: "Broker disk", Value: diskText}}},
 		{Heading: "Networking", Properties: []console.Property{{Label: "Bootstrap URL", Value: bootstrap},
 			{Label: "Subnets", Value: kmsOrDash(strings.Join(subnets, ", "))},
+			{Label: "Public access", Value: public},
 			{Label: "Authentication", Value: "SASL_SSL: OAUTHBEARER (Google's GcpLoginCallbackHandler) or PLAIN with an access token; the certificate is the instance's CA's (CLOUDBURROW_MANAGEDKAFKA_CA_FILE)"}}},
 		{Heading: "Encryption", Properties: managedKafkaEncryption(s, c)},
 		{Heading: "mTLS configuration", Properties: []console.Property{
@@ -514,7 +590,7 @@ func (p managedKafkaProvider) DetailActions(ctx context.Context, project string,
 	if len(path) != 1 {
 		return nil
 	}
-	_, c, err := p.cluster(ctx, project, path[0])
+	s, c, err := p.cluster(ctx, project, path[0])
 	if err != nil {
 		return nil
 	}
@@ -522,6 +598,7 @@ func (p managedKafkaProvider) DetailActions(ctx context.Context, project string,
 	if c.GetState() != mkpb.Cluster_ACTIVE {
 		busy = "The cluster is " + managedKafkaState(c.GetState().String()) + "."
 	}
+	ranges, customDisk, _ := s.PublicAndDisk(c.GetName())
 	return []console.Action{
 		{ID: "edit", Label: "Edit", Title: "Edit cluster", Submit: "Save", Page: true, Unavailable: busy, Fields: append([]console.Field{
 			{Name: "vcpus", Label: "vCPUs", Type: "number", Required: true, Default: strconv.FormatInt(c.GetCapacityConfig().GetVcpuCount(), 10)},
@@ -530,8 +607,9 @@ func (p managedKafkaProvider) DetailActions(ctx context.Context, project string,
 			{Name: "rebalance", Label: "Rebalancing", Type: "radio", Default: c.GetRebalanceConfig().GetMode().String(),
 				Options:      []string{"NO_REBALANCE", "AUTO_REBALANCE_ON_SCALE_UP"},
 				OptionLabels: map[string]string{"NO_REBALANCE": "No rebalance", "AUTO_REBALANCE_ON_SCALE_UP": "Auto rebalance on scale up"}},
-			{Name: "labels", Label: "Labels", Type: "map", Default: console.FormatMap(c.GetLabels())}},
-			managedKafkaMTLSFields(c.GetTlsConfig(), "mTLS configuration")...)},
+			{Name: "labels", Label: "Labels", Type: "map", Default: console.FormatMap(c.GetLabels())},
+			managedKafkaDiskField(customDisk, "")},
+			append(managedKafkaPublicFields(ranges, ""), managedKafkaMTLSFields(c.GetTlsConfig(), "mTLS configuration")...)...)},
 		{ID: "topic", Label: "Create topic", Title: "Create a topic", Submit: "Create", Unavailable: busy, Fields: []console.Field{
 			{Name: "topicId", Label: "Topic name", Type: "text", Required: true, Pattern: `^[a-zA-Z0-9._\-]{1,249}$`},
 			{Name: "partitions", Label: "Partition count", Type: "number", Required: true, Default: "3"},
@@ -641,10 +719,16 @@ func (p managedKafkaProvider) ActAt(ctx context.Context, project string, path []
 		if err != nil {
 			return err
 		}
-		op, err := s.UpdateCluster(ctx, &mkpb.UpdateClusterRequest{Cluster: &mkpb.Cluster{Name: cn, Labels: labels, TlsConfig: tc,
+		c := &mkpb.Cluster{Name: cn, Labels: labels, TlsConfig: tc,
 			CapacityConfig:  &mkpb.CapacityConfig{VcpuCount: vcpus, MemoryBytes: int64(gib * (1 << 30))},
-			RebalanceConfig: &mkpb.RebalanceConfig{Mode: mkpb.RebalanceConfig_Mode(mkpb.RebalanceConfig_Mode_value[values["rebalance"]])}},
-			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"capacity_config", "rebalance_config", "labels", "tls_config"}}})
+			RebalanceConfig: &mkpb.RebalanceConfig{Mode: mkpb.RebalanceConfig_Mode(mkpb.RebalanceConfig_Mode_value[values["rebalance"]])},
+			PlatformConfig:  &mkpb.Cluster_GcpConfig{GcpConfig: &mkpb.GcpConfig{AccessConfig: &mkpb.AccessConfig{}}}}
+		more, err := managedKafkaPublicAndDisk(c, values)
+		if err != nil {
+			return err
+		}
+		op, err := s.UpdateCluster(ctx, &mkpb.UpdateClusterRequest{Cluster: c,
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: append([]string{"capacity_config", "rebalance_config", "labels", "tls_config"}, more...)}})
 		if err != nil {
 			return err
 		}

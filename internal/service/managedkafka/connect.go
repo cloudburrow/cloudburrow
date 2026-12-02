@@ -17,8 +17,8 @@ package managedkafka
 // The workers reach the instance's Pub/Sub, Cloud Storage and BigQuery at
 // Google's own host names (a relay of the CLI answers them with the
 // instance's CA, which the workers trust), with tokens from the instance's
-// metadata server, as Google's workers take their service agent's. The
-// PostgreSQL source connectors (Debezium) answer UNIMPLEMENTED.
+// metadata server, as Google's workers take their service agent's. Round
+// 4 adds the PostgreSQL source connectors (Debezium, debezium.go).
 //
 // The API keeps each connector's configuration and hands it to the
 // workers' REST API; their state is what the workers report.
@@ -249,6 +249,7 @@ var required = map[string][]string{
 	classPubSubSink:       {"topics", "cps.topic", "cps.project"},
 	classGCSSink:          {"topics", "gcs.bucket.name"},
 	classBigQuerySink:     {"topics", "project", "defaultDataset"},
+	classPostgres:         {}, // checkPostgres
 }
 
 // checkConnectorConfigs applies Google's documented rules to a
@@ -261,7 +262,9 @@ func checkConnectorConfigs(c map[string]string) error {
 	case "":
 		return apierror.InvalidArgument("connector.configs must set connector.class")
 	case classPostgres:
-		return apierror.Unimplemented("connector.class %s: the PostgreSQL source connectors (Debezium) are not built yet in CloudBurrow (#2358)", class)
+		if err := checkPostgres(c); err != nil {
+			return err
+		}
 	}
 	req, ok := required[class]
 	if !ok {
@@ -755,12 +758,13 @@ func splitConnector(name string) (cluster, id string, err error) {
 // Kafka clusters reached as Google reaches them ("automatically configured
 // to use OAuthBearer authentication", create-mirrormaker-connector): here,
 // at their brokers' internal listeners, signed in as their service agent.
-func (s *Server) workerConfigs(id string, in map[string]string) map[string]string {
+func (s *Server) workerConfigs(connectCluster, id string, in map[string]string) map[string]string {
 	out := map[string]string{}
 	for k, v := range in {
 		out[k] = v
 	}
 	out["name"] = id
+	s.postgresWorkerConfigs(connectCluster, out)
 	for _, side := range []string{"source", "target"} {
 		key := side + ".cluster.bootstrap.servers"
 		spec, ok := s.clusterOfBootstrap(out[key])
@@ -922,7 +926,7 @@ func checkRetryPolicy(c *mkpb.Connector) error {
 
 // putConnector hands a connector's configurations to the workers.
 func (s *Server) putConnector(ctx context.Context, cluster, id string, configs map[string]string) error {
-	b, code, err := s.connectREST(ctx, cluster, http.MethodPut, "/connectors/"+url.PathEscape(id)+"/config", s.workerConfigs(id, configs))
+	b, code, err := s.connectREST(ctx, cluster, http.MethodPut, "/connectors/"+url.PathEscape(id)+"/config", s.workerConfigs(cluster, id, configs))
 	if err != nil {
 		return err
 	}

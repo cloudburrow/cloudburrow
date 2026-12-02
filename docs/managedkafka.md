@@ -179,6 +179,7 @@ with the connector plugins Google offers, each pinned by checksum in `dependenci
 | Pub/Sub Source and Sink | Google's `pubsub-group-kafka-connector` 1.3.3 (Apache-2.0) |
 | Cloud Storage Sink | Aiven's `gcs-sink-connector-for-apache-kafka` 3.4.4 (Apache-2.0) |
 | BigQuery Sink | Aiven's `bigquery-connector-for-apache-kafka` 2.15.0 (Apache-2.0) |
+| Cloud SQL for PostgreSQL Source, Generic PostgreSQL Source | Debezium's `debezium-connector-postgres` 3.4.3.Final (Apache-2.0), with Google's Cloud SQL socket factory (`postgres-socket-factory` 1.31.1, Apache-2.0) and its dependencies, each jar pinned |
 
 The workers join the primary Kafka cluster as its service agent. They reach the instance's
 Pub/Sub, Cloud Storage and BigQuery at Google's own names (`pubsub.googleapis.com`,
@@ -190,8 +191,8 @@ so on. MirrorMaker 2 bootstrap servers that name a cluster of the instance are r
 brokers' in-cluster listener.
 
 Google's required configurations are checked when a connector is created. A connector class
-Google does not offer is `INVALID_ARGUMENT`. The PostgreSQL source (Debezium) answers
-`UNIMPLEMENTED`: see [gaps.md](gaps.md#managed-service-for-apache-kafka). Google's limits
+Google does not offer is `INVALID_ARGUMENT`, Debezium's MySQL connector among them: Google
+documents no MySQL source for Managed Kafka Connect. Google's limits
 apply: at most 20 connectors in a Connect cluster (`RESOURCE_EXHAUSTED`) and 200 tasks in a
 connector (`tasks.max`, `INVALID_ARGUMENT`); their codes and wording are UNVERIFIED (docs re-read 2026-12-01: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/troubleshooting/troubleshoot-kafka-connect>).
 
@@ -200,6 +201,43 @@ without schemas, `defaultDataset`) streams the records into the table named afte
 instance's BigQuery (`TestManagedKafkaBigQuerySink`). As Google's guide says, plain JSON takes its
 schema from the table, which must already exist, and `bigQueryPartitionDecorator=false`; records with an embedded schema can have the
 connector create it (`autoCreateTables`).
+
+### PostgreSQL sources (Debezium)
+
+The Cloud SQL for PostgreSQL Source takes
+[Google's configuration](https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/connect-cluster/create-cloud-sql-postgres-source-connector)
+as written: `driver.cloudSqlInstance` (`PROJECT:REGION:INSTANCE`), `driver.enableIamAuth=true`,
+`driver.ipTypes`, `driver.sslmode=disable`, `plugin.name=pgoutput`, `database.dbname`,
+`topic.prefix`, `slot.name` and `table.include.list`, with no host, user or password. Prepare the
+instance of `--services cloudsql` as Google's guide does:
+
+1. set the flags `cloudsql.logical_decoding=on` and `cloudsql.iam_authentication=on`;
+2. add the Managed Kafka service agent,
+   `service-PROJECT_NUMBER@gcp-sa-managedkafka.iam.gserviceaccount.com`, as an IAM database user
+   (`CLOUD_IAM_SERVICE_ACCOUNT`), and grant it `roles/cloudsql.client` and
+   `roles/cloudsql.instanceUser`;
+3. as `postgres`, `ALTER USER "service-PROJECT_NUMBER@gcp-sa-managedkafka.iam" WITH REPLICATION`,
+   grant it `SELECT` on the tables, and `CREATE PUBLICATION dbz_publication FOR TABLE ...`.
+
+The workers add what Google's add: Google's socket factory, the service agent's database user and
+a placeholder host. The socket factory asks the instance's Cloud SQL Admin API at
+`sqladmin.googleapis.com` (the workers' API relay) for the instance's addresses and an ephemeral
+certificate, signs in with the service agent's token (IAM database authentication), and dials the
+instance's connector. A `PRIVATE` address is served when the instance has one, else `PUBLIC`.
+Debezium takes a snapshot of the tables and then streams their changes into
+`PREFIX.SCHEMA.TABLE` (`TestManagedKafkaDebeziumCloudSQL`).
+
+The Generic PostgreSQL Source names `database.hostname`, `database.user` and
+`database.password`, which must be a secret path such as
+`${directory:/var/secrets:PROJECT_ID-SECRET-VERSION}` from the Connect cluster's `secret_paths`:
+a plaintext password is `INVALID_ARGUMENT`, as Google says "Plaintext passwords are not
+supported" (the wording is UNVERIFIED, docs re-read 2026-12-02:
+<https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/connect-cluster/create-generic-postgres-source-connector>).
+A host that is the private IP of a Cloud SQL instance on one of the Connect cluster's networks is
+that instance's server, which the workers reach in the cluster; any other host is dialed as
+written.
+
+### Topics and restarts
 
 The workers keep their configurations, offsets and statuses in Google's topics,
 `connect-configs-`, `connect-offsets-` and `connect-status-` followed by
@@ -248,6 +286,35 @@ served: `Managed Service for Apache Kafka updated the mTLS trust store`, `Added 
 to trust store.`, and `Managed Service for Apache Kafka failed to fetch certificates from CA pool
 POOL. Error: ERR.` (their log name, `managedkafka.googleapis.com/mtls`, is UNVERIFIED, docs re-read 2026-12-01: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/troubleshooting/troubleshoot-mTLS>).
 
+## Public clusters and the brokers' disk
+
+Public clusters and the brokers' disk size are in Google's v1 REST discovery document, but not in
+any published `google.cloud.managedkafka.v1` proto (googleapis, and
+`cloud.google.com/go/managedkafka` v1.3.1, read 2026-12-02). So the JSON API serves them, for
+gcloud, Terraform and `google.golang.org/api/managedkafka/v1`, and a gRPC client has no fields for
+them, as on Google.
+
+- `gcp_config.access_config.public_cluster_config.allowed_source_ip_ranges` (gcloud's
+  `--public-cluster --allowed-source-ip-ranges=...`; `--no-public-cluster` clears it; Terraform's
+  `public_cluster_config`): IPv4 CIDR ranges, each `/16` to `/32`, publicly routable and not
+  overlapping, at most 500, and at least one. `public_cluster_details.external_ip_addresses` is the
+  instance's bind address. The brokers' front applies the ranges: a client at a publicly routable
+  address (an instance started with `--bind-address` and `--allow-remote`) gets in only to a public
+  cluster whose ranges hold its address. Clients on the machine or on a private network are the
+  private path, which works whatever the setting, as a VPC's clients reach Google's private
+  endpoints. A change applies to new connections, as on Google.
+- `broker_capacity_config.disk_size_gib` (gcloud's `--broker-disk`; Terraform's
+  `broker_capacity_config`): at least 100 GiB for each vCPU of a broker and at most 32768 GiB. It
+  cannot be lowered or removed once set. Without it, each broker has 100 GiB a vCPU, never
+  lowered. `effective_capacity_config` (the broker count and each broker's disk) is in the
+  `CLUSTER_VIEW_FULL` view. The size is recorded and checked; a broker's volume is the machine's
+  disk, whatever the size.
+
+The rules' error wording is UNVERIFIED (docs re-read 2026-12-02:
+<https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/brokers/configure-disk-size>).
+The console's Create Kafka cluster and Edit cluster pages have Broker disk size and Enable public
+access, and the cluster's page shows both.
+
 ## Customer-managed encryption keys
 
 `gcp_config.kms_key` (gcloud's `--encryption-key`; Terraform's `gcp_config.kms_key`; the console's
@@ -274,6 +341,5 @@ volumes are not themselves encrypted with the data key, as Cloud SQL's are not.
 
 ## Not built yet
 
-The PostgreSQL source connectors (Debezium) answer `UNIMPLEMENTED`.
-[gaps.md](gaps.md#managed-service-for-apache-kafka) lists them with the other gaps. The
+[gaps.md](gaps.md#managed-service-for-apache-kafka) lists what differs from Google. The
 per-method status is in [coverage/managedkafka.md](coverage/managedkafka.md).
