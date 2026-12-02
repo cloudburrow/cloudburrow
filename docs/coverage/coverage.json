@@ -25720,7 +25720,7 @@
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
           "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
         ]
       },
@@ -25751,7 +25751,7 @@
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
           "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
         ]
       },
@@ -25769,7 +25769,7 @@
           "test/compat/datamigration2257_test.go:488 TestDataMigrationPostgresVerifiedSSLForwardSSH",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK"
+          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK"
         ]
       },
       {
@@ -25798,7 +25798,7 @@
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
           "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
         ]
       },
@@ -25846,7 +25846,7 @@
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK"
+          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK"
         ]
       },
       {
@@ -25934,7 +25934,7 @@
           "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
           "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
         ]
       },
@@ -25942,7 +25942,7 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/RestartMigrationJob",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:194 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
         ]
       },
@@ -26290,20 +26290,19 @@
           "test/compat/alloydbai2288_test.go:46 TestAlloyDBAIForecast2288",
           "test/compat/alloydbai2289_test.go:44 TestAlloyDBAIProxyRetraining2289",
           "test/compat/alloydbcmek2313_test.go:52 TestAlloyDBCMEK",
-          "test/compat/alloydbextensions2311_test.go:393 TestAlloyDBExtensions2311Postgres14",
-          "test/compat/alloydbextensions2311_test.go:399 TestAlloyDBExtensions2311Postgres15",
-          "test/compat/alloydbextensions2311_test.go:406 TestAlloyDBExtensions2311Postgres16",
-          "test/compat/alloydbextensions2311_test.go:412 TestAlloyDBExtensions2311Postgres17",
-          "test/compat/alloydbextensions2311_test.go:418 TestAlloyDBExtensions2311Postgres18",
+          "test/compat/alloydbextensions2311_test.go:396 TestAlloyDBExtensions2311Postgres14",
+          "test/compat/alloydbextensions2311_test.go:402 TestAlloyDBExtensions2311Postgres15",
+          "test/compat/alloydbextensions2311_test.go:409 TestAlloyDBExtensions2311Postgres16",
+          "test/compat/alloydbextensions2311_test.go:415 TestAlloyDBExtensions2311Postgres17",
+          "test/compat/alloydbextensions2311_test.go:421 TestAlloyDBExtensions2311Postgres18",
           "test/compat/alloydbinsights2261_test.go:43 TestAlloyDBInsightsExecutions2261",
-          "test/compat/alloydboraclefdw2316_test.go:44 TestAlloyDBOracleFDWRefusedWithoutAcceptance",
           "test/compat/alloydbpg18default2291_test.go:316 TestAlloyDBPgAudit18Default2291",
           "test/compat/alloydbpg18default2291_test.go:89 TestAlloyDBDefaultVersion2291",
-          "test/compat/alloydbpostgis2310_test.go:149 TestAlloyDBExtensionsPostgres14",
-          "test/compat/alloydbpostgis2310_test.go:156 TestAlloyDBExtensionsPostgres15",
-          "test/compat/alloydbpostgis2310_test.go:163 TestAlloyDBExtensionsPostgres16",
-          "test/compat/alloydbpostgis2310_test.go:170 TestAlloyDBExtensionsPostgres17",
-          "test/compat/alloydbpostgis2310_test.go:177 TestAlloyDBExtensionsPostgres18"
+          "test/compat/alloydbpostgis2310_test.go:155 TestAlloyDBExtensionsPostgres14",
+          "test/compat/alloydbpostgis2310_test.go:162 TestAlloyDBExtensionsPostgres15",
+          "test/compat/alloydbpostgis2310_test.go:169 TestAlloyDBExtensionsPostgres16",
+          "test/compat/alloydbpostgis2310_test.go:176 TestAlloyDBExtensionsPostgres17",
+          "test/compat/alloydbpostgis2310_test.go:183 TestAlloyDBExtensionsPostgres18"
         ]
       },
       {
@@ -26315,23 +26314,22 @@
           "test/compat/alloydbai2287_test.go:52 TestAlloyDBAgentPlatformModels2287",
           "test/compat/alloydbai2288_test.go:46 TestAlloyDBAIForecast2288",
           "test/compat/alloydbai2289_test.go:44 TestAlloyDBAIProxyRetraining2289",
-          "test/compat/alloydbextensions2311_test.go:393 TestAlloyDBExtensions2311Postgres14",
-          "test/compat/alloydbextensions2311_test.go:399 TestAlloyDBExtensions2311Postgres15",
-          "test/compat/alloydbextensions2311_test.go:406 TestAlloyDBExtensions2311Postgres16",
-          "test/compat/alloydbextensions2311_test.go:412 TestAlloyDBExtensions2311Postgres17",
-          "test/compat/alloydbextensions2311_test.go:418 TestAlloyDBExtensions2311Postgres18",
+          "test/compat/alloydbextensions2311_test.go:396 TestAlloyDBExtensions2311Postgres14",
+          "test/compat/alloydbextensions2311_test.go:402 TestAlloyDBExtensions2311Postgres15",
+          "test/compat/alloydbextensions2311_test.go:409 TestAlloyDBExtensions2311Postgres16",
+          "test/compat/alloydbextensions2311_test.go:415 TestAlloyDBExtensions2311Postgres17",
+          "test/compat/alloydbextensions2311_test.go:421 TestAlloyDBExtensions2311Postgres18",
           "test/compat/alloydbinsights2261_test.go:43 TestAlloyDBInsightsExecutions2261",
           "test/compat/alloydbmetrics2278_test.go:101 TestAlloyDBPgAudit2278",
           "test/compat/alloydbmetrics2278_test.go:313 TestAlloyDBReadPoolAutoscaling2278",
           "test/compat/alloydbml2285_test.go:157 TestAlloyDBMLIntegration2285",
-          "test/compat/alloydboraclefdw2316_test.go:44 TestAlloyDBOracleFDWRefusedWithoutAcceptance",
           "test/compat/alloydbpg18default2291_test.go:316 TestAlloyDBPgAudit18Default2291",
           "test/compat/alloydbpg18default2291_test.go:89 TestAlloyDBDefaultVersion2291",
-          "test/compat/alloydbpostgis2310_test.go:149 TestAlloyDBExtensionsPostgres14",
-          "test/compat/alloydbpostgis2310_test.go:156 TestAlloyDBExtensionsPostgres15",
-          "test/compat/alloydbpostgis2310_test.go:163 TestAlloyDBExtensionsPostgres16",
-          "test/compat/alloydbpostgis2310_test.go:170 TestAlloyDBExtensionsPostgres17",
-          "test/compat/alloydbpostgis2310_test.go:177 TestAlloyDBExtensionsPostgres18",
+          "test/compat/alloydbpostgis2310_test.go:155 TestAlloyDBExtensionsPostgres14",
+          "test/compat/alloydbpostgis2310_test.go:162 TestAlloyDBExtensionsPostgres15",
+          "test/compat/alloydbpostgis2310_test.go:169 TestAlloyDBExtensionsPostgres16",
+          "test/compat/alloydbpostgis2310_test.go:176 TestAlloyDBExtensionsPostgres17",
+          "test/compat/alloydbpostgis2310_test.go:183 TestAlloyDBExtensionsPostgres18",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277"
         ]
       },
@@ -26354,12 +26352,17 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
-          "test/compat/alloydbextensions2311_test.go:393 TestAlloyDBExtensions2311Postgres14",
-          "test/compat/alloydbextensions2311_test.go:399 TestAlloyDBExtensions2311Postgres15",
-          "test/compat/alloydbextensions2311_test.go:406 TestAlloyDBExtensions2311Postgres16",
-          "test/compat/alloydbextensions2311_test.go:412 TestAlloyDBExtensions2311Postgres17",
-          "test/compat/alloydbextensions2311_test.go:418 TestAlloyDBExtensions2311Postgres18",
-          "test/compat/alloydbpasswordauth2208_test.go:64 TestAlloyDBPasswordAuthentication"
+          "test/compat/alloydbextensions2311_test.go:396 TestAlloyDBExtensions2311Postgres14",
+          "test/compat/alloydbextensions2311_test.go:402 TestAlloyDBExtensions2311Postgres15",
+          "test/compat/alloydbextensions2311_test.go:409 TestAlloyDBExtensions2311Postgres16",
+          "test/compat/alloydbextensions2311_test.go:415 TestAlloyDBExtensions2311Postgres17",
+          "test/compat/alloydbextensions2311_test.go:421 TestAlloyDBExtensions2311Postgres18",
+          "test/compat/alloydbpasswordauth2208_test.go:64 TestAlloyDBPasswordAuthentication",
+          "test/compat/alloydbpostgis2310_test.go:155 TestAlloyDBExtensionsPostgres14",
+          "test/compat/alloydbpostgis2310_test.go:162 TestAlloyDBExtensionsPostgres15",
+          "test/compat/alloydbpostgis2310_test.go:169 TestAlloyDBExtensionsPostgres16",
+          "test/compat/alloydbpostgis2310_test.go:176 TestAlloyDBExtensionsPostgres17",
+          "test/compat/alloydbpostgis2310_test.go:183 TestAlloyDBExtensionsPostgres18"
         ]
       },
       {
@@ -26435,7 +26438,6 @@
         "tests": [
           "test/compat/alloydb_test.go:129 TestAlloyDBClusterLifecycle",
           "test/compat/alloydbcmek2313_test.go:52 TestAlloyDBCMEK",
-          "test/compat/alloydboraclefdw2316_test.go:44 TestAlloyDBOracleFDWRefusedWithoutAcceptance",
           "test/compat/alloydbpg18default2291_test.go:89 TestAlloyDBDefaultVersion2291",
           "test/compat/backupdralloydb_test.go:78 TestBackupDRAlloyDBRoundTrip"
         ]
@@ -26574,7 +26576,7 @@
           "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydb_test.go:587 TestAlloyDBInstanceOperations",
           "test/compat/alloydbai2289_test.go:44 TestAlloyDBAIProxyRetraining2289",
-          "test/compat/alloydbextensions2311_test.go:406 TestAlloyDBExtensions2311Postgres16",
+          "test/compat/alloydbextensions2311_test.go:409 TestAlloyDBExtensions2311Postgres16",
           "test/compat/alloydbmetrics2278_test.go:101 TestAlloyDBPgAudit2278",
           "test/compat/alloydbmetrics2278_test.go:313 TestAlloyDBReadPoolAutoscaling2278",
           "test/compat/alloydbml2285_test.go:157 TestAlloyDBMLIntegration2285",
@@ -28428,7 +28430,7 @@
         "method": "google.container.v1.ClusterManager/CancelOperation",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkerollback_test.go:128 TestGKERollbackNodePoolUpgrade"
         ]
       },
@@ -28468,8 +28470,8 @@
         "method": "google.container.v1.ClusterManager/CreateCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:322 TestGcloudContainerClusters",
+          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:312 TestGcloudContainerClusters",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -28477,7 +28479,7 @@
         "method": "google.container.v1.ClusterManager/CreateNodePool",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkekubelet_test.go:64 TestGKENodeKubeletConfig",
           "test/compat/gkezones_test.go:205 TestGKENodeLabelsAndTaints",
           "test/compat/gkezones_test.go:59 TestGKENodeZones",
@@ -28488,8 +28490,8 @@
         "method": "google.container.v1.ClusterManager/DeleteCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:322 TestGcloudContainerClusters",
+          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:312 TestGcloudContainerClusters",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -28497,7 +28499,7 @@
         "method": "google.container.v1.ClusterManager/DeleteNodePool",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -28521,8 +28523,8 @@
         "method": "google.container.v1.ClusterManager/GetCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:322 TestGcloudContainerClusters",
+          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:312 TestGcloudContainerClusters",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -28537,7 +28539,7 @@
         "method": "google.container.v1.ClusterManager/GetNodePool",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -28545,8 +28547,8 @@
         "method": "google.container.v1.ClusterManager/GetOperation",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:322 TestGcloudContainerClusters",
+          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:312 TestGcloudContainerClusters",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -28554,7 +28556,7 @@
         "method": "google.container.v1.ClusterManager/GetServerConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -28562,22 +28564,22 @@
         "method": "google.container.v1.ClusterManager/ListClusters",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
-          "test/compat/gke_test.go:322 TestGcloudContainerClusters"
+          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:312 TestGcloudContainerClusters"
         ]
       },
       {
         "method": "google.container.v1.ClusterManager/ListNodePools",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations"
+          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations"
         ]
       },
       {
         "method": "google.container.v1.ClusterManager/ListOperations",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations"
+          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations"
         ]
       },
       {
@@ -28606,7 +28608,7 @@
         "method": "google.container.v1.ClusterManager/SetLabels",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
       },
@@ -28685,7 +28687,7 @@
         "method": "google.container.v1.ClusterManager/SetNodePoolSize",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkezones_test.go:59 TestGKENodeZones",
           "test/compat/terraform_gke_test.go:24 TestTerraformContainerClusterAndNodePool"
         ]
@@ -28702,7 +28704,7 @@
         "method": "google.container.v1.ClusterManager/UpdateCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkeprom_test.go:47 TestGKEMetricPackagesAndManagedPrometheus"
         ]
       },
@@ -28717,7 +28719,7 @@
         "method": "google.container.v1.ClusterManager/UpdateNodePool",
         "status": "Verified",
         "tests": [
-          "test/compat/gke_test.go:135 TestGKEClustersNodePoolsAndOperations",
+          "test/compat/gke_test.go:125 TestGKEClustersNodePoolsAndOperations",
           "test/compat/gkebluegreen_test.go:87 TestGKEBlueGreenCompleteNodePoolUpgrade",
           "test/compat/gkekubelet_test.go:64 TestGKENodeKubeletConfig",
           "test/compat/gkezones_test.go:205 TestGKENodeLabelsAndTaints"

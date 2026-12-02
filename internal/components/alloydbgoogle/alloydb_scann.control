@@ -1,0 +1,9 @@
+# CloudBurrow's alloydb_scann (#2317): AlloyDB's ScaNN index over
+# pgvector's IVFFlat. Trusted, as AlloyDB's alloydbsuperuser creates it.
+comment = 'ScaNN index for vector embeddings'
+default_version = '0.1.3'
+module_pathname = '$libdir/alloydb_scann'
+requires = 'vector'
+relocatable = false
+superuser = true
+trusted = true

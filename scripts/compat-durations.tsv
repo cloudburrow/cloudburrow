@@ -84,7 +84,24 @@
 # (TestAlloyDBExtensionsPostgres14/2310's CREATE EXTENSION
 # postgis_tiger_geocoder alone is about 50 s on a kind cluster's server),
 # about twice that on CI's runners, with the images the alloydb-images job
-# built loaded into the cluster.
+# built loaded into the cluster. Their 2315 subtest (#2315, plv8 and rdkit,
+# with two users made through the official client) took 0.25 s of
+# TestAlloyDBExtensionsPostgres18's 123 s on the Mac; the server's image,
+# about 90 MB larger with libnode, loads into the cluster a few seconds
+# longer, so each is 10 s more: 210 and 310. Their 2317 subtest (#2317,
+# AlloyDB's own extensions, which the google_ml_integration image now
+# compiles, and a BigQuery table) took 0.6 s of 97 s (16) to 150 s (17) on
+# the Mac; the image's build adds about 20 s, so each is 30 s more: 240
+# and 340. Round 2 of #2317 (query plan management, parameterized secure
+# views, and on 17 and 18 external_search_fdw over a Solr container,
+# solr:9.8.1-slim, about 520 MB to pull on a runner) took 0.3 s (14 to 16)
+# and 4 to 7 s (17, 18) more on the Mac, its three C files about 10 s of
+# the image's build: 250, and 380 with the Solr image's pull. Round 3 of
+# #2317 (ScaNN's background maintenance, the columnar engine's statement
+# statistics, virtual columns and schedules, the index advisor's ScaNN and
+# scheduled recommendations) took 3.3 to 6.4 s more on the Mac (4.3 s to
+# 13.2 s for the whole 2317 subtest), its C about 5 s of the image's build:
+# 270, and 400.
 # TestAlloyDBExtensions2311Postgres14 to 18 (alloydb, #2311) are estimates,
 # 360 each: 223 s to 227 s on an M-series Mac, the five side by side, each
 # building its version's extensions image (the 22 more extensions, about
@@ -149,11 +166,11 @@ alloydb	c	TestAlloyDBExtensions2311Postgres15	360
 alloydb	c	TestAlloyDBExtensions2311Postgres16	360
 alloydb	c	TestAlloyDBExtensions2311Postgres17	360
 alloydb	c	TestAlloyDBExtensions2311Postgres18	360
-alloydb	c	TestAlloyDBExtensionsPostgres14	200
-alloydb	c	TestAlloyDBExtensionsPostgres15	200
-alloydb	c	TestAlloyDBExtensionsPostgres16	200
-alloydb	c	TestAlloyDBExtensionsPostgres17	300
-alloydb	c	TestAlloyDBExtensionsPostgres18	300
+alloydb	c	TestAlloyDBExtensionsPostgres14	270
+alloydb	c	TestAlloyDBExtensionsPostgres15	270
+alloydb	c	TestAlloyDBExtensionsPostgres16	270
+alloydb	c	TestAlloyDBExtensionsPostgres17	400
+alloydb	c	TestAlloyDBExtensionsPostgres18	400
 alloydb	c	TestAlloyDBInstanceOperations	51
 alloydb	c	TestAlloyDBInstancesConnectorAndBackups	73
 alloydb	c	TestAlloyDBOmniRefusedWithoutAcceptance	12

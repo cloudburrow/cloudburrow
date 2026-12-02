@@ -1038,14 +1038,79 @@ jobs:
         with:
           major: ${{ matrix.major }}
 
+  # RDKit's libraries (#2315), which rdkit's cartridge links, the same for
+  # every version: compiling them takes 5.5 minutes with 4 jobs on an
+  # M-series Mac and longer on a runner, which may not fit a job, so
+  # alloydb-rdkit-1 to 3 build them in steps that each continue the last
+  # one's image (go run ./tools/alloydbimages -stage rdkit -budget), the
+  # first two for 11 minutes and the third to the end, each a job under 15
+  # minutes. The libraries' image is cached by its tag, which changes only
+  # with RDKit's release and the Dockerfiles, so a run whose cache holds it
+  # restores it in step 1 and skips the others. The step that completes it
+  # uploads it as alloydb-rdkit, which alloydb-images builds each version's
+  # plv8 and rdkit image with. The steps are .github/actions/alloydb-rdkit,
+  # which nightly-sql-ephemeral.yml's alloydb-rdkit-1 to 3 run too.
+  alloydb-rdkit-1:
+    name: AlloyDB RDKit libraries (step 1)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: changes
+    if: github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration')
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Shared with nightly-sql-ephemeral.yml's alloydb-rdkit-1 job.
+      - id: build
+        uses: ./.github/actions/alloydb-rdkit
+        with:
+          step: "1"
+          budget: 11m
+
+  alloydb-rdkit-2:
+    name: AlloyDB RDKit libraries (step 2)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [changes, alloydb-rdkit-1]
+    if: >-
+      !cancelled() && needs.alloydb-rdkit-1.result == 'success' && needs.alloydb-rdkit-1.outputs.done != 'true'
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Shared with nightly-sql-ephemeral.yml's alloydb-rdkit-2 job.
+      - id: build
+        uses: ./.github/actions/alloydb-rdkit
+        with:
+          step: "2"
+          budget: 11m
+
+  alloydb-rdkit-3:
+    name: AlloyDB RDKit libraries (step 3)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: [changes, alloydb-rdkit-1, alloydb-rdkit-2]
+    if: >-
+      !cancelled() && needs.alloydb-rdkit-2.result == 'success' && needs.alloydb-rdkit-2.outputs.done != 'true'
+    outputs:
+      done: ${{ steps.build.outputs.done }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Shared with nightly-sql-ephemeral.yml's alloydb-rdkit-3 job.
+      - id: build
+        uses: ./.github/actions/alloydb-rdkit
+        with:
+          step: "3"
+
   alloydb-images:
     name: AlloyDB server images (PostgreSQL ${{ matrix.major }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    needs: [changes, alloydb-ext-images]
-    # It runs when alloydb-ext-images failed too, and fails at once, so
-    # that the compat job (which runs on its success or failure) runs its
-    # other shards' parts and its AlloyDB parts fail naming it.
+    needs: [changes, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3]
+    # It runs when alloydb-ext-images or an alloydb-rdkit step failed too,
+    # and fails at once, so that the compat job (which runs on its success
+    # or failure) runs its other shards' parts and its AlloyDB parts fail
+    # naming it.
     if: >-
       !cancelled() && needs.changes.result == 'success' && needs.alloydb-ext-images.result != 'skipped' &&
       (github.event_name != 'pull_request' || needs.changes.outputs.heavy == 'true' || contains(github.event.pull_request.labels.*.name, 'run-integration'))
@@ -1060,6 +1125,15 @@ jobs:
           RESULT: ${{ needs.alloydb-ext-images.result }}
         run: |
           echo "::error title=alloydb-ext-images::the alloydb-ext-images job ($RESULT) built no extensions images, which this job builds the PostGIS images over; re-run alloydb-ext-images (AlloyDB extensions images (PostgreSQL N)) and this job"
+          exit 1
+      - name: Require RDKit's libraries
+        if: >-
+          needs.alloydb-rdkit-1.outputs.done != 'true' && needs.alloydb-rdkit-2.outputs.done != 'true' &&
+          needs.alloydb-rdkit-3.outputs.done != 'true'
+        env:
+          RESULTS: ${{ needs.alloydb-rdkit-1.result }} ${{ needs.alloydb-rdkit-2.result }} ${{ needs.alloydb-rdkit-3.result }}
+        run: |
+          echo "::error title=alloydb-rdkit::no alloydb-rdkit step (results: $RESULTS) built RDKit's libraries, which this job builds the plv8 and rdkit images with; re-run the AlloyDB RDKit libraries steps and this job"
           exit 1
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Shared with nightly-sql-ephemeral.yml's alloydb-images job.
@@ -2958,7 +3032,7 @@ jobs:
     name: ci-green
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-images, cross, integration, localai-models, compat, compat-coverage]
+    needs: [changes, bigquery-emulator, bigquery-emulator-patches, modules, check, vet-warm, vet, unit, race-warm, race-binaries, unit-cli, build, build-warm-macos, build-macos, build-embedded-macos, test-binaries, vm-images, remotehosts-binaries, build-onnx, builtin-storage, alloydb-ext-images, alloydb-rdkit-1, alloydb-rdkit-2, alloydb-rdkit-3, alloydb-images, cross, integration, localai-models, compat, compat-coverage]
     if: always()
     # actions: read, for the run's jobs and their times.
     permissions:

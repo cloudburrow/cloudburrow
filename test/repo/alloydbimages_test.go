@@ -55,7 +55,9 @@ func TestAlloyDBImagesFailLoudly(t *testing.T) {
 	ext := alloyDBAction(t, "alloydb-ext-images")
 	images := alloyDBAction(t, "alloydb-images")
 	load := alloyDBAction(t, "load-alloydb-images")
-	for name, a := range map[string]string{"alloydb-ext-images": ext, "alloydb-images": images, "load-alloydb-images": load} {
+	rdkit := alloyDBAction(t, "alloydb-rdkit")
+	actions := map[string]string{"alloydb-ext-images": ext, "alloydb-rdkit": rdkit, "alloydb-images": images, "load-alloydb-images": load}
+	for name, a := range actions {
 		if !strings.Contains(a, "\nruns:\n  using: composite\n") {
 			t.Errorf(".github/actions/%s is not a composite action", name)
 		}
@@ -76,6 +78,10 @@ func TestAlloyDBImagesFailLoudly(t *testing.T) {
 	for _, want := range []string{
 		"name: alloydb-ext-images-${{ inputs.major }}",
 		`docker load -i "$RUNNER_TEMP/alloydb-ext-images/alloydb-ext-$MAJOR.tar"`,
+		// #2315: each version's plv8 and rdkit image is built with RDKit's
+		// libraries, which alloydb-rdkit-1 to 3 upload.
+		"name: alloydb-rdkit\n",
+		`docker load -i "$RUNNER_TEMP/alloydb-rdkit/alloydb-rdkit.tar"`,
 		`go run ./tools/alloydbimages -stage postgis -versions "POSTGRES_$MAJOR" -save "$RUNNER_TEMP/alloydb-images/alloydb-$MAJOR.tar"`,
 		"MAJOR: ${{ inputs.major }}",
 		"name: alloydb-images-${{ inputs.major }}",
@@ -107,7 +113,7 @@ func TestAlloyDBImagesFailLoudly(t *testing.T) {
 		ci[m[1]] = m[2]
 	}
 	sha := regexp.MustCompile(`^[0-9a-f]{40}$`)
-	for name, a := range map[string]string{"alloydb-ext-images": ext, "alloydb-images": images, "load-alloydb-images": load} {
+	for name, a := range actions {
 		for _, m := range uses.FindAllStringSubmatch(a, -1) {
 			if !sha.MatchString(m[2]) {
 				t.Errorf(".github/actions/%s: %s is not pinned by SHA: %s", name, m[1], m[2])
@@ -366,13 +372,15 @@ func TestEveryAlloyDBWorkflowLoadsTheImages(t *testing.T) {
 	}
 	for _, want := range []string{
 		`(compat_shard "$s" >/dev/null 2>&1 && case ",$SERVICES," in *,alloydb,*) true ;; *) false ;; esac)`,
-		`go run ./tools/alloydbimages > "$LOGS/alloydb-images.log" 2>&1 ||`,
+		// Every stage: RDKit's libraries (#2315) and each version's
+		// extensions, PostGIS and plv8 and rdkit images.
+		`go run ./tools/alloydbimages -stage all > "$LOGS/alloydb-images.log" 2>&1 ||`,
 	} {
 		if !strings.Contains(v, want) {
 			t.Errorf("scripts/verify-local.sh does not contain %q", want)
 		}
 	}
-	if !regexp.MustCompile(`go run \./tools/alloydbimages > "\$LOGS/alloydb-images\.log" 2>&1 \|\|\n\s+\{[^\n]*exit 1; \}`).MatchString(v) {
+	if !regexp.MustCompile(`go run \./tools/alloydbimages -stage all > "\$LOGS/alloydb-images\.log" 2>&1 \|\|\n\s+\{[^\n]*exit 1; \}`).MatchString(v) {
 		t.Error("scripts/verify-local.sh does not stop when AlloyDB's server images fail to build")
 	}
 }

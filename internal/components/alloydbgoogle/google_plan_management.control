@@ -1,0 +1,11 @@
+# CloudBurrow's google_plan_management (#2317): AlloyDB's query plan
+# management; the preloaded library tracks and steers plans when the
+# google_plan_management.enabled flag is on. Trusted, as AlloyDB's
+# alloydbsuperuser creates it.
+comment = 'Google query plan management'
+default_version = '1.0'
+module_pathname = '$libdir/google_plan_management'
+schema = google_plan_management
+relocatable = false
+superuser = true
+trusted = true

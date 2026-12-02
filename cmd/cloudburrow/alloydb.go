@@ -73,6 +73,10 @@ type alloyDBService struct {
 	// secret_manager authentication; nil refuses it.
 	localAI func() string
 	secrets *secretsService
+	// bigquery is the instance's BigQuery's base URL (http://host:port),
+	// which bigquery_fdw's scans query through the model gateway (#2317);
+	// nil, or "" from it, when BigQuery is not served.
+	bigquery func() string
 	// mlServer is the model gateway (#2285), at mlAddr.
 	mlServer *http.Server
 	mlAddr   string
@@ -404,12 +408,14 @@ type alloyDBEngine struct {
 	extFailed map[string]bool
 	extMu     sync.Mutex
 	buildExt  func(ctx context.Context, version string) (string, error)
-	// buildPostGIS builds and loads a version's PostGIS image over its
-	// extensions image (#2310; nil: alloyDBPostGISImage), which ext then
-	// holds; loadImage loads the extensions image when that fails (nil:
-	// alloyDBLoad).
-	buildPostGIS func(ctx context.Context, version, base string) (string, error)
-	loadImage    func(ctx context.Context, tag string) error
+	// buildPostGIS builds a version's PostGIS image over its extensions
+	// image (#2310; nil: alloyDBPostGISImage) and buildPLV8RDKit its plv8
+	// and rdkit image over that (#2315; nil: alloyDBPLV8RDKitImage);
+	// loadImage loads the last of them built into the cluster, which ext
+	// then holds (nil: alloyDBLoad).
+	buildPostGIS   func(ctx context.Context, version, base string) (string, error)
+	buildPLV8RDKit func(ctx context.Context, version, base string) (string, error)
+	loadImage      func(ctx context.Context, tag string) error
 	// oracle are the oracle_fdw images built (#2316), by the image each is
 	// built over, oracleImages those images, and oracleFailed the bases
 	// whose build failed; buildOracle runs the build that downloads Oracle

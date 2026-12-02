@@ -1,0 +1,12 @@
+# CloudBurrow's parameterized_views (#2317): AlloyDB's parameterized secure
+# views, which its how-to pages create as parameterized_views (Google's
+# extensions page lists it as parameterized_secure_views 1.0, that name's
+# extension requiring this one). Needs the parameterized_views.enabled
+# flag. Trusted, as AlloyDB's alloydbsuperuser creates it.
+comment = 'Parameterized secure views'
+default_version = '1.0'
+module_pathname = '$libdir/parameterized_views'
+schema = parameterized_views
+relocatable = false
+superuser = true
+trusted = true

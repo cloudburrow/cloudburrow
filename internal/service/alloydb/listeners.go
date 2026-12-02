@@ -300,7 +300,7 @@ func (c *Connector) serveConnector(raw net.Conn, ip string) {
 		}
 		authType, token = req.GetAuthType(), req.GetOauth2Token()
 	}
-	addr, err := c.s.route(cluster, st.ServerName, ip, authType, token)
+	addr, psv, err := c.s.route(cluster, st.ServerName, ip, authType, token)
 	if mdx {
 		resp := &connectorspb.MetadataExchangeResponse{ResponseCode: connectorspb.MetadataExchangeResponse_OK}
 		if err != nil {
@@ -317,7 +317,7 @@ func (c *Connector) serveConnector(raw net.Conn, ip string) {
 	if authType == connectorspb.MetadataExchangeRequest_AUTO_IAM && c.s.opts.IAMToken != nil {
 		email, _ = c.s.opts.IAMToken(token)
 	}
-	c.s.signInAndPipe(conn, r, raw, cluster, email, addr)
+	c.s.signInAndPipe(conn, r, raw, cluster, email, addr, psv)
 }
 
 // signInAndPipe reads the client's startup message and connects it to the
@@ -326,8 +326,10 @@ func (c *Connector) serveConnector(raw net.Conn, ip string) {
 // AUTO_IAM connection (autoEmail, its principal), or by the token the
 // client sends as its password, which must be this instance's, for that
 // user's principal; the proxy then signs in as the user's role with the
-// role's own password, as Google's proxy signs an IAM connection in.
-func (s *Server) signInAndPipe(client net.Conn, r *bufio.Reader, raw net.Conn, cluster, autoEmail, addr string) {
+// role's own password, as Google's proxy signs an IAM connection in. With
+// psv (the instance's parameterized_views.enabled flag on), the client's
+// SQL is rewritten for parameterized secure views (psv.go, #2317).
+func (s *Server) signInAndPipe(client net.Conn, r *bufio.Reader, raw net.Conn, cluster, autoEmail, addr string, psv bool) {
 	startup, err := pgwire.ReadStartup(r)
 	if err != nil {
 		return
@@ -337,11 +339,15 @@ func (s *Server) signInAndPipe(client net.Conn, r *bufio.Reader, raw net.Conn, c
 		pipe(client, io.MultiReader(bytes.NewReader(startup), r), addr)
 		return
 	}
+	var messages io.Reader = r
+	if psv {
+		messages = newPSVFrontend(r)
+	}
 	user := pgwire.StartupParams(startup)["user"]
 	iam := s.isIAMRole(cluster, user)
 	if !iam && autoEmail == "" {
 		_ = raw.SetDeadline(time.Time{})
-		pipe(client, io.MultiReader(bytes.NewReader(startup), r), addr)
+		pipe(client, io.MultiReader(bytes.NewReader(startup), messages), addr)
 		return
 	}
 	email := autoEmail
@@ -378,7 +384,7 @@ func (s *Server) signInAndPipe(client net.Conn, r *bufio.Reader, raw net.Conn, c
 	}
 	_ = backend.SetDeadline(time.Time{})
 	_ = raw.SetDeadline(time.Time{})
-	splice(client, r, backend, br)
+	splice(client, messages, backend, br)
 }
 
 // isIAMRole is whether role is the role of one of cluster's IAM users.
@@ -506,7 +512,7 @@ func (c *Connector) serveDirect(raw net.Conn, ip string, pooled bool) {
 		pgRefuse(client, "08006", err.Error())
 		return
 	}
-	c.s.signInAndPipe(client, r, raw, in.GetName()[:strings.Index(in.GetName(), "/instances/")], "", addr)
+	c.s.signInAndPipe(client, r, raw, in.GetName()[:strings.Index(in.GetName(), "/instances/")], "", addr, psvOn(in))
 }
 
 // peekedConn reads what a bufio.Reader buffered before the connection.
@@ -560,8 +566,9 @@ func (s *Server) serverAddr(in *alloydbpb.Instance, pooled, connectors bool) (st
 // cluster that has none of its own, or else its primary. An instance that
 // pools connections is reached through its pooler. An AUTO_IAM
 // connection's token must be one this instance minted, for a principal
-// the cluster has an IAM user for.
-func (s *Server) route(cluster, sni, ip string, auth connectorspb.MetadataExchangeRequest_AuthType, token string) (string, error) {
+// the cluster has an IAM user for. psv is whether the instance's
+// parameterized_views.enabled flag is on (psv.go).
+func (s *Server) route(cluster, sni, ip string, auth connectorspb.MetadataExchangeRequest_AuthType, token string) (addr string, psv bool, err error) {
 	s.mu.Lock()
 	var in *alloydbpb.Instance
 	insts := sortedKeys(s.instances, cluster+"/instances/")
@@ -574,7 +581,7 @@ func (s *Server) route(cluster, sni, ip string, auth connectorspb.MetadataExchan
 		}
 		if in == nil {
 			s.mu.Unlock()
-			return "", fmt.Errorf("no instance of cluster %s is named %s", cluster, sni)
+			return "", false, fmt.Errorf("no instance of cluster %s is named %s", cluster, sni)
 		}
 	case ip != "":
 		for _, k := range insts {
@@ -584,7 +591,7 @@ func (s *Server) route(cluster, sni, ip string, auth connectorspb.MetadataExchan
 		}
 		if in == nil {
 			s.mu.Unlock()
-			return "", fmt.Errorf("no instance of cluster %s has the address %s", cluster, ip)
+			return "", false, fmt.Errorf("no instance of cluster %s has the address %s", cluster, ip)
 		}
 	default:
 		host := s.connectorHost()
@@ -602,7 +609,7 @@ func (s *Server) route(cluster, sni, ip string, auth connectorspb.MetadataExchan
 	}
 	if in == nil {
 		s.mu.Unlock()
-		return "", fmt.Errorf("cluster %s has no primary instance", cluster)
+		return "", false, fmt.Errorf("cluster %s has no primary instance", cluster)
 	}
 	in = clone(in)
 	var iamUsers []string
@@ -614,19 +621,20 @@ func (s *Server) route(cluster, sni, ip string, auth connectorspb.MetadataExchan
 	s.mu.Unlock()
 	if auth == connectorspb.MetadataExchangeRequest_AUTO_IAM {
 		if s.opts.IAMToken == nil {
-			return "", errors.New("IAM database authentication: no token can be checked here")
+			return "", false, errors.New("IAM database authentication: no token can be checked here")
 		}
 		email, ok := s.opts.IAMToken(token)
 		if !ok {
-			return "", errors.New("IAM database authentication failed: the OAuth 2.0 token is not valid")
+			return "", false, errors.New("IAM database authentication failed: the OAuth 2.0 token is not valid")
 		}
 		found := false
 		for _, u := range iamUsers {
 			found = found || u == strings.ToLower(email)
 		}
 		if !found {
-			return "", fmt.Errorf("IAM database authentication failed: %s is not an IAM user of cluster %s", email, cluster)
+			return "", false, fmt.Errorf("IAM database authentication failed: %s is not an IAM user of cluster %s", email, cluster)
 		}
 	}
-	return s.serverAddr(in, in.GetConnectionPoolConfig().GetEnabled(), true)
+	addr, err = s.serverAddr(in, in.GetConnectionPoolConfig().GetEnabled(), true)
+	return addr, psvOn(in), err
 }

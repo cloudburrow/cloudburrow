@@ -3,7 +3,7 @@ description: >-
   Downloads every alloydb-images-<major> artifact the alloydb-images job
   uploaded and loads the images into Docker, where the instance finds them
   and loads them into its cluster rather than building them (about 7.5
-  minutes a version on a runner, #2302, #2310). Every version's must be
+  minutes a version on a runner, #2302, #2310, #2315). Every version's must be
   there: a part does not build one itself, and fails here naming the
   missing artifact. Each part whose instance serves AlloyDB runs it, in
   ci.yml's compat job and nightly-sql-ephemeral.yml's sql-ephemeral job,

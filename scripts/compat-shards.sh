@@ -1327,6 +1327,12 @@ compat_shard() {
       elif [ "$1" = alloydb ]; then
         COMPAT_RUN=$COMPAT_SQL_ALLOYDB_TESTS
         COMPAT_SKIP="$COMPAT_SQL_ALLOYDB_METRICS_TESTS|$COMPAT_ALLOYDB_AI_TESTS"
+        # BigQuery as ALLOYDB_BIGQUERY (#2317), for bigquery_fdw's foreign
+        # tables over the instance's BigQuery; BIGQUERY is not exported, so
+        # the BigQuery suites stay in theirs. BIGQUERY_PROJECT, the one
+        # project BigQuery serves.
+        SERVICES+=,bigquery
+        TEST_VARS+=,ALLOYDB_BIGQUERY,BIGQUERY_PROJECT
       elif [ "$1" = alloydbmetrics ]; then
         COMPAT_RUN=$COMPAT_SQL_ALLOYDB_METRICS_TESTS
       else
