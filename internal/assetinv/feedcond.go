@@ -31,6 +31,10 @@ func env() (*cel.Env, error) {
 	return feedEnv, feedEnvErr
 }
 
+// MaxConditionLength is the documented limit of a feed condition's
+// expression, in characters.
+const MaxConditionLength = 3000
+
 // Condition is a compiled feed condition.
 type Condition struct {
 	prg cel.Program

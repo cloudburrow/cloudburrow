@@ -197,6 +197,11 @@ func (r *Registry) collect(ctx context.Context, want func(assetType string) bool
 				// service, whatever it says.
 				err = lctx.Err()
 			}
+			// Relationships a source's resources have by name (a Bigtable
+			// instance's clusters, tables and app profiles), before the
+			// request's types are kept: one type's relationships need
+			// the others' resources.
+			RelateByName(rs)
 			results[i] = result{rs, err}
 		}()
 	}
