@@ -401,7 +401,7 @@
   "google.cloud.clouddms.v1.DataMigrationService/DescribeConversionWorkspaceRevisions": "implemented",
   "google.cloud.clouddms.v1.DataMigrationService/DescribeDatabaseEntities": "implemented",
   "google.cloud.clouddms.v1.DataMigrationService/FetchStaticIps": "implemented",
-  "google.cloud.clouddms.v1.DataMigrationService/GenerateSshScript": "unimplemented",
+  "google.cloud.clouddms.v1.DataMigrationService/GenerateSshScript": "implemented",
   "google.cloud.clouddms.v1.DataMigrationService/GenerateTcpProxyScript": "unimplemented",
   "google.cloud.clouddms.v1.DataMigrationService/GetConnectionProfile": "implemented",
   "google.cloud.clouddms.v1.DataMigrationService/GetConversionWorkspace": "implemented",

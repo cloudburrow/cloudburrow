@@ -104,9 +104,8 @@ func (s *Server) checkJob(project, location string, j *dmspb.MigrationJob) error
 	if j.GetDumpPath() != "" && !s.opts.CloudSQL {
 		return failedPrecondition("a migration from a dump file needs Cloud SQL")
 	}
-	if dt := str(j, "dump_type"); dt == "PHYSICAL" {
-		return unimplemented("migration_job.dump_type PHYSICAL",
-			"a job's copy is logical: Cloud SQL's startExternalSync restores a Percona XtraBackup backup (migrationType PHYSICAL), but a job does not hand its dumpPath folder to it yet (docs/gaps.md)")
+	if err := checkDumpType(j, src, dst); err != nil {
+		return err
 	}
 	if err := checkObjects(j); err != nil {
 		return err
@@ -252,7 +251,7 @@ func (s *Server) UpdateMigrationJob(_ context.Context, req *dmspb.UpdateMigratio
 			next.PerformanceConfig = in.GetPerformanceConfig()
 		case "type", "source", "destination", "static_ip_connectivity", "staticIpConnectivity",
 			"vpc_peering_connectivity", "vpcPeeringConnectivity", "reverse_ssh_connectivity", "reverseSshConnectivity",
-			"dump_path", "dumpPath", "dump_flags", "dumpFlags", "objects_config", "objectsConfig":
+			"dump_path", "dumpPath", "dump_flags", "dumpFlags", "objects_config", "objectsConfig", "dump_type", "dumpType":
 			if !editable {
 				return nil, failedPrecondition("migration job %s is %s: %s can be changed before it starts", cur.GetName(), cur.State, p)
 			}
@@ -269,6 +268,8 @@ func (s *Server) UpdateMigrationJob(_ context.Context, req *dmspb.UpdateMigratio
 				next.DumpFlags = in.GetDumpFlags()
 			case "objects_config", "objectsConfig":
 				copyOverlay(next, in, "objects_config")
+			case "dump_type", "dumpType":
+				copyOverlay(next, in, "dump_type")
 			default:
 				next.Connectivity = in.GetConnectivity()
 			}
@@ -570,7 +571,8 @@ func (s *Server) copyJob(ctx context.Context, jc jobContext) error {
 	if err != nil {
 		return err
 	}
-	m := Migration{Databases: dbs, Continuous: continuous, DumpPath: jc.job.GetDumpPath(), DumpFlags: flags, Partial: jc.only != nil}
+	m := Migration{Databases: dbs, Continuous: continuous, DumpPath: jc.job.GetDumpPath(), DumpFlags: flags, Partial: jc.only != nil,
+		Physical: physical(jc.job)}
 	if err := s.opts.Backend.Migrate(ctx, jc.target, jc.src, m); err != nil {
 		return fmt.Errorf("the full dump: %w", err)
 	}
@@ -716,9 +718,25 @@ func (s *Server) ResumeMigrationJob(_ context.Context, req *dmspb.ResumeMigratio
 
 func (s *Server) PromoteMigrationJob(_ context.Context, req *dmspb.PromoteMigrationJobRequest) (*longrunningpb.Operation, error) {
 	if boolField(req, "failback") {
-		// A failback promotes the source back after a reverse migration,
-		// which is not run (docs/gaps.md).
-		return nil, unimplemented("promote with failback", "reverse (failback) migrations are not run")
+		// Promote's failback (#2257), as Google documents it
+		// (https://docs.cloud.google.com/database-migration/docs/sqlserver/dag-migration-guide,
+		// read 2026-12-01): "--failback is valid only when the migration
+		// job is in the FAILBACK phase", which only a SQL Server
+		// Distributed Availability Group job enters once promoted; passing
+		// it in another phase "fails validation with a FAILED_PRECONDITION
+		// error and leaves the migration job running". The jobs served here
+		// (MySQL and PostgreSQL) never enter the FAILBACK phase.
+		s.mu.Lock()
+		j, err := s.jobLocked(req.GetName())
+		s.mu.Unlock()
+		if err != nil {
+			return nil, err
+		}
+		// UNVERIFIED (docs re-read 2026-12-01:
+		// https://docs.cloud.google.com/database-migration/docs/sqlserver/dag-migration-guide):
+		// the wording; Google documents the code only.
+		return nil, failedPrecondition("migration job %s is in its %s phase: failback is valid only when the migration job is in the FAILBACK phase",
+			j.GetName(), j.Phase)
 	}
 	filter, partial, err := filterOf(req)
 	if err != nil {
@@ -769,6 +787,11 @@ func (s *Server) PromoteMigrationJob(_ context.Context, req *dmspb.PromoteMigrat
 				if len(filter) < len(dbs) {
 					// The job's other databases go on replicating.
 					return prevState, dmspb.MigrationJob_CDC, nil
+				}
+				// The last databases: the destination is promoted, a
+				// Cloud SQL replica becoming standalone (promoteReplica).
+				if err := s.opts.Backend.Promote(ctx, jc.target); err != nil {
+					return dmspb.MigrationJob_FAILED, 0, err
 				}
 			} else if err := s.promoteTarget(ctx, jc, dbs); err != nil {
 				return dmspb.MigrationJob_FAILED, 0, err
@@ -1014,14 +1037,9 @@ func (s *Server) DeleteMigrationJob(_ context.Context, req *dmspb.DeleteMigratio
 	return clone(op), nil
 }
 
-func (s *Server) GenerateSshScript(context.Context, *dmspb.GenerateSshScriptRequest) (*dmspb.SshScript, error) {
-	return nil, unimplemented("migrationJobs.generateSshScript",
-		"Google does not publish the script it writes; a job's reverseSshConnectivity to a bastion set up by hand is served (docs/gaps.md)")
-}
-
 func (s *Server) GenerateTcpProxyScript(context.Context, *dmspb.GenerateTcpProxyScriptRequest) (*dmspb.TcpProxyScript, error) {
 	return nil, unimplemented("migrationJobs.generateTcpProxyScript",
-		"the script creates a Compute Engine container VM (a Google-published proxy image) in front of a Private Service Connect source; neither the image nor the script's contents are published (docs/gaps.md)")
+		"Google's script creates the proxy VM with `gcloud compute instances create-with-container` from its proxy image, which it does not publish, and this instance's Compute Engine runs no container VMs (docs/gaps.md)")
 }
 
 // Resume picks up the jobs a previous run left: one in its full dump

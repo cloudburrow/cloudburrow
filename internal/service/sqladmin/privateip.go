@@ -286,9 +286,27 @@ func (s *Server) PSCAttachment(link, consumer string) (ep PrivateEndpoint, accep
 	return a.ep, accepted, true
 }
 
+// PSCPublisher is the instance that publishes a service attachment.
+type PSCPublisher struct {
+	Project, Instance, DNSName, DatabaseVersion string
+}
+
+// PSCInstance resolves a Private Service Connect instance's service
+// attachment (pscServiceAttachmentLink) to the instance (#2257), for a
+// Database Migration Service destination profile that reaches it so.
+func (s *Server) PSCInstance(link string) (PSCPublisher, bool) {
+	a, ok := s.endpointSnapshot().psc[link]
+	if !ok {
+		return PSCPublisher{}, false
+	}
+	return PSCPublisher{Project: a.project, Instance: a.ep.Instance, DNSName: dnsName(a.project, a.ep.Instance) + ".",
+		DatabaseVersion: a.ep.DatabaseVersion}, true
+}
+
 type pscAttachment struct {
 	ep      PrivateEndpoint
 	allowed []string
+	project string
 }
 
 type endpoints struct {
@@ -342,7 +360,7 @@ func (s *Server) endpointSnapshot() endpoints {
 				// instance asked for.
 				allowed = append(allowed, sp.autoConsumerProjects()...)
 				ep.Network, ep.IP = "", ""
-				out.psc[pscServiceAttachment(sp)] = pscAttachment{ep: ep, allowed: allowed}
+				out.psc[pscServiceAttachment(sp)] = pscAttachment{ep: ep, allowed: allowed, project: sp.Project}
 			}
 		}
 	}

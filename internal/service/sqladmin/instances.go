@@ -749,14 +749,6 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 	if err := checkInstanceCustom(r.Context(), project, insertResource(b, project, spec.region()), orgpolicy.MethodCreate); err != nil {
 		return nil, err
 	}
-	if replica && spec.Regional() && !s.sqlServerReplica(project, b.MasterInstanceName) {
-		return nil, unimplemented("availabilityType REGIONAL on a read replica",
-			"a read replica here is one server; make the primary REGIONAL, and its replicas follow it across a failover (docs/cloudsql.md)")
-	}
-	if spec.Regional() {
-		// The second server, b, is built as the standby.
-		spec.HAPassword, spec.HAEpochs[1] = newReplicationPassword(), 1
-	}
 	if replica {
 		if s.engine(b.Name) != nil {
 			return nil, Errorf(http.StatusConflict, "The Cloud SQL instance already exists.")
@@ -771,6 +763,18 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 			}
 			if pc.spec.DatabaseVersion == "MYSQL_5_6" && pc.spec.MasterInstanceName != "" {
 				return nil, mysql56CascadeErr(b.MasterInstanceName)
+			}
+		}
+		// A replica of a source representation instance (an external
+		// server's, as Database Migration Service's destinations are) may be
+		// REGIONAL (#2257): its standby streams from its own server, as a
+		// blue-green deployment's REGIONAL green instance's does. A replica
+		// of a Cloud SQL primary is one server.
+		if spec.Regional() && !s.sqlServerReplica(project, b.MasterInstanceName) {
+			master, err := masterName(project, b.MasterInstanceName)
+			if err != nil || s.sourceNamed(project, master) == nil {
+				return nil, unimplemented("availabilityType REGIONAL on a read replica",
+					"a read replica of a Cloud SQL primary here is one server; make the primary REGIONAL, and its replicas follow it across a failover (docs/cloudsql.md)")
 			}
 		}
 		if err := s.prepareReplica(r.Context(), project, b, &spec); err != nil {
@@ -788,6 +792,10 @@ func (s *Server) insertInstance(r *http.Request, base, project string) (any, err
 		}
 	} else if b.Settings == nil || b.Settings.Tier == "" {
 		return nil, Errorf(http.StatusBadRequest, "Invalid request: Invalid request since instance settings are missing tier.")
+	}
+	if spec.Regional() {
+		// The second server, b, is built as the standby.
+		spec.HAPassword, spec.HAEpochs[1] = newReplicationPassword(), 1
 	}
 	key, err := parseDiskEncryption(b.DiskEncryption)
 	if err != nil {
@@ -1061,7 +1069,9 @@ func (s *Server) patchInstance(r *http.Request, base, project, name string, repl
 		s.emu.Unlock()
 		return nil, replicaNeverErr()
 	}
-	if next.Regional() && next.MasterInstanceName != "" {
+	if next.Regional() && next.MasterInstanceName != "" && !(c.spec.Regional() && c.spec.External != nil) {
+		// A REGIONAL replica of a source representation instance (#2257)
+		// is created so and stays so; no replica turns REGIONAL by a patch.
 		s.emu.Unlock()
 		return nil, unimplemented("availabilityType REGIONAL on a read replica",
 			"a read replica here is one server; make the primary REGIONAL, and its replicas follow it across a failover (docs/cloudsql.md)")
@@ -1314,6 +1324,15 @@ func (s *Server) createdJSON(ctx context.Context, base string, c *created) (map[
 	in["ipAddresses"] = ipAddressesJSON(spec, host)
 	if spec.pscEnabled() {
 		in["pscServiceAttachmentLink"] = pscServiceAttachment(spec)
+		// "dnsName: the DNS name for the instance", which a Private
+		// Service Connect client's DNS record points at (Google's
+		// configure-private-service-connect, `gcloud sql instances
+		// describe ... --format='value(dnsName)'`; #2257, which Database
+		// Migration Service's --host with --psc-service-attachment
+		// takes). CloudBurrow's DNS name, not Google's <uid>.<region>.sql.goog.
+		in["dnsName"] = dnsName(spec.Project, spec.Name) + "."
+		in["dnsNames"] = []any{map[string]any{"name": dnsName(spec.Project, spec.Name) + ".", "connectionType": "PRIVATE_SERVICE_CONNECT",
+			"dnsScope": "INSTANCE", "recordManager": "CLOUD_SQL_AUTOMATION"}}
 	}
 	// A replica is upgraded on its own: MySQL's (#1462), and PostgreSQL's
 	// (#1524), which then waits for its primary's upgrade.
