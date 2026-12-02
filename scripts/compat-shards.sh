@@ -275,6 +275,7 @@ COMPAT_VPC_VM_TEST_NAMES="CloudRouterBGPWithARouterApplianceVM2140 ComputeVMNetw
   IAPAttributePropagationThroughTheGoClient IAPWorkforceOIDCSignInThroughTheGoClient CloudDNSPrivateZonesFromVMs2350
   FirewallPoliciesThroughTheGoClient2359 FirewallPoliciesEnforcedOnVMs2359 GcloudFirewallPolicies2359
   TerraformFirewallPolicies2359"
+  CloudDNSPrivateZonesFromVMs2350 CloudDNSRound2FromVMs2350"
 COMPAT_VPC_VM_TESTS="^Test($(echo "$COMPAT_VPC_VM_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 
 # The nightly spark shard's tests (COMPAT_SPARK_TESTS): BigQuery's Spark
@@ -389,7 +390,6 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # and Terraform's REGIONAL replica), about 835 s by compat-durations.tsv's
 # estimates (twice a Mac's time), would raise the parts' average from 370 s
 # of tests to 454; twelve keep it at about 378, as before.
-COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:15 sqlreplicas:12 alloydb:11 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:4"
 # The nightly shards (#2276), nightly-sql-ephemeral.yml's, held to the
 # same 15 minutes: its sql, sqlreplicas and alloydb jobs split each shard
 # as ci.yml does (COMPAT_SHARD_PARTS, on an ephemeral instance), and the
@@ -407,6 +407,10 @@ COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms
 # 46214741398. Dataflow went to 21 parts with #2256's Firestore to
 # Firestore and hidden-template tests (580 s more), which keep its parts'
 # average near 500 s.
+# minutes), with every test's weight refreshed from that run. vpcvms went
+# from 4 parts to 5 with Cloud DNS round 2's VM test and the policy tabs'
+# WCAG time (#2350): about 678 s of tests a part at 4, 542 s at 5.
+COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:5 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:15 sqlreplicas:12 alloydb:11 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:4"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:26 dataflow:21"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
@@ -450,7 +454,9 @@ COMPAT_DURATIONS=${COMPAT_DURATIONS:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pw
 # And Compute Engine with Cloud Storage or Cloud Run (#2245): image import
 # from a Cloud Storage tarball and a virtual disk, booted as VMs, and Cloud
 # Run's Serverless VPC Access connectors and Direct VPC egress to VMs
-# (TestRun*2140), as COMPUTE; and the Vertex AI Pipelines jobs,
+# (TestRun*2140), as COMPUTE, and a Cloud Run service resolving a VM by a
+# Cloud DNS private zone's name through its Direct VPC egress (#2350,
+# TestCloudRunResolvesPrivateZones2350); and the Vertex AI Pipelines jobs,
 # schedules (#2173) and resolver and limits (#2205), whose tasks run in the pipeline task image ci.yml
 # pulls for this shard, on the Vertex AI endpoint Cloud Run starts.
 # And Cloud Run's own tests (TestRun*) with gcloud's and Terraform's of
@@ -472,7 +478,8 @@ COMPAT_CROSSSERVICE_TEST_NAMES="ArtifactRegistryCleanupPolicies
   StorageInsightsActivityViews StorageInsightsDatasetConfigChecks
   StorageInsightsLinkedDataset TerraformStorageInsightsDatasetConfig
   ComputeImageImportFromCloudStorageThroughTheGoClient ComputeImageImportFromAVirtualDiskThroughTheGoClient
-  VertexAIPipelineJobs VertexAIPipelineSchedules VertexAIPipelineResolverAndLimits"
+  VertexAIPipelineJobs VertexAIPipelineSchedules VertexAIPipelineResolverAndLimits
+  CloudRunResolvesPrivateZones2350"
 COMPAT_CROSSSERVICE_TESTS="^Test((Gcloud|Terraform|GcloudAndTerraform)?Eventarc[A-Za-z0-9_]*|((Gcloud|Terraform)(Run|CloudRun|CloudFunctions)|Run)[A-Za-z0-9_]*|$(echo "$COMPAT_CROSSSERVICE_TEST_NAMES" | tr -s ' \n' '||' | sed 's/^|//; s/|$//'))\$"
 
 # The sqlreplicas shard's tests, by name: every Cloud SQL test of high
@@ -656,6 +663,7 @@ COMPAT_BROWSER_VPCVMS_TEST_NAMES="ComputeA1Screens ComputeA1ScreensMeetWCAG
   ServerlessVPCAccessMeetsWCAG2140 ServerlessVPCAccessThroughTheBrowser2140
   CloudDNSMeetsWCAG2350 CloudDNSThroughTheBrowser2350
   ServiceDirectoryMeetsWCAG2357 ServiceDirectoryThroughTheBrowser2357
+  CloudDNSMeetsWCAG2350 CloudDNSThroughTheBrowser2350 CloudDNSPoliciesThroughTheBrowser2350
   FirewallRuleLogsThroughTheBrowser
   LoadBalancerEditThroughTheBrowser2160 CloudArmorThroughTheBrowser2160 CloudArmorRound3ThroughTheBrowser2160
   CloudCDNThroughTheBrowser2160 IAPThroughTheBrowser2160 IAPTCPThroughTheBrowser2160 IAPBrowserSignIn2160

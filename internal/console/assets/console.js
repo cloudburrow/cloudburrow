@@ -279,7 +279,7 @@ const VPC_ADDRESS_TABS = ["/networking/addresses/list", "/networking/addresses/i
 // Google's path, /net-services/psc/list/consumers.
 const PSC_TABS = ["/net-services/psc/list/consumers", "/net-services/psc/published", "/net-services/psc/list/policies"];
 // Cloud DNS's tabs (#2350): Zones, DNS server policies and Response
-// policies, the last two a later round. The tabs' paths are UNVERIFIED
+// policies (round 2). The tabs' paths are UNVERIFIED
 // (re-read 2026-11-30: https://docs.cloud.google.com/dns/docs/zones).
 const DNS_TABS = ["/net-services/dns/zones", "/net-services/dns/policies", "/net-services/dns/response-policies"];
 // Service Directory's tabs (#2357, service-directory/docs/configuring-service-directory):
@@ -872,12 +872,10 @@ const ROUTES = [
   // its zones and a zone's record sets.
   { path: "/net-services/dns/zones", service: "netservices-dns-zones", icon: "vpc", title: "Cloud DNS", tabTitle: "Zones", kind: "Zone",
     pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
-  { path: "/net-services/dns/policies", screen: "unavailable", icon: "vpc", title: "Cloud DNS", tabTitle: "DNS server policies",
-    navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services",
-    unavailable: "DNS server policies (inbound forwarding, alternative name servers and query logging) are a later round of Cloud DNS (#2350): their API answers 501 Not Implemented. Zones and record sets are served." },
-  { path: "/net-services/dns/response-policies", screen: "unavailable", icon: "vpc", title: "Cloud DNS", tabTitle: "Response policies",
-    navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services",
-    unavailable: "Response policies are a later round of Cloud DNS (#2350): their API answers 501 Not Implemented. Zones and record sets are served." },
+  { path: "/net-services/dns/policies", service: "netservices-dns-policies", icon: "vpc", title: "Cloud DNS", tabTitle: "DNS server policies", kind: "Policy",
+    navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
+  { path: "/net-services/dns/response-policies", service: "netservices-dns-response-policies", icon: "vpc", title: "Cloud DNS", tabTitle: "Response policies", kind: "Response policy",
+    navHidden: true, navAs: "/net-services/dns/zones", pageTabs: DNS_TABS, section: "Networking", product: "netservices", productTitle: "Network services" },
   // Service Directory (#2357): Network services' Service Directory page,
   // its Services tab (Register Service) and Namespaces tab (Create
   // namespace); a namespace's page lists its services, a service's its

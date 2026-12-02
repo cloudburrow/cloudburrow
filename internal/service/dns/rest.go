@@ -33,8 +33,6 @@ func NewRESTHandler(s *Server, user User) http.Handler {
 
 // later names the v1 collections a later round serves.
 var later = map[string]string{
-	"policies":           "DNS server policies are not served yet",
-	"responsePolicies":   "response policies are not served yet",
 	"locations":          "Cloud DNS's locations and their operations are not served yet",
 	"dnsKeys":            "DNSSEC keys are not served yet",
 	"outboundEndpoints":  "outbound endpoints are not served yet",
@@ -77,6 +75,10 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, user User) error 
 		return nil
 	case len(parts) >= 3 && later[parts[2]] != "":
 		return unimplemented("%s", later[parts[2]])
+	case len(parts) >= 3 && parts[2] == "policies":
+		return s.servePolicies(w, r, project, parts[3:], max, tok)
+	case len(parts) >= 3 && parts[2] == "responsePolicies":
+		return s.serveResponsePolicies(w, r, project, parts[3:], max, tok)
 	case len(parts) >= 3 && parts[2] != "managedZones":
 		return errf(http.StatusNotFound, "notFound", "The requested URL %s was not found on this server.", r.URL.Path)
 	}
@@ -256,6 +258,176 @@ func (s *Server) serveRecordSets(w http.ResponseWriter, r *http.Request, project
 				return err
 			}
 			writeJSON(w, &dnsv1.ResourceRecordSetsDeleteResponse{})
+			return nil
+		}
+	}
+	return methodNotAllowed(r)
+}
+
+func (s *Server) servePolicies(w http.ResponseWriter, r *http.Request, project string, rest []string, max int, tok string) error {
+	switch {
+	case len(rest) == 0 && r.Method == http.MethodGet:
+		out, err := s.ListPolicies(project, max, tok)
+		if err != nil {
+			return err
+		}
+		writeJSON(w, out)
+		return nil
+	case len(rest) == 0 && r.Method == http.MethodPost:
+		var p dnsv1.Policy
+		if _, err := decode(r, "policy", &p); err != nil {
+			return err
+		}
+		out, err := s.CreatePolicy(project, &p)
+		if err != nil {
+			return err
+		}
+		writeJSON(w, out)
+		return nil
+	case len(rest) == 1:
+		switch r.Method {
+		case http.MethodGet:
+			out, err := s.GetPolicy(project, rest[0])
+			if err != nil {
+				return err
+			}
+			writeJSON(w, out)
+			return nil
+		case http.MethodDelete:
+			if err := s.DeletePolicy(project, rest[0]); err != nil {
+				return err
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return nil
+		case http.MethodPatch, http.MethodPut:
+			var p dnsv1.Policy
+			present, err := decode(r, "policy", &p)
+			if err != nil {
+				return err
+			}
+			out, err := s.UpdatePolicy(project, rest[0], &p, present, r.Method == http.MethodPut)
+			if err != nil {
+				return err
+			}
+			if r.Method == http.MethodPut {
+				writeJSON(w, &dnsv1.PoliciesUpdateResponse{Policy: out})
+			} else {
+				writeJSON(w, &dnsv1.PoliciesPatchResponse{Policy: out})
+			}
+			return nil
+		}
+	}
+	return methodNotAllowed(r)
+}
+
+func (s *Server) serveResponsePolicies(w http.ResponseWriter, r *http.Request, project string, rest []string, max int, tok string) error {
+	switch {
+	case len(rest) == 0 && r.Method == http.MethodGet:
+		out, err := s.ListResponsePolicies(project, max, tok)
+		if err != nil {
+			return err
+		}
+		writeJSON(w, out)
+		return nil
+	case len(rest) == 0 && r.Method == http.MethodPost:
+		var p dnsv1.ResponsePolicy
+		if _, err := decode(r, "response_policy", &p); err != nil {
+			return err
+		}
+		out, err := s.CreateResponsePolicy(project, &p)
+		if err != nil {
+			return err
+		}
+		writeJSON(w, out)
+		return nil
+	case len(rest) == 1:
+		switch r.Method {
+		case http.MethodGet:
+			out, err := s.GetResponsePolicy(project, rest[0])
+			if err != nil {
+				return err
+			}
+			writeJSON(w, out)
+			return nil
+		case http.MethodDelete:
+			if err := s.DeleteResponsePolicy(project, rest[0]); err != nil {
+				return err
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return nil
+		case http.MethodPatch, http.MethodPut:
+			var p dnsv1.ResponsePolicy
+			present, err := decode(r, "response_policy", &p)
+			if err != nil {
+				return err
+			}
+			out, err := s.UpdateResponsePolicy(project, rest[0], &p, present, r.Method == http.MethodPut)
+			if err != nil {
+				return err
+			}
+			if r.Method == http.MethodPut {
+				writeJSON(w, &dnsv1.ResponsePoliciesUpdateResponse{ResponsePolicy: out})
+			} else {
+				writeJSON(w, &dnsv1.ResponsePoliciesPatchResponse{ResponsePolicy: out})
+			}
+			return nil
+		}
+	case len(rest) >= 2 && rest[1] == "rules":
+		return s.serveRules(w, r, project, rest[0], rest[2:], max, tok)
+	}
+	return methodNotAllowed(r)
+}
+
+func (s *Server) serveRules(w http.ResponseWriter, r *http.Request, project, policy string, rest []string, max int, tok string) error {
+	switch {
+	case len(rest) == 0 && r.Method == http.MethodGet:
+		out, err := s.ListRules(project, policy, max, tok)
+		if err != nil {
+			return err
+		}
+		writeJSON(w, out)
+		return nil
+	case len(rest) == 0 && r.Method == http.MethodPost:
+		var rule dnsv1.ResponsePolicyRule
+		if _, err := decode(r, "response_policy_rule", &rule); err != nil {
+			return err
+		}
+		out, err := s.CreateRule(project, policy, &rule)
+		if err != nil {
+			return err
+		}
+		writeJSON(w, out)
+		return nil
+	case len(rest) == 1:
+		switch r.Method {
+		case http.MethodGet:
+			out, err := s.GetRule(project, policy, rest[0])
+			if err != nil {
+				return err
+			}
+			writeJSON(w, out)
+			return nil
+		case http.MethodDelete:
+			if err := s.DeleteRule(project, policy, rest[0]); err != nil {
+				return err
+			}
+			w.WriteHeader(http.StatusNoContent)
+			return nil
+		case http.MethodPatch, http.MethodPut:
+			var rule dnsv1.ResponsePolicyRule
+			present, err := decode(r, "response_policy_rule", &rule)
+			if err != nil {
+				return err
+			}
+			out, err := s.UpdateRule(project, policy, rest[0], &rule, present, r.Method == http.MethodPut)
+			if err != nil {
+				return err
+			}
+			if r.Method == http.MethodPut {
+				writeJSON(w, &dnsv1.ResponsePolicyRulesUpdateResponse{ResponsePolicyRule: out})
+			} else {
+				writeJSON(w, &dnsv1.ResponsePolicyRulesPatchResponse{ResponsePolicyRule: out})
+			}
 			return nil
 		}
 	}

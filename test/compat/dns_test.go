@@ -257,11 +257,12 @@ func TestCloudDNSThroughTheGoClient(t *testing.T) {
 		list.ManagedZones[0].Description != "updated" {
 		t.Errorf("list by DNS name: %+v %v", list, err)
 	}
-	// The later rounds answer 501.
-	if _, err := svc.Policies.List(p).Do(); func() int { c, _ := dnsErr(err); return c }() != 501 {
+	// Round 2 serves policies and response policies
+	// (TestCloudDNSPoliciesThroughTheGoClient2350); DNSSEC still answers 501.
+	if _, err := svc.Policies.List(p).Do(); err != nil {
 		t.Errorf("policies: %v", err)
 	}
-	if _, err := svc.ResponsePolicies.List(p).Do(); func() int { c, _ := dnsErr(err); return c }() != 501 {
+	if _, err := svc.ResponsePolicies.List(p).Do(); err != nil {
 		t.Errorf("response policies: %v", err)
 	}
 	if _, err := svc.DnsKeys.List(p, pub).Do(); func() int { c, _ := dnsErr(err); return c }() != 501 {

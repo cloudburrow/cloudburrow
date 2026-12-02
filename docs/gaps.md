@@ -43,7 +43,7 @@ tracks it; a closed issue is named only where it says what was built.
 | Database Migration Service | 9 | 2 | 4 | 3 | 0 |
 | Managed Service for Apache Kafka | 5 | 3 | 1 | 1 | 0 |
 | Dataform | 9 | 1 | 2 | 6 | 0 |
-| Cloud DNS | 11 | 8 | 2 | 1 | 0 |
+| Cloud DNS | 13 | 9 | 2 | 2 | 0 |
 | Service Directory | 6 | 3 | 1 | 2 | 0 |
 | Console | 15 | 3 | 9 | 3 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
@@ -600,19 +600,23 @@ code assets over Dataform (#2094).
 
 ## Cloud DNS
 
+Built (#2350, round 2): forwarding and peering zones, DNS server policies (inbound forwarding, alternative name servers, logging), response policies and their rules, query logging to Cloud Logging, Google's VPC name resolution order for VMs, Kubernetes Engine pods and Cloud Run services (public zones included), with gcloud, Terraform, compat and browser tests, and the console's DNS server policies and Response policies tabs.
+
 Built (#2350, round 1): the v1 API's managed zones (public, and private bound to VPC networks and Kubernetes Engine clusters), record sets of every standard type, atomic changes whose deletions must match exactly, managedZoneOperations and projects.get, with Google's documented errors and limits, on the Compute Engine port; a DNS server of its own answering public zones authoritatively on the Cloud DNS port and private zones to the VMs and pods of the networks and clusters they are bound to, through their clusters' CoreDNS; gcloud `dns` and Terraform `google_dns_managed_zone` and `google_dns_record_set` driven by tests; the console's Cloud DNS zones and record sets pages.
 
 | Gap | Why open | Size |
 |---|---|---|
-| Forwarding zones (`forwardingConfig`) and the v1 locations' outbound endpoints and operations: refused 501 at create; `dns.locations.*`, `dns.operations.*`, `dns.outboundEndpoints.*` answer 501 (#2350) | not built yet | M |
-| Peering zones (`peeringConfig`) and managed reverse lookup zones (`reverseLookupConfig`): refused 501 at create (#2350). Service Directory zones are served since #2357 | not built yet | M |
-| DNS server policies (`dns.policies.*`: inbound forwarding, alternative name servers, query logging) and a zone's `cloudLoggingConfig.enableLogging`: 501 (#2350) | not built yet | M |
-| Response policies and their rules (`dns.responsePolicies.*`, `dns.responsePolicyRules.*`): 501 (#2350) | not built yet | M |
+| The v1 locations' outbound endpoints and operations (`dns.locations.*`, `dns.operations.*`, `dns.outboundEndpoints.*`, a forwarding target's or policy's `outboundEndpoints`): 501 (#2350) | not built yet | M |
+| Managed reverse lookup zones (`reverseLookupConfig`): refused 501 at create (#2350). Service Directory zones are served since #2357 | not built yet | M |
+| DNS64 (`dns64Config`) on a server policy: 501, and 400 with inbound forwarding (#2350) | not built yet | S |
+| Forwarding targets reached over Cloud VPN or Cloud Interconnect, and internal passthrough Network Load Balancer forwarding rules as targets: only a running VM of the network with the target's address is reached (#2350) | not built yet | M |
+| Inbound forwarding entry points (`DNS_RESOLVER` addresses) are not reachable from the host or from other networks: each network gets a listener on the host instead, shown on the policy's In use by tab (#2350) | no emulator support | S |
+| Cross-project peering and forwarding through another project's network (Shared VPC or peering zones across projects) are not checked against the target project's permissions (#2350) | not built yet | S |
 | DNSSEC: `dnssecConfig.state` `on` or `transfer` is refused 501 and `dns.dnsKeys.*` answer 501; zones are unsigned, so `signatureRrdatas`, DNSKEY records and RRSIGs are not served (#2350) | not built yet | L |
 | Routing policies (weighted round robin, geolocation, failover with health checks) and ALIAS records: refused 501 (#2350) | not built yet | M |
 | IAM on managed zones (`getIamPolicy`, `setIamPolicy`, `testIamPermissions`): 501, and `--iam-enforcement=on` checks no `dns.*` permission (#2350) | not built yet | S |
-| Cloud Run services and jobs (Direct VPC egress or a connector) do not resolve private zones; only VMs and Kubernetes Engine pods do, through their cluster's CoreDNS (#2350) | not built yet | S |
-| Public zones are answered on the host's Cloud DNS port only: VMs and pods resolve public names through the machine's own resolver, so a public zone is not seen from inside, unlike on Google where its delegation would make it so (#2350) | no emulator support | S |
+| Cloud Run jobs (Direct VPC egress or a connector) do not resolve private zones; services do (#2350) | not built yet | S |
+| UNVERIFIED (re-read 2026-12-01: https://docs.cloud.google.com/dns/docs/policies, https://docs.cloud.google.com/dns/docs/monitoring, https://docs.cloud.google.com/dns/docs/zones/manage-response-policies): the names of inbound entry point addresses (`dns-forwarding-IP` here), a query log entry's `location` label for queries not from a VM (`global` here) and its severity (`INFO`), that a response policy rule's local data names must equal its DNS name, and that a forwarding or peering zone's record changes are `400 invalid` (#2350) | not documented by Google | S |
 | A VM's own internal names (`INSTANCE.ZONE.c.PROJECT.internal`, written to `/etc/hosts`) win over a private zone of the same name, where on Google the zone's records would; a private zone over `internal.` names is rare (#2350) | no emulator support | S |
 | The messages of `managedZoneDnsNameNotAvailable`, `quotaExceeded` and an empty change's `required`, and the project quota defaults Google's quota page gives no number for, are UNVERIFIED (re-read 2026-11-30: https://docs.cloud.google.com/dns/docs/error-messages, https://docs.cloud.google.com/dns/quotas) (#2350) | not documented by Google | S |
 

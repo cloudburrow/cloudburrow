@@ -542,7 +542,7 @@ func consoleProviders(d consoleDeps, metrics console.MetricsSource, series *cons
 			// Serverless VPC Access (#2140), on the same port.
 			vpcAccessProvider{screen},
 			// Cloud DNS (#2350), on the same port (consoleclouddns2350.go).
-			cloudDNSProvider{screen},
+			cloudDNSProvider{screen}, cloudDNSPoliciesProvider{screen}, cloudDNSResponsePoliciesProvider{screen},
 			// Service Directory (#2357), on the same port
 			// (consoleservicedirectory2357.go).
 			serviceDirectoryServicesProvider{sdScreen{screen}}, serviceDirectoryNamespacesProvider{sdScreen{screen}},
