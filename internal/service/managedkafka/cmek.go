@@ -140,6 +140,17 @@ func (s *Server) KeyBlocked(cluster string) bool {
 	return s.keyBlocked[cluster]
 }
 
+// KeyVersion is the key version a cluster's brokers last wrapped their
+// data key with, "" without a key.
+func (s *Server) KeyVersion(cluster string) string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if r, ok := s.clusters[cluster]; ok {
+		return r.Spec.KMSKeyVersion
+	}
+	return ""
+}
+
 // watchKeys checks every cluster's key each KeyCheck, until the server
 // closes.
 func (s *Server) watchKeys() {

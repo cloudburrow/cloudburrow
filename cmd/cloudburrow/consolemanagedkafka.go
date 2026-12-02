@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -93,6 +94,22 @@ func (p managedKafkaProvider) List(ctx context.Context, project string) (console
 	return l, nil
 }
 
+// managedKafkaEncryption is the cluster's Encryption: Google-managed, or
+// its Cloud KMS key, the version its brokers last wrapped their data key
+// with, and whether the key can be used now.
+func managedKafkaEncryption(s *managedkafka.Server, c *mkpb.Cluster) []console.Property {
+	key := c.GetGcpConfig().GetKmsKey()
+	if key == "" {
+		return []console.Property{{Label: "Encryption", Value: "Google-managed"}}
+	}
+	state := "Usable"
+	if s.KeyBlocked(c.GetName()) {
+		state = "Cannot be used: publishing and delivery fail until the key's primary version is enabled and the service agent may use it"
+	}
+	return []console.Property{{Label: "Encryption", Value: "Customer-managed (Cloud KMS)"}, {Label: "Key", Value: key},
+		{Label: "Key version in use", Value: kmsOrDash(s.KeyVersion(c.GetName()))}, {Label: "Key status", Value: state}}
+}
+
 func managedKafkaRebalance(m mkpb.RebalanceConfig_Mode) string {
 	if m == mkpb.RebalanceConfig_AUTO_REBALANCE_ON_SCALE_UP {
 		return "Auto rebalance on scale up"
@@ -102,7 +119,7 @@ func managedKafkaRebalance(m mkpb.RebalanceConfig_Mode) string {
 
 // CreateForm is Google's Create Kafka cluster page, in its order.
 func (managedKafkaProvider) CreateForm() (string, []console.Field) {
-	return "Create cluster", []console.Field{
+	return "Create cluster", append(append([]console.Field{
 		{Name: "clusterId", Label: "Cluster name", Type: "text", Required: true, Pattern: `^[a-z]([a-z0-9\-]{0,61}[a-z0-9])?$`,
 			Help: "1 to 63 lowercase letters, digits and hyphens, starting with a letter and ending with a letter or digit. It cannot be changed later."},
 		{Name: "region", Label: "Region", Type: "text", Required: true, Default: "us-central1", Section: "Location",
@@ -117,7 +134,65 @@ func (managedKafkaProvider) CreateForm() (string, []console.Field) {
 			Options:      []string{"NO_REBALANCE", "AUTO_REBALANCE_ON_SCALE_UP"},
 			OptionLabels: map[string]string{"NO_REBALANCE": "No rebalance", "AUTO_REBALANCE_ON_SCALE_UP": "Auto rebalance on scale up"}},
 		{Name: "labels", Label: "Labels", Type: "map", Section: "Labels"},
+	}, managedKafkaMTLSFields(nil, "Optional mTLS configuration")...), managedKafkaEncryptionFields()...)
+}
+
+// managedKafkaEncryptionFields are Create Kafka cluster's Encryption
+// section (#2358 round 3): Google-managed, or a Cloud KMS key of the
+// cluster's region, which cannot be changed later.
+func managedKafkaEncryptionFields() []console.Field {
+	return []console.Field{
+		{Name: "encryption", Label: "Encryption", Type: "radio", Default: "GOOGLE", Section: "Encryption",
+			Options:      []string{"GOOGLE", "CMEK"},
+			OptionLabels: map[string]string{"GOOGLE": "Google-managed encryption key", "CMEK": "Cloud KMS key"}},
+		{Name: "kmsKey", Label: "Select a customer-managed key", Type: "text", Section: "Encryption", ShowWhen: "encryption=CMEK",
+			Pattern: `^projects/[^/]+/locations/[^/]+/keyRings/[^/]+/cryptoKeys/[^/]+$`,
+			Help:    "projects/PROJECT/locations/REGION/keyRings/RING/cryptoKeys/KEY, in the cluster's region. The service agent service-PROJECT_NUMBER@gcp-sa-managedkafka.iam.gserviceaccount.com needs Cloud KMS CryptoKey Encrypter/Decrypter on it."},
 	}
+}
+
+// managedKafkaMTLSFields are the mTLS configuration (#2358 round 3): up
+// to 10 Certificate Authority Service CA pools, "Add CA Pool", and the
+// SSL principal mapping rules, as Google's create and edit pages ask.
+func managedKafkaMTLSFields(tc *mkpb.TlsConfig, section string) []console.Field {
+	var rows []map[string]string
+	for _, c := range tc.GetTrustConfig().GetCasConfigs() {
+		rows = append(rows, map[string]string{"caPool": c.GetCaPool()})
+	}
+	pools := ""
+	if len(rows) > 0 {
+		b, _ := json.Marshal(rows)
+		pools = string(b)
+	}
+	return []console.Field{
+		{Name: "caPools", Label: "CA pools", Type: console.GroupFieldType, Section: section, AddLabel: "Add CA Pool", Default: pools,
+			Group: []console.Field{{Name: "caPool", Label: "CA pool", Type: "text", Required: true,
+				Pattern: `^projects/[^/]+/locations/[^/]+/caPools/[^/]+$`, Help: "projects/PROJECT_ID/locations/LOCATION/caPools/POOL_ID"}},
+			Help: "Up to 10 Certificate Authority Service CA pools whose certificates clients authenticate with, at port 9192."},
+		{Name: "mappingRules", Label: "SSL principal mapping rules", Type: "text", Section: section, Default: tc.GetSslPrincipalMappingRules(),
+			Help: "Kafka's ssl.principal.mapping.rules, such as RULE:^.*[Cc][Nn]=([a-zA-Z0-9.-]*).*$/$1/L,DEFAULT. Setting or changing them restarts the brokers one at a time."},
+	}
+}
+
+// managedKafkaTLS reads the mTLS fields; nil when both are empty.
+func managedKafkaTLS(values map[string]string) (*mkpb.TlsConfig, error) {
+	rows, err := console.ParseGroup(values["caPools"])
+	if err != nil {
+		return nil, err
+	}
+	tc := &mkpb.TlsConfig{SslPrincipalMappingRules: strings.TrimSpace(values["mappingRules"])}
+	for _, r := range rows {
+		if p := strings.TrimSpace(r["caPool"]); p != "" {
+			if tc.TrustConfig == nil {
+				tc.TrustConfig = &mkpb.TrustConfig{}
+			}
+			tc.TrustConfig.CasConfigs = append(tc.TrustConfig.CasConfigs, &mkpb.TrustConfig_CertificateAuthorityServiceConfig{CaPool: p})
+		}
+	}
+	if tc.TrustConfig == nil && tc.SslPrincipalMappingRules == "" {
+		return nil, nil
+	}
+	return tc, nil
 }
 
 // CreateTitle is Google's page title.
@@ -165,10 +240,20 @@ func (p managedKafkaProvider) Create(ctx context.Context, project string, values
 		}
 		subnets = append(subnets, &mkpb.NetworkConfig{Subnet: sn})
 	}
-	c := &mkpb.Cluster{Labels: labels,
+	tc, err := managedKafkaTLS(values)
+	if err != nil {
+		return "", err
+	}
+	key := ""
+	if values["encryption"] == "CMEK" {
+		if key = strings.TrimSpace(values["kmsKey"]); key == "" {
+			return "", errors.New("select a customer-managed key, or choose Google-managed encryption")
+		}
+	}
+	c := &mkpb.Cluster{Labels: labels, TlsConfig: tc,
 		CapacityConfig:  &mkpb.CapacityConfig{VcpuCount: vcpus, MemoryBytes: int64(gib * (1 << 30))},
 		RebalanceConfig: &mkpb.RebalanceConfig{Mode: mkpb.RebalanceConfig_Mode(mkpb.RebalanceConfig_Mode_value[values["rebalance"]])},
-		PlatformConfig:  &mkpb.Cluster_GcpConfig{GcpConfig: &mkpb.GcpConfig{AccessConfig: &mkpb.AccessConfig{NetworkConfigs: subnets}}}}
+		PlatformConfig:  &mkpb.Cluster_GcpConfig{GcpConfig: &mkpb.GcpConfig{KmsKey: key, AccessConfig: &mkpb.AccessConfig{NetworkConfigs: subnets}}}}
 	if _, err := s.CreateCluster(ctx, &mkpb.CreateClusterRequest{Parent: "projects/" + project + "/locations/" + region, ClusterId: id, Cluster: c}); err != nil {
 		return "", err
 	}
@@ -204,9 +289,12 @@ func (p managedKafkaProvider) Detail(ctx context.Context, project string, path [
 	info, _ := s.Info(c.GetName())
 	st := managedKafkaState(c.GetState().String())
 	bootstrap := managedkafka.BootstrapHost(c.GetName()) + ":" + strconv.Itoa(p.brokerPort())
-	var subnets []string
+	var subnets, pools []string
 	for _, n := range c.GetGcpConfig().GetAccessConfig().GetNetworkConfigs() {
 		subnets = append(subnets, n.GetSubnet())
+	}
+	for _, cp := range c.GetTlsConfig().GetTrustConfig().GetCasConfigs() {
+		pools = append(pools, cp.GetCaPool())
 	}
 	brokers := console.Listing{Columns: []string{"Node ID", "Rack"}, NameColumn: "Broker", Noun: "brokers"}
 	for i, rack := range info.Racks {
@@ -231,7 +319,11 @@ func (p managedKafkaProvider) Detail(ctx context.Context, project string, path [
 		{Heading: "Networking", Properties: []console.Property{{Label: "Bootstrap URL", Value: bootstrap},
 			{Label: "Subnets", Value: kmsOrDash(strings.Join(subnets, ", "))},
 			{Label: "Authentication", Value: "SASL_SSL: OAUTHBEARER (Google's GcpLoginCallbackHandler) or PLAIN with an access token; the certificate is the instance's CA's (CLOUDBURROW_MANAGEDKAFKA_CA_FILE)"}}},
-		{Heading: "Encryption", Properties: []console.Property{{Label: "Encryption", Value: "Google-managed"}}},
+		{Heading: "Encryption", Properties: managedKafkaEncryption(s, c)},
+		{Heading: "mTLS configuration", Properties: []console.Property{
+			{Label: "CA pools", Value: kmsOrDash(strings.Join(pools, ", "))},
+			{Label: "SSL principal mapping rules", Value: kmsOrDash(c.GetTlsConfig().GetSslPrincipalMappingRules())},
+			{Label: "mTLS bootstrap URL", Value: managedkafka.BootstrapHost(c.GetName()) + ":" + strconv.Itoa(managedkafka.MTLSPort)}}},
 	}
 	sections := []console.Section{
 		{ID: "configurations", Label: "Configurations", Kind: console.KindProperties, Groups: groups},
@@ -431,14 +523,15 @@ func (p managedKafkaProvider) DetailActions(ctx context.Context, project string,
 		busy = "The cluster is " + managedKafkaState(c.GetState().String()) + "."
 	}
 	return []console.Action{
-		{ID: "edit", Label: "Edit", Title: "Edit cluster", Submit: "Save", Page: true, Unavailable: busy, Fields: []console.Field{
+		{ID: "edit", Label: "Edit", Title: "Edit cluster", Submit: "Save", Page: true, Unavailable: busy, Fields: append([]console.Field{
 			{Name: "vcpus", Label: "vCPUs", Type: "number", Required: true, Default: strconv.FormatInt(c.GetCapacityConfig().GetVcpuCount(), 10)},
 			{Name: "memoryGib", Label: "Memory (GiB)", Type: "number", Required: true,
 				Default: strconv.FormatFloat(float64(c.GetCapacityConfig().GetMemoryBytes())/(1<<30), 'f', -1, 64)},
 			{Name: "rebalance", Label: "Rebalancing", Type: "radio", Default: c.GetRebalanceConfig().GetMode().String(),
 				Options:      []string{"NO_REBALANCE", "AUTO_REBALANCE_ON_SCALE_UP"},
 				OptionLabels: map[string]string{"NO_REBALANCE": "No rebalance", "AUTO_REBALANCE_ON_SCALE_UP": "Auto rebalance on scale up"}},
-			{Name: "labels", Label: "Labels", Type: "map", Default: console.FormatMap(c.GetLabels())}}},
+			{Name: "labels", Label: "Labels", Type: "map", Default: console.FormatMap(c.GetLabels())}},
+			managedKafkaMTLSFields(c.GetTlsConfig(), "mTLS configuration")...)},
 		{ID: "topic", Label: "Create topic", Title: "Create a topic", Submit: "Create", Unavailable: busy, Fields: []console.Field{
 			{Name: "topicId", Label: "Topic name", Type: "text", Required: true, Pattern: `^[a-zA-Z0-9._\-]{1,249}$`},
 			{Name: "partitions", Label: "Partition count", Type: "number", Required: true, Default: "3"},
@@ -544,10 +637,14 @@ func (p managedKafkaProvider) ActAt(ctx context.Context, project string, path []
 		if err != nil {
 			return err
 		}
-		op, err := s.UpdateCluster(ctx, &mkpb.UpdateClusterRequest{Cluster: &mkpb.Cluster{Name: cn, Labels: labels,
+		tc, err := managedKafkaTLS(values)
+		if err != nil {
+			return err
+		}
+		op, err := s.UpdateCluster(ctx, &mkpb.UpdateClusterRequest{Cluster: &mkpb.Cluster{Name: cn, Labels: labels, TlsConfig: tc,
 			CapacityConfig:  &mkpb.CapacityConfig{VcpuCount: vcpus, MemoryBytes: int64(gib * (1 << 30))},
 			RebalanceConfig: &mkpb.RebalanceConfig{Mode: mkpb.RebalanceConfig_Mode(mkpb.RebalanceConfig_Mode_value[values["rebalance"]])}},
-			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"capacity_config", "rebalance_config", "labels"}}})
+			UpdateMask: &fieldmaskpb.FieldMask{Paths: []string{"capacity_config", "rebalance_config", "labels", "tls_config"}}})
 		if err != nil {
 			return err
 		}

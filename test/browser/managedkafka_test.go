@@ -3,12 +3,15 @@
 package browser
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/chromedp/chromedp"
 )
 
 // TestManagedKafkaThroughThePage (#2358), in the managedkafka shard. From
@@ -201,5 +204,101 @@ func TestManagedKafkaConnectThroughThePage(t *testing.T) {
 		screen("create a Managed Kafka Connect cluster", "/managedkafka/connect-clusters/create", project),
 		{"Managed Kafka Connect cluster", connectPath, settled, ""},
 		{"Managed Kafka Connect connector", connectorPath, settled, ""},
+	})
+}
+
+// TestManagedKafkaCMEKAndMTLSThroughThePage (#2358 round 3), in the
+// managedkafka shard, whose instance serves Cloud KMS: Create Kafka
+// cluster's Encryption has Google's two choices, Google-managed chosen and
+// no key field until Cloud KMS key is; its Optional mTLS configuration has
+// Add CA Pool and the SSL principal mapping rules. A cluster made there
+// with a key of this instance's Cloud KMS, a CA pool and Google's example
+// rule reads back with them, and its page names the key, the version in
+// use, the pool, the rules and the mTLS bootstrap URL at 9192. Every
+// screen meets WCAG 2.1 AA and is walked by keyboard.
+func TestManagedKafkaCMEKAndMTLSThroughThePage(t *testing.T) {
+	needService(t, "managedkafka")
+	needService(t, "kms")
+	project := uniqueProject(t)
+	q := "?project=" + project
+	ring := "projects/" + project + "/locations/us-central1/keyRings/browser-kafka"
+	key := ring + "/cryptoKeys/k"
+	if code, body := consoleDo(t, http.MethodPost, "/api/resources/kms"+q, `{"keyRingId":"browser-kafka","location":"us-central1"}`); code != http.StatusOK {
+		t.Fatalf("create a key ring through the console API = %d: %s", code, body)
+	}
+	create, _ := json.Marshal(map[string]any{"Path": []string{ring}, "Action": "createkey", "Values": map[string]string{"cryptoKeyId": "k"}})
+	if code, body := consoleDo(t, http.MethodPost, "/api/actions/kms"+q, string(create)); code != http.StatusOK {
+		t.Fatalf("create a key through the console API = %d: %s", code, body)
+	}
+	const cluster = "us-central1/browser-mtls"
+	pool := "projects/" + project + "/locations/us-central1/caPools/browser-pool"
+	rules := `RULE:^.*[Cc][Nn]=([a-zA-Z0-9.-]*).*$/$1/L,DEFAULT`
+	t.Cleanup(func() {
+		consoleDo(t, http.MethodDelete, "/api/resources/managedkafka"+q+"&name="+url.QueryEscape(cluster), "")
+	})
+	p := open(t)
+	p.navigate("/managedkafka/clusters" + q)
+	p.clickText("#view button, #view a", "Create cluster")
+	p.waitFor(`document.getElementById("f-clusterId") !== null`)
+	var form struct {
+		Options  []string
+		Labels   []string
+		Checked  string
+		KeyShown bool
+		AddPool  bool
+		Rules    bool
+	}
+	read := `(() => { const rs = [...document.querySelectorAll("input[type=radio][name='f-encryption-choice'], input[type=radio][name='f-encryption']")];
+		const k = document.getElementById("f-kmsKey");
+		return { Options: rs.map((r) => r.value), Labels: rs.map((r) => (r.closest("label") || r.parentElement).textContent.trim()),
+			Checked: (rs.find((r) => r.checked) || {}).value || "", KeyShown: !!k && !k.closest("[hidden]") && k.offsetParent !== null,
+			AddPool: [...document.querySelectorAll("#view .group-add")].some((b) => b.textContent.trim() === "Add CA Pool"),
+			Rules: document.getElementById("f-mappingRules") !== null } })()`
+	p.eval(read, &form)
+	if strings.Join(form.Options, ",") != "GOOGLE,CMEK" || form.Checked != "GOOGLE" || form.KeyShown || !form.AddPool || !form.Rules ||
+		!strings.Contains(strings.Join(form.Labels, "|"), "Google-managed encryption key") || !strings.Contains(strings.Join(form.Labels, "|"), "Cloud KMS key") {
+		t.Fatalf("Create Kafka cluster's encryption and mTLS = %+v", form)
+	}
+	p.eval(`(() => { document.querySelector("input[type=radio][value='CMEK']").click(); return true })()`, nil)
+	p.waitFor(`(() => { const k = document.getElementById("f-kmsKey"); return !!k && !k.closest("[hidden]") && k.offsetParent !== null })()`)
+	p.run(chromedp.SendKeys(chromedp.CSS(`#f-kmsKey`), key))
+	p.clickText("#view .group-add", "Add CA Pool")
+	p.eval(`(() => { const rows = document.querySelectorAll("#view .group-row"); const v = rows[rows.length - 1].querySelector("input");
+		v.value = `+"`"+pool+"`"+`; v.dispatchEvent(new Event("input", { bubbles: true })); return true; })()`, nil)
+	p.run(chromedp.SendKeys(chromedp.CSS(`#f-mappingRules`), rules))
+	p.submitForm(map[string]string{"clusterId": "browser-mtls"}, "clusterId")
+	p.waitForWithin(`location.pathname === "/managedkafka/clusters" &&
+		[...document.querySelectorAll("#view tbody tr")].some((r) => r.textContent.includes("browser-mtls"))`, time.Minute)
+	qd := url.Values{"project": {project}, "name": {cluster}}
+	var body string
+	deadline := time.Now().Add(8 * time.Minute)
+	for {
+		var code int
+		code, body = consoleDo(t, http.MethodGet, "/api/detail/managedkafka?"+qd.Encode(), "")
+		if code == http.StatusOK && strings.Contains(body, `"Active"`) {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the cluster never became Active: %d %s", code, body)
+		}
+		time.Sleep(5 * time.Second)
+	}
+	for _, want := range []string{"Customer-managed (Cloud KMS)", key + "/cryptoKeyVersions/1", pool, ":9192"} {
+		if !strings.Contains(body, want) {
+			t.Errorf("the cluster's detail lacks %q: %s", want, body)
+		}
+	}
+	p.navigate("/managedkafka/clusters" + q)
+	find := `[...document.querySelectorAll("#view tbody a")].find((a) => a.textContent.includes("browser-mtls") && a.getClientRects().length)`
+	p.waitFor(find + ` !== undefined`)
+	var href string
+	p.eval(find+`.getAttribute("href")`, &href)
+	p.navigate(href)
+	p.waitFor(`document.querySelector("#view").textContent.includes("mTLS configuration") && document.querySelector("#view").textContent.includes("` + key + `")`)
+	var clusterPath string
+	p.eval(`location.pathname + location.search`, &clusterPath)
+	auditScreens(t, []a11yPage{
+		screen("create a Managed Service for Apache Kafka cluster with encryption and mTLS", "/managedkafka/clusters/create", project),
+		{"Managed Service for Apache Kafka cluster with a key and mTLS", clusterPath, settled, ""},
 	})
 }

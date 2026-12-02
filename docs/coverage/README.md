@@ -66,7 +66,7 @@ Do not edit these files by hand.
 | [Dataproc (v1): clusters, jobs, workflow templates, autoscaling policies and Serverless for Apache Spark](dataproc.md) | 44 | 44 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Dataflow (v1b3): jobs, messages, metrics, snapshots and templates](dataflow.md) | 18 | 18 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Database Migration Service (v1)](datamigration.md) | 41 | 38 | 0 | 2 | 1 | 0 | 0 | 0 |
-| [Managed Service for Apache Kafka (v1)](managedkafka.md) | 35 | 35 | 0 | 0 | 0 | 0 | 0 | 5 |
+| [Managed Service for Apache Kafka (v1)](managedkafka.md) | 35 | 35 | 0 | 0 | 0 | 0 | 0 | 7 |
 | [App Hub (v1)](apphub.md) | 31 | 31 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [AlloyDB for PostgreSQL (v1)](alloydb.md) | 37 | 37 | 0 | 0 | 0 | 0 | 0 | 0 |
 | [Filestore (v1)](filestore.md) | 18 | 18 | 0 | 0 | 0 | 0 | 0 | 0 |

@@ -124,8 +124,8 @@ func (s *managedKafkaService) MTLSAddr() string {
 // writeLog writes a cluster's platform log entry (the mTLS trust store's,
 // #2358 round 3) to the instance's Cloud Logging, on the cluster's
 // monitored resource, managedkafka.googleapis.com/Cluster. The log's name
-// is UNVERIFIED: Google names the messages, not the log (docs re-read
-// 2026-12-01: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/troubleshooting/troubleshoot-mTLS).
+// is UNVERIFIED: Google names the messages, not the log (docs
+// re-read 2026-12-01: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/troubleshooting/troubleshoot-mTLS).
 func (s *managedKafkaService) writeLog(cluster, severity, message string) {
 	if s.platformLog == nil {
 		return

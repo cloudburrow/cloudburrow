@@ -415,8 +415,8 @@ func (s *Server) GetAcl(ctx context.Context, req *mkpb.GetAclRequest) (*mkpb.Acl
 
 // CreateAcl creates the ACL of a resource pattern that has none.
 // UNVERIFIED: the code for a pattern that already has bindings (Google
-// documents none; ALREADY_EXISTS as for every resource). Docs re-read
-// 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-acls/create-kafka-acls.
+// documents none; ALREADY_EXISTS as for every resource). Docs
+// re-read 2026-12-01, still unanswered: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-acls/create-kafka-acls.
 func (s *Server) CreateAcl(ctx context.Context, req *mkpb.CreateAclRequest) (*mkpb.Acl, error) {
 	p, err := parseAclID(req.GetAclId())
 	if err != nil {

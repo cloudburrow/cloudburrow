@@ -26043,14 +26043,14 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/AddAclEntry",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:97 TestManagedKafkaAclsAndAuth",
+          "test/compat/managedkafka2358b_test.go:99 TestManagedKafkaAclsAndAuth",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ],
         "unverified": [
           {
             "code": "ALREADY_EXISTS",
             "case": "an entry the ACL has",
-            "test": "test/compat/managedkafka2358b_test.go:97 TestManagedKafkaAclsAndAuth"
+            "test": "test/compat/managedkafka2358b_test.go:99 TestManagedKafkaAclsAndAuth"
           }
         ]
       },
@@ -26058,7 +26058,8 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/CreateAcl",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:97 TestManagedKafkaAclsAndAuth",
+          "test/compat/managedkafka2358b_test.go:99 TestManagedKafkaAclsAndAuth",
+          "test/compat/managedkafka2358c_test.go:262 TestManagedKafkaMTLS",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ],
@@ -26066,7 +26067,7 @@
           {
             "code": "ALREADY_EXISTS",
             "case": "an ACL whose pattern has entries",
-            "test": "test/compat/managedkafka2358b_test.go:97 TestManagedKafkaAclsAndAuth"
+            "test": "test/compat/managedkafka2358b_test.go:99 TestManagedKafkaAclsAndAuth"
           }
         ]
       },
@@ -26074,16 +26075,25 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/CreateCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358_test.go:222 TestManagedKafkaValidation",
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafka2358_test.go:223 TestManagedKafkaValidation",
+          "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafka2358c_test.go:262 TestManagedKafkaMTLS",
+          "test/compat/managedkafka2358c_test.go:85 TestManagedKafkaCMEK",
           "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:236 TestGcloudManagedKafkaCMEKAndMTLS",
+          "test/compat/managedkafkatools2358_test.go:284 TestTerraformManagedKafkaCMEKAndMTLS",
           "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
         ],
         "unverified": [
           {
             "code": "INVALID_ARGUMENT",
             "case": "the limits' wording",
-            "test": "test/compat/managedkafka2358_test.go:222 TestManagedKafkaValidation"
+            "test": "test/compat/managedkafka2358_test.go:223 TestManagedKafkaValidation"
+          },
+          {
+            "code": "INVALID_ARGUMENT",
+            "case": "the wording of a key of another region",
+            "test": "test/compat/managedkafka2358c_test.go:85 TestManagedKafkaCMEK"
           }
         ]
       },
@@ -26091,7 +26101,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/CreateTopic",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
           "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
           "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
         ]
@@ -26100,7 +26110,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/DeleteAcl",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:97 TestManagedKafkaAclsAndAuth",
+          "test/compat/managedkafka2358b_test.go:99 TestManagedKafkaAclsAndAuth",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
@@ -26109,8 +26119,10 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/DeleteCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
           "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:236 TestGcloudManagedKafkaCMEKAndMTLS",
+          "test/compat/managedkafkatools2358_test.go:284 TestTerraformManagedKafkaCMEKAndMTLS",
           "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
         ]
       },
@@ -26118,7 +26130,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/DeleteConsumerGroup",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
           "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
         ]
       },
@@ -26126,7 +26138,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/DeleteTopic",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
           "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
           "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
         ]
@@ -26135,7 +26147,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/GetAcl",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:97 TestManagedKafkaAclsAndAuth",
+          "test/compat/managedkafka2358b_test.go:99 TestManagedKafkaAclsAndAuth",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
@@ -26144,9 +26156,13 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/GetCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358_test.go:222 TestManagedKafkaValidation",
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafka2358_test.go:223 TestManagedKafkaValidation",
+          "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafka2358c_test.go:262 TestManagedKafkaMTLS",
+          "test/compat/managedkafka2358c_test.go:85 TestManagedKafkaCMEK",
           "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:236 TestGcloudManagedKafkaCMEKAndMTLS",
+          "test/compat/managedkafkatools2358_test.go:284 TestTerraformManagedKafkaCMEKAndMTLS",
           "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
         ]
       },
@@ -26154,7 +26170,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/GetConsumerGroup",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
           "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
         ]
       },
@@ -26162,7 +26178,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/GetTopic",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
           "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
           "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
         ]
@@ -26171,8 +26187,8 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/ListAcls",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358_test.go:222 TestManagedKafkaValidation",
-          "test/compat/managedkafka2358b_test.go:97 TestManagedKafkaAclsAndAuth",
+          "test/compat/managedkafka2358_test.go:223 TestManagedKafkaValidation",
+          "test/compat/managedkafka2358b_test.go:99 TestManagedKafkaAclsAndAuth",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
       },
@@ -26180,8 +26196,8 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/ListClusters",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358_test.go:222 TestManagedKafkaValidation",
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafka2358_test.go:223 TestManagedKafkaValidation",
+          "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
           "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
         ]
       },
@@ -26189,7 +26205,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/ListConsumerGroups",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
           "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
         ]
       },
@@ -26197,7 +26213,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/ListTopics",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
           "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
         ]
       },
@@ -26205,7 +26221,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/RemoveAclEntry",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:97 TestManagedKafkaAclsAndAuth",
+          "test/compat/managedkafka2358b_test.go:99 TestManagedKafkaAclsAndAuth",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
       },
@@ -26213,7 +26229,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/UpdateAcl",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:97 TestManagedKafkaAclsAndAuth",
+          "test/compat/managedkafka2358b_test.go:99 TestManagedKafkaAclsAndAuth",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ],
@@ -26221,7 +26237,7 @@
           {
             "code": "ABORTED",
             "case": "a stale etag",
-            "test": "test/compat/managedkafka2358b_test.go:97 TestManagedKafkaAclsAndAuth"
+            "test": "test/compat/managedkafka2358b_test.go:99 TestManagedKafkaAclsAndAuth"
           }
         ]
       },
@@ -26229,16 +26245,20 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/UpdateCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
-          "test/compat/managedkafka2358b_test.go:594 TestManagedKafkaResize",
+          "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafka2358b_test.go:602 TestManagedKafkaResize",
+          "test/compat/managedkafka2358c_test.go:262 TestManagedKafkaMTLS",
+          "test/compat/managedkafka2358c_test.go:85 TestManagedKafkaCMEK",
           "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:236 TestGcloudManagedKafkaCMEKAndMTLS",
+          "test/compat/managedkafkatools2358_test.go:284 TestTerraformManagedKafkaCMEKAndMTLS",
           "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
         ],
         "unverified": [
           {
             "code": "INVALID_ARGUMENT",
             "case": "the wording of the 10% rule",
-            "test": "test/compat/managedkafka2358b_test.go:594 TestManagedKafkaResize"
+            "test": "test/compat/managedkafka2358b_test.go:602 TestManagedKafkaResize"
           }
         ]
       },
@@ -26246,7 +26266,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/UpdateConsumerGroup",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
           "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
         ]
       },
@@ -26254,7 +26274,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafka/UpdateTopic",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafka2358_test.go:291 TestManagedKafkaClusterTopicsAndGroups",
           "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
           "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
         ]
@@ -26263,7 +26283,8 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/CreateConnectCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:365 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358c_test.go:373 TestManagedKafkaBigQuerySink",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
@@ -26272,16 +26293,24 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/CreateConnector",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:365 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358c_test.go:373 TestManagedKafkaBigQuerySink",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
+        ],
+        "unverified": [
+          {
+            "code": "INVALID_ARGUMENT",
+            "case": "the wording of the 200-task limit",
+            "test": "test/compat/managedkafka2358c_test.go:373 TestManagedKafkaBigQuerySink"
+          }
         ]
       },
       {
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/DeleteConnectCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:365 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
@@ -26290,7 +26319,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/DeleteConnector",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:365 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
@@ -26299,7 +26328,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/GetConnectCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:365 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
@@ -26308,7 +26337,8 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/GetConnector",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:365 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358c_test.go:373 TestManagedKafkaBigQuerySink",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
@@ -26317,7 +26347,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/ListConnectClusters",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:365 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
       },
@@ -26325,7 +26355,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/ListConnectors",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:365 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
       },
@@ -26333,7 +26363,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/PauseConnector",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:365 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
       },
@@ -26341,7 +26371,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/RestartConnector",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:365 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
       },
@@ -26349,7 +26379,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/ResumeConnector",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:365 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
       },
@@ -26357,7 +26387,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/StopConnector",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:365 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
       },
@@ -26365,7 +26395,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/UpdateConnectCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:365 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
@@ -26374,7 +26404,7 @@
         "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/UpdateConnector",
         "status": "Verified",
         "tests": [
-          "test/compat/managedkafka2358b_test.go:365 TestManagedKafkaConnect",
+          "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]

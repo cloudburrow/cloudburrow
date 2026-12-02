@@ -225,3 +225,124 @@ resource "google_managed_kafka_topic" "t" {
 		t.Errorf("GetCluster after destroy = %v, want NOT_FOUND", err)
 	}
 }
+
+// TestGcloudManagedKafkaCMEKAndMTLS (#2358 round 3): gcloud managed-kafka
+// clusters create with --encryption-key, --mtls-ca-pools and
+// --ssl-principal-mapping-rules, as Google's encryption and mTLS guides
+// run it; a malformed rule fails with Google's INVALID_ARGUMENT text;
+// clusters update --mtls-ca-pools replaces the pools; describe shows them.
+//
+// covers: google.cloud.managedkafka.v1.ManagedKafka/CreateCluster, google.cloud.managedkafka.v1.ManagedKafka/GetCluster, google.cloud.managedkafka.v1.ManagedKafka/UpdateCluster, google.cloud.managedkafka.v1.ManagedKafka/DeleteCluster
+func TestGcloudManagedKafkaCMEKAndMTLS(t *testing.T) {
+	h := New(t)
+	run, project := gcloudManagedKafka(t, h)
+	g := mkClients(t, h)["grpc"]
+	suffix := time.Now().UnixNano() % 1e6
+	key := aiCMEKKey(t, h, kmsClients(t, h)["grpc"], "us-central1", fmt.Sprintf("gc-mk-%d", suffix), managedKafkaAgent(project))
+	pool, _ := mkCAS(t, h, fmt.Sprintf("gcmk%d", suffix))
+	pool2, _ := mkCAS(t, h, fmt.Sprintf("gcmk2%d", suffix))
+	id := fmt.Sprintf("gc-mtls-%d", suffix)
+	loc := "--location=us-central1"
+	subnet := "--subnets=projects/" + project + "/regions/us-central1/subnetworks/default"
+	name := "projects/" + project + "/locations/us-central1/clusters/" + id
+	t.Cleanup(func() { _, _ = run("managed-kafka", "clusters", "delete", id, loc) })
+	out, err := run("managed-kafka", "clusters", "create", id+"-bad", loc, "--cpu=3", "--memory=3GiB", subnet, "--ssl-principal-mapping-rules=RULE:INVALID-RULE")
+	if err == nil || !strings.Contains(out, `INVALID_ARGUMENT: The request was invalid: invalid SSL principal mapping rule: "RULE:INVALID-RULE"`) {
+		t.Errorf("a malformed rule: %v\n%s", err, out)
+	}
+	rules := `RULE:^.*[Cc][Nn]=([a-zA-Z0-9.-]*).*$/$1/L,DEFAULT`
+	if out, err := run("managed-kafka", "clusters", "create", id, loc, "--cpu=3", "--memory=3GiB", subnet,
+		"--encryption-key="+key, "--mtls-ca-pools="+pool, "--ssl-principal-mapping-rules="+rules); err != nil {
+		t.Fatalf("clusters create: %v\n%s", err, out)
+	}
+	cl, err := g.GetCluster(h.Context(), &mkpb.GetClusterRequest{Name: name})
+	if err != nil || cl.GetGcpConfig().GetKmsKey() != key || cl.GetTlsConfig().GetSslPrincipalMappingRules() != rules ||
+		len(cl.GetTlsConfig().GetTrustConfig().GetCasConfigs()) != 1 {
+		t.Fatalf("after create, GetCluster = %v, %v", cl, err)
+	}
+	if out, err := run("managed-kafka", "clusters", "update", id, loc, "--mtls-ca-pools="+pool+","+pool2); err != nil {
+		t.Fatalf("clusters update --mtls-ca-pools: %v\n%s", err, out)
+	}
+	cl, err = g.GetCluster(h.Context(), &mkpb.GetClusterRequest{Name: name})
+	if err != nil || len(cl.GetTlsConfig().GetTrustConfig().GetCasConfigs()) != 2 || cl.GetTlsConfig().GetSslPrincipalMappingRules() != rules {
+		t.Fatalf("after update, tls_config = %v, %v", cl.GetTlsConfig(), err)
+	}
+	if out, err := run("managed-kafka", "clusters", "describe", id, loc, "--format=json"); err != nil || !strings.Contains(out, pool2) || !strings.Contains(out, key) {
+		t.Errorf("describe lacks the key or the pools: %v\n%s", err, out)
+	}
+	if out, err := run("managed-kafka", "clusters", "delete", id, loc); err != nil {
+		t.Errorf("clusters delete: %v\n%s", err, out)
+	}
+}
+
+// TestTerraformManagedKafkaCMEKAndMTLS (#2358 round 3):
+// google_managed_kafka_cluster with gcp_config.kms_key and tls_config
+// (trust_config.cas_configs, ssl_principal_mapping_rules) applies, plans
+// clean, updates its CA pools in place and destroys.
+//
+// covers: google.cloud.managedkafka.v1.ManagedKafka/CreateCluster, google.cloud.managedkafka.v1.ManagedKafka/GetCluster, google.cloud.managedkafka.v1.ManagedKafka/UpdateCluster, google.cloud.managedkafka.v1.ManagedKafka/DeleteCluster
+func TestTerraformManagedKafkaCMEKAndMTLS(t *testing.T) {
+	h := New(t)
+	g := mkClients(t, h)["grpc"]
+	m := newTFModule(t)
+	suffix := time.Now().UnixNano() % 1e6
+	key := aiCMEKKey(t, h, kmsClients(t, h)["grpc"], "us-central1", fmt.Sprintf("tf-mk-%d", suffix), managedKafkaAgent(m.project))
+	pool, _ := mkCAS(t, h, fmt.Sprintf("tfmk%d", suffix))
+	pool2, _ := mkCAS(t, h, fmt.Sprintf("tfmk2%d", suffix))
+	id := fmt.Sprintf("tf-mtls-%d", suffix)
+	name := "projects/" + m.project + "/locations/us-central1/clusters/" + id
+	rules := `RULE:^.*[Cc][Nn]=([a-zA-Z0-9.-]*).*$/$1/L,DEFAULT`
+	module := func(pools ...string) string {
+		var cas strings.Builder
+		for _, p := range pools {
+			fmt.Fprintf(&cas, "      cas_configs {\n        ca_pool = %q\n      }\n", p)
+		}
+		return fmt.Sprintf(`
+resource "google_managed_kafka_cluster" "c" {
+  project    = %q
+  cluster_id = %q
+  location   = "us-central1"
+  capacity_config {
+    vcpu_count   = 3
+    memory_bytes = 3221225472
+  }
+  gcp_config {
+    kms_key = %q
+    access_config {
+      network_configs {
+        subnet = "projects/%s/regions/us-central1/subnetworks/default"
+      }
+    }
+  }
+  tls_config {
+    trust_config {
+%s    }
+    ssl_principal_mapping_rules = %q
+  }
+}
+`, m.project, id, key, m.project, cas.String(), rules)
+	}
+	t.Cleanup(func() {
+		if op, err := g.DeleteCluster(h.Context(), &mkpb.DeleteClusterRequest{Name: name}); err == nil {
+			_ = op.Wait(h.Context())
+		}
+	})
+	m.write(module(pool))
+	m.must("init", "-input=false", "-no-color")
+	m.apply()
+	cl, err := g.GetCluster(h.Context(), &mkpb.GetClusterRequest{Name: name})
+	if err != nil || cl.GetGcpConfig().GetKmsKey() != key || cl.GetTlsConfig().GetSslPrincipalMappingRules() != rules {
+		t.Fatalf("after apply, GetCluster = %v, %v", cl, err)
+	}
+	m.planClean()
+	m.write(module(pool, pool2))
+	m.apply()
+	if cl, err = g.GetCluster(h.Context(), &mkpb.GetClusterRequest{Name: name}); err != nil || len(cl.GetTlsConfig().GetTrustConfig().GetCasConfigs()) != 2 {
+		t.Errorf("after the update, tls_config = %v, %v", cl.GetTlsConfig(), err)
+	}
+	m.planClean()
+	m.must("destroy", "-auto-approve", "-input=false", "-no-color")
+	if _, err := g.GetCluster(h.Context(), &mkpb.GetClusterRequest{Name: name}); mkCode(err) != codes.NotFound {
+		t.Errorf("GetCluster after destroy = %v, want NOT_FOUND", err)
+	}
+}

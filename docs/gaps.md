@@ -40,12 +40,12 @@ tracks it; a closed issue is named only where it says what was built.
 | Filestore | 6 | 1 | 4 | 1 | 0 |
 | Dataflow | 4 | 2 | 1 | 1 | 0 |
 | Database Migration Service | 8 | 2 | 3 | 3 | 0 |
-| Managed Service for Apache Kafka | 5 | 3 | 1 | 1 | 0 |
+| Managed Service for Apache Kafka | 4 | 2 | 1 | 1 | 0 |
 | Dataform | 8 | 1 | 2 | 5 | 0 |
 | Console | 13 | 2 | 9 | 2 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 1 | 0 | 0 | 0 | 1 |
-| **Total** | **141** | **24** | **46** | **64** | **7** |
+| **Total** | **140** | **23** | **46** | **64** | **7** |
 
 ## Cloud Storage
 
@@ -495,13 +495,23 @@ sessions ended with their token; PLAIN with a service account key the instance i
 `managed-kafka acls`, `connect-clusters` and `connectors`, Terraform's `google_managed_kafka_acl`,
 `_connect_cluster` and `_connector`, and the console's ACLs tab and Connect clusters pages.
 
+Round 3 (#2358): customer-managed encryption keys (`gcp_config.kms_key` on the instance's Cloud
+KMS, the service agent's role checked with Google's text, a data key wrapped at each broker start,
+publishing and delivery failing while the primary version cannot be used); mTLS (an mTLS front at
+port 9192 trusting `tls_config`'s Certificate Authority Service CA pools, refreshed hourly, Kafka's
+SSL principal mapping, ACL-only authorization, a rolling restart when the rules change, Google's
+refusal texts and trust-store log messages); the BigQuery Sink moving records into a BigQuery
+table; three Connect workers; Google's Connect internal topic names, connector and task limits
+and the `DETACHED` state; Google's SASL failure text; gcloud `--encryption-key`,
+`--mtls-ca-pools`, `--ssl-principal-mapping-rules`, Terraform's `kms_key` and `tls_config`, and
+the console's Encryption and mTLS configuration.
+
 | Gap | Why open | Size |
 |---|---|---|
-| Customer-managed encryption keys (`gcp_config.kms_key`) and mTLS (`tls_config`, trust config and SSL principal mapping) answer UNIMPLEMENTED (#2358) | not built yet | M |
-| The PostgreSQL source connectors (Debezium) answer UNIMPLEMENTED: they need a database the workers reach over Private Service Connect, which the instance does not model for Connect clusters (#2358) | not built yet | M |
-| The BigQuery Sink connector is installed and its configuration checked, but no compat test has moved records through it to the instance's BigQuery yet (#2358) | not built yet | S |
-| A Connect cluster is one worker, whatever its vCPUs and memory; a broker's or worker's container is fitted to the machine (docs/managedkafka.md, Sizing), so a large cluster's throughput is not reproduced | no emulator support | S |
-| Error texts Google publishes nowhere (re-read 2026-12-01: the create-cluster, update-cluster, create-topic, update-consumer-group, Kafka ACL, Connect and authentication guides): the capacity, resize, subnet and topic argument errors, a cluster that is not ACTIVE, an operation already running, a duplicate ACL or entry and a stale etag, a connector's missing configuration, and the SASL failures; each is marked `UNVERIFIED` where it is made | not documented by Google | S |
+| The PostgreSQL source connectors (Debezium, Apache-2.0), Google's Cloud SQL for PostgreSQL Source (`driver.cloudSqlInstance`, IAM database authentication as the service agent, `pgoutput`) and Generic PostgreSQL Source (a `${directory:/var/secrets:...}` password), answer UNIMPLEMENTED: they need the Debezium plugin and the Cloud SQL socket factory in the workers' image, a database the workers reach on the Connect cluster's network, and the managedkafka shard serving Cloud SQL; Google documents no MySQL source for Managed Kafka Connect (connectors overview re-read 2026-12-01: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/connect-cluster/connectors-overview>) (#2358) | not built yet | M |
+| Fields the discovery document publishes beyond the v1 Go client's proto (read 2026-12-01): public clusters (`gcp_config.access_config.public_cluster_config`, `public_cluster_details`; gcloud's `--public-cluster` and `--allowed-source-ip-ranges`), the brokers' disk size (`broker_capacity_config.disk_size_gib`) and `effective_capacity_config` are not served (#2358) | not built yet | M |
+| A Connect cluster is three workers, whatever its vCPUs and memory (Google spreads its workers over at least three zones and does not say how many it runs, UNVERIFIED, docs re-read 2026-12-01: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-connect-overview>); a broker's or worker's container is fitted to the machine (docs/managedkafka.md, Sizing), so a large cluster's throughput is not reproduced | no emulator support | S |
+| Error texts Google publishes nowhere (re-read 2026-12-01: the create-cluster, update-cluster, create-topic, update-consumer-group, Kafka ACL, Connect and authentication guides): the capacity, resize, subnet and topic argument errors, a cluster that is not ACTIVE, an operation already running, a duplicate ACL or entry and a stale etag, a connector's missing configuration, the KMS key errors but the service agent's role, the Connect connector and task limits' codes and wording, the `KAFKA_STORAGE_ERROR` answer while a key cannot be used, and the mTLS log's name; each is marked `UNVERIFIED` where it is made (re-read 2026-12-01: encryption, troubleshoot-clusters, troubleshoot-mTLS and troubleshoot-kafka-connect) | not documented by Google | S |
 
 ## Dataform
 
