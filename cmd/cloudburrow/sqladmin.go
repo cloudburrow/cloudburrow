@@ -68,7 +68,9 @@ func newSQLAdminServer(cfg config.Config, fwds []*netfwd.Forwarder, creds compon
 	srv.SetConnectorOwner(cfg.Name)
 	// Instance writes (#1330): each created instance is a server of its
 	// own in the cluster, kept across `up` when the instance is persistent.
-	srv.EnableInstanceWrites(newSQLProvisioner(cfg, logw), sqlInstancesStatePath(cfg))
+	prov := newSQLProvisioner(cfg, logw)
+	prov.refused = srv.DirectRefused
+	srv.EnableInstanceWrites(prov, sqlInstancesStatePath(cfg))
 	// Read pool autoscaling's AVERAGE_CPU_UTILIZATION (#1524) reads each
 	// node's pod's CPU time, as Cloud Monitoring's cpu/utilization is.
 	srv.SetReadPoolCPU(func(ctx context.Context, server string) (float64, bool) {

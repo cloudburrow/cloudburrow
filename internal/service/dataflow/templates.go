@@ -493,7 +493,8 @@ func (s *Server) LaunchFlexTemplate(ctx context.Context, req *dataflowpb.LaunchF
 	}
 	fl := FlexLaunch{Project: job.ProjectId, Location: loc, JobName: job.Name, Image: image, Args: args,
 		TempLocation: env.GetTempLocation(), StagingLocation: env.GetStagingLocation(), MaxWorkers: env.GetMaxWorkers(),
-		Network: env.GetNetwork(), Subnetwork: env.GetSubnetwork(), ServiceAccount: env.GetServiceAccountEmail(), Update: lp.GetUpdate()}
+		Network: env.GetNetwork(), Subnetwork: env.GetSubnetwork(), ServiceAccount: env.GetServiceAccountEmail(), Update: lp.GetUpdate(),
+		MachineType: env.GetMachineType(), NumWorkers: env.GetNumWorkers(), WorkerZone: env.GetWorkerZone(), WorkerRegion: env.GetWorkerRegion()}
 	if len(lp.GetTransformNameMappings()) > 0 {
 		b, _ := json.Marshal(lp.GetTransformNameMappings())
 		fl.TransformNameMapping = string(b)

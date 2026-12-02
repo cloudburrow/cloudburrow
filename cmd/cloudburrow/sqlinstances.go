@@ -50,6 +50,12 @@ type sqlProvisioner struct {
 	// binaries; legacyWhy is why not, or "" (sqllegacy.go, #1524).
 	legacyOnce sync.Once
 	legacyWhy  string
+
+	// refused is whether a server's instance requires the connectors
+	// (#1524, sqladmin.Server.DirectRefused): its tunnels' gates then
+	// refuse direct clients. enforceMu orders its policy's changes.
+	refused   func(server string) bool
+	enforceMu sync.Mutex
 }
 
 func newSQLProvisioner(cfg config.Config, logw io.Writer) *sqlProvisioner {
@@ -100,15 +106,35 @@ func (p *sqlProvisioner) forwarder(spec sqladmin.Spec) *netfwd.Forwarder {
 		return f
 	}
 	f := netfwd.New(netfwd.Target{Name: components.SQLInstancePrefix + srv, Namespace: p.inst.Namespace,
-		ServicePort: p.port(spec), Label: "cloudsql-instance-" + srv}, p.cfg.KubeconfigPath(), p.cfg.BindAddress)
+		ServicePort: p.port(spec), Label: "cloudsql-instance-" + srv, Gated: true}, p.cfg.KubeconfigPath(), p.cfg.BindAddress)
 	f.Logf = p.logf
+	f.Refuse = p.refuses(srv)
 	p.fwds[srv] = f
 	return f
 }
 
-// poolerAddr is the host address of name's managed connection pooler,
-// "" while it has none (#2141).
+// refuses is the gate's question for server's tunnels: whether its
+// instance requires the connectors (#1524).
+func (p *sqlProvisioner) refuses(server string) func() bool {
+	return func() bool { return p.refused != nil && p.refused(server) }
+}
+
+// poolerAddr is the address CloudBurrow reaches name's managed connection
+// pooler at, behind its tunnel's gate, "" while it has none (#2141).
 func (p *sqlProvisioner) poolerAddr(name string) func() string {
+	return func() string {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if f := p.pools[name]; f != nil {
+			return f.InternalAddr()
+		}
+		return ""
+	}
+}
+
+// publicPoolerAddr is the host address a direct client dials for name's
+// pooler, which refuses it while the instance requires the connectors.
+func (p *sqlProvisioner) publicPoolerAddr(name string) func() string {
 	return func() string {
 		p.mu.Lock()
 		defer p.mu.Unlock()
@@ -139,8 +165,9 @@ func (p *sqlProvisioner) syncPooler(ctx context.Context, spec sqladmin.Spec) err
 		return nil
 	}
 	f = netfwd.New(netfwd.Target{Name: components.SQLInstancePrefix + srv, Namespace: p.inst.Namespace,
-		ServicePort: sqladmin.PoolerPort, Label: "cloudsql-pooler-" + srv}, p.cfg.KubeconfigPath(), p.cfg.BindAddress)
+		ServicePort: sqladmin.PoolerPort, Label: "cloudsql-pooler-" + srv, Gated: true}, p.cfg.KubeconfigPath(), p.cfg.BindAddress)
 	f.Logf = p.logf
+	f.Refuse = p.refuses(srv)
 	if err := f.Start(ctx); err != nil {
 		return fmt.Errorf("the tunnel of instance %s's connection pooler: %w", spec.Name, err)
 	}
@@ -206,6 +233,20 @@ func (p *sqlProvisioner) hostAddr(name string) func() string {
 		p.mu.Lock()
 		defer p.mu.Unlock()
 		if f := p.fwds[name]; f != nil && p.up[name] {
+			return f.InternalAddr()
+		}
+		return ""
+	}
+}
+
+// publicAddr is the host address a direct client dials for name's server:
+// its tunnel's gate, which refuses it while the instance requires the
+// connectors (#1524). hostAddr is CloudBurrow's own, behind the gate.
+func (p *sqlProvisioner) publicAddr(name string) func() string {
+	return func() string {
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		if f := p.fwds[name]; f != nil && p.up[name] {
 			return f.HostAddr()
 		}
 		return ""
@@ -215,22 +256,23 @@ func (p *sqlProvisioner) hostAddr(name string) func() string {
 func (p *sqlProvisioner) Engine(spec sqladmin.Spec) sqladmin.Engine {
 	if sqladmin.IsSQLServer(spec.DatabaseVersion) {
 		return &sqladmin.SQLServer{Name: spec.Name, Version: spec.DatabaseVersion, SAPassword: spec.SAPassword,
-			HostAddr: p.hostAddr(spec.ServerName())}
+			HostAddr: p.hostAddr(spec.ServerName()), PublicHostAddr: p.publicAddr(spec.ServerName())}
 	}
 	if spec.MySQL() {
 		return &sqladmin.MySQL{Name: spec.Name, Version: spec.DatabaseVersion,
 			RootPassword: spec.RootPassword, Admin: sqladmin.MySQLAdminUser, AdminPassword: postgresAdminPassword(p.cfg),
-			HostAddr: p.hostAddr(spec.ServerName())}
+			HostAddr: p.hostAddr(spec.ServerName()), PublicHostAddr: p.publicAddr(spec.ServerName())}
 	}
 	user := "postgres"
-	if spec.MasterUp && !spec.AwaitingPrimary {
+	if spec.UpUsers() && !spec.AwaitingPrimary {
 		// A replica of `up`'s server has its data, and its superuser.
 		user = components.CloudSQLUser
 	}
 	pg := &sqladmin.Postgres{Name: spec.Name, Version: spec.DatabaseVersion,
 		User: user, Database: user, HostAddr: p.hostAddr(spec.ServerName()), Logical: spec.External != nil,
 		PoolerHostAddr: p.poolerAddr(spec.ServerName()),
-		AdminUser:      components.PGAdminUser, AdminPassword: postgresAdminPassword(p.cfg)}
+		PublicHostAddr: p.publicAddr(spec.ServerName()), PublicPoolerHostAddr: p.publicPoolerAddr(spec.ServerName()),
+		AdminUser: components.PGAdminUser, AdminPassword: postgresAdminPassword(p.cfg)}
 	if spec.MasterInstanceName == "" {
 		// A primary's failed sign-ins lock a user with a lock after
 		// failed attempts (#2014); a replica's users are the primary's.
@@ -527,6 +569,11 @@ func (p *sqlProvisioner) Start(ctx context.Context, spec sqladmin.Spec) error {
 	p.primaries[spec.ServerName()] = primary
 	p.mu.Unlock()
 	b := p.nodeBackend(spec, primary)
+	// Its server takes only the instance servers' connections before it
+	// first serves, when its instance requires the connectors (#1524).
+	if err := p.EnforceConnectors(ctx, spec.ServerName()); err != nil {
+		return fmt.Errorf("the connector enforcement of instance %s: %w", spec.Name, err)
+	}
 	if primary != 0 {
 		// The instance's Service, which the tunnel and the replicas reach,
 		// selects the primary's server (#1408).
@@ -716,6 +763,7 @@ func (p *sqlProvisioner) Remove(ctx context.Context, name string) error {
 	_, err := p.inst.Kubectl(ctx, "-n", p.inst.Namespace, "delete",
 		"deployment/"+obj, "service/"+obj, "persistentvolumeclaim/"+obj+"-data",
 		"deployment/"+sb, "service/"+sb, "persistentvolumeclaim/"+sb+"-data",
+		"networkpolicy/"+sqlConnectorPolicyName(name),
 		"--ignore-not-found", "--wait=true")
 	return err
 }

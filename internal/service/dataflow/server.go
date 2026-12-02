@@ -97,6 +97,13 @@ type FlexLaunch struct {
 	// account the job's workers (and its launcher) run as; "" the
 	// default.
 	ServiceAccount string
+	// MachineType, NumWorkers, WorkerZone and WorkerRegion are the launch
+	// environment's machineType, numWorkers, workerZone and workerRegion,
+	// which Google's launcher gives the program as its runner's options
+	// (a template may check them: Sourcedb to Spanner wants a machine
+	// type of at least 4 vCPUs); "" or 0 are not given.
+	MachineType, WorkerZone, WorkerRegion string
+	NumWorkers                            int32
 }
 
 // Options are the server's collaborators.

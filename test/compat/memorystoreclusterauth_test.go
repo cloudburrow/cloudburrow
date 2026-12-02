@@ -229,6 +229,9 @@ func TestMemorystoreRedisClusterTokenAuthBackups(t *testing.T) {
 		t.Errorf("restored app:greeting = %q, %v", v, err)
 	}
 
+	// app has two tokens, the one creating it generated and the one added
+	// (#1524): one is deleted, and the user, with the other, by force,
+	// as gcloud's token-auth-users delete sends it.
 	dop, err := c.DeleteAuthToken(h.Context(), &clusterpb.DeleteAuthTokenRequest{Name: tok.GetName()})
 	if err != nil {
 		t.Fatalf("DeleteAuthToken: %v", err)
@@ -241,7 +244,7 @@ func TestMemorystoreRedisClusterTokenAuthBackups(t *testing.T) {
 	if err := gone.Ping(h.Context()).Err(); err == nil || !strings.Contains(err.Error(), "WRONGPASS") {
 		t.Errorf("PING with a deleted token = %v, want WRONGPASS", err)
 	}
-	duop, err := c.DeleteTokenAuthUser(h.Context(), &clusterpb.DeleteTokenAuthUserRequest{Name: user})
+	duop, err := c.DeleteTokenAuthUser(h.Context(), &clusterpb.DeleteTokenAuthUserRequest{Name: user, Force: true})
 	if err != nil {
 		t.Fatalf("DeleteTokenAuthUser: %v", err)
 	}
@@ -424,6 +427,8 @@ func TestMemorystoreValkeyTokenAuthBackups(t *testing.T) {
 		t.Errorf("instance from gcs_source GET vk-7 = %q, %v", v, err)
 	}
 
+	// app has two tokens (#1524): one is deleted, and the user, with the
+	// other, by force.
 	dop, err := c.DeleteAuthToken(h.Context(), &memorystorepb.DeleteAuthTokenRequest{Name: tok.GetName()})
 	if err != nil {
 		t.Fatalf("DeleteAuthToken: %v", err)
@@ -436,7 +441,7 @@ func TestMemorystoreValkeyTokenAuthBackups(t *testing.T) {
 	if err := gone.Ping(h.Context()).Err(); err == nil || !strings.Contains(err.Error(), "WRONGPASS") {
 		t.Errorf("PING with a deleted token = %v, want WRONGPASS", err)
 	}
-	duop, err := c.DeleteTokenAuthUser(h.Context(), &memorystorepb.DeleteTokenAuthUserRequest{Name: user})
+	duop, err := c.DeleteTokenAuthUser(h.Context(), &memorystorepb.DeleteTokenAuthUserRequest{Name: user, Force: true})
 	if err != nil {
 		t.Fatalf("DeleteTokenAuthUser: %v", err)
 	}

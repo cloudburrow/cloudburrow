@@ -4600,23 +4600,73 @@
         "updateFeed": "docker-hub-tags",
         "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest (the multi-platform index's) with `docker buildx imagetools inspect docker:<version>-dind`."
       },
-      "kafkaNative": {
-        "image": "apache/kafka-native:4.1.1",
+      "kafka": {
+        "image": "apache/kafka:4.1.1",
         "version": "4.1.1",
-        "digest": "sha256:b8faca36f5385f90e46861ea0b2f532ebed86e9b2868b717c75a67f6fda0c7ce",
-        "source": "https://hub.docker.com/r/apache/kafka-native",
+        "digest": "sha256:0bc1bb2478f45b6cea78864df86acdc11e8df2c5172477819a4d12942cbe5d40",
+        "source": "https://hub.docker.com/r/apache/kafka",
         "platforms": [
           "linux/amd64",
           "linux/arm64"
         ],
-        "license": "Apache-2.0 (Apache Kafka); pulled at test time only, never vendored into the repository or shipped",
+        "license": "Apache-2.0 (Apache Kafka; its Alpine base and Eclipse Temurin runtime, GPL-2.0 with the Classpath Exception, run unmodified on a test VM); pulled at test time only, never vendored into the repository or shipped",
         "redistribution": "not-redistributed",
-        "redistributionPlan": "Pulled from Docker Hub by digest by test/compat's Kafka template tests, which copy its broker binary (/opt/kafka/kafka.Kafka, a GraalVM native image linked against glibc) into a debian-12 Compute Engine VM with gcloud compute scp; never by cloudburrow.",
+        "redistributionPlan": "Pulled from Docker Hub by digest by test/compat's Kafka template tests, which copy its whole file system (docker export) into a debian-12 Compute Engine VM with gcloud compute scp and run the image's own entrypoint there in it with chroot; never by cloudburrow.",
         "scope": "test-only",
-        "usedBy": "test/compat/dataflowkafka2266_test.go (#2266): the Kafka broker on a VM of a Dataflow job's network that Google's Kafka_to_BigQuery_Flex, Kafka_to_Gcs_Flex and Kafka_to_Kafka templates read and write; Google publishes no Kafka server to run locally (Managed Service for Apache Kafka is hosted only)",
+        "usedBy": "test/compat/dataflowkafka2266_test.go (#2266) and dataflowkafkahidden2256_test.go (#2256): the Kafka broker on a VM of a Dataflow job's network that Google's Kafka_to_BigQuery_Flex, Kafka_to_Gcs_Flex, Kafka_to_Kafka, Kafka_to_BigQuery, Kafka_to_GCS and PubSub_to_Kafka templates read and write; Google publishes no Kafka server to run locally (Managed Service for Apache Kafka is hosted only)",
         "verification": "compat-tested",
         "updateFeed": "docker-hub-tags",
-        "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest (the multi-platform index's) with `docker buildx imagetools inspect apache/kafka-native:<version>`."
+        "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest (the multi-platform index's) with `docker buildx imagetools inspect apache/kafka:<version>`."
+      },
+      "elasticsearchOSS": {
+        "image": "docker.elastic.co/elasticsearch/elasticsearch-oss:7.10.2",
+        "version": "7.10.2",
+        "digest": "sha256:2c257b68f361872e13bdd476cba152e232a314ec61b0eedfc1f71b628ba39432",
+        "source": "https://www.docker.elastic.co/r/elasticsearch/elasticsearch-oss",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "license": "Apache-2.0 (Elasticsearch OSS 7.10.2, the last Apache-2.0 build: its LICENSE.txt; its bundled OpenJDK runtime, GPL-2.0 with the Classpath Exception, run unmodified on a test VM); no Elastic License or SSPL build is used; pulled at test time only, never vendored into the repository or shipped",
+        "redistribution": "not-redistributed",
+        "redistributionPlan": "Pulled from Elastic's registry by digest by test/compat's Elasticsearch template tests, which copy its /usr/share/elasticsearch (with its bundled Java runtime) into a debian-12 Compute Engine VM with gcloud compute scp; never by cloudburrow.",
+        "scope": "test-only",
+        "usedBy": "test/compat/dataflowelasticsearch2256_test.go (#2256): the Elasticsearch server on a VM of a Dataflow job's network that Google's GCS_to_Elasticsearch, BigQuery_to_Elasticsearch, PubSub_to_Elasticsearch_Flex and their Xlang templates index into",
+        "verification": "compat-tested",
+        "updateFeed": "none",
+        "skipDiscovery": "Frozen: 7.10.2 is the last Elasticsearch release under Apache-2.0 (7.11 and later are Elastic License/SSPL, and the OSS distribution ended), so there is no newer version to adopt."
+      },
+      "clickhouseServer": {
+        "image": "clickhouse/clickhouse-server:25.8.33.6",
+        "version": "25.8.33.6",
+        "digest": "sha256:0152dd511befe6a2c2ef53e930726179669b08116da78500b37c51c96ff5ee77",
+        "source": "https://hub.docker.com/r/clickhouse/clickhouse-server",
+        "platforms": [
+          "linux/amd64",
+          "linux/arm64"
+        ],
+        "license": "Apache-2.0 (ClickHouse; its statically linked server binary and the image's own configuration files are the only parts used); pulled at test time only, never vendored into the repository or shipped",
+        "redistribution": "not-redistributed",
+        "redistributionPlan": "Pulled from Docker Hub by digest by test/compat's ClickHouse template tests, which copy its /usr/bin/clickhouse and /etc/clickhouse-server into a debian-12 Compute Engine VM with gcloud compute scp; never by cloudburrow.",
+        "scope": "test-only",
+        "usedBy": "test/compat/dataflowclickhouse2266_test.go (#2266): the ClickHouse server on a VM of a Dataflow job's network that Google's BigQuery_to_ClickHouse and PubSub_to_ClickHouse templates write to; Google serves no ClickHouse",
+        "verification": "compat-tested",
+        "updateFeed": "none",
+        "skipDiscovery": "Docker Hub tag list; depcheck only discovers GitHub-sourced components. Re-resolve the digest (the multi-platform index's) with `docker buildx imagetools inspect clickhouse/clickhouse-server:<version>`; 25.8 is ClickHouse's LTS line."
+      },
+      "hbase": {
+        "url": "https://archive.apache.org/dist/hbase/2.6.7/hbase-2.6.7-hadoop3-bin.tar.gz",
+        "version": "2.6.7-hadoop3",
+        "sha512": "2e0835a3ed8e5a9114f5d878deafb2f7a6b1c8386ba422d1a307fcc5551d452dc7da468729a43acf75dcfe0b20424cb48f72ed424dfd15f81b1b3624454ed82d",
+        "source": "https://archive.apache.org/dist/hbase/2.6.7/",
+        "license": "Apache-2.0 (Apache HBase's binary release); downloaded at test time only, never vendored into the repository or shipped",
+        "redistribution": "not-redistributed",
+        "redistributionPlan": "Downloaded by test/compat's HBase template test, checked against Apache's published SHA-512, and copied into a debian-12 Compute Engine VM with gcloud compute scp; never by cloudburrow.",
+        "scope": "test-only",
+        "usedBy": "test/compat/dataflowhbase2266_test.go (#2266): the HBase (ZooKeeper, master, region server, REST) on a VM of a Dataflow job's network that Google's Bigtable_Change_Streams_to_HBase template writes to; 2.6.7-hadoop3 is the template's HBase client version",
+        "verification": "compat-tested",
+        "updateFeed": "none",
+        "skipDiscovery": "Apache dist listing; depcheck only discovers GitHub-sourced components. Keep it at the template's hbase.client.version (DataflowTemplates' pom) and take the SHA-512 from the .sha512 file beside the release."
       },
       "activeMQClassic": {
         "image": "apache/activemq-classic:6.1.8",

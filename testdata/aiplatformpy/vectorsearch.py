@@ -8,11 +8,13 @@ cloudburrow.localhost.
 A tree-AH index is made from a Cloud Storage folder and a brute-force
 streaming index empty; the streaming one takes upsert_datapoints and
 remove_datapoints; the batch one update_embeddings from a second folder. A
-public endpoint is created and both deployed. The SDK's find_neighbors on a
-public endpoint dials its publicEndpointDomainName, which nothing local
-resolves, so queries go through the SDK's v1beta1 MatchServiceClient, the
-client find_neighbors uses, pointed at the instance. Everything is then
-undeployed and deleted. Prints one JSON line, the results.
+public endpoint is created and both deployed, and queried with the SDK's
+own MatchingEngineIndexEndpoint.find_neighbors and read_index_datapoints
+(#2364): with aiplatform.init's api_endpoint, the SDK sends a public
+endpoint's queries there rather than to its publicEndpointDomainName, as it
+does for every other call. The SDK's v1beta1 MatchServiceClient, which
+those methods use, answers too. Everything is then undeployed and deleted.
+Prints one JSON line, the results.
 """
 
 import json
@@ -22,6 +24,7 @@ import sys
 from google.cloud import aiplatform
 from google.cloud import aiplatform_v1beta1
 from google.cloud.aiplatform.compat.types import index as gca_index
+from google.cloud.aiplatform.matching_engine.matching_engine_index_endpoint import Namespace
 from google.oauth2 import service_account
 
 
@@ -89,6 +92,20 @@ def main():
             )
         )
         return [nb.datapoint.datapoint_id for nb in resp.nearest_neighbors[0].neighbors]
+
+    # The SDK's own methods (#2364).
+    sdk = ep.find_neighbors(deployed_index_id=deployed, queries=[[1.0, 0.0]], num_neighbors=10)
+    out["sdk_nearest"] = [n.id for n in sdk[0]]
+    sdk = ep.find_neighbors(
+        deployed_index_id=deployed,
+        queries=[[1.0, 0.0]],
+        num_neighbors=10,
+        filter=[Namespace("kind", ["y"], [])],
+        return_full_datapoint=True,
+    )
+    out["sdk_filtered"] = [n.id for n in sdk[0]]
+    out["sdk_full_vector"] = [float(v) for v in sdk[0][0].feature_vector] if sdk[0] else []
+    out["sdk_read"] = [dp.datapoint_id for dp in ep.read_index_datapoints(deployed_index_id=deployed, ids=["b", "missing"])]
 
     out["nearest"] = find(deployed, [1.0, 0.0])
     out["filtered"] = find(

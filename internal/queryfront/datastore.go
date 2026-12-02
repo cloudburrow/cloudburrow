@@ -99,12 +99,12 @@ func (d *Datastore) Claims(r *http.Request) bool {
 		return true
 	}
 	if isGRPC(r) {
-		return r.URL.Path == datastoreAggregation || (r.URL.Path == datastoreRunQuery && asksExplain(r))
+		return r.URL.Path == datastoreAggregation || (r.URL.Path == datastoreRunQuery && (asksExplain(r) || d.asksDefaultKinds(r)))
 	}
 	if r.Method != http.MethodPost {
 		return false
 	}
-	return datastoreAggregationREST.MatchString(r.URL.Path) || (datastoreRunQueryREST.MatchString(r.URL.Path) && asksExplain(r))
+	return datastoreAggregationREST.MatchString(r.URL.Path) || (datastoreRunQueryREST.MatchString(r.URL.Path) && (asksExplain(r) || d.asksDefaultKinds(r)))
 }
 
 // ServeHTTP answers a call Claims claimed.

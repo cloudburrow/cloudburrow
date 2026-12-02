@@ -98,6 +98,8 @@ func (x *xlangStream) launch(name, job string, p map[string]string) string {
 	if err != nil {
 		x.t.Fatalf("LaunchFlexTemplate(%s): %v", name, err)
 	}
+	// A streaming job runs until it is stopped: a failed test cancels it.
+	cancelOnFailure(x.t, x.c, x.project, resp.GetJob().GetId())
 	return resp.GetJob().GetId()
 }
 

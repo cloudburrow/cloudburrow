@@ -155,8 +155,13 @@ var instanceFields = map[string]fieldRule{
 	// is refused as true is above; DISABLED, and UNSPECIFIED (Cloud SQL's
 	// default, enabled), are taken as an unset databaseCenterIntegrationEnabled is.
 	"databaseCenterIntegration": refusedValues(databaseCenterWhy, "DATABASE_CENTER_INTEGRATION_UNSPECIFIED", "DISABLED"),
-	"geminiConfig":              refused501("Gemini in Databases is not served"),
-	"maintenanceVersion":        refused501(maintenanceWhy),
+	// geminiConfig (#1524): every field of GeminiInstanceConfig is output
+	// only in the reference (entitled, googleVacuumMgmtEnabled,
+	// oomSessionCancelEnabled, activeQueryEnabled, indexAdvisorEnabled,
+	// flagRecommenderEnabled; read 2026-12-01), so Cloud SQL ignores it in
+	// a request, as here.
+	"geminiConfig":       output,
+	"maintenanceVersion": refused501(maintenanceWhy),
 	// A read pool's nodes (#1524): readpool.go.
 	"nodeCount": kept,
 	// A MySQL primary's DR replica (#1614): switchover.go.
@@ -199,8 +204,8 @@ var settingsFields = map[string]fieldRule{
 
 	// Managed connection pooling (#2141): pooling.go.
 	"connectionPoolConfig": kept,
-	"connectorEnforcement": refusedValues("the server is reached directly through its host tunnel as well as through the connectors, "+
-		"and direct connections are not refused", "NOT_REQUIRED"),
+	// connectorEnforcement (#1524): connectorenforcement.go.
+	"connectorEnforcement":      connectorEnforcementRule,
 	"enableGoogleMlIntegration": refused501("the server has no Vertex AI integration (google_ml_integration)"),
 	// passwordValidationPolicy is checked by users.insert and update (#1876).
 	"passwordValidationPolicy": kept,

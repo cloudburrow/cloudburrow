@@ -394,7 +394,12 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # 2's) took vpcvms's parts from about 674 s of tests to 704: vpcvms from
 # 5 parts to 6 (at most 587 s); its Certificate Manager test joins served's
 # parts and its connector subtests sqlreplicas's, within them.
-COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:6 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:15 sqlreplicas:10 alloydb:11 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 managedkafka:7 remotehosts:5"
+# sqlreplicas from 10 parts to 12 (#1524 round 2, 2026-12-01): six more
+# tests (connector enforcement with a VM, REGIONAL read replicas and their
+# failover, a REGIONAL primary's switchover, cross-project replicas, gcloud's
+# and Terraform's REGIONAL replica), about 835 s by compat-durations.tsv's
+# estimates (twice a Mac's time), would raise the parts' average from 370 s
+# of tests to 454; twelve keep it at about 378, as before.
 # The nightly shards (#2276), nightly-sql-ephemeral.yml's, held to the
 # same 15 minutes: its sql, sqlreplicas and alloydb jobs split each shard
 # as ci.yml does (COMPAT_SHARD_PARTS, on an ephemeral instance), and the
@@ -411,9 +416,38 @@ COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms
 # tests: 20 and 16 parts' 7 and 8.5 ran past that deadline in run
 # 46214741398. Dataflow went to 21 parts with #2256's Firestore to
 # Firestore and hidden-template tests (580 s more), which keep its parts'
-# average near 500 s.
+# average near 500 s, and to 23 with #2256 round 4's Elasticsearch, hidden
+# Kafka, Pub/Sub CDC and (default) Firestore tests (920 s more: 11,493 s
+# in 23 parts is 500 s each, the longest part the 555 s of
+# TestDataflowProvidedSpannerToGCSText alone), and to 26 with #2266's
+# rounds 2 and 3 (VPC servers, Kafka, Redis sinks, MongoDB and ClickHouse
+# templates: 12,711 s in 26 parts is 489 s each), and to 29 with #2266
+# round 4's migration, HBase, Managed I/O, secure Kafka and Redis TLS
+# tests (1,359 s more: 14,070 s in 29 parts is 485 s each).
+# Landing 179 (2026-12-02), by compat_part_items over compat-durations.tsv:
+# vpcvms from 5 parts to 6, Cloud DNS round 2's VM test (#2350) beside
+# #2359's firewall policy tests taking its parts to 613 s of tests at 5
+# (511 s at 6; at 7 the first part's three pinned items alone are 490 s);
+# sql from 15 to 16, #1524 rounds 2 and 3's connector enforcement, IAM
+# group, cross-project restore and Backup and DR tests (384 s) taking its
+# parts to 492 s at 15 (461 s at 16).
+# spark from 26 parts to 30 (2026-12-02): nightly run 46804332705's spark 11/26
+# and 21/26 ran out of their 13 minutes in the browser step, each a compat
+# test of 5 minutes and a browser test the durations file had at 26 and 134 s
+# that took 139 and 170. With the spark rows at their longest passing times
+# (10,969 s), a part with both kinds pays about 75 s more to start the
+# instance again and Chrome for its browser step; at 26 parts such a part
+# plans up to 522 s with that, past the about 420 s left after a slow
+# runner's 4.7 minutes of pulls, start and tools setup (spark 11/26). At 30
+# none plans over 428 s; the compat-only parts are one test each over 420 s
+# (TestDataprocClusters 601, TestDataprocHDFS 551, TestDataprocYARNHighAvailability 485).
+# alloydb from 11 parts to 16 (2026-12-02): main CI 46863935392's alloydb
+# 1, 7 and 10 of 11 ran out of their test time. The alloydb rows, raised to
+# the longest times of that run and 46831933133, add to 6,730 s, 612 s a
+# part at 11; at 16 none plans over 441 s.
+COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms:6 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:16 sqlreplicas:12 alloydb:16 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:7"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
-COMPAT_NIGHTLY_SHARD_PARTS="spark:26 dataflow:21"
+COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:29"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
 # w a browser test on an instance of its own, x a step of the shard's), that
 # compat_part_items balances the parts by; scripts/compat-durations.sh
@@ -1198,9 +1232,21 @@ compat_shard() {
       # Firestore template copies a Native mode database's documents, and
       # finds its collection groups with a Datastore `__kind__` query
       # (TestDataflowProvidedFirestoreToFirestore).
+      # And Firestore with MongoDB compatibility (#2266): Google's MongoDB
+      # templates read and write a database at its UID.LOCATION.firestore.goog
+      # host (TestDataflowProvidedMongoDBToBigQuery and the other MongoDB
+      # tests), its endpoint's CA for the tests' own client.
       if [ "$1" = dataflow ]; then
         SERVICES+=,firestore
-        TEST_VARS+=,FIRESTORE
+        TEST_VARS+=,FIRESTORE,FIRESTORE_MONGODB,FIRESTORE_MONGODB_CA
+      fi
+      # And Secret Manager on the dataflow shard (#2266 round 4): Google's
+      # Kafka templates read their TLS and SASL_SCRAM_512 passwords from it,
+      # at its Google host through the job's relay
+      # (TestDataflowProvidedKafkaToBigQuerySecure).
+      if [ "$1" = dataflow ]; then
+        SERVICES+=,secretmanager
+        TEST_VARS+=,SECRETS
       fi
       export CLOUDBURROW_TEST_SPARK=1
       # The dataflow shard (#2215), nightly-sql-ephemeral.yml's dataflow job,

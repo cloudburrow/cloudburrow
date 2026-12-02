@@ -77,11 +77,12 @@ func sqlEnginePort(version string) int {
 	return components.CloudSQLPort
 }
 
-// privateServices are network's Cloud SQL private IPs.
+// privateServices are network's Cloud SQL private IPs and Vector Search
+// deployed indexes' addresses (#2364).
 func (s *computeService) privateServices(network string) []compute.PrivateService {
+	out := s.vectorPrivateServices(network)
 	// Managed Service for Apache Kafka's endpoints in the network's
 	// subnets (#2358 round 5, managedkafkanet.go).
-	var out []compute.PrivateService
 	if s.kafkaEndpoints != nil {
 		out = append(out, s.kafkaEndpoints(network)...)
 	}
@@ -144,6 +145,9 @@ func (s *computeService) serviceAttachment(link, consumer string) (compute.Priva
 				return ps, true, true
 			}
 		}
+	}
+	if ps, accepted, ok := s.vectorAttachment(link, consumer); ok {
+		return ps, accepted, true
 	}
 	if s.sql == nil {
 		return compute.PrivateService{}, false, false

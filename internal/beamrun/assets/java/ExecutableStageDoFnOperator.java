@@ -22,7 +22,9 @@
  * each of the stage's ParDos' @OnWindowExpiration timer family (ParDoPayload
  * on_window_expiration_timer_family_spec), as the portable model has the
  * runner do; Beam's left it empty, so a DoFn's @OnWindowExpiration (as
- * GroupIntoBatches flushes its last batch) never ran.
+ * GroupIntoBatches flushes its last batch) never ran. And (#2266) such a
+ * stage sets that timer for the global window too (CleanupTimer.setForWindow;
+ * Beam's set none there), so the final watermark expires it.
  *
  * And (#2282): when the operator finishes (Flink's stop --drain, a
  * Dataflow drain), a stage whose root is a splittable DoFn's
@@ -1579,7 +1581,8 @@ public class ExecutableStageDoFnOperator<InputT, OutputT>
             windowingStrategy,
             keyCoder,
             windowCoder,
-            getKeyedStateBackend());
+            getKeyedStateBackend(),
+            !windowExpirationTimers(executableStage).isEmpty());
 
     List<String> userStates =
         executableStage.getUserStates().stream()
@@ -1630,6 +1633,9 @@ public class ExecutableStageDoFnOperator<InputT, OutputT>
     private final Coder keyCoder;
     private final Coder windowCoder;
     private final KeyedStateBackend<FlinkKey> keyedStateBackend;
+    // CloudBurrow (#2266): whether the global window expires too (the stage has
+    // a ParDo with an @OnWindowExpiration).
+    private final boolean globalWindowExpires;
 
     CleanupTimer(
         TimerInternals timerInternals,
@@ -1637,7 +1643,9 @@ public class ExecutableStageDoFnOperator<InputT, OutputT>
         WindowingStrategy windowingStrategy,
         Coder keyCoder,
         Coder windowCoder,
-        KeyedStateBackend<FlinkKey> keyedStateBackend) {
+        KeyedStateBackend<FlinkKey> keyedStateBackend,
+        boolean globalWindowExpires) {
+      this.globalWindowExpires = globalWindowExpires;
       this.timerInternals = timerInternals;
       this.stateBackendLock = stateBackendLock;
       this.windowingStrategy = windowingStrategy;
@@ -1649,10 +1657,14 @@ public class ExecutableStageDoFnOperator<InputT, OutputT>
     @Override
     public void setForWindow(InputT input, BoundedWindow window) {
       Preconditions.checkNotNull(input, "Null input passed to CleanupTimer");
-      if (window.equals(GlobalWindow.INSTANCE)) {
+      if (window.equals(GlobalWindow.INSTANCE) && !globalWindowExpires) {
         // Skip setting a cleanup timer for the global window as these timers
         // lead to potentially unbounded state growth in the runner, depending on key cardinality.
         // Cleanup for global window will be performed upon arrival of the final watermark.
+        // CloudBurrow (#2266): unless a ParDo of the stage has an @OnWindowExpiration,
+        // which the global window's expiration (the final watermark, as a bounded
+        // streaming job's input ends or a drain ends it) runs through this timer:
+        // GroupIntoBatches flushes its last batch there (Mongodb_To_Mongodb's writes).
         return;
       }
       // needs to match the encoding in prepareStateBackend for state request handler

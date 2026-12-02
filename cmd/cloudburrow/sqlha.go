@@ -40,6 +40,18 @@ func nodeName(name string, node int) string {
 // instance's Service, which selects the primary's server; a server that
 // has been a standby keeps the standby's start, at its epoch.
 func (p *sqlProvisioner) nodeBackend(spec sqladmin.Spec, node int) components.Backend {
+	b := p.serverNodeBackend(spec, node)
+	// Every server's pod is a peer the connector policy lets in (#1524),
+	// beside a read pool node's pool label (backend).
+	labels := map[string]string{sqlServerPodLabel: "true"}
+	for k, v := range b.PodLabels {
+		labels[k] = v
+	}
+	b.PodLabels = labels
+	return b
+}
+
+func (p *sqlProvisioner) serverNodeBackend(spec sqladmin.Spec, node int) components.Backend {
 	if sqladmin.IsSQLServer(spec.DatabaseVersion) {
 		return sqlServerNodeBackend(spec, node)
 	}
@@ -191,6 +203,23 @@ func (p *sqlProvisioner) standby(ctx context.Context, spec sqladmin.Spec) error 
 	if _, err := p.psql(ctx, primary, pgKeepWAL(spec.DatabaseVersion)); err != nil {
 		return err
 	}
+	// A REGIONAL read replica's primary server is itself a hot standby,
+	// of its master (#1524): its replication role and pg_hba.conf line are
+	// the master's, and it cannot commit synchronously to a standby of its
+	// own, since PostgreSQL's cascading replication is asynchronous. Its
+	// standby streams from it as soon as it can; the master is where the
+	// replica's data comes from either way.
+	cascading := false
+	if spec.MasterInstanceName != "" {
+		rec, err := p.psql(ctx, primary, "SELECT pg_is_in_recovery();\n")
+		if err != nil {
+			return err
+		}
+		cascading = rec == "t"
+	}
+	if cascading {
+		return p.pgCascadingStandby(ctx, spec, primary, sb)
+	}
 	if _, err := p.psql(ctx, primary, pgStandbySource); err != nil {
 		return fmt.Errorf("prepare %s as the standby's source: %w", primary, err)
 	}
@@ -229,11 +258,39 @@ func (p *sqlProvisioner) standby(ctx context.Context, spec sqladmin.Spec) error 
 	}
 }
 
+// pgCascadingStandby makes the standby of a REGIONAL read replica whose
+// primary server, sb's source, is in recovery (#1524), and waits for it
+// to stream.
+func (p *sqlProvisioner) pgCascadingStandby(ctx context.Context, spec sqladmin.Spec, primary, sb string) error {
+	b := p.nodeBackend(spec, 1-spec.PrimaryNode())
+	if err := p.inst.Apply(ctx, b.Manifest(p.inst.Namespace, p.inst.Instance)); err != nil {
+		return err
+	}
+	if err := p.rolloutDeployment(ctx, sb); err != nil {
+		return err
+	}
+	for {
+		st, err := p.psql(ctx, primary, "SELECT state FROM pg_stat_replication WHERE application_name = '"+
+			components.SQLStandbyApplicationName+"';\n")
+		if err == nil && st == "streaming" {
+			return nil
+		}
+		select {
+		case <-ctx.Done():
+			return fmt.Errorf("the standby of %s does not stream (%q): %w", spec.Name, st, ctx.Err())
+		case <-time.After(time.Second):
+		}
+	}
+}
+
 // Failover makes the standby the primary and rebuilds the old primary as
 // the new standby (#1408).
 func (p *sqlProvisioner) Failover(ctx context.Context, from, to sqladmin.Spec) error {
 	if sqladmin.IsSQLServer(from.DatabaseVersion) {
 		return p.sqlServerFailover(ctx, from, to)
+	}
+	if to.MasterInstanceName != "" {
+		return p.replicaFailover(ctx, from, to)
 	}
 	oldPrimary := nodeName(from.ServerName(), from.PrimaryNode())
 	newPrimary := nodeName(to.ServerName(), to.PrimaryNode())

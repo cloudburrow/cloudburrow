@@ -414,11 +414,13 @@ func TestVectorSearchRefusals(t *testing.T) {
 		t.Errorf("no display name: %v", err)
 	}
 	for name, ie := range map[string]*aiplatformpb.IndexEndpoint{
-		"VPC network": {DisplayName: "n", Network: "projects/1/global/networks/default"},
-		"PSC":         {DisplayName: "n", PrivateServiceConnectConfig: &aiplatformpb.PrivateServiceConnectConfig{EnablePrivateServiceConnect: true}},
+		"no access":         {DisplayName: "n"},
+		"bad network":       {DisplayName: "n", Network: "default"},
+		"network and PSC":   {DisplayName: "n", Network: "projects/1/global/networks/default", EnablePrivateServiceConnect: true},
+		"allowlist, no PSC": {DisplayName: "n", PrivateServiceConnectConfig: &aiplatformpb.PrivateServiceConnectConfig{ProjectAllowlist: []string{"p1"}}},
 	} {
-		if _, err := es.CreateIndexEndpoint(ctx, &aiplatformpb.CreateIndexEndpointRequest{Parent: vsParentName, IndexEndpoint: ie}); status.Code(err) != codes.Unimplemented {
-			t.Errorf("%s: %v, want UNIMPLEMENTED", name, err)
+		if _, err := es.CreateIndexEndpoint(ctx, &aiplatformpb.CreateIndexEndpointRequest{Parent: vsParentName, IndexEndpoint: ie}); status.Code(err) != codes.InvalidArgument {
+			t.Errorf("%s: %v, want INVALID_ARGUMENT", name, err)
 		}
 	}
 	if _, err := es.CreateIndexEndpoint(ctx, &aiplatformpb.CreateIndexEndpointRequest{Parent: vsParentName,

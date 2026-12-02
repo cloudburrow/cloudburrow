@@ -476,8 +476,10 @@ def _input_watermark(base, job):
     (#2266): a read fused with every transform after it (Pub/Sub to Redis's
     read and write, one vertex) holds its operator's output watermark, while
     every vertex's input watermark is the Impulse's end of time as soon as
-    the Impulse has run. A watermark past the end of the global window
-    (GLOBAL_WINDOW_END) is the end of time."""
+    the Impulse has run. A watermark at or past the end of the global window
+    (GLOBAL_WINDOW_END) is the end of time: a stateful stage with an
+    @OnWindowExpiration holds its output there until the final watermark
+    expires the global window (#2266)."""
     low = None
     for v in _rest(base, "GET", "/jobs/%s" % job).get("vertices", []):
         path = "/jobs/%s/vertices/%s/subtasks/metrics" % (job, v["id"])
@@ -490,7 +492,7 @@ def _input_watermark(base, job):
         for m in ms:
             if m.get("id") in names and "min" in m:
                 w = int(m["min"])
-                if w > GLOBAL_WINDOW_END:
+                if w >= GLOBAL_WINDOW_END:
                     # Past the end of every window: the end of time, as
                     # far as the job's output is concerned (#2256).
                     w = MAX_WATERMARK

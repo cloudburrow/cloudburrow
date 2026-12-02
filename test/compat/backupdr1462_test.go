@@ -227,12 +227,11 @@ func TestBackupDRUpdatesAndViews(t *testing.T) {
 	})
 }
 
-// TestBackupDRRefusals (#1462): what needs Compute Engine, Google-managed
-// networking or the appliance is refused 501, naming it. (A folder's and
+// TestBackupDRRefusals (#1462): the backup appliance's internal protocol
+// is refused 501, naming why (management servers and serviceConfig.
+// initialize are served since #1524: backupdrmgmt1524_test.go). (A folder's and
 // the organization's fetch are served since #1536: backupdrhierarchy_test.go.)
-// covers: backupdr.projects.locations.managementServers.create (unimplemented), backupdr.projects.locations.managementServers.delete (unimplemented), backupdr.projects.locations.managementServers.get (unimplemented), backupdr.projects.locations.managementServers.list (unimplemented), backupdr.projects.locations.managementServers.getIamPolicy (unimplemented), backupdr.projects.locations.managementServers.setIamPolicy (unimplemented), backupdr.projects.locations.managementServers.testIamPermissions (unimplemented)
 // covers: backupdr.projects.locations.backupVaults.dataSources.initiateBackup (unimplemented), backupdr.projects.locations.backupVaults.dataSources.finalizeBackup (unimplemented), backupdr.projects.locations.backupVaults.dataSources.abandonBackup (unimplemented), backupdr.projects.locations.backupVaults.dataSources.fetchAccessToken (unimplemented), backupdr.projects.locations.backupVaults.dataSources.setInternalStatus (unimplemented), backupdr.projects.locations.backupVaults.dataSources.remove (unimplemented)
-// covers: backupdr.projects.locations.serviceConfig.initialize (unimplemented)
 func TestBackupDRRefusals(t *testing.T) {
 	h := New(t)
 	if os.Getenv(EnvBackupDR) == "" {
@@ -240,29 +239,12 @@ func TestBackupDRRefusals(t *testing.T) {
 	}
 	bdr := backupDRService(t, h)
 	loc := "projects/" + h.Project() + "/locations/us-central1"
-	ms := loc + "/managementServers/ms"
 	ds := loc + "/backupVaults/v/dataSources/d"
 	l := bdr.Projects.Locations
 	for _, c := range []struct {
 		what, want string
 		call       func() error
 	}{
-		{"managementServers.create", "Compute Engine", func() error {
-			_, err := l.ManagementServers.Create(loc, &backupdr.ManagementServer{}).ManagementServerId("ms").Do()
-			return err
-		}},
-		{"managementServers.delete", "VPC peering", func() error { _, err := l.ManagementServers.Delete(ms).Do(); return err }},
-		{"managementServers.get", "management server", func() error { _, err := l.ManagementServers.Get(ms).Do(); return err }},
-		{"managementServers.list", "management server", func() error { _, err := l.ManagementServers.List(loc).Do(); return err }},
-		{"managementServers.getIamPolicy", "management server", func() error { _, err := l.ManagementServers.GetIamPolicy(ms).Do(); return err }},
-		{"managementServers.setIamPolicy", "management server", func() error {
-			_, err := l.ManagementServers.SetIamPolicy(ms, &backupdr.SetIamPolicyRequest{Policy: &backupdr.Policy{}}).Do()
-			return err
-		}},
-		{"managementServers.testIamPermissions", "management server", func() error {
-			_, err := l.ManagementServers.TestIamPermissions(ms, &backupdr.TestIamPermissionsRequest{Permissions: []string{"x"}}).Do()
-			return err
-		}},
 		{"dataSources.initiateBackup", "appliance", func() error {
 			_, err := l.BackupVaults.DataSources.InitiateBackup(ds, &backupdr.InitiateBackupRequest{}).Do()
 			return err
@@ -285,10 +267,6 @@ func TestBackupDRRefusals(t *testing.T) {
 		}},
 		{"dataSources.remove", "Compute Engine", func() error {
 			_, err := l.BackupVaults.DataSources.Remove(ds, &backupdr.RemoveDataSourceRequest{}).Do()
-			return err
-		}},
-		{"serviceConfig.initialize", "default backup vault", func() error {
-			_, err := l.ServiceConfig.Initialize(loc+"/serviceConfig", &backupdr.InitializeServiceRequest{ResourceType: "sqladmin.googleapis.com/Instance"}).Do()
 			return err
 		}},
 	} {

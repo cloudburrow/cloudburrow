@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"maps"
 	"net"
 	"regexp"
 	"sort"
@@ -514,20 +513,6 @@ func (s *Server) UpdateTopic(ctx context.Context, req *mkpb.UpdateTopicRequest) 
 			return nil, kafkaErr(err, in.GetName())
 		}
 	}
-	// The configs the update leaves.
-	want := map[string]string{}
-	if replaceConfigs {
-		maps.Copy(want, in.GetConfigs())
-	} else {
-		maps.Copy(want, cur.GetConfigs())
-		for k := range keys {
-			if v, ok := in.GetConfigs()[k]; ok {
-				want[k] = v
-			} else {
-				delete(want, k)
-			}
-		}
-	}
 	// The brokers apply new partitions and configs shortly after they
 	// answer, each broker on its own; read until they show.
 	deadline := time.Now().Add(10 * time.Second)
@@ -536,11 +521,7 @@ func (s *Server) UpdateTopic(ctx context.Context, req *mkpb.UpdateTopicRequest) 
 		if err != nil {
 			return nil, err
 		}
-		done := !setPartitions || in.GetPartitionCount() <= t.GetPartitionCount()
-		if len(alter) > 0 {
-			done = done && maps.Equal(want, t.GetConfigs())
-		}
-		if done || time.Now().After(deadline) {
+		if ((!setPartitions || in.GetPartitionCount() <= t.GetPartitionCount()) && configsShow(t, alter)) || time.Now().After(deadline) {
 			return t, nil
 		}
 		select {
@@ -549,6 +530,27 @@ func (s *Server) UpdateTopic(ctx context.Context, req *mkpb.UpdateTopicRequest) 
 		case <-time.After(200 * time.Millisecond):
 		}
 	}
+}
+
+// configsShow reports whether topic t shows every change of alter: a set
+// config with its new value, a deleted one gone. A broker answers
+// AlterConfigs before every broker serves the new values, so a read right
+// after can show the old ones (main CI 46863935392's managedkafka 3/4).
+func configsShow(t *mkpb.Topic, alter []kadm.AlterConfig) bool {
+	for _, c := range alter {
+		v, ok := t.GetConfigs()[c.Name]
+		switch c.Op {
+		case kadm.SetConfig:
+			if !ok || c.Value == nil || v != *c.Value {
+				return false
+			}
+		case kadm.DeleteConfig:
+			if ok {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // DeleteTopic deletes a topic and its messages.

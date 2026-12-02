@@ -448,22 +448,30 @@ request), or **refused** with 400 or 501 naming it. A field the discovery docume
 | `settings.dataApiAccess`, `edition`, `dataDiskSizeGb`, `backupConfiguration`, `activationPolicy`, `availabilityType`, `passwordValidationPolicy` | Applied: see the sections on the Data API, point-in-time recovery, storage shrink, backups, creating instances (stop and start), high availability and the password policy. |
 | `settings.ipConfiguration` | Recorded (authorized networks, `ipv4Enabled`, `sslMode`, private network). `serverCaMode` `GOOGLE_MANAGED_INTERNAL_CA` and `GOOGLE_MANAGED_CAS_CA` are served (#1614), and `CUSTOMER_MANAGED_CAS_CA` with `serverCaPool` (#1834, below); `serverCertificateRotationMode` is checked and recorded. A patch whose `ipConfiguration` names none of the three keeps them. |
 | `settings.maintenanceWindow`, `denyMaintenancePeriods`, `autoUpgradeEnabled`, `insightsConfig`, `performanceCaptureConfig`, `dataCacheConfig`, `dataDiskType`, `dataDiskProvisionedIops`, `dataDiskProvisionedThroughput`, `storageAutoResize`, `storageAutoResizeLimit`, `locationPreference`, `pricingPlan`, `replicationType`, `replicationLagMaxSeconds`, `crashSafeReplicationEnabled`, `acceleratedReplicaMode`, `enableDataplexIntegration`, `authorizedGaeApplications` | Recorded and answered. They describe the machine, maintenance and monitoring Cloud SQL would give the instance; nothing here acts on them. |
-| `settings.connectorEnforcement` `REQUIRED` | 501: the server is reached through its host tunnel as well as the connectors, and direct connections are not refused. `NOT_REQUIRED` is taken. |
+| `settings.connectorEnforcement` | Applied (#1524), as Google documents it ("With connector enforcement, Cloud SQL rejects direct connections to the database", [language-connectors](https://docs.cloud.google.com/sql/docs/mysql/language-connectors), re-read 2026-12-01). With `REQUIRED` a direct connection is refused on every path a client has: the instance's host tunnel and its pooler's are gated listeners that close each connection while it is required, and the server's pod takes connections only from instance servers' pods (a NetworkPolicy), so a VM's or a pod's connection to its private IP or a Private Service Connect endpoint is refused too. The connectors (Go, Java, Python, the Auth Proxy, `gcloud sql connect`), the Admin API, Cloud SQL Studio, imports and exports, the standby and the read replicas reach the server behind the gate. `NOT_REQUIRED` (the default) takes the gate and the policy away; a connection made before `REQUIRED` is kept (Google does not say it is dropped). Another value is 400, as the API's enum decoding answers. As Google documents (replication page, re-read 2026-12-01), an instance that requires the connectors and has no private services access (`ipConfiguration.privateNetwork`) cannot have read replicas: a replica of it is 400, and so is `REQUIRED` on such an instance with replicas (the wording is UNVERIFIED (re-read 2026-12-01): Google documents the limit, not its error). `TestCloudSQLConnectorEnforcementAndReplica1524`, `TestGcloudSQLConnectorEnforcement1524`, `TestTerraformSQLConnectorEnforcement1524`. |
 | `settings.connectionPoolConfig` | Managed connection pooling (#2141): see [Managed connection pooling](#managed-connection-pooling). |
 | `settings.enableGoogleMlIntegration` | 501 when enabled: no Vertex AI integration. |
 | `settings.readPoolAutoScaleConfig`, `nodeCount`, `nodes` | Read pools (#1524): see [Read pools](#read-pools). |
 | `settings.activeDirectoryConfig`, `advancedMachineFeatures`, `collation`, `entraidConfig`, `sqlServerAuditConfig`, `timeZone` | 400: SQL Server settings. |
 | `replicationCluster.failoverDrReplicaName` | Applied on a MySQL or PostgreSQL primary: see DR replicas and switchover. `drReplica` is answered on the DR replica; `psaWriteEndpoint`, a private services access DNS name, is never answered, as no instance has a private IP. |
-| `databaseCenterIntegrationEnabled`, `geminiConfig`, `maintenanceVersion`, `switchTransactionLogsToCloudStorageEnabled` | 501 when set, each saying what is not served. |
+| `databaseCenterIntegrationEnabled`, `maintenanceVersion`, `switchTransactionLogsToCloudStorageEnabled` | 501 when set, each saying what is not served. |
+| `geminiConfig` | Ignored, as Cloud SQL ignores it (#1524): every field of `GeminiInstanceConfig` is output only in the reference (read 2026-12-01). `TestCloudSQLFieldsNeverSilentlyDropped` patches it. |
 | `tags` | Served (#1524), as `gcloud sql instances create --tags=tagKeys/1234=tagValues/5678` sends it ([manage-tags](https://docs.cloud.google.com/sql/docs/mysql/manage-tags), read 2026-11-30): `instances.insert` binds each value through Resource Manager on the instance's full resource name, `//sqladmin.googleapis.com/projects/PROJECT/instances/INSTANCE`, where `ListTagBindings` and `ListEffectiveTags` (and `gcloud resource-manager tags bindings list --parent=... --location=REGION`) read them, and tags are attached and detached there afterwards. A key is a namespaced name or `tagKeys/N`, a value a short name, a namespaced name or `tagValues/N`; one that does not exist, or a value of another key, refuses the insert with 400 and nothing is made. The field is input only, so `instances.get` returns none, and immutable, so a `patch` or `update` with tags is 400 (wording UNVERIFIED, re-read 2026-11-30: manage-tags gives none). Deleting the instance removes its bindings. Source representation instances take tags too. Without Resource Manager they are 501, never dropped. The console's Create instance has a Tags field in Labels. Tests: `TestCloudSQLInstanceTags1524`, `TestGcloudSQLInstanceTags1524`. |
 | `databaseCenterIntegration` `ENABLED` | 501, as `databaseCenterIntegrationEnabled` `true` is: Database Center is not served. `DISABLED` and `DATABASE_CENTER_INTEGRATION_UNSPECIFIED` are taken (#1700). |
 | `skipPrecheck` | Taken. A major version upgrade here has no separate precheck step to skip: what `preCheckMajorVersionUpgrade` reports is the validation `instances.patch` makes either way (#1700). |
 | `connectionName`, `ipAddresses`, `state`, `gceZone`, `serverCaCert`, `selfLink` and the other output fields | Ignored, as Cloud SQL ignores them. |
-| `users`: `databaseRoles` | Served on PostgreSQL and MySQL 8.0 and later (#1524): `users.insert`'s `databaseRoles` makes the user a member of those roles instead of `cloudsqlsuperuser`; `users.update`'s `databaseRoles[]` and `revokeExistingRoles` query parameters (what `gcloud sql users assign-roles` sends) add roles, or replace every role the user has. A user created without roles is a member of `cloudsqlsuperuser` (on PostgreSQL with `CREATEDB` and `CREATEROLE`), which the instance makes the first time; `users.list` does not list it. On MySQL it holds every privilege with the grant option, `SUPER` and `FILE` included, which Google's withholds (a built-in user had them before roles too). Backups, standbys, replicas and upgrades copy role accounts before the users that name them. A role that does not exist, a system role, roles beside `passwordPolicy`, and roles on MySQL 5.7 or 5.6 are 400 (texts UNVERIFIED, re-read 2026-11-29: https://docs.cloud.google.com/sql/docs/postgres/create-manage-users, https://docs.cloud.google.com/sql/docs/mysql/create-manage-users, which give none). Roles are not returned by `users.get`, as Google documents none. IAM users take them the same way: `TestCloudSQLIAMDatabaseRoles1524` inserts a `CLOUD_IAM_SERVICE_ACCOUNT` user with a custom role on PostgreSQL 17 and MySQL 8.4, which signs in with `WithIAMAuthN` and reads only what the role may; `users.update` gives a role-less one the role and `revokeExistingRoles` takes it away. IAM groups take them through the same code, which no compat test runs yet. Google's console assigns no database roles, so neither does this one. `serverRoles` and `sqlserverUserDetails` are 400 (SQL Server). `passwordPolicy` and `dualPasswordType` are served (#2009). |
+| `users`: `databaseRoles` | Served on PostgreSQL and MySQL 8.0 and later (#1524): `users.insert`'s `databaseRoles` makes the user a member of those roles instead of `cloudsqlsuperuser`; `users.update`'s `databaseRoles[]` and `revokeExistingRoles` query parameters (what `gcloud sql users assign-roles` sends) add roles, or replace every role the user has. A user created without roles is a member of `cloudsqlsuperuser` (on PostgreSQL with `CREATEDB` and `CREATEROLE`), which the instance makes the first time; `users.list` does not list it. On MySQL it holds every privilege with the grant option, `SUPER` and `FILE` included, which Google's withholds (a built-in user had them before roles too). Backups, standbys, replicas and upgrades copy role accounts before the users that name them. A role that does not exist, a system role, roles beside `passwordPolicy`, and roles on MySQL 5.7 or 5.6 are 400 (texts UNVERIFIED, re-read 2026-11-29: https://docs.cloud.google.com/sql/docs/postgres/create-manage-users, https://docs.cloud.google.com/sql/docs/mysql/create-manage-users, which give none). Roles are not returned by `users.get`, as Google documents none. IAM users take them the same way: `TestCloudSQLIAMDatabaseRoles1524` inserts a `CLOUD_IAM_SERVICE_ACCOUNT` user with a custom role on PostgreSQL 17 and MySQL 8.4, which signs in with `WithIAMAuthN` and reads only what the role may; `users.update` gives a role-less one the role and `revokeExistingRoles` takes it away. IAM groups take them too: a `CLOUD_IAM_GROUP` user's roles, by `users.insert`, `users.update` and `gcloud sql users assign-roles --type=CLOUD_IAM_GROUP`, are what its members sign in with (`TestCloudSQLIAMGroupDatabaseRoles1524`). Google's console assigns no database roles, so neither does this one. `serverRoles` and `sqlserverUserDetails` are 400 (SQL Server). `passwordPolicy` and `dualPasswordType` are served (#2009). |
 | `databases`: `sqlserverDatabaseDetails` | 400 (SQL Server). |
-| `backupRuns.insert`: `backupKind` `PHYSICAL` | 501: a backup is a logical dump. `location` is taken (see Backup locations); `diskEncryptionConfiguration` is 400 (a backup inherits its instance's), `timeZone` 400 (SQL Server). |
+| `backupRuns.insert`: `backupKind` `PHYSICAL` | 501: a backup is a logical dump, and Google documents only the enum value ("Physical backups"). It does not say what one holds, which engines take one, how one is asked for (no gcloud flag) or how one restores (re-read 2026-12-01: the backupRuns reference and the backup pages), so there is nothing to build it to. `location` is taken (see Backup locations); `diskEncryptionConfiguration` is 400 (a backup inherits its instance's), `timeZone` 400 (SQL Server). |
 
 ### Customer-managed encryption keys (#1538)
+
+`diskEncryptionConfiguration.confidentialMode` is 501, and can't be built locally. Google's
+description, re-read 2026-12-01: it "Enables Confidential Mode for the instance's Hyperdisk
+Balanced volumes. Only supported for zonal C4A instances currently". In Confidential Mode the
+volume's key is held by the confidential VM's hardware. The server here runs on no C4A machine and
+no confidential VM, so nothing could protect its volume that way. Google also documents no gcloud
+flag, tier list or error for it.
 
 `diskEncryptionConfiguration.kmsKeyName` on `instances.insert` (Terraform's `encryption_key_name`,
 the console's **Customer-managed encryption key**) is a CryptoKey of this instance's Cloud KMS, so it
@@ -555,7 +563,7 @@ and **Start replication**.
 The primary may be a created instance or a server `up` runs (`postgres` or `mysql`): their
 config allows it (PostgreSQL's `wal_level` is `replica` by default; MySQL's binary log is on,
 and GTIDs are turned on online, persisted in the server's data directory). A replica of a
-replica of another project's instance or of an external server is 501; a failover replica is 400 (#1462).
+replica of an external server is 501; a failover replica is 400 (#1462). A replica in another project than its primary's, `masterInstanceName` `PROJECT:INSTANCE`, is served as a same-project one is (#1524): it answers that `masterInstanceName`, the primary lists it in `replicaNames`, and it is promoted, failed over and deleted in its own project. Google documents no cross-project replica and no refusal of one (UNVERIFIED (re-read 2026-12-01)); `TestCloudSQLCrossProjectReplica1524`.
 Point-in-time recovery is served for created instances (below).
 
 #### Cascading and cross-region replicas (#1381)
@@ -568,7 +576,9 @@ replicates by GTID from the replica, which logs what it applies (`log_replica_up
 `cloudsqlreplica` user is created there with the binary log off for the session, so the
 replica gains no GTID of its own. Promoting a replica that has replicas makes it a primary
 they go on replicating from (PostgreSQL's standbys follow the new timeline), as Cloud SQL
-documents. A replica of a replica of a server `up` runs is 501.
+documents. A replica of a replica of a server `up` runs is served since #1524 (501 before): it has that
+server's data and users, its superuser `cloudburrow` included, as the replica it streams from does, and keeps
+them when it is promoted (`TestCloudSQLReplicaOfReplicaOfUpsServer1524`).
 
 A replica's `region` may differ from its primary's: a **cross-region replica**. It answers
 that `region`, `gceZone` (`{region}-a`) and connection name (`{project}:{region}:{name}`),
@@ -723,8 +733,7 @@ docs.cloud.google.com/sql/docs/postgres/use-advanced-disaster-recovery):
   own cascading replicas after it from them; a stopped replica (`stopReplica`) stays stopped.
 - **Refused**: switchover of an instance that is not its primary's DR replica (400, also when no
   DR replica is designated), of a primary (400), while either instance is not `RUNNABLE` (409), or
-  while the replica's replication is stopped (400); a REGIONAL primary's DR replica and switchover
-  are 501 (the old primary would be a read replica, which here is one server); a switchover of a
+  while the replica's replication is stopped (400); a switchover of a
   PostgreSQL primary while one of its other read replicas is not `RUNNABLE` is 409.
 - **Not as Google**: there is no write endpoint (`psaWriteEndpoint`, a DNS name that follows the
   primary): clients connect to the new primary by its own connection name. No backup is taken
@@ -1216,7 +1225,21 @@ wait for the standby, as on Google. The design:
   from the Service (PostgreSQL follows the new timeline: the old primary is shut down fast, so
   it has sent every replica the same WAL as the standby, and an HA primary keeps
   `wal_keep_size = 256MB`, so a replica reconnecting finds the new timeline's WAL). A read
-  replica cannot be `REGIONAL` itself (501).
+  replica can be `REGIONAL` itself (#1524): "Configuring a read replica for high availability is
+  done the same way as for a primary instance" (manage-replicas, re-read 2026-12-01). Its standby
+  replicates from the replica's server (a PostgreSQL cascading standby, which streams
+  asynchronously, as PostgreSQL's cascading replication only can; a MySQL semi-synchronous replica
+  of it), and `instances.failover` of the replica points the standby at the primary, where the old
+  server left off, instead of promoting it, so the replica stays a read replica; the old server is
+  rebuilt as its standby (`TestCloudSQLRegionalReadReplicaFailover1524`,
+  `TestGcloudSQLRegionalReplica1524`, `TestTerraformSQLRegionalReplica1524`). A `REGIONAL` replica
+  of an external server is 501. A `REGIONAL` primary has a DR replica and switches over (#1524):
+  the old primary becomes the new one's replica and keeps `REGIONAL`, its standby rebuilt as a
+  standby of it; a `REGIONAL` DR replica, promoted, makes its standby synchronous
+  (`TestCloudSQLSwitchoverRegionalPrimary1524`). A PostgreSQL replica of a `REGIONAL` primary is a
+  base backup of it, its `synchronous_standby_names` included; promoted (`promoteReplica` or a
+  switchover) as a `ZONAL` instance, it drops that setting, which no standby of its own would
+  satisfy, so its writes do not wait for one.
 - **Not built:** automatic failover when the primary's pod fails (a pod that fails is restarted
   in place, as for a `ZONAL` instance; fail over with `instances.failover`), and the
   point-in-time recovery log of the old primary is not carried to the new one (a recovery to a

@@ -53,18 +53,21 @@ type savedPartition struct {
 // savedState is the records file's content; the messages are in their
 // wire form.
 type savedState struct {
-	Changes    map[string]savedChange       `json:"changes,omitempty"`
-	Ops        map[string][]byte            `json:"ops,omitempty"`
-	OpOrder    []string                     `json:"opOrder,omitempty"`
-	Protected  map[string]bool              `json:"protected,omitempty"`
-	Policies   map[string]*iampolicy.Stored `json:"policies,omitempty"`
-	Backups    map[string][]byte            `json:"backups,omitempty"`
-	Restored   map[string][]byte            `json:"restored,omitempty"`
-	Schedules  map[string]savedSchedule     `json:"schedules,omitempty"`
-	RoleStmts  map[string][]string          `json:"roleStmts,omitempty"`
-	EmuOpNames []string                     `json:"emuOpNames,omitempty"`
-	Configs    map[string][]byte            `json:"configs,omitempty"`
-	Partitions map[string]savedPartition    `json:"partitions,omitempty"`
+	Changes   map[string]savedChange       `json:"changes,omitempty"`
+	Ops       map[string][]byte            `json:"ops,omitempty"`
+	OpOrder   []string                     `json:"opOrder,omitempty"`
+	Protected map[string]bool              `json:"protected,omitempty"`
+	Policies  map[string]*iampolicy.Stored `json:"policies,omitempty"`
+	Backups   map[string][]byte            `json:"backups,omitempty"`
+	Restored  map[string][]byte            `json:"restored,omitempty"`
+	Schedules map[string]savedSchedule     `json:"schedules,omitempty"`
+	RoleStmts map[string][]string          `json:"roleStmts,omitempty"`
+	// Optimizers are each database's optimizer options and statistics
+	// packages (#2369).
+	Optimizers map[string]*dbOptimizer   `json:"optimizers,omitempty"`
+	EmuOpNames []string                  `json:"emuOpNames,omitempty"`
+	Configs    map[string][]byte         `json:"configs,omitempty"`
+	Partitions map[string]savedPartition `json:"partitions,omitempty"`
 	// SplitPoints are each database's split points (#1523), in their wire
 	// form.
 	SplitPoints map[string][][]byte `json:"splitPoints,omitempty"`
@@ -278,6 +281,12 @@ func (s *Instances) restoreState(st *frontstate.Store, in *savedState) error {
 	for db, stmts := range in.RoleStmts {
 		s.roleStmts[db] = stmts
 	}
+	s.optimizers = map[string]*dbOptimizer{}
+	for db, o := range in.Optimizers {
+		if o != nil {
+			s.optimizers[db] = o
+		}
+	}
 	s.emuOpNames, s.configs, s.partitions = in.EmuOpNames, configs, partitions
 	s.splitPoints = splits
 	s.dbKeys = map[string]*dbKey{}
@@ -398,6 +407,12 @@ func (s *Instances) snapshotState() (*savedState, map[string]frontstate.Copy, er
 			out.RoleStmts[db] = append([]string(nil), stmts...)
 		}
 	}
+	if len(s.optimizers) > 0 {
+		out.Optimizers = make(map[string]*dbOptimizer, len(s.optimizers))
+		for db, o := range s.optimizers {
+			out.Optimizers[db] = o.clone()
+		}
+	}
 	if out.Configs, err = frontstate.EncodeMap(s.configs); err != nil {
 		return nil, nil, err
 	}
@@ -439,6 +454,7 @@ func (s *Instances) ResetState() error {
 	s.restored = map[string]*databasepb.RestoreInfo{}
 	s.schedules = map[string]*schedule{}
 	s.roleStmts = map[string][]string{}
+	s.optimizers = map[string]*dbOptimizer{}
 	s.emuOpNames = nil
 	s.configs = map[string]*instancepb.InstanceConfig{}
 	s.partitions = map[string]*partitionChange{}

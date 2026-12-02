@@ -770,6 +770,10 @@ func (s *MemorystoreServer) CreateInstance(ctx context.Context, req *memorystore
 		// beside this one (iamauth.go).
 		r.AdminPassword = newUID() + newUID()
 	}
+	if auth == memorystorepb.Instance_TOKEN_AUTH {
+		// The default user, with its token (clusterauth.go).
+		c.withDefaultUser(r)
+	}
 	r.AutoBackup = protoJSON(ab)
 	// The ACL policy whose users every node gets (#1578, memorystoreacl.go).
 	if r.AclPolicy, err = c.attachPolicy(ctx, in.GetAclPolicy(), req.GetParent()); err != nil {
@@ -887,7 +891,10 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 			if in.GetRotateServerCertificate() {
 				set["rotate_server_certificate"] = true
 			}
-		case "authorization_mode", "authorizationMode", "transit_encryption_mode", "transitEncryptionMode", "mode",
+		case "authorization_mode", "authorizationMode":
+			// Token auth is turned on by an update (#1524); see below.
+			set["authorization_mode"] = true
+		case "transit_encryption_mode", "transitEncryptionMode", "mode",
 			"psc_auto_connections", "pscAutoConnections":
 			return nil, apierror.InvalidArgument("update_mask path %q is an immutable field of Instance", p)
 		default:
@@ -936,6 +943,29 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 			return nil, err
 		}
 		syncACL = true
+	}
+	authChange, oldPassword := false, r.AdminPassword
+	if set["authorization_mode"] {
+		switch a := in.GetAuthorizationMode(); {
+		case a.String() == vf.AuthMode:
+		case vf.AuthMode == memorystorepb.Instance_TOKEN_AUTH.String():
+			// "You can't deactivate or change this authentication mode"
+			// (manage-basic-auth, read 2026-12-01). The wording is UNVERIFIED (re-read 2026-12-01).
+			return nil, apierror.InvalidArgument("authorization_mode of instance %s cannot be changed from TOKEN_AUTH: %s", r.Name, tokenAuthFixedWhy)
+		case a == memorystorepb.Instance_TOKEN_AUTH:
+			// "You can enable authentication at any time for new and
+			// existing instances": the default user and its token, the
+			// nodes' default user given the instance's own password.
+			vf.AuthMode = a.String()
+			if next.AdminPassword == "" {
+				next.AdminPassword = newUID() + newUID()
+			}
+			c.withDefaultUser(&next)
+			authChange = true
+		default:
+			// IAM auth is chosen at creation only (manage-iam-auth).
+			return nil, apierror.InvalidArgument("update_mask path %q is an immutable field of Instance but for turning token auth on", "authorization_mode")
+		}
 	}
 	if set["shard_count"] {
 		next.ShardCount = in.GetShardCount()
@@ -1062,6 +1092,10 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 	}
 	vf.Updated = c.now()
 	reshape := next.ShardCount != r.ShardCount || next.ReplicaCount != r.ReplicaCount
+	if authChange && (reshape || upgradeTo != "") {
+		// As for a Redis cluster: the mode is changed in an update of its own.
+		return nil, apierror.InvalidArgument("authorization_mode is changed in an update of its own, not with shard_count, replica_count or engine_version")
+	}
 	// An acl_policy changed with the shape or engine_version (#1524) is
 	// set by the shape change on every node it keeps (reshapeNodes), and
 	// by an upgrade on the new nodes, which start with the policy's users.
@@ -1099,16 +1133,17 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 			c.finish(op, out, err)
 		})
 	}
-	if syncACL && !reshape {
+	if (syncACL && !reshape) || authChange {
 		// The policy's users on every node, and the users of the policy
-		// it replaced removed (aclpolicy.go), then done.
+		// it replaced removed (aclpolicy.go), and with token auth turned
+		// on the default user's password and token (iamauth.go), then done.
 		c.busy[r.Name] = op
 		snap, users := *r, c.aclUsers(r)
 		nodes := append([]*clusterNode(nil), r.Nodes...)
 		return s.api.launch(op, func() {
 			ctx, cancel := context.WithTimeout(c.bg, clusterWait)
 			defer cancel()
-			err := c.syncUsers(ctx, &snap, users, nodes)
+			err := c.switchAuth(ctx, &snap, oldPassword, authChange, users, nodes)
 			c.mu.Lock()
 			delete(c.busy, snap.Name)
 			out := c.renderValkey(r)

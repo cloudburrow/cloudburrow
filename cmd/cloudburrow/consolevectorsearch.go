@@ -165,7 +165,40 @@ func (vectorIndexesProvider) CreateForm() (string, []console.Field) {
 			Default: "DOT_PRODUCT_DISTANCE"},
 		{Name: "featureNormType", Label: "Feature norm type", Type: "select", Section: s2, Options: []string{"NONE", "UNIT_L2_NORM"}, Default: "NONE",
 			OptionLabels: map[string]string{"NONE": "None", "UNIT_L2_NORM": "Unit L2 norm"}},
+		vsEncryptionField("Encryption"), vsKeyField("Encryption"),
 	}
+}
+
+// vsEncryptionField and vsKeyField are the create forms' Encryption choice
+// (#2364): a Google-managed key, or a Cloud KMS key in the resource's
+// region, which its index endpoint must share.
+func vsEncryptionField(section string) console.Field {
+	return console.Field{Name: "encryption", Label: "Encryption", Type: "radio", Section: section, Options: []string{"google", "cmek"}, Default: "google",
+		OptionLabels: map[string]string{"google": "Google-managed encryption key", "cmek": "Cloud KMS key"}}
+}
+
+func vsKeyField(section string) console.Field {
+	return console.Field{Name: "kmsKeyName", Label: "Cloud KMS key", Type: "text", Section: section, ShowWhen: "encryption=cmek",
+		Pattern: `^(projects/[^\/]+/locations/[^\/]+/keyRings/[^\/]+/cryptoKeys/[^\/]+)?$`,
+		Help:    "projects/PROJECT/locations/REGION/keyRings/RING/cryptoKeys/KEY, in this region. An index deploys only to an endpoint with the same key."}
+}
+
+// vsEncryptionOf is the create forms' encryption_spec, nil for a
+// Google-managed key.
+func vsEncryptionOf(values map[string]string) (*aiplatformpb.EncryptionSpec, error) {
+	if values["encryption"] != "cmek" {
+		return nil, nil
+	}
+	k := strings.TrimSpace(values["kmsKeyName"])
+	if k == "" {
+		return nil, errors.New("Cloud KMS key is required for a customer-managed key")
+	}
+	return &aiplatformpb.EncryptionSpec{KmsKeyName: k}, nil
+}
+
+// vsSplit is a comma- or space-separated form value.
+func vsSplit(s string) []string {
+	return strings.FieldsFunc(s, func(r rune) bool { return r == ',' || r == ' ' || r == '\n' })
 }
 
 // vectorIndexOf is the create form's index.
@@ -206,6 +239,9 @@ func vectorIndexOf(values map[string]string) (*aiplatformpb.Index, error) {
 		IndexUpdateMethod: aiplatformpb.Index_BATCH_UPDATE}
 	if values["updateMethod"] == "STREAM_UPDATE" {
 		ix.IndexUpdateMethod = aiplatformpb.Index_STREAM_UPDATE
+	}
+	if ix.EncryptionSpec, err = vsEncryptionOf(values); err != nil {
+		return nil, err
 	}
 	return ix, nil
 }
@@ -271,6 +307,7 @@ func (p vectorIndexesProvider) Detail(ctx context.Context, project string, path 
 		{Label: "Created", Value: optVertexTime(ix.GetCreateTime())},
 		{Label: "Last updated", Value: optVertexTime(ix.GetUpdateTime())},
 		{Label: "Labels", Value: pipelineLabels(ix.GetLabels())},
+		{Label: "Encryption", Value: vsKeyText(ix.GetEncryptionSpec())},
 	}
 	deployed := console.Listing{Columns: []string{"Endpoint", "Display name"}, NameColumn: "Deployed index", Noun: "deployments"}
 	for _, d := range ix.GetDeployedIndexes() {
@@ -322,6 +359,12 @@ func (p vectorIndexesProvider) DetailActions(ctx context.Context, project string
 			OptionLabels: map[string]string{"": "Automatic"}},
 		{Name: "minReplicas", Label: "Minimum replicas", Type: "number", Default: "2", Pattern: `^[1-9][0-9]*$`},
 		{Name: "maxReplicas", Label: "Maximum replicas", Type: "number", Pattern: `^([1-9][0-9]*)?$`},
+		{Name: "reservedIpRanges", Label: "Reserved IP ranges", Type: "text", Section: "Private endpoint options",
+			Help: "For an endpoint on a VPC network: names of the network's private services access ranges, separated by commas. Empty uses any of them."},
+		{Name: "deploymentGroup", Label: "Deployment group", Type: "text", Section: "Private endpoint options", Pattern: `^.{0,64}$`,
+			Help: "For an endpoint on a VPC network: up to 5 groups besides default; a group's deployments share its reserved IP ranges."},
+		{Name: "pscAutomation", Label: "Private Service Connect automation", Type: "textarea", Section: "Private endpoint options",
+			Help: "For a Private Service Connect endpoint: one PROJECT_ID projects/PROJECT_NUMBER/global/networks/NETWORK a line. The network needs a service connection policy of class gcp-vertexai."},
 	}}
 	acts := []console.Action{deploy}
 	if ix.GetIndexUpdateMethod() == aiplatformpb.Index_STREAM_UPDATE {
@@ -363,6 +406,18 @@ func (p vectorIndexesProvider) ActAt(ctx context.Context, project string, path [
 				MinReplicaCount: int32(minR), MaxReplicaCount: int32(maxR)}
 		} else {
 			d.AutomaticResources = &aiplatformpb.AutomaticResources{MinReplicaCount: int32(minR), MaxReplicaCount: int32(maxR)}
+		}
+		d.ReservedIpRanges = vsSplit(values["reservedIpRanges"])
+		d.DeploymentGroup = strings.TrimSpace(values["deploymentGroup"])
+		for i, line := range strings.Split(values["pscAutomation"], "\n") {
+			f := strings.Fields(line)
+			if len(f) == 0 {
+				continue
+			}
+			if len(f) != 2 {
+				return fmt.Errorf("Private Service Connect automation line %d: want PROJECT_ID and a network", i+1)
+			}
+			d.PscAutomationConfigs = append(d.PscAutomationConfigs, &aiplatformpb.PSCAutomationConfig{ProjectId: f[0], Network: f[1]})
 		}
 		op, err := ec.DeployIndex(ctx, &aiplatformpb.DeployIndexRequest{IndexEndpoint: colabParent(ctx, project) + "/indexEndpoints/" + values["endpoint"],
 			DeployedIndex: d})
@@ -444,6 +499,31 @@ func (vectorEndpointsProvider) ScopeKey() string     { return colabRegionKey }
 func (vectorEndpointsProvider) CreateTitle() string  { return "Create new endpoint" }
 func (vectorEndpointsProvider) CreateSubmit() string { return "Create" }
 
+// vsKeyText is a resource's encryption, as the console shows it.
+func vsKeyText(spec *aiplatformpb.EncryptionSpec) string {
+	if k := spec.GetKmsKeyName(); k != "" {
+		return "Cloud KMS key " + k
+	}
+	return "Google-managed"
+}
+
+// vsPrivateText is where a private deployment is queried: its VPC
+// address, its service attachment and its automated endpoints' addresses.
+func vsPrivateText(d *aiplatformpb.DeployedIndex) string {
+	pe := d.GetPrivateEndpoints()
+	var out []string
+	if a := pe.GetMatchGrpcAddress(); a != "" {
+		out = append(out, a+":10000")
+	}
+	if a := pe.GetServiceAttachment(); a != "" {
+		out = append(out, "attachment "+a)
+	}
+	for _, a := range pe.GetPscAutomatedEndpoints() {
+		out = append(out, a.GetMatchAddress()+":10000 ("+a.GetNetwork()+")")
+	}
+	return dashIfEmpty(strings.Join(out, "; "))
+}
+
 func vsAccess(e *aiplatformpb.IndexEndpoint) string {
 	switch {
 	case e.GetPublicEndpointEnabled():
@@ -457,7 +537,8 @@ func vsAccess(e *aiplatformpb.IndexEndpoint) string {
 func (p vectorEndpointsProvider) List(ctx context.Context, project string) (console.Listing, error) {
 	l := console.Listing{Columns: []string{"Name", "Access", "Deployed indexes", "Public endpoint domain", "Last updated"},
 		NameColumn: "ID", Noun: "index endpoints", Scope: colabScope(ctx),
-		Note: "A public endpoint's domain has Google's form; its queries are answered on this instance's Agent Platform endpoint."}
+		Note: "A public endpoint's domain has Google's form; its queries are answered on this instance's Agent Platform endpoint. " +
+			"A private endpoint's are answered in its network, on port 10000 of each deployed index's address."}
 	if project == "" {
 		l.Prompt = "Index endpoints are listed per project. Choose one in the toolbar."
 		return l, nil
@@ -490,8 +571,13 @@ func (vectorEndpointsProvider) CreateForm() (string, []console.Field) {
 		{Name: "description", Label: "Description", Type: "text"},
 		{Name: "access", Label: "Access", Type: "radio", Options: []string{"public", "vpc", "psc"}, Default: "public",
 			OptionLabels: map[string]string{"public": "Standard", "vpc": "Private (VPC network peering)", "psc": "Private Service Connect"},
-			Help:         "CloudBurrow serves Standard (public) endpoints; a VPC peered or Private Service Connect endpoint is refused, as no such network reaches this machine."},
-		{Name: "network", Label: "Network", Type: "text", ShowWhen: "access=vpc", Help: "projects/PROJECT_NUMBER/global/networks/NETWORK"},
+			Help: "A private endpoint is queried from its network's VMs at each deployed index's address, port 10000 " +
+				"(google.cloud.aiplatform.container.v1.MatchService)."},
+		{Name: "network", Label: "Network", Type: "text", ShowWhen: "access=vpc",
+			Help: "projects/PROJECT_NUMBER/global/networks/NETWORK, a network with private services access configured."},
+		{Name: "projectAllowlist", Label: "Project allowlist", Type: "text", ShowWhen: "access=psc",
+			Help: "Projects whose Private Service Connect endpoints may connect, separated by commas."},
+		vsEncryptionField(""), vsKeyField(""),
 	}
 }
 
@@ -504,9 +590,14 @@ func (p vectorEndpointsProvider) Create(ctx context.Context, project string, val
 	case "vpc":
 		e.Network = strings.TrimSpace(values["network"])
 	case "psc":
-		e.PrivateServiceConnectConfig = &aiplatformpb.PrivateServiceConnectConfig{EnablePrivateServiceConnect: true}
+		e.PrivateServiceConnectConfig = &aiplatformpb.PrivateServiceConnectConfig{EnablePrivateServiceConnect: true,
+			ProjectAllowlist: vsSplit(values["projectAllowlist"])}
 	default:
 		e.PublicEndpointEnabled = true
+	}
+	var err error
+	if e.EncryptionSpec, err = vsEncryptionOf(values); err != nil {
+		return "", err
 	}
 	c, err := p.api.indexEndpoints(ctx)
 	if err != nil {
@@ -544,11 +635,15 @@ func (p vectorEndpointsProvider) Detail(ctx context.Context, project string, pat
 		{Label: "Description", Value: dashIfEmpty(e.GetDescription())},
 		{Label: "Access", Value: vsAccess(e)},
 		{Label: "Public endpoint domain", Value: dashIfEmpty(e.GetPublicEndpointDomainName()), Copy: e.GetPublicEndpointDomainName()},
+		{Label: "Network", Value: dashIfEmpty(e.GetNetwork()), Copy: e.GetNetwork()},
+		{Label: "Project allowlist", Value: dashIfEmpty(strings.Join(e.GetPrivateServiceConnectConfig().GetProjectAllowlist(), ", "))},
+		{Label: "Encryption", Value: vsKeyText(e.GetEncryptionSpec())},
 		{Label: "Created", Value: optVertexTime(e.GetCreateTime())},
 		{Label: "Last updated", Value: optVertexTime(e.GetUpdateTime())},
 		{Label: "Labels", Value: pipelineLabels(e.GetLabels())},
 	}
-	deployed := console.Listing{Columns: []string{"Display name", "Index", "Replicas", "Synced"}, NameColumn: "Deployed index", Noun: "deployed indexes"}
+	deployed := console.Listing{Columns: []string{"Display name", "Index", "Replicas", "Private endpoint", "Deployment group", "Synced"},
+		NameColumn: "Deployed index", Noun: "deployed indexes"}
 	for _, d := range e.GetDeployedIndexes() {
 		rep := fmt.Sprintf("%d–%d (automatic)", d.GetAutomaticResources().GetMinReplicaCount(), d.GetAutomaticResources().GetMaxReplicaCount())
 		if dr := d.GetDedicatedResources(); dr != nil {
@@ -556,7 +651,8 @@ func (p vectorEndpointsProvider) Detail(ctx context.Context, project string, pat
 		}
 		deployed.Items = append(deployed.Items, console.Resource{Name: d.GetId(), Fields: map[string]string{
 			"Display name": dashIfEmpty(d.GetDisplayName()), "Index": vertexLast(d.GetIndex()),
-			"Replicas": rep, "Synced": optVertexTime(d.GetIndexSyncTime())}})
+			"Replicas": rep, "Private endpoint": vsPrivateText(d), "Deployment group": dashIfEmpty(d.GetDeploymentGroup()),
+			"Synced": optVertexTime(d.GetIndexSyncTime())}})
 	}
 	deployed.Total = len(deployed.Items)
 	return console.Detail{Title: dashIfEmpty(e.GetDisplayName()), Sections: []console.Section{
@@ -581,6 +677,15 @@ func (p vectorEndpointsProvider) DetailActions(ctx context.Context, project stri
 		return nil
 	}
 	var ids []string
+	if !e.GetPublicEndpointEnabled() {
+		// A private endpoint's queries are its network's (port 10000 of a
+		// deployed index's address), not the API's: only Undeploy here.
+		for _, d := range e.GetDeployedIndexes() {
+			ids = append(ids, d.GetId())
+		}
+		return []console.Action{{ID: "undeploy", Label: "Undeploy", Title: "Undeploy index", Submit: "Undeploy", Fields: []console.Field{
+			{Name: "deployedIndexId", Label: "Deployed index", Type: "select", Required: true, Options: ids, Default: ids[0]}}}}
+	}
 	for _, d := range e.GetDeployedIndexes() {
 		ids = append(ids, d.GetId())
 	}

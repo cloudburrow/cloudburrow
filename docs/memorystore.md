@@ -595,7 +595,21 @@ token is refused (`NOAUTH`), and one with a deleted or wrong token too (`WRONGPA
 rc := redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{discovery}, Username: "app", Password: token.GetToken()})
 ```
 
-The mode cannot be changed to or from token auth after create (UNIMPLEMENTED).
+Since #1524, as Google's manage-basic-auth pages for Redis Cluster and Valkey document it (read
+2026-12-01): turning token auth on, at create or later by `UpdateCluster` / `UpdateInstance` of
+`authorization_mode` (and `gcloud memorystore instances update --authorization-mode=token-auth`;
+Google's Redis Cluster page gives `gcloud beta redis clusters update --auth-mode=token-auth`, on
+v1beta1, which is not served, and GA's `redis clusters update --auth-mode` sends no update mask
+path for it, so it is INVALID_ARGUMENT here; what Google answers to that is UNVERIFIED (re-read 2026-12-01)),
+makes the `default` user with a generated token, which a client sends alone (`AUTH <token>`;
+the nodes' default user keeps the admin plane's password beside it). Connections opened before
+stay; new ones must AUTH. The default user cannot be deleted (FAILED_PRECONDITION); a user made
+by `AddTokenAuthUser` has its first token already; a user has at most two tokens and keeps at
+least one; a cluster or instance has at most 1,000 users (each FAILED_PRECONDITION, the wording
+UNVERIFIED (re-read 2026-12-01): Google gives none). Token auth cannot be turned off or changed once on
+(INVALID_ARGUMENT, wording UNVERIFIED (re-read 2026-12-01)). A Valkey instance's mode is otherwise
+immutable, as before (IAM auth is chosen at create). `TestMemorystoreRedisClusterTurnOnTokenAuth1524`,
+`TestMemorystoreValkeyTurnOnTokenAuth1524`, `TestGcloudMemorystoreTurnOnTokenAuth1524`.
 
 **ACL policies** (#1549): `CreateAclPolicy` with rules, a username and a Valkey ACL rule
 each (`on >secret ~app:* +@read`), and a cluster's `acl_policy` (at create or by
@@ -874,10 +888,26 @@ its offset reaches the source's (unless `force`), stops replicating, and the ins
 and `MIGRATED`. A source that is a server of this CloudBurrow instance (a Memorystore for Redis
 instance, a node of a Valkey instance or Redis cluster) is named by the host address its clients
 use and reached at its in-cluster address; any other address is replicated from as it is.
-`network_attachment` is checked and kept. A source with AUTH is not served:
-`self_managed_source` has no credentials (rechecked in googleapis' `memorystore/v1` proto,
-#1563), and Google's guide has AUTH and TLS turned off on the source. A target with in-transit
-encryption is 501 (with the reason).
+`network_attachment` is checked and kept. Since #1524 it must be in the instance's project and
+region, as `SelfManagedSource` requires; another is `INVALID_ARGUMENT`, whose wording is
+UNVERIFIED (re-read 2026-12-01).
+
+A target with in-transit encryption (`SERVER_AUTHENTICATION`) migrates too, since #1524 (501
+before). Google's guide sets no condition on the target's encryption (re-read 2026-12-01). Its
+primary replicates the plain-TCP source with `tls-replication` off for that link alone, its own
+replicas still replicate it over TLS, and the setting is back on once the migration finishes or
+rolls back (`TestMemorystoreValkeyMigrationIntoTLS1524`). A `CLUSTER` mode target with in-transit
+encryption is still 501: it has not been verified yet.
+
+A source with AUTH can't be migrated from:
+- `self_managed_source` has no field for credentials (googleapis' `memorystore/v1` and the Go
+  client through v1.9.0, re-read 2026-12-01).
+- Google's guide says "If you enabled authentication and Transport Layer Security (TLS) on the
+  source nodes, then deactivate them".
+
+So since #1524, a source that asks for AUTH fails the operation at once with
+`FAILED_PRECONDITION`, naming that step, and the instance is `ACTIVE` again with
+`migration_config.state` `ROLLED_BACK`. The wording is UNVERIFIED (re-read 2026-12-01).
 
 Into a `CLUSTER` mode instance (#1577), as Google's
 [Migrate workloads](https://docs.cloud.google.com/memorystore/docs/valkey/migrate-workloads) guide

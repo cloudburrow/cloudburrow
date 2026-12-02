@@ -1773,6 +1773,15 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 			vectorObjects = colabPipelines{colabExecutor: colabExec, instance: cfg.Name, live: boundAddrs}
 		}
 		localAISrv.SetVectorSearch(vectorObjects, filepath.Join(cfg.StateDir, "vertexai", "vectorsearch.json"))
+		// Its private endpoints (#2364): VPC networks and private services
+		// access ranges are Compute Engine's, automated endpoints the
+		// Network Connectivity API's, and the networks' VMs reach the
+		// deployed indexes' addresses.
+		if computeSvc != nil {
+			vs := localAISrv
+			vs.SetVectorNetworks(vectorNetworks{svc: computeSvc}, vectorAutomation{svc: computeSvc})
+			computeSvc.vectors = func() *vertexai.Server { return vs }
+		}
 		// Model Monitoring's alerts (#2214) go to Cloud Monitoring's
 		// notification channels, and its emails to the local mail sink.
 		localAISrv.SetAlertNotifier(monitoringAlertNotifier{srv: monitoringServerOf(monitoringSvc), mail: mailSink})
@@ -2097,7 +2106,8 @@ func runUp(ctx context.Context, args []string, stdout, stderr io.Writer) error {
 	// push subscriptions' OIDC tokens there (#2341), and asks its
 	// organization policies and, with enforcement on, its IAM checks.
 	if runEnabled || serviceEnabled(cfg, config.ServiceBigQuery) || serviceEnabled(cfg, config.ServiceStorage) ||
-		serviceEnabled(cfg, config.ServicePubSub) || pubsubKMS || firestoreKMS(cfg) || spannerKMS(cfg) || memorystoreCMEK(cfg) || computeEnabled(cfg) || gkeLogs || alloyDBSvc != nil || managedKafkaSvc != nil {
+		serviceEnabled(cfg, config.ServicePubSub) || pubsubKMS || firestoreKMS(cfg) || spannerKMS(cfg) || memorystoreCMEK(cfg) || computeEnabled(cfg) || gkeLogs || alloyDBSvc != nil ||
+		managedKafkaSvc != nil {
 		// The Cloud SQL Admin API and its connector are published for Cloud
 		// SQL volumes (#1346): the Auth Proxy a revision runs reaches both.
 		published := map[string]bool{"run": true, "tasks": true, "secretmanager": true, "kms": true,

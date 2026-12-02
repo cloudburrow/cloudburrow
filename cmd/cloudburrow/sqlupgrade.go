@@ -99,7 +99,7 @@ func (p *sqlProvisioner) dumpAll(ctx context.Context, spec sqladmin.Spec, path s
 }
 
 func (p *sqlProvisioner) superuser(spec sqladmin.Spec) string {
-	if spec.MasterUp {
+	if spec.UpUsers() {
 		return components.CloudSQLUser
 	}
 	return "postgres"
