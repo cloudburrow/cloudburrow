@@ -555,6 +555,28 @@ parts then fetched the model from Hugging Face inside their deadline and timed o
   branch adds at most the emulator binaries (80 MB) when it changes their inputs. Check it with
   `gh cache list -R cloudburrow/cloudburrow --limit 200 --json key,sizeInBytes,ref`.
 
+### The kind nodes' egress block
+
+Every job that starts an instance (ci.yml's compat parts but remotehosts', functions.yml,
+arm64.yml and the Cloud SQL ephemeral, spark and dataflow nightlies) runs
+`scripts/kind-egress-block.sh start` before `up` and `check` as its last step but the uploads
+(#2390, test/compat/README.md). The nodes of the instance's kind cluster and of its Kubernetes
+Engine clusters then reach only the loopback, the private ranges and the host's gateway; every
+other attempt, and every outside DNS query, is logged and refused on the node, and an attempt at
+a Google host fails the job. The logs (`kindblock.log`, `egress.log`, `kindblock-check.log`)
+are in the part's `compat-log-*` artifact.
+
+Since a node pulls nothing from outside the machine, the job runs `cloudburrow prefetch` before
+`up`: it pulls the instance's images in a throwaway kind cluster, outside the block, into
+`$RUNNER_TEMP/cb`'s cache, and `up` and the restarts import them from there. The sample images
+and the workload images the tests run in a pod (`busybox:1.36`) are pulled the same way
+(`tools/sampleimage -pull-in-throwaway`) on a cache miss, now also in the parts whose instance
+serves Kubernetes Engine, and the watch imports the workload images into each Kubernetes
+Engine node as it starts. That costs each
+part the throwaway cluster's start and the export and import, on top of the pulls the node made
+before; the prefetched images are not kept in the Actions cache (the budget below has no room
+for them).
+
 ### The upgrade test
 
 `.github/workflows/upgrade.yml` ("Upgrade test", #1714) runs the end-to-end upgrade test,

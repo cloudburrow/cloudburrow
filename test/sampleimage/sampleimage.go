@@ -26,5 +26,22 @@ const Ref = "ghcr.io/knative/helloworld-go@sha256:16e82c48967efd6f537c6a4ecdf2bc
 // a redeploy of a new build does.
 const UpdateRef = "ghcr.io/knative/helloworld-go@sha256:a97656c57f547d668318eb45c4c44c4cb0667892c055b40355b37859918c5c18"
 
-// Refs are the images CI preloads, in that order.
+// Refs are the helloworld images CI preloads, in that order.
 var Refs = []string{Ref, UpdateRef}
+
+// Busybox is the image the tests run in a Kubernetes Engine pod
+// ("busybox:1.36", which a node resolves to this) and as a Cloud Run job's
+// or service's container (runjobs_test.go's jobImage).
+const Busybox = "docker.io/library/busybox:1.36"
+
+// Workloads are the other images the tests deploy into a kind node, which
+// the node would pull from Docker Hub at test time. Behind the harness's
+// egress block (test/tools/kindblock, #2390) a node pulls nothing from
+// outside the machine, so CI preloads them with Refs into the instance's
+// nodes, and the block imports them into each Kubernetes Engine node as it
+// starts. An image a test runs with docker on the host, or one the instance
+// runs itself (cloudburrow prefetch's), is not one of them.
+var Workloads = []string{Busybox}
+
+// All are Refs and then Workloads: every image tools/sampleimage preloads.
+func All() []string { return append(append([]string{}, Refs...), Workloads...) }

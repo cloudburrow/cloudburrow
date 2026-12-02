@@ -1,6 +1,8 @@
 // Command sampleimage puts the test suites' helloworld-go images
-// (test/sampleimage.Refs) into a running instance's kind nodes before the
-// suites deploy them, so no test pulls them from ghcr.io (#2339).
+// (test/sampleimage.Refs) and the other images they deploy into a kind node
+// (test/sampleimage.Workloads) into a running instance's kind nodes before
+// the suites deploy them, so no test pulls them from ghcr.io (#2339) or
+// Docker Hub (#2390).
 //
 //	go run ./tools/sampleimage -cache "$RUNNER_TEMP/sample-image" -cluster "$CLOUDBURROW_TEST_CLUSTER"
 //
@@ -19,19 +21,29 @@
 // suites', not anything an instance runs, and Cloud Run has no such
 // preload; a developer's instance pulls them on first use as a user's
 // would. With -offline it refuses a cache miss instead of pulling.
+//
+// With -pull-in-throwaway a miss is pulled in a throwaway kind cluster of
+// its own (cloudburrow-sampleimage-*, the instance's node image), deleted
+// afterwards, instead of the instance's node: in CI the instance's nodes
+// are behind test/tools/kindblock's block (#2390), which refuses their
+// containerd a pull from outside the machine.
 package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"flag"
 	"fmt"
 	"io"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/cluster"
 	"github.com/cloudburrow/cloudburrow/internal/images"
 	"github.com/cloudburrow/cloudburrow/internal/prefetch"
 	"github.com/cloudburrow/cloudburrow/test/sampleimage"
@@ -53,6 +65,7 @@ func run(ctx context.Context, args []string, r prefetch.Runner, out io.Writer) e
 	dir := fs.String("cache", "", "the cache directory the archives are kept in (required)")
 	cluster := fs.String("cluster", os.Getenv("CLOUDBURROW_TEST_CLUSTER"), "the instance's kind cluster (default $CLOUDBURROW_TEST_CLUSTER)")
 	offline := fs.Bool("offline", false, "refuse an image the cache lacks rather than pull it")
+	throwaway := fs.Bool("pull-in-throwaway", false, "pull a miss in a throwaway kind cluster rather than the instance's node (whose egress the harness blocks)")
 	timeout := fs.Duration("timeout", 5*time.Minute, "how long the whole preload may take")
 	if err := fs.Parse(args); err != nil {
 		return err
@@ -62,7 +75,53 @@ func run(ctx context.Context, args []string, r prefetch.Runner, out io.Writer) e
 	}
 	ctx, cancel := context.WithTimeout(ctx, *timeout)
 	defer cancel()
-	return preload(ctx, preloader{Cache: prefetch.Cache{Dir: *dir}, Cluster: *cluster, Runner: r, Offline: *offline, Out: out}, sampleimage.Refs)
+	p := preloader{Cache: prefetch.Cache{Dir: *dir}, Cluster: *cluster, Runner: r, Offline: *offline, Out: out}
+	if *throwaway {
+		p.PullNode = throwawayNode(r)
+	}
+	return preload(ctx, p, sampleimage.All())
+}
+
+// throwawayNode starts a kind cluster of its own, of the instance's node
+// image, for a miss to be pulled in, as `cloudburrow prefetch` does; its
+// stop deletes it.
+func throwawayNode(r prefetch.Runner) func(ctx context.Context, instanceNode string) (string, func(), error) {
+	return func(ctx context.Context, instanceNode string) (string, func(), error) {
+		image, err := r.Run(ctx, "docker", "inspect", "--format", "{{.Config.Image}}", instanceNode)
+		if err != nil {
+			return "", nil, fmt.Errorf("the instance's node image: %w", err)
+		}
+		suffix := make([]byte, 4)
+		if _, err := rand.Read(suffix); err != nil {
+			return "", nil, err
+		}
+		dir, err := os.MkdirTemp("", "cloudburrow-sampleimage-")
+		if err != nil {
+			return "", nil, err
+		}
+		name := "cloudburrow-sampleimage-" + hex.EncodeToString(suffix)
+		c, err := cluster.New(cluster.Options{Name: name, NodeImage: strings.TrimSpace(image), Kubeconfig: filepath.Join(dir, "kubeconfig")})
+		if err != nil {
+			_ = os.RemoveAll(dir)
+			return "", nil, err
+		}
+		stop := func() {
+			dctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			_ = c.Delete(dctx)
+			_ = os.RemoveAll(dir)
+		}
+		if _, err := c.Ensure(ctx, ""); err != nil {
+			stop()
+			return "", nil, err
+		}
+		nodes, err := (&images.Loader{ClusterName: name, Runner: r}).Nodes(ctx)
+		if err != nil || len(nodes) == 0 {
+			stop()
+			return "", nil, fmt.Errorf("the throwaway cluster's node: %v", err)
+		}
+		return nodes[0], stop, nil
+	}
 }
 
 type preloader struct {
@@ -71,6 +130,9 @@ type preloader struct {
 	Runner  prefetch.Runner
 	Offline bool
 	Out     io.Writer
+	// PullNode, when set, is where a miss is pulled instead of the
+	// instance's first node (-pull-in-throwaway).
+	PullNode func(ctx context.Context, instanceNode string) (string, func(), error)
 }
 
 // Artifact is how a sample image is kept in the cache: a node image, as
@@ -115,8 +177,13 @@ func preload(ctx context.Context, p preloader, refs []string) error {
 			Platform: "linux/" + strings.TrimSpace(arch),
 			Out:      p.Out,
 		}
+		where := nodes[0]
+		if p.PullNode != nil {
+			pf.Node = func(ctx context.Context) (string, func(), error) { return p.PullNode(ctx, nodes[0]) }
+			where = "a throwaway kind cluster"
+		}
 		for _, a := range missing {
-			fmt.Fprintf(p.Out, "not cached: %s; pulling it once in %s\n", a.Ref, nodes[0])
+			fmt.Fprintf(p.Out, "not cached: %s; pulling it once in %s\n", a.Ref, where)
 		}
 		if err := pf.StoreNodeImages(ctx, missing); err != nil {
 			return err

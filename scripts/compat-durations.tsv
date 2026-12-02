@@ -1430,6 +1430,7 @@ run	c	TestHarnessGuards	5
 run	c	TestIAMConditionsOnServicePolicies	4
 run	c	TestIAMDeletedServiceAccountInOtherServicesPolicies	8
 run	c	TestIAMDeletedServiceAccountInRunShardPolicies	23
+run	c	TestKindNodesBlockGoogleAtTheNetworkLayer	35
 run	c	TestLoggingFilterAppHub	2
 run	c	TestPinnedToolsGainNoUnmappedEndpoint	5
 run	c	TestPythonAIPlatformVectorSearch	90

@@ -107,6 +107,9 @@ var compatEnvExceptions = map[string]string{
 	// The SDK suites' box (test/tools/sdkbox, #2174), built once by
 	// test-binaries; an instance has no binaries.
 	"CLOUDBURROW_TEST_SDKBOX": "host fixture: the prebuilt test/tools/sdkbox runner",
+	// The block round the instance's kind nodes (test/tools/kindblock,
+	// #2390): its directory, which the harness starts before up.
+	"CLOUDBURROW_TEST_KIND_EGRESS": "host fixture: test/tools/kindblock's directory (its logs and expected file)",
 }
 
 var compatVarRE = regexp.MustCompile(`CLOUDBURROW_TEST_[A-Z0-9_]*[A-Z0-9]`)
