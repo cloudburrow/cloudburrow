@@ -21,18 +21,14 @@ import (
 )
 
 // dataprocClusterUp creates a cluster and waits for it to run, deleting
-// it when the test ends.
+// it when the test ends (dataprocDeleteCluster).
 func dataprocClusterUp(t *testing.T, ctx context.Context, h *Harness, cc *dataproc.ClusterControllerClient, project, region string, c *dataprocpb.Cluster) *dataprocpb.Cluster {
 	t.Helper()
 	op, err := cc.CreateCluster(ctx, &dataprocpb.CreateClusterRequest{ProjectId: project, Region: region, Cluster: c})
 	if err != nil {
 		t.Fatalf("CreateCluster %s: %v", c.ClusterName, err)
 	}
-	t.Cleanup(func() {
-		if dop, err := cc.DeleteCluster(h.Context(), &dataprocpb.DeleteClusterRequest{ProjectId: project, Region: region, ClusterName: c.ClusterName}); err == nil {
-			_ = dop.Wait(h.Context())
-		}
-	})
+	t.Cleanup(func() { dataprocDeleteCluster(t, cc, project, region, c.ClusterName) })
 	got, err := op.Wait(ctx)
 	if err != nil {
 		t.Fatalf("CreateCluster %s: %v", c.ClusterName, err)
@@ -41,6 +37,55 @@ func dataprocClusterUp(t *testing.T, ctx context.Context, h *Harness, cc *datapr
 		t.Fatalf("cluster %s is %v", c.ClusterName, got.GetStatus())
 	}
 	return got
+}
+
+// dataprocDeleteCluster deletes a test's cluster and waits until it is
+// gone, failing the test when it is not: a cleanup that dropped
+// DeleteCluster's error and gave the delete and its wait one minute each
+// (Harness.Context) left a cluster and its node containers behind, unseen,
+// whenever either failed. A cluster with an operation still running is
+// refused (FAILED_PRECONDITION), as Google's is, so that is retried; one
+// already being deleted is waited for.
+func dataprocDeleteCluster(t *testing.T, cc *dataproc.ClusterControllerClient, project, region, name string) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Minute)
+	defer cancel()
+	req := &dataprocpb.DeleteClusterRequest{ProjectId: project, Region: region, ClusterName: name}
+	for {
+		op, err := cc.DeleteCluster(ctx, req)
+		if err == nil {
+			if err := op.Wait(ctx); err != nil && status.Code(err) != codes.NotFound {
+				t.Errorf("deleting the cluster %s: %v", name, err)
+				return
+			}
+			break
+		}
+		if status.Code(err) == codes.NotFound {
+			return
+		}
+		if status.Code(err) != codes.FailedPrecondition || ctx.Err() != nil {
+			t.Errorf("DeleteCluster %s: %v", name, err)
+			return
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(2 * time.Second):
+		}
+	}
+	for {
+		_, err := cc.GetCluster(ctx, &dataprocpb.GetClusterRequest{ProjectId: project, Region: region, ClusterName: name})
+		if status.Code(err) == codes.NotFound {
+			return
+		}
+		if ctx.Err() != nil {
+			t.Errorf("the cluster %s was not deleted: %v", name, err)
+			return
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(time.Second):
+		}
+	}
 }
 
 // dataprocRunJob submits a job and waits for it to end.
@@ -429,6 +474,10 @@ func TestDataprocDriverNodeGroups(t *testing.T) {
 		AuxiliaryNodeGroups: []*dataprocpb.AuxiliaryNodeGroup{{NodeGroupId: "-bad", NodeGroup: &dataprocpb.NodeGroup{Roles: []dataprocpb.NodeGroup_Role{dataprocpb.NodeGroup_DRIVER}}}}}}
 	if _, err := cc.CreateCluster(ctx, &dataprocpb.CreateClusterRequest{ProjectId: project, Region: region, Cluster: bad}); status.Code(err) != codes.InvalidArgument {
 		t.Errorf("a node group ID beginning with a hyphen: %v", err)
+		if err == nil {
+			// Accepted, it is a cluster of the test's to delete.
+			t.Cleanup(func() { dataprocDeleteCluster(t, cc, project, region, bad.ClusterName) })
+		}
 	}
 
 	c := dataprocClusterUp(t, ctx, h, cc, project, region, &dataprocpb.Cluster{ProjectId: project, ClusterName: name,

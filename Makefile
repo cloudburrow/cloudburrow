@@ -159,13 +159,17 @@ ONNX_PKGS := ./internal/admin/ ./internal/bigqueryfront/ ./internal/console/ ./i
 	./internal/localai/ ./internal/onnxmodel/... ./internal/onnxrunner/ ./internal/service/vertexai/ \
 	./internal/speaker/ ./internal/speech/ ./internal/speechconfig/ ./internal/videodecode/
 
-## onnx-compile: Build and vet the onnx-tagged CLI alone, without making the embedded binaries (CI's onnx job)
+## onnx-compile: Build and vet the onnx-tagged CLI alone, without making the embedded binaries
 .PHONY: onnx-compile
-onnx-compile: onnx-binary
+onnx-compile: onnx-binary onnx-vet
+
+## onnx-vet: Vet ONNX_PKGS and the CLI with -tags onnx, without building the binary (onnx.yml's vet job)
+.PHONY: onnx-vet
+onnx-vet: $(TOKENIZERS_LIB_DIR)/libtokenizers.a
 	CGO_ENABLED=1 CGO_LDFLAGS="-L$(abspath $(TOKENIZERS_LIB_DIR)) $(CGO_LDFLAGS)" \
 		go vet -tags onnx $(ONNX_PKGS) ./cmd/$(BINARY)/
 
-## onnx-binary: Build bin/cloudburrow-onnx alone, without vetting or making the embedded binaries (ci.yml's build-onnx job)
+## onnx-binary: Build bin/cloudburrow-onnx alone, without vetting or making the embedded binaries (ci.yml's build-onnx job, onnx.yml's build job)
 .PHONY: onnx-binary
 onnx-binary: $(TOKENIZERS_LIB_DIR)/libtokenizers.a
 	@mkdir -p $(BIN_DIR)

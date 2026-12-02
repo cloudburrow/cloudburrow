@@ -14,8 +14,10 @@ import (
 
 // TestGcloudAlloyDB (#2191, #2291 for the default version): gcloud alloydb, through gcloud-setup's
 // alloydb override alone, creates a cluster and its primary instance,
-// lists and describes them, creates a user and an on-demand backup, and
-// deletes everything; the official client reads back what gcloud made.
+// lists and describes them, turns advanced query insights on and off with
+// the --observability-config-* flags (#2353), creates a user and an
+// on-demand backup, and deletes everything; the official client reads
+// back what gcloud made.
 func TestGcloudAlloyDB(t *testing.T) {
 	h := New(t)
 	c := alloyDBClients(t, h)["grpc"] // skips without CLOUDBURROW_TEST_ALLOYDB
@@ -54,6 +56,27 @@ func TestGcloudAlloyDB(t *testing.T) {
 	run("instances", "create", "primary", "--cluster", id, "--region", "us-central1", "--instance-type", "PRIMARY", "--cpu-count", "2")
 	if out := run("instances", "describe", "primary", "--cluster", id, "--region", "us-central1", "--format", "value(state,instanceType)"); !strings.Contains(out, "READY") || !strings.Contains(out, "PRIMARY") {
 		t.Errorf("gcloud alloydb instances describe: %s", out)
+	}
+	// Advanced query insights (#2353) with gcloud's --observability-config-*
+	// flags: on a PostgreSQL 18 cluster without a restart ("A restart is
+	// not required for clusters compatible with PostgreSQL 18 or later"),
+	// so the instance is READY as soon as the update is accepted.
+	run("instances", "update", "primary", "--cluster", id, "--region", "us-central1", "--async", "--observability-config-enabled",
+		"--observability-config-track-active-queries", "--observability-config-max-query-string-length=20000",
+		"--observability-config-query-plans-per-minute=50", "--observability-config-record-application-tags")
+	in, err := c.GetInstance(ctx, &alloydbpb.GetInstanceRequest{Name: name + "/instances/primary"})
+	if o := in.GetObservabilityConfig(); err != nil || in.GetState() != alloydbpb.Instance_READY || !o.GetEnabled() || !o.GetTrackActiveQueries() ||
+		o.GetMaxQueryStringLength() != 20000 || o.GetQueryPlansPerMinute() != 50 || !o.GetRecordApplicationTags() || !o.GetTrackWaitEvents() {
+		t.Errorf("after gcloud alloydb instances update --observability-config-enabled: %v, %v (%v)", in.GetState(), o, err)
+	}
+	if out := run("instances", "describe", "primary", "--cluster", id, "--region", "us-central1",
+		"--format", "value(observabilityConfig.enabled,observabilityConfig.maxQueryStringLength,observabilityConfig.trackWaitEventTypes)"); strings.Join(strings.Fields(out), " ") != "True 20000 True" {
+		t.Errorf("gcloud alloydb instances describe's observabilityConfig: %q", out)
+	}
+	run("instances", "update", "primary", "--cluster", id, "--region", "us-central1", "--no-observability-config-enabled")
+	if in, err := c.GetInstance(ctx, &alloydbpb.GetInstanceRequest{Name: name + "/instances/primary"}); err != nil || in.GetObservabilityConfig().GetEnabled() ||
+		in.GetState() != alloydbpb.Instance_READY {
+		t.Errorf("after --no-observability-config-enabled: %v (%v)", in.GetObservabilityConfig(), err)
 	}
 	run("users", "create", "app", "--cluster", id, "--region", "us-central1", "--password", "app-pw", "--db-roles", "alloydbsuperuser")
 	if out := run("users", "list", "--cluster", id, "--region", "us-central1", "--format", "value(name)"); !strings.Contains(out, "/users/app") {

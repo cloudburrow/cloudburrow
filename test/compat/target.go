@@ -97,6 +97,7 @@ var targetEndpoints = []targetEndpoint{
 	{"GKE", envKey("CLOUDBURROW_GKE_ENDPOINT")},
 	{"ANALYTICSHUB", envKey("CLOUDBURROW_ANALYTICSHUB_ENDPOINT")},
 	{"COMPUTE", envKey("CLOUDBURROW_COMPUTE_ENDPOINT")},
+	{"CLOUDDNS", envKey("CLOUDBURROW_CLOUDDNS_SERVER")},
 	{"DATATRANSFER", envKey("CLOUDBURROW_DATATRANSFER_ENDPOINT")},
 	{"FIREBASERULES", envKey("CLOUDBURROW_FIREBASERULES_ENDPOINT")},
 	{"WORKFLOWS", envKey("CLOUDBURROW_WORKFLOWS_ENDPOINT")},
@@ -111,6 +112,9 @@ var targetEndpoints = []targetEndpoint{
 	{"ALLOYDB_TLS", envKey("CLOUDBURROW_ALLOYDB_TLS_ENDPOINT")},
 	{"ALLOYDB_CA", envKey("CLOUDBURROW_ALLOYDB_CA_FILE")},
 	{"FILESTORE", envKey("CLOUDBURROW_FILESTORE_ENDPOINT")},
+	{"MANAGEDKAFKA", envKey("CLOUDBURROW_MANAGEDKAFKA_ENDPOINT")},
+	{"MANAGEDKAFKA_BROKERS", envKey("CLOUDBURROW_MANAGEDKAFKA_BROKERS")},
+	{"MANAGEDKAFKA_CA", envKey("CLOUDBURROW_MANAGEDKAFKA_CA_FILE")},
 	{"TRACE", envKey("CLOUDBURROW_TRACE_ENDPOINT")},
 }
 
@@ -268,6 +272,10 @@ var gcloudOverrides = []struct {
 	{"container", []string{"GKE"}},
 	{"monitoring", []string{"MONITORING"}},
 	{"compute", []string{"COMPUTE"}},
+	// Cloud DNS (#2350), on the Compute port under /dns/v1/.
+	{"dns", []string{"COMPUTE"}},
+	// Service Directory (#2357), on the Compute port under /servicedirectory/.
+	{"servicedirectory", []string{"COMPUTE"}},
 	{"workflows", []string{"WORKFLOWS"}},
 	{"workflowexecutions", []string{"WORKFLOWS"}},
 	{"parametermanager", []string{"PARAMETERMANAGER"}},
@@ -278,6 +286,8 @@ var gcloudOverrides = []struct {
 	{"dataflow", []string{"DATAFLOW"}},
 	// Database Migration Service (#2252): gcloud database-migration's REST.
 	{"datamigration", []string{"DATAMIGRATION"}},
+	// Managed Service for Apache Kafka (#2358): gcloud managed-kafka's REST.
+	{"managedkafka", []string{"MANAGEDKAFKA"}},
 	{"alloydb", []string{"ALLOYDB"}},
 	{"file", []string{"FILESTORE"}},
 	// Bigtable's admin REST API, on the Bigtable front's port (#1440).

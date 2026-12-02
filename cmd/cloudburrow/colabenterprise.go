@@ -194,6 +194,10 @@ type colabPipelines struct {
 	// live is the instance's bound addresses (Artifact Registry's Run
 	// port, BigQuery), vertexjobs.go.
 	live func() map[string]string
+	// dataflow is the instance's Dataflow, whose launcher runs GCPC's
+	// DataflowPythonJobOp programs (vertexjobs.go, #2362); nil when it
+	// is not served.
+	dataflow *dataflowService
 }
 
 func (p colabPipelines) bin() string {

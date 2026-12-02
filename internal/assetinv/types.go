@@ -1,0 +1,120 @@
+package assetinv
+
+import (
+	"fmt"
+	"regexp"
+	"strings"
+)
+
+// GoogleTypes are asset types Google's supported asset types page lists
+// (read 2026-12-01) for the services CloudBurrow serves, whether or not a
+// source reports them yet: an assetTypes regular expression is refused
+// only when it matches none of these or of the registry's, as Google
+// refuses one that matches no supported type. The types no source reports
+// are in docs/gaps.md.
+var GoogleTypes = []string{
+	"apps.k8s.io/DaemonSet", "apps.k8s.io/Deployment", "apps.k8s.io/ReplicaSet", "apps.k8s.io/StatefulSet",
+	"artifactregistry.googleapis.com/DockerImage", "artifactregistry.googleapis.com/Repository",
+	"bigquery.googleapis.com/Dataset", "bigquery.googleapis.com/Model", "bigquery.googleapis.com/Routine",
+	"bigquery.googleapis.com/RowAccessPolicy", "bigquery.googleapis.com/Table",
+	"bigtableadmin.googleapis.com/AppProfile", "bigtableadmin.googleapis.com/Backup", "bigtableadmin.googleapis.com/Cluster",
+	"bigtableadmin.googleapis.com/Instance", "bigtableadmin.googleapis.com/Table",
+	"cloudfunctions.googleapis.com/CloudFunction", "cloudfunctions.googleapis.com/Function",
+	"cloudkms.googleapis.com/CryptoKey", "cloudkms.googleapis.com/CryptoKeyVersion", "cloudkms.googleapis.com/EkmConnection",
+	"cloudkms.googleapis.com/ImportJob", "cloudkms.googleapis.com/KeyHandle", "cloudkms.googleapis.com/KeyRing",
+	"cloudresourcemanager.googleapis.com/Folder", "cloudresourcemanager.googleapis.com/Lien",
+	"cloudresourcemanager.googleapis.com/Organization", "cloudresourcemanager.googleapis.com/Project",
+	"cloudresourcemanager.googleapis.com/TagBinding", "cloudresourcemanager.googleapis.com/TagKey",
+	"cloudresourcemanager.googleapis.com/TagValue",
+	"cloudtasks.googleapis.com/Queue",
+	"compute.googleapis.com/Address", "compute.googleapis.com/Autoscaler", "compute.googleapis.com/BackendBucket",
+	"compute.googleapis.com/BackendService", "compute.googleapis.com/Disk", "compute.googleapis.com/ExternalVpnGateway",
+	"compute.googleapis.com/Firewall", "compute.googleapis.com/FirewallPolicy", "compute.googleapis.com/ForwardingRule",
+	"compute.googleapis.com/GlobalAddress", "compute.googleapis.com/GlobalForwardingRule", "compute.googleapis.com/HealthCheck",
+	"compute.googleapis.com/HttpHealthCheck", "compute.googleapis.com/HttpsHealthCheck", "compute.googleapis.com/Image",
+	"compute.googleapis.com/Instance", "compute.googleapis.com/InstanceGroup", "compute.googleapis.com/InstanceGroupManager",
+	"compute.googleapis.com/InstanceTemplate", "compute.googleapis.com/InstantSnapshot", "compute.googleapis.com/Interconnect",
+	"compute.googleapis.com/InterconnectAttachment", "compute.googleapis.com/MachineImage", "compute.googleapis.com/Network",
+	"compute.googleapis.com/NetworkAttachment", "compute.googleapis.com/NetworkEndpointGroup", "compute.googleapis.com/NodeGroup",
+	"compute.googleapis.com/NodeTemplate", "compute.googleapis.com/PacketMirroring", "compute.googleapis.com/Project",
+	"compute.googleapis.com/RegionBackendService", "compute.googleapis.com/RegionDisk", "compute.googleapis.com/Reservation",
+	"compute.googleapis.com/ResourcePolicy", "compute.googleapis.com/Route", "compute.googleapis.com/Router",
+	"compute.googleapis.com/SecurityPolicy", "compute.googleapis.com/ServiceAttachment", "compute.googleapis.com/Snapshot",
+	"compute.googleapis.com/SslCertificate", "compute.googleapis.com/SslPolicy", "compute.googleapis.com/StoragePool",
+	"compute.googleapis.com/Subnetwork", "compute.googleapis.com/TargetGrpcProxy", "compute.googleapis.com/TargetHttpProxy",
+	"compute.googleapis.com/TargetHttpsProxy", "compute.googleapis.com/TargetInstance", "compute.googleapis.com/TargetPool",
+	"compute.googleapis.com/TargetSslProxy", "compute.googleapis.com/TargetTcpProxy", "compute.googleapis.com/TargetVpnGateway",
+	"compute.googleapis.com/UrlMap", "compute.googleapis.com/VpnGateway", "compute.googleapis.com/VpnTunnel",
+	"container.googleapis.com/Cluster", "container.googleapis.com/NodePool",
+	"iam.googleapis.com/Role", "iam.googleapis.com/ServiceAccount", "iam.googleapis.com/ServiceAccountKey",
+	"iam.googleapis.com/WorkforcePool", "iam.googleapis.com/WorkforcePoolProvider", "iam.googleapis.com/WorkloadIdentityPool",
+	"iam.googleapis.com/WorkloadIdentityPoolProvider",
+	"k8s.io/Namespace", "k8s.io/Node", "k8s.io/Pod", "k8s.io/Service", "k8s.io/ServiceAccount",
+	"logging.googleapis.com/LogBucket", "logging.googleapis.com/LogMetric", "logging.googleapis.com/LogSink",
+	"orgpolicy.googleapis.com/Policy",
+	"pubsub.googleapis.com/Schema", "pubsub.googleapis.com/Snapshot", "pubsub.googleapis.com/Subscription", "pubsub.googleapis.com/Topic",
+	"rbac.authorization.k8s.io/ClusterRole", "rbac.authorization.k8s.io/ClusterRoleBinding",
+	"rbac.authorization.k8s.io/Role", "rbac.authorization.k8s.io/RoleBinding",
+	"run.googleapis.com/DomainMapping", "run.googleapis.com/Execution", "run.googleapis.com/Job",
+	"run.googleapis.com/Revision", "run.googleapis.com/Service",
+	"secretmanager.googleapis.com/Secret", "secretmanager.googleapis.com/SecretVersion",
+	"spanner.googleapis.com/Backup", "spanner.googleapis.com/Database", "spanner.googleapis.com/Instance",
+	"sqladmin.googleapis.com/Backup", "sqladmin.googleapis.com/BackupRun", "sqladmin.googleapis.com/Instance",
+	"storage.googleapis.com/Bucket",
+}
+
+// literalType is an asset type written out, not a pattern.
+var literalType = regexp.MustCompile(`^[a-z0-9.-]+\.(googleapis\.com|k8s\.io)/[A-Za-z0-9]+$`)
+
+// TypeFilter is a request's assetTypes: nil matches every type.
+type TypeFilter struct {
+	res []*regexp.Regexp
+}
+
+// Matches reports whether t is one of the filter's types.
+func (f *TypeFilter) Matches(t string) bool {
+	if f == nil || len(f.res) == 0 {
+		return true
+	}
+	for _, re := range f.res {
+		if re.MatchString(t) {
+			return true
+		}
+	}
+	return false
+}
+
+// Empty is whether the filter keeps every type.
+func (f *TypeFilter) Empty() bool { return f == nil || len(f.res) == 0 }
+
+// ParseTypes reads assetTypes: each an asset type or an RE2 regular
+// expression matched against the whole type ("compute.googleapis.com.*",
+// ".*Instance"); one that matches no supported type is refused, as
+// Google refuses it.
+func ParseTypes(types []string, known []string) (*TypeFilter, error) {
+	f := &TypeFilter{}
+	for _, t := range types {
+		t = strings.TrimSpace(t)
+		if t == "" {
+			continue
+		}
+		re, err := regexp.Compile("^(?:" + t + ")$")
+		if err != nil {
+			return nil, fmt.Errorf("Invalid asset type %q: it is not a valid regular expression: %v", t, err)
+		}
+		if !literalType.MatchString(t) {
+			found := false
+			for _, k := range append(append([]string(nil), known...), GoogleTypes...) {
+				if re.MatchString(k) {
+					found = true
+					break
+				}
+			}
+			if !found {
+				return nil, fmt.Errorf("Invalid asset type %q: it matches no supported asset type.", t)
+			}
+		}
+		f.res = append(f.res, re)
+	}
+	return f, nil
+}

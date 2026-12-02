@@ -73,6 +73,8 @@ func cliEndpointVar(service string) string {
 		return "CLOUDBURROW_DATAFLOW_ENDPOINT"
 	case "datamigration":
 		return "CLOUDBURROW_DATAMIGRATION_ENDPOINT"
+	case "managedkafka":
+		return "CLOUDBURROW_MANAGEDKAFKA_ENDPOINT"
 	case "trace":
 		return "CLOUDBURROW_TRACE_ENDPOINT"
 	case "gke":

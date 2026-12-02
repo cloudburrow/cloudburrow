@@ -534,6 +534,11 @@ func alloyDBSampledText(typ string) string {
 		return " After sampling, data is not visible for up to 150 seconds."
 	case AlloyDBQuotaLimit:
 		return " Sampled every 60 seconds. After sampling, data is not visible for up to 150 seconds."
+	case AlloyDBVersion:
+		// Google's description says nothing of sampling (#2261).
+		return ""
+	case AlloyDBNodeTuplesWritten:
+		return " Sampled every 60 seconds. After sampling, data is not visible for up to 60 seconds."
 	}
 	return alloyDBSampled
 }

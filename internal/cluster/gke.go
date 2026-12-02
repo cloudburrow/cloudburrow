@@ -14,6 +14,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 )
@@ -35,6 +36,23 @@ type GKE struct {
 	Dir string
 	// Runner executes kind, docker and kubectl; nil uses the real one.
 	Runner Runner
+
+	podMu sync.Mutex
+	// podRanges are the pod ranges the next Create makes clusters with,
+	// by kind name (SetPodRange).
+	podRanges map[string]string
+}
+
+// SetPodRange is the pod range (kind's podSubnet) the next Create of kind
+// makes it with: the Kubernetes Engine cluster's cluster_ipv4_cidr
+// (#2365).
+func (g *GKE) SetPodRange(kind, cidr string) {
+	g.podMu.Lock()
+	defer g.podMu.Unlock()
+	if g.podRanges == nil {
+		g.podRanges = map[string]string{}
+	}
+	g.podRanges[kind] = cidr
 }
 
 // poolLabel marks the node containers of a node pool.
@@ -72,7 +90,10 @@ func (g *GKE) Create(ctx context.Context, kind, image string, standard bool) (GK
 	}
 	// A second API server port, published unused, is the address a
 	// rotation moves the endpoint to (gkerotation.go).
-	cfg, err := WriteConfig(filepath.Join(g.Dir, kind), []PortMapping{{HostPort: 0, NodePort: spareAPIPort}})
+	g.podMu.Lock()
+	pods := g.podRanges[kind]
+	g.podMu.Unlock()
+	cfg, err := WriteConfigPods(filepath.Join(g.Dir, kind), []PortMapping{{HostPort: 0, NodePort: spareAPIPort}}, pods)
 	if err != nil {
 		return GKEAccess{}, err
 	}
@@ -466,4 +487,33 @@ func (g *GKE) FreeBytes() (uint64, error) {
 		dir = parent
 	}
 	return 0, fmt.Errorf("cannot read the free space of %s", g.Dir)
+}
+
+// NodeNet is a cluster's node as its VPC network sees it (#2365): its
+// name, node pool and zone (its labels), its pod range and its address on
+// Docker's network.
+type NodeNet struct {
+	Name, Pool, Zone, PodCIDR, IP string
+}
+
+// NodeNets are kind's nodes that belong to a node pool.
+func (g *GKE) NodeNets(ctx context.Context, kind string) ([]NodeNet, error) {
+	out, err := g.runner().Run(ctx, "kubectl", "--kubeconfig", g.kubeconfig(kind), "get", "nodes", "-o",
+		`jsonpath={range .items[*]}{.metadata.name}|{.metadata.labels.cloud\.google\.com/gke-nodepool}|{.metadata.labels.topology\.kubernetes\.io/zone}|{.spec.podCIDR}|{.status.addresses[?(@.type=="InternalIP")].address}{"\n"}{end}`)
+	if err != nil {
+		return nil, err
+	}
+	return parseNodeNets(out), nil
+}
+
+func parseNodeNets(out string) []NodeNet {
+	var nodes []NodeNet
+	for _, l := range strings.Split(out, "\n") {
+		f := strings.Split(strings.TrimSpace(l), "|")
+		if len(f) != 5 || f[0] == "" || f[1] == "" || f[2] == "" || f[3] == "" || f[4] == "" {
+			continue
+		}
+		nodes = append(nodes, NodeNet{Name: f[0], Pool: f[1], Zone: f[2], PodCIDR: f[3], IP: strings.Fields(f[4])[0]})
+	}
+	return nodes
 }

@@ -1,6 +1,7 @@
 package bigqueryfront
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -67,6 +68,14 @@ import (
 // that such a table "can be queried with" the clause). JOIN_ANY met by an
 // outer join and JOIN_ALL alongside one follow each join_condition's
 // wording, a NATURAL join is a syntax error (checkJoinRestriction).
+//
+// #1589 (docs re-read 2026-11-30): a SELECT WITH DIFFERENTIAL_PRIVACY of
+// more than one view with a differential_privacy_policy, which the v2
+// DifferentialPrivacyPolicy documents ("multiple charge attempts if a single
+// query references multiple views"), joined on the privacy unit column
+// (dpJoinedOnUnits) and each view's budget charged (dpCompute); one privacy
+// method per policy, never switched on a view, none on a materialized view
+// (privacyPolicyOneOf, privacyPolicySwitch).
 //
 // What the front cannot check is refused 501, never run as if the table
 // had no policy, BigQuery documenting none of it (analysis-rules,
@@ -398,17 +407,14 @@ func (f front) enforcePrivacy(w http.ResponseWriter, r *http.Request, q queryOpt
 		s := stmts[0]
 		finals := make([]string, len(spans))
 		for k, sp := range spans {
-			if len(spanReads[k]) > 1 {
-				return refuse("Not implemented here: a SELECT WITH DIFFERENTIAL_PRIVACY of more than one table or view " +
-					"with a differential_privacy_policy. Nothing was run.")
+			if msg, unsupported := dpJoinedOnUnits(spanReads[k]); unsupported {
+				return refuse(msg)
+			} else if msg != "" {
+				return fail(msg)
 			}
-			var at *privacyRead
-			if len(spanReads[k]) == 1 {
-				at = &spanReads[k][0]
-			}
-			final, fl := f.dpResult(r, q, s[sp[0]:sp[1]], at)
+			final, fl := f.dpResult(r, q, s[sp[0]:sp[1]], spanReads[k])
 			if fl != nil {
-				f.dpFail(w, r, q, insert, at, fl)
+				f.dpFail(w, r, q, insert, spanReads[k], fl)
 				return true
 			}
 			finals[k] = final
@@ -428,15 +434,12 @@ func (f front) enforcePrivacy(w http.ResponseWriter, r *http.Request, q queryOpt
 			return refuse("Not implemented here: SELECT WITH DIFFERENTIAL_PRIVACY in a script; CloudBurrow carries it " +
 				"out as a lone query. Nothing was run.")
 		}
-		if len(dpReads) > 1 {
-			return refuse("Not implemented here: a SELECT WITH DIFFERENTIAL_PRIVACY of more than one table or view " +
-				"with a differential_privacy_policy. Nothing was run.")
+		if msg, unsupported := dpJoinedOnUnits(dpReads); unsupported {
+			return refuse(msg)
+		} else if msg != "" {
+			return fail(msg)
 		}
-		var at *privacyRead
-		if len(dpReads) == 1 {
-			at = &dpReads[0]
-		}
-		f.enforceDifferentialPrivacy(w, r, q, insert, s, at)
+		f.enforceDifferentialPrivacy(w, r, q, insert, s, dpReads)
 		return true
 	}
 	var rewrite []token
@@ -800,30 +803,17 @@ func readAlias(tr tableRead) string {
 	return tr.table
 }
 
-// checkJoinRestriction checks p's read against its join restriction
-// policy, in the FROM clause that reads it (a subquery's, #1502): msg is
-// BigQuery's 400, or, when unsupported, a 501's.
-//
-// A join that is not INNER (LEFT, RIGHT, FULL, CROSS, a comma) follows what
-// the analysis rules document of each join_condition (#1502): JOIN_BLOCKED
-// "can't be joined along any column"; JOIN_NOT_REQUIRED allows any join
-// whose columns are join_allowed_columns ("If a join is used, only the
-// columns in join_allowed_columns can be used"), a CROSS JOIN or comma join
-// using none of them; JOIN_ALL's columns "must be inner joined upon", so an
-// outer join's do not count.
-//
-// #1517: JOIN_ANY's "At least one column in join_allowed_columns must be
-// joined upon" names no kind of join, so a LEFT, RIGHT or FULL join upon an
-// allowed column meets it (UNVERIFIED: the list overlap rule's summary,
-// Docs re-read 2026-10-17, still unanswered: https://docs.cloud.google.com/bigquery/docs/analysis-rules
-// "Only overlapping rows can be queried after a join operation", is not
-// measured against an outer join); JOIN_ALL met by its INNER JOIN allows
-// other joins too, by the same wording, each still checked against the
-// restricted columns (UNVERIFIED). A NATURAL join is BigQuery's syntax
-// Docs re-read 2026-10-17, still unanswered: https://docs.cloud.google.com/bigquery/docs/analysis-rules
-// error: NATURAL is a reserved keyword (lexical#reserved_keywords) and the
-// join operation has no NATURAL form (query-syntax#join_types).
-func checkJoinRestriction(p privacyRead) (msg string, unsupported bool) {
+// readJoins are the joins of a read's FROM clause, at its depth.
+type readJoins struct {
+	used                         map[string]bool // its columns inner joined upon
+	outer                        map[string]bool // joined upon by a join that is not INNER
+	joined, outerJoin, crossJoin bool
+	from                         int // the FROM clause's token
+}
+
+// joinsOf reads the joins of p's FROM clause; msg is why it cannot,
+// unsupported when a 501's.
+func joinsOf(p privacyRead) (out readJoins, msg string, unsupported bool) {
 	s := p.tr.stmt
 	depth := privacyDepths(s)
 	base := depth[p.tr.at]
@@ -836,7 +826,7 @@ func checkJoinRestriction(p privacyRead) (msg string, unsupported bool) {
 		}
 	}
 	if from < 0 {
-		return privacyRefusal("a read outside a FROM clause", p.name), true
+		return out, privacyRefusal("a read outside a FROM clause", p.name), true
 	}
 	end := len(s)
 	for j := from + 1; j < len(s); j++ {
@@ -880,7 +870,7 @@ func checkJoinRestriction(p privacyRead) (msg string, unsupported bool) {
 		case t.punct(","):
 			crossJoin = true
 		case t.is("NATURAL"):
-			return "Syntax error: Unexpected keyword NATURAL", false
+			return out, "Syntax error: Unexpected keyword NATURAL", false
 		case t.is("LEFT") || t.is("RIGHT") || t.is("FULL") || t.is("CROSS"):
 			kind = strings.ToUpper(t.text)
 		case t.is("JOIN"):
@@ -907,6 +897,38 @@ func checkJoinRestriction(p privacyRead) (msg string, unsupported bool) {
 			j = k - 1
 		}
 	}
+	return readJoins{used: used, outer: outer, joined: joined, outerJoin: outerJoin, crossJoin: crossJoin, from: from}, "", false
+}
+
+// checkJoinRestriction checks p's read against its join restriction
+// policy, in the FROM clause that reads it (a subquery's, #1502): msg is
+// BigQuery's 400, or, when unsupported, a 501's.
+//
+// A join that is not INNER (LEFT, RIGHT, FULL, CROSS, a comma) follows what
+// the analysis rules document of each join_condition (#1502): JOIN_BLOCKED
+// "can't be joined along any column"; JOIN_NOT_REQUIRED allows any join
+// whose columns are join_allowed_columns ("If a join is used, only the
+// columns in join_allowed_columns can be used"), a CROSS JOIN or comma join
+// using none of them; JOIN_ALL's columns "must be inner joined upon", so an
+// outer join's do not count.
+//
+// #1517: JOIN_ANY's "At least one column in join_allowed_columns must be
+// joined upon" names no kind of join, so a LEFT, RIGHT or FULL join upon an
+// allowed column meets it (UNVERIFIED: the list overlap rule's summary,
+// Docs re-read 2026-10-17, still unanswered: https://docs.cloud.google.com/bigquery/docs/analysis-rules
+// "Only overlapping rows can be queried after a join operation", is not
+// measured against an outer join); JOIN_ALL met by its INNER JOIN allows
+// other joins too, by the same wording, each still checked against the
+// restricted columns (UNVERIFIED). A NATURAL join is BigQuery's syntax
+// Docs re-read 2026-10-17, still unanswered: https://docs.cloud.google.com/bigquery/docs/analysis-rules
+// error: NATURAL is a reserved keyword (lexical#reserved_keywords) and the
+// join operation has no NATURAL form (query-syntax#join_types).
+func checkJoinRestriction(p privacyRead) (msg string, unsupported bool) {
+	j, msg, unsupported := joinsOf(p)
+	if msg != "" {
+		return msg, unsupported
+	}
+	used, outer, joined, outerJoin, crossJoin := j.used, j.outer, j.joined, j.outerJoin, j.crossJoin
 	allowed := map[string]bool{}
 	for _, c := range p.pol.allowed {
 		allowed[strings.ToLower(c)] = true
@@ -1120,4 +1142,171 @@ func mustUseClause(p privacyPolicy) string {
 		return "AGGREGATION_THRESHOLD"
 	}
 	return ""
+}
+
+// dpJoinedOnUnits checks reads, a SELECT WITH DIFFERENTIAL_PRIVACY's reads
+// of tables or views with a differential_privacy_policy, when there is more
+// than one (#1589). BigQuery documents such a query: "There might be
+// multiple charge attempts if a single query references multiple views. In
+// this case there must be sufficient budget for all charges or the query is
+// rejected" (the v2 DifferentialPrivacyPolicy's epsilonBudget and
+// deltaBudget; dpCompute charges each). How they are joined is GoogleSQL's
+// rule (differential-privacy#dp_from_rules), which BigQuery's pages do not
+// restate: "If the FROM clause contains multiple differentially private
+// table expressions, then all joins between those relations must include
+// the privacy unit column name in the join predicate or an error is
+// returned", and "Cross joins are disallowed between two differentially
+// private table expressions". Both are 400, in CloudBurrow's wording
+// (UNVERIFIED, docs re-read 2026-11-30:
+// https://docs.cloud.google.com/bigquery/docs/differential-privacy). Reads in
+// different FROM clauses (one in a subquery of the other's) are 501.
+func dpJoinedOnUnits(reads []privacyRead) (msg string, unsupported bool) {
+	if len(reads) < 2 {
+		return "", false
+	}
+	var from int
+	for k, p := range reads {
+		j, msg, unsupported := joinsOf(p)
+		if msg != "" {
+			return msg, unsupported
+		}
+		if k == 0 {
+			from = j.from
+		} else if j.from != from || !sameStatement(p.tr.stmt, reads[0].tr.stmt) {
+			return privacyRefusal("a SELECT WITH DIFFERENTIAL_PRIVACY whose reads of tables or views with a "+
+				"differential_privacy_policy are in different FROM clauses", p.name), true
+		}
+	}
+	// A cross join (CROSS JOIN, or a comma) whose right side is a read
+	// with a policy, after another.
+	s := reads[0].tr.stmt
+	depth := privacyDepths(s)
+	base := depth[from]
+	isRead := map[int]bool{}
+	for _, p := range reads {
+		isRead[p.tr.at] = true
+	}
+	seen, cross := false, false
+	for j := from + 1; j < len(s) && depth[j] >= base; j++ {
+		if depth[j] != base {
+			continue
+		}
+		t := s[j]
+		if t.is("WHERE") || t.is("GROUP") || t.is("HAVING") || t.is("ORDER") || t.is("LIMIT") || t.is("QUALIFY") ||
+			t.is("WINDOW") || t.is("UNION") || t.is("INTERSECT") || t.is("EXCEPT") {
+			break
+		}
+		switch {
+		case t.punct(",") || t.is("CROSS"):
+			cross = true
+		case t.is("JOIN") && !s[j-1].is("CROSS"):
+			cross = false
+		case isRead[j]:
+			if seen && cross {
+				return "Cross joins are disallowed between two differentially private table expressions, since they " +
+					"aren't joined on the privacy unit column.", false
+			}
+			seen = true
+		}
+	}
+	for _, p := range reads {
+		j, _, _ := joinsOf(p)
+		unit := strings.ToLower(p.pol.dpPolicy.unit)
+		if !j.used[unit] && !j.outer[unit] {
+			return "All joins between tables or views with a differential_privacy_policy must include the privacy " +
+				"unit column in the join predicate: " + p.name + " is not joined on " + p.pol.dpPolicy.unit + ".", false
+		}
+	}
+	return "", false
+}
+
+// sameStatement reports whether a and b are the same statement's tokens.
+func sameStatement(a, b []token) bool {
+	return len(a) == len(b) && (len(a) == 0 || &a[0] == &b[0])
+}
+
+// privacyMethods reports which of the two privacy methods text, a
+// privacy_policy's JSON (the DDL's snake case or the resource's camel
+// case), sets.
+func privacyMethods(text string) (at, dp bool) {
+	var raw map[string]json.RawMessage
+	if json.Unmarshal([]byte(text), &raw) != nil {
+		return false, false
+	}
+	set := func(names ...string) bool {
+		for _, n := range names {
+			if v, ok := raw[n]; ok && string(bytes.TrimSpace(v)) != "null" {
+				return true
+			}
+		}
+		return false
+	}
+	return set("aggregation_threshold_policy", "aggregationThresholdPolicy"),
+		set("differential_privacy_policy", "differentialPrivacyPolicy")
+}
+
+// privacyPolicyOneOf is why text, a privacy_policy set on a table or view,
+// is refused (400), or "": "Only one of the privacy methods is allowed per
+// data source object" (the v2 PrivacyPolicy, whose aggregation threshold
+// and differential privacy policies are a oneof; the join restriction
+// policy "is outside of the one of policies, since this policy can be set
+// along with other policies"). The wording is CloudBurrow's (UNVERIFIED,
+// docs re-read 2026-11-30:
+// https://docs.cloud.google.com/bigquery/docs/reference/rest/v2/tables).
+func privacyPolicyOneOf(text string) string {
+	if at, dp := privacyMethods(text); at && dp {
+		return "Invalid privacy_policy: only one of aggregation_threshold_policy and differential_privacy_policy " +
+			"can be set; join_restriction_policy can be set along with either."
+	}
+	return ""
+}
+
+// privacyPolicySwitch is why a view's privacy policy old may not become
+// next (400), or "": "If you've already added an analysis rule to a view,
+// you can't switch between aggregation threshold analysis rules and
+// differential privacy analysis rules" (analysis-rules#limitations). A
+// policy removed, or one of the same method changed, is allowed; so is a
+// view made again (CREATE OR REPLACE VIEW), a new view. The wording is
+// CloudBurrow's (UNVERIFIED, docs re-read 2026-11-30:
+// https://docs.cloud.google.com/bigquery/docs/analysis-rules).
+func privacyPolicySwitch(name, old, next string) string {
+	if msg := privacyPolicyOneOf(next); msg != "" {
+		return msg
+	}
+	oldAT, oldDP := privacyMethods(old)
+	newAT, newDP := privacyMethods(next)
+	switch {
+	case oldAT && newDP:
+		return "Invalid privacy_policy: " + name + " has an aggregation threshold analysis rule; you can't switch " +
+			"between aggregation threshold analysis rules and differential privacy analysis rules."
+	case oldDP && newAT:
+		return "Invalid privacy_policy: " + name + " has a differential privacy analysis rule; you can't switch " +
+			"between aggregation threshold analysis rules and differential privacy analysis rules."
+	}
+	return ""
+}
+
+// restPolicyRefusal is why a tables.insert, or with update a tables.update
+// or tables.patch, of dataset.table whose body is raw is refused (400) for
+// its view.privacyPolicy, or "": both privacy methods in it
+// (privacyPolicyOneOf), or, of a view that has one, the other's
+// (privacyPolicySwitch).
+func (f front) restPolicyRefusal(r *http.Request, dataset, table string, raw []byte, update bool) string {
+	var body struct {
+		View *struct {
+			PrivacyPolicy json.RawMessage `json:"privacyPolicy"`
+		} `json:"view"`
+	}
+	if json.Unmarshal(raw, &body) != nil || body.View == nil || len(body.View.PrivacyPolicy) == 0 {
+		return ""
+	}
+	next := string(body.View.PrivacyPolicy)
+	if !update {
+		return privacyPolicyOneOf(next)
+	}
+	old := ""
+	if meta, ok := f.metaOf(r, dataset, table); ok {
+		old = f.privacyOf(projectOf(f.base), dataset, table, meta)
+	}
+	return privacyPolicySwitch(dataset+"."+table, old, next)
 }

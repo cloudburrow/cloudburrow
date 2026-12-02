@@ -290,6 +290,11 @@ func subscriptionEditForm(s *pubsubpb.Subscription) *console.EditForm {
 		fields = append(fields,
 			field("pushEndpoint", s.GetPushConfig().GetPushEndpoint()),
 			field("pushAttributes", console.FormatMap(s.GetPushConfig().GetAttributes())))
+		// Enable authentication and Enable payload unwrapping (#2341).
+		auth := pushAuthDefaults(s.GetPushConfig())
+		for _, n := range pushAuthKeys {
+			fields = append(fields, field(n, auth[n]))
+		}
 	} else {
 		delivery.Options = []string{deliveryType(s)}
 		delivery.Immutable = true

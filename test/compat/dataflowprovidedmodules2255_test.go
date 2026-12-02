@@ -127,7 +127,7 @@ func TestDataflowProvidedFlexModules(t *testing.T) {
 		src := newJDBCSource(t, h, ctx, project, suffix)
 		out := table(t, "postgres")
 		done(t, ctx, c, project, "PostgreSQL_to_BigQuery", launch(t, "PostgreSQL_to_BigQuery", "provided-pg-bq", map[string]string{
-			"connectionURL": src.url(), "username": "postgres", "password": "x", "query": "SELECT name, age FROM people",
+			"connectionURL": src.url(), "username": "postgres", "password": pgRootPassword, "query": "SELECT name, age FROM people",
 			"outputTable": out, "bigQueryLoadingTemporaryDirectory": "gs://" + bucket + "/pgbqtmp"}))
 		if got := providedRows(t, ctx, bq, "SELECT name, age FROM `"+project+"."+ds+".postgres` ORDER BY name"); got != "Ada=36,Grace=45" {
 			t.Errorf("the table has %s; want Ada=36,Grace=45", got)

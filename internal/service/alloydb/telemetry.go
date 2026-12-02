@@ -376,6 +376,11 @@ type Telemetry struct {
 	Queries   map[int64]string
 	// QueryStringLength is the instance's query_string_length.
 	QueryStringLength int
+	// Advanced is whether the instance has advanced query insights on,
+	// and Load then its database load by minute and dimension, the last
+	// hour's (#2353).
+	Advanced bool
+	Load     []LoadSample
 	// AuditBytes and AuditEntries are the pgAudit records' bytes and
 	// entries processed, AuditBacklog the bytes of the server's log not
 	// read yet (#2278).
@@ -386,9 +391,16 @@ type Telemetry struct {
 type telemetryState struct {
 	mu       sync.Mutex
 	instance MetricInstance
-	conn     *pgx.Conn
-	busy     bool
-	ticks    int
+	// eff is the Query insights configuration the collector follows
+	// (MetricInstance.effective).
+	eff *alloydbpb.Instance_QueryInsightsInstanceConfig
+	// load is the database load of the client backends doing work, by
+	// minute (its Unix time) and dimension, the last hour's: advanced
+	// query insights' dashboard (#2353).
+	load  map[int64]map[LoadKey]*LoadValue
+	conn  *pgx.Conn
+	busy  bool
+	ticks int
 	// files are the log files read, by name.
 	files map[string]*logFile
 	// primed is whether the first listing set the offsets (the lines
@@ -438,7 +450,7 @@ type logFile struct {
 }
 
 func newTelemetryState(mi MetricInstance) *telemetryState {
-	return &telemetryState{instance: mi, files: map[string]*logFile{}, pending: map[string]float64{},
+	return &telemetryState{instance: mi, eff: mi.effective(), load: map[int64]map[LoadKey]*LoadValue{}, files: map[string]*logFile{}, pending: map[string]float64{},
 		agg: map[latKey]*Histogram{}, perQ: map[latKey]*Histogram{}, perT: map[latKey]*Histogram{}, tags: map[string]Tags{},
 		exA: map[latKey]*ExecStat{}, exQ: map[latKey]*ExecStat{}, exT: map[latKey]*ExecStat{},
 		queries: map[int64]string{}, locks: map[lockKey]int64{}, waits: map[[2]string]*WaitEventStat{},
@@ -505,7 +517,9 @@ func (s *Server) telemetryTick() {
 			s.tel = map[string]*telemetryState{}
 		}
 		st := s.tel[key]
-		if st == nil || st.instance.Server != mi.Server {
+		// Advanced query insights turned on or off reset the instance's
+		// dashboard, as Google's (#2353).
+		if st == nil || st.instance.Server != mi.Server || st.instance.advanced() != mi.advanced() {
 			if st != nil {
 				st.close()
 			}
@@ -520,6 +534,7 @@ func (s *Server) telemetryTick() {
 		}
 		st.busy = true
 		st.instance = mi
+		st.eff = mi.effective()
 		st.mu.Unlock()
 		go func(st *telemetryState) {
 			s.collect(st)
@@ -599,6 +614,8 @@ func (s *Server) collect(st *telemetryState) {
 		if ids := st.unnamedQueries(); len(ids) > 0 {
 			s.readQueryTexts(ctx, conn, st, ids...)
 		}
+		// A primary's read pool nodes, for query forwarding (#2354).
+		fail(s.syncForwarding(ctx, conn, mi))
 	}
 	if tick%planTuneEvery == 2 {
 		s.tunePlans(ctx, conn, st)
@@ -616,6 +633,14 @@ func (st *telemetryState) unnamedQueries() []int64 {
 		if _, ok := st.queries[k.query]; !ok && !seen[k.query] && len(st.queries) < maxLatencyKeys {
 			seen[k.query] = true
 			out = append(out, k.query)
+		}
+	}
+	for _, m := range st.load {
+		for k := range m {
+			if _, ok := st.queries[k.QueryID]; k.QueryID != 0 && !ok && !seen[k.QueryID] && len(st.queries) < maxLatencyKeys {
+				seen[k.QueryID] = true
+				out = append(out, k.QueryID)
+			}
 		}
 	}
 	return out
@@ -693,9 +718,12 @@ func (st *telemetryState) observeActivity(rows []activityRow, now time.Time) {
 	st.lastAt = now
 	us := elapsed.Microseconds()
 	cur := map[int32][2]string{}
-	q := st.instance.Insights
+	q := st.eff
 	for _, r := range rows {
 		client := r.Backend == "client backend"
+		if client && r.State == "active" && st.instance.advanced() {
+			st.observeLoad(r, now, us)
+		}
 		if client && r.State != "active" || r.WaitType == "" || !client && r.WaitType == "Activity" {
 			continue
 		}
@@ -998,7 +1026,7 @@ func (st *telemetryState) observeRecord(rec []string, admin string) (LogLine, bo
 		return LogLine{}, false
 	}
 	queryID, _ := strconv.ParseInt(rec[csvQueryID], 10, 64)
-	q := st.instance.Insights
+	q := st.eff
 	client := ""
 	if q.GetRecordClientAddress() {
 		client = clientHost(rec[csvFrom])
@@ -1108,7 +1136,7 @@ func (st *telemetryState) observeExecution(db, user, client string, queryID int6
 // tagOf is the hash of statement's tags, kept, when the instance records
 // them ("" otherwise). The caller holds st.mu.
 func (st *telemetryState) tagOf(statement string) string {
-	if !st.instance.Insights.GetRecordApplicationTags() {
+	if !st.eff.GetRecordApplicationTags() {
 		return ""
 	}
 	t, ok := ParseTags(statement)
@@ -1234,7 +1262,7 @@ func (st *telemetryState) observePlanStats(db, user, client string, queryID int6
 // observePlan keeps a sampled plan, no more than query_plans_per_minute a
 // minute. The caller holds st.mu.
 func (st *telemetryState) observePlan(at time.Time, db, user, client string, queryID int64, ms float64, body string) {
-	limit := planLimit(st.instance.Insights)
+	limit := planLimit(st.eff)
 	if limit == 0 {
 		return
 	}
@@ -1352,7 +1380,7 @@ func (s *Server) NodeTelemetry(name string, node int) Telemetry {
 	st.mu.Lock()
 	defer st.mu.Unlock()
 	out := Telemetry{Reading: true, LogsRead: st.logsRead, TagValues: map[string]Tags{}, Queries: map[int64]string{},
-		QueryStringLength: int(st.instance.Insights.GetQueryStringLength())}
+		QueryStringLength: int(st.instance.Insights.GetQueryStringLength()), Advanced: st.instance.advanced()}
 	if out.QueryStringLength == 0 {
 		out.QueryStringLength = 1024
 	}
@@ -1397,6 +1425,7 @@ func (s *Server) NodeTelemetry(name string, node int) Telemetry {
 		out.Queries[k] = v
 	}
 	out.AuditBytes, out.AuditEntries, out.AuditBacklog = st.auditBytes, st.auditEntries, st.auditBacklog
+	out.Load = st.loadSamples()
 	return out
 }
 

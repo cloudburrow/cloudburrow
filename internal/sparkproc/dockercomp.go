@@ -91,9 +91,11 @@ func (c *Cluster) startDockerd(ctx context.Context, node string) error {
 		return &Unavailable{Msg: "probe the host's user namespace restriction: " + err.Error()}
 	}
 	args := []string{"run", "-d", "--name", name, "--label", c.label, "--label", "cloudburrow.dataproc.cluster=" + c.spec.ID,
-		"--network", "container:" + node, "--device", "/dev/net/tun",
-		"--security-opt", "seccomp=unconfined", "--security-opt", "apparmor=" + apparmor, "--security-opt", "systempaths=unconfined",
-		"-e", "DOCKER_TLS_CERTDIR=", image}
+		"--network", "container:" + node}
+	args = append(args, c.hostsMount()...)
+	args = append(args, "--device", "/dev/net/tun",
+		"--security-opt", "seccomp=unconfined", "--security-opt", "apparmor="+apparmor, "--security-opt", "systempaths=unconfined",
+		"-e", "DOCKER_TLS_CERTDIR=", image)
 	if out, err := c.d.docker(ctx, args...); err != nil {
 		if apparmor == rootlesskitProfile {
 			return &Unavailable{Msg: "start the Docker daemon of " + node + ": this host's kernel restricts unprivileged user namespaces " +
@@ -147,7 +149,7 @@ func (c *Cluster) dockerdsLocked() []string {
 		return nil
 	}
 	out := []string{dockerd(c.master)}
-	for _, w := range c.workers {
+	for _, w := range c.allWorkersLocked() {
 		out = append(out, dockerd(w))
 	}
 	return out

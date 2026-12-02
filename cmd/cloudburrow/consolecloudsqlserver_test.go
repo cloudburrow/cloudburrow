@@ -40,14 +40,17 @@ func TestCloudSQLConsoleSQLServerActions(t *testing.T) {
 		}
 		return out
 	}
-	if f := fields("export")["fileType"]; len(f.Options) != 1 || f.Options[0] != "BAK" {
-		t.Errorf("Export's formats %v, want BAK", f.Options)
+	if f := fields("export")["fileType"]; strings.Join(f.Options, ",") != "BAK,TDE" {
+		t.Errorf("Export's formats %v, want BAK and TDE", f.Options)
+	}
+	if f := fields("import")["pvkPassword"]; f.Type != "password" || f.VisibleWhen["encrypted"] != "true" {
+		t.Errorf("Import's private key password %+v", f)
 	}
 	if _, ok := fields("import")["noRecovery"]; !ok {
 		t.Error("Import has no NORECOVERY")
 	}
-	if f := fields("import")["fileType"]; strings.Join(f.Options, ",") != "BAK,SQL" {
-		t.Errorf("Import's formats %v, want BAK and SQL", f.Options)
+	if f := fields("import")["fileType"]; strings.Join(f.Options, ",") != "BAK,SQL,TDE" {
+		t.Errorf("Import's formats %v, want BAK, SQL and TDE", f.Options)
 	}
 	if f := fields("export")["bakType"]; strings.Join(f.Options, ",") != "FULL,DIFF,TLOG" {
 		t.Errorf("Export's backup types %v", f.Options)
@@ -89,6 +92,18 @@ func TestCloudSQLConsoleSQLServerActions(t *testing.T) {
 		{"create-replica", map[string]string{"replica": "rep", "region": "europe-west1", "cascadable": "true", "mssqlEula": "true"},
 			[]string{"/instances Y ", `"masterInstanceName":"ms"`, `"replicaConfiguration":{"cascadableReplica":true}`}},
 		{"create-replica", map[string]string{"replica": "rep2"}, []string{"/instances  "}},
+		{"export", map[string]string{"uri": "gs://b/set", "fileType": "BAK", "database": "app", "bakType": "FULL", "striped": "true", "stripeCount": "8"},
+			[]string{`"bakExportOptions":{"bakType":"FULL","stripeCount":8,"striped":true}`}},
+		{"export", map[string]string{"uri": "gs://b/c.cer", "fileType": "TDE", "database": "app", "tdeName": "gcloud_tde_user_c_1",
+			"privateKeyPath": "gs://b/c.pvk", "privateKeyPassword": "pw"},
+			[]string{`"fileType":"TDE"`, `"tdeExportOptions":{"certificatePath":"gs://b/c.cer","name":"gcloud_tde_user_c_1","privateKeyPassword":"pw","privateKeyPath":"gs://b/c.pvk"}`}},
+		{"import", map[string]string{"uri": "gs://b/c.cer", "fileType": "TDE", "tdeName": "c", "privateKeyPath": "gs://b/c.pvk", "privateKeyPassword": "pw"},
+			[]string{`"tdeImportOptions":{"certificatePath":"gs://b/c.cer","name":"c","privateKeyPassword":"pw","privateKeyPath":"gs://b/c.pvk"}`}},
+		{"import", map[string]string{"uri": "gs://b/set", "fileType": "BAK", "database": "s", "bakType": "FULL", "striped": "true"},
+			[]string{`"bakImportOptions":{"bakType":"FULL","striped":true}`}},
+		{"import", map[string]string{"uri": "gs://b/e.bak", "fileType": "BAK", "database": "e", "bakType": "FULL", "encrypted": "true",
+			"certPath": "gs://b/c.cer", "pvkPath": "gs://b/c.pvk", "pvkPassword": "pw", "keepEncrypted": "true"},
+			[]string{`"encryptionOptions":{"certPath":"gs://b/c.cer","keepEncrypted":true,"pvkPassword":"pw","pvkPath":"gs://b/c.pvk"}`}},
 	} {
 		got = nil
 		if err := p.ActAt(ctx, "proj", path, c.action, c.v); err != nil {

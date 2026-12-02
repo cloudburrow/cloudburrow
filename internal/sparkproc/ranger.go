@@ -22,22 +22,24 @@ import (
 	"embed"
 	"encoding/hex"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
 // ComponentRanger is the RANGER optional component.
 const ComponentRanger = "RANGER"
 
-//go:embed ranger/Dockerfile ranger/ranger.sh ranger/build.pom.xml ranger/distro.pom.xml ranger/m2.sha256 ranger/hive4.patch
+//go:embed ranger/Dockerfile ranger/ranger.sh ranger/build.pom.xml ranger/distro.pom.xml ranger/m2.sha256 ranger/hive4.patch ranger/apt-install
 var rangerFS embed.FS
 
-var rangerFiles = []string{"Dockerfile", "ranger.sh", "build.pom.xml", "distro.pom.xml", "m2.sha256", "hive4.patch"}
+var rangerFiles = []string{"Dockerfile", "ranger.sh", "build.pom.xml", "distro.pom.xml", "m2.sha256", "hive4.patch", "apt-install"}
 
 // RangerTag is the Ranger Admin image's tag: the build context's hash.
 func RangerTag() string {
@@ -56,13 +58,56 @@ var rangerMu sync.Mutex
 // Ranger modules the Admin server and the four plugins need.
 const RangerBuildTimeout = 3 * time.Hour
 
+// RangerAttempts is how many times RangerImage runs docker build before
+// it fails: a later attempt reuses every layer already built, and the
+// Maven repository and apt's lists and packages are cache mounts
+// (ranger/Dockerfile), so it fetches only what an earlier one had not.
+const RangerAttempts = 3
+
+// RangerAttemptTimeout bounds each docker build attempt (#2338, as
+// internal/vmimages' AttemptTimeout, #2327): one that has not finished by
+// then is stopped and, while attempts remain, run again, keeping what it
+// fetched. The build from nothing cached took 12m19s in the nightly's
+// ranger-image job (run 46316992350) and 846 s locally (darwin/arm64), most
+// of it apt's fetches from snapshot.ubuntu.com (133 s) and Maven's from
+// Maven Central (694 s); with the packages from the live archive and
+// Maven fetching in parallel it is 308 s, and an attempt after a stopped
+// one, its apt and Maven caches filled, 85 s. So a stalled attempt
+// stopped here and the next fit tools/prebuild's -timeout 12m in CI.
+var RangerAttemptTimeout = 8 * time.Minute
+
+// rangerRetryWait is how long RangerImage waits before attempt n+1.
+var rangerRetryWait = func(n int) time.Duration { return time.Duration(n) * 15 * time.Second }
+
+// rangerWaitDelay is how long a stopped attempt's output may stay open
+// after docker exits: docker's buildx plugin can outlive the docker it
+// ran under, holding the output pipe.
+var rangerWaitDelay = 10 * time.Second
+
+// rangerDocker runs docker; tests replace it.
+var rangerDocker = func(ctx context.Context, args ...string) *exec.Cmd {
+	return exec.CommandContext(ctx, "docker", args...)
+}
+
 // RangerImage builds the Ranger Admin image once, labelled for instance,
 // and returns its tag.
 func RangerImage(ctx context.Context, instance string) (string, error) {
+	return rangerImage(ctx, instance, nil)
+}
+
+// RangerImageStreaming is RangerImage with docker build's whole output,
+// step by step (--progress=plain), and each failed attempt's error
+// written to out as it runs, so a build that stalls shows where
+// (tools/prebuild ranger, the nightly's ranger-image job).
+func RangerImageStreaming(ctx context.Context, instance string, out io.Writer) (string, error) {
+	return rangerImage(ctx, instance, out)
+}
+
+func rangerImage(ctx context.Context, instance string, progress io.Writer) (string, error) {
 	rangerMu.Lock()
 	defer rangerMu.Unlock()
 	tag := RangerTag()
-	if err := exec.CommandContext(ctx, "docker", "image", "inspect", tag).Run(); err == nil {
+	if err := rangerDocker(ctx, "image", "inspect", tag).Run(); err == nil {
 		return tag, nil
 	}
 	var buf bytes.Buffer
@@ -79,37 +124,122 @@ func RangerImage(ctx context.Context, instance string) (string, error) {
 	if err := tw.Close(); err != nil {
 		return "", err
 	}
-	args := []string{"build", "-t", tag}
+	args := []string{"build", "--progress=plain", "-t", tag}
 	if instance != "" {
 		args = append(args, "--label", InstanceLabel+"="+instance)
 	}
+	args = append(args, "-")
 	ctx, cancel := context.WithTimeout(ctx, RangerBuildTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "docker", append(args, "-")...)
-	cmd.Stdin = &buf
-	out, err := cmd.CombinedOutput()
-	if err != nil {
-		lines := strings.Split(strings.TrimSpace(string(out)), "\n")
-		// BuildKit's summary (the last lines) quotes the failed step, not
-		// why it failed: Maven's errors and the files m2.sha256 does not
-		// pin come first.
-		var why []string
-		unpinned := false
-		for _, l := range lines {
-			unpinned = unpinned || strings.Contains(l, "not in m2.sha256")
-			if unpinned || strings.Contains(l, "[ERROR]") {
-				why = append(why, l)
-			}
+	for n := 1; ; n++ {
+		err := rangerAttempt(ctx, args, buf.Bytes(), progress)
+		if err == nil {
+			return tag, nil
 		}
-		if len(why) > 30 {
-			why = why[:30]
+		if n >= RangerAttempts || ctx.Err() != nil {
+			return "", fmt.Errorf("%w (attempt %d of %d)", err, n, RangerAttempts)
 		}
-		if len(lines) > 15 {
-			lines = lines[len(lines)-15:]
+		if progress != nil {
+			fmt.Fprintf(progress, "cloudburrow: Ranger Admin image: attempt %d of %d failed, retrying: %v\n", n, RangerAttempts, err)
 		}
-		return "", fmt.Errorf("docker build: %v: %s", err, strings.Join(append(why, lines...), "\n"))
+		select {
+		case <-ctx.Done():
+			return "", fmt.Errorf("%w (attempt %d of %d)", err, n, RangerAttempts)
+		case <-time.After(rangerRetryWait(n)):
+		}
 	}
-	return tag, nil
+}
+
+// rangerAttempt runs docker build once with the build context on its
+// stdin, for at most RangerAttemptTimeout, its output copied to progress
+// when not nil.
+func rangerAttempt(ctx context.Context, args []string, buildContext []byte, progress io.Writer) error {
+	actx, cancel := context.WithTimeout(ctx, RangerAttemptTimeout)
+	defer cancel()
+	cmd := rangerDocker(actx, args...)
+	cmd.Stdin = bytes.NewReader(buildContext)
+	// Stopped as Ctrl-C stops it, so docker cancels the build in BuildKit,
+	// and killed when it has not exited rangerWaitDelay later.
+	cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
+	cmd.WaitDelay = rangerWaitDelay
+	var out rangerOutput
+	w := io.Writer(&out)
+	if progress != nil {
+		w = io.MultiWriter(&out, progress)
+	}
+	cmd.Stdout, cmd.Stderr = w, w
+	// What the build was doing when it was stopped, before docker's own
+	// cancellation messages.
+	var stopped atomic.Pointer[string]
+	defer context.AfterFunc(actx, func() { s := out.String(); stopped.Store(&s) })()
+	err := cmd.Run()
+	if err == nil {
+		return nil
+	}
+	at := out.String()
+	if p := stopped.Load(); p != nil {
+		at = *p
+	}
+	if ctx.Err() != nil {
+		return fmt.Errorf("docker build stopped (%v): %s", context.Cause(ctx), lastLines(at, 5))
+	}
+	if actx.Err() == context.DeadlineExceeded {
+		return fmt.Errorf("docker build did not finish in %s, stopped: %s", RangerAttemptTimeout, lastLines(at, 5))
+	}
+	return fmt.Errorf("docker build: %v: %s", err, rangerFailure(out.String()))
+}
+
+// rangerFailure is what a failed build's output says went wrong. BuildKit's
+// summary (the last lines) quotes the failed step, not why it failed:
+// Maven's errors, the files m2.sha256 does not pin and apt's errors come
+// first.
+func rangerFailure(s string) string {
+	lines := strings.Split(strings.TrimSpace(s), "\n")
+	var why []string
+	unpinned := false
+	for _, l := range lines {
+		unpinned = unpinned || strings.Contains(l, "not in m2.sha256")
+		if unpinned || strings.Contains(l, "[ERROR]") || strings.Contains(l, "E: ") {
+			why = append(why, l)
+		}
+	}
+	if len(why) > 30 {
+		why = why[:30]
+	}
+	if len(lines) > 15 {
+		lines = lines[len(lines)-15:]
+	}
+	return strings.Join(append(why, lines...), "\n")
+}
+
+// rangerOutput keeps the first 256 KiB written to it, where Maven's
+// errors and the unpinned files are, and the last 64 KiB, BuildKit's
+// summary and the step running when an attempt was stopped.
+type rangerOutput struct {
+	mu         sync.Mutex
+	head, tail []byte
+}
+
+func (o *rangerOutput) Write(p []byte) (int, error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	n := len(p)
+	if room := 256<<10 - len(o.head); room > 0 {
+		k := min(room, len(p))
+		o.head = append(o.head, p[:k]...)
+		p = p[k:]
+	}
+	o.tail = append(o.tail, p...)
+	if over := len(o.tail) - 64<<10; over > 0 {
+		o.tail = append(o.tail[:0], o.tail[over:]...)
+	}
+	return n, nil
+}
+
+func (o *rangerOutput) String() string {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return string(o.head) + string(o.tail)
 }
 
 // startRanger starts the cluster's MySQL and Ranger Admin server on the

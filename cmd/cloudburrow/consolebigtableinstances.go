@@ -41,8 +41,9 @@ import (
 // bigtableInstancesProvider is Bigtable's second screen.
 type bigtableInstancesProvider struct {
 	endpoint string
-	// savedQueries is the record of Bigtable Studio's saved queries in the
-	// instance's state directory (bigtableSavedQueriesFile, #1858).
+	// savedQueries is the project's saved queries record in the instance's
+	// state directory (databaseSavedQueriesFile, #2347), which holds
+	// Bigtable Studio's (#1858) with the other database Studios'.
 	savedQueries string
 }
 

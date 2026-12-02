@@ -370,11 +370,17 @@ func (s *Server) msShip(ctx context.Context, c *msChain, primary msServer) error
 		project = pc.spec.Project
 	}
 	s.emu.RUnlock()
-	names, _ := s.msReplicaTree(project, c.Instance)
+	tree, _ := s.msReplicaTree(project, c.Instance)
 	all := map[string]bool{}
+	var names []string
 	s.emu.RLock()
 	for _, n := range s.replicaTreeLocked(project, c.Instance) {
-		all[n] = true
+		for _, t := range s.msTargetsLocked(n) {
+			all[t] = true
+		}
+	}
+	for _, n := range tree {
+		names = append(names, s.msTargetsLocked(n)...)
 	}
 	s.emu.RUnlock()
 	for r := range c.Replicas {
@@ -394,6 +400,21 @@ func (s *Server) msShip(ctx context.Context, c *msChain, primary msServer) error
 		return fmt.Errorf("restore the log on the read replicas: %s", strings.Join(errs, "; "))
 	}
 	return nil
+}
+
+// msTargetsLocked are the servers replica name's log is restored on: a
+// read pool's nodes (#2345), each by its node's name (poolNodeName), any
+// other replica's own. Called with emu held.
+func (s *Server) msTargetsLocked(name string) []string {
+	c := s.writes.byName[name]
+	if c == nil || !c.spec.ReadPool() {
+		return []string{name}
+	}
+	out := make([]string, 0, c.spec.NodeCount)
+	for i := 1; i <= c.spec.NodeCount; i++ {
+		out = append(out, poolNodeName(name, i))
+	}
+	return out
 }
 
 // msUndoFile is where a replica's database keeps its STANDBY undo file.

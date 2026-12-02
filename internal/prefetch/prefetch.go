@@ -380,7 +380,7 @@ func (p *Prefetcher) Run(ctx context.Context, plan Plan) ([]Stored, error) {
 			}
 		}
 	}
-	if err := p.storeNodeImages(ctx, arts); err != nil {
+	if err := p.StoreNodeImages(ctx, arts); err != nil {
 		return nil, err
 	}
 	var stored []Stored
@@ -430,9 +430,11 @@ func (p *Prefetcher) storeHost(ctx context.Context, a Artifact) error {
 	return p.save(ctx, a, "docker", "save", a.Ref)
 }
 
-// storeNodeImages pulls each missing node image in a throwaway node and
-// exports it from there.
-func (p *Prefetcher) storeNodeImages(ctx context.Context, arts []Artifact) error {
+// StoreNodeImages pulls each node image of arts the cache lacks in the
+// node p.Node returns, a throwaway one for `cloudburrow prefetch`, and
+// exports it from there into the cache. tools/sampleimage stores the test
+// suites' sample images with it (#2339).
+func (p *Prefetcher) StoreNodeImages(ctx context.Context, arts []Artifact) error {
 	var missing []Artifact
 	for _, a := range arts {
 		if a.Kind == NodeImage && !p.Cache.Has(a) {
@@ -442,7 +444,9 @@ func (p *Prefetcher) storeNodeImages(ctx context.Context, arts []Artifact) error
 	if len(missing) == 0 {
 		return nil
 	}
-	p.logf("  starting a throwaway kind node to pull %d image(s) with\n", len(missing))
+	// p.Node starts a throwaway node for `cloudburrow prefetch`, which
+	// takes a while, so this is said first.
+	p.logf("  getting a kind node to pull %d image(s) with\n", len(missing))
 	node, stop, err := p.Node(ctx)
 	if err != nil {
 		return fmt.Errorf("start a node to pull images with: %w", err)

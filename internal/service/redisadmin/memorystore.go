@@ -429,10 +429,13 @@ func renderValkeyBase(r *clusterRecord) *memorystorepb.Instance {
 			out.Endpoints = append(out.Endpoints, ie)
 		}
 	}
-	for j, cn := range conns {
+	// The discovery attachment and the backend's internal one in CLUSTER
+	// mode, the primary's and the reader's in CLUSTER_DISABLED mode
+	// (userpsc.go, #1578).
+	for _, a := range attachmentsOf(r) {
 		out.PscAttachmentDetails = append(out.PscAttachmentDetails, &memorystorepb.PscAttachmentDetail{
-			ServiceAttachment: fmt.Sprintf("projects/%s/regions/%s/serviceAttachments/%s-%d", m[1], m[2], m[3], j),
-			ConnectionType:    cn.kind,
+			ServiceAttachment: a.Link,
+			ConnectionType:    memorystorepb.ConnectionType(memorystorepb.ConnectionType_value[a.Kind]),
 		})
 	}
 	return out
@@ -609,7 +612,8 @@ func networks(in *memorystorepb.Instance) ([]valkeyNetwork, bool, error) {
 	for _, e := range in.GetEndpoints() {
 		for _, cn := range e.GetConnections() {
 			if cn.GetPscConnection() != nil {
-				return nil, false, apierror.Unimplemented("user-created PSC connections (endpoints.connections.psc_connection) are not served here: use psc_auto_connection")
+				// User-registered (userpsc.go), read by valkeyPSCIn.
+				continue
 			}
 			if err := add(cn.GetPscAutoConnection()); err != nil {
 				return nil, false, err
@@ -728,6 +732,18 @@ func (s *MemorystoreServer) CreateInstance(ctx context.Context, req *memorystore
 	nets, asEndpoints, err := networks(in)
 	if err != nil {
 		return nil, err
+	}
+	for _, ep := range valkeyPSCIn(in.GetEndpoints()) {
+		for _, cn := range ep {
+			if !cn.auto {
+				// Their target is a service attachment of the instance,
+				// which exists once it is created (userpsc.go). The
+				// error is UNVERIFIED (re-read 2026-11-30:
+				// https://docs.cloud.google.com/memorystore/docs/valkey/multiple-vpcs-user-registered-psc-connection
+				// registers only after create).
+				return nil, apierror.InvalidArgument("endpoints.connections.psc_connection: a user-registered connection targets one of the instance's service attachments, so it is registered by updating endpoints once the instance is created")
+			}
+		}
 	}
 	for _, n := range nets {
 		if err := s.api.checkPSCNetworks("psc_auto_connections.network", n.Network); err != nil {
@@ -989,6 +1005,9 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 		if err != nil {
 			return nil, err
 		}
+		if next.UserEndpoints, err = c.checkUserEndpoints(r, valkeyPSCIn(in.GetEndpoints()), len(nets), "endpoints"); err != nil {
+			return nil, err
+		}
 		vf.Networks, vf.Endpoints = nets, true
 	}
 	if set["zone_distribution_config"] && !r.zoneDist().same(valkeyZoneDist(in.GetZoneDistributionConfig())) {
@@ -1043,9 +1062,9 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 	}
 	vf.Updated = c.now()
 	reshape := next.ShardCount != r.ShardCount || next.ReplicaCount != r.ReplicaCount
-	if syncACL && (reshape || upgradeTo != "") {
-		return nil, apierror.Unimplemented("acl_policy and the instance's shape or engine_version cannot be changed in one update")
-	}
+	// An acl_policy changed with the shape or engine_version (#1524) is
+	// set by the shape change on every node it keeps (reshapeNodes), and
+	// by an upgrade on the new nodes, which start with the policy's users.
 	shards, replicas := next.ShardCount, next.ReplicaCount
 	next.ShardCount, next.ReplicaCount = r.ShardCount, r.ReplicaCount // until the nodes are
 	if err := c.save(&next); err != nil {
@@ -1080,7 +1099,7 @@ func (s *MemorystoreServer) UpdateInstance(ctx context.Context, req *memorystore
 			c.finish(op, out, err)
 		})
 	}
-	if syncACL {
+	if syncACL && !reshape {
 		// The policy's users on every node, and the users of the policy
 		// it replaced removed (aclpolicy.go), then done.
 		c.busy[r.Name] = op
@@ -1138,6 +1157,9 @@ func (s *MemorystoreServer) DeleteInstance(ctx context.Context, req *memorystore
 	if len(c.secondariesOf(r.Name)) > 0 {
 		return nil, apierror.FailedPrecondition("instance %s is the primary of cross-instance replication: detach its secondary instances first", r.Name)
 	}
+	if len(r.UserEndpoints) > 0 {
+		return nil, errUserConnections("instance", r.Name)
+	}
 	if r.cirRole() == memorystorepb.CrossInstanceReplicationConfig_SECONDARY.String() && r.cir().Primary != nil {
 		if p := c.byName[r.cir().Primary.Name]; p != nil {
 			var rest []*clusterRecord
@@ -1160,6 +1182,7 @@ func (s *MemorystoreServer) DeleteInstance(ctx context.Context, req *memorystore
 		c.mu.Lock()
 		delete(c.busy, name)
 		delete(c.byName, name)
+		c.api.dropAttachments(name)
 		var err error
 		if c.db != nil {
 			if derr := c.db.Delete(valkeyPrefix + clusterKey(name)); derr != nil && !errors.Is(derr, store.ErrNotFound) {

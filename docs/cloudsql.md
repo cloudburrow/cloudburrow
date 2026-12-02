@@ -110,7 +110,7 @@ _, err := svc.Databases.Insert(project, "postgres", &sqladmin.Database{Name: "or
 
 What answers 501, saying why: `pointInTimeRestore` and `restoreBackup` with `backupdrBackup` unless the instance runs `--services backupdr` ([backupdr.md](backupdr.md), #1433), SQL Server
 versions and `MYSQL_5_7` and `MYSQL_5_6` on a node that cannot run linux/amd64 images, SQL Server's
-customer-managed keys, striped and encrypted BAK files and TDE certificates (see [Cloud SQL for SQL Server](#cloud-sql-for-sql-server)), BAK and TDE imports and exports on a PostgreSQL or MySQL instance (SQL Server's files; a SQL Server instance imports and exports BAK files, #1916),
+customer-managed keys (see [Cloud SQL for SQL Server](#cloud-sql-for-sql-server)), BAK and TDE imports and exports on a PostgreSQL or MySQL instance (SQL Server's files; a SQL Server instance imports and exports BAK files, striped and encrypted ones too, and TDE certificates, #1916),
 and promoting or switching over to a PostgreSQL read replica upgraded on its own before its primary is upgraded (#1524); read
 replicas, high availability and point-in-time recovery on PostgreSQL 9.6 to 11 are served since #1524, with
 `recovery.conf` and `pg_ctl promote`. A legacy failover replica
@@ -450,14 +450,16 @@ request), or **refused** with 400 or 501 naming it. A field the discovery docume
 | `settings.maintenanceWindow`, `denyMaintenancePeriods`, `autoUpgradeEnabled`, `insightsConfig`, `performanceCaptureConfig`, `dataCacheConfig`, `dataDiskType`, `dataDiskProvisionedIops`, `dataDiskProvisionedThroughput`, `storageAutoResize`, `storageAutoResizeLimit`, `locationPreference`, `pricingPlan`, `replicationType`, `replicationLagMaxSeconds`, `crashSafeReplicationEnabled`, `acceleratedReplicaMode`, `enableDataplexIntegration`, `authorizedGaeApplications` | Recorded and answered. They describe the machine, maintenance and monitoring Cloud SQL would give the instance; nothing here acts on them. |
 | `settings.connectorEnforcement` `REQUIRED` | 501: the server is reached through its host tunnel as well as the connectors, and direct connections are not refused. `NOT_REQUIRED` is taken. |
 | `settings.connectionPoolConfig` | Managed connection pooling (#2141): see [Managed connection pooling](#managed-connection-pooling). |
-| `settings.enableGoogleMlIntegration`, `readPoolAutoScaleConfig` | 501 when enabled: no Vertex AI integration or read pools. |
+| `settings.enableGoogleMlIntegration` | 501 when enabled: no Vertex AI integration. |
+| `settings.readPoolAutoScaleConfig`, `nodeCount`, `nodes` | Read pools (#1524): see [Read pools](#read-pools). |
 | `settings.activeDirectoryConfig`, `advancedMachineFeatures`, `collation`, `entraidConfig`, `sqlServerAuditConfig`, `timeZone` | 400: SQL Server settings. |
 | `replicationCluster.failoverDrReplicaName` | Applied on a MySQL or PostgreSQL primary: see DR replicas and switchover. `drReplica` is answered on the DR replica; `psaWriteEndpoint`, a private services access DNS name, is never answered, as no instance has a private IP. |
-| `databaseCenterIntegrationEnabled`, `geminiConfig`, `maintenanceVersion`, `nodeCount`, `switchTransactionLogsToCloudStorageEnabled`, `tags` | 501 when set, each saying what is not served. |
+| `databaseCenterIntegrationEnabled`, `geminiConfig`, `maintenanceVersion`, `switchTransactionLogsToCloudStorageEnabled` | 501 when set, each saying what is not served. |
+| `tags` | Served (#1524), as `gcloud sql instances create --tags=tagKeys/1234=tagValues/5678` sends it ([manage-tags](https://docs.cloud.google.com/sql/docs/mysql/manage-tags), read 2026-11-30): `instances.insert` binds each value through Resource Manager on the instance's full resource name, `//sqladmin.googleapis.com/projects/PROJECT/instances/INSTANCE`, where `ListTagBindings` and `ListEffectiveTags` (and `gcloud resource-manager tags bindings list --parent=... --location=REGION`) read them, and tags are attached and detached there afterwards. A key is a namespaced name or `tagKeys/N`, a value a short name, a namespaced name or `tagValues/N`; one that does not exist, or a value of another key, refuses the insert with 400 and nothing is made. The field is input only, so `instances.get` returns none, and immutable, so a `patch` or `update` with tags is 400 (wording UNVERIFIED, re-read 2026-11-30: manage-tags gives none). Deleting the instance removes its bindings. Source representation instances take tags too. Without Resource Manager they are 501, never dropped. The console's Create instance has a Tags field in Labels. Tests: `TestCloudSQLInstanceTags1524`, `TestGcloudSQLInstanceTags1524`. |
 | `databaseCenterIntegration` `ENABLED` | 501, as `databaseCenterIntegrationEnabled` `true` is: Database Center is not served. `DISABLED` and `DATABASE_CENTER_INTEGRATION_UNSPECIFIED` are taken (#1700). |
 | `skipPrecheck` | Taken. A major version upgrade here has no separate precheck step to skip: what `preCheckMajorVersionUpgrade` reports is the validation `instances.patch` makes either way (#1700). |
 | `connectionName`, `ipAddresses`, `state`, `gceZone`, `serverCaCert`, `selfLink` and the other output fields | Ignored, as Cloud SQL ignores them. |
-| `users`: `databaseRoles` | Served on PostgreSQL and MySQL 8.0 and later (#1524): `users.insert`'s `databaseRoles` makes the user a member of those roles instead of `cloudsqlsuperuser`; `users.update`'s `databaseRoles[]` and `revokeExistingRoles` query parameters (what `gcloud sql users assign-roles` sends) add roles, or replace every role the user has. A user created without roles is a member of `cloudsqlsuperuser` (on PostgreSQL with `CREATEDB` and `CREATEROLE`), which the instance makes the first time; `users.list` does not list it. On MySQL it holds every privilege with the grant option, `SUPER` and `FILE` included, which Google's withholds (a built-in user had them before roles too). Backups, standbys, replicas and upgrades copy role accounts before the users that name them. A role that does not exist, a system role, roles beside `passwordPolicy`, and roles on MySQL 5.7 or 5.6 are 400 (texts UNVERIFIED, re-read 2026-11-29: https://docs.cloud.google.com/sql/docs/postgres/create-manage-users, https://docs.cloud.google.com/sql/docs/mysql/create-manage-users, which give none). Roles are not returned by `users.get`, as Google documents none. IAM users and groups take them the same way, which no compat test runs yet. Google's console assigns no database roles, so neither does this one. `serverRoles` and `sqlserverUserDetails` are 400 (SQL Server). `passwordPolicy` and `dualPasswordType` are served (#2009). |
+| `users`: `databaseRoles` | Served on PostgreSQL and MySQL 8.0 and later (#1524): `users.insert`'s `databaseRoles` makes the user a member of those roles instead of `cloudsqlsuperuser`; `users.update`'s `databaseRoles[]` and `revokeExistingRoles` query parameters (what `gcloud sql users assign-roles` sends) add roles, or replace every role the user has. A user created without roles is a member of `cloudsqlsuperuser` (on PostgreSQL with `CREATEDB` and `CREATEROLE`), which the instance makes the first time; `users.list` does not list it. On MySQL it holds every privilege with the grant option, `SUPER` and `FILE` included, which Google's withholds (a built-in user had them before roles too). Backups, standbys, replicas and upgrades copy role accounts before the users that name them. A role that does not exist, a system role, roles beside `passwordPolicy`, and roles on MySQL 5.7 or 5.6 are 400 (texts UNVERIFIED, re-read 2026-11-29: https://docs.cloud.google.com/sql/docs/postgres/create-manage-users, https://docs.cloud.google.com/sql/docs/mysql/create-manage-users, which give none). Roles are not returned by `users.get`, as Google documents none. IAM users take them the same way: `TestCloudSQLIAMDatabaseRoles1524` inserts a `CLOUD_IAM_SERVICE_ACCOUNT` user with a custom role on PostgreSQL 17 and MySQL 8.4, which signs in with `WithIAMAuthN` and reads only what the role may; `users.update` gives a role-less one the role and `revokeExistingRoles` takes it away. IAM groups take them through the same code, which no compat test runs yet. Google's console assigns no database roles, so neither does this one. `serverRoles` and `sqlserverUserDetails` are 400 (SQL Server). `passwordPolicy` and `dualPasswordType` are served (#2009). |
 | `databases`: `sqlserverDatabaseDetails` | 400 (SQL Server). |
 | `backupRuns.insert`: `backupKind` `PHYSICAL` | 501: a backup is a logical dump. `location` is taken (see Backup locations); `diskEncryptionConfiguration` is 400 (a backup inherits its instance's), `timeZone` 400 (SQL Server). |
 
@@ -1348,6 +1350,77 @@ log coordinates. CI's sql shard installs it and runs the test. Connecting to the
 works for built-in users and needs none of this. Every path checks a built-in user's password
 (section 4).
 
+### The connectors over Private Service Connect (#2348)
+
+An instance with Private Service Connect (`settings.ipConfiguration.pscConfig.pscEnabled`) is
+reached by the connectors' PSC option: Go's `cloudsqlconn.WithPSC()`, the Auth Proxy's `--psc`,
+and the same option of the Java, Python and Node.js connectors. As Google documents it
+([configure-private-service-connect](https://docs.cloud.google.com/sql/docs/postgres/configure-private-service-connect),
+[configure-dns](https://docs.cloud.google.com/sql/docs/postgres/configure-dns), read 2026-11-30):
+
+- Every PSC instance, read replica and read pool has its own per-instance DNS name,
+  `INSTANCE_UID.PROJECT_DNS_LABEL.REGION.sql.goog.`: its `dnsName`, and a `dnsNames` entry
+  (`connectionType` `PRIVATE_SERVICE_CONNECT`, `dnsScope` `INSTANCE`, `recordManager` `CUSTOMER`).
+  The UID and label are derived from the project and instance, stable across reads and restarts.
+- With DNS automation (`pscConfig.pscAutoDnsEnabled`, off by default, as Google's is), a second
+  name, `INSTANCE_UID.PROJECT_DNS_LABEL.REGION.sql-psc.goog.` (`recordManager`
+  `CLOUD_SQL_AUTOMATION`), comes first in `dnsNames`. Its record is made in every network the
+  instance has an automatic endpoint in (`pscAutoConnections`), at that endpoint's address: a VM on
+  the network resolves it through its `/etc/hosts` block. DNS automation without Private Service
+  Connect, or without a `pscAutoConnections` entry, is 400.
+- Each read pool node has names of its own, made as an instance's are from the node's name: its
+  `dnsName` (the customer's name) and `dnsNames` in `instances.get` (`PoolNodeConfig`) and in
+  `connect.get`, which answers a pool's `nodeCount` and `nodes` (`ConnectPoolNodeConfig`: name,
+  addresses and names). With DNS automation on the pool, a node's automated name is recorded at
+  the node's own automatic endpoint, and reaches that node's server; at 3307 the listener routes a
+  node's name to that node, where the pool's names go to the read endpoint.
+- The write endpoint (`pscConfig.pscWriteEndpointDnsEnabled`, off on a new instance as Google's is):
+  a global name, `INSTANCE_UID.PROJECT_DNS_LABEL.global.sql-psc.goog.` (`dnsScope` `CLUSTER`,
+  `recordManager` `CLOUD_SQL_AUTOMATION`), last in `dnsNames`. Its record, in every network with
+  an automatic endpoint, is at the automatic endpoint of the current primary of the instance's
+  replication cluster: the instance while it is the primary, the primary it replicates from after a
+  switchover, so it follows the primary with no change on the client. It needs DNS automation and
+  Enterprise Plus (400 otherwise). The name is the instance's own (its UID, as configure-dns's
+  example has it); whether a cluster whose two instances both enable it has one name or two is
+  UNVERIFIED (docs re-read 2026-11-30, still unanswered:
+  <https://docs.cloud.google.com/sql/docs/postgres/configure-dns>).
+- A `GOOGLE_MANAGED_CAS_CA` or `CUSTOMER_MANAGED_CAS_CA` instance's server certificate carries its
+  Private Service Connect names as SANs beside its own DNS name, so a client checking the hostname
+  against the PSC name passes (the names it has when the certificate is issued; a rotation issues
+  one with the current names).
+- `connect.get` answers `pscEnabled` true, `dnsName` and `dnsNames` as above, and the instance's
+  `ipAddresses` as its resource does (no `PRIMARY` address without `ipv4Enabled`).
+- The connector with its PSC option dials the automated name (else `dnsName`) at port 3307. Every
+  PSC endpoint, automatic or one you made, sends 3307 on to the connector listener pods reach (the
+  `cloudburrow-host` Service's 3307), which picks the instance by the TLS server name: the instance's
+  own DNS name or either PSC name, all of them in its server certificate.
+
+So the PSC option works where Google's does: on the instance's VPC network, from a VM. The connector
+there needs the Admin API too: a VM reaches it at the `sqladmin` address `cloudburrow status`
+reports in the cluster (`cloudburrow-host.NAMESPACE.svc.cluster.local:PORT`). From this machine the
+PSC names do not resolve, as they do not outside the network on Google.
+
+Not served: a record for the customer's name. Google has you make it in a Cloud DNS private zone,
+and CloudBurrow serves no Cloud DNS, so an endpoint you made is reached by its address, or through
+an instance with DNS automation and an automatic endpoint. For the same reason a DNS name given to
+the connectors or the Auth Proxy in place of the connection name (configure-private-service-connect
+runs `./cloud-sql-proxy WRITE_ENDPOINT_NAME`), which the connectors look up as a DNS TXT record
+naming the instance, does not resolve: the VM's names are host records only (gaps.md).
+
+`TestCloudSQLReadPoolConnectorPSCPostgres` and `TestCloudSQLReadPoolConnectorPSCMySQL` (compat,
+sqlreplicas shard) run the official Go connector with `WithPSC` (pgx and the MySQL driver) on a VM
+of a network with a `google-cloud-sql` service connection policy. Each reaches an Enterprise Plus
+primary (with the write endpoint) and a read pool of it, both with DNS automation and an automatic
+endpoint in the network, and reads the row written on the primary. On the same VM the write
+endpoint's name and the pool node's automated name resolve to their automatic endpoints and reach
+the servers at their own port, and Google's Cloud SQL Auth Proxy (the pinned v2.19.0 release, for
+the VM's architecture) runs `cloud-sql-proxy --psc CONNECTION_NAME` for the primary and the pool,
+the row read through its local port. `TestPSCConnectSettingsAndDNSNames` (unit) checks the names of
+a primary, a replica and a pool, the refusals, and the Go connector's dial of the automated name at
+3307; `TestPSCNodeNamesWriteEndpointAndCASCertificates` (unit) the nodes' names and routing, the
+write endpoint's refusals and its record following a switchover, and a CAS instance's certificate
+SANs.
+
 ### IAM database authentication (#1944)
 
 As Google documents it for PostgreSQL and MySQL
@@ -1560,7 +1633,8 @@ or copied. Google's documented limits hold: results over 10 MB are truncated wit
 results, a query runs at most 5 minutes, at most 10 at once on an instance, a script mixing
 statements shows only its queries' results, and MySQL's `root` and empty passwords are refused
 ([Cloud SQL Studio](https://cloud.google.com/sql/docs/mysql/manage-data-using-studio)). SQL
-Server instances are not served. Verified by `TestCloudSQLStudioThroughThePage` (browser, on
+Server instances' Studio is served since #1916: see [Cloud SQL Studio for SQL
+Server](#cloud-sql-studio-for-sql-server-1916). Verified by `TestCloudSQLStudioThroughThePage` (browser, on
 PostgreSQL and MySQL, each signed in as a user `users.insert` made; on PostgreSQL that user
 creates and owns its own database, as PostgreSQL 15 and later let only a database's owner create
 in its public schema), `TestCloudSQLStudioIAMSignIn` (browser: a `CLOUD_IAM_USER` is no built-in
@@ -1929,13 +2003,93 @@ is 501 saying why. Under emulation it runs unsupported by Microsoft, and slower.
   Cloud SQL for SQL Server"; bcp runs against the instance from a client, through the Auth Proxy)
   are 400. A differential export, or a full one that is a differential base, from a read replica
   is 400.
+- **Striped BAK files**
+  ([import-export-bak](https://docs.cloud.google.com/sql/docs/sqlserver/import-export/import-export-bak),
+  read 2026-12-01): a striped export (`bakExportOptions.striped`, or `stripeCount` from 1 to 64; 65
+  is 400) is one `BACKUP DATABASE ... TO DISK = ..., DISK = ...` across the stripes, written to the
+  folder the `uri` names, which must be empty (the operation fails otherwise). With no
+  `stripeCount`, "an optimal number of stripes is set automatically": here one per vCPU of the
+  tier, at least 2 (UNVERIFIED (re-read 2026-12-01): Google does not say how it chooses). The files are named
+  `DATABASE_stripe_NN_of_MM.bak` (UNVERIFIED (re-read 2026-12-01): Google does not document the names). A striped import
+  (`bakImportOptions.striped`) restores every file in the folder its `uri` names as one stripe set;
+  a folder with a stripe missing fails as SQL Server fails it ("The media set has N media
+  families...").
+- **TDE certificates** ([use-tde](https://docs.cloud.google.com/sql/docs/sqlserver/use-tde), read
+  2026-12-01): an import of `fileType` `TDE` (`tdeImportOptions`: `name`, `certificatePath`,
+  `privateKeyPath`, `privateKeyPassword`) is an `UPDATE` operation that creates the certificate in
+  `master` as `gcloud_tde_user_NAME_GUID`, with the database master key made first if there is none;
+  at most ten imported certificates; refused on a read replica ("You can't directly import external
+  TDE certificates to replica instances"). An export of `fileType` `TDE` (`tdeExportOptions`) needs
+  the certificate's full name, as `SELECT name FROM sys.certificates` lists it, and writes it with
+  `BACKUP CERTIFICATE ... WITH PRIVATE KEY`, the key encrypted by the password given, to the two
+  files, which must not exist. The password is never answered in the operation. Each server has
+  `msdb.dbo.gcloudsql_drop_tde_user_certificate @certificate_name`, which drops an imported
+  certificate no database uses, and refuses Cloud SQL's own and one in use (UNVERIFIED (re-read 2026-12-01): the
+  procedure's parameter name and its messages, which Google does not publish).
+- **Encrypted BAK imports** (`bakImportOptions.encryptionOptions`: `certPath`, `pvkPath`,
+  `pvkPassword`, `keepEncrypted`): the backup's certificate is created in `master` before `RESTORE`
+  reads the file. With `keepEncrypted` the certificate stays as an imported one and the database
+  stays encrypted; without it "the imported backup will be decrypted, and the TDE certificate won't
+  be saved on the server": encryption is turned off, its scan awaited, the database encryption key
+  dropped, then the certificate. An import without `keepEncrypted` that leaves the database
+  restoring (`noRecovery`) is 400, as it cannot be decrypted until it is online (UNVERIFIED (re-read 2026-12-01): Google
+  does not document this case).
 - The console: Create instance's point-in-time recovery and Zonal availability, Create read
   replica (with *Cascadable replica* and the licence checkbox), Promote, Stop and Start
-  replication, Failover, Upgrade, Export of a transaction log with its start and end, and Import of
-  a SQL file.
+  replication, Failover, Upgrade, Export of a transaction log with its start and end, a striped
+  export (Striped export, Number of stripes) and a TDE certificate (Format *TDE certificate*), and
+  Import of a SQL file, a striped or encrypted BAK file (The backup is encrypted, its certificate,
+  private key, password and Keep the database encrypted) and a TDE certificate.
 
-501, saying why: demotion, blue-green deployments, source representation instances, customer-managed
-keys, striped BAK files, encrypted BAK imports and exports, and TDE certificates (`fileType` `TDE`).
+Striped and encrypted BAK files and TDE certificates are checked against a stand-in server by unit
+tests (`TestSQLServerStripedBAK`, `TestSQLServerTDECertificates`, `TestSQLServerEncryptedBAKImport`,
+`TestSQLServerTDEStatements`); UNVERIFIED (re-read 2026-12-01) against SQL Server itself, which no CloudBurrow test runs
+without the user's acceptance of Microsoft's licence.
+
+501, saying why: demotion, blue-green deployments, source representation instances and
+customer-managed keys.
+
+### Cloud SQL Studio for SQL Server (#1916)
+
+[Google's page](https://docs.cloud.google.com/sql/docs/sqlserver/manage-data-using-studio), read
+2026-12-01. A SQL Server instance's **Cloud SQL Studio** tab is the same Studio as PostgreSQL's and
+MySQL's, with SQL Server's rules:
+
+- **Sign-in**: the database, then **Built-in database authentication** with a user (`sqlserver` or
+  one `users.insert` made) and its password, which SQL Server checks: a wrong one shows its own
+  "Login failed for user 'app'.". There is no IAM database authentication ("Cloud SQL Studio doesn't
+  support Active Directory authentication"): the dialog does not offer it, and a Studio or
+  `executeSql` request with an IAM sign-in (`autoIamAuthn`) is refused before it reaches the server.
+  The statements run as that user's SQL login, never as `sa`.
+- **Explorer**: the database's schemas (`dbo` open; `sys`, `INFORMATION_SCHEMA`, `guest` and the
+  fixed database roles' schemas left out), each with its tables (columns, indexes and keys), views,
+  sequences, functions and stored procedures, as the signed-in user can see them, read from
+  `sys.schemas`, `sys.objects`, `sys.indexes` and `INFORMATION_SCHEMA`. View actions write T-SQL:
+  `SELECT TOP (1000)` with `[bracketed]` names, `INSERT`, `UPDATE`, `DELETE`, `DROP`, and `EXEC` for a
+  stored procedure.
+- **Runs**: a script is one T-SQL batch, run on a new session, as SQL Server runs a batch: "The GO
+  command isn't supported" (it is `sqlcmd`'s separator, not T-SQL, so SQL Server answers it as it
+  answers any batch with `GO`); only the result sets are shown, PRINT and informational messages are
+  not; the first error is shown, statements before it having run. Binary columns (`binary`,
+  `varbinary`, `image`, `rowversion`) are not displayed, as Google documents, and the results say so
+  with Google's `CONVERT(NVARCHAR(4000), my_binary_column, 1)` advice (UNVERIFIED (re-read 2026-12-01): how Google's page
+  draws such a column; here its cells are empty). At most 5 runs go at once on an instance with less
+  than 10 GB of memory and 10 at 10 GB or more ("At most 'x' concurrent queries may be run on this
+  instance. Try again later."), 10 MB and five minutes as on the other engines.
+- **`instances.executeSql`** (the Data API) runs on a SQL Server instance with `dataApiAccess`
+  `ALLOW_DATA_API` the same way, each statement without rows answered "(N rows affected)", values
+  as SQL Server writes them as text (binary as `0x` and its hex digits, times as style 121,
+  `uniqueidentifier` in its usual form, `bit` as 0 or 1). UNVERIFIED (re-read 2026-12-01): the 400 wording for
+  `autoIamAuthn` on SQL Server, which Google does not document.
+
+Checked against a stand-in that speaks SQL Server's wire protocol (TDS 7.4 with the TLS handshake
+inside PRELOGIN, LOGIN7 with SQL authentication, result sets, errors and row counts) through
+Microsoft's go-mssqldb with the instance's real connection settings (`TestSQLServerRunSQL`,
+`TestStudioSQLServer`), the console backend against a fake server (`TestDBStudioSQLServer`), and the
+page in headless Chrome against a stand-in Studio (`TestCloudSQLStudioSQLServerThroughThePage`, in the
+sql shard, WCAG 2.1 AA). **UNVERIFIED (re-read 2026-12-01) end to end**: no test has run the Studio against Microsoft's
+SQL Server image, which runs only for a user who accepts its licence; the Explorer's catalogue
+queries in particular have run only against the stand-in.
 
 ### Running the SQL Server tests
 
@@ -1971,6 +2125,101 @@ and BAK files' API answers and statements against a stand-in server (`TestSQLSer
 `TestSQLServerSQLImport`, `TestSQLServerLogStatements`, `TestSQLServerNodeBackends`,
 `TestCloudSQLConsoleSQLServerActions`, `TestCloudSQLConsoleSQLServerReplicaActions`).
 No test that runs SQL Server itself has run in CloudBurrow's CI, which never accepts the licence.
+
+## Read pools
+
+Cloud SQL Enterprise Plus read pools (#1524), as Google documents them
+(<https://docs.cloud.google.com/sql/docs/postgres/about-read-pools>, `create-read-pool` and
+`read-pool-autoscaling`, for MySQL and PostgreSQL, read 2026-11-30):
+
+- `instances.insert` with `instanceType` `READ_POOL_INSTANCE`, `masterInstanceName` and `nodeCount`
+  (1 to 20; SQL Server's 1 to 7) makes a pool; `gcloud sql instances create --instance-type=READ_POOL_INSTANCE
+  --node-count=N` sends it. Each node is a read replica server of its own, as AlloyDB's read pool nodes
+  are (#2277): `sqlinst-<pool>-node-NN`, each with the primary's data through the engine's own
+  replication. `instances.get` answers `nodeCount` and `nodes[]`: each node's `name`
+  (`<pool>-node-01`...), `gceZone` (alternating across the region's zones), `ipAddresses` (its own
+  private IP on a private network, else the host address its server is reached at), `dnsName` and
+  `state` (`RUNNABLE`; `PENDING_CREATE` while it starts; `REPAIRING` when its server does not answer;
+  `PENDING_DELETE` while it is removed).
+- The pool's connection name is its **read endpoint**: the connectors and the Auth Proxy hand each new
+  connection to the next node that answers; on a private network the pool's private IP is a Kubernetes
+  Service over every node's server, so a VM's connections are spread the same way.
+- `instances.patch` `nodeCount` scales it: new nodes start, removed ones go last first; `settings.tier`
+  applies to every node. `instanceType` `READ_POOL_INSTANCE` with `nodeCount` makes a zonal read
+  replica a pool (its address becomes the read endpoint's), and `READ_REPLICA_INSTANCE` with
+  `settings.availabilityType` `ZONAL` makes a pool a read replica again. Each is an `UPDATE` operation.
+- Refused as Google documents: a primary or pool that is not Enterprise Plus, a pool in another region,
+  a pool of a replica or a pool (no cascading), a replica of a pool, `REGIONAL`, more than 20 nodes,
+  `nodeCount` on anything but a pool, and on a pool `promoteReplica`, `stopReplica`, `startReplica`,
+  `restart`, `failover`, `import`, `export`, `reencrypt`, `clone`, a major version upgrade (of the pool,
+  or of its primary while it has one), stopping it (`activationPolicy` `NEVER`) and the shared-CA and
+  customer-managed CA modes. A second pool create or scale of the same primary while one runs is 409,
+  "Operation failed because another operation was already in progress." The other refusals are 400
+  "Invalid request: ..." (wording UNVERIFIED, re-read 2026-11-30: the pages give none).
+- **Autoscaling** (`settings.readPoolAutoScaleConfig`, gcloud's `--auto-scale-*`): `enabled`,
+  `minNodeCount` and `maxNodeCount` (1 to 20, the pool's `nodeCount` between them),
+  `targetMetrics` (`AVERAGE_CPU_UTILIZATION` 0.1 to 0.9, `AVERAGE_DB_CONNECTIONS` 10 to 100000; with
+  both, the one asking for more nodes wins), `disableScaleIn`, and `scaleInCooldownSeconds` and
+  `scaleOutCooldownSeconds` (at least 60, 600 by default). Every 15 s CloudBurrow reads each node's
+  connections (the server's own count, less its reading) and CPU time (its pod's, as Cloud
+  Monitoring's `cpu/utilization` is, over the tier's vCPUs), and scales out by as many nodes as the
+  mean asks for and in by one node at a time, each an `UPDATE` operation, no sooner than the cooldown
+  after the last scale the same way on the retention clock (which `/cloudburrow/v1/clock:advance`
+  moves, for tests).
+- **Private Service Connect** on a pool (#2345; `settings.ipConfiguration.pscConfig` on its create or
+  patch: `pscEnabled`, `allowedConsumerProjects`, `pscAutoConnections`): the pool answers its own
+  `pscServiceAttachmentLink`, its read endpoint, and each node `nodes[].pscServiceAttachmentLink` and
+  `nodes[].pscAutoConnections`, an attachment and automatic endpoints of its own, as the Admin API's
+  `PoolNodeConfig` has them. A forwarding rule targeting a node's attachment reaches that node's server
+  (and its pooler on 6432); one targeting the pool's reaches the read endpoint, which spreads
+  connections over the nodes. Scaling in removes the node's endpoints. Google's guides say only that
+  read pools "support connections using public IP, private services access, and Private Service
+  Connect"; that the pool itself also has an attachment is UNVERIFIED (docs re-read 2026-11-30,
+  still unanswered: <https://docs.cloud.google.com/sql/docs/postgres/about-read-pools>). The Cloud
+  SQL connectors' PSC option reaches the pool's read endpoint from a VM of the network (#2348,
+  [above](#the-connectors-over-private-service-connect-2348)), and each node has PSC DNS names of
+  its own.
+- **Managed connection pooling** on a pool (#2345; `settings.connectionPoolConfig`, PostgreSQL and
+  MySQL): every node runs the pooler beside its server, with the pool's flags, and the pool answers
+  `poolerCount`. The connectors and the Auth Proxy hand each connection to one node's pooler; the read
+  endpoint's Service and each node's private or PSC address serve 6432 too. Turning it on or off
+  restarts every node. SQL Server has no managed connection pooling, so a SQL Server pool with it is 400.
+- **Switchover** of a primary that has a pool (#2345; advanced disaster recovery): the pool stays the
+  old primary's (its `masterInstanceName` is unchanged), which becomes the DR replica, so the pool
+  replicates the new primary through it; PostgreSQL nodes are rebuilt from the old primary, MySQL's keep
+  replicating. The pool can still be scaled and patched, but a new pool of a DR replica is refused as a
+  cascading pool. Google's pages say nothing of a pool through a switchover: what happens to it is
+  UNVERIFIED (docs re-read 2026-11-30, still unanswered:
+  <https://docs.cloud.google.com/sql/docs/postgres/about-read-pools>, which lists failover and promote
+  among a pool's unsupported operations but not switchover). A switchover while a pool operation runs is 409.
+- **SQL Server read pools** (#2345, <https://docs.cloud.google.com/sql/docs/sqlserver/about-read-pools>,
+  `create-read-pool`, `read-pool-autoscaling`, read 2026-11-30): a SQL Server 2017, 2019 or 2022
+  Enterprise primary on Enterprise Plus, 1 to 7 nodes, and the primary's replicas and pool nodes at most
+  7 in all; no cascadable replica of that primary beside a pool, and not with advanced disaster
+  recovery; autoscaling's `AVERAGE_DB_CONNECTIONS` 10 to 32767. Each node is a SQL Server read replica
+  as #1916 serves them: seeded from the primary's databases and logins and restoring its log chain
+  (`<pool>-node-NN` in the chain), not Google's Read Scale availability groups. The user accepts
+  Microsoft's licence for the nodes' servers as for any SQL Server instance (`up --accept-mssql-eula`
+  or the request's header; 412 without). Checked only against the stand-in server by unit tests: no
+  CloudBurrow test runs SQL Server's image, so it is untested end to end (gaps.md).
+  Cloud Monitoring and Query insights see each node by its node name.
+- The console: **Create read pool** on an Enterprise Plus primary, SQL Server's too (Read pool instance
+  ID, Node count, Machine type, Read pool autoscaling, Enable Private Service Connect with its allowed
+  projects and automatic endpoint network, Enable managed connection pooling but not on SQL Server, and
+  on SQL Server Microsoft's licence), **Convert to read pool** on a zonal read replica, **Edit read
+  pool** (managed connection pooling on or off too) and **Convert to read replica** on a pool, whose
+  **Read pool nodes** page lists its nodes, and with PSC each node's service attachment and automatic
+  endpoints; a
+  pool's page does not offer what Google refuses on one (Restart, Stop, Clone, Import, Export, Upgrade,
+  Failover).
+
+Tests: `TestReadPoolsThroughTheGoClient`, `TestReadPoolAutoscaling`, `TestReadPoolPrivateServiceConnect`,
+`TestReadPoolManagedConnectionPooling`, `TestReadPoolNodeEndpointsServeThePooler`,
+`TestReadPoolAfterSwitchover`, `TestSwitchoverNotRefusedForAPool`, `TestSQLServerReadPool` (unit);
+`TestCloudSQLReadPools` (PostgreSQL 17 and MySQL 8.4), `TestCloudSQLReadPoolAutoscaling`,
+`TestGcloudSQLReadPools`, `TestCloudSQLReadPoolPrivateServiceConnect`,
+`TestCloudSQLReadPoolManagedConnectionPooling`, `TestCloudSQLReadPoolSwitchover` (compat, the
+sqlreplicas shard); `TestCloudSQLConsoleReadPool`, `TestCloudSQLConsoleReadPoolConnections` (browser).
 
 ## Managed connection pooling
 

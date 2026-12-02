@@ -629,3 +629,32 @@ func TestSpannerFrontReachesKMS(t *testing.T) {
 		}
 	}
 }
+
+// Pub/Sub's front is given the host's address and the push token key, so
+// it mints push subscriptions' OIDC tokens there (#2341); without the key
+// it is given none.
+func TestPubSubFrontMintsPushTokensAtTheHost(t *testing.T) {
+	for _, key := range []string{"k3y", ""} {
+		var cfg config.Config
+		cfg.Services = []config.Service{config.ServicePubSub}
+		c := NewLifecycleComponent("kc", cfg, io.Discard)
+		c.SetBuiltinStorageImage("img")
+		c.SetResourceManager("cloudburrow-host.cloudburrow.svc.cluster.local:9031")
+		c.SetPubSubPushTokenKey(key)
+		found := false
+		for _, b := range c.Backends() {
+			if b.Name != "pubsub" || b.Front == nil {
+				continue
+			}
+			found = true
+			args := strings.Join(b.Front.Args, " ")
+			if !strings.Contains(args, "--resourcemanager http://cloudburrow-host.cloudburrow.svc.cluster.local:9031") ||
+				strings.Contains(args, "--push-token-key k3y") != (key != "") || key == "" && strings.Contains(args, "--push-token-key") {
+				t.Errorf("key %q: args %q", key, args)
+			}
+		}
+		if !found {
+			t.Fatal("no Pub/Sub front")
+		}
+	}
+}

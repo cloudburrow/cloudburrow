@@ -471,13 +471,14 @@ func (s *Server) ExecuteSql(ctx context.Context, req *alloydbpb.ExecuteSqlReques
 		return nil, apierror.FailedPrecondition("instance %s is %s, not READY", in.GetName(), in.GetState())
 	}
 	server := serverName(in.GetName())
+	psv := psvOn(in)
 	s.mu.Unlock()
 	if req.GetValidateOnly() {
 		return &alloydbpb.ExecuteSqlResponse{}, nil
 	}
 	// Signed in as the user with the password given, which the server
 	// checks (#2208).
-	return s.executeAs(ctx, server, roleName(req.GetUser()), req.GetPassword(), req)
+	return s.executeAs(ctx, server, roleName(req.GetUser()), req.GetPassword(), req, psv)
 }
 
 // StudioExecuteSql is AlloyDB Studio's run (#2208): ExecuteSql signed in
@@ -503,6 +504,7 @@ func (s *Server) StudioExecuteSql(ctx context.Context, req *alloydbpb.ExecuteSql
 		return nil, apierror.FailedPrecondition("instance %s is %s, not READY", in.GetName(), in.GetState())
 	}
 	server := serverName(in.GetName())
+	psv := psvOn(in)
 	s.mu.Unlock()
 	cluster, _, _ := strings.Cut(req.GetInstance(), "/instances/")
 	role := roleName(strings.ToLower(iamEmail))
@@ -512,18 +514,25 @@ func (s *Server) StudioExecuteSql(ctx context.Context, req *alloydbpb.ExecuteSql
 		// docs.cloud.google.com/alloydb/docs/database-users/manage-iam-auth names none).
 		return nil, apierror.FailedPrecondition("IAM authentication failed for user %q", role)
 	}
-	return s.executeAs(ctx, server, role, s.iamRolePassword(role), req)
+	return s.executeAs(ctx, server, role, s.iamRolePassword(role), req, psv)
 }
 
-// executeAs runs req's statements on server as user with password.
-func (s *Server) executeAs(ctx context.Context, server, user, password string, req *alloydbpb.ExecuteSqlRequest) (*alloydbpb.ExecuteSqlResponse, error) {
+// executeAs runs req's statements on server as user with password; with
+// psv (the instance's parameterized_views.enabled flag on) their
+// parameterized secure views syntax is rewritten, as a client's is
+// (psv.go, #2317).
+func (s *Server) executeAs(ctx context.Context, server, user, password string, req *alloydbpb.ExecuteSqlRequest, psv bool) (*alloydbpb.ExecuteSqlResponse, error) {
 	conn, err := s.pgConnAs(ctx, server, user, password, req.GetDatabase())
 	if err != nil {
 		return nil, err
 	}
 	defer conn.Close(ctx)
 	start := time.Now()
-	results, err := conn.PgConn().Exec(ctx, req.GetSqlStatement()).ReadAll()
+	sql := req.GetSqlStatement()
+	if psv {
+		sql = RewriteParameterizedViews(sql)
+	}
+	results, err := conn.PgConn().Exec(ctx, sql).ReadAll()
 	md := &alloydbpb.ExecuteSqlMetadata{SqlStatementExecutionDuration: durationpb.New(time.Since(start)),
 		Status: alloydbpb.ExecuteSqlMetadata_OK}
 	resp := &alloydbpb.ExecuteSqlResponse{Metadata: md}

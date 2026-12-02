@@ -208,7 +208,30 @@ not fit is split:
   7.5 minutes on a runner). A failed build fails the run: `alloydb-images` fails at once, naming
   `alloydb-ext-images`, when that failed, and those parts fail at once, naming `alloydb-images`,
   when it failed or a version's artifact is missing, rather than build the images past 15 minutes; the other shards' parts still run, and
-  `ci-green` needs both jobs. A developer's instance still builds the images it does not find.
+  `ci-green` needs both jobs.
+  `alloydb-images` also builds each version's plv8 and rdkit image over its PostGIS image (#2315)
+  with RDKit's libraries, which do not depend on the version and take longer to compile than a job
+  may run (5.5 minutes on 4 cores of an M-series Mac, more on a runner): `alloydb-rdkit-1` to `3`
+  build them (`-stage rdkit`), the first two for an 11-minute `-budget` each and the third to the
+  end, each continuing the last one's step image, which it uploads as `alloydb-rdkit-step-N` when
+  its budget runs out. The libraries' image is cached by its tag (`-print-rdkit-tag`), which
+  changes only with RDKit's release and the Dockerfiles, so `alloydb-rdkit-1` usually restores it
+  and the others are skipped. The step that completes it uploads it as `alloydb-rdkit`;
+  `alloydb-images` needs all three, loads it, and fails at once, naming them, when none built it.
+  `ci-green` needs them too. The AlloyDB parts load only the server images: an instance that finds
+  a version's plv8 and rdkit image does not look for the libraries.
+  The jobs' and the parts' steps are composite actions, `.github/actions/alloydb-ext-images`,
+  `alloydb-rdkit`, `alloydb-images` and `load-alloydb-images`, which `nightly-sql-ephemeral.yml`
+  runs too: its `sql`, `sqlreplicas` and `alloydb` parts serve AlloyDB and built the images inline
+  until Landing 175, which gave it the same jobs (`alloydb-ext-images`, `alloydb-rdkit-1` to `3`,
+  `alloydb-images`, which its `job-durations` needs), the same "Require AlloyDB's server images"
+  step and the same load. `TestEveryAlloyDBWorkflowLoadsTheImages` fails when a workflow starts an
+  instance serving AlloyDB without them, and `TestAlloyDBRDKitSteps2315` holds every such
+  workflow's RDKit steps to the same rules.
+  `scripts/verify-local.sh` builds the images once (`go run ./tools/alloydbimages -stage all`, RDKit's
+  libraries and every version's images) before its first shard that serves AlloyDB, as each
+  shard's instance deleted what it built and the next built them again. A developer's instance
+  still builds the images it does not find.
 - **The check job, in four.** `check` keeps `fmt-check`, `vet`, `docs-check`, the coverage check
   and shellcheck. `unit` runs `make test-race` in parts (`make test-race-part RACE_PART=...`,
   `scripts/race-shards.sh`), on the same platforms:
@@ -247,7 +270,9 @@ not fit is split:
     still stop it and check the stop. Each count keeps
     the fullest part within about 11.5 minutes, or the shard's longest single test where that alone
     is more. Each `go test`, and each walk-through phase, gets what is left of 12 minutes from the
-    moment the part's tests were chosen (`PART_DEADLINE`).
+    moment the part's tools, images and models are in place (`PART_DEADLINE`, set by "Start the
+    part's clock"), and never more than 13.5 minutes from the job's first step (`JOB_DEADLINE`), so
+    a slow download takes nothing from the tests and the job still ends inside 15.
   - The free-disk step removes the runner's unused toolchains only when under 60 GiB are free. The
     removal took 50 to 110 seconds, and runners have come with 81 GiB free.
   - Every test runs in exactly one part of its shard (`TestCompatPartsSplitEachShardOnce`).
@@ -270,8 +295,8 @@ still too full. Give only runs since #2274: earlier runs time the split tests be
 **The LiteRT-LM image.** Building it takes 40 to 57 minutes, so no `ci.yml` job builds it. The
 `localai` and `localaispeech` parts restore it from the Actions cache. On a cache miss they take
 the latest release's runtime image (`ghcr.io/cloudburrow/litert-lm:<tag>`, built by `release.yml`
-from the same `deploy/litert-lm`) if that directory is unchanged since the release, and the first
-`localai` part saves it to the cache. If the directory has changed, the parts fail and name
+from the same `deploy/litert-lm`) if that directory is unchanged since the release, and on main the
+first `localai` part saves it to the cache. If the directory has changed, the parts fail and name
 `litert-lm-image.yml`. That workflow builds the image and saves the cache. It runs when
 `deploy/litert-lm` changes on main, can be run by hand, and nothing waits on it. It may run
 past 15 minutes, because no merge or release waits on it.
@@ -296,6 +321,18 @@ still reports. A pull request that changes the patches therefore needs the publi
 pin before its CI passes. There is no cache: `test/repo`'s `TestCIEmbedsThePatchedSpannerEmulator`
 holds `ci.yml` and `release.yml` to the script and to no Spanner emulator cache, and
 `TestSpannerEmulatorFetch` runs the script against a fake `gh` for each outcome.
+
+**The sample images.** The compat, browser and test/k8s suites deploy two helloworld-go images,
+pinned by digest in `test/sampleimage`. A digest spares Knative's tag resolution, but a node's
+kubelet still pulled each image from ghcr.io at test time, and a slow pull failed main run
+46411429005's part 19 of 20. Every part whose instance serves Cloud Run (and `acceptance`'s) now
+restores the images' archives from an Actions cache keyed by that file, and once the instance is up
+runs `go run ./tools/sampleimage`, which imports them into the instance's nodes the way `up` imports
+a cached node image (`internal/prefetch`; never ctr's `--digests`, whose `import-<date>` name broke
+container creation) and checks each node's CRI has each digest. On a miss it pulls the image once
+in the node and archives it, and the part saves the cache for the others. The browser step runs it
+again with `-offline` after bringing the instance back up. It is a CI step, not `up`'s: the images
+are the suites', and a developer's instance pulls them on first use as a user's would.
 
 **Compute Engine's VM images.** Every part whose instance serves Compute Engine (`--services`
 with `compute`) used to build the `debian-12` VM image on its first VM, disk or copy pod: from
@@ -364,6 +401,28 @@ the repository's 10 GB of caches is full, and a cache per group would evict the 
 `test/repo`'s `TestRaceWarmGroupsCoverEveryDependencyOnce` checks that every dependency package
 is in exactly one group, and that the workflow's part count matches the script's.
 
+`build-macos`'s `make build` is warmed the same way. It compiled in 2.7 minutes when setup-go
+restored a build cache that held its dependencies (run 46636109120), 8 to 12 minutes when that
+cache held other jobs' builds, and past the job's 15 minutes when it held nothing (run
+46597544467). setup-go's cache is shared by every macOS job and saved by whichever ends first, so
+what it restores varies from run to run. `build-warm-macos` compiles the same three groups
+without `-race`, as `make build` compiles them (`go build -trimpath`), beside the Linux `build`
+that `build-macos` waits for. `build-macos` uses no setup-go cache: it merges their three caches
+and compiles only this module's packages and links (33 of the 83 seconds of a cold build on an
+M-series Mac).
+
+`make vet` on macos-latest is split the same way. In `check` it took 5.6 to 14.8 minutes there
+(main runs 46582854699 and 46627694866), against 5 to 9.3 on ubuntu-latest. Cold, two thirds of it
+is compiling the packages outside this module whose export data `go vet` needs (450 of 670 CPU
+seconds on an M-series Mac). `vet-warm` compiles those, without `-race`, as `go vet` compiles
+them, in three macOS jobs: `scripts/race-warm.sh vet-pkgs <i>` groups the dependencies of `./...`
+and its tests as `pkgs` groups `cmd/cloudburrow`'s, 230 to 265 CPU seconds a group. The `vet` job
+merges their caches and runs `make vet`, which then compiles only this module's packages and 19
+of the standard library's (250 CPU seconds); no package outside the module is compiled again
+(checked with `go vet -x`). Every package is still vetted, with every analyzer. `check` skips
+`make vet` on macOS only; Linux vets in `check`, inside 10 minutes. Both jobs run on pushes only,
+as `check`'s macOS row does. `TestVetWarmGroupsCoverEveryDependencyOnce` checks the groups and
+the jobs.
 **The Cloud SQL ephemeral nightly, in parts too** (#2276). `nightly-sql-ephemeral.yml` follows the
 same rule: its five shard jobs took 44 to 167 minutes (nightly run 46162008268), and the dataflow
 one reached go test's 120-minute deadline. It builds the CLI and the test binaries once (`build`,
@@ -389,7 +448,18 @@ one reached go test's 120-minute deadline. It builds the CLI and the test binari
     job restores them.
   - The RANGER component's Admin image: `ranger-image` builds it from Apache Ranger's source and
     caches it by its build context (`internal/sparkproc/ranger`). The spark parts that run a Ranger
-    test load it.
+    test load it. As the vm-images builds (#2327, #2338), its apt packages come from the live
+    Ubuntu archive with the pinned snapshot's indexes, apt and Maven fetch from BuildKit cache
+    mounts, and `tools/prebuild ranger -timeout 12m` streams `docker build --progress=plain`,
+    stopping each attempt after `sparkproc.RangerAttemptTimeout` and retrying, so a stalled build
+    fails, saying where, inside the job's 15 minutes.
+  - The Spark runner's jars from Maven Central (Google's BigQuery connector for each Spark, the
+    Spark Connect server, Google's Cloud Storage connector, the Delta Lake, Iceberg and Hudi jars):
+    `spark-jars` fetches them once from `dependencies.json`'s pins, into the CLI's layout under
+    `<state-dir>/models/spark`, and caches them by those pins. Every spark part unpacks them there, so
+    no part asks Maven Central; when each part fetched its own, the parts starting together drew
+    `429 Too Many Requests` (#2254). A part whose instance fetched a jar from Maven Central anyway
+    names it in a warning.
 - Each part's `go test` gets what is left of 13 minutes from the moment its tests were chosen.
   A part spends about 3.5 minutes before its tests, so the part counts leave about 6 minutes of
   tests each. The runners' disk is not cleared: a part's images fit the 81 GB free.
@@ -406,10 +476,78 @@ one reached go test's 120-minute deadline. It builds the CLI and the test binari
 ephemeral sql parts' logs. It keeps the rows of shards that the runs it is given have no logs for,
 so a `ci.yml` run and a nightly run can each refresh their own shards.
 
-Outside `ci.yml`, `spanner-emulator-publish.yml`'s Spanner emulator build and `release.yml`'s
-LiteRT-LM build take hours, as does `litert-lm-image.yml`, which builds the same image for CI's
-cache. So do the other nightly workflows (`upgrade.yml`, `offline.yml`, `arm64.yml`) and `functions.yml`. No merge
-waits on any of them.
+Outside `ci.yml`, the same limit holds wherever a job can be split safely. `functions.yml` builds
+the CLI and `compat.test` once (with the tools shim and sink, `CLOUDBURROW_TEST_TOOLS_PREBUILT`)
+and runs the Functions tests in parts, each on an instance of its own; its `parts` job fails
+unless every selected test is in exactly one part (it was one job of 35 to 75 minutes).
+`upgrade.yml` builds the emulator and the CLI in jobs of their own before the test's job (it was
+one job of 12 to 21 minutes), and `onnx.yml` builds, vets and tests in three jobs (it was one of
+12 to 20). `nightly-sql-ephemeral.yml`'s parts also take the prebuilt tools shim and sink.
+
+`offline.yml`, `footprint.yml` and `arm64.yml` build what their tests run in jobs of their own,
+and each has a `durations` job that runs `scripts/ci-job-durations.sh` on its run, as `ci-green`
+does (`TestNightlyJobsTimeOutWithin15Minutes`):
+
+- **`offline.yml`** was two jobs: `offline` took 13 to 15.5 minutes, 4.8 of them compiling
+  `cmd/cloudburrow`'s integration tests and 3 to 4.4 the storage server, and `egress` 22 to 26,
+  7.4 compiling the tests, 4.5 to 11 the embedded binaries and the guarded CLI's build inside
+  the test (run 46459807515). As `cli-integration.yml` does, `storage-server` and
+  `bigquery-emulator` build the embedded binaries, `test-binary` compiles `cloudburrow.test`
+  once for both tests, `cli` builds the CLI the offline test runs (`CLOUDBURROW_TEST_CLI`), and
+  `egress-cli` builds the guarded CLI the egress test runs (`CLOUDBURROW_TEST_EGRESS_CLI`). The
+  guard is a file of its own now, `cmd/cloudburrow/testdata/egressguard`, so `egress-cli`
+  overlays the same source into `net` with `go build -overlay` without compiling the tests. The
+  test refuses a CLI whose symbols lack the guard's `net.errCloudBurrowEgress`, and still builds
+  its probe with the same overlay to show the guard is in force. The two test jobs run the
+  binaries from `cmd/cloudburrow` under `-test.timeout 12m`, with no Go build but the probe's
+  (`TestOfflineWorkflowRunsPrebuiltBinaries`). The tests themselves took 4.1 and about 6.5
+  minutes.
+- **`footprint.yml`** was one `make footprint` of 18 to 26 minutes, 13 of them `make build` with
+  the BigQuery emulator built from source, and about 7 the measurements (run 46546510527). The
+  emulator (from `ci.yml`'s cache) and `make build` are jobs of their own, as in `upgrade.yml`.
+  The `footprint` job runs `scripts/footprint.sh`, what `make footprint` runs after `make build`,
+  on their CLI. Both profiles stay on one runner, so their numbers stay comparable.
+- **`arm64.yml`**'s `cluster` job took 12 to 14 minutes, 7 of them `make build` and 4 compiling
+  `compat.test` (run 46453118238). `check`'s `build` part moved into a `build` job of its own
+  (still `make build` and the arm64 check), which uploads the CLI. `compat-binary` compiles
+  `compat.test` beside it. `cluster` runs both, through `.github/scripts/test-bin.sh`, and
+  requires every listed test to pass, as before. It takes about 3 minutes.
+
+What still runs longer, and why it is not split: `spanner-emulator-publish.yml`'s Spanner
+emulator build (1.5 to 2.5 hours, one Bazel build of Google's sources a platform) and
+`release.yml`'s LiteRT-LM build, runtime images and `verify` (`make check` whole) take far longer,
+as does `litert-lm-image.yml`, which builds the same image for CI's cache; `release.yml`'s
+`require-ci-green` only waits for `ci.yml`'s run, and `sign-macos` waits on Apple's notary
+service. No merge waits on any of them.
+
+### The Actions cache budget
+
+A repository's Actions caches share 10 GB, and past it GitHub evicts the least recently used. On
+2026-12-01 9.6 GB were held, 5.6 GB of them setup-go's six caches. setup-go saved 0.4 to 1.6 GB
+of module and build cache for each ref, OS and Go version, from whichever job of any workflow
+finished first (main's Linux one was the `modules` job's), and a landing branch whose `go.sum`
+changed saved another 2.6 GB of its own. That evicted the local AI generation model (2.1 GB), the LiteRT-LM
+image, the instance's models and ISO's conformance files, and the `localai` and `localaispeech`
+parts then fetched the model from Hugging Face inside their deadline and timed out (main run
+46564651587, Landing 173 run 46579391478). So:
+
+- **One Go cache.** Every `setup-go` in every workflow has `cache: false`. Each job that used it
+  restores `~/go/pkg/mod/cache/download` instead (`go-mod-<hash of go.sum>`, else the newest
+  `go-mod-` entry): the module zips, about 0.6 GB, which `go` checks against `go.sum` as it
+  extracts them. Only `ci.yml`'s `check` job (ubuntu-latest, Go 1.27) saves it, on main, after
+  `make vet` has fetched every module a package imports. The build cache is not kept: what
+  setup-go restored was mostly the `modules` job's, which compiles little of the repository, so
+  the jobs were already sized for a cold build.
+- **Saved from main, restored everywhere.** The generation model (`localai-models`), the
+  LiteRT-LM image, the instance's models, ISO's conformance files and the vulnerability scanner
+  are saved only by main's runs (`github.ref == 'refs/heads/main'`), under keys of their pins, and
+  restored on every ref: a run on another branch reads main's. A landing or pull request never
+  saves a copy of its own.
+- **Expected footprint.** About 4.5 GB on main: the model 2.1, the instance's models 0.8, the
+  BigQuery emulator's patch-test cache 0.8 (pushes to main only), Go's module downloads about 0.6,
+  the scanner 0.2, and the emulator binaries, LiteRT-LM image and ISO's files under 0.1 each. A
+  branch adds at most the emulator binaries (80 MB) when it changes their inputs. Check it with
+  `gh cache list -R cloudburrow/cloudburrow --limit 200 --json key,sizeInBytes,ref`.
 
 ### The upgrade test
 
@@ -535,7 +673,9 @@ does the work, for ci.yml and `scripts/verify-local.sh` alike:
 ### The localaispeech shard
 
 The compat job's `localaispeech` shard runs on the `localai` shard's instance again (the same
-`make build-onnx` CLI, models and LiteRT-LM image, which only `localai` saves to the caches). It
+`make build-onnx` CLI, models and LiteRT-LM image, which only `localai` and `localai-models` save
+to the caches, from main). It needs the generation model too:
+`TestSpeechRecognitionFeatures1799Languages` translates a transcript with it. It
 runs only `COMPAT_LOCALAI_SPEECH_TESTS`, the local AI tests that transcribe with whisper.cpp
 (Speech-to-Text's and BigQuery's `ML.TRANSCRIBE`), which the `localai` shard skips: they took 3,360 s
 of its 6,765 s suite in main run 45047408927, before Landing 167's six new local AI tests.
@@ -560,11 +700,16 @@ Its instance is the `make build-onnx` CLI, started with `--local-ai-model` and
   the pinned Hugging Face revision; public and ungated, so no sign-in and no token) and, on Linux
   amd64, `localai.onnxRuntime` (`libonnxruntime.so` from Microsoft's PyPI wheel), checks each file's
   size and SHA-256 from `dependencies.json`, and prints `CLOUDBURROW_LOCALAI_MODEL` and
-  `ONNXRUNTIME_LIB`. Cached keyed by those pins alone.
+  `ONNXRUNTIME_LIB`. Cached keyed by those pins alone. The `localai-models` job looks the cache up
+  beside the build jobs. On a miss it fetches the files once, saves the cache on main, and hands
+  them to the run's parts as an artifact on any ref, so no part fetches 2.6 GB from Hugging Face
+  inside its own 15 minutes (8 seconds to 5 minutes; main run 46564651587's `localaispeech` 2/10
+  ran out of time after one).
 - **The instance's own models**, which `up` and the tests fetch into `<state-dir>/models`, each
   verified by its pin in `internal/localai`: EmbeddingGemma's and EmbeddingGemma 2's community ONNX
-  conversions, whisper.cpp's, Tesseract's and MediaPipe's. Cached keyed by those files, and saved
-  after the suite whatever its result.
+  conversions, whisper.cpp's, Tesseract's and MediaPipe's. Cached keyed by those files, restored
+  from the newest set when they change (the instance fetches only a file that no longer matches
+  its pin), and saved after the suite whatever its result, on main.
 
 The shard is part of the compat job, so it gates `ci-green` and, through main's push run, the
 scheduled release, like every other shard. Run it locally with

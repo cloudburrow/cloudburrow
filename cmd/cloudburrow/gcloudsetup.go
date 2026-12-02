@@ -217,6 +217,14 @@ var gcloudVerified = []gcloudEndpoint{
 	// batches to /batch/compute/v1 beside it. TestGcloudComputeNetworks
 	// drives networks, subnets, firewall-rules and addresses.
 	{config.ServiceCompute, "compute", "/compute/v1/", false, false},
+	// Cloud DNS (#2350), on the Compute port: gcloud dns takes the
+	// override with its version. TestGcloudDNS drives managed-zones,
+	// record-sets and record-sets transaction.
+	{config.ServiceCompute, "dns", "/dns/v1/", false, false},
+	// Service Directory (#2357), on the Compute port: gcloud
+	// service-directory appends v1/ (or v1beta1/ for its beta commands).
+	// TestGcloudServiceDirectory drives namespaces, services and endpoints.
+	{config.ServiceCompute, "servicedirectory", "/servicedirectory/", false, false},
 	// Workflows (#1986): gcloud workflows calls both APIs on one port and
 	// appends v1/. TestGcloudWorkflows drives deploy, run, executions
 	// describe and list.
@@ -247,6 +255,10 @@ var gcloudVerified = []gcloudEndpoint{
 	// appends v1/. TestGcloudDataMigration drives connection profiles and
 	// a migration job from verify to promote.
 	{config.ServiceDataMigration, "datamigration", "/", false, false},
+	// Managed Service for Apache Kafka (#2358): gcloud managed-kafka
+	// appends v1/. TestGcloudManagedKafka drives clusters, topics and
+	// consumer groups.
+	{config.ServiceManagedKafka, "managedkafka", "/", false, false},
 	// Bigtable's admin REST API (#1440), on the Bigtable port beside gRPC;
 	// gcloud bigtable appends v2/. TestGcloudBigtableAppProfiles creates,
 	// lists, updates and deletes app profiles.
@@ -332,7 +344,7 @@ func gcloudPorts(cfg config.Config) map[config.Service]int {
 		config.ServiceFirestore: cfg.Endpoints.Firestore, config.ServicePrivateCA: cfg.Endpoints.PrivateCA, config.ServiceDatastore: cfg.Endpoints.Datastore,
 		config.ServiceGKE: cfg.Endpoints.GKE, config.ServiceMonitoring: cfg.Endpoints.Monitoring, config.ServiceCompute: cfg.Endpoints.Compute,
 		config.ServiceWorkflows: cfg.Endpoints.Workflows, config.ServiceParameterManager: cfg.Endpoints.ParameterManager,
-		config.ServiceAppHub: cfg.Endpoints.AppHub, config.ServiceDataproc: cfg.Endpoints.Dataproc, config.ServiceAlloyDB: cfg.Endpoints.AlloyDB, config.ServiceFilestore: cfg.Endpoints.Filestore, config.ServiceDataflow: cfg.Endpoints.Dataflow, config.ServiceDataMigration: cfg.Endpoints.DataMigration, localAIEndpoint: cfg.Endpoints.LocalAI, storageTransferService: cfg.Endpoints.StorageTransfer,
+		config.ServiceAppHub: cfg.Endpoints.AppHub, config.ServiceDataproc: cfg.Endpoints.Dataproc, config.ServiceAlloyDB: cfg.Endpoints.AlloyDB, config.ServiceFilestore: cfg.Endpoints.Filestore, config.ServiceDataflow: cfg.Endpoints.Dataflow, config.ServiceDataMigration: cfg.Endpoints.DataMigration, config.ServiceManagedKafka: cfg.Endpoints.ManagedKafka, localAIEndpoint: cfg.Endpoints.LocalAI, storageTransferService: cfg.Endpoints.StorageTransfer,
 		storageBatchService: cfg.Endpoints.StorageBatchOperations, storageInsightsService: cfg.Endpoints.StorageInsights}
 }
 
@@ -375,6 +387,9 @@ func gcloudOverrideOn(cfg config.Config, v gcloudEndpoint) bool {
 	}
 	if v.service == config.ServiceDataMigration {
 		on = dataMigrationEnabled(cfg)
+	}
+	if v.service == config.ServiceManagedKafka {
+		on = managedKafkaEnabled(cfg)
 	}
 	if v.service == localAIEndpoint {
 		on = serviceEnabled(cfg, config.ServiceRun)

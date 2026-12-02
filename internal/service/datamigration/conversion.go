@@ -759,6 +759,12 @@ func (s *Server) destinationTarget(name string) (Target, string, error) {
 	if s.opts.Backend == nil {
 		return Target{}, "", failedPrecondition("this server runs no destinations")
 	}
+	if err := s.checkReach(p); err != nil {
+		return Target{}, "", err
+	}
+	if iamAuth(p) {
+		t.IAMEmail = p.GetPostgresql().GetUsername()
+	}
 	db := ""
 	if pg := p.GetPostgresql(); pg != nil {
 		db = str(pg, "database")

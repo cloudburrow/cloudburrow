@@ -242,6 +242,7 @@ type builtPlan struct {
 	nodes   []*spannerpb.PlanNode
 	byOp    map[*planOp]*spannerpb.PlanNode
 	created time.Duration
+	graph   bool // a graph query, planned as the SQL that reads its rows
 }
 
 // buildQueryPlan plans req's query. The engine has already validated it.
@@ -278,7 +279,7 @@ func (s *Instances) buildQueryPlan(ctx context.Context, req *spannerpb.ExecuteSq
 		}
 		if err == nil {
 			nodes, byOp := planNodes(root)
-			return &builtPlan{root: root, nodes: nodes, byOp: byOp, created: time.Since(start)}, nil
+			return &builtPlan{root: root, nodes: nodes, byOp: byOp, created: time.Since(start), graph: quant != nil || src != req.GetSql()}, nil
 		}
 	}
 	if u, ok := err.(unsupportedSQL); ok {
@@ -290,12 +291,14 @@ func (s *Instances) buildQueryPlan(ctx context.Context, req *spannerpb.ExecuteSq
 // planStats are what a run of the plan measured.
 type planStats struct {
 	rows, execs map[*planOp]int64
-	cum         map[*planOp]time.Duration
+	// scanned are a Table or Index Scan's rows read, when not its rows
+	scanned map[*planOp]int64
+	cum     map[*planOp]time.Duration
 }
 
 // measure counts each operator's rows on the engine.
 func (s *Instances) measure(ctx context.Context, p *builtPlan, req *spannerpb.ExecuteSqlRequest, tx *spannerpb.TransactionSelector, returned int64) (*planStats, error) {
-	st := &planStats{rows: map[*planOp]int64{}, execs: map[*planOp]int64{}, cum: map[*planOp]time.Duration{}}
+	st := &planStats{rows: map[*planOp]int64{}, execs: map[*planOp]int64{}, scanned: map[*planOp]int64{}, cum: map[*planOp]time.Duration{}}
 	count := func(sql string) (int64, time.Duration, error) {
 		rows, d, err := s.engineSQL(ctx, req.GetSession(), tx, hoistWith(sql), req.GetParams(), req.GetParamTypes())
 		if err != nil {
@@ -340,6 +343,14 @@ func (s *Instances) measure(ctx context.Context, p *builtPlan, req *spannerpb.Ex
 		case o.firstRel() != nil:
 			st.rows[o] = st.rows[o.firstRel()]
 		}
+		if o.scanned != "" && o.scanned != o.rows {
+			n, d, err := count(o.scanned)
+			if err != nil {
+				return err
+			}
+			st.scanned[o] = n
+			st.cum[o] = max(st.cum[o], d)
+		}
 		st.execs[o] = 1
 		if o.execs != "" {
 			n, _, err := count(o.execs)
@@ -380,29 +391,59 @@ func statValue(total, unit string) map[string]any {
 	return map[string]any{"total": total, "unit": unit}
 }
 
-// applyExecutionStats sets each relational node's executionStats.
-func applyExecutionStats(p *builtPlan, st *planStats) int64 {
+// applyExecutionStats sets each relational node's executionStats, with
+// the keys and units of the plans Spanner returns for PROFILE (planscan.go
+// names the captures): rows, latency and cpu_time, each {total, unit};
+// execution_summary's num_executions, and on the root, which starts and
+// ends the query, its execution_start_timestamp and
+// execution_end_timestamp (seconds since the epoch, to the microsecond);
+// a Table or Index Scan's scanned_rows and filtered_rows; a distributed
+// operator's remote_calls. An operator's latency and cpu_time are
+// cumulative, its descendants' included, as in Spanner's plans (a parent's
+// latency is never below its children's); the visualizer's Latency
+// subtracts the children's, but for a distributed operator
+// (query-operators-distributed: "latency numbers on distributed operators
+// are cumulative").
+func applyExecutionStats(p *builtPlan, st *planStats, start, end time.Time) int64 {
 	var scanned int64
-	for o, n := range p.byOp {
-		var kids time.Duration
+	cums := map[*planOp]time.Duration{}
+	var cumOf func(o *planOp) time.Duration
+	cumOf = func(o *planOp) time.Duration {
+		if d, ok := cums[o]; ok {
+			return d
+		}
+		d := st.cum[o]
 		for _, l := range o.kids {
 			if l.rel != nil {
-				kids += st.cum[l.rel]
+				d = max(d, cumOf(l.rel))
 			}
 		}
-		own := st.cum[o] - kids
-		if own < 0 || strings.HasPrefix(o.name, "Distributed") {
-			// a distributed operator's latency is cumulative (Google's
-			// distributed operators page)
-			own = st.cum[o]
+		cums[o] = d
+		return d
+	}
+	for o, n := range p.byOp {
+		cum := cumOf(o)
+		summary := map[string]any{"num_executions": strconv.FormatInt(st.execs[o], 10)}
+		if o == p.root && !start.IsZero() {
+			summary["execution_start_timestamp"] = epochMicros(start)
+			summary["execution_end_timestamp"] = epochMicros(end)
 		}
 		m := map[string]any{
 			"rows":              statValue(strconv.FormatInt(st.rows[o], 10), "rows"),
-			"latency":           statValue(msecs(own), "msecs"),
-			"cpu_time":          statValue(msecs(own), "msecs"),
-			"execution_summary": map[string]any{"num_executions": strconv.FormatInt(st.execs[o], 10)},
+			"latency":           statValue(msecs(cum), "msecs"),
+			"cpu_time":          statValue(msecs(cum), "msecs"),
+			"execution_summary": summary,
 		}
-		if o.scan && o.meta["scan_type"] != "BatchScan" {
+		if isTableOrIndexScan(o) {
+			read := st.rows[o]
+			if o.scanned != "" && o.scanned != o.rows {
+				read = st.scanned[o]
+			}
+			m["scanned_rows"] = statValue(strconv.FormatInt(read, 10), "rows")
+			m["filtered_rows"] = statValue(strconv.FormatInt(max(read-st.rows[o], 0), 10), "rows")
+			scanned += read
+		} else if o.scan && o.meta["scan_type"] != "BatchScan" {
+			// a spool scan reads the rows it returns
 			m["scanned_rows"] = statValue(strconv.FormatInt(st.rows[o], 10), "rows")
 			scanned += st.rows[o]
 		}
@@ -411,12 +452,18 @@ func applyExecutionStats(p *builtPlan, st *planStats) int64 {
 				m["filtered_rows"] = statValue(strconv.FormatInt(st.rows[in]-st.rows[o], 10), "rows")
 			}
 		}
-		if o.name == "Distributed Union" || strings.HasPrefix(o.name, "Distributed ") {
+		if strings.HasPrefix(o.name, "Distributed ") {
+			// the engine runs every table in one split: no remote call
 			m["remote_calls"] = statValue("0", "calls")
 		}
 		n.ExecutionStats, _ = structpb.NewStruct(m)
 	}
 	return scanned
+}
+
+// epochMicros is a time as Spanner's execution summaries write it.
+func epochMicros(t time.Time) string {
+	return fmt.Sprintf("%d.%06d", t.Unix(), t.Nanosecond()/1000)
 }
 
 // queryStats are the query's statistics.
@@ -427,6 +474,11 @@ func queryStats(req *spannerpb.ExecuteSqlRequest, p *builtPlan, elapsed, engine 
 		"cpu_time":                 msecs(min(engine, elapsed)) + " msecs",
 		"rows_returned":            strconv.FormatInt(returned, 10),
 		"query_plan_creation_time": msecs(p.created) + " msecs",
+		// as Spanner's PROFILE results have them (planscan.go): whether
+		// the query is a graph query, and its remote server calls, none
+		// on the engine's single split
+		"is_graph_query":      strconv.FormatBool(p.graph),
+		"remote_server_calls": "0/0",
 	}
 	if withScanned {
 		m["rows_scanned"] = strconv.FormatInt(scanned, 10)
@@ -573,7 +625,7 @@ func (s *Instances) servePlanned(ctx context.Context, req *spannerpb.ExecuteSqlR
 			st.rows[p.root] = returned
 		}
 	}
-	scanned := applyExecutionStats(p, st)
+	scanned := applyExecutionStats(p, st, start, start.Add(elapsed))
 	if req.GetQueryMode() == spannerpb.ExecuteSqlRequest_WITH_PLAN_AND_STATS {
 		// the overall statistics, not the operators' (spanner.proto)
 		for _, n := range p.nodes {

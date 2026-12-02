@@ -115,8 +115,13 @@ func (s *Instances) withInfoSchemaColumns(ctx context.Context, req *spannerpb.Ex
 			}
 			sel = append(sel, v+" AS "+c.name)
 		}
-		empty := "(SELECT " + strings.Join(sel, ", ") + " LIMIT 0)"
-		rewritten = viewRef(name).ReplaceAllLiteralString(sql, empty)
+		view := "(SELECT " + strings.Join(sel, ", ") + " LIMIT 0)"
+		if name == "placements" || name == "placement_options" {
+			if rows := s.placementViewRows(ctx, databaseOfSession(req.GetSession()), name, inPG); rows != "" {
+				view = rows
+			}
+		}
+		rewritten = viewRef(name).ReplaceAllLiteralString(sql, view)
 	} else if m := missingColumn.FindStringSubmatch(msg); m != nil {
 		col := strings.ToLower(m[1] + m[2])
 		var fix []infoSchemaColumn
@@ -152,3 +157,117 @@ func (s *Instances) withInfoSchemaColumns(ctx context.Context, req *spannerpb.Ex
 // names one view or column: a join of PLACEMENTS and PLACEMENT_OPTIONS is
 // refused twice).
 const maxInfoSchemaRewrites = 6
+
+// A placement (geo-partitioning,
+// <https://docs.cloud.google.com/spanner/docs/create-manage-data-placements>)
+// as CREATE PLACEMENT made it. The emulator accepts GoogleSQL's CREATE
+// PLACEMENT and keeps it in the database's DDL (measured 2026-11-30 on the
+// patched 1.5.58), but has no PLACEMENTS or PLACEMENT_OPTIONS view: those
+// are answered from the DDL here.
+type placement struct {
+	name      string
+	isDefault bool
+	// options are instance_partition and default_leader, those set, in
+	// that order.
+	options [][2]string
+}
+
+var (
+	createPlacement = regexp.MustCompile("(?is)^\\s*CREATE\\s+PLACEMENT\\s+(`?)(\\w+)`?\\s*(?:(?:OPTIONS|WITH)\\s*\\((.*)\\))?\\s*;?\\s*$")
+	placementOption = regexp.MustCompile(`(?is)(\w+)\s*=\s*(?:'((?:[^'\\]|\\.|'')*)'|"((?:[^"\\]|\\.)*)"|(NULL))`)
+)
+
+// placementsFromDDL reads the placements of a database's DDL statements.
+// A database with placements has its default placement too ("The database
+// has a default placement that is associated with the default instance
+// partition of the instance", and a placement key value of default "stores
+// the data in the default placement",
+// <https://docs.cloud.google.com/spanner/docs/geo-partitioning>, read
+// 2026-11-30): the row named default with IS_DEFAULT true, its instance
+// partition the instance's own (no option). Whether Google lists it in a
+// database with no placement is UNVERIFIED (re-read 2026-11-30,
+// <https://docs.cloud.google.com/spanner/docs/information-schema>, which
+// names the columns but shows no rows); here it is listed only with one.
+func placementsFromDDL(ddl []string) []placement {
+	var out []placement
+	for _, st := range ddl {
+		m := createPlacement.FindStringSubmatch(st)
+		if m == nil {
+			continue
+		}
+		p := placement{name: m[2]}
+		set := map[string]string{}
+		for _, o := range placementOption.FindAllStringSubmatch(m[3], -1) {
+			if o[4] != "" {
+				continue
+			}
+			v := o[2] + o[3]
+			// A backslash escape (GoogleSQL) or a doubled quote (PostgreSQL).
+			v = strings.NewReplacer(`\'`, `'`, `\"`, `"`, `\\`, `\`, `''`, `'`).Replace(v)
+			set[strings.ToLower(o[1])] = v
+		}
+		for _, k := range []string{"instance_partition", "default_leader"} {
+			if v, ok := set[k]; ok {
+				p.options = append(p.options, [2]string{k, v})
+			}
+		}
+		out = append(out, p)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return append([]placement{{name: "default", isDefault: true}}, out...)
+}
+
+// sqlString is s as a string literal: GoogleSQL escapes with a backslash,
+// PostgreSQL doubles the quote.
+func sqlString(s string, pg bool) string {
+	if pg {
+		return "'" + strings.ReplaceAll(s, "'", "''") + "'"
+	}
+	return "'" + strings.NewReplacer(`\`, `\\`, `'`, `\'`).Replace(s) + "'"
+}
+
+// placementViewSQL is view (placements or placement_options) as a
+// subquery of rows, "" when there are none.
+func placementViewSQL(ps []placement, view string, pg bool) string {
+	var rows []string
+	optionType := "'STRING(MAX)'"
+	if pg {
+		optionType = "'character varying'"
+	}
+	for _, p := range ps {
+		if view == "placements" {
+			def := "FALSE"
+			if p.isDefault {
+				def = "TRUE"
+			}
+			if pg {
+				def = map[bool]string{true: "'YES'", false: "'NO'"}[p.isDefault]
+			}
+			rows = append(rows, "SELECT "+sqlString(p.name, pg)+" AS placement_name, "+def+" AS is_default")
+			continue
+		}
+		for _, o := range p.options {
+			rows = append(rows, "SELECT "+sqlString(p.name, pg)+" AS placement_name, "+sqlString(o[0], pg)+" AS option_name, "+
+				optionType+" AS option_type, "+sqlString(o[1], pg)+" AS option_value")
+		}
+	}
+	if len(rows) == 0 {
+		return ""
+	}
+	return "(" + strings.Join(rows, " UNION ALL ") + ")"
+}
+
+// placementViewRows is view's rows in database, from its DDL, as
+// placementViewSQL writes them.
+func (s *Instances) placementViewRows(ctx context.Context, database, view string, pg bool) string {
+	if s.emuDB == nil || database == "" {
+		return ""
+	}
+	ddl, err := s.emuDB.GetDatabaseDdl(ctx, &databasepb.GetDatabaseDdlRequest{Database: database})
+	if err != nil {
+		return ""
+	}
+	return placementViewSQL(placementsFromDDL(ddl.GetStatements()), view, pg)
+}

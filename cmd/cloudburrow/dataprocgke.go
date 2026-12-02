@@ -141,7 +141,7 @@ func (n *virtualNodes) kubectl(ctx context.Context, stdin []byte, args ...string
 	return k8s.Subprocess{}.Run(ctx, string(stdin), append([]string{"--kubeconfig", n.kubeconfig}, args...)...)
 }
 
-func (n *virtualNodes) Scale(context.Context, int) error {
+func (n *virtualNodes) Scale(context.Context, int, int) error {
 	return fmt.Errorf("a Dataproc on GKE cluster has no workers to resize")
 }
 func (n *virtualNodes) Workers() int { return 0 }

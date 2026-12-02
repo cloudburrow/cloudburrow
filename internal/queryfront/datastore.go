@@ -46,6 +46,9 @@ type Datastore struct {
 	// versions, if not nil, records every commit and serves the reads
 	// at an earlier time (KeepVersions, #1967).
 	versions *datastoreversions.Log
+	// native, if not nil, says which named databases are Native mode
+	// ones, whose `__kind__` query the front answers (kinds.go, #2256).
+	native NativeDatabases
 }
 
 // KeepVersions has the front record every commit in v and answer the

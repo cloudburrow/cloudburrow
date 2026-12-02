@@ -16,6 +16,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/http"
 	"sort"
 	"strconv"
 	"strings"
@@ -25,6 +26,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/cloudburrow/cloudburrow/internal/console"
+	"github.com/cloudburrow/cloudburrow/internal/modelgarden"
 )
 
 // studioNode is one dataset of the Explorer, with what it holds.
@@ -63,6 +65,23 @@ type studioQuery struct {
 	// account (#2193): the continuous query runs as it, sent as the
 	// connection property service_account.
 	ServiceAccount string `json:"serviceAccount"`
+	// AcceptTimesFMTerms and AcceptTabFMTerms are Query settings'
+	// checkboxes accepting the non-commercial licences of the models
+	// BigQuery's TimesFM 3.0 and TabFM forms run on (#2295): each sends
+	// its request header, which the instance records as the user's
+	// acceptance.
+	AcceptTimesFMTerms bool `json:"acceptTimesFMTerms"`
+	AcceptTabFMTerms   bool `json:"acceptTabFMTerms"`
+}
+
+// studioTermsHeaders sets on h the headers of the licences q accepts.
+func studioTermsHeaders(h http.Header, q studioQuery) {
+	if q.AcceptTimesFMTerms {
+		h.Set(modelgarden.TermsHeader(modelgarden.TermsTimesFM), "Y")
+	}
+	if q.AcceptTabFMTerms {
+		h.Set(modelgarden.TermsHeader(modelgarden.TermsTabFM), "Y")
+	}
 }
 
 type studioField struct {
@@ -280,7 +299,9 @@ func (p bigqueryProvider) studioRun(ctx context.Context, svc *bqv2.Service, q st
 	if q.Location != "" {
 		job.JobReference = &bqv2.JobReference{ProjectId: p.project, Location: q.Location}
 	}
-	inserted, err := svc.Jobs.Insert(p.project, job).Context(ctx).Do()
+	call := svc.Jobs.Insert(p.project, job).Context(ctx)
+	studioTermsHeaders(call.Header(), q)
+	inserted, err := call.Do()
 	if err != nil {
 		return nil, bigqueryRefusal(err)
 	}

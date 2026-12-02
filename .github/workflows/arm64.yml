@@ -37,7 +37,7 @@ jobs:
   bigquery-emulator:
     name: build the BigQuery emulator
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 15
     outputs:
       sums: ${{ steps.sums.outputs.sums }}
     steps:
@@ -72,12 +72,13 @@ jobs:
           overwrite: true
 
   # make check (fmt-check, vet and test-race: what ci.yml's check job runs)
-  # and make build, in parts that each finish well inside 15 minutes
+  # in parts that each finish well inside 15 minutes
   # (#2273). As one job it took 19 minutes before the wasm packages and
   # was cancelled at its 30-minute timeout in them, seven nights running.
   # test-race-shard splits test-race's own package list, so every package
   # still runs, each under -race, and the four numbered shards plus the
   # three wasm ones are the whole of it (the Makefile checks WASM_SHARDS).
+  # make build is the build job's, whose CLI the cluster job runs.
   check:
     name: check ${{ matrix.part }} (ubuntu-24.04-arm, go 1.27)
     needs: bigquery-emulator
@@ -107,18 +108,21 @@ jobs:
             run: make test-race-shard WASM_SHARDS=3 RACE_SHARD=wasm-2 WASM_TEST_TIMEOUT=13m
           - part: race wasm 3/3
             run: make test-race-shard WASM_SHARDS=3 RACE_SHARD=wasm-3 WASM_TEST_TIMEOUT=13m
-          - part: build
-            run: |
-              make build
-              ./bin/cloudburrow version
-              go version -m bin/cloudburrow | tee buildinfo.txt
-              grep -qE '^\s+build\s+GOARCH=arm64$' buildinfo.txt || { echo "bin/cloudburrow is not an arm64 binary"; exit 1; }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: "1.27"
           check-latest: false
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
       # The emulator binaries the bigquery-emulator job built, each checked
       # against the sums it reported (#1130).
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -142,18 +146,33 @@ jobs:
           set -euo pipefail
           ${{ matrix.run }}
 
-  cluster:
-    name: cluster and SDK subset (ubuntu-24.04-arm)
+  # make build on arm64, once, for the cluster job: it was the first 7 of
+  # that job's 12 to 14 minutes (run 46453118238), with compat.test's
+  # compile 4 more. The CLI embeds the Linux storage server binaries
+  # (amd64 and arm64) that `up` builds the storage image from (#514); on
+  # these runners the arm64 one is used.
+  build:
+    name: build (ubuntu-24.04-arm, go 1.27)
     needs: bigquery-emulator
     env:
       BQENGINE_FLAGS: -prebuilt
     runs-on: ubuntu-24.04-arm
-    timeout-minutes: 60
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
         with:
           go-version: "1.27"
+          check-latest: false
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
       # The emulator binaries the bigquery-emulator job built, each checked
       # against the sums it reported (#1130).
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -171,6 +190,90 @@ jobs:
           sha256sum -c SHA256SUMS
           cp bigquery-emulator-* "$GITHUB_WORKSPACE/internal/bigqueryimage/bin/"
 
+      - name: make build
+        shell: bash
+        run: |
+          set -euo pipefail
+          make build
+          ./bin/cloudburrow version
+          go version -m bin/cloudburrow | tee buildinfo.txt
+          grep -qE '^\s+build\s+GOARCH=arm64$' buildinfo.txt || { echo "bin/cloudburrow is not an arm64 binary"; exit 1; }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arm64-cli
+          path: bin/cloudburrow
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  # The compat package's test binary (go test -c), compiled once beside
+  # the build, and the subset's tests it lists, for the cluster job, which
+  # runs it as go test would (.github/scripts/test-bin.sh, as ci.yml's
+  # compat parts do).
+  compat-binary:
+    name: compat test binary (ubuntu-24.04-arm, go 1.27)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          check-latest: false
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      - name: go test -c -tags=compat ./test/compat/
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/compat"
+          go test -c -tags=compat -o "$RUNNER_TEMP/compat/compat.test" ./test/compat/
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arm64-compat-test
+          path: ${{ runner.temp }}/compat/compat.test
+          retention-days: 1
+          if-no-files-found: error
+          overwrite: true
+
+  cluster:
+    name: cluster and SDK subset (ubuntu-24.04-arm)
+    needs: [build, compat-binary]
+    runs-on: ubuntu-24.04-arm
+    # About 3 minutes once the CLI and compat.test are built: the instance's
+    # start took 52 s in run 46453118238 and the subset seconds.
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.27"
+          cache: false
+      # Go's module downloads, restored only: ci.yml's check job saves them on
+      # main, the one Go cache (docs/ci.md, "The Actions cache budget").
+      - name: Restore Go's module downloads
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/go/pkg/mod/cache/download
+          key: go-mod-${{ hashFiles('go.sum') }}
+          restore-keys: go-mod-
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: arm64-cli
+          path: bin
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: arm64-compat-test
+          path: ${{ runner.temp }}/compat
+      - run: chmod +x bin/cloudburrow "$RUNNER_TEMP/compat/compat.test"
+
       # ci.yml's version, for arm64. jq is on the x64 images ci.yml uses;
       # installed here in case the arm64 image lacks it.
       - name: Install kubectl
@@ -186,11 +289,15 @@ jobs:
           version: v0.33.0
 
       - name: Start an instance and run the SDK subset
+        shell: bash
         run: |
-          # make build, not go build: the CLI embeds the Linux storage server
-          # binaries (amd64 and arm64) that `up` builds the storage image
-          # from (#514). On this runner the arm64 one is used.
-          make build
+          set -eo pipefail
+          # The build job's make build: the CLI embeds the Linux storage
+          # server binaries (amd64 and arm64) that `up` builds the storage
+          # image from (#514). On this runner the arm64 one is used.
+          # shellcheck source=.github/scripts/test-bin.sh
+          . .github/scripts/test-bin.sh
+          COMPAT_TEST="$RUNNER_TEMP/compat/compat.test"
 
           # A cut-down copy of ci.yml's compat job, storage shard: the same
           # flags and the same scripts/compat-env.sh (#711), only Storage and
@@ -201,7 +308,7 @@ jobs:
 
           # up --detach returns only once /readyz is 200, and exits non-zero
           # with the log's tail otherwise (#278).
-          ./bin/cloudburrow up --detach --detach-timeout 15m "${CB[@]}"
+          ./bin/cloudburrow up --detach --detach-timeout 8m "${CB[@]}"
           ./bin/cloudburrow wait --timeout 2m "${CB[@]}"
           # Every node is arm64, so what ran is the arm64 storage image and
           # the arm64 variants of the upstream images.
@@ -221,16 +328,21 @@ jobs:
           # bucket operations against the in-cluster storage server, and the
           # Pub/Sub emulator's publish, pull and streaming pull.
           TESTS='^(TestStorage(BucketLifecycle|ObjectRoundTrip|ListWithPrefix|GenerationPreconditions|ResumableUploadAndRangedRead|Compose|Copy|Checksums)|TestPubSub(TopicLifecycle|PublishAndPull|StreamingPull|OrderingKeys))$'
-          set -o pipefail
-          go test -tags=compat -count=1 -timeout 20m -v -run "$TESTS" ./test/compat/ | tee compat.log
+          # The compat-binary job's compat.test, run as
+          # go test -tags=compat -count=1 -timeout 10m -v -run "$TESTS" ./test/compat/
+          # would run it.
+          test_bin "$COMPAT_TEST" test/compat -count=1 -timeout 10m -v -run "$TESTS" | tee compat.log
           # go test exits 0 when a test skips, and each of these skips on a
           # missing variable, so every selected test must have passed: the
-          # acceptance shard's all_passed in ci.yml, over this -run.
+          # acceptance shard's all_passed in ci.yml, over this -run (what
+          # go test -tags=compat -list "$TESTS" ./test/compat/ lists).
+          test_bin "$COMPAT_TEST" test/compat -list "$TESTS" > compat.list
+          [ -s compat.list ] || { echo "the subset lists no tests"; exit 1; }
           bad=
-          for t in $(go test -tags=compat -list "$TESTS" ./test/compat/ | grep '^Test'); do
+          while read -r t; do
             grep -q -- "^--- PASS: $t (" compat.log ||
               { echo "$t did not pass: $(grep -- "^--- [A-Z]*: $t (" compat.log || echo 'no result')"; bad=1; }
-          done
+          done < <(grep '^Test' compat.list)
           [ -z "$bad" ] || { echo "the arm64 SDK subset did not pass"; exit 1; }
           echo "== arm64 compat: $(grep -c -- '^--- PASS' compat.log) passed"
 
@@ -273,3 +385,26 @@ jobs:
           PID=$(jq -r .pid "$RUNNER_TEMP/cb/ci/up.json" 2>/dev/null || true)
           [ -n "$PID" ] && kill "$PID" 2>/dev/null || true
           for c in $(kind get clusters 2>/dev/null); do kind delete cluster --name "$c" || true; done
+
+  # Fails the run when any job of it took longer than 15 minutes, as
+  # ci.yml's ci-green does (docs/ci.md, "No job over 15 minutes"). It only
+  # reads the run's jobs, so it runs on ubuntu-latest.
+  durations:
+    name: no job over 15 minutes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    needs: [bigquery-emulator, check, build, compat-binary, cluster]
+    if: always()
+    # actions: read, for the run's jobs and their times.
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          sparse-checkout: scripts/ci-job-durations.sh
+          sparse-checkout-cone-mode: false
+      - name: No job took longer than 15 minutes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: sh scripts/ci-job-durations.sh "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" 15

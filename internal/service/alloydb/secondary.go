@@ -126,6 +126,7 @@ func (s *Server) CreateSecondaryCluster(ctx context.Context, req *alloydbpb.Crea
 	s.passwords[name] = s.passwords[primaryName]
 	// The primary's engine, under its acceptance: the servers replicate.
 	s.recordOmni(name, s.omni[primaryName])
+	s.recordOracle(name, s.oracle[primaryName])
 	// The users are the primary's: its roles replicate.
 	for _, u := range s.usersOf(primaryName) {
 		u.Name = name + "/users/" + lastSegment(u.GetName())
@@ -259,7 +260,7 @@ func (s *Server) PromoteCluster(_ context.Context, req *alloydbpb.PromoteCluster
 func (s *Server) primarySpec(in *alloydbpb.Instance, c *alloydbpb.Cluster) ServerSpec {
 	spec := ServerSpec{Server: serverName(in.GetName()), Version: c.GetDatabaseVersion().String(), Flags: map[string]string{},
 		Password: s.passwords[c.GetName()], PITR: s.pitrOn(c), Pooler: poolerOf(in),
-		Omni: s.omniSpec(c.GetName()), CPUs: in.GetMachineConfig().GetCpuCount()}
+		Omni: s.omniSpec(c.GetName()), OracleFDW: s.oracleSpec(c.GetName()), CPUs: in.GetMachineConfig().GetCpuCount()}
 	if m := instanceRE.FindStringSubmatch(in.GetName()); m != nil {
 		spec.Project, spec.Location = m[2], m[3]
 	}

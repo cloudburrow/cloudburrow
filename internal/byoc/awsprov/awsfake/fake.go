@@ -112,6 +112,8 @@ type Server struct {
 	seq      int
 	calls    []string
 	denied   map[string]bool
+	granted  map[string]bool // nil: every action not denied
+	refused  []string        // actions refused for want of a grant, in order
 	failNext map[string]fault
 	keep     map[string]bool
 	rejected map[string]bool
@@ -179,6 +181,52 @@ func (s *Server) Deny(action string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.denied[action] = true
+}
+
+// GrantOnly makes the caller hold exactly actions (IAM action names, such
+// as "ec2:RunInstances"; "service:*" and "*" match as IAM's wildcards do), as
+// an identity whose only policy is the one CloudBurrow ships: any other
+// action is refused as a denied one is, and SimulatePrincipalPolicy reports
+// it implicitDeny. Nil goes back to allowing every action not denied.
+func (s *Server) GrantOnly(actions []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if actions == nil {
+		s.granted = nil
+		return
+	}
+	s.granted = map[string]bool{}
+	for _, a := range actions {
+		s.granted[strings.ToLower(a)] = true
+	}
+}
+
+// Refused is every action refused because GrantOnly's set lacks it, in the
+// order it was asked for.
+func (s *Server) Refused() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.refused...)
+}
+
+// allowed reports whether the caller may do action; one refused for want
+// of a grant is recorded. s.mu is held.
+func (s *Server) allowed(action string) bool {
+	if s.denied[action] {
+		return false
+	}
+	// GetCallerIdentity needs no permission: "No permissions are required
+	// to perform this operation" (STS API reference).
+	if s.granted == nil || action == "sts:GetCallerIdentity" {
+		return true
+	}
+	a := strings.ToLower(action)
+	svc, _, _ := strings.Cut(a, ":")
+	if s.granted[a] || s.granted["*"] || s.granted[svc+":*"] {
+		return true
+	}
+	s.refused = append(s.refused, action)
+	return false
 }
 
 // FailNext makes the next call of action ("ec2:RunInstances") answer the
@@ -405,7 +453,7 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 		queryError(w, svc, status, f.code, f.message)
 		return
 	}
-	if s.denied[name] {
+	if !s.allowed(name) {
 		if svc == "ec2" {
 			queryError(w, svc, http.StatusForbidden, "UnauthorizedOperation",
 				"You are not authorized to perform this operation. User: "+s.callerARN(key)+" is not authorized to perform: "+name)
@@ -630,6 +678,13 @@ func returnTrue(w http.ResponseWriter, action string) { ec2Reply(w, action, "<re
 
 func (s *Server) ec2(w http.ResponseWriter, r *http.Request, action string, form url.Values) {
 	region := regionOf(r)
+	// Tags given on create are authorized again as ec2:CreateTags (EC2 user
+	// guide, "Grant permission to tag Amazon EC2 resources during creation").
+	if form.Get("TagSpecification.1.ResourceType") != "" && !s.allowed("ec2:CreateTags") {
+		queryError(w, "ec2", http.StatusForbidden, "UnauthorizedOperation",
+			"You are not authorized to perform this operation. User: "+UserARN+" is not authorized to perform: ec2:CreateTags")
+		return
+	}
 	switch action {
 	case "DescribeRegions":
 		var b strings.Builder
@@ -1035,6 +1090,14 @@ func (s *Server) runInstances(w http.ResponseWriter, region string, form url.Val
 		}
 	}
 	profile := form.Get("IamInstanceProfile.Name")
+	// Launching with an instance profile passes its role to EC2, which IAM
+	// authorizes as iam:PassRole (IAM user guide, "Using an IAM role to
+	// grant permissions to applications running on Amazon EC2 instances").
+	if profile != "" && !s.allowed("iam:PassRole") {
+		queryError(w, "ec2", http.StatusForbidden, "UnauthorizedOperation",
+			"You are not authorized to perform this operation. User: "+UserARN+" is not authorized to perform: iam:PassRole")
+		return
+	}
 	if profile != "" && s.res["profile:"+profile] == nil {
 		queryError(w, "ec2", http.StatusBadRequest, "InvalidParameterValue", "Value ("+profile+") for parameter iamInstanceProfile.name is invalid. Invalid IAM Instance Profile name")
 		return
@@ -1188,7 +1251,7 @@ func (s *Server) iam(w http.ResponseWriter, action string, form url.Values) {
 		var b strings.Builder
 		for _, a := range list(form, "ActionNames.member") {
 			d := "allowed"
-			if s.denied[a] {
+			if !s.allowed(a) {
 				d = "implicitDeny"
 			}
 			fmt.Fprintf(&b, "<member><EvalActionName>%s</EvalActionName><EvalResourceName>*</EvalResourceName><EvalDecision>%s</EvalDecision><MatchedStatements/><MissingContextValues/></member>", esc(a), d)
@@ -1243,7 +1306,7 @@ func (s *Server) pricing(w http.ResponseWriter, r *http.Request, op string) {
 		jsonError(w, http.StatusBadRequest, f.code, f.message, nil)
 		return
 	}
-	if s.denied["pricing:"+op] {
+	if !s.allowed("pricing:" + op) {
 		jsonError(w, http.StatusBadRequest, "AccessDeniedException", "User is not authorized to perform: pricing:"+op, nil)
 		return
 	}

@@ -221,7 +221,7 @@ func checkServerCA(ctx context.Context, cas CertificateAuthorityService, prev *S
 		return nil, &apiError{code: http.StatusBadRequest, status: "FAILED_PRECONDITION",
 			msg: fmt.Sprintf("There are no enabled CAs in the CaPool %s.", pool)}
 	}
-	v, err := issueFromPool(ctx, cas, pool, next.Project, next.Name)
+	v, err := issueFromPool(ctx, cas, pool, next.Project, next.Name, specDNSNames(next))
 	if err != nil {
 		return nil, err
 	}
@@ -231,26 +231,7 @@ func checkServerCA(ctx context.Context, cas CertificateAuthorityService, prev *S
 // caServiceError is the answer for an error of Certificate Authority
 // Service's, its status kept.
 func caServiceError(pool string, err error) error {
-	st, ok := status.FromError(err)
-	if !ok {
-		return err
-	}
-	codeOf := map[codes.Code]struct {
-		http int
-		name string
-	}{
-		codes.InvalidArgument: {http.StatusBadRequest, "INVALID_ARGUMENT"}, codes.FailedPrecondition: {http.StatusBadRequest, "FAILED_PRECONDITION"},
-		codes.NotFound: {http.StatusNotFound, "NOT_FOUND"}, codes.PermissionDenied: {http.StatusForbidden, "PERMISSION_DENIED"},
-		codes.ResourceExhausted: {http.StatusTooManyRequests, "RESOURCE_EXHAUSTED"}, codes.AlreadyExists: {http.StatusConflict, "ALREADY_EXISTS"},
-		codes.Unimplemented: {http.StatusNotImplemented, "UNIMPLEMENTED"}, codes.Unavailable: {http.StatusServiceUnavailable, "UNAVAILABLE"},
-	}
-	c, ok := codeOf[st.Code()]
-	if !ok {
-		c.http, c.name = http.StatusInternalServerError, "INTERNAL"
-	}
-	code, name := c.http, c.name
-	return &apiError{code: code, status: name,
-		msg: fmt.Sprintf("The server certificate cannot be issued by the CA pool %s: %s", pool, st.Message())}
+	return grpcAnswer("The server certificate cannot be issued by the CA pool "+pool, err)
 }
 
 // certificateID is a server certificate's ID in the pool, unique per
@@ -266,7 +247,7 @@ func certificateID(instance string) string {
 
 // issueFromPool has pool issue a server certificate for project's
 // instance: a new EC P-384 key, the instance's DNS name in the SANs.
-func issueFromPool(ctx context.Context, cas CertificateAuthorityService, pool, project, instance string) (serverCertVersion, error) {
+func issueFromPool(ctx context.Context, cas CertificateAuthorityService, pool, project, instance string, names []string) (serverCertVersion, error) {
 	key, err := ecdsa.GenerateKey(elliptic.P384(), rand.Reader)
 	if err != nil {
 		return serverCertVersion{}, err
@@ -277,7 +258,7 @@ func issueFromPool(ctx context.Context, cas CertificateAuthorityService, pool, p
 	}
 	dns := dnsName(project, instance)
 	got, err := cas.IssueCertificate(ctx, pool, CertificateRequest{
-		ID: certificateID(instance), CommonName: project + ":" + instance, DNSNames: []string{dns},
+		ID: certificateID(instance), CommonName: project + ":" + instance, DNSNames: names,
 		PublicKeyPEM: pem.EncodeToMemory(&pem.Block{Type: "PUBLIC KEY", Bytes: pub}), Lifetime: serverCertLifetime,
 	})
 	if err != nil {

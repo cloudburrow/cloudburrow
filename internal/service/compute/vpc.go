@@ -192,64 +192,12 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 	for _, n := range peered {
 		reach[n] = true
 	}
-	var members, reachable []vmNet
-	for k, o := range s.res {
-		if !strings.Contains(k, "/instances/") {
-			continue
-		}
-		if v, ok := vmNetAny(k, o); ok && reach[v.network] {
-			reachable = append(reachable, v)
-			if v.network == self.network {
-				members = append(members, v)
-			}
-		}
-	}
-	// Cloud Run's gateways (gateways.go) are members too.
-	for _, v := range s.gatewayVMNetsLocked() {
-		if reach[v.network] {
-			reachable = append(reachable, v)
-			if v.network == self.network {
-				members = append(members, v)
-			}
-		}
-	}
-	// So are Cloud Router's BGP speakers (bgpspeakers.go).
-	for _, v := range s.speakerVMNetsLocked() {
-		if reach[v.network] {
-			reachable = append(reachable, v)
-			if v.network == self.network {
-				members = append(members, v)
-			}
-		}
-	}
-	// And Cloud NAT gateways' pods (natgateways.go), of their own network.
-	for _, v := range s.natVMNetsLocked() {
-		if v.network == self.network {
-			reachable = append(reachable, v)
-			members = append(members, v)
-		}
-	}
+	members, reachable := s.vpcPeersLocked(self.network, reach)
 	_, isGateway := inst["_gateway"].(string)
 	natKey, isNAT := inst["_natGateway"].(string)
 	self.gateway = isGateway || isNAT
 	_, self.speaker = inst["_speaker"].(string)
-	sort.Slice(members, func(i, j int) bool { return members[i].rel < members[j].rel })
-	sort.Slice(reachable, func(i, j int) bool { return reachable[i].rel < reachable[j].rel })
-	var subnets, subnets6 []string
-	for k, o := range s.res {
-		if strings.Contains(k, "/subnetworks/") && reach[str(o, "network")] {
-			if c := str(o, "ipCidrRange"); c != "" {
-				subnets = append(subnets, c)
-			}
-			if c := str(o, "ipv6CidrRange"); c != "" && (str(o, "network") == self.network || s.dualStackPeeringLocked(self.network, str(o, "network"))) {
-				// A peer network's IPv6 ranges only over a dual-stack peering.
-				subnets6 = append(subnets6, c)
-			}
-		}
-	}
-	subnets = append(subnets, s.gatewayRangesLocked(reach)...)
-	sort.Strings(subnets)
-	sort.Strings(subnets6)
+	subnets, subnets6 := s.vpcSubnetsLocked(self.network, reach)
 	mtu := 1460
 	if v, ok := nw["mtu"].(float64); ok && v > 0 {
 		mtu = int(v)
@@ -264,6 +212,8 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 		}
 		// Dynamic routes Cloud Router learned (bgpspeakers.go).
 		b.WriteString(s.routeViaLocked(self))
+		// Kubernetes Engine nodes' pod ranges (gkenodes.go).
+		b.WriteString(s.gkePodRoutesLocked(self, reach))
 	}
 	fmt.Fprintf(&b, "mac %s\n", self.mac())
 	if self.ip6 != "" {
@@ -315,6 +265,11 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 			"networkInterfaces": []any{obj{"network": g.Network, "subnetwork": g.Subnetwork}}})
 		b.WriteString("forward\n")
 		table = gatewayNFT(self, peerPods, internet)
+		if g != nil && g.Worker {
+			// A Dataflow job's workers (workergateways.go): the network's
+			// egress rules that apply to them decide what they reach.
+			table = workerGatewayNFT(self, members, peerPods, s.firewallsOfLocked(self.network))
+		}
 		hook = "prerouting"
 	} else if self.speaker {
 		table = speakerNFT(peerPods)
@@ -334,7 +289,10 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 				}
 			}
 		}
-		table = firewallNFT(self, members, s.firewallsOfLocked(self.network), peerPods)
+		// The VPC firewall rules and the firewall policies (#2359,
+		// fwpolicyeval.go), in Google's evaluation order.
+		table = firewallStagesNFT(self, members, s.fwStagesLocked(self, "INGRESS", members),
+			s.fwStagesLocked(self, "EGRESS", members), peerPods)
 		// Private services access and Cloud SQL's Private Service Connect
 		// endpoints (#2141).
 		var eps []PrivateService
@@ -343,6 +301,10 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 		}
 		eps = append(eps, s.pscEndpointsLocked(self.network, regionOfZone(self.zone))...)
 		table = withPrivateServices(table, eps)
+		// The DNS records Cloud SQL's automation makes for its automatic
+		// endpoints in the network (#2348), in the same /etc/hosts block
+		// as the internal DNS names.
+		b.WriteString(endpointHosts(eps))
 		b.WriteString(natConf)
 	}
 	b.WriteString("nft\n")
@@ -375,6 +337,68 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 	}
 	b.WriteString(table)
 	return b.String(), true
+}
+
+// vpcPeersLocked are the members of network (its VMs, Cloud Run's
+// gateways, Cloud Router's speakers, Cloud NAT's gateways' pods and
+// Kubernetes Engine's nodes) and the members of every network of reach,
+// each sorted by name.
+func (s *Server) vpcPeersLocked(network string, reach map[string]bool) (members, reachable []vmNet) {
+	for k, o := range s.res {
+		if !strings.Contains(k, "/instances/") {
+			continue
+		}
+		if v, ok := vmNetAny(k, o); ok && reach[v.network] {
+			reachable = append(reachable, v)
+			if v.network == network {
+				members = append(members, v)
+			}
+		}
+	}
+	// Cloud Run's gateways (gateways.go) are members too, so are Cloud
+	// Router's BGP speakers (bgpspeakers.go) and Kubernetes Engine's
+	// nodes (gkenodes.go).
+	for _, l := range [][]vmNet{s.gatewayVMNetsLocked(), s.speakerVMNetsLocked(), s.gkeNodeVMNetsLocked()} {
+		for _, v := range l {
+			if reach[v.network] {
+				reachable = append(reachable, v)
+				if v.network == network {
+					members = append(members, v)
+				}
+			}
+		}
+	}
+	// And Cloud NAT gateways' pods (natgateways.go), of their own network.
+	for _, v := range s.natVMNetsLocked() {
+		if v.network == network {
+			reachable = append(reachable, v)
+			members = append(members, v)
+		}
+	}
+	sort.Slice(members, func(i, j int) bool { return members[i].rel < members[j].rel })
+	sort.Slice(reachable, func(i, j int) bool { return reachable[i].rel < reachable[j].rel })
+	return members, reachable
+}
+
+// vpcSubnetsLocked are the IPv4 ranges on-link on network (its and its
+// ACTIVE peers' subnets', connectors' ranges no subnet holds) and its
+// IPv6 ones (a peer's only over a dual-stack peering), sorted.
+func (s *Server) vpcSubnetsLocked(network string, reach map[string]bool) (subnets, subnets6 []string) {
+	for k, o := range s.res {
+		if strings.Contains(k, "/subnetworks/") && reach[str(o, "network")] {
+			if c := str(o, "ipCidrRange"); c != "" {
+				subnets = append(subnets, c)
+			}
+			if c := str(o, "ipv6CidrRange"); c != "" && (str(o, "network") == network || s.dualStackPeeringLocked(network, str(o, "network"))) {
+				// A peer network's IPv6 ranges only over a dual-stack peering.
+				subnets6 = append(subnets6, c)
+			}
+		}
+	}
+	subnets = append(subnets, s.gatewayRangesLocked(reach)...)
+	sort.Strings(subnets)
+	sort.Strings(subnets6)
+	return subnets, subnets6
 }
 
 // peeredNetworksLocked are the networks network has an ACTIVE peering
@@ -498,40 +522,139 @@ func protoMatch(e map[string]any) string {
 // firewall at its pod IP). Egress is filtered on vpc0 and on the pod
 // interface, except to the cluster's own ranges.
 func firewallNFT(self vmNet, members []vmNet, rules []obj, peerPods []string) string {
-	var in, eg []fwRule
+	in := []fwStage{{vpc: vpcRulesFor(self, rules, "INGRESS")}}
+	eg := []fwStage{{vpc: vpcRulesFor(self, rules, "EGRESS")}}
+	return firewallStagesNFT(self, members, in, eg, peerPods)
+}
+
+// vpcRulesFor are the VPC firewall rules of direction dir that apply to
+// self, in their evaluation order: priority, a deny before an allow of the
+// same priority, then name.
+func vpcRulesFor(self vmNet, rules []obj, dir string) []fwRule {
+	var out []fwRule
 	for _, o := range rules {
-		if !appliesTo(o, self) {
+		if (str(o, "direction") == "EGRESS") != (dir == "EGRESS") || !appliesTo(o, self) {
 			continue
 		}
 		p, _ := o["priority"].(float64)
-		r := fwRule{o: o, prio: int(p), deny: len(sliceOf(o["denied"])) > 0}
-		if str(o, "direction") == "EGRESS" {
-			eg = append(eg, r)
-		} else {
-			in = append(in, r)
+		out = append(out, fwRule{o: o, prio: int(p), deny: len(sliceOf(o["denied"])) > 0})
+	}
+	sort.SliceStable(out, func(i, j int) bool {
+		if out[i].prio != out[j].prio {
+			return out[i].prio < out[j].prio
 		}
-	}
-	order := func(l []fwRule) {
-		sort.SliceStable(l, func(i, j int) bool {
-			if l[i].prio != l[j].prio {
-				return l[i].prio < l[j].prio
-			}
-			if l[i].deny != l[j].deny {
-				return l[i].deny
-			}
-			return str(l[i].o, "name") < str(l[j].o, "name")
-		})
-	}
-	order(in)
-	order(eg)
+		if out[i].deny != out[j].deny {
+			return out[i].deny
+		}
+		return str(out[i].o, "name") < str(out[j].o, "name")
+	})
+	return out
+}
+
+// firewallStagesNFT is the guest's firewall table: the ingress and egress
+// steps in their evaluation order (fwpolicyeval.go), the VPC firewall
+// rules inline and each firewall policy a chain of its own that the base
+// chain jumps to.
+func firewallStagesNFT(self vmNet, members []vmNet, inStages, egStages []fwStage, peerPods []string) string {
 	var b strings.Builder
 	b.WriteString("table inet cloudburrow {\n")
+	fwPolicyChainsNFT(&b, self, inStages, egStages)
 	b.WriteString("  chain ingress {\n    type filter hook input priority filter; policy accept;\n")
 	b.WriteString("    iifname \"lo\" accept\n    ct state established,related accept\n    ct state invalid drop\n")
 	if len(peerPods) > 0 {
 		b.WriteString("    iifname != \"vpc0\" ip saddr " + nftSet(peerPods) + " udp dport 4789 accept\n")
 	}
 	b.WriteString("    iifname != \"vpc0\" drop\n")
+	fwIngressNFT(&b, inStages, members)
+	b.WriteString("    counter drop comment \"implied deny ingress\"\n  }\n")
+	b.WriteString("  chain egress {\n    type filter hook output priority filter; policy accept;\n")
+	if len(self.relay6) > 0 {
+		// An IPv6 internal load balancer's address is on lo (relay6): the
+		// egress rules below apply to it as to any VPC destination.
+		// (An ip6 match never matches IPv4, which lo still accepts.)
+		b.WriteString("    oifname \"lo\" meta nfproto ipv4 accept\n")
+		b.WriteString("    oifname \"lo\" ip6 daddr != " + nftSet(self.relay6) + " accept\n")
+	} else {
+		b.WriteString("    oifname \"lo\" accept\n")
+	}
+	b.WriteString("    ct state established,related accept\n")
+	b.WriteString("    oifname != \"vpc0\" ip daddr " + nftSet(append([]string{"169.254.169.254"}, ClusterCIDRs...)) + " accept\n")
+	if len(peerPods) > 0 {
+		// The VXLAN underlay to the peers outside the cluster's pod range
+		// (Kubernetes Engine's nodes, gkenodes.go) is the network's own.
+		b.WriteString("    oifname != \"vpc0\" ip daddr " + nftSet(peerPods) + " udp dport 4789 accept\n")
+	}
+	if self.noInternet {
+		// No external IP and no Cloud NAT (#2140): nothing but private
+		// addresses (this machine's own networks, where CloudBurrow's APIs
+		// are served) is reachable, whatever the egress rules allow.
+		b.WriteString("    oifname != \"vpc0\" ip daddr != " + nftSet(PrivateRanges) + " counter drop comment \"no external IP and no Cloud NAT\"\n")
+	}
+	fwEgressNFT(&b, self, egStages)
+	b.WriteString("    accept comment \"implied allow egress\"\n  }\n}\n")
+	return b.String()
+}
+
+// fwPolicyChainsNFT writes the firewall policies' chains of the ingress
+// and egress steps.
+func fwPolicyChainsNFT(b *strings.Builder, self vmNet, inStages, egStages []fwStage) {
+	for i, st := range inStages {
+		if st.policy != nil {
+			b.WriteString(fpChainNFT(self, st, "INGRESS", fpChainName("INGRESS", i)))
+		}
+	}
+	for i, st := range egStages {
+		if st.policy != nil {
+			b.WriteString(fpChainNFT(self, st, "EGRESS", fpChainName("EGRESS", i)))
+		}
+	}
+}
+
+// fwIngressNFT writes the ingress steps in their order: a jump to each
+// policy's chain, the VPC firewall rules inline.
+func fwIngressNFT(b *strings.Builder, inStages []fwStage, members []vmNet) {
+	for i, st := range inStages {
+		if st.policy != nil {
+			b.WriteString("    jump " + fpChainName("INGRESS", i) + "\n")
+			continue
+		}
+		vpcIngressNFT(b, st.vpc, members)
+	}
+}
+
+// fwEgressNFT writes the egress steps in their order.
+func fwEgressNFT(b *strings.Builder, self vmNet, egStages []fwStage) {
+	for i, st := range egStages {
+		if st.policy != nil {
+			b.WriteString("    jump " + fpChainName("EGRESS", i) + "\n")
+			continue
+		}
+		vpcEgressNFT(b, self, st.vpc)
+	}
+}
+
+// vpcEgressNFT writes the egress VPC firewall rules' lines.
+func vpcEgressNFT(b *strings.Builder, self vmNet, eg []fwRule) {
+	writeEgressRules(b, self, eg, "")
+}
+
+// vpcIngressNFT writes the ingress VPC firewall rules' lines.
+func vpcIngressNFT(b *strings.Builder, in []fwRule, members []vmNet) {
+	writeIngressRules(b, members, in, "", false)
+}
+
+// fwRulesFor are the ingress and egress VPC firewall rules that apply to
+// self, each in the order they are evaluated (vpcRulesFor).
+func fwRulesFor(self vmNet, rules []obj) (in, eg []fwRule) {
+	return vpcRulesFor(self, rules, "INGRESS"), vpcRulesFor(self, rules, "EGRESS")
+}
+
+// writeIngressRules writes the ingress rules in (vpcRulesFor's) as
+// nftables rules, each match after prefix: their sourceRanges, and the
+// addresses of members with their sourceTags or sourceServiceAccounts;
+// with original, destinationRanges match the connection's destination
+// before a gateway's DNAT (workerGatewayNFT).
+func writeIngressRules(b *strings.Builder, members []vmNet, in []fwRule, prefix string, original bool) {
 	for _, r := range in {
 		src := strsAny(r.o["sourceRanges"])
 		tags, sas := strsAny(r.o["sourceTags"]), strsAny(r.o["sourceServiceAccounts"])
@@ -558,30 +681,20 @@ func firewallNFT(self vmNet, members []vmNet, rules []obj, peerPods []string) st
 			kw := map[bool]string{false: "ip", true: "ip6"}[fam]
 			match := kw + " saddr " + nftSet(fsrc)
 			if len(fdst) > 0 {
-				match += " " + kw + " daddr " + nftSet(fdst)
+				if original {
+					match += " ct original " + kw + " daddr " + nftSet(fdst)
+				} else {
+					match += " " + kw + " daddr " + nftSet(fdst)
+				}
 			}
-			writeEntries(&b, r, match)
+			writeEntries(b, r, prefix+match)
 		}
 	}
-	b.WriteString("    counter drop comment \"implied deny ingress\"\n  }\n")
-	b.WriteString("  chain egress {\n    type filter hook output priority filter; policy accept;\n")
-	if len(self.relay6) > 0 {
-		// An IPv6 internal load balancer's address is on lo (relay6): the
-		// egress rules below apply to it as to any VPC destination.
-		// (An ip6 match never matches IPv4, which lo still accepts.)
-		b.WriteString("    oifname \"lo\" meta nfproto ipv4 accept\n")
-		b.WriteString("    oifname \"lo\" ip6 daddr != " + nftSet(self.relay6) + " accept\n")
-	} else {
-		b.WriteString("    oifname \"lo\" accept\n")
-	}
-	b.WriteString("    ct state established,related accept\n")
-	b.WriteString("    oifname != \"vpc0\" ip daddr " + nftSet(append([]string{"169.254.169.254"}, ClusterCIDRs...)) + " accept\n")
-	if self.noInternet {
-		// No external IP and no Cloud NAT (#2140): nothing but private
-		// addresses (this machine's own networks, where CloudBurrow's APIs
-		// are served) is reachable, whatever the egress rules allow.
-		b.WriteString("    oifname != \"vpc0\" ip daddr != " + nftSet(PrivateRanges) + " counter drop comment \"no external IP and no Cloud NAT\"\n")
-	}
+}
+
+// writeEgressRules writes the egress rules eg (fwRulesFor's) of self as
+// nftables rules, each match after prefix.
+func writeEgressRules(b *strings.Builder, self vmNet, eg []fwRule, prefix string) {
 	for _, r := range eg {
 		dst := strsAny(r.o["destinationRanges"])
 		src := strsAny(r.o["sourceRanges"])
@@ -601,15 +714,13 @@ func firewallNFT(self vmNet, members []vmNet, rules []obj, peerPods []string) st
 			}
 			// The original destination: an internal load balancer's or
 			// endpoint's address, before vpcservices.go's rewrite.
-			match := "ct original " + kw + " daddr " + nftSet(fdst)
+			match := prefix + "ct original " + kw + " daddr " + nftSet(fdst)
 			if len(fsrc) > 0 {
 				match += " " + kw + " saddr " + nftSet(fsrc)
 			}
-			writeEntries(&b, r, match)
+			writeEntries(b, r, match)
 		}
 	}
-	b.WriteString("    accept comment \"implied allow egress\"\n  }\n}\n")
-	return b.String()
 }
 
 // withPrivateServices adds the private services access endpoints to the
@@ -630,6 +741,13 @@ func withPrivateServices(fw string, eps []PrivateService) string {
 			}
 		}
 		targets[e.TargetIP] = true
+		for _, f := range e.Forwards {
+			if f.Port <= 0 || f.TargetPort <= 0 || net.ParseIP(f.TargetIP).To4() == nil {
+				continue
+			}
+			lines = append(lines, fmt.Sprintf("    ip daddr %s tcp dport %d dnat ip to %s:%d comment %q\n", e.IP, f.Port, f.TargetIP, f.TargetPort, e.Name))
+			targets[f.TargetIP] = true
+		}
 	}
 	if len(lines) == 0 {
 		return fw
@@ -650,6 +768,18 @@ func withPrivateServices(fw string, eps []PrivateService) string {
 		strings.Join(lines, "") + "  }\n" +
 		"  chain private-services-source {\n    type nat hook postrouting priority 100; policy accept;\n" +
 		"    ip daddr { " + strings.Join(ts, ", ") + " } ct status dnat masquerade\n  }\n" + fw[end:]
+}
+
+// endpointHosts are the guest's host lines for the endpoints' DNS names.
+func endpointHosts(eps []PrivateService) string {
+	var b strings.Builder
+	for _, e := range eps {
+		if net.ParseIP(e.IP) == nil || len(e.DNSNames) == 0 {
+			continue
+		}
+		fmt.Fprintf(&b, "host %s %s\n", e.IP, strings.Join(e.DNSNames, " "))
+	}
+	return b.String()
 }
 
 func writeEntries(b *strings.Builder, r fwRule, match string) {

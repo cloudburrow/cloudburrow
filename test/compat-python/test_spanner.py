@@ -74,7 +74,10 @@ def test_query_plan_and_profile(project, suffix):
     the rows, the same plan with each operator's execution statistics, and
     the query statistics. The plan is Google's for a seek on the key and for
     a full scan with a residual condition: a Filter Scan over a Table Scan,
-    the scan's rows those it read."""
+    the Seek Condition on the scan and the Residual Condition on the Filter
+    Scan, and the scan's rows those the coupled pair returns, of the rows it
+    read (scanned_rows), the rest filtered (filtered_rows), as Spanner's own
+    PROFILE plans have them."""
     require("SPANNER_EMULATOR_HOST")
     from google.cloud.spanner_v1 import ExecuteSqlRequest
 
@@ -105,8 +108,13 @@ def test_query_plan_and_profile(project, suffix):
             assert ("Full scan" in meta) is (not seek), meta
             filt = [n for n in nodes if n.display_name == "Filter Scan"]
             assert len(filt) == 1
+            assert dict(filt[0].metadata)["seekable_key_size"] == ("1" if seek else "0"), dict(filt[0].metadata)
             types = {link.type for link in filt[0].child_links}
-            assert ("Seek Condition" if seek else "Residual Condition") in types, types
+            scan_types = {link.type for link in scans[0].child_links}
+            if seek:
+                assert "Seek Condition" in scan_types and "Seek Condition" not in types, (scan_types, types)
+            else:
+                assert "Residual Condition" in types and "Seek Condition" not in scan_types, (scan_types, types)
             assert sum(1 for n in nodes if n.display_name == "Serialize Result") == 1
 
             with database.snapshot() as snap:
@@ -124,10 +132,14 @@ def test_query_plan_and_profile(project, suffix):
             # a seek reads only the matching row; a full scan reads every row,
             # and the Filter Scan's Residual Condition keeps one
             want = "1" if seek else "3"
-            assert es["rows"]["total"] == want and es["scanned_rows"]["total"] == want, {k: dict(v) for k, v in es.items()}
+            assert es["rows"]["total"] == "1" and es["scanned_rows"]["total"] == want, {k: dict(v) for k, v in es.items()}
+            assert es["filtered_rows"]["total"] == ("0" if seek else "2"), {k: dict(v) for k, v in es.items()}
             pfilt = [n for n in pnodes if n.display_name == "Filter Scan"][0]
             assert dict(pfilt.execution_stats)["rows"]["total"] == "1"
             assert qs["rows_scanned"] == want, qs
+            assert qs["remote_server_calls"] == "0/0" and qs["is_graph_query"] == "false", qs
+            summary = dict(pnodes[0].execution_stats)["execution_summary"]
+            assert float(summary["execution_end_timestamp"]) >= float(summary["execution_start_timestamp"]) > 1.7e9, dict(summary)
             for n in pnodes:
                 if n.kind == PlanNode.Kind.RELATIONAL:
                     assert "latency" in dict(n.execution_stats), n.display_name

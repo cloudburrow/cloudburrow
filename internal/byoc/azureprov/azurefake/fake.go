@@ -80,6 +80,8 @@ type Server struct {
 	refresh  map[string]bool
 	access   map[string]bool
 	denied   map[string]bool // lower-cased actions
+	granted  []string        // nil: every action not denied
+	refused  []string        // actions refused for want of a grant, in order
 	failNext map[string]failure
 	keep     map[string]bool // lower-cased resource types deletes leave in place
 	res      map[string]*resource
@@ -147,6 +149,74 @@ func (s *Server) Deny(action string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.denied[strings.ToLower(action)] = true
+}
+
+// GrantOnly makes the signed-in user hold exactly actions (Azure RBAC
+// action strings; "*" matches as in a role definition), as a user whose
+// only role is the custom role CloudBurrow ships: any other action is
+// refused AuthorizationFailed, and Permissions - List returns these
+// actions. Nil goes back to allowing every action not denied.
+func (s *Server) GrantOnly(actions []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if actions == nil {
+		s.granted = nil
+		return
+	}
+	s.granted = append([]string{}, actions...)
+}
+
+// Refused is every action refused because GrantOnly's set lacks it, in the
+// order it was asked for.
+func (s *Server) Refused() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]string(nil), s.refused...)
+}
+
+// allowed reports whether the user may do action; one refused for want of
+// a grant is recorded. s.mu is held.
+func (s *Server) allowed(action string) bool {
+	a := strings.ToLower(action)
+	if s.denied[a] {
+		return false
+	}
+	if s.granted == nil {
+		return true
+	}
+	for _, g := range s.granted {
+		if globMatch(strings.ToLower(g), a) {
+			return true
+		}
+	}
+	s.refused = append(s.refused, action)
+	return false
+}
+
+// globMatch is a role definition's wildcard match: * matches any run of
+// characters, slashes included.
+func globMatch(p, s string) bool {
+	for p != "" {
+		if p[0] == '*' {
+			for p != "" && p[0] == '*' {
+				p = p[1:]
+			}
+			if p == "" {
+				return true
+			}
+			for i := 0; i <= len(s); i++ {
+				if globMatch(p, s[i:]) {
+					return true
+				}
+			}
+			return false
+		}
+		if s == "" || p[0] != s[0] {
+			return false
+		}
+		p, s = p[1:], s[1:]
+	}
+	return s == ""
 }
 
 // FailNext fails the next request for action with status and Azure's error
@@ -468,6 +538,9 @@ func (s *Server) serveARM(w http.ResponseWriter, r *http.Request) {
 			armError(w, 404, "SubscriptionNotFound", "The subscription '"+sub+"' could not be found.")
 		}
 	case strings.HasSuffix(lp, "/locations") && r.Method == http.MethodGet:
+		if !s.check(w, "Microsoft.Resources/subscriptions/locations/read", path) {
+			return
+		}
 		writeJSON(w, 200, map[string]any{"value": []any{
 			location("eastus", "East US", "37.3719", "-79.8164", "Physical"),
 			location("westeurope", "West Europe", "52.3667", "4.9", "Physical"),
@@ -479,11 +552,18 @@ func (s *Server) serveARM(w http.ResponseWriter, r *http.Request) {
 			armError(w, 403, "AuthorizationFailed", fmt.Sprintf("The client '%s' with object id '%s' does not have authorization to perform action 'Microsoft.Authorization/permissions/read' over scope '%s'.", Username, UserOID, path))
 			return
 		}
+		if !s.check(w, "Microsoft.Authorization/permissions/read", path) {
+			return
+		}
 		var not []string
 		for a := range s.denied {
 			not = append(not, a)
 		}
 		sort.Strings(not)
+		if s.granted != nil {
+			writeJSON(w, 200, map[string]any{"value": []any{map[string]any{"actions": s.granted, "notActions": append([]string{}, not...), "dataActions": []string{}, "notDataActions": []string{}}}})
+			return
+		}
 		writeJSON(w, 200, map[string]any{"value": []any{map[string]any{"actions": []string{"*"}, "notActions": append([]string{"Microsoft.Authorization/elevateAccess/Action"}, not...), "dataActions": []string{}, "notDataActions": []string{}}}})
 	case strings.HasSuffix(lp, "/resourcegroups") && r.Method == http.MethodGet:
 		s.listGroups(w, r)
@@ -523,9 +603,64 @@ func (s *Server) check(w http.ResponseWriter, action, scope string) bool {
 		armError(w, f.status, f.code, f.message)
 		return false
 	}
-	for d := range s.denied {
-		if d == a {
-			armError(w, 403, "AuthorizationFailed", fmt.Sprintf("The client '%s' with object id '%s' does not have authorization to perform action '%s' over scope '%s' or the scope is invalid. If access was recently granted, please refresh your credentials.", Username, UserOID, action, scope))
+	if !s.allowed(action) {
+		armError(w, 403, "AuthorizationFailed", fmt.Sprintf("The client '%s' with object id '%s' does not have authorization to perform action '%s' over scope '%s' or the scope is invalid. If access was recently granted, please refresh your credentials.", Username, UserOID, action, scope))
+		return false
+	}
+	return true
+}
+
+// joinActions are the linked access checks Azure makes when a resource
+// written refers to another (Microsoft Learn's Permissions sections of
+// the network interface, subnet, public IP address and network security
+// group pages), by the referred resource's type.
+var joinActions = map[string]string{
+	"microsoft.network/virtualnetworks/subnets": "Microsoft.Network/virtualNetworks/subnets/join/action",
+	"microsoft.network/publicipaddresses":       "Microsoft.Network/publicIPAddresses/join/action",
+	"microsoft.network/networksecuritygroups":   "Microsoft.Network/networkSecurityGroups/join/action",
+	"microsoft.network/networkinterfaces":       "Microsoft.Network/networkInterfaces/join/action",
+}
+
+var reRefType = regexp.MustCompile(`(?i)/providers/([^/]+)/([^/]+)/[^/]+(?:/([^/]+)/[^/]+)?$`)
+
+// checkLinked refuses a write of id whose body refers to another resource
+// the user may not join.
+func (s *Server) checkLinked(w http.ResponseWriter, id string, body map[string]any) bool {
+	var refs []string
+	var walk func(v any, top bool)
+	walk = func(v any, top bool) {
+		switch x := v.(type) {
+		case map[string]any:
+			for k, c := range x {
+				if ref, ok := c.(string); ok && k == "id" && !top {
+					refs = append(refs, ref)
+					continue
+				}
+				walk(c, false)
+			}
+		case []any:
+			for _, c := range x {
+				walk(c, false)
+			}
+		}
+	}
+	walk(body, true)
+	sort.Strings(refs)
+	self := strings.ToLower(id)
+	for _, ref := range refs {
+		l := strings.ToLower(ref)
+		if l == self || strings.HasPrefix(l, self+"/") {
+			continue
+		}
+		m := reRefType.FindStringSubmatch(ref)
+		if m == nil {
+			continue
+		}
+		t := strings.ToLower(m[1] + "/" + m[2])
+		if m[3] != "" {
+			t += "/" + strings.ToLower(m[3])
+		}
+		if a, ok := joinActions[t]; ok && !s.check(w, a, ref) {
 			return false
 		}
 	}
@@ -590,7 +725,15 @@ func expanded(b map[string]any) map[string]any {
 func (s *Server) listResources(w http.ResponseWriter, r *http.Request, path string) {
 	f := r.URL.Query().Get("$filter")
 	prefix := ""
-	if m := regexp.MustCompile(`(?i)^(/subscriptions/[^/]+/resourcegroups/[^/]+)/resources$`).FindStringSubmatch(path); m != nil {
+	action := "Microsoft.Resources/subscriptions/resources/read"
+	m := regexp.MustCompile(`(?i)^(/subscriptions/[^/]+/resourcegroups/[^/]+)/resources$`).FindStringSubmatch(path)
+	if m != nil {
+		action = "Microsoft.Resources/subscriptions/resourceGroups/resources/read"
+	}
+	if !s.check(w, action, path) {
+		return
+	}
+	if m != nil {
 		prefix = strings.ToLower(m[1]) + "/"
 		if s.res[strings.ToLower(m[1])] == nil {
 			armError(w, 404, "ResourceGroupNotFound", "Resource group '"+m[1]+"' could not be found.")
@@ -686,6 +829,9 @@ func (s *Server) serveResource(w http.ResponseWriter, r *http.Request, path stri
 		return
 	}
 	if !s.check(w, fullType+"/"+verb(r.Method), id) {
+		return
+	}
+	if r.Method == http.MethodPut && !s.checkLinked(w, id, body) {
 		return
 	}
 	switch r.Method {
@@ -954,6 +1100,9 @@ func (s *Server) serveRoleAssignment(w http.ResponseWriter, r *http.Request, pat
 
 func (s *Server) listRoleAssignments(w http.ResponseWriter, path string) {
 	scope := strings.ToLower(strings.TrimSuffix(path[:len(path)-len("/providers/Microsoft.Authorization/roleAssignments")], "/"))
+	if !s.check(w, "Microsoft.Authorization/roleAssignments/read", scope) {
+		return
+	}
 	if s.res[scope] == nil {
 		armError(w, 404, "ResourceGroupNotFound", "Resource group could not be found.")
 		return

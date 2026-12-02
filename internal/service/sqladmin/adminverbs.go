@@ -224,6 +224,9 @@ func (s *Server) executeSQL(r *http.Request, project string, e Engine) (any, err
 	var results []sqlResult
 	var runErr error
 	start := time.Now()
+	if body.AutoIamAuthn && IsSQLServer(e.DatabaseVersion()) {
+		return nil, errExecuteSQLServerIAM()
+	}
 	if body.AutoIamAuthn {
 		// The caller's IAM user (#1944): user and passwordSecretVersion are
 		// ignored, as Google documents.

@@ -1,0 +1,1073 @@
+/*
+ * alloydb_tqf: AlloyDB's transparent query forwarding on CloudBurrow's
+ * PostgreSQL 17 and 18 engine (#2354), after
+ * docs.cloud.google.com/alloydb/docs/transparent-query-forwarding (read
+ * 2026-12-01). The primary intercepts eligible read-only SELECTs and
+ * forwards them to an underutilized node of one of its cluster's read
+ * pool instances, with read-your-writes consistency, falling back to the
+ * primary.
+ *
+ * alloydb.enable_query_forwarding (bool, off by default, set for a
+ * session or with ALTER DATABASE ... SET for a database's new
+ * connections, no restart) turns it on. A query is eligible when:
+ *
+ *   - it is a read-only SELECT that takes no row-level lock (FOR UPDATE,
+ *     FOR SHARE ...) and modifies nothing (no data-modifying WITH);
+ *   - it references no temporary, unlogged or catalog table (nor a
+ *     foreign table or a sequence, which no read pool node serves alike);
+ *   - it calls no volatile function, no user-defined function (one that
+ *     is not built in), no SQL-language function or procedure, no
+ *     nextval() and no SQL value function (CURRENT_DATE, LOCALTIME, USER,
+ *     CURRENT_SCHEMA ...);
+ *   - every result column's type has binary send and receive functions;
+ *   - forwarding's overhead is small beside the query's own cost: the
+ *     overhead is a fixed 1250 (connection setup and snapshot
+ *     restoration) plus two cpu_tuple_costs a row returned, and the query
+ *     is eligible when that is at most a tenth of the plan's total cost,
+ *     so index lookups are not forwarded.
+ *     UNVERIFIED (docs re-read 2026-12-01): Google publishes
+ *     neither the overhead's formula nor the threshold; its page's
+ *     example, a total cost of 25000.01 for one row, shows
+ *     "overhead=1250.02", which the formula gives;
+ *   - inside a transaction block ("limited support"), the transaction is
+ *     READ COMMITTED and has written nothing yet, so the read pool node's
+ *     snapshot is the one the statement would take.
+ *
+ * EXPLAIN of an eligible query, with the setting on, ends its plan with
+ * "Query Forwarding: Eligible. (overhead=N)"; an ineligible query's has
+ * no such line. Only the simple query protocol's queries are forwarded,
+ * by a built-in user's session (cloudburrow.iam_authenticated, which the
+ * connectors' proxy sets on an IAM sign-in, is off), on a primary whose
+ * cluster has a read pool (cloudburrow.query_forwarding_nodes, which
+ * CloudBurrow keeps to the read pools' serving nodes, host:vCPUs each).
+ *
+ * Forwarding: the plan is wrapped in a CustomScan over the primary's own
+ * plan. On its first row it picks the node with the fewest active client
+ * backends that has fewer than its vCPUs (underutilized), flushes the
+ * primary's WAL up to its insert position and waits for the node to have
+ * replayed that far (read-your-writes), then runs the statement's text
+ * there in the client's role and settings, results in binary, and returns
+ * them. No node underutilized, the node not caught up within 500 ms, or
+ * any error there, and the primary runs its own plan: a fallback.
+ *
+ * tqf_query_count's counts (completed, fallback, disqualified) are in
+ * shared memory, read as cloudburrow.query_forwarding_counts, a setting
+ * only superusers see. Each top-level SELECT the setting is on for is one
+ * of them: forwarded (completed), eligible but run on the primary
+ * (fallback), or not eligible (disqualified). CloudBurrow's management
+ * role's own queries are not counted.
+ */
+#include "postgres.h"
+
+#include <limits.h>
+
+#include "access/xact.h"
+#include "access/xlog.h"
+#include "access/xlog_internal.h"
+#include "catalog/catalog.h"
+#include "catalog/namespace.h"
+#include "catalog/pg_class.h"
+#include "catalog/pg_language.h"
+#include "catalog/pg_namespace.h"
+#include "catalog/pg_proc.h"
+#include "catalog/pg_type.h"
+#include "commands/dbcommands.h"
+#include "commands/explain.h"
+#if PG_VERSION_NUM >= 180000
+#include "commands/explain_format.h"
+#include "commands/explain_state.h"
+#endif
+#include "executor/executor.h"
+#include "fmgr.h"
+#include "libpq-fe.h"
+#include "libpq/libpq-be-fe-helpers.h"
+#include "lib/stringinfo.h"
+#include "mb/pg_wchar.h"
+#include "miscadmin.h"
+#include "nodes/extensible.h"
+#include "nodes/makefuncs.h"
+#include "nodes/nodeFuncs.h"
+#include "optimizer/optimizer.h"
+#include "optimizer/planner.h"
+#include "port/atomics.h"
+#include "storage/ipc.h"
+#include "storage/latch.h"
+#include "storage/lwlock.h"
+#include "storage/shmem.h"
+#include "tcop/pquery.h"
+#include "tcop/utility.h"
+#include "utils/builtins.h"
+#include "utils/fmgroids.h"
+#include "utils/guc.h"
+#include "utils/lsyscache.h"
+#include "utils/portal.h"
+#include "utils/syscache.h"
+#include "utils/timestamp.h"
+#include "utils/wait_event.h"
+
+PG_MODULE_MAGIC;
+
+void		_PG_init(void);
+
+/* The overhead's parts and the threshold (UNVERIFIED, docs re-read 2026-12-01, see above). */
+#define TQF_SETUP_COST 1250.0
+#define TQF_MAX_SHARE 0.1
+/* How long the node has to replay the primary's WAL, in milliseconds. */
+#define TQF_WAIT_MS 500
+/* How long a node that refused a connection is passed over. */
+#define TQF_RETRY_MS 5000
+#define TQF_PORT "5432"
+#define TQF_MAX_NODES 20
+
+enum
+{
+	TQF_COMPLETED,
+	TQF_FALLBACK,
+	TQF_DISQUALIFIED,
+	TQF_STATUSES
+};
+
+typedef struct TqfShared
+{
+	pg_atomic_uint64 count[TQF_STATUSES];
+} TqfShared;
+
+static TqfShared *tqf_shared = NULL;
+
+static bool tqf_enabled = false;
+static bool tqf_iam = false;
+static char *tqf_nodes = NULL;
+static char *tqf_counts_unused = NULL;
+
+static planner_hook_type prev_planner = NULL;
+static ExecutorStart_hook_type prev_start = NULL;
+static ExecutorRun_hook_type prev_run = NULL;
+static ExecutorFinish_hook_type prev_finish = NULL;
+static ProcessUtility_hook_type prev_utility = NULL;
+static ExplainOneQuery_hook_type prev_explain = NULL;
+#if PG_VERSION_NUM >= 180000
+static explain_per_plan_hook_type prev_per_plan = NULL;
+#endif
+static shmem_request_hook_type prev_shmem_request = NULL;
+static shmem_startup_hook_type prev_shmem_startup = NULL;
+
+/* Executor and utility nesting: 0 at a top-level statement. */
+static int	nesting = 0;
+/* Planner nesting. */
+static int	planning = 0;
+/* EXPLAIN in progress, and its statement's verdict. */
+static bool explaining = false;
+static bool explain_planned = false;
+static bool explain_eligible = false;
+static double explain_overhead = 0;
+/* Set while ExecutorStart starts a candidate for forwarding. */
+static bool start_candidate = false;
+
+/* One read pool node: its host, vCPUs and this backend's connection. */
+typedef struct TqfNode
+{
+	char		host[NAMEDATALEN * 2];
+	int			cpus;
+	PGconn	   *conn;
+	TimestampTz retry_after;
+} TqfNode;
+
+static TqfNode nodes[TQF_MAX_NODES];
+static int	nnodes = 0;
+static char *nodes_parsed = NULL;
+
+static void
+tqf_count(int status)
+{
+	if (tqf_shared != NULL)
+		pg_atomic_fetch_add_u64(&tqf_shared->count[status], 1);
+}
+
+static const char *
+tqf_show_counts(void)
+{
+	static char buf[128];
+
+	if (tqf_shared == NULL)
+		return "";
+	snprintf(buf, sizeof(buf), "completed=" UINT64_FORMAT " fallback=" UINT64_FORMAT " disqualified=" UINT64_FORMAT,
+			 pg_atomic_read_u64(&tqf_shared->count[TQF_COMPLETED]),
+			 pg_atomic_read_u64(&tqf_shared->count[TQF_FALLBACK]),
+			 pg_atomic_read_u64(&tqf_shared->count[TQF_DISQUALIFIED]));
+	return buf;
+}
+
+static void
+tqf_shmem_request(void)
+{
+	if (prev_shmem_request)
+		prev_shmem_request();
+	RequestAddinShmemSpace(MAXALIGN(sizeof(TqfShared)));
+}
+
+static void
+tqf_shmem_startup(void)
+{
+	bool		found;
+	int			i;
+
+	if (prev_shmem_startup)
+		prev_shmem_startup();
+	LWLockAcquire(AddinShmemInitLock, LW_EXCLUSIVE);
+	tqf_shared = ShmemInitStruct("alloydb_tqf", sizeof(TqfShared), &found);
+	if (!found)
+		for (i = 0; i < TQF_STATUSES; i++)
+			pg_atomic_init_u64(&tqf_shared->count[i], 0);
+	LWLockRelease(AddinShmemInitLock);
+}
+
+/*
+ * load_nodes parses cloudburrow.query_forwarding_nodes ("host:cpus,..."),
+ * keeping the connections of the nodes still listed.
+ */
+static void
+load_nodes(void)
+{
+	TqfNode		keep[TQF_MAX_NODES];
+	int			nkeep = 0;
+	char	   *copy;
+	char	   *tok;
+	char	   *save;
+	int			i;
+
+	if (nodes_parsed != NULL && tqf_nodes != NULL && strcmp(nodes_parsed, tqf_nodes) == 0)
+		return;
+	for (i = 0; i < nnodes; i++)
+		keep[nkeep++] = nodes[i];
+	nnodes = 0;
+	copy = pstrdup(tqf_nodes != NULL ? tqf_nodes : "");
+	for (tok = strtok_r(copy, ",", &save); tok != NULL && nnodes < TQF_MAX_NODES; tok = strtok_r(NULL, ",", &save))
+	{
+		char	   *colon = strrchr(tok, ':');
+		TqfNode    *n = &nodes[nnodes];
+		int			j;
+
+		while (*tok == ' ')
+			tok++;
+		if (colon == NULL || colon == tok || colon - tok >= (int) sizeof(n->host))
+			continue;
+		memset(n, 0, sizeof(*n));
+		memcpy(n->host, tok, colon - tok);
+		n->cpus = atoi(colon + 1);
+		if (n->cpus < 1)
+			n->cpus = 1;
+		for (j = 0; j < nkeep; j++)
+			if (keep[j].conn != NULL && strcmp(keep[j].host, n->host) == 0)
+			{
+				n->conn = keep[j].conn;
+				keep[j].conn = NULL;
+			}
+		nnodes++;
+	}
+	for (i = 0; i < nkeep; i++)
+		if (keep[i].conn != NULL)
+			libpqsrv_disconnect(keep[i].conn);
+	if (nodes_parsed != NULL)
+		pfree(nodes_parsed);
+	nodes_parsed = MemoryContextStrdup(TopMemoryContext, tqf_nodes != NULL ? tqf_nodes : "");
+	pfree(copy);
+}
+
+static bool
+admin_session(void)
+{
+	const char *admin = getenv("CLOUDSQL_ADMIN_USER");
+	char	   *me;
+
+	if (admin == NULL || admin[0] == '\0')
+		return false;
+	me = GetUserNameFromId(GetAuthenticatedUserId(), true);
+	return me != NULL && strcmp(me, admin) == 0;
+}
+
+/*
+ * active is whether forwarding applies to this session now: the setting
+ * on, a built-in user's session (not CloudBurrow's management role's), a
+ * primary with read pool nodes.
+ */
+static bool
+active(void)
+{
+	if (!tqf_enabled || RecoveryInProgress() || tqf_nodes == NULL || tqf_nodes[0] == '\0')
+		return false;
+	return !admin_session();
+}
+
+/* bad_function is check_functions_in_node's checker: true disqualifies. */
+static bool
+bad_function(Oid funcid, void *context)
+{
+	HeapTuple	tp;
+	Form_pg_proc p;
+	bool		bad;
+
+	switch (funcid)
+	{
+		case F_NEXTVAL:
+		case F_CURRENT_USER:
+		case F_SESSION_USER:
+		case F_CURRENT_SCHEMA:
+		case F_CURRENT_DATABASE:
+		case F_SYSTEM_USER:
+			return true;
+	}
+	if (funcid >= FirstNormalObjectId)
+		return true;
+	tp = SearchSysCache1(PROCOID, ObjectIdGetDatum(funcid));
+	if (!HeapTupleIsValid(tp))
+		return true;
+	p = (Form_pg_proc) GETSTRUCT(tp);
+	bad = p->provolatile == PROVOLATILE_VOLATILE || p->prolang == SQLlanguageId || p->prokind == PROKIND_PROCEDURE;
+	ReleaseSysCache(tp);
+	return bad;
+}
+
+static bool
+bad_node(Node *node, void *context)
+{
+	if (node == NULL)
+		return false;
+	if (IsA(node, SQLValueFunction) || IsA(node, NextValueExpr) || IsA(node, Param))
+		return true;
+	if (check_functions_in_node(node, bad_function, context))
+		return true;
+	if (IsA(node, Query))
+	{
+		Query	   *q = (Query *) node;
+
+		if (q->commandType != CMD_SELECT || q->rowMarks != NIL || q->hasModifyingCTE || q->hasForUpdate)
+			return true;
+		return query_tree_walker(q, bad_node, context, 0);
+	}
+	return expression_tree_walker(node, bad_node, context);
+}
+
+/* bad_relation is whether a relation of the plan disqualifies it. */
+static bool
+bad_relation(Oid relid)
+{
+	char		kind = get_rel_relkind(relid);
+	Oid			ns = get_rel_namespace(relid);
+
+	if (IsCatalogRelationOid(relid) || ns == PG_CATALOG_NAMESPACE || IsToastNamespace(ns) ||
+		ns == get_namespace_oid("information_schema", true))
+		return true;
+	if (kind != RELKIND_RELATION && kind != RELKIND_PARTITIONED_TABLE && kind != RELKIND_MATVIEW &&
+		kind != RELKIND_VIEW)
+		return true;
+	return kind != RELKIND_VIEW && get_rel_persistence(relid) != RELPERSISTENCE_PERMANENT;
+}
+
+static bool
+binary_type(Oid type)
+{
+	HeapTuple	tp = SearchSysCache1(TYPEOID, ObjectIdGetDatum(getBaseType(type)));
+	bool		ok;
+
+	if (!HeapTupleIsValid(tp))
+		return false;
+	ok = OidIsValid(((Form_pg_type) GETSTRUCT(tp))->typsend) && OidIsValid(((Form_pg_type) GETSTRUCT(tp))->typreceive);
+	ReleaseSysCache(tp);
+	return ok;
+}
+
+/* query_eligible is the verdict on a top-level statement's Query. */
+static bool
+query_eligible(Query *parse, int cursorOptions)
+{
+	if (parse->commandType != CMD_SELECT || parse->utilityStmt != NULL || (cursorOptions & CURSOR_OPT_SCROLL))
+		return false;
+	return !bad_node((Node *) parse, NULL);
+}
+
+/*
+ * eligible is the verdict on a planned top-level statement whose Query
+ * query_eligible passed before planning, and its forwarding overhead.
+ */
+static bool
+eligible(PlannedStmt *stmt, double *overhead)
+{
+	ListCell   *lc;
+	Plan	   *top = stmt->planTree;
+
+	*overhead = TQF_SETUP_COST + 2 * cpu_tuple_cost * Max(top->plan_rows, 0);
+	if (stmt->commandType != CMD_SELECT || stmt->hasModifyingCTE || stmt->rowMarks != NIL)
+		return false;
+	if (IsTransactionBlock() &&
+		(XactIsoLevel != XACT_READ_COMMITTED || TransactionIdIsValid(GetTopTransactionIdIfAny())))
+		return false;
+	foreach(lc, stmt->rtable)
+	{
+		RangeTblEntry *rte = lfirst_node(RangeTblEntry, lc);
+
+		if ((rte->rtekind == RTE_RELATION || (rte->rtekind == RTE_SUBQUERY && OidIsValid(rte->relid))) &&
+			bad_relation(rte->relid))
+			return false;
+	}
+	foreach(lc, top->targetlist)
+	{
+		TargetEntry *tle = lfirst_node(TargetEntry, lc);
+
+		if (!tle->resjunk && !binary_type(exprType((Node *) tle->expr)))
+			return false;
+	}
+	return *overhead <= TQF_MAX_SHARE * top->total_cost;
+}
+
+/* The CustomScan that forwards. */
+static Node *tqf_create_state(CustomScan *cscan);
+static void tqf_begin(CustomScanState *node, EState *estate, int eflags);
+static TupleTableSlot *tqf_exec(CustomScanState *node);
+static void tqf_end(CustomScanState *node);
+static void tqf_rescan(CustomScanState *node);
+
+static const CustomScanMethods tqf_plan_methods = {
+	.CustomName = "AlloyDBQueryForwarding",
+	.CreateCustomScanState = tqf_create_state,
+};
+
+static const CustomExecMethods tqf_exec_methods = {
+	.CustomName = "AlloyDBQueryForwarding",
+	.BeginCustomScan = tqf_begin,
+	.ExecCustomScan = tqf_exec,
+	.EndCustomScan = tqf_end,
+	.ReScanCustomScan = tqf_rescan,
+};
+
+typedef struct TqfState
+{
+	CustomScanState css;
+	bool		candidate;
+	bool		decided;
+	PGresult   *res;
+	int			nrows;
+	int			cur;
+	int			natts;
+	int		   *col;			/* result column of each attribute, -1 junk */
+	FmgrInfo   *recv;
+	Oid		   *ioparam;
+	int32	   *typmod;
+} TqfState;
+
+/* The statement's own text within the query string. */
+static char *
+statement_text(PlannedStmt *stmt, const char *query_string)
+{
+	int			loc = stmt->stmt_location;
+	int			len = stmt->stmt_len;
+
+	if (query_string == NULL)
+		return NULL;
+	if (loc < 0)
+		return pstrdup(query_string);
+	if (len <= 0)
+		return pstrdup(query_string + loc);
+	return pnstrdup(query_string + loc, len);
+}
+
+static PlannedStmt *
+wrap(PlannedStmt *stmt, const char *text)
+{
+	Plan	   *child = stmt->planTree;
+	CustomScan *cs = makeNode(CustomScan);
+	List	   *tl = NIL;
+	List	   *scan = NIL;
+	ListCell   *lc;
+	AttrNumber	i = 0;
+
+	foreach(lc, child->targetlist)
+	{
+		TargetEntry *tle = lfirst_node(TargetEntry, lc);
+		Oid			t = exprType((Node *) tle->expr);
+		int32		tm = exprTypmod((Node *) tle->expr);
+		Oid			coll = exprCollation((Node *) tle->expr);
+		TargetEntry *out;
+
+		i++;
+		scan = lappend(scan, makeTargetEntry((Expr *) makeNullConst(t, tm, coll), i, tle->resname, tle->resjunk));
+		out = makeTargetEntry((Expr *) makeVar(INDEX_VAR, i, t, tm, coll, 0), i, tle->resname, tle->resjunk);
+		out->ressortgroupref = tle->ressortgroupref;
+		out->resorigtbl = tle->resorigtbl;
+		out->resorigcol = tle->resorigcol;
+		tl = lappend(tl, out);
+	}
+	cs->scan.plan.targetlist = tl;
+	cs->scan.plan.startup_cost = child->startup_cost;
+	cs->scan.plan.total_cost = child->total_cost;
+	cs->scan.plan.plan_rows = child->plan_rows;
+	cs->scan.plan.plan_width = child->plan_width;
+	cs->scan.plan.plan_node_id = INT_MAX;
+	cs->scan.plan.extParam = bms_copy(child->extParam);
+	cs->scan.plan.allParam = bms_copy(child->allParam);
+	cs->scan.scanrelid = 0;
+	cs->custom_plans = list_make1(child);
+	cs->custom_scan_tlist = scan;
+	cs->custom_private = list_make1(makeString(pstrdup(text)));
+	cs->methods = &tqf_plan_methods;
+	stmt->planTree = (Plan *) cs;
+	return stmt;
+}
+
+static PlannedStmt *
+tqf_planner(Query *parse, const char *query_string, int cursorOptions, ParamListInfo boundParams)
+{
+	PlannedStmt *stmt;
+	bool		top = planning == 0;
+	bool		candidate = false;
+	double		overhead;
+	char	   *text;
+
+	/* The Query is judged before the planner rewrites it in place. */
+	if (top && active() && !tqf_iam && (explaining ? !explain_planned : nesting == 0 && ActivePortal == NULL))
+		candidate = query_eligible(parse, cursorOptions);
+	planning++;
+	PG_TRY();
+	{
+		if (prev_planner)
+			stmt = prev_planner(parse, query_string, cursorOptions, boundParams);
+		else
+			stmt = standard_planner(parse, query_string, cursorOptions, boundParams);
+	}
+	PG_FINALLY();
+	{
+		planning--;
+	}
+	PG_END_TRY();
+	if (!top)
+		return stmt;
+	if (explaining)
+	{
+		if (!explain_planned)
+		{
+			explain_planned = true;
+			explain_eligible = candidate && eligible(stmt, &explain_overhead);
+		}
+		return stmt;
+	}
+	if (!candidate || !eligible(stmt, &overhead))
+		return stmt;
+	text = statement_text(stmt, query_string);
+	if (text == NULL)
+		return stmt;
+	return wrap(stmt, text);
+}
+
+static bool
+is_tqf_plan(Plan *plan)
+{
+	return plan != NULL && IsA(plan, CustomScan) && ((CustomScan *) plan)->methods == &tqf_plan_methods;
+}
+
+static void
+tqf_start(QueryDesc *queryDesc, int eflags)
+{
+	bool		candidate = false;
+
+	if (nesting == 0 && !explaining && !(eflags & EXEC_FLAG_EXPLAIN_ONLY) &&
+		queryDesc->operation == CMD_SELECT && queryDesc->plannedstmt->utilityStmt == NULL && active())
+	{
+		/* Only the simple query protocol's portal has no cached plan. */
+		bool		simple = ActivePortal != NULL && ActivePortal->cplan == NULL && ActivePortal->prepStmtName == NULL;
+
+		if (!tqf_iam && simple && is_tqf_plan(queryDesc->plannedstmt->planTree))
+			candidate = true;
+		else
+			tqf_count(TQF_DISQUALIFIED);
+	}
+	start_candidate = candidate;
+	PG_TRY();
+	{
+		if (prev_start)
+			prev_start(queryDesc, eflags);
+		else
+			standard_ExecutorStart(queryDesc, eflags);
+	}
+	PG_FINALLY();
+	{
+		start_candidate = false;
+	}
+	PG_END_TRY();
+}
+
+#if PG_VERSION_NUM >= 180000
+static void
+tqf_run(QueryDesc *queryDesc, ScanDirection direction, uint64 count)
+#else
+static void
+tqf_run(QueryDesc *queryDesc, ScanDirection direction, uint64 count, bool execute_once)
+#endif
+{
+	nesting++;
+	PG_TRY();
+	{
+#if PG_VERSION_NUM >= 180000
+		if (prev_run)
+			prev_run(queryDesc, direction, count);
+		else
+			standard_ExecutorRun(queryDesc, direction, count);
+#else
+		if (prev_run)
+			prev_run(queryDesc, direction, count, execute_once);
+		else
+			standard_ExecutorRun(queryDesc, direction, count, execute_once);
+#endif
+	}
+	PG_FINALLY();
+	{
+		nesting--;
+	}
+	PG_END_TRY();
+}
+
+static void
+tqf_finish(QueryDesc *queryDesc)
+{
+	nesting++;
+	PG_TRY();
+	{
+		if (prev_finish)
+			prev_finish(queryDesc);
+		else
+			standard_ExecutorFinish(queryDesc);
+	}
+	PG_FINALLY();
+	{
+		nesting--;
+	}
+	PG_END_TRY();
+}
+
+static void
+tqf_utility(PlannedStmt *pstmt, const char *queryString, bool readOnlyTree,
+			ProcessUtilityContext context, ParamListInfo params,
+			QueryEnvironment *queryEnv, DestReceiver *dest, QueryCompletion *qc)
+{
+	nesting++;
+	PG_TRY();
+	{
+		if (prev_utility)
+			prev_utility(pstmt, queryString, readOnlyTree, context, params, queryEnv, dest, qc);
+		else
+			standard_ProcessUtility(pstmt, queryString, readOnlyTree, context, params, queryEnv, dest, qc);
+	}
+	PG_FINALLY();
+	{
+		nesting--;
+	}
+	PG_END_TRY();
+}
+
+static void
+tqf_explain(Query *query, int cursorOptions, IntoClause *into, ExplainState *es,
+			const char *queryString, ParamListInfo params, QueryEnvironment *queryEnv)
+{
+	bool		save_explaining = explaining;
+	bool		save_planned = explain_planned;
+	bool		save_eligible = explain_eligible;
+	double		save_overhead = explain_overhead;
+	volatile bool show = false;
+	volatile double overhead = 0;
+
+	explaining = true;
+	explain_planned = false;
+	explain_eligible = false;
+	PG_TRY();
+	{
+		if (prev_explain)
+			prev_explain(query, cursorOptions, into, es, queryString, params, queryEnv);
+		else
+			standard_ExplainOneQuery(query, cursorOptions, into, es, queryString, params, queryEnv);
+	}
+	PG_FINALLY();
+	{
+		show = explain_eligible;
+		overhead = explain_overhead;
+		explaining = save_explaining;
+		explain_planned = save_planned;
+		explain_eligible = save_eligible;
+		explain_overhead = save_overhead;
+	}
+	PG_END_TRY();
+	if (show && into == NULL && es->format == EXPLAIN_FORMAT_TEXT)
+		appendStringInfo(es->str, "Query Forwarding: Eligible. (overhead=%.2f)\n", overhead);
+}
+
+#if PG_VERSION_NUM >= 180000
+/* The other formats' property, inside the plan's group (18's hook). */
+static void
+tqf_per_plan(PlannedStmt *plannedstmt, IntoClause *into, ExplainState *es, const char *queryString,
+			 ParamListInfo params, QueryEnvironment *queryEnv)
+{
+	if (prev_per_plan)
+		prev_per_plan(plannedstmt, into, es, queryString, params, queryEnv);
+	if (explaining && explain_eligible && into == NULL && es->format != EXPLAIN_FORMAT_TEXT)
+		ExplainPropertyText("Query Forwarding", psprintf("Eligible. (overhead=%.2f)", explain_overhead), es);
+}
+#endif
+
+static Node *
+tqf_create_state(CustomScan *cscan)
+{
+	TqfState   *st = (TqfState *) newNode(sizeof(TqfState), T_CustomScanState);
+
+	st->css.methods = &tqf_exec_methods;
+	st->css.slotOps = &TTSOpsVirtual;
+	return (Node *) st;
+}
+
+static void
+tqf_begin(CustomScanState *node, EState *estate, int eflags)
+{
+	TqfState   *st = (TqfState *) node;
+	CustomScan *cs = (CustomScan *) node->ss.ps.plan;
+
+	st->candidate = start_candidate;
+	start_candidate = false;
+	node->custom_ps = list_make1(ExecInitNode(linitial(cs->custom_plans), estate, eflags));
+}
+
+/* conn_of is node n's connection, made or remade as needed. */
+static PGconn *
+conn_of(TqfNode *n)
+{
+	const char *keys[10];
+	const char *vals[10];
+	const char *admin = getenv("CLOUDSQL_ADMIN_USER");
+	const char *password = getenv("CLOUDSQL_ADMIN_PASSWORD");
+	TimestampTz now = GetCurrentTimestamp();
+	int			k = 0;
+
+	if (n->conn != NULL && (PQstatus(n->conn) != CONNECTION_OK || PQtransactionStatus(n->conn) != PQTRANS_IDLE))
+	{
+		libpqsrv_disconnect(n->conn);
+		n->conn = NULL;
+	}
+	if (n->conn != NULL)
+		return n->conn;
+	if (admin == NULL || password == NULL || now < n->retry_after)
+		return NULL;
+	keys[k] = "host", vals[k++] = n->host;
+	keys[k] = "port", vals[k++] = TQF_PORT;
+	keys[k] = "dbname", vals[k++] = get_database_name(MyDatabaseId);
+	keys[k] = "user", vals[k++] = admin;
+	keys[k] = "password", vals[k++] = password;
+	keys[k] = "sslmode", vals[k++] = "disable";
+	keys[k] = "connect_timeout", vals[k++] = "2";
+	keys[k] = "client_encoding", vals[k++] = GetDatabaseEncodingName();
+	keys[k] = "application_name", vals[k++] = "alloydb_query_forwarding";
+	keys[k] = NULL, vals[k] = NULL;
+	n->conn = libpqsrv_connect_params(keys, vals, false, PG_WAIT_EXTENSION);
+	if (n->conn == NULL || PQstatus(n->conn) != CONNECTION_OK)
+	{
+		if (n->conn != NULL)
+			libpqsrv_disconnect(n->conn);
+		n->conn = NULL;
+		n->retry_after = TimestampTzPlusMilliseconds(now, TQF_RETRY_MS);
+	}
+	return n->conn;
+}
+
+/* exec_on runs sql on conn: its last result, or NULL when it failed. */
+static PGresult *
+exec_on(PGconn *conn, const char *sql)
+{
+	PGresult   *res = libpqsrv_exec(conn, sql, PG_WAIT_EXTENSION);
+
+	if (res != NULL && PQresultStatus(res) != PGRES_TUPLES_OK && PQresultStatus(res) != PGRES_COMMAND_OK)
+	{
+		PQclear(res);
+		return NULL;
+	}
+	return res;
+}
+
+/* The settings a forwarded statement is parsed and run with. */
+static const char *const carried[] = {
+	"search_path", "TimeZone", "DateStyle", "IntervalStyle", "standard_conforming_strings",
+	"default_text_search_config", "lc_monetary", "lc_numeric", "lc_time", "xmloption", "xmlbinary",
+	"array_nulls", "backslash_quote", "transform_null_equals", "row_security", "work_mem",
+	"enable_seqscan", "enable_indexscan", "enable_bitmapscan", "enable_hashjoin", "enable_mergejoin",
+	"enable_nestloop", "enable_sort", "enable_hashagg", "random_page_cost", "seq_page_cost",
+	"max_parallel_workers_per_gather", "jit",
+};
+
+static char *
+session_sql(void)
+{
+	StringInfoData s;
+	int			i;
+	Oid			session = GetSessionUserId();
+	Oid			current = GetUserId();
+
+	initStringInfo(&s);
+	appendStringInfoString(&s, "RESET SESSION AUTHORIZATION; RESET ALL; SELECT 1");
+	for (i = 0; i < lengthof(carried); i++)
+	{
+		const char *v = GetConfigOption(carried[i], true, false);
+
+		if (v != NULL)
+			appendStringInfo(&s, ", pg_catalog.set_config(%s, %s, false)", quote_literal_cstr(carried[i]),
+							 quote_literal_cstr(v));
+	}
+	appendStringInfo(&s, "; SET SESSION AUTHORIZATION %s", quote_identifier(GetUserNameFromId(session, false)));
+	if (current != session)
+		appendStringInfo(&s, "; SET ROLE %s", quote_identifier(GetUserNameFromId(current, false)));
+	return s.data;
+}
+
+/*
+ * forward runs the statement on an underutilized, caught-up read pool
+ * node: its result, or NULL for a fallback.
+ */
+static PGresult *
+forward(TqfState *st, const char *text)
+{
+	XLogRecPtr	want;
+	TqfNode    *best = NULL;
+	long		best_load = LONG_MAX;
+	char	   *probe;
+	PGresult   *res;
+	TimestampTz deadline;
+	int			i;
+
+	load_nodes();
+	if (nnodes == 0)
+		return NULL;
+	/* Read-your-writes: everything the primary has written so far. */
+	want = GetXLogInsertRecPtr();
+	if (XLogSegmentOffset(want, wal_segment_size) == SizeOfXLogLongPHD)
+		want -= SizeOfXLogLongPHD;
+	else if (want % XLOG_BLCKSZ == SizeOfXLogShortPHD)
+		want -= SizeOfXLogShortPHD;
+	XLogFlush(want);
+	probe = psprintf("RESET SESSION AUTHORIZATION; SELECT (SELECT count(*) FROM pg_catalog.pg_stat_activity WHERE state = 'active' "
+					 "AND backend_type = 'client backend' AND pid <> pg_catalog.pg_backend_pid()), "
+					 "pg_catalog.pg_last_wal_replay_lsn() >= '%X/%X'::pg_catalog.pg_lsn",
+					 LSN_FORMAT_ARGS(want));
+	for (i = 0; i < nnodes; i++)
+	{
+		PGconn	   *c = conn_of(&nodes[i]);
+		long		load;
+
+		if (c == NULL)
+			continue;
+		res = exec_on(c, probe);
+		if (res == NULL || PQntuples(res) != 1)
+		{
+			if (res != NULL)
+				PQclear(res);
+			continue;
+		}
+		load = atol(PQgetvalue(res, 0, 0));
+		PQclear(res);
+		/* Underutilized: fewer active backends than vCPUs. */
+		if (load < nodes[i].cpus && load < best_load)
+		{
+			best = &nodes[i];
+			best_load = load;
+		}
+	}
+	if (best == NULL)
+		return NULL;
+	deadline = TimestampTzPlusMilliseconds(GetCurrentTimestamp(), TQF_WAIT_MS);
+	for (;;)
+	{
+		bool		caught_up;
+
+		res = exec_on(best->conn, probe);
+		if (res == NULL || PQntuples(res) != 1)
+		{
+			if (res != NULL)
+				PQclear(res);
+			return NULL;
+		}
+		caught_up = strcmp(PQgetvalue(res, 0, 1), "t") == 0;
+		PQclear(res);
+		if (caught_up)
+			break;
+		if (GetCurrentTimestamp() >= deadline)
+			return NULL;
+		(void) WaitLatch(MyLatch, WL_LATCH_SET | WL_TIMEOUT | WL_EXIT_ON_PM_DEATH, 1, PG_WAIT_EXTENSION);
+		ResetLatch(MyLatch);
+		CHECK_FOR_INTERRUPTS();
+	}
+	res = exec_on(best->conn, session_sql());
+	if (res == NULL)
+		return NULL;
+	PQclear(res);
+	res = libpqsrv_exec_params(best->conn, text, 0, NULL, NULL, NULL, NULL, 1, PG_WAIT_EXTENSION);
+	if (res == NULL || PQresultStatus(res) != PGRES_TUPLES_OK)
+	{
+		if (res != NULL)
+			PQclear(res);
+		return NULL;
+	}
+	return res;
+}
+
+/* matches sets up the conversion of res's columns: false on a mismatch. */
+static bool
+matches(TqfState *st, PGresult *res)
+{
+	TupleDesc	desc = st->css.ss.ss_ScanTupleSlot->tts_tupleDescriptor;
+	int			field = 0;
+	int			i;
+
+	st->natts = desc->natts;
+	st->col = palloc(sizeof(int) * desc->natts);
+	st->recv = palloc0(sizeof(FmgrInfo) * desc->natts);
+	st->ioparam = palloc(sizeof(Oid) * desc->natts);
+	st->typmod = palloc(sizeof(int32) * desc->natts);
+	for (i = 0; i < desc->natts; i++)
+	{
+		CustomScan *cs = (CustomScan *) st->css.ss.ps.plan;
+		TargetEntry *tle = list_nth_node(TargetEntry, cs->custom_scan_tlist, i);
+		Form_pg_attribute att = TupleDescAttr(desc, i);
+		Oid			recv;
+		int32		basemod = att->atttypmod;
+		Oid			base;
+
+		st->col[i] = -1;
+		if (tle->resjunk)
+			continue;
+		base = getBaseTypeAndTypmod(att->atttypid, &basemod);
+		if (field >= PQnfields(res) || PQftype(res, field) != base || PQfformat(res, field) != 1)
+			return false;
+		getTypeBinaryInputInfo(base, &recv, &st->ioparam[i]);
+		fmgr_info(recv, &st->recv[i]);
+		st->typmod[i] = basemod;
+		st->col[i] = field++;
+	}
+	return field == PQnfields(res);
+}
+
+static TupleTableSlot *
+tqf_exec(CustomScanState *node)
+{
+	TqfState   *st = (TqfState *) node;
+	TupleTableSlot *slot = node->ss.ss_ScanTupleSlot;
+	MemoryContext old;
+	int			i;
+
+	if (!st->decided)
+	{
+		st->decided = true;
+		if (st->candidate && tqf_enabled)
+		{
+			CustomScan *cs = (CustomScan *) node->ss.ps.plan;
+			PGresult   *res = forward(st, strVal(linitial(cs->custom_private)));
+
+			if (res != NULL && matches(st, res))
+			{
+				st->res = res;
+				st->nrows = PQntuples(res);
+				tqf_count(TQF_COMPLETED);
+			}
+			else
+			{
+				if (res != NULL)
+					PQclear(res);
+				tqf_count(TQF_FALLBACK);
+			}
+		}
+	}
+	if (st->res == NULL)
+		return ExecProcNode((PlanState *) linitial(node->custom_ps));
+	ExecClearTuple(slot);
+	if (st->cur >= st->nrows)
+		return slot;
+	ResetExprContext(node->ss.ps.ps_ExprContext);
+	old = MemoryContextSwitchTo(node->ss.ps.ps_ExprContext->ecxt_per_tuple_memory);
+	for (i = 0; i < st->natts; i++)
+	{
+		int			f = st->col[i];
+
+		if (f < 0 || PQgetisnull(st->res, st->cur, f))
+		{
+			slot->tts_values[i] = (Datum) 0;
+			slot->tts_isnull[i] = true;
+		}
+		else
+		{
+			StringInfoData buf;
+
+			initReadOnlyStringInfo(&buf, PQgetvalue(st->res, st->cur, f), PQgetlength(st->res, st->cur, f));
+			slot->tts_values[i] = ReceiveFunctionCall(&st->recv[i], &buf, st->ioparam[i], st->typmod[i]);
+			slot->tts_isnull[i] = false;
+		}
+	}
+	MemoryContextSwitchTo(old);
+	st->cur++;
+	return ExecStoreVirtualTuple(slot);
+}
+
+static void
+tqf_end(CustomScanState *node)
+{
+	TqfState   *st = (TqfState *) node;
+
+	ExecEndNode((PlanState *) linitial(node->custom_ps));
+	if (st->res != NULL)
+		PQclear(st->res);
+	st->res = NULL;
+}
+
+static void
+tqf_rescan(CustomScanState *node)
+{
+	TqfState   *st = (TqfState *) node;
+
+	if (st->res != NULL)
+		st->cur = 0;
+	else
+		ExecReScan((PlanState *) linitial(node->custom_ps));
+}
+
+void
+_PG_init(void)
+{
+	if (!process_shared_preload_libraries_in_progress)
+		ereport(ERROR, (errmsg("alloydb_tqf must be loaded with shared_preload_libraries")));
+	DefineCustomBoolVariable("alloydb.enable_query_forwarding",
+							 "Forwards eligible read-only queries to the cluster's read pool instances.",
+							 NULL, &tqf_enabled, false, PGC_USERSET, 0, NULL, NULL, NULL);
+	DefineCustomBoolVariable("cloudburrow.iam_authenticated",
+							 "Whether the session signed in with IAM database authentication.",
+							 NULL, &tqf_iam, false, PGC_BACKEND, GUC_NO_SHOW_ALL | GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
+	DefineCustomStringVariable("cloudburrow.query_forwarding_nodes",
+							   "The read pool nodes queries are forwarded to, host:vCPUs each.",
+							   NULL, &tqf_nodes, "", PGC_SIGHUP,
+							   GUC_NO_SHOW_ALL | GUC_NOT_IN_SAMPLE | GUC_SUPERUSER_ONLY, NULL, NULL, NULL);
+	DefineCustomStringVariable("cloudburrow.query_forwarding_counts",
+							   "Transparent query forwarding's counts by status.",
+							   NULL, &tqf_counts_unused, "", PGC_INTERNAL,
+							   GUC_NO_SHOW_ALL | GUC_NOT_IN_SAMPLE | GUC_SUPERUSER_ONLY | GUC_DISALLOW_IN_FILE,
+							   NULL, NULL, tqf_show_counts);
+	RegisterCustomScanMethods(&tqf_plan_methods);
+
+	prev_shmem_request = shmem_request_hook;
+	shmem_request_hook = tqf_shmem_request;
+	prev_shmem_startup = shmem_startup_hook;
+	shmem_startup_hook = tqf_shmem_startup;
+	prev_planner = planner_hook;
+	planner_hook = tqf_planner;
+	prev_start = ExecutorStart_hook;
+	ExecutorStart_hook = tqf_start;
+	prev_run = ExecutorRun_hook;
+	ExecutorRun_hook = tqf_run;
+	prev_finish = ExecutorFinish_hook;
+	ExecutorFinish_hook = tqf_finish;
+	prev_utility = ProcessUtility_hook;
+	ProcessUtility_hook = tqf_utility;
+	prev_explain = ExplainOneQuery_hook;
+	ExplainOneQuery_hook = tqf_explain;
+#if PG_VERSION_NUM >= 180000
+	prev_per_plan = explain_per_plan_hook;
+	explain_per_plan_hook = tqf_per_plan;
+#endif
+}

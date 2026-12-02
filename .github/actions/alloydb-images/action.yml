@@ -1,0 +1,50 @@
+name: AlloyDB server images
+description: >-
+  Loads one PostgreSQL version's AlloyDB extensions image (the
+  alloydb-ext-images-<major> artifact the alloydb-ext-images action
+  uploaded) and RDKit's libraries' image (the alloydb-rdkit artifact the
+  alloydb-rdkit action uploaded, #2315), builds its PostGIS image over the
+  extensions image (#2310) and its plv8 and rdkit image over that (go run
+  ./tools/alloydbimages -stage postgis) and uploads them as the
+  alloydb-images-<major> artifact, which the load-alloydb-images action
+  loads in every part whose instance serves AlloyDB. The alloydb-images job
+  of ci.yml and nightly-sql-ephemeral.yml runs it, a job a version, after
+  its "Require the extensions images" and "Require RDKit's libraries" steps
+  and checking out the repository.
+inputs:
+  major:
+    description: The PostgreSQL major version (the job's matrix.major).
+    required: true
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+      with:
+        go-version: "1.27"
+        check-latest: false
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: alloydb-ext-images-${{ inputs.major }}
+        path: ${{ runner.temp }}/alloydb-ext-images
+    - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+      with:
+        name: alloydb-rdkit
+        path: ${{ runner.temp }}/alloydb-rdkit
+    - name: Build the PostGIS and plv8 and rdkit images over the extensions image
+      shell: bash
+      env:
+        MAJOR: ${{ inputs.major }}
+      run: |
+        docker load -i "$RUNNER_TEMP/alloydb-ext-images/alloydb-ext-$MAJOR.tar"
+        docker load -i "$RUNNER_TEMP/alloydb-rdkit/alloydb-rdkit.tar"
+        rm -rf "$RUNNER_TEMP/alloydb-rdkit"
+        mkdir -p "$RUNNER_TEMP/alloydb-images"
+        time go run ./tools/alloydbimages -stage postgis -versions "POSTGRES_$MAJOR" -save "$RUNNER_TEMP/alloydb-images/alloydb-$MAJOR.tar"
+        ls -l "$RUNNER_TEMP/alloydb-images"
+    - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: alloydb-images-${{ inputs.major }}
+        path: ${{ runner.temp }}/alloydb-images
+        retention-days: 1
+        if-no-files-found: error
+        overwrite: true

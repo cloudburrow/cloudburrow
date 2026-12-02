@@ -1,0 +1,10 @@
+# CloudBurrow's google_columnar_engine (#2317): AlloyDB's columnar engine's
+# functions and views; the preloaded library plans its columnar scans.
+# 10.6 on PostgreSQL 16 and later, 10.5 on 15 (the image lowers it), none on
+# 14. Trusted, as AlloyDB's alloydbsuperuser creates it.
+comment = 'Google Columnar Engine'
+default_version = '10.6'
+module_pathname = '$libdir/google_columnar_engine'
+relocatable = false
+superuser = true
+trusted = true

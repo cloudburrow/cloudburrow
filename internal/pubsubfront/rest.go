@@ -215,7 +215,7 @@ func (f *Front) serveREST(w http.ResponseWriter, r *http.Request, next http.Hand
 				return
 			}
 			if b, changed := editField(body, func(v json.RawMessage) (json.RawMessage, bool) {
-				return editPushConfig(v, func(ep string) string { return f.relayEndpoint(name, ep) })
+				return f.relayPushJSON(name, v)
 			}, "pushConfig", "push_config"); changed {
 				setBody(r, b)
 			}

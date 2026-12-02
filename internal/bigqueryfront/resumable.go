@@ -11,6 +11,7 @@ import (
 	"os"
 	"regexp"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 )
@@ -215,7 +216,16 @@ func (f front) startUpload(w http.ResponseWriter, r *http.Request) {
 		l := job.Configuration.Load
 		msg := ""
 		if l.DestinationTable != nil {
-			msg = checkTableID(l.DestinationTable.TableID)
+			// A partition's table ID is its table's and a decorator
+			// (`bq load 'mydataset.table$20160501'`, managing-partitioned-table-data),
+			// checked with the job (jobs.go), as a multipart upload's is
+			// (#1458; measured: bq load into a partition failed here 400
+			// "Invalid table ID").
+			id := l.DestinationTable.TableID
+			if i := strings.Index(id, "$"); i > 0 {
+				id = id[:i]
+			}
+			msg = checkTableID(id)
 		}
 		if msg == "" && l.Schema != nil {
 			msg = checkSchema(l.Schema.Fields, "")
@@ -257,6 +267,13 @@ func (f front) finishUpload(w http.ResponseWriter, r *http.Request, s *uploadSes
 	tail := []byte("\r\n--" + boundary + "--\r\n")
 	u := *r.URL
 	u.RawQuery = url.Values{"uploadType": {"multipart"}}.Encode()
+	// The emulator serves uploads only under /upload/bigquery/v2
+	// (gcsload.go); bq, given --api without that path, uploads to
+	// /upload/projects/... (measured, #1458: every `bq load` of a local
+	// file failed 500 "unexpected request path").
+	if rest := strings.TrimPrefix(u.Path, "/upload"); !strings.HasPrefix(rest, "/bigquery/v2/") {
+		u.Path, u.RawPath = "/upload/bigquery/v2"+rest, ""
+	}
 	req, err := http.NewRequestWithContext(r.Context(), http.MethodPost, u.String(),
 		io.MultiReader(bytes.NewReader(head), io.LimitReader(s.file, s.size), bytes.NewReader(tail)))
 	if err != nil {

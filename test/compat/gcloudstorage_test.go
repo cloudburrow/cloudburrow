@@ -385,7 +385,19 @@ func TestGsutilJSONAndHMACXML(t *testing.T) {
 	}
 	// The metadata lookups at this instance, as `cloudburrow env` points
 	// them: otherwise gsutil looks up metadata.google.internal, which the
-	// tools container logs as an escape (#2174).
+	// tools container logs as an escape (#2174). Measured in the 593.0.0
+	// image (gsutil 5.38) on an internal network, tracing every lookup:
+	// the one that names the host is the gcloud wrapper's own GCE check
+	// (googlecloudsdk/core/credentials/gce_read.py), which
+	// CLOUDSDK_CORE_CHECK_GCE_METADATA=false turns off. gsutil's own
+	// checks take the variables below (apitools' DetectGce reads
+	// GCE_METADATA_ROOT, oauth2client's GCE_METADATA_IP), but for
+	// gcs_oauth2_boto_plugin's _IsGCE, whose metadata.google.internal is
+	// fixed: it runs only for a boto file with [GoogleCompute]
+	// service_account, which this test never writes. The hang once seen
+	// here was not that lookup: the container's IPv6 REJECT dropped its own
+	// RST, so each connect to [::1] for localhost waited out a timeout and
+	// was retried (init.sh). containedTools fails the test on any lookup.
 	md := strings.TrimPrefix(h.Endpoint(EnvMetadata), "http://")
 	gs := func(boto string, args ...string) string {
 		t.Helper()

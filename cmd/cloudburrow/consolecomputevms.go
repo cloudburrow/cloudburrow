@@ -883,7 +883,10 @@ func (p computeInstancesProvider) Detail(ctx context.Context, project string, pa
 		Sections: []console.Section{details,
 			{ID: "storage", Label: "Storage", Listing: disks},
 			{ID: "networking", Label: "Networking", Listing: nics},
-			serial},
+			serial,
+			// nic0's effective firewalls (#2359; the tab's place is UNVERIFIED, re-read 2026-12-01:
+			// Google shows them on the network interface's details).
+			p.instanceEffectiveFirewalls(project, zone, name)},
 		Edit: &console.EditForm{Label: "Edit", Note: "The machine type, the VM provisioning model and the Shielded VM settings change only while the instance is stopped.", Fields: append([]console.Field{
 			vmLabelsField(vmLabels(o), ""),
 			{Name: "networkTags", Label: "Network tags", Type: "text", Default: tags},

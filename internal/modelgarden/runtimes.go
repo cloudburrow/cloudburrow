@@ -77,6 +77,12 @@ var requirements = map[string][]string{
 	// and lingvo, which only its JAX module and fine-tuning use).
 	EngineTimesFMV1: {torchIndex, "torch==2.5.1", "numpy==1.26.4", "pandas==3.0.6", "utilsforecast==0.2.17",
 		"huggingface_hub==2.5.0", "jax==0.7.1", "scikit-learn==1.9.1"},
+	// BigQuery's gated models (#2295): timesfm 3.0.2's timesfm3 package
+	// (no XReg: TimesFM 3.0 takes covariates itself), and tabfm 1.0.1's
+	// PyTorch backend with the torch release its lock names.
+	EngineTimesFM3: {torchIndex, "torch==2.5.1", "timesfm==3.0.2", "huggingface_hub==2.5.0", "numpy==2.4.6", "safetensors==0.8.0"},
+	EngineTabFM: {torchIndex, "torch==2.12.1", "tabfm==1.0.1", "pandas==2.2.3", "scikit-learn==1.6.0", "scipy==1.17.1",
+		"numpy==2.2.0", "huggingface_hub==1.21.0", "absl-py==2.4.0", "jaxtyping==0.2.25", "typeguard==2.13.3", "safetensors==0.8.0"},
 	EngineONNX: {torchIndex, "torch==2.5.1", "optimum-onnx[onnxruntime]==0.1.0", "optimum==2.1.0", "onnxruntime==1.23.2",
 		"transformers[sentencepiece,vision]==4.57.1", "numpy==1.26.4", "Pillow==11.2.1"},
 }
@@ -104,6 +110,9 @@ func runtimeConfig(engine string) map[string]string {
 		"requirements-nodeps.txt": strings.Join(requirementsNoDeps[engine], "\n") + "\n",
 	}
 	names := []string{"start.sh", "fetch.py"}
+	if engine == EngineTimesFM3 || engine == EngineTabFM {
+		names = []string{"start.sh", "fetch_pinned.py"}
+	}
 	switch engine {
 	case EngineHFPyTorch:
 		names = append(names, "cloudburrow_hf.py", "cloudburrow_hf_audio.py")
@@ -111,6 +120,10 @@ func runtimeConfig(engine string) map[string]string {
 		names = append(names, "onnx_server.py", "cloudburrow_hf_audio.py")
 	case EngineTimesFM, EngineTimesFMV1:
 		names = append(names, "timesfm_server.py")
+	case EngineTimesFM3:
+		names = append(names, "timesfm3_server.py")
+	case EngineTabFM:
+		names = append(names, "tabfm_server.py")
 	}
 	for _, n := range names {
 		b, err := runtimeFiles.ReadFile("runtime/" + n)

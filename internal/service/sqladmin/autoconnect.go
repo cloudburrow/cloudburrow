@@ -118,11 +118,50 @@ func (s *Server) syncAutoConnections(spec Spec, gone bool) {
 		cs = spec.autoConsumers()
 	}
 	_ = a.SetAutoConnections(pscServiceAttachment(spec), spec.Project, spec.Name, cs)
+	if spec.ReadPool() {
+		// Each node's (#2345): those of nodes a scale-in removed go.
+		syncNodeAutoConnections(a, spec, maxPoolNodes, gone)
+	}
+}
+
+// syncNodeAutoConnections makes the automatic endpoints of read pool
+// spec's nodes 1 to upTo (#2345): a node's service attachment is given
+// the pool's pscAutoConnections, each node an endpoint in every consumer
+// network ("The list of settings for requested automatically-setup
+// Private Service Connect (PSC) consumer endpoints that can be used to
+// connect to this read pool node", PoolNodeConfig.pscAutoConnections); a
+// node past nodeCount, or every node when gone, has none.
+func syncNodeAutoConnections(a AutoConnector, spec Spec, upTo int, gone bool) {
+	for i := 1; i <= upTo; i++ {
+		var cs []AutoConsumer
+		if !gone && spec.pscEnabled() && i <= spec.NodeCount {
+			cs = spec.autoConsumers()
+		}
+		_ = a.SetAutoConnections(poolNodeAttachment(spec, i), spec.Project, poolNodeName(spec.Name, i), cs)
+	}
+}
+
+// clearNodeAutoConnections removes the automatic endpoints of every node
+// of spec, a read pool made a read replica (#2345).
+func (s *Server) clearNodeAutoConnections(spec Spec) {
+	s.emu.RLock()
+	a := s.autoConn
+	s.emu.RUnlock()
+	if a != nil && spec.ReadPool() {
+		syncNodeAutoConnections(a, spec, maxPoolNodes, true)
+	}
 }
 
 // autoConnectionsJSON is pscConfig.pscAutoConnections with each entry's
 // endpoint state, or nil when there are none.
 func (s *Server) autoConnectionsJSON(spec Spec) []any {
+	return s.autoConnectionsOf(spec, pscServiceAttachment(spec))
+}
+
+// autoConnectionsOf is spec's pscAutoConnections with the state of the
+// endpoints of attachment, its own or a read pool node's (#2345), or nil
+// when there are none.
+func (s *Server) autoConnectionsOf(spec Spec, attachment string) []any {
 	cs := spec.autoConsumers()
 	if len(cs) == 0 {
 		return nil
@@ -132,7 +171,7 @@ func (s *Server) autoConnectionsJSON(spec Spec) []any {
 	s.emu.RUnlock()
 	var got []AutoConnection
 	if a != nil && spec.pscEnabled() {
-		got = a.AutoConnections(pscServiceAttachment(spec))
+		got = a.AutoConnections(attachment)
 	}
 	out := make([]any, 0, len(cs))
 	for _, c := range cs {

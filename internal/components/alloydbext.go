@@ -158,7 +158,7 @@ RUN set -eux; \
     fi; \
     rm -rf /tmp/pg_hint_plan /tmp/pg_cron /tmp/pglogical /tmp/pgvector /tmp/pg_textsearch; \
     apk del --no-network .alloydb-ext-build
-` + alloyDBMoreExtRun
+` + alloyDBMoreExtRun + alloyDBTQFRun
 
 // AlloyDBExtBuild is what builds version's extensions image: its tag and
 // build arguments; ok is false for a version with none.
@@ -179,6 +179,8 @@ func AlloyDBExtBuild(version string) (tag string, args []string, ok bool) {
 	// The page's other extensions and contrib versions (#2311), pgcrypto
 	// 1.3 on 18 among them.
 	args = append(args, alloyDBMoreExtArgs(version)...)
+	// Transparent query forwarding's library on 17 and 18 (#2354).
+	args = append(args, alloyDBTQFArgs(version)...)
 	h := sha256.New()
 	h.Write([]byte(AlloyDBExtDockerfile))
 	for _, a := range args {
@@ -198,8 +200,9 @@ func AlloyDBExtBuild(version string) (tag string, args []string, ok bool) {
 // logical replication's: "set the database flags alloydb.enable_pglogical
 // and alloydb.logical_decoding"); and #2311's: the alloydb_extensions
 // hook, pg_squeeze, anon, pg_bigm and pg_wait_sampling
-// (alloyDBMoreExtPreloads) and the output plugins every server allows
-// (alloyDBOutputPlugins).
+// (alloyDBMoreExtPreloads), the output plugins every server allows
+// (alloyDBOutputPlugins), and on 17 and 18 alloydb_tqf, transparent
+// query forwarding's (#2354).
 func AlloyDBExtPreloads(version string, flags []SQLInstanceFlag) (preload []string, settings []string) {
 	on := map[string]bool{}
 	for _, f := range flags {
@@ -218,6 +221,7 @@ func AlloyDBExtPreloads(version string, flags []SQLInstanceFlag) (preload []stri
 		preload = append(preload, "pg_textsearch")
 	}
 	preload = append(preload, alloyDBMoreExtPreloads(on)...)
+	preload = append(preload, alloyDBTQFPreloads(version)...)
 	if on["alloydb.enable_pg_cron"] {
 		// pg_cron runs a job over libpq, by default over TCP to
 		// localhost, where every sign-in needs a password (#2208); its

@@ -67,16 +67,66 @@ func TestAlloyDBExtBuild2311(t *testing.T) {
 }
 
 // TestAlloyDBExtWant2311: the versions the compat tests expect: the
-// page's, but for 14's three older contrib modules.
+// page's on every version, 14's btree_gist, pageinspect and
+// pg_stat_statements among them.
 func TestAlloyDBExtWant2311(t *testing.T) {
-	if w := AlloyDBContribWant("POSTGRES_14"); w["pg_stat_statements"] != "1.9" || w["btree_gist"] != "1.6" || w["pageinspect"] != "1.9" || w["citext"] != "1.6" {
-		t.Errorf("14: %v", w)
-	}
-	if w := AlloyDBContribWant("POSTGRES_18"); w["pg_stat_statements"] != "1.10" || w["btree_gist"] != "1.7" || w["pageinspect"] != "1.11" {
-		t.Errorf("18: %v", w)
+	for _, v := range []string{"POSTGRES_14", "POSTGRES_18"} {
+		if w := AlloyDBContribWant(v); w["pg_stat_statements"] != "1.10" || w["btree_gist"] != "1.7" || w["pageinspect"] != "1.11" || w["citext"] != "1.6" {
+			t.Errorf("%s: %v", v, w)
+		}
 	}
 	if len(AlloyDBContribCaps("POSTGRES_15")) != 0 || len(AlloyDBContribCaps("POSTGRES_14")) != 0 {
 		t.Error("14 and 15's contrib is at or below the page's")
+	}
+}
+
+// TestAlloyDBContrib14Args2311: 14's image alone gets PostgreSQL 15.19's
+// source, pinned by hash, and the compat header; its RUN builds the three
+// modules with the header, checks each edit to pg_stat_statements, and
+// does nothing without the source.
+func TestAlloyDBContrib14Args2311(t *testing.T) {
+	args := func(v string) map[string]string {
+		_, a, ok := AlloyDBExtBuild(v)
+		if !ok {
+			t.Fatalf("%s: no image", v)
+		}
+		got := map[string]string{}
+		for _, x := range a {
+			if k, val, ok := strings.Cut(x, "="); ok {
+				got[k] = val
+			}
+		}
+		return got
+	}
+	got := args("POSTGRES_14")
+	if want := "https://github.com/postgres/postgres/archive/refs/tags/REL_15_19.tar.gz@f33933546ed137632db5cb631e1061ee40b19a48b8bac0d266d04e293714c79b"; got["ALLOYDB_CONTRIB15"] != want {
+		t.Errorf("14's ALLOYDB_CONTRIB15 %q, want %q", got["ALLOYDB_CONTRIB15"], want)
+	}
+	h, err := base64.StdEncoding.DecodeString(got["ALLOYDB_CONTRIB14_H"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"InitMaterializedSRF", "errdetail_relkind_not_supported", "BTPageGetOpaque", "HashPageGetOpaque",
+		"MarkGUCPrefixReserved", "shmem_request_hook_type", "PG_VERSION_NUM < 150000"} {
+		if !strings.Contains(string(h), want) {
+			t.Errorf("the header lacks %s", want)
+		}
+	}
+	for _, v := range []string{"POSTGRES_15", "POSTGRES_16", "POSTGRES_17", "POSTGRES_18"} {
+		if a := args(v); a["ALLOYDB_CONTRIB15"] != "" || a["ALLOYDB_CONTRIB14_H"] != "" {
+			t.Errorf("%s gets 15's contrib", v)
+		}
+	}
+	for _, want := range []string{"ARG ALLOYDB_CONTRIB15=", `if [ -n "$ALLOYDB_CONTRIB15" ]`, `"$top/contrib/btree_gist" "$top/contrib/pageinspect" "$top/contrib/pg_stat_statements"`,
+		`PG_CPPFLAGS="-include /tmp/pg15/alloydbcontrib14.h" install`, "grep -q '^\tpgss_shmem_request();$'",
+		`test "$(grep -c 'bufusage->temp_blk_.*_time' "$f")" = 0`} {
+		if !strings.Contains(AlloyDBExtDockerfile, want) {
+			t.Errorf("the Dockerfile lacks %q", want)
+		}
+	}
+	// 15's contrib is installed before the caps and the trusted marks.
+	if i, j := strings.Index(AlloyDBExtDockerfile, "ALLOYDB_CONTRIB15%@*"), strings.Index(AlloyDBExtDockerfile, "for c in $ALLOYDB_EXT_CAPS"); i < 0 || j < 0 || i > j {
+		t.Error("15's contrib is not built before the caps")
 	}
 }
 
