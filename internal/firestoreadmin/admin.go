@@ -206,7 +206,7 @@ const (
 // a gRPC call to FirestoreAdmin or Operations, or a REST call under
 // /v1/projects/ that is not under a database's documents.
 func (a *Admin) Claims(r *http.Request) bool {
-	if r.URL.Path == frontstate.ResetPath || r.URL.Path == MongoIAMPath || r.URL.Path == MongoExplainPath || r.URL.Path == AccessPath {
+	if r.URL.Path == frontstate.ResetPath || r.URL.Path == MongoIAMPath || r.URL.Path == MongoExplainPath || r.URL.Path == AccessPath || r.URL.Path == KindsPath {
 		return true
 	}
 	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/grpc") {
@@ -241,6 +241,10 @@ func (a *Admin) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.URL.Path == AccessPath {
 		a.serveAccess(w, r)
+		return
+	}
+	if r.URL.Path == KindsPath {
+		a.serveKinds(w, r)
 		return
 	}
 	if r.URL.Path == MongoExplainPath {

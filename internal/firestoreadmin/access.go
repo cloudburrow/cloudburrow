@@ -47,8 +47,15 @@ const (
 // Access is the refusal a data call through api gets for the database
 // name ("projects/p/databases/d"), or nil.
 func (a *Admin) Access(ctx context.Context, name, api string) error {
+	_, err := a.access(ctx, name, api)
+	return err
+}
+
+// access is Access, and whether the refusal is the Datastore API's of a
+// Native mode database, whose `__kind__` query it still answers (kinds.go).
+func (a *Admin) access(ctx context.Context, name, api string) (native bool, err error) {
 	if dbNameRe.FindStringSubmatch(name) == nil {
-		return nil
+		return false, nil
 	}
 	a.mu.Lock()
 	db, ok := a.databases[name]
@@ -59,15 +66,18 @@ func (a *Admin) Access(ctx context.Context, name, api string) error {
 	}
 	a.mu.Unlock()
 	if !known {
-		return nil
+		return false, nil
 	}
 	switch {
 	case api == APIFirestore && typ == adminpb.Database_DATASTORE_MODE:
-		return status.Errorf(codes.FailedPrecondition, "The Cloud Firestore API is not available for Firestore in Datastore Mode database %s.", name)
+		return false, status.Errorf(codes.FailedPrecondition, "The Cloud Firestore API is not available for Firestore in Datastore Mode database %s.", name)
 	case api == APIDatastore && typ == adminpb.Database_FIRESTORE_NATIVE && !strings.HasSuffix(name, "/databases/"+DefaultDatabase):
-		return status.Errorf(codes.FailedPrecondition, "The Cloud Datastore API is not available for Firestore in Native mode database %s.", name)
+		if err := a.keyAccess(ctx, name); err != nil {
+			return false, err
+		}
+		return true, status.Errorf(codes.FailedPrecondition, "The Cloud Datastore API is not available for Firestore in Native mode database %s.", name)
 	}
-	return a.keyAccess(ctx, name)
+	return false, a.keyAccess(ctx, name)
 }
 
 // AccessAnswer is AccessPath's answer: the refusal's gRPC code and
@@ -81,6 +91,10 @@ type AccessAnswer struct {
 	// database.
 	EarliestVersionTime *time.Time `json:"earliestVersionTime,omitempty"`
 	PITR                bool       `json:"pitr,omitempty"`
+	// Native is set with the Datastore API's refusal of a Native mode
+	// database (#2256): the Datastore front still answers its `__kind__`
+	// query, from KindsPath.
+	Native bool `json:"native,omitempty"`
 }
 
 // serveAccess answers AccessPath: GET ?name=projects/p/databases/d&api=datastore.
@@ -97,9 +111,9 @@ func (a *Admin) serveAccess(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var out AccessAnswer
-	if err := a.Access(r.Context(), q.Get("name"), api); err != nil {
+	if native, err := a.access(r.Context(), q.Get("name"), api); err != nil {
 		st, _ := status.FromError(err)
-		out = AccessAnswer{Code: st.Code(), Message: st.Message()}
+		out = AccessAnswer{Code: st.Code(), Message: st.Message(), Native: native}
 	}
 	if earliest, pitr, ok := a.Window(q.Get("name")); ok && api == APIDatastore {
 		out.EarliestVersionTime, out.PITR = &earliest, pitr

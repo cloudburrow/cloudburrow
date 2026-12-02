@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
 
 	"github.com/cloudburrow/cloudburrow/internal/frontstate"
 )
@@ -103,5 +104,65 @@ func TestDatastoreGateAsksTheAdminAPI(t *testing.T) {
 	}
 	if g.Claims(grpcCall("project_id=p&database_id=never-asked")) {
 		t.Error("with the Admin API gone, a database never answered for is refused")
+	}
+}
+
+// A Native mode database's RunQuery passes the gate, to the query front,
+// which answers its `__kind__` query and refuses any other; its other
+// calls are refused here. Its kinds are the Firestore front's (#2256).
+func TestDatastoreGatePassesNativeRunQuery(t *testing.T) {
+	admin := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		name := r.URL.Query().Get("name")
+		switch r.URL.Path {
+		case frontstate.FirestoreAccessPath:
+			ans := map[string]any{"code": 0}
+			if strings.HasSuffix(name, "/native-db") {
+				ans = map[string]any{"code": int(codes.FailedPrecondition), "native": true,
+					"message": "The Cloud Datastore API is not available for Firestore in Native mode database " + name + "."}
+			}
+			if strings.HasSuffix(name, "/keyless-db") {
+				ans = map[string]any{"code": int(codes.FailedPrecondition), "message": "the key is disabled"}
+			}
+			_ = json.NewEncoder(w).Encode(ans)
+		case frontstate.FirestoreKindsPath:
+			_ = json.NewEncoder(w).Encode(map[string]any{"kinds": []string{"a", "b"}})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer admin.Close()
+	g := newDatastoreGate(strings.TrimPrefix(admin.URL, "http://"))
+	call := func(method, params string) *http.Request {
+		r := httptest.NewRequest(http.MethodPost, "/google.datastore.v1.Datastore/"+method, nil)
+		r.Header.Set("Content-Type", "application/grpc")
+		r.Header.Set("X-Goog-Request-Params", params)
+		return r
+	}
+	if g.Claims(call("RunQuery", "project_id=p&database_id=native-db")) {
+		t.Error("a Native mode database's RunQuery was refused at the gate")
+	}
+	if !g.Claims(call("Lookup", "project_id=p&database_id=native-db")) {
+		t.Error("a Native mode database's Lookup was not refused")
+	}
+	if !g.Claims(call("RunQuery", "project_id=p&database_id=keyless-db")) {
+		t.Error("an inaccessible database's RunQuery was not refused")
+	}
+	rest := httptest.NewRequest(http.MethodPost, "/v1/projects/p:runQuery", strings.NewReader(`{"databaseId":"native-db"}`))
+	rest.Header.Set("Content-Type", "application/json")
+	if g.Claims(rest) {
+		t.Error("a Native mode database's REST runQuery was refused at the gate")
+	}
+	ctx := t.Context()
+	if native, err := g.Native(ctx, "projects/p/databases/native-db"); !native || status.Code(err) != codes.FailedPrecondition {
+		t.Errorf("Native(native-db) = %v, %v", native, err)
+	}
+	if native, _ := g.Native(ctx, "projects/p/databases/keyless-db"); native {
+		t.Error("an inaccessible database is Native")
+	}
+	if native, err := g.Native(ctx, "projects/p/databases/ds-db"); native || err != nil {
+		t.Errorf("Native(ds-db) = %v, %v", native, err)
+	}
+	if kinds, err := g.Kinds(ctx, "projects/p/databases/native-db"); err != nil || strings.Join(kinds, ",") != "a,b" {
+		t.Errorf("Kinds = %v, %v", kinds, err)
 	}
 }

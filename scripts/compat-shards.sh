@@ -378,9 +378,11 @@ COMPAT_SHARD_PARTS="storage:13 served:15 gke:12 gkeupgrade:6 computevms:7 vpcvms
 # start, kind) and its tests stop 13 minutes after they are chosen, so
 # the counts leave a part about 5.5 (spark) and 6.5 (dataflow) minutes of
 # tests: 20 and 16 parts' 7 and 8.5 ran past that deadline in run
-# 46214741398.
+# 46214741398. Dataflow went to 21 parts with #2256's Firestore to
+# Firestore and hidden-template tests (580 s more), which keep its parts'
+# average near 500 s.
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
-COMPAT_NIGHTLY_SHARD_PARTS="spark:26 dataflow:20"
+COMPAT_NIGHTLY_SHARD_PARTS="spark:26 dataflow:21"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
 # w a browser test on an instance of its own, x a step of the shard's), that
 # compat_part_items balances the parts by; scripts/compat-durations.sh
@@ -1105,6 +1107,14 @@ compat_shard() {
       if [ "$1" = dataflow ]; then
         SERVICES+=,memorystore
         TEST_VARS+=,MEMORYSTORE_ADMIN,MEMORYSTORE_PROJECT
+      fi
+      # And Firestore on the dataflow shard (#2256): Google's Firestore to
+      # Firestore template copies a Native mode database's documents, and
+      # finds its collection groups with a Datastore `__kind__` query
+      # (TestDataflowProvidedFirestoreToFirestore).
+      if [ "$1" = dataflow ]; then
+        SERVICES+=,firestore
+        TEST_VARS+=,FIRESTORE
       fi
       export CLOUDBURROW_TEST_SPARK=1
       # The dataflow shard (#2215), nightly-sql-ephemeral.yml's dataflow job,
