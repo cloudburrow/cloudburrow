@@ -480,6 +480,11 @@ func (s *Server) checkStandbyVerbLocked(l igLoc, m obj, iverb string, targets []
 	if l.regional() && targetShapeOf(m) == "EVEN" && str(up, "instanceRedistributionType") == "PROACTIVE" {
 		return invalid("Specific instances cannot be %s in a regional managed instance group with the EVEN target distribution shape and proactive instance redistribution: set updatePolicy.instanceRedistributionType to NONE.", pastOf(iverb))
 	}
+	if (iverb == "stop" || iverb == "suspend") && flexSelections(m) != nil {
+		// Instance flexibility doesn't support suspending or stopping
+		// VMs (#2319).
+		return invalid("Instances cannot be %s in a managed instance group with instance flexibility.", pastOf(iverb))
+	}
 	if (iverb == "stop" || iverb == "suspend") && !repairsFailed(m) {
 		return invalid("Instances cannot be %s in a managed instance group with repairs turned off (instanceLifecyclePolicy.defaultActionOnFailure DO_NOTHING).", pastOf(iverb))
 	}

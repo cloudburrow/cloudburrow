@@ -185,6 +185,9 @@ func (s *Server) creationFailedLocked(mgr string, m obj, vm, msg, code string) {
 	// A repair its zone cannot make may be made in another (#2275).
 	e["zoneFailures"] = vpcFloat(e["zoneFailures"]) + 1
 	s.changeRepairZoneLocked(m, vm, e)
+	// A BALANCED, ANY or ANY_SINGLE_ZONE group makes it where resources
+	// are available (#2319, migflex.go).
+	s.changeShapeZoneLocked(m, vm, e)
 }
 
 // retryManagersLocked starts the attempts that are due, for every
