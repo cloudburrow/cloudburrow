@@ -436,7 +436,8 @@ func (a YarnApp) String() string { return fmt.Sprintf("%s (%s %s)", a.ID, a.Stat
 
 // yarnSparkConf sets conf, a Spark job's properties, for Spark on YARN,
 // as a Dataproc cluster runs Spark: spark.submit.deployMode client (the
-// driver in the job's driver container; the default) or cluster (the
+// driver in the job's driver container, driverNodeNetwork's; the
+// default) or cluster (the
 // driver in the ApplicationMaster's YARN container). Spark's jars are the
 // NodeManagers' own image's (spark.yarn.jars local:), the staging
 // directory is Spark's default (the job user's HDFS home), and the

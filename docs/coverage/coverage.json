@@ -26647,9 +26647,11 @@
           "test/compat/dataproc2188_test.go:119 TestDataprocHDFSHighAvailability",
           "test/compat/dataproc2188_test.go:244 TestDataprocHDFSLocalSSDs",
           "test/compat/dataproc2188_test.go:306 TestDataprocHDFSRestartSetup",
-          "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability",
+          "test/compat/dataproc2189_test.go:296 TestDataprocYARNHighAvailability",
+          "test/compat/dataproc2189_test.go:458 TestDataprocYARNHighAvailabilityJobs",
           "test/compat/dataproc2296_test.go:33 TestDataprocHDFSHAStoppedMasters",
           "test/compat/dataproc2296b_test.go:33 TestDataprocStoppedNodeKeepsAddress",
+          "test/compat/dataproc2296c_test.go:66 TestDataprocHAJobDrivers",
           "test/compat/dataproc2351_test.go:31 TestDataprocSecondaryWorkerNames",
           "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
         ]
@@ -26681,7 +26683,8 @@
           "test/compat/dataproc2162c_test.go:343 TestDataprocZeppelin30",
           "test/compat/dataproc2188_test.go:119 TestDataprocHDFSHighAvailability",
           "test/compat/dataproc2188_test.go:333 TestDataprocHDFSAcrossRestart",
-          "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability",
+          "test/compat/dataproc2189_test.go:296 TestDataprocYARNHighAvailability",
+          "test/compat/dataproc2189_test.go:458 TestDataprocYARNHighAvailabilityJobs",
           "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
         ]
       },
@@ -26741,7 +26744,9 @@
           "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
           "test/compat/dataproc2162b_test.go:119 TestDataprocHadoopHivePigJobs",
           "test/compat/dataproc2162d_test.go:46 TestDataprocSparkAndHiveOnYarn",
-          "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability",
+          "test/compat/dataproc2189_test.go:296 TestDataprocYARNHighAvailability",
+          "test/compat/dataproc2189_test.go:458 TestDataprocYARNHighAvailabilityJobs",
+          "test/compat/dataproc2296c_test.go:66 TestDataprocHAJobDrivers",
           "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
         ]
       },
@@ -26772,8 +26777,10 @@
           "test/compat/dataproc2188_test.go:244 TestDataprocHDFSLocalSSDs",
           "test/compat/dataproc2188_test.go:306 TestDataprocHDFSRestartSetup",
           "test/compat/dataproc2188_test.go:333 TestDataprocHDFSAcrossRestart",
-          "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability",
+          "test/compat/dataproc2189_test.go:296 TestDataprocYARNHighAvailability",
+          "test/compat/dataproc2189_test.go:458 TestDataprocYARNHighAvailabilityJobs",
           "test/compat/dataproc2296_test.go:33 TestDataprocHDFSHAStoppedMasters",
+          "test/compat/dataproc2296c_test.go:66 TestDataprocHAJobDrivers",
           "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
         ]
       },

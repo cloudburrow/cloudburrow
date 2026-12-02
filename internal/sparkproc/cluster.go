@@ -702,7 +702,8 @@ func (c *Cluster) Web(ctx context.Context) map[string]string {
 var appIDLine = regexp.MustCompile(`Connected to Spark cluster with app ID (\S+)`)
 
 // Submit runs job (a batch-like Kind) on the cluster: its driver in a
-// container of its own on the cluster's network, in client mode.
+// container of its own, on the cluster's network or in its node's
+// (driverNodeNetwork), in client mode.
 func (c *Cluster) Submit(ctx context.Context, job Job) (Result, error) {
 	c.mu.Lock()
 	if c.gone || c.stopped {
@@ -764,7 +765,7 @@ func (c *Cluster) Submit(ctx context.Context, job Job) (Result, error) {
 		suffix = suffix[len(suffix)-40:]
 	}
 	driver := c.master[:len(c.master)-2] + "-d-" + strings.Trim(suffix, "-") + fmt.Sprintf("-%d", time.Now().UnixNano()%1e6)
-	netArgs, driverHost := c.driverNodeNetwork(job, driver)
+	netArgs, driverHost, driverNode := c.driverNodeNetwork(ctx, job, driver)
 	conf := map[string]string{
 		"spark.driver.host":                driverHost,
 		"spark.submit.deployMode":          "client",
@@ -815,6 +816,7 @@ func (c *Cluster) Submit(ctx context.Context, job Job) (Result, error) {
 	if err := cmd.Start(); err != nil {
 		return Result{}, &Unavailable{Msg: "start the job's driver: " + err.Error()}
 	}
+	nodeStopped := c.watchDriverNode(driverNode, driver)
 	var appID string
 	tail, output := d.follow(job, stdout, func(line string) {
 		if m := appIDLine.FindStringSubmatch(line); m != nil && appID == "" {
@@ -825,11 +827,17 @@ func (c *Cluster) Submit(ctx context.Context, job Job) (Result, error) {
 		}
 	})
 	waitErr := cmd.Wait()
+	stopped := nodeStopped()
 	res := Result{DriverOutput: output, AppID: appID}
 	if waitErr != nil {
 		var exit *exec.ExitError
 		if !errors.As(waitErr, &exit) {
 			return res, &Unavailable{Msg: "the job's driver: " + waitErr.Error()}
+		}
+		if stopped {
+			res.Failed = true
+			res.Message = driverNodeStopped(exit.ExitCode())
+			return res, nil
 		}
 		if exit.ExitCode() == 125 {
 			return res, &Unavailable{Msg: "the job's driver did not start: " + strings.Join(tail(), "\n")}
