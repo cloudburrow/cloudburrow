@@ -595,7 +595,21 @@ token is refused (`NOAUTH`), and one with a deleted or wrong token too (`WRONGPA
 rc := redis.NewClusterClient(&redis.ClusterOptions{Addrs: []string{discovery}, Username: "app", Password: token.GetToken()})
 ```
 
-The mode cannot be changed to or from token auth after create (UNIMPLEMENTED).
+Since #1524, as Google's manage-basic-auth pages for Redis Cluster and Valkey document it (read
+2026-12-01): turning token auth on, at create or later by `UpdateCluster` / `UpdateInstance` of
+`authorization_mode` (and `gcloud memorystore instances update --authorization-mode=token-auth`;
+Google's Redis Cluster page gives `gcloud beta redis clusters update --auth-mode=token-auth`, on
+v1beta1, which is not served, and GA's `redis clusters update --auth-mode` sends no update mask
+path for it, so it is INVALID_ARGUMENT here; what Google answers to that is UNVERIFIED (re-read 2026-12-01)),
+makes the `default` user with a generated token, which a client sends alone (`AUTH <token>`;
+the nodes' default user keeps the admin plane's password beside it). Connections opened before
+stay; new ones must AUTH. The default user cannot be deleted (FAILED_PRECONDITION); a user made
+by `AddTokenAuthUser` has its first token already; a user has at most two tokens and keeps at
+least one; a cluster or instance has at most 1,000 users (each FAILED_PRECONDITION, the wording
+UNVERIFIED (re-read 2026-12-01): Google gives none). Token auth cannot be turned off or changed once on
+(INVALID_ARGUMENT, wording UNVERIFIED (re-read 2026-12-01)). A Valkey instance's mode is otherwise
+immutable, as before (IAM auth is chosen at create). `TestMemorystoreRedisClusterTurnOnTokenAuth1524`,
+`TestMemorystoreValkeyTurnOnTokenAuth1524`, `TestGcloudMemorystoreTurnOnTokenAuth1524`.
 
 **ACL policies** (#1549): `CreateAclPolicy` with rules, a username and a Valkey ACL rule
 each (`on >secret ~app:* +@read`), and a cluster's `acl_policy` (at create or by

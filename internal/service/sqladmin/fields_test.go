@@ -180,7 +180,6 @@ var instanceSamples = map[string][2]string{
 
 	"databaseCenterIntegrationEnabled":           {`true`, "refuse"},
 	"databaseCenterIntegration":                  {`"ENABLED"`, "refuse"},
-	"geminiConfig":                               {`{"entitled":true}`, "refuse"},
 	"maintenanceVersion":                         {`"POSTGRES_17_11.R20260101.00_00"`, "refuse"},
 	"nodeCount":                                  {`2`, "refuse"},
 	"replicationCluster":                         {"", "elsewhere"},

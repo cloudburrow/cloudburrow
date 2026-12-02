@@ -976,6 +976,7 @@ memorystore	b	TestMemorystoreReleaseAndClockThroughThePage	91
 memorystore	b	TestMemorystoreRotateServerCAThroughThePage	45
 memorystore	b	TestMemorystoreScreensMeetWCAG	20
 memorystore	b	TestMemorystoreTokenAuthBackupsAndACLThroughThePage	57
+memorystore	b	TestMemorystoreTurnOnTokenAuthThroughThePage1524	35
 memorystore	b	TestMemorystoreValkeyChooseVersion91	11
 memorystore	b	TestMemorystoreValkeyMigrationThroughThePage	96
 memorystore	b	TestMemorystoreValkeySecondaryThroughThePage	58
@@ -992,6 +993,7 @@ memorystore	c	TestGcloudMemorystore1557	195
 memorystore	c	TestGcloudMemorystore1563	40
 memorystore	c	TestGcloudMemorystoreInTransitEncryption	40
 memorystore	c	TestGcloudMemorystoreTokenAuthBackups	72
+memorystore	c	TestGcloudMemorystoreTurnOnTokenAuth1524	40
 memorystore	c	TestGcloudMemorystoreValkey	42
 memorystore	c	TestGcloudRedis	18
 memorystore	c	TestGcloudRedisCluster	42
@@ -1026,6 +1028,7 @@ memorystore	c	TestMemorystoreRedisClusterHostAndPodClients	27
 memorystore	c	TestMemorystoreRedisClusterInTransitEncryption	27
 memorystore	c	TestMemorystoreRedisClusterNodeTypes1524	120
 memorystore	c	TestMemorystoreRedisClusterTokenAuthBackups	39
+memorystore	c	TestMemorystoreRedisClusterTurnOnTokenAuth1524	30
 memorystore	c	TestMemorystoreRescheduleMaintenance	28
 memorystore	c	TestMemorystoreReservedIPRanges	22
 memorystore	c	TestMemorystoreStandardTierFailover	36
@@ -1052,6 +1055,7 @@ memorystore	c	TestMemorystoreValkeyNodeTypes1524	120
 memorystore	c	TestMemorystoreValkeyReaderAndFailover	31
 memorystore	c	TestMemorystoreValkeyServerCA	31
 memorystore	c	TestMemorystoreValkeyTokenAuthBackups	49
+memorystore	c	TestMemorystoreValkeyTurnOnTokenAuth1524	32
 memorystore	c	TestMemorystoreValkeyUpgrade80To91	40
 memorystore	c	TestMemorystoreValkeyUpgrade90To91	36
 memorystore	c	TestMemorystoreValkeyUpgradeKeepsWrites	34

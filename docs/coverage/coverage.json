@@ -8998,7 +8998,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/gcloudmemorystorebackups_test.go:29 TestGcloudMemorystoreTokenAuthBackups",
-          "test/compat/memorystoreclusterauth_test.go:296 TestMemorystoreValkeyTokenAuthBackups"
+          "test/compat/memorystoreclusterauth_test.go:299 TestMemorystoreValkeyTokenAuthBackups",
+          "test/compat/memorystoretokenauthon1524_test.go:234 TestMemorystoreValkeyTurnOnTokenAuth1524"
         ]
       },
       {
@@ -9006,7 +9007,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/gcloudmemorystorebackups_test.go:29 TestGcloudMemorystoreTokenAuthBackups",
-          "test/compat/memorystoreclusterauth_test.go:296 TestMemorystoreValkeyTokenAuthBackups"
+          "test/compat/memorystoreclusterauth_test.go:299 TestMemorystoreValkeyTokenAuthBackups",
+          "test/compat/memorystoretokenauthon1524_test.go:234 TestMemorystoreValkeyTurnOnTokenAuth1524"
         ]
       },
       {
@@ -9015,7 +9017,7 @@
         "tests": [
           "test/compat/gcloudmemorystorebackups_test.go:29 TestGcloudMemorystoreTokenAuthBackups",
           "test/compat/memorystore1557_test.go:272 TestMemorystoreValkeyKmsKey",
-          "test/compat/memorystoreclusterauth_test.go:296 TestMemorystoreValkeyTokenAuthBackups"
+          "test/compat/memorystoreclusterauth_test.go:299 TestMemorystoreValkeyTokenAuthBackups"
         ]
       },
       {
@@ -9080,7 +9082,8 @@
         "method": "google.cloud.memorystore.v1.Memorystore/DeleteAuthToken",
         "status": "Verified",
         "tests": [
-          "test/compat/memorystoreclusterauth_test.go:296 TestMemorystoreValkeyTokenAuthBackups"
+          "test/compat/memorystoreclusterauth_test.go:299 TestMemorystoreValkeyTokenAuthBackups",
+          "test/compat/memorystoretokenauthon1524_test.go:234 TestMemorystoreValkeyTurnOnTokenAuth1524"
         ]
       },
       {
@@ -9088,7 +9091,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/gcloudmemorystorebackups_test.go:29 TestGcloudMemorystoreTokenAuthBackups",
-          "test/compat/memorystoreclusterauth_test.go:296 TestMemorystoreValkeyTokenAuthBackups"
+          "test/compat/memorystoreclusterauth_test.go:299 TestMemorystoreValkeyTokenAuthBackups"
         ]
       },
       {
@@ -9108,14 +9111,15 @@
         "method": "google.cloud.memorystore.v1.Memorystore/DeleteTokenAuthUser",
         "status": "Verified",
         "tests": [
-          "test/compat/memorystoreclusterauth_test.go:296 TestMemorystoreValkeyTokenAuthBackups"
+          "test/compat/memorystoreclusterauth_test.go:299 TestMemorystoreValkeyTokenAuthBackups",
+          "test/compat/memorystoretokenauthon1524_test.go:234 TestMemorystoreValkeyTurnOnTokenAuth1524"
         ]
       },
       {
         "method": "google.cloud.memorystore.v1.Memorystore/ExportBackup",
         "status": "Verified",
         "tests": [
-          "test/compat/memorystoreclusterauth_test.go:296 TestMemorystoreValkeyTokenAuthBackups"
+          "test/compat/memorystoreclusterauth_test.go:299 TestMemorystoreValkeyTokenAuthBackups"
         ]
       },
       {
@@ -9145,7 +9149,7 @@
         "method": "google.cloud.memorystore.v1.Memorystore/GetAuthToken",
         "status": "Verified",
         "tests": [
-          "test/compat/memorystoreclusterauth_test.go:296 TestMemorystoreValkeyTokenAuthBackups"
+          "test/compat/memorystoreclusterauth_test.go:299 TestMemorystoreValkeyTokenAuthBackups"
         ]
       },
       {
@@ -9154,14 +9158,14 @@
         "tests": [
           "test/compat/gcloudmemorystorebackups_test.go:29 TestGcloudMemorystoreTokenAuthBackups",
           "test/compat/memorystore1557_test.go:272 TestMemorystoreValkeyKmsKey",
-          "test/compat/memorystoreclusterauth_test.go:296 TestMemorystoreValkeyTokenAuthBackups"
+          "test/compat/memorystoreclusterauth_test.go:299 TestMemorystoreValkeyTokenAuthBackups"
         ]
       },
       {
         "method": "google.cloud.memorystore.v1.Memorystore/GetBackupCollection",
         "status": "Verified",
         "tests": [
-          "test/compat/memorystoreclusterauth_test.go:296 TestMemorystoreValkeyTokenAuthBackups"
+          "test/compat/memorystoreclusterauth_test.go:299 TestMemorystoreValkeyTokenAuthBackups"
         ]
       },
       {
@@ -9208,7 +9212,7 @@
         "method": "google.cloud.memorystore.v1.Memorystore/GetTokenAuthUser",
         "status": "Verified",
         "tests": [
-          "test/compat/memorystoreclusterauth_test.go:296 TestMemorystoreValkeyTokenAuthBackups"
+          "test/compat/memorystoreclusterauth_test.go:299 TestMemorystoreValkeyTokenAuthBackups"
         ]
       },
       {
@@ -9230,14 +9234,16 @@
         "status": "Verified",
         "tests": [
           "test/compat/gcloudmemorystorebackups_test.go:29 TestGcloudMemorystoreTokenAuthBackups",
-          "test/compat/memorystoreclusterauth_test.go:296 TestMemorystoreValkeyTokenAuthBackups"
+          "test/compat/memorystoreclusterauth_test.go:299 TestMemorystoreValkeyTokenAuthBackups",
+          "test/compat/memorystoretokenauthon1524_test.go:234 TestMemorystoreValkeyTurnOnTokenAuth1524",
+          "test/compat/memorystoretokenauthon1524_test.go:366 TestGcloudMemorystoreTurnOnTokenAuth1524"
         ]
       },
       {
         "method": "google.cloud.memorystore.v1.Memorystore/ListBackupCollections",
         "status": "Verified",
         "tests": [
-          "test/compat/memorystoreclusterauth_test.go:296 TestMemorystoreValkeyTokenAuthBackups"
+          "test/compat/memorystoreclusterauth_test.go:299 TestMemorystoreValkeyTokenAuthBackups"
         ]
       },
       {
@@ -9245,7 +9251,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/gcloudmemorystorebackups_test.go:29 TestGcloudMemorystoreTokenAuthBackups",
-          "test/compat/memorystoreclusterauth_test.go:296 TestMemorystoreValkeyTokenAuthBackups"
+          "test/compat/memorystoreclusterauth_test.go:299 TestMemorystoreValkeyTokenAuthBackups"
         ]
       },
       {
@@ -9261,7 +9267,9 @@
         "method": "google.cloud.memorystore.v1.Memorystore/ListTokenAuthUsers",
         "status": "Verified",
         "tests": [
-          "test/compat/memorystoreclusterauth_test.go:296 TestMemorystoreValkeyTokenAuthBackups"
+          "test/compat/memorystoreclusterauth_test.go:299 TestMemorystoreValkeyTokenAuthBackups",
+          "test/compat/memorystoretokenauthon1524_test.go:234 TestMemorystoreValkeyTurnOnTokenAuth1524",
+          "test/compat/memorystoretokenauthon1524_test.go:366 TestGcloudMemorystoreTurnOnTokenAuth1524"
         ]
       },
       {
@@ -9307,6 +9315,8 @@
           "test/compat/memorystore2019_test.go:191 TestMemorystoreValkeyUpgrade90To91",
           "test/compat/memorystore2019_test.go:250 TestMemorystoreValkeyUpgrade80To91",
           "test/compat/memorystorenodetypes1524_test.go:31 TestMemorystoreValkeyNodeTypes1524",
+          "test/compat/memorystoretokenauthon1524_test.go:234 TestMemorystoreValkeyTurnOnTokenAuth1524",
+          "test/compat/memorystoretokenauthon1524_test.go:366 TestGcloudMemorystoreTurnOnTokenAuth1524",
           "test/compat/memorystorevalkey_test.go:233 TestMemorystoreValkeyClusterDisabled",
           "test/compat/memorystorevalkey_test.go:85 TestMemorystoreValkeyInstance",
           "test/compat/memorystorevalkeyca1918_test.go:47 TestMemorystoreValkeyServerCA",
@@ -9319,14 +9329,16 @@
         "method": "google.cloud.redis.cluster.v1.CloudRedisCluster/AddAuthToken",
         "status": "Verified",
         "tests": [
-          "test/compat/memorystoreclusterauth_test.go:36 TestMemorystoreRedisClusterTokenAuthBackups"
+          "test/compat/memorystoreclusterauth_test.go:36 TestMemorystoreRedisClusterTokenAuthBackups",
+          "test/compat/memorystoretokenauthon1524_test.go:128 TestMemorystoreRedisClusterTurnOnTokenAuth1524"
         ]
       },
       {
         "method": "google.cloud.redis.cluster.v1.CloudRedisCluster/AddTokenAuthUser",
         "status": "Verified",
         "tests": [
-          "test/compat/memorystoreclusterauth_test.go:36 TestMemorystoreRedisClusterTokenAuthBackups"
+          "test/compat/memorystoreclusterauth_test.go:36 TestMemorystoreRedisClusterTokenAuthBackups",
+          "test/compat/memorystoretokenauthon1524_test.go:128 TestMemorystoreRedisClusterTurnOnTokenAuth1524"
         ]
       },
       {
@@ -9383,7 +9395,8 @@
         "method": "google.cloud.redis.cluster.v1.CloudRedisCluster/DeleteAuthToken",
         "status": "Verified",
         "tests": [
-          "test/compat/memorystoreclusterauth_test.go:36 TestMemorystoreRedisClusterTokenAuthBackups"
+          "test/compat/memorystoreclusterauth_test.go:36 TestMemorystoreRedisClusterTokenAuthBackups",
+          "test/compat/memorystoretokenauthon1524_test.go:128 TestMemorystoreRedisClusterTurnOnTokenAuth1524"
         ]
       },
       {
@@ -9409,7 +9422,8 @@
         "method": "google.cloud.redis.cluster.v1.CloudRedisCluster/DeleteTokenAuthUser",
         "status": "Verified",
         "tests": [
-          "test/compat/memorystoreclusterauth_test.go:36 TestMemorystoreRedisClusterTokenAuthBackups"
+          "test/compat/memorystoreclusterauth_test.go:36 TestMemorystoreRedisClusterTokenAuthBackups",
+          "test/compat/memorystoretokenauthon1524_test.go:128 TestMemorystoreRedisClusterTurnOnTokenAuth1524"
         ]
       },
       {
@@ -9511,7 +9525,8 @@
         "method": "google.cloud.redis.cluster.v1.CloudRedisCluster/ListAuthTokens",
         "status": "Verified",
         "tests": [
-          "test/compat/memorystoreclusterauth_test.go:36 TestMemorystoreRedisClusterTokenAuthBackups"
+          "test/compat/memorystoreclusterauth_test.go:36 TestMemorystoreRedisClusterTokenAuthBackups",
+          "test/compat/memorystoretokenauthon1524_test.go:128 TestMemorystoreRedisClusterTurnOnTokenAuth1524"
         ]
       },
       {
@@ -9542,7 +9557,8 @@
         "method": "google.cloud.redis.cluster.v1.CloudRedisCluster/ListTokenAuthUsers",
         "status": "Verified",
         "tests": [
-          "test/compat/memorystoreclusterauth_test.go:36 TestMemorystoreRedisClusterTokenAuthBackups"
+          "test/compat/memorystoreclusterauth_test.go:36 TestMemorystoreRedisClusterTokenAuthBackups",
+          "test/compat/memorystoretokenauthon1524_test.go:128 TestMemorystoreRedisClusterTurnOnTokenAuth1524"
         ]
       },
       {
@@ -9570,6 +9586,7 @@
           "test/compat/memorystorecluster_test.go:136 TestMemorystoreRedisCluster",
           "test/compat/memorystoreiam1614_test.go:121 TestMemorystoreIAMAuthChecksTheToken",
           "test/compat/memorystorenodetypes1524_test.go:109 TestMemorystoreRedisClusterNodeTypes1524",
+          "test/compat/memorystoretokenauthon1524_test.go:128 TestMemorystoreRedisClusterTurnOnTokenAuth1524",
           "test/compat/memorystorezones1908_test.go:90 TestMemorystoreZoneDistribution",
           "test/compat/terraform_rediscluster_test.go:25 TestTerraformRedisCluster"
         ]
@@ -15648,7 +15665,7 @@
           "test/compat/cloudsqlexternal_test.go:25 TestCloudSQLExternalPrimaryReplica",
           "test/compat/cloudsqlexternaldump_test.go:26 TestCloudSQLExternalMySQLDumpFileAndOffline",
           "test/compat/cloudsqlexternalpg_test.go:28 TestCloudSQLExternalPostgresPrimary",
-          "test/compat/cloudsqlfields_test.go:153 TestTerraformSQLDatabaseInstanceEncryptionKey",
+          "test/compat/cloudsqlfields_test.go:165 TestTerraformSQLDatabaseInstanceEncryptionKey",
           "test/compat/cloudsqlfields_test.go:70 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/cloudsqlha_cli_test.go:20 TestGcloudSQLHighAvailability",
           "test/compat/cloudsqlha_cli_test.go:60 TestTerraformSQLHighAvailability",
@@ -15758,7 +15775,7 @@
           "test/compat/cloudsqlexternal_test.go:25 TestCloudSQLExternalPrimaryReplica",
           "test/compat/cloudsqlexternaldump_test.go:26 TestCloudSQLExternalMySQLDumpFileAndOffline",
           "test/compat/cloudsqlexternalpg_test.go:28 TestCloudSQLExternalPostgresPrimary",
-          "test/compat/cloudsqlfields_test.go:153 TestTerraformSQLDatabaseInstanceEncryptionKey",
+          "test/compat/cloudsqlfields_test.go:165 TestTerraformSQLDatabaseInstanceEncryptionKey",
           "test/compat/cloudsqlfields_test.go:70 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/cloudsqlha_cli_test.go:20 TestGcloudSQLHighAvailability",
           "test/compat/cloudsqlha_cli_test.go:60 TestTerraformSQLHighAvailability",
@@ -15835,7 +15852,7 @@
           "test/compat/cloudsqlexternal_test.go:25 TestCloudSQLExternalPrimaryReplica",
           "test/compat/cloudsqlexternaldump_test.go:26 TestCloudSQLExternalMySQLDumpFileAndOffline",
           "test/compat/cloudsqlexternalpg_test.go:28 TestCloudSQLExternalPostgresPrimary",
-          "test/compat/cloudsqlfields_test.go:153 TestTerraformSQLDatabaseInstanceEncryptionKey",
+          "test/compat/cloudsqlfields_test.go:165 TestTerraformSQLDatabaseInstanceEncryptionKey",
           "test/compat/cloudsqlfields_test.go:70 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/cloudsqlha_cli_test.go:20 TestGcloudSQLHighAvailability",
           "test/compat/cloudsqlha_cli_test.go:60 TestTerraformSQLHighAvailability",
@@ -16115,7 +16132,7 @@
           "test/compat/cloudsqlexternal_test.go:25 TestCloudSQLExternalPrimaryReplica",
           "test/compat/cloudsqlexternaldump_test.go:26 TestCloudSQLExternalMySQLDumpFileAndOffline",
           "test/compat/cloudsqlexternalpg_test.go:28 TestCloudSQLExternalPostgresPrimary",
-          "test/compat/cloudsqlfields_test.go:153 TestTerraformSQLDatabaseInstanceEncryptionKey",
+          "test/compat/cloudsqlfields_test.go:165 TestTerraformSQLDatabaseInstanceEncryptionKey",
           "test/compat/cloudsqlha_cli_test.go:20 TestGcloudSQLHighAvailability",
           "test/compat/cloudsqlha_cli_test.go:60 TestTerraformSQLHighAvailability",
           "test/compat/cloudsqlinstances_test.go:294 TestGcloudSQLInstances",

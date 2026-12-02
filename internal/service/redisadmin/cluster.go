@@ -837,6 +837,10 @@ func (s *ClusterServer) CreateCluster(ctx context.Context, req *clusterpb.Create
 		// the allowed tokens are its passwords too (iamauth.go).
 		r.AdminPassword = newUID() + newUID()
 	}
+	if auth == clusterpb.AuthorizationMode_AUTH_MODE_TOKEN_AUTH {
+		// The default user, with its token (clusterauth.go).
+		c.withDefaultUser(r)
+	}
 	r.AutoBackup = protoJSON(in.GetAutomatedBackupConfig())
 	if key := in.GetKmsKey(); key != "" {
 		if err := c.newClusterKey(ctx, r, key, m[2]); err != nil {
@@ -1639,8 +1643,21 @@ func (s *ClusterServer) UpdateCluster(ctx context.Context, req *clusterpb.Update
 	if set["authorization_mode"] {
 		switch a := in.GetAuthorizationMode(); {
 		case a.String() == r.AuthMode:
-		case a == clusterpb.AuthorizationMode_AUTH_MODE_TOKEN_AUTH || r.AuthMode == clusterpb.AuthorizationMode_AUTH_MODE_TOKEN_AUTH.String():
-			return nil, apierror.Unimplemented("authorization_mode cannot be changed to or from AUTH_MODE_TOKEN_AUTH here: the nodes' default user's password is set when they start")
+		case r.AuthMode == clusterpb.AuthorizationMode_AUTH_MODE_TOKEN_AUTH.String():
+			// "You can't deactivate or change this authentication mode"
+			// (manage-basic-auth, read 2026-12-01). The wording is UNVERIFIED (re-read 2026-12-01).
+			return nil, apierror.InvalidArgument("authorization_mode of cluster %s cannot be changed from AUTH_MODE_TOKEN_AUTH: %s", r.Name, tokenAuthFixedWhy)
+		case a == clusterpb.AuthorizationMode_AUTH_MODE_TOKEN_AUTH:
+			// Turned on (#1524): the nodes' default user gets the
+			// cluster's own password, set on the running nodes below, and
+			// the default token auth user its token. Existing connections
+			// stay, as Google documents; new ones must AUTH.
+			next.AuthMode = a.String()
+			if next.AdminPassword == "" {
+				next.AdminPassword = newUID() + newUID()
+			}
+			c.withDefaultUser(&next)
+			authChange = true
 		case a == clusterpb.AuthorizationMode_AUTH_MODE_DISABLED, a == clusterpb.AuthorizationMode_AUTH_MODE_IAM_AUTH:
 			// IAM auth checks the token (iamauth.go): the nodes' default
 			// user gets a password of the cluster's own, set on the

@@ -156,9 +156,14 @@ var instanceFields = map[string]fieldRule{
 	// is refused as true is above; DISABLED, and UNSPECIFIED (Cloud SQL's
 	// default, enabled), are taken as an unset databaseCenterIntegrationEnabled is.
 	"databaseCenterIntegration": refusedValues(databaseCenterWhy, "DATABASE_CENTER_INTEGRATION_UNSPECIFIED", "DISABLED"),
-	"geminiConfig":              refused501("Gemini in Databases is not served"),
-	"maintenanceVersion":        refused501(maintenanceWhy),
-	"nodeCount":                 refused501(readPoolWhy),
+	// geminiConfig (#1524): every field of GeminiInstanceConfig is output
+	// only in the reference (entitled, googleVacuumMgmtEnabled,
+	// oomSessionCancelEnabled, activeQueryEnabled, indexAdvisorEnabled,
+	// flagRecommenderEnabled; read 2026-12-01), so Cloud SQL ignores it in
+	// a request, as here.
+	"geminiConfig":       output,
+	"maintenanceVersion": refused501(maintenanceWhy),
+	"nodeCount":          refused501(readPoolWhy),
 	// A MySQL primary's DR replica (#1614): switchover.go.
 	"replicationCluster": kept,
 	"switchTransactionLogsToCloudStorageEnabled": refused501("point-in-time recovery logs are kept with the instance's backups, " +
