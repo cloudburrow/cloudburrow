@@ -13091,8 +13091,10 @@
           "test/compat/consoledatabases_test.go:122 TestConsoleSpannerCreateAndDropDatabase",
           "test/compat/consoledatabases_test.go:210 TestConsoleSpannerDML",
           "test/compat/consolespanneradmin_test.go:75 TestConsoleSpannerSchemaConfigurationsAndPartitions",
+          "test/compat/gcloudspanneroptimizer2369_test.go:26 TestGcloudSpannerOptimizerOptions2369",
           "test/compat/iamenforcementround9_1879_test.go:161 TestIAMEnforcementSpanner",
           "test/compat/spannergraph2029g_test.go:67 TestSpannerGraphsInNamedSchemas",
+          "test/compat/spanneroptimizer2369_test.go:132 TestSpannerOptimizerOptions2369",
           "test/compat/spannerproto2017_test.go:59 TestSpannerProtoBundleColumns"
         ]
       },
@@ -13223,9 +13225,11 @@
         "method": "google.spanner.admin.database.v1.DatabaseAdmin/UpdateDatabaseDdl",
         "status": "Verified",
         "tests": [
+          "test/compat/gcloudspanneroptimizer2369_test.go:26 TestGcloudSpannerOptimizerOptions2369",
           "test/compat/spanneradmin_test.go:231 TestSpannerDatabaseAdminSchemaListAndDrop",
           "test/compat/spannereditions1949_test.go:78 TestSpannerEditionsAutoscalingAndSchedules",
-          "test/compat/spannergraph2029g_test.go:67 TestSpannerGraphsInNamedSchemas"
+          "test/compat/spannergraph2029g_test.go:67 TestSpannerGraphsInNamedSchemas",
+          "test/compat/spanneroptimizer2369_test.go:132 TestSpannerOptimizerOptions2369"
         ]
       },
       {
@@ -13478,13 +13482,15 @@
         "method": "google.spanner.v1.Spanner/ExecuteBatchDml",
         "status": "Verified",
         "tests": [
-          "test/compat/spannerdata_test.go:137 TestSpannerUnaryQueryDMLAndRollback"
+          "test/compat/spannerdata_test.go:137 TestSpannerUnaryQueryDMLAndRollback",
+          "test/compat/spanneroptimizer2369_test.go:132 TestSpannerOptimizerOptions2369"
         ]
       },
       {
         "method": "google.spanner.v1.Spanner/ExecuteSql",
         "status": "Verified",
         "tests": [
+          "test/compat/gcloudspanneroptimizer2369_test.go:26 TestGcloudSpannerOptimizerOptions2369",
           "test/compat/gcloudspannerplans2029_test.go:26 TestGcloudSpannerExecuteSQLQueryModes",
           "test/compat/spannercmek1950_test.go:63 TestSpannerCMEK",
           "test/compat/spannerdata_test.go:137 TestSpannerUnaryQueryDMLAndRollback",
@@ -13492,6 +13498,7 @@
           "test/compat/spannergraph2029d_test.go:32 TestSpannerGraphOnThePatchedEmulator",
           "test/compat/spannergraph2029e_test.go:31 TestSpannerGraphQueryPlansOfEveryPattern",
           "test/compat/spannergraph2029g_test.go:67 TestSpannerGraphsInNamedSchemas",
+          "test/compat/spanneroptimizer2369_test.go:132 TestSpannerOptimizerOptions2369",
           "test/compat/spannerplans2029_test.go:362 TestSpannerQueryPlans",
           "test/compat/spannerplans2029b_test.go:183 TestSpannerQueryPlansForEveryShape",
           "test/compat/spannerplans2029b_test.go:324 TestSpannerGraphQueryPlans",
@@ -13514,6 +13521,7 @@
           "test/compat/spannergraph2029e_test.go:31 TestSpannerGraphQueryPlansOfEveryPattern",
           "test/compat/spannergraph2029g_test.go:67 TestSpannerGraphsInNamedSchemas",
           "test/compat/spannerinfoschema2215_test.go:26 TestSpannerColumnOptionsIsInherited",
+          "test/compat/spanneroptimizer2369_test.go:132 TestSpannerOptimizerOptions2369",
           "test/compat/spannerplans2029_test.go:362 TestSpannerQueryPlans",
           "test/compat/spannerplans2029b_test.go:183 TestSpannerQueryPlansForEveryShape",
           "test/compat/spannerplans2029b_test.go:324 TestSpannerGraphQueryPlans",
@@ -13549,7 +13557,8 @@
         "method": "google.spanner.v1.Spanner/PartitionQuery",
         "status": "Verified",
         "tests": [
-          "test/compat/spannerdata_test.go:216 TestSpannerPartitionedQueryAndRead"
+          "test/compat/spannerdata_test.go:216 TestSpannerPartitionedQueryAndRead",
+          "test/compat/spanneroptimizer2369_test.go:132 TestSpannerOptimizerOptions2369"
         ]
       },
       {

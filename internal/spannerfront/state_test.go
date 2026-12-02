@@ -60,6 +60,8 @@ func TestStateRoundTripsThroughItsDirectory(t *testing.T) {
 	a.dbKeys[db] = &dbKey{Keys: []string{"k"}, Sealed: []cmek.Sealed{{KeyVersion: "k/cryptoKeyVersions/1", Wrapped: []byte("w")}}}
 	a.schedules[pb.Name] = &schedule{pb: pb, cron: c, last: at}
 	a.roleStmts[db] = []string{"CREATE ROLE reader"}
+	a.optimizers[db] = &dbOptimizer{Version: 6, Package: "auto_20261129_00_00_00UTC", Since: at, Analyzed: []string{"auto_20261130_00_00_00UTC"},
+		AllowGC: map[string]bool{"auto_20261129_00_00_00UTC": false}}
 	a.protected[db] = true
 	a.policies[db] = &iampolicy.Stored{}
 	a.configs["projects/p/instanceConfigs/custom-c"] = &instancepb.InstanceConfig{Name: "projects/p/instanceConfigs/custom-c", DisplayName: "custom"}
@@ -92,6 +94,12 @@ func TestStateRoundTripsThroughItsDirectory(t *testing.T) {
 		b.restored["projects/p/instances/i/databases/r"] == nil {
 		t.Errorf("the records after the restart: protected %v, roles %v, configs %v, changes %v, ops %v, policies %v, restored %v",
 			b.protected, b.roleStmts, b.configs, b.changes, b.ops, b.policies, b.restored)
+	}
+
+	// the optimizer options and packages (#2369)
+	if o := b.optimizers[db]; o == nil || o.Version != 6 || o.Package != "auto_20261129_00_00_00UTC" || !o.Since.Equal(at) ||
+		len(o.Analyzed) != 1 || o.AllowGC["auto_20261129_00_00_00UTC"] {
+		t.Errorf("the optimizer state after the restart: %+v", o)
 	}
 
 	rec := httptest.NewRecorder()

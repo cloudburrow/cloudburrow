@@ -86,7 +86,7 @@ func TestOptimizerVersion(t *testing.T) {
 	p := &builtPlan{root: root, nodes: nodes, byOp: byOp}
 	for opt, want := range map[string]string{"": "8", "latest": "9", "7": "7"} {
 		req := &spannerpb.ExecuteSqlRequest{Sql: "SELECT 1", QueryOptions: &spannerpb.ExecuteSqlRequest_QueryOptions{OptimizerVersion: opt}}
-		if got := queryStats(req, p, time.Millisecond, time.Millisecond, 1, 1, true).AsMap()["optimizer_version"]; got != want {
+		if got := queryStats(req, optimizerInEffect{}, p, time.Millisecond, time.Millisecond, 1, 1, true).AsMap()["optimizer_version"]; got != want {
 			t.Errorf("query stats optimizer_version for %q = %v, want %s", opt, got, want)
 		}
 	}

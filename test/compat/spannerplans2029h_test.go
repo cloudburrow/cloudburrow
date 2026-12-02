@@ -28,8 +28,8 @@ import (
 // every query (ClientConfig.QueryOptions, what SPANNER_OPTIMIZER_VERSION
 // sets); a version out of range fails the query in every mode with
 // INVALID_ARGUMENT, "Query optimizer version: 10 is not supported", over
-// gRPC and REST, where the emulator ran it. The emulator refuses the
-// OPTIMIZER_VERSION statement hint (docs/gaps.md), which the test pins.
+// gRPC and REST, where the emulator ran it. The OPTIMIZER_VERSION statement
+// hint wins over the query option (#2369, TestSpannerOptimizerOptions2369).
 //
 // covers: google.spanner.v1.Spanner/ExecuteSql, google.spanner.v1.Spanner/ExecuteStreamingSql
 func TestSpannerQueryOptimizerVersion(t *testing.T) {
@@ -148,16 +148,21 @@ func TestSpannerQueryOptimizerVersion(t *testing.T) {
 				}
 			}
 
-			// the statement hint: refused by the engine (docs/gaps.md)
+			// the statement hint wins over the query option (#2369)
 			hint := "@{OPTIMIZER_VERSION=7} " + sql
 			if pg {
 				hint = "/*@OPTIMIZER_VERSION=7*/ " + sql
 			}
-			it := client.Single().Query(ctx, spanner.Statement{SQL: hint})
-			_, err = it.Next()
+			it := client.Single().QueryWithOptions(ctx, spanner.Statement{SQL: hint}, opts(sppb.ExecuteSqlRequest_PROFILE, "5"))
+			for {
+				_, err = it.Next()
+				if err != nil {
+					break
+				}
+			}
 			it.Stop()
-			if spanner.ErrCode(err) != codes.InvalidArgument || !strings.Contains(strings.ToLower(err.Error()), "unsupported hint: optimizer_version") {
-				t.Errorf("the OPTIMIZER_VERSION hint: %v; want the engine's INVALID_ARGUMENT, Unsupported hint", err)
+			if err != iterator.Done || it.QueryStats["optimizer_version"] != "7" {
+				t.Errorf("the OPTIMIZER_VERSION hint 7 over the query option 5: %v, optimizer_version %v; want 7", err, it.QueryStats["optimizer_version"])
 			}
 		})
 	}

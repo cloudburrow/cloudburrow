@@ -29,12 +29,13 @@ import (
 // 2026-12-01): it takes any query option value (10, abc) and ignores it,
 // refuses the OPTIMIZER_VERSION statement hint in both dialects
 // ("Unsupported hint: OPTIMIZER_VERSION."), and has no optimizer_version
-// database option ("Option: optimizer_version is unknown."). So a query's
-// version here is its query option's, else the default: the hint and the
-// database option stay refused by the engine (docs/gaps.md), and the front
-// enforces the query option's values in every mode. The engine has one
-// evaluator and no optimizer, so the version is the one in effect for the
-// query, as Spanner reports it; it changes no plan here (docs/gaps.md).
+// database option ("Option: optimizer_version is unknown."). The front
+// enforces the query option's values in every mode, and since #2369
+// (optimizer2369.go) serves the hint and the database option too: a
+// query's version is its hint's, else its query option's, else the
+// database option's, else the default. The engine has one evaluator and no
+// optimizer, so the version is the one in effect for the query, as Spanner
+// reports it; it changes no plan here (docs/gaps.md).
 const (
 	optimizerVersionDefault = 8
 	optimizerVersionLatest  = 9

@@ -537,9 +537,13 @@ func epochMicros(t time.Time) string {
 }
 
 // queryStats are the query's statistics.
-func queryStats(req *spannerpb.ExecuteSqlRequest, p *builtPlan, elapsed, engine time.Duration, returned, scanned int64, withScanned bool) *structpb.Struct {
+func queryStats(req *spannerpb.ExecuteSqlRequest, eff optimizerInEffect, p *builtPlan, elapsed, engine time.Duration, returned, scanned int64, withScanned bool) *structpb.Struct {
+	text := req.GetSql()
+	if eff.sql != "" {
+		text = eff.sql
+	}
 	m := map[string]any{
-		"query_text":               req.GetSql(),
+		"query_text":               text,
 		"elapsed_time":             msecs(elapsed) + " msecs",
 		"cpu_time":                 msecs(min(engine, elapsed)) + " msecs",
 		"rows_returned":            strconv.FormatInt(returned, 10),
@@ -550,10 +554,19 @@ func queryStats(req *spannerpb.ExecuteSqlRequest, p *builtPlan, elapsed, engine 
 		"is_graph_query":      strconv.FormatBool(p.graph),
 		"remote_server_calls": "0/0",
 	}
-	// the optimizer version in effect (optimizer.go); the request was
-	// checked before it ran
-	if v, err := optimizerVersion(req); err == nil {
+	// the optimizer version in effect (optimizer2369.go: the statement
+	// hint's, the query option's, the database option's or the default);
+	// the request was checked before it ran
+	if eff.version != "" {
+		m["optimizer_version"] = eff.version
+	} else if v, err := optimizerVersion(req); err == nil {
 		m["optimizer_version"] = v
+	}
+	// and the statistics package in effect, when the database has one:
+	// Spanner's PROFILE statistics carry it as optimizer_statistics_package,
+	// UNVERIFIED (docs re-read 2026-12-01 <https://docs.cloud.google.com/spanner/docs/query-optimizer/manage-query-optimizer>: PROFILE shows the version, the package's key not given)
+	if eff.pkg != "" {
+		m["optimizer_statistics_package"] = eff.pkg
 	}
 	if withScanned {
 		m["rows_scanned"] = strconv.FormatInt(scanned, 10)
@@ -708,5 +721,5 @@ func (s *Instances) servePlanned(ctx context.Context, req *spannerpb.ExecuteSqlR
 		}
 	}
 	return &spannerpb.ResultSetStats{QueryPlan: &spannerpb.QueryPlan{PlanNodes: p.nodes}, RowCount: estats.GetRowCount(),
-		QueryStats: queryStats(req, p, elapsed, engineElapsed(estats), returned, scanned, true)}, nil
+		QueryStats: queryStats(req, optimizerOrNone(ctx), p, elapsed, engineElapsed(estats), returned, scanned, true)}, nil
 }

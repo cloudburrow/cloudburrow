@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"regexp"
+	"strings"
 
 	"cloud.google.com/go/spanner/apiv1/spannerpb"
 	"google.golang.org/grpc/codes"
@@ -75,9 +76,14 @@ func (d cacheData) ExecuteSql(ctx context.Context, req *spannerpb.ExecuteSqlRequ
 
 // execute answers ExecuteSql once its caller is checked.
 func (d cacheData) execute(ctx context.Context, req *spannerpb.ExecuteSqlRequest) (*spannerpb.ResultSet, error) {
-	if _, err := optimizerVersion(req); err != nil {
+	// the optimizer hints, options and views (optimizer2369.go)
+	orig := req.GetSql()
+	req, eff, err := d.s.prepareQuery(ctx, req)
+	if err != nil {
 		return nil, err
 	}
+	eff.sql = orig
+	ctx = withOptimizer(ctx, eff)
 	if planModes[req.GetQueryMode()] {
 		var rs *spannerpb.ResultSet
 		stats, err := d.s.servePlanned(ctx, req, func(r *spannerpb.ExecuteSqlRequest, began *spannerpb.Transaction) (*spannerpb.ResultSetStats, []byte, error) {
@@ -127,9 +133,14 @@ func (d cacheData) ExecuteStreamingSql(req *spannerpb.ExecuteSqlRequest, stream 
 
 // executeStreaming answers ExecuteStreamingSql once its caller is checked.
 func (d cacheData) executeStreaming(ctx context.Context, req *spannerpb.ExecuteSqlRequest, send func(*spannerpb.PartialResultSet) error) error {
-	if _, err := optimizerVersion(req); err != nil {
+	// the optimizer hints, options and views (optimizer2369.go)
+	orig := req.GetSql()
+	req, eff, err := d.s.prepareQuery(ctx, req)
+	if err != nil {
 		return err
 	}
+	eff.sql = orig
+	ctx = withOptimizer(ctx, eff)
 	if planModes[req.GetQueryMode()] {
 		var last *spannerpb.PartialResultSet
 		stats, err := d.s.servePlanned(ctx, req, func(r *spannerpb.ExecuteSqlRequest, began *spannerpb.Transaction) (*spannerpb.ResultSetStats, []byte, error) {
@@ -227,15 +238,21 @@ func restQueryMode(r *http.Request) (mode spannerpb.ExecuteSqlRequest_QueryMode,
 		return 0, false, false
 	}
 	var body struct {
+		SQL          string          `json:"sql"`
 		QueryMode    json.RawMessage `json:"queryMode"`
 		QueryOptions struct {
-			OptimizerVersion string `json:"optimizerVersion"`
+			OptimizerVersion           string `json:"optimizerVersion"`
+			OptimizerStatisticsPackage string `json:"optimizerStatisticsPackage"`
 		} `json:"queryOptions"`
 	}
 	if json.Unmarshal(b, &body) != nil {
 		return spannerpb.ExecuteSqlRequest_NORMAL, false, true
 	}
-	optimizer = body.QueryOptions.OptimizerVersion != ""
+	// the query option, and a query the front prepares (optimizer2369.go):
+	// one with an optimizer hint or one of the optimizer views
+	lower := strings.ToLower(body.SQL)
+	optimizer = body.QueryOptions.OptimizerVersion != "" || body.QueryOptions.OptimizerStatisticsPackage != "" ||
+		strings.Contains(lower, "optimizer_") || strings.Contains(lower, "spanner_statistics") || strings.Contains(lower, "database_options")
 	if len(body.QueryMode) == 0 {
 		return spannerpb.ExecuteSqlRequest_NORMAL, optimizer, true
 	}
