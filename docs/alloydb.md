@@ -10,7 +10,7 @@ server-side proxy on port 5433. `env` exports:
 |---|---|
 | `CLOUDBURROW_ALLOYDB_ENDPOINT` | the client libraries' `WithEndpoint` (`http://` + it for REST), and the connectors' admin API endpoint |
 | `CLOUDSDK_API_ENDPOINT_OVERRIDES_ALLOYDB` | `gcloud alloydb` |
-| `CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT` | only when another instance holds port 5433: the address the connectors' listener took instead |
+| `CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT` | only when the connectors' listener is not on port 5433 (`--alloydb-connector` named another port, the instance has a port range, or another instance holds 5433): its address, for a dialer that redirects |
 | `CLOUDBURROW_ALLOYDB_TLS_ENDPOINT` | the same API over TLS, for the Java and Python connectors, which open only TLS channels |
 | `CLOUDBURROW_ALLOYDB_CA_FILE` | the certificate authority of the TLS endpoint and of the clusters' servers, PEM |
 
@@ -53,7 +53,7 @@ one of two engines (#2207):
   PostgreSQL 14 whatever you accepted). The server keeps Omni's own `shared_preload_libraries`
   (`g_stats,google_columnar_engine,google_job_scheduler,google_ml_integration,google_storage`, as
   each image's published build steps set them), adding Query insights' `pg_stat_statements` and
-  `auto_explain` and any `shared_preload_libraries` flag after them, so System insights and Query
+  `auto_explain` after them (`shared_preload_libraries` is system-managed, not a flag, #2311), so System insights and Query
   insights read an Omni server as they do a PostgreSQL one, and AlloyDB's engine features are there: the columnar engine, the `google_ml_integration` extension
   and model endpoint management, `alloydb_scann`, the query plan cache and the index advisor. Their
   flags (`google_columnar_engine.*`, `google_db_advisor.enabled`, `google_ml_integration.*`) take
@@ -201,7 +201,7 @@ the hash of its GitHub archive:
 | `pg_hint_plan` | 1.4.2 | 1.5 | 1.6.0 | 1.7.0 | 1.8.0 | the same, by version |
 | `pg_cron` | 1.6 | 1.6 | 1.6 | 1.6 | 1.6 | 1.6.7 (the release; its control file's version is 1.6) |
 | `pglogical` | 2.4.8 | 2.4.8 | 2.4.8 | 2.4.8 | 2.4.8 | 2.4.8 |
-| `vector` | 0.8.5 | 0.8.5 | 0.8.5 | 0.8.5 | 0.8.5 | 0.8.5.google-1 ([gaps](gaps.md)) |
+| `vector` | 0.8.5.google-1 | 0.8.5.google-1 | 0.8.5.google-1 | 0.8.5.google-1 | 0.8.5.google-1 | 0.8.5.google-1 (pgvector 0.8.5 with Google's `evaluate_query_recall`, [below](#alloydbs-own-extensions-2317)) |
 | `pg_textsearch` | — | — | — | 1.3.0 | 1.3.0 | 1.3, "supported only on ... PostgreSQL 17 or higher" |
 | `pgcrypto` | 1.3 | 1.3 | 1.3 | 1.3 | 1.3 | 1.3 |
 
@@ -329,6 +329,7 @@ last two idle until their flag is on). Each is trusted, so a member of alloydbsu
 | `google_plan_management` | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
 | `parameterized_views` (and `parameterized_secure_views`) | 1.0 | 1.0 | 1.0 | 1.0 | 1.0 |
 | `external_search_fdw` | none | none | none | 1.0 | 1.0 |
+| `vector_assist` | none | none | none | 1.0 | 1.0 |
 
 **alloydb_scann** adds the `scann` index access method with the `l2`, `dot_product` and `cosine`
 operator classes over pgvector's `vector`, and its options: `mode` (`AUTO`, the default, or
@@ -496,6 +497,44 @@ which joins these searches with a vector search. Differences: the error texts ar
 UNVERIFIED (re-read 2026-12-01, the three pages, which show none of them): the wording of the
 errors and of `EXPLAIN`'s lines.
 
+**Vector search tooling (round 4, #2317).** Re-read 2026-12-02: `measure-vector-query-recall`,
+`filtered-vector-search-overview`, `activate-adaptive-filtering`, `reference/ai/scann-index-reference`,
+`use-vector-assist`, `reference/ai/vector-assist` and `alloydb-flags`.
+
+- `vector` is Google's `0.8.5.google-1` (the default; `0.8.0.google-3` can be created too and
+  updates to it): pgvector 0.8.5 with `evaluate_query_recall(ann_query, vector_search_configurations
+  json, index_methods text[] DEFAULT ARRAY['scann'])`, returning `id`, `query`, `configurations`,
+  `recall`, `ann_execution_time`, `ground_truth_execution_time` and `index_type` for each method of
+  `scann`, `hnsw`, `ivf` and `ivfflat`. The ground truth is the query run with every vector index
+  hidden from the planner; each method's run sees only that method's indexes; the configurations
+  (`scann.num_leaves_to_search`, `hnsw.ef_search`, ...) apply to both runs and are undone after.
+  When the plan uses no index of the method the recall is 1, with Google's notice.
+- `alloydb_scann` plans ScaNN's filtered vector search as Google's overview gives it. A query with a
+  `WHERE` filter on a column with a B-tree index and an `ORDER BY` distance `LIMIT k` on a ScaNN
+  index has three plans, chosen by cost from the filter's selectivity: pre-filtering (PostgreSQL's
+  own: the filter's scan, then a sort), post-filtering (the ScaNN `Index Scan` with a `Filter`), and
+  inline filtering, a `Custom Scan (vector scan)` with `Execution Strategy: Bitmap assisted vector
+  Scan on <index>`, `Order By` and `Limit` over the filter's `Bitmap Index Scan`, which keeps the
+  index scan's rows that are in the filter's bitmap. With `scann.enable_preview_features` on
+  (adaptive filtering), the vector scan pre-filters at run time when the bitmap has no more rows
+  than the search would read (the table's rows times the leaves searched over the leaves), and
+  `EXPLAIN ANALYZE` then shows `Execution Strategy: Pre-filtering on <table>`; `Bitmap Rows`
+  counts the filter's rows. `evaluate_query_recall` sees the vector scan's index.
+  `scann.enable_pca` (on by default) is accepted and has no effect, as there is no quantization.
+- `vector_assist` 1.0 (PostgreSQL 17 and 18; it needs `vector`) with the `vector_assist.enabled`
+  flag (on by default, no restart; off refuses its functions with `vector assist is disabled`):
+  `define_spec` (a table's vector or text column, the index type `hnsw` or `ivfflat`, the distance,
+  quantization, prefilter columns, memory budget, target recall and top k, and
+  `tune_vector_index`), `modify_spec`, `get_spec`, `list_specs`, `get_recommendations`,
+  `apply_recommendation`, `apply_spec`, `modify_recommendation`, `generate_query` and
+  `vector_assist.evaluate_query_recall`, with the `vector_assist.vector_specs` and
+  `vector_assist.recommendations` tables. A spec's recommendations are the SQL to run: for a text
+  column, a vector column and `ai.initialize_embeddings`; the index (with tuning, the HNSW `m` and
+  `ef_construction` or IVFFlat `lists` whose measured recall reaches the target); a B-tree for each
+  prefilter column; and the query-time `hnsw.ef_search` or `ivfflat.probes` that reaches the target
+  recall, measured on sampled rows against the exact answer. ScaNN is refused, as Google's page
+  says vector assist supports HNSW and IVFFlat.
+
 UNVERIFIED (re-read 2026-12-01): each function's return type where Google's pages give only examples, and the wording
 of the columnar engine's and bigquery_fdw's errors, which Google does not show.
 
@@ -592,6 +631,36 @@ postgis.net/docs/manual-3.6/postgis_installation.html): how AlloyDB lets a membe
 `CREATE EXTENSION`, but it says nothing about database ownership or the script's `ALTER
 DATABASE`, and PostGIS's install page does not give the privileges either. AlloyDB may instead
 make alloydbsuperuser the owner of its databases; CloudBurrow takes the narrower route.
+
+**Only the page's extensions (round 4).** The page "lists all of the extensions supported by
+AlloyDB" (re-read 2026-12-02, "Last updated 2026-12-01"). The extensions image's last layer
+(`components.alloyDBPageOnlyRun`) removes the control file and scripts of every extension it does
+not list, so `pg_available_extensions` has the page's extensions alone (with
+`parameterized_views` and `vector_assist`, which Google's own AlloyDB pages tell you to create,
+#2317), and `CREATE EXTENSION` of any other answers PostgreSQL's "extension "…" is not
+available". Removed: the contrib modules the page leaves out (`dict_xsyn`, `file_fdw`,
+`pg_surgery`, `seg` and `xml2`; `adminpack` and `old_snapshot` on 14 to 16, `pg_walinspect` on 15
+and later, `pg_logicalinspect` on 18), the procedural languages `plperl`, `plperlu`,
+`plpython3u`, `pltcl` and `pltclu` and their `hstore`, `jsonb`, `ltree` and `bool` transforms
+(and 14's `plpython2u` ones), and pglogical's `pglogical_origin`. Their libraries stay: they cannot be created without a control
+file. `pgaudit` is listed once `alloydb.enable_pgaudit` is set (its image, #2278), and
+`oracle_fdw` only on your acceptance of Oracle's terms (#2316). UNVERIFIED (re-read 2026-12-02):
+that AlloyDB's own `pg_available_extensions` leaves out what it does not support, and the
+wording of its refusal; Google shows neither.
+
+`shared_preload_libraries` is not a flag here. Both the extensions page ("setting
+shared_preload_libraries directly isn't supported because it's a system-managed flag") and the
+flags page ("Requests to set system-managed flags are rejected", re-read 2026-12-02) say so, so
+`CreateInstance` and `UpdateInstance` answer `INVALID_ARGUMENT`, "database flag
+"shared_preload_libraries" is system-managed and can't be modified directly" (wording and code
+UNVERIFIED, re-read 2026-12-02 at docs.cloud.google.com/alloydb/docs/reference/database-flags). An extension that needs preloading has its `alloydb.enable_*` flag.
+`pg_prewarm` works by hand (`pg_prewarm()`), and its automatic prewarming is off on every server:
+"You can't enable or configure automatic prewarming features". pg_prewarm defines
+`pg_prewarm.autoprewarm` only when it is preloaded, and a session that merely loads it could start
+the prewarming worker with `autoprewarm_start_worker()`, so every server preloads `pg_prewarm` with
+`pg_prewarm.autoprewarm=off` (not a flag either): no worker starts with the server, and
+`autoprewarm_start_worker()` answers "autoprewarm is disabled". UNVERIFIED (re-read 2026-12-02 at
+docs.cloud.google.com/alloydb/docs/reference/extensions): how AlloyDB itself keeps it off.
 
 Not built: `oracle_fdw` 1.2 unless you accept Oracle Instant Client's terms
 ([below](#oracle_fdw-on-your-acceptance-of-oracle-instant-clients-terms-2316)); otherwise
@@ -966,6 +1035,22 @@ a connection reaches the one instance of the client certificate's cluster with n
 own, else the cluster's primary; a read pool is then reached by its PSC DNS name (`WithPSC()`),
 under `alloydb-psc.localhost`, which resolves to this host: give the cluster
 `psc_config.psc_enabled`.
+
+**Where the connectors' listener binds** (#2376). The connectors dial port 5433, a constant in
+each, at the address `GetConnectionInfo` reports. By default the listener binds
+`<bind address>:5433`, and when another instance holds that, a free port of the same address.
+`--alloydb-connector host:port` (`CLOUDBURROW_ALLOYDB_CONNECTOR`, `alloydbConnector` in the
+configuration file) names its address outright, as `--cloudsql-connector` does Cloud SQL's, and
+`GetConnectionInfo` then reports its host: a second instance on Linux takes
+`--alloydb-connector 127.0.0.2:5433`, which the connectors reach with no redirect. An instance
+with a port range (`--port-base` or `--port-range`, see
+[configuration.md](configuration.md#confining-an-instance-to-a-port-range)) and no
+`--alloydb-connector` takes a port of its range instead of 5433, the same one again after a
+restart while it is free, and records it (`alloydb-connector.json`). Whenever the port is not 5433
+`env` exports the address as `CLOUDBURROW_ALLOYDB_CONNECTOR_ENDPOINT`, and an application beside the
+instance redirects the connectors' dial to it: `alloydbconn.WithDialFunc` in Go, as Cloud SQL's
+([cloudsql.md](cloudsql.md#running-two-instances-with-the-connectors)). An instance's own address
+(above) listens on the same port as the shared listener.
 
 A direct connection on 5432 or 6432 negotiates TLS as PostgreSQL does (an `SSLRequest`, or
 PostgreSQL 17's direct TLS) with a certificate the cluster's CA signs for the address. A plaintext

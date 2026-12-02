@@ -16,6 +16,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/grpchttp"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/sysparams"
 	grpcx "github.com/cloudburrow/cloudburrow/internal/transport/grpc"
 	"github.com/cloudburrow/cloudburrow/internal/transport/rest"
@@ -135,9 +136,7 @@ func (s *Server) Start(ctx context.Context) error {
 	// call's trace span ends, though ServeHTTP has returned (#1804).
 	grpcSrv := grpchttp.NewServer(append(opts, s.options...)...)
 	NewGRPCServer(s.store).Register(grpcSrv)
-
-	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", s.addr)
+	ln, err := portrange.ListenContext(ctx, "tcp", s.addr)
 	if err != nil {
 		return fmt.Errorf("bind Secret Manager address %s: %w", s.addr, err)
 	}

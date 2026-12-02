@@ -17,6 +17,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // GKE makes the local clusters behind the Kubernetes Engine API (#1913):
@@ -41,6 +43,21 @@ type GKE struct {
 	// podRanges are the pod ranges the next Create makes clusters with,
 	// by kind name (SetPodRange).
 	podRanges map[string]string
+	// certSANs are the API server certificate's extra addresses the next
+	// Create makes clusters with, by kind name (SetCertSANs).
+	certSANs map[string][]string
+}
+
+// SetCertSANs is the API server certificate's extra addresses the next
+// Create of kind makes it with: a private cluster's private endpoint,
+// which clients on its VPC network reach it at (#2365).
+func (g *GKE) SetCertSANs(kind string, sans []string) {
+	g.podMu.Lock()
+	defer g.podMu.Unlock()
+	if g.certSANs == nil {
+		g.certSANs = map[string][]string{}
+	}
+	g.certSANs[kind] = append([]string(nil), sans...)
 }
 
 // SetPodRange is the pod range (kind's podSubnet) the next Create of kind
@@ -91,11 +108,20 @@ func (g *GKE) Create(ctx context.Context, kind, image string, standard bool) (GK
 	// A second API server port, published unused, is the address a
 	// rotation moves the endpoint to (gkerotation.go).
 	g.podMu.Lock()
-	pods := g.podRanges[kind]
+	pods, sans := g.podRanges[kind], g.certSANs[kind]
 	g.podMu.Unlock()
-	cfg, err := WriteConfigPods(filepath.Join(g.Dir, kind), []PortMapping{{HostPort: 0, NodePort: spareAPIPort}}, pods)
+	// A configuration left by an earlier attempt gives its ports back
+	// first (#2376).
+	portrange.FreeAll(ConfigPorts(filepath.Join(g.Dir, kind)))
+	// The internal port (internalAPIPort) is CloudBurrow's own way in.
+	cfg, err := WriteConfigPods(filepath.Join(g.Dir, kind), []PortMapping{{HostPort: 0, NodePort: spareAPIPort}, {HostPort: 0, NodePort: internalAPIPort}}, pods)
 	if err != nil {
 		return GKEAccess{}, err
+	}
+	if len(sans) > 0 {
+		if err := addCertSANs(cfg, sans); err != nil {
+			return GKEAccess{}, err
+		}
 	}
 	if _, err := c.Ensure(ctx, cfg); err != nil {
 		return GKEAccess{}, err
@@ -114,7 +140,11 @@ func (g *GKE) Create(ctx context.Context, kind, image string, standard bool) (GK
 	if err != nil {
 		return GKEAccess{}, fmt.Errorf("read the kubeconfig: %w", err)
 	}
-	return parseAccess(out)
+	a, err := parseAccess(out)
+	if err != nil {
+		return a, err
+	}
+	return a, g.useInternalPort(ctx, kind)
 }
 
 func parseAccess(kubeconfigJSON string) (GKEAccess, error) {
@@ -469,7 +499,33 @@ func (g *GKE) Delete(ctx context.Context, kind string) error {
 	if err := c.Delete(ctx); err != nil && !errors.Is(err, ErrAbsent) {
 		return err
 	}
-	return os.RemoveAll(filepath.Join(g.Dir, kind))
+	// The host ports its kind configuration took from the instance's
+	// range go back to it (#2376), with the configuration.
+	dir := filepath.Join(g.Dir, kind)
+	ports := ConfigPorts(dir)
+	if err := os.RemoveAll(dir); err != nil {
+		return err
+	}
+	portrange.FreeAll(ports)
+	return nil
+}
+
+// ClaimPorts marks the host ports of every cluster's kind configuration
+// in Dir as the instance's range's (#2376): a persistent instance's
+// clusters keep theirs across a restart, so nothing else of the instance
+// is handed one, and Delete gives them back.
+func (g *GKE) ClaimPorts() {
+	entries, err := os.ReadDir(g.Dir)
+	if err != nil {
+		return
+	}
+	for _, e := range entries {
+		if e.IsDir() && strings.HasPrefix(e.Name(), OwnerPrefix) {
+			for _, p := range ConfigPorts(filepath.Join(g.Dir, e.Name())) {
+				portrange.Claim(p)
+			}
+		}
+	}
 }
 
 // FreeBytes is the free space of the file system Dir is on.
@@ -496,7 +552,13 @@ type NodeNet struct {
 	Name, Pool, Zone, PodCIDR, IP string
 }
 
-// NodeNets are kind's nodes that belong to a node pool.
+// ControlPlane is whether the node is the cluster's control plane
+// container (no pool: an Autopilot cluster's node, or the control plane
+// of a Standard one).
+func (n NodeNet) ControlPlane() bool { return strings.HasSuffix(n.Name, "-control-plane") }
+
+// NodeNets are kind's nodes: those of a node pool, and the control plane
+// (NodeNet.ControlPlane, its pool and zone empty).
 func (g *GKE) NodeNets(ctx context.Context, kind string) ([]NodeNet, error) {
 	out, err := g.runner().Run(ctx, "kubectl", "--kubeconfig", g.kubeconfig(kind), "get", "nodes", "-o",
 		`jsonpath={range .items[*]}{.metadata.name}|{.metadata.labels.cloud\.google\.com/gke-nodepool}|{.metadata.labels.topology\.kubernetes\.io/zone}|{.spec.podCIDR}|{.status.addresses[?(@.type=="InternalIP")].address}{"\n"}{end}`)
@@ -510,7 +572,11 @@ func parseNodeNets(out string) []NodeNet {
 	var nodes []NodeNet
 	for _, l := range strings.Split(out, "\n") {
 		f := strings.Split(strings.TrimSpace(l), "|")
-		if len(f) != 5 || f[0] == "" || f[1] == "" || f[2] == "" || f[3] == "" || f[4] == "" {
+		if len(f) != 5 || f[0] == "" || f[4] == "" {
+			continue
+		}
+		cp := strings.HasSuffix(f[0], "-control-plane")
+		if !cp && (f[1] == "" || f[2] == "" || f[3] == "") {
 			continue
 		}
 		nodes = append(nodes, NodeNet{Name: f[0], Pool: f[1], Zone: f[2], PodCIDR: f[3], IP: strings.Fields(f[4])[0]})

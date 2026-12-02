@@ -15,6 +15,13 @@ package managedkafka
 //     Host the service's own, as CloudBurrow's listeners accept only
 //     their own names.
 //
+// Round 4 adds sqladmin.googleapis.com, the Cloud SQL Admin API Google's
+// Cloud SQL socket factory asks for an instance's addresses and an
+// ephemeral certificate (the Cloud SQL for PostgreSQL Source, debezium.go).
+// Its requests carry the host name pods reach the instance's services at
+// (hostguard.ClusterHostService), so connect.get answers the address
+// pods reach the instance's Cloud SQL connector at, port 3307.
+//
 // The relay serves only those names: a worker can reach nothing else of
 // Google's, as no CloudBurrow component ever does.
 
@@ -29,10 +36,17 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // GoogleAPINames are the names the relay answers for.
-var GoogleAPINames = []string{"pubsub.googleapis.com", "storage.googleapis.com", "bigquery.googleapis.com", "www.googleapis.com"}
+var GoogleAPINames = []string{"pubsub.googleapis.com", "storage.googleapis.com", "bigquery.googleapis.com", "www.googleapis.com", "sqladmin.googleapis.com"}
+
+// podHost is the host name pods reach the CLI's services at
+// (hostguard.ClusterHostService; a service package does not import the
+// CLI's).
+const podHost = "cloudburrow-host"
 
 // APIRelay is the Google API relay.
 type APIRelay struct {
@@ -53,7 +67,7 @@ func NewAPIRelay(f *Front, addr string, backend func(string) string) (*APIRelay,
 	if err != nil {
 		return nil, err
 	}
-	ln, err := net.Listen("tcp", addr)
+	ln, err := portrange.Listen("tcp", addr)
 	if err != nil {
 		return nil, err
 	}
@@ -89,6 +103,8 @@ func service(host, path string) string {
 		return "storage"
 	case "bigquery.googleapis.com":
 		return "bigquery"
+	case "sqladmin.googleapis.com":
+		return "sqladmin"
 	case "www.googleapis.com":
 		switch {
 		case strings.HasPrefix(path, "/storage/"), strings.HasPrefix(path, "/upload/storage/"), strings.HasPrefix(path, "/batch/storage/"):
@@ -198,6 +214,11 @@ func (r *APIRelay) proxy(w http.ResponseWriter, req *http.Request) {
 	(&httputil.ReverseProxy{
 		Rewrite: func(pr *httputil.ProxyRequest) {
 			pr.Out.URL.Scheme, pr.Out.URL.Host, pr.Out.Host = "http", addr, addr
+			if svc == "sqladmin" {
+				// connect.get answers a pod with the address pods dial.
+				_, port, _ := net.SplitHostPort(addr)
+				pr.Out.Host = net.JoinHostPort(podHost+"."+InternalNamespace+".svc.cluster.local", port)
+			}
 		},
 		// The service names its own address in the URLs it answers with
 		// (a resumable upload's Location, a media link): the worker must

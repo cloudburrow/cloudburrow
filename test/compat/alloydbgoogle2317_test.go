@@ -106,6 +106,20 @@ func alloyDBCheckGoogleExtensions(ctx context.Context, t *testing.T, h *Harness,
 	// And external_search_fdw (17 and 18) over a Solr on this machine, as
 	// alloydbsuperuser's member.
 	t.Run("external_search_fdw", func(t *testing.T) { alloyDBCheckExternalSearch(ctx, t, h.For(t), member, version) })
+	// Round 4 (alloydbgoogle2317d_test.go): evaluate_query_recall, ScaNN's
+	// filtered vector search, and vector_assist (17 and 18), whose flag
+	// subtest updates the primary's flags, so it runs last.
+	t.Run("vector_recall", func(t *testing.T) { alloyDBCheckVectorRecall(ctx, t, member) })
+	t.Run("filtered_vector_search", func(t *testing.T) { alloyDBCheckFilteredVectorSearch(ctx, t, member) })
+	t.Run("vector_assist", func(t *testing.T) {
+		if version < alloydbpb.DatabaseVersion_POSTGRES_17 {
+			if e := alloyDBExecErr(ctx, member, "CREATE EXTENSION vector_assist"); !strings.Contains(e, "vector_assist") {
+				t.Errorf("%s: CREATE EXTENSION vector_assist: %q, want refused", version, e)
+			}
+			return
+		}
+		alloyDBCheckVectorAssist(ctx, t, h.For(t), member, primary)
+	})
 }
 
 // alloyDBExecErr runs sql on pg and answers its error, "" when it ran.

@@ -111,8 +111,8 @@ func TestManagedZonesThroughTheClient(t *testing.T) {
 			PrivateVisibilityConfig: &dnsv1.ManagedZonePrivateVisibilityConfig{Networks: []*dnsv1.ManagedZonePrivateVisibilityConfigNetwork{{NetworkUrl: "projects/p1/global/networks/nope"}}}}, 400, "invalid"},
 		{"forwarding without targets", &dnsv1.ManagedZone{Name: "fwd", DnsName: "fwd.internal.", Visibility: "private", Description: "",
 			ForwardingConfig: &dnsv1.ManagedZoneForwardingConfig{}}, 400, "required"},
-		{"reverse lookup", &dnsv1.ManagedZone{Name: "rev", DnsName: "10.in-addr.arpa.", Visibility: "private", Description: "",
-			ReverseLookupConfig: &dnsv1.ManagedZoneReverseLookupConfig{}}, 501, "notImplemented"},
+		{"public reverse lookup", &dnsv1.ManagedZone{Name: "rev", DnsName: "10.in-addr.arpa.", Description: "",
+			ReverseLookupConfig: &dnsv1.ManagedZoneReverseLookupConfig{}}, 400, "invalid"},
 		{"bad label", &dnsv1.ManagedZone{Name: "lbl", DnsName: "l.com.", Description: "", Labels: map[string]string{"Env": "x"}}, 400, "invalid"},
 	} {
 		_, err := svc.ManagedZones.Create(project, c.mz).Do()
@@ -202,7 +202,8 @@ func TestChangesAreAtomicAndDeletionsMatchExactly(t *testing.T) {
 		{"unknown type", []*dnsv1.ResourceRecordSet{{Name: "u.example.com.", Type: "WKS", Ttl: 300, Rrdatas: []string{"x"}}}, nil, 400, "invalid"},
 		{"negative TTL", []*dnsv1.ResourceRecordSet{{Name: "t.example.com.", Type: "A", Ttl: -1, Rrdatas: []string{"192.0.2.1"}}}, nil, 400, "invalid"},
 		{"no records", []*dnsv1.ResourceRecordSet{{Name: "e.example.com.", Type: "A", Ttl: 300}}, nil, 400, "required"},
-		{"ALIAS (later round)", []*dnsv1.ResourceRecordSet{{Name: "al.example.com.", Type: "ALIAS", Ttl: 300, Rrdatas: []string{"x.example.net."}}}, nil, 501, "notImplemented"},
+		{"ALIAS below the apex", []*dnsv1.ResourceRecordSet{{Name: "al.example.com.", Type: "ALIAS", Ttl: 300, Rrdatas: []string{"x.example.net."}}}, nil, 400, "invalid"},
+		{"DNSKEY with DNSSEC off", []*dnsv1.ResourceRecordSet{{Name: "example.com.", Type: "DNSKEY", Ttl: 300, Rrdatas: []string{"257 3 8 AwEAAQ=="}}}, nil, 400, "invalid"},
 	} {
 		_, err := add(c.adds, c.dels)
 		if code, why := apiErr(err); code != c.code || why != c.why {
@@ -297,20 +298,10 @@ func TestStateSurvivesARestart(t *testing.T) {
 	}
 }
 
-func TestLaterRoundsAnswer501(t *testing.T) {
+func TestUnknownFieldsAreRefused(t *testing.T) {
 	s, _ := newTestServer(t, "")
 	ts := httptest.NewServer(NewRESTHandler(s, nil))
 	defer ts.Close()
-	for _, p := range []string{"locations", "managedZones/z/dnsKeys"} {
-		resp, err := http.Get(ts.URL + Prefix + "projects/p1/" + p)
-		if err != nil {
-			t.Fatal(err)
-		}
-		_ = resp.Body.Close()
-		if resp.StatusCode != 501 {
-			t.Errorf("%s: %d", p, resp.StatusCode)
-		}
-	}
 	resp, _ := http.Post(ts.URL+Prefix+"projects/p1/managedZones", "application/json", strings.NewReader(`{"name":"z","dnsName":"a.com.","description":"","bogus":1}`))
 	if resp.StatusCode != 400 {
 		t.Errorf("unknown field: %d", resp.StatusCode)

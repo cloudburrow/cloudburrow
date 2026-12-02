@@ -21,6 +21,7 @@ import (
 	"cloud.google.com/go/compute/apiv1/computepb"
 	ncpb "cloud.google.com/go/networkconnectivity/apiv1/networkconnectivitypb"
 	"golang.org/x/crypto/ssh"
+	dnsv1 "google.golang.org/api/dns/v1"
 	sqladmin "google.golang.org/api/sqladmin/v1"
 	"google.golang.org/protobuf/proto"
 )
@@ -114,8 +115,10 @@ func authProxyForGuest(t *testing.T) []byte {
 // release, EnvCloudSQLProxy) on the VM, `cloud-sql-proxy --psc
 // CONNECTION_NAME` as configure-private-service-connect runs it, serves a
 // local port the driver reads the row through, for the primary and the
-// pool.
-// covers: sql.instances.insert, sql.instances.get, sql.instances.delete, sql.connect.get, sql.connect.generateEphemeral, compute.instances.insert, compute.instances.delete
+// pool. The connector's DNS-name mode (WithDNSResolver) reads the row
+// through a TXT record of a Cloud DNS private zone, and through a CNAME
+// to the instance's DNS name (#2350, round 4).
+// covers: sql.instances.insert, sql.instances.get, sql.instances.delete, sql.connect.get, sql.connect.generateEphemeral, sql.connect.resolve, compute.instances.insert, compute.instances.delete
 func TestCloudSQLReadPoolConnectorPSCPostgres(t *testing.T) {
 	if os.Getenv(EnvCloudSQL) == "" {
 		t.Skip("needs --services cloudsql")
@@ -125,7 +128,7 @@ func TestCloudSQLReadPoolConnectorPSCPostgres(t *testing.T) {
 }
 
 // TestCloudSQLReadPoolConnectorPSCMySQL is the MySQL half (#2348).
-// covers: sql.instances.insert, sql.instances.get, sql.instances.delete, sql.connect.get, sql.connect.generateEphemeral, compute.instances.insert, compute.instances.delete
+// covers: sql.instances.insert, sql.instances.get, sql.instances.delete, sql.connect.get, sql.connect.generateEphemeral, sql.connect.resolve, compute.instances.insert, compute.instances.delete
 func TestCloudSQLReadPoolConnectorPSCMySQL(t *testing.T) {
 	if os.Getenv(EnvMySQL) == "" {
 		t.Skip("needs --services cloudsql-mysql")
@@ -210,8 +213,9 @@ func connectorPSC(t *testing.T, e connectorPSCEngine, cidr string) {
 	// recorded at the automatic endpoint's address.
 	type target struct{ conn, name, ip string }
 	var targets []target
-	var global target // the write endpoint
-	var node target   // the pool's node, by its own name
+	var global target     // the write endpoint
+	var node target       // the pool's node, by its own name
+	var primaryDNS string // the primary's customer DNS name, in sql.goog
 	for _, n := range []string{primary, pool} {
 		in, err := svc.Instances.Get(p, n).Do()
 		if err != nil {
@@ -251,6 +255,7 @@ func connectorPSC(t *testing.T, e connectorPSCEngine, cidr string) {
 				t.Errorf("the primary's write endpoint name: %+v", w)
 			}
 			global = target{conn: in.ConnectionName, name: strings.TrimSuffix(w.Name, "."), ip: ip}
+			primaryDNS = cs.DnsName
 			continue
 		}
 		// The pool's node: its own names, in instances.get and connect.get.
@@ -359,6 +364,45 @@ func connectorPSC(t *testing.T, e connectorPSCEngine, cidr string) {
 		reads(t, "the connector with WithPSC to "+tg.conn, fmt.Sprintf("/tmp/sqlpsc -admin http://%s/ -instance %s -engine %s -user %s -password Root-pass1 -db %s -query %q -resolve %s",
 			admin, tg.conn, engine, e.user, e.db, e.query, tg.name))
 	}
+
+	// The connector's DNS-name mode (#2350, round 4), as
+	// sql/docs/postgres/connect-connectors#dns and configure-dns set it
+	// up: a private zone of Cloud DNS bound to the network with a TXT
+	// record of the instance's connection name, which the connector
+	// (WithDNSResolver) looks up on the VM; a CNAME to the instance's DNS
+	// name (sql.goog), which it follows to the Admin API's connect.resolve;
+	// and that name's A record at the endpoint in a REGION.sql.goog
+	// private zone, as configure-dns has the customer make it.
+	t.Run("DNSName", func(t *testing.T) {
+		h := h.For(t)
+		dsvc := dnsServiceAt(t, sqlComputeEndpoint(h))
+		tg := targets[0]
+		private := func(zone, dnsName string, rrs ...*dnsv1.ResourceRecordSet) {
+			t.Helper()
+			if _, err := dsvc.ManagedZones.Create(p, &dnsv1.ManagedZone{Name: zone, DnsName: dnsName, Description: "", Visibility: "private",
+				PrivateVisibilityConfig: &dnsv1.ManagedZonePrivateVisibilityConfig{Networks: []*dnsv1.ManagedZonePrivateVisibilityConfigNetwork{{NetworkUrl: network}}}}).Do(); err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { dnsDeleteZone(dsvc, p, zone) })
+			if _, err := dsvc.Changes.Create(p, zone, &dnsv1.Change{Additions: rrs}).Do(); err != nil {
+				t.Fatal(err)
+			}
+		}
+		domain := "db" + suffix + ".example.com."
+		private(name+"-dns", domain,
+			&dnsv1.ResourceRecordSet{Name: "primary." + domain, Type: "TXT", Ttl: 600, Rrdatas: []string{`"` + tg.conn + `"`}},
+			&dnsv1.ResourceRecordSet{Name: "alias." + domain, Type: "CNAME", Ttl: 600, Rrdatas: []string{primaryDNS}})
+		private(name+"-sqlgoog", region+".sql.goog.",
+			&dnsv1.ResourceRecordSet{Name: primaryDNS, Type: "A", Ttl: 600, Rrdatas: []string{tg.ip}},
+			&dnsv1.ResourceRecordSet{Name: primaryDNS, Type: "TXT", Ttl: 600, Rrdatas: []string{`"` + tg.conn + `"`}})
+		if !resolves(target{name: strings.TrimSuffix(primaryDNS, "."), ip: tg.ip}) {
+			return
+		}
+		for _, d := range []string{"primary." + domain, "alias." + domain} {
+			reads(t, "the connector's DNS-name mode with "+d, fmt.Sprintf("/tmp/sqlpsc -dns -admin http://%s/ -instance %s -engine %s -user %s -password Root-pass1 -db %s -query %q",
+				admin, strings.TrimSuffix(d, "."), engine, e.user, e.db, e.query))
+		}
+	})
 
 	// The write endpoint's name and the node's, at the server's port.
 	for _, tg := range []target{global, node} {

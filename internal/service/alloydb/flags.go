@@ -135,6 +135,10 @@ var versionedFlags = []flag{
 	enumFlag("send_abort_for_kill", false, onOff...).from(pg16),
 	intFlag("vacuum_buffer_usage_limit", 0, 16777216, false).from(pg16),
 	enumFlag("allow_alter_system", false, onOff...).from(pg17),
+	// vector_assist's (#2317 round 4; reference/alloydb-flags, read
+	// 2026-12-02: on by default, no restart). vector_assist is PostgreSQL
+	// 17 and later's (ai/vector-assist-overview).
+	enumFlag("vector_assist.enabled", false, onOff...).from(pg17),
 	intFlag("commit_timestamp_buffers", 0, 131072, true).from(pg17),
 	enumFlag("enable_group_by_reordering", false, onOff...).from(pg17),
 	enumFlag("event_triggers", false, onOff...).from(pg17),
@@ -307,7 +311,6 @@ var supportedFlags = []flag{
 	strFlag("pgaudit.role", false, false),
 	intFlag("random_page_cost", 0, 2147483647, false),
 	strFlag("search_path", false, false),
-	strFlag("shared_preload_libraries", true, true),
 	intFlag("statement_timeout", 0, 2147483647, false),
 	enumFlag("synchronous_commit", false, "on", "off", "local", "remote_write", "remote_apply"),
 	strFlag("timezone", false, false),
@@ -316,6 +319,16 @@ var supportedFlags = []flag{
 	enumFlag("track_io_timing", false, onOff...),
 	intFlag("work_mem", 64, 2147483647, false),
 }
+
+// systemManagedFlags are the PostgreSQL settings AlloyDB manages itself.
+// "Standard PostgreSQL flags that AlloyDB manages automatically, such as
+// shared_preload_libraries, are system-managed and can't be modified
+// directly. Requests to set system-managed flags are rejected"
+// (reference/database-flags, re-read 2026-12-02); the extensions page
+// says the same: "setting shared_preload_libraries directly isn't
+// supported because it's a system-managed flag" (#2311). An extension
+// that needs preloading has its alloydb.enable_* flag.
+var systemManagedFlags = map[string]bool{"shared_preload_libraries": true}
 
 func flagByName(name string) (flag, bool) {
 	for _, f := range supportedFlags {
@@ -330,6 +343,11 @@ func flagByName(name string) (flag, bool) {
 // type or bounds do not allow.
 func checkFlags(flags map[string]string, version alloydbpb.DatabaseVersion) error {
 	for name, v := range flags {
+		if systemManagedFlags[name] {
+			// UNVERIFIED (re-read 2026-12-02): Google's wording and code;
+			// the flags page says only that such requests are rejected.
+			return apierror.InvalidArgument("database flag %q is system-managed and can't be modified directly", name)
+		}
 		f, ok := flagByName(name)
 		if !ok {
 			return apierror.InvalidArgument("database flag %q is not supported", name)

@@ -6,20 +6,26 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"net/url"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
 
+	"cloud.google.com/go/logging/apiv2/loggingpb"
+	"google.golang.org/genproto/googleapis/api/monitoredres"
+	ltype "google.golang.org/genproto/googleapis/logging/type"
 	"google.golang.org/grpc"
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
+	"github.com/cloudburrow/cloudburrow/internal/components"
 	"github.com/cloudburrow/cloudburrow/internal/config"
 	"github.com/cloudburrow/cloudburrow/internal/iameval"
 	"github.com/cloudburrow/cloudburrow/internal/lifecycle"
 	"github.com/cloudburrow/cloudburrow/internal/metadata"
 	"github.com/cloudburrow/cloudburrow/internal/service/compute"
 	"github.com/cloudburrow/cloudburrow/internal/service/managedkafka"
+	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
 	"github.com/cloudburrow/cloudburrow/internal/telemetry"
 	grpctransport "github.com/cloudburrow/cloudburrow/internal/transport/grpc"
 	"github.com/cloudburrow/cloudburrow/internal/transport/rest"
@@ -53,8 +59,19 @@ type managedKafkaService struct {
 	// backend is the host address of the instance's pubsub, storage or
 	// bigquery, which Managed Kafka Connect's workers reach.
 	backend func(service string) string
+	// sqladmin is the Cloud SQL Admin API's server (nil, or answering nil,
+	// without it): the PostgreSQL sources' Cloud SQL (#2358 round 4).
+	sqladmin func() *sqladmin.Server
 	// secrets reads a Connect cluster's secret versions; nil refuses them.
 	secrets managedkafka.SecretLookup
+	// kms is Cloud KMS, for customer-managed keys, and privateca
+	// Certificate Authority Service, for mTLS's CA pools (#2358 round 3);
+	// nil without them.
+	kms       *kmsService
+	privateca *privateCAService
+	// platformLog writes the clusters' logs to Cloud Logging; nil without
+	// it.
+	platformLog func(ctx context.Context, e *loggingpb.LogEntry) error
 
 	server *grpctransport.Server
 	api    *managedkafka.Server
@@ -101,6 +118,45 @@ func (s *managedKafkaService) Addr() string {
 	return s.server.Addr()
 }
 
+// MTLSAddr is the front's mTLS listener's bound address.
+func (s *managedKafkaService) MTLSAddr() string {
+	if s == nil || s.front == nil {
+		return ""
+	}
+	return s.front.MTLSAddr()
+}
+
+// writeLog writes a cluster's platform log entry (the mTLS trust store's,
+// #2358 round 3) to the instance's Cloud Logging, on the cluster's
+// monitored resource, managedkafka.googleapis.com/Cluster. The log's name
+// is UNVERIFIED: Google names the messages, not the log (docs
+// re-read 2026-12-01: https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/troubleshooting/troubleshoot-mTLS).
+func (s *managedKafkaService) writeLog(cluster, severity, message string) {
+	if s.platformLog == nil {
+		return
+	}
+	p := strings.Split(cluster, "/")
+	if len(p) != 6 {
+		return
+	}
+	sev := ltype.LogSeverity_INFO
+	switch severity {
+	case "ERROR":
+		sev = ltype.LogSeverity_ERROR
+	case "WARNING":
+		sev = ltype.LogSeverity_WARNING
+	}
+	e := &loggingpb.LogEntry{
+		LogName:  "projects/" + p[1] + "/logs/" + url.PathEscape("managedkafka.googleapis.com/mtls"),
+		Resource: &monitoredres.MonitoredResource{Type: "managedkafka.googleapis.com/Cluster", Labels: map[string]string{"resource_container": p[1], "location": p[3], "cluster_id": p[5]}},
+		Severity: sev,
+		Payload:  &loggingpb.LogEntry_TextPayload{TextPayload: message},
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	_ = s.platformLog(ctx, e)
+}
+
 // RelayAddr is the Google API relay's bound address.
 func (s *managedKafkaService) RelayAddr() string {
 	if s == nil || s.relay == nil {
@@ -132,7 +188,34 @@ func (s *managedKafkaService) Start(ctx context.Context) error {
 	s.prov = newManagedKafkaProvisioner(s.cfg, bg)
 	s.prov.host = s.host
 	managedkafka.InternalNamespace = s.cfg.Cluster.Namespace
-	opts := managedkafka.Options{Provisioner: s.prov, ConnectProvisioner: s.prov, Secrets: s.secrets, State: state}
+	// A public cluster's external address is the front's (#2358 round 4).
+	managedkafka.External = s.cfg.BindAddress
+	if ip := net.ParseIP(s.cfg.BindAddress); ip == nil || ip.IsUnspecified() {
+		managedkafka.External = "127.0.0.1"
+	}
+	opts := managedkafka.Options{Provisioner: s.prov, ConnectProvisioner: s.prov, Secrets: s.secrets, State: state,
+		Logf: s.logf, Log: s.writeLog}
+	if s.sqladmin != nil {
+		opts.SQLPrivateHosts = s.sqlPrivateHosts
+	}
+	if s.kms != nil {
+		keys := cmekKeys(s.kms, s.enforcer)
+		opts.Keys = &keys
+	}
+	if s.privateca != nil {
+		cas := memorystoreCAS{sqlAdminCAS{svc: s.privateca}}
+		opts.CAPools = func(ctx context.Context, pool string) ([]string, error) {
+			chains, err := cas.CACerts(ctx, pool)
+			if err != nil {
+				return nil, err
+			}
+			var out []string
+			for _, c := range chains {
+				out = append(out, managedkafka.PEMCerts(c)...)
+			}
+			return out, nil
+		}
+	}
 	if s.compute != nil {
 		opts.Subnets = func(_ context.Context, subnet string) (string, error) {
 			api := s.compute()
@@ -158,10 +241,29 @@ func (s *managedKafkaService) Start(ctx context.Context) error {
 		return fmt.Errorf("the Managed Service for Apache Kafka brokers' listener: %w", err)
 	}
 	s.front = front
+	if s.cfg.Endpoints.ManagedKafkaMTLS >= 0 {
+		if err := front.ListenMTLS(net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(s.cfg.Endpoints.ManagedKafkaMTLS))); err != nil {
+			_ = front.Close()
+			return fmt.Errorf("the Managed Service for Apache Kafka brokers' mTLS listener: %w", err)
+		}
+	}
 	s.prov.caPEM = string(front.CAPEM())
 	backend := s.backend
 	if backend == nil {
 		backend = func(string) string { return "" }
+	}
+	if s.sqladmin != nil {
+		// The Cloud SQL Admin API is served in process, not forwarded.
+		forwarded := backend
+		backend = func(service string) string {
+			if service == "sqladmin" {
+				if srv := s.sqladmin(); srv != nil {
+					return srv.Addr()
+				}
+				return ""
+			}
+			return forwarded(service)
+		}
 	}
 	relay, err := managedkafka.NewAPIRelay(front, net.JoinHostPort(s.cfg.BindAddress, "0"), backend)
 	if err != nil {
@@ -275,4 +377,38 @@ func (r *managedKafkaResetter) ResetProject(ctx context.Context, project string)
 		return errors.New("Managed Service for Apache Kafka has not started")
 	}
 	return api.ResetProject(ctx, project)
+}
+
+// sqlPrivateHosts are the Cloud SQL instances with a private IP on
+// network: each IP and the instance's server's Service in the cluster,
+// which a Connect worker reaches it at, as a VM on the network reaches
+// the private IP (#2358 round 4).
+func (s *managedKafkaService) sqlPrivateHosts(network string) map[string]string {
+	srv := s.sqladmin()
+	if srv == nil {
+		return nil
+	}
+	out := map[string]string{}
+	for _, ep := range srv.PrivateEndpoints() {
+		if ep.Network == network && ep.IP != "" && ep.Server != "" {
+			out[ep.IP] = components.SQLInstancePrefix + ep.Server + "." + s.cfg.Cluster.Namespace + ".svc.cluster.local"
+		}
+	}
+	return out
+}
+
+// sqlDNSReady reports whether pods resolve Cloud SQL instances' DNS names
+// to the connector (cloudSQLDNSRule), which the provisioner adds with the
+// first cluster.
+func (s *managedKafkaService) sqlDNSReady() bool {
+	return s != nil && s.prov != nil && s.prov.dnsReady()
+}
+
+// metadataAccount is the service agent a Connect worker's metadata host
+// stands for (managedKafkaProvisioner.metadataAccount).
+func (s *managedKafkaService) metadataAccount(label string) (string, bool) {
+	if s == nil || s.prov == nil {
+		return "", false
+	}
+	return s.prov.metadataAccount(label)
 }

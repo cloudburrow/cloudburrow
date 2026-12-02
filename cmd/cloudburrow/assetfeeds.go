@@ -495,7 +495,7 @@ func (a iamAnalysis) feedMessage(hist *assetinv.History, f *assetpb.Feed, s asse
 		return nil
 	}
 	cur, err := vs[i].Decode()
-	if err != nil || !inScope(cur.GetAncestors(), s) {
+	if err != nil || !inScope(cur.GetAncestors(), s) || !assetinv.Monitored(cur.GetAssetType()) {
 		return nil
 	}
 	named := false

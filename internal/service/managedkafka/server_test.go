@@ -126,12 +126,20 @@ func TestCreateClusterValidation(t *testing.T) {
 		{"a request ID", func(r *mkpb.CreateClusterRequest) { r.RequestId = "x" }, codes.InvalidArgument},
 		{"the zero UUID", func(r *mkpb.CreateClusterRequest) { r.RequestId = "00000000-0000-0000-0000-000000000000" }, codes.InvalidArgument},
 		{"an unknown region", func(r *mkpb.CreateClusterRequest) { r.Parent = "projects/p/locations/mars-north1" }, codes.InvalidArgument},
-		{"CMEK", func(r *mkpb.CreateClusterRequest) {
+		// Without Cloud KMS a key cannot be checked.
+		{"CMEK without Cloud KMS", func(r *mkpb.CreateClusterRequest) {
 			r.Cluster.GetGcpConfig().KmsKey = "projects/p/locations/us-central1/keyRings/r/cryptoKeys/k"
-		}, codes.Unimplemented},
-		{"mTLS", func(r *mkpb.CreateClusterRequest) {
-			r.Cluster.TlsConfig = &mkpb.TlsConfig{SslPrincipalMappingRules: "DEFAULT"}
-		}, codes.Unimplemented},
+		}, codes.FailedPrecondition},
+		{"a key of another region", func(r *mkpb.CreateClusterRequest) {
+			r.Cluster.GetGcpConfig().KmsKey = "projects/p/locations/europe-west1/keyRings/r/cryptoKeys/k"
+		}, codes.InvalidArgument},
+		{"a key's form", func(r *mkpb.CreateClusterRequest) { r.Cluster.GetGcpConfig().KmsKey = "k" }, codes.InvalidArgument},
+		{"a malformed mapping rule", func(r *mkpb.CreateClusterRequest) {
+			r.Cluster.TlsConfig = &mkpb.TlsConfig{SslPrincipalMappingRules: "RULE:INVALID-RULE"}
+		}, codes.InvalidArgument},
+		{"a CA pool's form", func(r *mkpb.CreateClusterRequest) {
+			r.Cluster.TlsConfig = &mkpb.TlsConfig{TrustConfig: &mkpb.TrustConfig{CasConfigs: []*mkpb.TrustConfig_CertificateAuthorityServiceConfig{{CaPool: "pool"}}}}
+		}, codes.InvalidArgument},
 	}
 	for _, tc := range cases {
 		r := &mkpb.CreateClusterRequest{Parent: "projects/p/locations/us-central1", ClusterId: "c", Cluster: testCluster("p")}

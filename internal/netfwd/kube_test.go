@@ -135,15 +135,20 @@ func TestLaunchStartsThePortForward(t *testing.T) {
 	if want := `port-forward failed: start kubectl port-forward: exec: "kubectl": executable file not found in $PATH`; err.Error() != want {
 		t.Errorf("launch = %q, want %q", err, want)
 	}
-	host := f.HostAddr()
-	_, port, _ := strings.Cut(host, "127.0.0.1:")
+	// kubectl listens on its own loopback port, never the host port, which
+	// is the proxy's for the tunnel's whole life (#2376).
+	_, port, _ := strings.Cut(f.kubeAddr(), "127.0.0.1:")
+	if port == "" || f.kubeAddr() == f.HostAddr() {
+		t.Fatalf("kubectl's address %s, the host address %s", f.kubeAddr(), f.HostAddr())
+	}
 	if want := "--kubeconfig /k/config -n cb port-forward --address 127.0.0.1 pod/spanner-abc " + port + ":9010"; len(k.started) != 1 || k.started[0] != want {
 		t.Errorf("started %q, want %q", k.started, want)
 	}
 }
 
 // A Loopback6 tunnel bound to 127.0.0.1 listens on ::1 too, at the same
-// port (#1614).
+// port (#1614): its gate does (gate6), and kubectl stays on its own
+// IPv4 loopback port.
 func TestLaunchLoopback6(t *testing.T) {
 	k := &fakeKube{
 		answers: map[string]string{
@@ -155,8 +160,8 @@ func TestLaunchLoopback6(t *testing.T) {
 	f := fakeForwarder(k)
 	f.target.Loopback6 = true
 	_ = f.launch(context.Background(), true)
-	_, port, _ := strings.Cut(f.HostAddr(), "127.0.0.1:")
-	if want := "--kubeconfig /k/config -n cb port-forward --address 127.0.0.1,::1 pod/spanner-abc " + port + ":9010"; len(k.started) != 1 || k.started[0] != want {
+	_, port, _ := strings.Cut(f.kubeAddr(), "127.0.0.1:")
+	if want := "--kubeconfig /k/config -n cb port-forward --address 127.0.0.1 pod/spanner-abc " + port + ":9010"; len(k.started) != 1 || k.started[0] != want {
 		t.Errorf("started %q, want %q", k.started, want)
 	}
 }

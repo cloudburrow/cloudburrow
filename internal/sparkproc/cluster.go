@@ -15,6 +15,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // A Dataproc cluster (#2162) is a Spark standalone cluster in Docker: a
@@ -108,6 +110,9 @@ type Cluster struct {
 	label                       string
 	history                     string // the event logs' host directory
 	stopRelay                   func()
+	// published are the relay's host ports from the instance's range
+	// (#2376), freed by Delete.
+	published []int
 
 	mu          sync.Mutex
 	workers     []string // primary worker container names (-w-N), in order
@@ -298,16 +303,16 @@ func (d *Docker) StartCluster(ctx context.Context, spec ClusterSpec) (_ *Cluster
 	// components' web ports; and the instance's Cloud Storage, for the
 	// Hadoop connector, on gcsPort.
 	relays := []string{alias + ":18080", alias + ":18088"}
-	relayArgs = append(relayArgs, "-p", "127.0.0.1::18080", "-p", "127.0.0.1::18088")
+	publish := []string{"18080", "18088"}
 	for _, comp := range spec.Components {
 		if p, ok := componentPorts[comp]; ok {
-			relayArgs = append(relayArgs, "-p", "127.0.0.1::"+p.listen)
+			publish = append(publish, p.listen)
 			relays = append(relays, p.listen+"="+alias+":"+p.port)
 		}
 	}
 	if c.yarnEnabled() {
 		for _, p := range yarnPorts {
-			relayArgs = append(relayArgs, "-p", "127.0.0.1::"+p.port)
+			publish = append(publish, p.port)
 			target := alias
 			if p.key == "yarn" {
 				// The active ResourceManager's (of each master's on a
@@ -320,10 +325,20 @@ func (d *Docker) StartCluster(ctx context.Context, spec ClusterSpec) (_ *Cluster
 	if len(targets) > 2 {
 		relays = append(relays, gcsPort+"=@"+targets[2])
 	}
-	relayArgs = append(append(relayArgs, rt.Image, "/cb/relay.py", restTarget, storageTarget), relays...)
-	if out, err := d.docker(ctx, relayArgs...); err != nil {
+	// The host ports come from the instance's range when it has one
+	// (#2376), and go back to it with the cluster (Delete).
+	published, out, err := portrange.RunPublishing("127.0.0.1", publish, func(pubs []string) (string, error) {
+		a := append([]string(nil), relayArgs...)
+		for _, pub := range pubs {
+			a = append(a, "-p", pub)
+		}
+		a = append(append(a, rt.Image, "/cb/relay.py", restTarget, storageTarget), relays...)
+		return d.docker(ctx, a...)
+	}, func() { _, _ = d.docker(context.Background(), "rm", "-f", "-v", c.relay) })
+	if err != nil {
 		return nil, &Unavailable{Msg: "start the cluster's relay: " + out}
 	}
+	c.published = published
 	if err := d.waitReady(ctx, c.relay); err != nil {
 		return nil, &Unavailable{Msg: err.Error()}
 	}
@@ -669,6 +684,7 @@ func (c *Cluster) Delete() {
 	if c.stopRelay != nil {
 		c.stopRelay()
 	}
+	portrange.FreeAll(c.published)
 	if c.dir != "" {
 		_ = os.RemoveAll(c.dir)
 	}

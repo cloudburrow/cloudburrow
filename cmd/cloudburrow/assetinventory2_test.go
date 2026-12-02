@@ -66,23 +66,33 @@ func TestAssetRESTSourceListsAcrossLocations(t *testing.T) {
 		return restSource{}
 	}
 	ctx := context.Background()
+	list := func(d assetDeps, s restSource) []assetinv.Resource {
+		rs, err := d.restAssets(s)(ctx, "p1")
+		if err != nil {
+			t.Errorf("%s: %v", s.API, err)
+		}
+		return rs
+	}
 	got := map[string]string{}
 	for _, api := range []string{"secretmanager", "cloudtasks"} {
-		for _, r := range d.restAssets(find(api))(ctx, "p1") {
+		for _, r := range list(d, find(api)) {
 			got[r.Name] = r.AssetType + " " + r.Location + " " + r.Parent
 		}
 	}
 	logging := find("logging")
 	logging.Top = logging.Top[1:2] // its sinks
-	for _, r := range d.restAssets(logging)(ctx, "p1") {
+	for _, r := range list(d, logging) {
 		got[r.Name] = r.AssetType + " " + r.Location + " " + r.Parent
 	}
+	num := projectNumberName("p1")
 	want := map[string]string{
-		"//secretmanager.googleapis.com/projects/123/secrets/s1":                  "secretmanager.googleapis.com/Secret global ",
-		"//secretmanager.googleapis.com/projects/123/secrets/s1/versions/1":       "secretmanager.googleapis.com/SecretVersion global //secretmanager.googleapis.com/projects/123/secrets/s1",
-		"//cloudtasks.googleapis.com/projects/p1/locations/us-central1/queues/q1": "cloudtasks.googleapis.com/Queue us-central1 ",
-		"//cloudtasks.googleapis.com/projects/p1/locations/us-central1/queues/q2": "cloudtasks.googleapis.com/Queue us-central1 ",
-		"//logging.googleapis.com/projects/p1/sinks/to-bq":                        "logging.googleapis.com/LogSink global ",
+		"//secretmanager.googleapis.com/projects/123/secrets/s1":            "secretmanager.googleapis.com/Secret global ",
+		"//secretmanager.googleapis.com/projects/123/secrets/s1/versions/1": "secretmanager.googleapis.com/SecretVersion global //secretmanager.googleapis.com/projects/123/secrets/s1",
+		// Queues and sinks are named by project number, as Google's
+		// resource name format names them.
+		"//cloudtasks.googleapis.com/" + num + "/locations/us-central1/queues/q1": "cloudtasks.googleapis.com/Queue us-central1 ",
+		"//cloudtasks.googleapis.com/" + num + "/locations/us-central1/queues/q2": "cloudtasks.googleapis.com/Queue us-central1 ",
+		"//logging.googleapis.com/" + num + "/sinks/to-bq":                        "logging.googleapis.com/LogSink global ",
 	}
 	for n, w := range want {
 		if got[n] != w {
@@ -93,13 +103,13 @@ func TestAssetRESTSourceListsAcrossLocations(t *testing.T) {
 		t.Errorf("listed %v", got)
 	}
 	// The version's parent type is the secret's.
-	for _, r := range d.restAssets(find("secretmanager"))(ctx, "p1") {
+	for _, r := range list(d, find("secretmanager")) {
 		if r.AssetType == "secretmanager.googleapis.com/SecretVersion" && r.ParentType != "secretmanager.googleapis.com/Secret" {
 			t.Errorf("version parent type = %q", r.ParentType)
 		}
 	}
 	// A product with no base lists nothing.
-	if rs := (assetDeps{local: func(string) string { return "" }}).restAssets(find("redis"))(ctx, "p1"); len(rs) != 0 {
+	if rs := list(assetDeps{local: func(string) string { return "" }}, find("redis")); len(rs) != 0 {
 		t.Errorf("unserved product listed %d", len(rs))
 	}
 }
@@ -111,7 +121,7 @@ func TestRESTSourceTypesAreGoogles(t *testing.T) {
 	for _, x := range assetinv.GoogleTypes {
 		g[x] = true
 	}
-	for _, s := range restAssetSources {
+	for _, s := range append(append([]restSource(nil), restAssetSources...), restAssetSources3...) {
 		for _, ty := range s.types() {
 			if !g[ty] {
 				t.Errorf("%s reports %s, which GoogleTypes does not list", s.API, ty)

@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/vmrelay"
 )
 
@@ -174,10 +175,10 @@ func (s *Server) lbListenLocked(rel string) {
 			var pc net.PacketConn
 			var err error
 			if a := prev[port]; a != "" {
-				pc, err = net.ListenPacket("udp", a)
+				pc, err = portrange.ListenPacket("udp", a)
 			}
 			if pc == nil || err != nil {
-				pc, err = net.ListenPacket("udp", net.JoinHostPort(lbBind, "0"))
+				pc, err = portrange.ListenPacket("udp", net.JoinHostPort(lbBind, "0"))
 			}
 			if err != nil {
 				continue
@@ -187,10 +188,10 @@ func (s *Server) lbListenLocked(rel string) {
 			var ln net.Listener
 			var err error
 			if a := prev[port]; a != "" {
-				ln, err = net.Listen("tcp", a)
+				ln, err = portrange.Listen("tcp", a)
 			}
 			if ln == nil || err != nil {
-				ln, err = net.Listen("tcp", net.JoinHostPort(lbBind, "0"))
+				ln, err = portrange.Listen("tcp", net.JoinHostPort(lbBind, "0"))
 			}
 			if err != nil {
 				continue

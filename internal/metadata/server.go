@@ -3,7 +3,9 @@ package metadata
 import (
 	"context"
 	"crypto"
+	"crypto/sha256"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -18,6 +20,7 @@ import (
 
 	"github.com/cloudburrow/cloudburrow/internal/authplatform"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
 )
 
@@ -51,6 +54,14 @@ const TokenTTL = time.Hour
 // cloudburrow-host. The name the client dialed arrives as Host, and says
 // which account to name.
 const AccountHostPrefix = "cloudburrow-sa-"
+
+// AccountHostLabel is the first label of email's workload metadata host:
+// AccountHostPrefix and a hash of the email, a DNS label however long the
+// email is.
+func AccountHostLabel(email string) string {
+	sum := sha256.Sum256([]byte(strings.ToLower(email)))
+	return AccountHostPrefix + hex.EncodeToString(sum[:])[:16]
+}
 
 // AccountResolver names the service account a workload host's first label
 // stands for, or reports false for a label it never issued.
@@ -507,8 +518,7 @@ func (s *Server) text(w http.ResponseWriter, body string) {
 
 // Start binds the listener and begins serving. It does not block.
 func (s *Server) Start(ctx context.Context) error {
-	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", net.JoinHostPort(s.host, fmt.Sprint(s.port)))
+	ln, err := portrange.ListenContext(ctx, "tcp", net.JoinHostPort(s.host, fmt.Sprint(s.port)))
 	if err != nil {
 		return fmt.Errorf("bind metadata port %d: %w", s.port, err)
 	}

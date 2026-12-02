@@ -286,7 +286,7 @@ func (a iamAnalysis) snapshot(ctx context.Context, s assetScope, want *assetinv.
 	keep := func(t string) bool { return want.Matches(t) }
 	now := time.Now().UTC()
 	var out []assetinv.Resource
-	record := func(key string, rs []assetinv.Resource) error {
+	record := func(key string, rs []assetinv.Resource, failed map[string]bool) error {
 		as := make([]*assetpb.Asset, 0, len(rs))
 		for _, r := range rs {
 			x, err := r.Asset(now)
@@ -295,11 +295,13 @@ func (a iamAnalysis) snapshot(ctx context.Context, s assetScope, want *assetinv.
 			}
 			as = append(as, x)
 		}
-		// The snapshot holds every asset of each type the request keeps,
-		// and so records their deletions: a request filtered to some
-		// types (a history read of one asset) need not read every
-		// service to keep its types' history whole.
-		if err := hist.Record(key, as, now, want.Matches); err != nil {
+		// The snapshot holds every asset of each type the request keeps
+		// whose source read its service, and so records their deletions
+		// (#2366): updates and deletes reach the history and the feeds
+		// from every source, while a type left out of the request, or
+		// one whose source failed, keeps its last versions.
+		covers := func(t string) bool { return want.Matches(t) && !failed[t] }
+		if err := hist.Record(key, as, now, covers); err != nil {
 			return apierror.Internal(err, "record the asset history")
 		}
 		out = append(out, rs...)
@@ -307,7 +309,8 @@ func (a iamAnalysis) snapshot(ctx context.Context, s assetScope, want *assetinv.
 	}
 	for _, p := range s.projects {
 		rs := a.hierarchyAssets(ctx, "projects/"+p, keep)
-		rs = append(rs, inv.reg.Project(ctx, p, keep)...)
+		srs, failed := inv.reg.ProjectStatus(ctx, p, keep)
+		rs = append(rs, srs...)
 		anc := a.projectAncestors(p)
 		for i := range rs {
 			if rs[i].Ancestors == nil {
@@ -320,19 +323,21 @@ func (a iamAnalysis) snapshot(ctx context.Context, s assetScope, want *assetinv.
 				rs[i].ParentType = "cloudresourcemanager.googleapis.com/Project"
 			}
 		}
-		if err := record("projects/"+p, rs); err != nil {
+		if err := record("projects/"+p, rs, failed); err != nil {
 			return nil, err
 		}
 	}
 	for _, c := range s.containers {
 		rs := a.hierarchyAssets(ctx, c, keep)
+		crs, failed := inv.reg.ContainerStatus(ctx, c, keep)
+		rs = append(rs, crs...)
 		anc := a.containerAncestors(c)
 		for i := range rs {
 			if rs[i].Ancestors == nil {
 				rs[i].Ancestors = anc
 			}
 		}
-		if err := record(c, rs); err != nil {
+		if err := record(c, rs, failed); err != nil {
 			return nil, err
 		}
 	}
@@ -577,6 +582,9 @@ func (a iamAnalysis) listAssets(r *http.Request, parent string) (any, error) {
 	}
 	var recs []*assetpb.Asset
 	for _, x := range all {
+		if !assetinv.Listed(x.GetAssetType()) {
+			continue
+		}
 		recs = append(recs, assetinv.Content(x, ct, rels)...)
 	}
 	resp := &assetpb.ListAssetsResponse{ReadTime: timestamppb.New(now)}
@@ -925,6 +933,9 @@ func (a iamAnalysis) searchResources(r *http.Request, scope string) (any, error)
 	}
 	var results []*assetpb.ResourceSearchResult
 	for _, x := range rs {
+		if !assetinv.Searched(x.AssetType) {
+			continue
+		}
 		res := x.SearchResult()
 		if query.Matches(assetinv.SearchDoc(res)) {
 			results = append(results, res)
@@ -1019,7 +1030,7 @@ func (a iamAnalysis) searchPolicies(r *http.Request, scope string) (any, error) 
 	var results []*assetpb.IamPolicySearchResult
 	for _, x := range rs {
 		pol := assetinv.Policy(x.IAMPolicy)
-		if pol == nil || len(pol.GetBindings()) == 0 {
+		if pol == nil || len(pol.GetBindings()) == 0 || !assetinv.Searched(x.AssetType) {
 			continue
 		}
 		res := &assetpb.IamPolicySearchResult{Resource: x.Name, AssetType: x.AssetType}
@@ -1119,6 +1130,8 @@ func (a iamAnalysis) hierarchyAssets(ctx context.Context, container string, keep
 		}
 		add(pr)
 		out = append(out, a.tagAssets(reg, []string{"projects/" + id, "projects/" + num}, id)...)
+		out = append(out, a.bindingAssets(reg, container, id)...)
+		out = append(out, a.lienAssets(reg, id)...)
 	case strings.HasPrefix(container, "folders/"):
 		f, err := reg.Folder(container)
 		if err != nil {
@@ -1134,6 +1147,7 @@ func (a iamAnalysis) hierarchyAssets(ctx context.Context, container string, keep
 			Data: data, Parent: iameval.CRMPrefix + f.Parent, ParentType: ptype, Version: "v1", DiscoveryName: "Folder",
 			DiscoveryURI: crmDiscovery + "v1/rest", DisplayName: f.DisplayName, State: string(f.State),
 			IAMPolicy: src.Policy(f.Name), OrgPolicies: a.orgPolicies(f.Name)})
+		out = append(out, a.bindingAssets(reg, container, "")...)
 	case container == resourcemanager.OrganizationName:
 		data := map[string]any{"name": container, "displayName": resourcemanager.OrganizationDomain,
 			"owner":        map[string]any{"directoryCustomerId": resourcemanager.OrganizationCustomerID},
@@ -1143,6 +1157,7 @@ func (a iamAnalysis) hierarchyAssets(ctx context.Context, container string, keep
 			DisplayName: resourcemanager.OrganizationDomain, State: "ACTIVE",
 			IAMPolicy: src.Policy(container), OrgPolicies: a.orgPolicies(container)})
 		out = append(out, a.tagAssets(reg, []string{container}, "")...)
+		out = append(out, a.bindingAssets(reg, container, "")...)
 	}
 	_ = ctx
 	var kept []assetinv.Resource
@@ -1216,6 +1231,51 @@ func (a iamAnalysis) tagAssets(reg *resourcemanager.Registry, parents []string, 
 				Version: "v3", DiscoveryName: "TagValue", DiscoveryURI: crmDiscovery + "v3/rest", DisplayName: v.GetShortName(),
 				IAMPolicy: src.Policy(v.GetName())})
 		}
+	}
+	return out
+}
+
+// bindingAssets are the tag bindings under a container
+// (cloudresourcemanager.googleapis.com/TagBinding, v3, #2366): a
+// project's are those on it and on its other resources, each its own
+// asset, //cloudresourcemanager.googleapis.com/tagBindings/{binding}.
+func (a iamAnalysis) bindingAssets(reg *resourcemanager.Registry, container, project string) []assetinv.Resource {
+	bs, err := reg.TagBindingsOf(container)
+	if err != nil {
+		return nil
+	}
+	var out []assetinv.Resource
+	for _, b := range bs {
+		bb, _ := protojson.Marshal(b)
+		var d map[string]any
+		_ = json.Unmarshal(bb, &d)
+		r := assetinv.Resource{Name: iameval.CRMPrefix + b.GetName(), AssetType: "cloudresourcemanager.googleapis.com/TagBinding",
+			Project: project, Data: d, Version: "v3", DiscoveryName: "TagBinding", DiscoveryURI: crmDiscovery + "v3/rest"}
+		if !strings.HasPrefix(container, "projects/") {
+			r.Parent = iameval.CRMPrefix + container
+			r.ParentType = "cloudresourcemanager.googleapis.com/Folder"
+			if strings.HasPrefix(container, "organizations/") {
+				r.ParentType = "cloudresourcemanager.googleapis.com/Organization"
+			}
+		}
+		out = append(out, r)
+	}
+	return out
+}
+
+// lienAssets are a project's liens (cloudresourcemanager.googleapis.com/Lien,
+// v3, #2366), named //cloudresourcemanager.googleapis.com/liens/{id}.
+// Google keeps them out of listing, export and feeds: search finds them.
+func (a iamAnalysis) lienAssets(reg *resourcemanager.Registry, project string) []assetinv.Resource {
+	ls, err := reg.Liens("projects/" + project)
+	if err != nil {
+		return nil
+	}
+	var out []assetinv.Resource
+	for _, l := range ls {
+		out = append(out, assetinv.Resource{Name: iameval.CRMPrefix + l.Name, AssetType: "cloudresourcemanager.googleapis.com/Lien",
+			Project: project, Data: toMap(l), Version: "v3", DiscoveryName: "Lien", DiscoveryURI: crmDiscovery + "v3/rest",
+			Description: l.Reason})
 	}
 	return out
 }

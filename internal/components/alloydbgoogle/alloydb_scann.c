@@ -73,6 +73,24 @@
 #include "utils/guc.h"
 #include "utils/lsyscache.h"
 #include "utils/rel.h"
+#include "catalog/pg_am.h"
+#include "commands/explain.h"
+#if PG_VERSION_NUM >= 180000
+#include "commands/explain_format.h"
+#include "commands/explain_state.h"
+#endif
+#include "executor/executor.h"
+#include "nodes/extensible.h"
+#include "nodes/nodeFuncs.h"
+#include "nodes/tidbitmap.h"
+#include "optimizer/cost.h"
+#include "optimizer/optimizer.h"
+#include "optimizer/pathnode.h"
+#include "optimizer/paths.h"
+#include "optimizer/plancat.h"
+#include "optimizer/restrictinfo.h"
+#include "utils/hsearch.h"
+#include "utils/ruleutils.h"
 
 PG_MODULE_MAGIC;
 
@@ -139,6 +157,7 @@ static bool enable_index_maintenance = true;
 static int	maintenance_naptime = 60;
 static int	max_background_workers = 1;
 static int	max_allowed_num_levels = 2;
+static bool enable_pca = true;
 
 /*
  * The partitions the next build makes, when maintenance sets them
@@ -951,6 +970,546 @@ scann_utility(PlannedStmt *pstmt, const char *queryString, bool readOnlyTree,
 		standard_ProcessUtility(pstmt, queryString, readOnlyTree, context, params, queryEnv, dest, qc);
 }
 
+/* ---- Filtered vector search: inline and adaptive filtering ---- */
+
+/*
+ * Inline filtering (ai/filtered-vector-search-overview, read 2026-12-02):
+ * a nearest-neighbour search of a ScaNN index whose table's filter a
+ * B-tree (or other bitmap-capable) index answers is planned, besides
+ * PostgreSQL's pre-filtering (a Bitmap Heap Scan sorted) and
+ * post-filtering (the ScaNN Index Scan with a Filter), as a "Custom Scan
+ * (vector scan)" whose child is the filter's Bitmap Index Scan: its
+ * Execution Strategy is "Bitmap assisted vector Scan on <index>". It runs
+ * the bitmap index scan once, then the ScaNN search, keeping each
+ * candidate whose row is in the bitmap, so only those rows' remaining
+ * filters are evaluated. The planner chooses among the three by cost, as
+ * the page says: a filter keeping a moderate share of the rows makes the
+ * inline scan cheapest.
+ *
+ * Adaptive filtering (ai/activate-adaptive-filtering, Preview, behind
+ * scann.enable_preview_features): at execution the scan counts the
+ * bitmap's rows and, when there are no more of them than the ScaNN search
+ * would read, pre-filters instead: it reads the bitmap's rows and returns
+ * them by exact distance.
+ */
+
+/* The bitmap's rows: a block's offsets, or the whole block when lossy. */
+typedef struct VsBlock
+{
+	BlockNumber blk;
+	bool		lossy;
+	bool		recheck;
+	uint8		bits[MaxHeapTuplesPerPage / 8 + 1];
+} VsBlock;
+
+typedef struct VsRow
+{
+	double		dist;
+	HeapTuple	tup;
+} VsRow;
+
+typedef struct VectorScanState
+{
+	CustomScanState css;
+	PlanState  *index;			/* the ScaNN Index Scan */
+	PlanState  *bitmap;			/* the filter's Bitmap Index Scan */
+	ExprState  *orderby;		/* the distance */
+	ExprState  *recheck;		/* the bitmap's conditions, for lossy pages */
+	HTAB	   *blocks;
+	bool		started;
+	bool		prefilter;
+	bool		adaptive_ran;
+	int64		bitmap_rows;
+	int64		threshold;
+	VsRow	   *rows;
+	int64		nrows;
+	int64		next;
+	TupleTableSlot *heap;		/* pre-filtering's fetched rows */
+} VectorScanState;
+
+static set_rel_pathlist_hook_type prev_rel_pathlist = NULL;
+static CustomPathMethods vs_path_methods;
+static CustomScanMethods vs_scan_methods;
+static CustomExecMethods vs_exec_methods;
+
+/* The clauses of rel's filter index's first column answers, as IndexClauses. */
+static List *
+vs_index_clauses(RelOptInfo *rel, IndexOptInfo *idx)
+{
+	List	   *out = NIL;
+	ListCell   *lc;
+
+	if (idx->ncolumns < 1 || idx->indexkeys[0] <= 0 || idx->indpred != NIL)
+		return NIL;
+	foreach(lc, rel->baserestrictinfo)
+	{
+		RestrictInfo *ri = lfirst_node(RestrictInfo, lc);
+		OpExpr	   *op;
+		Node	   *l,
+				   *r;
+		IndexClause *ic;
+
+		if (ri->pseudoconstant || !IsA(ri->clause, OpExpr))
+			continue;
+		op = (OpExpr *) ri->clause;
+		if (list_length(op->args) != 2)
+			continue;
+		l = strip_implicit_coercions(linitial(op->args));
+		r = (Node *) lsecond(op->args);
+		if (!IsA(l, Var) || ((Var *) l)->varno != rel->relid || ((Var *) l)->varattno != idx->indexkeys[0] ||
+			contain_var_clause(r) || contain_volatile_functions(r) ||
+			!op_in_opfamily(op->opno, idx->opfamily[0]))
+			continue;
+		ic = makeNode(IndexClause);
+		ic->rinfo = ri;
+		ic->indexquals = list_make1(ri);
+		ic->lossy = false;
+		ic->indexcol = 0;
+		ic->indexcols = NIL;
+		out = lappend(out, ic);
+	}
+	return out;
+}
+
+static void
+vs_rel_pathlist(PlannerInfo *root, RelOptInfo *rel, Index rti, RangeTblEntry *rte)
+{
+	Oid			scann_am;
+	IndexPath  *ann = NULL;
+	IndexPath  *filter = NULL;
+	ListCell   *lc;
+	CustomPath *cp;
+	BitmapHeapPath *bhp;
+	double		s;
+	Cost		run;
+
+	if (prev_rel_pathlist)
+		prev_rel_pathlist(root, rel, rti, rte);
+	if (rel->reloptkind != RELOPT_BASEREL || rte->rtekind != RTE_RELATION || rel->baserestrictinfo == NIL ||
+		!enable_bitmapscan || !enable_indexscan)
+		return;
+	scann_am = get_index_am_oid("scann", true);
+	if (!OidIsValid(scann_am))
+		return;
+	foreach(lc, rel->pathlist)
+	{
+		Path	   *p = (Path *) lfirst(lc);
+
+		if (IsA(p, IndexPath) && p->param_info == NULL && ((IndexPath *) p)->indexinfo->relam == scann_am &&
+			((IndexPath *) p)->indexorderbys != NIL && p->pathkeys != NIL)
+		{
+			ann = (IndexPath *) p;
+			break;
+		}
+	}
+	if (ann == NULL)
+		return;
+	foreach(lc, rel->indexlist)
+	{
+		IndexOptInfo *idx = (IndexOptInfo *) lfirst(lc);
+		List	   *clauses;
+		IndexPath  *ip;
+
+		if (idx->relam == scann_am || !idx->amhasgetbitmap)
+			continue;
+		clauses = vs_index_clauses(rel, idx);
+		if (clauses == NIL)
+			continue;
+		ip = create_index_path(root, idx, clauses, NIL, NIL, NIL, ForwardScanDirection, false, NULL, 1.0, false);
+		if (filter == NULL || ip->indexselectivity < filter->indexselectivity)
+			filter = ip;
+	}
+	if (filter == NULL)
+		return;
+	bhp = create_bitmap_heap_path(root, rel, (Path *) filter, NULL, 1.0, 0);
+
+	/*
+	 * The cost: the bitmap index scan's, then the ScaNN search's, whose
+	 * heap fetches and filter are paid only for the bitmap's share of the
+	 * candidates.
+	 */
+	s = Max(Min(filter->indexselectivity, 1.0), 0.0);
+	run = ann->path.total_cost - ann->path.startup_cost;
+	cp = makeNode(CustomPath);
+	cp->path.pathtype = T_CustomScan;
+	cp->path.parent = rel;
+	cp->path.pathtarget = rel->reltarget;
+	cp->path.param_info = NULL;
+	cp->path.parallel_aware = false;
+	cp->path.parallel_safe = rel->consider_parallel;
+	cp->path.parallel_workers = 0;
+	cp->path.rows = ann->path.rows;
+	cp->path.startup_cost = ann->path.startup_cost * (0.5 + 0.5 * s) + filter->indextotalcost;
+	cp->path.total_cost = cp->path.startup_cost + run * (0.1 + 0.9 * s);
+	cp->path.pathkeys = ann->path.pathkeys;
+#ifdef CUSTOMPATH_SUPPORT_PROJECTION
+	cp->flags = CUSTOMPATH_SUPPORT_PROJECTION;
+#else
+	cp->flags = 0;
+#endif
+	cp->custom_paths = list_make2(ann, bhp);
+	cp->custom_private = list_make1(makeFloat(psprintf("%g", root->limit_tuples)));
+	cp->methods = &vs_path_methods;
+	add_path(rel, &cp->path);
+}
+
+static Plan *
+vs_plan_path(PlannerInfo *root, RelOptInfo *rel, CustomPath *best_path, List *tlist, List *clauses, List *custom_plans)
+{
+	CustomScan *cs = makeNode(CustomScan);
+	IndexPath  *ann = (IndexPath *) linitial(best_path->custom_paths);
+	BitmapHeapPath *bhp = (BitmapHeapPath *) lsecond(best_path->custom_paths);
+	IndexPath  *filter = (IndexPath *) bhp->bitmapqual;
+	Plan	   *index = (Plan *) linitial(custom_plans);
+	Plan	   *heapscan = (Plan *) lsecond(custom_plans);
+	List	   *covered = NIL;
+	List	   *rest;
+	ListCell   *lc;
+
+	foreach(lc, filter->indexclauses)
+		covered = lappend(covered, ((IndexClause *) lfirst(lc))->rinfo);
+	rest = list_difference_ptr(clauses, covered);
+	/* The ScaNN scan returns its candidates unfiltered; this scan filters. */
+	index->qual = NIL;
+	cs->scan.plan.targetlist = tlist;
+	cs->scan.plan.qual = extract_actual_clauses(rest, false);
+	cs->scan.scanrelid = rel->relid;
+	cs->flags = best_path->flags;
+	/* The bitmap heap scan's child is the Bitmap Index Scan. */
+	cs->custom_plans = list_make2(index, heapscan->lefttree);
+	cs->custom_exprs = lcons(linitial(ann->indexorderbys), extract_actual_clauses(covered, false));
+	cs->custom_private = lappend(list_copy(best_path->custom_private), makeInteger((int) ann->indexinfo->indexoid));
+	cs->custom_scan_tlist = NIL;
+	cs->methods = &vs_scan_methods;
+	return &cs->scan.plan;
+}
+
+static Node *
+vs_create_state(CustomScan *cscan)
+{
+	VectorScanState *s = (VectorScanState *) newNode(sizeof(VectorScanState), T_CustomScanState);
+
+	s->css.methods = &vs_exec_methods;
+#if PG_VERSION_NUM >= 160000
+	s->css.slotOps = &TTSOpsBufferHeapTuple;
+#endif
+	return (Node *) s;
+}
+
+static void
+vs_begin(CustomScanState *node, EState *estate, int eflags)
+{
+	VectorScanState *s = (VectorScanState *) node;
+	CustomScan *cs = (CustomScan *) node->ss.ps.plan;
+
+	s->index = ExecInitNode((Plan *) linitial(cs->custom_plans), estate, eflags);
+	s->bitmap = ExecInitNode((Plan *) lsecond(cs->custom_plans), estate, eflags);
+	/* EXPLAIN shows the Bitmap Index Scan alone under the vector scan. */
+	node->custom_ps = list_make1(s->bitmap);
+	s->orderby = ExecInitExpr((Expr *) linitial(cs->custom_exprs), &node->ss.ps);
+	s->recheck = ExecInitQual(list_delete_first(list_copy(cs->custom_exprs)), &node->ss.ps);
+	s->heap = table_slot_create(node->ss.ss_currentRelation, &estate->es_tupleTable);
+	s->blocks = NULL;
+	s->started = false;
+	s->prefilter = false;
+	s->adaptive_ran = false;
+	s->rows = NULL;
+	s->nrows = s->next = 0;
+	s->bitmap_rows = 0;
+}
+
+/* Reads the filter's bitmap into s->blocks, counting its rows. */
+static void
+vs_read_bitmap(VectorScanState *s)
+{
+	TIDBitmap  *tbm = (TIDBitmap *) MultiExecProcNode(s->bitmap);
+	HASHCTL		ctl;
+	Relation	rel = s->css.ss.ss_currentRelation;
+	double		per_page = Max(1.0, rel->rd_rel->relpages > 0 && rel->rd_rel->reltuples > 0 ?
+							   rel->rd_rel->reltuples / rel->rd_rel->relpages : MaxHeapTuplesPerPage);
+#if PG_VERSION_NUM >= 180000
+	TBMPrivateIterator *it;
+	TBMIterateResult res;
+	OffsetNumber offs[MaxHeapTuplesPerPage];
+#else
+	TBMIterator *it;
+	TBMIterateResult *res;
+#endif
+
+	memset(&ctl, 0, sizeof(ctl));
+	ctl.keysize = sizeof(BlockNumber);
+	ctl.entrysize = sizeof(VsBlock);
+	ctl.hcxt = CurrentMemoryContext;
+	s->blocks = hash_create("vector scan bitmap", 1024, &ctl, HASH_ELEM | HASH_BLOBS | HASH_CONTEXT);
+	if (tbm == NULL || !IsA(tbm, TIDBitmap))
+		return;
+#if PG_VERSION_NUM >= 180000
+	it = tbm_begin_private_iterate(tbm);
+	while (tbm_private_iterate(it, &res))
+	{
+		VsBlock    *b = hash_search(s->blocks, &res.blockno, HASH_ENTER, NULL);
+
+		memset(b->bits, 0, sizeof(b->bits));
+		b->lossy = res.lossy;
+		b->recheck = res.recheck;
+		if (res.lossy)
+			s->bitmap_rows += (int64) per_page;
+		else
+		{
+			int			n = tbm_extract_page_tuple(&res, offs, MaxHeapTuplesPerPage);
+
+			for (int i = 0; i < n; i++)
+				b->bits[offs[i] / 8] |= 1 << (offs[i] % 8);
+			s->bitmap_rows += n;
+		}
+	}
+	tbm_end_private_iterate(it);
+#else
+	it = tbm_begin_iterate(tbm);
+	while ((res = tbm_iterate(it)) != NULL)
+	{
+		VsBlock    *b = hash_search(s->blocks, &res->blockno, HASH_ENTER, NULL);
+
+		memset(b->bits, 0, sizeof(b->bits));
+		b->lossy = res->ntuples < 0;
+		b->recheck = res->recheck;
+		if (b->lossy)
+			s->bitmap_rows += (int64) per_page;
+		else
+		{
+			for (int i = 0; i < res->ntuples; i++)
+				b->bits[res->offsets[i] / 8] |= 1 << (res->offsets[i] % 8);
+			s->bitmap_rows += res->ntuples;
+		}
+	}
+	tbm_end_iterate(it);
+#endif
+	tbm_free(tbm);
+}
+
+/* Whether tid is in the bitmap; *recheck, whether its conditions need evaluating. */
+static bool
+vs_in_bitmap(VectorScanState *s, ItemPointer tid, bool *recheck)
+{
+	BlockNumber blk = ItemPointerGetBlockNumber(tid);
+	OffsetNumber off = ItemPointerGetOffsetNumber(tid);
+	VsBlock    *b = hash_search(s->blocks, &blk, HASH_FIND, NULL);
+
+	if (b == NULL)
+		return false;
+	*recheck = b->lossy || b->recheck;
+	return b->lossy || (off < MaxHeapTuplesPerPage + 1 && (b->bits[off / 8] & (1 << (off % 8))) != 0);
+}
+
+static int
+vs_row_cmp(const void *a, const void *b)
+{
+	double		x = ((const VsRow *) a)->dist;
+	double		y = ((const VsRow *) b)->dist;
+
+	return x < y ? -1 : x > y ? 1 : 0;
+}
+
+/* Pre-filtering: the bitmap's visible rows that pass its conditions, by distance. */
+static void
+vs_prefilter(VectorScanState *s)
+{
+	CustomScanState *node = &s->css;
+	EState	   *estate = node->ss.ps.state;
+	ExprContext *econtext = node->ss.ps.ps_ExprContext;
+	Relation	rel = node->ss.ss_currentRelation;
+	HASH_SEQ_STATUS st;
+	VsBlock    *b;
+	int64		cap = 64;
+
+	s->rows = palloc(sizeof(VsRow) * cap);
+	hash_seq_init(&st, s->blocks);
+	while ((b = hash_seq_search(&st)) != NULL)
+	{
+		for (OffsetNumber off = FirstOffsetNumber; off <= MaxHeapTuplesPerPage; off++)
+		{
+			ItemPointerData tid;
+			bool		isnull;
+			Datum		d;
+
+			if (!b->lossy && (b->bits[off / 8] & (1 << (off % 8))) == 0)
+				continue;
+			ItemPointerSet(&tid, b->blk, off);
+			if (!table_tuple_fetch_row_version(rel, &tid, estate->es_snapshot, s->heap))
+				continue;
+			CHECK_FOR_INTERRUPTS();
+			ResetExprContext(econtext);
+			/*
+			 * The expressions are compiled for the scan slot's kind (a
+			 * virtual slot before PostgreSQL 16), so they read the row
+			 * from it, not from the heap slot.
+			 */
+			ExecCopySlot(node->ss.ss_ScanTupleSlot, s->heap);
+			econtext->ecxt_scantuple = node->ss.ss_ScanTupleSlot;
+			if ((b->lossy || b->recheck) && s->recheck && !ExecQual(s->recheck, econtext))
+				continue;
+			d = ExecEvalExpr(s->orderby, econtext, &isnull);
+			if (isnull)
+				continue;
+			if (s->nrows == cap)
+			{
+				cap *= 2;
+				s->rows = repalloc_huge(s->rows, sizeof(VsRow) * cap);
+			}
+			s->rows[s->nrows].dist = DatumGetFloat8(d);
+			s->rows[s->nrows].tup = ExecCopySlotHeapTuple(s->heap);
+			s->nrows++;
+		}
+	}
+	qsort(s->rows, s->nrows, sizeof(VsRow), vs_row_cmp);
+}
+
+static TupleTableSlot *
+vs_next(ScanState *ss)
+{
+	VectorScanState *s = (VectorScanState *) ss;
+	ExprContext *econtext = ss->ps.ps_ExprContext;
+	TupleTableSlot *slot = ss->ss_ScanTupleSlot;
+
+	if (!s->started)
+	{
+		CustomScan *cs = (CustomScan *) ss->ps.plan;
+		Oid			indexoid = (Oid) intVal(llast(cs->custom_private));
+		Relation	index = index_open(indexoid, AccessShareLock);
+		int			lists = index_lists(index);
+		double		reltuples = ss->ss_currentRelation->rd_rel->reltuples;
+
+		index_close(index, AccessShareLock);
+		s->started = true;
+		vs_read_bitmap(s);
+		/* Adaptive filtering: as many rows as the search reads, or fewer. */
+		s->threshold = lists > 0 && reltuples > 0 ? (int64) ceil(reltuples * leaves_to_search(lists) / (double) lists) : 0;
+		s->prefilter = enable_preview_features && s->bitmap_rows <= s->threshold;
+		s->adaptive_ran = enable_preview_features;
+		if (s->prefilter)
+			vs_prefilter(s);
+	}
+	if (s->prefilter)
+	{
+		if (s->next >= s->nrows)
+			return ExecClearTuple(slot);
+		ExecForceStoreHeapTuple(s->rows[s->next++].tup, slot, false);
+		return slot;
+	}
+	for (;;)
+	{
+		TupleTableSlot *r;
+		TupleTableSlot *cand;
+		bool		recheck = false;
+
+		CHECK_FOR_INTERRUPTS();
+		r = ExecProcNode(s->index);
+		if (TupIsNull(r))
+			return ExecClearTuple(slot);
+		cand = ((ScanState *) s->index)->ss_ScanTupleSlot;
+		if (!vs_in_bitmap(s, &cand->tts_tid, &recheck))
+			continue;
+		ExecCopySlot(slot, cand);
+		slot->tts_tid = cand->tts_tid;
+		if (recheck && s->recheck)
+		{
+			ResetExprContext(econtext);
+			econtext->ecxt_scantuple = slot;
+			if (!ExecQual(s->recheck, econtext))
+				continue;
+		}
+		return slot;
+	}
+}
+
+static bool
+vs_recheck(ScanState *ss, TupleTableSlot *slot)
+{
+	return true;
+}
+
+static TupleTableSlot *
+vs_exec(CustomScanState *node)
+{
+	return ExecScan(&node->ss, vs_next, vs_recheck);
+}
+
+static void
+vs_end(CustomScanState *node)
+{
+	VectorScanState *s = (VectorScanState *) node;
+
+	ExecEndNode(s->index);
+	ExecEndNode(s->bitmap);
+}
+
+static void
+vs_rescan(CustomScanState *node)
+{
+	VectorScanState *s = (VectorScanState *) node;
+
+	ExecReScan(s->index);
+	ExecReScan(s->bitmap);
+	if (s->blocks)
+		hash_destroy(s->blocks);
+	s->blocks = NULL;
+	s->started = false;
+	s->prefilter = false;
+	s->nrows = s->next = 0;
+	s->bitmap_rows = 0;
+}
+
+static void
+vs_explain(CustomScanState *node, List *ancestors, ExplainState *es)
+{
+	VectorScanState *s = (VectorScanState *) node;
+	CustomScan *cs = (CustomScan *) node->ss.ps.plan;
+	Oid			indexoid = (Oid) intVal(llast(cs->custom_private));
+	double		limit = floatVal(linitial(cs->custom_private));
+	List	   *context = set_deparse_context_plan(es->deparse_cxt, &cs->scan.plan, ancestors);
+	char	   *index = get_rel_name(indexoid);
+
+	if (es->analyze && s->started && s->prefilter)
+		ExplainPropertyText("Execution Strategy", psprintf("Pre-filtering on %s", RelationGetRelationName(node->ss.ss_currentRelation)), es);
+	else
+		ExplainPropertyText("Execution Strategy", psprintf("Bitmap assisted vector Scan on %s", index ? index : "?"), es);
+	ExplainPropertyText("Order By", deparse_expression(linitial(cs->custom_exprs), context, false, false), es);
+	if (limit > 0)
+		ExplainPropertyInteger("Limit", NULL, (int64) limit, es);
+	if (es->analyze && s->started)
+		ExplainPropertyInteger("Bitmap Rows", NULL, s->bitmap_rows, es);
+}
+
+
+/*
+ * vector's evaluate_query_recall (vector--0.8.5--0.8.5.google-1.sql) plans
+ * each run with one index method's vector indexes alone, or none for the
+ * ground truth: scann_internal.recall_index_method, set for the run, names
+ * it ("none"); other vector index methods' indexes are not considered.
+ */
+static get_relation_info_hook_type prev_relation_info = NULL;
+static char *recall_index_method = NULL;
+
+static void
+recall_relation_info(PlannerInfo *root, Oid relid, bool inhparent, RelOptInfo *rel)
+{
+	ListCell   *lc;
+
+	if (prev_relation_info)
+		prev_relation_info(root, relid, inhparent, rel);
+	if (recall_index_method == NULL || recall_index_method[0] == '\0')
+		return;
+	foreach(lc, rel->indexlist)
+	{
+		IndexOptInfo *idx = (IndexOptInfo *) lfirst(lc);
+		char	   *am = get_am_name(idx->relam);
+
+		if (am && (strcmp(am, "scann") == 0 || strcmp(am, "hnsw") == 0 || strcmp(am, "ivfflat") == 0 ||
+				   strcmp(am, "ivf") == 0) && strcmp(am, recall_index_method) != 0)
+			rel->indexlist = foreach_delete_current(rel->indexlist, lc);
+	}
+}
+
 /* scann.allow_blocked_operations: AlloyDB's superusers alone. */
 static bool
 check_blocked(bool *newval, void **extra, GucSource source)
@@ -993,6 +1552,13 @@ _PG_init(void)
 							&num_search_threads, 2, 1, 100, PGC_USERSET, 0, NULL, NULL, NULL);
 	DefineCustomIntVariable("scann.max_num_leaves_to_search_pct", "Most leaves, in percent, a relaxed_order search reads", NULL,
 							&max_num_leaves_to_search_pct, 15, 0, 100, PGC_USERSET, 0, NULL, NULL, NULL);
+	/*
+	 * scann-index-reference: PCA's dimension reduction at index creation,
+	 * on by default. Accepted; the index keeps whole vectors (no PCA), so
+	 * off changes nothing.
+	 */
+	DefineCustomBoolVariable("scann.enable_pca", "Reduces the dimensions of the embeddings a ScaNN index is built from (PCA)", NULL,
+							 &enable_pca, true, PGC_USERSET, 0, NULL, NULL, NULL);
 	DefineCustomEnumVariable("scann.satisfy_limit", "relaxed_order: search past num_leaves_to_search until the LIMIT is met", NULL,
 							 &satisfy_limit, 0, satisfy_limit_options, PGC_USERSET, 0, NULL, NULL, NULL);
 	DefineCustomBoolVariable("scann.allow_blocked_operations", "Allows ScaNN index builds AlloyDB blocks", NULL,
@@ -1018,6 +1584,26 @@ _PG_init(void)
 
 	prev_utility = ProcessUtility_hook;
 	ProcessUtility_hook = scann_utility;
+
+	DefineCustomStringVariable("scann_internal.recall_index_method", "The vector index method evaluate_query_recall's run plans with", NULL,
+							   &recall_index_method, "", PGC_USERSET, GUC_NO_SHOW_ALL | GUC_NOT_IN_SAMPLE, NULL, NULL, NULL);
+	prev_relation_info = get_relation_info_hook;
+	get_relation_info_hook = recall_relation_info;
+
+	/* Filtered vector search's inline filtering (vs_rel_pathlist). */
+	vs_path_methods.CustomName = "vector scan";
+	vs_path_methods.PlanCustomPath = vs_plan_path;
+	vs_scan_methods.CustomName = "vector scan";
+	vs_scan_methods.CreateCustomScanState = vs_create_state;
+	vs_exec_methods.CustomName = "vector scan";
+	vs_exec_methods.BeginCustomScan = vs_begin;
+	vs_exec_methods.ExecCustomScan = vs_exec;
+	vs_exec_methods.EndCustomScan = vs_end;
+	vs_exec_methods.ReScanCustomScan = vs_rescan;
+	vs_exec_methods.ExplainCustomScan = vs_explain;
+	RegisterCustomScanMethods(&vs_scan_methods);
+	prev_rel_pathlist = set_rel_pathlist_hook;
+	set_rel_pathlist_hook = vs_rel_pathlist;
 
 	if (process_shared_preload_libraries_in_progress && enable_index_maintenance && max_background_workers > 0)
 	{

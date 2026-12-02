@@ -14,3 +14,14 @@ case "$major" in
 	mv "$ext/google_columnar_engine--10.6.sql" "$ext/google_columnar_engine--10.5.sql"
 	;;
 esac
+# vector: AlloyDB's pgvector is "0.8.5.google-1" (reference/extensions), and
+# ai/measure-vector-query-recall installs "0.8.0.google-3", the first with
+# evaluate_query_recall. Both are pgvector 0.8.5 (0.8.0 to 0.8.5's update
+# scripts are empty) with vector--0.8.5--0.8.5.google-1.sql's recall
+# evaluator; 0.8.5 updates to either's successor.
+if [ -f "$ext/vector--0.8.5.sql" ]; then
+	sed '/^\\echo/d' "$ext/vector--0.8.5.sql" "$ext/vector--0.8.5--0.8.5.google-1.sql" >"$ext/vector--0.8.5.google-1.sql"
+	cp "$ext/vector--0.8.5.google-1.sql" "$ext/vector--0.8.0.google-3.sql"
+	printf '%s\n' "-- 0.8.0.google-3 and 0.8.5.google-1 have the same objects (versions.sh)." >"$ext/vector--0.8.0.google-3--0.8.5.google-1.sql"
+	sed -i "s/^default_version = .*/default_version = '0.8.5.google-1'/" "$ext/vector.control"
+fi

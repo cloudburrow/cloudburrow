@@ -177,6 +177,11 @@ var ProvidedFlexNames = map[string]string{
 	"Bigtable_Change_Streams_to_HBase": "v2/bigtable-changestreams-to-hbase",
 	// Managed I/O between the connectors CloudBurrow serves.
 	"Managed_IO_to_Managed_IO": "v2/managed-io-to-managed-io",
+	// Synthetic CDC traffic into Spanner or a Cloud SQL for MySQL
+	// database's shards (#2256): its last stage, a keyed stateful DoFn
+	// with the schema as a side input, runs once the runner adds such a
+	// stage to its Flink job (FlinkStreamingPortablePipelineTranslator).
+	"Cdc_Data_Generator": "v2/cdc-data-generator",
 	// Google's YAML template, a Python program (yaml.go).
 	YAMLTemplateName: "python",
 }
@@ -401,6 +406,21 @@ func (p *Provided) BuildModule(ctx context.Context, module string) error {
 	return err
 }
 
+// BuildMaven runs module's Maven build (one of ProvidedModules) into the
+// cache, unless it is built there, as BuildModule does, but under ctx:
+// unlike a launch's (Template), the build stops when ctx is done. What
+// Maven fetched by then stays in the builds' Maven repository, so a
+// build after it downloads less: the nightly builds a module in stages
+// that each stop in time (tools/prebuild -for, #2256). For python, the
+// Maven build of Yaml_Template's classes, not BuildYAMLLauncher's image.
+func (p *Provided) BuildMaven(ctx context.Context, module string) error {
+	if !slices.Contains(ProvidedModules(), module) {
+		return fmt.Errorf("no Google-provided template is built in DataflowTemplates module %q", module)
+	}
+	_, err := p.build(ctx, module)
+	return err
+}
+
 // Dir is module's build's directory: classes/, deps/ and metadata/.
 func (p *Provided) Dir(module string) string {
 	if module == "v1" {
@@ -409,10 +429,21 @@ func (p *Provided) Dir(module string) string {
 	return filepath.Join(p.Cache, "dataflow-templates", TemplatesRelease+"-"+strings.ReplaceAll(module, "/", "-"))
 }
 
-// mavenSkip are the Maven properties every build of the templates is
-// run with: no tests, images, formatting or analysis.
-const mavenSkip = " -DskipTests -Dmaven.test.skip=true -Djib.skip=true -Dspotless.skip=true -Dspotless.check.skip=true" +
-	" -Dcheckstyle.skip=true -Djacoco.skip=true -Dmdep.analyze.skip=true"
+const (
+	// mavenSkip are the Maven properties every build of the templates is
+	// run with: no tests, images, formatting or analysis. And
+	// mavenParallel's.
+	mavenSkip = " -DskipTests -Dmaven.test.skip=true -Djib.skip=true -Dspotless.skip=true -Dspotless.check.skip=true" +
+		" -Dcheckstyle.skip=true -Djacoco.skip=true -Dmdep.analyze.skip=true" + mavenParallel
+	// mavenParallel has Maven's resolver fetch from Maven Central 16 at a
+	// time: the dependency graph breadth-first (Maven 3.9's bf collector,
+	// whose POMs it reads in parallel; the default df reads them one after
+	// another), the artifacts and the metadata (#2256). A cold build is
+	// mostly those downloads, and they ran one at a time: a v2 module's
+	// took 10 to 15 minutes in the nightly, more than its job may take.
+	mavenParallel = " -Daether.dependencyCollector.impl=bf -Daether.dependencyCollector.bf.threads=16" +
+		" -Daether.connector.basic.threads=16 -Daether.metadataResolver.threads=16"
+)
 
 // build builds DataflowTemplates' module (v1, or a v2 module) into Dir,
 // unless a build is there: the release's sources (checked against
@@ -451,12 +482,13 @@ func (p *Provided) build(ctx context.Context, module string) (string, error) {
 // the libraries and plugins module's build reads from Maven Central
 // (Maven's dependency:go-offline over the module, Google's
 // templates-maven-plugin and the modules they need), so that a build
-// after it downloads little. It builds nothing. v1's cold build took
-// longer than a nightly job may (#2276), so the nightly fetches its
-// libraries in a job of their own first; a module already built is left
-// alone.
+// after it downloads little. It builds nothing. A module's cold build
+// took longer than a nightly job may (#2276, #2256), so the nightly
+// fetches its libraries in jobs of their own first; a module already
+// built is left alone. Every module is built with Maven, python too
+// (Yaml_Template's classes, before BuildYAMLLauncher's image).
 func (p *Provided) PrefetchModule(ctx context.Context, module string) error {
-	if module == "python" || !slices.Contains(ProvidedModules(), module) {
+	if !slices.Contains(ProvidedModules(), module) {
 		return fmt.Errorf("no Google-provided template is built with Maven in DataflowTemplates module %q", module)
 	}
 	if _, err := os.Stat(filepath.Join(p.Dir(module), "ok")); err == nil {

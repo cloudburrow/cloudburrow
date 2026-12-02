@@ -149,6 +149,12 @@ func (s *Server) insertForwardingRule(project, region string, b obj) (obj, error
 		o["labels"] = l
 	}
 	o["labelFingerprint"] = labelFingerprint(o["labels"])
+	if v, ok := b["noAutomateDnsZone"].(bool); ok && v {
+		o["noAutomateDnsZone"] = true
+	}
+	// Service connectivity automation's endpoints (autoendpoints.go)
+	// register nothing in Service Directory.
+	register := b["_automated"] != true
 	if region == "" {
 		if target != "all-apis" && target != "vpc-sc" {
 			return nil, unimplemented("global forwarding rule target '%s': only the Private Service Connect bundles all-apis and vpc-sc are served", target)
@@ -167,6 +173,11 @@ func (s *Server) insertForwardingRule(project, region string, b obj) (obj, error
 			return nil, invalid("Invalid value for field 'resource.allowPscGlobalAccess': true. Global access applies to endpoints for published services only.")
 		}
 		o["target"], o["IPAddress"], o["pscConnectionStatus"] = target, str(addr, "address"), "ACCEPTED"
+		if register {
+			if err := s.pscAPIsRegisterLocked(project, rel, nw, str(addr, "address"), b, o); err != nil {
+				return nil, err
+			}
+		}
 		o["_address"] = str(addr, "selfLink")
 		addr["status"], addr["users"] = "IN_USE", []any{rel}
 	} else {
@@ -201,6 +212,11 @@ func (s *Server) insertForwardingRule(project, region string, b obj) (obj, error
 		o["IPAddress"] = ip
 		if sub != "" {
 			o["subnetwork"] = sub
+		}
+		if register {
+			if err := s.pscServiceRegisterLocked(project, region, rel, nw, ip, b, o, a); err != nil {
+				return nil, err
+			}
 		}
 		if addrRel != "" {
 			addr := s.res[addrRel]
@@ -266,6 +282,7 @@ func (s *Server) deleteForwardingRule(project, scope, rel string) (obj, error) {
 		a["status"] = "RESERVED"
 		delete(a, "users")
 	}
+	s.sdUnregisterLocked(rel, o)
 	delete(s.res, rel)
 	return s.done(project, scope, "delete", rel, o["id"])
 }

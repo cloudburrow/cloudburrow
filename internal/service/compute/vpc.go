@@ -79,6 +79,8 @@ type vmNet struct {
 	ip6                      string // the interface's IPv6 address, if dual-stack (ipv6.go)
 	gateway                  bool   // a Cloud Run gateway (gateways.go), not a VM
 	speaker                  bool   // a Cloud Router interface's BGP speaker (bgpspeakers.go)
+	master                   bool   // a Kubernetes Engine control plane's private endpoint (gkemasters.go)
+	hw                       string // its MAC when not its address's (an Autopilot node's second address)
 	tags                     []string
 	running                  bool
 	// noInternet is a VM whose primary interface has no external IP and
@@ -127,6 +129,9 @@ func vmNetAny(rel string, o obj) (vmNet, bool) {
 // IPv6-only, 42:02 and four bytes of a hash of its IPv6 address, apart
 // from every IPv4-derived one.
 func (v vmNet) mac() string {
+	if v.hw != "" {
+		return v.hw
+	}
 	if v.ip != "" {
 		return macOf(v.ip)
 	}
@@ -216,6 +221,12 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 		b.WriteString(s.gkePodRoutesLocked(self, reach))
 	}
 	fmt.Fprintf(&b, "mac %s\n", self.mac())
+	selfGlobal := s.globalDNSLocked(self.project, inst)
+	if s.internalDNS && !self.gateway && !self.speaker {
+		// The search domains Google's DHCP gives a VM of zonal or global
+		// DNS (compute/docs/internal-dns, read 2026-12-02; clouddns4.go).
+		fmt.Fprintf(&b, "search %s\n", self.searchDomains(selfGlobal))
+	}
 	if self.ip6 != "" {
 		// IPv6 on the same segment (ipv6.go): the guest's address, the
 		// network's dual-stack /64s on-link, and each peer's address.
@@ -227,10 +238,18 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 	var peerPods []string
 	now := s.opts.Now()
 	for _, m := range reachable {
-		if m.network == self.network && !m.gateway && !m.speaker {
+		if m.network == self.network && !m.gateway && !m.speaker && !m.master && (!s.internalDNS || m.rel == rel) {
 			// Internal DNS names are the network's own: a peer's are not
-			// shared without DNS peering, as on Google.
-			fmt.Fprintf(&b, "host %s %s %s\n", m.dnsIP(), m.fqdn(), m.name)
+			// shared without DNS peering, as on Google. With Cloud DNS
+			// answering them (SetInternalDNS), only the VM's own name is
+			// in /etc/hosts, as Google's guest environment writes it, so a
+			// private zone of a peer's name wins, as on Google (#2350).
+			names := m.fqdn() + " " + m.name
+			if m.rel == rel && selfGlobal {
+				// Global DNS: the guest's own name is its global one.
+				names = m.globalFQDN() + " " + names
+			}
+			fmt.Fprintf(&b, "host %s %s\n", m.dnsIP(), names)
 		}
 		if m.rel == rel || !m.running {
 			continue
@@ -304,7 +323,11 @@ func (s *Server) vpcConfigLocked(inst obj, pod string) (string, bool) {
 		// The DNS records Cloud SQL's automation makes for its automatic
 		// endpoints in the network (#2348), in the same /etc/hosts block
 		// as the internal DNS names.
-		b.WriteString(endpointHosts(eps))
+		// With Cloud DNS answering them (AutomatedPSCRecords, #2350 round
+		// 4) they are its records, as on Google, and not the guest's.
+		if !s.internalDNS {
+			b.WriteString(endpointHosts(eps))
+		}
 		b.WriteString(natConf)
 	}
 	b.WriteString("nft\n")
@@ -358,7 +381,7 @@ func (s *Server) vpcPeersLocked(network string, reach map[string]bool) (members,
 	// Cloud Run's gateways (gateways.go) are members too, so are Cloud
 	// Router's BGP speakers (bgpspeakers.go) and Kubernetes Engine's
 	// nodes (gkenodes.go).
-	for _, l := range [][]vmNet{s.gatewayVMNetsLocked(), s.speakerVMNetsLocked(), s.gkeNodeVMNetsLocked()} {
+	for _, l := range [][]vmNet{s.gatewayVMNetsLocked(), s.speakerVMNetsLocked(), s.gkeNodeVMNetsLocked(), s.gkeMasterVMNetsLocked()} {
 		for _, v := range l {
 			if reach[v.network] {
 				reachable = append(reachable, v)
@@ -396,6 +419,8 @@ func (s *Server) vpcSubnetsLocked(network string, reach map[string]bool) (subnet
 		}
 	}
 	subnets = append(subnets, s.gatewayRangesLocked(reach)...)
+	// Kubernetes Engine control planes' /28s, over GKE's peering.
+	subnets = append(subnets, s.gkeMasterRangesLocked(reach)...)
 	sort.Strings(subnets)
 	sort.Strings(subnets6)
 	return subnets, subnets6
@@ -410,7 +435,7 @@ func (s *Server) peeredNetworksLocked(network string) []string {
 	}
 	var out []string
 	for _, e := range s.peeringsLocked(o) {
-		if m, _ := e.(map[string]any); str(m, "state") == "ACTIVE" {
+		if m, _ := e.(map[string]any); str(m, "state") == "ACTIVE" && !isGKEPeering(m) {
 			out = append(out, Rel(str(m, "network"), ""))
 		}
 	}
@@ -465,6 +490,10 @@ type fwRule struct {
 	o    obj
 	prio int
 	deny bool
+	// logSet is the nftables set a Kubernetes Engine node notes the rule's
+	// TCP and UDP connections in, for Firewall Rules Logging
+	// (gkenodes.go); "" for none.
+	logSet string
 }
 
 // appliesTo is whether the rule's targets include v: every instance when
@@ -787,13 +816,25 @@ func writeEntries(b *strings.Builder, r fwRule, match string) {
 	if r.deny {
 		entries, verdict = sliceOf(r.o["denied"]), "drop"
 	}
+	comment := str(r.o, "name") + " priority " + strconv.Itoa(r.prio)
 	for _, e := range entries {
 		em, _ := e.(map[string]any)
 		line := match
-		if pm := protoMatch(em); pm != "" {
+		pm := protoMatch(em)
+		if pm != "" {
 			line += " " + pm
 		}
-		fmt.Fprintf(b, "    %s %s comment %q\n", line, verdict, str(r.o, "name")+" priority "+strconv.Itoa(r.prio))
+		if r.logSet != "" && !strings.HasPrefix(strings.TrimPrefix(match, "ct original "), "ip6 ") && !strings.Contains(match, " ip6 ") {
+			// Firewall Rules Logging records TCP and UDP connections only.
+			note := " add @" + r.logSet + " { ip saddr . th sport . ip daddr . th dport . meta l4proto }"
+			switch p := strings.ToLower(str(em, "IPProtocol")); {
+			case pm == "":
+				fmt.Fprintf(b, "    %s meta l4proto { tcp, udp }%s %s comment %q\n", line, note, verdict, comment)
+			case p == "tcp" || p == "udp" || p == "6" || p == "17":
+				line += note
+			}
+		}
+		fmt.Fprintf(b, "    %s %s comment %q\n", line, verdict, comment)
 	}
 }
 

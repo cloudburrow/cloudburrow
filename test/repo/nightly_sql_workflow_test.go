@@ -242,9 +242,9 @@ func TestNightlyPartsAreCheckedAndTimed(t *testing.T) {
 		}
 	}
 	dur := jobs["job-durations"]
-	if !strings.Contains(dur, `sh scripts/ci-job-durations.sh "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" 15`) ||
-		!strings.Contains(dur, "if: always()") {
-		t.Errorf("%s's job-durations does not run scripts/ci-job-durations.sh on its own run, always, with a limit of 15", nightlySQLWorkflow)
+	if !strings.Contains(dur, `sh scripts/ci-job-durations.sh "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" 15 scripts/ci-job-budgets.tsv`) ||
+		!strings.Contains(dur, "            scripts/ci-job-budgets.tsv\n") || !strings.Contains(dur, "if: always()") {
+		t.Errorf("%s's job-durations does not run scripts/ci-job-durations.sh on its own run, always, with a limit of 15 and scripts/ci-job-budgets.tsv's budgets", nightlySQLWorkflow)
 	}
 	m := regexp.MustCompile(`(?m)^    needs: \[([^\]]*)\]`).FindStringSubmatch(dur)
 	if m == nil {
@@ -269,61 +269,64 @@ func TestNightlyPartsAreCheckedAndTimed(t *testing.T) {
 func TestNightlyPrebuildsAreCachedAndShared(t *testing.T) {
 	_, jobs := workflowJobs(t, nightlySQLWorkflow)
 	dt := jobs["dataflow-templates"]
-	m := regexp.MustCompile(`(?m)^        module: \[([^\]]*)\]$`).FindStringSubmatch(dt)
-	if m == nil {
+	mods := matrixModules(dt)
+	if mods == nil {
 		t.Fatalf("%s's dataflow-templates job has no module matrix", nightlySQLWorkflow)
-	}
-	var mods []string
-	for _, s := range strings.Split(m[1], ",") {
-		mods = append(mods, strings.TrimSpace(s))
 	}
 	if want := beamrun.ProvidedModules(); !slices.Equal(mods, want) {
 		t.Errorf("%s's dataflow-templates modules are %v; beamrun.ProvidedModules is %v", nightlySQLWorkflow, mods, want)
 	}
 	for _, want := range []string{
 		"uses: actions/cache/restore@", "uses: actions/cache/save@",
-		"sed -n '/^const (/,/^)/p' internal/beamrun/provided.go",
-		`go run ./tools/prebuild dataflow-templates -cache "$RUNNER_TEMP/cb" -module "$MODULE"`,
+		`run: sh .github/scripts/dataflow-stage.sh key "$MODULE" | tee -a "$GITHUB_OUTPUT"`,
+		`go run ./tools/prebuild dataflow-templates -cache "$RUNNER_TEMP/cb" -module "$MODULE"` + "\n",
 		"--exclude=./m2",
 		"name: dataflow-templates-${{ steps.key.outputs.slug }}",
+		"needs: [dataflow-templates-2]",
+		"pattern: dataflow-stage-[0-9]-${{ steps.key.outputs.slug }}",
+		`sh .github/scripts/dataflow-stage.sh unpack "$RUNNER_TEMP/cb/dataflow-templates" "$RUNNER_TEMP/stages"`,
 	} {
 		if !strings.Contains(dt, want) {
 			t.Errorf("%s's dataflow-templates job does not contain %q", nightlySQLWorkflow, want)
 		}
 	}
-	// v1's libraries are fetched in three jobs of their own (its cold
-	// build, and its downloads alone, ran past 15 minutes), each going on
-	// from the last one's, the first two stopping after 11 minutes, all of
-	// them cached by the build's own pins, which the build job waits for
-	// and restores.
-	keyOf := func(job string) string {
-		return regexp.MustCompile(`(?s)pins=\$\(.*?\| sha256sum`).FindString(job)
+	// A module's cold build is longer than a job may take (#2256), so two
+	// stages before dataflow-templates, one job a module, each stop Maven
+	// after 6 minutes, keeping what it fetched, and hand what they added
+	// to the next as an artifact of the run; each does nothing when the
+	// build is cached.
+	if _, ok := jobs["dataflow-libraries-1"]; ok {
+		t.Errorf("%s still has the dataflow-libraries stages; the build stages fetch the libraries", nightlySQLWorkflow)
 	}
-	for n := 1; n <= 3; n++ {
-		dl := jobs[fmt.Sprintf("dataflow-libraries-%d", n)]
-		cmd := `go run ./tools/prebuild dataflow-libraries -cache "$RUNNER_TEMP/cb" -module "$MODULE"`
-		if n < 3 {
-			cmd += " -for 11m"
-		} else if strings.Contains(dl, "-for ") {
-			t.Errorf("%s's last dataflow-libraries stage stops early; it must fetch them all", nightlySQLWorkflow)
+	for n := 1; n <= 2; n++ {
+		st := jobs[fmt.Sprintf("dataflow-templates-%d", n)]
+		if st == "" {
+			t.Fatalf("%s has no dataflow-templates-%d stage", nightlySQLWorkflow, n)
+		}
+		if got := matrixModules(st); !slices.Equal(got, mods) {
+			t.Errorf("%s's dataflow-templates-%d modules are %v; want dataflow-templates' %v", nightlySQLWorkflow, n, got, mods)
 		}
 		for _, want := range []string{
-			"MODULE: v1", "lookup-only: true", "key: ${{ steps.key.outputs.m2 }}", "restore-keys: ${{ steps.key.outputs.m2 }}-s",
-			cmd + "\n", fmt.Sprintf("key: ${{ steps.key.outputs.m2 }}-s%d-", n),
+			"MODULE: ${{ matrix.module }}", "lookup-only: true", "key: ${{ steps.key.outputs.key }}",
+			`run: sh .github/scripts/dataflow-stage.sh key "$MODULE" | tee -a "$GITHUB_OUTPUT"`,
+			`go run ./tools/prebuild dataflow-templates -cache "$RUNNER_TEMP/cb" -module "$MODULE" -for 6m` + "\n",
+			fmt.Sprintf(`sh .github/scripts/dataflow-stage.sh pack "$RUNNER_TEMP/cb/dataflow-templates" "$RUNNER_TEMP/stage-%d.tar"`, n),
+			fmt.Sprintf("name: dataflow-stage-%d-${{ steps.key.outputs.slug }}", n),
 		} {
-			if !strings.Contains(dl, want) {
-				t.Errorf("%s's dataflow-libraries-%d job does not contain %q", nightlySQLWorkflow, n, want)
+			if !strings.Contains(st, want) {
+				t.Errorf("%s's dataflow-templates-%d job does not contain %q", nightlySQLWorkflow, n, want)
 			}
 		}
-		if n > 1 && !strings.Contains(dl, fmt.Sprintf("needs: [dataflow-libraries-%d]", n-1)) {
-			t.Errorf("%s's dataflow-libraries-%d job does not go on from stage %d", nightlySQLWorkflow, n, n-1)
+		if n > 1 && (!strings.Contains(st, fmt.Sprintf("needs: [dataflow-templates-%d]", n-1)) ||
+			!strings.Contains(st, "pattern: dataflow-stage-[0-9]-${{ steps.key.outputs.slug }}")) {
+			t.Errorf("%s's dataflow-templates-%d job does not go on from stage %d", nightlySQLWorkflow, n, n-1)
 		}
-		if k := keyOf(dl); k == "" || !strings.Contains(keyOf(dt), strings.TrimSuffix(k, "; } | sha256sum")) {
-			t.Errorf("%s's dataflow-libraries-%d job keys its libraries by other pins than dataflow-templates': %q", nightlySQLWorkflow, n, k)
+		if strings.Contains(st, "actions/cache/save@") {
+			t.Errorf("%s's dataflow-templates-%d stage saves to actions/cache; its files go on as artifacts", nightlySQLWorkflow, n)
 		}
 	}
-	if !strings.Contains(dt, "needs: [dataflow-libraries-3]") || !strings.Contains(dt, "key: ${{ steps.key.outputs.m2 }}") {
-		t.Errorf("%s's dataflow-templates job does not restore dataflow-libraries' libraries", nightlySQLWorkflow)
+	if strings.Contains(dt, "-for ") {
+		t.Errorf("%s's dataflow-templates job stops early; as the last stage it must finish the build", nightlySQLWorkflow)
 	}
 	if !strings.Contains(jobs["dataflow"], "needs: [matrix, build, test-binaries, dataflow-templates]") ||
 		!strings.Contains(jobs["dataflow"], "pattern: dataflow-templates-*") ||
@@ -456,4 +459,18 @@ func nightlyJob(t *testing.T, name string) string {
 	t.Helper()
 	_, jobs := workflowJobs(t, nightlySQLWorkflow)
 	return jobs[name]
+}
+
+// matrixModules answers the modules of a job's `module: [...]` matrix, or
+// nil when it has none.
+func matrixModules(job string) []string {
+	m := regexp.MustCompile(`(?m)^        module: \[([^\]]*)\]$`).FindStringSubmatch(job)
+	if m == nil {
+		return nil
+	}
+	var mods []string
+	for _, s := range strings.Split(m[1], ",") {
+		mods = append(mods, strings.TrimSpace(s))
+	}
+	return mods
 }

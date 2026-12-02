@@ -810,7 +810,7 @@ func TestGuardLocalServesWhatItClaims(t *testing.T) {
 		}
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _, _ = io.WriteString(w, "local") })
 	}
-	g, err := startObservedGuardFunc("127.0.0.1:0", func() string { return strings.TrimPrefix(backend.URL, "http://") }, t.Logf, nil, local)
+	g, err := startObservedGuardFunc("127.0.0.1:0", nil, func() string { return strings.TrimPrefix(backend.URL, "http://") }, t.Logf, nil, local)
 	if err != nil {
 		t.Fatal(err)
 	}

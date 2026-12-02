@@ -15,6 +15,8 @@
 package sqladmin
 
 import (
+	"bytes"
+	"compress/gzip"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -27,9 +29,11 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/sysparams"
 )
 
@@ -135,6 +139,9 @@ type Server struct {
 	conn *connector
 	// iam is IAM database authentication (#1944, iamauth.go).
 	iam iamAuth
+	// domainRecords looks up the domains connectors name instances by
+	// (#2350, domainname.go).
+	domainRecords atomic.Pointer[DomainRecords]
 	// mssqlEULA is the acceptance of Microsoft's SQL Server licence `up`
 	// was given for every SQL Server instance (#1916), nil for none;
 	// guarded by emu.
@@ -195,10 +202,16 @@ type Server struct {
 	// nodes, by instance (readpool.go, #1524).
 	poolTurns sync.Map
 	// asMu guards nodeCPU and cpuLast, the read pool autoscaler's CPU
-	// readings by node server.
+	// readings by node server, unhealthy, the repairer's counts, and
+	// auditSink.
 	asMu    sync.Mutex
 	nodeCPU NodeCPU
 	cpuLast map[string]cpuSample
+	// unhealthy counts, by read pool node server, the repairer's readings
+	// in a row that found the node down or its replication broken (#2345).
+	unhealthy map[string]int
+	// auditSink receives the system event audit log entries (#2345).
+	auditSink func(AuditEvent)
 	// bgs are the blue-green deployments (#1614); emu guards them.
 	bgs map[string]*blueGreen
 	// Wrap, when set before Start, wraps the API's handler: the gate
@@ -236,7 +249,7 @@ func (s *Server) Name() string { return "sqladmin" }
 
 // Start binds the listener and serves in the background.
 func (s *Server) Start(context.Context) error {
-	ln, err := net.Listen("tcp", s.addr)
+	ln, err := portrange.Listen("tcp", s.addr)
 	if err != nil {
 		return fmt.Errorf("sqladmin: listen on %s: %w", s.addr, err)
 	}
@@ -258,6 +271,7 @@ func (s *Server) Start(context.Context) error {
 		s.stopMaint = stop
 		s.goBackground(func() { s.maintenanceLoop(stop) })
 		s.goBackground(func() { s.autoscaleLoop(stop) })
+		s.goBackground(func() { s.repairLoop(stop) })
 	}
 	// Loopback-only, but a rebound or cross-site page reaches
 	// loopback too (#676, #1586).
@@ -359,6 +373,11 @@ func (s *Server) createdNamed(project, name string) *created {
 
 // ServeHTTP routes /v1/... and /sql/v1beta4/..., which differ only in prefix.
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	r, err := gunzipBody(r)
+	if err != nil {
+		s.fail(w, "", err)
+		return
+	}
 	path := r.URL.Path
 	if path == ClockPath || strings.HasPrefix(path, MaintenanceControlPrefix) {
 		var out any
@@ -1219,6 +1238,32 @@ func userJSON(project string, e Engine, u User) map[string]any {
 		}
 	}
 	return m
+}
+
+// maxInflatedBody bounds a gzip request body once inflated.
+const maxInflatedBody = 64 << 20
+
+// gunzipBody inflates a request body sent with Content-Encoding: gzip, as
+// Google's front ends accept it: google-http-client (the Cloud SQL Java
+// connector and socket factory, #2358) gzips the bodies it POSTs.
+func gunzipBody(r *http.Request) (*http.Request, error) {
+	if r.Body == nil || !strings.EqualFold(strings.TrimSpace(r.Header.Get("Content-Encoding")), "gzip") {
+		return r, nil
+	}
+	zr, err := gzip.NewReader(r.Body)
+	if err != nil {
+		return r, Errorf(http.StatusBadRequest, "Invalid request: the body is not valid gzip: %v", err)
+	}
+	b, err := io.ReadAll(io.LimitReader(zr, maxInflatedBody+1))
+	_ = zr.Close()
+	if err != nil || len(b) > maxInflatedBody {
+		return r, Errorf(http.StatusBadRequest, "Invalid request: the body is not valid gzip or is too large")
+	}
+	r2 := r.Clone(r.Context())
+	r2.Header.Del("Content-Encoding")
+	r2.Body = io.NopCloser(bytes.NewReader(b))
+	r2.ContentLength = int64(len(b))
+	return r2, nil
 }
 
 func decode(r *http.Request, v any) error {

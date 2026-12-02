@@ -48,7 +48,7 @@ func TestPoliciesThroughTheClient(t *testing.T) {
 		{"bad path", &dnsv1.Policy{Name: "p6", AlternativeNameServerConfig: &dnsv1.PolicyAlternativeNameServerConfig{
 			TargetNameServers: []*dnsv1.PolicyAlternativeNameServerConfigTargetNameServer{{Ipv4Address: "10.0.0.1", ForwardingPath: "PUBLIC"}}}}, 400, "invalid"},
 		{"DNS64 with inbound", &dnsv1.Policy{Name: "p7", EnableInboundForwarding: true, Dns64Config: &dnsv1.PolicyDns64Config{Scope: &dnsv1.PolicyDns64ConfigScope{AllQueries: true}}}, 400, "invalid"},
-		{"DNS64", &dnsv1.Policy{Name: "p8", Dns64Config: &dnsv1.PolicyDns64Config{Scope: &dnsv1.PolicyDns64ConfigScope{AllQueries: true}}}, 501, "notImplemented"},
+		{"DNS64", &dnsv1.Policy{Name: "p8", Dns64Config: &dnsv1.PolicyDns64Config{Scope: &dnsv1.PolicyDns64ConfigScope{AllQueries: true}}}, 0, ""},
 	} {
 		_, err := svc.Policies.Create(project, c.p).Do()
 		if code, why := apiErr(err); code != c.code || why != c.why {
@@ -82,7 +82,8 @@ func TestPoliciesThroughTheClient(t *testing.T) {
 		t.Fatalf("updated: %+v", ur.Policy)
 	}
 	l, err := svc.Policies.List(project).Do()
-	if err != nil || len(l.Policies) != 1 || l.Kind != "dns#policiesListResponse" {
+	// pol and the DNS64 policy p8.
+	if err != nil || len(l.Policies) != 2 || l.Kind != "dns#policiesListResponse" {
 		t.Fatalf("list: %+v %v", l, err)
 	}
 	if err := svc.Policies.Delete(project, "pol").Do(); err != nil {

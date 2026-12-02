@@ -20,6 +20,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/dockergc"
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
 	"github.com/cloudburrow/cloudburrow/internal/images"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/service/alloydb"
 )
 
@@ -54,11 +55,11 @@ func (s *alloyDBService) serveML(api *alloydb.Server) error {
 	var err error
 	if b, rerr := os.ReadFile(alloyDBMLPortFile(s.cfg)); rerr == nil {
 		if p, perr := strconv.Atoi(strings.TrimSpace(string(b))); perr == nil && p > 0 {
-			lis, err = net.Listen("tcp", net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(p)))
+			lis, err = portrange.Listen("tcp", net.JoinHostPort(s.cfg.BindAddress, strconv.Itoa(p)))
 		}
 	}
 	if lis == nil {
-		if lis, err = net.Listen("tcp", net.JoinHostPort(s.cfg.BindAddress, "0")); err != nil {
+		if lis, err = portrange.Listen("tcp", net.JoinHostPort(s.cfg.BindAddress, "0")); err != nil {
 			return err
 		}
 	}

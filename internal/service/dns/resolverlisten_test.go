@@ -4,6 +4,8 @@ import (
 	"net"
 	"strings"
 	"testing"
+
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // TestListenUDPAndTCPRetriesATakenTCPPort: an OS-assigned UDP port whose
@@ -30,7 +32,7 @@ func TestListenUDPAndTCPRetriesATakenTCPPort(t *testing.T) {
 		}
 		return net.ListenPacket(network, addr)
 	}
-	defer func() { listenPacket = net.ListenPacket }()
+	defer func() { listenPacket = portrange.ListenPacket }()
 
 	pc, ln, err := listenUDPAndTCP("127.0.0.1:0")
 	if err != nil {
@@ -43,7 +45,7 @@ func TestListenUDPAndTCPRetriesATakenTCPPort(t *testing.T) {
 	}
 
 	// A named port is the caller's: no other is tried.
-	listenPacket = net.ListenPacket
+	listenPacket = portrange.ListenPacket
 	if _, _, err := listenUDPAndTCP(held.Addr().String()); err == nil || !strings.Contains(err.Error(), "address already in use") {
 		t.Errorf("a named port taken over TCP: %v, want address already in use", err)
 	}

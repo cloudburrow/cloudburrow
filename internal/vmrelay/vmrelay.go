@@ -37,6 +37,8 @@ import (
 	"net/netip"
 	"sync"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // signature begins every PROXY protocol version 2 header.
@@ -289,7 +291,7 @@ type Server struct {
 
 // Listen starts a Server on addr.
 func Listen(addr string, resolve Resolve) (*Server, error) {
-	ln, err := net.Listen("tcp", addr)
+	ln, err := portrange.Listen("tcp", addr)
 	if err != nil {
 		return nil, err
 	}

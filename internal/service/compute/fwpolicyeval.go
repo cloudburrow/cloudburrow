@@ -52,6 +52,9 @@ type fwStage struct {
 	vpc []fwRule
 	// rules are the policy's rules that apply to the VM, by priority.
 	rules []fpResolved
+	// tier is a hierarchical policy's place among the VM's, from the
+	// organization's (0) down.
+	tier int
 }
 
 // fpResolved is a policy rule with its address groups and secure tags
@@ -70,6 +73,10 @@ type fpResolved struct {
 	// l4 are the rule's layer4Configs as firewall entries (IPProtocol,
 	// ports), which protoMatch and entryHolds read.
 	l4 []map[string]any
+	// logSet is the nftables set a Kubernetes Engine node notes the
+	// rule's TCP and UDP connections in when its enableLogging is on
+	// (gkenodes.go); "" for none.
+	logSet string
 }
 
 // verdict is the nftables verdict of an action.
@@ -183,8 +190,8 @@ func (s *Server) enforcementOrderLocked(network string) string {
 func (s *Server) fwStagesLocked(v vmNet, dir string, members []vmNet) []fwStage {
 	project := strings.Split(v.network, "/")[1]
 	var hier []fwStage
-	for _, p := range s.fpHierarchyLocked(project) {
-		hier = append(hier, fwStage{policy: p, typ: "HIERARCHY"})
+	for i, p := range s.fpHierarchyLocked(project) {
+		hier = append(hier, fwStage{policy: p, typ: "HIERARCHY", tier: i})
 	}
 	classic := fwStage{vpc: vpcRulesFor(v, s.firewallsOfLocked(v.network), dir)}
 	var netStages []fwStage
@@ -448,10 +455,23 @@ func fpChainNFT(self vmNet, st fwStage, dir, name string) string {
 			}
 			for _, e := range r.l4 {
 				line := match
-				if pm := protoMatch(e); pm != "" {
+				pm := protoMatch(e)
+				if pm != "" {
 					line += " " + pm
 				}
-				fmt.Fprintf(&b, "    %s %s comment %q\n", line, r.verdict(), label+" priority "+strconv.Itoa(r.prio))
+				comment := label + " priority " + strconv.Itoa(r.prio)
+				if r.logSet != "" && !fam && r.action != "goto_next" {
+					// Logged rules note their TCP and UDP connections
+					// (Firewall Rules Logging records only those).
+					note := " add @" + r.logSet + " { ip saddr . th sport . ip daddr . th dport . meta l4proto }"
+					switch p := strings.ToLower(str(e, "IPProtocol")); {
+					case pm == "":
+						fmt.Fprintf(&b, "    %s meta l4proto { tcp, udp }%s %s comment %q\n", line, note, r.verdict(), comment)
+					case p == "tcp" || p == "udp" || p == "6" || p == "17":
+						line += note
+					}
+				}
+				fmt.Fprintf(&b, "    %s %s comment %q\n", line, r.verdict(), comment)
 			}
 		}
 	}
@@ -485,8 +505,10 @@ type fwDecision struct {
 	// vpc is the deciding VPC firewall rule, nil when a policy rule or an
 	// implied rule decided.
 	vpc *fwRule
-	// rule and policy are the deciding policy rule and its policy.
+	// rule and policy are the deciding policy rule and its policy, of
+	// the stage stage.
 	rule, policy obj
+	stage        fwStage
 }
 
 // fwDecide evaluates stages for c in direction dir, in their order.
@@ -508,9 +530,9 @@ func fwDecide(stages []fwStage, dir string, c fwConn) fwDecision {
 			}
 			switch r.action {
 			case "allow":
-				return fwDecision{allow: true, rule: r.o, policy: st.policy}
+				return fwDecision{allow: true, rule: r.o, policy: st.policy, stage: st}
 			case "deny":
-				return fwDecision{allow: false, rule: r.o, policy: st.policy}
+				return fwDecision{allow: false, rule: r.o, policy: st.policy, stage: st}
 			}
 			break rules // goto_next
 		}

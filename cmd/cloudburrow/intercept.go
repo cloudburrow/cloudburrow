@@ -22,6 +22,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // A per-process HTTPS intercept for calls a tool makes to a fixed Google
@@ -94,7 +96,7 @@ func startLocalIntercept(stateDir, dirPrefix, who string, hosts []string, routes
 	if err := os.WriteFile(caFile, caPEM, 0o600); err != nil {
 		return nil, err
 	}
-	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	ln, err := portrange.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		return nil, err
 	}

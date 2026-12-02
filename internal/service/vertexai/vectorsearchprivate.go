@@ -72,6 +72,7 @@ import (
 	"google.golang.org/protobuf/proto"
 
 	"github.com/cloudburrow/cloudburrow/internal/apierror"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 	"github.com/cloudburrow/cloudburrow/internal/resource"
 	"github.com/cloudburrow/cloudburrow/internal/service/vertexai/matchcontainerpb"
 )
@@ -522,7 +523,7 @@ func (st *vsStore) syncPlanesLocked() {
 		if _, ok := st.planes[n]; ok {
 			continue
 		}
-		ln, err := net.Listen("tcp", "127.0.0.1:0")
+		ln, err := portrange.Listen("tcp", "127.0.0.1:0")
 		if err != nil {
 			continue
 		}

@@ -62,7 +62,32 @@ Round 2 sources (#2366) read each product through its own REST API at the instan
 | Cloud KMS | `KeyHandle` (beside round 1's) |
 | BigQuery | `Model`, `RowAccessPolicy` (beside round 1's) |
 
-A collection under a location is listed at `locations/-` where the API accepts it, else at each location its `ListLocations` answers, else at each of Google's regions and `global`. Cloud DNS is not served, so it has no source.
+Round 3 sources (#2366):
+
+| Product | Asset types |
+|---|---|
+| IAM | `ServiceAccountKey`, `WorkloadIdentityPool`, `WorkloadIdentityPoolProvider` (beside round 1's) |
+| Resource Manager | `TagBinding`, `Lien` (beside round 1's) |
+| Cloud Run | `DomainMapping` (Knative v1 representation) |
+| Cloud Logging | `Link`, `SavedQuery`, `RecentQuery`, `Settings` (beside round 2's) |
+| Cloud DNS | `ManagedZone`, `Policy` |
+| Service Directory | `Namespace`, `Service`, `Endpoint` |
+| Compute Engine | `FirewallPolicy`: a project's global and regional network firewall policies, and a folder's or the organization's hierarchical ones |
+| Backup and DR | `BackupVault`, `DataSource`, `Backup`, `BackupPlan`, `BackupPlanRevision`, `BackupPlanAssociation`, `DataSourceReference` |
+| Developer Connect | `Connection`, `GitRepositoryLink`, `InsightsConfig` |
+| Dataform | `Repository`, `Workspace`, `ReleaseConfig`, `WorkflowConfig`, `CompilationResult`, `WorkflowInvocation` (v1beta1), `Folder`, `TeamFolder` (v1) |
+| Managed Service for Apache Kafka | `Cluster`, `ConnectCluster` |
+| Vertex AI | `BatchPredictionJob`, `CachedContent`, `CustomJob`, `DataLabelingJob`, `Dataset`, `DeploymentResourcePool`, `Endpoint`, `FeatureGroup`, `FeatureOnlineStore`, `Featurestore`, `HyperparameterTuningJob`, `Index`, `IndexEndpoint`, `MetadataStore`, `Model`, `ModelDeploymentMonitoringJob`, `NasJob`, `NotebookExecutionJob`, `NotebookRuntime`, `NotebookRuntimeTemplate`, `PipelineJob`, `ReasoningEngine`, `SpecialistPool`, `Tensorboard`, `TrainingPipeline`, `TuningJob` |
+
+Names follow Google's resource name format. Where it names the project by number, so does CloudBurrow: every Cloud Logging type, Cloud Tasks' `Queue`, Service Directory's `Namespace`, Vertex AI's types, and IAM's workload identity pools and providers. Round 2 named Logging's and Cloud Tasks' assets by project ID; round 3 corrected them. Cloud DNS's `ManagedZone` and `Policy` are named by their numeric ID (`projects/ID/managedZones/NUMBER`). A hierarchical firewall policy is `//compute.googleapis.com/locations/global/firewallPolicies/ID`, an asset of its folder or organization.
+
+Google's supported asset types page keeps some types out of some APIs, and so does CloudBurrow:
+- `Lien`: not in `listAssets`, export (`exportAssets`, `queryAssets`) or feeds. `batchGetAssetsHistory` and the console's change history still have it.
+- `TagBinding` and Managed Kafka's `ConnectCluster`: not in `searchAllResources` or `searchAllIamPolicies`.
+
+Vector Search (`vectorsearch.googleapis.com`) has no Cloud Asset Inventory types: its indexes are Vertex AI's `Index` and `IndexEndpoint`. Cloud DNS's response policies and policies, Managed Kafka's Connect clusters and Backup and DR's management servers answer 501 on main (their rounds are open), so their sources list nothing until those land.
+
+A collection under a location is listed at `locations/-` where the API accepts it, else at each location its `ListLocations` answers, else at each of Google's regions and `global`. The sources read their products eight at a time, each for at most 30 seconds.
 
 Relationships: `COMPUTE_INSTANCE_USE_DISK` and `COMPUTE_DISK_USED_BY_INSTANCE`, `PUBSUB_TOPIC_TO_SUBSCRIPTION` and `PUBSUB_SUBSCRIPTION_TO_TOPIC`, and `GKE_CLUSTER_TO_NODE_POOL` and `GKE_NODE_POOL_TO_CLUSTER`. A product that is not running contributes nothing. The asset types still without a source are listed in [gaps.md](gaps.md#cloud-asset-inventory).
 
@@ -74,6 +99,11 @@ CloudBurrow takes a snapshot of the inventory at each read and, while feeds exis
 - The console's change history reads it.
 
 A change that happens and is undone between two snapshots is not seen. Google sees every change.
+
+Updates and deletions are recorded from every source (#2366):
+- An update is a change of the asset's content, compared by hash.
+- A deletion is recorded when a snapshot that covers the asset's type no longer has it. A request filtered to some asset types covers only those types.
+- A source that fails to read its product (an error, a 5xx answer or its 30 seconds running out) covers none of its types, so its assets are not marked deleted.
 
 A feed publishes to a Pub/Sub topic of the instance:
 - The first message is a welcome string, as Google documents.
@@ -98,7 +128,7 @@ The destination is checked as Google documents:
 - `listAssets`: page size 100 by default, 1,000 at most.
 - `searchAllResources` and `searchAllIamPolicies`: page size 100 by default, 500 at most.
 - A page size above the maximum is clamped, as on Google.
-- `batchGetAssetsHistory`: at most 100 names, project parent only.
+- `batchGetAssetsHistory`: at most 100 names, a project or organization parent.
 - `readTime`: 35 days back at most.
 
 ## Query

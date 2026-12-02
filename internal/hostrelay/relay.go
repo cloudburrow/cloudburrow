@@ -21,6 +21,8 @@ import (
 	"io"
 	"net"
 	"sync"
+
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // Tunnel binds a listen address on the compute host and carries each
@@ -75,8 +77,7 @@ func (r *Relay) Start(ctx context.Context) error {
 		r.mu.Unlock()
 		return nil
 	}
-	var lc net.ListenConfig
-	ln, err := lc.Listen(ctx, "tcp", r.Listen)
+	ln, err := portrange.ListenContext(ctx, "tcp", r.Listen)
 	if err != nil {
 		return fmt.Errorf("relay %s -> %s: %w", r.Listen, r.Target, err)
 	}

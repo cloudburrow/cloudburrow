@@ -314,3 +314,21 @@ func TestRegistryReadsSourcesAtOnce(t *testing.T) {
 		}
 	}
 }
+
+// A tag binding's name holds an escaped slash, which a store key may not
+// (#2366): its history records all the same.
+func TestHistoryEscapedName(t *testing.T) {
+	h := &History{St: store.NewMemory()}
+	name := "//cloudresourcemanager.googleapis.com/tagBindings/%2F%2Fcloudresourcemanager.googleapis.com%2Fprojects%2F1/tagValues/2"
+	a := &assetpb.Asset{Name: name, AssetType: "cloudresourcemanager.googleapis.com/TagBinding"}
+	if err := h.Record("projects/p", []*assetpb.Asset{a}, time.Now(), func(string) bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Record("projects/p", nil, time.Now().Add(time.Second), func(string) bool { return true }); err != nil {
+		t.Fatal(err)
+	}
+	vs, err := h.Versions(name)
+	if err != nil || len(vs) != 2 || !vs[1].Deleted {
+		t.Fatalf("versions = %+v, %v", vs, err)
+	}
+}

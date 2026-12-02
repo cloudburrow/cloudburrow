@@ -2,8 +2,6 @@ package run
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net"
@@ -65,10 +63,7 @@ func workloadAccount(project, serviceAccount string) string {
 
 // metadataAliasLabel is the Service name, and the host's first label, for an
 // account: a DNS label however long the email is.
-func metadataAliasLabel(email string) string {
-	sum := sha256.Sum256([]byte(strings.ToLower(email)))
-	return metadata.AccountHostPrefix + hex.EncodeToString(sum[:])[:16]
-}
+func metadataAliasLabel(email string) string { return metadata.AccountHostLabel(email) }
 
 // metadataAliases is what the adapter knows of its alias Services.
 type metadataAliases struct {

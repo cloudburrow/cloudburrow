@@ -64,6 +64,13 @@
 # estimate, 30: 11.5 s on a Mac, about twice that on CI's runners.
 # The managedkafka rows (#2358) are estimates: twice their time on an
 # M-series Mac (47, 34, 40 and 64 s); re-time them from the first run.
+# Round 3's (2026-12-01) are estimates too: a cluster's create and delete
+# (about 90 s on CI) plus their steps; the Connect tests now run three
+# workers. Round 4's (2026-12-02) were measured on a Mac (kind arm64),
+# the whole shard on one fresh instance in 1,519 s, with margin: the
+# Debezium test (70-120 s) makes a Cloud SQL instance, a cluster and a
+# Connect cluster, then waits for a snapshot and a streamed change; the
+# public cluster tests (23-60 s) make one cluster each.
 # Landing 173's new tests (alloydb, alloydbmetrics, alloydbai, bqforecast,
 # mgtimesfm, mgtimesfm1, the Bigtable change streams' dataflow tests,
 # TestTerraformDataprocClusterJobAndBatch in spark, #1524's Memorystore
@@ -117,11 +124,21 @@
 # statistics, virtual columns and schedules, the index advisor's ScaNN and
 # scheduled recommendations) took 3.3 to 6.4 s more on the Mac (4.3 s to
 # 13.2 s for the whole 2317 subtest), its C about 5 s of the image's build:
-# 270, and 400.
+# 270, and 400. Round 4 of #2317 (evaluate_query_recall, ScaNN's filtered
+# vector search, and on 17 and 18 vector_assist with its flag set through
+# the official client) took about 2.5 s more on 14 to 16 and 8 to 20 s more
+# on 17 and 18 (vector_assist's tuning, which builds candidate HNSW
+# indexes, and the flag's update) on the Mac: 280, and 440.
+# TestAlloyDBVectorSearchThroughThePage2317 (sql, #2317 round 4) is an
+# estimate, 70: 27 s to 34 s on the Mac, about twice that on CI's runners.
 # TestAlloyDBExtensions2311Postgres14 to 18 (alloydb, #2311) are estimates,
 # 360 each: 223 s to 227 s on an M-series Mac, the five side by side, each
 # building its version's extensions image (the 22 more extensions, about
 # 3 minutes; 13 s to 20 s once built), plus CI's slower runners.
+# Round 4's page-only subtest (#2311, 2026-12-02) adds under 1 s to each on
+# the Mac, so they stay 360. TestAlloyDBExtensionsListThroughThePage2311
+# (sql) is an estimate, 120: 104 s on the Mac with the version's images
+# already built (CI's alloydb-images job builds them before the shard).
 # TestAlloyDBCMEK, TestAlloyDBCMEKVolumeGrows, TestBackupDRAlloyDBCMEKVault
 # and TestGcloudAlloyDBCMEK (alloydb, #2313) and TestAlloyDBCMEKThroughThePage
 # (sql) are estimates, 88, 80, 35, 10 and 10: #2313's branch's weights,
@@ -152,6 +169,11 @@
 # (sql browser), #2257 round 4, are estimates, 60, 300, 130 and 100: 16-29 s, 147 s
 # (its MySQL REGIONAL destination's standby made twice), 63 s (one Compute
 # Engine VM booted) and 38 s on a Mac, about twice that on CI's runners.
+# TestDataMigrationSQLServerProfiles (alloydb) and TestDataMigrationSQLServerThroughThePage
+# (sql browser), #2257 round 5, are estimates, 30 and 40: about 12 s and 18 s
+# of profile creates and gcloud calls, about twice that on CI's runners;
+# TestDataMigrationSQLServerMigration runs only with the SQL Server licence
+# accepted and skips on CI.
 # TestAlloyDBOracleFDWRefusedWithoutAcceptance (alloydb, #2316) is an
 # estimate, 45: a POSTGRES_16 cluster and its primary on the shard's built
 # images, as TestAlloyDBOmniRefusedWithoutAcceptance's, plus a connection.
@@ -168,8 +190,13 @@
 # TestGKEFirewallPoliciesOnNodesAndPods2365 (#2365, gke) took 61 s on a Mac
 # (2026-12-01, the VM image loaded); it carries 160, about the 2.5 times the
 # VM tests carry. Re-time it from the first run.
+# #2365 round 2 (2026-12-02, a Mac, the VM image loaded): TestGKEAutomaticFirewallRulesAndLogging2365 93 s, TestGcloudContainerPrivateClusterFirewallRules2365 47 s, TestTerraformContainerPrivateCluster2365 67 s, TestGKEPrivateClusterThroughTheBrowser2365 40 s; each carries about 2.5 times that. Re-time them from the first run.
+# #2365 round 3 (2026-12-02, a Mac, the VM image loaded): TestGKEPrivateControlPlaneOnTheVPC2365 133 s, TestGKEAutopilotPrivateServiceConnectOnTheVPC2365 43 s, TestGKEDualStackIPv6AllRule2365 34 s, TestGcloudContainerAuthorizedNetworksAndGlobalAccess2365 70 s, TestTerraformContainerAuthorizedNetworks2365 78 s, TestGKEAuthorizedNetworksThroughTheBrowser2365 43 s; each carries about 2.5 times that. Re-time them from the first run.
 # #1524 round 2 (2026-12-01): the ten Cloud SQL tests of connector enforcement, REGIONAL and cross-project replicas, cross-project point-in-time restore and IAM group roles carry twice their time on a Mac (verify-local style, one run), as an estimate of a CI runner's, until a CI run gives theirs.
 # #1524 round 3 (2026-12-01): TestBackupDRManagementServersAndInitialize1524, TestCloudSQLReplicaOfReplicaOfUpsServer1524, TestMemorystoreValkeyMigrationIntoTLS1524 and TestBackupDRManagementServerAndDefaultPlanThroughThePage1524 carry twice their time on a Mac (37, 71, 56 and 3 s, one run), as an estimate of a CI runner's, until a CI run gives theirs.
+# TestDataflowProvidedCdcDataGeneratorSpanner and ...MySQL (#2256) are
+# estimates, 115 and 145: 45 s and 58 s on a Mac with the module built (2026-12-02),
+# at 2.5 times, as the others; re-time them from the first run.
 # shard	kind	test	seconds
 # TestSpannerExplorerNamedSchemaObjectsThroughTheAdminClient and its
 # PostgreSQL twin (emulators, #2304) are their times on a Mac, 8 and 7.
@@ -184,13 +211,37 @@
 # TestCloudDNSRound2FromVMs2350 73 s, TestCloudRunResolvesPrivateZones2350 74 s
 # (crossservice), TestCloudDNSMeetsWCAG2350 21 s with the policy tabs;
 # TestCloudDNSPoliciesThroughTheBrowser2350 (1 s) and
-# TestCloudDNSPoliciesThroughTheGoClient2350 are under 2 s. The Service Directory tests (#2357)
+# TestCloudDNSPoliciesThroughTheGoClient2350 are under 2 s.
+# Round 3 (#2350): measured on a local instance 2026-12-02, rounded up, until CI measures them:
+# TestCloudDNSRound3ThroughTheGoClient2350 4 s, TestGcloudDNSRound3 11 s, TestTerraformDNSRound3 41 s,
+# TestCloudDNSRound3FromVMs2350 81 s, TestCloudRunJobResolvesPrivateZones2350 165 s (crossservice),
+# TestGKEPodsRoutingPolicies2350 64 s, TestCloudDNSRound3ThroughTheBrowser2350 1 s and
+# TestCloudDNSRound3MeetsWCAG2350 9 s, TestIAMEnforcementDNS2350 1 s (iam).
+# Round 4 (#2350), measured locally 2026-12-02: TestCloudDNSRound4FromVMs2350 70 s
+# (given 150, as round 2's VM test took on CI), TestCertificateManagerDNSAuthorizationCNAME2350
+# 18 s (given 25), TestTerraformCertificateManager 34 s with its zone and CNAME (given 40),
+# and the connector tests' DNSName subtest 4 s (TestCloudSQLReadPoolConnectorPSCPostgres
+# 78 s in all; both given 10 more).
+# The Service Directory tests (#2357)
 # likewise: TestGcloudServiceDirectory 15 s, TestTerraformServiceDirectory
 # 46 s (given TestTerraformDNS's 220 for its provider's start),
 # TestGKEPodsResolveCloudDNSPrivateZones2350 60 s with its Service Directory
 # zone, TestServiceDirectoryMeetsWCAG2357 9 s,
 # TestServiceDirectoryThroughTheBrowser2357 1.4 s (its Go client tests are
-# under 2 s).
+# under 2 s). Service Directory round 2 (#2357), on a Mac beside three
+# other instances: TestGcloudForwardingRuleServiceDirectory2357 14 s,
+# TestTerraformForwardingRuleServiceDirectory2357 18 s (given
+# TestTerraformDNS's 220 for its provider's start),
+# TestInternalLBRegisteredInServiceDirectoryFromAVM2357 22 s (given 180,
+# as its VM boots and resolves on CI's runners as
+# TestInternalLBAndPSCEndpointCarryVMTraffic2140's do),
+# TestServiceDirectoryRegistrationsThroughTheBrowser2357 (given 10);
+# TestPSCEndpointsRegisteredInServiceDirectory2357 is under 2 s.
+# Service Directory round 3 (#2357), on a Mac beside two other instances:
+# TestIAMEnforcementGcloudForwardingRuleServiceDirectory2357 5 s (given 15,
+# about three times, for gcloud's start in the tools container on CI);
+# TestIAMEnforcementServiceDirectoryRegistrations2357 and
+# TestServiceDirectoryLocationsOverGRPC2357 are under 2 s.
 # TestBqSchemalessTable2368 (45) and TestTerraformBigQuerySchemalessTable2368 (35) are estimates
 # (#2368): 20 s and 25 s on a Mac, scaled as the other bq and Terraform BigQuery tests' rows.
 # The spark rows (2026-12-02) are each test's longest passing time in nightly runs
@@ -199,6 +250,19 @@
 # 26 for 139 s, TestBigQueryStudioNotebookRuntimeThroughThePage 27 for 140), so spark 11/26 and
 # 21/26 of 46804332705 planned 347 and 369 s and reached their 13-minute deadline in the
 # browser step. Rows over their runs' times are kept.
+# TestDataprocClusters (255 to 601 s in those runs, one test) is split in five
+# for the 15-minute rule (#2276), each cluster test on a cluster of its own;
+# the rows are estimates, about twice each test's longest of two or three
+# runs on an M-series Mac (2026-12-02, where the one test took 194 s):
+# TestDataprocClusters 185 (55 and 92 s; create, get, list, resize,
+# diagnose, delete), TestDataprocClusterStopStart 260 (115 to 130 s),
+# TestDataprocClusterJobs 240 (82 to 119 s) and TestDataprocClusterJobsCancel
+# 170 (71 to 85 s); TestDataprocAutoscalingPolicies, under 2 s, has no row.
+# Round 5 (#2350), measured locally 2026-12-02: TestCloudDNSRound5FromVMs2350 109 s (given 220,
+# twice, for CI's runners), TestGcloudDNSRound5 8 s (given 15), TestTerraformDNSCrossProject2350
+# 18 s (given 40), TestIAMEnforcementDNSCrossProject2350 under 1 s (given 5, iam).
+# TestAlloyDBConnectorsSendRealSQL (alloydb) is 210: 195 s in main run 46863935392's
+# alloydb 10/11 (job 143420461871), whose part reached its deadline past its plan of 170.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -214,7 +278,7 @@ acceptance	c	TestUnknownHostIsNotRoutedSomewhereElse	2
 alloydb	c	TestAlloyDBCMEK	116
 alloydb	c	TestAlloyDBCMEKVolumeGrows	98
 alloydb	c	TestAlloyDBConnectionPoolingAndAddresses	42
-alloydb	c	TestAlloyDBConnectorsSendRealSQL	195
+alloydb	c	TestAlloyDBConnectorsSendRealSQL	210
 alloydb	c	TestAlloyDBDefaultVersion2291	15
 alloydb	c	TestAlloyDBExportAndImport	51
 alloydb	c	TestAlloyDBExtensions2311Postgres14	360
@@ -222,11 +286,11 @@ alloydb	c	TestAlloyDBExtensions2311Postgres15	360
 alloydb	c	TestAlloyDBExtensions2311Postgres16	360
 alloydb	c	TestAlloyDBExtensions2311Postgres17	360
 alloydb	c	TestAlloyDBExtensions2311Postgres18	360
-alloydb	c	TestAlloyDBExtensionsPostgres14	270
-alloydb	c	TestAlloyDBExtensionsPostgres15	270
-alloydb	c	TestAlloyDBExtensionsPostgres16	270
-alloydb	c	TestAlloyDBExtensionsPostgres17	400
-alloydb	c	TestAlloyDBExtensionsPostgres18	400
+alloydb	c	TestAlloyDBExtensionsPostgres14	280
+alloydb	c	TestAlloyDBExtensionsPostgres15	280
+alloydb	c	TestAlloyDBExtensionsPostgres16	280
+alloydb	c	TestAlloyDBExtensionsPostgres17	440
+alloydb	c	TestAlloyDBExtensionsPostgres18	440
 alloydb	c	TestAlloyDBInstanceOperations	99
 alloydb	c	TestAlloyDBInstancesConnectorAndBackups	74
 alloydb	c	TestAlloyDBOmniRefusedWithoutAcceptance	43
@@ -251,6 +315,7 @@ alloydb	c	TestDataMigrationPostgresToAlloyDB	29
 alloydb	c	TestDataMigrationPostgresToCloudSQL	76
 alloydb	c	TestDataMigrationPostgresVerifiedSSLForwardSSH	125
 alloydb	c	TestDataMigrationRegionalCloudSQLDestination	300
+alloydb	c	TestDataMigrationSQLServerProfiles	30
 alloydb	c	TestGcloudAlloyDB	130
 alloydb	c	TestGcloudAlloyDBCMEK	10
 alloydb	c	TestGcloudDatabaseMigration	88
@@ -393,8 +458,10 @@ crossservice	c	TestCloudAsset2361InventoryAcrossServices	36
 crossservice	c	TestCloudAsset2361KubernetesEngine	120
 crossservice	c	TestCloudAsset2366MoreSources	3
 crossservice	c	TestCloudAsset2366QueryAssets	5
+crossservice	c	TestCloudAsset2366Sources	70
 crossservice	c	TestCloudAssetAnalyzeIamPolicyLongrunningBigQuery	7
 crossservice	c	TestCloudAssetAnalyzeIamPolicyServiceResources	6
+crossservice	c	TestCloudRunJobResolvesPrivateZones2350	180
 crossservice	c	TestCloudRunResolvesPrivateZones2350	150
 crossservice	c	TestComputeImageImportFromAVirtualDiskThroughTheGoClient	452
 crossservice	c	TestComputeImageImportFromCloudStorageThroughTheGoClient	267
@@ -591,6 +658,8 @@ dataflow	c	TestDataflowProvidedManagedIOBigQueryQuery	52
 dataflow	c	TestDataflowProvidedManagedIOConnectorsNotBuilt	50
 dataflow	c	TestDataflowProvidedSourceDbToSpannerMySQL	142
 dataflow	c	TestGcloudDataflowProvidedSourceDbToSpannerPostgres	57
+dataflow	c	TestDataflowProvidedCdcDataGeneratorSpanner	115
+dataflow	c	TestDataflowProvidedCdcDataGeneratorMySQL	145
 dataflow	c	TestDataflowProvidedSpannerToSourceDb	95
 dataflow	c	TestDataflowProvidedBigtableChangeStreamsToHBase	392
 dataflow	c	TestDataflowProvidedKafkaToBigQuerySecure	364
@@ -850,6 +919,7 @@ emulators	c	TestBqTableFunctionTableParameter	56
 emulators	c	TestBqThroughTheAPIFlag	61
 emulators	c	TestBqThroughTheExportedOverride	57
 emulators	c	TestBqTransferConfigMkLsShow	43
+emulators	c	TestCloudAsset2366ShardSources	45
 emulators	c	TestConsoleBigQueryLoadFromAFile	3
 emulators	c	TestConsoleBigQueryReadWriteEditorRunsDDLAndScripts	2
 emulators	c	TestConsoleLoggingCopyFromParents	7
@@ -966,8 +1036,11 @@ emulators	c	TestTerraformSpannerIAM	37
 emulators	c	TestTerraformSpannerInstanceAndDatabase	25
 emulators	c	TestTerraformSpannerInstanceEdition	18
 emulators	c	TestTerraformSpannerInstancePartition	25
+gke	c	TestGKEAutomaticFirewallRulesAndLogging2365	230
+gke	c	TestGKEAutopilotPrivateServiceConnectOnTheVPC2365	110
 gke	c	TestGKEClusterSettings	299
 gke	c	TestGKEClustersNodePoolsAndOperations	106
+gke	c	TestGKEDualStackIPv6AllRule2365	90
 gke	c	TestGKEFilestoreBackupDRRoundTrip	119
 gke	c	TestGKEFilestoreCSIDriverProvisionsThroughTheServedAPI	189
 gke	c	TestGKEFilestoreDeleteTheInstanceBeforeThePodAndTheCluster	87
@@ -982,12 +1055,18 @@ gke	c	TestGKENodeKubeletConfig	90
 gke	c	TestGKENodeLabelsAndTaints	142
 gke	c	TestGKENodeZones	167
 gke	c	TestGKEPodsResolveCloudDNSPrivateZones2350	160
+gke	c	TestGKEPodsRoutingPolicies2350	75
+gke	c	TestGKEPrivateControlPlaneOnTheVPC2365	330
+gke	c	TestGcloudContainerAuthorizedNetworksAndGlobalAccess2365	175
 gke	c	TestGcloudContainerClusterLoggingAndMonitoring	117
 gke	c	TestGcloudContainerClusterSettings	227
 gke	c	TestGcloudContainerClusters	95
 gke	c	TestGcloudContainerNodePoolsLabelsTaintsLocations	174
 gke	c	TestGcloudContainerNodePoolsSystemConfig	119
+gke	c	TestGcloudContainerPrivateClusterFirewallRules2365	120
+gke	c	TestTerraformContainerAuthorizedNetworks2365	195
 gke	c	TestTerraformContainerClusterAndNodePool	125
+gke	c	TestTerraformContainerPrivateCluster2365	170
 gkeupgrade	c	TestGKEAutoUpgradePausesPastItsWindow	174
 gkeupgrade	c	TestGKEBlueGreenCompleteNodePoolUpgrade	116
 gkeupgrade	c	TestGKERollbackNodePoolUpgrade	153
@@ -1006,6 +1085,8 @@ iam	c	TestIAMEnforcementArtifactRegistryOCIClients	83
 iam	c	TestIAMEnforcementBigQueryMLRemote	11
 iam	c	TestIAMEnforcementBilling	2
 iam	c	TestIAMEnforcementComputeFields	2
+iam	c	TestIAMEnforcementDNS2350	5
+iam	c	TestIAMEnforcementDNSCrossProject2350	5
 iam	c	TestIAMEnforcementDataformStrictActAs	3
 iam	c	TestIAMEnforcementFirestoreClientSDKRules	2
 iam	c	TestIAMEnforcementFunctionsAdmin	2
@@ -1027,6 +1108,7 @@ iam	c	TestIAMEnforcementRunAdmin	3
 iam	c	TestIAMEnforcementRunInvoke	18
 iam	c	TestIAMEnforcementStorageCMEK	5
 iam	c	TestIAMEnforcementTerraform	24
+iam	c	TestIAMEnforcementGcloudForwardingRuleServiceDirectory2357	15
 iam	c	TestIAMEnforcementVertexAIRunIdentity	4
 iam	c	TestIAMEnforcementWorkbench	2
 iam	c	TestIAMEnforcementWorkbenchProxyBearer	191
@@ -1133,16 +1215,27 @@ localaispeech	c	TestSpeechV1Channels2131Diarization	150
 localaispeech	c	TestSpeechV1Channels2131LongRunning	150
 localaispeech	c	TestSpeechV1Channels2131Recognize	180
 localaispeech	c	TestSpeechV1Channels2131Streaming	120
-managedkafka	b	TestManagedKafkaConnectThroughThePage	240
-managedkafka	b	TestManagedKafkaThroughThePage	60
+managedkafka	b	TestManagedKafkaCMEKAndMTLSThroughThePage	150
+managedkafka	b	TestManagedKafkaConnectThroughThePage	300
+managedkafka	b	TestManagedKafkaThroughThePage	100
 managedkafka	c	TestGcloudManagedKafka	100
 managedkafka	c	TestGcloudManagedKafkaAclsAndConnect	90
+managedkafka	c	TestGcloudManagedKafkaCMEKAndMTLS	150
+managedkafka	c	TestGcloudManagedKafkaPublicClusterAndDisk	60
 managedkafka	c	TestManagedKafkaAclsAndAuth	100
+managedkafka	c	TestManagedKafkaAssetInventory	65
+managedkafka	c	TestManagedKafkaBigQuerySink	260
+managedkafka	c	TestManagedKafkaCMEK	200
 managedkafka	c	TestManagedKafkaClusterTopicsAndGroups	140
-managedkafka	c	TestManagedKafkaConnect	110
+managedkafka	c	TestManagedKafkaConnect	150
+managedkafka	c	TestManagedKafkaDebeziumCloudSQL	200
+managedkafka	c	TestManagedKafkaMTLS	200
+managedkafka	c	TestManagedKafkaPublicClusterAndDisk	60
 managedkafka	c	TestManagedKafkaResize	170
 managedkafka	c	TestTerraformManagedKafka	130
-managedkafka	c	TestTerraformManagedKafkaAclsAndConnect	140
+managedkafka	c	TestTerraformManagedKafkaAclsAndConnect	160
+managedkafka	c	TestTerraformManagedKafkaCMEKAndMTLS	150
+managedkafka	c	TestTerraformManagedKafkaPublicClusterAndDisk	100
 memorystore	b	TestCreateImageFromCloudStorageFileMeetsWCAG	12
 memorystore	b	TestCreateImageFromCloudStorageFileThroughTheBrowser	19
 memorystore	b	TestMemorystoreClusterAndValkeyMaintenanceThroughThePage	83
@@ -1569,6 +1662,8 @@ served	b	TestComputePermissionsThroughTheBrowser	66
 served	b	TestComputeRegionalDisksThroughTheBrowser	79
 served	b	TestFilestoreMultishareThroughThePage	29
 served	b	TestFilestoreThroughThePage	21
+served	b	TestGKEAuthorizedNetworksThroughTheBrowser2365	110
+served	b	TestGKEPrivateClusterThroughTheBrowser2365	100
 served	b	TestGKEServedBlueGreenThroughTheBrowser	110
 served	b	TestGKEServedClusterThroughTheBrowser	122
 served	b	TestGKEServedRollbackThroughTheBrowser	136
@@ -1593,6 +1688,8 @@ served	c	TestBackupDRFilestoreCMEKVault	160
 served	c	TestCloudArmorAddressGroupsThroughTheGoClient	5
 served	c	TestCloudArmorBlocksRequestsThroughTheGoClient	5
 served	c	TestCloudCDNCachesThroughTheGoClient	5
+served	c	TestCertificateManagerDNSAuthorizationCNAME2350	25
+served	c	TestCloudDNSRound3ThroughTheGoClient2350	10
 served	c	TestComputeConnectionDraining2226	110
 served	c	TestComputeDiskCMEKThroughTheGoClient	127
 served	c	TestComputeDiskLicensesAndSnapshotSchedulesThroughTheGoClient	3
@@ -1631,8 +1728,10 @@ served	c	TestGcloudComputeNetworks	65
 served	c	TestGcloudComputeRegionalDisks	97
 served	c	TestGcloudComputeWorkloadPolicies	55
 served	c	TestGcloudDNS	150
-served	c	TestGcloudServiceDirectory	60
 served	c	TestGcloudDNSPolicies2350	52
+served	c	TestGcloudDNSRound3	15
+served	c	TestGcloudServiceDirectory	60
+served	c	TestGcloudForwardingRuleServiceDirectory2357	40
 served	c	TestGcloudFilestore	41
 served	c	TestGcloudKMS	58
 served	c	TestGcloudKMSDeleteKeyRing	4
@@ -1718,7 +1817,7 @@ served	c	TestPrivateCAKMSKeysCMEKAndIssuanceRules	10
 served	c	TestProxylessGRPCClientTLSOverXDSOverTLS	6
 served	c	TestSecureWebProxyThroughTheGoClients	20
 served	c	TestServedClientsSendNothingOffTheMachine	67
-served	c	TestTerraformCertificateManager	12
+served	c	TestTerraformCertificateManager	40
 served	c	TestTerraformComputeConnectionDraining2226	14
 served	c	TestTerraformComputeDiskKeyAndSnapshotSchedule	111
 served	c	TestTerraformComputeInstanceScheduleAndCSEKDisk	156
@@ -1728,8 +1827,10 @@ served	c	TestTerraformComputeRegionDisk	73
 served	c	TestTerraformComputeRegionDiskHyperdiskHA	84
 served	c	TestTerraformComputeWorkloadPolicyGroup	27
 served	c	TestTerraformDNS	220
-served	c	TestTerraformServiceDirectory	220
 served	c	TestTerraformDNSPolicies2350	120
+served	c	TestTerraformDNSRound3	50
+served	c	TestTerraformServiceDirectory	220
+served	c	TestTerraformForwardingRuleServiceDirectory2357	220
 served	c	TestTerraformFilestore	95
 served	c	TestTerraformIdentityAwareProxy	21
 served	c	TestTerraformKMS	32
@@ -1785,7 +1886,11 @@ spark	c	TestBigQuerySparkProcedureRuntimesAndTypes	27
 spark	c	TestBigQuerySparkProcedureStagingAndCMEK	20
 spark	c	TestBigQuerySparkStoredProcedures	37
 spark	c	TestBqSparkStoredProcedure	66
-spark	c	TestDataprocClusters	601
+spark	c	TestDataprocAssetInventory	45
+spark	c	TestDataprocClusterJobs	240
+spark	c	TestDataprocClusterJobsCancel	170
+spark	c	TestDataprocClusterStopStart	260
+spark	c	TestDataprocClusters	185
 spark	c	TestDataprocDockerComponent	168
 spark	c	TestDataprocDriverNodeGroups	213
 spark	c	TestDataprocHDFS	551
@@ -1820,6 +1925,7 @@ spark	x	hdfsrestart	230
 sql	b	TestAlloyDBAdvancedInsightsThroughThePage2353	90
 sql	b	TestAlloyDBQueryForwardingThroughThePage2354	160
 sql	b	TestAlloyDBCMEKThroughThePage	10
+sql	b	TestAlloyDBExtensionsListThroughThePage2311	120
 sql	b	TestAlloyDBInsightsRound3ThroughThePage2253	182
 sql	b	TestAlloyDBInsightsThroughThePage2251	158
 sql	b	TestAlloyDBOmniTermsCheckboxThroughThePage	38
@@ -1828,6 +1934,7 @@ sql	b	TestAlloyDBReplicationAndTransfersThroughThePage	81
 sql	b	TestAlloyDBReplicationStatusThroughThePage2261	330
 sql	b	TestAlloyDBStudioThroughThePage	26
 sql	b	TestAlloyDBThroughThePage	59
+sql	b	TestAlloyDBVectorSearchThroughThePage2317	70
 sql	b	TestBackupDRAlloyDBRestoresThroughThePages	69
 sql	b	TestBackupDRComputeRestoresThroughThePages	268
 sql	b	TestBackupDRConsoleRound2ThroughThePages	69
@@ -1842,6 +1949,7 @@ sql	b	TestCloudSQLAndBackupDRScreensMeetWCAG	46
 sql	b	TestCloudSQLConsoleBackupLocation	14
 sql	b	TestCloudSQLConsoleParity2141	30
 sql	b	TestCloudSQLConsoleReadPoolConnections	45
+sql	b	TestCloudSQLConsoleReadPoolOperations	25
 sql	b	TestCloudSQLConsoleRound3DialogsAndCreateGroups	44
 sql	b	TestCloudSQLConsoleStopStartConnectionsAndPasswordPolicy	56
 sql	b	TestCloudSQLConsoleUserPasswordPolicyAndRetainedPassword	30
@@ -1863,6 +1971,7 @@ sql	b	TestConnectionPoliciesThroughTheBrowser	14
 sql	b	TestDataMigrationExistingDestinationThroughThePage	60
 sql	b	TestDataMigrationPhysicalThroughThePage	170
 sql	b	TestDataMigrationRegionalPSCAndScriptThroughThePage	100
+sql	b	TestDataMigrationSQLServerThroughThePage	40
 sql	b	TestDataMigrationSelectedDatabasesThroughThePage	29
 sql	b	TestDataMigrationThroughThePage	52
 sql	b	TestPrivateCAKMSKeyCMEKBucketAndRulesThroughThePage	14
@@ -1884,6 +1993,7 @@ sql	c	TestBackupDRRestoreToANewInstance	129
 sql	c	TestBackupDRUpdatesAndViews	12
 sql	c	TestBackupDRVaultEncryptionConfig	4
 sql	c	TestBackupDRVaultLocationsAndRetentionLock	3
+sql	c	TestCloudAsset2366ShardSources	45
 sql	c	TestCloudSQLAuthProxyBinary	52
 sql	c	TestCloudSQLBackupLocationsAndReencryption	71
 sql	c	TestCloudSQLBackups	72
@@ -1988,10 +2098,12 @@ sqlreplicas	c	TestCloudSQLPSCAutoConnections	11
 sqlreplicas	c	TestCloudSQLPasswordAuthentication	241
 sqlreplicas	c	TestCloudSQLPrivateIPAndPSCReachableFromAVM	200
 sqlreplicas	c	TestCloudSQLReadPoolAutoscaling	120
-sqlreplicas	c	TestCloudSQLReadPoolConnectorPSCMySQL	80
-sqlreplicas	c	TestCloudSQLReadPoolConnectorPSCPostgres	110
+sqlreplicas	c	TestCloudSQLReadPoolConnectorPSCMySQL	90
+sqlreplicas	c	TestCloudSQLReadPoolConnectorPSCPostgres	120
 sqlreplicas	c	TestCloudSQLReadPoolManagedConnectionPooling	40
+sqlreplicas	c	TestCloudSQLReadPoolMaintenance	45
 sqlreplicas	c	TestCloudSQLReadPoolPrivateServiceConnect	105
+sqlreplicas	c	TestCloudSQLReadPoolRepair	140
 sqlreplicas	c	TestCloudSQLReadPoolSwitchover	65
 sqlreplicas	c	TestCloudSQLReadPools	210
 sqlreplicas	c	TestCloudSQLReadReplicas	71
@@ -2018,6 +2130,7 @@ sqlreplicas	c	TestCloudSQLRegionalReadReplicaFailover1524	223
 sqlreplicas	c	TestCloudSQLSwitchoverRegionalPrimary1524	176
 sqlreplicas	c	TestGcloudSQLRegionalReplica1524	98
 sqlreplicas	c	TestTerraformSQLRegionalReplica1524	132
+sqlreplicas	c	TestTerraformSQLReadPool2345	95
 storage	b	TestAPIKeysCreateACopyAndServiceAccount	8
 storage	b	TestAPIKeysThroughTheCredentialsPage	3
 storage	b	TestAPIsConsole2030ScreensMeetWCAG	46
@@ -2156,6 +2269,7 @@ storage	c	TestBillingBudgetNotifications	4
 storage	c	TestCloudAsset2361ExportToStorage	4
 storage	c	TestCloudAsset2361FeedToPubSub	25
 storage	c	TestCloudAsset2366Analysis	3
+storage	c	TestCloudAsset2366ShardSources	45
 storage	c	TestCloudAssetAnalyzeIamPolicyOptions	2
 storage	c	TestCloudIdentityDynamicGroups2103	3
 storage	c	TestCloudIdentitySearch1812	2
@@ -2361,9 +2475,12 @@ vpcvms	b	TestCloudArmorRound3ThroughTheBrowser2160	4
 vpcvms	b	TestCloudArmorThroughTheBrowser2160	2
 vpcvms	b	TestCloudCDNThroughTheBrowser2160	3
 vpcvms	b	TestCloudDNSMeetsWCAG2350	42
+vpcvms	b	TestCloudDNSRound3MeetsWCAG2350	15
+vpcvms	b	TestCloudDNSRound3ThroughTheBrowser2350	5
 vpcvms	b	TestCloudDNSThroughTheBrowser2350	4
 vpcvms	b	TestServiceDirectoryMeetsWCAG2357	18
 vpcvms	b	TestServiceDirectoryThroughTheBrowser2357	4
+vpcvms	b	TestServiceDirectoryRegistrationsThroughTheBrowser2357	10
 vpcvms	b	TestCloudRouterAndNATMeetWCAG2140	13
 vpcvms	b	TestCloudRouterAndNATThroughTheBrowser	2
 vpcvms	b	TestComputeA1Screens	12
@@ -2401,6 +2518,9 @@ vpcvms	b	TestShieldedVMConsole2181MeetsWCAG	11
 vpcvms	b	TestTrustConfigsAndClientAuthenticationThroughTheBrowser2160	2
 vpcvms	c	TestCloudDNSPrivateZonesFromVMs2350	490
 vpcvms	c	TestCloudDNSRound2FromVMs2350	150
+vpcvms	c	TestCloudDNSRound3FromVMs2350	95
+vpcvms	c	TestCloudDNSRound4FromVMs2350	150
+vpcvms	c	TestCloudDNSRound5FromVMs2350	220
 vpcvms	c	TestCloudNATEndpointIndependentMappingAndDynamicPorts2140	223
 vpcvms	c	TestCloudNATGivesVMsWithoutExternalIPsEgress	59
 vpcvms	c	TestCloudNATTranslatesVMTraffic2140	143
@@ -2408,13 +2528,16 @@ vpcvms	c	TestCloudRouterBGPWithARouterApplianceVM2140	240
 vpcvms	c	TestComputeIPv6ThroughTheGoClient	179
 vpcvms	c	TestComputeVMNetworkingThroughTheGoClient	169
 vpcvms	c	TestFirewallPoliciesEnforcedOnVMs2359	160
+vpcvms	c	TestGcloudDNSRound5	15
 vpcvms	c	TestGcloudFirewallPolicies2359	58
 vpcvms	c	TestGcloudStartIAPTunnel	82
 vpcvms	c	TestIAPAttributePropagationThroughTheGoClient	8
 vpcvms	c	TestIAPWorkforceOIDCSignInThroughTheGoClient	6
 vpcvms	c	TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140	114
 vpcvms	c	TestInternalLBAndPSCEndpointCarryVMTraffic2140	164
+vpcvms	c	TestInternalLBRegisteredInServiceDirectoryFromAVM2357	180
 vpcvms	c	TestRegionalAndInternalIPv6ForwardingRules2140	75
 vpcvms	c	TestRelayedConnectionsFollowTheEgressFirewall	145
+vpcvms	c	TestTerraformDNSCrossProject2350	40
 vpcvms	c	TestTerraformFirewallPolicies2359	54
 vpcvms	c	TestVMIdentityThroughALoadBalancerAndSecureWebProxy	72

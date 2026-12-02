@@ -13,6 +13,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/hostguard"
 	"github.com/cloudburrow/cloudburrow/internal/onnxmodel"
 	"github.com/cloudburrow/cloudburrow/internal/onnxrunner"
+	"github.com/cloudburrow/cloudburrow/internal/portrange"
 )
 
 // onnxRunnerEnabled is whether `up` serves the ONNX runner (#1711): in the
@@ -49,7 +50,7 @@ func (s *onnxRunnerService) Name() string { return "onnx-runner" }
 // Start binds the port. ONNX Runtime not loading does not stop `up`: the
 // runner answers each model 501 with the reason, which is said here too.
 func (s *onnxRunnerService) Start(context.Context) error {
-	ln, err := net.Listen("tcp", s.addr)
+	ln, err := portrange.Listen("tcp", s.addr)
 	if err != nil {
 		return fmt.Errorf("onnx runner: listen on %s: %w", s.addr, err)
 	}

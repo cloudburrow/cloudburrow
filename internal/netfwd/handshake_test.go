@@ -18,8 +18,10 @@ func TestStartWaitsForTheHandshake(t *testing.T) {
 	f, logged := newFakeForwarder(t, dir)
 	var calls atomic.Int32
 	f.SetHandshake(func(ctx context.Context, addr string) error {
-		if addr != f.HostAddr() {
-			t.Errorf("handshake through %s, want the host address %s", addr, f.HostAddr())
+		// kubectl's own address: the host port is the proxy's, started
+		// once the tunnel serves (#2376).
+		if addr != f.kubeAddr() {
+			t.Errorf("handshake through %s, want kubectl's address %s", addr, f.kubeAddr())
 		}
 		if calls.Add(1) < 3 {
 			return errors.New("unexpected EOF")

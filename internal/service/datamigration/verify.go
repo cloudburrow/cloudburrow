@@ -43,6 +43,9 @@ const (
 // verify runs a job's checks; fresh is a job not started yet, whose
 // destination must not hold the source's databases already.
 func (s *Server) verify(ctx context.Context, jc jobContext, fresh bool) []*dmspb.MigrationJobVerificationError {
+	if _, ok := ssConfigOf(jc.job); ok {
+		return s.ssVerify(ctx, jc)
+	}
 	srcEngine := jc.src.Engine
 	dstMySQL := jc.target.MySQL()
 	if (srcEngine == dmspb.DatabaseEngine_MYSQL) != dstMySQL || (!jc.target.CloudSQL && srcEngine != dmspb.DatabaseEngine_POSTGRESQL) {
