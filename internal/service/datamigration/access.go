@@ -141,7 +141,7 @@ func (s *Server) checkAccess(project string, p *dmspb.ConnectionProfile) error {
 		if ok && in.Project != project {
 			return apierror.InvalidArgument("connection_profile.%s: the Cloud SQL instance %s the service attachment publishes is in project %s, not %s", kind, in.Instance, in.Project, project)
 		}
-		// The host "should be ... the dns_name field". UNVERIFIED: Google
+		// The host "should be ... the dns_name field". UNVERIFIED (re-read 2026-12-01): Google
 		// documents no refusal of another host; one would not reach the
 		// instance through the attachment, so it is refused here.
 		host := p.GetMysql().GetHost()

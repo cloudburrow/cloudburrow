@@ -698,7 +698,7 @@
         "method": "google.cloud.run.v2.Revisions/DeleteRevision",
         "status": "Verified",
         "tests": [
-          "test/compat/run_test.go:149 TestRunRevisions",
+          "test/compat/run_test.go:151 TestRunRevisions",
           "test/compat/runworkerpoolsplits_test.go:33 TestRunWorkerPoolUpdateMaskAndInstanceSplits"
         ]
       },
@@ -707,7 +707,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/consolerun_test.go:78 TestConsoleRunEditAndDeployNewRevision",
-          "test/compat/run_test.go:149 TestRunRevisions",
+          "test/compat/run_test.go:151 TestRunRevisions",
           "test/compat/runnames_test.go:36 TestRunNamesPerProject",
           "test/compat/runsettings_test.go:37 TestRunServiceStoredSettingsAndSubPath",
           "test/compat/vpcaccess2140_test.go:244 TestRunVPCEgressThroughTheGoClient2140"
@@ -717,7 +717,7 @@
         "method": "google.cloud.run.v2.Revisions/ListRevisions",
         "status": "Verified",
         "tests": [
-          "test/compat/run_test.go:149 TestRunRevisions",
+          "test/compat/run_test.go:151 TestRunRevisions",
           "test/compat/runworkerpoolsplits_test.go:33 TestRunWorkerPoolUpdateMaskAndInstanceSplits"
         ]
       },
@@ -728,7 +728,7 @@
           "test/compat/artifactregistry_registry_test.go:99 TestArtifactRegistryDockerRegistry",
           "test/compat/artifactregistry_remote_test.go:45 TestArtifactRegistryRemoteDockerRepository",
           "test/compat/orgpolicycustom1891_test.go:523 TestOrgPolicyCustomConstraintsRun",
-          "test/compat/run_test.go:58 TestRunServiceLifecycle",
+          "test/compat/run_test.go:60 TestRunServiceLifecycle",
           "test/compat/runcloudsql_test.go:89 TestRunServiceCloudSQLVolume",
           "test/compat/runcloudsqlv1_test.go:53 TestRunServiceCloudSQLMySQLVolume",
           "test/compat/runcpuscaling_test.go:100 TestRunServiceCPUUtilizationScaling",
@@ -757,7 +757,7 @@
         "method": "google.cloud.run.v2.Services/DeleteService",
         "status": "Verified",
         "tests": [
-          "test/compat/run_test.go:58 TestRunServiceLifecycle",
+          "test/compat/run_test.go:60 TestRunServiceLifecycle",
           "test/compat/rungcsfuse_test.go:215 TestTerraformRunCloudStorageVolume",
           "test/compat/runnames_test.go:36 TestRunNamesPerProject",
           "test/compat/runnfstools_test.go:50 TestTerraformRunNFSVolume",
@@ -782,7 +782,7 @@
         "method": "google.cloud.run.v2.Services/GetService",
         "status": "Verified",
         "tests": [
-          "test/compat/run_test.go:58 TestRunServiceLifecycle",
+          "test/compat/run_test.go:60 TestRunServiceLifecycle",
           "test/compat/runcloudsql_test.go:89 TestRunServiceCloudSQLVolume",
           "test/compat/runcpuscaling_test.go:100 TestRunServiceCPUUtilizationScaling",
           "test/compat/rundisabled_test.go:51 TestRunServiceDisabledByManualZero",
@@ -810,7 +810,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/consolepredict_test.go:56 TestConsoleOnlinePredictionThroughTheConsoleAPI",
-          "test/compat/run_test.go:58 TestRunServiceLifecycle",
+          "test/compat/run_test.go:60 TestRunServiceLifecycle",
           "test/compat/runnames_test.go:36 TestRunNamesPerProject"
         ]
       },
@@ -835,8 +835,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/consolerun_test.go:78 TestConsoleRunEditAndDeployNewRevision",
-          "test/compat/run_test.go:227 TestRunUpdateService",
-          "test/compat/run_test.go:320 TestRunUpdateServiceWithAMask",
+          "test/compat/run_test.go:229 TestRunUpdateService",
+          "test/compat/run_test.go:322 TestRunUpdateServiceWithAMask",
           "test/compat/rundisabled_test.go:51 TestRunServiceDisabledByManualZero",
           "test/compat/runscalinggaps_test.go:119 TestRunServiceDisabledAnswersUnavailable",
           "test/compat/runscalinggaps_test.go:184 TestRunServiceManualSplitLeavesOneAtZero",
@@ -2156,7 +2156,8 @@
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/CreateAccountConnector",
         "status": "Verified",
         "tests": [
-          "test/compat/developerconnectaccounts_test.go:52 TestDeveloperConnectAccountConnectors"
+          "test/compat/developerconnectaccounts_test.go:52 TestDeveloperConnectAccountConnectors",
+          "test/compat/terraform_dcaccount1578_test.go:31 TestTerraformDeveloperConnectAccountConnector"
         ]
       },
       {
@@ -2179,7 +2180,8 @@
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/DeleteAccountConnector",
         "status": "Verified",
         "tests": [
-          "test/compat/developerconnectaccounts_test.go:52 TestDeveloperConnectAccountConnectors"
+          "test/compat/developerconnectaccounts_test.go:52 TestDeveloperConnectAccountConnectors",
+          "test/compat/terraform_dcaccount1578_test.go:31 TestTerraformDeveloperConnectAccountConnector"
         ]
       },
       {
@@ -2271,7 +2273,8 @@
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/GetAccountConnector",
         "status": "Verified",
         "tests": [
-          "test/compat/developerconnectaccounts_test.go:52 TestDeveloperConnectAccountConnectors"
+          "test/compat/developerconnectaccounts_test.go:52 TestDeveloperConnectAccountConnectors",
+          "test/compat/terraform_dcaccount1578_test.go:31 TestTerraformDeveloperConnectAccountConnector"
         ]
       },
       {
@@ -2331,7 +2334,8 @@
         "method": "google.cloud.developerconnect.v1.DeveloperConnect/UpdateAccountConnector",
         "status": "Verified",
         "tests": [
-          "test/compat/developerconnectaccounts_test.go:52 TestDeveloperConnectAccountConnectors"
+          "test/compat/developerconnectaccounts_test.go:52 TestDeveloperConnectAccountConnectors",
+          "test/compat/terraform_dcaccount1578_test.go:31 TestTerraformDeveloperConnectAccountConnector"
         ]
       },
       {
@@ -5523,6 +5527,8 @@
         "method": "google.cloud.resourcemanager.v3.TagBindings/CreateTagBinding",
         "status": "Verified",
         "tests": [
+          "test/compat/cloudsqltags1524_test.go:172 TestGcloudSQLInstanceTags1524",
+          "test/compat/cloudsqltags1524_test.go:87 TestCloudSQLInstanceTags1524",
           "test/compat/fwpolicies2359_test.go:419 TestFirewallPoliciesEnforcedOnVMs2359",
           "test/compat/iamenforcementround12_1879_test.go:133 TestIAMEnforcementTagBindingsOnOtherResources",
           "test/compat/resourcemanagerdynamictags_test.go:28 TestResourceManagerDynamicTagValues",
@@ -5535,6 +5541,7 @@
         "method": "google.cloud.resourcemanager.v3.TagBindings/DeleteTagBinding",
         "status": "Verified",
         "tests": [
+          "test/compat/cloudsqltags1524_test.go:172 TestGcloudSQLInstanceTags1524",
           "test/compat/iamenforcementround12_1879_test.go:133 TestIAMEnforcementTagBindingsOnOtherResources",
           "test/compat/resourcemanagerdynamictags_test.go:28 TestResourceManagerDynamicTagValues",
           "test/compat/resourcemanagerregionaltags_test.go:54 TestResourceManagerRegionalTagBindings",
@@ -5545,6 +5552,7 @@
         "method": "google.cloud.resourcemanager.v3.TagBindings/ListEffectiveTags",
         "status": "Verified",
         "tests": [
+          "test/compat/cloudsqltags1524_test.go:87 TestCloudSQLInstanceTags1524",
           "test/compat/parametermanager2063_test.go:208 TestParameterManagerTags",
           "test/compat/resourcemanagerdynamictags_test.go:28 TestResourceManagerDynamicTagValues",
           "test/compat/resourcemanagerregionaltags_test.go:54 TestResourceManagerRegionalTagBindings",
@@ -5556,6 +5564,8 @@
         "method": "google.cloud.resourcemanager.v3.TagBindings/ListTagBindings",
         "status": "Verified",
         "tests": [
+          "test/compat/cloudsqltags1524_test.go:172 TestGcloudSQLInstanceTags1524",
+          "test/compat/cloudsqltags1524_test.go:87 TestCloudSQLInstanceTags1524",
           "test/compat/iamenforcementround12_1879_test.go:133 TestIAMEnforcementTagBindingsOnOtherResources",
           "test/compat/parametermanager2063_test.go:208 TestParameterManagerTags",
           "test/compat/resourcemanagerdynamictags_test.go:28 TestResourceManagerDynamicTagValues",
@@ -6710,7 +6720,7 @@
     "counts": {
       "Implemented": 5,
       "Unimplemented": 7,
-      "Verified": 208
+      "Verified": 225
     },
     "rows": [
       {
@@ -6986,6 +6996,146 @@
         "note": "no official-SDK test proves it yet"
       },
       {
+        "method": "google.cloud.aiplatform.v1.IndexEndpointService/CreateIndexEndpoint",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:553 TestTerraformVertexAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.IndexEndpointService/DeleteIndexEndpoint",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:553 TestTerraformVertexAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.IndexEndpointService/DeployIndex",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:553 TestTerraformVertexAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.IndexEndpointService/GetIndexEndpoint",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:553 TestTerraformVertexAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.IndexEndpointService/ListIndexEndpoints",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.IndexEndpointService/MutateDeployedIndex",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vectorsearch2360_test.go:553 TestTerraformVertexAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.IndexEndpointService/UndeployIndex",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:553 TestTerraformVertexAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.IndexEndpointService/UpdateIndexEndpoint",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vectorsearch2360_test.go:553 TestTerraformVertexAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.IndexService/CreateIndex",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:553 TestTerraformVertexAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.IndexService/DeleteIndex",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:553 TestTerraformVertexAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.IndexService/GetIndex",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:553 TestTerraformVertexAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.IndexService/ListIndexes",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.IndexService/RemoveDatapoints",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.IndexService/UpdateIndex",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:553 TestTerraformVertexAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.IndexService/UpsertDatapoints",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vectorsearch2360_test.go:431 TestGcloudAIVectorSearch",
+          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
+        ]
+      },
+      {
         "method": "google.cloud.aiplatform.v1.JobService/CancelBatchPredictionJob",
         "status": "Implemented",
         "note": "no official-SDK test proves it yet"
@@ -7249,6 +7399,20 @@
         "status": "Verified",
         "tests": [
           "test/compat/generationconversation_test.go:247 TestV1Beta1PredictionClientServesWhatV1Serves"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.MatchService/FindNeighbors",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1.MatchService/ReadIndexDatapoints",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
         ]
       },
       {
@@ -7791,7 +7955,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/pipelines2173_test.go:158 TestVertexAIPipelineJobs",
-          "test/compat/pipelines2205_test.go:283 TestVertexAIPipelineResolverAndLimits"
+          "test/compat/pipelines2205_test.go:283 TestVertexAIPipelineResolverAndLimits",
+          "test/compat/pipelinesdataflow2362_test.go:262 TestPythonDataflowPipelineComponentsCancel"
         ]
       },
       {
@@ -7807,7 +7972,8 @@
           "test/compat/pipelines2173_test.go:158 TestVertexAIPipelineJobs",
           "test/compat/pipelines2205_test.go:283 TestVertexAIPipelineResolverAndLimits",
           "test/compat/pipelines2205_test.go:74 TestPythonKFPControlFlow",
-          "test/compat/pipelines2210_test.go:145 TestPythonGCPC"
+          "test/compat/pipelines2210_test.go:145 TestPythonGCPC",
+          "test/compat/pipelinesdataflow2362_test.go:164 TestPythonDataflowPipelineComponents"
         ]
       },
       {
@@ -8704,7 +8870,7 @@
     "Title": "Vertex AI PredictionService v1beta1",
     "counts": {
       "Implemented": 13,
-      "Verified": 27
+      "Verified": 29
     },
     "rows": [
       {
@@ -8746,6 +8912,22 @@
         "method": "google.cloud.aiplatform.v1beta1.LlmUtilityService/ComputeTokens",
         "status": "Implemented",
         "note": "no official-SDK test proves it yet"
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.MatchService/FindNeighbors",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
+        ]
+      },
+      {
+        "method": "google.cloud.aiplatform.v1beta1.MatchService/ReadIndexDatapoints",
+        "status": "Verified",
+        "tests": [
+          "test/compat/vectorsearch2360_test.go:687 TestPythonAIPlatformVectorSearch",
+          "test/compat/vectorsearch2360_test.go:81 TestVectorSearch"
+        ]
       },
       {
         "method": "google.cloud.aiplatform.v1beta1.ModelMonitoringService/CreateModelMonitor",
@@ -9024,7 +9206,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/memorystore2019_test.go:140 TestMemorystoreValkeyDefaultVersion",
-          "test/compat/memorystorevalkeyacl_test.go:58 TestMemorystoreValkeyACLPolicies"
+          "test/compat/memorystorevalkeyacl_test.go:58 TestMemorystoreValkeyACLPolicies",
+          "test/compat/memorystorevalkeyaclshape1524_test.go:44 TestMemorystoreValkeyACLPolicyWithShape1524"
         ]
       },
       {
@@ -9067,7 +9250,8 @@
           "test/compat/terraform_memorystore1563_test.go:21 TestTerraformMemorystore1563",
           "test/compat/terraform_memorystore_test.go:26 TestTerraformMemorystoreInstance",
           "test/compat/terraform_memorystorebackups_test.go:22 TestTerraformMemorystoreAutomatedBackups",
-          "test/compat/terraform_memorystoretls_test.go:23 TestTerraformMemorystoreInTransitEncryption"
+          "test/compat/terraform_memorystoretls_test.go:23 TestTerraformMemorystoreInTransitEncryption",
+          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints"
         ]
       },
       {
@@ -9102,7 +9286,8 @@
           "test/compat/memorystorevalkey_test.go:233 TestMemorystoreValkeyClusterDisabled",
           "test/compat/memorystorevalkey_test.go:85 TestMemorystoreValkeyInstance",
           "test/compat/terraform_memorystore1563_test.go:21 TestTerraformMemorystore1563",
-          "test/compat/terraform_memorystore_test.go:26 TestTerraformMemorystoreInstance"
+          "test/compat/terraform_memorystore_test.go:26 TestTerraformMemorystoreInstance",
+          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints"
         ]
       },
       {
@@ -9195,7 +9380,8 @@
           "test/compat/memorystorevalkeyca1918_test.go:47 TestMemorystoreValkeyServerCA",
           "test/compat/memorystorezones1908_test.go:90 TestMemorystoreZoneDistribution",
           "test/compat/terraform_memorystore1563_test.go:21 TestTerraformMemorystore1563",
-          "test/compat/terraform_memorystore_test.go:26 TestTerraformMemorystoreInstance"
+          "test/compat/terraform_memorystore_test.go:26 TestTerraformMemorystoreInstance",
+          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints"
         ]
       },
       {
@@ -9310,10 +9496,12 @@
           "test/compat/memorystorenodetypes1524_test.go:31 TestMemorystoreValkeyNodeTypes1524",
           "test/compat/memorystorevalkey_test.go:233 TestMemorystoreValkeyClusterDisabled",
           "test/compat/memorystorevalkey_test.go:85 TestMemorystoreValkeyInstance",
+          "test/compat/memorystorevalkeyaclshape1524_test.go:44 TestMemorystoreValkeyACLPolicyWithShape1524",
           "test/compat/memorystorevalkeyca1918_test.go:47 TestMemorystoreValkeyServerCA",
           "test/compat/memorystorezones1908_test.go:90 TestMemorystoreZoneDistribution",
           "test/compat/terraform_memorystore1557_test.go:26 TestTerraformMemorystore1557",
-          "test/compat/terraform_memorystore_test.go:26 TestTerraformMemorystoreInstance"
+          "test/compat/terraform_memorystore_test.go:26 TestTerraformMemorystoreInstance",
+          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints"
         ]
       },
       {
@@ -9369,7 +9557,8 @@
           "test/compat/terraform_memorystore1557_test.go:26 TestTerraformMemorystore1557",
           "test/compat/terraform_memorystorebackups_test.go:22 TestTerraformMemorystoreAutomatedBackups",
           "test/compat/terraform_memorystoretls_test.go:23 TestTerraformMemorystoreInTransitEncryption",
-          "test/compat/terraform_rediscluster_test.go:25 TestTerraformRedisCluster"
+          "test/compat/terraform_rediscluster_test.go:25 TestTerraformRedisCluster",
+          "test/compat/terraform_userpsc1578_test.go:226 TestTerraformRedisClusterUserCreatedConnections"
         ]
       },
       {
@@ -9403,7 +9592,8 @@
           "test/compat/memorystore1577_test.go:241 TestRedisClusterCrossClusterReplication",
           "test/compat/memorystorecluster_test.go:136 TestMemorystoreRedisCluster",
           "test/compat/memorystoreclusteraddrs_test.go:35 TestMemorystoreRedisClusterHostAndPodClients",
-          "test/compat/terraform_rediscluster_test.go:25 TestTerraformRedisCluster"
+          "test/compat/terraform_rediscluster_test.go:25 TestTerraformRedisCluster",
+          "test/compat/terraform_userpsc1578_test.go:226 TestTerraformRedisClusterUserCreatedConnections"
         ]
       },
       {
@@ -9468,7 +9658,8 @@
           "test/compat/memorystoreclusterfailover1910_test.go:131 TestRedisClusterAutomaticFailover",
           "test/compat/memorystoreclustermaintenance_test.go:74 TestRedisClusterRescheduleMaintenance",
           "test/compat/memorystorerestart1557_test.go:74 TestMemorystoreClustersAcrossRestart",
-          "test/compat/terraform_rediscluster_test.go:25 TestTerraformRedisCluster"
+          "test/compat/terraform_rediscluster_test.go:25 TestTerraformRedisCluster",
+          "test/compat/terraform_userpsc1578_test.go:226 TestTerraformRedisClusterUserCreatedConnections"
         ]
       },
       {
@@ -9572,7 +9763,8 @@
           "test/compat/memorystoreiam1614_test.go:121 TestMemorystoreIAMAuthChecksTheToken",
           "test/compat/memorystorenodetypes1524_test.go:109 TestMemorystoreRedisClusterNodeTypes1524",
           "test/compat/memorystorezones1908_test.go:90 TestMemorystoreZoneDistribution",
-          "test/compat/terraform_rediscluster_test.go:25 TestTerraformRedisCluster"
+          "test/compat/terraform_rediscluster_test.go:25 TestTerraformRedisCluster",
+          "test/compat/terraform_userpsc1578_test.go:226 TestTerraformRedisClusterUserCreatedConnections"
         ]
       },
       {
@@ -9847,11 +10039,13 @@
           "test/compat/gcloudpubsub_test.go:29 TestGcloudPubSub",
           "test/compat/iamenforcementpubsub1879_test.go:59 TestIAMEnforcementPubSub",
           "test/compat/iamenforcementpubsubexports1998_test.go:100 TestIAMEnforcementPubSubBigQueryServiceAgentRoles",
+          "test/compat/iamenforcementpubsubpushsigner2341_test.go:39 TestIAMEnforcementPubSubPushSigner",
           "test/compat/pubsub_test.go:90 TestPubSubPublishAndPull",
           "test/compat/pubsubexportstates1874_test.go:307 TestPubSubBigQuerySubscriptionTopicSchemaMetadata",
           "test/compat/pubsubexportstates1874_test.go:403 TestPubSubCloudStorageSubscriptionBatchLimits",
           "test/compat/pubsubexportstates1874_test.go:510 TestPubSubCloudStorageSubscriptionAvroTopicSchema",
           "test/compat/pubsubprotobuf_test.go:141 TestPubSubProtobufSchemaTopic",
+          "test/compat/pubsubpushauth2341_test.go:125 TestPubSubPushOIDCAndPayloadUnwrapping",
           "test/compat/pubsubresetseed_test.go:85 TestPubSubSeedSchemaAndBoundTopic",
           "test/compat/pubsubrestore1608_test.go:97 TestPubSubDefinitionsSurviveAnEmulatorRestart"
         ]
@@ -10023,6 +10217,7 @@
           "test/compat/iamenforcementpubsubexports1998_test.go:100 TestIAMEnforcementPubSubBigQueryServiceAgentRoles",
           "test/compat/iamenforcementpubsubexports1998_test.go:173 TestIAMEnforcementPubSubStorageServiceAgentRoles",
           "test/compat/iamenforcementpubsubexports1998_test.go:213 TestIAMEnforcementPubSubExportServiceAccountActAs",
+          "test/compat/iamenforcementpubsubpushsigner2341_test.go:39 TestIAMEnforcementPubSubPushSigner",
           "test/compat/orgpolicycustom1891_test.go:211 TestOrgPolicyCustomConstraintsPubSub",
           "test/compat/pubsub_test.go:90 TestPubSubPublishAndPull",
           "test/compat/pubsubexpiration_test.go:164 TestPubSubRefusesAnExpirationGoogleRefuses",
@@ -10041,6 +10236,7 @@
           "test/compat/pubsubfrontstate_test.go:271 TestTerraformPubSubPushAndExpiration",
           "test/compat/pubsubiam_test.go:269 TestTerraformPubSubIAM",
           "test/compat/pubsublabels_test.go:144 TestPubSubLabelsAreHeldToGoogleRules",
+          "test/compat/pubsubpushauth2341_test.go:125 TestPubSubPushOIDCAndPayloadUnwrapping",
           "test/compat/pubsubrest_test.go:143 TestGcloudPubSubRefusesExactlyOnceWithPush",
           "test/compat/pubsubrest_test.go:191 TestPubSubRESTPushAndExactlyOnce",
           "test/compat/pubsubrest_test.go:72 TestGcloudPubSubPushSubscription",
@@ -10116,6 +10312,7 @@
           "test/compat/pubsubiam_test.go:269 TestTerraformPubSubIAM",
           "test/compat/pubsubpolicytools2001_test.go:120 TestTerraformPubSubTopicStoragePolicyInPlace",
           "test/compat/pubsubpolicytools2001_test.go:51 TestGcloudPubSubTopicStoragePolicyUpdate",
+          "test/compat/pubsubpushauth2341_test.go:125 TestPubSubPushOIDCAndPayloadUnwrapping",
           "test/compat/pubsubresetseed_test.go:179 TestPubSubExpirationCanBeUpdated",
           "test/compat/pubsubrest_test.go:191 TestPubSubRESTPushAndExactlyOnce",
           "test/compat/pubsubrest_test.go:293 TestGcloudPubSubStateSave",
@@ -10167,6 +10364,7 @@
           "test/compat/pubsubadmin_test.go:188 TestPubSubModifyPushConfig",
           "test/compat/pubsubdetached_test.go:33 TestPubSubDetachedSubscriptionCalls",
           "test/compat/pubsubfollowups_test.go:128 TestPubSubRefusesExactlyOnceWithPush",
+          "test/compat/pubsubpushauth2341_test.go:125 TestPubSubPushOIDCAndPayloadUnwrapping",
           "test/compat/pubsubrest_test.go:143 TestGcloudPubSubRefusesExactlyOnceWithPush",
           "test/compat/pubsubrest_test.go:191 TestPubSubRESTPushAndExactlyOnce",
           "test/compat/pubsubrest_test.go:72 TestGcloudPubSubPushSubscription"
@@ -12215,6 +12413,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/consoledocs_test.go:289 TestConsoleDatastoreEntityCreateEditDelete",
+          "test/compat/dataflowprovidedfirestore2256_test.go:117 TestDataflowProvidedFirestoreToFirestore",
           "test/compat/datastoredatabases1885_test.go:49 TestDatastoreNamedDatabasesKeepTheirEntitiesApart",
           "test/compat/datastoregql_test.go:84 TestDatastoreExplain",
           "test/compat/datastoregqlkeys1885_test.go:30 TestDatastoreNamedDatabaseKeysInGQLCursorsAndErrors",
@@ -13494,10 +13693,12 @@
           "test/compat/spannergraph2029d_test.go:32 TestSpannerGraphOnThePatchedEmulator",
           "test/compat/spannergraph2029e_test.go:31 TestSpannerGraphQueryPlansOfEveryPattern",
           "test/compat/spannergraph2029g_test.go:67 TestSpannerGraphsInNamedSchemas",
-          "test/compat/spannerplans2029_test.go:230 TestSpannerQueryPlans",
-          "test/compat/spannerplans2029b_test.go:182 TestSpannerQueryPlansForEveryShape",
-          "test/compat/spannerplans2029b_test.go:323 TestSpannerGraphQueryPlans",
+          "test/compat/spannerplans2029_test.go:324 TestSpannerQueryPlans",
+          "test/compat/spannerplans2029b_test.go:183 TestSpannerQueryPlansForEveryShape",
+          "test/compat/spannerplans2029b_test.go:324 TestSpannerGraphQueryPlans",
           "test/compat/spannerplans2029f_test.go:34 TestSpannerQueryPlansOfNamedSchemas",
+          "test/compat/spannerplans2340_test.go:244 TestSpannerQueryPlansJoinUsingMergedColumn",
+          "test/compat/spannerplans2340_test.go:52 TestSpannerQueryPlansJoinUsing",
           "test/compat/spannerprofile_test.go:28 TestSpannerQueryModes",
           "test/compat/spannerproto2017_test.go:59 TestSpannerProtoBundleColumns"
         ]
@@ -13513,10 +13714,13 @@
           "test/compat/spannergraph2029e_test.go:31 TestSpannerGraphQueryPlansOfEveryPattern",
           "test/compat/spannergraph2029g_test.go:67 TestSpannerGraphsInNamedSchemas",
           "test/compat/spannerinfoschema2215_test.go:26 TestSpannerColumnOptionsIsInherited",
-          "test/compat/spannerplans2029_test.go:230 TestSpannerQueryPlans",
-          "test/compat/spannerplans2029b_test.go:182 TestSpannerQueryPlansForEveryShape",
-          "test/compat/spannerplans2029b_test.go:323 TestSpannerGraphQueryPlans",
+          "test/compat/spannerplacements2342_test.go:31 TestSpannerPlacementsInformationSchema",
+          "test/compat/spannerplans2029_test.go:324 TestSpannerQueryPlans",
+          "test/compat/spannerplans2029b_test.go:183 TestSpannerQueryPlansForEveryShape",
+          "test/compat/spannerplans2029b_test.go:324 TestSpannerGraphQueryPlans",
           "test/compat/spannerplans2029f_test.go:34 TestSpannerQueryPlansOfNamedSchemas",
+          "test/compat/spannerplans2340_test.go:244 TestSpannerQueryPlansJoinUsingMergedColumn",
+          "test/compat/spannerplans2340_test.go:52 TestSpannerQueryPlansJoinUsing",
           "test/compat/spannerprofile_test.go:28 TestSpannerQueryModes"
         ]
       },
@@ -13769,7 +13973,8 @@
           "test/compat/bigquerymlxgb_test.go:38 TestBigQueryMLImportedXGBoostModel",
           "test/compat/bigqueryorcload_test.go:88 TestBigQueryLoadORC",
           "test/compat/bigqueryparquetcharmap_test.go:68 TestBigQueryParquetColumnNameCharacterMap",
-          "test/compat/bigquerypartitionlast_test.go:35 TestBigQueryPartitionLast",
+          "test/compat/bigquerypartitionforms1458_test.go:148 TestBigQueryPartitionWriteByName",
+          "test/compat/bigquerypartitionlast_test.go:36 TestBigQueryPartitionLast",
           "test/compat/bigquerypartitionrest_test.go:145 TestBigQueryPartitionDestinationsRest",
           "test/compat/bigquerypartitionwrites_test.go:35 TestBigQueryPartitionDestinations",
           "test/compat/bigqueryprojectlimits_test.go:27 TestBigQueryProjectConfigurationEffects",
@@ -13836,7 +14041,7 @@
           "test/compat/bigquery1562_test.go:181 TestBigQueryMLHashBucketize",
           "test/compat/bigquery1562_test.go:235 TestBigQueryMLDNNOptions1562",
           "test/compat/bigquery1562_test.go:34 TestBigQueryTempScriptsUndropAndAlterSchema",
-          "test/compat/bigqueryaiforecast2293_test.go:56 TestBigQueryAIForecast2293",
+          "test/compat/bigqueryaiforecast2293_test.go:58 TestBigQueryAIForecast2293",
           "test/compat/bigqueryalteratomic1612_test.go:108 TestBigQueryScriptDryRunStopsAtCallAndExecuteImmediate",
           "test/compat/bigqueryalteratomic1612_test.go:29 TestBigQueryAlterTableRefusedLeavesTheTable",
           "test/compat/bigqueryalterfields_test.go:34 TestBigQueryAlterTableFieldsKeysAndPolicies",
@@ -13911,6 +14116,7 @@
           "test/compat/bigqueryfailedjobs_test.go:27 TestBigQueryFailedQueriesAreJobs",
           "test/compat/bigqueryfromitems1459_test.go:31 TestBigQueryDMLFromSeveralItems",
           "test/compat/bigqueryfunctionstruct1560_test.go:21 TestBigQueryFunctionStructOverGroupBy",
+          "test/compat/bigquerygatedmodels2295_test.go:129 TestBigQueryGatedModels2295",
           "test/compat/bigquerygeoparquet_test.go:62 TestBigQueryParquetExtractOfNativeGeography",
           "test/compat/bigquerygovernancetags_test.go:30 TestBigQueryDataGovernanceTags",
           "test/compat/bigqueryhistory1522_test.go:336 TestBigQueryAlterSchemaTimeTravelLetsGoFirst",
@@ -13998,7 +14204,9 @@
           "test/compat/bigqueryorcload_test.go:88 TestBigQueryLoadORC",
           "test/compat/bigqueryparquetcharmap_test.go:68 TestBigQueryParquetColumnNameCharacterMap",
           "test/compat/bigquerypartitionddl_test.go:30 TestBigQueryPartitionByAndClusterByReadBack",
-          "test/compat/bigquerypartitionlast_test.go:35 TestBigQueryPartitionLast",
+          "test/compat/bigquerypartitionforms1458_test.go:148 TestBigQueryPartitionWriteByName",
+          "test/compat/bigquerypartitionforms1458_test.go:33 TestBigQueryPartitionDecoratorRefusals",
+          "test/compat/bigquerypartitionlast_test.go:36 TestBigQueryPartitionLast",
           "test/compat/bigquerypartitionlastwrites_test.go:32 TestBigQueryPartitionLastWritesKept",
           "test/compat/bigquerypartitionreads_test.go:142 TestBigQueryTimeTravelReads",
           "test/compat/bigquerypartitionreads_test.go:33 TestBigQueryPartitionPseudoColumns",
@@ -14011,6 +14219,7 @@
           "test/compat/bigquerypartitionstiers1458_test.go:32 TestBigQueryPartitionsUnpartitionedTiers",
           "test/compat/bigquerypartitionwrites_test.go:35 TestBigQueryPartitionDestinations",
           "test/compat/bigquerypastingestion1458_test.go:29 TestBigQueryPastIngestionTimeCopies",
+          "test/compat/bigqueryprivacymulti1589_test.go:39 TestBigQueryDifferentialPrivacyTwoViews",
           "test/compat/bigqueryprivacypolicy_test.go:190 TestBigQueryPrivacyPolicyJoinRestriction",
           "test/compat/bigqueryprivacypolicy_test.go:77 TestBigQueryPrivacyPolicyAggregationThreshold",
           "test/compat/bigqueryprivacyreads_test.go:33 TestBigQueryPrivacyPolicyReads",
@@ -14115,7 +14324,7 @@
           "test/compat/bigqueryaiagg_test.go:26 TestBigQueryAIAgg",
           "test/compat/bigqueryaicounttokens_test.go:109 TestBigQueryAICountTokensArguments",
           "test/compat/bigqueryaicounttokens_test.go:31 TestBigQueryAICountTokens",
-          "test/compat/bigqueryaiforecast2293_test.go:56 TestBigQueryAIForecast2293",
+          "test/compat/bigqueryaiforecast2293_test.go:58 TestBigQueryAIForecast2293",
           "test/compat/bigqueryaifunctions_test.go:143 TestBigQueryAIManagedFunctions",
           "test/compat/bigqueryaifunctions_test.go:228 TestBigQueryAIEmbed",
           "test/compat/bigqueryaifunctions_test.go:47 TestBigQueryAIGenerateStructured",
@@ -14193,6 +14402,7 @@
           "test/compat/bigqueryfromitems1459_test.go:119 TestBigQueryCreateSchemaOptionsAndCollation",
           "test/compat/bigqueryfromitems1459_test.go:31 TestBigQueryDMLFromSeveralItems",
           "test/compat/bigqueryfunctionstruct1560_test.go:21 TestBigQueryFunctionStructOverGroupBy",
+          "test/compat/bigquerygatedmodels2295_test.go:129 TestBigQueryGatedModels2295",
           "test/compat/bigquerygovernancetags_test.go:30 TestBigQueryDataGovernanceTags",
           "test/compat/bigqueryhistory1522_test.go:136 TestBigQueryUndeleteKeepsRoutinesTheFrontDidNotSee",
           "test/compat/bigqueryhistory1522_test.go:277 TestBigQueryChangeHistoryOfChangeNamedColumns",
@@ -14328,6 +14538,8 @@
           "test/compat/bigquerypartitionwrites_test.go:263 TestConsoleBigQueryPartitions",
           "test/compat/bigquerypastingestion1458_test.go:29 TestBigQueryPastIngestionTimeCopies",
           "test/compat/bigqueryprivacybudget1589_test.go:35 TestBigQueryDifferentialPrivacyBudgetRemaining",
+          "test/compat/bigqueryprivacymulti1589_test.go:163 TestBigQueryPrivacyPolicyOneMethod",
+          "test/compat/bigqueryprivacymulti1589_test.go:39 TestBigQueryDifferentialPrivacyTwoViews",
           "test/compat/bigqueryprivacyoptions_test.go:22 TestBigQueryPrivacyPolicyTableOptions",
           "test/compat/bigqueryprivacypolicy_test.go:190 TestBigQueryPrivacyPolicyJoinRestriction",
           "test/compat/bigqueryprivacypolicy_test.go:77 TestBigQueryPrivacyPolicyAggregationThreshold",
@@ -14666,6 +14878,7 @@
           "test/compat/bigquerynestedrounding_test.go:40 TestBigQueryNestedNumericRounding",
           "test/compat/bigquerynumericrounding_test.go:34 TestBigQueryNumericRounding",
           "test/compat/bigqueryoneclock_test.go:22 TestBigQueryWriteTimesByTheInstanceClock",
+          "test/compat/bigquerypartitionforms1458_test.go:33 TestBigQueryPartitionDecoratorRefusals",
           "test/compat/bigquerypartitionrest_test.go:34 TestBigQueryStreamingBuffer",
           "test/compat/bigquerypartitionsrest_test.go:32 TestBigQueryIngestionPartitionHistory",
           "test/compat/bigquerypseudocolumns_test.go:25 TestBigQueryEnginePseudoColumnsAreUnrecognized",
@@ -14698,7 +14911,7 @@
           "test/compat/bigqueryintervalarith_test.go:119 TestBigQueryStorageWriteArrowIntervalStrings",
           "test/compat/bigquerynumericrounding_test.go:34 TestBigQueryNumericRounding",
           "test/compat/bigqueryparquetcharmap_test.go:68 TestBigQueryParquetColumnNameCharacterMap",
-          "test/compat/bigquerypartitionlast_test.go:35 TestBigQueryPartitionLast",
+          "test/compat/bigquerypartitionlast_test.go:36 TestBigQueryPartitionLast",
           "test/compat/bigquerypartitionwrites_test.go:263 TestConsoleBigQueryPartitions",
           "test/compat/bigquerypartitionwrites_test.go:35 TestBigQueryPartitionDestinations",
           "test/compat/bigqueryprivacypolicy_test.go:77 TestBigQueryPrivacyPolicyAggregationThreshold",
@@ -14809,7 +15022,9 @@
           "test/compat/bigqueryorcload_test.go:88 TestBigQueryLoadORC",
           "test/compat/bigqueryparquetcharmap_test.go:68 TestBigQueryParquetColumnNameCharacterMap",
           "test/compat/bigquerypartitionddl_test.go:30 TestBigQueryPartitionByAndClusterByReadBack",
-          "test/compat/bigquerypartitionlast_test.go:35 TestBigQueryPartitionLast",
+          "test/compat/bigquerypartitionforms1458_test.go:148 TestBigQueryPartitionWriteByName",
+          "test/compat/bigquerypartitionforms1458_test.go:33 TestBigQueryPartitionDecoratorRefusals",
+          "test/compat/bigquerypartitionlast_test.go:36 TestBigQueryPartitionLast",
           "test/compat/bigquerypartitionreads_test.go:80 TestBigQueryPartitionDecorators",
           "test/compat/bigquerypartitionrest_test.go:145 TestBigQueryPartitionDestinationsRest",
           "test/compat/bigquerypartitionrest_test.go:34 TestBigQueryStreamingBuffer",
@@ -14817,6 +15032,7 @@
           "test/compat/bigquerypartitionwrites_test.go:35 TestBigQueryPartitionDestinations",
           "test/compat/bigquerypastingestion1458_test.go:29 TestBigQueryPastIngestionTimeCopies",
           "test/compat/bigqueryprivacybudget1589_test.go:35 TestBigQueryDifferentialPrivacyBudgetRemaining",
+          "test/compat/bigqueryprivacymulti1589_test.go:39 TestBigQueryDifferentialPrivacyTwoViews",
           "test/compat/bigqueryprojectconfig_test.go:34 TestBigQueryProjectConfigurations",
           "test/compat/bigqueryprojectlimits_test.go:27 TestBigQueryProjectConfigurationEffects",
           "test/compat/bigqueryreferencefile_test.go:36 TestBigQueryLoadReferenceFileSchema",
@@ -14886,6 +15102,7 @@
           "test/compat/bigqueryobjecttables_test.go:48 TestBigQueryObjectTables",
           "test/compat/bigqueryoneclock_test.go:22 TestBigQueryWriteTimesByTheInstanceClock",
           "test/compat/bigquerypartitionscap2306_test.go:38 TestBigQueryPartitionsTableCap",
+          "test/compat/bigqueryprivacymulti1589_test.go:163 TestBigQueryPrivacyPolicyOneMethod",
           "test/compat/bigqueryprojectconfig_test.go:34 TestBigQueryProjectConfigurations",
           "test/compat/bigquerytimes_test.go:22 TestBigQueryResourceTimesInMilliseconds",
           "test/compat/bigquerytimezonecolumns_test.go:27 TestBigQueryDefaultTimeZoneOfColumns",
@@ -14924,6 +15141,7 @@
           "test/compat/bigquerynestedrounding_test.go:40 TestBigQueryNestedNumericRounding",
           "test/compat/bigquerynumericrounding_test.go:34 TestBigQueryNumericRounding",
           "test/compat/bigqueryprivacybudget1589_test.go:35 TestBigQueryDifferentialPrivacyBudgetRemaining",
+          "test/compat/bigqueryprivacymulti1589_test.go:163 TestBigQueryPrivacyPolicyOneMethod",
           "test/compat/bigqueryprivacyoptions_test.go:22 TestBigQueryPrivacyPolicyTableOptions",
           "test/compat/bigqueryprivacypolicy_test.go:77 TestBigQueryPrivacyPolicyAggregationThreshold",
           "test/compat/bigquerysilent_test.go:594 TestBigQueryTableUpdateAddsColumns",
@@ -15413,6 +15631,8 @@
           "test/compat/cloudsqlbluegreen_test.go:31 TestCloudSQLBlueGreenDeployment",
           "test/compat/cloudsqlbluegreenha_test.go:28 TestCloudSQLBlueGreenDeploymentHA",
           "test/compat/cloudsqlconnector_test.go:63 TestCloudSQLConnectorDialsBothServers",
+          "test/compat/cloudsqlconnectorpsc2348_test.go:119 TestCloudSQLReadPoolConnectorPSCPostgres",
+          "test/compat/cloudsqlconnectorpsc2348_test.go:129 TestCloudSQLReadPoolConnectorPSCMySQL",
           "test/compat/cloudsqlcustomerca_test.go:210 TestCloudSQLCustomerManagedCA",
           "test/compat/cloudsqldemote_test.go:177 TestCloudSQLDemoteSkipReplicationSetup",
           "test/compat/cloudsqldemote_test.go:26 TestCloudSQLDemote",
@@ -15422,6 +15642,7 @@
           "test/compat/cloudsqlexternalpg_test.go:28 TestCloudSQLExternalPostgresPrimary",
           "test/compat/cloudsqlha_test.go:34 TestCloudSQLHighAvailability",
           "test/compat/cloudsqliam1944_test.go:48 TestCloudSQLIAMDatabaseAuthentication",
+          "test/compat/cloudsqliamroles1524_test.go:37 TestCloudSQLIAMDatabaseRoles1524",
           "test/compat/cloudsqlinstances_test.go:58 TestCloudSQLInstanceWrites",
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
@@ -15429,6 +15650,9 @@
           "test/compat/cloudsqlphysical_test.go:41 TestCloudSQLExternalMySQLPhysical",
           "test/compat/cloudsqlphysical_test.go:54 TestCloudSQLExternalMySQL57Physical",
           "test/compat/cloudsqlproxy_test.go:379 TestCloudSQLAuthProxyBinary",
+          "test/compat/cloudsqlreadpools1524_test.go:114 TestCloudSQLReadPools",
+          "test/compat/cloudsqlreadpools2345_test.go:237 TestCloudSQLReadPoolManagedConnectionPooling",
+          "test/compat/cloudsqlreadpools2345_test.go:393 TestCloudSQLReadPoolSwitchover",
           "test/compat/cloudsqlreplicas_test.go:28 TestCloudSQLReadReplicas",
           "test/compat/cloudsqlreplicaupgrade_test.go:25 TestCloudSQLMySQLReplicaUpgradedOnItsOwn",
           "test/compat/cloudsqlservercerts_test.go:81 TestCloudSQLServerCertificates",
@@ -15447,6 +15671,8 @@
           "test/compat/cloudsqlbluegreenha_test.go:28 TestCloudSQLBlueGreenDeploymentHA",
           "test/compat/cloudsqlcertrotation_test.go:27 TestCloudSQLServerCertRotationDuringMaintenance",
           "test/compat/cloudsqlconnector_test.go:63 TestCloudSQLConnectorDialsBothServers",
+          "test/compat/cloudsqlconnectorpsc2348_test.go:119 TestCloudSQLReadPoolConnectorPSCPostgres",
+          "test/compat/cloudsqlconnectorpsc2348_test.go:129 TestCloudSQLReadPoolConnectorPSCMySQL",
           "test/compat/cloudsqlcustomerca_test.go:210 TestCloudSQLCustomerManagedCA",
           "test/compat/cloudsqldemote_test.go:177 TestCloudSQLDemoteSkipReplicationSetup",
           "test/compat/cloudsqldemote_test.go:26 TestCloudSQLDemote",
@@ -15463,6 +15689,9 @@
           "test/compat/cloudsqlphysical_test.go:41 TestCloudSQLExternalMySQLPhysical",
           "test/compat/cloudsqlphysical_test.go:54 TestCloudSQLExternalMySQL57Physical",
           "test/compat/cloudsqlproxy_test.go:379 TestCloudSQLAuthProxyBinary",
+          "test/compat/cloudsqlreadpools1524_test.go:114 TestCloudSQLReadPools",
+          "test/compat/cloudsqlreadpools2345_test.go:237 TestCloudSQLReadPoolManagedConnectionPooling",
+          "test/compat/cloudsqlreadpools2345_test.go:393 TestCloudSQLReadPoolSwitchover",
           "test/compat/cloudsqlreplicas_test.go:28 TestCloudSQLReadReplicas",
           "test/compat/cloudsqlreplicaupgrade_test.go:25 TestCloudSQLMySQLReplicaUpgradedOnItsOwn",
           "test/compat/cloudsqlservercerts_test.go:81 TestCloudSQLServerCertificates",
@@ -15641,6 +15870,8 @@
         "tests": [
           "test/compat/backupdr1922_test.go:46 TestBackupDRRestoreToANewInstance",
           "test/compat/cloudsqladminverbs_test.go:137 TestCloudSQLDataAPIAndFinalBackup",
+          "test/compat/cloudsqlconnectorpsc2348_test.go:119 TestCloudSQLReadPoolConnectorPSCPostgres",
+          "test/compat/cloudsqlconnectorpsc2348_test.go:129 TestCloudSQLReadPoolConnectorPSCMySQL",
           "test/compat/cloudsqlcustomerca_test.go:210 TestCloudSQLCustomerManagedCA",
           "test/compat/cloudsqldemote_test.go:177 TestCloudSQLDemoteSkipReplicationSetup",
           "test/compat/cloudsqldemote_test.go:26 TestCloudSQLDemote",
@@ -15663,6 +15894,12 @@
           "test/compat/cloudsqlphysical_test.go:41 TestCloudSQLExternalMySQLPhysical",
           "test/compat/cloudsqlphysical_test.go:54 TestCloudSQLExternalMySQL57Physical",
           "test/compat/cloudsqlpitr_test.go:222 TestGcloudSQLPointInTimeClone",
+          "test/compat/cloudsqlreadpools1524_test.go:114 TestCloudSQLReadPools",
+          "test/compat/cloudsqlreadpools1524_test.go:310 TestCloudSQLReadPoolAutoscaling",
+          "test/compat/cloudsqlreadpools1524_test.go:386 TestGcloudSQLReadPools",
+          "test/compat/cloudsqlreadpools2345_test.go:237 TestCloudSQLReadPoolManagedConnectionPooling",
+          "test/compat/cloudsqlreadpools2345_test.go:393 TestCloudSQLReadPoolSwitchover",
+          "test/compat/cloudsqlreadpools2345_test.go:55 TestCloudSQLReadPoolPrivateServiceConnect",
           "test/compat/cloudsqlreencrypt_test.go:25 TestCloudSQLReencrypt",
           "test/compat/cloudsqlreplicas_test.go:204 TestCloudSQLReplicaOfUpsServer",
           "test/compat/cloudsqlreplicas_test.go:270 TestGcloudSQLReadReplica",
@@ -15677,6 +15914,8 @@
           "test/compat/cloudsqlswitchover_test.go:196 TestGcloudSQLSwitchover",
           "test/compat/cloudsqlswitchover_test.go:31 TestCloudSQLSwitchover",
           "test/compat/cloudsqlswitchoverpg_test.go:35 TestCloudSQLSwitchoverPostgres",
+          "test/compat/cloudsqltags1524_test.go:172 TestGcloudSQLInstanceTags1524",
+          "test/compat/cloudsqltags1524_test.go:87 TestCloudSQLInstanceTags1524",
           "test/compat/cloudsqlversions_test.go:118 TestCloudSQLDatabaseVersions",
           "test/compat/cloudsqlversions_test.go:305 TestCloudSQLCascadingAndCrossRegionReplicas",
           "test/compat/cloudsqlversions_test.go:419 TestGcloudSQLDatabaseVersions",
@@ -15751,6 +15990,8 @@
           "test/compat/cloudsqlbackups_test.go:248 TestGcloudSQLBackups",
           "test/compat/cloudsqlbluegreen_test.go:31 TestCloudSQLBlueGreenDeployment",
           "test/compat/cloudsqlbluegreenha_test.go:28 TestCloudSQLBlueGreenDeploymentHA",
+          "test/compat/cloudsqlconnectorpsc2348_test.go:119 TestCloudSQLReadPoolConnectorPSCPostgres",
+          "test/compat/cloudsqlconnectorpsc2348_test.go:129 TestCloudSQLReadPoolConnectorPSCMySQL",
           "test/compat/cloudsqlcustomerca_test.go:210 TestCloudSQLCustomerManagedCA",
           "test/compat/cloudsqldemote_test.go:177 TestCloudSQLDemoteSkipReplicationSetup",
           "test/compat/cloudsqldemote_test.go:26 TestCloudSQLDemote",
@@ -15780,6 +16021,12 @@
           "test/compat/cloudsqlpitrrestore_test.go:33 TestCloudSQLPointInTimeRestoreFromBackupDR",
           "test/compat/cloudsqlpitrrestore_test.go:74 TestGcloudSQLPointInTimeRestoreRefused",
           "test/compat/cloudsqlpooling2141_test.go:35 TestCloudSQLManagedConnectionPooling",
+          "test/compat/cloudsqlreadpools1524_test.go:114 TestCloudSQLReadPools",
+          "test/compat/cloudsqlreadpools1524_test.go:310 TestCloudSQLReadPoolAutoscaling",
+          "test/compat/cloudsqlreadpools1524_test.go:386 TestGcloudSQLReadPools",
+          "test/compat/cloudsqlreadpools2345_test.go:237 TestCloudSQLReadPoolManagedConnectionPooling",
+          "test/compat/cloudsqlreadpools2345_test.go:393 TestCloudSQLReadPoolSwitchover",
+          "test/compat/cloudsqlreadpools2345_test.go:55 TestCloudSQLReadPoolPrivateServiceConnect",
           "test/compat/cloudsqlreencrypt_test.go:25 TestCloudSQLReencrypt",
           "test/compat/cloudsqlreplicas_test.go:204 TestCloudSQLReplicaOfUpsServer",
           "test/compat/cloudsqlreplicas_test.go:270 TestGcloudSQLReadReplica",
@@ -15794,6 +16041,7 @@
           "test/compat/cloudsqlswitchover_test.go:196 TestGcloudSQLSwitchover",
           "test/compat/cloudsqlswitchover_test.go:31 TestCloudSQLSwitchover",
           "test/compat/cloudsqlswitchoverpg_test.go:35 TestCloudSQLSwitchoverPostgres",
+          "test/compat/cloudsqltags1524_test.go:87 TestCloudSQLInstanceTags1524",
           "test/compat/cloudsqlversions_test.go:118 TestCloudSQLDatabaseVersions",
           "test/compat/cloudsqlversions_test.go:212 TestCloudSQLMajorVersionUpgrade",
           "test/compat/cloudsqlversions_test.go:305 TestCloudSQLCascadingAndCrossRegionReplicas",
@@ -15828,6 +16076,8 @@
           "test/compat/cloudsqlbackupkeys_test.go:212 TestTerraformSQLBackupLocation",
           "test/compat/cloudsqlbluegreen_test.go:31 TestCloudSQLBlueGreenDeployment",
           "test/compat/cloudsqlbluegreenha_test.go:28 TestCloudSQLBlueGreenDeploymentHA",
+          "test/compat/cloudsqlconnectorpsc2348_test.go:119 TestCloudSQLReadPoolConnectorPSCPostgres",
+          "test/compat/cloudsqlconnectorpsc2348_test.go:129 TestCloudSQLReadPoolConnectorPSCMySQL",
           "test/compat/cloudsqlcustomerca_test.go:210 TestCloudSQLCustomerManagedCA",
           "test/compat/cloudsqldemote_test.go:177 TestCloudSQLDemoteSkipReplicationSetup",
           "test/compat/cloudsqldemote_test.go:26 TestCloudSQLDemote",
@@ -15843,6 +16093,7 @@
           "test/compat/cloudsqlha_test.go:34 TestCloudSQLHighAvailability",
           "test/compat/cloudsqlhapg1524_test.go:21 TestCloudSQLHighAvailabilityBeforePostgres13",
           "test/compat/cloudsqliam1944_test.go:48 TestCloudSQLIAMDatabaseAuthentication",
+          "test/compat/cloudsqliamroles1524_test.go:37 TestCloudSQLIAMDatabaseRoles1524",
           "test/compat/cloudsqlinstances_test.go:294 TestGcloudSQLInstances",
           "test/compat/cloudsqlinstances_test.go:321 TestTerraformSQLDatabaseInstance",
           "test/compat/cloudsqlinstances_test.go:58 TestCloudSQLInstanceWrites",
@@ -15861,6 +16112,12 @@
           "test/compat/cloudsqlpitr_test.go:83 TestCloudSQLPointInTimeRecovery",
           "test/compat/cloudsqlpooling2141_test.go:35 TestCloudSQLManagedConnectionPooling",
           "test/compat/cloudsqlpoolmetrics2163_test.go:54 TestCloudSQLConnectionPoolingMetrics",
+          "test/compat/cloudsqlreadpools1524_test.go:114 TestCloudSQLReadPools",
+          "test/compat/cloudsqlreadpools1524_test.go:310 TestCloudSQLReadPoolAutoscaling",
+          "test/compat/cloudsqlreadpools1524_test.go:386 TestGcloudSQLReadPools",
+          "test/compat/cloudsqlreadpools2345_test.go:237 TestCloudSQLReadPoolManagedConnectionPooling",
+          "test/compat/cloudsqlreadpools2345_test.go:393 TestCloudSQLReadPoolSwitchover",
+          "test/compat/cloudsqlreadpools2345_test.go:55 TestCloudSQLReadPoolPrivateServiceConnect",
           "test/compat/cloudsqlreencrypt_test.go:25 TestCloudSQLReencrypt",
           "test/compat/cloudsqlreplicas_test.go:204 TestCloudSQLReplicaOfUpsServer",
           "test/compat/cloudsqlreplicas_test.go:270 TestGcloudSQLReadReplica",
@@ -15875,6 +16132,8 @@
           "test/compat/cloudsqlswitchover_test.go:196 TestGcloudSQLSwitchover",
           "test/compat/cloudsqlswitchover_test.go:31 TestCloudSQLSwitchover",
           "test/compat/cloudsqlswitchoverpg_test.go:35 TestCloudSQLSwitchoverPostgres",
+          "test/compat/cloudsqltags1524_test.go:172 TestGcloudSQLInstanceTags1524",
+          "test/compat/cloudsqltags1524_test.go:87 TestCloudSQLInstanceTags1524",
           "test/compat/cloudsqluserpolicy2009_test.go:41 TestCloudSQLUserPasswordPolicy",
           "test/compat/cloudsqlversions_test.go:118 TestCloudSQLDatabaseVersions",
           "test/compat/cloudsqlversions_test.go:212 TestCloudSQLMajorVersionUpgrade",
@@ -15934,12 +16193,18 @@
           "test/compat/cloudsqlparallel_test.go:267 TestCloudSQLUpgradeWithReplicas",
           "test/compat/cloudsqlpasswordpolicy_test.go:27 TestCloudSQLPasswordValidationPolicy",
           "test/compat/cloudsqlpooling2141_test.go:35 TestCloudSQLManagedConnectionPooling",
+          "test/compat/cloudsqlreadpools1524_test.go:114 TestCloudSQLReadPools",
+          "test/compat/cloudsqlreadpools1524_test.go:386 TestGcloudSQLReadPools",
+          "test/compat/cloudsqlreadpools2345_test.go:237 TestCloudSQLReadPoolManagedConnectionPooling",
+          "test/compat/cloudsqlreadpools2345_test.go:393 TestCloudSQLReadPoolSwitchover",
+          "test/compat/cloudsqlreadpools2345_test.go:55 TestCloudSQLReadPoolPrivateServiceConnect",
           "test/compat/cloudsqlreplicaupgrade_test.go:114 TestCloudSQLPostgresOldVersionsAndRefusals",
           "test/compat/cloudsqlreplicaupgrade_test.go:25 TestCloudSQLMySQLReplicaUpgradedOnItsOwn",
           "test/compat/cloudsqlstopstart_test.go:30 TestCloudSQLStopAndStart",
           "test/compat/cloudsqlswitchover_test.go:196 TestGcloudSQLSwitchover",
           "test/compat/cloudsqlswitchover_test.go:31 TestCloudSQLSwitchover",
           "test/compat/cloudsqlswitchoverpg_test.go:35 TestCloudSQLSwitchoverPostgres",
+          "test/compat/cloudsqltags1524_test.go:87 TestCloudSQLInstanceTags1524",
           "test/compat/cloudsqlversions_test.go:118 TestCloudSQLDatabaseVersions",
           "test/compat/cloudsqlversions_test.go:212 TestCloudSQLMajorVersionUpgrade",
           "test/compat/cloudsqlversions_test.go:419 TestGcloudSQLDatabaseVersions",
@@ -15982,6 +16247,8 @@
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
           "test/compat/cloudsqlmysqlroot1993_test.go:277 TestCloudSQLMySQLRootDeletedReplica",
           "test/compat/cloudsqlpgreplicas1524_test.go:24 TestCloudSQLReadReplicasBeforePostgres12",
+          "test/compat/cloudsqlreadpools1524_test.go:114 TestCloudSQLReadPools",
+          "test/compat/cloudsqlreadpools2345_test.go:393 TestCloudSQLReadPoolSwitchover",
           "test/compat/cloudsqlreplicas_test.go:270 TestGcloudSQLReadReplica",
           "test/compat/cloudsqlreplicas_test.go:28 TestCloudSQLReadReplicas",
           "test/compat/cloudsqlreplicaupgrade_test.go:114 TestCloudSQLPostgresOldVersionsAndRefusals",
@@ -16021,6 +16288,7 @@
           "test/compat/cloudsqlfields_test.go:70 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/cloudsqlinstances_test.go:58 TestCloudSQLInstanceWrites",
           "test/compat/cloudsqlmysqlroot1993_test.go:113 TestCloudSQLMySQLRootDeleted",
+          "test/compat/cloudsqlreadpools1524_test.go:114 TestCloudSQLReadPools",
           "test/compat/cloudsqlreencrypt_test.go:25 TestCloudSQLReencrypt",
           "test/compat/cloudsqlstopstart_test.go:30 TestCloudSQLStopAndStart"
         ]
@@ -16071,6 +16339,7 @@
         "method": "sql.instances.switchover",
         "status": "Verified",
         "tests": [
+          "test/compat/cloudsqlreadpools2345_test.go:393 TestCloudSQLReadPoolSwitchover",
           "test/compat/cloudsqlswitchover_test.go:196 TestGcloudSQLSwitchover",
           "test/compat/cloudsqlswitchover_test.go:31 TestCloudSQLSwitchover",
           "test/compat/cloudsqlswitchoverpg_test.go:35 TestCloudSQLSwitchoverPostgres"
@@ -16129,6 +16398,7 @@
           "test/compat/cloudsqlphysical_test.go:54 TestCloudSQLExternalMySQL57Physical",
           "test/compat/cloudsqlpitr_test.go:222 TestGcloudSQLPointInTimeClone",
           "test/compat/cloudsqlpitr_test.go:83 TestCloudSQLPointInTimeRecovery",
+          "test/compat/cloudsqlreadpools1524_test.go:386 TestGcloudSQLReadPools",
           "test/compat/cloudsqlreplicaupgrade_test.go:114 TestCloudSQLPostgresOldVersionsAndRefusals",
           "test/compat/cloudsqlreplicaupgrade_test.go:237 TestGcloudSQLOldPostgresVersion",
           "test/compat/cloudsqlreplicaupgrade_test.go:25 TestCloudSQLMySQLReplicaUpgradedOnItsOwn",
@@ -16152,6 +16422,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudsqlmaintenance_test.go:51 TestCloudSQLRescheduleMaintenance",
+          "test/compat/cloudsqlreadpools1524_test.go:310 TestCloudSQLReadPoolAutoscaling",
           "test/compat/sqladmin_test.go:282 TestSQLAdminDatabasesAndUsersAreTheServers"
         ]
       },
@@ -16304,6 +16575,7 @@
           "test/compat/cloudsqlfields_test.go:70 TestCloudSQLFieldsNeverSilentlyDropped",
           "test/compat/cloudsqliam1944_test.go:48 TestCloudSQLIAMDatabaseAuthentication",
           "test/compat/cloudsqliamgroups1524_test.go:47 TestCloudSQLIAMGroupAuthentication",
+          "test/compat/cloudsqliamroles1524_test.go:37 TestCloudSQLIAMDatabaseRoles1524",
           "test/compat/cloudsqlinstances_test.go:58 TestCloudSQLInstanceWrites",
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
@@ -16313,6 +16585,7 @@
           "test/compat/cloudsqlpasswordpolicy_test.go:27 TestCloudSQLPasswordValidationPolicy",
           "test/compat/cloudsqlpooling2141_test.go:35 TestCloudSQLManagedConnectionPooling",
           "test/compat/cloudsqlpoolmetrics2163_test.go:54 TestCloudSQLConnectionPoolingMetrics",
+          "test/compat/cloudsqlreadpools2345_test.go:237 TestCloudSQLReadPoolManagedConnectionPooling",
           "test/compat/cloudsqluserpolicy2009_test.go:41 TestCloudSQLUserPasswordPolicy",
           "test/compat/cloudsqlversions_test.go:212 TestCloudSQLMajorVersionUpgrade",
           "test/compat/sqladmin_test.go:282 TestSQLAdminDatabasesAndUsersAreTheServers",
@@ -16343,6 +16616,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudsqldbroles1524_test.go:39 TestCloudSQLDatabaseRoles1524",
+          "test/compat/cloudsqliamroles1524_test.go:37 TestCloudSQLIAMDatabaseRoles1524",
           "test/compat/cloudsqlmysql57_test.go:45 TestCloudSQLMySQL57",
           "test/compat/cloudsqlmysql57_test.go:50 TestCloudSQLMySQL56",
           "test/compat/cloudsqlpasswordauth2208_test.go:66 TestCloudSQLPasswordAuthentication",
@@ -16641,9 +16915,9 @@
     "Key": "compute",
     "Title": "Compute Engine API (v1): VPC networking",
     "counts": {
-      "Implemented": 256,
-      "Unimplemented": 69,
-      "Verified": 318
+      "Implemented": 255,
+      "Unimplemented": 59,
+      "Verified": 329
     },
     "rows": [
       {
@@ -16659,7 +16933,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
-          "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient"
+          "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
+          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints"
         ]
       },
       {
@@ -16668,7 +16943,8 @@
         "tests": [
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
           "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
-          "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient"
+          "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
         ]
       },
       {
@@ -16678,7 +16954,8 @@
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
           "test/compat/computea1_test.go:101 TestComputeLabelsSchedulingAndExternalIPsThroughTheGoClient",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
-          "test/compat/iamenforcementround13_1879_test.go:223 TestIAMEnforcementComputeRound13"
+          "test/compat/iamenforcementround13_1879_test.go:223 TestIAMEnforcementComputeRound13",
+          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints"
         ]
       },
       {
@@ -17000,6 +17277,7 @@
         "tests": [
           "test/compat/backupdrcompute_test.go:57 TestBackupDRComputeVMAndDiskRoundTrip",
           "test/compat/computediskciphertext_test.go:51 TestComputeDiskVolumeIsCiphertextWhileTheVMWrites",
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319",
           "test/compat/computevms_test.go:35 TestComputeVMsThroughTheGoClient",
           "test/compat/computevmstools_test.go:178 TestTerraformComputeInstance"
         ]
@@ -17247,6 +17525,9 @@
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
+          "test/compat/dataflowvpc2266_test.go:120 TestDataflowProvidedKafkaToKafkaOnItsVPC",
+          "test/compat/dataflowvpc2266_test.go:173 TestDataflowProvidedKafkaToKafkaFirewallDenies",
+          "test/compat/dataflowvpc2266_test.go:261 TestPythonDataflowWorkersTakeConnections",
           "test/compat/iap2160_test.go:224 TestGcloudStartIAPTunnel",
           "test/compat/relayfirewall2180_test.go:43 TestRelayedConnectionsFollowTheEgressFirewall"
         ]
@@ -17292,6 +17573,7 @@
           "test/compat/cloudsqlprivate2141_test.go:28 TestCloudSQLZonesPrivateIPAndPSCEndpoints",
           "test/compat/lbipv6rules2140_test.go:33 TestRegionalAndInternalIPv6ForwardingRules2140",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
+          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
           "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
@@ -17300,8 +17582,10 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudsqlprivate2141_test.go:28 TestCloudSQLZonesPrivateIPAndPSCEndpoints",
+          "test/compat/cloudsqlreadpools2345_test.go:55 TestCloudSQLReadPoolPrivateServiceConnect",
           "test/compat/lbipv6rules2140_test.go:33 TestRegionalAndInternalIPv6ForwardingRules2140",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
+          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
           "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
@@ -17310,8 +17594,10 @@
         "status": "Verified",
         "tests": [
           "test/compat/cloudsqlprivate2141_test.go:28 TestCloudSQLZonesPrivateIPAndPSCEndpoints",
+          "test/compat/cloudsqlreadpools2345_test.go:55 TestCloudSQLReadPoolPrivateServiceConnect",
           "test/compat/lbipv6rules2140_test.go:33 TestRegionalAndInternalIPv6ForwardingRules2140",
           "test/compat/psc2140_test.go:32 TestPrivateServiceConnectThroughTheGoClient2140",
+          "test/compat/terraform_userpsc1578_test.go:96 TestTerraformMemorystoreUserCreatedEndpoints",
           "test/compat/vpctraffic2140_test.go:162 TestInternalLBAndPSCEndpointCarryVMTraffic2140"
         ]
       },
@@ -17708,7 +17994,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/computemigabandon2319_test.go:242 TestGcloudComputeMIGAbandonInstances2319",
-          "test/compat/computemigabandon2319_test.go:44 TestComputeMIGAbandonInstances2319"
+          "test/compat/computemigabandon2319_test.go:44 TestComputeMIGAbandonInstances2319",
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
         ]
       },
       {
@@ -17720,13 +18007,17 @@
         "method": "compute.instanceGroupManagers.applyUpdatesToInstances",
         "status": "Verified",
         "tests": [
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319",
           "test/compat/computeupdates2139_test.go:28 TestComputeRollingUpdatesThroughTheGoClient2139"
         ]
       },
       {
         "method": "compute.instanceGroupManagers.createInstances",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigstateful2319_test.go:371 TestGcloudComputeMIGStateful2319",
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
+        ]
       },
       {
         "method": "compute.instanceGroupManagers.delete",
@@ -17736,6 +18027,7 @@
           "test/compat/computemigautoheal2225_test.go:318 TestTerraformComputeMIGAutohealing2225",
           "test/compat/computemigstandby2283_test.go:276 TestTerraformComputeMIGStandbyPool2283",
           "test/compat/computemigstandby2283_test.go:40 TestComputeMIGStandbyPool2283",
+          "test/compat/computemigstandbylifecycle2314_test.go:57 TestComputeMIGStandbyLifecycle2314",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
       },
@@ -17743,13 +18035,17 @@
         "method": "compute.instanceGroupManagers.deleteInstances",
         "status": "Verified",
         "tests": [
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319",
           "test/compat/connectiondraining2226_test.go:61 TestComputeConnectionDraining2226"
         ]
       },
       {
         "method": "compute.instanceGroupManagers.deletePerInstanceConfigs",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigstateful2319_test.go:371 TestGcloudComputeMIGStateful2319",
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
+        ]
       },
       {
         "method": "compute.instanceGroupManagers.get",
@@ -17761,6 +18057,7 @@
           "test/compat/computemigrepair2220_test.go:34 TestComputeMIGRepairs2220",
           "test/compat/computemigstandby2283_test.go:276 TestTerraformComputeMIGStandbyPool2283",
           "test/compat/computemigstandby2283_test.go:40 TestComputeMIGStandbyPool2283",
+          "test/compat/computemigstandbylifecycle2314_test.go:57 TestComputeMIGStandbyLifecycle2314",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
       },
@@ -17775,6 +18072,8 @@
           "test/compat/computemigrepairzone2275_test.go:39 TestComputeMIGRepairZone2275",
           "test/compat/computemigstandby2283_test.go:276 TestTerraformComputeMIGStandbyPool2283",
           "test/compat/computemigstandby2283_test.go:40 TestComputeMIGStandbyPool2283",
+          "test/compat/computemigstandbylifecycle2314_test.go:57 TestComputeMIGStandbyLifecycle2314",
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
       },
@@ -17800,14 +18099,19 @@
           "test/compat/computemigretry2220_test.go:77 TestComputeMIGCreationRetries2220",
           "test/compat/computemigstandby2283_test.go:276 TestTerraformComputeMIGStandbyPool2283",
           "test/compat/computemigstandby2283_test.go:40 TestComputeMIGStandbyPool2283",
+          "test/compat/computemigstandbylifecycle2314_test.go:57 TestComputeMIGStandbyLifecycle2314",
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319",
           "test/compat/computeupdates2139_test.go:28 TestComputeRollingUpdatesThroughTheGoClient2139",
           "test/compat/connectiondraining2226_test.go:61 TestComputeConnectionDraining2226"
         ]
       },
       {
         "method": "compute.instanceGroupManagers.listPerInstanceConfigs",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigstateful2319_test.go:371 TestGcloudComputeMIGStateful2319",
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
+        ]
       },
       {
         "method": "compute.instanceGroupManagers.patch",
@@ -17818,25 +18122,32 @@
           "test/compat/computemigrepair2220_test.go:34 TestComputeMIGRepairs2220",
           "test/compat/computemigstandby2283_test.go:276 TestTerraformComputeMIGStandbyPool2283",
           "test/compat/computemigstandby2283_test.go:40 TestComputeMIGStandbyPool2283",
+          "test/compat/computemigstandbylifecycle2314_test.go:57 TestComputeMIGStandbyLifecycle2314",
           "test/compat/computeupdates2139_test.go:28 TestComputeRollingUpdatesThroughTheGoClient2139",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
       },
       {
         "method": "compute.instanceGroupManagers.patchPerInstanceConfigs",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigstateful2319_test.go:371 TestGcloudComputeMIGStateful2319",
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
+        ]
       },
       {
         "method": "compute.instanceGroupManagers.recreateInstances",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
+        ]
       },
       {
         "method": "compute.instanceGroupManagers.resize",
         "status": "Verified",
         "tests": [
-          "test/compat/computemigstandby2283_test.go:40 TestComputeMIGStandbyPool2283"
+          "test/compat/computemigstandby2283_test.go:40 TestComputeMIGStandbyPool2283",
+          "test/compat/computemigstandbylifecycle2314_test.go:57 TestComputeMIGStandbyLifecycle2314"
         ]
       },
       {
@@ -17878,8 +18189,11 @@
       },
       {
         "method": "compute.instanceGroupManagers.updatePerInstanceConfigs",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigstateful2319_test.go:371 TestGcloudComputeMIGStateful2319",
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
+        ]
       },
       {
         "method": "compute.instanceGroups.addInstances",
@@ -17902,7 +18216,8 @@
         "method": "compute.instanceGroups.get",
         "status": "Verified",
         "tests": [
-          "test/compat/computemigstandby2283_test.go:40 TestComputeMIGStandbyPool2283"
+          "test/compat/computemigstandby2283_test.go:40 TestComputeMIGStandbyPool2283",
+          "test/compat/computemigstandbylifecycle2314_test.go:57 TestComputeMIGStandbyLifecycle2314"
         ]
       },
       {
@@ -18025,6 +18340,8 @@
         "method": "compute.instances.delete",
         "status": "Verified",
         "tests": [
+          "test/compat/cloudsqlconnectorpsc2348_test.go:119 TestCloudSQLReadPoolConnectorPSCPostgres",
+          "test/compat/cloudsqlconnectorpsc2348_test.go:129 TestCloudSQLReadPoolConnectorPSCMySQL",
           "test/compat/computeconcurrentboot2250_test.go:34 TestComputeConcurrentVMBootsAnswerSSH2250",
           "test/compat/computeimageimport_test.go:42 TestComputeImageImportFromCloudStorageThroughTheGoClient",
           "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
@@ -18095,6 +18412,7 @@
         "method": "compute.instances.getSerialPortOutput",
         "status": "Verified",
         "tests": [
+          "test/compat/cloudsqlreadpools2345_test.go:55 TestCloudSQLReadPoolPrivateServiceConnect",
           "test/compat/computeconcurrentboot2250_test.go:34 TestComputeConcurrentVMBootsAnswerSSH2250",
           "test/compat/computeimageimport_test.go:42 TestComputeImageImportFromCloudStorageThroughTheGoClient",
           "test/compat/computeimagevdisk_test.go:40 TestComputeImageImportFromAVirtualDiskThroughTheGoClient",
@@ -18114,6 +18432,9 @@
         "tests": [
           "test/compat/backupdrcompute_test.go:57 TestBackupDRComputeVMAndDiskRoundTrip",
           "test/compat/backupdrvaultcmek2321_test.go:280 TestBackupDRComputeCMEKVaultRoundTrip",
+          "test/compat/cloudsqlconnectorpsc2348_test.go:119 TestCloudSQLReadPoolConnectorPSCPostgres",
+          "test/compat/cloudsqlconnectorpsc2348_test.go:129 TestCloudSQLReadPoolConnectorPSCMySQL",
+          "test/compat/cloudsqlreadpools2345_test.go:55 TestCloudSQLReadPoolPrivateServiceConnect",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
           "test/compat/computeconcurrentboot2250_test.go:34 TestComputeConcurrentVMBootsAnswerSSH2250",
           "test/compat/computediskciphertext_test.go:51 TestComputeDiskVolumeIsCiphertextWhileTheVMWrites",
@@ -18642,7 +18963,8 @@
           "test/compat/compute_test.go:384 TestTerraformComputeNetworkAndSubnetwork",
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
-          "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient"
+          "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
+          "test/compat/dataflowvpc2266_test.go:120 TestDataflowProvidedKafkaToKafkaOnItsVPC"
         ]
       },
       {
@@ -19100,8 +19422,10 @@
       },
       {
         "method": "compute.regionInstanceGroupManagers.createInstances",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
+        ]
       },
       {
         "method": "compute.regionInstanceGroupManagers.delete",
@@ -19123,8 +19447,10 @@
       },
       {
         "method": "compute.regionInstanceGroupManagers.deletePerInstanceConfigs",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
+        ]
       },
       {
         "method": "compute.regionInstanceGroupManagers.get",
@@ -19173,8 +19499,10 @@
       },
       {
         "method": "compute.regionInstanceGroupManagers.listPerInstanceConfigs",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
+        ]
       },
       {
         "method": "compute.regionInstanceGroupManagers.patch",
@@ -19189,8 +19517,10 @@
       },
       {
         "method": "compute.regionInstanceGroupManagers.patchPerInstanceConfigs",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
+        ]
       },
       {
         "method": "compute.regionInstanceGroupManagers.recreateInstances",
@@ -19250,8 +19580,10 @@
       },
       {
         "method": "compute.regionInstanceGroupManagers.updatePerInstanceConfigs",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319"
+        ]
       },
       {
         "method": "compute.regionInstanceGroups.get",
@@ -20316,6 +20648,7 @@
           "test/compat/compute_test.go:57 TestComputeVPCNetworksThroughTheGoClient",
           "test/compat/computea1_test.go:411 TestComputeIPv6ThroughTheGoClient",
           "test/compat/computevmnet_test.go:33 TestComputeVMNetworkingThroughTheGoClient",
+          "test/compat/dataflowvpc2266_test.go:120 TestDataflowProvidedKafkaToKafkaOnItsVPC",
           "test/compat/vpcipv6_2140_test.go:45 TestIPv6OnlyVMsAndGlobalIPv6LoadBalancing2140"
         ]
       },
@@ -22657,6 +22990,173 @@
     ]
   },
   {
+    "Key": "cloudasset",
+    "Title": "Cloud Asset Inventory API (v1)",
+    "counts": {
+      "Unimplemented": 6,
+      "Verified": 17
+    },
+    "rows": [
+      {
+        "method": "google.cloud.asset.v1.AssetService/AnalyzeIamPolicy",
+        "status": "Verified",
+        "tests": [
+          "test/compat/cloudasset2112_test.go:144 TestCloudAssetAnalyzeIamPolicyOptions"
+        ]
+      },
+      {
+        "method": "google.cloud.asset.v1.AssetService/AnalyzeIamPolicyLongrunning",
+        "status": "Verified",
+        "tests": [
+          "test/compat/cloudasset2112_test.go:354 TestCloudAssetAnalyzeIamPolicyLongrunningStorage",
+          "test/compat/cloudasset2112_test.go:439 TestCloudAssetAnalyzeIamPolicyLongrunningBigQuery"
+        ]
+      },
+      {
+        "method": "google.cloud.asset.v1.AssetService/AnalyzeMove",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): the impact of moving a project between folders or organizations on its IAM and organization policies; not built in #2361"
+      },
+      {
+        "method": "google.cloud.asset.v1.AssetService/AnalyzeOrgPolicies",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): organization policy analysis over the scope's constraints; not built in #2361 (ORG_POLICY assets list the policies themselves)"
+      },
+      {
+        "method": "google.cloud.asset.v1.AssetService/AnalyzeOrgPolicyGovernedAssets",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): organization policy analysis over the scope's constraints; not built in #2361 (ORG_POLICY assets list the policies themselves)"
+      },
+      {
+        "method": "google.cloud.asset.v1.AssetService/AnalyzeOrgPolicyGovernedContainers",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): organization policy analysis over the scope's constraints; not built in #2361 (ORG_POLICY assets list the policies themselves)"
+      },
+      {
+        "method": "google.cloud.asset.v1.AssetService/BatchGetAssetsHistory",
+        "status": "Verified",
+        "tests": [
+          "test/compat/cloudasset2361_test.go:104 TestCloudAsset2361InventoryAcrossServices"
+        ]
+      },
+      {
+        "method": "google.cloud.asset.v1.AssetService/BatchGetEffectiveIamPolicies",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): the effective allow policies of resources up their ancestry; not built in #2361 (AnalyzeIamPolicy and SearchAllIamPolicies read the same policies)"
+      },
+      {
+        "method": "google.cloud.asset.v1.AssetService/CreateFeed",
+        "status": "Verified",
+        "tests": [
+          "test/compat/cloudasset2361_test.go:347 TestCloudAsset2361FeedToPubSub"
+        ]
+      },
+      {
+        "method": "google.cloud.asset.v1.AssetService/CreateSavedQuery",
+        "status": "Verified",
+        "tests": [
+          "test/compat/cloudasset2112_test.go:286 TestCloudAssetSavedQueries"
+        ]
+      },
+      {
+        "method": "google.cloud.asset.v1.AssetService/DeleteFeed",
+        "status": "Verified",
+        "tests": [
+          "test/compat/cloudasset2361_test.go:347 TestCloudAsset2361FeedToPubSub"
+        ]
+      },
+      {
+        "method": "google.cloud.asset.v1.AssetService/DeleteSavedQuery",
+        "status": "Verified",
+        "tests": [
+          "test/compat/cloudasset2112_test.go:286 TestCloudAssetSavedQueries"
+        ]
+      },
+      {
+        "method": "google.cloud.asset.v1.AssetService/ExportAssets",
+        "status": "Verified",
+        "tests": [
+          "test/compat/cloudasset2361_test.go:478 TestCloudAsset2361ExportToStorage",
+          "test/compat/cloudasset2361_test.go:584 TestCloudAsset2361ExportToBigQuery"
+        ]
+      },
+      {
+        "method": "google.cloud.asset.v1.AssetService/GetFeed",
+        "status": "Verified",
+        "tests": [
+          "test/compat/cloudasset2361_test.go:347 TestCloudAsset2361FeedToPubSub"
+        ]
+      },
+      {
+        "method": "google.cloud.asset.v1.AssetService/GetSavedQuery",
+        "status": "Verified",
+        "tests": [
+          "test/compat/cloudasset2112_test.go:286 TestCloudAssetSavedQueries"
+        ]
+      },
+      {
+        "method": "google.cloud.asset.v1.AssetService/ListAssets",
+        "status": "Verified",
+        "tests": [
+          "test/compat/cloudasset2361_services_test.go:155 TestCloudAsset2361CloudSQLAndRun",
+          "test/compat/cloudasset2361_services_test.go:244 TestCloudAsset2361KubernetesEngine",
+          "test/compat/cloudasset2361_services_test.go:39 TestCloudAsset2361ComputeEngine",
+          "test/compat/cloudasset2361_test.go:104 TestCloudAsset2361InventoryAcrossServices"
+        ]
+      },
+      {
+        "method": "google.cloud.asset.v1.AssetService/ListFeeds",
+        "status": "Verified",
+        "tests": [
+          "test/compat/cloudasset2361_test.go:347 TestCloudAsset2361FeedToPubSub"
+        ]
+      },
+      {
+        "method": "google.cloud.asset.v1.AssetService/ListSavedQueries",
+        "status": "Verified",
+        "tests": [
+          "test/compat/cloudasset2112_test.go:286 TestCloudAssetSavedQueries"
+        ]
+      },
+      {
+        "method": "google.cloud.asset.v1.AssetService/QueryAssets",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Cloud Asset Inventory's SQL (BigQuery Standard SQL over the asset tables, run as a job); CloudBurrow keeps no asset tables to query: ListAssets, SearchAllResources and ExportAssets to BigQuery (then a BigQuery query) give the same data"
+      },
+      {
+        "method": "google.cloud.asset.v1.AssetService/SearchAllIamPolicies",
+        "status": "Verified",
+        "tests": [
+          "test/compat/cloudasset2361_test.go:104 TestCloudAsset2361InventoryAcrossServices"
+        ]
+      },
+      {
+        "method": "google.cloud.asset.v1.AssetService/SearchAllResources",
+        "status": "Verified",
+        "tests": [
+          "test/compat/cloudasset2361_services_test.go:155 TestCloudAsset2361CloudSQLAndRun",
+          "test/compat/cloudasset2361_services_test.go:244 TestCloudAsset2361KubernetesEngine",
+          "test/compat/cloudasset2361_services_test.go:39 TestCloudAsset2361ComputeEngine",
+          "test/compat/cloudasset2361_test.go:104 TestCloudAsset2361InventoryAcrossServices"
+        ]
+      },
+      {
+        "method": "google.cloud.asset.v1.AssetService/UpdateFeed",
+        "status": "Verified",
+        "tests": [
+          "test/compat/cloudasset2361_test.go:347 TestCloudAsset2361FeedToPubSub"
+        ]
+      },
+      {
+        "method": "google.cloud.asset.v1.AssetService/UpdateSavedQuery",
+        "status": "Verified",
+        "tests": [
+          "test/compat/cloudasset2112_test.go:286 TestCloudAssetSavedQueries"
+        ]
+      }
+    ]
+  },
+  {
     "Key": "cloudquotas",
     "Title": "Cloud Quotas API (v1)",
     "counts": {
@@ -23299,6 +23799,305 @@
           "test/compat/observabilitygrpc2117_test.go:53 TestObservabilityGRPC2117",
           "test/compat/terraform_observability2117_test.go:35 TestTerraformObservability2117"
         ]
+      }
+    ]
+  },
+  {
+    "Key": "dns",
+    "Title": "Cloud DNS API (v1)",
+    "counts": {
+      "Unimplemented": 34,
+      "Verified": 17
+    },
+    "rows": [
+      {
+        "method": "dns.changes.create",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.changes.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.changes.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.dnsKeys.get",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): DNSSEC (#2350's later round): CloudBurrow's zones are unsigned, so there are no DNS keys; answers 501"
+      },
+      {
+        "method": "dns.dnsKeys.list",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): DNSSEC (#2350's later round): CloudBurrow's zones are unsigned, so there are no DNS keys; answers 501"
+      },
+      {
+        "method": "dns.locations.get",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+      },
+      {
+        "method": "dns.locations.list",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+      },
+      {
+        "method": "dns.managedZoneOperations.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.managedZoneOperations.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.managedZones.create",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.managedZones.delete",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.managedZones.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.managedZones.getIamPolicy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): IAM on managed zones (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.managedZones.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.managedZones.patch",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.managedZones.setIamPolicy",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): IAM on managed zones (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.managedZones.testIamPermissions",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): IAM on managed zones (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.managedZones.update",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.operations.cancel",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+      },
+      {
+        "method": "dns.operations.delete",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+      },
+      {
+        "method": "dns.operations.get",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+      },
+      {
+        "method": "dns.operations.list",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+      },
+      {
+        "method": "dns.outboundEndpoints.create",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+      },
+      {
+        "method": "dns.outboundEndpoints.delete",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+      },
+      {
+        "method": "dns.outboundEndpoints.get",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+      },
+      {
+        "method": "dns.outboundEndpoints.list",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+      },
+      {
+        "method": "dns.outboundEndpoints.patch",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): the v1 locations and their outbound endpoints and operations (#2350's later round, with forwarding); answers 501"
+      },
+      {
+        "method": "dns.policies.create",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): DNS server policies (#2350's later round: inbound forwarding, alternative name servers, logging); answers 501"
+      },
+      {
+        "method": "dns.policies.delete",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): DNS server policies (#2350's later round: inbound forwarding, alternative name servers, logging); answers 501"
+      },
+      {
+        "method": "dns.policies.get",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): DNS server policies (#2350's later round: inbound forwarding, alternative name servers, logging); answers 501"
+      },
+      {
+        "method": "dns.policies.list",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): DNS server policies (#2350's later round: inbound forwarding, alternative name servers, logging); answers 501"
+      },
+      {
+        "method": "dns.policies.patch",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): DNS server policies (#2350's later round: inbound forwarding, alternative name servers, logging); answers 501"
+      },
+      {
+        "method": "dns.policies.update",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): DNS server policies (#2350's later round: inbound forwarding, alternative name servers, logging); answers 501"
+      },
+      {
+        "method": "dns.projects.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.resourceRecordSets.create",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.resourceRecordSets.delete",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.resourceRecordSets.get",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.resourceRecordSets.list",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.resourceRecordSets.patch",
+        "status": "Verified",
+        "tests": [
+          "test/compat/dns_test.go:87 TestCloudDNSThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "dns.responsePolicies.create",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.responsePolicies.delete",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.responsePolicies.get",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.responsePolicies.list",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.responsePolicies.patch",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.responsePolicies.update",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.responsePolicyRules.create",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.responsePolicyRules.delete",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.responsePolicyRules.get",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.responsePolicyRules.list",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.responsePolicyRules.patch",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
+      },
+      {
+        "method": "dns.responsePolicyRules.update",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): response policies (#2350's later round); answers 501"
       }
     ]
   },
@@ -24400,7 +25199,7 @@
         "method": "google.cloud.dataform.v1.Dataform/ComputeRepositoryAccessTokenStatus",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:658 TestDataformSSHRemote",
+          "test/compat/dataform_pipelines_test.go:527 TestDataformSSHRemote",
           "test/compat/dataform_test.go:676 TestDataformSecureSourceManagerRemote"
         ]
       },
@@ -24408,9 +25207,9 @@
         "method": "google.cloud.dataform.v1.Dataform/CreateCompilationResult",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:100 TestDataformNotebooksTestsAndDataPreparations",
-          "test/compat/dataform_pipelines_test.go:321 TestDataformPipelineConfig",
-          "test/compat/dataform_pipelines_test.go:781 TestDataformDataPreparationMergeValidationAndYAML",
+          "test/compat/dataform_pipelines_test.go:320 TestDataformPipelineConfig",
+          "test/compat/dataform_pipelines_test.go:650 TestDataformDataPreparationMergeValidationAndYAML",
+          "test/compat/dataform_pipelines_test.go:99 TestDataformNotebooksTestsAndDataPreparations",
           "test/compat/dataform_template_test.go:25 TestDataformNotebookOnRuntimeTemplate",
           "test/compat/dataform_test.go:369 TestDataformCompileAndInvoke"
         ]
@@ -24433,7 +25232,7 @@
         "method": "google.cloud.dataform.v1.Dataform/CreateReleaseConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:100 TestDataformNotebooksTestsAndDataPreparations",
+          "test/compat/dataform_pipelines_test.go:99 TestDataformNotebooksTestsAndDataPreparations",
           "test/compat/dataform_test.go:369 TestDataformCompileAndInvoke"
         ]
       },
@@ -24441,11 +25240,12 @@
         "method": "google.cloud.dataform.v1.Dataform/CreateRepository",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:658 TestDataformSSHRemote",
+          "test/compat/dataform_pipelines_test.go:527 TestDataformSSHRemote",
           "test/compat/dataform_terraform_test.go:22 TestTerraformDataformRepository",
           "test/compat/dataform_test.go:121 TestDataformWorkspaceFilesAndGit",
           "test/compat/dataform_test.go:369 TestDataformCompileAndInvoke",
-          "test/compat/dataform_test.go:676 TestDataformSecureSourceManagerRemote"
+          "test/compat/dataform_test.go:676 TestDataformSecureSourceManagerRemote",
+          "test/compat/dataformremotebranches2299_test.go:80 TestDataformRemoteBranches2299"
         ]
       },
       {
@@ -24459,7 +25259,7 @@
         "method": "google.cloud.dataform.v1.Dataform/CreateWorkflowConfig",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:100 TestDataformNotebooksTestsAndDataPreparations",
+          "test/compat/dataform_pipelines_test.go:99 TestDataformNotebooksTestsAndDataPreparations",
           "test/compat/dataform_test.go:369 TestDataformCompileAndInvoke"
         ]
       },
@@ -24467,8 +25267,8 @@
         "method": "google.cloud.dataform.v1.Dataform/CreateWorkflowInvocation",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:100 TestDataformNotebooksTestsAndDataPreparations",
-          "test/compat/dataform_pipelines_test.go:781 TestDataformDataPreparationMergeValidationAndYAML",
+          "test/compat/dataform_pipelines_test.go:650 TestDataformDataPreparationMergeValidationAndYAML",
+          "test/compat/dataform_pipelines_test.go:99 TestDataformNotebooksTestsAndDataPreparations",
           "test/compat/dataform_runoptions_test.go:27 TestDataformInvocationRunOptions",
           "test/compat/dataform_template_test.go:25 TestDataformNotebookOnRuntimeTemplate",
           "test/compat/dataform_test.go:369 TestDataformCompileAndInvoke"
@@ -24567,15 +25367,24 @@
         "method": "google.cloud.dataform.v1.Dataform/FetchGitAheadBehind",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_test.go:121 TestDataformWorkspaceFilesAndGit"
+          "test/compat/dataform_test.go:121 TestDataformWorkspaceFilesAndGit",
+          "test/compat/dataformremotebranches2299_test.go:80 TestDataformRemoteBranches2299"
+        ],
+        "unverified": [
+          {
+            "code": "INVALID_ARGUMENT",
+            "case": "a remote_branch git cannot name (bad..name)",
+            "test": "test/compat/dataformremotebranches2299_test.go:80 TestDataformRemoteBranches2299"
+          }
         ]
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/FetchRemoteBranches",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:658 TestDataformSSHRemote",
-          "test/compat/dataform_test.go:676 TestDataformSecureSourceManagerRemote"
+          "test/compat/dataform_pipelines_test.go:527 TestDataformSSHRemote",
+          "test/compat/dataform_test.go:676 TestDataformSecureSourceManagerRemote",
+          "test/compat/dataformremotebranches2299_test.go:80 TestDataformRemoteBranches2299"
         ]
       },
       {
@@ -24648,7 +25457,7 @@
         "method": "google.cloud.dataform.v1.Dataform/GetWorkflowInvocation",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:321 TestDataformPipelineConfig",
+          "test/compat/dataform_pipelines_test.go:320 TestDataformPipelineConfig",
           "test/compat/dataform_test.go:369 TestDataformCompileAndInvoke"
         ]
       },
@@ -24665,7 +25474,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataform_beta_test.go:862 TestDataformInstallNpmPackages",
-          "test/compat/dataform_pipelines_test.go:321 TestDataformPipelineConfig"
+          "test/compat/dataform_pipelines_test.go:320 TestDataformPipelineConfig"
         ]
       },
       {
@@ -24749,27 +25558,48 @@
         "method": "google.cloud.dataform.v1.Dataform/PullGitCommits",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:658 TestDataformSSHRemote",
+          "test/compat/dataform_pipelines_test.go:527 TestDataformSSHRemote",
           "test/compat/dataform_test.go:121 TestDataformWorkspaceFilesAndGit",
-          "test/compat/dataform_test.go:676 TestDataformSecureSourceManagerRemote"
+          "test/compat/dataform_test.go:676 TestDataformSecureSourceManagerRemote",
+          "test/compat/dataformremotebranches2299_test.go:80 TestDataformRemoteBranches2299"
+        ],
+        "unverified": [
+          {
+            "code": "FAILED_PRECONDITION",
+            "case": "a remote_branch the remote does not have",
+            "test": "test/compat/dataformremotebranches2299_test.go:80 TestDataformRemoteBranches2299"
+          },
+          {
+            "code": "INVALID_ARGUMENT",
+            "case": "a remote_branch git cannot name (bad..name)",
+            "test": "test/compat/dataformremotebranches2299_test.go:80 TestDataformRemoteBranches2299"
+          }
         ]
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/PushGitCommits",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:658 TestDataformSSHRemote",
+          "test/compat/dataform_pipelines_test.go:527 TestDataformSSHRemote",
           "test/compat/dataform_test.go:121 TestDataformWorkspaceFilesAndGit",
           "test/compat/dataform_test.go:369 TestDataformCompileAndInvoke",
-          "test/compat/dataform_test.go:676 TestDataformSecureSourceManagerRemote"
+          "test/compat/dataform_test.go:676 TestDataformSecureSourceManagerRemote",
+          "test/compat/dataformremotebranches2299_test.go:80 TestDataformRemoteBranches2299"
+        ],
+        "unverified": [
+          {
+            "code": "INVALID_ARGUMENT",
+            "case": "a remote_branch git cannot name (bad..name)",
+            "test": "test/compat/dataformremotebranches2299_test.go:80 TestDataformRemoteBranches2299"
+          }
         ]
       },
       {
         "method": "google.cloud.dataform.v1.Dataform/QueryCompilationResultActions",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:100 TestDataformNotebooksTestsAndDataPreparations",
-          "test/compat/dataform_pipelines_test.go:781 TestDataformDataPreparationMergeValidationAndYAML",
+          "test/compat/dataform_pipelines_test.go:650 TestDataformDataPreparationMergeValidationAndYAML",
+          "test/compat/dataform_pipelines_test.go:99 TestDataformNotebooksTestsAndDataPreparations",
           "test/compat/dataform_test.go:369 TestDataformCompileAndInvoke"
         ]
       },
@@ -24812,8 +25642,8 @@
         "method": "google.cloud.dataform.v1.Dataform/QueryWorkflowInvocationActions",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:100 TestDataformNotebooksTestsAndDataPreparations",
-          "test/compat/dataform_pipelines_test.go:781 TestDataformDataPreparationMergeValidationAndYAML",
+          "test/compat/dataform_pipelines_test.go:650 TestDataformDataPreparationMergeValidationAndYAML",
+          "test/compat/dataform_pipelines_test.go:99 TestDataformNotebooksTestsAndDataPreparations",
           "test/compat/dataform_runoptions_test.go:27 TestDataformInvocationRunOptions",
           "test/compat/dataform_test.go:369 TestDataformCompileAndInvoke"
         ]
@@ -24909,7 +25739,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataform_terraform_test.go:22 TestTerraformDataformRepository",
-          "test/compat/dataform_test.go:121 TestDataformWorkspaceFilesAndGit"
+          "test/compat/dataform_test.go:121 TestDataformWorkspaceFilesAndGit",
+          "test/compat/dataformremotebranches2299_test.go:80 TestDataformRemoteBranches2299"
         ]
       },
       {
@@ -24975,7 +25806,7 @@
         "method": "google.cloud.dataform.v1beta1.Dataform/ComputeRepositoryAccessTokenStatus",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:421 TestDataformV1beta1RemoteBranchesAndTokenStatus"
+          "test/compat/dataform_pipelines_test.go:420 TestDataformV1beta1RemoteBranchesAndTokenStatus"
         ]
       },
       {
@@ -25150,7 +25981,7 @@
         "method": "google.cloud.dataform.v1beta1.Dataform/FetchRemoteBranches",
         "status": "Verified",
         "tests": [
-          "test/compat/dataform_pipelines_test.go:421 TestDataformV1beta1RemoteBranchesAndTokenStatus"
+          "test/compat/dataform_pipelines_test.go:420 TestDataformV1beta1RemoteBranchesAndTokenStatus"
         ]
       },
       {
@@ -25598,7 +26429,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
-          "test/compat/dataproc2162b_test.go:289 TestDataprocOptionalComponents",
+          "test/compat/dataproc2162b_test.go:334 TestDataprocOptionalComponents",
           "test/compat/dataproc2162c_test.go:145 TestDataprocTableFormatsIceberg30",
           "test/compat/dataproc2162c_test.go:167 TestDataprocTableFormatsHudi",
           "test/compat/dataproc2162c_test.go:337 TestDataprocZeppelin",
@@ -25616,6 +26447,9 @@
           "test/compat/dataproc2188_test.go:244 TestDataprocHDFSLocalSSDs",
           "test/compat/dataproc2188_test.go:306 TestDataprocHDFSRestartSetup",
           "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability",
+          "test/compat/dataproc2296_test.go:33 TestDataprocHDFSHAStoppedMasters",
+          "test/compat/dataproc2296b_test.go:33 TestDataprocStoppedNodeKeepsAddress",
+          "test/compat/dataproc2351_test.go:31 TestDataprocSecondaryWorkerNames",
           "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
         ]
       },
@@ -25641,7 +26475,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
-          "test/compat/dataproc2162b_test.go:289 TestDataprocOptionalComponents",
+          "test/compat/dataproc2162b_test.go:334 TestDataprocOptionalComponents",
           "test/compat/dataproc2162c_test.go:337 TestDataprocZeppelin",
           "test/compat/dataproc2162c_test.go:343 TestDataprocZeppelin30",
           "test/compat/dataproc2188_test.go:119 TestDataprocHDFSHighAvailability",
@@ -25679,6 +26513,8 @@
         "tests": [
           "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
           "test/compat/dataproc2186_test.go:33 TestDataprocHDFS",
+          "test/compat/dataproc2296b_test.go:33 TestDataprocStoppedNodeKeepsAddress",
+          "test/compat/dataproc2351_test.go:31 TestDataprocSecondaryWorkerNames",
           "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
         ]
       },
@@ -25702,7 +26538,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
-          "test/compat/dataproc2162b_test.go:74 TestDataprocHadoopHivePigJobs",
+          "test/compat/dataproc2162b_test.go:119 TestDataprocHadoopHivePigJobs",
           "test/compat/dataproc2162d_test.go:46 TestDataprocSparkAndHiveOnYarn",
           "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability",
           "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
@@ -25720,7 +26556,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/dataproc2162_test.go:169 TestDataprocClusters",
-          "test/compat/dataproc2162b_test.go:74 TestDataprocHadoopHivePigJobs",
+          "test/compat/dataproc2162b_test.go:119 TestDataprocHadoopHivePigJobs",
           "test/compat/dataproc2162c_test.go:145 TestDataprocTableFormatsIceberg30",
           "test/compat/dataproc2162c_test.go:167 TestDataprocTableFormatsHudi",
           "test/compat/dataproc2162c_test.go:93 TestDataprocTableFormats",
@@ -25736,6 +26572,7 @@
           "test/compat/dataproc2188_test.go:306 TestDataprocHDFSRestartSetup",
           "test/compat/dataproc2188_test.go:333 TestDataprocHDFSAcrossRestart",
           "test/compat/dataproc2189_test.go:68 TestDataprocYARNHighAvailability",
+          "test/compat/dataproc2296_test.go:33 TestDataprocHDFSHAStoppedMasters",
           "test/compat/terraform_dataproc1578_test.go:28 TestTerraformDataprocClusterJobAndBatch"
         ]
       },
@@ -25757,21 +26594,22 @@
         "method": "google.cloud.dataproc.v1.NodeGroupController/CreateNodeGroup",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162b_test.go:402 TestDataprocDriverNodeGroups"
+          "test/compat/dataproc2162b_test.go:447 TestDataprocDriverNodeGroups"
         ]
       },
       {
         "method": "google.cloud.dataproc.v1.NodeGroupController/GetNodeGroup",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162b_test.go:402 TestDataprocDriverNodeGroups"
+          "test/compat/dataproc2162b_test.go:447 TestDataprocDriverNodeGroups"
         ]
       },
       {
         "method": "google.cloud.dataproc.v1.NodeGroupController/ResizeNodeGroup",
         "status": "Verified",
         "tests": [
-          "test/compat/dataproc2162b_test.go:402 TestDataprocDriverNodeGroups"
+          "test/compat/dataproc2162b_test.go:447 TestDataprocDriverNodeGroups",
+          "test/compat/dataproc2296b_test.go:33 TestDataprocStoppedNodeKeepsAddress"
         ]
       },
       {
@@ -25923,16 +26761,21 @@
           "test/compat/dataflowjdbc2215_test.go:144 TestDataflowProvidedJdbcToBigQuery",
           "test/compat/dataflowjms2266_test.go:169 TestGcloudDataflowProvidedPubSubToJmsAndMqtt",
           "test/compat/dataflowjms2266_test.go:248 TestDataflowProvidedJmsToPubSub",
-          "test/compat/dataflowkafka2266_test.go:167 TestDataflowProvidedKafkaToBigQuery",
-          "test/compat/dataflowkafka2266_test.go:212 TestDataflowProvidedKafkaToKafka",
-          "test/compat/dataflowkafka2266_test.go:276 TestGcloudDataflowProvidedKafkaToGCS",
+          "test/compat/dataflowkafka2266_test.go:225 TestDataflowProvidedKafkaToBigQuery",
+          "test/compat/dataflowkafka2266_test.go:270 TestDataflowProvidedKafkaToKafka",
+          "test/compat/dataflowkafka2266_test.go:334 TestGcloudDataflowProvidedKafkaToGCS",
           "test/compat/dataflowparquet2215_test.go:38 TestDataflowProvidedBigQueryToParquet",
           "test/compat/dataflowprovidedbigtablecs2281_test.go:175 TestDataflowProvidedBigtableChangeStreamsToBigQuery",
           "test/compat/dataflowprovidedbigtablecs2281_test.go:232 TestDataflowProvidedBigtableChangeStreamsToGCS",
           "test/compat/dataflowprovidedbigtablecs2281_test.go:296 TestGcloudDataflowProvidedBigtableChangeStreamsToPubSub",
+          "test/compat/dataflowprovidedfirestore2256_test.go:117 TestDataflowProvidedFirestoreToFirestore",
+          "test/compat/dataflowprovidedfirestore2256_test.go:163 TestGcloudDataflowProvidedFirestoreToFirestore",
           "test/compat/dataflowprovidedflex2215_test.go:38 TestDataflowProvidedFlexTemplates",
           "test/compat/dataflowprovidedflexmore2215_test.go:39 TestDataflowProvidedFlexTemplatesMore",
           "test/compat/dataflowprovidedflexv2255_test.go:49 TestDataflowProvidedFlexTemplatesV2",
+          "test/compat/dataflowprovidedhidden2256_test.go:111 TestDataflowProvidedXlangFirestoreToBigQuery",
+          "test/compat/dataflowprovidedhidden2256_test.go:133 TestDataflowProvidedPubSubToBigQueryAuto",
+          "test/compat/dataflowprovidedhidden2256_test.go:77 TestDataflowProvidedFirestoreToBigQuery",
           "test/compat/dataflowprovidedmodules2255_test.go:87 TestDataflowProvidedFlexModules",
           "test/compat/dataflowprovidedredis2266_test.go:118 TestDataflowProvidedPubSubToRedis",
           "test/compat/dataflowprovidedredis2266_test.go:196 TestGcloudDataflowProvidedPubSubToRedis",
@@ -25940,10 +26783,16 @@
           "test/compat/dataflowprovidedstreams2256_test.go:208 TestDataflowProvidedSpannerChangeStreamsToBigQuery",
           "test/compat/dataflowprovidedstreams2256_test.go:261 TestGcloudDataflowProvidedSpannerChangeStreamsToPubSub",
           "test/compat/dataflowprovidedxlang2256_test.go:29 TestGcloudDataflowProvidedXlangTextToBigQuery",
+          "test/compat/dataflowprovidedxlangstream2256_test.go:154 TestDataflowProvidedXlangPubSubToBigQuery",
+          "test/compat/dataflowprovidedxlangstream2256_test.go:189 TestDataflowProvidedXlangPubSubProtoToBigQuery",
+          "test/compat/dataflowprovidedxlangstream2256_test.go:241 TestGcloudDataflowProvidedXlangStreamTextToBigQuery",
+          "test/compat/dataflowvpc2266_test.go:120 TestDataflowProvidedKafkaToKafkaOnItsVPC",
+          "test/compat/dataflowvpc2266_test.go:173 TestDataflowProvidedKafkaToKafkaFirewallDenies",
           "test/compat/dataflowyaml2255_test.go:80 TestGcloudDataflowYAMLRun",
           "test/compat/dataflowyaml2256_test.go:116 TestGcloudDataflowYAMLRunUserPackages",
           "test/compat/dataflowyaml2256_test.go:209 TestGcloudDataflowYAMLRunJavaProvider",
-          "test/compat/dataflowyaml2266_test.go:31 TestGcloudDataflowYAMLRunPythonProviderPackages"
+          "test/compat/dataflowyaml2266_test.go:31 TestGcloudDataflowYAMLRunPythonProviderPackages",
+          "test/compat/pipelinesdataflow2362_test.go:164 TestPythonDataflowPipelineComponents"
         ]
       },
       {
@@ -25972,6 +26821,7 @@
           "test/compat/dataflowgo2215_test.go:97 TestGoDataflowWordCount",
           "test/compat/dataflowjava2215_test.go:112 TestJavaDataflowWordCount",
           "test/compat/dataflowjavapubsub2215_test.go:30 TestJavaDataflowPubsub",
+          "test/compat/dataflowvpc2266_test.go:261 TestPythonDataflowWorkersTakeConnections",
           "test/compat/dataflowxlang2215_test.go:129 TestPythonDataflowBeamYAMLJavaProvider",
           "test/compat/dataflowxlang2215_test.go:77 TestPythonDataflowBigtableRead"
         ]
@@ -25982,7 +26832,8 @@
         "tests": [
           "test/compat/dataflow2215_test.go:255 TestPythonDataflowWordCount",
           "test/compat/dataflowgo2215_test.go:97 TestGoDataflowWordCount",
-          "test/compat/dataflowjava2215_test.go:112 TestJavaDataflowWordCount"
+          "test/compat/dataflowjava2215_test.go:112 TestJavaDataflowWordCount",
+          "test/compat/pipelinesdataflow2362_test.go:164 TestPythonDataflowPipelineComponents"
         ]
       },
       {
@@ -26006,7 +26857,8 @@
           "test/compat/dataflow2215_test.go:255 TestPythonDataflowWordCount",
           "test/compat/dataflow2215_test.go:403 TestPythonDataflowStreamingDrain",
           "test/compat/dataflowgo2215_test.go:170 TestGoDataflowPubsub",
-          "test/compat/dataflowjavapubsub2215_test.go:30 TestJavaDataflowPubsub"
+          "test/compat/dataflowjavapubsub2215_test.go:30 TestJavaDataflowPubsub",
+          "test/compat/pipelinesdataflow2362_test.go:262 TestPythonDataflowPipelineComponentsCancel"
         ]
       },
       {
@@ -26102,9 +26954,8 @@
     "Key": "datamigration",
     "Title": "Database Migration Service (v1)",
     "counts": {
-      "Implemented": 1,
-      "Unimplemented": 2,
-      "Verified": 38
+      "Unimplemented": 1,
+      "Verified": 40
     },
     "rows": [
       {
@@ -26132,23 +26983,28 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/CreateConnectionProfile",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration2257_test.go:233 TestDataMigrationMySQLExistingInstanceNoGTID",
-          "test/compat/datamigration2257_test.go:361 TestDataMigrationPostgresExistingAlloyDBObjects",
-          "test/compat/datamigration2257_test.go:488 TestDataMigrationPostgresVerifiedSSLForwardSSH",
-          "test/compat/datamigration2257_test.go:591 TestDataMigrationMySQLClientCertReverseSSH",
-          "test/compat/datamigration2257_test.go:705 TestDataMigrationMySQLDumpPath",
+          "test/compat/datamigration2257_test.go:251 TestDataMigrationMySQLExistingInstanceNoGTID",
+          "test/compat/datamigration2257_test.go:379 TestDataMigrationPostgresExistingAlloyDBObjects",
+          "test/compat/datamigration2257_test.go:506 TestDataMigrationPostgresVerifiedSSLForwardSSH",
+          "test/compat/datamigration2257_test.go:609 TestDataMigrationMySQLClientCertReverseSSH",
+          "test/compat/datamigration2257_test.go:723 TestDataMigrationMySQLDumpPath",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
-          "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK",
-          "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigration_test.go:449 TestDataMigrationPostgresToAlloyDB",
+          "test/compat/datamigration_test.go:548 TestDataMigrationMySQLToCloudSQL",
+          "test/compat/datamigrationaccess2257_test.go:183 TestDataMigrationRegionalCloudSQLDestination",
+          "test/compat/datamigrationaccess2257_test.go:45 TestDataMigrationIAMAuthenticationPrivateServiceConnect",
+          "test/compat/datamigrationfilters2257_test.go:196 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:276 TestDataMigrationPostgresCloudSQLSelectedDatabases",
+          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
+          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
         ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/CreateConversionWorkspace",
         "status": "Verified",
         "tests": [
+          "test/compat/datamigrationaccess2257_test.go:45 TestDataMigrationIAMAuthenticationPrivateServiceConnect",
           "test/compat/datamigrationconversion2257_test.go:38 TestDataMigrationConversionWorkspaces"
         ]
       },
@@ -26163,34 +27019,37 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/CreateMigrationJob",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration2257_test.go:233 TestDataMigrationMySQLExistingInstanceNoGTID",
-          "test/compat/datamigration2257_test.go:361 TestDataMigrationPostgresExistingAlloyDBObjects",
-          "test/compat/datamigration2257_test.go:488 TestDataMigrationPostgresVerifiedSSLForwardSSH",
-          "test/compat/datamigration2257_test.go:591 TestDataMigrationMySQLClientCertReverseSSH",
-          "test/compat/datamigration2257_test.go:705 TestDataMigrationMySQLDumpPath",
+          "test/compat/datamigration2257_test.go:251 TestDataMigrationMySQLExistingInstanceNoGTID",
+          "test/compat/datamigration2257_test.go:379 TestDataMigrationPostgresExistingAlloyDBObjects",
+          "test/compat/datamigration2257_test.go:506 TestDataMigrationPostgresVerifiedSSLForwardSSH",
+          "test/compat/datamigration2257_test.go:609 TestDataMigrationMySQLClientCertReverseSSH",
+          "test/compat/datamigration2257_test.go:723 TestDataMigrationMySQLDumpPath",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
-          "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK",
-          "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigration_test.go:449 TestDataMigrationPostgresToAlloyDB",
+          "test/compat/datamigration_test.go:548 TestDataMigrationMySQLToCloudSQL",
+          "test/compat/datamigrationaccess2257_test.go:183 TestDataMigrationRegionalCloudSQLDestination",
+          "test/compat/datamigrationfilters2257_test.go:196 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:276 TestDataMigrationPostgresCloudSQLSelectedDatabases",
+          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
+          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
         ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/CreatePrivateConnection",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:659 TestDataMigrationUnserved"
+          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved"
         ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/DeleteConnectionProfile",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration2257_test.go:488 TestDataMigrationPostgresVerifiedSSLForwardSSH",
+          "test/compat/datamigration2257_test.go:506 TestDataMigrationPostgresVerifiedSSLForwardSSH",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK"
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigrationfilters2257_test.go:196 TestDataMigrationCloudSQLDestinationCMEK"
         ]
       },
       {
@@ -26211,23 +27070,25 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/DeleteMigrationJob",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration2257_test.go:233 TestDataMigrationMySQLExistingInstanceNoGTID",
-          "test/compat/datamigration2257_test.go:488 TestDataMigrationPostgresVerifiedSSLForwardSSH",
-          "test/compat/datamigration2257_test.go:591 TestDataMigrationMySQLClientCertReverseSSH",
-          "test/compat/datamigration2257_test.go:705 TestDataMigrationMySQLDumpPath",
+          "test/compat/datamigration2257_test.go:251 TestDataMigrationMySQLExistingInstanceNoGTID",
+          "test/compat/datamigration2257_test.go:506 TestDataMigrationPostgresVerifiedSSLForwardSSH",
+          "test/compat/datamigration2257_test.go:609 TestDataMigrationMySQLClientCertReverseSSH",
+          "test/compat/datamigration2257_test.go:723 TestDataMigrationMySQLDumpPath",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
-          "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK",
-          "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigration_test.go:449 TestDataMigrationPostgresToAlloyDB",
+          "test/compat/datamigration_test.go:548 TestDataMigrationMySQLToCloudSQL",
+          "test/compat/datamigrationaccess2257_test.go:183 TestDataMigrationRegionalCloudSQLDestination",
+          "test/compat/datamigrationfilters2257_test.go:196 TestDataMigrationCloudSQLDestinationCMEK",
+          "test/compat/datamigrationfilters2257_test.go:276 TestDataMigrationPostgresCloudSQLSelectedDatabases",
+          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
         ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/DeletePrivateConnection",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:659 TestDataMigrationUnserved"
+          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved"
         ]
       },
       {
@@ -26241,6 +27102,7 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/DescribeDatabaseEntities",
         "status": "Verified",
         "tests": [
+          "test/compat/datamigrationaccess2257_test.go:45 TestDataMigrationIAMAuthenticationPrivateServiceConnect",
           "test/compat/datamigrationconversion2257_test.go:38 TestDataMigrationConversionWorkspaces"
         ]
       },
@@ -26248,17 +27110,23 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/FetchStaticIps",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:659 TestDataMigrationUnserved"
+          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved"
         ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/GenerateSshScript",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/datamigrationaccess2257_test.go:183 TestDataMigrationRegionalCloudSQLDestination",
+          "test/compat/datamigrationaccess2257_test.go:352 TestDataMigrationGenerateSshScriptRuns"
+        ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/GenerateTcpProxyScript",
         "status": "Unimplemented",
+        "tests": [
+          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved"
+        ],
         "note": "returns UNIMPLEMENTED (in-process check)"
       },
       {
@@ -26266,8 +27134,9 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK"
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigrationaccess2257_test.go:45 TestDataMigrationIAMAuthenticationPrivateServiceConnect",
+          "test/compat/datamigrationfilters2257_test.go:196 TestDataMigrationCloudSQLDestinationCMEK"
         ]
       },
       {
@@ -26289,15 +27158,17 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigrationfilters2257_test.go:276 TestDataMigrationPostgresCloudSQLSelectedDatabases",
+          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
+          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
         ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/GetPrivateConnection",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:659 TestDataMigrationUnserved"
+          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved"
         ]
       },
       {
@@ -26312,7 +27183,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL"
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL"
         ]
       },
       {
@@ -26334,37 +27205,39 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL"
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL"
         ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/ListPrivateConnections",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:659 TestDataMigrationUnserved"
+          "test/compat/datamigration_test.go:661 TestDataMigrationUnserved"
         ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/PromoteMigrationJob",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration2257_test.go:233 TestDataMigrationMySQLExistingInstanceNoGTID",
-          "test/compat/datamigration2257_test.go:361 TestDataMigrationPostgresExistingAlloyDBObjects",
-          "test/compat/datamigration2257_test.go:591 TestDataMigrationMySQLClientCertReverseSSH",
+          "test/compat/datamigration2257_test.go:251 TestDataMigrationMySQLExistingInstanceNoGTID",
+          "test/compat/datamigration2257_test.go:379 TestDataMigrationPostgresExistingAlloyDBObjects",
+          "test/compat/datamigration2257_test.go:609 TestDataMigrationMySQLClientCertReverseSSH",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
-          "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK",
-          "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigration_test.go:449 TestDataMigrationPostgresToAlloyDB",
+          "test/compat/datamigration_test.go:548 TestDataMigrationMySQLToCloudSQL",
+          "test/compat/datamigrationaccess2257_test.go:183 TestDataMigrationRegionalCloudSQLDestination",
+          "test/compat/datamigrationfilters2257_test.go:276 TestDataMigrationPostgresCloudSQLSelectedDatabases",
+          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
+          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
         ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/RestartMigrationJob",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigrationfilters2257_test.go:197 TestDataMigrationCloudSQLDestinationCMEK",
-          "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
+          "test/compat/datamigrationfilters2257_test.go:276 TestDataMigrationPostgresCloudSQLSelectedDatabases",
+          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
         ]
       },
       {
@@ -26372,7 +27245,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL"
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL"
         ]
       },
       {
@@ -26393,6 +27266,7 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/SeedConversionWorkspace",
         "status": "Verified",
         "tests": [
+          "test/compat/datamigrationaccess2257_test.go:45 TestDataMigrationIAMAuthenticationPrivateServiceConnect",
           "test/compat/datamigrationconversion2257_test.go:38 TestDataMigrationConversionWorkspaces"
         ]
       },
@@ -26400,16 +27274,19 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/StartMigrationJob",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration2257_test.go:233 TestDataMigrationMySQLExistingInstanceNoGTID",
-          "test/compat/datamigration2257_test.go:361 TestDataMigrationPostgresExistingAlloyDBObjects",
-          "test/compat/datamigration2257_test.go:488 TestDataMigrationPostgresVerifiedSSLForwardSSH",
-          "test/compat/datamigration2257_test.go:591 TestDataMigrationMySQLClientCertReverseSSH",
-          "test/compat/datamigration2257_test.go:705 TestDataMigrationMySQLDumpPath",
+          "test/compat/datamigration2257_test.go:251 TestDataMigrationMySQLExistingInstanceNoGTID",
+          "test/compat/datamigration2257_test.go:379 TestDataMigrationPostgresExistingAlloyDBObjects",
+          "test/compat/datamigration2257_test.go:506 TestDataMigrationPostgresVerifiedSSLForwardSSH",
+          "test/compat/datamigration2257_test.go:609 TestDataMigrationMySQLClientCertReverseSSH",
+          "test/compat/datamigration2257_test.go:723 TestDataMigrationMySQLDumpPath",
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigration_test.go:448 TestDataMigrationPostgresToAlloyDB",
-          "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL",
-          "test/compat/datamigrationfilters2257_test.go:50 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK"
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigration_test.go:449 TestDataMigrationPostgresToAlloyDB",
+          "test/compat/datamigration_test.go:548 TestDataMigrationMySQLToCloudSQL",
+          "test/compat/datamigrationaccess2257_test.go:183 TestDataMigrationRegionalCloudSQLDestination",
+          "test/compat/datamigrationfilters2257_test.go:276 TestDataMigrationPostgresCloudSQLSelectedDatabases",
+          "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
+          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
         ]
       },
       {
@@ -26417,14 +27294,14 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL"
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL"
         ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/UpdateConnectionProfile",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL"
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL"
         ]
       },
       {
@@ -26436,20 +27313,271 @@
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/UpdateMigrationJob",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
+        ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/VerifyMigrationJob",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigration2257_test.go:233 TestDataMigrationMySQLExistingInstanceNoGTID",
-          "test/compat/datamigration2257_test.go:488 TestDataMigrationPostgresVerifiedSSLForwardSSH",
-          "test/compat/datamigration2257_test.go:591 TestDataMigrationMySQLClientCertReverseSSH",
-          "test/compat/datamigration2257_test.go:705 TestDataMigrationMySQLDumpPath",
-          "test/compat/datamigration_test.go:261 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigration_test.go:547 TestDataMigrationMySQLToCloudSQL"
+          "test/compat/datamigration2257_test.go:251 TestDataMigrationMySQLExistingInstanceNoGTID",
+          "test/compat/datamigration2257_test.go:506 TestDataMigrationPostgresVerifiedSSLForwardSSH",
+          "test/compat/datamigration2257_test.go:609 TestDataMigrationMySQLClientCertReverseSSH",
+          "test/compat/datamigration2257_test.go:723 TestDataMigrationMySQLDumpPath",
+          "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
+          "test/compat/datamigration_test.go:548 TestDataMigrationMySQLToCloudSQL",
+          "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical"
         ]
+      }
+    ]
+  },
+  {
+    "Key": "managedkafka",
+    "Title": "Managed Service for Apache Kafka (v1)",
+    "counts": {
+      "Unimplemented": 21,
+      "Verified": 14
+    },
+    "rows": [
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/AddAclEntry",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Kafka ACLs are round 2 of #2358: not built yet (the brokers run no authorizer)"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/CreateAcl",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Kafka ACLs are round 2 of #2358: not built yet (the brokers run no authorizer)"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/CreateCluster",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:222 TestManagedKafkaValidation",
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ],
+        "unverified": [
+          {
+            "code": "INVALID_ARGUMENT",
+            "case": "the limits' wording",
+            "test": "test/compat/managedkafka2358_test.go:222 TestManagedKafkaValidation"
+          }
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/CreateTopic",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/DeleteAcl",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Kafka ACLs are round 2 of #2358: not built yet (the brokers run no authorizer)"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/DeleteCluster",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/DeleteConsumerGroup",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/DeleteTopic",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/GetAcl",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Kafka ACLs are round 2 of #2358: not built yet (the brokers run no authorizer)"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/GetCluster",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:222 TestManagedKafkaValidation",
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/GetConsumerGroup",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/GetTopic",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/ListAcls",
+        "status": "Unimplemented",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:222 TestManagedKafkaValidation"
+        ],
+        "note": "returns UNIMPLEMENTED (in-process check): Kafka ACLs are round 2 of #2358: not built yet (the brokers run no authorizer)"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/ListClusters",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:222 TestManagedKafkaValidation",
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/ListConsumerGroups",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/ListTopics",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/RemoveAclEntry",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Kafka ACLs are round 2 of #2358: not built yet (the brokers run no authorizer)"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/UpdateAcl",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Kafka ACLs are round 2 of #2358: not built yet (the brokers run no authorizer)"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/UpdateCluster",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/UpdateConsumerGroup",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafka/UpdateTopic",
+        "status": "Verified",
+        "tests": [
+          "test/compat/managedkafka2358_test.go:290 TestManagedKafkaClusterTopicsAndGroups",
+          "test/compat/managedkafkatools2358_test.go:159 TestTerraformManagedKafka",
+          "test/compat/managedkafkatools2358_test.go:58 TestGcloudManagedKafka"
+        ]
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/CreateConnectCluster",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/CreateConnector",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/DeleteConnectCluster",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/DeleteConnector",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/GetConnectCluster",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/GetConnector",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/ListConnectClusters",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/ListConnectors",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/PauseConnector",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/RestartConnector",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/ResumeConnector",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/StopConnector",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/UpdateConnectCluster",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
+      },
+      {
+        "method": "google.cloud.managedkafka.v1.ManagedKafkaConnect/UpdateConnector",
+        "status": "Unimplemented",
+        "note": "returns UNIMPLEMENTED (in-process check): Managed Kafka Connect clusters and connectors are round 2 of #2358: not built yet"
       }
     ]
   },
@@ -26711,19 +27839,20 @@
           "test/compat/alloydbai2288_test.go:46 TestAlloyDBAIForecast2288",
           "test/compat/alloydbai2289_test.go:44 TestAlloyDBAIProxyRetraining2289",
           "test/compat/alloydbcmek2313_test.go:52 TestAlloyDBCMEK",
-          "test/compat/alloydbextensions2311_test.go:396 TestAlloyDBExtensions2311Postgres14",
-          "test/compat/alloydbextensions2311_test.go:402 TestAlloyDBExtensions2311Postgres15",
-          "test/compat/alloydbextensions2311_test.go:409 TestAlloyDBExtensions2311Postgres16",
-          "test/compat/alloydbextensions2311_test.go:415 TestAlloyDBExtensions2311Postgres17",
-          "test/compat/alloydbextensions2311_test.go:421 TestAlloyDBExtensions2311Postgres18",
+          "test/compat/alloydbextensions2311_test.go:393 TestAlloyDBExtensions2311Postgres14",
+          "test/compat/alloydbextensions2311_test.go:399 TestAlloyDBExtensions2311Postgres15",
+          "test/compat/alloydbextensions2311_test.go:406 TestAlloyDBExtensions2311Postgres16",
+          "test/compat/alloydbextensions2311_test.go:412 TestAlloyDBExtensions2311Postgres17",
+          "test/compat/alloydbextensions2311_test.go:418 TestAlloyDBExtensions2311Postgres18",
           "test/compat/alloydbinsights2261_test.go:43 TestAlloyDBInsightsExecutions2261",
+          "test/compat/alloydboraclefdw2316_test.go:44 TestAlloyDBOracleFDWRefusedWithoutAcceptance",
           "test/compat/alloydbpg18default2291_test.go:316 TestAlloyDBPgAudit18Default2291",
           "test/compat/alloydbpg18default2291_test.go:89 TestAlloyDBDefaultVersion2291",
-          "test/compat/alloydbpostgis2310_test.go:147 TestAlloyDBExtensionsPostgres14",
-          "test/compat/alloydbpostgis2310_test.go:154 TestAlloyDBExtensionsPostgres15",
-          "test/compat/alloydbpostgis2310_test.go:161 TestAlloyDBExtensionsPostgres16",
-          "test/compat/alloydbpostgis2310_test.go:168 TestAlloyDBExtensionsPostgres17",
-          "test/compat/alloydbpostgis2310_test.go:175 TestAlloyDBExtensionsPostgres18"
+          "test/compat/alloydbpostgis2310_test.go:159 TestAlloyDBExtensionsPostgres14",
+          "test/compat/alloydbpostgis2310_test.go:166 TestAlloyDBExtensionsPostgres15",
+          "test/compat/alloydbpostgis2310_test.go:173 TestAlloyDBExtensionsPostgres16",
+          "test/compat/alloydbpostgis2310_test.go:180 TestAlloyDBExtensionsPostgres17",
+          "test/compat/alloydbpostgis2310_test.go:187 TestAlloyDBExtensionsPostgres18"
         ]
       },
       {
@@ -26731,41 +27860,48 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
           "test/compat/alloydbai2286_test.go:62 TestAlloyDBAIRemainder2286",
           "test/compat/alloydbai2287_test.go:52 TestAlloyDBAgentPlatformModels2287",
           "test/compat/alloydbai2288_test.go:46 TestAlloyDBAIForecast2288",
           "test/compat/alloydbai2289_test.go:44 TestAlloyDBAIProxyRetraining2289",
-          "test/compat/alloydbextensions2311_test.go:396 TestAlloyDBExtensions2311Postgres14",
-          "test/compat/alloydbextensions2311_test.go:402 TestAlloyDBExtensions2311Postgres15",
-          "test/compat/alloydbextensions2311_test.go:409 TestAlloyDBExtensions2311Postgres16",
-          "test/compat/alloydbextensions2311_test.go:415 TestAlloyDBExtensions2311Postgres17",
-          "test/compat/alloydbextensions2311_test.go:421 TestAlloyDBExtensions2311Postgres18",
+          "test/compat/alloydbextensions2311_test.go:393 TestAlloyDBExtensions2311Postgres14",
+          "test/compat/alloydbextensions2311_test.go:399 TestAlloyDBExtensions2311Postgres15",
+          "test/compat/alloydbextensions2311_test.go:406 TestAlloyDBExtensions2311Postgres16",
+          "test/compat/alloydbextensions2311_test.go:412 TestAlloyDBExtensions2311Postgres17",
+          "test/compat/alloydbextensions2311_test.go:418 TestAlloyDBExtensions2311Postgres18",
           "test/compat/alloydbinsights2261_test.go:43 TestAlloyDBInsightsExecutions2261",
           "test/compat/alloydbmetrics2278_test.go:101 TestAlloyDBPgAudit2278",
           "test/compat/alloydbmetrics2278_test.go:313 TestAlloyDBReadPoolAutoscaling2278",
           "test/compat/alloydbml2285_test.go:157 TestAlloyDBMLIntegration2285",
+          "test/compat/alloydboraclefdw2316_test.go:44 TestAlloyDBOracleFDWRefusedWithoutAcceptance",
           "test/compat/alloydbpg18default2291_test.go:316 TestAlloyDBPgAudit18Default2291",
           "test/compat/alloydbpg18default2291_test.go:89 TestAlloyDBDefaultVersion2291",
-          "test/compat/alloydbpostgis2310_test.go:147 TestAlloyDBExtensionsPostgres14",
-          "test/compat/alloydbpostgis2310_test.go:154 TestAlloyDBExtensionsPostgres15",
-          "test/compat/alloydbpostgis2310_test.go:161 TestAlloyDBExtensionsPostgres16",
-          "test/compat/alloydbpostgis2310_test.go:168 TestAlloyDBExtensionsPostgres17",
-          "test/compat/alloydbpostgis2310_test.go:175 TestAlloyDBExtensionsPostgres18",
-          "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277"
+          "test/compat/alloydbpostgis2310_test.go:159 TestAlloyDBExtensionsPostgres14",
+          "test/compat/alloydbpostgis2310_test.go:166 TestAlloyDBExtensionsPostgres15",
+          "test/compat/alloydbpostgis2310_test.go:173 TestAlloyDBExtensionsPostgres16",
+          "test/compat/alloydbpostgis2310_test.go:180 TestAlloyDBExtensionsPostgres17",
+          "test/compat/alloydbpostgis2310_test.go:187 TestAlloyDBExtensionsPostgres18",
+          "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
+          "test/compat/terraform_alloydbobservability2353_test.go:26 TestTerraformAlloyDBObservability2353"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/CreateSecondaryCluster",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydbreplication_test.go:304 TestAlloyDBSecondaryClusters"
+          "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
+          "test/compat/alloydbreplication_test.go:304 TestAlloyDBSecondaryClusters",
+          "test/compat/alloydbreplmetrics2261_test.go:44 TestAlloyDBReplicationMetrics2261"
         ]
       },
       {
         "method": "google.cloud.alloydb.v1.AlloyDBAdmin/CreateSecondaryInstance",
         "status": "Verified",
         "tests": [
-          "test/compat/alloydbreplication_test.go:304 TestAlloyDBSecondaryClusters"
+          "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
+          "test/compat/alloydbreplication_test.go:304 TestAlloyDBSecondaryClusters",
+          "test/compat/alloydbreplmetrics2261_test.go:44 TestAlloyDBReplicationMetrics2261"
         ]
       },
       {
@@ -26773,12 +27909,17 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
-          "test/compat/alloydbextensions2311_test.go:396 TestAlloyDBExtensions2311Postgres14",
-          "test/compat/alloydbextensions2311_test.go:402 TestAlloyDBExtensions2311Postgres15",
-          "test/compat/alloydbextensions2311_test.go:409 TestAlloyDBExtensions2311Postgres16",
-          "test/compat/alloydbextensions2311_test.go:415 TestAlloyDBExtensions2311Postgres17",
-          "test/compat/alloydbextensions2311_test.go:421 TestAlloyDBExtensions2311Postgres18",
-          "test/compat/alloydbpasswordauth2208_test.go:64 TestAlloyDBPasswordAuthentication"
+          "test/compat/alloydbextensions2311_test.go:393 TestAlloyDBExtensions2311Postgres14",
+          "test/compat/alloydbextensions2311_test.go:399 TestAlloyDBExtensions2311Postgres15",
+          "test/compat/alloydbextensions2311_test.go:406 TestAlloyDBExtensions2311Postgres16",
+          "test/compat/alloydbextensions2311_test.go:412 TestAlloyDBExtensions2311Postgres17",
+          "test/compat/alloydbextensions2311_test.go:418 TestAlloyDBExtensions2311Postgres18",
+          "test/compat/alloydbpasswordauth2208_test.go:64 TestAlloyDBPasswordAuthentication",
+          "test/compat/alloydbpostgis2310_test.go:159 TestAlloyDBExtensionsPostgres14",
+          "test/compat/alloydbpostgis2310_test.go:166 TestAlloyDBExtensionsPostgres15",
+          "test/compat/alloydbpostgis2310_test.go:173 TestAlloyDBExtensionsPostgres16",
+          "test/compat/alloydbpostgis2310_test.go:180 TestAlloyDBExtensionsPostgres17",
+          "test/compat/alloydbpostgis2310_test.go:187 TestAlloyDBExtensionsPostgres18"
         ]
       },
       {
@@ -26815,7 +27956,8 @@
         "tests": [
           "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydbml2285_test.go:157 TestAlloyDBMLIntegration2285",
-          "test/compat/alloydbpasswordauth2208_test.go:64 TestAlloyDBPasswordAuthentication"
+          "test/compat/alloydbpasswordauth2208_test.go:64 TestAlloyDBPasswordAuthentication",
+          "test/compat/alloydbtqf2354_test.go:97 TestAlloyDBQueryForwarding2354"
         ]
       },
       {
@@ -26854,6 +27996,7 @@
         "tests": [
           "test/compat/alloydb_test.go:129 TestAlloyDBClusterLifecycle",
           "test/compat/alloydbcmek2313_test.go:52 TestAlloyDBCMEK",
+          "test/compat/alloydboraclefdw2316_test.go:44 TestAlloyDBOracleFDWRefusedWithoutAcceptance",
           "test/compat/alloydbpg18default2291_test.go:89 TestAlloyDBDefaultVersion2291",
           "test/compat/backupdralloydb_test.go:78 TestBackupDRAlloyDBRoundTrip"
         ]
@@ -26872,8 +28015,10 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
+          "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
           "test/compat/alloydbmetrics2278_test.go:313 TestAlloyDBReadPoolAutoscaling2278",
-          "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277"
+          "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
+          "test/compat/terraform_alloydbobservability2353_test.go:26 TestTerraformAlloyDBObservability2353"
         ]
       },
       {
@@ -26991,14 +28136,16 @@
         "tests": [
           "test/compat/alloydb_test.go:214 TestAlloyDBInstancesConnectorAndBackups",
           "test/compat/alloydb_test.go:587 TestAlloyDBInstanceOperations",
+          "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
           "test/compat/alloydbai2289_test.go:44 TestAlloyDBAIProxyRetraining2289",
-          "test/compat/alloydbextensions2311_test.go:409 TestAlloyDBExtensions2311Postgres16",
+          "test/compat/alloydbextensions2311_test.go:406 TestAlloyDBExtensions2311Postgres16",
           "test/compat/alloydbmetrics2278_test.go:101 TestAlloyDBPgAudit2278",
           "test/compat/alloydbmetrics2278_test.go:313 TestAlloyDBReadPoolAutoscaling2278",
           "test/compat/alloydbml2285_test.go:157 TestAlloyDBMLIntegration2285",
           "test/compat/alloydbpg18default2291_test.go:193 TestAlloyDBUpgradePaths2291",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
-          "test/compat/alloydbreplication_test.go:451 TestAlloyDBConnectionPoolingAndAddresses"
+          "test/compat/alloydbreplication_test.go:451 TestAlloyDBConnectionPoolingAndAddresses",
+          "test/compat/terraform_alloydbobservability2353_test.go:26 TestTerraformAlloyDBObservability2353"
         ]
       },
       {
@@ -28580,6 +29727,290 @@
     ]
   },
   {
+    "Key": "servicedirectory",
+    "Title": "Service Directory (v1)",
+    "counts": {
+      "Verified": 19
+    },
+    "rows": [
+      {
+        "method": "google.cloud.servicedirectory.v1.LookupService/ResolveService",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/CreateEndpoint",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/CreateNamespace",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/CreateService",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/DeleteEndpoint",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/DeleteNamespace",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/DeleteService",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/GetEndpoint",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/GetIamPolicy",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/GetNamespace",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/GetService",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/ListEndpoints",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/ListNamespaces",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/ListServices",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/SetIamPolicy",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/TestIamPermissions",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/UpdateEndpoint",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/UpdateNamespace",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1.RegistrationService/UpdateService",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:100 TestServiceDirectoryThroughTheGoClient"
+        ]
+      }
+    ]
+  },
+  {
+    "Key": "servicedirectoryv1beta1",
+    "Title": "Service Directory (v1beta1)",
+    "counts": {
+      "Verified": 19
+    },
+    "rows": [
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.LookupService/ResolveService",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/CreateEndpoint",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/CreateNamespace",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/CreateService",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/DeleteEndpoint",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/DeleteNamespace",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/DeleteService",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/GetEndpoint",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/GetIamPolicy",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/GetNamespace",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/GetService",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/ListEndpoints",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/ListNamespaces",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/ListServices",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/SetIamPolicy",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/TestIamPermissions",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/UpdateEndpoint",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/UpdateNamespace",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      },
+      {
+        "method": "google.cloud.servicedirectory.v1beta1.RegistrationService/UpdateService",
+        "status": "Verified",
+        "tests": [
+          "test/compat/servicedirectory_test.go:278 TestServiceDirectoryV1Beta1ThroughTheGoClient"
+        ]
+      }
+    ]
+  },
+  {
     "Key": "iap",
     "Title": "Identity-Aware Proxy (v1)",
     "counts": {
@@ -29562,6 +30993,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/alloydbinsights2261_test.go:43 TestAlloyDBInsightsExecutions2261",
+          "test/compat/alloydbreplmetrics2261_test.go:44 TestAlloyDBReplicationMetrics2261",
+          "test/compat/alloydbtqf2354_test.go:97 TestAlloyDBQueryForwarding2354",
           "test/compat/logging2021_test.go:34 TestMonitoringSinkVolumeAndIngestion",
           "test/compat/monitoring_test.go:242 TestMonitoringLogBasedMetrics",
           "test/compat/monitoring_test.go:365 TestTerraformMonitoringMetricDescriptor",
@@ -29595,6 +31028,7 @@
         "method": "google.monitoring.v3.MetricService/ListTimeSeries",
         "status": "Verified",
         "tests": [
+          "test/compat/alloydbadvancedinsights2353_test.go:48 TestAlloyDBAdvancedQueryInsights2353",
           "test/compat/alloydbai2286_test.go:62 TestAlloyDBAIRemainder2286",
           "test/compat/alloydbai2287_test.go:52 TestAlloyDBAgentPlatformModels2287",
           "test/compat/alloydbinsights2261_test.go:43 TestAlloyDBInsightsExecutions2261",
@@ -29602,6 +31036,8 @@
           "test/compat/alloydbmetrics2278_test.go:313 TestAlloyDBReadPoolAutoscaling2278",
           "test/compat/alloydbml2285_test.go:157 TestAlloyDBMLIntegration2285",
           "test/compat/alloydbreadpoolnodes2277_test.go:38 TestAlloyDBReadPoolNodes2277",
+          "test/compat/alloydbreplmetrics2261_test.go:44 TestAlloyDBReplicationMetrics2261",
+          "test/compat/alloydbtqf2354_test.go:97 TestAlloyDBQueryForwarding2354",
           "test/compat/firestorerules2050_test.go:187 TestFirestoreStreamMetrics",
           "test/compat/firestoreusage_test.go:20 TestFirestoreDocumentMetrics",
           "test/compat/logging2021_test.go:34 TestMonitoringSinkVolumeAndIngestion",

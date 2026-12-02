@@ -53,7 +53,7 @@ import (
 const msMaxStripes = 64
 
 // msOptimalStripes is a striped export's stripe count when none is given:
-// one per vCPU of the instance's tier, from 2 to 64. UNVERIFIED: Google
+// one per vCPU of the instance's tier, from 2 to 64. UNVERIFIED (re-read 2026-12-01): Google
 // says only that "An optimal number of stripes is set automatically".
 func msOptimalStripes(tier string) int {
 	cores, _ := TierShape(tier)
@@ -77,7 +77,7 @@ func msDisks(path string, stripes []string) string {
 }
 
 // msStripeName is the name of stripe i (from 1) of n of db's export in
-// the folder. UNVERIFIED: Google does not document the names.
+// the folder. UNVERIFIED (re-read 2026-12-01): Google does not document the names.
 func msStripeName(folder, db string, i, n int) string {
 	return fmt.Sprintf("%s/%s_stripe_%02d_of_%02d.bak", strings.TrimSuffix(folder, "/"), msFileChars.ReplaceAllString(db, "_"), i, n)
 }
@@ -89,7 +89,7 @@ func (s *Server) exportStriped(ctx context.Context, m msServer, server string, f
 	if names, err := s.transfers.obj.List(ctx, bucket, prefix); err == nil {
 		for _, name := range names {
 			if strings.HasPrefix(name, prefix) && name != prefix {
-				// "you export to an empty folder in Cloud Storage". UNVERIFIED:
+				// "you export to an empty folder in Cloud Storage". UNVERIFIED (re-read 2026-12-01):
 				// how Google fails an export to a folder that is not empty.
 				return Errorf(http.StatusConflict, "gs://%s/%s is not empty: a striped export is written to an empty folder.", bucket, prefix)
 			}
@@ -196,7 +196,7 @@ const msMaxUserCerts = 10
 var msCertNameRE = regexp.MustCompile(`^[A-Za-z0-9_]{1,64}$`)
 
 // msUserCertName is an imported certificate's name in SQL Server:
-// gcloud_tde_user_<name>_<GUID> (use-tde). UNVERIFIED: the GUID's form.
+// gcloud_tde_user_<name>_<GUID> (use-tde). UNVERIFIED (re-read 2026-12-01): the GUID's form.
 func msUserCertName(name string) string {
 	return msUserCertPrefix + name + "_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 }
@@ -253,7 +253,7 @@ func (s *Server) importBAKCertificate(ctx context.Context, m msServer, server st
 	defer removeFiles()
 	name := "cloudburrow_bak_import_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	if enc.KeepEncrypted {
-		// Kept, it is one of the user's imported certificates. UNVERIFIED:
+		// Kept, it is one of the user's imported certificates. UNVERIFIED (re-read 2026-12-01):
 		// Google does not say how a kept certificate is named; here after
 		// its file.
 		n, err := userCertCount(ctx, m)
@@ -324,7 +324,7 @@ func (s *Server) importTDE(base, project string, e Engine, raw []byte, o *tdeOpt
 		return nil, err
 	}
 	if !msCertNameRE.MatchString(o.Name) {
-		// UNVERIFIED: Google documents no rule for the name; here what
+		// UNVERIFIED (re-read 2026-12-01): Google documents no rule for the name; here what
 		// keeps gcloud_tde_user_<name>_<GUID> a SQL Server identifier.
 		return nil, Errorf(http.StatusBadRequest, "Invalid request: tdeImportOptions.name %q: use up to 64 letters, digits and underscores.", o.Name)
 	}
@@ -334,7 +334,7 @@ func (s *Server) importTDE(base, project string, e Engine, raw []byte, o *tdeOpt
 	}
 	if spec.MasterInstanceName != "" {
 		// "You can't directly import external TDE certificates to replica
-		// instances." UNVERIFIED: the wording of the refusal.
+		// instances." UNVERIFIED (re-read 2026-12-01): the wording of the refusal.
 		return nil, Errorf(http.StatusBadRequest, "Invalid request: %s is a read replica: you can't directly import external TDE "+
 			"certificates to replica instances.", e.Instance())
 	}
@@ -363,7 +363,7 @@ func (s *Server) importTDE(base, project string, e Engine, raw []byte, o *tdeOpt
 
 // exportTDE is instances.export of fileType TDE: "You must specify the
 // full TDE certificate name---including the prefix and the suffix---to
-// export" (use-tde). UNVERIFIED: the operation's type, here EXPORT.
+// export" (use-tde). UNVERIFIED (re-read 2026-12-01): the operation's type, here EXPORT.
 func (s *Server) exportTDE(base, project string, e Engine, raw []byte, o *tdeOptionsJSON) (any, error) {
 	if err := o.check("tdeExportOptions"); err != nil {
 		return nil, err
@@ -517,7 +517,7 @@ func (m *SQLServer) DecryptDatabase(ctx context.Context, db string) error {
 // msTDEProcStatements install msdb.dbo.gcloudsql_drop_tde_user_certificate
 // (use-tde), which the sqlserver user runs: it drops an imported
 // certificate no database's encryption key uses. It runs as msdb's owner,
-// which reaches master's certificates (msdb is TRUSTWORTHY). UNVERIFIED:
+// which reaches master's certificates (msdb is TRUSTWORTHY). UNVERIFIED (re-read 2026-12-01):
 // the procedure's parameter name and its errors' wording, which Google does
 // not publish.
 func msTDEProcStatements() []string {

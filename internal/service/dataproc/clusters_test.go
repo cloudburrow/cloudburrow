@@ -38,12 +38,12 @@ type fakeNodes struct {
 	// primary and secondary are the groups' sizes Scale was last given
 	// (the spec's at the start).
 	primary, secondary int
-	stopped bool
-	deleted bool
-	jobs    []sparkproc.Job
-	submit  func(sparkproc.Job) sparkproc.Result
-	dir     string
-	groups  map[string][]string
+	stopped            bool
+	deleted            bool
+	jobs               []sparkproc.Job
+	submit             func(sparkproc.Job) sparkproc.Result
+	dir                string
+	groups             map[string][]string
 }
 
 func (f *fakeClusterEngine) StartCluster(_ context.Context, spec sparkproc.ClusterSpec) (Nodes, error) {

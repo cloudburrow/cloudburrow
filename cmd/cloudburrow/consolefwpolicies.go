@@ -22,7 +22,7 @@ import (
 // of its organization and folders. A policy's page has its rules and its
 // associations, with Create rule, Delete rule, Associate, Remove
 // association and Delete. Google draws the three tables on one page; here
-// they are the page's tabs (UNVERIFIED layout: docs/console-parity.md).
+// they are the page's tabs (UNVERIFIED (re-read 2026-12-01) layout: docs/console-parity.md).
 
 const fpNote = "Firewall policies are enforced on VMs' traffic with the VPC firewall rules, in Google's order: " +
 	"hierarchical policies (organization, then folders), then the VPC firewall rules and the network firewall policies in the network's enforcement order. " +

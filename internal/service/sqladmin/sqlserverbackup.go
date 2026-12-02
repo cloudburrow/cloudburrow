@@ -399,7 +399,7 @@ func bakBackupOf(o *bakExportJSON) (BAKBackup, error) {
 	}
 	if o.StripeCount < 0 || o.StripeCount > msMaxStripes {
 		// "The maximum number of stripes currently supported by Cloud SQL
-		// for SQL Server is 64" (import-export-bak). UNVERIFIED: the wording.
+		// for SQL Server is 64" (import-export-bak). UNVERIFIED (re-read 2026-12-01): the wording.
 		return BAKBackup{}, Errorf(http.StatusBadRequest, "Invalid request: bakExportOptions.stripeCount must be between 1 and %d.", msMaxStripes)
 	}
 	if (o.ExportLogStart != "" || o.ExportLogEnd != "") && o.BakType != "TLOG" {
@@ -598,13 +598,13 @@ func (s *Server) importBAK(base, project string, e Engine, raw []byte, database,
 		return nil, err
 	}
 	if enc != nil && ro.RecoveryOnly {
-		// A recovery-only import reads no file. UNVERIFIED: the wording.
+		// A recovery-only import reads no file. UNVERIFIED (re-read 2026-12-01): the wording.
 		return nil, Errorf(http.StatusBadRequest, "Invalid request: bakImportOptions.encryptionOptions applies to an import that reads a backup, not recoveryOnly.")
 	}
 	if enc != nil && !enc.KeepEncrypted && (ro.NoRecovery || ro.Standby != "") {
 		// Decrypting needs the database online, and a database left
 		// restoring needs its certificate for what is restored next.
-		// UNVERIFIED: how Google treats this case, which it does not
+		// UNVERIFIED (re-read 2026-12-01): how Google treats this case, which it does not
 		// document.
 		return nil, Errorf(http.StatusBadRequest, "Invalid request: an encrypted import that leaves the database restoring "+
 			"(noRecovery) needs encryptionOptions.keepEncrypted: the backup is decrypted only when the database comes online.")

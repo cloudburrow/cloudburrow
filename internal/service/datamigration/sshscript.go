@@ -38,7 +38,7 @@ import (
 //     takes ("copy the VM server IP from the script output").
 //
 // Google does not publish the script itself, so its exact text is
-// CloudBurrow's (UNVERIFIED). It never reaches outside the machine: it
+// CloudBurrow's (UNVERIFIED (re-read 2026-12-01)). It never reaches outside the machine: it
 // exports, before any gcloud command, the settings that send gcloud's
 // Compute Engine calls and every credential refresh to this instance and
 // keep gcloud from Google's metadata, usage reporting and update check
@@ -67,7 +67,7 @@ func (s *Server) GenerateSshScript(_ context.Context, req *dmspb.GenerateSshScri
 	case !vmNameRE.MatchString(vm):
 		return nil, apierror.InvalidArgument("vm %q is not a Compute Engine instance name", vm)
 	case req.GetVmPort() <= 0 || req.GetVmPort() > 65535:
-		// UNVERIFIED: Google's reference does not mark vmPort required
+		// UNVERIFIED (re-read 2026-12-01): Google's reference does not mark vmPort required
 		// nor name a default; the script needs a port to forward.
 		return nil, apierror.InvalidArgument("vm_port %d must be between 1 and 65535", req.GetVmPort())
 	}
@@ -110,7 +110,7 @@ func (s *Server) GenerateSshScript(_ context.Context, req *dmspb.GenerateSshScri
 	m := jobRE.FindStringSubmatch(j.GetName())
 	project, region := m[1], m[2]
 	if zone == "" {
-		// UNVERIFIED: Google names no default zone for the bastion; its
+		// UNVERIFIED (re-read 2026-12-01): Google names no default zone for the bastion; its
 		// TCP proxy script's default is the region's "-b" zone.
 		zone = region + "-b"
 	}

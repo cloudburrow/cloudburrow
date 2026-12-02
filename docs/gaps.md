@@ -37,27 +37,18 @@ tracks it; a closed issue is named only where it says what was built.
 | Cloud SQL, Memorystore | 8 | 3 | 2 | 3 | 0 |
 | Functions, credentials, tooling | 1 | 0 | 1 | 0 | 0 |
 | App Hub | 5 | 0 | 2 | 3 | 0 |
-| AlloyDB for PostgreSQL | 15 | 5 | 6 | 4 | 0 |
-| AlloyDB for PostgreSQL | 21 | 8 | 7 | 6 | 0 |
+| AlloyDB for PostgreSQL | 25 | 9 | 8 | 8 | 0 |
 | Filestore | 6 | 1 | 4 | 1 | 0 |
 | Dataflow | 4 | 2 | 1 | 1 | 0 |
 | Database Migration Service | 9 | 2 | 4 | 3 | 0 |
 | Managed Service for Apache Kafka | 8 | 6 | 1 | 1 | 0 |
-| Dataform | 8 | 1 | 2 | 5 | 0 |
-| Console | 14 | 2 | 9 | 3 | 0 |
+| Dataform | 9 | 1 | 2 | 6 | 0 |
 | Cloud DNS | 11 | 8 | 2 | 1 | 0 |
-| Console | 14 | 2 | 10 | 2 | 0 |
+| Service Directory | 6 | 3 | 1 | 2 | 0 |
+| Console | 15 | 3 | 9 | 3 | 0 |
 | Remote compute | 0 | 0 | 0 | 0 | 0 |
 | Bring your own cloud | 1 | 0 | 0 | 0 | 1 |
-| **Total** | **138** | **21** | **47** | **63** | **7** |
-| **Total** | **137** | **22** | **45** | **63** | **7** |
-| **Total** | **143** | **24** | **47** | **65** | **7** |
-| **Total** | **130** | **29** | **41** | **53** | **7** |
-| **Total** | **144** | **27** | **46** | **64** | **7** |
-| **Total** | **142** | **22** | **47** | **66** | **7** |
-| **Total** | **141** | **24** | **46** | **64** | **7** |
-| **Total** | **135** | **20** | **45** | **63** | **7** |
-| **Total** | **137** | **21** | **46** | **63** | **7** |
+| **Total** | **189** | **46** | **58** | **78** | **7** |
 
 ## Cloud Storage
 
@@ -613,11 +604,11 @@ Built (#2357): the v1 and v1beta1 APIs' namespaces, services and endpoints with 
 | Gap | Why open | Size |
 |---|---|---|
 | Load balancers' and Private Service Connect endpoints' `serviceDirectoryRegistrations`: an internal load balancer's forwarding rule stores it without registering a service, and a PSC endpoint's is refused 501 | not built yet: the forwarding rule's registration (its namespace, service and endpoints, kept in step with the rule) needs Compute Engine to call Service Directory | M |
-| gRPC `google.cloud.location.Locations` on the Compute Engine port is Network Security's, which lists `global` beside the regions; Service Directory's own list (JSON's `/servicedirectory/v1/projects/P/locations`) is the regions alone | one gRPC service of a name per port | S |
-| The TTL, priority and weight of a Service Directory zone's records (300, 0, 0) | UNVERIFIED: Google manages them and does not publish them (re-read 2026-12-01: <https://docs.cloud.google.com/service-directory/docs/query-dns>) | S |
-| Quotas (namespaces, services and endpoints per project and region, requests per minute) | Google's quotas page gives no numbers to enforce (re-read 2026-12-01: <https://docs.cloud.google.com/service-directory/quotas>) | S |
+| gRPC `google.cloud.location.Locations` on the Compute Engine port is Network Security's, which lists `global` beside the regions; Service Directory's own list (JSON's `/servicedirectory/v1/projects/P/locations`) is the regions alone | no emulator support: one gRPC service of a name per port | S |
+| The TTL, priority and weight of a Service Directory zone's records (300, 0, 0) | not documented by Google: UNVERIFIED, Google manages them and does not publish them (re-read 2026-12-01: <https://docs.cloud.google.com/service-directory/docs/query-dns>) | S |
+| Quotas (namespaces, services and endpoints per project and region, requests per minute) | not documented by Google: Google's quotas page gives no numbers to enforce (re-read 2026-12-01: <https://docs.cloud.google.com/service-directory/quotas>) | S |
 | v1beta1's workloads (`.../workloads/...` IAM): 501 | not built yet: no workload API is in the v1beta1 Go client's RegistrationService | S |
-| The console sets no endpoint's `network`; Register Service offers Standard services only | the API, gcloud and Terraform set the network | S |
+| The console sets no endpoint's `network`; Register Service offers Standard services only | not built yet: the API, gcloud and Terraform set the network | S |
 
 ## Console
 

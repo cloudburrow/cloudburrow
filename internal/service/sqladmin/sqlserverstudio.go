@@ -211,13 +211,13 @@ func studioSQLServerLimit(tier string) int {
 }
 
 // errStudioSQLServerIAM is the refusal of an IAM sign-in to a SQL Server
-// instance's Studio. UNVERIFIED: the wording (Google's console offers no
+// instance's Studio. UNVERIFIED (re-read 2026-12-01): the wording (Google's console offers no
 // IAM sign-in for SQL Server, so it has no such error).
 var errStudioSQLServerIAM = errors.New("Cloud SQL Studio for SQL Server signs in with built-in database authentication only: " +
 	"Cloud SQL Studio doesn't support Active Directory authentication")
 
 // errExecuteSQLServerIAM refuses executeSql's autoIamAuthn on a SQL Server
-// instance, which has no IAM database authentication. UNVERIFIED: Google's
+// instance, which has no IAM database authentication. UNVERIFIED (re-read 2026-12-01): Google's
 // wording.
 func errExecuteSQLServerIAM() error {
 	return Errorf(http.StatusBadRequest, "Invalid request: autoIamAuthn is not supported for SQL Server instances: "+

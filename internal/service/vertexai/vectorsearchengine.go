@@ -285,8 +285,8 @@ type vsQuery struct {
 // (1-alpha)/(60+rank_sparse). "If the alpha is 0, we only return sparse
 // and if the alpha is 1, we only return dense" (match_service.proto); a
 // hybrid query without rrf is answered as alpha 1, by its dense search
-// (UNVERIFIED: not documented; docs/vectorsearch.md). The constant 60 is
-// RRF's usual k (UNVERIFIED: Google documents none). A neighbour carries
+// (UNVERIFIED (re-read 2026-12-01): not documented; docs/vectorsearch.md). The constant 60 is
+// RRF's usual k (UNVERIFIED (re-read 2026-12-01): Google documents none). A neighbour carries
 // its distance to each of the query's vectors it has.
 func (sp vsSpace) search(points []*vsPoint, vq vsQuery, full bool) []*aiplatformpb.FindNeighborsResponse_Neighbor {
 	q := vq.q

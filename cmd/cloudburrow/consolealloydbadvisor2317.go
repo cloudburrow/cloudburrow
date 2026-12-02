@@ -23,7 +23,7 @@ import (
 // API has no field for them: they are the database flags
 // google_db_advisor.enabled, google_db_advisor.enable_auto_advisor and
 // google_db_advisor.auto_advisor_schedule (reference/index-advisor-flags).
-// UNVERIFIED: the console's labels past those the page names, and the
+// UNVERIFIED (re-read 2026-12-01): the console's labels past those the page names, and the
 // frequency given in hours.
 
 const (

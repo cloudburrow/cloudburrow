@@ -2009,8 +2009,8 @@ is 501 saying why. Under emulation it runs unsupported by Microsoft, and slower.
   is 400) is one `BACKUP DATABASE ... TO DISK = ..., DISK = ...` across the stripes, written to the
   folder the `uri` names, which must be empty (the operation fails otherwise). With no
   `stripeCount`, "an optimal number of stripes is set automatically": here one per vCPU of the
-  tier, at least 2 (UNVERIFIED: Google does not say how it chooses). The files are named
-  `DATABASE_stripe_NN_of_MM.bak` (UNVERIFIED: Google does not document the names). A striped import
+  tier, at least 2 (UNVERIFIED (re-read 2026-12-01): Google does not say how it chooses). The files are named
+  `DATABASE_stripe_NN_of_MM.bak` (UNVERIFIED (re-read 2026-12-01): Google does not document the names). A striped import
   (`bakImportOptions.striped`) restores every file in the folder its `uri` names as one stripe set;
   a folder with a stripe missing fails as SQL Server fails it ("The media set has N media
   families...").
@@ -2024,7 +2024,7 @@ is 501 saying why. Under emulation it runs unsupported by Microsoft, and slower.
   `BACKUP CERTIFICATE ... WITH PRIVATE KEY`, the key encrypted by the password given, to the two
   files, which must not exist. The password is never answered in the operation. Each server has
   `msdb.dbo.gcloudsql_drop_tde_user_certificate @certificate_name`, which drops an imported
-  certificate no database uses, and refuses Cloud SQL's own and one in use (UNVERIFIED: the
+  certificate no database uses, and refuses Cloud SQL's own and one in use (UNVERIFIED (re-read 2026-12-01): the
   procedure's parameter name and its messages, which Google does not publish).
 - **Encrypted BAK imports** (`bakImportOptions.encryptionOptions`: `certPath`, `pvkPath`,
   `pvkPassword`, `keepEncrypted`): the backup's certificate is created in `master` before `RESTORE`
@@ -2032,7 +2032,7 @@ is 501 saying why. Under emulation it runs unsupported by Microsoft, and slower.
   stays encrypted; without it "the imported backup will be decrypted, and the TDE certificate won't
   be saved on the server": encryption is turned off, its scan awaited, the database encryption key
   dropped, then the certificate. An import without `keepEncrypted` that leaves the database
-  restoring (`noRecovery`) is 400, as it cannot be decrypted until it is online (UNVERIFIED: Google
+  restoring (`noRecovery`) is 400, as it cannot be decrypted until it is online (UNVERIFIED (re-read 2026-12-01): Google
   does not document this case).
 - The console: Create instance's point-in-time recovery and Zonal availability, Create read
   replica (with *Cascadable replica* and the licence checkbox), Promote, Stop and Start
@@ -2043,7 +2043,7 @@ is 501 saying why. Under emulation it runs unsupported by Microsoft, and slower.
 
 Striped and encrypted BAK files and TDE certificates are checked against a stand-in server by unit
 tests (`TestSQLServerStripedBAK`, `TestSQLServerTDECertificates`, `TestSQLServerEncryptedBAKImport`,
-`TestSQLServerTDEStatements`); UNVERIFIED against SQL Server itself, which no CloudBurrow test runs
+`TestSQLServerTDEStatements`); UNVERIFIED (re-read 2026-12-01) against SQL Server itself, which no CloudBurrow test runs
 without the user's acceptance of Microsoft's licence.
 
 501, saying why: demotion, blue-green deployments, source representation instances and
@@ -2072,14 +2072,14 @@ MySQL's, with SQL Server's rules:
   answers any batch with `GO`); only the result sets are shown, PRINT and informational messages are
   not; the first error is shown, statements before it having run. Binary columns (`binary`,
   `varbinary`, `image`, `rowversion`) are not displayed, as Google documents, and the results say so
-  with Google's `CONVERT(NVARCHAR(4000), my_binary_column, 1)` advice (UNVERIFIED: how Google's page
+  with Google's `CONVERT(NVARCHAR(4000), my_binary_column, 1)` advice (UNVERIFIED (re-read 2026-12-01): how Google's page
   draws such a column; here its cells are empty). At most 5 runs go at once on an instance with less
   than 10 GB of memory and 10 at 10 GB or more ("At most 'x' concurrent queries may be run on this
   instance. Try again later."), 10 MB and five minutes as on the other engines.
 - **`instances.executeSql`** (the Data API) runs on a SQL Server instance with `dataApiAccess`
   `ALLOW_DATA_API` the same way, each statement without rows answered "(N rows affected)", values
   as SQL Server writes them as text (binary as `0x` and its hex digits, times as style 121,
-  `uniqueidentifier` in its usual form, `bit` as 0 or 1). UNVERIFIED: the 400 wording for
+  `uniqueidentifier` in its usual form, `bit` as 0 or 1). UNVERIFIED (re-read 2026-12-01): the 400 wording for
   `autoIamAuthn` on SQL Server, which Google does not document.
 
 Checked against a stand-in that speaks SQL Server's wire protocol (TDS 7.4 with the TLS handshake
@@ -2087,7 +2087,7 @@ inside PRELOGIN, LOGIN7 with SQL authentication, result sets, errors and row cou
 Microsoft's go-mssqldb with the instance's real connection settings (`TestSQLServerRunSQL`,
 `TestStudioSQLServer`), the console backend against a fake server (`TestDBStudioSQLServer`), and the
 page in headless Chrome against a stand-in Studio (`TestCloudSQLStudioSQLServerThroughThePage`, in the
-sql shard, WCAG 2.1 AA). **UNVERIFIED end to end**: no test has run the Studio against Microsoft's
+sql shard, WCAG 2.1 AA). **UNVERIFIED (re-read 2026-12-01) end to end**: no test has run the Studio against Microsoft's
 SQL Server image, which runs only for a user who accepts its licence; the Explorer's catalogue
 queries in particular have run only against the stand-in.
 

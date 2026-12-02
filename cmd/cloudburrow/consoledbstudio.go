@@ -327,7 +327,7 @@ func (b dbStudioBackend) runScript(ctx context.Context, l *dbStudioLogin, sql st
 // dbStudioBinaryNote is Google's guidance for SQL Server's binary columns,
 // which Cloud SQL Studio does not display
 // (https://docs.cloud.google.com/sql/docs/sqlserver/manage-data-using-studio,
-// read 2026-12-01). UNVERIFIED: how Google's page shows such a column; here
+// read 2026-12-01). UNVERIFIED (re-read 2026-12-01): how Google's page shows such a column; here
 // its cells are empty and this note is shown.
 const dbStudioBinaryNote = "Binary columns can't be displayed: convert them, for example with CONVERT(NVARCHAR(4000), my_binary_column, 1)."
 

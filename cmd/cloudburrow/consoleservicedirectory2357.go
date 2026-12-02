@@ -28,8 +28,8 @@ import (
 // Paths are [region, namespace] for a namespace, [region, namespace,
 // service] for a service, and [region, namespace, service, endpoint] for
 // an endpoint's row. Both tabs open the same pages. The lists' columns,
-// and the namespace page's services list, are UNVERIFIED (re-read
-// 2026-12-01: https://docs.cloud.google.com/service-directory/docs/configuring-service-directory).
+// and the namespace page's services list, are UNVERIFIED
+// (re-read 2026-12-01: https://docs.cloud.google.com/service-directory/docs/configuring-service-directory).
 
 const serviceDirectoryNote = "Services are resolved through the API's ResolveService and, from the VMs and Kubernetes Engine pods of a " +
 	"private Cloud DNS zone's networks, through the zone a namespace is bound to (A, AAAA and SRV records). The IAM policies are stored, " +

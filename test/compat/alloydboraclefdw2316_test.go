@@ -9,7 +9,7 @@ package compat
 // --accept-oracle-instant-client-terms`, its environment variable, or the
 // console's checkbox and its request header). Nobody, these tests and CI
 // included, accepts them on anyone's behalf, and no test here sends the
-// acceptance: the end-to-end behaviour of oracle_fdw is UNVERIFIED
+// acceptance: the end-to-end behaviour of oracle_fdw is UNVERIFIED (re-read 2026-12-01)
 // (docs/gaps.md). The acceptance's plumbing up to the build, which a fake
 // stands in for, is cmd/cloudburrow's TestOracleFDWAcceptancePlumbedToTheBuild.
 

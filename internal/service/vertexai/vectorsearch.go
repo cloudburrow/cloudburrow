@@ -57,9 +57,9 @@ const vsMetadataSchema = "gs://google-cloud-aiplatform/schema/matchingengine/met
 // The documented limits (vectorsearch.md lists each with its source).
 const (
 	vsMaxDisplayName   = 128
-	vsMaxNeighbors     = 10000 // UNVERIFIED, see vectorsearch.md
+	vsMaxNeighbors     = 10000 // UNVERIFIED (re-read 2026-12-01), see vectorsearch.md
 	vsMaxReadIDs       = 1000  // ReadIndexDatapoints: "A maximum of 1000 datapoints can be retrieved in a batch"
-	vsMaxUpsert        = 1000  // UNVERIFIED, see vectorsearch.md
+	vsMaxUpsert        = 1000  // UNVERIFIED (re-read 2026-12-01), see vectorsearch.md
 	vsMaxDeployedIDLen = 128
 	vsMaxDeployed      = 20 // "A maximum of 20 indexes can be deployed on a single endpoint"
 	vsMaxFiles         = 5000
@@ -461,7 +461,7 @@ func (is *indexService) CreateIndex(_ context.Context, req *aiplatformpb.CreateI
 	ix.Etag, ix.DeployedIndexes, ix.IndexStats = newEtag(), nil, nil
 	ix.SatisfiesPzs, ix.SatisfiesPzi = false, false
 	// The import's delta URI is the request's, not the index's state
-	// (Google returns metadata without it after the import, UNVERIFIED).
+	// (Google returns metadata without it after the import, UNVERIFIED (re-read 2026-12-01)).
 	v := &vsIndex{ix: ix, space: sp, points: map[string]*vsPoint{}}
 	op := is.s.newOp(ix.GetName())
 	meta := &aiplatformpb.CreateIndexOperationMetadata{GenericMetadata: genericMeta(now, now)}

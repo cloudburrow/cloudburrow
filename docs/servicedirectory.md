@@ -88,7 +88,7 @@ relative.
 
 Only endpoints with an address are answered, and annotations are never answered. Google manages the
 TTL, priority and weight, and does not publish them. CloudBurrow answers a TTL of 300, priority 0
-and weight 0 (UNVERIFIED).
+and weight 0 (UNVERIFIED (re-read 2026-12-01)).
 
 The zone has these rules:
 
