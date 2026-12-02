@@ -566,7 +566,9 @@ var linkKeys = map[string]bool{"selfLink": true, "network": true, "subnetwork": 
 	// Workload policies on managed instance groups (#2206).
 	"workloadPolicy": true,
 	// Firewall policies' associations and rules (#2359).
-	"attachmentTarget": true, "targetResources": true}
+	"attachmentTarget": true, "targetResources": true,
+	// Managed instance groups' target pools (#2319).
+	"targetPools": true}
 
 // renderNested makes the link fields of objects inside lists and objects
 // absolute (an instance's disks and network interfaces).

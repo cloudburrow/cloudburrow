@@ -54,8 +54,6 @@ func TestEveryUnservedMethodIsNotImplemented(t *testing.T) {
 		{"compute.machineImages.setIamPolicy", "POST", "projects/p/global/machineImages/x/setIamPolicy"},
 		{"compute.machineImages.testIamPermissions", "POST", "projects/p/global/machineImages/x/testIamPermissions"},
 		{"compute.instanceGroups.testIamPermissions", "POST", "projects/p/zones/us-central1-a/instanceGroups/x/testIamPermissions"},
-		{"compute.instanceGroupManagers.setTargetPools", "POST", "projects/p/zones/us-central1-a/instanceGroupManagers/x/setTargetPools"},
-		{"compute.regionInstanceGroupManagers.setTargetPools", "POST", "projects/p/regions/us-central1/instanceGroupManagers/x/setTargetPools"},
 		{"compute.regionInstanceGroups.testIamPermissions", "POST", "projects/p/regions/us-central1/instanceGroups/x/testIamPermissions"},
 		{"compute.autoscalers.testIamPermissions", "POST", "projects/p/zones/us-central1-a/autoscalers/x/testIamPermissions"},
 		{"compute.regionAutoscalers.testIamPermissions", "POST", "projects/p/regions/us-central1/autoscalers/x/testIamPermissions"},

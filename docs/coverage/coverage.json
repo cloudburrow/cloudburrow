@@ -17067,9 +17067,9 @@
     "Key": "compute",
     "Title": "Compute Engine API (v1): VPC networking",
     "counts": {
-      "Implemented": 255,
-      "Unimplemented": 59,
-      "Verified": 329
+      "Implemented": 252,
+      "Unimplemented": 57,
+      "Verified": 334
     },
     "rows": [
       {
@@ -18210,6 +18210,8 @@
           "test/compat/computemigstandby2283_test.go:276 TestTerraformComputeMIGStandbyPool2283",
           "test/compat/computemigstandby2283_test.go:40 TestComputeMIGStandbyPool2283",
           "test/compat/computemigstandbylifecycle2314_test.go:57 TestComputeMIGStandbyLifecycle2314",
+          "test/compat/computemigtargetpools2319_test.go:307 TestTerraformComputeMIGTargetPools2319",
+          "test/compat/computemigtargetpools2319_test.go:67 TestComputeMIGTargetPools2319",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
       },
@@ -18226,6 +18228,8 @@
           "test/compat/computemigstandby2283_test.go:40 TestComputeMIGStandbyPool2283",
           "test/compat/computemigstandbylifecycle2314_test.go:57 TestComputeMIGStandbyLifecycle2314",
           "test/compat/computemigstateful2319_test.go:60 TestComputeMIGStateful2319",
+          "test/compat/computemigtargetpools2319_test.go:307 TestTerraformComputeMIGTargetPools2319",
+          "test/compat/computemigtargetpools2319_test.go:67 TestComputeMIGTargetPools2319",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
       },
@@ -18317,8 +18321,11 @@
       },
       {
         "method": "compute.instanceGroupManagers.setTargetPools",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigtargetpools2319_test.go:224 TestGcloudComputeMIGTargetPools2319",
+          "test/compat/computemigtargetpools2319_test.go:67 TestComputeMIGTargetPools2319"
+        ]
       },
       {
         "method": "compute.instanceGroupManagers.startInstances",
@@ -19612,6 +19619,7 @@
           "test/compat/computemigautoheal2225_test.go:318 TestTerraformComputeMIGAutohealing2225",
           "test/compat/computemigrepairzone2275_test.go:263 TestTerraformComputeMIGRepairZone2275",
           "test/compat/computemigrepairzone2275_test.go:39 TestComputeMIGRepairZone2275",
+          "test/compat/computemigtargetpools2319_test.go:307 TestTerraformComputeMIGTargetPools2319",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
       },
@@ -19623,6 +19631,8 @@
           "test/compat/computemigautoheal2225_test.go:318 TestTerraformComputeMIGAutohealing2225",
           "test/compat/computemigrepairzone2275_test.go:263 TestTerraformComputeMIGRepairZone2275",
           "test/compat/computemigrepairzone2275_test.go:39 TestComputeMIGRepairZone2275",
+          "test/compat/computemigtargetpools2319_test.go:307 TestTerraformComputeMIGTargetPools2319",
+          "test/compat/computemigtargetpools2319_test.go:67 TestComputeMIGTargetPools2319",
           "test/compat/computeworkloadpolicies_test.go:31 TestComputeWorkloadPoliciesOnGroupsThroughTheGoClient"
         ]
       },
@@ -19704,8 +19714,11 @@
       },
       {
         "method": "compute.regionInstanceGroupManagers.setTargetPools",
-        "status": "Unimplemented",
-        "note": "returns UNIMPLEMENTED (in-process check)"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigtargetpools2319_test.go:224 TestGcloudComputeMIGTargetPools2319",
+          "test/compat/computemigtargetpools2319_test.go:67 TestComputeMIGTargetPools2319"
+        ]
       },
       {
         "method": "compute.regionInstanceGroupManagers.startInstances",
@@ -21031,13 +21044,18 @@
       },
       {
         "method": "compute.targetPools.delete",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigtargetpools2319_test.go:307 TestTerraformComputeMIGTargetPools2319"
+        ]
       },
       {
         "method": "compute.targetPools.get",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigtargetpools2319_test.go:307 TestTerraformComputeMIGTargetPools2319",
+          "test/compat/computemigtargetpools2319_test.go:67 TestComputeMIGTargetPools2319"
+        ]
       },
       {
         "method": "compute.targetPools.getHealth",
@@ -21046,8 +21064,11 @@
       },
       {
         "method": "compute.targetPools.insert",
-        "status": "Implemented",
-        "note": "no official-SDK test proves it yet"
+        "status": "Verified",
+        "tests": [
+          "test/compat/computemigtargetpools2319_test.go:307 TestTerraformComputeMIGTargetPools2319",
+          "test/compat/computemigtargetpools2319_test.go:67 TestComputeMIGTargetPools2319"
+        ]
       },
       {
         "method": "compute.targetPools.list",
