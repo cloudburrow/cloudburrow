@@ -475,7 +475,17 @@ COMPAT_SHARDS="storage served gke gkeupgrade computevms vpcvms run crossservice 
 # Three shards are at a single test that no part count splits:
 # gkeupgrade 600 s, emulators 493 s and localaispeech 513 s; their counts
 # stay. The rest plan at most 468 s a part.
-COMPAT_SHARD_PARTS="storage:13 served:18 gke:12 gkeupgrade:6 computevms:7 vpcvms:8 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:17 sqlreplicas:13 alloydb:14 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:7"
+# alloydb from 11 parts to 16 (2026-12-02): main CI 46863935392's alloydb
+# 1, 7 and 10 of 11 ran out of their test time. The alloydb rows, raised to
+# the longest times of that run and 46831933133, add to 6,730 s, 612 s a
+# part at 11; at 16 none plans over 441 s.
+# Landing 180 after #2385 (2026-12-02), main merged in: each alloydb row
+# keeps the higher of the two estimates (#2385's measured times, this
+# landing's #2317 and #2311 round 4 rows and TestAlloyDBConnectorsSendRealSQL
+# at 210 s), and alloydb keeps #2385's 16 parts, which plan 418 to 447 s
+# each (17 would only lower the largest to 440). The other shards' counts
+# above are unchanged.
+COMPAT_SHARD_PARTS="storage:13 served:18 gke:12 gkeupgrade:6 computevms:7 vpcvms:8 run:20 crossservice:21 scale:7 emulators:13 memorystore:11 sql:17 sqlreplicas:13 alloydb:16 alloydbmetrics:5 acceptance:1 iam:2 localai:9 localaispeech:10 alloydbai:3 bqforecast:1 mgtimesfm:1 mgtimesfm1:1 remotehosts:5 managedkafka:7"
 COMPAT_NIGHTLY_SHARDS="spark dataflow"
 COMPAT_NIGHTLY_SHARD_PARTS="spark:30 dataflow:40"
 # The measured seconds of each test, by shard and kind (c compat, b browser,
