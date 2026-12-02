@@ -136,6 +136,8 @@ func servedConfig(cfg config.Config, info runtimeInfo, live bool) config.Config 
 		cfg.AllowUnconfinedContainers = s.AllowUnconfinedContainers
 		cfg.AcceptMSSQLEULA = s.AcceptMSSQLEULA
 		cfg.AlloyDB.AcceptOmniTerms = s.AcceptAlloyDBOmniTerms
+		cfg.AcceptTimesFMTerms = s.AcceptTimesFMTerms
+		cfg.AcceptTabFMTerms = s.AcceptTabFMTerms
 		return cfg
 	}
 	if info.IAMEnforcement != "" {

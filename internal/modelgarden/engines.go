@@ -64,6 +64,12 @@ const (
 	// last release with the TimesFM 1.0 and 2.0 modules, for their PyTorch
 	// checkpoints (torch_model.ckpt, #2292).
 	EngineTimesFMV1 = "timesfm-v1"
+	// EngineTimesFM3 (timesfm 3.0.2's timesfm3 package) and EngineTabFM
+	// (tabfm 1.0.1) serve BigQuery's models behind a non-commercial
+	// licence the end user accepts (#2295, gatedmodels.go): never Model
+	// Garden's, never deployed by a request, their checkpoints fetched by
+	// runtime/fetch_pinned.py at a pinned revision and hash.
+	// (EngineTimesFM3 and EngineTabFM are declared in gatedmodels.go.)
 )
 
 // TimesFMHorizon and TimesFMContext are a TimesFM deployment's most
@@ -125,6 +131,10 @@ var engines = map[string]Engine{
 		PredictRoute: "/predict", Python: true, Pipeline: true},
 	EngineTimesFMV1: {Name: EngineTimesFMV1, Title: "TimesFM 1.0 and 2.0", Image: PythonImage, HealthRoute: "/health",
 		PredictRoute: "/predict", Python: true, Pipeline: true},
+	EngineTimesFM3: {Name: EngineTimesFM3, Title: "TimesFM 3.0", Image: PythonImage, HealthRoute: "/health",
+		PredictRoute: "/predict", Python: true},
+	EngineTabFM: {Name: EngineTabFM, Title: "TabFM", Image: PythonImage, HealthRoute: "/health",
+		PredictRoute: "/predict", Python: true},
 }
 
 // EngineByName returns a known engine.

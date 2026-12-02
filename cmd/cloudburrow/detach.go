@@ -99,6 +99,10 @@ type instanceSettings struct {
 	AllowUnconfinedContainers bool        `json:"allowUnconfinedContainers"`
 	AcceptMSSQLEULA           bool        `json:"acceptMssqlEula"`
 	AcceptAlloyDBOmniTerms    bool        `json:"acceptAlloydbOmniTerms"`
+	// The gated BigQuery models' licences `up` was started accepting
+	// (#2295); the console's acceptances are in the terms ledger.
+	AcceptTimesFMTerms bool `json:"acceptTimesfmNoncommercialTerms,omitempty"`
+	AcceptTabFMTerms   bool `json:"acceptTabfmNoncommercialTerms,omitempty"`
 }
 
 // settingsOf is what a runtime file records of cfg's settings.
@@ -110,6 +114,8 @@ func settingsOf(cfg config.Config) *instanceSettings {
 		AllowUnconfinedContainers: cfg.AllowUnconfinedContainers,
 		AcceptMSSQLEULA:           cfg.AcceptMSSQLEULA,
 		AcceptAlloyDBOmniTerms:    cfg.AlloyDB.AcceptOmniTerms,
+		AcceptTimesFMTerms:        cfg.AcceptTimesFMTerms,
+		AcceptTabFMTerms:          cfg.AcceptTabFMTerms,
 	}
 }
 

@@ -2493,6 +2493,10 @@ func runStatus(args []string, stdout, stderr io.Writer) error {
 	for _, l := range omniTermsLines(runningOmniTerms(readOmniTermsStatus(cfg), info, live)) {
 		fmt.Fprintln(stdout, l)
 	}
+	// The gated BigQuery models' non-commercial licences (#2295).
+	for _, l := range gatedTermsLines(readGatedTerms(cfg)) {
+		fmt.Fprintln(stdout, l)
+	}
 	fmt.Fprintln(stdout, "\nservice persistence:")
 	for _, s := range cfg.EnabledServices() {
 		note := "survives restart in persistent mode"

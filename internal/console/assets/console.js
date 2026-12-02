@@ -27605,7 +27605,8 @@ function bqQueryTab(tab, ctx) {
     return { legacySql: legacy, priority: settings.priority || "INTERACTIVE", location: settings.location || "",
              destinationDataset: settings.destinationDataset || "", destinationTable: settings.destinationTable || "",
              writeDisposition: settings.writeDisposition || "", defaultDataset: "", queryMode: settings.queryMode || "",
-             serviceAccount: settings.queryMode === "continuous" ? settings.serviceAccount || "" : "" };
+             serviceAccount: settings.queryMode === "continuous" ? settings.serviceAccount || "" : "",
+             acceptTimesFMTerms: settings.acceptTimesFMTerms === true, acceptTabFMTerms: settings.acceptTabFMTerms === true };
   };
 
   let timer = null;
@@ -28141,9 +28142,26 @@ function bqConfirmWrite(sql, text) {
   });
 }
 
+// BQ_GATED_LICENCES are the non-commercial licences of the models
+// BigQuery's TimesFM 3.0 (and multivariate AI.FORECAST) and TabFM
+// (AI.EVALUATE label_col) forms run on (#2295): only the user may accept
+// them, and the instance serves those forms only once they did; at the
+// pinned revisions the instance downloads (internal/modelgarden's
+// gatedmodels.go, which TestConsoleGatedLicences holds these to).
+const BQ_GATED_LICENCES = [
+  { key: "acceptTimesFMTerms", id: "bq-accept-timesfm", licence: "TimesFM Non-Commercial License v1.0",
+    url: "https://huggingface.co/google/timesfm-3.0-pytorch/blob/297aa8f81ab7e152fa70c00de64e2da596d50572/LICENSE",
+    forms: "model => 'TimesFM 3.0' and multivariate AI.FORECAST (google/timesfm-3.0-pytorch)" },
+  { key: "acceptTabFMTerms", id: "bq-accept-tabfm", licence: "TabFM Non-Commercial License v1.0",
+    url: "https://huggingface.co/google/tabfm-1.1.0-pytorch/blob/d7cfd3b8d184d7c8fed4210aeba9e1c967d45f2a/LICENSE",
+    forms: "AI.EVALUATE with label_col (google/tabfm-1.1.0-pytorch)" },
+];
+
 // bqQuerySettings is Edit > Query settings: Destination, Resource
 // management (Job priority), Additional settings (SQL dialect, Data
-// location), in Google's words.
+// location), in Google's words; and the licences of the models
+// AI.FORECAST's TimesFM 3.0 and AI.EVALUATE's TabFM forms need (#2295),
+// which the user accepts here.
 function bqQuerySettings(settings, onSave) {
   const { dialog, close } = openModal({ labelledBy: "bq-settings-title" });
   const radio = (name, value, label, checked) => {
@@ -28173,6 +28191,17 @@ function bqQuerySettings(settings, onSave) {
                                 placeholder: "name@project.iam.gserviceaccount.com" });
   const saFields = el("div", { class: "bq-dest-fields", hidden: useSA.checked ? null : true },
     el("label", { for: "bq-sa", text: "Service account" }), saEmail);
+  const licenceBoxes = BQ_GATED_LICENCES.map((l) => {
+    const box = el("input", { type: "checkbox", id: l.id });
+    box.checked = settings[l.key] === true;
+    return { l, box };
+  });
+  const licenceSet = el("fieldset", { class: "bq-licences" }, el("legend", { text: "Model licences" }),
+    ...licenceBoxes.map(({ l, box }) => el("div", { class: "bq-licence" },
+      el("label", { class: "bq-radio", for: l.id }, box,
+        el("span", { text: " I accept the " }), el("a", { href: l.url, target: "_blank", rel: "noopener noreferrer", text: l.licence })),
+      el("p", { class: "form-help", text: `Needed by ${l.forms}. The ${l.licence} forbids production and commercial use. ` +
+        "Accepting it here is your acceptance, recorded with the time; the instance then downloads the model, pinned by revision and hash." }))));
   const continuousSet = settings.queryMode === "continuous"
     ? el("fieldset", {}, el("legend", { text: "Continuous query" }),
         el("label", { class: "bq-radio" }, useSA, el("span", { text: " Use service account" })), saFields)
@@ -28188,6 +28217,7 @@ function bqQuerySettings(settings, onSave) {
     settings.legacySql = fd.get("bq-dialect") === "legacy";
     settings.location = location.value.trim();
     if (continuousSet) settings.serviceAccount = useSA.checked ? saEmail.value.trim() : "";
+    for (const { l, box } of licenceBoxes) settings[l.key] = box.checked;
     close();
     onSave();
   } },
@@ -28206,6 +28236,7 @@ function bqQuerySettings(settings, onSave) {
       radio("bq-dialect", "legacy", "Legacy SQL", !!settings.legacySql),
       el("label", { for: "bq-location", text: "Data location" }), location),
     continuousSet,
+    licenceSet,
     el("div", { class: "modal-actions" },
       el("button", { type: "button", class: "secondary", text: "Cancel", onclick: () => close() }),
       el("button", { type: "submit", class: "primary", text: "Save" })));
