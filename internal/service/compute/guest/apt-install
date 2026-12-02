@@ -4,11 +4,27 @@
 # a cache mount in Dockerfile.debian, so a later run fetches only what is
 # missing or changed), then apt-get install -y --no-install-recommends
 # PACKAGE.... Run from the build context, not in the image.
+#
+# When the install cannot find a package or a pinned version, the lists
+# are emptied and fetched whole once more before it is tried again: main
+# CI 46926464096 and 46951818774 (2026-12-02) fetched Google's
+# google-compute-engine-bookworm-stable InRelease and binary-all index but
+# not binary-amd64 from the cached lists, and google-guest-agent
+# 1:20261021.00-g1, which that index lists, was "not found".
 set -eu
-n=1
-until apt-get update; do
-  [ "$n" -lt 4 ] || { echo "apt-install: apt-get update failed $n times" >&2; exit 100; }
-  n=$((n + 1))
-  sleep $((n * 5))
-done
-apt-get install -y --no-install-recommends "$@"
+update() {
+  n=1
+  until apt-get update; do
+    [ "$n" -lt 4 ] || { echo "apt-install: apt-get update failed $n times" >&2; exit 100; }
+    n=$((n + 1))
+    sleep $((n * 5))
+  done
+}
+update
+if ! apt-get install -y --no-install-recommends "$@"; then
+  echo "apt-install: install failed; fetching every index again" >&2
+  find /var/lib/apt/lists -mindepth 1 -maxdepth 1 -type f -delete
+  find /var/lib/apt/lists/partial -mindepth 1 -maxdepth 1 -type f -delete 2>/dev/null || true
+  update
+  apt-get install -y --no-install-recommends "$@"
+fi
