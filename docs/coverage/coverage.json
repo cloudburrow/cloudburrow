@@ -26284,7 +26284,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
-          "test/compat/managedkafka2358c_test.go:373 TestManagedKafkaBigQuerySink",
+          "test/compat/managedkafka2358c_test.go:376 TestManagedKafkaBigQuerySink",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]
@@ -26294,7 +26294,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
-          "test/compat/managedkafka2358c_test.go:373 TestManagedKafkaBigQuerySink",
+          "test/compat/managedkafka2358c_test.go:376 TestManagedKafkaBigQuerySink",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ],
@@ -26302,7 +26302,7 @@
           {
             "code": "INVALID_ARGUMENT",
             "case": "the wording of the 200-task limit",
-            "test": "test/compat/managedkafka2358c_test.go:373 TestManagedKafkaBigQuerySink"
+            "test": "test/compat/managedkafka2358c_test.go:376 TestManagedKafkaBigQuerySink"
           }
         ]
       },
@@ -26338,7 +26338,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
-          "test/compat/managedkafka2358c_test.go:373 TestManagedKafkaBigQuerySink",
+          "test/compat/managedkafka2358c_test.go:376 TestManagedKafkaBigQuerySink",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
         ]

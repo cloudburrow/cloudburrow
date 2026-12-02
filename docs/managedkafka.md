@@ -69,8 +69,7 @@ the instance's cluster runs on (Docker's memory and CPUs):
 
 Google's smallest cluster (3 vCPUs, 3 GiB) is three brokers of 768 MiB. A 46-vCPU cluster is
 four brokers. A Connect cluster is three workers, as Google spreads its workers over at least three
-zones (the count is UNVERIFIED: Google does not say how it grows with the capacity, docs re-read
-2026-12-01: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-connect-overview>).
+zones (the count is UNVERIFIED: Google does not say how it grows with the capacity, docs re-read 2026-12-01: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/kafka-connect-overview>).
 Each worker has a third of the Connect cluster's memory, at least 768 MiB and at most 1/16 of the
 machine's, and a third of its vCPUs, at most half the machine's.
 
@@ -194,8 +193,7 @@ Google's required configurations are checked when a connector is created. A conn
 Google does not offer is `INVALID_ARGUMENT`. The PostgreSQL source (Debezium) answers
 `UNIMPLEMENTED`: see [gaps.md](gaps.md#managed-service-for-apache-kafka). Google's limits
 apply: at most 20 connectors in a Connect cluster (`RESOURCE_EXHAUSTED`) and 200 tasks in a
-connector (`tasks.max`, `INVALID_ARGUMENT`); their codes and wording are UNVERIFIED (docs re-read
-2026-12-01: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/troubleshooting/troubleshoot-kafka-connect>).
+connector (`tasks.max`, `INVALID_ARGUMENT`); their codes and wording are UNVERIFIED (docs re-read 2026-12-01: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/troubleshooting/troubleshoot-kafka-connect>).
 
 A BigQuery Sink with Google's example configuration (StringConverter keys, JsonConverter values
 without schemas, `defaultDataset`) streams the records into the table named after the topic in the
@@ -248,8 +246,7 @@ name of the wrong form, more than 10 pools and a duplicate pool are `INVALID_ARG
 The trust store's refreshes write Google's messages to the instance's Cloud Logging when it is
 served: `Managed Service for Apache Kafka updated the mTLS trust store`, `Added root CA certificate
 to trust store.`, and `Managed Service for Apache Kafka failed to fetch certificates from CA pool
-POOL. Error: ERR.` (their log name, `managedkafka.googleapis.com/mtls`, is UNVERIFIED, docs re-read
-2026-12-01: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/troubleshooting/troubleshoot-mTLS>).
+POOL. Error: ERR.` (their log name, `managedkafka.googleapis.com/mtls`, is UNVERIFIED, docs re-read 2026-12-01: <https://docs.cloud.google.com/managed-service-for-apache-kafka/docs/troubleshooting/troubleshoot-mTLS>).
 
 ## Customer-managed encryption keys
 
