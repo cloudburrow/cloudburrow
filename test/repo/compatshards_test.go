@@ -825,3 +825,114 @@ func TestCompatShardLogListsNameEveryShard(t *testing.T) {
 		t.Errorf("scripts/verify-local.sh does not loop over %q", list)
 	}
 }
+
+// TestCompatBrowserTestsRunWhereTheirServicesAre: a browser test that asks
+// for a service's endpoint (endpoint(t, envX) in its own body) is a browser
+// candidate only of shards whose browser step exports that variable. The
+// browser step fails a part on any test that does not pass, a skip
+// included, so a test placed where its service is missing fails the wrong
+// shard: #2365's GKE*ThroughTheBrowser2365 tests, named outside served's
+// GKEServed pattern, fell to the storage shard's "the rest" and skipped
+// there without CLOUDBURROW_TEST_GKE (PR #2456's run 47148810910, storage
+// 2, 4 and 11).
+func TestCompatBrowserTestsRunWhereTheirServicesAre(t *testing.T) {
+	bash, err := exec.LookPath("bash")
+	if err != nil {
+		t.Skip("bash is not on PATH")
+	}
+	// The browser package's variables: envX = "CLOUDBURROW_TEST_Y".
+	consts := map[string]string{}
+	bodies := map[string]string{}
+	files, err := filepath.Glob(filepath.Join("..", "browser", "*_test.go"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	constRE := regexp.MustCompile(`(?m)^\s*(?:const\s+)?(env[A-Za-z0-9]+)\s*=\s*"CLOUDBURROW_TEST_([A-Z0-9_]+)"`)
+	funcRE := regexp.MustCompile(`(?m)^func (Test[A-Za-z0-9_]+)\(t \*testing\.T\) \{\n`)
+	for _, f := range files {
+		b, err := os.ReadFile(f)
+		if err != nil {
+			t.Fatal(err)
+		}
+		src := string(b)
+		for _, m := range constRE.FindAllStringSubmatch(src, -1) {
+			consts[m[1]] = m[2]
+		}
+		locs := funcRE.FindAllStringSubmatchIndex(src, -1)
+		for _, l := range locs {
+			end := len(src)
+			if e := strings.Index(src[l[1]:], "\n}\n"); e >= 0 {
+				end = l[1] + e
+			}
+			bodies[src[l[2]:l[3]]] = src[l[1]:end]
+		}
+	}
+	callRE := regexp.MustCompile(`\bendpoint\(t, (env[A-Za-z0-9]+)\)`)
+	needs := map[string][]string{}
+	for name, body := range bodies {
+		for _, m := range callRE.FindAllStringSubmatch(body, -1) {
+			if v, ok := consts[m[1]]; ok {
+				needs[name] = append(needs[name], v)
+			}
+		}
+	}
+	if len(needs["TestGKEPrivateClusterThroughTheBrowser2365"]) == 0 {
+		t.Fatal("found no endpoint(t, envGKE) in TestGKEPrivateClusterThroughTheBrowser2365: the check reads nothing")
+	}
+	// Each shard's browser variables, from ci.yml's browser step.
+	_, ci := workflowJobs(t, "ci.yml")
+	base := regexp.MustCompile(`(?m)^\s+BROWSER_VARS=([A-Z0-9_,]+)$`).FindStringSubmatch(ci["compat"])
+	if base == nil {
+		t.Fatal("ci.yml's browser step sets no BROWSER_VARS")
+	}
+	vars := map[string]map[string]bool{}
+	add := func(shard, list string) {
+		if vars[shard] == nil {
+			vars[shard] = map[string]bool{}
+		}
+		for _, v := range strings.Split(list, ",") {
+			if v != "" {
+				vars[shard][v] = true
+			}
+		}
+	}
+	shards := strings.Fields(compatShard(t, "")["COMPAT_BROWSER_SHARDS"])
+	for _, s := range shards {
+		add(s, base[1])
+	}
+	for _, m := range regexp.MustCompile(`(?m)^\s+if (\[ "\$SHARD" = [a-z]+ \](?: \|\| \[ "\$SHARD" = [a-z]+ \])*); then BROWSER_VARS\+=([A-Z0-9_,]+); fi$`).FindAllStringSubmatch(ci["compat"], -1) {
+		for _, s := range regexp.MustCompile(`"\$SHARD" = ([a-z]+)`).FindAllStringSubmatch(m[1], -1) {
+			add(s[1], m[2])
+		}
+	}
+	// Each shard's browser candidates.
+	dir := t.TempDir()
+	list := strings.Join(sortedKeys(browserTestNames(t)), "\n") + "\n"
+	if err := os.WriteFile(filepath.Join(dir, "browser.list"), []byte(list), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "compat.list"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	script, err := filepath.Abs(filepath.Join("..", "..", "scripts", "compat-shards.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, s := range shards {
+		out, err := exec.Command(bash, "-c", `set -eu; . "$1"; compat_part_candidates "$2" "$3/compat.list" "$3/browser.list"`, "bash", script, s, dir).CombinedOutput()
+		if err != nil {
+			t.Fatalf("compat_part_candidates %s: %v\n%s", s, err, out)
+		}
+		for _, line := range strings.Split(string(out), "\n") {
+			kind, name, ok := strings.Cut(line, "\t")
+			if !ok || (kind != "b" && kind != "w") {
+				continue
+			}
+			for _, v := range needs[name] {
+				if !vars[s][v] {
+					t.Errorf("%s is a browser test of the %s shard, whose browser step does not export CLOUDBURROW_TEST_%s, which it reads", name, s, v)
+				}
+			}
+		}
+	}
+}

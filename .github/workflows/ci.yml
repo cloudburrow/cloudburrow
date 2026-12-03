@@ -2798,13 +2798,21 @@ jobs:
           # pages make is removed through it by name whatever the test
           # reached, and the kubeconfig the Deploy test cleans up with
           # (#1913, #1925).
-          if [ "$SHARD" = served ]; then BROWSER_VARS+=,GKE,KUBECONFIG,TRACE,LOGGING; fi
+          # And the Compute Engine API, through which the managed instance
+          # groups' configuration and target pools tests (#2319) read back what
+          # the pages made: without it they would skip, which fails the part.
+          if [ "$SHARD" = served ]; then BROWSER_VARS+=,GKE,KUBECONFIG,TRACE,LOGGING,COMPUTE; fi
           # The vpcvms shard's: the Compute Engine API, which the load balancer,
           # router and IPv6 pages' fixtures and read-backs go through (Landing 168).
           if [ "$SHARD" = vpcvms ]; then BROWSER_VARS+=,COMPUTE; fi
           # The localai shard's: the Embeddings page's Cloud Storage objects,
           # and the local AI endpoints (#1985).
           if [ "$SHARD" = localai ]; then BROWSER_VARS+=,STORAGE,LOCALAI,EMBEDDINGS; fi
+          # The remotehosts shard's: the kubeconfig, with which
+          # TestRemoteComputeConsoleGPUs2209 advertises a GPU on the compute
+          # host's node and takes it back (#2209 round 8; PR #2456's run
+          # 47148810910 failed it, remotehosts 1/6, without one).
+          if [ "$SHARD" = remotehosts ]; then BROWSER_VARS+=,KUBECONFIG; fi
           BROWSER_ENV=$(scripts/compat-env.sh --strict --only "$BROWSER_VARS" --cli "$PWD/bin/cloudburrow" -- "${CB[@]}")
           eval "$BROWSER_ENV"
           # The sample images the pages deploy, into the restarted

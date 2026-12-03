@@ -588,12 +588,18 @@ browser_suite() {  # <shard> <dir> <flags...>
   # key Database Migration Service's AlloyDB destination uses (#2257).
   if [ "$shard" = sql ]; then BROWSER_VARS+=,SQLADMIN,BACKUPDR,SECRETS,COMPUTE,STORAGE,ALLOYDB,KMS; fi
   # The served shard's: the Kubernetes Engine API and the kubeconfig (#1913).
-  if [ "$shard" = served ]; then BROWSER_VARS+=,GKE,KUBECONFIG,TRACE,LOGGING; fi
+  # And the Compute Engine API, through which the managed instance
+  # groups' configuration and target pools tests (#2319) read back what
+  # the pages made: without it they would skip, which fails the part.
+  if [ "$shard" = served ]; then BROWSER_VARS+=,GKE,KUBECONFIG,TRACE,LOGGING,COMPUTE; fi
   # The vpcvms shard's: the Compute Engine API, which the load balancer,
   # router and IPv6 pages' fixtures and read-backs go through (Landing 168).
   if [ "$shard" = vpcvms ]; then BROWSER_VARS+=,COMPUTE; fi
   # The localai shard's: the Embeddings page's Cloud Storage objects (#1985).
   if [ "$shard" = localai ]; then BROWSER_VARS+=,STORAGE,LOCALAI,EMBEDDINGS; fi
+  # The remotehosts shard's: the kubeconfig TestRemoteComputeConsoleGPUs2209
+  # advertises a GPU on the compute host's node with (#2209 round 8).
+  if [ "$shard" = remotehosts ]; then BROWSER_VARS+=,KUBECONFIG; fi
   BROWSER_ENV=$(scripts/compat-env.sh --only "$BROWSER_VARS" --cli "$CLI" -- "$@" 2>/dev/null)
   (
     eval "$BROWSER_ENV"
