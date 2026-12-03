@@ -11557,7 +11557,7 @@ function linesToMap(text) {
 //
 // A value the API returns once, such as an HMAC key's secret (#792), is handed
 // to onOneTime and to nothing else: the operation is recorded with the name.
-async function submitCreate(route, spec, values, onOneTime = () => {}) {
+async function submitCreate(route, spec, values, onOneTime = () => {}, onNext = () => {}) {
   const op = recordOperation(`${spec.label} in ${route.title}`);
   try {
     // A provider whose create outlasts the default minute is given its
@@ -11570,6 +11570,7 @@ async function submitCreate(route, spec, values, onOneTime = () => {}) {
     // recognised as the same operation rather than shown twice.
     op.succeeded(res.name, res.operation);
     if (res.oneTime) onOneTime(res.oneTime);
+    if (res.next) onNext(res.next);
     return res.name;
   } catch (err) {
     op.failed(err.message, err.operation);
@@ -11896,13 +11897,21 @@ async function renderCreatePage(view, route) {
     setBusy(primary, true);
     try {
       let once = null;
+      let then = null;
       const name = await submitCreate(target, caps.create,
-        created ? { ...fields.values(), _created: created } : fields.values(), (o) => { once = o; });
+        created ? { ...fields.values(), _created: created } : fields.values(), (o) => { once = o; }, (n) => { then = n; });
       notify(`Created ${name}`);
       announce(`Created ${name}`);
       // A create that goes on to an action of what it made (#1851): Create
       // key ring opens the ring's page with Create key.
-      if (caps.create.then && name) {
+      // Or to the page of what it made that its values decide (#2465):
+      // the encrypted Add VLAN attachments wizard goes on to the first
+      // attachment's Configure HA VPN.
+      if (then && then.path && then.path.length) {
+        const next = new URL(detailHref(target, then.path), location.origin);
+        if (then.action) next.searchParams.set("action", then.action);
+        navigate(next.pathname + next.search);
+      } else if (caps.create.then && name) {
         const next = new URL(detailHref(target, [name]), location.origin);
         next.searchParams.set("action", caps.create.then);
         navigate(next.pathname + next.search);

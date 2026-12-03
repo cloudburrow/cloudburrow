@@ -1033,6 +1033,17 @@ type CreateThener interface {
 	CreateThen() string
 }
 
+// CreateNexter is a Creator whose create page goes on to a page that
+// depends on what was made: the encrypted Add VLAN attachments wizard
+// makes two attachments and goes on to the first one's Configure HA VPN
+// step, as Google's flow does (#2465). CreateNext answers the resource
+// page's path and the action to open there, or a nil path to return to
+// the list as usual; it wins over CreateThen.
+type CreateNexter interface {
+	Creator
+	CreateNext(values map[string]string, name string) (path []string, action string)
+}
+
 // CreateCommitter is a Creator whose create page makes the resource
 // partway through its steps, as Google's Create service account makes the
 // account at the first step's Create and continue, before its roles and
@@ -3171,12 +3182,17 @@ func (s *Server) handleCreate(w http.ResponseWriter, r *http.Request) {
 		Severity: SeverityInfo, Source: p.ID(), Project: project,
 		Resource: name, OperationID: opID, Message: "created " + name,
 	})
+	res := map[string]any{"name": name, "operation": opID}
 	// A value shown once goes to this response only (onetime.go).
 	if once != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"name": name, "operation": opID, "oneTime": once})
-		return
+		res["oneTime"] = once
 	}
-	writeJSON(w, http.StatusOK, map[string]string{"name": name, "operation": opID})
+	if cn, ok := p.(CreateNexter); ok {
+		if path, action := cn.CreateNext(values, name); len(path) > 0 {
+			res["next"] = map[string]any{"path": path, "action": action}
+		}
+	}
+	writeJSON(w, http.StatusOK, res)
 }
 
 // handleCreateCheck runs one of a create page's checks (CreateChecker): it
