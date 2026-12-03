@@ -38,7 +38,7 @@ import (
 // read 2026-12-03, which gives no console steps): offered on the cluster
 // page under the UI parity rule.
 //
-// UNVERIFIED (2026-12-03, the pages above give neither): the instance
+// UNVERIFIED (re-read 2026-12-03, the pages above give neither): the instance
 // page's Self-service maintenance label and its "No updates are
 // available"; what the dialog lists when no update is available, here the
 // running version, which Apply then gets Memorystore's refusal for.
