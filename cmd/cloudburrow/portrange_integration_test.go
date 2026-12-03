@@ -358,8 +358,9 @@ func (c portRangeClient) waitCluster(url, status string) {
 }
 
 // notZeroed are the --port-* flags everyPortZero leaves alone: the range's
-// own, and Resource Manager's, whose 0 fails `up` (#2399).
-var notZeroed = []string{"port-base", "port-range", "port-resourcemanager"}
+// own. Resource Manager's is zeroed too: its 0 used to fail `up`, the
+// fronts and their NetworkPolicies being told cloudburrow-host:0 (#2399).
+var notZeroed = []string{"port-base", "port-range"}
 
 // everyPortZero is "--port-X 0" for every --port-* flag `up` has, from its
 // help, but notZeroed's: a new endpoint is covered without being named.
