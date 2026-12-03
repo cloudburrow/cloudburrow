@@ -28193,6 +28193,13 @@
           "test/compat/managedkafka2358b_test.go:369 TestManagedKafkaConnect",
           "test/compat/managedkafkatools2358b_test.go:175 TestTerraformManagedKafkaAclsAndConnect",
           "test/compat/managedkafkatools2358b_test.go:36 TestGcloudManagedKafkaAclsAndConnect"
+        ],
+        "unverified": [
+          {
+            "code": "NOT_FOUND",
+            "case": "a Connect cluster removed by a project-scoped /admin/reset",
+            "test": "test/compat/managedkafkareset2401_test.go:31 TestManagedKafkaResetRemovesConnectWorkers"
+          }
         ]
       },
       {

@@ -16,6 +16,7 @@ import (
 	"github.com/cloudburrow/cloudburrow/internal/service/serviceusage"
 	"github.com/cloudburrow/cloudburrow/internal/service/siteverification"
 	"github.com/cloudburrow/cloudburrow/internal/service/sqladmin"
+	"github.com/cloudburrow/cloudburrow/internal/service/vertexai"
 	"github.com/cloudburrow/cloudburrow/internal/store"
 	"github.com/cloudburrow/cloudburrow/internal/version"
 	"net/http"
@@ -83,6 +84,9 @@ type adminDeps struct {
 	// DR, for their per-project resets (#1541, #1542); built after the
 	// routes are mounted, so read at reset time.
 	sqlAdmin func() *sqladmin.Server
+	// vertexAI is Agent Platform (Vertex AI), nil-returning until the
+	// local endpoint is built or without one (#2401).
+	vertexAI func() *vertexai.Server
 	backupDR func() *backupdr.Server
 	// privateCA is Certificate Authority Service (#1834), nil unless enabled.
 	privateCA *privateCAService
@@ -262,6 +266,11 @@ func mountAdmin(control *lifecycle.ControlServer, rec *admin.Recorder, cfg confi
 	if d.dataproc != nil {
 		api.RegisterResetter(&dataprocResetter{svc: d.dataproc})
 	}
+	// Database Migration before AlloyDB and the Admin API: a job's
+	// destination it makes is theirs to remove (#2401).
+	if d.dataMigration != nil {
+		api.RegisterResetter(&dataMigrationResetter{svc: d.dataMigration})
+	}
 	if d.alloyDB != nil {
 		api.RegisterResetter(&alloyDBResetter{svc: d.alloyDB})
 	}
@@ -277,14 +286,16 @@ func mountAdmin(control *lifecycle.ControlServer, rec *admin.Recorder, cfg confi
 	if d.managedKafka != nil {
 		api.RegisterResetter(&managedKafkaResetter{svc: d.managedKafka})
 	}
-	if d.dataMigration != nil {
-		api.RegisterResetter(&dataMigrationResetter{svc: d.dataMigration})
-	}
 	if d.trace != nil {
 		api.RegisterResetter(&traceResetter{svc: d.trace})
 	}
 	if d.monitoring != nil {
 		api.RegisterResetter(&monitoringResetter{svc: d.monitoring})
+	}
+	if d.vertexAI != nil {
+		// Endpoints' deployed models, Workbench instances and Colab
+		// Enterprise runtimes (#2401).
+		api.RegisterResetter(&vertexAIResetter{srv: d.vertexAI})
 	}
 	// Backup and DR before the Admin API it takes its backups through.
 	if d.backupDR != nil && backupDREnabled(cfg) {

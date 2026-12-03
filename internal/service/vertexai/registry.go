@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"hash/fnv"
 	"math/big"
@@ -1154,6 +1155,42 @@ func (r *registry) deleteEndpoint(name string) error {
 	return nil
 }
 
+// resetProject deletes project's endpoints and models ("" every
+// project's), deployed or not, and removes their deployed models'
+// workloads (#2401). A deploy still running removes its own (deploy).
+func (r *registry) resetProject(ctx context.Context, project string) error {
+	type gone struct{ project, workload string }
+	var free []gone
+	r.mu.Lock()
+	for k, e := range r.endpoints {
+		if project != "" && e.Project != project {
+			continue
+		}
+		for _, sv := range e.Serving {
+			if sv != nil && sv.Workload != "" {
+				free = append(free, gone{e.Project, sv.Workload})
+			}
+		}
+		delete(r.endpoints, k)
+	}
+	for k, m := range r.models {
+		if project == "" || m.Project == project {
+			delete(r.models, k)
+		}
+	}
+	r.save()
+	r.mu.Unlock()
+	var errs []error
+	if r.runner != nil {
+		for _, g := range free {
+			if err := r.runner.Remove(ctx, g.project, g.workload); err != nil {
+				errs = append(errs, fmt.Errorf("remove the deployed model workload %s: %w", g.workload, err))
+			}
+		}
+	}
+	return errors.Join(errs...)
+}
+
 // workloadID is the cluster workload a deployed model runs as: a Cloud Run
 // service ID (at most 49 characters, starting with a letter).
 func workloadID(endpointName, deployedModelID string) string {
@@ -1300,6 +1337,9 @@ func (r *registry) deploy(ctx context.Context, req *aiplatformpb.DeployModelRequ
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	if r.endpoints[key3(e.Project, e.Location, e.ID)] != e {
+		// Deleted, or its project reset, meanwhile: the container it
+		// started goes too (#2401).
+		r.background(func() { _ = r.runner.Remove(context.Background(), e.Project, run.ID) })
 		return nil, apierror.Aborted("the endpoint was deleted while the model was being deployed")
 	}
 	if err != nil {

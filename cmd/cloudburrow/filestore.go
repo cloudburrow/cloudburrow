@@ -224,12 +224,12 @@ func (r *filestoreResetter) Name() string { return "filestore" }
 
 func (r *filestoreResetter) Reset(ctx context.Context) error { return r.ResetProject(ctx, "") }
 
-func (r *filestoreResetter) ResetProject(_ context.Context, project string) error {
+func (r *filestoreResetter) ResetProject(ctx context.Context, project string) error {
 	api := r.svc.API()
 	if api == nil {
 		return errors.New("Filestore has not started")
 	}
-	return api.ResetProject(project)
+	return api.ResetProject(ctx, project)
 }
 
 // deleteFilestoreServers removes the instance's NFS servers and their

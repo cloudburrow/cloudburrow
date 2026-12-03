@@ -674,7 +674,7 @@ func (r *computeResetter) Name() string { return "compute" }
 
 func (r *computeResetter) Reset(ctx context.Context) error { return r.ResetProject(ctx, "") }
 
-func (r *computeResetter) ResetProject(_ context.Context, project string) error {
+func (r *computeResetter) ResetProject(ctx context.Context, project string) error {
 	api := r.svc.API()
 	if api == nil {
 		return errors.New("the Compute Engine API has not started")
@@ -698,7 +698,7 @@ func (r *computeResetter) ResetProject(_ context.Context, project string) error 
 			return err
 		}
 	}
-	if err := api.ResetProject(project); err != nil {
+	if err := api.ResetProject(ctx, project); err != nil {
 		return err
 	}
 	if va := r.svc.VPCAccess(); va != nil {

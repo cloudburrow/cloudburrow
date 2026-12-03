@@ -742,6 +742,7 @@ func (s *Server) CreateCluster(ctx context.Context, req *mkpb.CreateClusterReque
 	}, func(res any, err error) proto.Message {
 		r, ok := s.clusters[name]
 		if !ok {
+			s.removeBrokersLater(spec) // reset meanwhile
 			return nil
 		}
 		if err != nil {
@@ -870,6 +871,7 @@ func (s *Server) Restore() {
 			defer s.mu.Unlock()
 			r, ok := s.clusters[name]
 			if !ok {
+				s.removeBrokersLater(spec) // reset meanwhile
 				return
 			}
 			if err != nil {
@@ -1163,6 +1165,7 @@ func (s *Server) UpdateCluster(ctx context.Context, req *mkpb.UpdateClusterReque
 	}, func(_ any, err error) proto.Message {
 		r, ok := s.clusters[name]
 		if !ok {
+			s.removeBrokersLater(nextSpec) // reset meanwhile
 			return nil
 		}
 		r.Pending, r.PendingSpec = nil, nil
@@ -1594,35 +1597,153 @@ func (s *Server) saveLocked() error {
 	return os.Rename(tmp, s.opts.State)
 }
 
-// ResetProject deletes every cluster of project ("" every project) and
-// their brokers, as `cloudburrow reset` does.
+// AgentRemover is a Provisioner that keeps something for a service agent
+// beside its Connect workers (the worker's metadata alias), removed by a
+// reset once no Connect cluster runs as the agent (#2401).
+type AgentRemover interface {
+	RemoveAgent(ctx context.Context, email string) error
+}
+
+// ResetProject deletes every cluster of project ("" every project), as
+// `cloudburrow reset` does: its brokers, their Services, volumes and
+// disks; its Connect clusters' workers, their Services and internal
+// topics, and their connectors; its schema registries; its operations.
+// Another project's Connect cluster on a cluster that goes is DETACHED
+// and its workers stopped, as when the cluster is deleted (#2401).
 func (s *Server) ResetProject(ctx context.Context, project string) error {
+	in := func(name string) bool { return project == "" || strings.HasPrefix(name, "projects/"+project+"/") }
 	s.mu.Lock()
 	var gone []Spec
+	reset := map[string]bool{}
 	for name, r := range s.clusters {
-		if project != "" && !strings.HasPrefix(name, "projects/"+project+"/") {
+		if !in(name) {
 			continue
 		}
 		if r.admin != nil {
 			r.admin.close()
+			r.admin = nil
 		}
 		gone = append(gone, r.Spec)
+		// An update growing the cluster runs the brokers it adds too.
+		if r.PendingSpec != nil && r.PendingSpec.Count() > r.Spec.Count() {
+			gone = append(gone, *r.PendingSpec)
+		}
+		reset[name] = true
 		s.notifyLocked(name, r.Spec, nil)
 		delete(s.clusters, name)
+		delete(s.trust, name)
+		delete(s.keyBlocked, name)
+		delete(s.logins, name)
+	}
+	type goneWorkers struct {
+		spec   ConnectSpec
+		topics bool // the internal topics are deleted: their cluster stays
+	}
+	var workers []goneWorkers
+	for name, r := range s.connect {
+		switch {
+		case in(name):
+			workers = append(workers, goneWorkers{r.Spec, !reset[r.Spec.Kafka.Cluster] && r.C.GetState() != connectDetached})
+			delete(s.connect, name)
+			for n := range s.connectors {
+				if strings.HasPrefix(n, name+"/connectors/") {
+					delete(s.connectors, n)
+				}
+			}
+		case reset[r.C.GetKafkaCluster()] && r.C.GetState() != connectDetached:
+			r.C.State = connectDetached
+			r.C.UpdateTime = timestamppb.New(s.now())
+			r.restAddr = ""
+			workers = append(workers, goneWorkers{spec: r.Spec})
+		}
+	}
+	for n, op := range s.ops {
+		if in(n) {
+			delete(s.ops, n)
+			md := &mkpb.OperationMetadata{}
+			_ = op.Op.GetMetadata().UnmarshalTo(md)
+			if s.busy[md.GetTarget()] == n {
+				delete(s.busy, md.GetTarget())
+			}
+		}
+	}
+	// The service agents no Connect cluster left runs as.
+	agents := map[string]bool{}
+	for _, w := range workers {
+		if a := w.spec.Kafka.Agent; a != "" {
+			agents[a] = true
+		}
+	}
+	for _, r := range s.connect {
+		if r.C.GetState() != connectDetached {
+			delete(agents, r.Spec.Kafka.Agent)
+		}
 	}
 	err := s.saveLocked()
 	s.mu.Unlock()
 	if rerr := s.registry.ResetProject(project); rerr != nil && err == nil {
 		err = rerr
 	}
+	// The workers before their brokers, which they would otherwise fail
+	// against while they stop.
+	if s.opts.ConnectProvisioner != nil {
+		for _, w := range workers {
+			var rerr error
+			if w.topics {
+				rerr = s.removeConnect(ctx, w.spec)
+			} else {
+				rerr = s.opts.ConnectProvisioner.RemoveConnect(ctx, w.spec)
+			}
+			if rerr != nil && err == nil {
+				err = fmt.Errorf("remove the Connect cluster %s's workers: %w", w.spec.ConnectCluster, rerr)
+			}
+		}
+		if ar, ok := s.opts.ConnectProvisioner.(AgentRemover); ok {
+			for a := range agents {
+				if rerr := ar.RemoveAgent(ctx, a); rerr != nil && err == nil {
+					err = rerr
+				}
+			}
+		}
+	}
 	if s.opts.Provisioner != nil {
 		for _, spec := range gone {
 			if rerr := s.opts.Provisioner.Remove(ctx, spec); rerr != nil && err == nil {
-				err = rerr
+				err = fmt.Errorf("remove the cluster %s's brokers: %w", spec.Cluster, rerr)
 			}
 		}
 	}
 	return err
+}
+
+// removeBrokersLater removes the brokers an operation or a restart ran
+// for a cluster a reset forgot meanwhile (#2401). s.mu is held.
+func (s *Server) removeBrokersLater(spec Spec) {
+	if s.opts.Provisioner == nil {
+		return
+	}
+	s.work.Add(1)
+	go func() {
+		defer s.work.Done()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		_ = s.opts.Provisioner.Remove(ctx, spec)
+	}()
+}
+
+// removeWorkersLater removes the workers an operation or a restart ran
+// for a Connect cluster a reset forgot meanwhile (#2401). s.mu is held.
+func (s *Server) removeWorkersLater(spec ConnectSpec) {
+	if s.opts.ConnectProvisioner == nil {
+		return
+	}
+	s.work.Add(1)
+	go func() {
+		defer s.work.Done()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
+		defer cancel()
+		_ = s.opts.ConnectProvisioner.RemoveConnect(ctx, spec)
+	}()
 }
 
 // serviceAgent is the Managed Kafka Service Agent of project,

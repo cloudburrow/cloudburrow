@@ -63,6 +63,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -557,10 +558,31 @@ func failedPrecondition(format string, a ...any) error {
 }
 
 // ResetProject deletes project's records; "" deletes everything. The
-// destinations' instances and clusters are their services' to reset.
-func (s *Server) ResetProject(project string) error {
+// destinations' instances and clusters are their services' to reset. A
+// source profile's SSH tunnel (its Deployment, Service and Secret) is
+// released, as DeleteConnectionProfile releases it (#2401).
+func (s *Server) ResetProject(project string) (rerr error) {
 	s.mu.Lock()
 	prefix := "projects/" + project + "/"
+	var tunnels []Source
+	if s.opts.Backend != nil {
+		for k, p := range s.profiles {
+			if (project == "" || strings.HasPrefix(k, prefix)) && isSource(p) && sourceOf(p).SSH != nil {
+				tunnels = append(tunnels, sourceOf(p))
+			}
+		}
+	}
+	defer func() {
+		var errs []error
+		for _, src := range tunnels {
+			ctx, cancel := context.WithTimeout(context.Background(), stepTimeout)
+			errs = append(errs, s.opts.Backend.Release(ctx, src))
+			cancel()
+		}
+		if err := errors.Join(errs...); err != nil && rerr == nil {
+			rerr = fmt.Errorf("release the SSH tunnels: %w", err)
+		}
+	}()
 	for k, c := range s.cancel {
 		if project == "" || strings.HasPrefix(k, prefix) {
 			c()
