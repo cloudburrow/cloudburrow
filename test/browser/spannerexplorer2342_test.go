@@ -64,8 +64,9 @@ func searchExplorer(p *tab, term string) {
 // emulators shard: an Enterprise Plus instance with an instance partition,
 // made through the official instance admin client, and a GoogleSQL
 // database with Singers, Albums (a descending key column, a foreign key to
-// Singers with ON DELETE CASCADE, a unique and a plain index), sch1.Tracks
-// and the placement europeplacement on the partition. The Explorer lists
+// Singers with ON DELETE CASCADE, a unique and a plain index) and
+// sch1.Tracks, and a second, geo, with the placement europeplacement on the
+// partition (a database with placements can't use named schemas: #2346). The Explorer lists
 // Albums' Columns and Indexes and keys, the Placements (the database's
 // default placement and europeplacement), and its search shows what matches
 // a name, what contains a match and what is inside one; Save keeps a query
@@ -98,6 +99,9 @@ func TestSpannerExplorerSearchKeysPlacementsAndSavedQueries(t *testing.T) {
 		"CREATE INDEX AlbumsByYear ON Albums (ReleaseYear, AlbumTitle)",
 		"CREATE SCHEMA sch1",
 		"CREATE TABLE sch1.Tracks (TrackId INT64 NOT NULL, Title STRING(MAX)) PRIMARY KEY (TrackId)",
+	})
+	f.create(t, "geo", databasepb.DatabaseDialect_GOOGLE_STANDARD_SQL, []string{
+		"CREATE TABLE Singers (SingerId INT64 NOT NULL, Name STRING(MAX)) PRIMARY KEY (SingerId)",
 		// Google's example (create-manage-data-placements).
 		"CREATE PLACEMENT europeplacement OPTIONS (instance_partition='europe-partition')",
 	})
@@ -113,12 +117,8 @@ func TestSpannerExplorerSearchKeysPlacementsAndSavedQueries(t *testing.T) {
 	var top []string
 	p.eval(`[...document.querySelectorAll("#spanner-explorer > details.spanner-explorer-group > summary")].map((s) => s.textContent)`, &top)
 	if got, want := strings.Join(top, ", "), "Tables (2), Views (0), Indexes (2), Change streams (0), Sequences (0), Models (0), Graphs (0), "+
-		"Roles (3), Placements (2), Schemas (1), Queries (0)"; got != want {
+		"Roles (3), Placements (0), Schemas (1), Queries (0)"; got != want {
 		t.Errorf("the Explorer's top level is\n  %s\nwant\n  %s", got, want)
-	}
-	if got, want := strings.Join(explorerList(p, "#spanner-explorer", "Placements"), " | "),
-		"default — Default placement | europeplacement — instance partition europe-partition"; got != want {
-		t.Errorf("Placements lists %q; want %q", got, want)
 	}
 	// Albums' Columns and Indexes and keys.
 	if got, want := strings.Join(explorerList(p, albums, "Columns"), " | "),
@@ -155,10 +155,6 @@ func TestSpannerExplorerSearchKeysPlacementsAndSavedQueries(t *testing.T) {
 	if got, want := strings.Join(visibleObjects(p), ","), "sch1,sch1.Tracks,TrackId,Title,PRIMARY_KEY"; got != want {
 		t.Errorf("searching TRACKS shows %s; want %s", got, want)
 	}
-	searchExplorer(p, "europe")
-	if got := strings.Join(visibleObjects(p), ","); got != "europeplacement" {
-		t.Errorf("searching europe shows %s; want europeplacement", got)
-	}
 	searchExplorer(p, "nothing-is-called-this")
 	var status string
 	p.eval(`document.querySelector("#spanner-explorer-search-status").textContent`, &status)
@@ -171,6 +167,20 @@ func TestSpannerExplorerSearchKeysPlacementsAndSavedQueries(t *testing.T) {
 	if got := len(visibleObjects(p)); got < 20 || opened {
 		t.Errorf("with the search cleared %d objects show and Albums is open=%v; want all of them, Albums closed", got, opened)
 	}
+
+	// geo's Placements: the default placement and europeplacement.
+	p.navigate("/spanner/" + f.inst + "/geo" + q + "&tab=studio")
+	p.waitFor(`document.querySelector("#spanner-explorer li.spanner-explorer-table[data-object=Singers]") !== null`)
+	if got, want := strings.Join(explorerList(p, "#spanner-explorer", "Placements"), " | "),
+		"default — Default placement | europeplacement — instance partition europe-partition"; got != want {
+		t.Errorf("Placements lists %q; want %q", got, want)
+	}
+	searchExplorer(p, "europe")
+	if got := strings.Join(visibleObjects(p), ","); got != "europeplacement" {
+		t.Errorf("searching europe shows %s; want europeplacement", got)
+	}
+	p.navigate(studio)
+	p.waitFor(ready)
 
 	// Save: the Save query dialog's Name and, under Show advanced options,
 	// its Region.

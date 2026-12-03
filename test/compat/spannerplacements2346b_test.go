@@ -154,8 +154,13 @@ func TestSpannerPlacementLimits2346(t *testing.T) {
 	if got, err := f.db.GetDatabaseDdl(ctx, &databasepb.GetDatabaseDdlRequest{Database: f.database}); err != nil || strings.Contains(strings.Join(got.GetStatements(), "\n"), "read_lease_regions") {
 		t.Errorf("after DROP PLACEMENT, GetDatabaseDdl = %v, %v; want no read_lease_regions", got.GetStatements(), err)
 	}
+	// "You can't delete the instance partition if you use it in a backup"
+	// (round 3): placebk lists it
+	if err := f.db.DeleteBackup(ctx, &databasepb.DeleteBackupRequest{Name: f.instance + "/backups/placebk"}); err != nil {
+		t.Fatal(err)
+	}
 	if err := f.inst.DeleteInstancePartition(ctx, &instancepb.DeleteInstancePartitionRequest{Name: f.instance + "/instancePartitions/eur3-partition"}); err != nil {
-		t.Errorf("DeleteInstancePartition once no placement uses it: %v", err)
+		t.Errorf("DeleteInstancePartition once no placement or backup uses it: %v", err)
 	}
 }
 

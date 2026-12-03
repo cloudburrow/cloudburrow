@@ -192,10 +192,11 @@ func (s *Instances) Claims(r *http.Request) bool {
 		if r.URL.Path == getOperation || r.URL.Path == fetchCacheUpdate {
 			return true
 		}
-		if m, ok := strings.CutPrefix(r.URL.Path, dataService); ok && (m == "ExecuteSql" || m == "ExecuteStreamingSql" || m == "ExecuteBatchDml" || m == "PartitionQuery" || m == "BeginTransaction") {
+		if m, ok := strings.CutPrefix(r.URL.Path, dataService); ok && (m == "ExecuteSql" || m == "ExecuteStreamingSql" || m == "ExecuteBatchDml" || m == "PartitionQuery" || m == "BeginTransaction" || m == "Read" || m == "StreamingRead") {
 			// For the query mode (querymode.go), the optimizer hints
 			// (optimizer2369.go) and the placement table rules
-			// (placementdml2346.go).
+			// (placementdml2346.go): Read and StreamingRead for their
+			// inline begin.
 			return true
 		}
 		if m, ok := strings.CutPrefix(r.URL.Path, dataService); ok && keyedDataMethods[m] {

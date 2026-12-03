@@ -87,6 +87,13 @@ section and add its link at the bottom.
   backups or backup copies of a geo-partitioned database, and the placement-table transaction rules
   (an `INSERT` or `DELETE` alone in its transaction, `WHERE` on primary keys in read-write
   transactions). The console's Instance partitions tab shows each partition's placement rows.
+- Spanner geo-partitioning, round 3 (part of #2346): the automatically-managed root placement table
+  (`auto_managed_root_placement_table_name`, both dialects) and remote indexes interleaved in it,
+  placement keys that can't be added or dropped, placement tables dropped only once empty and past
+  the version retention period, backups listing their instance partitions (which can't be deleted
+  while a backup uses them), restores that keep `read_lease_regions` and need the backup's instance
+  partitions, and the placement-table `WHERE` rule in transactions a read began. Needs the patched
+  emulator `1.5.58-cb.287c815268f4` (patch 0007).
 - Cloud SQL (part of #1524): `settings.connectorEnforcement` `REQUIRED`, REGIONAL read replicas and
   their failover, switchover with a REGIONAL primary, cross-project read replicas and
   point-in-time restore, IAM groups' database roles, and a replica of a replica of the server

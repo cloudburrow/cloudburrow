@@ -456,6 +456,11 @@ func (s *Instances) DeleteInstancePartition(ctx context.Context, req *instancepb
 	} else if used != "" {
 		return nil, status.Errorf(codes.FailedPrecondition, "DeleteInstancePartition: instance partition %s is in use by placement %s: move its data and drop the placement first.", req.GetName(), used)
 	}
+	// "You can't delete the instance partition if you use it in a backup"
+	// (placements2346c.go).
+	if b := s.partitionBackedUp(req.GetName()); b != "" {
+		return nil, status.Errorf(codes.FailedPrecondition, "DeleteInstancePartition: instance partition %s is used by backup %s: delete the backup first.", req.GetName(), b)
+	}
 	resp, err := s.emu.DeleteInstancePartition(ctx, req)
 	if err != nil {
 		return nil, err

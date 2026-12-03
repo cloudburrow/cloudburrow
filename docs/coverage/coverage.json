@@ -13259,7 +13259,8 @@
           "test/compat/orgpolicycustom1895_spanner_test.go:38 TestOrgPolicyCustomConstraintsSpanner",
           "test/compat/spannerbackups_test.go:69 TestSpannerBackupAndRestore",
           "test/compat/spannerbackupstools_test.go:26 TestGcloudSpannerBackups",
-          "test/compat/spannercmek1950_test.go:63 TestSpannerCMEK"
+          "test/compat/spannercmek1950_test.go:63 TestSpannerCMEK",
+          "test/compat/spannerplacements2346c_test.go:248 TestSpannerPlacementBackupsAndRestores2346"
         ]
       },
       {
@@ -13346,11 +13347,14 @@
           "test/compat/consolespanneradmin_test.go:75 TestConsoleSpannerSchemaConfigurationsAndPartitions",
           "test/compat/gcloudspanneroptimizer2369_test.go:26 TestGcloudSpannerOptimizerOptions2369",
           "test/compat/gcloudspannerplacements2346_test.go:102 TestTerraformSpannerPlacements2346",
+          "test/compat/gcloudspannerplacements2346_test.go:173 TestGcloudSpannerRootPlacementTable2346",
+          "test/compat/gcloudspannerplacements2346_test.go:225 TestTerraformSpannerRootPlacementTable2346",
           "test/compat/iamenforcementround9_1879_test.go:161 TestIAMEnforcementSpanner",
           "test/compat/spannergraph2029g_test.go:67 TestSpannerGraphsInNamedSchemas",
           "test/compat/spanneroptimizer2369_test.go:132 TestSpannerOptimizerOptions2369",
           "test/compat/spannerpgplacements2346_test.go:181 TestSpannerPlacementRoutingMetadataAndKeys",
           "test/compat/spannerplacements2346b_test.go:57 TestSpannerPlacementLimits2346",
+          "test/compat/spannerplacements2346c_test.go:46 TestSpannerRootPlacementTable2346",
           "test/compat/spannerproto2017_test.go:59 TestSpannerProtoBundleColumns"
         ]
       },
@@ -13430,7 +13434,8 @@
           "test/compat/frontstate1514_test.go:52 TestSpannerFrontRestartKeepsItsState",
           "test/compat/spannerbackups_test.go:69 TestSpannerBackupAndRestore",
           "test/compat/spannerbackupstools_test.go:26 TestGcloudSpannerBackups",
-          "test/compat/spannercmek1950_test.go:63 TestSpannerCMEK"
+          "test/compat/spannercmek1950_test.go:63 TestSpannerCMEK",
+          "test/compat/spannerplacements2346c_test.go:248 TestSpannerPlacementBackupsAndRestores2346"
         ]
       },
       {
@@ -13483,13 +13488,17 @@
         "status": "Verified",
         "tests": [
           "test/compat/gcloudspanneroptimizer2369_test.go:26 TestGcloudSpannerOptimizerOptions2369",
+          "test/compat/gcloudspannerplacements2346_test.go:173 TestGcloudSpannerRootPlacementTable2346",
+          "test/compat/gcloudspannerplacements2346_test.go:225 TestTerraformSpannerRootPlacementTable2346",
           "test/compat/gcloudspannerplacements2346_test.go:34 TestGcloudSpannerPlacements2346",
           "test/compat/spanneradmin_test.go:231 TestSpannerDatabaseAdminSchemaListAndDrop",
           "test/compat/spannereditions1949_test.go:78 TestSpannerEditionsAutoscalingAndSchedules",
           "test/compat/spannergraph2029g_test.go:67 TestSpannerGraphsInNamedSchemas",
           "test/compat/spanneroptimizer2369_test.go:132 TestSpannerOptimizerOptions2369",
           "test/compat/spannerpgplacements2346_test.go:77 TestSpannerPostgreSQLPlacements",
-          "test/compat/spannerplacements2346b_test.go:57 TestSpannerPlacementLimits2346"
+          "test/compat/spannerplacements2346b_test.go:57 TestSpannerPlacementLimits2346",
+          "test/compat/spannerplacements2346c_test.go:196 TestSpannerPostgreSQLRootPlacementTable2346",
+          "test/compat/spannerplacements2346c_test.go:46 TestSpannerRootPlacementTable2346"
         ]
       },
       {
@@ -13523,6 +13532,7 @@
           "test/compat/spanneradmin_test.go:153 TestSpannerInstancePartitionLifecycle",
           "test/compat/spannereditions1949_test.go:315 TestSpannerInstancePartitionNeedsEnterprisePlus",
           "test/compat/spannerplacements2346b_test.go:57 TestSpannerPlacementLimits2346",
+          "test/compat/spannerplacements2346c_test.go:248 TestSpannerPlacementBackupsAndRestores2346",
           "test/compat/terraform_batch11_test.go:347 TestTerraformSpannerInstancePartition"
         ]
       },
@@ -13549,6 +13559,7 @@
           "test/compat/spanneradmin_test.go:153 TestSpannerInstancePartitionLifecycle",
           "test/compat/spannereditions1949_test.go:315 TestSpannerInstancePartitionNeedsEnterprisePlus",
           "test/compat/spannerplacements2346b_test.go:57 TestSpannerPlacementLimits2346",
+          "test/compat/spannerplacements2346c_test.go:248 TestSpannerPlacementBackupsAndRestores2346",
           "test/compat/terraform_batch11_test.go:347 TestTerraformSpannerInstancePartition"
         ]
       },
@@ -13713,7 +13724,7 @@
           "test/compat/optional_test.go:266 TestSpannerSchemaAndQuery",
           "test/compat/spanner_test.go:106 TestSpannerReadWriteTransactionIsAtomic",
           "test/compat/spanner_test.go:204 TestSpannerDatabasesAreIsolated",
-          "test/compat/spannerplacements2346b_test.go:181 TestSpannerPlacementTableTransactions2346"
+          "test/compat/spannerplacements2346b_test.go:186 TestSpannerPlacementTableTransactions2346"
         ]
       },
       {
@@ -13723,7 +13734,8 @@
           "test/compat/iamenforcementround9_1879_test.go:161 TestIAMEnforcementSpanner",
           "test/compat/optional_test.go:266 TestSpannerSchemaAndQuery",
           "test/compat/spanner_test.go:106 TestSpannerReadWriteTransactionIsAtomic",
-          "test/compat/spanner_test.go:204 TestSpannerDatabasesAreIsolated"
+          "test/compat/spanner_test.go:204 TestSpannerDatabasesAreIsolated",
+          "test/compat/spannerplacements2346c_test.go:46 TestSpannerRootPlacementTable2346"
         ]
       },
       {
@@ -13750,7 +13762,7 @@
         "tests": [
           "test/compat/spannerdata_test.go:137 TestSpannerUnaryQueryDMLAndRollback",
           "test/compat/spanneroptimizer2369_test.go:132 TestSpannerOptimizerOptions2369",
-          "test/compat/spannerplacements2346b_test.go:181 TestSpannerPlacementTableTransactions2346"
+          "test/compat/spannerplacements2346b_test.go:186 TestSpannerPlacementTableTransactions2346"
         ]
       },
       {
@@ -13758,6 +13770,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/gcloudspanneroptimizer2369_test.go:26 TestGcloudSpannerOptimizerOptions2369",
+          "test/compat/gcloudspannerplacements2346_test.go:173 TestGcloudSpannerRootPlacementTable2346",
           "test/compat/gcloudspannerplacements2346_test.go:34 TestGcloudSpannerPlacements2346",
           "test/compat/gcloudspannerplans2029_test.go:26 TestGcloudSpannerExecuteSQLQueryModes",
           "test/compat/spannercmek1950_test.go:63 TestSpannerCMEK",
@@ -13767,7 +13780,7 @@
           "test/compat/spannergraph2029e_test.go:31 TestSpannerGraphQueryPlansOfEveryPattern",
           "test/compat/spannergraph2029g_test.go:67 TestSpannerGraphsInNamedSchemas",
           "test/compat/spanneroptimizer2369_test.go:132 TestSpannerOptimizerOptions2369",
-          "test/compat/spannerplacements2346b_test.go:181 TestSpannerPlacementTableTransactions2346",
+          "test/compat/spannerplacements2346b_test.go:186 TestSpannerPlacementTableTransactions2346",
           "test/compat/spannerplans2029_test.go:362 TestSpannerQueryPlans",
           "test/compat/spannerplans2029b_test.go:183 TestSpannerQueryPlansForEveryShape",
           "test/compat/spannerplans2029b_test.go:324 TestSpannerGraphQueryPlans",
@@ -13792,7 +13805,7 @@
           "test/compat/spannerinfoschema2215_test.go:26 TestSpannerColumnOptionsIsInherited",
           "test/compat/spanneroptimizer2369_test.go:132 TestSpannerOptimizerOptions2369",
           "test/compat/spannerplacements2342_test.go:31 TestSpannerPlacementsInformationSchema",
-          "test/compat/spannerplacements2346b_test.go:301 TestSpannerPostgreSQLPlacementsDatabaseSQL2346",
+          "test/compat/spannerplacements2346b_test.go:306 TestSpannerPostgreSQLPlacementsDatabaseSQL2346",
           "test/compat/spannerplans2029_test.go:362 TestSpannerQueryPlans",
           "test/compat/spannerplans2029b_test.go:183 TestSpannerQueryPlansForEveryShape",
           "test/compat/spannerplans2029b_test.go:324 TestSpannerGraphQueryPlans",
@@ -13860,7 +13873,8 @@
           "test/compat/consoledatabases_test.go:210 TestConsoleSpannerDML",
           "test/compat/optional_test.go:266 TestSpannerSchemaAndQuery",
           "test/compat/spanner_test.go:106 TestSpannerReadWriteTransactionIsAtomic",
-          "test/compat/spanner_test.go:204 TestSpannerDatabasesAreIsolated"
+          "test/compat/spanner_test.go:204 TestSpannerDatabasesAreIsolated",
+          "test/compat/spannerplacements2346c_test.go:46 TestSpannerRootPlacementTable2346"
         ]
       }
     ]

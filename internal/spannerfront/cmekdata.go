@@ -111,7 +111,13 @@ func (d cacheData) Read(ctx context.Context, req *spannerpb.ReadRequest) (*spann
 	if err := d.check(ctx, req.GetSession()); err != nil {
 		return nil, err
 	}
-	return d.s.data.Read(ctx, req)
+	resp, err := d.s.data.Read(ctx, req)
+	if err == nil {
+		// a read-write transaction its inline begin began, for the placement
+		// table rules (placementdml2346.go)
+		d.s.noteReadBegin(req.GetTransaction(), resp.GetMetadata().GetTransaction())
+	}
+	return resp, err
 }
 
 func (d cacheData) BeginTransaction(ctx context.Context, req *spannerpb.BeginTransactionRequest) (*spannerpb.Transaction, error) {
@@ -187,7 +193,26 @@ func (d cacheData) StreamingRead(req *spannerpb.ReadRequest, stream spannerpb.Sp
 	if err != nil {
 		return err
 	}
-	return relay[spannerpb.PartialResultSet](in, stream)
+	if req.GetTransaction().GetBegin().GetReadWrite() == nil {
+		return relay[spannerpb.PartialResultSet](in, stream)
+	}
+	// a read-write transaction its inline begin began, for the placement
+	// table rules (placementdml2346.go): the first message names it
+	for first := true; ; first = false {
+		m, err := in.Recv()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if first {
+			d.s.noteReadBegin(req.GetTransaction(), m.GetMetadata().GetTransaction())
+		}
+		if err := stream.Send(m); err != nil {
+			return err
+		}
+	}
 }
 
 func (d cacheData) BatchWrite(req *spannerpb.BatchWriteRequest, stream spannerpb.Spanner_BatchWriteServer) error {
