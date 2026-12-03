@@ -579,9 +579,9 @@ func (b instanceBody) unsupported() error {
 						return Errorf(http.StatusBadRequest, "Invalid request: Invalid flag value %q for flag %s: it must be on or off.", f.Value, f.Name)
 					}
 				} else if IsVectorFlag(f.Name) {
-					// Vector search (#2453): Cloud SQL's, never mysqld's.
-					if v := strings.ToLower(f.Value); v != "on" && v != "off" {
-						return Errorf(http.StatusBadRequest, "Invalid request: Invalid flag value %q for flag %s: it must be on or off.", f.Value, f.Name)
+					// Vector search (#2453, #2460): Cloud SQL's, never mysqld's.
+					if err := vectorFlagValue(f.Name, f.Value, *b.Settings.DatabaseFlags); err != nil {
+						return err
 					}
 				} else if mlFlags[f.Name] {
 					// Vertex AI integration (#2420): the server's own settings.
