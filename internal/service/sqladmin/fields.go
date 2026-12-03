@@ -205,7 +205,7 @@ var settingsFields = map[string]fieldRule{
 	// Managed connection pooling (#2141): pooling.go.
 	"connectionPoolConfig": kept,
 	// connectorEnforcement (#1524): connectorenforcement.go.
-	"connectorEnforcement":      connectorEnforcementRule,
+	"connectorEnforcement": connectorEnforcementRule,
 	// Vertex AI integration (#2420, mlintegration.go): PostgreSQL 12 and
 	// later run google_ml_integration over the local models.
 	"enableGoogleMlIntegration": kept,

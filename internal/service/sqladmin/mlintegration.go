@@ -74,3 +74,8 @@ func (s Spec) MLIntegrationOn() bool {
 	}
 	return false
 }
+
+// MLRegion is the region the server's google_ml_integration names in
+// Vertex AI's URLs: the instance's ("both the instance and endpoint must
+// be in the same region").
+func (s Spec) MLRegion() string { return s.region() }
