@@ -183,6 +183,12 @@ func (l *gkeServiceLBs) failedSync(ctx context.Context, kc serviceEvents, nn gke
 			// warning (pkg/l4/resources/l4.go and l4ipv6.go, read
 			// 2026-12-03; #2503).
 			l.emitAt(ctx, kc, nn, k, quotaExceededEvent, t)
+			// The warning is recorded after it: a nanosecond later, so
+			// that its Event's name (name.<UnixNano in hex>, client-go's
+			// makeEvent) is not QuotaExceeded's, which the API server
+			// would refuse as AlreadyExists (#2511).
+			l.emitAt(ctx, kc, nn, k, e, t.Add(time.Nanosecond))
+			continue
 		}
 		l.emitAt(ctx, kc, nn, k, e, t)
 	}

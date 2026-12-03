@@ -131,3 +131,27 @@ func TestGKEServiceControllerUpdateDuringBackoff2511(t *testing.T) {
 		t.Fatalf("%d Events after a resync, want 2", len(got))
 	}
 }
+
+// QuotaExceeded and the sync's warning are two Events with names of
+// their own (#2511): the API server refused the second as AlreadyExists
+// when both carried one time.
+func TestGKEServiceQuotaExceededEventNames2511(t *testing.T) {
+	l := newGKEServiceLBs(nil, nil, "")
+	f := &fakeServiceWatcher{}
+	nn := gke.NodeNetwork{Cluster: "projects/p/locations/us-central1-c/clusters/x", Kind: "cloudburrow-gke-x"}
+	k := svc2492(rbsSvc2492("10", ``, true))
+	quota := quotaErr2511{403, "QUOTA_EXCEEDED - Quota 'INTERNAL_FORWARDING_RULES_PER_NETWORK' exceeded.  Limit: 1.0 globally."}
+	l.failedSync(context.Background(), f, nn, k, gkelb.ModeILBSubsetting, quota, t2496)
+	got := f.recorded()
+	if len(got) != 2 || got[0].Reason != "QuotaExceeded" || got[1].Reason != "SyncLoadBalancerFailed" || got[0].Event == got[1].Event {
+		t.Fatalf("Events %+v, want QuotaExceeded then the warning, named apart", got)
+	}
+}
+
+type quotaErr2511 struct {
+	code int
+	msg  string
+}
+
+func (e quotaErr2511) Error() string         { return e.msg }
+func (e quotaErr2511) Status() (int, string) { return e.code, e.msg }
