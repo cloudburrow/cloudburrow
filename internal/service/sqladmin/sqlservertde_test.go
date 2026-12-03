@@ -253,3 +253,16 @@ func TestSQLServerTDEStatements(t *testing.T) {
 		t.Errorf("setup lacks msdb's TDE procedure: %v", err)
 	}
 }
+
+// TestSQLServerCDCProcedures: setup installs msdb's change data capture
+// procedures for the sqlserver user (#2257 round 7).
+func TestSQLServerCDCProcedures(t *testing.T) {
+	stmts, err := SetupStatements("pw", nil)
+	all := strings.Join(stmts, "\n")
+	for _, want := range []string{"dbo.gcloudsql_cdc_enable_db", "dbo.gcloudsql_cdc_disable_db", "sys.sp_cdc_enable_db",
+		"GRANT EXECUTE ON dbo.gcloudsql_cdc_enable_db TO [sqlserver]", "WITH EXECUTE AS OWNER"} {
+		if err != nil || !strings.Contains(all, want) {
+			t.Errorf("setup lacks %q: %v", want, err)
+		}
+	}
+}

@@ -780,6 +780,7 @@ func (s *Server) SeedConversionWorkspace(_ context.Context, req *dmspb.SeedConve
 		return nil, err
 	}
 	var profile string
+	var msSrc *Source
 	switch {
 	case req.GetSourceConnectionProfile() != "":
 		profile = req.GetSourceConnectionProfile()
@@ -787,17 +788,25 @@ func (s *Server) SeedConversionWorkspace(_ context.Context, req *dmspb.SeedConve
 		if err != nil {
 			return nil, err
 		}
-		// A workspace's source is Oracle or SQL Server, whose profiles
-		// CloudBurrow does not create (docs/gaps.md).
-		return nil, apierror.InvalidArgument("connection profile %s is a %s profile, not the workspace's %s source", profile, dmsProfileEngine(p), r.WS.GetSource().GetEngine())
+		v, ok := hsSource(p)
+		if !ok || r.WS.GetSource().GetEngine() != sqlServerEngine {
+			// An Oracle source is not run (docs/gaps.md).
+			return nil, apierror.InvalidArgument("connection profile %s is a %s profile, not the workspace's %s source", profile, dmsProfileEngine(p), r.WS.GetSource().GetEngine())
+		}
+		// A SQL Server source's catalog is the SOURCE tree (#2257 round 7).
+		src := hsSourceOf(p, v)
+		msSrc = &src
 	case req.GetDestinationConnectionProfile() != "":
 		profile = req.GetDestinationConnectionProfile()
 	default:
 		return nil, apierror.InvalidArgument("one of source_connection_profile or destination_connection_profile is required")
 	}
-	t, db, err := s.destinationTarget(profile)
-	if err != nil {
-		return nil, err
+	var t Target
+	var db string
+	if msSrc == nil {
+		if t, db, err = s.destinationTarget(profile); err != nil {
+			return nil, err
+		}
 	}
 	job, err := s.startJob(r, dmspb.BackgroundJobType_BACKGROUND_JOB_TYPE_SOURCE_SEED, req.GetAutoCommit())
 	if err != nil {
@@ -815,7 +824,13 @@ func (s *Server) SeedConversionWorkspace(_ context.Context, req *dmspb.SeedConve
 	s.background(func() {
 		ctx, cancel := s.opContext(opName, stepTimeout)
 		defer cancel()
-		ents, err := s.readPostgresEntities(ctx, t, db)
+		var ents []*dmspb.DatabaseEntity
+		var err error
+		if msSrc != nil {
+			ents, err = s.seedFromSQLServer(ctx, *msSrc)
+		} else {
+			ents, err = s.readPostgresEntities(ctx, t, db)
+		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		cur := s.workspaces[name]
@@ -831,7 +846,11 @@ func (s *Server) SeedConversionWorkspace(_ context.Context, req *dmspb.SeedConve
 			_ = s.save()
 			return
 		}
-		cur.Trees.Dest = ents
+		if msSrc != nil {
+			cur.Trees.Source = ents
+		} else {
+			cur.Trees.Dest = ents
+		}
 		s.touch(cur)
 		if auto {
 			s.commitLocked(cur, "")
@@ -857,9 +876,9 @@ func dmsProfileEngine(p *dmspb.ConnectionProfile) string {
 }
 
 // ConvertConversionWorkspace converts the SOURCE tree into the DRAFT tree
-// with the workspace's enabled mapping rules. The SOURCE tree is empty
-// here (its seed needs an Oracle or SQL Server server: docs/gaps.md), so
-// the draft is empty too.
+// with the workspace's enabled mapping rules: a SQL Server source's
+// (mssql.go, #2257 round 7); an Oracle workspace's SOURCE tree is empty
+// (its seed needs an Oracle server: docs/gaps.md), so its draft is too.
 func (s *Server) ConvertConversionWorkspace(_ context.Context, req *dmspb.ConvertConversionWorkspaceRequest) (*longrunningpb.Operation, error) {
 	if _, err := aipfilter.List(req.GetFilter(), "", []*dmspb.DatabaseEntity(nil)); err != nil {
 		return nil, apierror.InvalidArgument("filter: %v", err)
@@ -875,8 +894,9 @@ func (s *Server) ConvertConversionWorkspace(_ context.Context, req *dmspb.Conver
 		return nil, err
 	}
 	job.JobDetails = &dmspb.BackgroundJobLogEntry_ConvertJobDetails_{ConvertJobDetails: &dmspb.BackgroundJobLogEntry_ConvertJobDetails{Filter: req.GetFilter()}}
-	if len(r.Trees.Source) == 0 {
-		r.Trees.Draft = nil
+	if err := convertWorkspace(r, req.GetFilter()); err != nil {
+		s.endJob(r, job, err)
+		return nil, err
 	}
 	s.endJob(r, job, nil)
 	s.touch(r)
@@ -888,9 +908,9 @@ func (s *Server) ConvertConversionWorkspace(_ context.Context, req *dmspb.Conver
 
 // ApplyConversionWorkspace applies the DRAFT tree's entities to the
 // destination profile's server: it connects to it (an unreachable or
-// stopped server fails the job), and with dry_run only checks. The DRAFT
-// tree is empty here (see ConvertConversionWorkspace), so nothing is
-// created.
+// stopped server fails the job), and with dry_run only checks; otherwise
+// it runs the DRAFT entities' DDL there (applyDraft) and reads the
+// destination's entities again as the DESTINATION tree.
 func (s *Server) ApplyConversionWorkspace(_ context.Context, req *dmspb.ApplyConversionWorkspaceRequest) (*longrunningpb.Operation, error) {
 	if _, err := aipfilter.List(req.GetFilter(), "", []*dmspb.DatabaseEntity(nil)); err != nil {
 		return nil, apierror.InvalidArgument("filter: %v", err)
@@ -922,12 +942,20 @@ func (s *Server) ApplyConversionWorkspace(_ context.Context, req *dmspb.ApplyCon
 		return nil, apierror.Wrap(err)
 	}
 	name, opName, auto, dry := req.GetName(), op.Name, req.GetAutoCommit(), req.GetDryRun()
+	draft, filter := cloneAll(r.Trees.Draft), req.GetFilter()
 	s.background(func() {
 		ctx, cancel := s.opContext(opName, stepTimeout)
 		defer cancel()
 		_, err := s.opts.Backend.QueryTarget(ctx, t, db, "SELECT 1")
 		if err != nil {
 			err = apierror.FailedPrecondition("the destination %s cannot be reached: %v", t.ID, err)
+		}
+		var issues map[string][]*dmspb.EntityIssue
+		var dest []*dmspb.DatabaseEntity
+		if err == nil && !dry && len(draft) > 0 {
+			if issues, err = s.applyDraft(ctx, t, db, draft, filter); err == nil {
+				dest, err = s.readPostgresEntities(ctx, t, db)
+			}
 		}
 		s.mu.Lock()
 		defer s.mu.Unlock()
@@ -945,6 +973,18 @@ func (s *Server) ApplyConversionWorkspace(_ context.Context, req *dmspb.ApplyCon
 			return
 		}
 		if !dry {
+			if len(draft) > 0 {
+				cur.Trees.Dest = dest
+				for _, d := range cur.Trees.Draft {
+					var keep []*dmspb.EntityIssue
+					for _, i := range d.GetIssues() {
+						if i.GetType() != dmspb.EntityIssue_ISSUE_TYPE_APPLY {
+							keep = append(keep, i)
+						}
+					}
+					d.Issues = append(keep, issues[fullName(d)]...)
+				}
+			}
 			s.touch(cur)
 			if auto {
 				s.commitLocked(cur, "")

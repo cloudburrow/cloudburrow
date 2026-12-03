@@ -268,6 +268,11 @@
 # 18 s (given 40), TestIAMEnforcementDNSCrossProject2350 under 1 s (given 5, iam).
 # TestAlloyDBConnectorsSendRealSQL (alloydb) is 210: 195 s in main run 46863935392's
 # alloydb 10/11 (job 143420461871), whose part reached its deadline past its plan of 170.
+# TestDataMigrationSQLServerHeterogeneous (alloydb) and TestDataMigrationHeterogeneousThroughThePage
+# (sql browser), #2257 round 7, are estimates, 40 and 40: profile, workspace
+# and job requests, a refused seed and gcloud calls, about 15 s and 18 s on a
+# Mac, about twice that on CI's runners; TestDataMigrationSQLServerToPostgres
+# runs only with the SQL Server licence accepted and skips on CI.
 acceptance	c	TestAcceptanceWorkflow	72
 acceptance	c	TestBrowserStyleRequestReachesTheService	2
 acceptance	c	TestCustomResourceDefinition	3
@@ -323,6 +328,7 @@ alloydb	c	TestDataMigrationPostgresToAlloyDB	29
 alloydb	c	TestDataMigrationPostgresToCloudSQL	76
 alloydb	c	TestDataMigrationPostgresVerifiedSSLForwardSSH	125
 alloydb	c	TestDataMigrationRegionalCloudSQLDestination	300
+alloydb	c	TestDataMigrationSQLServerHeterogeneous	40
 alloydb	c	TestDataMigrationSQLServerProfiles	30
 alloydb	c	TestGcloudAlloyDB	130
 alloydb	c	TestGcloudAlloyDBCMEK	10
@@ -1977,6 +1983,7 @@ sql	b	TestCloudSQLStudioThroughThePage	37
 sql	b	TestCloudSQLZonesNetworkingBackupsAndCharts	59
 sql	b	TestConnectionPoliciesThroughTheBrowser	14
 sql	b	TestDataMigrationExistingDestinationThroughThePage	60
+sql	b	TestDataMigrationHeterogeneousThroughThePage	40
 sql	b	TestDataMigrationPSCInterfaceThroughThePage	30
 sql	b	TestDataMigrationPhysicalThroughThePage	170
 sql	b	TestDataMigrationRegionalPSCAndScriptThroughThePage	100

@@ -77,6 +77,11 @@ func (s *Server) demoteDestination(name string) (*longrunningpb.Operation, error
 	if !s.isExisting(j) {
 		return nil, failedPrecondition("migration job %s's destination %s was created by Database Migration Service: only an existing destination is demoted", name, j.GetDestination())
 	}
+	if s.isHeteroJob(j) {
+		// A heterogeneous job writes the destination's converted schema;
+		// it is never a replica (#2257 round 7).
+		return nil, failedPrecondition("migration job %s is a heterogeneous migration: its destination is not demoted", name)
+	}
 	if j.State != dmspb.MigrationJob_NOT_STARTED && j.State != dmspb.MigrationJob_DRAFT {
 		return nil, failedPrecondition("migration job %s is %s: its destination is demoted before it starts", name, j.State)
 	}
@@ -172,6 +177,9 @@ type JobObject struct {
 	// SQLServer is a SQL Server migration's progress of the database
 	// (#2257, sqlserver.go).
 	SQLServer *SQLServerObject `json:"sqlserver,omitempty"`
+	// Hetero is a heterogeneous SQL Server migration's progress (#2257
+	// round 7, hetero.go).
+	Hetero *HeteroObject `json:"hetero,omitempty"`
 }
 
 // objectID is a database's object ID (UNVERIFIED: Google's are opaque).

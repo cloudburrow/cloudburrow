@@ -18918,26 +18918,26 @@
         "method": "compute.networkAttachments.aggregatedList",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigrationpscinterface2257_test.go:251 TestDataMigrationNetworkAttachmentsGcloud",
-          "test/compat/datamigrationpscinterface2257_test.go:81 TestDataMigrationPSCInterface"
+          "test/compat/datamigrationpscinterface2257_test.go:253 TestDataMigrationNetworkAttachmentsGcloud",
+          "test/compat/datamigrationpscinterface2257_test.go:83 TestDataMigrationPSCInterface"
         ]
       },
       {
         "method": "compute.networkAttachments.delete",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigrationpscinterface2257_test.go:251 TestDataMigrationNetworkAttachmentsGcloud",
-          "test/compat/datamigrationpscinterface2257_test.go:304 TestDataMigrationPSCInterfaceTerraform",
-          "test/compat/datamigrationpscinterface2257_test.go:81 TestDataMigrationPSCInterface"
+          "test/compat/datamigrationpscinterface2257_test.go:253 TestDataMigrationNetworkAttachmentsGcloud",
+          "test/compat/datamigrationpscinterface2257_test.go:306 TestDataMigrationPSCInterfaceTerraform",
+          "test/compat/datamigrationpscinterface2257_test.go:83 TestDataMigrationPSCInterface"
         ]
       },
       {
         "method": "compute.networkAttachments.get",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigrationpscinterface2257_test.go:251 TestDataMigrationNetworkAttachmentsGcloud",
-          "test/compat/datamigrationpscinterface2257_test.go:304 TestDataMigrationPSCInterfaceTerraform",
-          "test/compat/datamigrationpscinterface2257_test.go:81 TestDataMigrationPSCInterface"
+          "test/compat/datamigrationpscinterface2257_test.go:253 TestDataMigrationNetworkAttachmentsGcloud",
+          "test/compat/datamigrationpscinterface2257_test.go:306 TestDataMigrationPSCInterfaceTerraform",
+          "test/compat/datamigrationpscinterface2257_test.go:83 TestDataMigrationPSCInterface"
         ]
       },
       {
@@ -18949,24 +18949,24 @@
         "method": "compute.networkAttachments.insert",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigrationpscinterface2257_test.go:251 TestDataMigrationNetworkAttachmentsGcloud",
-          "test/compat/datamigrationpscinterface2257_test.go:304 TestDataMigrationPSCInterfaceTerraform",
-          "test/compat/datamigrationpscinterface2257_test.go:81 TestDataMigrationPSCInterface"
+          "test/compat/datamigrationpscinterface2257_test.go:253 TestDataMigrationNetworkAttachmentsGcloud",
+          "test/compat/datamigrationpscinterface2257_test.go:306 TestDataMigrationPSCInterfaceTerraform",
+          "test/compat/datamigrationpscinterface2257_test.go:83 TestDataMigrationPSCInterface"
         ]
       },
       {
         "method": "compute.networkAttachments.list",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigrationpscinterface2257_test.go:81 TestDataMigrationPSCInterface"
+          "test/compat/datamigrationpscinterface2257_test.go:83 TestDataMigrationPSCInterface"
         ]
       },
       {
         "method": "compute.networkAttachments.patch",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigrationpscinterface2257_test.go:251 TestDataMigrationNetworkAttachmentsGcloud",
-          "test/compat/datamigrationpscinterface2257_test.go:81 TestDataMigrationPSCInterface"
+          "test/compat/datamigrationpscinterface2257_test.go:253 TestDataMigrationNetworkAttachmentsGcloud",
+          "test/compat/datamigrationpscinterface2257_test.go:83 TestDataMigrationPSCInterface"
         ]
       },
       {
@@ -27380,21 +27380,24 @@
         "method": "google.cloud.clouddms.v1.DataMigrationService/ApplyConversionWorkspace",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigrationconversion2257_test.go:38 TestDataMigrationConversionWorkspaces"
+          "test/compat/datamigrationconversion2257_test.go:38 TestDataMigrationConversionWorkspaces",
+          "test/compat/datamigrationhetero2257_test.go:199 TestDataMigrationSQLServerToPostgres"
         ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/CommitConversionWorkspace",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigrationconversion2257_test.go:38 TestDataMigrationConversionWorkspaces"
+          "test/compat/datamigrationconversion2257_test.go:38 TestDataMigrationConversionWorkspaces",
+          "test/compat/datamigrationhetero2257_test.go:70 TestDataMigrationSQLServerHeterogeneous"
         ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/ConvertConversionWorkspace",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigrationconversion2257_test.go:38 TestDataMigrationConversionWorkspaces"
+          "test/compat/datamigrationconversion2257_test.go:38 TestDataMigrationConversionWorkspaces",
+          "test/compat/datamigrationhetero2257_test.go:199 TestDataMigrationSQLServerToPostgres"
         ]
       },
       {
@@ -27415,8 +27418,9 @@
           "test/compat/datamigrationfilters2257_test.go:196 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:276 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
+          "test/compat/datamigrationhetero2257_test.go:70 TestDataMigrationSQLServerHeterogeneous",
           "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical",
-          "test/compat/datamigrationsqlserver2257_test.go:77 TestDataMigrationSQLServerProfiles"
+          "test/compat/datamigrationsqlserver2257_test.go:78 TestDataMigrationSQLServerProfiles"
         ]
       },
       {
@@ -27424,7 +27428,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigrationaccess2257_test.go:45 TestDataMigrationIAMAuthenticationPrivateServiceConnect",
-          "test/compat/datamigrationconversion2257_test.go:38 TestDataMigrationConversionWorkspaces"
+          "test/compat/datamigrationconversion2257_test.go:38 TestDataMigrationConversionWorkspaces",
+          "test/compat/datamigrationhetero2257_test.go:70 TestDataMigrationSQLServerHeterogeneous"
         ]
       },
       {
@@ -27451,8 +27456,9 @@
           "test/compat/datamigrationfilters2257_test.go:196 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:276 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
+          "test/compat/datamigrationhetero2257_test.go:70 TestDataMigrationSQLServerHeterogeneous",
           "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical",
-          "test/compat/datamigrationsqlserver2257_test.go:181 TestDataMigrationSQLServerMigration"
+          "test/compat/datamigrationsqlserver2257_test.go:184 TestDataMigrationSQLServerMigration"
         ]
       },
       {
@@ -27460,8 +27466,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration_test.go:661 TestDataMigrationUnserved",
-          "test/compat/datamigrationpscinterface2257_test.go:304 TestDataMigrationPSCInterfaceTerraform",
-          "test/compat/datamigrationpscinterface2257_test.go:81 TestDataMigrationPSCInterface"
+          "test/compat/datamigrationpscinterface2257_test.go:306 TestDataMigrationPSCInterfaceTerraform",
+          "test/compat/datamigrationpscinterface2257_test.go:83 TestDataMigrationPSCInterface"
         ]
       },
       {
@@ -27472,14 +27478,16 @@
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
           "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigrationfilters2257_test.go:196 TestDataMigrationCloudSQLDestinationCMEK",
-          "test/compat/datamigrationsqlserver2257_test.go:77 TestDataMigrationSQLServerProfiles"
+          "test/compat/datamigrationhetero2257_test.go:70 TestDataMigrationSQLServerHeterogeneous",
+          "test/compat/datamigrationsqlserver2257_test.go:78 TestDataMigrationSQLServerProfiles"
         ]
       },
       {
         "method": "google.cloud.clouddms.v1.DataMigrationService/DeleteConversionWorkspace",
         "status": "Verified",
         "tests": [
-          "test/compat/datamigrationconversion2257_test.go:38 TestDataMigrationConversionWorkspaces"
+          "test/compat/datamigrationconversion2257_test.go:38 TestDataMigrationConversionWorkspaces",
+          "test/compat/datamigrationhetero2257_test.go:70 TestDataMigrationSQLServerHeterogeneous"
         ]
       },
       {
@@ -27505,7 +27513,8 @@
           "test/compat/datamigrationfilters2257_test.go:196 TestDataMigrationCloudSQLDestinationCMEK",
           "test/compat/datamigrationfilters2257_test.go:276 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
-          "test/compat/datamigrationsqlserver2257_test.go:181 TestDataMigrationSQLServerMigration"
+          "test/compat/datamigrationhetero2257_test.go:199 TestDataMigrationSQLServerToPostgres",
+          "test/compat/datamigrationsqlserver2257_test.go:184 TestDataMigrationSQLServerMigration"
         ]
       },
       {
@@ -27513,8 +27522,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration_test.go:661 TestDataMigrationUnserved",
-          "test/compat/datamigrationpscinterface2257_test.go:304 TestDataMigrationPSCInterfaceTerraform",
-          "test/compat/datamigrationpscinterface2257_test.go:81 TestDataMigrationPSCInterface"
+          "test/compat/datamigrationpscinterface2257_test.go:306 TestDataMigrationPSCInterfaceTerraform",
+          "test/compat/datamigrationpscinterface2257_test.go:83 TestDataMigrationPSCInterface"
         ]
       },
       {
@@ -27563,7 +27572,8 @@
           "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigrationaccess2257_test.go:45 TestDataMigrationIAMAuthenticationPrivateServiceConnect",
           "test/compat/datamigrationfilters2257_test.go:196 TestDataMigrationCloudSQLDestinationCMEK",
-          "test/compat/datamigrationsqlserver2257_test.go:77 TestDataMigrationSQLServerProfiles"
+          "test/compat/datamigrationhetero2257_test.go:70 TestDataMigrationSQLServerHeterogeneous",
+          "test/compat/datamigrationsqlserver2257_test.go:78 TestDataMigrationSQLServerProfiles"
         ]
       },
       {
@@ -27596,8 +27606,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration_test.go:661 TestDataMigrationUnserved",
-          "test/compat/datamigrationpscinterface2257_test.go:304 TestDataMigrationPSCInterfaceTerraform",
-          "test/compat/datamigrationpscinterface2257_test.go:81 TestDataMigrationPSCInterface"
+          "test/compat/datamigrationpscinterface2257_test.go:306 TestDataMigrationPSCInterfaceTerraform",
+          "test/compat/datamigrationpscinterface2257_test.go:83 TestDataMigrationPSCInterface"
         ]
       },
       {
@@ -27613,7 +27623,7 @@
         "tests": [
           "test/compat/datamigration_cli_test.go:26 TestGcloudDatabaseMigration",
           "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigrationsqlserver2257_test.go:77 TestDataMigrationSQLServerProfiles"
+          "test/compat/datamigrationsqlserver2257_test.go:78 TestDataMigrationSQLServerProfiles"
         ]
       },
       {
@@ -27643,7 +27653,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration_test.go:661 TestDataMigrationUnserved",
-          "test/compat/datamigrationpscinterface2257_test.go:81 TestDataMigrationPSCInterface"
+          "test/compat/datamigrationpscinterface2257_test.go:83 TestDataMigrationPSCInterface"
         ]
       },
       {
@@ -27660,8 +27670,9 @@
           "test/compat/datamigrationaccess2257_test.go:183 TestDataMigrationRegionalCloudSQLDestination",
           "test/compat/datamigrationfilters2257_test.go:276 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
+          "test/compat/datamigrationhetero2257_test.go:199 TestDataMigrationSQLServerToPostgres",
           "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical",
-          "test/compat/datamigrationsqlserver2257_test.go:181 TestDataMigrationSQLServerMigration"
+          "test/compat/datamigrationsqlserver2257_test.go:184 TestDataMigrationSQLServerMigration"
         ]
       },
       {
@@ -27699,7 +27710,8 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigrationaccess2257_test.go:45 TestDataMigrationIAMAuthenticationPrivateServiceConnect",
-          "test/compat/datamigrationconversion2257_test.go:38 TestDataMigrationConversionWorkspaces"
+          "test/compat/datamigrationconversion2257_test.go:38 TestDataMigrationConversionWorkspaces",
+          "test/compat/datamigrationhetero2257_test.go:70 TestDataMigrationSQLServerHeterogeneous"
         ]
       },
       {
@@ -27718,8 +27730,9 @@
           "test/compat/datamigrationaccess2257_test.go:183 TestDataMigrationRegionalCloudSQLDestination",
           "test/compat/datamigrationfilters2257_test.go:276 TestDataMigrationPostgresCloudSQLSelectedDatabases",
           "test/compat/datamigrationfilters2257_test.go:51 TestDataMigrationPostgresAlloyDBSelectedDatabasesCMEK",
+          "test/compat/datamigrationhetero2257_test.go:199 TestDataMigrationSQLServerToPostgres",
           "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical",
-          "test/compat/datamigrationsqlserver2257_test.go:181 TestDataMigrationSQLServerMigration"
+          "test/compat/datamigrationsqlserver2257_test.go:184 TestDataMigrationSQLServerMigration"
         ]
       },
       {
@@ -27735,7 +27748,7 @@
         "status": "Verified",
         "tests": [
           "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
-          "test/compat/datamigrationsqlserver2257_test.go:77 TestDataMigrationSQLServerProfiles"
+          "test/compat/datamigrationsqlserver2257_test.go:78 TestDataMigrationSQLServerProfiles"
         ]
       },
       {
@@ -27762,8 +27775,9 @@
           "test/compat/datamigration2257_test.go:723 TestDataMigrationMySQLDumpPath",
           "test/compat/datamigration_test.go:262 TestDataMigrationPostgresToCloudSQL",
           "test/compat/datamigration_test.go:548 TestDataMigrationMySQLToCloudSQL",
+          "test/compat/datamigrationhetero2257_test.go:199 TestDataMigrationSQLServerToPostgres",
           "test/compat/datamigrationphysical2257_test.go:87 TestDataMigrationMySQLPhysical",
-          "test/compat/datamigrationsqlserver2257_test.go:181 TestDataMigrationSQLServerMigration"
+          "test/compat/datamigrationsqlserver2257_test.go:184 TestDataMigrationSQLServerMigration"
         ]
       }
     ]

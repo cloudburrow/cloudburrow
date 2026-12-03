@@ -300,6 +300,17 @@ func (s *Server) checkCloudSQL(project, location string, c *dmspb.CloudSqlConnec
 			return apierror.InvalidArgument("connection_profile.cloudsql.settings: the primary and secondary zones must be different zones")
 		}
 	}
+	// The data cache (#2257 round 7): "Data cache is an optional feature
+	// available for Cloud SQL for MySQL Enterprise Plus edition only" (the
+	// REST reference's CloudSqlSettings, read 2026-12-02). Hyperdisk
+	// Balanced's provisioned IOPS and throughput are passed to Cloud SQL,
+	// whose API checks them ("only used for hyperdisk-balanced disk
+	// types"). The refusal's wording is CloudBurrow's (UNVERIFIED).
+	if cache, _, _, _ := CloudSQLStorage(st); cache != nil && *cache {
+		if !strings.HasPrefix(v, "MYSQL_") || st.GetEdition() != dmspb.CloudSqlSettings_ENTERPRISE_PLUS {
+			return apierror.InvalidArgument("connection_profile.cloudsql.settings.data_cache_config: data cache is available for Cloud SQL for MySQL Enterprise Plus edition only")
+		}
+	}
 	// cmek_key_name (#2257) is the replica's diskEncryptionConfiguration:
 	// Cloud SQL checks the key, in the destination's region, with this
 	// instance's Cloud KMS when it creates the instance.
@@ -442,6 +453,9 @@ func sourceOf(p *dmspb.ConnectionProfile) Source {
 			src.RequireSSL = true
 			src.CACert, src.ClientCert, src.ClientKey = c.GetCaCertificate(), c.GetClientCertificate(), c.GetClientKey()
 		}
+	}
+	if v, ok := hsSource(p); ok {
+		return hsSourceOf(p, v)
 	}
 	var out Source
 	if m := p.GetMysql(); m != nil {

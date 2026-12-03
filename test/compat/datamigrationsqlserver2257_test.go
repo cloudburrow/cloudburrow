@@ -67,9 +67,10 @@ func dmsRESTCode(err error) int {
 // connection profile is its backups' Cloud Storage bucket and prefix,
 // created, read, listed and updated through the official REST client and
 // gcloud's `connection-profiles create sqlserver --gcs-bucket
-// --gcs-prefix`; a source at a host or a Cloud SQL instance (a
-// heterogeneous migration) is refused as unimplemented, a profile with
-// both backups and a host as invalid, and a destination naming no Cloud
+// --gcs-prefix`; a source at a host without its database (a
+// heterogeneous migration's, round 7) is invalid, a Cloud SQL source of
+// backups is refused as unimplemented, a profile with both backups and a
+// host as invalid, and a destination naming no Cloud
 // SQL for SQL Server instance is refused. Without the licence accepted,
 // the Cloud SQL for SQL Server instance a destination needs is refused
 // as #1916 refuses it.
@@ -119,8 +120,10 @@ func TestDataMigrationSQLServerProfiles(t *testing.T) {
 		role string
 		code int
 	}{
-		{"a source at a host", &dmsrest.SqlServerConnectionProfile{Host: "10.0.0.9", Port: 1433, Username: "sa", Password: "x"}, "SOURCE", 501},
-		{"a Cloud SQL source", &dmsrest.SqlServerConnectionProfile{CloudSqlId: "ms", Username: "sqlserver", Password: "x"}, "SOURCE", 501},
+		// A heterogeneous source at a host names its database (round 7:
+		// TestDataMigrationSQLServerHeterogeneous).
+		{"a source at a host without its database", &dmsrest.SqlServerConnectionProfile{Host: "10.0.0.9", Port: 1433, Username: "sa", Password: "x"}, "SOURCE", 400},
+		{"a Cloud SQL source of backups", &dmsrest.SqlServerConnectionProfile{CloudSqlId: "ms", Backups: &dmsrest.SqlServerBackups{GcsBucket: "b"}}, "SOURCE", 501},
 		{"backups and a host", &dmsrest.SqlServerConnectionProfile{Host: "10.0.0.9", Port: 1433, Backups: &dmsrest.SqlServerBackups{GcsBucket: "b"}}, "", 400},
 		{"a source with no bucket", &dmsrest.SqlServerConnectionProfile{Backups: &dmsrest.SqlServerBackups{GcsPrefix: "p"}}, "SOURCE", 400},
 	} {
@@ -163,7 +166,7 @@ func TestDataMigrationSQLServerProfiles(t *testing.T) {
 		}
 	}
 	if out, err := try("connection-profiles", "create", "sqlserver", "ss-host-"+suffix, "--host=10.0.0.9", "--port=1433", "--username=sa", "--password=x"); err == nil {
-		t.Errorf("gcloud created a SQL Server source at a host:\n%s", out)
+		t.Errorf("gcloud created a SQL Server source at a host without its database:\n%s", out)
 	}
 	run("connection-profiles", "delete", gid)
 }

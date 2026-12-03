@@ -352,8 +352,20 @@ func (b *dmsBackend) CreateCloudSQL(ctx context.Context, t datamigration.Target,
 	if n := st.GetDataDiskSizeGb().GetValue(); n > 0 {
 		settings["dataDiskSizeGb"] = strconv.FormatInt(n, 10)
 	}
-	if d := st.GetDataDiskType(); d != dmspb.CloudSqlSettings_SQL_DATA_DISK_TYPE_UNSPECIFIED {
-		settings["dataDiskType"] = d.String()
+	cache, iops, throughput, disk := datamigration.CloudSQLStorage(st)
+	if disk != "" {
+		settings["dataDiskType"] = disk
+	}
+	// The data cache and Hyperdisk Balanced provisioning (#2257 round 7),
+	// which Cloud SQL's API checks.
+	if cache != nil {
+		settings["dataCacheConfig"] = map[string]any{"dataCacheEnabled": *cache}
+	}
+	if iops > 0 {
+		settings["dataDiskProvisionedIops"] = strconv.FormatInt(iops, 10)
+	}
+	if throughput > 0 {
+		settings["dataDiskProvisionedThroughput"] = strconv.FormatInt(throughput, 10)
 	}
 	if e := st.GetEdition(); e != dmspb.CloudSqlSettings_EDITION_UNSPECIFIED {
 		settings["edition"] = e.String()
